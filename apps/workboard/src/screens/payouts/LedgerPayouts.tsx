@@ -223,7 +223,6 @@ export function LedgerPayouts({ view, selected, onOpen }: { view: LedgerView; se
     { key: "go", header: <span className="ui-sr-only">Открыть</span>, width: 44, cell: () => <ChevronRight size={18} strokeWidth={1.75} aria-hidden className="payouts-go" /> },
   ];
   const rebuilt = view.checks.lastRebuildAt;
-  const collected = view.checks.lastSheetsCollectAt;
   const tiles = tilesOf(view);
   return (
     <>
@@ -255,13 +254,6 @@ export function LedgerPayouts({ view, selected, onOpen }: { view: LedgerView; se
         <span><i className="payouts-strip__day payouts-strip__day--paid" /> оплачено</span>
         <span><i className="payouts-strip__day payouts-strip__day--owed" /> к выплате</span>
         <span><i className="payouts-strip__day payouts-strip__day--none" /> нет начисления</span>
-        <span className="payouts-legend__fresh">
-          {[
-            view.reportsFrom !== null ? `с ${formatDay(view.reportsFrom)} начисляют отправленные отчёты` : null,
-            rebuilt ? `долги сведены ${formatAgo(Date.parse(rebuilt), Date.now())}` : null,
-            collected ? `«в таблице»: таблицы выплат, прочитаны ${formatAgo(Date.parse(collected), Date.now())}` : null,
-          ].filter(Boolean).join(" · ")}
-        </span>
       </p>
     </>
   );

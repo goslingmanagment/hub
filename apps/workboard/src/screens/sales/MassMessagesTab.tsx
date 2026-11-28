@@ -1,5 +1,7 @@
 import "@agency_hub_core/ui/styles/console.css";
 import "@agency_hub_core/ui/styles/console-pages.css";
+// The console kit's variables and the page's gutters live with «Фаны»; a direct visit here must not wait for that screen.
+import "@/screens/fans/fans.css";
 import { PageFilter } from "@/shared/PageFilter";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePages } from "@/shared/usePages";
@@ -222,7 +224,7 @@ export function MassMessagesTab() {
         ? <div className="empty"><p className="empty-title">Рассылки видит владелец.</p></div>
         : page
           ? <MassMessagesPage key={page} />
-          : <div className="empty"><p className="empty-title">Выберите страницу</p><p className="empty-text">Рассылки ведутся по одной странице Fansly: выберите её справа вверху.</p></div>}
+          : <div className="empty"><p className="empty-title">Рассылки ведутся по одной странице Fansly</p><div className="empty-actions"><PageFilter pages={fansly} everyPage={false} /></div></div>}
     </div>
   );
 }

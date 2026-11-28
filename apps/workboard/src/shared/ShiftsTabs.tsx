@@ -17,5 +17,5 @@ export function ShiftsTabs() {
       { to: "/shifts/schedule", label: "График", end: true },
     ]
     : [{ to: "/shifts", label: "Журнал", end: true }, { to: "/shifts/reports", label: "Отчёты", end: true }, { to: "/shifts/schedule", label: "График", end: true }];
-  return <Tabs label="Смены" className="wb-shifts-tabs" items={items} />;
+  return <Tabs label="Смены" items={items} />;
 }

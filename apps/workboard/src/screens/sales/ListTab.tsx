@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router";
 import type { TeamSaleHomeFilterWire, TeamSalesListResponse, TeamSalesListSale } from "@agency_hub_core/contracts";
 import { Button, EmptyState, Money, PageLabel, Section, Segmented, Table, cx, type Column } from "@agency_hub_core/ui";
 import { formatCount, formatDateTime } from "@agency_hub_core/ui/format";
+import { ruPlural } from "@agency_hub_core/ui/plural";
 import { kernel } from "@/shared/hub";
 import { ChainMoney } from "@/shared/saleChain";
 import { usePageFilter } from "@/shared/usePageFilter";
@@ -154,14 +155,15 @@ export function ListTab() {
       </EmptyState>
     );
   } else {
+    const shownCount = counts?.[home] ?? rows.length;
     body = (
       <Section
-        title={`${formatCount(counts?.[home] ?? rows.length)} продаж`}
-        description="Чья продажа и почему, по правилу Hub. Сумма открывает цепочку: смена, отчёт, начисление."
+        title={`${formatCount(shownCount)} ${ruPlural(shownCount, "продажа", "продажи", "продаж")}`}
         actions={shown.length > 1
           ? (
             <div className="sales-list__filters">
-              <Segmented<TeamSaleHomeFilterWire> label="Чьи продажи" value={home} onChange={setHome} options={shown.map((one) => ({ value: one.value, label: `${one.label} ${formatCount(counts?.[one.value] ?? 0)}` }))} />
+              {/* The count is the segment's own quiet number, not glued to the words in their weight. */}
+              <Segmented<TeamSaleHomeFilterWire> label="Чьи продажи" value={home} onChange={setHome} options={shown.map((one) => ({ value: one.value, label: one.label, count: counts?.[one.value] ?? 0 }))} />
               {/* The owner's list of the sales nobody claimed: no longer a line of «Ждут вас» (owner, 2026-11-26). */}
               {isOwner && home === "nobody" && <Link to="/waiting?nobody=1" className="sales-list__link">Отдать или оставить ничьими</Link>}
             </div>

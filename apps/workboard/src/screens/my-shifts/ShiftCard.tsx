@@ -43,7 +43,7 @@ function CardMoney({ row, accrual }: { row: MyShiftRow; accrual: MoneyDay | unde
   if (row.totalMills !== null && row.preliminary) {
     money = (
       <Tooltip content="Черновик отчёта: сумма по правилу и вашим отметкам. Станет итоговой, когда вы сдадите смену." align="end">
-        <span className="mys-card__sum"><Money mills={row.totalMills} /><span className="mys-card__sum-word mys-card__sum-word--pre">предварительно</span></span>
+        <span className="mys-card__sum"><Money mills={row.totalMills} /><span className="mys-card__sum-word">предварительно</span></span>
       </Tooltip>
     );
   } else if (row.totalMills !== null) {
@@ -67,8 +67,9 @@ function CardMoney({ row, accrual }: { row: MyShiftRow; accrual: MoneyDay | unde
 }
 
 /**
- * What the shift's sales are made of: one thin bar of shares by kind, the shares in words. The parts are Hub's sums:
- * by the rule («Мои», a shift with nothing handed in), or the report's own lines (`basis` says which, on hover).
+ * What the shift's sales are made of: the shares by kind in words, each with its key (the beads' colour on the line in
+ * time). The parts are Hub's sums: by the rule («Мои», a shift with nothing handed in), or the report's own lines
+ * (`basis` says which, on hover).
  */
 export function KindsLine({ parts, ongoing, basis = "rule" }: { parts: KindsParts; ongoing: boolean; basis?: "rule" | "report" }) {
   const total = parts.mills;
@@ -83,9 +84,6 @@ export function KindsLine({ parts, ongoing, basis = "rule" }: { parts: KindsPart
       <div className="mys-kinds__head">
         {count} {ruPlural(count, "продажа", "продажи", "продаж")}{basis === "report" ? " в отчёте" : ""}
       </div>
-      <span className="mys-kinds__bar" role="img" aria-label={items.map((part) => `${KIND_SHORT[part.kind]} ${shareText(shareOf(part.mills, total))}`).join(", ")}>
-        {items.map((part) => <i key={part.kind} style={{ flexGrow: part.mills, background: part.color }} />)}
-      </span>
       <ul className="mys-kinds__legend">
         {items.map((part) => (
           <li key={part.kind}>
@@ -199,7 +197,8 @@ export function ShiftCardFrame(props: ShiftCardFrameProps) {
       <div className="mys-card__foot">
         {step.words !== "" && (
           <span className="mys-card__state">
-            <Badge tone={STEP_TONE[step.tone]} bare={step.tone !== "warn"}>{step.words}</Badge>
+            {/* A dot and a word: the button beside it is the call to act, the colour only marks what waits. */}
+            <Badge tone={STEP_TONE[step.tone]} bare>{step.words}</Badge>
             {step.note !== null && <span className="mys-card__state-note">{step.note}</span>}
             {facts.map((words) => <span key={words} className="mys-card__state-note">{words}</span>)}
           </span>
@@ -263,7 +262,8 @@ export function ShiftCard({ row, userId, numbers, maxSaleMills, accrual, note, o
       numbers={numbers}
       maxSaleMills={maxSaleMills}
       note={note === undefined ? undefined : <ReportNoteLine placed={note} own sum={false} />}
-      step={step}
+      // With the board's button, the step's note is the button's hint: the state and the button already say it.
+      step={board !== null && step.action !== null ? { ...step, note: null } : step}
       actions={(
         <>
           {inPlace && (
@@ -271,7 +271,11 @@ export function ShiftCard({ row, userId, numbers, maxSaleMills, accrual, note, o
               {open ? "Свернуть отчёт" : "Отчёт"}
             </Button>
           )}
-          {board !== null && step.action !== null && <LinkButton to={board} state={back} variant="primary" size="md">{step.action}</LinkButton>}
+          {board !== null && step.action !== null && (
+            <Tooltip content={step.note ?? ""} align="end">
+              <LinkButton to={board} state={back} variant="primary" size="md">{step.action}</LinkButton>
+            </Tooltip>
+          )}
           {board !== null && step.action === null && <LinkButton to={board} state={back} variant="ghost" size="md">Открыть отчёт</LinkButton>}
         </>
       )}

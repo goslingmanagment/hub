@@ -11,6 +11,7 @@ import type { SpenderBatchBody, SpenderListResponse } from "@agency_hub_core/con
 import { useSpenderBatch, useSpenders } from "@/screens/fans/data";
 import { useDashboardShell } from "@/screens/fans/frame";
 import { usePageFilter } from "@/screens/fans/frame";
+import { Select } from "@agency_hub_core/ui";
 import { useScreenPeriod } from "@agency_hub_core/ui/console/useScreenPeriod";
 import { MoneyDelta } from "@agency_hub_core/ui/console/Delta";
 import { Pagination } from "@agency_hub_core/ui/console/Pagination";
@@ -22,9 +23,8 @@ import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
 import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/screens/fans/frame";
 import { RowMenu, type RowMenuItem } from "@agency_hub_core/ui/console/RowMenu";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
-import { formatCount, formatDateTime, formatDayRange, formatMills } from "@agency_hub_core/ui/format";
+import { changeDirection, formatCount, formatDateTime, formatDayRange, formatMills } from "@agency_hub_core/ui/format";
 import { buildFanProfileNavigation } from "@agency_hub_core/ui/fanLinks";
 import { listOffset } from "@agency_hub_core/ui/fanLinks";
 import { pathSegment } from "@agency_hub_core/ui/path";
@@ -190,21 +190,23 @@ export function PayersPage() {
   const toolbar = (
     <div className="table-toolbar fan-toolbar">
       <div className="fan-toolbar-filters">
+        {/* Two lists, not two rows of segments: one toolbar row under the header's period and the tabs. */}
         {!pageLabel && platforms.length > 1 && (
-          <Segmented
-            label="Площадка"
+          <Select
+            aria-label="Площадка"
             value={platform}
-            onChange={(next) => update({ platform: next === "fansly" ? null : next, fan: null, show: null })}
-            options={platforms.map((one) => ({ value: one, label: PLATFORM_DISPLAY_NAME[one] }))}
-          />
+            onChange={(event) => update({ platform: event.target.value === "fansly" ? null : event.target.value, fan: null, show: null })}
+          >
+            {platforms.map((one) => <option key={one} value={one}>{PLATFORM_DISPLAY_NAME[one]}</option>)}
+          </Select>
         )}
-        <Segmented
-          label="Фильтр"
+        <Select
+          aria-label="Фильтр"
           value={retention}
-          onChange={(next) => update({ filter: next === "all" ? null : next, fan: null, show: null })}
-          options={FILTERS}
-          className="fan-segments"
-        />
+          onChange={(event) => update({ filter: event.target.value === "all" ? null : event.target.value, fan: null, show: null })}
+        >
+          {FILTERS.map((item) => <option key={item.value} value={item.value}>{item.value === "all" ? "Все фаны" : item.label}</option>)}
+        </Select>
         <label className="fan-check" title={pageLabel ? undefined : "Только на одной странице"}>
           <input
             type="checkbox"
@@ -343,7 +345,8 @@ export function PayersPage() {
                       <td className="num">
                         <div>{row.metrics.window ? formatMills(row.metrics.window.creatorNetAmountMills) : "—"}</div>
                         <div className="fan-cell-sub">
-                          {periodKey === "today" || !row.metrics.comparison
+                          {/* Growth from an empty previous window would only repeat the sum above: nothing to compare with. */}
+                          {periodKey === "today" || !row.metrics.comparison || changeDirection(row.metrics.comparison.previousCreatorNetAmountMills) === "flat"
                             ? "—"
                             : <MoneyDelta mills={row.metrics.comparison.deltaCreatorNetAmountMills} pct={row.metrics.comparison.deltaPct} />}
                         </div>

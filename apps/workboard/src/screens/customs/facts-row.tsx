@@ -93,6 +93,12 @@ export function reasonOf(order: FactsOrder): string | null {
 export function OrderRow({ order, onOpen, agenda = false }: { order: CustomBoardOrder; onOpen: (code: string) => void; agenda?: boolean }) {
   const due = dueWords(order);
   const reason = reasonOf(order);
+  // «Срок прошёл: был 25.11.2026» (the server's words, custom-order-rules.ts) says what the due column already says;
+  // the calendar draws no due column, so there the reason stays. Should the words change, the line simply shows again.
+  const repeatsDue = !agenda && reason !== null && order.dueLeftDays !== null && order.dueLeftDays < 0 && reason.startsWith("Срок прошёл: был");
+  // «Алекс (принявший): …» already names the taker; «Принял: Алекс» under it would say it twice.
+  const move = moveWords(order);
+  const takerNamed = move.who !== null && move.why === "принявший";
   return (
     <li className="cf-item">
       <button type="button" className={cx("cf-row", agenda && "cf-row--agenda")} onClick={() => onOpen(order.code)} aria-label={`${order.code}, ${fanName(order)}`}>
@@ -106,9 +112,9 @@ export function OrderRow({ order, onOpen, agenda = false }: { order: CustomBoard
           <FanCircle order={order} />
           <FanCell order={order} />
         </span>
-        {reason !== null && <span className="cf-reason">{reason}</span>}
+        {reason !== null && !repeatsDue && <span className="cf-reason">{reason}</span>}
         <span className="cf-chain-cell"><FactChain order={order} /></span>
-        <span className="cf-move-cell"><MoveLine order={order} /><TakerLine order={order} /></span>
+        <span className="cf-move-cell"><MoveLine order={order} />{!takerNamed && <TakerLine order={order} />}</span>
         <span className="cf-price"><OrderPrice order={order} /></span>
       </button>
     </li>

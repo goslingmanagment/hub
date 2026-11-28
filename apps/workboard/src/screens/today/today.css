@@ -11,7 +11,8 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
     gap: var(--ui-space-4);
-    align-items: start;
+    /* The cards of a row end on one line: a short one keeps its room inside, not a hole under it. */
+    align-items: stretch;
   }
 
   .today-part {
@@ -32,6 +33,51 @@
 
   .today-card--wide {
     grid-column: 1 / -1;
+  }
+
+  /* The person's own day from a laptop up: the last shift's two cards on the left, «Ждут вас» beside them, one height. */
+  @media (min-width: 1024px) {
+    .today-grid--own {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .today-card--waiting {
+      grid-column: 2;
+      grid-row: 1 / span 2;
+    }
+  }
+
+  /*
+   * «Неделя», «Мои деньги» and «Общак» under the cards: numbers, not objects, so no frame — the title on top and the
+   * numbers on the same four columns, one left edge for all three. «Мои деньги» keeps its sheet on its own screens.
+   */
+  .today-card.today-week,
+  .today-money .mym {
+    display: block;
+    min-height: 0;
+    padding: var(--ui-space-2) 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  .today-money .mym__title {
+    display: block;
+    min-width: 0;
+    margin: 0 0 var(--ui-space-2);
+    font-size: var(--ui-fs-15);
+    line-height: var(--ui-lh-15);
+  }
+
+  @media (min-width: 641px) {
+    .today-money .mym__facts.ui-facts--grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    /* The third number's line (the last payout's date) needs two columns to stay on one line. */
+    .today-money .mym__facts .ui-fact:nth-child(3):last-child {
+      grid-column: span 2;
+    }
   }
 
   .today-card .wt-strip {
@@ -70,34 +116,66 @@
   }
 
   .today-card__head--bad {
-    color: var(--ui-bad, var(--ui-text));
+    color: var(--ui-bad-text);
   }
 
   .today-card p {
     margin: 0;
-    font-size: var(--ui-fs-14);
-    line-height: var(--ui-lh-14);
+    font-size: var(--ui-fs-15);
+    line-height: var(--ui-lh-15);
   }
 
   .wt-strip__none {
     margin: 0;
   }
 
-  /* «Ждут вас»'s first lines in a card: the line's own phone layout at any width (what, then age, the action under). */
+  /*
+   * «Ждут вас»'s first lines in a card: one column (what, then its page and age under it, the action under that); the
+   * age is a word of the line under the title (MyMatters' Row), so it takes that line's size.
+   */
   .today-card .wt-sheet {
     border: 0;
     background: none;
   }
 
   .today-card .wt-line {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
     row-gap: var(--ui-space-1);
     padding: var(--ui-space-2) 0;
+  }
+
+  .today-card .wt-line__about .wt-line__age {
+    font-size: inherit;
+    line-height: inherit;
   }
 
   .today-card .wt-line__go {
     grid-column: 1 / -1;
     justify-content: flex-start;
+  }
+
+  /*
+   * A line that opens something: its chevron at the right of the line, not on a line of its own. The icon's own side
+   * bearing already parts it from the title, so the gap is the smallest step: the title keeps every pixel of the card.
+   */
+  .today-card .wt-line:has(.wt-open) {
+    grid-template-columns: minmax(0, 1fr) 18px;
+    column-gap: var(--ui-space-1);
+  }
+
+  .today-card .wt-line:has(.wt-open) .wt-line__main {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .today-card .wt-line:has(.wt-open) .wt-line__go {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  /* In a card the line has no sheet of its own to light up: the chevron's ink says the press. */
+  .today-card .wt-line:has(.wt-open):hover {
+    background: none;
   }
 
   /* ------------------------------------------------------------ Rows */
@@ -109,8 +187,8 @@
     margin: 0;
     padding: 0;
     list-style: none;
-    font-size: var(--ui-fs-14);
-    line-height: var(--ui-lh-14);
+    font-size: var(--ui-fs-15);
+    line-height: var(--ui-lh-15);
   }
 
   .today-list__row {
@@ -139,7 +217,7 @@
   }
 
   .today-list__what--bad {
-    color: var(--ui-bad, var(--ui-text));
+    color: var(--ui-bad-text);
   }
 
   .today-list__note {
@@ -178,6 +256,13 @@
     font-size: var(--ui-fs-16);
     line-height: var(--ui-lh-16);
     font-variant-numeric: tabular-nums;
+  }
+
+  /* The report's sum is the card's answer (money is counted by it): one step bigger, not bolder; its words stay body. */
+  .today-shift__sums .ui-money--strong {
+    font-size: var(--ui-fs-20);
+    line-height: var(--ui-lh-20);
+    font-weight: 500;
   }
 
   .today-report {
@@ -219,11 +304,10 @@
     font-weight: 400;
   }
 
+  /* A standing fact, not an event: one quiet line, no painted panel. */
   .today-unled {
     margin: 0;
-    padding: var(--ui-space-2) var(--ui-space-3);
-    border-radius: var(--ui-radius);
-    background: var(--ui-accent-soft);
+    color: var(--ui-text-2);
     font-size: var(--ui-fs-14);
     line-height: var(--ui-lh-14);
   }

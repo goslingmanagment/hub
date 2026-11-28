@@ -13,6 +13,7 @@ import { kernel } from "@/screens/fans/sdk";
 import { FanIntelligenceMarkdown } from "@/screens/fans/parts/FanIntelligenceMarkdown";
 import { ChainMoney } from "@/screens/fans/frame";
 import { ChatPreviewPanel } from "@/screens/fans/parts/ChatPreviewPanel";
+import { Hint } from "@agency_hub_core/ui";
 import { Pagination } from "@agency_hub_core/ui/console/Pagination";
 import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
@@ -40,8 +41,7 @@ export function FanOtherPages({ detail, platform, platformUserId, platformName, 
     <section className="card" aria-labelledby="fan-other-title">
       <div className="card-header">
         <div>
-          <h2 id="fan-other-title" className="card-title">На других страницах</h2>
-          <p className="card-description">Только {platformName}. Другие площадки — в «Памяти».</p>
+          <h2 id="fan-other-title" className="card-title"><Hint content={`Только ${platformName}. Другие площадки — в «Памяти».`}>На других страницах</Hint></h2>
         </div>
       </div>
       <div className="card-body">
@@ -86,8 +86,7 @@ export function FanChat({ pageLabel, platform, conversationId, rowState, owner }
     <section className="card" aria-labelledby="fan-chat-title">
       <div className="card-header">
         <div>
-          <h2 id="fan-chat-title" className="card-title">Переписка</h2>
-          <p className="card-description">Последние 25 сообщений. Написать отсюда нельзя.</p>
+          <h2 id="fan-chat-title" className="card-title"><Hint content="Последние 25 сообщений. Написать отсюда нельзя.">Переписка</Hint></h2>
         </div>
       </div>
       <div className="card-body">
@@ -138,8 +137,7 @@ export function FanMemory({ pageLabel, platformUserId, platformName }: { pageLab
     <section className="card" aria-labelledby="fan-memory-title">
       <div className="card-header">
         <div>
-          <h2 id="fan-memory-title" className="card-title">Память</h2>
-          <p className="card-description">Что Hub знает о человеке из переписки, на всех страницах. Менять факты и кастомы можно только в расширении.</p>
+          <h2 id="fan-memory-title" className="card-title"><Hint content="Что Hub знает о человеке из переписки, на всех страницах. Менять факты и кастомы можно только в расширении.">Память</Hint></h2>
         </div>
       </div>
       <div className="card-body fan-memory">

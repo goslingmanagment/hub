@@ -170,6 +170,18 @@
     color: var(--ui-text);
   }
 
+  /*
+   * Workboard's menu stands a step behind its 15 px content: the items at 400, the current one 500 with its fill and
+   * accent icon. Hub's console keeps its own menu at 500.
+   */
+  :root[data-product="workboard"] .ui-side__item {
+    font-weight: 400;
+  }
+
+  :root[data-product="workboard"] .ui-side__item[aria-current="page"] {
+    font-weight: 500;
+  }
+
   .ui-side__icon {
     flex: none;
     color: var(--ui-text-3);

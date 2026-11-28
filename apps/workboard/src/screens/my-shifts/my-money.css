@@ -27,6 +27,11 @@
     min-width: 0;
   }
 
+  /* Over the three numbers at every width: beside them the title's place depended on the window and on how long a line the data gave. */
+  .mym__title:has(+ .mym__facts) {
+    width: 100%;
+  }
+
   .mym__away {
     display: inline-flex;
     align-items: center;

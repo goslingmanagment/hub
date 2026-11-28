@@ -146,7 +146,8 @@ export function reportStepOf(row: OwnShiftRow): ReportStep {
     case "handed": {
       if (phase === "fixing") return { words: "Отчёт открыт снова", tone: "warn", note: "исправьте и сдайте заново", action: "Сдать заново" };
       if (phase === "counted" && row.hub?.postCopied === false) {
-        return { words: "Учтён", tone: "warn", note: "осталось скопировать пост в «Отчётность»", action: "Скопировать пост" };
+        // Counted is done: good news in its own colour; the post left to copy is the note's and the button's.
+        return { words: "Учтён", tone: "good", note: "осталось скопировать пост в «Отчётность»", action: "Скопировать пост" };
       }
       const at = row.hub?.submittedAt ?? null;
       const version = row.hub?.version ?? null;

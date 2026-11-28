@@ -51,7 +51,8 @@ export function feedStepOf(report: Report): FeedStep {
       return { words: "Правка", tone: "warn", note: own ? "исправьте и сдайте заново" : counted, action: own ? "Сдать заново" : null, facts };
     }
     default: {
-      if (own && report.postCopied === false) return { words: "Учтён", tone: "warn", note: "осталось скопировать пост в «Отчётность»", action: "Скопировать пост", facts };
+      // Counted is done (as «Мои» says it): the post left to copy is the note's and the button's.
+      if (own && report.postCopied === false) return { words: "Учтён", tone: "good", note: "осталось скопировать пост в «Отчётность»", action: "Скопировать пост", facts };
       const counted = report.counted ?? { version: handed.number, at: handed.at };
       return { words: `Учтён ${atWords(counted.at, report.reportDate)}, версия ${counted.version}`, tone: "good", note: via, action: null, facts };
     }

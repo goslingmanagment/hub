@@ -167,7 +167,7 @@ export const TYPE_SCALE = {
 export type TypeSize = keyof typeof TYPE_SCALE;
 
 /** The sizes Workboard names `--ui-fs-<size>` / `--ui-lh-<size>`. */
-export const UI_TYPE_SIZES: readonly TypeSize[] = [13, 14, 15, 16, 20, 24, 32];
+export const UI_TYPE_SIZES: readonly TypeSize[] = [13, 14, 15, 16, 20, 24, 28, 32];
 
 /** The console's Tailwind names (`text-<name>`) and the size each one is. */
 export const CONSOLE_TYPE_SIZES: Readonly<Record<string, TypeSize>> = {

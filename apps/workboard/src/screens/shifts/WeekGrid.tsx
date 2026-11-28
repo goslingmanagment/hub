@@ -266,12 +266,12 @@ export function WeekGrid({ model, versus, loading = false, refreshing = false, w
   // One person in the grid (a page one chatter works): the team's row would only repeat theirs.
   const rows = model ? (model.chatters.length > 1 && !mine ? [model.team, ...model.chatters] : model.chatters) : [];
   const last = shown.at(-1);
+  // A cell is a link with its own hint: no sentence says so. Under the title only the page's scope and where the weeks
+  // are counted from; nothing at all (not an empty line) when neither applies.
   const description = [
     page ? `Только работа на ${page}.` : null,
-    byChunk
-      ? `${sentence(`Отсчёт назад от ${last?.today ? "сегодня" : last ? formatDay(last.to) : "конца периода"}`)} Клетка раскрывает свои дни.`
-      : "Клетка открывает смену этого дня.",
-  ].filter(Boolean).join(" ");
+    byChunk ? sentence(`Отсчёт назад от ${last?.today ? "сегодня" : last ? formatDay(last.to) : "конца периода"}`) : null,
+  ].filter(Boolean).join(" ") || undefined;
 
   return (
     <Section title={byChunk ? "Продажи по 7 дней" : "Продажи по дням"} description={description} actions={model ? <Outside outside={model.outside} /> : undefined}>

@@ -24,8 +24,8 @@ export interface FactItem {
 /**
  * A few numbers about one thing, read together. `inline`: one 15 px line,
  * label then value («Продажи $412.50   Сообщений 214 …») — the facts line of a
- * shift. `stacked`: a strip of tiles split by hairlines — value 24 px above its
- * label (the top of a screen); `columns` makes the tiles an even grid that
+ * shift. `stacked`: a strip of tiles split by hairlines — the label above its
+ * value, 28 px (the top of a screen); `columns` makes the tiles an even grid that
  * wraps by whole rows. Never more than six.
  */
 export function Facts({ items, layout = "inline", columns, className, label }: {

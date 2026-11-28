@@ -174,9 +174,9 @@ export function ShiftsScreen() {
         stale={sales.isRefetchError}
         onRefresh={refresh}
         refreshing={sales.isFetching}
+        tabs={<ShiftsTabs />}
       />
       <div className="wb-content shifts">
-        <ShiftsTabs />
         {search.get("noreport") === "1" && <Notice title="Смены для отчёта нет">Отчёт открывается из строки смены.</Notice>}
         {mine && (
           <p className="shifts-mine">

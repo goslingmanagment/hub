@@ -9,7 +9,7 @@ import { mattersListQuery } from "@/shared/myMatters";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { useMe } from "@/shared/useMe";
 import { useSearchParam } from "@/shared/useSearchParam";
-import { goLink, titleLink } from "./links";
+import { lineLink, titleLink } from "./links";
 import { ClaimAnswer } from "./MyMatters";
 import { AskModal, MyOpenQuestions, QuestionModal, useMyOpenQuestions } from "./Questions";
 
@@ -39,7 +39,7 @@ function OwnWaiting() {
     fanOf: NOTHING_TO_OPEN,
     openSend: () => undefined,
     open: () => undefined,
-    link: goLink,
+    link: lineLink,
     answerClaim: (claimId) => <ClaimAnswer claimId={claimId} />,
     titleLink,
   }), []);
@@ -49,7 +49,8 @@ function OwnWaiting() {
       <ScreenHeader
         title="Ждут вас"
         actions={<Button size="sm" onClick={() => setParam("ask", "1")}>Спросить</Button>}
-        meta={list.isLoading ? <Skeleton width={260} /> : "Сначала то, что ждёт дольше. Время московское"}
+        // No line of its own (the ages say the order); the row stays for «Обновлено …», empty before the list comes.
+        meta={" "}
         updatedAt={list.dataUpdatedAt}
         stale={list.isRefetchError}
         onRefresh={() => void list.refetch()}

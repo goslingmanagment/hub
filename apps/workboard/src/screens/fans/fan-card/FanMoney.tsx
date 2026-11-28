@@ -5,7 +5,7 @@ import { SpenderTrendPanel } from "@/screens/fans/parts/SpenderTrendPanel";
 import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
 import { Stat, StatGrid } from "@agency_hub_core/ui/console/StatGrid";
-import { formatDay, formatMills, formatTimeOfDay } from "@agency_hub_core/ui/format";
+import { changeDirection, formatDay, formatMills, formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { SOURCE_LABELS } from "@agency_hub_core/ui/console/revenueDisplay";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { lastPurchaseKind, periodColumn, previousPhrase, spenderPeriodOf } from "../fanWords.js";
@@ -56,7 +56,8 @@ export function FanMoneyTiles({ money, pageLabel, platformName, period, row, las
           meta={windowQuery.isError && !window
             ? noAnswer
             : window
-              ? (period === "today" || !window.metrics.comparison
+              // Growth from an empty previous window would only repeat the sum above: nothing to compare with.
+              ? (period === "today" || !window.metrics.comparison || changeDirection(window.metrics.comparison.previousCreatorNetAmountMills) === "flat"
                 ? "—"
                 : <><MoneyDelta mills={window.metrics.comparison.deltaCreatorNetAmountMills} pct={window.metrics.comparison.deltaPct} /> {previousPhrase(period)}</>)
               : undefined}
@@ -113,7 +114,6 @@ export function FanMoneyBreakdown({ money, period, pageLabel, platform, platform
       <div className="card-header">
         <div>
           <h2 id="fan-money-title" className="card-title">Из чего складывается</h2>
-          <p className="card-description">После комиссии площадки, по операциям этой страницы.</p>
         </div>
       </div>
       {!window && !lifetime && (windowQuery.isError || lifetimeQuery.isError) ? (

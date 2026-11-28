@@ -270,7 +270,7 @@ function Dash({ hint }: { hint: string }) {
   return <Tooltip content={hint} align="end"><span className="people-dash">—</span></Tooltip>;
 }
 
-/** A column of a quality number: its label says «в среднем за смену»; its hint, what it counts. */
+/** A column of a quality number: its hint says what it counts and that it is the average of the period's shifts. */
 function qualityHint(key: keyof typeof METRICS): ReactNode {
   return <>{METRICS[key].hint} {PER_SHIFT_HINT}</>;
 }
@@ -299,7 +299,9 @@ function useColumns(list: PeopleList, isOwner: boolean, page: string | null): Co
       if (row.numbers.quality === null) return <Dash hint="Смена ещё идёт: числа будут после её конца" />;
       return show(row.numbers.quality);
     };
-    const perShift = page ? ["в среднем за смену", "все страницы"] : "в среднем за смену";
+    // That a number is the average per shift is said in each header's hint (PER_SHIFT_HINT), not as a line under the
+    // label; under a page filter the header still warns that these numbers count the whole shift on every page.
+    const perShift = page ? "все страницы" : undefined;
     const onPage = page ? { sub: page } : {};
     const columns: Column<Row>[] = [
       {
@@ -389,7 +391,7 @@ function useColumns(list: PeopleList, isOwner: boolean, page: string | null): Co
       },
       {
         key: "reply",
-        header: <Head lines={[METRICS.reply.label]} sub={perShift} />,
+        header: <Head lines={[METRICS.reply.label]} {...(perShift ? { sub: perShift } : {})} />,
         headerWrap: false,
         numeric: true,
         hint: qualityHint("reply"),
@@ -404,7 +406,7 @@ function useColumns(list: PeopleList, isOwner: boolean, page: string | null): Co
       },
       {
         key: "unanswered",
-        header: <Head lines={[METRICS.unanswered.label]} sub={perShift} />,
+        header: <Head lines={[METRICS.unanswered.label]} {...(perShift ? { sub: perShift } : {})} />,
         headerWrap: false,
         numeric: true,
         hint: qualityHint("unanswered"),
@@ -419,7 +421,7 @@ function useColumns(list: PeopleList, isOwner: boolean, page: string | null): Co
       },
       {
         key: "ai",
-        header: <Head lines={[METRICS.aiUnedited.label]} sub={perShift} />,
+        header: <Head lines={[METRICS.aiUnedited.label]} {...(perShift ? { sub: perShift } : {})} />,
         headerWrap: false,
         numeric: true,
         hint: qualityHint("aiUnedited"),

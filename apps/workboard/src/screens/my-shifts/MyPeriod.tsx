@@ -1,5 +1,5 @@
 import type { ChatterStats, KernelOperationResponse } from "@agency_hub_core/contracts";
-import { Card, Money, Skeleton, Tooltip } from "@agency_hub_core/ui";
+import { Card, Hint, Money, Skeleton, Tooltip } from "@agency_hub_core/ui";
 import { formatCount, formatDuration, formatMills, formatWeekdayDay } from "@agency_hub_core/ui/format";
 import { KINDS, KIND_OF, capitalized, shareOf, shareText } from "@agency_hub_core/ui/people/words";
 import { ruPlural } from "@agency_hub_core/ui/plural";
@@ -8,14 +8,15 @@ import { Tiles, TilesSkeleton, type Tile } from "@/shared/Tiles";
 import { KIND_SHORT } from "./model";
 
 /**
- * «Мои смены»: the period in numbers, above the shifts — what a lead's card of the person shows them («Команда →
- * Работа, Продажи»), from the person's own reads, drawn by the same blocks (shared/Tiles.tsx, shared/SalesParts.tsx):
- *   - the tiles: PPV sent and bought and their average price, the fans who paid (`accountShiftNumbers`, the person's,
- *     all pages: the same read as each card's numbers); the best shift, the biggest sale and the days in a row
- *     (`accountShifts` → `stats.records`);
- *   - the sales by day and what they are made of, and the best fans (`stats.daily`, `stats.totals.byKind`,
- *     `stats.topFans`): the shifts' sales by the rule, Hub's sums, never added up here.
- * The reports' sum is the header's «По отчётам»; nothing here is pay, nothing is anyone else's.
+ * «Мои смены»: the period in numbers — what a lead's card of the person shows them («Команда → Работа, Продажи»), from
+ * the person's own reads, drawn by the same blocks (shared/Tiles.tsx, shared/SalesParts.tsx):
+ *   - above the shifts, the tiles: PPV sent and bought and their average price, the fans who paid
+ *     (`accountShiftNumbers`, the person's, all pages: the same read as each card's numbers); the best shift, the
+ *     biggest sale and the days in a row (`accountShifts` → `stats.records`) — `MyPeriod`;
+ *   - under the shifts, so a card with a step to take is on the first screen: the sales by day and what they are made
+ *     of, and the best fans (`stats.daily`, `stats.totals.byKind`, `stats.topFans`): the shifts' sales by the rule,
+ *     Hub's sums, never added up here — `MyPeriodSheets`.
+ * The reports' sum is the facts line's «По отчётам»; nothing here is pay, nothing is anyone else's.
  */
 
 type Numbers = KernelOperationResponse<"accountShiftNumbers">;
@@ -74,7 +75,10 @@ function tilesOf(stats: ChatterStats, numbers: Numbers | undefined, numbersFaile
   ];
 }
 
-/** The period's sales by day, a column a day: each column stacked by kind, the best day at the top of the scale. */
+/**
+ * The period's sales by day, a column a day in one ink, the best day at the top of the scale. What a day is made of is
+ * in its hint: the numbers stand beside the bar, a stack of colours would say it twice.
+ */
 function DailyBars({ daily, today }: { daily: ChatterStats["daily"]; today: string }) {
   const max = Math.max(0, ...daily.map((day) => day.salesNetMills));
   // A long period labels every few days, so the labels never touch.
@@ -105,7 +109,7 @@ function DailyBars({ daily, today }: { daily: ChatterStats["daily"]; today: stri
                       <span className="mys-days__hint-row"><span>Продажи по правилу</span><Money mills={day.salesNetMills} strong /></span>
                       {parts.map((kind) => (
                         <span key={kind.kind} className="mys-days__hint-row">
-                          <span><span aria-hidden className="wb-kind-key" style={{ background: kind.color }} /> {kind.label}</span>
+                          <span>{kind.label}</span>
                           <Money mills={day.byKind[kind.kind]} />
                         </span>
                       ))}
@@ -116,11 +120,7 @@ function DailyBars({ daily, today }: { daily: ChatterStats["daily"]; today: stri
               )}
             >
               <span className="mys-days__col" tabIndex={0} aria-label={words} data-today={day.date === today || undefined} data-future={future || undefined}>
-                {day.salesNetMills > 0 && (
-                  <span className="mys-days__stack" style={{ height: `${height}%` }}>
-                    {parts.map((kind) => <i key={kind.kind} style={{ flexGrow: day.byKind[kind.kind], background: kind.color }} />)}
-                  </span>
-                )}
+                {day.salesNetMills > 0 && <span className="mys-days__stack" style={{ height: `${height}%` }} />}
                 {day.salesNetMills <= 0 && !future && day.shifts > 0 && <span className="mys-days__zero" />}
               </span>
             </Tooltip>
@@ -143,10 +143,25 @@ function DailyBars({ daily, today }: { daily: ChatterStats["daily"]; today: stri
   );
 }
 
-export function MyPeriod({ stats, numbers, numbersFailed, today, words }: {
+/** The period's title and its tiles, above the shifts. */
+export function MyPeriod({ stats, numbers, numbersFailed, words }: {
   stats: ChatterStats;
   numbers: Numbers | undefined;
   numbersFailed: boolean;
+  /** «за эту неделю», «за 14 дней». */
+  words: string;
+}) {
+  return (
+    <section className="mys-period" aria-label={`Смены ${words} в цифрах`}>
+      <h2 className="mys-period__title">{capitalized(words)}</h2>
+      <Tiles tiles={tilesOf(stats, numbers, numbersFailed)} label={`Смены ${words} в цифрах`} />
+    </section>
+  );
+}
+
+/** The period's three sheets, under the shifts: the sales by day, what they are made of, the best fans. */
+export function MyPeriodSheets({ stats, today, words }: {
+  stats: ChatterStats;
   today: string;
   /** «за эту неделю», «за 14 дней». */
   words: string;
@@ -158,17 +173,15 @@ export function MyPeriod({ stats, numbers, numbersFailed, today, words }: {
     pages: stats.pages.map((page) => ({ pageLabel: page.pageLabel, platform: page.platform || null, netMills: page.salesNetMills })),
   };
   return (
-    <section className="mys-period" aria-label={`Смены ${words} в цифрах`}>
-      <h2 className="mys-period__title">{capitalized(words)}</h2>
-      <Tiles tiles={tilesOf(stats, numbers, numbersFailed)} label={`Смены ${words} в цифрах`} />
+    <section className="mys-period" aria-label={`Продажи ${words}`}>
       <div className="mys-period__grid">
-        <Card title="Продажи по дням" description="По правилу «чья продажа», после комиссии площадки.">
+        <Card title={<Hint content="По правилу «чья продажа», после комиссии площадки.">Продажи по дням</Hint>}>
           <DailyBars daily={stats.daily} today={today} />
         </Card>
-        <Card title="Из чего продажи" description="Те же продажи по видам и по страницам.">
+        <Card title="Из чего продажи">
           <SaleKinds sales={kinds} />
         </Card>
-        <Card title="Лучшие фаны" description="Кто больше всех принёс в ваших сменах.">
+        <Card title="Лучшие фаны">
           <TopFans sales={{ topFans: stats.topFans, restFans: { count: 0, netMills: 0 } }} empty={`${capitalized(words)} никто не платил.`} />
         </Card>
       </div>
@@ -181,6 +194,13 @@ export function MyPeriodSkeleton() {
     <section className="mys-period" aria-busy>
       <Skeleton width={180} height={24} radius={6} />
       <TilesSkeleton sub />
+    </section>
+  );
+}
+
+export function MyPeriodSheetsSkeleton() {
+  return (
+    <section className="mys-period" aria-busy>
       <div className="mys-period__grid">
         {Array.from({ length: 3 }, (_, index) => (
           <Card key={index} title={<Skeleton width={140} />}>

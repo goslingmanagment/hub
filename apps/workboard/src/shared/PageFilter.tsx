@@ -21,8 +21,9 @@ export function PageFilter({ pages: own, everyPage = true }: {
 
   const items: MenuEntry[] = [
     ...(everyPage ? [{ label: "Все страницы", checked: page === null, onSelect: () => setPage(null) }] : []),
-    ...groups.flatMap((group): MenuEntry[] => [
-      { separator: true },
+    // A line only between groups: none above the first model when no «Все страницы» stands over it.
+    ...groups.flatMap((group, index): MenuEntry[] => [
+      ...(everyPage || index > 0 ? [{ separator: true } satisfies MenuEntry] : []),
       { group: group.modelName },
       ...group.pages.map((item): MenuEntry => ({
         label: item.label,

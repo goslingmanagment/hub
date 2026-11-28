@@ -118,6 +118,7 @@ export function FanCardPage() {
   const name = fanName(fan);
   const link = resolveExternalLink(platform as ExternalLinkPlatform, { username: fan.username, platformConversationId: conversationId });
   const profileLink = resolveExternalLink(platform as ExternalLinkPlatform, { username: fan.username });
+  const linkWords = link?.kind === "chat" ? `Открыть чат на ${site}` : `Открыть профиль на ${site}`;
   const tier = money.lifetimeQuery.data ? tierOf(money.lifetimeQuery.data.metrics.lifetime.scopeGrossAmountMills) : null;
   const facts = [
     page.isSubscriber ? (page.subscriptionExpiresAt ? `Подписан до ${formatDate(page.subscriptionExpiresAt)}` : "Подписан") : null,
@@ -128,9 +129,10 @@ export function FanCardPage() {
   const miss = row.data?.accountLookupMissAt ?? null;
 
   return (
-    <div className="fan-screen">
+    <div className="fan-screen fan-card-screen">
       <PageHeader
         title={name.label}
+        {...(hasRememberedReturn(location.state) ? { back: { to: backTo, label: "Фаны" } } : {})}
         description={
           <span className="fan-head-line">
             <Link className="fan-link" to={buildFansRoute("paying", pageLabel)}>{pageLabel}</Link>
@@ -142,10 +144,19 @@ export function FanCardPage() {
         }
         actions={
           <>
+            {/* The full words in the label and the tooltip; on screen the short ones, and below 1360 px the icon alone
+                (fans.css), so the back button, the name, this, the menu and the period stay one 72 px row. */}
             {link && (
-              <a className="btn" href={link.url} target="_blank" rel="noreferrer">
+              <a
+                className="btn fan-chat-link"
+                href={link.url}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={linkWords}
+                title={linkWords}
+              >
                 <ExternalLink size={16} aria-hidden="true" />
-                {link.kind === "chat" ? `Открыть чат на ${site}` : `Открыть профиль на ${site}`}
+                <span className="fan-chat-words">{link.kind === "chat" ? `Чат на ${site}` : `Профиль на ${site}`}</span>
               </a>
             )}
             <RowMenu
@@ -158,12 +169,11 @@ export function FanCardPage() {
           </>
         }
       />
-      {back}
       <QueryNotice error={detail.isError} stale retry={detail.refetch} at={detail.dataUpdatedAt} />
       {(facts.length > 0 || tier || miss) && (
         <p className="fan-facts">
           {facts.map((fact, index) => <span key={index}>{fact}</span>)}
-          {tier && <span className="badge">{tier}</span>}
+          {tier && <span className="fan-tier">{tier}</span>}
           {miss && <span className="fan-facts-gone"><GoneMark missAt={miss} /> страница не видит аккаунт, проверено {formatDateTime(miss, { yearUnlessCurrent: true })}</span>}
         </p>
       )}

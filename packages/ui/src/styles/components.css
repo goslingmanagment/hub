@@ -172,7 +172,7 @@
   }
 
   .ui-seg__count {
-    color: var(--ui-text-3);
+    color: var(--ui-text-2);
     font-size: var(--ui-fs-14);
     font-variant-numeric: tabular-nums;
   }
@@ -2289,12 +2289,16 @@
   }
 
   .ui-facts--stacked .ui-fact__value {
-    order: -1;
-    font-size: var(--ui-fs-24);
-    line-height: var(--ui-lh-24);
-    font-weight: 600;
-    letter-spacing: -0.01em;
+    font-size: var(--ui-fs-28);
+    line-height: var(--ui-lh-28);
+    font-weight: 500;
+    letter-spacing: -0.02em;
     font-variant-numeric: normal;
+  }
+
+  /* A strong tile keeps its heavier weight even when its value is plain text, not a Money that carries it. */
+  .ui-facts--stacked .ui-fact--strong .ui-fact__value {
+    font-weight: 600;
   }
 
   .ui-fact__meta {

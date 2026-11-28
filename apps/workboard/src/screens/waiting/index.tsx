@@ -15,7 +15,7 @@ import { usePages } from "@/shared/usePages";
 import { useSearchParam } from "@/shared/useSearchParam";
 import { ResolveSendModal } from "../decisions/HeldSends";
 import { DisputeModal, NobodyModal, OffPlatformModal, UnlinkedModal } from "./Disputes";
-import { goLink, titleLink } from "./links";
+import { lineLink, titleLink } from "./links";
 import { ClaimAnswer } from "./MyMatters";
 import { AskModal, MyOpenQuestions, QuestionModal, useMyOpenQuestions } from "./Questions";
 import { useFanNames, type FanRefOnPage, type HeldSend } from "../decisions/data";
@@ -63,7 +63,7 @@ export function WaitingScreen() {
     fanOf,
     openSend: (id) => setParam("send", id),
     open: (param, value) => setParam(param, value),
-    link: goLink,
+    link: lineLink,
     answerClaim: (claimId) => <ClaimAnswer claimId={claimId} />,
     titleLink,
   };
@@ -87,7 +87,7 @@ export function WaitingScreen() {
     matters: list.data?.matters ?? [], kinds: list.data?.kinds ?? [], now, customOrders: waitingRead.data?.customOrders ?? 0,
     page, only, context, ...(isOwner ? { cut: "workboard" as const } : {}),
   };
-  const { waiting: waitingCount, info: infoCount, elsewhere, onlyTitle } = waitingSummary(listProps);
+  const { elsewhere, onlyTitle } = waitingSummary(listProps);
 
   // A link with an anchor lands at its group once the list has answered.
   const jumped = useRef<string | null>(null);
@@ -97,17 +97,19 @@ export function WaitingScreen() {
     window.scrollTo({ top: 0 });
   }, [list.isLoading, location.hash, location.key]);
 
-  const meta = list.isLoading ? <Skeleton width={260} /> : (
+  // Under the title only what changes the list: one group alone, the lines on other pages (the ages say the order). The
+  // row stays while the list comes, so the header does not grow under the pointer.
+  const meta = list.isLoading ? " " : (
     <>
-      {onlyTitle !== null ? (
+      {onlyTitle !== null && (
         <>
           Только «{onlyTitle}» ·{" "}
           <button type="button" className="wt-link" onClick={() => navigate({ search: location.search, hash: "" }, { replace: true })}>показать всё</button>
         </>
-      ) : waitingCount + infoCount > 0 ? "Сначала то, что ждёт дольше. Время московское" : null}
+      )}
       {elsewhere > 0 && (
         <>
-          {" · "}
+          {onlyTitle !== null && " · "}
           <button type="button" className="wt-link" onClick={() => setPage(null)}>
             ещё {elsewhere} на других страницах
           </button>

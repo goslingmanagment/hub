@@ -210,19 +210,6 @@ export function bestPrice(cells: readonly PpvCell[]): PpvCell | null {
   return best !== null && best.bought > 0 ? best : null;
 }
 
-/** A price with too few messages that still shows more money per message than the best: said in words, not drawn. Pure. */
-export function richerSmallPrice(cells: readonly PpvCell[], best: PpvCell | null): PpvCell | null {
-  if (best === null) return null;
-  const bar = perMessageMills(best) ?? 0;
-  let found: PpvCell | null = null;
-  for (const cell of cells) {
-    if (cell.sent === 0 || cell.sent >= MIN_SAMPLE.ppv || cell.bought === 0) continue;
-    const value = perMessageMills(cell) ?? 0;
-    if (value > bar && (found === null || value > (perMessageMills(found) ?? 0))) found = cell;
-  }
-  return found;
-}
-
 /** The share of PPVs sent at the cheapest price (до $10). Pure. */
 export function cheapShare(line: Pick<PpvLine, "total" | "byPrice">): number | null {
   const cheap = line.byPrice.find((cell) => cell.bucket === "upTo10");

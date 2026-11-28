@@ -305,14 +305,15 @@ export function ShiftReportsScreen() {
         documentTitle="Отчёты смен"
         period
         pageFilter
-        meta={<span>Отчёты смен по дням, новые сверху</span>}
+        // The days' heads say the order; the row stays (not the period's dates) so the tabs keep their place.
+        meta={" "}
         updatedAt={data ? read.dataUpdatedAt : undefined}
         onRefresh={refresh}
         refreshing={read.isFetching}
         stale={read.isRefetchError}
+        tabs={<ShiftsTabs />}
       />
       <div className="wb-content mys rep">
-        <ShiftsTabs />
         {window.clipped && (
           <Notice title={`Отчёты видны не больше чем за ${SHIFT_READS_MAX_DAYS} день`}>
             Чтобы увидеть {formatDayRange(period.from, addDays(window.from, -1))}, выберите эти дни отдельно. Сейчас показаны {formatDayRange(window.from, window.to)}.
