@@ -1,12 +1,12 @@
 import { Link } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isMatterInfoKind, waitingProductOf, type Matter } from "@agency_hub_core/contracts";
-import { toast } from "@agency_hub_core/ui";
+import { Button, toast } from "@agency_hub_core/ui";
 import { formatDateTime } from "@agency_hub_core/ui/format";
 import { kernel } from "@/shared/hub";
 import { mattersListQuery } from "@/shared/myMatters";
 import { quoted, waitedFor, waitingSince } from "@agency_hub_core/ui/waiting/kinds";
-import { goLink, titleLink } from "./links";
+import { rowLink, titleLink } from "./links";
 
 /**
  * The first lines of what waits for the person themself (their own matters, and a lead's of the teams they lead), on
@@ -40,8 +40,8 @@ export function ClaimAnswer({ claimId }: { claimId: number }) {
   });
   return (
     <span className="wt-answer">
-      <button type="button" className="wt-go wt-answer__one" disabled={answer.isPending} onClick={() => answer.mutate("agree")}>Понятно</button>
-      <button type="button" className="wt-go wt-answer__one" disabled={answer.isPending} onClick={() => answer.mutate("disagree")}>Не согласен</button>
+      <Button size="sm" disabled={answer.isPending} onClick={() => answer.mutate("agree")}>Понятно</Button>
+      <Button size="sm" disabled={answer.isPending} onClick={() => answer.mutate("disagree")}>Не согласен</Button>
     </span>
   );
 }
@@ -51,16 +51,23 @@ function Row({ matter, now }: { matter: Matter; now: number }) {
   const claim = matter.kind === CLAIM_KIND;
   const claimId = claim && typeof matter.evidence.claimId === "number" ? matter.evidence.claimId : null;
   const why = claim && typeof matter.evidence.note === "string" && matter.evidence.note.trim() !== "" ? matter.evidence.note.trim() : null;
-  // The page and, of a colleague's take, their line of why.
-  const about = [matter.pageLabels.join(", "), why === null ? "" : quoted(why)].filter((part) => part !== "");
+  const pages = matter.pageLabels.join(", ");
+  /*
+   * The age stands in the line under the title, after the page and before a colleague's why: a card is a third of the
+   * screen wide, and a cell of its own beside the title would break the title onto a second line for a word or two.
+   * Before the why, so a long why that is cut at two lines never cuts the age.
+   */
   return (
     <li className="wt-line">
       <div className="wt-line__main">
         <span className="wt-line__title">{claim && matter.link ? titleLink(matter.link, matter.title) : matter.title}</span>
-        {about.length > 0 && <span className="wt-line__about">{about.join(" · ")}</span>}
+        <span className="wt-line__about">
+          {pages !== "" && `${pages} · `}
+          <span className="wt-line__age" title={`С ${formatDateTime(since, { yearUnlessCurrent: true })}`}>{waitedFor(since, now)}</span>
+          {why !== null && ` · ${quoted(why)}`}
+        </span>
       </div>
-      <span className="wt-line__age" title={`С ${formatDateTime(since, { yearUnlessCurrent: true })}`}>{waitedFor(since, now)}</span>
-      <span className="wt-line__go">{claimId !== null ? <ClaimAnswer claimId={claimId} /> : matter.link ? goLink(matter.link, "Открыть") : null}</span>
+      <span className="wt-line__go">{claimId !== null ? <ClaimAnswer claimId={claimId} /> : matter.link ? rowLink(matter.link, "Открыть") : null}</span>
     </li>
   );
 }

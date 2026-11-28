@@ -39,6 +39,22 @@
     padding-right: 12px;
   }
 
+  /*
+   * «Человек» may give up a little of the console's 250 px floor on a wide window: with it the owner's eight columns
+   * fit 1440 without the «ещё N столбцов» strip, and the name with its shift and pages still stands on its two lines.
+   * Narrower, the table overflows anyway, and the smaller floor would only cut the shift line of the column.
+   */
+  @media (min-width: 1400px) {
+    .wb-main .registry-table .registry-who {
+      min-width: 232px;
+    }
+  }
+
+  /* The person's code in the line under the name: the console's 0.92em comes out under 13 px in Workboard's meta. */
+  .wb-meta .registry-code {
+    font-size: var(--ui-fs-13);
+  }
+
   .people-head__sub {
     display: inline-block;
     color: var(--ui-text-3);

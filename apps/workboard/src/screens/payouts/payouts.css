@@ -128,14 +128,6 @@
     height: 12px;
   }
 
-  .payouts-legend__fresh {
-    margin-left: auto;
-  }
-
-  .payouts-legend__fresh:empty {
-    display: none;
-  }
-
   /* A debt waiting more than a week, the sheet that disagrees with the ledger, a question about a report. */
   .payouts-late {
     color: var(--ui-warn-text);
@@ -203,11 +195,20 @@
     line-height: var(--ui-lh-13);
   }
 
+  /* The sum to send reads like the tiles' numbers: 22 px, 24 px from 1360 px, light and tracked in. */
   .payouts-transfer__value {
     font-size: 22px;
     line-height: 28px;
-    font-weight: 600;
+    font-weight: 500;
+    letter-spacing: -0.02em;
     font-variant-numeric: tabular-nums;
+  }
+
+  @media (min-width: 1360px) {
+    .payouts-transfer__value {
+      font-size: var(--ui-fs-24);
+      line-height: var(--ui-lh-24);
+    }
   }
 
   .payouts-transfer__value .ui-money {

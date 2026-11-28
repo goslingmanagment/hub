@@ -47,15 +47,16 @@ import {
   type StatsShift,
 } from "./data";
 import { useMyMoneyParts } from "./MyMoney";
-import { MyPeriod, MyPeriodSkeleton } from "./MyPeriod";
+import { MyPeriod, MyPeriodSheets, MyPeriodSheetsSkeleton, MyPeriodSkeleton } from "./MyPeriod";
 import { PeriodQualityLine, numbersOfRow } from "./MyQuality";
 import { ShiftCard } from "./ShiftCard";
 import "./my-shifts.css";
 
 /**
  * Мои смены — a chatter's own part of Workboard (owner, 2026-11-10; «отчёты в удобном и красивом виде», 2026-11-19):
- * the period in numbers, then every shift of the period as a card, newest first — its report at a glance (shared
- * with the old way: the post in «Отчётность», the agent's draft) and the one step to take when something is due. A card
+ * the period's facts and tiles, then every shift of the period as a card, newest first — its report at a glance (shared
+ * with the old way: the post in «Отчётность», the agent's draft) and the one step to take when something is due — and
+ * the period's three sheets under them. A card
  * opens the shift's page (its report, its numbers and its pulse in one place); its button opens the board. The period is
  * the app's one period; nothing here is pay, nothing is anyone else's.
  */
@@ -272,21 +273,19 @@ export function MyShiftsScreen() {
     requestAnimationFrame(() => feed.current?.querySelector(`[data-key="${CSS.escape(asked[0]!)}"]`)?.scrollIntoView({ block: "start" }));
   }, [rows, askedDay, location.key]);
 
-  let meta: ReactNode;
+  // The period's facts open the content, under the tabs: in the header's line they took two or three lines and moved
+  // the tabs between «Мои» and its sibling tabs.
+  let periodFacts: ReactNode = null;
   // No shift in the period: the empty state says it; a line of zeros would say nothing more.
-  if (facts && facts.shifts === 0) {
-    meta = <span />;
-  } else if (facts) {
-    meta = (
+  if (facts && facts.shifts > 0) {
+    periodFacts = (
       <div className="mys-meta">
         <FactsLine facts={facts} previous={previousMills} versus={versus} unavailable={unavailable} onRetry={() => void read.refetch()} retrying={read.isFetching} />
         {numbers.data && <PeriodQualityLine answer={numbers.data} />}
       </div>
     );
-  } else if (read.isPending) {
-    meta = <FactsSkeleton />;
-  } else {
-    meta = <span />;
+  } else if (!facts && read.isPending) {
+    periodFacts = <FactsSkeleton />;
   }
 
   const words = periodWords(period);
@@ -294,7 +293,7 @@ export function MyShiftsScreen() {
   if (!data && read.isError) {
     body = <ErrorState onRetry={refresh} retrying={read.isFetching}>Смены не пришли. Это не значит, что их нет: экран их просто не получил.</ErrorState>;
   } else if (!rows || !data) {
-    body = <><MyPeriodSkeleton /><FeedSkeleton /></>;
+    body = <><MyPeriodSkeleton /><FeedSkeleton /><MyPeriodSheetsSkeleton /></>;
   } else if (rows.length === 0) {
     const since = data.stats.activitySince ? moscowDayOf(data.stats.activitySince) : null;
     const beforeHub = since !== null && since > window.to;
@@ -316,7 +315,7 @@ export function MyShiftsScreen() {
     const userId = data.stats.user.userId;
     body = (
       <>
-        {data.stats.totals.shifts > 0 && <MyPeriod stats={data.stats} numbers={numbers.data} numbersFailed={numbers.isError && !numbers.data} today={today} words={words} />}
+        {data.stats.totals.shifts > 0 && <MyPeriod stats={data.stats} numbers={numbers.data} numbersFailed={numbers.isError && !numbers.data} words={words} />}
         <section className="mys-shifts" aria-label="Смены" data-refreshing={refreshing || undefined}>
           <h2 className="mys-shifts__title">Смены</h2>
           <ol ref={feed} className="mys-feed">
@@ -336,6 +335,7 @@ export function MyShiftsScreen() {
             ))}
           </ol>
         </section>
+        {data.stats.totals.shifts > 0 && <MyPeriodSheets stats={data.stats} today={today} words={words} />}
       </>
     );
   }
@@ -345,14 +345,16 @@ export function MyShiftsScreen() {
       <ScreenHeader
         title="Смены"
         period
-        meta={meta}
+        // The row under the title keeps «Обновлено …» only (the facts are the content's first block): the tabs stand where
+        // they stand on «Команда» and «Отчёты».
+        meta={" "}
         updatedAt={data ? read.dataUpdatedAt : undefined}
         onRefresh={refresh}
         refreshing={read.isFetching}
         stale={read.isRefetchError}
+        tabs={<ShiftsTabs />}
       />
       <div className="wb-content mys">
-        <ShiftsTabs />
         {/* From «Отчёт» with no shift to report (the board's tab leads here). */}
         {new URLSearchParams(location.search).get("noreport") === "1" && (
           <Notice title="Смены для отчёта нет">Отчёт откроется, когда начнётся смена: кнопка «Отчёт» в расширении или карточка смены здесь.</Notice>
@@ -362,6 +364,7 @@ export function MyShiftsScreen() {
             Чтобы увидеть {formatDayRange(period.from, addDays(window.from, -1))}, выберите эти дни отдельно. Сейчас показаны {formatDayRange(window.from, window.to)}.
           </Notice>
         )}
+        {periodFacts}
         {nowShift && <NowRow shift={nowShift} />}
         {money.block}
         {body}

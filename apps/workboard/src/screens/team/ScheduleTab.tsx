@@ -1,6 +1,6 @@
 import { CalendarPlus, Pencil } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { Button, Card, Disclosure, ErrorState, Field, Modal, Notice, Select, SkeletonText, Switch, Table, TextInput, toast, type Column } from "@agency_hub_core/ui";
+import { Button, Card, Disclosure, ErrorState, Field, Hint, Modal, Notice, Select, SkeletonText, Switch, Table, TextInput, toast, type Column } from "@agency_hub_core/ui";
 import { formatDay, formatMills } from "@agency_hub_core/ui/format";
 import { addDays, moscowToday } from "@agency_hub_core/ui/moscow";
 import { EMPTY_SLOT, SlotFields, WorkingPagesPicker, fixMills, shareBasisPoints, shareText, slotBody, slotProblem, type SlotDraft } from "@agency_hub_core/ui/people/forms";
@@ -75,8 +75,7 @@ function EditButton({ onClick, children = "Изменить" }: { onClick: () =>
 function PagesBlock({ person, onEdit }: { person: RegistryPerson; onEdit: (() => void) | undefined }) {
   return (
     <Card
-      title={<>Рабочие страницы <span className="access-count">{person.workingPages.length}</span></>}
-      description="На чём человек работает, по порядку. Доступ входа к страницам открывают в Hub, в «Людях»."
+      title={<><Hint content="На чём человек работает, по порядку. Доступ входа к страницам открывают в Hub, в «Людях».">Рабочие страницы</Hint> <span className="access-count">{person.workingPages.length}</span></>}
       actions={onEdit && <EditButton onClick={onEdit} />}
     >
       {person.workingPages.length === 0 ? <p className="access-text">Рабочих страниц нет.</p> : (
@@ -222,7 +221,7 @@ function TermsBlock({ terms, payout, termsHubFrom, onAdd }: { terms: readonly Pa
     <Card
       title="Условия оплаты"
       description={<>Видите только вы. Доля от дохода модели и фикс за день со сменой; новые условия с даты заканчивают прежние накануне.{source && <span className="registry-source">{source}</span>}</>}
-      actions={<Button size="sm" icon={CalendarPlus} onClick={onAdd}>Новые условия с даты</Button>}
+      actions={<Button size="sm" variant="ghost" icon={CalendarPlus} onClick={onAdd}>Новые условия с даты</Button>}
       padding={rows.length === 0 ? "md" : "none"}
       footer={<span className="registry-payout">Куда платить: {payout ? <span className="registry-payout__text">{payout.text}</span> : "человек не написал в Hub"}</span>}
     >

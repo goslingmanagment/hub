@@ -2,14 +2,16 @@
  * Разбор смены. The page scrolls: the title bar sticks; under it one quiet
  * sheet with the shift's numbers and its pulse, then the working sheet — the
  * filters, the chats, the conversation and the evidence — as tall as the
- * window under the bar, scrolling inside. Values come from the design system's
- * tokens; this screen sets its own type scale on them (below), the other
- * screens keep theirs for now.
+ * window under the bar, scrolling inside. Values, the type's sizes included,
+ * come from the design system's tokens.
  */
 @layer components {
-  /* ------------------------------------------------- This screen's type */
+  /* ----------------------------------------------- This screen's colours */
 
-  /* The app's type scale is on .wb-main (app.css); here the screen's own colours. */
+  /*
+   * The type is the design system's scale like on every screen (app.css keeps only tables and the header's controls a
+   * step denser); here the screen's own colours.
+   */
   .wb-main:has(> .review-content) {
     --review-pace: var(--ui-series-1);
     --review-reply: var(--ui-series-4);
@@ -47,8 +49,8 @@
   }
 
   .review-title__name {
-    font-size: 20px;
-    line-height: 28px;
+    font-size: var(--ui-fs-24);
+    line-height: var(--ui-lh-24);
     font-weight: 600;
     letter-spacing: -0.01em;
   }
@@ -56,8 +58,8 @@
   .review-title__when {
     overflow: hidden;
     color: var(--ui-text-3);
-    font-size: 14px;
-    line-height: 20px;
+    font-size: var(--ui-fs-15);
+    line-height: var(--ui-lh-15);
     font-weight: 400;
     letter-spacing: 0;
     font-variant-numeric: tabular-nums;
@@ -84,7 +86,7 @@
     border-radius: var(--ui-radius-sm);
     background: transparent;
     color: var(--ui-text-3);
-    font: 400 13px / 18px var(--ui-font);
+    font: 400 var(--ui-fs-14) / var(--ui-lh-14) var(--ui-font);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     cursor: pointer;
@@ -145,7 +147,7 @@
     border-left: 1px solid var(--ui-line-soft);
     background: transparent;
     color: var(--ui-text-2);
-    font: 400 14px / 20px var(--ui-font);
+    font: 400 var(--ui-fs-15) / var(--ui-lh-15) var(--ui-font);
     white-space: nowrap;
     cursor: pointer;
     transition: background-color var(--ui-fast), color var(--ui-fast);
@@ -223,8 +225,8 @@
 
   .review-report__fact {
     color: var(--ui-text-2);
-    font-size: 13px;
-    line-height: 18px;
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
   }
 
   /* A fact keeps its « · » at its own end: where the line breaks on a phone, no line begins with it. */
@@ -259,9 +261,17 @@
     color: var(--ui-text);
     font-size: 22px;
     line-height: 28px;
-    font-weight: 600;
-    letter-spacing: -0.01em;
+    font-weight: 500;
+    letter-spacing: -0.02em;
     font-variant-numeric: tabular-nums;
+  }
+
+  /* The sum reads like the tiles' numbers: 22 px, 24 px from 1360 px. */
+  @media (min-width: 1360px) {
+    .review-report__sum {
+      font-size: var(--ui-fs-24);
+      line-height: var(--ui-lh-24);
+    }
   }
 
   .review-report__sum .ui-money {
@@ -270,8 +280,8 @@
 
   .review-report__word {
     color: var(--ui-text-3);
-    font-size: 13px;
-    line-height: 18px;
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
   }
 
   .review-report__word--pre {
@@ -311,8 +321,8 @@
   .review-report__after {
     margin: 0;
     color: var(--ui-text-2);
-    font-size: 13px;
-    line-height: 18px;
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
   }
 
   .review-report__comment {
@@ -326,8 +336,8 @@
 
   .review-report__comment-head {
     color: var(--ui-text-3);
-    font-size: 13px;
-    line-height: 18px;
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
   }
 
   .review-report__comment-text {
@@ -382,15 +392,15 @@
 
   .review-report__line-meta {
     color: var(--ui-text-2);
-    font-size: 13px;
-    line-height: 18px;
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
   }
 
   .review-report__line-note {
     width: 100%;
     color: var(--ui-text-2);
-    font-size: 13px;
-    line-height: 18px;
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
   }
 
   .review-report .wb-report {
@@ -422,8 +432,8 @@
   .review-notes {
     margin: -8px 0 0;
     color: var(--ui-text-3);
-    font-size: 13px;
-    line-height: 18px;
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
   }
 
   /* ---------------------------------------------------------- The pulse */
@@ -449,8 +459,8 @@
   .review-pulse__name {
     flex: none;
     color: var(--ui-text-2);
-    font-size: 12px;
-    line-height: 16px;
+    font-size: var(--ui-fs-13);
+    line-height: var(--ui-lh-13);
   }
 
   .review-pulse__readout {
@@ -461,8 +471,8 @@
     margin: 0;
     overflow: hidden;
     color: var(--ui-text-2);
-    font-size: 13px;
-    line-height: 18px;
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
@@ -695,6 +705,19 @@
     border-bottom: 1px solid var(--ui-line);
   }
 
+  /*
+   * Below 1360 px the filters, the page filter and the search no longer fit one row at the body's size: there the row
+   * takes the dense step of the header's controls (app.css), so it stays one row and the chats keep their height.
+   */
+  @media (max-width: 1359px) {
+    .review-toolbar {
+      --ui-fs-15: 14px;
+      --ui-lh-15: 20px;
+      --ui-fs-14: 13px;
+      --ui-lh-14: 18px;
+    }
+  }
+
   .review-toolbar .ui-seg {
     height: var(--ui-control-sm);
   }
@@ -704,16 +727,12 @@
     padding: 0 10px;
   }
 
-  .review-toolbar .ui-seg__item[aria-pressed="true"] .ui-seg__count {
-    color: var(--ui-text-2);
-  }
-
   .review-toolbar .ui-chip--md {
     height: var(--ui-control-sm);
     padding: 0 10px;
     border-color: var(--ui-line);
-    font-size: 14px;
-    line-height: 20px;
+    font-size: var(--ui-fs-15);
+    line-height: var(--ui-lh-15);
   }
 
   .review-toolbar .ui-chip--selected {
@@ -731,7 +750,7 @@
 
   .review-toolbar .ui-search .ui-input {
     height: var(--ui-control-sm);
-    font-size: 14px;
+    font-size: var(--ui-fs-15);
   }
 
   .review-split {
@@ -856,8 +875,8 @@
     flex: 1 1 auto;
     min-width: 0;
     overflow: hidden;
-    font-size: 14px;
-    line-height: 20px;
+    font-size: var(--ui-fs-15);
+    line-height: var(--ui-lh-15);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -870,8 +889,8 @@
   .review-chat__when {
     flex: none;
     color: var(--ui-text-3);
-    font-size: 13px;
-    line-height: 18px;
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
     font-variant-numeric: tabular-nums;
   }
 
@@ -880,8 +899,8 @@
     align-items: baseline;
     min-width: 0;
     color: var(--ui-text-2);
-    font-size: 13px;
-    line-height: 18px;
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
     white-space: nowrap;
   }
 
@@ -955,8 +974,8 @@
   .review-transcript__fan {
     margin: 0;
     overflow: hidden;
-    font-size: 14px;
-    line-height: 20px;
+    font-size: var(--ui-fs-15);
+    line-height: var(--ui-lh-15);
     font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1001,7 +1020,7 @@
   .review-transcript__pos {
     min-width: 48px;
     color: var(--ui-text-3);
-    font-size: 13px;
+    font-size: var(--ui-fs-14);
     text-align: center;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
@@ -1012,8 +1031,8 @@
     display: inline-flex;
     gap: 12px;
     color: var(--ui-text-3);
-    font-size: 12px;
-    line-height: 16px;
+    font-size: var(--ui-fs-13);
+    line-height: var(--ui-lh-13);
     white-space: nowrap;
   }
 
@@ -1083,8 +1102,8 @@
   .review-divider {
     margin: 4px 0;
     color: var(--ui-text-3);
-    font-size: 12px;
-    line-height: 16px;
+    font-size: var(--ui-fs-13);
+    line-height: var(--ui-lh-13);
     font-variant-numeric: tabular-nums;
     text-align: center;
   }
@@ -1125,8 +1144,8 @@
   .review-msg__author {
     margin: 0 4px 2px;
     color: var(--ui-text-3);
-    font-size: 12px;
-    line-height: 16px;
+    font-size: var(--ui-fs-13);
+    line-height: var(--ui-lh-13);
   }
 
   .review-bubble {
@@ -1190,8 +1209,8 @@
 
   .review-bubble__text {
     margin: 0;
-    font-size: 14px;
-    line-height: 20px;
+    font-size: var(--ui-fs-15);
+    line-height: var(--ui-lh-15);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
@@ -1203,9 +1222,14 @@
   .review-bubble__meta {
     margin: 2px 0 0;
     color: var(--ui-text-3);
-    font-size: 12px;
-    line-height: 16px;
+    font-size: var(--ui-fs-13);
+    line-height: var(--ui-lh-13);
     font-variant-numeric: tabular-nums;
+  }
+
+  /* On a fan's grey bubble the quiet ink is under 4.5:1; the time there takes the secondary ink. */
+  .review-msg--fan .review-bubble__meta {
+    color: var(--ui-text-2);
   }
 
   .review-bubble__meta .ui-money {
@@ -1217,8 +1241,8 @@
   .review-msg__wait {
     margin: 4px 4px 0;
     color: var(--ui-mark-text);
-    font-size: 12px;
-    line-height: 16px;
+    font-size: var(--ui-fs-13);
+    line-height: var(--ui-lh-13);
     font-variant-numeric: tabular-nums;
   }
 
@@ -1226,8 +1250,8 @@
   .review-open {
     margin: -2px 4px 0;
     color: var(--ui-text-3);
-    font-size: 12px;
-    line-height: 16px;
+    font-size: var(--ui-fs-13);
+    line-height: var(--ui-lh-13);
     font-variant-numeric: tabular-nums;
   }
 
@@ -1257,8 +1281,8 @@
   }
 
   .review-evidence-panel .ui-drawer__title {
-    font-size: 14px;
-    line-height: 20px;
+    font-size: var(--ui-fs-15);
+    line-height: var(--ui-lh-15);
     font-weight: 600;
     letter-spacing: 0;
   }
@@ -1290,8 +1314,8 @@
   .review-evidence__label {
     margin: 0;
     color: var(--ui-text-3);
-    font-size: 12px;
-    line-height: 16px;
+    font-size: var(--ui-fs-13);
+    line-height: var(--ui-lh-13);
     font-weight: 400;
     font-variant-numeric: tabular-nums;
   }
@@ -1304,8 +1328,8 @@
     overflow: hidden;
     border-radius: 10px;
     background: var(--ui-track);
-    font-size: 13px;
-    line-height: 18px;
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
     overflow-wrap: anywhere;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 3;
@@ -1332,8 +1356,8 @@
     padding: 10px 12px;
     border-radius: var(--ui-radius);
     background: var(--ui-bg);
-    font-size: 14px;
-    line-height: 20px;
+    font-size: var(--ui-fs-15);
+    line-height: var(--ui-lh-15);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
@@ -1350,8 +1374,8 @@
   .review-evidence__facts {
     margin: 0;
     color: var(--ui-text-2);
-    font-size: 13px;
-    line-height: 18px;
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
     font-variant-numeric: tabular-nums;
   }
 
@@ -1415,12 +1439,12 @@
   /* A shift going on with no action for a while: one warm word beside the time. */
   .review-title__idle {
     color: var(--ui-warn-text);
-    font-size: 13px;
-    line-height: 20px;
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-15);
     white-space: nowrap;
   }
 
-  /* The sales by where they came from: the rows of the tile's hint (the bar under the value is the app's tile). */
+  /* The sales by where they came from: the rows of the tile's hint, each a label and its money. */
   .review-money {
     display: grid;
     gap: 8px;
@@ -1439,29 +1463,11 @@
 
   .review-money__row {
     display: grid;
-    grid-template-columns: 10px minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: 6px;
     font-variant-numeric: tabular-nums;
   }
-
-  .review-money__rows--around .review-money__row {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .review-money__key {
-    width: 8px;
-    height: 8px;
-    border-radius: 2px;
-  }
-
-  .review-money__key--own { background: var(--ui-series-1); }
-  .review-money__key--colleague { background: var(--ui-series-3); }
-  .review-money__key--noauthor { background: var(--ui-text-3); }
-  .review-money__key--other { background: var(--ui-series-4); }
-  .review-money__key--nobody { background: var(--ui-line-strong); }
-  .review-money__key--post { background: var(--ui-series-2); }
-  .review-money__key--campaign { background: var(--ui-series-5); }
 
   .review-money__note {
     color: var(--ui-text-3);
@@ -1469,12 +1475,12 @@
 }
 
 /* The lead's notes on a shift (products package T). */
-.review-notes-box { display: grid; gap: 8px; margin-top: 12px; padding: 12px 14px; border: 1px solid var(--ui-border, rgba(127, 127, 127, 0.25)); border-radius: 8px; }
-.review-notes-box__title { margin: 0; font-size: 14px; font-weight: 600; }
-.review-notes-box__empty { margin: 0; color: var(--ui-text-muted, inherit); font-size: 13px; }
+.review-notes-box { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--ui-line-soft); }
+.review-notes-box__title { margin: 0; font-size: var(--ui-fs-15); font-weight: 600; }
+.review-notes-box__empty { margin: 0; color: var(--ui-text-3); font-size: var(--ui-fs-14); }
 .review-notes-box__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .review-notes-box__list li { display: grid; gap: 2px; }
-.review-notes-box__who { color: var(--ui-text-muted, inherit); font-size: 12px; }
+.review-notes-box__who { color: var(--ui-text-3); font-size: var(--ui-fs-13); }
 .review-notes-box__text { white-space: pre-wrap; }
 .review-notes-box__form { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
 .review-notes-box__input { flex: 1 1 280px; min-height: 44px; resize: vertical; }

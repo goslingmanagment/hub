@@ -1,3 +1,4 @@
+import { Plus } from "lucide-react";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { PotFormula, PotParticipantPeriod, PotSummary, PotsListResponse } from "@agency_hub_core/contracts";
@@ -314,7 +315,7 @@ export function PotFormModal({ mode, pot, models, people, defaultOpensOn, closed
           <div className="pots-list-editor">
             <div className="pots-block__head">
               <span className="ui-field__label">Список участников с датами</span>
-              <Button size="sm" variant="ghost" onClick={addParticipant}>+ Участник</Button>
+              <Button size="sm" variant="ghost" icon={Plus} onClick={addParticipant}>Участник</Button>
             </div>
             {participants.map((entry, idx) => (
               <div key={idx} className="pots-list-editor__row">
@@ -352,7 +353,7 @@ export function PotFormModal({ mode, pot, models, people, defaultOpensOn, closed
           <div className="pots-list-editor">
             <div className="pots-block__head">
               <span className="ui-field__label">Веса по умолчанию (для предпросмотра и раздачи)</span>
-              <Button size="sm" variant="ghost" onClick={addWeight}>+ Вес</Button>
+              <Button size="sm" variant="ghost" icon={Plus} onClick={addWeight}>Вес</Button>
             </div>
             {weights.map((entry, idx) => (
               <div key={idx} className="pots-param-grid">

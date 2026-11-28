@@ -150,7 +150,7 @@ function Week({ rows, loading }: { rows: readonly MyShiftRow[] | undefined; load
     { label: "В час", value: perHourMills(rule, worked) === null ? "—" : <Money mills={perHourMills(rule, worked)!} />, hint: "Продажи по правилу за час работы, паузы не считаются." },
   ];
   return (
-    <section className="today-card today-card--wide" aria-labelledby="today-week">
+    <section className="today-card today-card--wide today-week" aria-labelledby="today-week">
       <h2 className="today-card__title" id="today-week">Неделя<span className="today-card__sub"> · последние {WEEK_DAYS} дней</span></h2>
       {loading ? <Skeleton height={56} radius={8} /> : shifts.length === 0 ? (
         <p className="ui-muted">За неделю смен нет.</p>
@@ -176,13 +176,13 @@ export function OwnToday({ leader }: { leader: boolean }) {
   const week = { from: addDays(moscowToday(), -(WEEK_DAYS - 1)), to: moscowToday() };
   if (leader && !works) return <div className="today-grid"><div className="today-money"><MyPotsBlock window={week} /></div></div>;
   return (
-    <div className="today-grid">
+    <div className="today-grid today-grid--own">
       {leader && <h2 className="today-part">Ваши смены</h2>}
       <FromLastShift today={today.data} />
       <MyShift rows={rows} loading={shifts.isPending} failed={shifts.isError && !shifts.data} />
-      {!leader && <div className="today-card"><MyMatters /></div>}
+      {!leader && <div className="today-card today-card--waiting"><MyMatters /></div>}
       <Week rows={rows} loading={shifts.isPending} />
-      <div className="today-money"><MyMoneyBlock window={week} /></div>
+      <div className="today-money"><MyMoneyBlock window={week} accruedLabel={`Начислено за ${WEEK_DAYS} дней`} /></div>
       <div className="today-money"><MyPotsBlock window={week} /></div>
     </div>
   );

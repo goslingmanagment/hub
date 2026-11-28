@@ -397,6 +397,7 @@
   /* Список продаж: whose a sale is and its report, in the chain's words. */
   .sales-list__when {
     white-space: nowrap;
+    font-variant-numeric: tabular-nums;
   }
 
   /* The filter row scrolls inside itself on a phone, never the page. */
@@ -404,6 +405,12 @@
     max-width: 100%;
     overflow-x: auto;
     scrollbar-width: none;
+  }
+
+  /* Its holder must be allowed to be narrower than the row, or the row grows the page instead of scrolling. */
+  .ui-section__actions:has(> .sales-list__filters) {
+    min-width: 0;
+    max-width: 100%;
   }
 
   .sales-list__home {

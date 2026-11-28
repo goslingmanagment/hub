@@ -54,7 +54,7 @@ function ReportMoney({ report }: { report: Report }) {
     return (
       <div className="mys-card__money">
         <Tooltip content="Черновик отчёта: сумма по правилу и вашим отметкам. Станет итоговой, когда вы сдадите смену." align="end">
-          <span className="mys-card__sum"><Money mills={report.draftTotalMills} /><span className="mys-card__sum-word mys-card__sum-word--pre">предварительно</span></span>
+          <span className="mys-card__sum"><Money mills={report.draftTotalMills} /><span className="mys-card__sum-word">предварительно</span></span>
         </Tooltip>
       </div>
     );
@@ -113,10 +113,15 @@ export function ReportCard({ report, numbers, maxSaleMills, back }: {
       numbers={found === undefined ? undefined : { numbers: found.numbers, quality: qualityOfChatterNumbers(found.numbers), ongoing: found.ongoing }}
       maxSaleMills={maxSaleMills}
       note={report.comments.length > 0 ? <NextComment comments={report.comments} /> : undefined}
-      step={step}
+      // One's own step with its button: the note is the button's hint. A colleague's card has no button, its note stays.
+      step={report.own && step.action !== null ? { ...step, note: null } : step}
       facts={step.facts}
       actions={report.own
-        ? <LinkButton to={board} state={back} variant={step.action !== null ? "primary" : "ghost"} size="md">{step.action ?? "Открыть отчёт"}</LinkButton>
+        ? (
+          <Tooltip content={step.action !== null ? step.note ?? "" : ""} align="end">
+            <LinkButton to={board} state={back} variant={step.action !== null ? "primary" : "ghost"} size="md">{step.action ?? "Открыть отчёт"}</LinkButton>
+          </Tooltip>
+        )
         : null}
     />
   );

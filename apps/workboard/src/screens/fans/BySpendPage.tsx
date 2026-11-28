@@ -14,7 +14,7 @@ import { buildPageSpenderAutoListRoute } from "@agency_hub_core/ui/fanLinks";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { isPlainRowClick } from "@agency_hub_core/ui/console/rowClick";
 import { bucketAmount, copyFanNames } from "./copyFanNames.js";
-import { periodPhrase, spenderPeriodOf } from "./fanWords.js";
+import { periodColumn, periodPhrase, spenderPeriodOf } from "./fanWords.js";
 
 /**
  * «По сумме трат» of one page: the lists by the sum a fan spent, with their names
@@ -47,7 +47,7 @@ export function BySpendPage() {
       ) : (
         <section className="card" aria-labelledby="by-spend-title">
           <div className="card-header">
-            <h2 id="by-spend-title" className="card-title">По сумме трат: {periodPhrase(key)}, до комиссии</h2>
+            <h2 id="by-spend-title" className="card-title">{periodColumn(key)}, до комиссии</h2>
             <span className="fan-card-meta">{formatCount(data.totalEntries)} {ruPlural(data.totalEntries, "фан", "фана", "фанов")}</span>
           </div>
           <div className={`table-wrap ${lists.isFetching && !lists.isLoading ? "is-refreshing" : ""}`}>

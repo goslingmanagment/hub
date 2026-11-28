@@ -42,7 +42,6 @@ export function FanWorkedWith({ pageLabel, platformUserId }: { pageLabel: string
       <div className="card-header">
         <div>
           <h2 id="fan-worked-title" className="card-title">Кто с ним работал</h2>
-          <p className="card-description">Кто писал этому фану на этой странице и в каких сменах.</p>
         </div>
       </div>
       <div className="card-body">
@@ -56,7 +55,7 @@ export function FanWorkedWith({ pageLabel, platformUserId }: { pageLabel: string
               {persons.map((person) => (
                 <li key={person.name}>
                   <div className="fan-other-head">
-                    <span className="fan-link">{person.name}</span>
+                    <span className="fan-link-plain">{person.name}</span>
                     <span className="fan-other-sum">{messagesWord(person.messages)}</span>
                   </div>
                   <p className="fan-cell-sub">

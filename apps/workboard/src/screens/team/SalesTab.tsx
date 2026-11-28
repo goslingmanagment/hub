@@ -1,4 +1,4 @@
-import { Button, Card, EmptyState, ErrorState, RateBar, Skeleton } from "@agency_hub_core/ui";
+import { Button, Card, EmptyState, ErrorState, Hint, RateBar, Skeleton } from "@agency_hub_core/ui";
 import { formatCount, formatDayRange } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { SaleKinds, TopFans } from "@/shared/SalesParts";
@@ -62,12 +62,12 @@ export function SalesTab({ userId, name }: { userId: number; name: string }) {
         title="Лучшие фаны"
         description={sales.fans && sales.fans.written > 0
           ? `В сменах ${formatCount(sales.fans.written)} ${ruPlural(sales.fans.written, "переписка", "переписки", "переписок")} с фанами${page ? " на всех страницах" : ""}, в ${formatCount(sales.fans.paid)} из них фан заплатил.`
-          : "Кто больше всех принёс за смены периода."}
+          : undefined}
       >
         <TopFans sales={sales} />
       </Card>
       {scope && <p className="people-note people-grid__wide">Цена и скорость ответа: {scope}.</p>}
-      <Card title="Цена платных сообщений" description="Сколько из отправленных купили. Черта: вся команда, как в «Что продаёт».">
+      <Card title={<Hint content="Сколько из отправленных купили. Черта: вся команда, как в «Что продаёт».">Цена платных сообщений</Hint>}>
         <Rates
           rows={rates.byPrice}
           state={rates.price}
@@ -79,8 +79,7 @@ export function SalesTab({ userId, name }: { userId: number; name: string }) {
         />
       </Card>
       <Card
-        title="Скорость ответа и покупки"
-        description="Купил ли фан в течение суток после ответа, по тому, как быстро ответили. Ответы последних суток ещё не считаются."
+        title={<Hint content="Купил ли фан в течение суток после ответа, по тому, как быстро ответили. Ответы последних суток ещё не считаются.">Скорость ответа и покупки</Hint>}
       >
         <Rates
           rows={rates.byDelay}

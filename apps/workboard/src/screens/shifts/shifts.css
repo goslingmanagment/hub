@@ -76,7 +76,7 @@
 
   .shifts-now__row {
     display: grid;
-    grid-template-columns: minmax(180px, 1.4fr) minmax(210px, 1.2fr) repeat(3, minmax(150px, 1fr)) 20px;
+    grid-template-columns: minmax(180px, 1.4fr) minmax(228px, 1.2fr) repeat(3, minmax(150px, 1fr)) 20px;
     align-items: center;
     gap: 24px;
     min-height: 64px;
@@ -147,7 +147,7 @@
   /* A narrower window: the columns shrink, each fact's word goes under its number. */
   @media (max-width: 1320px) {
     .shifts-now__row {
-      grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) repeat(3, minmax(0, 1fr)) 20px;
+      grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.5fr) repeat(3, minmax(0, 1fr)) 20px;
       gap: 16px;
     }
 
@@ -531,10 +531,6 @@
 
 /* «Смены → График»: a team's people, their slot in words and on the day's strip. */
 @layer components {
-  .sched-team + .sched-team {
-    margin-top: var(--ui-space-4);
-  }
-
   .sched-rows {
     margin: 0;
     padding: 0;

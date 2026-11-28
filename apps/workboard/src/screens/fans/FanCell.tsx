@@ -13,9 +13,10 @@ export function GoneMark({ missAt }: { missAt: string | null | undefined }) {
   );
 }
 
+/** The fan's tier after the name: a label every row has, so quiet text, not a pill (fans.css `.fan-tier`). */
 export function TierMark({ lifetimeGrossMills }: { lifetimeGrossMills: number | null | undefined }) {
   const tier = lifetimeGrossMills === null || lifetimeGrossMills === undefined ? null : tierOf(lifetimeGrossMills);
-  return tier ? <span className="badge">{tier}</span> : null;
+  return tier ? <span className="fan-tier">{tier}</span> : null;
 }
 
 /**

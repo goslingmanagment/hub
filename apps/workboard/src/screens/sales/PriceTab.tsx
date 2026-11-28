@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useLocation } from "react-router";
-import { Button, Disclosure, Drawer, EmptyState, LinkButton, Mark, Money, RateBar, Section, Table, Tooltip, type Column } from "@agency_hub_core/ui";
+import { Button, Disclosure, Drawer, EmptyState, Hint, LinkButton, Mark, Money, RateBar, Section, Table, Tooltip, type Column } from "@agency_hub_core/ui";
 import { formatCount, formatMills, formatOf, formatPercent } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { personPath, useBackState } from "@/shared/links";
@@ -14,7 +14,6 @@ import {
   perMessageMills,
   priceView,
   readWindow,
-  richerSmallPrice,
   share,
   useSalesPpv,
   type PpvCell,
@@ -30,9 +29,9 @@ import { usePeopleIndex } from "@/shared/people";
  * message brings, not only by how often it is bought — for the team, then page
  * by page or chatter by chatter, bars instead of matrices. The best price is
  * bold ink and a word (spec r2), never the warm mark: that one means «worse».
- * «The best» is chosen among prices sent 20 times or more, and the sentence
- * above the table says so; a smaller one says «мало данных» in the same slot
- * (E3). A share's bar runs from 0 to 100 %: 26 % looks like a quarter.
+ * «The best» is chosen among prices sent 20 times or more («Как это считается»
+ * says so); a smaller one says «мало данных» in the same slot (E3). A share's
+ * bar runs from 0 to 100 %: 26 % looks like a quarter.
  */
 
 const rateOf = (counts: { sent: number; bought: number }) => ({ hits: counts.bought, of: counts.sent });
@@ -105,30 +104,35 @@ function priceColumns(cells: readonly PpvCell[], options: { compare?: readonly P
 }
 
 /**
- * The answer above the table, then its rule (E3): «Больше всего денег на одно
- * сообщение приносит цена $50–100 — $13.91. Сравниваем цены, отправленные
- * 20 раз и больше; у «от $100» больше — $39.99, но её отправили всего 9 раз:
- * мало данных.» Pure.
+ * The answer above the table, one line (E3): «Больше всего денег на одно
+ * сообщение приносит цена $50–100 — $13.91.» The rule (20 sends and more) and a
+ * pale richer price are said by the table and by «Как это считается». Pure.
  */
 export function verdictOf(cells: readonly PpvCell[]): string {
   const best = bestPrice(cells);
   if (!best) return `Сравнивать рано: ни у двух цен не набралось ${MIN_SAMPLE.ppv} отправленных. Бледные строки — мало данных.`;
   const value = perMessageMills(best);
-  const answer = `Больше всего денег на одно сообщение приносит цена ${best.label}${value !== null ? ` — ${formatMills(value)}` : ""}.`;
-  const richer = richerSmallPrice(cells, best);
-  const rule = `Сравниваем цены, отправленные ${MIN_SAMPLE.ppv}\u00a0раз и больше`;
-  if (!richer) return `${answer} ${rule}.`;
-  const richerValue = perMessageMills(richer);
-  return `${answer} ${rule}; у «${richer.label}» больше${richerValue !== null ? ` — ${formatMills(richerValue)}` : ""}, но её отправили всего ${formatCount(richer.sent)}\u00a0${ruPlural(richer.sent, "раз", "раза", "раз")}: мало данных.`;
+  return `Больше всего денег на одно сообщение приносит цена ${best.label}${value !== null ? ` — ${formatMills(value)}` : ""}.`;
 }
 
 /** The team's (or the chosen page's) prices: five rows, the best one in bold with its word. */
 function TeamPrices({ view, onAllPages }: { view: PriceView; onAllPages: (() => void) | null }) {
   const { all } = view;
+  const withoutAuthor = all.withoutAuthor ?? 0;
   const columns = priceColumns(all.byPrice).map((column): Column<PpvCell> => {
     switch (column.key) {
       case "price":
-        return { ...column, footer: <span className="sales-total">Всего</span> };
+        // How many of the total have no author is a detail of the sum: the hint of «Всего», not a sentence under the table.
+        return {
+          ...column,
+          footer: (
+            <span className="sales-total">
+              {withoutAuthor > 0
+                ? <Hint content={`Из ${formatCount(all.total.sent)} платных ${formatCount(withoutAuthor)} без автора: ушли не из расширения, поэтому по чаттерам их не видно.`} align="start">Всего</Hint>
+                : "Всего"}
+            </span>
+          ),
+        };
       case "sent":
         return { ...column, footer: <span className="sales-total-num">{formatCount(all.total.sent)}</span> };
       case "bought":
@@ -139,14 +143,12 @@ function TeamPrices({ view, onAllPages }: { view: PriceView; onAllPages: (() => 
         return { ...column, footer: <Money mills={all.total.netMills} strong /> };
     }
   });
-  const withoutAuthor = all.withoutAuthor ?? 0;
   return (
     <Section title={onAllPages ? `Какая цена приносит больше на ${all.name}` : "Какая цена приносит больше"} description={verdictOf(all.byPrice)}>
       <Table label="Платные сообщения по цене" columns={columns} rows={all.byPrice} rowKey={(cell) => cell.bucket} stickyHeader={false} />
-      {(withoutAuthor > 0 || onAllPages) && (
+      {onAllPages && (
         <div className="sales-after">
-          {withoutAuthor > 0 && <p>Из {formatCount(all.total.sent)} платных {formatCount(withoutAuthor)} без автора: ушли не из расширения, поэтому по чаттерам их не видно.</p>}
-          {onAllPages && <Button size="sm" variant="ghost" onClick={onAllPages}>Сравнить с другими страницами</Button>}
+          <Button size="sm" variant="ghost" onClick={onAllPages}>Сравнить с другими страницами</Button>
         </div>
       )}
     </Section>

@@ -13,8 +13,6 @@ export interface Tile {
   hint: ReactNode;
   /** Under the value: «−36 %», «41 ч 24 мин». */
   sub?: ReactNode;
-  /** Under the value: what it is made of, as one thin bar; each part's colour is its class. */
-  bar?: ReadonlyArray<{ key: string; size: number; className: string }>;
 }
 
 export function Tiles({ tiles, label }: { tiles: readonly Tile[]; label: string }) {
@@ -26,11 +24,6 @@ export function Tiles({ tiles, label }: { tiles: readonly Tile[]; label: string 
             <span className="wb-tile__label">{tile.label}</span>
             <span className="wb-tile__value">{tile.value}</span>
             {tile.sub !== undefined && tile.sub !== null && <span className="wb-tile__sub">{tile.sub}</span>}
-            {tile.bar && tile.bar.length > 0 && (
-              <span className="wb-tile__bar" aria-hidden>
-                {tile.bar.map((part) => <i key={part.key} className={part.className} style={{ flexGrow: part.size }} />)}
-              </span>
-            )}
           </div>
         </Tooltip>
       ))}

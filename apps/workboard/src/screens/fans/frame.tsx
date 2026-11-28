@@ -8,6 +8,7 @@ import { PeriodControl, PeriodMissingNote } from "@agency_hub_core/ui/console/Pe
 import type { OfapiStatus } from "@agency_hub_core/ui/console/statusWords";
 import { matchScreen, pageFilterOf, type Screen } from "@agency_hub_core/ui/screens";
 import { kernel } from "@/shared/hub";
+import type { BackTarget } from "@/shared/links";
 import { PageFilter } from "@/shared/PageFilter";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { usePageFilter as useAddressPage } from "@/shared/usePageFilter";
@@ -125,13 +126,15 @@ export function PageHeader(props: Parameters<typeof HeaderView>[0]) {
   return <HeaderView {...props} />;
 }
 
-function HeaderView({ title, description, actions, window, fresh }: {
+function HeaderView({ title, description, actions, window, fresh, back }: {
   title?: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
   titleId?: string;
   window?: ReactNode;
   fresh?: PageFreshness | undefined;
+  /** «←» of a deep screen, before the title as on every other deep screen (the fan's card: back to its list). */
+  back?: BackTarget | undefined;
 }) {
   const screen = useScreenRow();
   const { pages } = useDashboardShell();
@@ -139,6 +142,7 @@ function HeaderView({ title, description, actions, window, fresh }: {
   const mode = screen ? pageFilterOf(screen).mode : "none";
   const card = screen?.id === "fan" || screen?.id === "fan-any-page";
   const filter = mode === "none" ? false : <PageFilter pages={onPlatforms(pages, screen)} everyPage={mode !== "one"} />;
+  const backTarget = back ?? (screen?.id === "fans-by-spend-list" ? { to: `/fans/by-spend${pageQuery(pageOf)}`, label: "По сумме трат" } : null);
   const meta = description !== undefined || window !== undefined
     ? <span className="fan-header-meta">{description}{description && window ? " · " : null}<PeriodMissingNote />{window}</span>
     : undefined;
@@ -151,7 +155,7 @@ function HeaderView({ title, description, actions, window, fresh }: {
       {...(meta !== undefined ? { meta } : {})}
       {...(fresh ? { updatedAt: Date.parse(fresh.at), refreshing: fresh.refreshing ?? false, ...(fresh.onRefresh ? { onRefresh: fresh.onRefresh } : {}) } : {})}
       {...(card || screen?.id === "fans-by-spend-list" ? {} : { tabs: <FansTabs /> })}
-      {...(screen?.id === "fans-by-spend-list" ? { back: { to: `/fans/by-spend${pageQuery(pageOf)}`, label: "По сумме трат" } } : {})}
+      {...(backTarget ? { back: backTarget } : {})}
     />
   );
 }
@@ -177,13 +181,15 @@ export function OnePageGate({ children }: { children: ReactNode }) {
   const offered = onPlatforms(pages, screen);
   return (
     <>
-      <PageHeader />
+      {/* An empty meta line keeps the tabs where they stand once a page is chosen: no jump on the main path. */}
+      <PageHeader description={" "} />
       {pageCatalogState === "loading"
         ? <Skeleton width={320} />
         : (
+          // The same chooser as the header's, where the eye already is: no sentence sending the hand to the far corner.
           <div className="empty">
-            <p className="empty-title">{offered.length === 0 ? (screen.platformsNote ?? "Нет страниц.") : "Выберите страницу"}</p>
-            {offered.length > 0 && <p className="empty-text">Этот список ведётся по одной странице: выберите её справа вверху.</p>}
+            <p className="empty-title">{offered.length === 0 ? (screen.platformsNote ?? "Нет страниц.") : "Этот список ведётся по одной странице"}</p>
+            {offered.length > 0 && <div className="empty-actions"><PageFilter pages={offered} everyPage={false} /></div>}
           </div>
         )}
     </>

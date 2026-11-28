@@ -79,7 +79,7 @@ function whenOf(shift: ReviewShift): ShiftWhen {
 }
 
 /** The sales' hint: one row per source with its money, then what is near the shift but not its. */
-function salesHint(index: ReviewIndex): { hint: ReactNode; bar: NonNullable<Tile["bar"]> } {
+function salesHint(index: ReviewIndex): ReactNode {
   const { money, totals } = index;
   const { origins } = money;
   const sum = (list: ReadonlyArray<{ netMills: number }>) => list.reduce((total, one) => total + one.netMills, 0);
@@ -103,26 +103,25 @@ function salesHint(index: ReviewIndex): { hint: ReactNode; bar: NonNullable<Tile
       mills: one.netMills,
     })),
   ].filter((row) => row !== null);
-  const hint = (
+  return (
     <span className="review-money">
       <span className="review-money__lead">Продажи страниц смены после комиссии, пока она их держала{totals.ppvSent > 0 ? `; платных куплено ${formatCount(totals.ppvBought)} из ${formatCount(totals.ppvSent)}` : ""}.</span>
       {rows.length > 0 && (
         <span className="review-money__rows">
           {rows.map((row) => (
-            <span key={row.key} className="review-money__row"><i className={`review-money__key review-money__key--${row.key}`} />{row.label}<Money mills={row.mills} /></span>
+            <span key={row.key} className="review-money__row">{row.label}<Money mills={row.mills} /></span>
           ))}
         </span>
       )}
       {money.split.bothNetMills > 0 && <span className="review-money__note">Из них <Money mills={money.split.bothNetMills} /> засчитано и коллеге.</span>}
       {around.length > 0 && (
-        <span className="review-money__rows review-money__rows--around">
+        <span className="review-money__rows">
           <span className="review-money__head">Не в продажах смены</span>
           {around.map((row) => <span key={row.key} className="review-money__row">{row.label}<Money mills={row.mills} /></span>)}
         </span>
       )}
     </span>
   );
-  return { hint, bar: rows.length > 1 ? rows.map((row) => ({ key: row.key, size: row.mills, className: `review-money__key--${row.key}` })) : [] };
 }
 
 function pausePolicySummary(policy: ReviewPausePolicy): string {
@@ -141,13 +140,11 @@ function tilesOf(index: ReviewIndex, when: ShiftWhen): Tile[] {
   const quality = shiftQuality(totals);
   const late = shift.ongoing ? 0 : totals.unansweredLate;
   const percent = (part: number) => formatPercent((100 * part) / Math.max(1, totals.replies));
-  const sales = salesHint(index);
   return [
     {
       label: "Продажи",
       value: <Money mills={shift.salesNetMills} />,
-      hint: sales.hint,
-      bar: sales.bar,
+      hint: salesHint(index),
     },
     {
       label: "Сообщений",
@@ -286,7 +283,8 @@ function Loading({ back }: { back: BackTarget }) {
       <div className={cx("wb-content review-content", font)} aria-busy="true">
         <section className="review-overview">
           <TilesSkeleton />
-          <div className="review-pulse"><Skeleton height={281} radius={6} /></div>
+          {/* The loaded pulse's height: its head (24) and the plot with its hour axis (Pulse.tsx, PLOT + AXIS). */}
+          <div className="review-pulse"><Skeleton height={293} radius={6} /></div>
         </section>
         <div className="review-sheet">
           <div className="review-toolbar"><Skeleton width={560} height={32} radius={8} /></div>

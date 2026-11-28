@@ -25,7 +25,11 @@ export function AccrualLine({ day }: { day: MoneyDay }) {
   );
 }
 
-export function MoneyBlock({ read }: { read: MyMoneyRead }) {
+/**
+ * `accruedLabel`: the first number's words where the screen has no period control and names the window itself
+ * («Сегодня»: «Начислено за 7 дней»); elsewhere «за период» means the period chosen above.
+ */
+export function MoneyBlock({ read, accruedLabel = "Начислено за период" }: { read: MyMoneyRead; accruedLabel?: string }) {
   if (read.away) {
     return (
       <section className="mym" aria-label="Мои деньги">
@@ -50,7 +54,7 @@ export function MoneyBlock({ read }: { read: MyMoneyRead }) {
   const ahead = pay.balanceMills < 0;
   const items: FactItem[] = [
     {
-      label: "Начислено за период",
+      label: accruedLabel,
       value: <Money mills={pay.accruedMills} />,
       meta: pay.reportsFrom ? `с ${formatDay(pay.reportsFrom)} по отчётам смен` : undefined,
       hint: "Что начислено за дни смен этого периода: по отчёту дня (пост или сданный отчёт), вместе с долей общака.",
@@ -66,7 +70,10 @@ export function MoneyBlock({ read }: { read: MyMoneyRead }) {
       // The payouts made on the period's days, whatever days they paid for: not «paid for this period».
       label: "Выплачено в эти дни",
       value: <Money mills={pay.paidMills} />,
-      meta: pay.lastPayout ? `последняя выплата ${formatDay(pay.lastPayout.date)}, ${formatMills(pay.lastPayout.amountMills)}` : "выплат ещё не было",
+      // The last payout's sum only when it is not the number above it already (one payout in these days).
+      meta: pay.lastPayout
+        ? `последняя выплата ${formatDay(pay.lastPayout.date)}${pay.lastPayout.amountMills === pay.paidMills ? "" : `, ${formatMills(pay.lastPayout.amountMills)}`}`
+        : "выплат ещё не было",
       hint: "Выплаты, сделанные в дни этого периода. Они могли закрыть и более ранние дни.",
     },
   ];
@@ -94,6 +101,6 @@ export function useMyMoneyParts(window: MyShiftsWindow, rows: readonly MyShiftRo
 }
 
 /** «Мои деньги» alone, for «Сегодня»: the same block over the same read; nothing while the person's switch is off. */
-export function MyMoneyBlock({ window }: { window: Pick<MyShiftsWindow, "from" | "to"> }) {
-  return <MoneyBlock read={useMyMoney(window)} />;
+export function MyMoneyBlock({ window, accruedLabel }: { window: Pick<MyShiftsWindow, "from" | "to">; accruedLabel?: string }) {
+  return <MoneyBlock read={useMyMoney(window)} {...(accruedLabel === undefined ? {} : { accruedLabel })} />;
 }

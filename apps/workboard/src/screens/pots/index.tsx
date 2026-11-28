@@ -1,3 +1,4 @@
+import { Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useLocation } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -177,13 +178,12 @@ export function PotsScreen() {
     {
       key: "rule",
       header: "Правило",
-      cell: (pot) => (
-        <span className="pots-badges">
-          <Badge tone="neutral">{pot.intakeReasons.length > 0 ? "Страницы" : "Событие"}</Badge>
-          <Badge tone="neutral">{FORMULA_SHORT[pot.formula.kind]}</Badge>
-          {pot.autoPost && <Badge tone="success">Авто</Badge>}
-        </span>
-      ),
+      // Three attributes as plain words («Страницы, поровну, авто»): a label is text, not a pill.
+      cell: (pot) => [
+        pot.intakeReasons.length > 0 ? "Страницы" : "Событие",
+        FORMULA_SHORT[pot.formula.kind].toLowerCase(),
+        pot.autoPost ? "авто" : null,
+      ].filter(Boolean).join(", "),
     },
     {
       key: "dates",
@@ -206,7 +206,7 @@ export function PotsScreen() {
       key: "state",
       header: "Статус",
       nowrap: true,
-      cell: (pot) => (pot.state === "open" ? <Badge tone="success">Открыт</Badge> : <Badge tone="neutral">Закрыт</Badge>),
+      cell: (pot) => (pot.state === "open" ? <Badge tone="success">Открыт</Badge> : <Badge tone="off" bare>Закрыт</Badge>),
     },
   ];
 
@@ -292,7 +292,7 @@ export function PotsScreen() {
       key: "status",
       header: "Статус",
       nowrap: true,
-      cell: (pot) => <Badge tone="neutral">{pot.status}</Badge>,
+      cell: (pot) => pot.status,
     },
   ];
 
@@ -328,17 +328,17 @@ export function PotsScreen() {
                 value={subView}
                 onChange={(value) => setParam("tab", value === "pots" ? null : value)}
                 options={[
-                  { value: "pots", label: `Общаки (${data.pots.length})` },
-                  { value: "unrouted", label: `Без общака (${data.unroutedCount})` },
-                  { value: "archive", label: `Архив ledger (${data.legacyArchive.pots.length})` },
+                  { value: "pots", label: "Общаки", count: data.pots.length },
+                  { value: "unrouted", label: "Без общака", count: data.unroutedCount },
+                  { value: "archive", label: "Архив ledger", count: data.legacyArchive.pots.length },
                 ]}
               />
               <div className="pots-bar__actions">
                 <Button variant="ghost" onClick={() => setPagePotsConfirm(true)}>
                   Создать общаки страниц
                 </Button>
-                <Button variant="primary" onClick={() => setCreateOpen(true)} disabled={data.models.length === 0}>
-                  + Новый общак
+                <Button variant="primary" icon={Plus} onClick={() => setCreateOpen(true)} disabled={data.models.length === 0}>
+                  Новый общак
                 </Button>
               </div>
             </div>

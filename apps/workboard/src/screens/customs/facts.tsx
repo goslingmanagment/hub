@@ -1,8 +1,8 @@
 import { Minimize2, Plus } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import type { CustomBoardOrder, CustomOrdersBoardResponse } from "@agency_hub_core/contracts";
-import { Button, Chip, cx, EmptyState, ErrorState, Money, Notice, SearchInput, Segmented, Skeleton, StatusDot, Tooltip } from "@agency_hub_core/ui";
+import { Button, Chip, cx, EmptyState, ErrorState, Hint, Money, Notice, SearchInput, Segmented, Skeleton, StatusDot, Tooltip } from "@agency_hub_core/ui";
 import { formatAgo, formatDateTimeMsk } from "@agency_hub_core/ui/format";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { Tiles } from "@/shared/Tiles";
@@ -84,26 +84,48 @@ function Numbers({ orders }: { orders: readonly CustomBoardOrder[] }) {
 
 /**
  * A group's head over its cards: the name on the left, the four steps' labels right over the cards' dots (the owner,
- * 2026-11-22: a separate column header read as not belonging to the cards), the sum over the prices.
+ * 2026-11-22: a separate column header read as not belonging to the cards), the sum over the prices. What a group
+ * means is the name's hint: beside it, cut to the column, it read as a broken sentence.
  */
 function GroupHead({ title, count, hint, dot, sum, folded, steps }: {
   title: string; count: number | null; hint?: string | undefined; dot?: "danger" | "warn" | undefined; sum: ReactNode; folded?: boolean; steps?: boolean;
 }) {
+  // The hint is the name's under the pointer; the keyboard's focus is the summary's, so on Tab the same hint shows from here.
+  const name = useRef<HTMLSpanElement>(null);
+  const [hintAt, setHintAt] = useState<DOMRect | null>(null);
+  // The keyboard's hint is placed once, at the name; a scroll would leave it behind, so a scroll puts it away.
+  const shown = hintAt !== null;
+  useEffect(() => {
+    if (!shown) return;
+    const away = () => setHintAt(null);
+    window.addEventListener("scroll", away, { capture: true, passive: true });
+    return () => window.removeEventListener("scroll", away, { capture: true });
+  }, [shown]);
   return (
-    <summary className={steps ? "cf-ghead cf-ghead--steps" : "cf-ghead"}>
+    <summary
+      className={steps ? "cf-ghead cf-ghead--steps" : "cf-ghead"}
+      aria-description={hint}
+      // Only a keyboard's focus: a mouse press must not pop the hint over the group it opens.
+      onFocus={(event) => { if (hint !== undefined && event.currentTarget.matches(":focus-visible")) setHintAt(name.current?.getBoundingClientRect() ?? null); }}
+      onBlur={() => setHintAt(null)}
+      // Enter and Space activate the summary with a click: the group toggles and the hint steps aside.
+      onClick={() => setHintAt(null)}
+    >
       <span className="cf-ghead__lead">
-        <span className="cf-ghead__name">
+        {/* The pointer brings the name's own hint: the keyboard's one steps aside, so the same words never stand twice. */}
+        <span className="cf-ghead__name" ref={name} onMouseEnter={() => setHintAt(null)}>
           {dot !== undefined && <StatusDot tone={dot === "danger" ? "danger" : "warning"} />}
-          {title}
+          {/* Not focusable: the `<summary>` takes the focus. */}
+          <Hint content={hint} side="bottom" align="start" focusable={false}>{title}</Hint>
           {count !== null && <span className="cf-ghead__n">{count}</span>}
         </span>
-        {hint !== undefined && <span className="cf-ghead__hint">{hint}</span>}
       </span>
       {steps && <FactChainHead />}
       <span className="cf-ghead__sum">
         {folded && <span className="cf-ghead__show">Показать</span>}
         {sum}
       </span>
+      {hint !== undefined && <Tooltip at={hintAt} content={hint} side="bottom" align="start" />}
     </summary>
   );
 }
@@ -224,9 +246,14 @@ export function CustomsFactsScreen({ frame }: { frame?: CustomsFrame } = {}) {
         <Numbers orders={data.orders.filter((order) => model === null || order.model === model)} />
         <div className="cf-toolbar">
           <div className="cf-toolbar__left" role="group" aria-label="Фильтр">
-            <Chip size="md" selected={model === null} onClick={() => setParams({ model: null })}>Все модели</Chip>
-            {models.map((name) => <Chip key={name} size="md" selected={model === name} onClick={() => setParams({ model: model === name ? null : name })}>{name}</Chip>)}
-            <span className="cf-toolbar__gap" />
+            {/* The chips narrow the list only when the orders differ by model, an unknown one counted; a model picked in the address keeps its way back. */}
+            {(model !== null || new Set(data.orders.map((order) => order.model)).size > 1) && (
+              <>
+                <Chip size="md" selected={model === null} onClick={() => setParams({ model: null })}>Все модели</Chip>
+                {models.map((name) => <Chip key={name} size="md" selected={model === name} onClick={() => setParams({ model: model === name ? null : name })}>{name}</Chip>)}
+                <span className="cf-toolbar__gap" />
+              </>
+            )}
             <Chip size="md" selected={mine} onClick={() => setParams({ mine: mine ? null : "1" })}>Только мой ход</Chip>
             <SearchInput value={text} onChange={setText} placeholder="Фан или K-код" width={220} />
           </div>

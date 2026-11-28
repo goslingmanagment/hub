@@ -359,11 +359,9 @@
     min-width: 0;
   }
 
-  .cf-ghead--steps .cf-ghead__hint {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  /* The group's name carries its hint; the head stays a summary to press, not a text to point at. */
+  .cf-ghead .ui-hint {
+    cursor: inherit;
   }
 
   .cf-ghead--steps .cf-chain--head {
@@ -396,8 +394,7 @@
     font-weight: 600;
   }
 
-  .cf-ghead__n,
-  .cf-ghead__hint {
+  .cf-ghead__n {
     color: var(--ui-text-3);
     font-size: var(--ui-fs-14);
     font-weight: 400;
@@ -582,7 +579,8 @@
   .cf-taker,
   .cf-move__also {
     display: block;
-    font-size: var(--ui-fs-12);
+    font-size: var(--ui-fs-13);
+    line-height: var(--ui-lh-13);
     color: var(--ui-text-3);
   }
 
@@ -1425,8 +1423,7 @@
   }
 
   @media (max-width: 900px) {
-    .cf-ghead--steps .cf-chain--head,
-    .cf-ghead__hint {
+    .cf-ghead--steps .cf-chain--head {
       display: none;
     }
 

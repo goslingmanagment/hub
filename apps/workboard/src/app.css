@@ -89,6 +89,21 @@
    console draw with them (products package M). */
 @import "../../../packages/ui/src/styles/console-tokens.css";
 
+/*
+ * The console's accent is Hub's ink-blue: console-tokens.css sets it again after Workboard's own names, so a screen
+ * ported from the console («Фаны») would paint its main button, badges, focus and picked segment in a second accent.
+ * Here they take Workboard's clay. Unlayered and after the import on purpose: Tailwind writes the theme's variables
+ * outside any layer, so a rule in `components` would lose to them.
+ */
+:root {
+  --color-accent: var(--ui-accent);
+  --color-accent-hover: var(--ui-accent);
+  --color-accent-fill: var(--ui-accent-fill);
+  --color-accent-fill-hover: var(--ui-accent-fill-hover);
+  --color-accent-soft: var(--ui-accent-soft);
+  --color-accent-border: var(--ui-accent-line);
+}
+
 /* --------------------------------------------------------------- The frame */
 
 @layer components {
@@ -148,34 +163,27 @@
     white-space: nowrap;
   }
 
+  /* A number is big and light (500, tracked in); six of them fit a row at 22 px, at 24 px from 1360 px. */
   .wb-tile__value {
     margin: 0;
     color: var(--ui-text);
     font-size: 22px;
     line-height: 28px;
-    font-weight: 600;
-    letter-spacing: -0.01em;
+    font-weight: 500;
+    letter-spacing: -0.02em;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
 
+  @media (min-width: 1360px) {
+    .wb-tile__value {
+      font-size: var(--ui-fs-24);
+      line-height: var(--ui-lh-24);
+    }
+  }
+
   .wb-tile__value .ui-money {
     font-weight: inherit;
-  }
-
-  /* The sales by where they came from: a hairline bar under the value, the rows in its hint. */
-  .wb-tile__bar {
-    display: flex;
-    gap: 2px;
-    height: 3px;
-    margin-top: 2px;
-    overflow: hidden;
-    border-radius: 2px;
-  }
-
-  .wb-tile__bar > i {
-    min-width: 3px;
-    border-radius: 2px;
   }
 
   /* A change or a second fact under the value: «−36 %», «41 ч 24 мин». */
@@ -221,27 +229,28 @@
   /* ------------------------------------------------------------ The screen */
 
   /*
-   * The working column's type (owner, 2026-11-08: «шрифты говно, куча текста»): body 14/20, secondary 13/18, the
-   * screen's title 20/28, a number 22/28; weights 400 and 600, 500 only on controls. The design system's sizes are
-   * remapped here, so every screen and every component in it takes the same scale; the sidebar keeps its own.
+   * The working column takes the design system's own scale, the same as a drawer or a dialog over it: body 15/22,
+   * secondary 14/20, a section's title 20/28, the screen's title 24/32 (owner, 2026-11-21, of the board: «текст очень
+   * маленький»). Only the tables and the header's controls and line keep the dense step below.
    */
   .wb-main {
-    --ui-fs-16: 14px;
-    --ui-lh-16: 20px;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  /*
+   * Dense where width is the limit: table cells, the header's controls and the line under the title stay 14/20 with
+   * 13/18 under it, so a table fits its frame and the header its one 72 px row. `.ui-table` is not scoped to the
+   * column: a table in a drawer reads the same as one on the page.
+   */
+  .ui-table,
+  .wb-header,
+  .wb-meta {
     --ui-fs-15: 14px;
     --ui-lh-15: 20px;
     --ui-fs-14: 13px;
     --ui-lh-14: 18px;
-    --ui-lh-read: 20px;
-    --ui-fs-24: 20px;
-    --ui-lh-24: 28px;
-    --ui-fs-20: 16px;
-    --ui-lh-20: 24px;
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    font-size: 14px;
-    line-height: 20px;
   }
 
   .wb-main :is(.ui-seg__item, .ui-chip, .wb-back, .ui-kbd) {
@@ -327,6 +336,13 @@
     grid-area: 1 / 1;
   }
 
+  /* The screen's actions in the slot's one cell, side by side: a link, a menu and the period never cover each other. */
+  .wb-header__actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+  }
+
   /* The page filter's place on a screen without one (PageFilterSlot): kept, never seen. */
   .wb-filter-slot {
     display: inline-flex;
@@ -357,12 +373,14 @@
     color: var(--ui-text);
   }
 
+  /* One height with or without «Обновлено …» (its button is taller than the line), so the tabs under it never jump. */
   .wb-meta {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
     justify-content: space-between;
     gap: 8px 24px;
+    min-height: 36px;
     padding: 0 var(--wb-gutter) 16px;
     color: var(--ui-text-2);
     font-size: var(--ui-fs-14);
@@ -513,6 +531,23 @@
     gap: 8px;
   }
 
+  /*
+   * A way on from a line («Открыть», a sale's chain, a post, a page's access) is drawn in the text's ink with a quiet
+   * line under it: on Workboard the accent is clay, a hue next to the error red, and stays for where one is (the
+   * current menu item, tabs, the main button, focus, a picked chip). Hub's console keeps its own links.
+   */
+  :root[data-product="workboard"] :is(.wt-go, .ui-chain__go, .ui-chain__retry, .wb-post-link, .access-link) {
+    color: var(--ui-text);
+    text-decoration: underline;
+    text-decoration-color: var(--ui-line-strong);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+
+  :root[data-product="workboard"] :is(.wt-go, .ui-chain__go, .ui-chain__retry, .wb-post-link, .access-link):hover {
+    text-decoration-color: currentColor;
+  }
+
   .wb-gate {
     display: grid;
     place-items: center;
@@ -605,4 +640,3 @@
     display: none;
   }
 }
-.wb-shifts-tabs { margin-bottom: 12px; }

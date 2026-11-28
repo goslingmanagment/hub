@@ -6,8 +6,8 @@ import "./sales-parts.css";
 /**
  * What a person's sales are made of and the fans who brought the most: the blocks of a person's card («Команда →
  * Продажи», the lead's) and of a chatter's own «Смены → Мои», one drawing for both. They draw what they are given: the
- * sums are the caller's read (Hub's), never added up here; a share is a part of the given whole. Bars are drawn to
- * 100 %, so 14 % looks like 14 %.
+ * sums are the caller's read (Hub's), never added up here; a share is a part of the given whole. Plain rows of label,
+ * sum and share: no bar of colours beside numbers that already say it.
  */
 
 export interface SaleKindsInput {
@@ -27,25 +27,17 @@ export interface TopFansInput {
 
 export function SaleKinds({ sales }: { sales: SaleKindsInput }) {
   if (sales.totalNetMills === 0) return <p className="people-note">Продаж не было.</p>;
-  const shown = sales.byKind.filter((part) => part.netMills > 0);
   return (
     <>
-      <div className="people-split" role="img" aria-label={shown.map((part) => `${KIND_OF[part.kind].label} ${shareText(shareOf(part.netMills, sales.totalNetMills))}`).join(", ")}>
-        {shown.map((part) => (
-          <span key={part.kind} style={{ flexGrow: part.netMills, background: KIND_OF[part.kind].color }} />
-        ))}
-      </div>
       <ul className="people-kinds">
         {sales.byKind.map((part) => (
           <li key={part.kind} className="people-kind">
-            <span aria-hidden className="wb-kind-key" style={{ background: KIND_OF[part.kind].color }} />
             <span>{KIND_OF[part.kind].label}</span>
             <Money mills={part.netMills} muted={part.netMills === 0} />
             <span className="people-kind__share">{part.netMills > 0 ? shareText(shareOf(part.netMills, sales.totalNetMills)) : ""}</span>
           </li>
         ))}
         <li className="people-kind people-kind--total">
-          <span />
           <span>Всего</span>
           <Money mills={sales.totalNetMills} strong />
           <span />
@@ -57,7 +49,6 @@ export function SaleKinds({ sales }: { sales: SaleKindsInput }) {
           <ul className="people-kinds" aria-label="По страницам">
             {sales.pages.map((one) => (
               <li key={one.pageLabel} className="people-kind">
-                <span />
                 <PageLabel label={one.pageLabel} platform={one.platform} className="people-kind__page" />
                 <Money mills={one.netMills} />
                 <span className="people-kind__share">{shareText(shareOf(one.netMills, sales.totalNetMills))}</span>

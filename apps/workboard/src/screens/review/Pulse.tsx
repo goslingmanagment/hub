@@ -24,8 +24,8 @@ const MOSCOW_MS = 3 * 3_600_000;
 const PACE_H = 76;
 const STRIP_TOP = PACE_H + 5;
 const STRIP_H = 2;
-/** Room above a track for its name. */
-const LABEL = 22;
+/** Room above a track for its name: clear of the track above and of its own scale's top number under it. */
+const LABEL = 28;
 const REPLY_TOP = STRIP_TOP + STRIP_H + LABEL;
 const REPLY_H = 56;
 const WAIT_TOP = REPLY_TOP + REPLY_H + LABEL;
@@ -261,9 +261,9 @@ export function Pulse({ minutes, sales, pauses, breaks = [], breaksPreliminary =
             <path className="review-pulse__wait-open" d={paths.waitOpen} />
             <line className="review-pulse__axis" x1={GUTTER} x2={width} y1={PLOT + 0.5} y2={PLOT + 0.5} />
 
-            <text className="review-pulse__label" x={0} y={REPLY_TOP - 8}>Ответ, медиана {REPLY_WINDOW_MINUTES} мин</text>
-            <text className="review-pulse__label review-pulse__label--end" x={width} y={REPLY_TOP - 8} textAnchor="end">норма {REPLY_FAST_SECONDS / 60}–{REPLY_NORM_SECONDS / 60} мин</text>
-            <text className="review-pulse__label" x={0} y={WAIT_TOP - 8}>Ждали ответа</text>
+            <text className="review-pulse__label" x={0} y={REPLY_TOP - 13}>Ответ, медиана {REPLY_WINDOW_MINUTES} мин</text>
+            <text className="review-pulse__label review-pulse__label--end" x={width} y={REPLY_TOP - 13} textAnchor="end">норма {REPLY_FAST_SECONDS / 60}–{REPLY_NORM_SECONDS / 60} мин</text>
+            <text className="review-pulse__label" x={0} y={WAIT_TOP - 13}>Ждали ответа</text>
 
             {/* The value scales, quiet, in the gutter: the top of each track, the reply's norm edges. */}
             {[

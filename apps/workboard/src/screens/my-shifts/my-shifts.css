@@ -18,11 +18,13 @@
     min-height: 28px;
   }
 
+  /* The period's facts, the content's first block: the quiet ink of the line under a title. */
   .mys-meta {
     display: flex;
     flex-direction: column;
     gap: 6px;
     min-width: 0;
+    color: var(--ui-text-2);
   }
 
   .mys-quality__list {
@@ -30,7 +32,8 @@
     flex-wrap: wrap;
     gap: 4px 24px;
     margin: 0;
-    font-size: 13px;
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
   }
 
   .mys-quality__item {
@@ -250,10 +253,6 @@
     gap: 16px;
   }
 
-  .mys-period .people-split {
-    margin-top: 0;
-  }
-
   .mys-days {
     --plot: 156px;
     display: flex;
@@ -292,7 +291,7 @@
     top: -9px;
     padding-right: 8px;
     color: var(--ui-text-3);
-    font-size: 12px;
+    font-size: var(--ui-fs-13);
     line-height: 18px;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
@@ -327,21 +326,16 @@
     outline-offset: var(--ui-focus-offset);
   }
 
-  /* A day's column: its kinds stacked, the first at the bottom, a 2 px gap of the sheet between them. */
+  /*
+   * A day's column: one neutral ink (what it is made of is in its hint). The quiet ink, not the bars' darker one: seven
+   * solid columns in it were the heaviest thing on the card, and in the dark theme the brightest.
+   */
   .mys-days__stack {
-    display: flex;
-    flex-direction: column-reverse;
-    gap: 2px;
     width: 100%;
     max-width: 40px;
     min-height: 3px;
-    overflow: hidden;
     border-radius: 4px 4px 0 0;
-  }
-
-  .mys-days__stack > i {
-    display: block;
-    min-height: 2px;
+    background: var(--ui-text-3);
   }
 
   /* A day worked without a sale: a hairline on the floor, not nothing. */
@@ -357,7 +351,7 @@
     display: flex;
     gap: 6px;
     color: var(--ui-text-3);
-    font-size: 12px;
+    font-size: var(--ui-fs-13);
     line-height: 16px;
     font-variant-numeric: tabular-nums;
   }
@@ -558,6 +552,7 @@
     text-align: right;
   }
 
+  /* The tiles' number (app.css `.wb-tile__value`): big and light, 22 px, 24 px from 1360 px. */
   .mys-card__sum {
     display: flex;
     flex-direction: column;
@@ -565,9 +560,29 @@
     color: var(--ui-text);
     font-size: 22px;
     line-height: 28px;
-    font-weight: 600;
-    letter-spacing: -0.01em;
+    font-weight: 500;
+    letter-spacing: -0.02em;
     font-variant-numeric: tabular-nums;
+  }
+
+  @media (min-width: 1360px) {
+    .mys-card__sum {
+      font-size: var(--ui-fs-24);
+      line-height: var(--ui-lh-24);
+    }
+  }
+
+  /* «Мои деньги» on this screen in the size of the tiles and the cards' sums: one size of a big number on the screen. */
+  .mys .mym .ui-facts--stacked .ui-fact__value {
+    font-size: 22px;
+    line-height: 28px;
+  }
+
+  @media (min-width: 1360px) {
+    .mys .mym .ui-facts--stacked .ui-fact__value {
+      font-size: var(--ui-fs-24);
+      line-height: var(--ui-lh-24);
+    }
   }
 
   .mys-card__sum .ui-money {
@@ -586,10 +601,6 @@
     line-height: var(--ui-lh-14);
     font-weight: 400;
     letter-spacing: 0;
-  }
-
-  .mys-card__sum-word--pre {
-    color: var(--ui-warn-text);
   }
 
   .mys-card__track {
@@ -758,7 +769,7 @@
     position: relative;
     height: 16px;
     color: var(--ui-text-3);
-    font-size: 12px;
+    font-size: var(--ui-fs-13);
     line-height: 16px;
     font-variant-numeric: tabular-nums;
   }
@@ -805,21 +816,6 @@
     color: var(--ui-text-2);
   }
 
-  .mys-kinds__bar {
-    display: flex;
-    gap: 2px;
-    height: 6px;
-    overflow: hidden;
-    border-radius: 3px;
-    background: var(--ui-track);
-  }
-
-  .mys-kinds__bar > i {
-    display: block;
-    min-width: 3px;
-    height: 100%;
-  }
-
   .mys-kinds__legend {
     display: flex;
     flex-wrap: wrap;
@@ -842,6 +838,18 @@
     color: var(--ui-text);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
+  }
+
+  /*
+   * The key of a sale's kind, its bead's colour: the card's legend and the bead's hint. Here, not in the sales blocks'
+   * sheet: «Отчёты» and «Сегодня» load this file alone.
+   */
+  .wb-kind-key {
+    display: inline-block;
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
   }
 
   .mys-kinds .wb-kind-key {

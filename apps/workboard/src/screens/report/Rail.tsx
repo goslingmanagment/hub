@@ -239,16 +239,17 @@ function Foot({ api }: { api: BoardApi }) {
   return (
     <div className="rail-f">
       {press}
-      {canFind && (
-        <button type="button" className="btn btn--quiet btn--sm btn--wide" disabled={pending} onClick={() => void api.openFind()}>
-          Не вижу свою продажу
-        </button>
-      )}
+      {/* The line of what the press signs stands right under it (the approved board); the search comes after. */}
       <div className="fl">
         <span>{line}</span>
         <button type="button" className="kq" data-panel="keys" aria-label="Клавиши" title="Клавиши" aria-expanded={api.panel === "keys"}
           onClick={() => api.setPanel(api.panel === "keys" ? null : "keys")}>?</button>
       </div>
+      {canFind && (
+        <button type="button" className="btn btn--quiet btn--sm btn--wide" disabled={pending} onClick={() => void api.openFind()}>
+          Не вижу свою продажу
+        </button>
+      )}
     </div>
   );
 }

@@ -46,10 +46,7 @@ export function WorkTab({ card, userId }: { card: PersonCard; userId: number }) 
     <>
       {card.quality === "failed" && <SlowFailed onRetry={card.retryQuality} />}
       <Verdict work={work} quality={person.quality} failed={card.quality === "failed"} username={person.username} />
-      <Section
-        title="Смены по часам"
-        description={isOwner ? "Время московское. Нажмите на смену, чтобы открыть её разбор." : "Время московское."}
-      >
+      <Section title="Смены по часам" description="Время московское.">
         <Card>
           <ShiftRibbon
             userId={userId}
@@ -121,19 +118,16 @@ function Verdict({ work, quality, failed, username }: { work: PeriodWork; qualit
     {
       label: METRICS.reply.label,
       value: number(quality ? formatReplyMedian(quality.replyMedianSeconds) : "—"),
-      sub: "в среднем за смену",
       hint: [METRICS.reply.hint, PER_SHIFT_HINT, within !== null && within < 0.95 ? `${formatPercent(within * 100)} ответов быстрее часа.` : "", allPages].filter(Boolean).join(" "),
     },
     {
       label: METRICS.unanswered.label,
       value: number(quality ? formatUnanswered(quality.unansweredAtEnd, { average: true }) : "—"),
-      sub: "в среднем за смену",
       hint: [METRICS.unanswered.hint, PER_SHIFT_HINT, allPages].filter(Boolean).join(" "),
     },
     {
       label: METRICS.aiUnedited.label,
       value: number(quality ? formatAiUnedited(quality.aiUneditedShare) : "—"),
-      sub: "в среднем за смену",
       hint: [METRICS.aiUnedited.hint, PER_SHIFT_HINT, allPages].filter(Boolean).join(" "),
     },
   ];

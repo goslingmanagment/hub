@@ -112,3 +112,73 @@
 .console-kit > .wb-meta + :not(.wb-tabs) {
   margin-top: 24px;
 }
+
+/* The fan's tier after the name (Whale, Prime …): a label every row has, so quiet text in the second line's size,
+   not a pill on each of a hundred rows. */
+.fan-tier {
+  color: var(--color-text-muted);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+/* «Платящие»'s platform and filter as lists: as wide as their words (a form's list is the field's whole width). */
+.fan-toolbar .ui-select-wrap {
+  width: auto;
+  flex: none;
+}
+.fan-toolbar .ui-select {
+  width: auto;
+}
+
+/* A segment's count on the ported lists: the secondary ink, as Workboard's own segments, for 4.5:1 on the track. */
+.console-kit .segment-count {
+  color: var(--color-text-secondary);
+}
+
+/* The header's period segments in the size of every other Workboard header control, and the stat numbers in
+   Workboard's number weight: the console's own sizes stay the console's. */
+.console-kit .wb-header .segment {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+}
+.console-kit .stat-value {
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+/* The fan card's link to the chat: its short words from 1360 px; below, the 36 px icon button (its label and tooltip
+   keep the full words), so the header stays one row beside the back button, the menu and the period. */
+@media (max-width: 1359.98px) {
+  .fan-chat-link {
+    width: 36px;
+    padding: 0;
+  }
+  .fan-chat-words {
+    display: none;
+  }
+}
+
+/*
+ * The card's header stays one row with a long name too: the name gives way (an ellipsis), not the row. Only where the
+ * row has room for a name at all: in a narrower window the controls would squeeze the name to nothing, so there the row
+ * wraps as every other header does.
+ */
+@media (min-width: 1100px) {
+  .fan-card-screen .wb-header__bar {
+    flex-wrap: nowrap;
+  }
+  .fan-card-screen .wb-header__controls {
+    flex-shrink: 0;
+  }
+  .fan-card-screen .wb-header .wb-back {
+    flex-shrink: 0;
+  }
+}
+
+/* The card's two lines of «who this is» stand together: the back link that stood between them is in the header now. */
+.fan-card-screen .wb-meta + .fan-facts {
+  margin-top: -16px;
+}

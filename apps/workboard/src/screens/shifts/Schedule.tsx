@@ -144,9 +144,8 @@ export function ScheduleScreen() {
 
   return (
     <>
-      <ScreenHeader title="Смены" meta={<span>Постоянная сетка по московскому времени. Её меняет владелец в карточке человека, вкладка «График».</span>} />
+      <ScreenHeader title="Смены" meta={<span>Время московское</span>} tabs={<ShiftsTabs />} />
       <div className="wb-content shifts">
-        <ShiftsTabs />
         {body}
       </div>
       {asking && <AskModal start={asking} onClose={() => setAsking(null)} />}

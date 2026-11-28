@@ -87,8 +87,7 @@
     gap: 10px 18px;
     padding: 8px 12px;
     border: 1px solid var(--ui-line);
-    border-radius: var(--ui-radius-md);
-    background: var(--ui-surface-2);
+    border-radius: var(--ui-radius);
   }
 
   .pots-list-editor {
@@ -117,8 +116,7 @@
     gap: 12px;
     padding: 14px;
     border: 1px solid var(--ui-line);
-    border-radius: var(--ui-radius-md);
-    background: var(--ui-surface-2);
+    border-radius: var(--ui-radius);
   }
 
   .pots-dist-card {
@@ -127,7 +125,7 @@
     gap: 10px;
     padding: 14px;
     border: 1px solid var(--ui-line);
-    border-radius: var(--ui-radius-md);
+    border-radius: var(--ui-radius);
     background: var(--ui-surface);
   }
 

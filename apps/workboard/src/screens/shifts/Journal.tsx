@@ -310,10 +310,8 @@ export function Journal({ model, isOwner, quality, onRetryQuality, retryingQuali
   const shown = all ? rows : rows.slice(0, FIRST_ROWS);
   const columns = columnsOf(quality, model?.norms ?? NO_NORMS, page, reportNotes, ruled, mine, isOwner);
 
-  const description = [
-    "Строка открывает разбор смены.",
-    page ? `Ответ, без ответа и ИИ — по всей смене, не только ${page}.` : null,
-  ].filter(Boolean).join(" ");
+  // A row is a link with its own hover: no sentence says so. Only the page filter's caveat stands under the title.
+  const description = page ? `Ответ, без ответа и ИИ — по всей смене, не только ${page}.` : undefined;
 
   const status = quality === "loading" && model && model.journal.length > 0 ? (
     <span className="shifts-card-note"><Spinner /> Считаем ответ, без ответа и ИИ без правки…</span>

@@ -150,19 +150,6 @@
     white-space: nowrap;
   }
 
-  .wt-answer__one {
-    padding: 0;
-    border: 0;
-    background: none;
-    font-family: inherit;
-    cursor: pointer;
-  }
-
-  .wt-answer__one:disabled {
-    color: var(--ui-text-3);
-    cursor: default;
-  }
-
   .wt-quiet {
     color: var(--ui-text-3);
     font-size: var(--ui-fs-13);
@@ -550,7 +537,7 @@
     color: var(--ui-text-2);
   }
 
-  .wt-question {
+  dl.wt-question {
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr);
     gap: var(--ui-space-2) var(--ui-space-4);
@@ -582,10 +569,6 @@
   .wt-question__by {
     color: var(--ui-text-3);
     font-weight: 400;
-  }
-
-  .wt-asked {
-    margin-bottom: var(--ui-space-5);
   }
 
   .wt-asked__title {
@@ -629,4 +612,66 @@
     color: var(--ui-text-3);
     font-size: var(--ui-fs-14);
   }
+
+  /* ------------------------------------------------------------ Workboard's lines (Hub's console keeps its own) */
+
+  /* The two answers to a colleague's take are buttons, side by side: the action column takes them on one line. */
+  :root[data-product="workboard"] .wt-line,
+  :root[data-product="workboard"] .wt-line--skeleton {
+    grid-template-columns: minmax(0, 1fr) 72px 210px;
+  }
+
+  :root[data-product="workboard"] .wt-answer {
+    gap: var(--ui-space-2);
+  }
+
+  /*
+   * A line that only opens what it is about is one press: its link (a chevron, `rowLink` in Workboard's waiting/links)
+   * is stretched over the whole line, which lights up under the pointer; the focus ring goes round the line.
+   */
+  :root[data-product="workboard"] .wt-line {
+    position: relative;
+  }
+
+  :root[data-product="workboard"] .wt-open {
+    display: inline-flex;
+    color: var(--ui-text-3);
+  }
+
+  :root[data-product="workboard"] .wt-go:has(> .wt-open)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  :root[data-product="workboard"] .wt-line:has(.wt-open):hover {
+    background: var(--ui-hover-soft);
+  }
+
+  :root[data-product="workboard"] .wt-line:has(.wt-open):hover .wt-open {
+    color: var(--ui-text);
+  }
+
+  :root[data-product="workboard"] .wt-go:has(> .wt-open):focus-visible {
+    outline: none;
+  }
+
+  :root[data-product="workboard"] .wt-go:has(> .wt-open):focus-visible::after {
+    outline: var(--ui-focus);
+    outline-offset: -2px;
+  }
+
+  /* The age stays above the stretched link, so its hover still tells since when the line waits. */
+  :root[data-product="workboard"] .wt-line:has(.wt-open) .wt-line__age {
+    position: relative;
+    z-index: 1;
+  }
+}
+
+/*
+ * Outside the layer on purpose: Workboard draws its links with a line under them in its own `components` layer, which
+ * wins over this one; a chevron line is not a text link and takes none.
+ */
+:root[data-product="workboard"] .wt-go:has(> .wt-open) {
+  text-decoration: none;
 }

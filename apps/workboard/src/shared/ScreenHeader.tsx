@@ -25,7 +25,10 @@ export interface ScreenHeaderProps {
    * With a filter it stands left of the period.
    */
   actions?: ReactNode;
-  /** Under the title, left: one sentence of purpose, or facts of a deep screen. Defaults to the period's dates. */
+  /**
+   * Under the title, left: one sentence of purpose, or facts of a deep screen. Defaults to the period's dates;
+   * `null`: no line under the title (unless «Обновлено …» stands there).
+   */
   meta?: ReactNode;
   /** `dataUpdatedAt` of the screen's main read. */
   updatedAt?: number;
@@ -65,6 +68,8 @@ export function ScreenHeader({ title, documentTitle, back, period = false, pageF
       {resolved.current && spec.kind === "week" ? "Эта неделя · сравнение" : "Сравнение"} с {resolved.previousLabel}
     </span>
   ) : null;
+  // What stands under the title: the screen's own line, else the dates; `null` from the screen is no line at all.
+  const under = meta === undefined ? dates : meta;
 
   return (
     <>
@@ -85,15 +90,16 @@ export function ScreenHeader({ title, documentTitle, back, period = false, pageF
             {(pageFilter || period || actions !== undefined) && (
               <span className="wb-header__slot">
                 <PageFilterSlot />
-                {pageFilter === true ? <PageFilter /> : pageFilter ? pageFilter : actions}
+                {/* The slot stacks its children in one cell: the screen's actions (a link, a menu, the period) go in one row. */}
+                {pageFilter === true ? <PageFilter /> : pageFilter ? pageFilter : actions !== undefined && <span className="wb-header__actions">{actions}</span>}
               </span>
             )}
           </div>
         </div>
       </header>
-      {(meta !== undefined || dates !== null || updatedAt) && (
+      {(under !== null || Boolean(updatedAt)) && (
         <div className="wb-meta">
-          <div className="wb-meta__left">{meta ?? dates}</div>
+          <div className="wb-meta__left">{under}</div>
           <Freshness updatedAt={updatedAt} {...(onRefresh ? { onRefresh } : {})} refreshing={refreshing ?? false} stale={stale} />
         </div>
       )}

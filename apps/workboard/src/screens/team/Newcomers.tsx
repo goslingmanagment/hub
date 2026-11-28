@@ -134,7 +134,13 @@ export function NewcomersScreen() {
   }
   return (
     <>
-      <ScreenHeader title="Команда" tabs={<TeamTabs />} meta={<span>Первая неделя каждого новичка. Новичок, который стоит на шаге больше двух суток, ждёт вас в «Ждут вас».</span>} />
+      <ScreenHeader
+        title="Команда"
+        tabs={<TeamTabs />}
+        // Not null: without a line under the title the tabs would stand higher here than on «Люди». A no-break space
+        // keeps the line's height; the cards themselves say «первая неделя» and how long a step has stood.
+        meta={"\u00a0"}
+      />
       <div className="wb-content nc">{body}</div>
     </>
   );

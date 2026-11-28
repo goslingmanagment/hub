@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { isMatterInfoKind, waitingGroupOf, type KernelOperationResponse } from "@agency_hub_core/contracts";
-import { Duration, Skeleton } from "@agency_hub_core/ui";
+import { Duration, Hint, Skeleton } from "@agency_hub_core/ui";
 import { formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
@@ -9,7 +9,7 @@ import { ShiftLink } from "@/shared/links";
 import { mattersListQuery } from "@/shared/myMatters";
 import { useMe } from "@/shared/useMe";
 import { boardNumbers, useCustomBoard } from "../customs/data";
-import { goLink } from "../waiting/links";
+import { titleLink } from "../waiting/links";
 import { MyMatters } from "../waiting/MyMatters";
 import { useNewcomers } from "../team/Newcomers";
 import { useToday } from "./data";
@@ -101,7 +101,7 @@ function TeamCard({ team, owner }: { team: Team["teams"][number]; owner: boolean
       )}
       <h3 className="today-card__head">График на три дня</h3>
       {team.noSchedule ? (
-        <p className="ui-muted">Графика нет. Его ставят в карточке человека, вкладка «График».</p>
+        <p className="ui-muted"><Hint content="Его ставят в карточке человека, вкладка «График».">Графика нет</Hint></p>
       ) : team.gaps.length === 0 ? <p className="ui-muted">Все часы закрыты.</p> : (
         <ul className="today-list">
           {team.gaps.slice(0, 5).map((gap) => (
@@ -131,8 +131,9 @@ function Reports() {
         <ul className="today-list">
           {reports.slice(0, 4).map((matter) => (
             <li key={matter.id} className="today-list__row">
-              <span className="today-list__who">{matter.title}</span>
-              <span className="today-list__what">{matter.pageLabels.join(", ")}{matter.link ? <> {goLink(matter.link, "Открыть")}</> : null}</span>
+              {/* The title opens the report, as the names of «Разборы» and «Новички» open theirs. */}
+              <span className="today-list__who">{matter.link ? titleLink(matter.link, matter.title) : matter.title}</span>
+              <span className="today-list__what">{matter.pageLabels.join(", ")}</span>
             </li>
           ))}
         </ul>
@@ -232,7 +233,7 @@ export function TeamToday() {
       {team.firstDay && <FirstDay team={team} />}
       {unled.length > 0 && (
         <p className="today-unled today-card--wide">
-          Без тимлида: {unled.map((one) => one.name).join(", ")}. Их дела решаете вы.
+          <Hint content="Их дела решаете вы.">Без тимлида</Hint>: {unled.map((one) => one.name).join(", ")}
         </p>
       )}
       {team.teams.map((one) => <TeamCard key={one.modelId} team={one} owner={isOwner} />)}

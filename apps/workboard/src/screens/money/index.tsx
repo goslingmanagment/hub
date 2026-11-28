@@ -1,5 +1,5 @@
 import { Navigate, useLocation } from "react-router";
-import { EmptyState, Money, Section, Table, type Column } from "@agency_hub_core/ui";
+import { EmptyState, Hint, Money, Section, Table, type Column } from "@agency_hub_core/ui";
 import { formatDay } from "@agency_hub_core/ui/format";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { useMe } from "@/shared/useMe";
@@ -43,7 +43,7 @@ export function MineScreen() {
   const days = (read.pay?.days ?? []).filter((day) => day.date >= period.from && day.date <= period.to && day.amountMills !== 0).sort((a, b) => b.date.localeCompare(a.date));
   return (
     <>
-      <ScreenHeader title="Деньги" period={!off} meta={"\u00a0"} />
+      <ScreenHeader title="Деньги" period={!off} meta={null} />
       <div className="wb-content">
         {off ? (
           <EmptyState title="Деньги здесь пока не показываются">
@@ -53,7 +53,7 @@ export function MineScreen() {
           <>
             <MoneyBlock read={read} />
             {read.pay !== null && (
-              <Section title="По дням" description="Начисления за дни смен этого периода, по отчёту дня.">
+              <Section title={<Hint content="Начисления за дни смен этого периода, по отчёту дня.">По дням</Hint>}>
                 <Table
                   label="Начисления по дням"
                   columns={DAY_COLUMNS}
