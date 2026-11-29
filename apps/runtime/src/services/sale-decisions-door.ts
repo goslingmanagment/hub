@@ -35,7 +35,7 @@ import type { AppContext } from "../bootstrap.ts";
 import { recordOwnerWrite, type OperatorContext } from "./auth.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
 import { blockerMoscowDay, payoutSaleBlockers, type PayoutSaleBlockerItem, type SaleBlockerCoverage } from "./payout-sale-blockers.ts";
-import { validatePotDecisionTarget } from "./pots.ts";
+import { recheckPotDecisionTarget, validatePotDecisionTarget } from "./pots.ts";
 import { applySaleDecision, cancelSaleDecisionApplied, closeDeclinedDeliveryMatters, runSaleClaims } from "./sale-claims.ts";
 
 /**
@@ -234,8 +234,10 @@ export async function recordSaleDecision(
   const knownSale = sale !== null && input.kind !== "off_platform" ? sale : null;
   const about = { sale: knownSale, pageId: found.pageId, fanRef: typeof found.ref?.fanRef === "string" ? found.ref.fanRef : null };
 
-  // Validate pot coverage BEFORE opening any DB transaction (may query ledger on days < pots_from).
+  // Validate pot coverage BEFORE opening any DB transaction (may query ledger on days < pots_from); what Hub holds of it
+  // is read again in the decision's transaction (`named`).
   let resolvedPot: string | null = input.pot ?? null;
+  let potCheck: { input: Parameters<typeof recheckPotDecisionTarget>[1]; target: Awaited<ReturnType<typeof validatePotDecisionTarget>> } | null = null;
   if (input.kind === "pot" && found.pageId !== null && found.pageLabel !== null) {
     const decisionDay = knownSale !== null
       ? moscowDayOfMs(knownSale.occurredAt.getTime())
@@ -243,16 +245,15 @@ export async function recordSaleDecision(
         ? moscowDayOfMs(instantOf(input.occurredAt).getTime())
         : moscowDayOfMs(now.getTime());
     const testPage = await isTestPage(db, found.pageId);
+    const target = { pageId: found.pageId, pageLabel: found.pageLabel, day: decisionDay, isTest: testPage };
     const validated = await validatePotDecisionTarget(app, {
-      pageId: found.pageId,
-      pageLabel: found.pageLabel,
-      day: decisionDay,
+      ...target,
       requestedPot: input.pot ?? null,
       fallbackHomePot: knownSale?.home?.pot ?? null,
       fallbackReason: knownSale?.home?.reason ?? null,
-      isTest: testPage,
     }, options);
     resolvedPot = validated.potCode;
+    potCheck = { input: target, target: validated };
   }
 
   /**
@@ -292,6 +293,8 @@ export async function recordSaleDecision(
       }
       answers = question.id;
     }
+    // A Workboard pot closed while the decision waited for its turn: 409, nothing written.
+    if (potCheck !== null) await recheckPotDecisionTarget(txDb, potCheck.input, potCheck.target);
     return { supersedes, answers };
   };
 

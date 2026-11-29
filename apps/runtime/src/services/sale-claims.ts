@@ -76,7 +76,7 @@ import {
 import type { AppContext } from "../bootstrap.ts";
 import { recordOwnerWrite, type HumanAuthPrincipal, type OperatorContext } from "./auth.ts";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
-import { validatePotDecisionTarget } from "./pots.ts";
+import { potMarkerNamed, recheckPotDecisionTarget, validatePotDecisionTarget } from "./pots.ts";
 import { refreshSaleHomesForDay } from "./sale-homes.ts";
 import { TAKE_NOTICE_MS, isTake, takeNoticeOpen, takeSettles } from "./shift-report-phases.ts";
 import {
@@ -1366,48 +1366,69 @@ function partiesOf(claims: readonly SaleClaimRow[]): { first: number | null; sec
  * `saleDisputeDecide`: to the first, to the second, in halves, to nobody (who, when and why kept); every counting report
  * follows. `via` — the owner's agent door (owner-agent-door.ts `sale.dispute`), the owner as `principal`: what it writes
  * names the key and the owner it acts for (`ownerAgentSettleBy`, the decision's `agent_key_id`, an audit row when no
- * decision is written); absent — the decider's own press in Workboard.
+ * decision is written); absent — the decider's own press in Workboard. `ofClaim` (with the sale) — the claim the decider
+ * named: it must be open among the sale's, in the decision's turn too, else 409 `claim_closed` (a closed claim never
+ * decides a newer one). `supersedes` — the active decision the decider names as replaced (null — none): a decision
+ * written over another unnamed is 409 `decision_exists`; absent — not asked (Workboard's window shows the decision and
+ * no buttons). The answer names the decision written (`decisionId`, null — none).
  */
 export async function decideSaleDispute(
   app: ClaimsApp,
   principal: HumanAuthPrincipal,
   input: {
-    transactionId?: number | undefined; claimId?: number | undefined; outcome: OwnerOutcome | "dismiss" | "pot" | "return" | "give" | "split" | "rule"; note: string | null;
+    transactionId?: number | undefined; claimId?: number | undefined; ofClaim?: number | undefined;
+    outcome: OwnerOutcome | "dismiss" | "pot" | "return" | "give" | "split" | "rule"; note: string | null;
     shares?: ReadonlyArray<{ userId: number; percent: number }> | undefined; seenSides?: readonly number[] | undefined; pot?: string | undefined;
+    supersedes?: number | null | undefined;
   },
   now: Date = new Date(),
   via?: OperatorContext,
-) {
+): Promise<{ decided: boolean; decisionId: number | null; versions: Array<{ shiftId: number; version: number }>; savedAt: string }> {
   const { db } = app;
   const by: SettleBy = via === undefined
     ? { door: "workboard", actorUserId: principal.user.id, agentKeyId: null, telegramMessageRef: null, telegramSenderId: null }
     : ownerAgentSettleBy(via);
-  const agentKeyId = via?.agentKeyId ?? null;
+  const stale = () => new ConflictError("The dispute has changed: read it again", { reason: "claim_closed" });
+  // What the decider names as replaced, against the decision active now (`supersedes` absent: not asked).
+  const requireNamed = (active: number | null) => {
+    if (input.supersedes === undefined) return;
+    if (active !== null && input.supersedes !== active) {
+      throw new ConflictError(`The sale has an active decision ${active}: name it in supersedes`, { reason: "decision_exists" });
+    }
+    if (active === null && input.supersedes !== null) throw new ConflictError("The decision it replaces is not active", { reason: "not_active" });
+  };
   const claims = input.transactionId !== undefined
     ? await listSaleClaims(db, { transactionIds: [input.transactionId] })
     : await listSaleClaims(db, { ids: [input.claimId!] });
   const open = claims.filter((claim) => claim.state === "owner" || claim.state === "asked" || claim.state === "agreed");
+  if (input.ofClaim !== undefined && !open.some((claim) => claim.id === input.ofClaim)) throw stale();
   // A sale its holder gave to the pot: the owner's three answers (the pot is always his: `deciderOf` kind pot).
   const offer = open.length === 0 && input.transactionId !== undefined ? await potOfferOf(db, input.transactionId) : null;
   if (offer !== null) {
     if (principal.user.role !== "owner" || principal.narrowDeviceTokenId !== undefined) throw new ForbiddenError("Only the owner decides");
     if (input.outcome !== "pot" && input.outcome !== "return" && input.outcome !== "nobody") throw new BadRequestError("A sale given to the pot takes «В общак», «Вернуть» or «Никому»", { reason: "pot_offer" });
-    return decidePotOffer(app, principal, { offer, outcome: input.outcome, note: input.note, pot: input.pot ?? null, by, agentKeyId }, now);
+    // An open offer is a sale with no active decision (`listOpenPotOffers`); in its turn, `decidePotOffer` reads that again.
+    requireNamed(null);
+    return decidePotOffer(app, principal, { offer, outcome: input.outcome, note: input.note, pot: input.pot ?? null, by, ledgerMarker: via === undefined }, now);
   }
   if (input.outcome === "return") throw new BadRequestError("Only a sale given to the pot takes this answer", { reason: "not_pot_offer" });
   if (principal.user.role !== "owner" && open.length === 0) throw new ForbiddenError("Only the owner decides");
   await requireDisputeDecider(app, principal, open);
-  const stale = () => new ConflictError("The dispute has changed: read it again", { reason: "claim_closed" });
   if (!open.length && claims.length) throw stale();
   if (open.length === 0) throw new NotFoundError("No dispute of this sale waits for a decision");
   const transactionId = input.transactionId ?? open[0]!.transactionId;
   const note = input.note === null || input.note.trim() === "" ? null : input.note.trim();
+  // Why a question was closed without a decision: kept on the claim (`close_note`, which a fan's erasure clears), never in the audit.
+  const closeNote = note === null ? {} : { closeNote: note };
   const activeDecisionId = async (db: Database) => transactionId === null ? null
     : (await listActiveSaleDecisions(db, [transactionId])).get(transactionId)?.id ?? null;
   const observedDecision = await activeDecisionId(db);
+  const claimsNow = (txDb: Database, states?: readonly ("asked" | "owner" | "agreed")[]) => listSaleClaims(txDb, {
+    ...(input.transactionId === undefined ? { ids: [input.claimId!] } : { transactionIds: [input.transactionId] }),
+    ...(states === undefined ? {} : { states }), limit: null,
+  });
   const requireOpen = async (txDb: Database) => {
-    const current = await listSaleClaims(txDb, { ...(input.transactionId === undefined ? { ids: [input.claimId!] } : { transactionIds: [input.transactionId] }),
-      states: ["asked", "owner", "agreed"], limit: null });
+    const current = await claimsNow(txDb, ["asked", "owner", "agreed"]);
     if (current.length !== open.length || open.some((one) => !current.some((row) => row.id === one.id && row.state === one.state))
       || await activeDecisionId(txDb) !== observedDecision) throw stale();
     await requireDisputeDecider({ ...app, db: txDb }, principal, current);
@@ -1420,14 +1441,14 @@ export async function decideSaleDispute(
       await lockSaleSettlements(txDb);
       await requireOpen(txDb);
       for (const claim of open) {
-        if (!await updateSaleClaim(txDb, claim.id, { state: "decided", closedAt: now }, now, { ifState: claim.state })) throw stale();
+        if (!await updateSaleClaim(txDb, claim.id, { state: "decided", closedAt: now, ...closeNote }, now, { ifState: claim.state })) throw stale();
       }
       if (via !== undefined) {
-        await recordOwnerWrite(txDb, via.onBehalfOfUserId, via, "sale.dispute_closed", { transactionId, claimIds: open.map((claim) => claim.id), outcome: "dismiss", note });
+        await recordOwnerWrite(txDb, via.onBehalfOfUserId, via, "sale.dispute_closed", { transactionId, claimIds: open.map((claim) => claim.id), outcome: "dismiss" });
       }
     });
     await runSaleClaims(app, now).catch(() => undefined);
-    return { decided: false, versions: [], savedAt: now.toISOString() };
+    return { decided: false, decisionId: null, versions: [], savedAt: now.toISOString() };
   }
   if (transactionId === null) throw new BadRequestError("Tie the question to its sale first", { reason: "needs_link" });
   // The sides now, as the window computes them (`disputeSidesNow`): a button names a person among them, and a window
@@ -1436,9 +1457,18 @@ export async function decideSaleDispute(
   // sides it showed are compared with like (review round 3, 2); only the open ones are written below.
   const now_ = await disputeSidesNow(app, claims.filter((claim) => claim.state !== "withdrawn"), now);
   const sides = now_.sides;
+  const sidesChanged = () => new ConflictError("The dispute's sides changed: read it again", { reason: "sides_changed" });
   if (input.seenSides !== undefined && (input.seenSides.length !== sides.length || input.seenSides.some((id) => !sides.includes(id)))) {
-    throw new ConflictError("The dispute's sides changed: read it again", { reason: "sides_changed" });
+    throw sidesChanged();
   }
+  // An answer that names its people is read again in the decision's turn: a side who stopped being one while the
+  // decision waited for it (a holder no more, a claim withdrawn) is 409 then, nothing written.
+  const sidesStill = async (txDb: Database) => {
+    if (!["give", "split", "first", "second", "half"].includes(input.outcome)) return;
+    const again = await disputeSidesNow({ ...app, db: txDb }, (await claimsNow(txDb)).filter((claim) => claim.state !== "withdrawn"), now);
+    if (again.sides.length !== sides.length || again.sides.some((id) => !sides.includes(id))) throw sidesChanged();
+  };
+  if (input.outcome !== "rule") requireNamed(observedDecision);
   if (input.outcome === "rule") {
     // «По правилу»: the questions are closed and the sale is as the rule has it — no decision is recorded, so a later fact
     // still moves it by the rule. Every handed-in report holding the sale holds what the rule gives its person now — one an
@@ -1456,10 +1486,10 @@ export async function decideSaleDispute(
       // what the rule has now — the home the window showed for this answer — and stays, with what it gives.
       const closing = (await listSaleClaims(txDb, { transactionIds: [transactionId] })).filter((claim) => claim.state === "owner" || claim.state === "asked");
       for (const claim of closing) {
-        if (!await updateSaleClaim(txDb, claim.id, { state: "decided", closedAt: now }, now, { ifState: claim.state })) throw stale();
+        if (!await updateSaleClaim(txDb, claim.id, { state: "decided", closedAt: now, ...closeNote }, now, { ifState: claim.state })) throw stale();
       }
       if (via !== undefined) {
-        await recordOwnerWrite(txDb, via.onBehalfOfUserId, via, "sale.dispute_closed", { transactionId, claimIds: closing.map((claim) => claim.id), outcome: "rule", note });
+        await recordOwnerWrite(txDb, via.onBehalfOfUserId, via, "sale.dispute_closed", { transactionId, claimIds: closing.map((claim) => claim.id), outcome: "rule" });
       }
       // Defer pot reconciliation until post-commit refresh so we never invert lock order with `workboard_pots`.
       await refreshHomeWithin(txDb, now_.sale?.occurredAt ?? null, now, { deferPots: true });
@@ -1470,7 +1500,7 @@ export async function decideSaleDispute(
     await refreshHomeOf(app, now_.sale?.occurredAt ?? null, now);
     await afterPaid(app, made, now);
     await runSaleClaims(app, now).catch(() => undefined);
-    return { decided: false, versions: made.map((one) => ({ shiftId: one.shiftId, version: one.version })), savedAt: now.toISOString() };
+    return { decided: false, decisionId: null, versions: made.map((one) => ({ shiftId: one.shiftId, version: one.version })), savedAt: now.toISOString() };
   }
   // The decision by the people it names: the shares sent (a button of the window), or a client before that read in the
   // window's own order (`first` — its first side, `second` — its second, `half` — the two).
@@ -1479,6 +1509,8 @@ export async function decideSaleDispute(
     return userId;
   };
   let decision: { kind: "split" | "nobody" | "pot"; shares: Array<{ userId: number; percent: number }>; pot: string | null; outcome: "first" | "half" | "nobody" | "said"; made: "first" | "half" | "nobody" | "pot" };
+  // The pot the decision was checked into, checked again in its turn (`recheckPotDecisionTarget`).
+  let potCheck: { input: Parameters<typeof recheckPotDecisionTarget>[1]; target: Awaited<ReturnType<typeof validatePotDecisionTarget>> } | null = null;
   const sent = input.shares ?? [];
   switch (input.outcome) {
     case "first":
@@ -1502,18 +1534,18 @@ export async function decideSaleDispute(
     case "pot": {
       const requestedPot = input.pot !== undefined && input.pot.trim() !== "" ? input.pot.trim() : null;
       if (!now_.pot && requestedPot === null) throw new BadRequestError("Only a sale of the pot stays in the pot", { reason: "not_pot" });
+      if (requestedPot === POT_OBSHAK) throw potMarkerNamed();
       let potCode: string = requestedPot ?? POT_OBSHAK;
       if (now_.sale !== undefined) {
+        const target = { pageId: now_.sale.pageId, pageLabel: now_.sale.pageLabel, day: moscowDay(now_.sale.occurredAt.getTime()), isTest: realmOf(principal) === "test" };
         const validated = await validatePotDecisionTarget(app, {
-          pageId: now_.sale.pageId,
-          pageLabel: now_.sale.pageLabel,
-          day: moscowDay(now_.sale.occurredAt.getTime()),
+          ...target,
           requestedPot,
           fallbackHomePot: now_.sale.home?.pot ?? null,
           fallbackReason: now_.sale.home?.reason ?? null,
-          isTest: realmOf(principal) === "test",
-        });
+        }, { ledgerMarker: via === undefined });
         potCode = validated.potCode;
+        potCheck = { input: target, target: validated };
       }
       decision = { kind: "pot", shares: [], pot: potCode, outcome: "said", made: "pot" };
       break;
@@ -1522,17 +1554,23 @@ export async function decideSaleDispute(
       decision = { kind: "nobody", shares: [], pot: null, outcome: "nobody", made: "nobody" };
   }
   const sale = now_.sale;
+  const checked = potCheck;
   const applied = await applySaleDecision(app, {
     transactionId,
     insert: {
       kind: decision.kind, shares: decision.shares, pot: decision.pot, outcome: decision.outcome, note, decidedByUserId: principal.user.id, decidedAt: now,
-      saidBy: null, source: "dispute", ledgerDecisionId: null, ledgerRef: null, agentKeyId,
+      saidBy: null, source: "dispute", ledgerDecisionId: null, ledgerRef: null, agentKeyId: by.agentKeyId,
     },
-    first: requireOpen,
+    first: async (txDb) => {
+      await requireOpen(txDb);
+      await sidesStill(txDb);
+      if (checked !== null) await recheckPotDecisionTarget(txDb, checked.input, checked.target);
+      return {};
+    },
     madeFor: () => ({ kind: "claim", claimId: open[0]!.id, transactionId, outcome: decision.made }),
     by,
   }, sale, now);
-  return { decided: true, versions: applied.versions.map((one) => ({ shiftId: one.shiftId, version: one.version })), savedAt: now.toISOString() };
+  return { decided: true, decisionId: applied.decisionId, versions: applied.versions.map((one) => ({ shiftId: one.shiftId, version: one.version })), savedAt: now.toISOString() };
 }
 
 /**
@@ -2464,11 +2502,43 @@ export async function readSaleDisputeOfClaim(app: ClaimsApp, principal: HumanAut
 type PotOffer = Awaited<ReturnType<typeof listOpenPotOffers>>[number] & { note: string | null };
 
 /** The open offer of the pot on a sale: its holder said «в общак» (their mark) and the owner has not decided. Null — none. */
-async function potOfferOf(db: Database, transactionId: number): Promise<PotOffer | null> {
+export async function potOfferOf(db: Database, transactionId: number): Promise<PotOffer | null> {
   const offer = (await listOpenPotOffers(db)).find((one) => one.transactionId === transactionId);
   if (offer === undefined) return null;
   const mark = (await listHandinMarks(db, offer.handinId)).find((one) => one.transactionId === transactionId);
   return { ...offer, note: mark?.note ?? null };
+}
+
+/** The holder's word on their report after an answer to an offer of the pot (`potOfferDecision`): written with who answered. */
+async function setPotOfferWord(txDb: Database, offer: PotOffer, word: "pot" | "not_mine" | null, by: SettleBy, at: Date): Promise<void> {
+  if (word === "pot") return;
+  await setHandinMark(txDb, {
+    handinId: offer.handinId, transactionId: offer.transactionId, statement: word, shareWithUserId: null, note: offer.note,
+    byUserId: by.actorUserId, byAgentKeyId: by.agentKeyId, at,
+  });
+}
+
+/**
+ * A decision written over an open offer of the pot (the owner's agent door, `sale.decide` with `overDispute`), in the
+ * decision's own turn: the holder's word follows it as the offer's own answers set it (`potOfferDecision`) — a pot's
+ * keeps «общак», nobody's makes it «ничья», shares withdraw it (the decision gives the sale). True — an offer was open
+ * and is answered; false — none.
+ */
+export async function answerPotOfferWithin(
+  txDb: Database,
+  input: { transactionId: number; kind: SaleDecisionRow["kind"]; by: SettleBy; at: Date },
+): Promise<boolean> {
+  const offer = await potOfferOf(txDb, input.transactionId);
+  if (offer === null) return false;
+  await setPotOfferWord(txDb, offer, input.kind === "pot" ? "pot" : input.kind === "nobody" ? "not_mine" : null, input.by, input.at);
+  return true;
+}
+
+/** An answered offer's matter leaves «Ждут вас» at once, as a dispute's does (the minute pass would close it later). */
+export async function closePotOfferMatter(app: Pick<ClaimsApp, "db" | "logger">, transactionId: number, now: Date): Promise<void> {
+  await closeMatter(app.db, { key: `${POT_OFFER_KIND}:${transactionId}`, how: "resolved", writer: "server" }, SYSTEM, now).catch((error: unknown) => {
+    app.logger.warn({ transactionId, err: error instanceof Error ? error.message : String(error) }, "pot offer: the matter did not close; the next pass will");
+  });
 }
 
 /**
@@ -2486,11 +2556,15 @@ export function potOfferDecision(outcome: "pot" | "return" | "nobody", userId: n
   return { kind: "nobody", shares: [], pot: null, outcome: "nobody", word: "not_mine" };
 }
 
-/** The owner's answer to an offer of the pot: a decision through `applySaleDecision` (the decisions door's own path), the word with it. */
+/**
+ * The owner's answer to an offer of the pot: a decision through `applySaleDecision` (the decisions door's own path), the
+ * word with it. `by` names who answered — the key too, at the owner's agent door — on the decision and on the word.
+ * `ledgerMarker` — Workboard's own press (`validatePotDecisionTarget`).
+ */
 async function decidePotOffer(
   app: ClaimsApp,
   principal: HumanAuthPrincipal,
-  input: { offer: PotOffer; outcome: "pot" | "return" | "nobody"; note: string | null; pot?: string | null; by: SettleBy; agentKeyId: number | null },
+  input: { offer: PotOffer; outcome: "pot" | "return" | "nobody"; note: string | null; pot?: string | null; by: SettleBy; ledgerMarker: boolean },
   now: Date,
 ) {
   const { db } = app;
@@ -2498,24 +2572,24 @@ async function decidePotOffer(
   const note = input.note === null || input.note.trim() === "" ? null : input.note.trim();
   const sale = (await listHandinSalesByIds(db, [offer.transactionId]))[0];
   let potCode: string = POT_OBSHAK;
+  let potCheck: { input: Parameters<typeof recheckPotDecisionTarget>[1]; target: Awaited<ReturnType<typeof validatePotDecisionTarget>> } | null = null;
   if (input.outcome === "pot" && sale !== undefined) {
+    const target = { pageId: sale.pageId, pageLabel: sale.pageLabel, day: moscowDay(sale.occurredAt.getTime()), isTest: realmOf(principal) === "test" };
     const validated = await validatePotDecisionTarget(app, {
-      pageId: sale.pageId,
-      pageLabel: sale.pageLabel,
-      day: moscowDay(sale.occurredAt.getTime()),
+      ...target,
       requestedPot: input.pot ?? null,
       fallbackHomePot: sale.home?.pot ?? null,
       fallbackReason: sale.home?.reason ?? null,
-      isTest: realmOf(principal) === "test",
-    });
+    }, { ledgerMarker: input.ledgerMarker });
     potCode = validated.potCode;
+    potCheck = { input: target, target: validated };
   }
   const decision = potOfferDecision(input.outcome, offer.userId, potCode);
   const applied = await applySaleDecision(app, {
     transactionId: offer.transactionId,
     insert: {
       kind: decision.kind, shares: decision.shares, pot: decision.pot, outcome: decision.outcome, note, decidedByUserId: principal.user.id, decidedAt: now,
-      saidBy: null, source: "dispute", ledgerDecisionId: null, ledgerRef: null, agentKeyId: input.agentKeyId,
+      saidBy: null, source: "dispute", ledgerDecisionId: null, ledgerRef: null, agentKeyId: input.by.agentKeyId,
     },
     madeFor: (decisionId) => ({ kind: "decision", decisionId: decisionId!, transactionId: offer.transactionId, outcome: "said" }),
     by: input.by,
@@ -2523,20 +2597,17 @@ async function decidePotOffer(
     first: async (txDb) => {
       const mark = (await listHandinMarks(txDb, offer.handinId)).find((one) => one.transactionId === offer.transactionId);
       if ((await listActiveSaleDecisions(txDb, [offer.transactionId])).size || mark?.statement !== "pot") throw new ConflictError("The sale is no longer given to the pot", { reason: "pot_offer_gone" });
-      if (decision.word !== "pot") {
-        await setHandinMark(txDb, {
-          handinId: offer.handinId, transactionId: offer.transactionId, statement: decision.word, shareWithUserId: null, note: mark.note,
-          byUserId: principal.user.id, byAgentKeyId: null, at: now,
-        });
+      // The offer was read with no claim of the sale open: one opened while the answer waited is a dispute to read first.
+      if ((await listSaleClaims(txDb, { transactionIds: [offer.transactionId], states: ["owner", "asked", "agreed"] })).length > 0) {
+        throw new ConflictError("The dispute has changed: read it again", { reason: "claim_closed" });
       }
+      if (potCheck !== null) await recheckPotDecisionTarget(txDb, potCheck.input, potCheck.target);
+      await setPotOfferWord(txDb, { ...offer, note: mark.note }, decision.word, input.by, now);
       return {};
     },
   }, sale, now);
-  // Answered: the owner's matter leaves «Ждут вас» at once, as a dispute's does (the minute pass would close it later).
-  await closeMatter(db, { key: `${POT_OFFER_KIND}:${offer.transactionId}`, how: "resolved", writer: "server" }, SYSTEM, now).catch((error: unknown) => {
-    app.logger.warn({ transactionId: offer.transactionId, err: error instanceof Error ? error.message : String(error) }, "pot offer: the matter did not close; the next pass will");
-  });
-  return { decided: true, versions: applied.versions.map((one) => ({ shiftId: one.shiftId, version: one.version })), savedAt: now.toISOString() };
+  await closePotOfferMatter(app, offer.transactionId, now);
+  return { decided: true, decisionId: applied.decisionId, versions: applied.versions.map((one) => ({ shiftId: one.shiftId, version: one.version })), savedAt: now.toISOString() };
 }
 
 /**

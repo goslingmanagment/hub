@@ -8,6 +8,7 @@ import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { introspectAgentKey, issueOwnerAgentKey, replaceAgentKey, updateAgentKeyCapabilities } from "../apps/runtime/src/services/agent-keys.ts";
 import { AGENT_KEY_TOKEN_PREFIX, authenticateAgentKey, createUserAccount, setUserPassword } from "../apps/runtime/src/services/auth.ts";
 import { setPersonPayTerm } from "../apps/runtime/src/services/people/index.ts";
+import { validatePotDecisionTarget } from "../apps/runtime/src/services/pots.ts";
 import { runSaleClaims } from "../apps/runtime/src/services/sale-claims.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { waitForRowLockWait } from "./helpers/lock-waits.ts";
@@ -760,7 +761,9 @@ describe("the owner's agent door", () => {
       transactionId: sale, outcome: "split", shares: [{ person: "bella", percent: 50 }, { person: "anna", percent: 50 }], sides: ["bella", "anna"], note: "вели вдвоём",
     });
     expect(decided.statusCode, decided.body).toBe(200);
-    expect(decided.json().result).toEqual({ decided: true, versions: [{ shiftId: shift, version: expect.any(Number) }] });
+    expect(decided.json().result).toEqual({
+      decided: true, decision: expect.objectContaining({ kind: "split", source: "dispute" }), versions: [{ shiftId: shift, version: expect.any(Number) }],
+    });
     // The dispute's decision, as Workboard's, with the owner and the key.
     const decision = await testDb.pool.query(
       "select kind, outcome, source, note, shares, decided_by_user_id::int as owner, agent_key_id::int as key from sale_owner_decisions where transaction_id = $1", [sale],
@@ -814,5 +817,234 @@ describe("the owner's agent door", () => {
       "select kind, pot, shares, decided_by_user_id::int as owner, agent_key_id::int as key from sale_owner_decisions where id = $1", [decided.json().result.decision.id],
     );
     expect(row.rows).toEqual([{ kind: "pot", pot: "door-pot-days", shares: [], owner: boss, key: ownerKeyId }]);
+  });
+
+  // ── The door after its review (PR #1546 follow-up): what a slip of the agent could misroute ──
+
+  /** A key of its own for each case below: the door counts a key's calls a minute. */
+  const deskOf = async (name: string) => {
+    const issued = await issueOwnerAgentKey(app, { name, ownerLogin: "boss", expiresInDays: 7 }, AUDIT);
+    return { keyId: issued.key.id, call: (op: string, args: Record<string, unknown>) => call(op, args, { key: issued.token }) };
+  };
+
+  /** A question of the owner on a sale, written as the ledger's import writes one: `claimant` asked, `state` now. */
+  const question = async (sale: number, claimant: number, state: "owner" | "decided") => Number((await testDb!.pool.query(
+    "insert into sale_claims (transaction_id, page_id, kind, claimant_user_id, claimed_at, state) values ($1, $2, 'imported', $3, now(), $4) returning id",
+    [sale, pageOne, claimant, state],
+  )).rows[0].id);
+  /** bella's «в общак» on a sale of her report (her mark, as the board writes it): an offer of the pot. */
+  const potOffer = async (sale: number) => {
+    const handin = await testDb!.pool.query(
+      "insert into shift_handins (shift_id, user_id, report_date) values ($1, $2, '2026-11-10') on conflict (shift_id) do update set shift_id = excluded.shift_id returning id",
+      [shiftB, bella],
+    );
+    await testDb!.pool.query("insert into shift_handin_marks (handin_id, transaction_id, statement, note, updated_by_user_id) values ($1, $2, 'pot', 'фан общий', $3)",
+      [handin.rows[0].id, sale, bella]);
+    return Number(handin.rows[0].id);
+  };
+  const decisionsOf = (sale: number) => testDb!.pool.query(
+    "select id::int as id, kind, pot, shares, state, source, decided_by_user_id::int as owner, agent_key_id::int as key from sale_owner_decisions where transaction_id = $1 order by id",
+    [sale],
+  ).then((result) => result.rows);
+  const claimState = async (id: number) => (await testDb!.pool.query("select state, decision_id::int as decision, close_note from sale_claims where id = $1", [id])).rows[0];
+
+  it("puts a sale into a pot only by a real pot's code: never the rule's marker, and before pots_from the ledger's slug", async (context) => {
+    if (!testDb) return context.skip();
+    const desk = await deskOf("fixture-review-pots");
+    const door = desk.call;
+    // Workboard's pots rule from 2026-11-18: «obshak» named is refused, it never picks another pot of the page.
+    const hubEra = await bellasSale("tx-door-marker-hub", 6_000);
+    const marker = await door("sale.decide", { transactionId: hubEra, kind: "pot", pot: "obshak", note: "в общак" });
+    expect([marker.statusCode, marker.json().reason]).toEqual([409, "pot_not_covered"]);
+    expect(await decisionsOf(hubEra)).toEqual([]);
+
+    // A day before pots_from: the pot is the ledger's; with no slug named, the sale's own marker is no pot.
+    await testDb.pool.query("update pots_switch set pots_from = '2099-01-01'");
+    try {
+      const sale = await bellasSale("tx-door-marker-ledger", 6_500);
+      await testDb.pool.query("update sale_homes set home = 'pot', reason = 'post_tip', pot = 'obshak', shares = '[]'::jsonb where transaction_id = $1", [sale]);
+      const named = await door("sale.decide", { transactionId: sale, kind: "pot", pot: "obshak", note: "в общак" });
+      expect([named.statusCode, named.json().reason], named.body).toEqual([409, "pot_not_covered"]);
+      await question(sale, anna, "owner");
+      for (const args of [
+        { transactionId: sale, outcome: "pot", note: "остаётся в общаке" },
+        { transactionId: sale, outcome: "pot", pot: "obshak", note: "остаётся в общаке" },
+      ]) {
+        const refused = await door("sale.dispute", args);
+        expect([refused.statusCode, refused.json().reason], refused.body).toEqual([409, "pot_not_covered"]);
+      }
+      expect(await decisionsOf(sale)).toEqual([]);
+
+      // The sale's own real pot is the ledger's to confirm, as a slug named is.
+      const asked: string[] = [];
+      const ledger = (found: boolean) => (async (url: URL | RequestInfo) => {
+        asked.push(String(url));
+        return found
+          ? new Response(JSON.stringify({ pot: { slug: "dragon", name: "Dragon", model: "mia", pages: ["mia-1"], starts_at: "2026-11-01", ends_at: null,
+            status: "open", sales: 0, net_micros: 0, participants: [] }, sales: [], totals: [] }), { status: 200 })
+          : new Response("{}", { status: 404 });
+      }) as typeof fetch;
+      const connected = { ...app, config: { ...app.config, ledgerPayoutsKey: "fixture-ledger-key" } };
+      const own = { pageId: pageOne, pageLabel: "mia-1", day: "2026-11-27", requestedPot: null, fallbackHomePot: "dragon", fallbackReason: "decision", isTest: false };
+      await expect(validatePotDecisionTarget(connected, own, { fetchImpl: ledger(false) })).rejects.toMatchObject({ statusCode: 409, reason: "pot_not_covered" });
+      await expect(validatePotDecisionTarget(connected, own, { fetchImpl: ledger(true) })).resolves.toEqual({ era: "ledger", potCode: "dragon" });
+      expect(asked.map((url) => new URL(url).pathname)).toEqual(["/v1/pots/dragon", "/v1/pots/dragon"]);
+      // No real code at all: refused before any ledger call; Workboard's own press alone keeps the marker for the ledger to ask about.
+      const none = { ...own, fallbackHomePot: "obshak" };
+      await expect(validatePotDecisionTarget(connected, none, { fetchImpl: ledger(true) })).rejects.toMatchObject({ reason: "pot_not_covered" });
+      await expect(validatePotDecisionTarget(connected, none, { fetchImpl: ledger(true), ledgerMarker: true })).resolves.toEqual({ era: "ledger", potCode: "obshak" });
+      expect(asked).toHaveLength(2);
+    } finally {
+      await testDb.pool.query("update pots_switch set pots_from = '2026-11-18'");
+    }
+  });
+
+  it("decides by people, never by place: no first, second or half; a closed claim decides nothing; a standing decision is named", async (context) => {
+    if (!testDb) return context.skip();
+    const desk = await deskOf("fixture-review-people");
+    const door = desk.call;
+    const sale = await bellasSale("tx-door-by-people", 8_000);
+    const closed = await question(sale, anna, "decided");
+    const open = await question(sale, anna, "owner");
+    for (const outcome of ["first", "second", "half"]) {
+      const refused = await door("sale.dispute", { transactionId: sale, outcome, note: "x" });
+      expect([refused.statusCode, refused.json().reason], outcome).toEqual([400, "owner_agent_args"]);
+    }
+    // The claim named is closed: nothing decided, the open one waits.
+    const stale = await door("sale.dispute", { claimId: closed, outcome: "nobody", note: "никому" });
+    expect([stale.statusCode, stale.json().reason]).toEqual([409, "claim_closed"]);
+    expect(await decisionsOf(sale)).toEqual([]);
+    expect((await claimState(open)).state).toBe("owner");
+
+    // The window as the door reads it: sides by person, the answers it takes, what each gives.
+    const shown = await door("sale.dispute.show", { transactionId: sale });
+    expect(shown.statusCode, shown.body).toBe(200);
+    const window = shown.json().result;
+    expect([...window.sides].sort()).toEqual(["anna", "bella"]);
+    expect(window.outcomes.map((one: { outcome: string; shares: Array<{ person: string }> }) => `${one.outcome}:${one.shares.map((share) => share.person).join("+")}`).sort())
+      .toEqual(["dismiss:", "give:anna", "give:bella", "nobody:", "rule:", "split:anna+bella"]);
+    expect(window).toMatchObject({ potOffer: null, decision: null, claims: expect.arrayContaining([expect.objectContaining({ id: open, state: "owner", claimant: "anna" })]) });
+
+    // A person who is no side is refused with the way to do it; so are shares the window has no button for.
+    const stranger = await door("sale.dispute", { transactionId: sale, outcome: "give", shares: [{ person: "vera", percent: 100 }], note: "x" });
+    expect([stranger.statusCode, stranger.json().reason]).toEqual([409, "not_a_side"]);
+    expect(stranger.json().message).toContain("--over-dispute");
+    const uneven = await door("sale.dispute", { transactionId: sale, outcome: "split", shares: [{ person: "anna", percent: 70 }, { person: "bella", percent: 30 }], note: "x" });
+    expect([uneven.statusCode, uneven.json().reason]).toEqual([400, "bad_decision"]);
+
+    // The open claim named: decided; the answer names the decision.
+    const given = await door("sale.dispute", { claimId: open, outcome: "give", shares: [{ person: "anna", percent: 100 }], sides: ["bella", "anna"], note: "чат вела anna" });
+    expect(given.statusCode, given.body).toBe(200);
+    const first = given.json().result.decision as { id: number };
+    expect(given.json().result).toMatchObject({ decided: true, decision: { kind: "owner", shares: [{ person: "anna", percent: 100 }], source: "dispute" } });
+    expect(await claimState(open)).toMatchObject({ state: "decided", decision: first.id });
+
+    // A new question over the standing decision: an answer that writes one names it, else 409 and nothing replaced.
+    const later = await question(sale, anna, "owner");
+    const unnamed = await door("sale.dispute", { transactionId: sale, outcome: "nobody", note: "никому" });
+    expect([unnamed.statusCode, unnamed.json().reason]).toEqual([409, "decision_exists"]);
+    expect((await door("sale.dispute", { transactionId: sale, outcome: "nobody", supersedes: first.id + 1000, note: "никому" })).json().reason).toBe("decision_exists");
+    expect((await door("sale.dispute.show", { transactionId: sale })).json().result.decision).toMatchObject({ id: first.id });
+    const named = await door("sale.dispute", { transactionId: sale, outcome: "nobody", supersedes: first.id, note: "никому" });
+    expect(named.statusCode, named.body).toBe(200);
+    expect(named.json().result.decision).toMatchObject({ kind: "exclude" });
+    expect((await decisionsOf(sale)).map((one) => [one.id, one.kind, one.state])).toEqual([[first.id, "split", "superseded"], [named.json().result.decision.id, "nobody", "active"]]);
+    expect((await claimState(later)).state).toBe("decided");
+
+    // rule and dismiss keep the owner's line on the question, never in the audit row.
+    const asked = await bellasSale("tx-door-dismiss-note", 3_000);
+    const dismissed = await question(asked, anna, "owner");
+    const done = await door("sale.dispute", { transactionId: asked, outcome: "dismiss", note: "строка владельца про фана" });
+    expect(done.statusCode, done.body).toBe(200);
+    expect(done.json().result).toMatchObject({ decided: false, decision: null });
+    expect(await claimState(dismissed)).toMatchObject({ state: "decided", close_note: "строка владельца про фана" });
+    const audit = await testDb.pool.query("select metadata from audit_events where event_type = 'sale.dispute_closed' and metadata->>'transactionId' = $1", [String(asked)]);
+    expect(audit.rows).toEqual([{ metadata: expect.objectContaining({ claimIds: [dismissed], outcome: "dismiss", agentKeyId: desk.keyId, onBehalfOfUserId: boss }) }]);
+    expect(JSON.stringify(audit.rows)).not.toContain("строка владельца");
+  });
+
+  it("decides over an open dispute in one step, with any live people and shares, as the owner through the key", async (context) => {
+    if (!testDb) return context.skip();
+    const desk = await deskOf("fixture-review-over");
+    const door = desk.call;
+    await createUserAccount(app, { username: "cora", role: "chatter" }, AUDIT);
+    const cora = await fixtureUserId(app, "cora");
+    const made = await asSession("boss", "POST", "/api/v1/admin/people", { code: "cora", displayName: "cora", state: "working", role: "chatter", logins: { add: [cora] } });
+    expect(made.statusCode, made.body).toBe(200);
+    const sale = await bellasSale("tx-door-over-dispute", 10_000);
+    const one = await question(sale, anna, "owner");
+    const two = await question(sale, bella, "owner");
+    const split = { transactionId: sale, kind: "split", shares: [{ person: "anna", percent: 70 }, { person: "cora", percent: 30 }], note: "вели anna и cora" };
+    const refused = await door("sale.decide", split);
+    expect([refused.statusCode, refused.json().reason]).toEqual([409, "open_dispute"]);
+    expect(refused.json().message).toContain("hub owner sale dispute");
+    expect(refused.json().message).toContain("--over-dispute");
+
+    const decided = await door("sale.decide", { ...split, overDispute: true });
+    expect(decided.statusCode, decided.body).toBe(200);
+    const decision = decided.json().result.decision as { id: number };
+    expect(decided.json().result.decision).toMatchObject({ kind: "split", source: "agent", shares: [{ person: "anna", percent: 70 }, { person: "cora", percent: 30 }] });
+    expect(await decisionsOf(sale)).toEqual([expect.objectContaining({ id: decision.id, kind: "split", state: "active", owner: boss, key: desk.keyId })]);
+    for (const claim of [one, two]) expect(await claimState(claim)).toMatchObject({ state: "decided", decision: decision.id });
+    // Decided: a second one over it names it, as any decision.
+    expect((await door("sale.decide", { transactionId: sale, kind: "exclude", note: "никому", overDispute: true })).json().reason).toBe("decision_exists");
+  });
+
+  it("shows an offer of the pot and never decides around it: answered by the dispute, or over it, the holder's word following with the key", async (context) => {
+    if (!testDb) return context.skip();
+    const desk = await deskOf("fixture-review-offer");
+    const door = desk.call;
+    const sale = await bellasSale("tx-door-offer-return", 7_000);
+    const handin = await potOffer(sale);
+    const shown = (await door("sale.show", { transactionId: sale })).json().result;
+    expect(shown).toMatchObject({ openDispute: true, claims: [], potOffer: { person: "bella", note: "фан общий" } });
+    const around = await door("sale.decide", { transactionId: sale, kind: "owner", shares: [{ person: "anna", percent: 100 }], note: "anna" });
+    expect([around.statusCode, around.json().reason]).toEqual([409, "pot_offer_open"]);
+    expect(around.json().message).toContain("hub owner sale dispute");
+    const window = (await door("sale.dispute.show", { transactionId: sale })).json().result;
+    expect(window).toMatchObject({ sides: ["bella"], potOffer: { person: "bella" } });
+    expect(window.outcomes.map((one: { outcome: string }) => one.outcome)).toEqual(["pot", "return", "nobody"]);
+
+    const mark = async (id: number, transactionId: number) => (await testDb!.pool.query(
+      "select statement, updated_by_user_id::int as owner, updated_by_agent_key_id::int as key from shift_handin_marks where handin_id = $1 and transaction_id = $2",
+      [id, transactionId],
+    )).rows[0];
+    const back = await door("sale.dispute", { transactionId: sale, outcome: "return", sides: ["bella"], note: "её продажа" });
+    expect(back.statusCode, back.body).toBe(200);
+    expect(back.json().result.decision).toMatchObject({ kind: "owner", shares: [{ person: "bella", percent: 100 }], source: "dispute" });
+    expect(await mark(handin, sale)).toEqual({ statement: null, owner: boss, key: desk.keyId });
+
+    // Over the offer: the decision whole, the holder's word withdrawn (the decision gives the sale), the key named.
+    const other = await bellasSale("tx-door-offer-over", 7_500);
+    await potOffer(other);
+    const over = await door("sale.decide", { transactionId: other, kind: "owner", shares: [{ person: "anna", percent: 100 }], note: "anna", overDispute: true });
+    expect(over.statusCode, over.body).toBe(200);
+    expect(await mark(handin, other)).toEqual({ statement: null, owner: boss, key: desk.keyId });
+    expect((await door("sale.show", { transactionId: other })).json().result).toMatchObject({ potOffer: null, openDispute: false });
+  });
+
+  it("counts a person of two logins as one side: given once, never split between their own logins", async (context) => {
+    if (!testDb) return context.skip();
+    const desk = await deskOf("fixture-review-logins");
+    const door = desk.call;
+    await createUserAccount(app, { username: "anna-second", role: "chatter" }, AUDIT);
+    const second = await fixtureUserId(app, "anna-second");
+    await testDb.pool.query("insert into person_logins (user_id, person_id) select $1, id from people where code = 'anna'", [second]);
+    // anna asked about a sale the rule gives her other login: the window's sides are her two logins.
+    const sale = await bellasSale("tx-door-two-logins", 9_000);
+    await testDb.pool.query(
+      `update sale_homes set shares = jsonb_build_array(jsonb_build_object('userId', $2::bigint, 'workRef', null, 'shiftId', null, 'percent', 100, 'mills', net_mills))
+        where transaction_id = $1`, [sale, second],
+    );
+    await question(sale, anna, "owner");
+    const window = (await door("sale.dispute.show", { transactionId: sale })).json().result;
+    expect(window.sides).toEqual(["anna"]);
+    expect(window.parties.map((party: { person: string; userId: number }) => [party.person, party.userId]).sort()).toEqual([["anna", anna], ["anna", second]].sort());
+    expect(window.outcomes.map((one: { outcome: string }) => one.outcome).filter((outcome: string) => outcome === "give" || outcome === "split")).toEqual(["give"]);
+    const halves = await door("sale.dispute", { transactionId: sale, outcome: "split", shares: [{ person: "anna", percent: 50 }, { person: "anna", percent: 50 }], note: "x" });
+    expect([halves.statusCode, halves.json().reason]).toEqual([400, "bad_decision"]);
+    const given = await door("sale.dispute", { transactionId: sale, outcome: "give", shares: [{ person: "anna", percent: 100 }], sides: ["anna"], note: "её" });
+    expect(given.statusCode, given.body).toBe(200);
+    expect((await decisionsOf(sale))[0].shares).toEqual([{ userId: anna, percent: 100 }]);
   });
 });
