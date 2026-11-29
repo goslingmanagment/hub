@@ -135,6 +135,7 @@ describe("the owner's agent door: its table", () => {
     expect(decide.safeParse({ transactionId: 9, kind: "owner", shares: [{ person: "anna", percent: 100 }], note: "чат вела она" }).success).toBe(true);
     expect(decide.safeParse({ transactionId: 9, kind: "pot", shares: [], note: "x" }).success).toBe(false);
     expect(decide.safeParse({ transactionId: 9, kind: "owner", shares: [], note: "x", pot: "obshak" }).success).toBe(false);
+    expect(decide.safeParse({ transactionId: 9, kind: "pot", pot: "door-pot", note: "x" }).success).toBe(true);
   });
 });
 

@@ -66,7 +66,7 @@ import {
   potParticipantPeriodSchema,
   potsListResponseSchema,
 } from "./routes-pots.ts";
-import { saleDecisionLinkResponseSchema, saleDecisionsUnlinkedResponseSchema } from "./routes-sale-claims.ts";
+import { saleDecisionLinkResponseSchema, saleDecisionsUnlinkedResponseSchema, saleDisputeDecideResponseSchema } from "./routes-sale-claims.ts";
 import { agentSaleDecisionSchema, agentSaleQuestionSchema } from "./routes-sale-decisions.ts";
 import {
   shiftReportBodySchema,
@@ -75,6 +75,7 @@ import {
   shiftReportVersionSummarySchema,
 } from "./routes-shift-handins.ts";
 import { teamQuestionWriteResponseSchema, teamSwapsResponseSchema } from "./routes-team-questions.ts";
+import { SALE_DISPUTE_OUTCOMES_WITH_DISMISS } from "./sale-claims.ts";
 import { shiftReportPhaseEnum } from "./shift-report-board.ts";
 
 /** The header the owner's reason travels in. */
@@ -169,28 +170,71 @@ const saleShowResult = z.object({
   decisions: z.array(agentSaleDecisionSchema),
   /** Every claim and question about the sale, oldest first. */
   claims: z.array(saleClaimItemSchema),
-  /** An open dispute (a claim or a question waiting for a decision): decide it in Workboard, not here. */
+  /** An open dispute (a claim or a question waiting for a decision): decided by `sale.dispute`, not `sale.decide`. */
   openDispute: z.boolean(),
 });
 
 const saleShare = z.object({ person: personCodeSchema, percent: z.number().int().min(1).max(100) }).strict();
 
+/** A pot's code as a decision names it: a Workboard pot on days >= `pots_from`, the ledger's pot slug before. */
+const potName = z.string().trim().min(1).max(64);
+
 const saleDecideArgs = z.object({
   transactionId: id,
-  /** owner — the whole sale to one person (one share of 100); split — two or more shares making 100; exclude — nobody's. */
-  kind: z.enum(["owner", "split", "exclude"]),
+  /**
+   * owner — the whole sale to one person (one share of 100); split — two or more shares making 100; exclude — nobody's;
+   * pot — into the pot `pot` names, no shares (checked as the agents' door checks it: a pot that covers the sale's
+   * page and day, else 409 `pot_not_covered`).
+   */
+  kind: z.enum(["owner", "split", "exclude", "pot"]),
   shares: z.array(saleShare).max(10).default([]),
+  /** With kind pot alone: the pot's code. */
+  pot: potName.optional(),
   /** Why, in the owner's words. */
   note,
   /** The sale's active decision, when it has one: it must be named to be replaced. */
   supersedes: id.optional(),
-}).strict();
+}).strict()
+  .refine((args) => args.kind !== "pot" || args.pot !== undefined, { message: "kind pot names the pot", path: ["pot"] })
+  .refine((args) => args.kind === "pot" || args.pot === undefined, { message: "only kind pot names a pot", path: ["pot"] });
 
 const saleWriteResult = z.object({
   decision: agentSaleDecisionSchema,
   /** The handed-in reports that got a new version with it. */
   versions: z.array(z.object({ shiftId: intId, version: z.number().int().positive() })),
 });
+
+/**
+ * An open dispute decided as Workboard's dispute window decides it (`saleDisputeDecide`, the same service): the sale, or
+ * a question carried over from the ledger that names none (its claim's №). Every check of the window holds — the sides
+ * changed, a claim closed meanwhile, who may decide.
+ */
+const saleDisputeArgs = z.object({
+  /** The sale disputed… */
+  transactionId: id.optional(),
+  /** …or a question carried over from the ledger that names no sale. */
+  claimId: id.optional(),
+  /**
+   * The window's answers: give (one share of 100) and split (two shares of 50) — by the people `shares` names, sides of
+   * the dispute; first, second, half — its sides in the window's order; nobody; rule (the questions closed, the sale as
+   * the rule has it); pot (into the pot `pot` names, or the pot's sale stays in its pot); dismiss (a question closed
+   * without a decision); return (a sale its holder gave to the pot, back to them).
+   */
+  outcome: z.enum(SALE_DISPUTE_OUTCOMES_WITH_DISMISS),
+  /** With give or split alone: the people, by the people registry's code. */
+  shares: z.array(saleShare).max(3).default([]),
+  /** With pot alone: the pot's code. */
+  pot: potName.optional(),
+  /** The sides the agent read (by code, any order): when the dispute's sides now are other people, 409 `sides_changed`. */
+  sides: z.array(personCodeSchema).max(20).optional(),
+  /** Why, in the owner's words. */
+  note,
+}).strict()
+  .refine((args) => (args.transactionId === undefined) !== (args.claimId === undefined), "name the sale or the claim")
+  .refine((args) => args.outcome === "give" || args.outcome === "split" || args.shares.length === 0, { message: "only give and split name shares", path: ["shares"] })
+  .refine((args) => args.outcome === "pot" || args.pot === undefined, { message: "only outcome pot names a pot", path: ["pot"] });
+
+const saleDisputeResult = saleDisputeDecideResponseSchema.omit({ savedAt: true });
 
 const saleCancelArgs = z.object({ decisionId: id, note }).strict();
 
@@ -398,6 +442,7 @@ export const OWNER_AGENT_OPERATION_SCHEMAS = {
   "shiftReport.versions": { args: shiftReportVersionsArgs, result: shiftReportVersionsResult, writes: false },
   "sale.show": { args: saleShowArgs, result: saleShowResult, writes: false },
   "sale.decide": { args: saleDecideArgs, result: saleWriteResult, writes: true },
+  "sale.dispute": { args: saleDisputeArgs, result: saleDisputeResult, writes: true },
   "sale.applied": { args: z.object({ decisionId: id, person: personCodeSchema, reportDate: businessDate }).strict(), result: saleWriteResult, writes: true },
   "sale.cancel": { args: saleCancelArgs, result: saleWriteResult, writes: true },
   "sale.close": { args: saleCloseArgs, result: saleCloseResult, writes: true },

@@ -732,4 +732,87 @@ describe("the owner's agent door", () => {
       and e.changes->>'transactionId' = $2`, [shift, String(transactionId)]);
     expect(event.rows).toEqual([{ door: "api", key: key.id, owner: boss, reason: WHY }]);
   });
+
+  it("decides an open dispute as Workboard's window does, in halves, naming the key; sale.decide points to it", async (context) => {
+    if (!testDb) return context.skip();
+    // anna's shift of the last hours: bella's sale is a line of her draft; she takes it, bella says «Не согласен».
+    const shift = await insertShift(anna, new Date(Date.now() - 3 * 3_600_000).toISOString(), new Date(Date.now() - 30 * 60_000).toISOString());
+    const sale = await bellasSale("tx-owner-door-dispute", 16_001);
+    const said = await asSession("anna", "PUT", `/api/v1/shift-reports/${shift}/lines/${sale}`, { statement: "mine", note: "чат вела я" });
+    expect(said.statusCode, said.body).toBe(200);
+    await handInAndConfirm(asSession, "anna", shift);
+    await runSaleClaims(app);
+    const claimId = Number((await testDb.pool.query("select id from sale_claims where transaction_id = $1 and kind = 'claim'", [sale])).rows[0].id);
+    const disagreed = await asSession("bella", "POST", `/api/v1/sale-claims/${claimId}/answer`, { answer: "disagree" });
+    expect(disagreed.statusCode, disagreed.body).toBe(200);
+    expect((await call("sale.show", { transactionId: sale })).json().result).toMatchObject({ openDispute: true, claims: [{ id: claimId, kind: "claim", state: "owner" }] });
+
+    // sale.decide does not decide over it: it names the command that does.
+    const refused = await call("sale.decide", { transactionId: sale, kind: "owner", shares: [{ person: "anna", percent: 100 }], note: "моё слово" });
+    expect([refused.statusCode, refused.json().reason]).toEqual([409, "open_dispute"]);
+    expect(refused.json().message).toContain("hub owner sale dispute");
+    // The sides the agent read are not the dispute's: nothing written.
+    const stale = await call("sale.dispute", { transactionId: sale, outcome: "split", shares: [{ person: "anna", percent: 50 }, { person: "bella", percent: 50 }], sides: ["anna", "vera"], note: "вели вдвоём" });
+    expect([stale.statusCode, stale.json().reason]).toEqual([409, "sides_changed"]);
+    expect(await count("select count(*) as n from sale_owner_decisions where transaction_id = $1", [sale])).toBe(0);
+
+    const decided = await call("sale.dispute", {
+      transactionId: sale, outcome: "split", shares: [{ person: "bella", percent: 50 }, { person: "anna", percent: 50 }], sides: ["bella", "anna"], note: "вели вдвоём",
+    });
+    expect(decided.statusCode, decided.body).toBe(200);
+    expect(decided.json().result).toEqual({ decided: true, versions: [{ shiftId: shift, version: expect.any(Number) }] });
+    // The dispute's decision, as Workboard's, with the owner and the key.
+    const decision = await testDb.pool.query(
+      "select kind, outcome, source, note, shares, decided_by_user_id::int as owner, agent_key_id::int as key from sale_owner_decisions where transaction_id = $1", [sale],
+    );
+    expect(decision.rows).toEqual([expect.objectContaining({ kind: "split", outcome: "half", source: "dispute", note: "вели вдвоём", owner: boss, key: ownerKeyId })]);
+    expect([...decision.rows[0].shares].sort((a: { userId: number }, b: { userId: number }) => a.userId - b.userId))
+      .toEqual([anna, bella].sort((a, b) => a - b).map((userId) => expect.objectContaining({ userId, percent: 50 })));
+    expect((await testDb.pool.query("select state from sale_claims where id = $1", [claimId])).rows[0].state).toBe("decided");
+    // anna's report: her half, settled by the owner, the owner's own Workboard version; its history names the key.
+    const version = await testDb.pool.query(
+      `select v.door, v.actor_user_id::int as actor, v.agent_key_id, line from shift_handins h join shift_handin_versions v on v.handin_id = h.id and v.version = h.current_version
+         cross join lateral jsonb_array_elements(v.lines) line where h.shift_id = $1 and (line ->> 'transactionId')::bigint = $2`, [shift, sale],
+    );
+    expect(version.rows[0]).toMatchObject({ door: "workboard", actor: boss, agent_key_id: null, line: { amountMills: anna < bella ? 8_001 : 8_000, disputed: false, settled: "owner" } });
+    const event = await testDb.pool.query(`select e.door, e.actor_user_id, e.actor_agent_key_id::int as key, e.on_behalf_of_user_id::int as owner from object_events e
+      join shift_handins h on e.object_id = h.id::text where h.shift_id = $1 and e.event = 'shift_report.settled' and e.changes->>'transactionId' = $2`, [shift, String(sale)]);
+    expect(event.rows.at(-1)).toEqual({ door: "api", actor_user_id: null, key: ownerKeyId, owner: boss });
+    // Decided: the window's own check refuses it again.
+    const again = await call("sale.dispute", { transactionId: sale, outcome: "nobody", note: "передумал" });
+    expect([again.statusCode, again.json().reason]).toEqual([409, "claim_closed"]);
+  });
+
+  it("decides a sale into a Workboard pot that covers its day, and refuses it on a day no pot covers", async (context) => {
+    if (!testDb) return context.skip();
+    await testDb.pool.query(
+      "insert into pots_switch (id, pots_from, set_by, set_at) values (true, '2026-11-18', 'test', now()) on conflict (id) do update set pots_from = '2026-11-18'",
+    );
+    const created = await call("pot.create", {
+      code: "door-pot-days", name: "Door Pot Days", modelSlug: "mia", pageLabels: ["mia-1"], intakeReasons: [], opensOn: "2026-11-25", closesOn: null,
+      participantsMode: "listed", participants: [{ personCode: "anna", fromDay: "2026-11-25", toDay: null }], formula: { kind: "equal", params: {} }, autoPost: false,
+    });
+    expect(created.statusCode, created.body).toBe(200);
+    // A sale of 2026-11-20: Workboard's pots rule it (pots_from is 2026-11-18), and the pot opens only on the 25th.
+    const early = await bellasSale("tx-owner-door-pot-early", 7_000);
+    for (const table of ["transactions", "sale_homes"]) {
+      await testDb.pool.query(`update ${table} set occurred_at = '2026-11-20T12:00:00+03:00' where ${table === "transactions" ? "id" : "transaction_id"} = $1`, [early]);
+    }
+    const uncovered = await call("sale.decide", { transactionId: early, kind: "pot", pot: "door-pot-days", note: "в общак" });
+    expect([uncovered.statusCode, uncovered.json().reason]).toEqual([409, "pot_not_covered"]);
+    expect(await count("select count(*) as n from sale_owner_decisions where transaction_id = $1", [early])).toBe(0);
+    // A pot's decision has no shares; only a pot's names a pot.
+    expect((await call("sale.decide", { transactionId: early, kind: "pot", pot: "door-pot-days", shares: [{ person: "anna", percent: 100 }], note: "x" })).statusCode).toBe(400);
+    expect((await call("sale.decide", { transactionId: early, kind: "exclude", pot: "door-pot-days", note: "x" })).statusCode).toBe(400);
+
+    // A sale of today: the pot covers it.
+    const covered = await bellasSale("tx-owner-door-pot-today", 9_000);
+    const decided = await call("sale.decide", { transactionId: covered, kind: "pot", pot: "door-pot-days", note: "чаевые под постом" });
+    expect(decided.statusCode, decided.body).toBe(200);
+    expect(decided.json().result.decision).toMatchObject({ kind: "pot", pot: "door-pot-days", shares: [], source: "agent" });
+    const row = await testDb.pool.query(
+      "select kind, pot, shares, decided_by_user_id::int as owner, agent_key_id::int as key from sale_owner_decisions where id = $1", [decided.json().result.decision.id],
+    );
+    expect(row.rows).toEqual([{ kind: "pot", pot: "door-pot-days", shares: [], owner: boss, key: ownerKeyId }]);
+  });
 });

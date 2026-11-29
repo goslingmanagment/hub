@@ -528,7 +528,8 @@ The CLI is `hub owner …` with the owner's desk's key: `HUB_OWNER_KEY`, or `HUB
 | `shiftReport.show` | `shift-report show --shift N [--version V]` | A stored version whole (the newest by default); never a draft |
 | `shiftReport.versions` | `shift-report versions --shift N` | The stored versions, newest first |
 | `sale.show` | `sale show --sale N` | Whose a sale is by the rule, its decisions and claims, whether a dispute is open |
-| `sale.decide` | `sale decide --sale N --kind owner\|split\|exclude --share C[:P] --note W [--supersedes №]` | The owner's decision of a known sale: the reports follow, as a dispute's decision. An open dispute (a claim or a question waiting): 409 `open_dispute` — decide it in Workboard. An active decision: name it (409 `decision_exists`) |
+| `sale.decide` | `sale decide --sale N --kind owner\|split\|exclude\|pot --share C[:P] [--pot CODE] --note W [--supersedes №]` | The owner's decision of a known sale: the reports follow, as a dispute's decision. `pot`: no shares, `--pot` names the pot, checked as the agents' door checks it (a Workboard pot open on the sale's page and day from `pots_from` on, the ledger's pot slug before; else 409 `pot_not_covered`); `--pot` with another kind is 400. An open dispute (a claim or a question waiting): 409 `open_dispute` — decide it by `sale dispute`. An active decision: name it (409 `decision_exists`) |
+| `sale.dispute` | `sale dispute (--sale N \| --claim №) --outcome O [--share C[:P] …] [--pot CODE] [--side C …] --note W` | An open dispute decided as Workboard's dispute window decides it, the same service (`decideSaleDispute`) with the owner as principal: `give` (`--share C`), `split` (`--share A:50 --share B:50`), `first`, `second`, `half`, `nobody`, `rule` (the questions closed, the sale as the rule has it), `pot` (`--pot`), `dismiss` (a question closed without a decision), `return` (a sale its holder gave to the pot). A person named is a side by their login among the window's sides. Every check of the window holds: the sides changed since the read (409 `sides_changed`; `--side` names the sides the agent read, by code), a claim closed meanwhile (409 `claim_closed`), a person not a side. `--claim` is for a question carried over from the ledger; a claim of a sale is its sale's dispute. Answers `decided` and the reports' new `versions` |
 | `sale.cancel` | `sale cancel № --note W` | Cancels an active decision; the reports it settled get a new version |
 | `sale.close` | `sale close № --note W` | Closes an open sale question without a decision, once (409 `question_closed`) |
 | `people.show` | `people show C` | A person: who, logins, pages, schedule, rights, onboarding, the owner's note. Never pay terms, payout details, keys or proposals |
@@ -572,8 +573,9 @@ schema — an unknown field is 400 `owner_agent_args`; (7) the operation, as the
 minute per key; answers are `Cache-Control: no-store`.
 
 What it writes and how it is named:
-- A decision: `sale_owner_decisions` `source 'agent'`, `decided_by_user_id` the owner, `agent_key_id` the key. The bot
-  door never changes it (above).
+- A decision: `sale_owner_decisions` `source 'agent'` (`sale.dispute`'s: `source 'dispute'`, as Workboard's),
+  `decided_by_user_id` the owner, `agent_key_id` the key. The bot door never changes it (above). A dispute closed with
+  no decision (`dismiss`, `rule`): the audit row `sale.dispute_closed` under the owner, the key in its metadata.
 - A report's new version made by it: the owner's own Workboard version (`door 'workboard'`, `actor_user_id` the owner,
   no key: 0400's rule and the ledger's reading are as they were); its history row (`object_events`
   `shift_report.settled`) names the key (`actor_agent_key_id`), the owner it acts for (`on_behalf_of_user_id`) and
