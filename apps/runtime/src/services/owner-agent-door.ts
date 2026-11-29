@@ -2,6 +2,7 @@ import {
   OWNER_AGENT_OPERATION_SCHEMAS,
   OWNER_AGENT_REASON_HEADER,
   OWNER_AGENT_REASON_MAX,
+  type OWNER_SALE_DISPUTE_OUTCOMES,
   type AdminPersonResponse,
   type OwnerAgentOperation,
   type OwnerAgentPerson,
@@ -10,7 +11,6 @@ import {
 import {
   findPersonRowByCode,
   findPotByCode,
-  findSaleClaim,
   findTeamQuestion,
   listActiveSaleDecisions,
   listHandinNames,
@@ -21,6 +21,7 @@ import {
   listSaleClaims,
   listTestPageIds,
   type Database,
+  type SaleClaimRow,
   type SaleDecisionKind,
 } from "@agency_hub_core/db";
 import { moscowDayOfMs } from "@agency_hub_core/shared";
@@ -42,16 +43,20 @@ import {
   previewPotDistribution,
   readPotDetail,
   readPotsList,
+  recheckPotDecisionTarget,
   reversePotDistribution,
   updatePotService,
   validatePotDecisionTarget,
 } from "./pots.ts";
 import {
+  answerPotOfferWithin,
   applySaleDecision,
   cancelSaleDecisionApplied,
+  closePotOfferMatter,
   decideSaleDispute,
   linkUnlinkedDecision,
   ownerAgentSettleBy,
+  potOfferOf,
   readSaleDispute,
   readSaleDisputeOfClaim,
   readUnlinkedDecisions,
@@ -92,6 +97,7 @@ export interface OwnerAgentOperator extends OperatorContext {
 }
 
 type Args<K extends OwnerAgentOperation> = z.output<(typeof OWNER_AGENT_OPERATION_SCHEMAS)[K]["args"]>;
+type OwnerSaleDisputeOutcome = (typeof OWNER_SALE_DISPUTE_OUTCOMES)[number];
 type OwnerApp = AppContext;
 
 interface OwnerAgentRow<K extends OwnerAgentOperation> {
@@ -216,13 +222,55 @@ async function shareLogins(db: Database, shares: ReadonlyArray<{ person: string;
   });
 }
 
-/** A claim of the live agency (one of no page is the owner's review), its sale's too, or 404. */
+/**
+ * A claim of the live agency, or 404: by the realm's own conditions on the claim (its page, and every login it names —
+ * one of no page and no sale is the owner's review, and a test person's is not), its sale's too.
+ */
 async function liveClaim(app: OwnerApp, claimId: number) {
-  const claim = await findSaleClaim(app.db, claimId);
-  const live = await livePageCheck(app.db);
-  if (claim === null || !live(claim.pageId)) throw notFound();
+  const claim = (await listSaleClaims(app.db, { ids: [claimId], realm: "live" }))[0];
+  if (claim === undefined) throw notFound();
   if (claim.transactionId !== null) await liveSale(app, claim.transactionId);
   return claim;
+}
+
+/** How the door names the people of a sale: a person's code, `#<login id>` for a login no person holds. */
+async function personNamer(db: Database, userIds: readonly number[]) {
+  const people = await listHandinPeopleOfUsers(db, [...new Set(userIds)]);
+  return (userId: number) => people.get(userId)?.code ?? `#${userId}`;
+}
+
+/** The claims of a sale as the door shows them, oldest first, their people by code (or the login's name). */
+async function claimItemsOf(db: Database, claims: readonly SaleClaimRow[]) {
+  const userIds = claims.flatMap((claim) => [claim.claimantUserId, claim.sideUserId]).filter((id): id is number => id !== null);
+  const people = await listHandinPeopleOfUsers(db, userIds);
+  const names = await listHandinNames(db, userIds);
+  const who = (userId: number | null) => (userId === null ? null : people.get(userId)?.code ?? names.get(userId) ?? `#${userId}`);
+  return claims.map((claim) => ({
+    id: claim.id,
+    kind: claim.kind,
+    state: claim.state,
+    claimant: who(claim.claimantUserId),
+    side: who(claim.sideUserId),
+    statement: claim.statement,
+    question: claim.question,
+    claimedAt: claim.claimedAt.toISOString(),
+    decisionId: claim.decisionId,
+    closedAt: claim.closedAt?.toISOString() ?? null,
+  }));
+}
+
+/** The holder's open «в общак» on a sale as the door shows it; null — none. */
+async function potOfferItem(db: Database, transactionId: number) {
+  const offer = await potOfferOf(db, transactionId);
+  if (offer === null) return null;
+  const person = await personNamer(db, [offer.userId]);
+  const names = await listHandinNames(db, [offer.userId]);
+  return { person: person(offer.userId), name: names.get(offer.userId) ?? `#${offer.userId}`, note: offer.note };
+}
+
+/** The window of a sale's dispute (or of a question that names no sale) as Workboard reads it, for the door. */
+async function disputeWindowOf(app: OwnerApp, owner: HumanAuthPrincipal, claim: SaleClaimRow | null, transactionId: number | null, now: Date) {
+  return transactionId !== null ? readSaleDispute(app, owner, transactionId, now) : readSaleDisputeOfClaim(app, owner, claim!.id, now);
 }
 
 /** A person as the door reads them: a white list, field by field (never pay terms, payout details, keys, proposals). */
@@ -316,13 +364,11 @@ export const OWNER_AGENT_OPERATIONS: { [K in OwnerAgentOperation]: OwnerAgentRow
     run: async (app, _owner, _operator, args) => {
       const sale = await liveSale(app, args.transactionId);
       const claims = (await listSaleClaims(app.db, { transactionIds: [sale.transactionId] })).reverse();
-      const userIds = [
-        ...(sale.home?.shares ?? []).map((share) => share.userId),
-        ...claims.flatMap((claim) => [claim.claimantUserId, claim.sideUserId]),
-      ].filter((id): id is number => id !== null);
+      const userIds = (sale.home?.shares ?? []).map((share) => share.userId);
       const people = await listHandinPeopleOfUsers(app.db, userIds);
       const names = await listHandinNames(app.db, userIds);
-      const who = (userId: number | null) => (userId === null ? null : people.get(userId)?.code ?? names.get(userId) ?? `#${userId}`);
+      const who = (userId: number) => people.get(userId)?.code ?? names.get(userId) ?? `#${userId}`;
+      const potOffer = await potOfferItem(app.db, sale.transactionId);
       return {
         sale: {
           transactionId: sale.transactionId,
@@ -340,100 +386,168 @@ export const OWNER_AGENT_OPERATIONS: { [K in OwnerAgentOperation]: OwnerAgentRow
           },
         },
         decisions: await saleDecisionWires(app, sale.transactionId),
-        claims: claims.map((claim) => ({
-          id: claim.id,
-          kind: claim.kind,
-          state: claim.state,
-          claimant: who(claim.claimantUserId),
-          side: who(claim.sideUserId),
-          statement: claim.statement,
-          question: claim.question,
-          claimedAt: claim.claimedAt.toISOString(),
-          decisionId: claim.decisionId,
-          closedAt: claim.closedAt?.toISOString() ?? null,
-        })),
-        openDispute: claims.some((claim) => claim.state === "owner" || claim.state === "asked"),
+        claims: await claimItemsOf(app.db, claims),
+        potOffer,
+        openDispute: potOffer !== null || claims.some((claim) => claim.state === "owner" || claim.state === "asked"),
       };
     },
   },
   "sale.decide": {
     console: "saleDisputeDecide",
-    summary: "Decide whose a known sale is (owner, split, exclude, pot) as the owner, with why. A sale with an open dispute:"
-      + " decide the dispute by sale.dispute (409). A sale with an active decision: name it in supersedes.",
+    summary: "Decide whose a known sale is (owner, split, exclude, pot) as the owner, with why. A sale with an open dispute or"
+      + " offer of the pot: answer it by sale.dispute, or decide over it with overDispute (else 409). A sale with an active"
+      + " decision: name it in supersedes.",
     run: async (app, _owner, operator, args, now) => {
       const sale = await liveSale(app, args.transactionId);
       const kind = decisionOf(args.kind, args.shares);
       const shares = kind === "split" ? await shareLogins(app.db, args.shares) : [];
+      const transactionId = sale.transactionId;
+      const by = ownerAgentSettleBy(operator);
+      // What it may decide: read in the decision's own transaction, in the settlements' turn — and once before the
+      // ledger is asked, so a refusal costs no call.
+      const refusals = async (db: Database) => {
+        if (!args.overDispute) {
+          const open = await listSaleClaims(db, { transactionIds: [transactionId], states: ["owner", "asked"] });
+          if (open.length > 0) {
+            throw new ConflictError("У продажи открытый спор: прочитайте его (hub owner sale dispute-show) и решите кнопкой окна"
+              + " (hub owner sale dispute) или решением владельца поверх спора (hub owner sale decide … --over-dispute)", { reason: "open_dispute" });
+          }
+          if (await potOfferOf(db, transactionId) !== null) {
+            throw new ConflictError("Продажу держатель отдал в общак и она ждёт владельца: ответьте (hub owner sale dispute --outcome"
+              + " pot|return|nobody) или решите поверх (hub owner sale decide … --over-dispute)", { reason: "pot_offer_open" });
+          }
+        }
+        const active = (await listActiveSaleDecisions(db, [transactionId])).get(transactionId) ?? null;
+        if (active !== null && args.supersedes !== active.id) {
+          throw new ConflictError(`The sale has an active decision ${active.id}: name it in supersedes`, { reason: "decision_exists" });
+        }
+        if (active === null && args.supersedes !== undefined) {
+          throw new ConflictError("The decision it replaces is not active", { reason: "not_active" });
+        }
+      };
+      await refusals(app.db);
       // A pot's: the agents' door's own check (sale-decisions-door.ts), before any transaction — before `pots_from` it
-      // may ask the ledger. A Workboard pot that covers the sale's page and day, else 409 `pot_not_covered`.
-      const pot = kind !== "pot" ? null : (await validatePotDecisionTarget(app, {
-        pageId: sale.pageId,
-        pageLabel: sale.pageLabel,
-        day: moscowDayOfMs(sale.occurredAt.getTime()),
+      // asks the ledger for the pot's slug. A Workboard pot that covers the sale's page and day, else 409 `pot_not_covered`.
+      const potInput = { pageId: sale.pageId, pageLabel: sale.pageLabel, day: moscowDayOfMs(sale.occurredAt.getTime()), isTest: false };
+      const target = kind !== "pot" ? null : await validatePotDecisionTarget(app, {
+        ...potInput,
         requestedPot: args.pot ?? null,
         fallbackHomePot: sale.home?.pot ?? null,
         fallbackReason: sale.home?.reason ?? null,
-        isTest: false,
-      })).potCode;
-      const transactionId = sale.transactionId;
+      });
+      let answeredOffer = false;
       const applied = await applySaleDecision(app, {
         transactionId,
         insert: {
-          kind, shares, pot, outcome: "said", note: args.note, decidedByUserId: operator.onBehalfOfUserId, decidedAt: now,
+          kind, shares, pot: target?.potCode ?? null, outcome: "said", note: args.note, decidedByUserId: operator.onBehalfOfUserId, decidedAt: now,
           saidBy: null, source: "agent", ledgerDecisionId: null, ledgerRef: null, agentKeyId: operator.agentKeyId,
         },
-        // Read in the decision's own transaction, in the settlements' turn: what it may decide.
         first: async (txDb) => {
-          const open = await listSaleClaims(txDb, { transactionIds: [transactionId], states: ["owner", "asked"] });
-          if (open.length > 0) {
-            throw new ConflictError("У продажи открытый спор: решите его командой hub owner sale dispute", { reason: "open_dispute" });
-          }
-          const active = (await listActiveSaleDecisions(txDb, [transactionId])).get(transactionId) ?? null;
-          if (active !== null && args.supersedes !== active.id) {
-            throw new ConflictError(`The sale has an active decision ${active.id}: name it in supersedes`, { reason: "decision_exists" });
-          }
-          if (active === null && args.supersedes !== undefined) {
-            throw new ConflictError("The decision it replaces is not active", { reason: "not_active" });
-          }
-          // The sale's own active decision is superseded by the write itself.
+          await refusals(txDb);
+          if (target !== null) await recheckPotDecisionTarget(txDb, potInput, target);
+          // Over an open offer of the pot: the holder's word follows the decision. The sale's open claims and questions
+          // are decided with it by the write itself; its own active decision is superseded by the write too.
+          if (args.overDispute) answeredOffer = await answerPotOfferWithin(txDb, { transactionId, kind, by, at: now });
           return {};
         },
         madeFor: (decisionId) => ({ kind: "decision", decisionId: decisionId ?? 0, transactionId, outcome: "said" }),
-        by: ownerAgentSettleBy(operator),
+        by,
       }, sale, now);
+      if (answeredOffer) await closePotOfferMatter(app, transactionId, now);
       const decision = applied.decisionId === null ? null : await saleDecisionWire(app, applied.decisionId);
       if (decision === null) throw new ConflictError("The decision was not written", { reason: "not_written" });
       return { decision, versions: applied.versions.map((one) => ({ shiftId: one.shiftId, version: one.version })) };
     },
   },
-  "sale.dispute": {
-    console: "saleDisputeDecide",
-    summary: "Decide an open dispute of a sale (or a question carried over from the ledger) as Workboard's dispute window does:"
-      + " give or split by the people named, first, second, half, nobody, rule, pot, dismiss, return; with why.",
-    run: async (app, owner, operator, args, now) => {
-      // A claim of a sale is its sale's dispute (as the window reads it); a question of no sale, by its claim.
+  "sale.dispute.show": {
+    console: "saleDispute",
+    summary: "An open dispute of a sale (or one claim's, or a question of no sale) as Workboard's window reads it: the sides by"
+      + " person, what each said and counts, the answers sale.dispute takes now, an offer of the pot, the active decision, the reports.",
+    run: async (app, owner, _operator, args, now) => {
       const claim = args.claimId === undefined ? null : await liveClaim(app, args.claimId);
       const transactionId = claim === null ? (await liveSale(app, args.transactionId!)).transactionId : claim.transactionId;
-      const named = transactionId !== null ? { transactionId } : { claimId: claim!.id };
+      const window = await disputeWindowOf(app, owner, claim, transactionId, now);
+      const person = await personNamer(app.db, [
+        ...window.parties.map((party) => party.userId),
+        ...(window.home?.shares.map((share) => share.userId) ?? []),
+        ...window.reports.map((report) => report.userId),
+        ...(window.potOffer == null ? [] : [window.potOffer.userId]),
+      ]);
+      // People by person: a person of two logins is one side, given once, and never split between their own logins.
+      const outcomes = new Map<string, { outcome: OwnerSaleDisputeOutcome; label: string; shares: Array<{ person: string; percent: number }>; gives: Array<{ person: string; mills: number }> }>();
+      for (const one of window.outcomes) {
+        if (one.outcome === "first" || one.outcome === "second" || one.outcome === "half") continue;
+        const people = one.shares.map((share) => person(share.userId));
+        if (new Set(people).size !== people.length) continue;
+        const key = `${one.outcome}:${[...people].sort().join("+")}`;
+        if (outcomes.has(key)) continue;
+        const gives = new Map<string, number>();
+        for (const give of one.gives) gives.set(person(give.userId), (gives.get(person(give.userId)) ?? 0) + give.mills);
+        outcomes.set(key, {
+          outcome: one.outcome, label: one.label,
+          shares: one.shares.map((share) => ({ person: person(share.userId), percent: share.percent })),
+          gives: [...gives].map(([who, mills]) => ({ person: who, mills })),
+        });
+      }
+      const claims = transactionId !== null
+        ? (await listSaleClaims(app.db, { transactionIds: [transactionId] })).reverse()
+        : [claim!];
+      const active = transactionId === null ? undefined : (await listActiveSaleDecisions(app.db, [transactionId])).get(transactionId);
+      return {
+        sale: window.sale,
+        home: window.home === null ? null : { ...window.home, shares: window.home.shares.map((share) => ({ person: person(share.userId), name: share.name, mills: share.mills })) },
+        sides: [...new Set(window.parties.map((party) => person(party.userId)))],
+        parties: window.parties.map(({ role: _role, ...party }) => ({ ...party, person: person(party.userId) })),
+        claims: await claimItemsOf(app.db, claims),
+        cards: window.cards,
+        facts: window.facts,
+        outcomes: [...outcomes.values()],
+        potOffer: window.potOffer == null ? null : { person: person(window.potOffer.userId), name: window.potOffer.name, note: window.potOffer.note },
+        decision: active === undefined ? null : await saleDecisionWire(app, active.id),
+        reports: window.reports.map((report) => ({ person: person(report.userId), name: report.name, shiftId: report.shiftId, reportDate: report.reportDate })),
+      };
+    },
+  },
+  "sale.dispute": {
+    console: "saleDisputeDecide",
+    summary: "Decide an open dispute of a sale (or one claim's, or a question carried over from the ledger) as Workboard's"
+      + " dispute window does: give or split by the people of its sides named, nobody, rule, pot, dismiss, return; with why.",
+    run: async (app, owner, operator, args, now) => {
+      // A claim of a sale: its sale's dispute, decided while that claim is open (`ofClaim`); a question of no sale, by itself.
+      const claim = args.claimId === undefined ? null : await liveClaim(app, args.claimId);
+      const transactionId = claim === null ? (await liveSale(app, args.transactionId!)).transactionId : claim.transactionId;
+      const named = transactionId === null ? { claimId: claim!.id } : { transactionId, ...(claim === null ? {} : { ofClaim: claim.id }) };
       // The window as Workboard reads it before a press: its sides are what the press names (`seenSides`), and the
-      // people the shares name are sides by their login among them.
-      const window = transactionId !== null
-        ? await readSaleDispute(app, owner, transactionId, now)
-        : await readSaleDisputeOfClaim(app, owner, claim!.id, now);
+      // people the shares name are sides by their login among them. Compared by person: a person of two logins is one.
+      const window = await disputeWindowOf(app, owner, claim, transactionId, now);
       const sides = window.parties.map((party) => party.userId);
+      const person = await personNamer(app.db, sides);
+      const current = [...new Set(sides.map(person))].sort();
       if (args.sides !== undefined) {
-        const people = await listHandinPeopleOfUsers(app.db, sides);
-        const current = [...new Set(sides.map((userId) => people.get(userId)?.code ?? `#${userId}`))].sort();
         const seen = [...new Set(args.sides)].sort();
         if (seen.length !== current.length || seen.some((code, index) => code !== current[index])) {
           throw new ConflictError(`The dispute's sides changed: now ${current.join(", ") || "none"}; read it again`, { reason: "sides_changed" });
         }
       }
+      // The window's buttons: give — one side whole, split — two sides in halves. Anyone else or other shares is the
+      // owner's decision over the dispute (sale.decide with overDispute), never a press that names them.
+      if (args.outcome === "give" && (args.shares.length !== 1 || args.shares[0]!.percent !== 100)) {
+        throw new BadRequestError("give names one side whole (--share <code>); other shares: sale.decide --over-dispute", { reason: "bad_decision" });
+      }
+      if (args.outcome === "split" && (args.shares.length !== 2 || args.shares.some((share) => share.percent !== 50) || args.shares[0]!.person === args.shares[1]!.person)) {
+        throw new BadRequestError("split names two sides in halves (--share <a>:50 --share <b>:50); other shares: sale.decide --over-dispute", { reason: "bad_decision" });
+      }
+      const strangers = args.shares.map((share) => share.person).filter((code) => !current.includes(code));
+      if (strangers.length > 0) {
+        throw new ConflictError(`Not a side of the dispute: ${strangers.join(", ")} (its sides: ${current.join(", ") || "none"}). To give the sale`
+          + " to anyone else: sale.decide --over-dispute", { reason: "not_a_side" });
+      }
       const shares = args.shares.length === 0 ? undefined : await shareLogins(app.db, args.shares, sides);
       const decided = await decideSaleDispute(app, owner, {
-        ...named, outcome: args.outcome, note: args.note, shares, seenSides: sides, pot: args.pot,
+        ...named, outcome: args.outcome, note: args.note, shares, seenSides: sides, pot: args.pot, supersedes: args.supersedes ?? null,
       }, now, operator);
-      return { decided: decided.decided, versions: decided.versions };
+      const decision = decided.decisionId === null ? null : await saleDecisionWire(app, decided.decisionId);
+      return { decided: decided.decided, decision, versions: decided.versions };
     },
   },
   "sale.applied": {

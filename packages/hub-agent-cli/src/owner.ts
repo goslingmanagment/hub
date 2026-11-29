@@ -79,14 +79,22 @@ function command(input: Omit<HubCommand, "operation" | "profile"> & { op?: strin
   return { ...rest, operation: "ownerAgentCall", profile: "owner-desk", options: { ...WHY, ...input.options } };
 }
 
-/** The `--share anna:50` flags of a decision. */
+/** The `--share anna:50` flags of a decision: `<code>` (100%) or `<code>:<percent>` (1 to 100), nothing more. */
 function shares(values: HubOptionValues): Array<{ person: string; percent: number }> {
   return list(values, "share").map((one) => {
-    const [person, percent] = one.split(":");
-    const value = percent === undefined ? 100 : Number(percent);
-    if (person === undefined || person.trim() === "" || !Number.isInteger(value)) throw new HubUsageError(`--share is <code>[:<percent>], got "${one}"`);
-    return { person: person.trim(), percent: value };
+    const match = /^([^:\s]+)(?::([1-9][0-9]{0,2}))?$/u.exec(one);
+    const value = match?.[2] === undefined ? 100 : Number(match[2]);
+    if (match === null || value > 100) throw new HubUsageError(`--share is <code>[:<percent 1..100>], got "${one}"`);
+    return { person: match[1]!, percent: value };
   });
+}
+
+/** `--sale N` or `--claim №`, one of them. */
+function saleOrClaim(values: HubOptionValues): { transactionId?: number; claimId?: number } {
+  const sale = text(values, "sale");
+  const claim = text(values, "claim");
+  if ((sale === undefined) === (claim === undefined)) throw new HubUsageError("--sale or --claim, one of them");
+  return sale === undefined ? { claimId: id(claim, "--claim") } : { transactionId: id(sale, "--sale") };
 }
 
 export const HUB_OWNER_COMMANDS: readonly HubCommand[] = [
@@ -154,15 +162,17 @@ export const HUB_OWNER_COMMANDS: readonly HubCommand[] = [
     name: "owner sale decide",
     summary: "Decide whose a known sale is, as the owner: --kind owner (--share <code>), split (--share <code>:<percent>"
       + " twice or more), exclude (nobody's), pot (--pot <code>, no shares); with why (--note). A sale with an open"
-      + " dispute: hub owner sale dispute. A sale with an active decision: --supersedes <its №>.",
-    example: "hub owner sale decide --sale 1234567 --kind owner --share anna --note \"чат вела она\" --why \"слово владельца\"",
+      + " dispute or offer of the pot: answer it by hub owner sale dispute, or decide over it with --over-dispute (any"
+      + " people, any shares; its claims close with it). A sale with an active decision: --supersedes <its №>.",
+    example: "hub owner sale decide --sale 1234567 --kind split --share anna:70 --share vera:30 --over-dispute --note \"вели вдвоём\" --why \"слово владельца\"",
     options: {
       sale: { kind: "number", describe: "The sale by Hub's id (required)" },
       kind: { kind: "string", describe: "owner | split | exclude | pot (required)" },
-      share: { kind: "list", describe: "<code>[:<percent>], once per person" },
-      pot: { kind: "string", describe: "kind pot: the pot's code (a Workboard pot from pots_from on, the ledger's slug before)" },
+      share: { kind: "list", describe: "<code>[:<percent 1..100>], once per person" },
+      pot: { kind: "string", describe: "kind pot: the pot's code (a Workboard pot from pots_from on, the ledger's slug before; never obshak)" },
       note: { kind: "string", describe: "Why, in the owner's words (required)" },
       supersedes: { kind: "number", describe: "The sale's active decision it replaces" },
+      "over-dispute": { kind: "boolean", describe: "Decide over an open dispute or offer of the pot (without it: 409 open_dispute / pot_offer_open)" },
     },
     run: (client, values) => call(client, "sale.decide", defined({
       transactionId: id(text(values, "sale"), "--sale"),
@@ -171,38 +181,47 @@ export const HUB_OWNER_COMMANDS: readonly HubCommand[] = [
       pot: text(values, "pot"),
       note: required(values, "note"),
       supersedes: text(values, "supersedes") === undefined ? undefined : id(text(values, "supersedes"), "--supersedes"),
+      overDispute: values["over-dispute"] === true ? true : undefined,
     })),
+  }),
+  command({
+    name: "owner sale dispute-show",
+    summary: "An open dispute as Workboard's window reads it: the sides by person (what --side names), what each said and"
+      + " counts, the answers hub owner sale dispute takes now, an offer of the pot, the active decision, the reports.",
+    example: "hub owner sale dispute-show --sale 1234567 --why \"смотрю спор\"",
+    options: {
+      sale: { kind: "number", describe: "The disputed sale by Hub's id (this or --claim)" },
+      claim: { kind: "number", describe: "A claim № (of a sale: its sale's dispute; or a question that names no sale)" },
+    },
+    run: (client, values) => call(client, "sale.dispute.show", saleOrClaim(values)),
   }),
   command({
     name: "owner sale dispute",
     summary: "Decide an open dispute of a sale as Workboard's dispute window does, as the owner, with why (--note):"
-      + " --outcome give (--share <code>), split (--share <a>:50 --share <b>:50), first, second, half, nobody, rule"
-      + " (as the rule has it), pot (--pot <code>), dismiss (a question closed without a decision), return (a sale given"
-      + " to the pot back). --sale, or --claim for a question carried over from the ledger that names no sale.",
-    example: "hub owner sale dispute --sale 1234567 --outcome split --share anna:50 --share bella:50 --note \"вели вдвоём\" --why \"слово владельца\"",
+      + " --outcome give (--share <code>), split (--share <a>:50 --share <b>:50), nobody, rule (as the rule has it),"
+      + " pot (--pot <code>), dismiss (a question closed without a decision), return (a sale given to the pot back)."
+      + " People are sides of the dispute (hub owner sale dispute-show); anyone else or other shares: hub owner sale"
+      + " decide --over-dispute. --sale, or --claim № (decided while that claim is open). An active decision: --supersedes <its №>.",
+    example: "hub owner sale dispute --sale 1234567 --outcome split --share anna:50 --share bella:50 --side anna --side bella --note \"вели вдвоём\" --why \"слово владельца\"",
     options: {
       sale: { kind: "number", describe: "The disputed sale by Hub's id (this or --claim)" },
-      claim: { kind: "number", describe: "A question's claim № (one that names no sale)" },
-      outcome: { kind: "string", describe: "give | split | first | second | half | nobody | rule | pot | dismiss | return (required)" },
+      claim: { kind: "number", describe: "A claim № (of a sale: decided while it is open; or a question that names no sale)" },
+      outcome: { kind: "string", describe: "give | split | nobody | rule | pot | dismiss | return (required)" },
       share: { kind: "list", describe: "give: <code>; split: <code>:50, twice" },
-      pot: { kind: "string", describe: "outcome pot: the pot's code" },
-      side: { kind: "list", describe: "The sides you read, by code: if they changed, 409 sides_changed and nothing written" },
+      pot: { kind: "string", describe: "outcome pot: the pot's code (never obshak)" },
+      side: { kind: "list", describe: "The sides you read (dispute-show `sides`): if they changed, 409 sides_changed and nothing written" },
+      supersedes: { kind: "number", describe: "The sale's active decision the answer replaces" },
       note: { kind: "string", describe: "Why, in the owner's words (required)" },
     },
-    run: (client, values) => {
-      const sale = text(values, "sale");
-      const claim = text(values, "claim");
-      if ((sale === undefined) === (claim === undefined)) throw new HubUsageError("--sale or --claim, one of them");
-      return call(client, "sale.dispute", defined({
-        transactionId: sale === undefined ? undefined : id(sale, "--sale"),
-        claimId: claim === undefined ? undefined : id(claim, "--claim"),
-        outcome: required(values, "outcome"),
-        shares: shares(values),
-        pot: text(values, "pot"),
-        sides: values.side === undefined ? undefined : list(values, "side"),
-        note: required(values, "note"),
-      }));
-    },
+    run: (client, values) => call(client, "sale.dispute", defined({
+      ...saleOrClaim(values),
+      outcome: required(values, "outcome"),
+      shares: shares(values),
+      pot: text(values, "pot"),
+      sides: values.side === undefined ? undefined : list(values, "side"),
+      supersedes: text(values, "supersedes") === undefined ? undefined : id(text(values, "supersedes"), "--supersedes"),
+      note: required(values, "note"),
+    })),
   }),
   command({
     name: "owner sale applied",

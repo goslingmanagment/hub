@@ -161,10 +161,25 @@ export async function readLegacyLedgerPots(
   }
 }
 
+/** `POT_OBSHAK` named as a pot's code: it is the rule's marker for «the page's pot», never a pot (409, nothing written). */
+export function potMarkerNamed(): ConflictError {
+  return new ConflictError(
+    `«${POT_OBSHAK}» — метка правила «общак страницы», не код общака: назовите общак (hub owner pot list; до pots_from — ledger pot list)`,
+    { reason: "pot_not_covered" },
+  );
+}
+
 /**
  * Validates pot coverage BEFORE opening any DB transaction when deciding a sale «в общак <code>»:
- *  - For day < `pots_from` (or while `pots_from` is null): validates `pages`, `starts_at`, `ends_at` against ledger
- *    `GET /v1/pots/{slug}` (409 if not covered; skips ledger HTTP for test realm or unconfigured dev/test ledger).
+ *  - `requestedPot`: the pot the caller names; null — none (Workboard's «Остаётся в общаке», an offer's «В общак»): the
+ *    sale's own. `POT_OBSHAK` is the rule's marker, never a pot's code: named, it is 409 in either era (`potMarkerNamed`),
+ *    so a decision never stores the marker for a pot the caller meant.
+ *  - For day < `pots_from` (or while `pots_from` is null): the pot is the ledger's — the code named, else the sale's own
+ *    real pot (`fallbackHomePot`, not the marker) — validated against ledger `GET /v1/pots/{slug}` (`pages`, `starts_at`,
+ *    `ends_at`; 409 if not covered; no ledger HTTP for the test realm or an unconfigured dev/test ledger). No real code:
+ *    409 — the ledger has no pot `obshak`, and a decision naming it would take the sale off the person's report while no
+ *    pot takes it. `ledgerMarker` — Workboard's own press alone, whose window has no field for a code: the marker is kept
+ *    as it was, and the ledger's job asks for the code (follow.go); every door names one.
  *  - For day >= `pots_from`: validates Hub pot exists in the same realm, is `open`, and covers page + day (409 if not).
  *    When `requestedPot` is omitted (e.g., Workboard «Остаётся в общаке» / pot offer), resolves the unique open Hub pot
  *    covering `(pageId, day)` instead of hardcoding `POT_OBSHAK`.
@@ -180,16 +195,15 @@ export async function validatePotDecisionTarget(
     fallbackReason?: string | null;
     isTest: boolean;
   },
-  options: { fetchImpl?: typeof fetch } = {},
+  options: { fetchImpl?: typeof fetch; ledgerMarker?: boolean } = {},
 ): Promise<{ era: "hub" | "ledger"; potCode: string }> {
   const { potsFrom } = await readPotsSwitch(app.db);
   const realm = input.isTest ? "test" : "live";
+  const explicit = input.requestedPot !== null && input.requestedPot.trim() !== "" ? input.requestedPot.trim() : null;
+  if (explicit === POT_OBSHAK) throw potMarkerNamed();
 
   if (potsFrom !== null && input.day >= potsFrom) {
     const realmPots = await listPots(app.db, realm);
-    const explicit = input.requestedPot !== null && input.requestedPot.trim() !== "" && input.requestedPot !== POT_OBSHAK
-      ? input.requestedPot.trim()
-      : null;
 
     if (explicit !== null) {
       const pot = realmPots.find((one) => one.code === explicit);
@@ -223,35 +237,64 @@ export async function validatePotDecisionTarget(
     );
   }
 
-  // Ledger era: day < pots_from (or pots_from IS NULL).
-  const explicit = input.requestedPot !== null && input.requestedPot.trim() !== "" && input.requestedPot !== POT_OBSHAK
-    ? input.requestedPot.trim()
+  // Ledger era: day < pots_from (or pots_from IS NULL). The pot named, else the sale's own real one; either is the ledger's.
+  const homePot = input.fallbackHomePot != null && input.fallbackHomePot.trim() !== "" && input.fallbackHomePot.trim() !== POT_OBSHAK
+    ? input.fallbackHomePot.trim()
     : null;
-  if (explicit === null) {
-    return { era: "ledger", potCode: input.fallbackHomePot ?? POT_OBSHAK };
+  const slug = explicit ?? homePot;
+  if (slug === null) {
+    if (options.ledgerMarker === true) return { era: "ledger", potCode: POT_OBSHAK };
+    throw new ConflictError(
+      `${input.day} — до общаков Workboard (pots_from ${potsFrom ?? "не задан"}): общак этой продажи — общак ledger, назовите его код (ledger pot list)`,
+      { reason: "pot_not_covered" },
+    );
   }
 
   if (!input.isTest && (app.config.ledgerPayoutsKey != null || options.fetchImpl !== undefined)) {
-    const body = await ledgerGet(app, `/v1/pots/${encodeURIComponent(explicit)}`, {}, {
+    const body = await ledgerGet(app, `/v1/pots/${encodeURIComponent(slug)}`, {}, {
       client: "workboard-pots",
       absentOn: [404],
-      ...options,
+      ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
     });
     if (body === undefined) {
-      throw new ConflictError(`На ${input.day} общака «${explicit}» в ledger нет`, { reason: "pot_not_covered" });
+      throw new ConflictError(`На ${input.day} общака «${slug}» в ledger нет`, { reason: "pot_not_covered" });
     }
-    const parsed = ledgerChecked(app.logger, ledgerPotShowSchema, body, `/v1/pots/${explicit}`, "ledger pot show: unexpected answer");
+    const parsed = ledgerChecked(app.logger, ledgerPotShowSchema, body, `/v1/pots/${slug}`, "ledger pot show: unexpected answer");
     const pot = parsed.pot;
     const pageCovered = pot.pages.includes(input.pageLabel);
     const dayCovered = pot.starts_at <= input.day && (pot.ends_at === null || input.day <= pot.ends_at);
     if (pot.status !== "open" || !pageCovered || !dayCovered) {
       throw new ConflictError(
-        `На ${input.day} общак «${explicit}» не покрывает страницу ${input.pageLabel} (срок ${pot.starts_at}..${pot.ends_at ?? "без конца"})`,
+        `На ${input.day} общак «${slug}» не покрывает страницу ${input.pageLabel} (срок ${pot.starts_at}..${pot.ends_at ?? "без конца"})`,
         { reason: "pot_not_covered" },
       );
     }
   }
-  return { era: "ledger", potCode: explicit };
+  return { era: "ledger", potCode: slug };
+}
+
+/**
+ * The pot a decision was checked into before its transaction (`validatePotDecisionTarget`: it may ask the ledger), checked
+ * again in the decision's own transaction (the settlements' turn), as far as Hub holds it: the cutover day has not moved
+ * across the sale's day, and a Workboard pot is still open on the sale's page and day (one closed while the decision
+ * waited for its turn) — else 409 `pot_not_covered`, nothing written. A ledger pot is not asked again: no ledger call
+ * under a lock. A pot closed after this read is the routing's (`pot.unrouted`), as any pot closed after a decision.
+ */
+export async function recheckPotDecisionTarget(
+  db: Database,
+  input: { pageId: number; pageLabel: string; day: string; isTest: boolean },
+  target: { era: "hub" | "ledger"; potCode: string },
+): Promise<void> {
+  const { potsFrom } = await readPotsSwitch(db);
+  const era = potsFrom !== null && input.day >= potsFrom ? "hub" : "ledger";
+  if (era !== target.era) {
+    throw new ConflictError("Пока решение ждало очереди, день перехода на общаки Workboard сменился: прочитайте продажу снова", { reason: "pot_not_covered" });
+  }
+  if (era === "ledger") return;
+  const pot = (await listPots(db, input.isTest ? "test" : "live")).find((one) => one.code === target.potCode);
+  if (pot === undefined || pot.state !== "open" || !potCoversPageDay(pot, input.pageId, input.day)) {
+    throw new ConflictError(`На ${input.day} открытого общака «${target.potCode}» для страницы ${input.pageLabel} больше нет`, { reason: "pot_not_covered" });
+  }
 }
 
 // ── Switch CLI/service helper ────────────────────────────────────────────────

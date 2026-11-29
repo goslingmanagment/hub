@@ -66,7 +66,13 @@ import {
   potParticipantPeriodSchema,
   potsListResponseSchema,
 } from "./routes-pots.ts";
-import { saleDecisionLinkResponseSchema, saleDecisionsUnlinkedResponseSchema, saleDisputeDecideResponseSchema } from "./routes-sale-claims.ts";
+import {
+  saleDecisionLinkResponseSchema,
+  saleDecisionsUnlinkedResponseSchema,
+  saleDisputeDecideResponseSchema,
+  saleDisputePartySchema,
+  saleDisputeResponseSchema,
+} from "./routes-sale-claims.ts";
 import { agentSaleDecisionSchema, agentSaleQuestionSchema } from "./routes-sale-decisions.ts";
 import {
   shiftReportBodySchema,
@@ -75,7 +81,6 @@ import {
   shiftReportVersionSummarySchema,
 } from "./routes-shift-handins.ts";
 import { teamQuestionWriteResponseSchema, teamSwapsResponseSchema } from "./routes-team-questions.ts";
-import { SALE_DISPUTE_OUTCOMES_WITH_DISMISS } from "./sale-claims.ts";
 import { shiftReportPhaseEnum } from "./shift-report-board.ts";
 
 /** The header the owner's reason travels in. */
@@ -149,6 +154,15 @@ const saleClaimItemSchema = z.object({
   closedAt: isoTimestamp.nullable(),
 });
 
+/**
+ * A person of a sale as the door names them: the people registry's code; `#<login id>` — a login no person holds (a
+ * person of two logins is one person, by one code).
+ */
+const salePerson = z.string();
+
+/** A sale given to the pot by its holder (the board's «в общак»), waiting for the owner: answered by `sale.dispute`. */
+const salePotOfferSchema = z.object({ person: salePerson, name: z.string(), note: z.string().nullable() });
+
 const saleShowResult = z.object({
   sale: z.object({
     transactionId: intId,
@@ -170,13 +184,21 @@ const saleShowResult = z.object({
   decisions: z.array(agentSaleDecisionSchema),
   /** Every claim and question about the sale, oldest first. */
   claims: z.array(saleClaimItemSchema),
-  /** An open dispute (a claim or a question waiting for a decision): decided by `sale.dispute`, not `sale.decide`. */
+  /** The holder's «в общак» waiting for the owner; null — none. */
+  potOffer: salePotOfferSchema.nullable(),
+  /**
+   * An open dispute (a claim or a question waiting for a decision) or an open offer of the pot: answered by `sale.dispute`
+   * (read it by `sale.dispute.show`), or decided over by `sale.decide` with `overDispute`.
+   */
   openDispute: z.boolean(),
 });
 
 const saleShare = z.object({ person: personCodeSchema, percent: z.number().int().min(1).max(100) }).strict();
 
-/** A pot's code as a decision names it: a Workboard pot on days >= `pots_from`, the ledger's pot slug before. */
+/**
+ * A pot's code as a decision names it: a Workboard pot on days >= `pots_from`, the ledger's pot slug before. Never
+ * `obshak` (the rule's marker for «the page's pot», no pot's code): 409 `pot_not_covered`.
+ */
 const potName = z.string().trim().min(1).max(64);
 
 const saleDecideArgs = z.object({
@@ -194,6 +216,12 @@ const saleDecideArgs = z.object({
   note,
   /** The sale's active decision, when it has one: it must be named to be replaced. */
   supersedes: id.optional(),
+  /**
+   * The owner's decision over an open dispute or an open offer of the pot: any live people with any shares, a pot or
+   * nobody — the sale's open claims and questions are decided with it in its transaction, the holder's «в общак» follows
+   * it as the offer's answers set it. Without it such a sale is 409 `open_dispute` / `pot_offer_open`.
+   */
+  overDispute: z.boolean().default(false),
 }).strict()
   .refine((args) => args.kind !== "pot" || args.pot !== undefined, { message: "kind pot names the pot", path: ["pot"] })
   .refine((args) => args.kind === "pot" || args.pot === undefined, { message: "only kind pot names a pot", path: ["pot"] });
@@ -205,36 +233,90 @@ const saleWriteResult = z.object({
 });
 
 /**
+ * The door's answers to a dispute: the window's, naming people by code — never by place (the window's legacy `first`,
+ * `second`, `half` are not the door's).
+ */
+export const OWNER_SALE_DISPUTE_OUTCOMES = ["give", "split", "nobody", "rule", "pot", "dismiss", "return"] as const;
+
+/** A side as `sale.dispute.show` names it (`salePerson`). */
+const sideName = z.union([personCodeSchema, z.string().regex(/^#[1-9][0-9]{0,15}$/u, "a login no person holds is #<its id>")]);
+
+/**
  * An open dispute decided as Workboard's dispute window decides it (`saleDisputeDecide`, the same service): the sale, or
- * a question carried over from the ledger that names none (its claim's №). Every check of the window holds — the sides
- * changed, a claim closed meanwhile, who may decide.
+ * one claim of it, or a question carried over from the ledger that names none (its claim's №). Every check of the window
+ * holds — the sides changed, a claim closed meanwhile, who may decide.
  */
 const saleDisputeArgs = z.object({
   /** The sale disputed… */
   transactionId: id.optional(),
-  /** …or a question carried over from the ledger that names no sale. */
+  /**
+   * …or a claim by its №: of a sale, the sale's dispute is decided while that claim is open (a closed one is 409
+   * `claim_closed`, never a newer one decided); a question that names no sale, by itself.
+   */
   claimId: id.optional(),
   /**
-   * The window's answers: give (one share of 100) and split (two shares of 50) — by the people `shares` names, sides of
-   * the dispute; first, second, half — its sides in the window's order; nobody; rule (the questions closed, the sale as
-   * the rule has it); pot (into the pot `pot` names, or the pot's sale stays in its pot); dismiss (a question closed
-   * without a decision); return (a sale its holder gave to the pot, back to them).
+   * The window's answers: give (one share of 100) and split (two shares of 50) — two people of the dispute's sides, by
+   * the people `shares` names (anyone else, other shares: `sale.decide` with `overDispute`); nobody; rule (the questions
+   * closed, the sale as the rule has it); pot (into the pot `pot` names, or the pot's sale stays in its pot); dismiss (a
+   * question closed without a decision); return (a sale its holder gave to the pot, back to them).
    */
-  outcome: z.enum(SALE_DISPUTE_OUTCOMES_WITH_DISMISS),
+  outcome: z.enum(OWNER_SALE_DISPUTE_OUTCOMES),
   /** With give or split alone: the people, by the people registry's code. */
-  shares: z.array(saleShare).max(3).default([]),
+  shares: z.array(saleShare).max(2).default([]),
   /** With pot alone: the pot's code. */
   pot: potName.optional(),
-  /** The sides the agent read (by code, any order): when the dispute's sides now are other people, 409 `sides_changed`. */
-  sides: z.array(personCodeSchema).max(20).optional(),
+  /** The sides the agent read (`sale.dispute.show`, by person, any order): when the sides now are other people, 409 `sides_changed`. */
+  sides: z.array(sideName).max(20).optional(),
+  /** The sale's active decision, when it has one: an answer that writes a decision must name it to replace it (409 `decision_exists`). */
+  supersedes: id.optional(),
   /** Why, in the owner's words. */
   note,
 }).strict()
   .refine((args) => (args.transactionId === undefined) !== (args.claimId === undefined), "name the sale or the claim")
   .refine((args) => args.outcome === "give" || args.outcome === "split" || args.shares.length === 0, { message: "only give and split name shares", path: ["shares"] })
-  .refine((args) => args.outcome === "pot" || args.pot === undefined, { message: "only outcome pot names a pot", path: ["pot"] });
+  .refine((args) => args.outcome === "pot" || args.pot === undefined, { message: "only outcome pot names a pot", path: ["pot"] })
+  .refine((args) => (args.outcome !== "rule" && args.outcome !== "dismiss") || args.supersedes === undefined,
+    { message: "rule and dismiss write no decision: nothing to supersede", path: ["supersedes"] });
 
-const saleDisputeResult = saleDisputeDecideResponseSchema.omit({ savedAt: true });
+const saleDisputeResult = saleDisputeDecideResponseSchema.omit({ savedAt: true }).extend({
+  /** The decision written; null — none (rule, dismiss). */
+  decision: agentSaleDecisionSchema.nullable(),
+});
+
+const saleDisputeShowArgs = z.object({ transactionId: id.optional(), claimId: id.optional() }).strict()
+  .refine((args) => (args.transactionId === undefined) !== (args.claimId === undefined), "name the sale or the claim");
+
+/**
+ * The dispute as Workboard's window reads it (`saleDispute`), people by person: who the sides are (each login with its
+ * person; `sale.dispute --side` names `sides`), what each said and what their report counts, the answers `sale.dispute`
+ * takes now and what each gives, an open offer of the pot, the active decision (its № for `supersedes`), the reports
+ * that hold the sale (each gets a new version with a decision).
+ */
+const saleDisputeShowResult = z.object({
+  sale: saleDisputeResponseSchema.shape.sale,
+  home: z.object({
+    kind: z.string(), reason: z.string(), words: z.string(),
+    shares: z.array(z.object({ person: salePerson, name: z.string(), mills })),
+  }).nullable(),
+  /** The sides, by person (any order), as `sale.dispute --side` names them. */
+  sides: z.array(salePerson),
+  /** The window's parties, each a login with its person. */
+  parties: z.array(saleDisputePartySchema.omit({ role: true }).extend({ person: salePerson })),
+  claims: z.array(saleClaimItemSchema),
+  cards: z.array(z.object({ words: z.string(), why: z.string() })),
+  facts: saleDisputeResponseSchema.shape.facts,
+  /** The answers `sale.dispute` takes now, with the people each names (`shares`) and what each gives every side. Empty — decided. */
+  outcomes: z.array(z.object({
+    outcome: z.enum(OWNER_SALE_DISPUTE_OUTCOMES),
+    label: z.string(),
+    shares: z.array(z.object({ person: salePerson, percent: z.number().int() })),
+    gives: z.array(z.object({ person: salePerson, mills })),
+  })),
+  potOffer: salePotOfferSchema.nullable(),
+  /** The sale's active decision; null — none. */
+  decision: agentSaleDecisionSchema.nullable(),
+  reports: z.array(z.object({ person: salePerson, name: z.string(), shiftId: intId, reportDate: z.string() })),
+});
 
 const saleCancelArgs = z.object({ decisionId: id, note }).strict();
 
@@ -443,6 +525,7 @@ export const OWNER_AGENT_OPERATION_SCHEMAS = {
   "sale.show": { args: saleShowArgs, result: saleShowResult, writes: false },
   "sale.decide": { args: saleDecideArgs, result: saleWriteResult, writes: true },
   "sale.dispute": { args: saleDisputeArgs, result: saleDisputeResult, writes: true },
+  "sale.dispute.show": { args: saleDisputeShowArgs, result: saleDisputeShowResult, writes: false },
   "sale.applied": { args: z.object({ decisionId: id, person: personCodeSchema, reportDate: businessDate }).strict(), result: saleWriteResult, writes: true },
   "sale.cancel": { args: saleCancelArgs, result: saleWriteResult, writes: true },
   "sale.close": { args: saleCloseArgs, result: saleCloseResult, writes: true },
