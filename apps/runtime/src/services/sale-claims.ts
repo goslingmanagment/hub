@@ -74,7 +74,7 @@ import {
 } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
-import type { HumanAuthPrincipal, OperatorContext } from "./auth.ts";
+import { recordOwnerWrite, type HumanAuthPrincipal, type OperatorContext } from "./auth.ts";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
 import { validatePotDecisionTarget } from "./pots.ts";
 import { refreshSaleHomesForDay } from "./sale-homes.ts";
@@ -1362,7 +1362,12 @@ function partiesOf(claims: readonly SaleClaimRow[]): { first: number | null; sec
   return { first: lead?.claimantUserId ?? null, second: lead?.sideUserId ?? null };
 }
 
-/** `saleDisputeDecide`: to the first, to the second, in halves, to nobody (who, when and why kept); every counting report follows. */
+/**
+ * `saleDisputeDecide`: to the first, to the second, in halves, to nobody (who, when and why kept); every counting report
+ * follows. `via` — the owner's agent door (owner-agent-door.ts `sale.dispute`), the owner as `principal`: what it writes
+ * names the key and the owner it acts for (`ownerAgentSettleBy`, the decision's `agent_key_id`, an audit row when no
+ * decision is written); absent — the decider's own press in Workboard.
+ */
 export async function decideSaleDispute(
   app: ClaimsApp,
   principal: HumanAuthPrincipal,
@@ -1371,8 +1376,13 @@ export async function decideSaleDispute(
     shares?: ReadonlyArray<{ userId: number; percent: number }> | undefined; seenSides?: readonly number[] | undefined; pot?: string | undefined;
   },
   now: Date = new Date(),
+  via?: OperatorContext,
 ) {
   const { db } = app;
+  const by: SettleBy = via === undefined
+    ? { door: "workboard", actorUserId: principal.user.id, agentKeyId: null, telegramMessageRef: null, telegramSenderId: null }
+    : ownerAgentSettleBy(via);
+  const agentKeyId = via?.agentKeyId ?? null;
   const claims = input.transactionId !== undefined
     ? await listSaleClaims(db, { transactionIds: [input.transactionId] })
     : await listSaleClaims(db, { ids: [input.claimId!] });
@@ -1382,7 +1392,7 @@ export async function decideSaleDispute(
   if (offer !== null) {
     if (principal.user.role !== "owner" || principal.narrowDeviceTokenId !== undefined) throw new ForbiddenError("Only the owner decides");
     if (input.outcome !== "pot" && input.outcome !== "return" && input.outcome !== "nobody") throw new BadRequestError("A sale given to the pot takes «В общак», «Вернуть» or «Никому»", { reason: "pot_offer" });
-    return decidePotOffer(app, principal, { offer, outcome: input.outcome, note: input.note, pot: input.pot ?? null }, now);
+    return decidePotOffer(app, principal, { offer, outcome: input.outcome, note: input.note, pot: input.pot ?? null, by, agentKeyId }, now);
   }
   if (input.outcome === "return") throw new BadRequestError("Only a sale given to the pot takes this answer", { reason: "not_pot_offer" });
   if (principal.user.role !== "owner" && open.length === 0) throw new ForbiddenError("Only the owner decides");
@@ -1412,6 +1422,9 @@ export async function decideSaleDispute(
       for (const claim of open) {
         if (!await updateSaleClaim(txDb, claim.id, { state: "decided", closedAt: now }, now, { ifState: claim.state })) throw stale();
       }
+      if (via !== undefined) {
+        await recordOwnerWrite(txDb, via.onBehalfOfUserId, via, "sale.dispute_closed", { transactionId, claimIds: open.map((claim) => claim.id), outcome: "dismiss", note });
+      }
     });
     await runSaleClaims(app, now).catch(() => undefined);
     return { decided: false, versions: [], savedAt: now.toISOString() };
@@ -1435,7 +1448,6 @@ export async function decideSaleDispute(
     if (now_.pot || (now_.sale?.home?.shares.length ?? 0) === 0) throw new BadRequestError("The rule gives this sale to nobody: decide it", { reason: "no_rule_owner" });
     const paid = await paidDaysOf(app, await listCurrentReportsOfSales(db, [transactionId]));
     const made: MadeVersion[] = [];
-    const by: SettleBy = { door: "workboard", actorUserId: principal.user.id, agentKeyId: null, telegramMessageRef: null, telegramSenderId: null };
     await db.transaction(async (tx) => {
       const txDb = tx as unknown as Database;
       await lockSaleSettlements(txDb);
@@ -1445,6 +1457,9 @@ export async function decideSaleDispute(
       const closing = (await listSaleClaims(txDb, { transactionIds: [transactionId] })).filter((claim) => claim.state === "owner" || claim.state === "asked");
       for (const claim of closing) {
         if (!await updateSaleClaim(txDb, claim.id, { state: "decided", closedAt: now }, now, { ifState: claim.state })) throw stale();
+      }
+      if (via !== undefined) {
+        await recordOwnerWrite(txDb, via.onBehalfOfUserId, via, "sale.dispute_closed", { transactionId, claimIds: closing.map((claim) => claim.id), outcome: "rule", note });
       }
       // Defer pot reconciliation until post-commit refresh so we never invert lock order with `workboard_pots`.
       await refreshHomeWithin(txDb, now_.sale?.occurredAt ?? null, now, { deferPots: true });
@@ -1511,11 +1526,11 @@ export async function decideSaleDispute(
     transactionId,
     insert: {
       kind: decision.kind, shares: decision.shares, pot: decision.pot, outcome: decision.outcome, note, decidedByUserId: principal.user.id, decidedAt: now,
-      saidBy: null, source: "dispute", ledgerDecisionId: null, ledgerRef: null,
+      saidBy: null, source: "dispute", ledgerDecisionId: null, ledgerRef: null, agentKeyId,
     },
     first: requireOpen,
     madeFor: () => ({ kind: "claim", claimId: open[0]!.id, transactionId, outcome: decision.made }),
-    by: { door: "workboard", actorUserId: principal.user.id, agentKeyId: null, telegramMessageRef: null, telegramSenderId: null },
+    by,
   }, sale, now);
   return { decided: true, versions: applied.versions.map((one) => ({ shiftId: one.shiftId, version: one.version })), savedAt: now.toISOString() };
 }
@@ -2475,7 +2490,7 @@ export function potOfferDecision(outcome: "pot" | "return" | "nobody", userId: n
 async function decidePotOffer(
   app: ClaimsApp,
   principal: HumanAuthPrincipal,
-  input: { offer: PotOffer; outcome: "pot" | "return" | "nobody"; note: string | null; pot?: string | null },
+  input: { offer: PotOffer; outcome: "pot" | "return" | "nobody"; note: string | null; pot?: string | null; by: SettleBy; agentKeyId: number | null },
   now: Date,
 ) {
   const { db } = app;
@@ -2500,10 +2515,10 @@ async function decidePotOffer(
     transactionId: offer.transactionId,
     insert: {
       kind: decision.kind, shares: decision.shares, pot: decision.pot, outcome: decision.outcome, note, decidedByUserId: principal.user.id, decidedAt: now,
-      saidBy: null, source: "dispute", ledgerDecisionId: null, ledgerRef: null,
+      saidBy: null, source: "dispute", ledgerDecisionId: null, ledgerRef: null, agentKeyId: input.agentKeyId,
     },
     madeFor: (decisionId) => ({ kind: "decision", decisionId: decisionId!, transactionId: offer.transactionId, outcome: "said" }),
-    by: { door: "workboard", actorUserId: principal.user.id, agentKeyId: null, telegramMessageRef: null, telegramSenderId: null },
+    by: input.by,
     // The person's word follows the answer in the same turn: the next «Исправить» starts from it.
     first: async (txDb) => {
       const mark = (await listHandinMarks(txDb, offer.handinId)).find((one) => one.transactionId === offer.transactionId);

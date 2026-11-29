@@ -593,7 +593,7 @@ export async function agentCommentMatter(app: MattersApp, scope: AgentMatterScop
  */
 export function matterClosedWhere(matter: Pick<MatterRow, "kind" | "source">): string | null {
   const kind = matter.kind;
-  if (isSaleClaimMatterKind(kind)) return "the sale's own step: sale.decide, sale.close, decision.link, or Workboard";
+  if (isSaleClaimMatterKind(kind)) return "the sale's own step: sale.dispute, sale.decide, sale.close, decision.link, or Workboard";
   if (isTeamQuestionMatterKind(kind)) return "the question's own step: swap.approve, swap.revoke, or Workboard";
   if (isCustomOrderCheckKind(kind)) return "the order's or the finding's own step: custom.step, customFinding.answer";
   if (matter.source === "agent" && !isMatterMirrorKind(kind) && !isMatterServerKind(kind) && !isMatterCheckKind(kind)
