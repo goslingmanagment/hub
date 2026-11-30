@@ -325,12 +325,19 @@ function detailNumber(finding: FindingLike, key: string): number | null {
 }
 
 const dayFormat = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", timeZone: "Europe/Moscow" });
+const dayWithYearFormat = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Moscow" });
 
 /** A finding's day: a bare «YYYY-MM-DD» is a calendar day as Hub counted it, an instant is Moscow's. */
 function findingDay(at: string | null): string {
   if (at === null) return "?";
   const date = /^\d{4}-\d{2}-\d{2}$/.test(at) ? new Date(`${at}T12:00:00+03:00`) : new Date(at);
   return Number.isNaN(date.getTime()) ? "?" : dayFormat.format(date);
+}
+
+/** A finding's instant with its year (Moscow's day): where the year itself may be the mistake. */
+function findingDayWithYear(at: string | null): string {
+  const date = at === null ? null : new Date(at);
+  return date === null || Number.isNaN(date.getTime()) ? "?" : dayWithYearFormat.format(date);
 }
 
 /** «Файл 3 из медиатеки», «Загруженный файл 2»: found in the post itself, without the platform's numbers. */
@@ -366,6 +373,8 @@ export function findingWords(finding: FindingLike, media: readonly MediaLike[] =
   switch (finding.code) {
     case "publish_time_past":
       return "Время выхода уже прошло";
+    case "publish_time_far_future":
+      return `Дата выхода ${findingDayWithYear(finding.at)} — больше чем через ${detailNumber(finding, "days") ?? 90} дней. Проверьте день и год`;
     case "file_of_another_model":
       return `${file}: файл другой модели, не модели этой страницы`;
     case "media_not_on_page":

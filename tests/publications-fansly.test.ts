@@ -123,9 +123,12 @@ describe("a vault album (0323, the contract §13)", () => {
 });
 
 describe("when a Fansly publication goes (spec §3.4–3.5)", () => {
-  it("a post enters Fansly's schedule within 7 days; one sent now is not captured — a post closer than the lead is missed; a story at its time; late is missed", () => {
+  it("a post enters Fansly's schedule at once, however far ahead; one sent now is not captured — a post closer than the lead is missed; a story at its time; late is missed", () => {
     const at = (minutes: number) => new Date(NOW.getTime() + minutes * MIN);
-    expect(fanslyDispatchPlan({ kind: "fyp_post", publishAt: at(8 * 24 * 60), now: NOW })).toEqual({ action: "wait" });
+    expect(fanslyDispatchPlan({ kind: "fyp_post", publishAt: at(8 * 24 * 60), now: NOW })).toEqual({ action: "send", mode: "scheduled" });
+    expect(fanslyDispatchPlan({ kind: "fyp_post", publishAt: at(120 * 24 * 60), now: NOW })).toEqual({ action: "send", mode: "scheduled" });
+    // A vault album still waits for its time.
+    expect(fanslyDispatchPlan({ kind: "vault_album", publishAt: at(3 * 24 * 60), now: NOW })).toEqual({ action: "wait" });
     expect(fanslyDispatchPlan({ kind: "fyp_post", publishAt: at(3 * 24 * 60), now: NOW })).toEqual({ action: "send", mode: "scheduled" });
     expect(fanslyDispatchPlan({ kind: "fyp_post", publishAt: at(6), now: NOW })).toEqual({ action: "send", mode: "scheduled" });
     expect(fanslyDispatchPlan({ kind: "fyp_post", publishAt: at(5), now: NOW })).toEqual({ action: "missed", reason: "too_close_to_schedule" });

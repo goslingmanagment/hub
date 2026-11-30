@@ -3,6 +3,7 @@ import { sql, type SQL } from "drizzle-orm";
 import {
   PUBLICATION_ACTIVE_STATUSES,
   PUBLICATION_DEFAULT_REPOST_THRESHOLD_DAYS,
+  PUBLICATION_QUEUE_READ_DAYS,
   PUBLICATION_VOLUME_BASELINE_DAYS,
   type PublicationActorKind,
   type PublicationAttachmentAccess,
@@ -1401,11 +1402,11 @@ export async function listSubmittingOnlyfansPublications(db: Database): Promise<
 }
 
 /**
- * Approved OnlyFans publications whose turn has come, earliest first: posts up
- * to `postsUntil` ahead (the platform's schedule takes them), stories once
+ * Approved OnlyFans publications whose turn has come, earliest first: posts at
+ * once, however far ahead (the platform's schedule takes them), stories once
  * their time is here. Only pages whose publishing is on and not stopped.
  */
-export async function listDueOnlyfansPublications(db: Database, input: { now: Date; postsUntil: Date }): Promise<Array<{ id: number; pageId: number; kind: PublicationKind; publishAt: Date }>> {
+export async function listDueOnlyfansPublications(db: Database, input: { now: Date }): Promise<Array<{ id: number; pageId: number; kind: PublicationKind; publishAt: Date }>> {
   const result = await db.execute<Row>(sql`
     select p.id, p.page_id, p.kind, p.publish_at
       from publications p
@@ -1415,8 +1416,7 @@ export async function listDueOnlyfansPublications(db: Database, input: { now: Da
        and s.enabled and s.autostopped_at is null
        -- A vault album never becomes a post: its own executor sends it.
        and p.kind <> 'vault_album'
-       and ((p.kind <> 'story' and p.publish_at <= ${input.postsUntil})
-         or (p.kind = 'story' and p.publish_at <= ${input.now}))
+       and (p.kind <> 'story' or p.publish_at <= ${input.now})
      order by p.publish_at, p.id
   `);
   return result.rows.map((row) => ({
@@ -1426,10 +1426,10 @@ export async function listDueOnlyfansPublications(db: Database, input: { now: Da
 
 /**
  * Approved OnlyFans publications with a new file whose upload may start (plan
- * PR 4c): posts up to `postsUntil` ahead, stories up to `storiesUntil`; only
- * on pages whose publishing is on and not stopped. Earliest first.
+ * PR 4c): posts at once, stories up to `storiesUntil`; only on pages whose
+ * publishing is on and not stopped. Earliest first.
  */
-export async function listOnlyfansPublicationsForUpload(db: Database, input: { postsUntil: Date; storiesUntil: Date }): Promise<Array<{ id: number; pageId: number }>> {
+export async function listOnlyfansPublicationsForUpload(db: Database, input: { storiesUntil: Date }): Promise<Array<{ id: number; pageId: number }>> {
   const result = await db.execute<Row>(sql`
     select p.id, p.page_id
       from publications p
@@ -1439,8 +1439,7 @@ export async function listOnlyfansPublicationsForUpload(db: Database, input: { p
        and s.enabled and s.autostopped_at is null
        and p.kind <> 'vault_album'
        and exists (select 1 from publication_media m where m.publication_id = p.id and m.source = 'file')
-       and ((p.kind <> 'story' and p.publish_at <= ${input.postsUntil})
-         or (p.kind = 'story' and p.publish_at <= ${input.storiesUntil}))
+       and (p.kind <> 'story' or p.publish_at <= ${input.storiesUntil})
      order by p.publish_at, p.id
   `);
   return result.rows.map((row) => ({ id: num(row.id), pageId: num(row.page_id) }));
@@ -1459,12 +1458,13 @@ export async function listSubmittingFanslyPublications(db: Database): Promise<Ar
 }
 
 /**
- * Approved Fansly publications whose turn has come, earliest first: posts up
- * to `postsUntil` ahead (Fansly's own schedule takes them), stories once their
- * time is here. Only active pages on their browser (spec §2.2) whose
- * publishing is on and not stopped.
+ * Approved Fansly publications whose turn has come, earliest first: posts at
+ * once, however far ahead (Fansly's own schedule takes them), stories once
+ * their time is here (or `storiesUntil`, whose files go up first), a vault
+ * album once its time is here — never ahead of it. Only active pages on their
+ * browser (spec §2.2) whose publishing is on and not stopped.
  */
-export async function listDueFanslyPublications(db: Database, input: { now: Date; postsUntil: Date; storiesUntil?: Date }): Promise<Array<{ id: number; pageId: number; kind: PublicationKind; publishAt: Date }>> {
+export async function listDueFanslyPublications(db: Database, input: { now: Date; storiesUntil?: Date }): Promise<Array<{ id: number; pageId: number; kind: PublicationKind; publishAt: Date }>> {
   const result = await db.execute<Row>(sql`
     select p.id, p.page_id, p.kind, p.publish_at
       from publications p
@@ -1473,8 +1473,9 @@ export async function listDueFanslyPublications(db: Database, input: { now: Date
       join sync_pages sp on sp.page_id = p.page_id
      where ${livePageSql(sql`p.page_id`)} and p.status = 'approved' and pg.platform::text = 'fansly' and pg.status = 'active'
        and s.enabled and s.autostopped_at is null and sp.transport = 'browser'
-       and ((p.kind <> 'story' and p.publish_at <= ${input.postsUntil})
-         or (p.kind = 'story' and p.publish_at <= ${input.storiesUntil ?? input.now}))
+       and ((p.kind not in ('story', 'vault_album'))
+         or (p.kind = 'story' and p.publish_at <= ${input.storiesUntil ?? input.now})
+         or (p.kind = 'vault_album' and p.publish_at <= ${input.now}))
      order by p.publish_at, p.id
   `);
   return result.rows.map((row) => ({
@@ -1987,7 +1988,7 @@ export async function requestPublicationQueueRefresh(db: Database, input: { page
 export interface OnlyfansQueuePageFacts {
   pageId: number;
   pageLabel: string;
-  /** Hub posts of the page sent or being sent into the schedule, still ahead. */
+  /** Hub posts of the page sent or being sent into the schedule, still ahead and inside the read's days. */
   inFlight: boolean;
   publishingEnabled: boolean;
   /** The person a scheduled read runs as: who approved the page's latest publication, or who set its publishing. */
@@ -1995,10 +1996,15 @@ export interface OnlyfansQueuePageFacts {
 }
 
 export async function listOnlyfansQueuePages(db: Database, now: Date): Promise<OnlyfansQueuePageFacts[]> {
+  // In flight: a Hub post the read can see — inside the read's UTC days, today
+  // and `PUBLICATION_QUEUE_READ_DAYS` more (publications-onlyfans-queue.ts). A
+  // post weeks ahead alone would buy an hourly read that never finds it.
+  const queueUntil = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + PUBLICATION_QUEUE_READ_DAYS + 1));
   const result = await db.execute<Row>(sql`
     select pg.id, pg.label,
            exists (select 1 from publications p
-                    where p.page_id = pg.id and p.status in ('submitting', 'scheduled') and p.publish_at > ${now}) as in_flight,
+                    where p.page_id = pg.id and p.status in ('submitting', 'scheduled')
+                      and p.publish_at > ${now} and p.publish_at < ${queueUntil}) as in_flight,
            coalesce(s.enabled, false) as publishing_enabled,
            coalesce((select r.approved_by_user_id from publication_revisions r where r.page_id = pg.id order by r.id desc limit 1),
                     s.updated_by_user_id) as default_actor_user_id

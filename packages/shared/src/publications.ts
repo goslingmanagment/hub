@@ -123,6 +123,8 @@ export const PUBLICATION_ACTIVE_STATUSES: readonly PublicationStatus[] = [
 export const PUBLICATION_FINDING_CODES = [
   /** The publish time is not in the future. Blocking. */
   "publish_time_past",
+  /** The publish time is more than `PUBLICATION_FAR_FUTURE_WARNING_DAYS` ahead: a typo in the day or the year? Warning. */
+  "publish_time_far_future",
   /** An uploaded file belongs to another model than the page's. Blocking. */
   "file_of_another_model",
   /** An uploaded file's bytes were deleted after their 7 days (spec §7): upload it again. Blocking. */
@@ -214,11 +216,12 @@ export const PUBLICATION_EXTRA_ATTACHMENTS_MAX = 4;
 
 /** The largest new file Hub uploads to OnlyFans (OnlyFansAPI's direct upload, plan PR 4c). */
 export const ONLYFANS_UPLOAD_MAX_BYTES = 100_000_000;
-/** A story with a new file starts its upload this long before its time; a post when it goes into the schedule. */
+/** A story with a new file starts its upload this long before its time; a post's as soon as it is approved
+ *  (posts go into the platform's schedule at once, spec §3.4). */
 export const ONLYFANS_STORY_UPLOAD_LEAD_MINUTES = 60;
 
-/** Posts go into the platform's own schedule this far ahead; later ones wait in Hub (spec §3.4). */
-export const PUBLICATION_SCHEDULE_HORIZON_DAYS = 7;
+/** A post's time further ahead than this many days is approvable, with a warning: a typo in the day or the year? */
+export const PUBLICATION_FAR_FUTURE_WARNING_DAYS = 90;
 /** At most this many posts of one page go to the platform in a row... */
 export const PUBLICATION_BATCH_SIZE = 5;
 /** ...and the next batch of the page waits this long (spec §8.3). */
@@ -266,7 +269,8 @@ export const PUBLICATION_WITHDRAW_MIN_LEAD_MINUTES = 15;
 export const POST_WITHDRAW_SCHEDULE_MAX_AGE_MINUTES = 60;
 /** One approval takes at most this many publications (the batch body's cap). */
 export const PUBLICATION_APPROVE_BATCH_MAX = 200;
-/** The platform's schedule is read this many days ahead (Hub schedules 7 days ahead, spec §3.4). */
+/** The platform's schedule is read this many days ahead (UTC days, today included). Hub puts posts into it
+ *  at once however far ahead (spec §3.4, owner 2026-12-01); the read covers the next week. */
 export const PUBLICATION_QUEUE_READ_DAYS = 7;
 /** ...hourly while the page has Hub posts in it, otherwise daily (and on the owner's button). */
 export const PUBLICATION_QUEUE_READ_IN_FLIGHT_MINUTES = 60;

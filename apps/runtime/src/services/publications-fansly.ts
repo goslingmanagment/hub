@@ -24,7 +24,6 @@ import {
   PUBLICATION_BATCH_GAP_MINUTES,
   PUBLICATION_BATCH_SIZE,
   PUBLICATION_POST_NOW_LEAD_MINUTES,
-  PUBLICATION_SCHEDULE_HORIZON_DAYS,
   PUBLICATION_START_WINDOW_MINUTES,
   type AppConfig,
   type PublicationKind,
@@ -56,8 +55,8 @@ import { ensureQueueCreated, type QueueCreationClient } from "./sync-queue.ts";
 
 // Wall posts on Fansly (docs/plans/2026-10-23-wall-posts, plan PR 9): every
 // minute the worker turns approved Fansly publications into the page's write
-// commands — posts into Fansly's own schedule up to 7 days ahead, five per
-// page in a row and the next five 10 minutes later; a story at its time, never
+// commands — posts into Fansly's own schedule at once, however far ahead
+// (owner 2026-12-01: no week held in Hub), five per page in a row and the next five 10 minutes later; a story at its time, never
 // later than 30 minutes after it — and follows each one's chain to its status.
 //
 // A publication's create is ONE dispatch (`publication_dispatches`, platform
@@ -165,7 +164,6 @@ export const FANSLY_FOLLOW_MARGIN_MS = 5_000;
 export const FANSLY_VAULT_ALBUM_WINDOW_MINUTES = 12 * 60;
 
 const MINUTE_MS = 60_000;
-const DAY_MS = 24 * 60 * MINUTE_MS;
 
 export async function ensurePublicationsFanslyQueue(boss: QueueCreationClient, createdQueues?: Set<string>) {
   await ensureQueueCreated(boss, PUBLICATIONS_FANSLY_QUEUE, { policy: "exclusive" }, createdQueues);
@@ -250,8 +248,8 @@ export type FanslyDispatchPlan =
 
 /**
  * How a due publication goes out at `now` (as on OnlyFans, plan PR 4b): a story
- * at its time, within the start window; a post into Fansly's schedule. A post
- * sent right now (its time minutes away or just passed) is not captured (the
+ * at its time, within the start window; a post into Fansly's schedule at once,
+ * however far ahead its time is (owner 2026-12-01). A post sent right now (its time minutes away or just passed) is not captured (the
  * contract §10): until it is, a post goes into the schedule only while its
  * time is at least `FANSLY_SCHEDULE_LEAD_MS` ahead, and is missed after —
  * never sent now. Past the window it is missed: it never goes out late.
@@ -270,7 +268,6 @@ export function fanslyDispatchPlan(input: { kind: PublicationKind; publishAt: Da
     return untilMs > 0 ? { action: "send", mode: "story" } : { action: "missed", reason: "window_passed" };
   }
   if (input.kind === "story") return untilMs > 0 ? { action: "wait" } : { action: "send", mode: "story" };
-  if (untilMs > PUBLICATION_SCHEDULE_HORIZON_DAYS * DAY_MS) return { action: "wait" };
   if (!(input.immediatePost ?? FANSLY_PUBLISH_FACTS_VERIFIED.immediatePost)) {
     return untilMs > FANSLY_SCHEDULE_LEAD_MS ? { action: "send", mode: "scheduled" } : { action: "missed", reason: "too_close_to_schedule" };
   }
@@ -662,7 +659,6 @@ export async function runFanslyPublishingTick(app: AppContext, options: FanslyPu
 
   const due = await listDueFanslyPublications(app.db, {
     now,
-    postsUntil: new Date(now.getTime() + PUBLICATION_SCHEDULE_HORIZON_DAYS * DAY_MS),
     // A story with new files begins ahead of its time (its files go up first).
     storiesUntil: new Date(now.getTime() + FANSLY_STORY_UPLOAD_LEAD_MINUTES * MINUTE_MS),
   });

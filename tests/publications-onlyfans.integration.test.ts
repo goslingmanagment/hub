@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { PublicationContentBody } from "@agency_hub_core/contracts";
-import { createModel, createOnlyFansPage, setPageOfapiAccountId } from "@agency_hub_core/db";
+import { createModel, createOnlyFansPage, listOnlyfansQueuePages, setPageOfapiAccountId } from "@agency_hub_core/db";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount } from "../apps/runtime/src/services/auth.ts";
@@ -118,6 +118,26 @@ async function statusOf(id: number) {
   );
   return row.rows[0];
 }
+
+describe("OnlyFans posts weeks ahead (owner 2026-12-01: nothing held a week in Hub)", () => {
+  it("go into the schedule at once; only a post inside the read's UTC days keeps the schedule read hourly", async () => {
+    const id = await approved({ publishAt: new Date(Date.now() + 20 * DAY).toISOString() });
+    await runOnlyfansPublishingTick(app);
+    expect(posts).toHaveLength(1);
+    expect(await statusOf(id)).toMatchObject({ status: "scheduled" });
+
+    // The read covers today and PUBLICATION_QUEUE_READ_DAYS more UTC days: a post past them buys no hourly read
+    // (one OnlyFansAPI credit per read, every hour, that never finds it).
+    const now = new Date();
+    const inFlight = async () => (await listOnlyfansQueuePages(app.db, now)).find((page) => page.pageId === pageId)?.inFlight;
+    expect(await inFlight()).toBe(false);
+    const readEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 8));
+    await testDb!.pool.query("update publications set publish_at = $2 where id = $1", [id, new Date(readEnd.getTime() - 1000)]);
+    expect(await inFlight()).toBe(true);
+    await testDb!.pool.query("update publications set publish_at = $2 where id = $1", [id, readEnd]);
+    expect(await inFlight()).toBe(false);
+  });
+});
 
 describe("OnlyFans publications: once, and only with every switch on", () => {
   it("nothing goes while a switch is off; on, the post goes into OnlyFans' schedule once", async () => {
