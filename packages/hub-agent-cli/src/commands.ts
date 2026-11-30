@@ -76,6 +76,14 @@ import { formatUsdFromMills, PUBLICATION_VAULT_ALBUM_MEDIA_MAX, PUBLICATION_VAUL
 import { KernelApiError, type KernelClient, type KernelOperationResponse } from "@kernel/sdk";
 
 import {
+  parsePublicationWaitItems,
+  PUBLICATION_WAIT_ITEMS_MAX,
+  PUBLICATION_WAIT_MAX_WAIT_SECONDS_MAX,
+  PUBLICATION_WAIT_POLL_SECONDS,
+  PUBLICATION_WAIT_STALL_SECONDS,
+  runPublicationWait,
+} from "./publication-wait.ts";
+import {
   checkHubFile,
   formatHubBytes,
   hashHubFiles,
@@ -113,6 +121,10 @@ import {
  *
  * `cross-spenders --all` is composite the same way: it follows the operation's
  * own cursors and prints the whole set once (its consumers need every fan).
+ *
+ * `publication-wait` reads approved publications with `agentPublicationGet`
+ * until each is on the platform's schedule, out, or a problem, page by page
+ * (publication-wait.ts): an agent says «в отложке» only after it does.
  *
  * TWO COMPOSITES READ LOCAL FILES: `publication-file-upload` streams files
  * from disk into Hub, one upload per file (the one body the SDK cannot send,
@@ -4072,6 +4084,62 @@ export const HUB_COMMANDS: readonly HubCommand[] = [
       const publication = await client.agentPublicationGet({ params: { id: requireId(values, "id") } });
       const progress = albumRunLine(publication.albumRun ?? null);
       return progress === null ? publication : new HubNotedResult(publication, progress);
+    },
+  },
+  {
+    name: "publication-wait",
+    operation: "agentPublicationGet",
+    composite: true,
+    summary:
+      "COMPOSITE. Wait until approved wall posts are on the platform's schedule (Hub sends them at once, five per page"
+      + " in a row, the next five 10 minutes later): reads each with publication-get, the first round at once, then the"
+      + " pending ones every --poll-seconds, 4 at a time. Each ends scheduled (its approved revision, the platform's"
+      + " post id, more than 5 minutes ahead), dueNow (out or going out now), a problem (draft, rejected, missed,"
+      + " unknown, not_published, withdrawn, cancelled, revision_changed, missing_platform_ref, withdrawing, not_found)"
+      + " or still pending. Stops when nothing is pending, when every page with pending posts is stalled (no change"
+      + " for --stall-seconds, 35 minutes at least while one is submitting), at --max-wait-seconds, or after five rounds"
+      + " without an answer (exit 4). Before «all scheduled» it reads them all once more. With --fail-on-partial every"
+      + " problem and pending post is a blocker (exit 3). Progress goes to stderr. Needs write:publication_drafts.",
+    example: "hub publication-wait --items 149,150,151:812 --fail-on-partial",
+    options: {
+      items: {
+        kind: "list",
+        describe: `The publications, id or id:revision (the approved revision you saw), comma-separated or repeated; 1 to ${PUBLICATION_WAIT_ITEMS_MAX} (required)`,
+      },
+      once: { kind: "boolean", describe: "One round, no waiting: where each stands now" },
+      "poll-seconds": {
+        kind: "number",
+        describe: `Seconds between rounds (${PUBLICATION_WAIT_POLL_SECONDS.min} to ${PUBLICATION_WAIT_POLL_SECONDS.max}, default ${PUBLICATION_WAIT_POLL_SECONDS.default})`,
+      },
+      "stall-seconds": {
+        kind: "number",
+        describe: `A page whose posts did not move this long is stalled (${PUBLICATION_WAIT_STALL_SECONDS.min} to ${PUBLICATION_WAIT_STALL_SECONDS.max}, default ${PUBLICATION_WAIT_STALL_SECONDS.default})`,
+      },
+      "max-wait-seconds": {
+        kind: "number",
+        describe: `Stop after this long (0 to ${PUBLICATION_WAIT_MAX_WAIT_SECONDS_MAX}); left out — from the busiest page's posts, one to four hours`,
+      },
+    },
+    hint: publicationHint,
+    run: async (client, values, deps) => {
+      const parsed = parsePublicationWaitItems(readList(values, "items") ?? []);
+      if ("error" in parsed) throw new HubUsageError(parsed.error);
+      const bounded = (name: string, bounds: { min: number; max: number }, fallback: number | null) => {
+        const value = readNumber(values, name);
+        if (value === undefined) return fallback;
+        if (!Number.isInteger(value) || value < bounds.min || value > bounds.max) {
+          throw new HubUsageError(`--${name} must be a whole number from ${bounds.min} to ${bounds.max}, got ${value}`);
+        }
+        return value;
+      };
+      const answer = await runPublicationWait(client, {
+        items: parsed.items,
+        once: readFlag(values, "once"),
+        pollSeconds: bounded("poll-seconds", PUBLICATION_WAIT_POLL_SECONDS, PUBLICATION_WAIT_POLL_SECONDS.default) ?? PUBLICATION_WAIT_POLL_SECONDS.default,
+        stallSeconds: bounded("stall-seconds", PUBLICATION_WAIT_STALL_SECONDS, PUBLICATION_WAIT_STALL_SECONDS.default) ?? PUBLICATION_WAIT_STALL_SECONDS.default,
+        maxWaitSeconds: bounded("max-wait-seconds", { min: 0, max: PUBLICATION_WAIT_MAX_WAIT_SECONDS_MAX }, null),
+      }, deps);
+      return new HubCompositeResult(answer.data, answer.failed, answer.meta);
     },
   },
   {

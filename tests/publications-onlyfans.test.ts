@@ -38,8 +38,9 @@ function record(overrides: Partial<PublicationRecord> = {}): PublicationRecord {
 }
 
 describe("OnlyFans publications: when and how", () => {
-  it("posts go into OnlyFans' schedule up to 7 days ahead, or now when minutes away; stories at their time", () => {
-    expect(onlyfansDispatchPlan({ kind: "subscriber_post", publishAt: at(8 * DAY), now: NOW })).toEqual({ action: "wait" });
+  it("posts go into OnlyFans' schedule at once however far ahead, or now when minutes away; stories at their time", () => {
+    expect(onlyfansDispatchPlan({ kind: "subscriber_post", publishAt: at(8 * DAY), now: NOW })).toEqual({ action: "send", mode: "scheduled" });
+    expect(onlyfansDispatchPlan({ kind: "subscriber_post", publishAt: at(120 * DAY), now: NOW })).toEqual({ action: "send", mode: "scheduled" });
     expect(onlyfansDispatchPlan({ kind: "subscriber_post", publishAt: at(6 * DAY), now: NOW })).toEqual({ action: "send", mode: "scheduled" });
     expect(onlyfansDispatchPlan({ kind: "subscriber_post", publishAt: at(MIN), now: NOW })).toEqual({ action: "send", mode: "now" });
     expect(onlyfansDispatchPlan({ kind: "story", publishAt: at(MIN), now: NOW })).toEqual({ action: "wait" });

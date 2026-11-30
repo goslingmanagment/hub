@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { PublicationContentBody } from "@agency_hub_core/contracts";
 import {
   admitFanslyWriteCommand,
+  listDueFanslyPublications,
   refuseFanslyWriteCommand,
   settleFanslyWriteCommand,
   type Database,
@@ -129,6 +130,21 @@ async function settleCommand(id: string | number, to: "answered" | "rejected" | 
   })).toBe(true);
   expect(await settleFanslyWriteCommand(app.db, { id: Number(id), attemptId, to, reason, result })).toBe(true);
 }
+
+describe("posts weeks ahead (owner 2026-12-01: nothing held a week in Hub)", () => {
+  it("a post weeks ahead goes into Fansly's schedule at once; an approved vault album waits for its time", async () => {
+    const id = await approved({ publishAt: new Date(Date.now() + 20 * DAY).toISOString() });
+    expect((await tick()).dispatched).toBe(1);
+    expect(await publication(id)).toMatchObject({ status: "submitting" });
+
+    const album = await approved({ publishAt: new Date(Date.now() + 3 * DAY).toISOString(), media: [{ source: "vault", mediaRef: "m2" }] });
+    await sql("update publications set kind = 'vault_album' where id = $1", [album]);
+    const due = async () => (await listDueFanslyPublications(app.db, { now: new Date() })).map((one) => one.id);
+    expect(await due()).not.toContain(album);
+    await sql("update publications set publish_at = now() - interval '1 minute' where id = $1", [album]);
+    expect(await due()).toContain(album);
+  });
+});
 
 describe("a Fansly create goes once, step by step (spec §5, §8.1)", () => {
   it("one dispatch, the account media first, the post after its answer, scheduled with the post's id", async () => {

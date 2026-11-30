@@ -52,6 +52,7 @@ import {
   millsToNumber,
   ONLYFANS_PAID_POSTS_ENABLED,
   ONLYFANS_UPLOAD_MAX_BYTES,
+  PUBLICATION_FAR_FUTURE_WARNING_DAYS,
   PUBLICATION_MEDIA_MAX,
   PUBLICATION_PLATFORM_KINDS,
   PUBLICATION_VAULT_ALBUM_TITLE_MAX,
@@ -380,6 +381,13 @@ export function evaluatePublicationFindings(content: PublicationContent, facts: 
   const album = content.kind === "vault_album";
   if (!album && content.publishAt.getTime() <= facts.now.getTime()) {
     out.push(finding("publish_time_past", "blocking", { at: content.publishAt.toISOString() }));
+  }
+  // Posts go into the platform's schedule at once, however far ahead: a time
+  // months away is more likely a typo in the day or the year. Approvable.
+  if (!album && content.publishAt.getTime() - facts.now.getTime() > PUBLICATION_FAR_FUTURE_WARNING_DAYS * DAY_MS) {
+    out.push(finding("publish_time_far_future", "warning", {
+      at: content.publishAt.toISOString(), detail: { days: PUBLICATION_FAR_FUTURE_WARNING_DAYS },
+    }));
   }
   for (const item of content.media) {
     if (item.source === "file") {

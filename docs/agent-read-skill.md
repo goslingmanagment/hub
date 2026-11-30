@@ -735,8 +735,9 @@ The path of one post:
 5. **Cancel.** `hub publication-cancel --id <id>`
    (`POST /api/v1/agent/publications/<id>/cancel`): a publication your key
    drafted, while it is a draft or approved — Hub has not handed it to the
-   platform yet (posts go into the platform's own schedule 7 days ahead). Later
-   a cancel no longer applies, 409 `publication_handed_to_platform`: it is a
+   platform yet (an approved post goes into the platform's own schedule within
+   minutes, however far ahead its time: owner 2026-12-01). Later a cancel no
+   longer applies, 409 `publication_handed_to_platform`: it is a
    withdrawal then (`hub publication-withdraw`, below). Someone else's is 409
    `publication_not_editable`; a cancelled one answers as it is, so a retry is
    safe.
@@ -763,6 +764,7 @@ person cannot approve the draft as it is:
 | Code | Severity | Means | Do |
 |---|---|---|---|
 | `publish_time_past` | blocking | The publish time is not in the future. | Move it. |
+| `publish_time_far_future` | warning | The publish time is more than `detail.days` (90) days ahead: the day or the year mistyped? | Check the date with the task; if it is right, nothing. |
 | `media_not_on_page` | blocking | The vault file is not this page's (OnlyFans: not in the ready vault of its current account). | Pick from `publication-media`. |
 | `file_of_another_model` | blocking | An uploaded file belongs to another model. | Wrong file: never "fix" by changing pages. |
 | `repost_within_threshold` | blocking, warning with repost | The file went out on the page (`postRef`) or a live publication has it (`publicationId`) closer than the page's threshold (`detail.thresholdDays`). | Pick another file or time; repost only if asked. |
@@ -776,12 +778,40 @@ person cannot approve the draft as it is:
 | `tier_not_on_page` | blocking | A Fansly tier the page lacks. | Fix the tier. |
 
 Statuses after you: `draft` → a person approves → `approved` → Hub puts it on
-the platform's schedule (`submitting`, `scheduled`, `processing`) → `published`;
+the platform's schedule at once, however far ahead its time (five posts of a
+page in a row, the next five 10 minutes later: `submitting`, `scheduled`,
+`processing`) → `published`;
 or `not_published`, `rejected` (the platform refused), `unknown` (the answer was
 lost: a person checks the wall; for a vault album, Hub does not know whether
 Fansly applied its last step — the album made, the files added: do not send it
 again or retry, tell the owner, Dima), `missed` (a story not started in time),
 `withdrawn` (taken off the schedule), `cancelled` (by a person before sending).
+
+**Waiting until approved posts are on the schedule** (`hub publication-wait`).
+Never say a post is «в отложке» on the approval alone: say it once this
+command says so. `hub publication-wait --items 149,150,151 --fail-on-partial`
+(`id` or `id:revision`, the approved revision you saw; up to 200) reads each
+with `publication-get` — at once, then the pending ones every 30 s
+(`--poll-seconds` 15–120) — and prints one compact document: `outcome`,
+`counts`, the ids `scheduled` (on the platform's schedule: its approved
+revision, the platform's post id, more than 5 minutes ahead) and `dueNow` (out
+or going out now: `published`, `processing`, or `scheduled` within 5 minutes —
+OnlyFans' «now» mode), `problems[]` (`id`, `page`, `publishAt`, `status`,
+`reason`: `draft`, `rejected`, `missed`, `unknown`, `not_published`,
+`withdrawn`, `cancelled`, `revision_changed`, `missing_platform_ref`,
+`withdrawing`, `not_found`) and `pending[]` (`approved` or `submitting`, with
+`quietSeconds`). It stops when nothing is pending (`scheduled` or `problems`;
+before «all scheduled» it reads every post once more, catching one taken off
+meanwhile), when every page with pending posts is `stalled` (none of its posts
+moved for `--stall-seconds`, 20 minutes by default, 35 at least while one is
+`submitting`: a page whose publishing is off or stopped waits there), at
+`--max-wait-seconds` (`timed_out`; left out — from the busiest page's posts,
+one to four hours), or after five rounds no read answered (`hub_unreachable`,
+exit 4, the last known state printed). `--once`: one round, where each stands
+now. With `--fail-on-partial` every problem and pending post is a blocker
+(`publication:<id>:<reason>`): exit 3; all on the schedule or out — exit 0.
+Progress lines go to stderr. A wait cut short is safe to run again: it only
+reads.
 
 A vault album's outcome, both platforms:
 
@@ -1356,6 +1386,7 @@ Global flags: `--base-url`, `--fail-on-partial`, `--pretty`, `--help`.
 | `hub publication-approve` | Approve one draft of yours, only on the owner's «да» in the chat. Needs `approve:publications`, or `approve:vault_albums` for a vault album. |
 | `hub publication-list` | The page's publications by publish time: status, findings, author. |
 | `hub publication-get` | One publication: a draft's findings re-checked, the status journal. |
+| `hub publication-wait` | COMPOSITE: wait until approved posts are on the platform's schedule (or out, or a problem); `--fail-on-partial` exits 3 on any problem or post still pending. |
 | `hub publication-edit` | Replace a draft your key wrote with a whole new body; an approved one returns to draft. |
 | `hub publication-targets` | The page's Fansly walls and tiers by name, no prices: what a draft's `--wall` and `--tier` name. |
 | `hub publication-changes` | Your key's publications changed at or after `--since`, oldest change first: status, its reason, the platform's post or album. |

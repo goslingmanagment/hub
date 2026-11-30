@@ -33,7 +33,6 @@ import {
   PUBLICATION_BATCH_GAP_MINUTES,
   PUBLICATION_BATCH_SIZE,
   PUBLICATION_POST_NOW_LEAD_MINUTES,
-  PUBLICATION_SCHEDULE_HORIZON_DAYS,
   PUBLICATION_START_WINDOW_MINUTES,
   type PublicationKind,
   type PublicationStatus,
@@ -50,8 +49,8 @@ import { ensureQueueCreated, type QueueCreationClient } from "./sync-queue.ts";
 
 // Wall posts on OnlyFans (docs/plans/2026-10-23-wall-posts, plan PR 4b): every
 // minute the worker turns approved OnlyFans publications into OnlyFansAPI owner
-// actions and sends them itself — posts into OnlyFans' own schedule up to 7 days
-// ahead, five per page in a row and the next five 10 minutes later; a story at
+// actions and sends them itself — posts into OnlyFans' own schedule at once,
+// however far ahead (owner 2026-12-01: no week held in Hub), five per page in a row and the next five 10 minutes later; a story at
 // its time, and never later than 30 minutes after it.
 //
 // One attempt, always (spec §8.2). The action's own state machine sends it at
@@ -143,14 +142,13 @@ export type OnlyfansDispatchPlan = { action: "send"; mode: PublicationDispatchMo
 
 /**
  * How a due publication goes out at `now`: a story at its time, within the start
- * window; a post into OnlyFans' schedule, or right now when its time is minutes
- * away or just passed. Past the window it is missed: it never goes out late.
+ * window; a post into OnlyFans' schedule at once however far ahead, or right now
+ * when its time is minutes away or just passed. Past the window it is missed: it never goes out late.
  */
 export function onlyfansDispatchPlan(input: { kind: PublicationKind; publishAt: Date; now: Date }): OnlyfansDispatchPlan {
   const untilMs = input.publishAt.getTime() - input.now.getTime();
   if (-untilMs > PUBLICATION_START_WINDOW_MINUTES * MINUTE_MS) return { action: "missed" };
   if (input.kind === "story") return untilMs > 0 ? { action: "wait" } : { action: "send", mode: "story" };
-  if (untilMs > PUBLICATION_SCHEDULE_HORIZON_DAYS * DAY_MS) return { action: "wait" };
   return { action: "send", mode: untilMs <= PUBLICATION_POST_NOW_LEAD_MINUTES * MINUTE_MS ? "now" : "scheduled" };
 }
 
@@ -284,19 +282,16 @@ export async function runOnlyfansPublishingTick(app: AppContext, now = new Date(
   // create: uploads paid for never leave their post without the credit to go.
   const keptForCreate = new Set(await listOnlyfansPublicationsWithUploads(app.db));
 
-  // New files go up first: a post's when it enters the schedule's 7 days, a
-  // story's an hour before its time. Each upload is sent once by the media
+  // New files go up first: a post's once it is approved, a story's an hour
+  // before its time. Each upload is sent once by the media
   // sweep (ofapi-media-worker.ts); the post waits until all its files are up.
   for (const candidate of await listOnlyfansPublicationsForUpload(app.db, {
-    postsUntil: new Date(now.getTime() + PUBLICATION_SCHEDULE_HORIZON_DAYS * DAY_MS),
     storiesUntil: new Date(now.getTime() + ONLYFANS_STORY_UPLOAD_LEAD_MINUTES * MINUTE_MS),
   })) {
     if (report.stoppedPageIds.includes(candidate.pageId)) continue;
     creditsUsed += await startUploads(app, candidate.id, creditLimit - creditsUsed - keptForCreate.size, creditLimit, keptForCreate, report);
   }
-  const due = await listDueOnlyfansPublications(app.db, {
-    now, postsUntil: new Date(now.getTime() + PUBLICATION_SCHEDULE_HORIZON_DAYS * DAY_MS),
-  });
+  const due = await listDueOnlyfansPublications(app.db, { now });
   for (const candidate of due) {
     if (busyPages.has(candidate.pageId) || report.stoppedPageIds.includes(candidate.pageId)) continue;
     const plan = onlyfansDispatchPlan({ kind: candidate.kind, publishAt: candidate.publishAt, now });
