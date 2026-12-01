@@ -1,7 +1,8 @@
 import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
-import { lockSaleSettlements } from "./sale-claims.ts";
+import { lockSaleSettlements, unbindPendingDeliveriesOfShifts } from "./sale-claims.ts";
+import { SALE_RULE_SINCE_DAY, enqueueSaleHomeRefreshForSales } from "./sale-homes.ts";
 
 // A chatter's shift as a row with a stable id (0379): what chatter-shifts.ts
 // computes, written by the shift-rows job (apps/runtime services/shift-rows.ts
@@ -56,6 +57,21 @@ export interface ShiftRowsSyncResult {
   traced: number;
   merged: number;
   dropped: number;
+}
+
+/**
+ * What a sync wrote that a delivered share may land in (runtime sale-landing.ts): every shift it opened, and every
+ * living shift whose report date or working pages (`salesFrom` set) changed. Given to the caller's `landing` step in the
+ * sync's own transaction, after the rows are written.
+ */
+export interface ShiftRowsLanding {
+  shiftIds: number[];
+  userIds: number[];
+}
+
+/** The pages a row holds sales of (`salesFrom` set). Pure. */
+export function workingPagesOf(pages: readonly ShiftRowPage[]): string[] {
+  return pages.flatMap((page) => (page.salesFrom === null ? [] : [page.pageLabel]));
 }
 
 /** Serialises every sync of the rows: the job and a CLI run never interleave. */
@@ -148,7 +164,15 @@ export async function findShiftRowAt(db: Database, input: { userId: number; at: 
  */
 export async function syncShiftRows(
   db: Database,
-  input: { endedAfter: Date; now: Date; plan: (existing: ShiftRowRecord[]) => ShiftRowsPlan },
+  input: {
+    endedAfter: Date; now: Date; plan: (existing: ShiftRowRecord[]) => ShiftRowsPlan;
+    /**
+     * Run in the sync's transaction after the rows are written, under the settlements' turn when anything a share may
+     * land in changed (`ShiftRowsLanding`): it binds the pending deliveries that now land in a shift and unbinds the ones
+     * whose shift no longer takes them. Absent — nothing lands here (a test of the rows alone).
+     */
+    landing?: (tx: Database, changed: ShiftRowsLanding) => Promise<void>;
+  },
 ): Promise<ShiftRowsSyncResult> {
   return db.transaction(async (raw) => {
     const tx = raw as unknown as Database;
@@ -162,11 +186,14 @@ export async function syncShiftRows(
       result.traced += 1;
     };
     const retiredIds = [...plan.merge, ...plan.drop].map((shift) => shift.id);
-    if (retiredIds.length > 0) {
-      await lockSaleSettlements(tx);
-      await tx.execute(sql`update sale_decision_deliveries set shift_id = null, report_date = null
-        where state = 'pending' and shift_id = any(${sql.param(retiredIds)}::bigint[])`);
-    }
+    // A share lands in a shift that opened, that moved its report date, or whose working pages changed: the settlements'
+    // turn first (shift rows, then settlements), as every writer of a delivery takes it.
+    const landingChanged = plan.open.length > 0 || plan.update.some((one) => one.before.reportDate !== one.after.reportDate
+      || workingPagesOf(one.before.pages).join("\u0000") !== workingPagesOf(one.after.pages).join("\u0000")
+      || one.before.state !== one.after.state);
+    if (retiredIds.length > 0 || (landingChanged && input.landing !== undefined)) await lockSaleSettlements(tx);
+    // A retired shift's pending deliveries wait unbound (the feed hears of each by the deliveries' trigger, 0452).
+    if (retiredIds.length > 0) await unbindPendingDeliveriesOfShifts(tx, retiredIds);
     for (const one of plan.merge) {
       await tx.execute(sql`update shifts set state = 'merged', merged_into = ${one.into}, updated_at = ${now}::timestamptz where id = ${one.id}`);
       await trace(one.id, "merged", traceOf(one.before), { ...traceOf(one.before), state: "merged", mergedInto: one.into });
@@ -189,6 +216,17 @@ export async function syncShiftRows(
       result.updated += 1;
       if (one.change !== null) await trace(one.id, one.change, traceOf(one.before), traceOf(after));
     }
+    const landed: ShiftRowsLanding = { shiftIds: [], userIds: [] };
+    const newPages: string[] = [];
+    for (const one of plan.update) {
+      const before = workingPagesOf(one.before.pages);
+      const after = workingPagesOf(one.after.pages);
+      if (one.before.reportDate !== one.after.reportDate || before.join("\u0000") !== after.join("\u0000") || one.before.state !== one.after.state) {
+        landed.shiftIds.push(one.id);
+        landed.userIds.push(one.after.userId);
+      }
+      newPages.push(...after.filter((label) => !before.includes(label)));
+    }
     for (const after of plan.open) {
       const inserted = await tx.execute<{ id: string | number }>(sql`insert into shifts
           (user_id, state, started_at, ended_at, worked_minutes, messages, report_date, pages, pauses, opened_at, closed_at, updated_at)
@@ -196,9 +234,65 @@ export async function syncShiftRows(
           ${after.workedMinutes}, ${after.messages}, ${after.reportDate}::date, ${JSON.stringify(after.pages)}::jsonb,
           ${JSON.stringify(after.pauses)}::jsonb, ${now}::timestamptz, ${after.state === "closed" ? now : null}::timestamptz, ${now}::timestamptz)
         returning id`);
-      await trace(Number(inserted.rows[0]!.id), "opened", null, traceOf(after));
+      const id = Number(inserted.rows[0]!.id);
+      await trace(id, "opened", null, traceOf(after));
       result.opened += 1;
+      landed.shiftIds.push(id);
+      landed.userIds.push(after.userId);
+      newPages.push(...workingPagesOf(after.pages));
+    }
+    // A share waiting in a shift whose report date moved now lands on that date: the feed and `sale_homes` hear of it.
+    const moved = plan.update.filter((one) => one.before.reportDate !== one.after.reportDate).map((one) => one.id);
+    if (moved.length > 0) await touchPendingDeliveriesOfShifts(tx, moved);
+    // A PPV waiting for its sender takes the shift that just began on a page of its model: its day is computed again
+    // within the due pass (minutes), not at the hourly job.
+    if (newPages.length > 0) await enqueueWaitingPpvDays(tx, { pageLabels: [...new Set(newPages)], now: input.now });
+    if (input.landing !== undefined && landed.shiftIds.length > 0) {
+      await input.landing(tx, { shiftIds: [...new Set(landed.shiftIds)], userIds: [...new Set(landed.userIds)] });
     }
     return result;
   });
+}
+
+/**
+ * The pending deliveries bound to the shifts named are told again (their shift's report date moved): a 'changed' of each
+ * decision for the feed, and the sales' days queued for `sale_homes`, in day order. In the caller's transaction.
+ */
+async function touchPendingDeliveriesOfShifts(db: Database, shiftIds: readonly number[]): Promise<void> {
+  const result = await db.execute<{ decision_id: string | number }>(sql`
+    select distinct x.decision_id from sale_decision_deliveries x join sale_owner_decisions d on d.id = x.decision_id
+    where x.state = 'pending' and d.state = 'active' and x.shift_id = any(${sql.param(shiftIds.map(String))}::bigint[])`);
+  const decisions = result.rows.map((row) => Number(row.decision_id));
+  if (decisions.length === 0) return;
+  await db.execute(sql`
+    insert into sale_decision_changes (decision_id, change)
+    select unnest(${sql.param(decisions.map(String))}::bigint[]), 'changed'`);
+  const sales = await db.execute<{ transaction_id: string | number }>(sql`
+    select distinct transaction_id from sale_owner_decisions where id = any(${sql.param(decisions.map(String))}::bigint[]) and transaction_id is not null`);
+  await enqueueSaleHomeRefreshForSales(db, sales.rows.map((row) => Number(row.transaction_id)));
+}
+
+/**
+ * The Moscow days of the last week with a PPV waiting for its sender (`sale_homes.home = 'waiting'`) on a page of the
+ * models of `pageLabels`: queued for the due pass, in day order (as every writer of the queue: never a deadlock with a
+ * day's refresh lock). In the caller's transaction.
+ */
+export async function enqueueWaitingPpvDays(db: Database, input: { pageLabels: readonly string[]; now: Date }): Promise<void> {
+  if (input.pageLabels.length === 0) return;
+  const since = new Date(input.now.getTime() - 7 * 86_400_000).toISOString();
+  await db.execute(sql`
+    insert into sale_home_refresh_due (day, generation, queued_at)
+    select d.day, 1, statement_timestamp()
+    from (
+      select distinct (h.occurred_at at time zone 'Europe/Moscow')::date as day
+      from sale_homes h
+      join pages p on p.id = h.page_id
+      where h.home = 'waiting' and h.occurred_at >= ${since}::timestamptz
+        and p.model_id in (select m.model_id from pages m where m.label = any(${sql.param([...input.pageLabels])}::text[]) and m.model_id is not null)
+    ) d
+    where d.day >= ${SALE_RULE_SINCE_DAY}::date
+    order by d.day
+    on conflict (day) do update set
+      generation = sale_home_refresh_due.generation + 1,
+      queued_at = clock_timestamp()`);
 }

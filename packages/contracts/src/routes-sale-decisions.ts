@@ -230,8 +230,25 @@ export const agentSaleDecisionFeedDecisionSchema = z.object({
   note: z.string().nullable(),
   /** Taken into a person's post of a date; null — not. */
   applied: z.object({ person: z.string().nullable(), reportDate: z.string() }).nullable(),
-  /** Per-recipient applied deliveries for split decisions (`sale_decision_deliveries` rows in state `applied`). */
-  appliedDeliveries: z.array(z.object({ person: z.string().nullable(), userId: intId, reportDate: z.string() })).default([]),
+  /**
+   * Per-recipient applied deliveries for split decisions (`sale_decision_deliveries` rows in state `applied`): the report
+   * date, and the shift whose report counts the share (null — applied by hand, or before the shift was kept).
+   */
+  appliedDeliveries: z.array(z.object({
+    person: z.string().nullable(), userId: intId, reportDate: z.string(), shiftId: intId.nullable().default(null),
+  })).default([]),
+  /**
+   * Per-recipient shares that wait to land (state `pending`): since the decision (`since`), the report date of the open
+   * shift the share is bound to now (null — none yet), and how it will land: `next_shift` — in the person's current or
+   * next shift of the sale's model; `owner` — the person left the team or it waited over a week, the owner lands it;
+   * `post` — the person does not hand shifts in by the board (an old-way post).
+   */
+  pendingDeliveries: z.array(z.object({
+    person: z.string().nullable(), userId: intId, since: isoTimestamp, reportDate: z.string().nullable(),
+    landsWith: z.enum(["next_shift", "owner", "post"]),
+  })).default([]),
+  /** The people (codes) of an open dispute or appeal of the sale waiting for the decider, both sides (a 0% one too); empty — none. */
+  appealedPersons: z.array(z.string()).default([]),
   /** The ledger's own number of a decision carried over from it; null — made in Hub. */
   ledgerDecisionId: intId.nullable(),
 });

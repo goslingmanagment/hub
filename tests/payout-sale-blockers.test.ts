@@ -98,6 +98,7 @@ function makeClaim(over: Partial<SaleClaimRow> & { id: number }): SaleClaimRow {
     closeNote: null,
     origin: "version",
     silenceAt: null,
+    arbiterUntil: null,
     ...over,
   };
 }
@@ -317,6 +318,31 @@ describe("selectPayoutSaleBlockers", () => {
     });
 
     expect(result.matched.map((item) => item.claim.id)).toEqual([41]);
+  });
+
+  it("keeps a dispute of a sale of the week before (claim, double) blocking this window, never dropped by its first day", () => {
+    const { person, others } = personOf("anna");
+    const sales = new Map<number, HandinSaleRow>([
+      // Sunday evening of the week before: the share lands in Monday's shift, the dispute still blocks Monday's week.
+      [7101, makeSale({ transactionId: 7101, occurredAt: new Date("2026-11-08T19:00:00.000Z") })],
+      [7102, makeSale({ transactionId: 7102, occurredAt: new Date("2026-11-08T19:30:00.000Z") })],
+      [7103, makeSale({ transactionId: 7103, occurredAt: new Date("2026-11-08T20:00:00.000Z") })],
+    ]);
+    const base = { pageId: 1, claimantHandinId: 1, claimantUserId: 21, sideUserId: 12, question: null, askedOf: null, escalatedWhy: "disagree" as const };
+    const claim = makeClaim({ ...base, id: 51, kind: "claim", transactionId: 7101, statement: "mine" });
+    const double = makeClaim({ ...base, id: 52, kind: "double", transactionId: 7102 });
+    const question = makeClaim({ id: 53, pageId: 1, claimantUserId: 21, transactionId: 7103 });
+
+    const result = selectPayoutSaleBlockers({
+      claims: [claim, double, question], sales, person, otherPeople: others, pageScope: "owner", from: "2026-11-09", to: "2026-11-15",
+    });
+
+    expect(result.matched.map((item) => item.claim.id).sort()).toEqual([51, 52]);
+    // The window's last day still bounds it: a dispute of a sale after the window is the next payout's.
+    const after = selectPayoutSaleBlockers({
+      claims: [claim], sales, person, otherPeople: others, pageScope: "owner", from: "2026-11-01", to: "2026-11-07",
+    });
+    expect(after.matched).toEqual([]);
   });
 });
 

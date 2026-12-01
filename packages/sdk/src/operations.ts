@@ -508,6 +508,7 @@ export const kernelOperations = {
   saleClaimAnswer: { method: "POST", path: "/api/v1/sale-claims/:claimId/answer" },
   saleDecisionLink: { method: "POST", path: "/api/v1/sale-decisions/:decisionId/link" },
   saleDecisionsUnlinked: { method: "GET", path: "/api/v1/sale-decisions/unlinked" },
+  saleDeliveryLand: { method: "POST", path: "/api/v1/sale-decisions/:decisionId/deliveries/:userId/land" },
   saleDispute: { method: "GET", path: "/api/v1/sale-disputes/:transactionId" },
   saleDisputeDecide: { method: "POST", path: "/api/v1/sale-disputes/decide" },
   saleDisputeOfClaim: { method: "GET", path: "/api/v1/sale-disputes/claim/:claimId" },

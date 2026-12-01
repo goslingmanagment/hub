@@ -183,6 +183,8 @@ export interface RuleWork {
   kind: "shift" | "visit";
   startedAt: number;
   endedAt: number;
+  /** The pages it holds sales of (`salesFrom` set), by id; absent — not known (any page may take a share). */
+  pageIds?: readonly number[];
 }
 
 export type RuleRole = "owner" | "team_lead" | "chatter";
@@ -250,9 +252,14 @@ export interface SaleHome {
   slotJunction: boolean;
 }
 
-/** Maps each login id to a stable person key so multi-login people match across any of their logins. */
+/**
+ * Maps each login id to a stable person key so multi-login people match across any of their logins; and, when known,
+ * each page to its model (`modelOf`: a page's model id, the page's own key when it has none), so a PPV's sender's shift
+ * on another page takes it only on a page of the sale's model (the ledger's `Fix()` refuses a line of another model).
+ */
 export interface SaleRuleLogins {
   personOf(userId: number): string;
+  modelOf?(pageId: number): string;
 }
 
 const SINGLE_LOGIN_PEOPLE: SaleRuleLogins = {
@@ -264,6 +271,7 @@ interface Index {
   byRef: Map<string, number>;
   slots: readonly RuleSlot[];
   personOf: (userId: number) => string;
+  modelOf: ((pageId: number) => string) | null;
 }
 
 function indexOf(works: readonly RuleWork[], slots: readonly RuleSlot[], logins: SaleRuleLogins = SINGLE_LOGIN_PEOPLE): Index {
@@ -271,7 +279,14 @@ function indexOf(works: readonly RuleWork[], slots: readonly RuleSlot[], logins:
   works.forEach((work, at) => {
     if (!byRef.has(work.ref)) byRef.set(work.ref, at);
   });
-  return { works, byRef, slots, personOf: logins.personOf };
+  return { works, byRef, slots, personOf: logins.personOf, modelOf: logins.modelOf ?? null };
+}
+
+/** Whether a work holds a page of the sale's model (its pages or the models unknown: it may). */
+function holdsModelOf(work: RuleWork, sale: Pick<RuleSale, "pageId">, ix: Index): boolean {
+  if (ix.modelOf === null || work.pageIds === undefined || sale.pageId === null) return true;
+  const model = ix.modelOf(sale.pageId);
+  return work.pageIds.some((pageId) => ix.modelOf!(pageId) === model);
 }
 
 /**
@@ -461,7 +476,8 @@ function homeOfSender(rule: SaleRuleConfig, sale: RuleSale, sender: number, hold
   }
   const next: RuleWork[] = [];
   for (const work of ix.works) {
-    if (work.kind === "visit" || !theirs(work)) continue;
+    // Their shift on another page takes it only on a page of the sale's model.
+    if (work.kind === "visit" || !theirs(work) || !holdsModelOf(work, sale, ix)) continue;
     if (work.startedAt <= at && at < work.endedAt) return whole(work, sale.netMills, "ppv_sender_other_page");
     if (work.startedAt > at && work.startedAt <= at + rule.ppvWaitMs) next.push(work);
   }
@@ -505,23 +521,50 @@ function ownerOrAgreed(sale: RuleSale, found: SaleHome, ix: Index): SaleHome | n
 }
 
 /**
- * The owner's split as shares of the net: in the order given, the last share takes the rounding, so the shares sum to
- * the net exactly (as `decide` splits it). `workRefOf` names each person's work. Pure.
+ * The owner's split as shares of the net, by the largest remainder (Hamilton) in mills: each share takes the whole mills
+ * of its percent of the net's size, and the mills left over go one each to the shares with the largest remainders (a
+ * tie to the lower login), the net's sign restored. The shares sum to the net exactly, whatever order they come in, each
+ * within a mill of its exact part; on 50/50 it is `halvesOf` to the mill (the odd mill to the lower login). Percents that
+ * do not sum to 100 (an old decision) split in proportion to their sum. In the order given; `workRefOf` names each
+ * person's work. Pure.
  */
 export function splitShares(
   net: number,
   resolution: ReadonlyArray<{ userId: number; percent: number }>,
   workRefOf: (userId: number) => string | null = () => null,
 ): SaleShare[] {
-  let given = 0;
-  return resolution.map((share, at): SaleShare => {
-    const remaining = net - given;
-    const rounded = at === resolution.length - 1 ? remaining : millsToNumber(millsPercentOf(net, share.percent));
-    // Independent rounding can exhaust a small sale before its last share.
-    const mills = net < 0 ? Math.max(remaining, rounded) : Math.min(remaining, rounded);
-    given += mills;
-    return { workRef: workRefOf(share.userId), userId: share.userId, percent: share.percent, mills };
-  });
+  const size = Math.abs(net);
+  const sign = net < 0 ? -1 : 1;
+  const whole = resolution.reduce((sum, share) => sum + share.percent, 0);
+  if (whole <= 0) return resolution.map((share) => ({ workRef: workRefOf(share.userId), userId: share.userId, percent: share.percent, mills: 0 }));
+  const parts = resolution.map((share, index) => ({
+    index, userId: share.userId, base: Math.floor((size * share.percent) / whole), remainder: (size * share.percent) % whole,
+  }));
+  let left = size - parts.reduce((sum, part) => sum + part.base, 0);
+  const order = [...parts].sort((a, b) => b.remainder - a.remainder || a.userId - b.userId || a.index - b.index);
+  for (let at = 0; left > 0 && order.length > 0; at = (at + 1) % order.length, left -= 1) order[at]!.base += 1;
+  return resolution.map((share, index) => ({
+    workRef: workRefOf(share.userId), userId: share.userId, percent: share.percent, mills: sign * parts[index]!.base + 0,
+  }));
+}
+
+/**
+ * Why the shares of a decision are refused, or null — they stand: whole percents from 1 to 100 that sum to 100, one share
+ * a login and one a person (`personOf`: the person's id, null — a login no person holds), and, when the net is known and
+ * not zero, none worth nothing once split (`splitShares`). Pure.
+ */
+export function validateShares(
+  shares: ReadonlyArray<{ userId: number; percent: number }>,
+  input: { net: number | null; personOf: (userId: number) => number | null },
+): "shares_empty" | "shares_percent" | "shares_sum" | "shares_duplicate_user" | "shares_duplicate_person" | "shares_zero_mills" | null {
+  if (shares.length === 0) return "shares_empty";
+  if (shares.some((share) => !Number.isInteger(share.percent) || share.percent < 1 || share.percent > 100)) return "shares_percent";
+  if (shares.reduce((sum, share) => sum + share.percent, 0) !== 100) return "shares_sum";
+  if (new Set(shares.map((share) => share.userId)).size !== shares.length) return "shares_duplicate_user";
+  const persons = shares.map((share) => input.personOf(share.userId)).filter((person): person is number => person !== null);
+  if (new Set(persons).size !== persons.length) return "shares_duplicate_person";
+  if (input.net !== null && input.net !== 0 && splitShares(input.net, shares).some((share) => share.mills === 0)) return "shares_zero_mills";
+  return null;
 }
 
 /** Halves of a net as two «делим» naming each other give them: the odd mill to the lower user id. Pure. */

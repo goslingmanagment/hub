@@ -29,7 +29,9 @@ import {
   listTransactionChecks,
   listWalletRescans,
   lockSaleSettlements,
+  moveAppliedDeliveries,
   moveHandinToShift,
+  reopenAppliedDeliveriesOfShift,
   versionCountsMoney,
   openMatter,
   setCandidateHubCheck,
@@ -54,7 +56,8 @@ import { ForbiddenError, NotFoundError } from "./errors.ts";
 import { clientCaptureProducer } from "./ingest-observations.ts";
 import { reportSums } from "./sale-claim-rules.ts";
 import { SALE_RULE } from "./sale-rule.ts";
-import { disputeDecider, hubPending, phaseOf, postPagesDiffer } from "./shift-report-board-view.ts";
+import { landPendingDeliveries, modelOfCatalog } from "./sale-landing.ts";
+import { boardOn, disputeDecider, hubPending, phaseOf, postPagesDiffer } from "./shift-report-board-view.ts";
 import { draftFacts, draftLines, pageCatalog, postPagesOf, subjectOf, type PageCatalog, type Subject } from "./shift-report-draft.ts";
 import { checkLetsConfirm } from "./shift-report-phases.ts";
 
@@ -321,7 +324,8 @@ export async function matchSightings(app: CheckApp, now: Date): Promise<number> 
 /**
  * The matters of «нет в Hub» unmatched for 48 hours (the decider's; a matched one closes it), the pot's offers (the
  * owner's, one per sale, closed by his decision or the word taken back), and a post copied before a version changed a
- * page sum (the person's: «Пост изменился»).
+ * page sum (the person's: «Пост изменился») — never of a report handed in by the board: a counted report changes only by
+ * one line's quiet version (the sale game), and nobody is asked to fix a post for it; one still open closes.
  */
 export async function syncCheckMatters(app: CheckApp, now: Date): Promise<number> {
   const { db } = app;
@@ -355,6 +359,8 @@ export async function syncCheckMatters(app: CheckApp, now: Date): Promise<number
   }
   const catalog = await pageCatalog(db);
   for (const one of await listHandinsPostCopiedBehind(db)) {
+    const subject = await subjectOf(db, one.shiftId).catch(() => null);
+    if (subject === null || boardOn(subject)) continue;
     const versions = await listHandinVersions(db, one.handinId);
     const copied = versions.find((version) => version.version === one.copied);
     const current = versions.at(-1);
@@ -441,6 +447,8 @@ async function moveToMerged(db: Database, input: { handinId: number; from: numbe
       });
     }
     if (!(await moveHandinToShift(txDb, { handinId: handin.id, shiftId: input.to }))) throw new Error(`shift report ${handin.id}: the move to shift ${input.to} found a report there`);
+    // The shares the report counted follow it: their deliveries name the shift that remains (the feed hears of it).
+    await moveAppliedDeliveries(txDb, { from: input.from, to: input.to });
     if (counts) {
       const moved = (await findHandinById(txDb, handin.id))!;
       await insertHandinVersion(txDb, {
@@ -481,6 +489,12 @@ export async function settleGoneShifts(app: CheckApp, now: Date): Promise<number
         await setHandinPhase(txDb, { handinId: one.handinId, phase: "counted", at: now });
       } else {
         await setHandinPhase(txDb, { handinId: one.handinId, phase: "draft", at: now });
+      }
+      // The shares the cancelled report counted wait again (pending) and land in the person's open shift, if any: the
+      // ledger never waits for a report that counts nothing now.
+      if ((await reopenAppliedDeliveriesOfShift(txDb, one.shiftId)).length > 0) {
+        const catalog = await pageCatalog(txDb);
+        await landPendingDeliveries(txDb, { userIds: [one.userId], modelOf: modelOfCatalog(catalog), pageLabelOf: (pageId) => catalog.labelOf.get(pageId) ?? null });
       }
     });
     await openMatter(db, {

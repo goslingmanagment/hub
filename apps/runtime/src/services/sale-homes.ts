@@ -32,11 +32,15 @@ import { dayOfWork, moscowDayOf } from "./chatter-shifts.ts";
 import { ruleDecisionOf, ruleMarksOf, type ClaimView, type ReportView } from "./sale-claim-rules.ts";
 import {
   LOGINS_ALONE,
+  deliveredLanding,
   landShare,
   peopleLoginsOf,
   piecesByUser,
+  readShareDeliveries,
+  shareDeliveryKey,
   type CreditPiece,
   type PeopleLogins,
+  type ShareDelivery,
 } from "./sale-rule-screens.ts";
 import {
   SALE_RULE,
@@ -94,9 +98,20 @@ export async function usersLeftAt(db: Database, userIds: readonly number[]): Pro
   return left;
 }
 
-/** The works of an answer as the rule reads them. Pure. */
-export function ruleWorksOf(works: readonly AgentTeamWork[]): RuleWork[] {
-  return works.map((work) => ({ ref: work.ref, userId: work.userId, kind: work.kind, startedAt: Date.parse(work.startedAt), endedAt: Date.parse(work.endedAt) }));
+/**
+ * The works of an answer as the rule reads them. `pageIds` — the pages' ids by label: given, each work names the pages it
+ * holds sales of (a PPV's sender's shift takes it only on a page of the sale's model). Pure.
+ */
+export function ruleWorksOf(works: readonly AgentTeamWork[], pageIds?: ReadonlyMap<string, number>): RuleWork[] {
+  return works.map((work) => ({
+    ref: work.ref, userId: work.userId, kind: work.kind, startedAt: Date.parse(work.startedAt), endedAt: Date.parse(work.endedAt),
+    ...(pageIds === undefined ? {} : {
+      pageIds: work.pages.flatMap((page) => {
+        const id = page.salesFrom === null ? undefined : pageIds.get(page.pageLabel);
+        return id === undefined ? [] : [id];
+      }),
+    }),
+  }));
 }
 
 /** The works of an answer as `CreditPiece` grouped by login, for `landShare`. Pure. */
@@ -228,6 +243,8 @@ export function saleHomeRowOf(input: {
   shiftRows: readonly ShiftRowRecord[];
   /** Submitted shift hand-ins' current `versionReportDate`, keyed by `shiftId`. */
   handedInDates?: ReadonlyMap<number, string>;
+  /** The deliveries of the sale's active decision, by sale and recipient (`shareDeliveryKey`): a delivered share's day is theirs. */
+  deliveries?: ReadonlyMap<string, ShareDelivery>;
   rule: SaleRuleConfig;
 }): SaleHomeRow {
   const { sale, home } = input;
@@ -237,6 +254,16 @@ export function saleHomeRowOf(input: {
 
   const shares: SaleHomeShareRow[] = home.shares.map((share) => {
     const personCode = logins.codeOf(share.userId);
+    // A share a decision delivered lands where its delivery is (the report that counts it, the open shift it waits in,
+    // else the sale's day), whatever work held the sale: the same day «Мои смены» shows (`deliveredLanding`).
+    const delivery = input.deliveries?.get(shareDeliveryKey(Number(sale.transactionRef), share.userId));
+    const delivered = delivery === undefined ? null : deliveredLanding(delivery, reportDateOfSale(occurredAt.getTime()));
+    if (delivered !== null) {
+      return {
+        personCode, userId: share.userId, shiftId: delivered.shiftId, workRef: share.workRef, reportDate: delivered.reportDate,
+        daySource: delivered.daySource, percent: share.percent, mills: share.mills,
+      };
+    }
     const landed = landShare(share, { pageLabel: sale.pageLabel, occurredAt }, input.pieces, logins);
     let shiftId: number | null = null;
     let reportDate: string | null = null;
@@ -340,13 +367,17 @@ export async function computeSaleHomes(
   // one sale (a person works pages of one realm).
   const pages = [...await listVisiblePages(db), ...await listVisiblePages(db, await listTestPageIds(db))];
   const pageIds = new Map(pages.map((page) => [page.label, page.id]));
+  const modelOfPage = new Map(pages.map((page) => [page.id, page.modelSlug ?? `page:${page.id}`]));
   const logins = peopleLoginsOf(await listLoginPeople(db, "both"));
   const answer = await readAgentTeamSales(db, { from: input.from, to: input.to, now: input.now, pages: pages.map((page) => ({ id: page.id, label: page.label })), realm: "both" });
   const leftAt = await usersLeftAt(db, sendersOf(answer));
   const slots = await (input.slots ?? NO_SLOTS).slotsFor({ from: new Date(answer.workFrom), to: new Date(answer.workTo) });
   // What people said in their handed-in reports and what the owner decided, instead of the old shift-report tables.
   const inputs = await saleRuleInputs(db, answer.sales.map((sale) => Number(sale.transactionRef)).filter(Number.isSafeInteger));
-  const homes = homesOfSales(ruleSalesOf(answer.sales, { pageIds, leftAt, inputs }), ruleWorksOf(answer.works), slots, ruleNowOf(answer), rule, logins);
+  const homes = homesOfSales(
+    ruleSalesOf(answer.sales, { pageIds, leftAt, inputs }), ruleWorksOf(answer.works, pageIds), slots, ruleNowOf(answer), rule,
+    { personOf: logins.personOf, modelOf: (pageId) => modelOfPage.get(pageId) ?? `page:${pageId}` },
+  );
   return { answer, homes, pageIds, logins };
 }
 
@@ -403,10 +434,13 @@ export async function refreshSaleHomesForDay(
     const pieces = workPiecesOf(answer.works);
     const shiftRows = await listShiftRows(tx, { from: new Date(Date.parse(answer.workFrom) - DAY_MS), to: new Date(Date.parse(answer.workTo) + DAY_MS) });
     const handedInDates = await readHandedInReportDates(tx, shiftRows);
+    // A delivered share's shift is read by the delivery itself (its shift's report date now), never by the sale day's
+    // window of shift rows: a share that waits for next week's shift is still found.
+    const deliveries = await readShareDeliveries(tx, answer.sales.map((sale) => Number(sale.transactionRef)).filter(Number.isSafeInteger));
     if (options?.afterRead) await options.afterRead();
     const rows = answer.sales.flatMap((sale, at) => {
       const pageId = pageIds.get(sale.pageLabel);
-      return pageId === undefined ? [] : [saleHomeRowOf({ sale, home: homes[at]!, pageId, pieces, logins, shiftRows, handedInDates, rule: SALE_RULE })];
+      return pageId === undefined ? [] : [saleHomeRowOf({ sale, home: homes[at]!, pageId, pieces, logins, shiftRows, handedInDates, deliveries, rule: SALE_RULE })];
     });
     for (const realm of ["live", "test"] as const) {
       const scoped = rows.filter((row) => testPages.has(row.pageId) === (realm === "test"));

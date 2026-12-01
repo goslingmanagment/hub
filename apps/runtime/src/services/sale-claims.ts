@@ -11,17 +11,18 @@ import type {
 import { personNameForms, SALE_NOBODY_KEEP_MAX } from "@agency_hub_core/contracts";
 import { formatUsdFromMills, moscowDayOfMs as moscowDay } from "@agency_hub_core/shared";
 import {
-  ensureHandin,
   listHandinMarks,
   listOpenPotOffers,
   setHandinMark,
   cancelSaleDecision,
   closeMatter,
+  countLateSales,
   decideOffPlatform,
   findHandinById,
   findHandinByShift,
   findHandinPersonBy,
   findHandinPersonOfUser,
+  findHandinShift,
   findLatestHandinShift,
   findOffPlatformWithReport,
   findSaleClaim,
@@ -46,12 +47,13 @@ import {
   listPersonLoginRows,
   listPersonRows,
   listPersonWorkingPageRows,
-  listRecipientDayHandins,
   listSaleCandidates,
   listSaleClaims,
   listSaleDecisions,
   listSaleDeliveries,
+  listStuckDeliveries,
   scheduleSaleDeliveries,
+  setDeliveryOwnerSince,
   updateReportDeliveries,
   lockSaleHomeRefreshDay,
   lockSaleSettlements,
@@ -96,7 +98,8 @@ import {
   type ReportView,
   type SoloPageSuggestion,
 } from "./sale-claim-rules.ts";
-import { POT_OBSHAK, SALE_RULE, SALE_HOME_REASON_TEXT, halvesOf, splitShares, type SaleHomeReason } from "./sale-rule.ts";
+import { POT_OBSHAK, SALE_RULE, SALE_HOME_REASON_TEXT, halvesOf, splitShares, validateShares, type SaleHomeReason } from "./sale-rule.ts";
+import { landPendingDeliveries, modelOfCatalog } from "./sale-landing.ts";
 import { soloPageSuggestions } from "./page-workers.ts";
 import { realmOf, testUserIds } from "./sandbox/realm.ts";
 import { deciderOf, modelOfPageId, personOfLogin, personsOfLogins, teamFactsFor, type Decider } from "./teams.ts";
@@ -152,6 +155,12 @@ export const SALE_NOBODY_WEEK_KIND = "sale.nobody_week";
 export const OFF_PLATFORM_PENDING_KIND = "off_platform.pending";
 export const SALE_DECISIONS_UNLINKED_KIND = "sale.decisions.unlinked";
 export const SALE_DELIVERY_DECLINED_KIND = "sale.delivery_declined";
+/** A share that never landed: its person left, it waited over a week, or a sale after the hand-in no draft took (0452). */
+export const SALE_DELIVERY_STUCK_KIND = "sale.delivery_stuck";
+/** How long a share may wait for its person's shift before the owner lands it by hand. */
+const STUCK_AFTER_MS = 7 * 86_400_000;
+/** How far back a report's sales after the hand-in are looked at for the owner (older ones are long settled by hand). */
+const LATE_LOOKBACK_MS = 21 * 86_400_000;
 
 export const saleDeliveryDeclinedKey = (decisionId: number, recipientUserId: number) =>
   `${SALE_DELIVERY_DECLINED_KIND}:${decisionId}:${recipientUserId}`;
@@ -332,6 +341,7 @@ export async function runSaleClaims(app: Pick<AppContext, "db" | "logger">, now:
   tally.matters += await syncOffPlatformMatters(app, now);
   tally.matters += await syncNobodyWeek(app, now);
   tally.matters += await syncUnlinkedDecisions(app, now);
+  tally.matters += await syncUnlandedShares(app, now);
   if (tally.opened + tally.withdrawn + tally.escalated + tally.settled > 0) app.logger.info(tally, "sale claims");
   return tally;
 }
@@ -560,6 +570,87 @@ async function syncNobodyWeek(app: Pick<AppContext, "db">, now: Date): Promise<n
   return touched;
 }
 
+/**
+ * The shares that will not land by themselves, the owner's (line 3), one matter each, never naming a fan: (a) a pending
+ * delivery whose person left the team or that waited over a week since the decision — handed to the owner from now
+ * (`owner_since`, the ledger's feed says so); (b) a handed-in report whose sales after the hand-in (`countLateSales`: the
+ * rule gives the shift a sale no line holds) no draft took within the week (another model's shift came next, say). The
+ * owner lands the share in the person's last report of the model («Зачесть», `ownerLandInReport`) or settles it by hand;
+ * each matter closes itself when its cause is gone.
+ */
+async function syncUnlandedShares(app: Pick<AppContext, "db">, now: Date): Promise<number> {
+  const { db } = app;
+  let touched = 0;
+  const want = new Set<string>();
+  const stuck = await listStuckDeliveries(db, { decidedBefore: new Date(now.getTime() - STUCK_AFTER_MS) });
+  const live = stuck.filter((one) => one.transactionId !== null);
+  const sales = new Map((await listHandinSalesByIds(db, live.map((one) => one.transactionId!))).map((sale) => [sale.transactionId, sale]));
+  const names = await listHandinNames(db, live.map((one) => one.recipientUserId));
+  const test = await testUserIds(app);
+  for (const one of live) {
+    if (test.has(one.recipientUserId)) continue;
+    if (one.ownerSince === null) await setDeliveryOwnerSince(db, { decisionId: one.decisionId, recipientUserId: one.recipientUserId, at: now });
+    const key = `${SALE_DELIVERY_STUCK_KIND}:${one.decisionId}:${one.recipientUserId}`;
+    want.add(key);
+    const sale = sales.get(one.transactionId!);
+    const why = one.left ? "ушёл из команды" : "ждёт смены больше 7 дней";
+    const opened = await openMatter(db, {
+      key,
+      kind: SALE_DELIVERY_STUCK_KIND,
+      source: "server",
+      title: `Доля не пришла в смену (${why}): ${[
+        names.get(one.recipientUserId) ?? `#${one.recipientUserId}`, sale?.pageLabel ?? null, sale === undefined ? null : money(sale.netMills),
+        sale === undefined ? null : dayWords(moscowDay(sale.occurredAt.getTime())),
+      ].filter((part): part is string => part !== null).join(", ")}`,
+      object: { type: "transaction", id: String(one.transactionId) },
+      pageIds: one.pageId === null ? [] : [one.pageId],
+      owner: { role: "owner" },
+      money: true,
+      evidence: {
+        decisionId: one.decisionId, recipientUserId: one.recipientUserId, transactionId: one.transactionId, left: one.left,
+        decidedAt: one.decidedAt.toISOString(), ownerSince: (one.ownerSince ?? now).toISOString(),
+      },
+      link: `/workboard/waiting?dispute=${one.transactionId}#questions`,
+    }, SYSTEM, now);
+    if (opened.transition !== "unchanged") touched += 1;
+  }
+  // (b) The sales after the hand-in that no draft took within the week: the report's shift ended over 7 days ago.
+  const late = (await countLateSales(db, { since: new Date(now.getTime() - LATE_LOOKBACK_MS) })).filter((one) => one.lateSales > 0);
+  const reports = late.length === 0 ? [] : await Promise.all(late.map(async (one) => ({ one, handin: await findHandinById(db, one.handinId) })));
+  const shifts = new Map<number, { endedAt: Date; userId: number }>();
+  for (const { handin } of reports) {
+    if (handin === null) continue;
+    const shift = await findHandinShift(db, handin.shiftId);
+    if (shift !== null) shifts.set(handin.shiftId, { endedAt: shift.endedAt, userId: shift.userId });
+  }
+  const reportNames = await listHandinNames(db, [...shifts.values()].map((one) => one.userId));
+  for (const { one, handin } of reports) {
+    const shift = handin === null ? undefined : shifts.get(handin.shiftId);
+    if (handin === null || shift === undefined || now.getTime() - shift.endedAt.getTime() <= STUCK_AFTER_MS || test.has(shift.userId)) continue;
+    const key = `${SALE_DELIVERY_STUCK_KIND}:late:${handin.id}`;
+    want.add(key);
+    const opened = await openMatter(db, {
+      key,
+      kind: SALE_DELIVERY_STUCK_KIND,
+      source: "server",
+      title: `Продажи после сдачи не попали в отчёт: ${reportNames.get(shift.userId) ?? `#${shift.userId}`}, смена ${dayWords(handin.reportDate)}, продаж: ${one.lateSales}`,
+      object: { type: "shift", id: String(handin.shiftId) },
+      pageIds: [],
+      owner: { role: "owner" },
+      money: true,
+      evidence: { handinId: handin.id, shiftId: handin.shiftId, reportDate: handin.reportDate, lateSales: one.lateSales },
+      link: `/workboard/report/${handin.shiftId}`,
+    }, SYSTEM, now);
+    if (opened.transition !== "unchanged") touched += 1;
+  }
+  for (const matter of await listOpenMattersOfKinds(db, [SALE_DELIVERY_STUCK_KIND])) {
+    if (want.has(matter.key)) continue;
+    const closed = await closeMatter(db, { key: matter.key, how: "resolved", writer: "server" }, SYSTEM, now);
+    if (closed.transition === "closed") touched += 1;
+  }
+  return touched;
+}
+
 async function syncUnlinkedDecisions(app: Pick<AppContext, "db">, now: Date): Promise<number> {
   const { db } = app;
   const key = `${SALE_DECISIONS_UNLINKED_KIND}:ledger`;
@@ -625,6 +716,19 @@ interface MadeVersion {
   dayPaid: boolean | null;
 }
 
+/**
+ * The door a system version is written by: Telegram's is an agent's «со слов» (the message and its sender kept), or an
+ * agent's own decision recorded with no incoming message (0452: the version's `made_for` names the decision); the
+ * system's version on the owner's word is the owner's Workboard.
+ */
+function versionDoorOf(by: SettleBy, madeFor: HandinVersionMadeFor): Pick<Parameters<typeof insertHandinVersion>[1], "door" | "agentKeyId" | "telegramMessageRef" | "telegramSenderId"> {
+  const telegram = by.door === "telegram" && by.agentKeyId !== null && by.telegramMessageRef !== null && by.telegramSenderId !== null;
+  if (telegram) return { door: "telegram", agentKeyId: by.agentKeyId, telegramMessageRef: by.telegramMessageRef, telegramSenderId: by.telegramSenderId };
+  const agentsDecision = by.door === "telegram" && by.agentKeyId !== null && madeFor.kind === "decision" && madeFor.decisionId !== null;
+  if (agentsDecision) return { door: "telegram", agentKeyId: by.agentKeyId, telegramMessageRef: null, telegramSenderId: null };
+  return { door: by.door === "telegram" ? "workboard" : by.door, agentKeyId: null, telegramMessageRef: null, telegramSenderId: null };
+}
+
 /** Whether two lines count the same: the amount, the dispute and what it claims, and what settled it. */
 const countsAlike = (a: HandinVersionLine, b: HandinVersionLine) => a.amountMills === b.amountMills && a.disputed === b.disputed
   && (a.claimedMills ?? null) === (b.claimedMills ?? null) && (a.settled ?? null) === (b.settled ?? null);
@@ -670,15 +774,10 @@ async function settleReport(
     made = { ...settled, lines: settled.lines as HandinVersionLine[] };
   }
   const dayPaid = input.dayPaid;
-  // Telegram's door is an agent's «со слов» alone; the system's version on the owner's word is the owner's Workboard.
-  const telegram = input.by.door === "telegram" && input.by.agentKeyId !== null && input.by.telegramMessageRef !== null && input.by.telegramSenderId !== null;
   const version = await insertHandinVersion(db, {
     handin,
-    door: telegram ? "telegram" : input.by.door === "telegram" ? "workboard" : input.by.door,
+    ...versionDoorOf(input.by, input.madeFor),
     actorUserId: input.by.actorUserId,
-    agentKeyId: telegram ? input.by.agentKeyId : null,
-    telegramMessageRef: telegram ? input.by.telegramMessageRef : null,
-    telegramSenderId: telegram ? input.by.telegramSenderId : null,
     totalMills: made.totalMills,
     pages: made.pages,
     lines: made.lines,
@@ -708,9 +807,10 @@ async function recordSettledReport(
 }
 
 /**
- * Delivers a sale granted by an owner decision into a recipient's already-submitted report when that report does not
- * yet contain the sale (H8 «Отдать <имя>» case (b), shared with H9). Creates a new system version adding the line
- * (`settled: "owner"`, `added: true`) and updating page/total sums; delegates to `settleReport` if the line exists.
+ * Lands a delivered share in a recipient's handed-in report by the owner's own word only («Зачесть в последний отчёт»,
+ * line 3: `ownerLandInReport`) — a decision never writes a sale into a closed report by itself. Creates a new system
+ * version adding the line (`settled: "owner"`, `added: true`) and updating page/total sums; delegates to `settleReport`
+ * if the line exists.
  */
 async function deliverSaleToReport(
   db: Database,
@@ -768,14 +868,10 @@ async function deliverSaleToReport(
   const pages = current.pages.map((page) => page.pageLabel);
   const made = { lines, ...reportSums(lines, pages, current.offPlatform) };
   const dayPaid = input.dayPaid;
-  const telegram = input.by.door === "telegram" && input.by.agentKeyId !== null && input.by.telegramMessageRef !== null && input.by.telegramSenderId !== null;
   const version = await insertHandinVersion(db, {
     handin,
-    door: telegram ? "telegram" : input.by.door === "telegram" ? "workboard" : input.by.door,
+    ...versionDoorOf(input.by, input.madeFor),
     actorUserId: input.by.actorUserId,
-    agentKeyId: telegram ? input.by.agentKeyId : null,
-    telegramMessageRef: telegram ? input.by.telegramMessageRef : null,
-    telegramSenderId: telegram ? input.by.telegramSenderId : null,
     totalMills: made.totalMills,
     pages: made.pages,
     lines: made.lines,
@@ -790,29 +886,6 @@ async function deliverSaleToReport(
   });
   await recordSettledReport(db, handin.id, version.version, input.sale.transactionId, input.amountMills, input);
   return { shiftId: input.shiftId, version: version.version, versionId: version.id, dayPaid };
-}
-
-/** Collects submitted reports for `split` decision delivery targets so `paidDaysOf` runs BEFORE `lockSaleSettlements`. */
-async function deliveryPaidTargets(
-  db: Database,
-  decision: { kind: SaleDecisionRow["kind"]; shares: ReadonlyArray<{ userId: number; percent: number }> },
-  sale: HandinSaleRow | undefined,
-): Promise<Array<{ shiftId: number; userId: number; reportDate: string }>> {
-  if (decision.kind !== "split" || sale === undefined) return [];
-  const positiveUsers = decision.shares.filter((share) => share.percent > 0).map((share) => share.userId);
-  if (positiveUsers.length === 0) return [];
-  const landingDay = moscowDay(sale.occurredAt.getTime());
-  const people = await listHandinPeopleOfUsers(db, positiveUsers);
-  const targets: Array<{ shiftId: number; userId: number; reportDate: string }> = [];
-  for (const userId of positiveUsers) {
-    const logins = people.get(userId)?.userIds ?? [userId];
-    for (const row of await listRecipientDayHandins(db, { userIds: logins, reportDate: landingDay })) {
-      if (row.handinState === "submitted") {
-        targets.push({ shiftId: row.shiftId, userId: row.userId, reportDate: row.reportDate });
-      }
-    }
-  }
-  return targets;
 }
 
 /**
@@ -989,10 +1062,12 @@ async function settleAgreedReports(
   const net = reports.flatMap((report) => report.lines).find((line) => line.transactionId === claim.transactionId)?.netMills ?? input.netIfNone;
   // A line another report of the person already holds counts there, nothing here (as a decision reads it).
   const holding = reports.filter((report) => report.lines.some((line) => line.transactionId === claim.transactionId && line.alreadyIn == null));
-  // The claimant's share is written once: into the report the word was said in, else the first of theirs holding the
-  // sale — two reports of one person never both count it.
+  const lineOf = (report: CurrentReport) => report.lines.find((line) => line.transactionId === claim.transactionId && line.alreadyIn == null)!;
+  // The claimant's share is written once: into the report the word was said in, else the first of theirs whose line
+  // counts or disputes the sale — two reports of one person never both count it, and a closed report whose line holds
+  // nothing gets no empty settled version.
   const claimants = holding.filter((report) => report.userId === claim.claimantUserId);
-  const counts = claimants.find((report) => report.handinId === claim.claimantHandinId) ?? claimants[0];
+  const counts = claimants.find((report) => report.handinId === claim.claimantHandinId) ?? claimants.find((report) => countsOrDisputes(lineOf(report)));
   for (const report of holding) {
     const mine = report.userId === claim.claimantUserId;
     const theirs = sideIds.includes(report.userId);
@@ -1002,6 +1077,8 @@ async function settleAgreedReports(
       netMills: net, userId: mine ? claim.claimantUserId : claim.sideUserId!, outcome: "agreed",
       first: claim.claimantUserId, second: claim.sideUserId, statement: claim.statement,
     });
+    // The side's report whose line holds nothing and gets nothing stays as it is.
+    if (!mine && amount === 0 && !countsOrDisputes(lineOf(report))) continue;
     const one = await settleReport(txDb, {
       shiftId: report.shiftId, transactionId: claim.transactionId, to: { amountMills: amount, settled: "agreed" },
       madeFor: { kind: "claim", claimId: claim.id, transactionId: claim.transactionId, outcome: input.outcome ?? "agreed" }, by: input.by, at: input.at,
@@ -1607,9 +1684,15 @@ export async function applySaleDecision(
   const { db } = app;
   const { transactionId } = input;
   const made: MadeVersion[] = [];
-  const existingReports = await listCurrentReportsOfSales(db, [transactionId]);
-  const deliveryTargets = await deliveryPaidTargets(db, { kind: input.insert.kind, shares: input.insert.shares }, sale);
-  const paid = await paidDaysOf(app, [...existingReports, ...deliveryTargets]);
+  // The shares in one order (by login), checked: whole percents of 100, one share a person, none worth nothing.
+  const shares = [...input.insert.shares].sort((a, b) => a.userId - b.userId);
+  if (input.insert.kind === "split") {
+    const people = await listHandinPeopleOfUsers(db, shares.map((share) => share.userId));
+    const refused = validateShares(shares, { net: sale?.netMills ?? null, personOf: (userId) => people.get(userId)?.personId ?? null });
+    if (refused !== null) throw new BadRequestError(`The shares are not valid: ${refused}`, { reason: refused });
+  }
+  // A decision writes only into reports that already hold the sale: their days are the only ones asked of the ledger.
+  const paid = await paidDaysOf(app, await listCurrentReportsOfSales(db, [transactionId]));
   let decisionId: number | null = null;
   await db.transaction(async (tx) => {
     const txDb = tx as unknown as Database;
@@ -1617,7 +1700,7 @@ export async function applySaleDecision(
     const also = (await input.first?.(txDb)) ?? {};
     const replacedIds = [...(await listActiveSaleDecisions(txDb, [transactionId])).values()].map((one) => one.id);
     if (also.supersedes != null) replacedIds.push(also.supersedes);
-    const saved = await insertSaleDecision(txDb, { ...input.insert, transactionId, pageId: sale?.pageId ?? null, ruleHome: sale?.home?.home ?? null }, now);
+    const saved = await insertSaleDecision(txDb, { ...input.insert, shares, transactionId, pageId: sale?.pageId ?? null, ruleHome: sale?.home?.home ?? null }, now);
     decisionId = saved?.id ?? null;
     if (saved !== null) await scheduleSaleDeliveries(txDb, saved);
     if (also.supersedes != null && !(await supersedeSaleDecision(txDb, { id: also.supersedes, at: now }))) {
@@ -1625,7 +1708,7 @@ export async function applySaleDecision(
     }
     await closeDeclinedDeliveryMatters(txDb, replacedIds, now);
     made.push(...await followDecision(txDb, {
-      transactionId, decisionId, decision: { kind: input.insert.kind, shares: input.insert.shares }, answers: also.answers ?? null,
+      transactionId, decisionId, decision: { kind: input.insert.kind, shares }, answers: also.answers ?? null,
       madeFor: input.madeFor(decisionId), by: input.by, at: now, paid, saleNet: sale?.netMills ?? 0,
       sale, ruleHome: sale?.home?.home ?? null,
     }));
@@ -1639,13 +1722,25 @@ export async function applySaleDecision(
 }
 
 /**
+ * Whether a handed-in report's line of a sale really holds money or a dispute, so a decision updates it in place
+ * (predicate B of the sale game): it counts something, or it is disputed. An empty «Рядом» at $0, a «не моё» at $0 and
+ * an old settlement at $0 do not: a share that comes to that person lands in their open shift, never in the closed
+ * report. Pure.
+ */
+export function countsOrDisputes(line: Pick<HandinVersionLine, "amountMills" | "disputed">): boolean {
+  return line.amountMills !== 0 || line.disputed;
+}
+
+/**
  * In the caller's transaction (the settlements' turn taken), a decision that rules a sale from now is followed: every
  * claim and question of the sale open now is decided with it (and `answers`, a question the sale's own do not hold),
- * and every handed-in report that holds the sale gets what it gives the report's person — their share under any of
- * their logins; a line another report of the person already holds stays at nothing here. Made on the sale, or tied to
- * it: the same. A claim is decided only from an open state: one a writer outside the settlements' turn closed after the
- * read (the claims' pass, a question's answer) is 409 before any report is touched, and the caller's transaction writes
- * nothing.
+ * and every handed-in report whose line of the sale counts or disputes it (`countsOrDisputes`) gets what the decision
+ * gives the report's person — their share under any of their logins, once per person (a second report of theirs gets
+ * nothing: never paid twice). A closed report whose line holds nothing is never touched: a share that comes to its
+ * person lands in their open shift of the sale's model (`landingShiftOf`), bound now, or waits for the next shift. Made
+ * on the sale, or tied to it: the same. A claim is decided only from an open state: one a writer outside the
+ * settlements' turn closed after the read (the claims' pass, a question's answer) is 409 before any report is touched,
+ * and the caller's transaction writes nothing.
  */
 async function followDecision(
   txDb: Database,
@@ -1666,80 +1761,62 @@ async function followDecision(
       throw new ConflictError(`Claim ${id} of the sale is no longer open: read the sale again`, { reason: "claim_closed" });
     }
   }
-  const reports = await listCurrentReportsOfSales(txDb, [transactionId]);
+  const lineOf = (report: CurrentReport) => report.lines.find((one) => one.transactionId === transactionId);
+  // A report whose line counts comes before one whose line only disputes it: a person's share is written where it counts.
+  const reports = (await listCurrentReportsOfSales(txDb, [transactionId]))
+    .map((report, order) => ({ report, order }))
+    .sort((a, b) => Number((lineOf(b.report)?.amountMills ?? 0) !== 0) - Number((lineOf(a.report)?.amountMills ?? 0) !== 0) || a.order - b.order)
+    .map(({ report }) => report);
   const people = await listHandinPeopleOfUsers(txDb, reports.map((report) => report.userId));
   const net = reports.flatMap((report) => report.lines).find((line) => line.transactionId === transactionId)?.netMills ?? input.saleNet;
   const deliveries = input.decision.kind === "split" && decisionId !== null ? await listSaleDeliveries(txDb, { decisionIds: [decisionId] }) : [];
   const coveredUsers = new Set<number>();
+  const creditedUsers = new Set<number>();
   for (const report of reports) {
-    const line = report.lines.find((one) => one.transactionId === transactionId);
+    const line = lineOf(report);
     // Another report of the person holds the sale: it counts there, nothing here.
     if (line === undefined || line.alreadyIn != null) continue;
+    // A line that holds nothing (an empty «Рядом», a «не моё», an old settlement at $0): the closed report stays as it
+    // is; what the decision gives this person lands in their open shift (below).
+    if (!countsOrDisputes(line)) continue;
     const logins = people.get(report.userId)?.userIds ?? [report.userId];
-    for (const loginId of logins) coveredUsers.add(loginId);
     const receipt = deliveries.find((row) => logins.includes(row.recipient));
     const alreadyDelivered = receipt !== undefined && receipt.state !== "pending" && (receipt.state === "declined" || receipt.shiftId !== report.shiftId);
-    const amount = alreadyDelivered ? 0 : settledShareOf({
+    // The person's share is written once: a second report of theirs that holds the sale too gets nothing.
+    const credited = logins.some((id) => creditedUsers.has(id));
+    const amount = alreadyDelivered || credited ? 0 : settledShareOf({
       netMills: net, userIds: new Set(logins), decision: input.decision, agreed: [],
     })?.amountMills ?? 0;
-    if (line.amountMills === 0 && !line.disputed && amount === 0) continue;
+    // A quiet new version (no phase moves, nothing reminds the person of their post): the giver's line falls, the
+    // holder's line takes its share, a disputed one is settled.
     const one = await settleReport(txDb, {
       shiftId: report.shiftId, transactionId, to: { amountMills: amount, settled: "owner" },
       madeFor: input.madeFor, by: input.by, at, dayPaid: input.paid.get(report.shiftId) ?? null,
     });
     if (one !== null) made.push(one);
-    if (amount > 0) await updateReportDeliveries(txDb, {
-      transactionIds: [transactionId], userId: report.userId, shiftId: report.shiftId, reportDate: report.reportDate, state: "applied",
-    });
-  }
-  // Delivery for recipients not yet holding the sale in a submitted report (H8 «Отдать <имя>», shared with H9):
-  // (a) open shift-report draft for landingDay -> ensure open handin so draft pulls line «отдано владельцем»;
-  // (b) handed-in report for landingDay -> create system version adding the line (paid day opens afterPaid);
-  // (c) no shift/report on landingDay -> the delivery stays pending for the next eligible draft.
-  if (input.decision.kind === "split") {
-    const saleRow = input.sale ?? (await listHandinSalesByIds(txDb, [transactionId]))[0];
-    const positive = input.decision.shares.filter((share) => share.percent > 0);
-    if (saleRow !== undefined && positive.length > 0) {
-      const splitNet = net > 0 ? net : saleRow.netMills;
-      const allocations = splitShares(splitNet, positive);
-      const landingDay = moscowDay(saleRow.occurredAt.getTime());
-      const recipientPeople = await listHandinPeopleOfUsers(txDb, allocations.map((share) => share.userId));
-      const reason = allocations.length === 1 && input.ruleHome === "nobody" ? "owner_claim" : "owner_split";
-      for (const allocation of allocations) {
-        if (allocation.mills <= 0 || !deliveries.some((row) => row.recipient === allocation.userId && row.state === "pending")) continue;
-        const logins = recipientPeople.get(allocation.userId)?.userIds ?? [allocation.userId];
-        if (logins.some((id) => coveredUsers.has(id))) continue;
-        const dayRows = await listRecipientDayHandins(txDb, { userIds: logins, reportDate: landingDay });
-        const openCandidates = dayRows.filter((row) => row.handinState === null || row.handinState === "open");
-        const openRow = openCandidates.find((row) => row.pages.includes(saleRow.pageLabel)) ?? openCandidates[0];
-        if (openRow !== undefined) {
-          await ensureHandin(txDb, {
-            shiftId: openRow.shiftId,
-            userId: openRow.userId,
-            personId: recipientPeople.get(openRow.userId)?.personId ?? null,
-            reportDate: openRow.reportDate,
-          });
-          await updateReportDeliveries(txDb, { transactionIds: [transactionId], userId: allocation.userId,
-            shiftId: openRow.shiftId, reportDate: openRow.reportDate, state: "pending" });
-          continue;
-        }
-        const submittedCandidates = dayRows.filter((row) => row.handinState === "submitted");
-        const submittedRow = submittedCandidates.find((row) => row.pages.includes(saleRow.pageLabel)) ?? submittedCandidates[0];
-        if (submittedRow !== undefined) {
-          const one = await deliverSaleToReport(txDb, {
-            shiftId: submittedRow.shiftId,
-            sale: saleRow,
-            amountMills: allocation.mills,
-            reason,
-            madeFor: input.madeFor,
-            by: input.by,
-            at,
-            dayPaid: input.paid.get(submittedRow.shiftId) ?? null,
-          });
-          if (one !== null) made.push(one);
-          for (const loginId of logins) coveredUsers.add(loginId);
-        }
+    if (amount !== 0) {
+      for (const loginId of logins) {
+        creditedUsers.add(loginId);
+        coveredUsers.add(loginId);
       }
+      await updateReportDeliveries(txDb, {
+        transactionIds: [transactionId], userId: report.userId, shiftId: report.shiftId, reportDate: report.reportDate, state: "applied",
+      });
+    }
+  }
+  // Every other person the decision gives a share lands in their open shift of the sale's model (the going one, else the
+  // next), bound now; none — the delivery waits, unbound, for the shift rows' sync to bind it to their next shift.
+  if (input.decision.kind === "split" && decisionId !== null) {
+    const saleRow = input.sale ?? (await listHandinSalesByIds(txDb, [transactionId]))[0];
+    const waiting = deliveries.filter((row) => row.state === "pending");
+    const uncovered = [...new Set(waiting.map((row) => row.recipient))];
+    const recipientPeople = await listHandinPeopleOfUsers(txDb, uncovered);
+    const notCovered = uncovered.filter((userId) => !(recipientPeople.get(userId)?.userIds ?? [userId]).some((id) => coveredUsers.has(id)));
+    if (saleRow !== undefined && notCovered.length > 0) {
+      const catalog = await pageCatalog(txDb);
+      await landPendingDeliveries(txDb, {
+        userIds: notCovered, modelOf: modelOfCatalog(catalog), pageLabelOf: (pageId) => catalog.labelOf.get(pageId) ?? null,
+      });
     }
   }
   return made;
@@ -2109,14 +2186,14 @@ export async function giveNobodySale(
     by: { door: "workboard", actorUserId: principal.user.id, agentKeyId: null, telegramMessageRef: null, telegramSenderId: null },
   }, sale, now);
 
+  // Delivered: a handed-in report of theirs already counted it (updated in place); draft: it landed in their open shift
+  // (the delivery is bound to it); else it waits for their next shift.
   let status: "delivered" | "draft" | "waiting_report";
   if (applied.versions.length > 0) {
     status = "delivered";
   } else {
-    const person = (await listHandinPeopleOfUsers(db, [input.userId])).get(input.userId);
-    const logins = person?.userIds ?? [input.userId];
-    const dayRows = await listRecipientDayHandins(db, { userIds: logins, reportDate: moscowDay(sale.occurredAt.getTime()) });
-    status = dayRows.some((row) => row.handinState === null || row.handinState === "open") ? "draft" : "waiting_report";
+    const delivery = (await listSaleDeliveries(db, { decisionIds: [applied.decisionId!] })).find((row) => row.recipient === input.userId);
+    status = delivery?.state === "applied" ? "delivered" : delivery?.shiftId != null ? "draft" : "waiting_report";
   }
   return {
     decisionId: applied.decisionId!,
@@ -2124,6 +2201,78 @@ export async function giveNobodySale(
     versions: applied.versions.map((one) => ({ shiftId: one.shiftId, version: one.version })),
     savedAt: now.toISOString(),
   };
+}
+
+/**
+ * `saleDeliveryLand` («Зачесть в последний отчёт», line 3): the owner lands a share that waits (its person left, it
+ * waited over a week) in a real handed-in report of the person on a page of the sale's model — the one named
+ * (`shiftId`), else their latest such report. Never a report made up for it: none — 409 `no_report`. The report gets a
+ * system version with the share (`deliverSaleToReport`; a day the ledger paid opens the owner's matter «после выплаты»),
+ * the delivery is applied there, the stuck matter closes by the pass.
+ */
+export async function ownerLandInReport(
+  app: ClaimsApp,
+  principal: HumanAuthPrincipal,
+  input: { decisionId: number; userId: number; shiftId?: number | undefined },
+  now: Date = new Date(),
+): Promise<{ landed: boolean; shiftId: number; version: number | null; savedAt: string }> {
+  requireOwnerSession(principal);
+  const { db } = app;
+  const realm = realmOf(principal);
+  const pickTarget = async (txDb: Database) => {
+    const delivery = (await listSaleDeliveries(txDb, { decisionIds: [input.decisionId], pendingOnly: true, realm }))
+      .find((row) => row.recipient === input.userId);
+    if (delivery === undefined || delivery.decision.transactionId === null || delivery.decision.kind !== "split") {
+      throw new NotFoundError("No such share waiting for a report");
+    }
+    const sale = (await listHandinSalesByIds(txDb, [delivery.decision.transactionId]))[0];
+    if (sale === undefined) throw new NotFoundError("No such sale");
+    const catalog = await pageCatalog(txDb);
+    const modelOf = modelOfCatalog(catalog);
+    const model = modelOf(sale.pageLabel);
+    const logins = (await findHandinPersonOfUser(txDb, input.userId))?.userIds ?? [input.userId];
+    const reports = (await listCurrentReportsSince(txDb, { since: "2000-01-01", userIds: logins }))
+      .filter((report) => report.pages.some((page) => modelOf(page.pageLabel) === model))
+      .sort((a, b) => b.reportDate.localeCompare(a.reportDate) || b.submittedAt.getTime() - a.submittedAt.getTime());
+    const target = input.shiftId === undefined ? reports[0] : reports.find((report) => report.shiftId === input.shiftId);
+    if (target === undefined) throw new ConflictError("The person has no handed-in report of this model to land it in", { reason: "no_report" });
+    const allocation = splitShares(sale.netMills, delivery.decision.shares.filter((share) => share.percent > 0)).find((share) => share.userId === delivery.recipient);
+    if (allocation === undefined || allocation.mills === 0) throw new ConflictError("The decision gives this person nothing", { reason: "no_share" });
+    return { delivery, sale, target, mills: allocation.mills };
+  };
+  const planned = await pickTarget(db);
+  const paid = realm === "test" ? new Map<number, boolean | null>() : await paidDaysOf(app, [planned.target]);
+  const made: MadeVersion[] = [];
+  await db.transaction(async (tx) => {
+    const txDb = tx as unknown as Database;
+    await lockSaleSettlements(txDb);
+    const fresh = await pickTarget(txDb);
+    if (fresh.target.shiftId !== planned.target.shiftId) throw new ConflictError("The person's reports changed: read it again", { reason: "stale" });
+    const by: SettleBy = { door: "workboard", actorUserId: principal.user.id, agentKeyId: null, telegramMessageRef: null, telegramSenderId: null };
+    const decision = fresh.delivery.decision;
+    const one = await deliverSaleToReport(txDb, {
+      shiftId: fresh.target.shiftId, sale: fresh.sale, amountMills: fresh.mills,
+      reason: decision.ruleHome === "nobody" && decision.shares.filter((share) => share.percent > 0).length === 1 ? "owner_claim" : "owner_split",
+      madeFor: { kind: "decision", decisionId: decision.id, transactionId: fresh.sale.transactionId, outcome: "said" }, by, at: now,
+      dayPaid: paid.get(fresh.target.shiftId) ?? null,
+    });
+    if (one !== null) made.push(one);
+    // The version made applies the delivery itself (its line counts the share); a line that already said it, here.
+    await updateReportDeliveries(txDb, {
+      transactionIds: [fresh.sale.transactionId], userId: fresh.delivery.recipient, shiftId: fresh.target.shiftId, reportDate: fresh.target.reportDate, state: "applied",
+    });
+    const still = (await listSaleDeliveries(txDb, { decisionIds: [decision.id], pendingOnly: true })).some((row) => row.recipient === fresh.delivery.recipient);
+    if (still) throw new ConflictError("The share is no longer waiting: read it again", { reason: "stale" });
+    await recordOwnerWrite(txDb, principal.user.id, undefined, "sale.delivery_landed", {
+      decisionId: decision.id, recipientUserId: fresh.delivery.recipient, shiftId: fresh.target.shiftId, version: one?.version ?? null,
+    });
+  });
+  await afterPaid(app, made, now);
+  await refreshHomeOf(app, planned.sale.occurredAt, now);
+  await runSaleClaims(app, now).catch((error: unknown) => {
+    app.logger.warn({ decisionId: input.decisionId, err: error instanceof Error ? error.message : String(error) }, "sale claims: the pass after a landed share failed; the next one will");
+  });
+  return { landed: made.length > 0, shiftId: planned.target.shiftId, version: made[0]?.version ?? null, savedAt: now.toISOString() };
 }
 
 /** `saleNobodyKeep`: the owner leaves open unclaimed sales nobody's: each is his decision «никому». */
@@ -2233,8 +2382,7 @@ export async function linkUnlinkedDecision(
   const planned = await readPair(app.db);
   // Paid-day reads may call the ledger and must finish before taking the settlement lock.
   const existingReports = await listCurrentReportsOfSales(app.db, [planned.sale.transactionId]);
-  const deliveryTargets = await deliveryPaidTargets(app.db, planned.decision, planned.sale);
-  const paid = realm === "test" ? new Map<number, boolean | null>() : await paidDaysOf(app, [...existingReports, ...deliveryTargets]);
+  const paid = realm === "test" ? new Map<number, boolean | null>() : await paidDaysOf(app, existingReports);
   const made: MadeVersion[] = [];
   const linked = await app.db.transaction(async (tx) => {
     const txDb = tx as unknown as Database;

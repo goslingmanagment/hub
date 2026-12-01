@@ -421,11 +421,14 @@ describe("the shift report: who reads, who writes", () => {
     const window = saleDisputeResponseSchema.parse((await asSession("boss", "GET", `/api/v1/sale-disputes/${sale}`)).json());
     expect(window.potOffer).toMatchObject({ userId: await fixtureUserId(app, "anna") });
     expect(window.outcomes.map((one) => one.outcome)).toEqual(["pot", "return", "nobody"]);
-    // «Вернуть»: the sale is the person's again — the word withdrawn, a new version gives it to her, the matter closes.
+    // «Вернуть»: the sale is the person's again — the word withdrawn, the matter closes. Her counted report's line held
+    // nothing (in the pot, $0): a closed report is never raised (the sale game, rule 3); her share waits for her next shift.
     const back = await asSession("boss", "POST", "/api/v1/sale-disputes/decide", { transactionId: sale, outcome: "return", note: "это её фан" });
     expect(back.statusCode, back.body).toBe(200);
-    expect(back.json().versions).toHaveLength(1);
+    expect(back.json().versions).toEqual([]);
     expect(await markOf(sale)).toMatchObject({ statement: null });
+    expect((await testDb.pool.query(`select x.state from sale_decision_deliveries x join sale_owner_decisions d on d.id = x.decision_id
+      where d.transaction_id = $1 and d.state = 'active'`, [sale])).rows).toEqual([{ state: "pending" }]);
     expect((await testDb.pool.query("select kind, source, state from sale_owner_decisions where transaction_id = $1", [sale])).rows)
       .toEqual([{ kind: "split", source: "dispute", state: "active" }]);
     // Answered: the matter leaves at once (no pass), and the window re-read shows what was decided, not a 404.

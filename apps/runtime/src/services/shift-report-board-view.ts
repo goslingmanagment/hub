@@ -753,7 +753,6 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   const previousNames = previousComment === null ? new Map<number, string>() : await listHandinNames(db, [previousComment.userId]);
   const moscowToday = moscowDayOfMs(now.getTime());
   const reportDay = latest?.reportDate ?? handin?.reportDate ?? subject.shift.reportDate;
-  const copied = handin?.postCopiedVersion == null ? null : input.versions.find((version) => version.version === handin.postCopiedVersion) ?? null;
   return {
     phase,
     chip: SHIFT_REPORT_PHASE_CHIPS[phase],
@@ -786,16 +785,13 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
     post: !own || latest === null ? null : {
       copiedAt: handin?.postCopiedAt?.toISOString() ?? null,
       seen: input.postSeen ?? null,
-      changedSinceCopy: copied !== null && copied.version !== latest.version && postPagesDiffer(copied.pages, latest.pages),
-      // Each model's post by its own button: copied or not, and changed since on that model's pages.
+      // A counted report changes only by one line's quiet version (the sale game): never «Пост изменился», nobody is
+      // asked to fix a post for it.
+      changedSinceCopy: false,
+      // Each model's post by its own button: copied or not.
       models: (input.posts ?? []).map((post) => {
         const copy = (input.postCopies ?? []).find((one) => one.modelSlug === post.modelSlug) ?? null;
-        const from = copy === null ? null : input.versions.find((version) => version.version === copy.version) ?? null;
-        const ofModel = (pages: ReadonlyArray<{ pageLabel: string; amountMills: number }>) => pages.filter((page) => catalog.info.get(page.pageLabel)?.modelSlug === post.modelSlug);
-        return {
-          modelSlug: post.modelSlug, modelName: post.modelName, copiedAt: copy?.copiedAt.toISOString() ?? null,
-          changedSinceCopy: from !== null && from.version !== latest.version && postPagesDiffer(ofModel(from.pages), ofModel(latest.pages)),
-        };
+        return { modelSlug: post.modelSlug, modelName: post.modelName, copiedAt: copy?.copiedAt.toISOString() ?? null, changedSinceCopy: false };
       }),
       // The ledger's post reader refuses a post whose date is more than a day behind (`date_mismatch`): warn before copying.
       late: Date.parse(`${moscowToday}T00:00:00Z`) - Date.parse(`${reportDay}T00:00:00Z`) > DAY_MS,

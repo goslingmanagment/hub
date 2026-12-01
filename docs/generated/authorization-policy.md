@@ -27,7 +27,7 @@ for at password sign-in (`client: "chat-extension"`): it reaches only the
 92 routes marked "yes", and every route marked "no" refuses it with 403.
 A full device token is not affected.
 
-## Routes (584)
+## Routes (585)
 
 | Method | Path | Route key | Kind | Roles | Page scope | chat-extension token |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -532,6 +532,7 @@ A full device token is not affected.
 | GET | `/api/v1/reports` | `reportsList` | `session` | — | — | no |
 | GET | `/api/v1/reports/:slug` | `reportGet` | `session` | — | — | no |
 | POST | `/api/v1/sale-claims/:claimId/answer` | `saleClaimAnswer` | `any` | — | — | yes |
+| POST | `/api/v1/sale-decisions/:decisionId/deliveries/:userId/land` | `saleDeliveryLand` | `owner-session` | — | — | no |
 | POST | `/api/v1/sale-decisions/:decisionId/link` | `saleDecisionLink` | `owner-session` | — | — | no |
 | GET | `/api/v1/sale-decisions/unlinked` | `saleDecisionsUnlinked` | `owner-session` | — | — | no |
 | GET | `/api/v1/sale-disputes/:transactionId` | `saleDispute` | `any-session` | — | — | no |

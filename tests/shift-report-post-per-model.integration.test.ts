@@ -15,8 +15,9 @@ import { handInAndConfirm, editingSession } from "./helpers/shift-report-hand-in
 
 // «Скопировать пост» on a shift of two models (final review of the «Отчёт» board, the third reader's №2): «Отчётность»
 // takes one post per model — the ledger's post reader reads the first model of a text and drops the rest — so the board
-// copies each model's post by its own button and remembers each copy; «Пост изменился» is said of the model whose pages
-// changed. Money: required (a joined text loses the second model's money).
+// copies each model's post by its own button and remembers each copy. A counted report of the board changes only by
+// one line's quiet version (the sale game): «Пост изменился» is said of no model, and no matter asks to fix a post.
+// Money: required (a joined text loses the second model's money).
 //
 // anna works ari-1 and lilly-1 (two models) from 6 to 1 hours ago.
 
@@ -116,7 +117,7 @@ describe("«Скопировать пост» on a shift of two models", () => {
     await testDb?.stop();
   });
 
-  it("gives one post per model, copies and marks each by itself, and says «Пост изменился» of that model alone", async (context) => {
+  it("gives one post per model, copies and marks each by itself, and never says «Пост изменился»", async (context) => {
     if (!testDb) return context.skip();
     await sale("ari-1", 120_000, 5 * 60);
     await sale("lilly-1", 80_000, 4 * 60);
@@ -148,16 +149,16 @@ describe("«Скопировать пост» on a shift of two models", () => {
     expect(changed.board?.post?.models.find((model) => model.modelSlug === "ari")).toMatchObject({ changedSinceCopy: false });
     expect((await q("select count(*)::int as n from matters where kind = 'shift.report.post_changed' and state = 'open'")).rows[0].n).toBe(0);
 
-    // Лилли copied, then Ари's sum changes: «Пост (Ари) изменился», Лилли's stands.
+    // Лилли copied, then Ари's sum changes: still no «Пост изменился» of either model, and no matter.
     expect((await rawSession("anna", "POST", `/api/v1/shift-reports/${shift}/post-copied?model=lilly`)).statusCode).toBe(200);
     await sale("ari-1", 30_000, 2 * 60);
     await handInAndConfirm(asSession, "anna", shift);
     await syncCheckMatters(app, new Date());
     const third = await read();
-    expect(third.board?.post?.models.find((model) => model.modelSlug === "ari")).toMatchObject({ changedSinceCopy: true });
+    expect(third.board?.post?.changedSinceCopy).toBe(false);
+    expect(third.board?.post?.models.find((model) => model.modelSlug === "ari")).toMatchObject({ changedSinceCopy: false });
     expect(third.board?.post?.models.find((model) => model.modelSlug === "lilly")).toMatchObject({ changedSinceCopy: false });
-    expect((await q("select reason_key from matters where kind = 'shift.report.post_changed' and state = 'open'")).rows.map((row) => String(row.reason_key)))
-      .toEqual([expect.stringMatching(/:ari$/)]);
+    expect((await q("select count(*)::int as n from matters where kind = 'shift.report.post_changed' and state = 'open'")).rows[0].n).toBe(0);
   });
 
   it("reminds the person to copy the post of a model left uncopied an hour after another model's copy", async (context) => {

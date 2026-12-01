@@ -446,7 +446,7 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
     expect(body.candidates.map((one) => one.code)).toEqual(expect.arrayContaining(["anna", "bella", "cora"]));
   });
 
-  it("delivers «Отдать <имя>» into (a) open draft, (b) submitted report system version, or (c) next shift (and cancel drops it), with 409 on stale", async (context) => {
+  it("delivers «Отдать <имя>» into (a) the going shift's draft, never (b) into a handed-in report, else (c) the next shift (and cancel drops it), with 409 on stale", async (context) => {
     if (!testDb) return context.skip();
     // Pick distinct synthetic days so each delivery case is completely isolated.
     const dayA = "2026-11-16";
@@ -500,19 +500,20 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
 
     const giveB = await rawSession("boss", "POST", "/api/v1/sale-nobody/give", { transactionId: saleB, userId: users.anna! });
     expect(giveB.statusCode, giveB.body).toBe(200);
-    expect(giveB.json()).toMatchObject({ status: "delivered", versions: [{ shiftId: shiftAnnaSub, version: 2 }] });
+    // A closed report is never written into by a decision (the sale game, rule 3): the share waits for her next shift.
+    expect(giveB.json()).toMatchObject({ status: "waiting_report", versions: [] });
 
-    const versionRow = await testDb.pool.query<{ version: number; total_mills: string; lines: Array<{ transactionId: number; amountMills: number; settled?: string }> }>(
-      `select v.version, v.total_mills, v.lines
+    const versionRow = await testDb.pool.query<{ version: number; lines: Array<{ transactionId: number }> }>(
+      `select v.version, v.lines
        from shift_handins h join shift_handin_versions v on v.handin_id = h.id and v.version = h.current_version
        where h.shift_id = $1`,
       [shiftAnnaSub],
     );
-    expect(versionRow.rows[0]?.version).toBe(2);
-    expect(Number(versionRow.rows[0]?.total_mills)).toBe(27_000);
-    expect(versionRow.rows[0]?.lines.find((line) => line.transactionId === saleB)).toMatchObject({
-      amountMills: 27_000, settled: "owner",
-    });
+    expect(versionRow.rows[0]?.version).toBe(1);
+    expect(versionRow.rows[0]?.lines.some((line) => line.transactionId === saleB)).toBe(false);
+    const decB = (giveB.json() as { decisionId: number }).decisionId;
+    expect((await testDb.pool.query("select state, shift_id from sale_decision_deliveries where decision_id = $1", [decB])).rows)
+      .toEqual([{ state: "pending", shift_id: null }]);
 
     // (c) No shift/report yet for cora on dayC: stays waiting (applied_at IS NULL), cancelled decision is NOT pulled, active one IS pulled into next shift.
     const saleC1 = await insertSale({ pageId: soloPage, fanId: fanAlpha, ref: "h8-deliv-c1", netMills: 33_000, occurredAt: `${dayC}T11:00:00+03:00`, home: "nobody", reason: "no_holder" });
@@ -541,8 +542,9 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
       },
     }, new Date());
 
-    // Now cora starts her next shift on 2026-11-19: saleC1 is pulled («отдано владельцем»), cancelled saleC2 is NOT!
-    const shiftCoraNext = await insertShift(users.cora!, "solo-1", "2026-11-19T10:00:00+03:00", "2026-11-19T18:00:00+03:00", "closed");
+    // Now cora's shift is going (it began before the decisions, it goes on now): saleC1 is pulled («отдано владельцем»),
+    // cancelled saleC2 is NOT!
+    const shiftCoraNext = await insertShift(users.cora!, "solo-1", "2026-11-19T10:00:00+03:00", "2026-11-19T18:00:00+03:00", "going");
     const coraDraft = shiftReportResponseSchema.parse((await rawSession("cora", "GET", `/api/v1/shift-reports/${shiftCoraNext}`)).json());
     const coraLines = coraDraft.view?.lines ?? [];
     expect(coraLines.find((line) => line.transactionId === saleC1)).toMatchObject({
@@ -559,6 +561,8 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
     const shiftCoraLater = await insertShift(users.cora!, "solo-1", "2026-11-20T10:00:00+03:00", "2026-11-20T18:00:00+03:00", "going");
     const laterDraft = shiftReportResponseSchema.parse((await rawSession("cora", "GET", `/api/v1/shift-reports/${shiftCoraLater}`)).json());
     expect(laterDraft.view?.lines.find((line) => line.transactionId === saleC1)).toBeUndefined();
+    // The fixture's shifts end: none of them is going for the tests after.
+    await testDb.pool.query("update shifts set state = 'closed' where id = any($1::bigint[])", [[shiftCoraLater, shiftCoraNext, shiftBellaOpen]]);
   });
   it("leaves historical decisions out of new drafts and skips pre-board and frozen shifts for new deliveries", async (context) => {
     if (!testDb) return context.skip();
@@ -575,6 +579,8 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
         [frozen, users.cora, phase]);
     }
     const preBoard = await insertShift(users.cora!, "solo-1", "2026-10-25T09:00:00Z", "2026-10-25T17:00:00Z");
+    // A draft of hers that ended before the decision: an old draft never takes a share that came after it (decidedAt).
+    const abandoned = await insertShift(users.cora!, "solo-1", "2026-11-20T09:00:00Z", "2026-11-20T15:00:00Z");
     const fresh = await fixture("fixture-new-delivery");
     const give = await rawSession("boss", "POST", "/api/v1/sale-nobody/give", { transactionId: fresh, userId: users.cora });
     expect(give.json()).toMatchObject({ status: "waiting_report" });
@@ -585,9 +591,12 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
     const rows = async (shift: number) => shiftReportResponseSchema.parse((await rawSession("cora", "GET", `/api/v1/shift-reports/${shift}`)).json())
       .view?.lines.map((one) => one.transactionId) ?? [];
     expect(await rows(preBoard)).not.toContain(fresh);
-    const landing = await insertShift(users.cora!, "solo-1", "2026-11-22T09:00:00Z", "2026-11-22T17:00:00Z");
+    expect(await rows(abandoned)).not.toContain(fresh);
+    // Her shift going now takes it.
+    const landing = await insertShift(users.cora!, "solo-1", "2026-11-22T09:00:00Z", "2026-11-22T17:00:00Z", "going");
     expect(await rows(landing)).toContain(fresh);
     expect(await rows(landing)).not.toContain(old);
+    await testDb.pool.query("update shifts set state = 'closed' where id = $1", [landing]);
   });
 
   for (const retiredState of ["dropped", "merged"] as const) {
@@ -598,7 +607,8 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
       const landingDay = retiredState === "merged" ? day : "2026-11-14";
       const user = users.cora!;
       const landing = await insertShift(user, "shared-1", `${landingDay}T06:00:00Z`, `${landingDay}T09:00:00Z`);
-      const pinned = await insertShift(user, "solo-1", `${day}T12:00:00Z`, `${day}T15:00:00Z`);
+      // Going when the owner gives the sales: they land in it (sale-landing.ts); `landing`, closed before, never takes them.
+      const pinned = await insertShift(user, "solo-1", `${day}T12:00:00Z`, `${day}T15:00:00Z`, "going");
       const sales: number[] = [];
       const decisions: number[] = [];
       for (const variant of ["current", "legacy"]) {
@@ -626,10 +636,16 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
       expect(await receipts()).toEqual(decisions.map(() => ({ state: "pending", shift: null })));
       // Simulate one reservation left behind by a writer predating the sync cleanup.
       await pool.query("update sale_decision_deliveries set shift_id = $1 where decision_id = $2", [pinned, decisions[1]]);
+      // Her other shift is going now: the shares waiting unbound land there. It holds solo-1 too (the sales' page).
+      await pool.query(`update shifts set state = 'going', pages = pages || '[{"pageLabel":"solo-1","activeMinutes":10,"messages":1,"salesFrom":null}]'::jsonb
+        where id = $1`, [landing]);
+      await pool.query(`update shifts set pages = (select jsonb_agg(case when p ->> 'pageLabel' = 'solo-1' then jsonb_set(p, '{salesFrom}', to_jsonb(started_at)) else p end)
+        from jsonb_array_elements(pages) p) where id = $1`, [landing]);
       const draft = shiftReportResponseSchema.parse((await rawSession("cora", "GET", `/api/v1/shift-reports/${landing}`)).json());
       for (const sale of sales) expect(draft.view?.lines.find((line) => line.transactionId === sale)?.amountMills).toBe(137);
       await handInAndConfirm(asSession, "cora", landing);
       expect(await receipts()).toEqual(decisions.map(() => ({ state: "applied", shift: landing })));
+      await pool.query("update shifts set state = 'closed' where id = $1", [landing]);
     });
   }
 

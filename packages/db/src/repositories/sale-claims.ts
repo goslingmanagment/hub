@@ -56,9 +56,10 @@ export interface CurrentReport {
   offPlatform: HandinVersionOffPlatform[];
 }
 
-/** The newest version of every report handed in whose report date is `since` or later. */
-export async function listCurrentReportsSince(db: Database, input: { since: string; handinIds?: readonly number[] }): Promise<CurrentReport[]> {
-  const only = input.handinIds === undefined ? sql`` : sql`and h.id = any(${ids(input.handinIds)})`;
+/** The newest version of every report handed in whose report date is `since` or later (of the logins named, when given). */
+export async function listCurrentReportsSince(db: Database, input: { since: string; handinIds?: readonly number[]; userIds?: readonly number[] }): Promise<CurrentReport[]> {
+  const only = sql`${input.handinIds === undefined ? sql`` : sql`and h.id = any(${ids(input.handinIds)})`}
+    ${input.userIds === undefined ? sql`` : sql`and h.user_id = any(${ids(input.userIds)})`}`;
   const result = await db.execute<Row>(sql`
     select h.id as handin_id, h.shift_id, h.user_id, to_char(h.report_date, 'YYYY-MM-DD') as report_date,
       v.id as version_id, v.version, v.submitted_at, v.lines, v.pages, v.off_platform
@@ -111,7 +112,10 @@ export async function listCurrentReportsOfSales(db: Database, transactionIds: re
 export type SaleClaimKind = "claim" | "double" | "imported" | "question";
 export type SaleClaimState = "asked" | "agreed" | "owner" | "decided" | "withdrawn";
 export type SaleClaimAnswer = "agree" | "disagree";
-/** `paid` — a take on a sale the colleague's report of an already paid day counts (0434): the owner's at once. */
+/**
+ * `paid` — a take on a sale the colleague's report of an already paid day counts (0434): the owner's at once. (0452 lets
+ * the table hold `appeal` too, written by none yet.)
+ */
 export type SaleClaimEscalation = "disagree" | "silence" | "no_side" | "double" | "imported" | "question" | "paid";
 
 export interface SaleClaimRow {
@@ -154,8 +158,13 @@ export interface SaleClaimRow {
   answerText: string | null;
   /** A question closed without an answer: why. */
   closeNote: string | null;
-  /** version — born from a handed-in version; draft — asked from the draft at «Спросить» (the board, 0412). */
-  origin: "version" | "draft";
+  /**
+   * version — born from a handed-in version; draft — asked from the draft at «Спросить» (the board, 0412); move — a
+   * dispute of a board move or an appeal (0452: no claimant report, `claimantHandinId` null).
+   */
+  origin: "version" | "draft" | "move";
+  /** A line-2 dispute: Gengar answers until then; null — none (0452). */
+  arbiterUntil: Date | null;
   /**
    * Settled for the one who said it by their word alone, without the side's answer; the side may still object
    * («Не согласен», no deadline). Since 2026-11-21 a colleague's sale written to oneself («Моя», «Пополам с …») is
@@ -168,7 +177,7 @@ const CLAIM_COLUMNS = sql`c.id, c.transaction_id, c.page_id, c.kind, c.claimant_
   c.share_with_user_id, c.claimant_note, c.claimed_at, c.side_user_id, c.side_shift_id, c.state, c.answer, c.answer_note, c.answered_at,
   c.answered_by_user_id, c.answered_by_agent_key_id, c.answer_door, c.answer_ref, c.escalated_at, c.escalated_why, c.decision_id,
   c.closed_at, c.ledger_question_id, c.question, c.who_text, c.ledger_ref, c.needs_link, c.created_at, c.asked_of, c.source_link,
-  c.asked_by_agent_key_id, c.answer_text, c.close_note, c.origin, c.silence_at`;
+  c.asked_by_agent_key_id, c.answer_text, c.close_note, c.origin, c.silence_at, c.arbiter_until`;
 
 function claimOf(row: Row): SaleClaimRow {
   return {
@@ -208,8 +217,9 @@ function claimOf(row: Row): SaleClaimRow {
     askedByAgentKeyId: nullableNum(row.asked_by_agent_key_id),
     answerText: text(row.answer_text),
     closeNote: text(row.close_note),
-    origin: row.origin === "draft" ? "draft" : "version",
+    origin: row.origin === "draft" ? "draft" : row.origin === "move" ? "move" : "version",
     silenceAt: nullableDate(row.silence_at),
+    arbiterUntil: nullableDate(row.arbiter_until),
   };
 }
 
@@ -512,12 +522,28 @@ export interface SaleDecisionRow {
   supersededAt: Date | null;
   /** Recorded «со слов» (0439): the Telegram id of the message's sender; null — none recorded. */
   saidByTelegramId: number | null;
+  /**
+   * The dispute ladder's line (0452): 1 — the chatters themselves (a board move), 2 — Gengar's verdict, 3 — the owner or
+   * the lead (`deciderOf`); null — a decision written before the column.
+   */
+  line: 1 | 2 | 3 | null;
+  /** A board move's author (line 1); null — not a move. */
+  movedByUserId: number | null;
+  /** The decision a move replaced (its undo restores it); null — none. */
+  replacesDecisionId: number | null;
+  /** A verdict's one announcement to the team's chat was reserved then; null — not announced. */
+  announcedAt: Date | null;
 }
 
 const DECISION_COLUMNS = sql`d.id, d.transaction_id, d.page_id, d.kind, d.shares, d.pot, d.outcome, d.rule_home, d.note, d.decided_by_user_id,
   d.decided_at, d.said_by, d.source, d.ledger_decision_id, d.ledger_ref, d.needs_link, d.state, d.said_at, d.source_link, d.agent_key_id,
   d.cancelled_at, d.cancel_note, d.applied_user_id, to_char(d.applied_report_date, 'YYYY-MM-DD') as applied_report_date, d.applied_at, d.superseded_at,
-  d.said_by_telegram_id`;
+  d.said_by_telegram_id, d.line, d.moved_by_user_id, d.replaces_decision_id, d.announced_at`;
+
+const lineOf = (value: unknown): SaleDecisionRow["line"] => {
+  const line = nullableNum(value);
+  return line === 1 || line === 2 || line === 3 ? line : null;
+};
 
 function decisionOf(row: Row): SaleDecisionRow {
   return {
@@ -548,6 +574,10 @@ function decisionOf(row: Row): SaleDecisionRow {
     appliedAt: nullableDate(row.applied_at),
     supersededAt: nullableDate(row.superseded_at),
     saidByTelegramId: nullableNum(row.said_by_telegram_id),
+    line: lineOf(row.line),
+    movedByUserId: nullableNum(row.moved_by_user_id),
+    replacesDecisionId: nullableNum(row.replaces_decision_id),
+    announcedAt: nullableDate(row.announced_at),
   };
 }
 
@@ -642,28 +672,154 @@ export async function scheduleSaleDeliveries(db: Database, decision: SaleDecisio
     on conflict (decision_id, recipient_user_id) do nothing`);
 }
 
-// Older shift syncs could leave a pending delivery pinned to a retired shift.
-const activeDeliveryShift = sql`(select s.id from shifts s where s.id = x.shift_id and s.state in ('going', 'closed'))`;
+// A pending delivery's shift as it stands: a living one (older shift syncs could leave it pinned to a retired shift) whose
+// report is not handed in (a hand-in unbinds what it did not take; one bound before that rule reads as unbound).
+const activeDeliveryShift = sql`(select s.id from shifts s where s.id = x.shift_id and s.state in ('going', 'closed')
+  and not exists (select 1 from shift_handins h where h.shift_id = s.id and h.state = 'submitted'))`;
+
+export type SaleDeliveryState = "pending" | "applied" | "declined";
+
+export interface SaleDeliveryRow {
+  decision: SaleDecisionRow;
+  recipient: number;
+  state: SaleDeliveryState;
+  /** pending — its living, not handed-in shift (null — unbound); applied — the report's shift (null — applied by hand); declined — where. */
+  shiftId: number | null;
+  reportDate: string | null;
+  /** A pending delivery's shift's own report date now (`shifts.report_date`); null — unbound or not pending. */
+  shiftReportDate: string | null;
+  /** Handed to the owner (the recipient left, or it waited over a week); null — not (0452). */
+  ownerSince: Date | null;
+}
 
 export async function listSaleDeliveries(db: Database, input: {
   userIds?: readonly number[]; realm?: "live" | "test"; pendingOnly?: boolean; decisionIds?: readonly number[]; linkedOnly?: boolean;
+  transactionIds?: readonly number[];
   draft?: { shiftId: number; transactionIds: readonly number[] };
-}) {
+}): Promise<SaleDeliveryRow[]> {
   const result = await db.execute<Row>(sql`
-    select ${DECISION_COLUMNS}, x.recipient_user_id, x.state as delivery_state,
-      case when x.state = 'pending' then ${activeDeliveryShift} else x.shift_id end as shift_id, to_char(x.report_date, 'YYYY-MM-DD') as delivery_date
+    select ${DECISION_COLUMNS}, x.recipient_user_id, x.state as delivery_state, x.owner_since,
+      case when x.state = 'pending' then ${activeDeliveryShift} else x.shift_id end as shift_id, to_char(x.report_date, 'YYYY-MM-DD') as delivery_date,
+      case when x.state = 'pending' then (select to_char(s.report_date, 'YYYY-MM-DD') from shifts s where s.id = ${activeDeliveryShift}) end as shift_report_date
     from sale_decision_deliveries x join sale_owner_decisions d on d.id = x.decision_id
     where d.state = 'active'
       and ${testUserSql(sql`x.recipient_user_id`)} = ${testPageSql(sql`d.page_id`)}
       ${input.userIds === undefined ? sql`` : sql`and x.recipient_user_id = any(${ids(input.userIds)})`}
       ${input.realm === undefined ? sql`` : sql`and ${testPageSql(sql`d.page_id`)} = ${input.realm === "test"}`}
       ${input.decisionIds === undefined ? sql`` : sql`and d.id = any(${ids(input.decisionIds)})`}
+      ${input.transactionIds === undefined ? sql`` : sql`and d.transaction_id = any(${ids(input.transactionIds)})`}
       ${input.linkedOnly ? sql`and d.transaction_id is not null` : sql``}
       ${input.draft === undefined ? sql`` : sql`and (x.state = 'pending' or x.shift_id = ${input.draft.shiftId} or d.transaction_id = any(${ids(input.draft.transactionIds)}))`}
       ${input.pendingOnly ? sql`and x.state = 'pending'` : sql``}
     order by d.id desc, x.recipient_user_id`);
-  return result.rows.map((row) => ({ decision: decisionOf(row), recipient: num(row.recipient_user_id),
-    state: row.delivery_state as "pending" | "applied" | "declined", shiftId: nullableNum(row.shift_id), reportDate: text(row.delivery_date) }));
+  return result.rows.map((row) => ({
+    decision: decisionOf(row), recipient: num(row.recipient_user_id), state: row.delivery_state as SaleDeliveryState,
+    shiftId: nullableNum(row.shift_id), reportDate: text(row.delivery_date), shiftReportDate: text(row.shift_report_date),
+    ownerSince: nullableDate(row.owner_since),
+  }));
+}
+
+/**
+ * A pending delivery bound to the recipient's open shift it will land in (`shiftId`), or unbound (null) — under the
+ * settlements' turn, by the landing rule (runtime sale-landing.ts). The feed hears of it by the deliveries' trigger
+ * (0452). False — not pending any more, or already there.
+ */
+export async function bindSaleDelivery(db: Database, input: { decisionId: number; recipientUserId: number; shiftId: number | null }): Promise<boolean> {
+  const result = await db.execute(sql`
+    update sale_decision_deliveries set shift_id = ${input.shiftId}, report_date = null
+    where decision_id = ${input.decisionId} and recipient_user_id = ${input.recipientUserId} and state = 'pending'
+      and shift_id is distinct from ${input.shiftId}::bigint`);
+  const moved = (result.rowCount ?? 0) > 0;
+  if (moved) await enqueueDeliveredSaleDays(db, [input.decisionId]);
+  return moved;
+}
+
+/**
+ * The Moscow days of the sales of the decisions named, queued for `sale_homes` (a delivered share's day is its
+ * delivery's: it moved). In day order, in the writer's transaction.
+ */
+async function enqueueDeliveredSaleDays(db: Database, decisionIds: readonly number[]): Promise<void> {
+  if (decisionIds.length === 0) return;
+  const result = await db.execute<Row>(sql`
+    select distinct transaction_id from sale_owner_decisions where id = any(${ids(decisionIds)}) and transaction_id is not null`);
+  await enqueueSaleHomeRefreshForSales(db, result.rows.map((row) => num(row.transaction_id)));
+}
+
+/**
+ * The pending deliveries still bound to one of the shifts named are unbound: their shift was handed in without them,
+ * merged into another or dropped. The decisions touched (the feed hears of each by the deliveries' trigger).
+ */
+export async function unbindPendingDeliveriesOfShifts(db: Database, shiftIds: readonly number[]): Promise<number[]> {
+  if (shiftIds.length === 0) return [];
+  const result = await db.execute<Row>(sql`
+    update sale_decision_deliveries set shift_id = null, report_date = null
+    where state = 'pending' and shift_id = any(${ids(shiftIds)})
+    returning decision_id`);
+  const decisions = [...new Set(result.rows.map((row) => num(row.decision_id)))];
+  await enqueueDeliveredSaleDays(db, decisions);
+  return decisions;
+}
+
+/** A merged report's applied deliveries follow it to the shift that remains. The decisions touched. */
+export async function moveAppliedDeliveries(db: Database, input: { from: number; to: number }): Promise<number[]> {
+  const result = await db.execute<Row>(sql`
+    update sale_decision_deliveries set shift_id = ${input.to}
+    where state = 'applied' and shift_id = ${input.from}
+    returning decision_id`);
+  const decisions = [...new Set(result.rows.map((row) => num(row.decision_id)))];
+  await enqueueDeliveredSaleDays(db, decisions);
+  return decisions;
+}
+
+/** A cancelled shift's applied deliveries wait again (pending, unbound): its report counts nothing now. The decisions touched. */
+export async function reopenAppliedDeliveriesOfShift(db: Database, shiftId: number): Promise<number[]> {
+  const result = await db.execute<Row>(sql`
+    update sale_decision_deliveries set state = 'pending', shift_id = null, report_date = null
+    where state = 'applied' and shift_id = ${shiftId}
+    returning decision_id`);
+  const decisions = [...new Set(result.rows.map((row) => num(row.decision_id)))];
+  await enqueueDeliveredSaleDays(db, decisions);
+  return decisions;
+}
+
+/** A pending delivery handed to the owner from now (the recipient left, or it waited over a week); false — already, or not pending. */
+export async function setDeliveryOwnerSince(db: Database, input: { decisionId: number; recipientUserId: number; at: Date }): Promise<boolean> {
+  const result = await db.execute(sql`
+    update sale_decision_deliveries set owner_since = ${input.at.toISOString()}::timestamptz
+    where decision_id = ${input.decisionId} and recipient_user_id = ${input.recipientUserId} and state = 'pending' and owner_since is null`);
+  return (result.rowCount ?? 0) > 0;
+}
+
+/** Of active decisions' pending deliveries: the recipient's person `left`, or decided before `decidedBefore` — stuck. */
+export async function listStuckDeliveries(db: Database, input: { decidedBefore: Date }): Promise<Array<{
+  decisionId: number; recipientUserId: number; transactionId: number | null; pageId: number | null; decidedAt: Date; left: boolean; ownerSince: Date | null;
+}>> {
+  const result = await db.execute<Row>(sql`
+    select x.decision_id, x.recipient_user_id, d.transaction_id, d.page_id, d.decided_at, x.owner_since,
+      exists (select 1 from person_logins l join people p on p.id = l.person_id where l.user_id = x.recipient_user_id and p.state = 'left') as left_team
+    from sale_decision_deliveries x join sale_owner_decisions d on d.id = x.decision_id
+    where d.state = 'active' and x.state = 'pending'
+      and (d.decided_at < ${input.decidedBefore.toISOString()}::timestamptz
+        or exists (select 1 from person_logins l join people p on p.id = l.person_id where l.user_id = x.recipient_user_id and p.state = 'left'))
+    order by x.decision_id, x.recipient_user_id`);
+  return result.rows.map((row) => ({
+    decisionId: num(row.decision_id), recipientUserId: num(row.recipient_user_id), transactionId: nullableNum(row.transaction_id),
+    pageId: nullableNum(row.page_id), decidedAt: date(row.decided_at), left: Boolean(row.left_team), ownerSince: nullableDate(row.owner_since),
+  }));
+}
+
+/** The people (codes) of every open dispute or appeal (state `owner`) of the sales named, both sides, by sale. */
+export async function listAppealedPersons(db: Database, transactionIds: readonly number[]): Promise<Map<number, string[]>> {
+  if (transactionIds.length === 0) return new Map();
+  const result = await db.execute<Row>(sql`
+    select c.transaction_id, array_agg(distinct p.code order by p.code) as codes
+    from sale_claims c
+    cross join lateral (values (c.claimant_user_id), (c.side_user_id), (c.share_with_user_id)) as who(user_id)
+    join person_logins l on l.user_id = who.user_id
+    join people p on p.id = l.person_id
+    where c.state = 'owner' and c.transaction_id = any(${ids(transactionIds)}) and who.user_id is not null
+    group by c.transaction_id`);
+  return new Map(result.rows.map((row) => [num(row.transaction_id), (row.codes as string[] | null) ?? []]));
 }
 
 export interface UpdatedDeliveryRow {
@@ -687,17 +843,14 @@ export async function updateReportDeliveries(db: Database, input: {
         select 1 from person_logins a join person_logins b using (person_id)
         where a.user_id = x.recipient_user_id and b.user_id = ${input.userId}))
     returning x.decision_id, x.recipient_user_id, d.transaction_id`);
+  // The feed hears of each by the deliveries' trigger (0452); `sale_homes` dates a delivered share by its delivery (an
+  // applied one is a line of the version being made, whose writer queues its days).
   const rows = result.rows.map((row) => ({
     decisionId: num(row.decision_id),
     recipientUserId: num(row.recipient_user_id),
     transactionId: num(row.transaction_id),
   }));
-  if (input.state === "applied" && rows.length > 0) {
-    const decisionIds = [...new Set(rows.map((row) => row.decisionId))];
-    await db.execute(sql`
-      insert into sale_decision_changes (decision_id, change)
-      select unnest(${ids(decisionIds)}), 'changed'`);
-  }
+  if (input.state !== "applied") await enqueueSaleHomeRefreshForSales(db, rows.map((row) => row.transactionId));
   return rows;
 }
 
@@ -716,11 +869,13 @@ export async function reopenReportDeliveries(db: Database, input: {
         select 1 from person_logins a join person_logins b using (person_id)
         where a.user_id = x.recipient_user_id and b.user_id = ${input.userId}))
     returning x.decision_id, x.recipient_user_id, d.transaction_id`);
-  return result.rows.map((row) => ({
+  const rows = result.rows.map((row) => ({
     decisionId: num(row.decision_id),
     recipientUserId: num(row.recipient_user_id),
     transactionId: num(row.transaction_id),
   }));
+  await enqueueSaleHomeRefreshForSales(db, rows.map((row) => row.transactionId));
+  return rows;
 }
 
 export interface SaleDecisionInsert {
@@ -744,6 +899,12 @@ export interface SaleDecisionInsert {
   agentKeyId?: number | null;
   /** Recorded «со слов» (0439): the Telegram id of the message's sender. */
   saidByTelegramId?: number | null;
+  /** The dispute ladder's line (0452); absent — null. */
+  line?: 1 | 2 | 3 | null;
+  /** A board move's author (0452). */
+  movedByUserId?: number | null;
+  /** The decision a move replaced (0452). */
+  replacesDecisionId?: number | null;
 }
 
 /**
@@ -762,13 +923,15 @@ export async function insertSaleDecision(db: Database, input: SaleDecisionInsert
   }
   const result = await db.execute<Row>(sql`
     insert into sale_owner_decisions (transaction_id, page_id, kind, shares, pot, outcome, rule_home, note, decided_by_user_id, decided_at,
-      said_by, source, ledger_decision_id, ledger_ref, needs_link, created_at, said_at, source_link, agent_key_id, said_by_telegram_id)
+      said_by, source, ledger_decision_id, ledger_ref, needs_link, created_at, said_at, source_link, agent_key_id, said_by_telegram_id,
+      line, moved_by_user_id, replaces_decision_id)
     values (${input.transactionId}, ${input.pageId}, ${input.kind}, ${JSON.stringify(input.shares)}::jsonb, ${input.pot}, ${input.outcome},
       ${input.ruleHome}, ${input.note}, ${input.decidedByUserId}, ${input.decidedAt.toISOString()}::timestamptz, ${input.saidBy}, ${input.source},
       ${input.ledgerDecisionId}, ${input.ledgerRef == null ? null : JSON.stringify(input.ledgerRef)}::jsonb,
       ${input.transactionId === null && input.kind !== "off_platform"}, ${at.toISOString()}::timestamptz,
       ${input.saidAt?.toISOString() ?? null}::timestamptz, ${input.sourceLink ?? null}, ${input.agentKeyId ?? null},
-      ${input.saidByTelegramId ?? null}::bigint)
+      ${input.saidByTelegramId ?? null}::bigint, ${input.line ?? null}::smallint, ${input.movedByUserId ?? null}::bigint,
+      ${input.replacesDecisionId ?? null}::bigint)
     returning id`);
   const found = await listSaleDecisions(db, { ids: [num(result.rows[0]!.id)] });
   if (input.transactionId !== null) await enqueueSaleHomeRefreshForSales(db, [input.transactionId]);
@@ -823,14 +986,10 @@ export async function applySaleDelivery(db: Database, input: { id: number; userI
     update sale_decision_deliveries set state = 'applied', report_date = ${input.reportDate}::date, shift_id = null
     where decision_id = ${input.id} and recipient_user_id = ${input.userId} and state = 'pending'`);
   if (!applied.rowCount) return false;
+  // The parent row stays un-applied while other recipients are still pending; the feed hears of this recipient's
+  // acknowledgement by the deliveries' trigger (0452).
   const pending = await db.execute(sql`select 1 from sale_decision_deliveries where decision_id = ${input.id} and state = 'pending' limit 1`);
-  if (!pending.rows.length) {
-    await markSaleDecisionApplied(db, input);
-  } else {
-    // Parent row stays un-applied while other recipients are still pending; publish a feed change so consumers
-    // reading `appliedDeliveries` learn of this recipient's acknowledgement.
-    await db.execute(sql`insert into sale_decision_changes (decision_id, change) values (${input.id}, 'changed')`);
-  }
+  if (!pending.rows.length) await markSaleDecisionApplied(db, input);
   return true;
 }
 
