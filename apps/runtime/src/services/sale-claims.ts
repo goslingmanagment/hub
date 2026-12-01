@@ -79,7 +79,7 @@ import type { AppContext } from "../bootstrap.ts";
 import { recordOwnerWrite, type HumanAuthPrincipal, type OperatorContext } from "./auth.ts";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
 import { potMarkerNamed, recheckPotDecisionTarget, validatePotDecisionTarget } from "./pots.ts";
-import { refreshSaleHomesForDay } from "./sale-homes.ts";
+import { refreshSaleHomesForDay, ruleHomeWithoutDecision } from "./sale-homes.ts";
 import { TAKE_NOTICE_MS, isTake, takeNoticeOpen, takeSettles } from "./shift-report-phases.ts";
 import {
   claimStands,
@@ -699,14 +699,18 @@ interface SettleBy {
  * Whether the ledger paid the day of each report, by shift: asked once per person and day, before any report is locked
  * — the ledger's HTTP (up to 20 s a call) never runs under a lock. A report that appears after this read is «not known».
  */
-export async function paidDaysOf(app: ClaimsApp, reports: ReadonlyArray<{ shiftId: number; userId: number; reportDate: string }>): Promise<Map<number, boolean | null>> {
+export async function paidDaysOf(
+  app: ClaimsApp,
+  reports: ReadonlyArray<{ shiftId: number; userId: number; reportDate: string }>,
+  options: { strict?: boolean } = {},
+): Promise<Map<number, boolean | null>> {
   const codes = await listHandinPeopleOfUsers(app.db, reports.map((report) => report.userId));
   const byDay = new Map<string, boolean | null>();
   const out = new Map<number, boolean | null>();
   for (const report of reports) {
     const personCode = codes.get(report.userId)?.code ?? null;
     const key = `${personCode ?? `#${report.userId}`}:${report.reportDate}`;
-    if (!byDay.has(key)) byDay.set(key, await ledgerDayPaid(app, { personCode, reportDate: report.reportDate }));
+    if (!byDay.has(key)) byDay.set(key, await ledgerDayPaid(app, { personCode, reportDate: report.reportDate }, options));
     out.set(report.shiftId, byDay.get(key) ?? null);
   }
   return out;
@@ -720,15 +724,30 @@ export function refusePaidDays(paid: ReadonlyMap<number, boolean | null>): void 
 }
 
 /**
- * In the turn: a handed-in report that holds the sale now and whose day was not asked of the ledger before the turn
- * (it appeared since) is 409 `stale`: a chatters' move never writes into a day it does not know is unpaid.
+ * In the turn: a handed-in report the write would change (its line of the sale is one `writes` takes) whose day was not
+ * asked of the ledger before the turn (it appeared since) is 409 `stale`: a chatters' move never writes into a day it
+ * does not know is unpaid.
  */
-export async function refuseUnaskedReports(txDb: Database, transactionId: number, paid: ReadonlyMap<number, boolean | null>): Promise<void> {
+export async function refuseUnaskedReports(
+  txDb: Database,
+  transactionId: number,
+  paid: ReadonlyMap<number, boolean | null>,
+  writes: (line: HandinVersionLine) => boolean = countsOrDisputes,
+): Promise<void> {
   const reports = await listCurrentReportsOfSales(txDb, [transactionId]);
-  if (reports.some((report) => !paid.has(report.shiftId) && report.lines.some((line) => line.transactionId === transactionId))) {
+  if (reports.some((report) => !paid.has(report.shiftId) && report.lines.some((line) => line.transactionId === transactionId && writes(line)))) {
     throw new ConflictError("The sale's reports changed: read it again", { reason: "stale" });
   }
 }
+
+/**
+ * The reports a write of the sale changes, by the line it takes (`writes`): only their days are asked of the ledger for a
+ * chatters' move — someone's paid day that holds the sale as an empty «Рядом» at $0 is no write into it.
+ */
+const reportsWritten = (reports: readonly CurrentReport[], transactionId: number, writes: (line: HandinVersionLine) => boolean) =>
+  reports.filter((report) => report.lines.some((line) => line.transactionId === transactionId && writes(line)));
+/** What a cancelled decision rewrites: a line it settled (at $0 too), or one that counts or disputes the sale. */
+const cancelWrites = (line: HandinVersionLine) => line.settled === "owner" || countsOrDisputes(line);
 
 /** A version the system made of a report: which, and whether the ledger had said its day paid. */
 interface MadeVersion {
@@ -1583,7 +1602,13 @@ export async function decideSaleDispute(
     // that already counts what the rule gives is left as it is (`settleReport` makes no version then).
     // Over a move or a verdict the stored home is the decision's: the rule's own holder is read without it.
     const overGame = observedDecision !== null && [1, 2].includes((await listActiveSaleDecisions(db, [transactionId])).get(transactionId)?.line ?? 0);
-    if (!overGame && (now_.pot || (now_.sale?.home?.shares.length ?? 0) === 0)) throw new BadRequestError("The rule gives this sale to nobody: decide it", { reason: "no_rule_owner" });
+    // Over a move or a verdict: the rule's own home without it, read first (a rule that gives the sale to nobody or the
+    // pot is no answer «по правилу»: the decider decides it).
+    const ruleHome = overGame && now_.sale !== undefined ? await ruleHomeWithoutDecision(db, { transactionId, occurredAt: now_.sale.occurredAt, now }) : null;
+    const noRuleOwner = overGame
+      ? ruleHome === null || ruleHome.kind === "pot" || ruleHome.shares.length === 0
+      : now_.pot || (now_.sale?.home?.shares.length ?? 0) === 0;
+    if (noRuleOwner) throw new BadRequestError("The rule gives this sale to nobody: decide it", { reason: "no_rule_owner" });
     const paid = await paidDaysOf(app, await listCurrentReportsOfSales(db, [transactionId]));
     const made: MadeVersion[] = [];
     await db.transaction(async (tx) => {
@@ -1595,7 +1620,7 @@ export async function decideSaleDispute(
       // or one from before the lines) is not a dispute's to undo.
       const active = (await listActiveSaleDecisions(txDb, [transactionId])).get(transactionId);
       if (active !== undefined && (active.line === 1 || active.line === 2)) {
-        if (!(await cancelSaleDecision(txDb, { id: active.id, note: "Линия 3: по правилу", at: now }))) throw stale();
+        if (!(await cancelSaleDecision(txDb, { id: active.id, note: "Решил владелец: по правилу", at: now }))) throw stale();
         await closeDeclinedDeliveryMatters(txDb, [active.id], now);
       }
       // The questions close. A settlement of two sides that stands (a take, an agreement) is no question: it is part of
@@ -1695,6 +1720,8 @@ export async function decideSaleDispute(
     },
     madeFor: () => ({ kind: "claim", claimId: open[0]!.id, transactionId, outcome: decision.made }),
     by,
+    // A sale before the rule's first day: for the record only (the window promised as much).
+    historyOnly: sale !== undefined && sale.home === null && sale.occurredAt.getTime() < SALE_RULE.since,
   }, sale, now);
   return { decided: true, decisionId: applied.decisionId, versions: applied.versions.map((one) => ({ shiftId: one.shiftId, version: one.version })), savedAt: now.toISOString() };
 }
@@ -1733,6 +1760,11 @@ export async function applySaleDecision(
      * owner's matter «после выплаты».
      */
     paidPolicy?: "refuse";
+    /**
+     * A sale before the rule's first day: the decision is kept for the record only — its questions close, no share is
+     * delivered and no report gets a version (the window says «отчёты и выплаты не изменятся»).
+     */
+    historyOnly?: boolean;
   },
   sale: HandinSaleRow | undefined,
   now: Date,
@@ -1747,8 +1779,12 @@ export async function applySaleDecision(
     const refused = validateShares(shares, { net: sale?.netMills ?? null, personOf: (userId) => people.get(userId)?.personId ?? null });
     if (refused !== null) throw new BadRequestError(`The shares are not valid: ${refused}`, { reason: refused });
   }
-  // A decision writes only into reports that already hold the sale: their days are the only ones asked of the ledger.
-  const paid = await paidDaysOf(app, await listCurrentReportsOfSales(db, [transactionId]));
+  // A decision writes only into reports that already hold the sale: their days are the only ones asked of the ledger. A
+  // chatters' move asks only of the reports it changes, and a ledger that cannot say refuses it (503 `ledger_unavailable`).
+  const holding = await listCurrentReportsOfSales(db, [transactionId]);
+  const paid = input.historyOnly === true ? new Map<number, boolean | null>()
+    : input.paidPolicy === "refuse" ? await paidDaysOf(app, reportsWritten(holding, transactionId, countsOrDisputes), { strict: true })
+      : await paidDaysOf(app, holding);
   if (input.paidPolicy === "refuse") refusePaidDays(paid);
   let decisionId: number | null = null;
   await db.transaction(async (tx) => {
@@ -1760,7 +1796,7 @@ export async function applySaleDecision(
     if (also.supersedes != null) replacedIds.push(also.supersedes);
     const saved = await insertSaleDecision(txDb, { ...input.insert, shares, transactionId, pageId: sale?.pageId ?? null, ruleHome: sale?.home?.home ?? null }, now);
     decisionId = saved?.id ?? null;
-    if (saved !== null) await scheduleSaleDeliveries(txDb, saved);
+    if (saved !== null && input.historyOnly !== true) await scheduleSaleDeliveries(txDb, saved);
     if (also.supersedes != null && !(await supersedeSaleDecision(txDb, { id: also.supersedes, at: now }))) {
       throw new ConflictError("The decision it replaces is not active", { reason: "not_active" });
     }
@@ -1768,7 +1804,7 @@ export async function applySaleDecision(
     made.push(...await followDecision(txDb, {
       transactionId, decisionId, decision: { kind: input.insert.kind, shares }, answers: also.answers ?? null,
       madeFor: input.madeFor(decisionId), by: input.by, at: now, paid, saleNet: sale?.netMills ?? 0,
-      sale, ruleHome: sale?.home?.home ?? null,
+      sale, ruleHome: sale?.home?.home ?? null, historyOnly: input.historyOnly === true,
     }));
   });
   await afterPaid(app, made, now);
@@ -1808,6 +1844,8 @@ async function followDecision(
     madeFor: HandinVersionMadeFor; by: SettleBy; at: Date; paid: ReadonlyMap<number, boolean | null>; saleNet: number;
     sale?: HandinSaleRow | undefined;
     ruleHome?: string | null;
+    /** For the record only: the questions close, nothing else changes. */
+    historyOnly?: boolean;
   },
 ): Promise<MadeVersion[]> {
   const { transactionId, decisionId, at } = input;
@@ -1819,6 +1857,7 @@ async function followDecision(
       throw new ConflictError(`Claim ${id} of the sale is no longer open: read the sale again`, { reason: "claim_closed" });
     }
   }
+  if (input.historyOnly === true) return made;
   const lineOf = (report: CurrentReport) => report.lines.find((one) => one.transactionId === transactionId);
   // A report whose line counts comes before one whose line only disputes it: a person's share is written where it counts.
   const reports = (await listCurrentReportsOfSales(txDb, [transactionId]))
@@ -1917,7 +1956,10 @@ export async function cancelSaleDecisionApplied(
   const { db } = app;
   const clock = refreshClock(now);
   const before = await input.check((await listSaleDecisions(db, { ids: [input.decisionId] }))[0] ?? null, db);
-  const paid = before.transactionId === null ? new Map<number, boolean | null>() : await paidDaysOf(app, await listCurrentReportsOfSales(db, [before.transactionId]));
+  const holding = before.transactionId === null ? [] : await listCurrentReportsOfSales(db, [before.transactionId]);
+  // An undo of the chatters' own asks only of the reports it rewrites, and a ledger that cannot say refuses it.
+  const paid = input.paidPolicy === "refuse" ? await paidDaysOf(app, reportsWritten(holding, before.transactionId ?? 0, cancelWrites), { strict: true })
+    : await paidDaysOf(app, holding);
   if (input.paidPolicy === "refuse") refusePaidDays(paid);
   const made: MadeVersion[] = [];
   const saleDay = await db.transaction(async (tx) => {
@@ -1926,7 +1968,7 @@ export async function cancelSaleDecisionApplied(
     const decision = await input.check((await listSaleDecisions(txDb, { ids: [input.decisionId] }))[0] ?? null, txDb);
     await input.also?.(txDb);
     const saleId = decision.transactionId;
-    if (input.paidPolicy === "refuse" && saleId !== null) await refuseUnaskedReports(txDb, saleId, paid);
+    if (input.paidPolicy === "refuse" && saleId !== null) await refuseUnaskedReports(txDb, saleId, paid, cancelWrites);
     const sale = saleId === null ? undefined : (await listHandinSalesByIds(txDb, [saleId]))[0];
     const day = sale === undefined ? null : moscowDay(sale.occurredAt.getTime());
     if (day !== null) await lockSaleHomeRefreshDay(txDb, day);
@@ -2620,9 +2662,16 @@ async function disputeOf(app: ClaimsApp, claims: readonly SaleClaimRow[], now: D
   const { transactionId, sale, reports, facts: sideFacts, pot, sides } = await disputeSidesNow(app, claims, now);
   const legacy = partiesOf(claims.filter((claim) => claim.state !== "withdrawn"));
   const first = sides[0] ?? legacy.first;
-  const ids = [...sides, ...(legacy.first === null ? [] : [legacy.first]), ...(sale?.home?.shares.map((share) => share.userId) ?? [])];
-  const names = await listHandinNames(db, ids);
   const decision = transactionId === null ? undefined : (await listActiveSaleDecisions(db, [transactionId])).get(transactionId);
+  // Over a chatters' move or Gengar's verdict the stored home is the decision's: «По правилу» (and its money) is the
+  // rule's own home without it, the one that answer gives.
+  const overGame = decision !== undefined && (decision.line === 1 || decision.line === 2);
+  const baseHome = overGame && sale !== undefined && transactionId !== null ? await ruleHomeWithoutDecision(db, { transactionId, occurredAt: sale.occurredAt, now }) : null;
+  const ruleHome: { kind: string; reason: string; shares: ReadonlyArray<{ userId: number; mills: number }> } | null = overGame
+    ? (baseHome === null ? null : { kind: baseHome.kind, reason: baseHome.reason, shares: baseHome.shares })
+    : sale?.home == null ? null : { kind: sale.home.home, reason: sale.home.reason, shares: sale.home.shares };
+  const ids = [...sides, ...(legacy.first === null ? [] : [legacy.first]), ...(ruleHome?.shares.map((share) => share.userId) ?? [])];
+  const names = await listHandinNames(db, ids);
   const decider = decision?.decidedByUserId == null ? null : (await listHandinNames(db, [decision.decidedByUserId])).get(decision.decidedByUserId) ?? null;
   const counted = (userId: number) => {
     const report = reports.find((one) => one.userId === userId);
@@ -2643,8 +2692,9 @@ async function disputeOf(app: ClaimsApp, claims: readonly SaleClaimRow[], now: D
   const outcomes: SaleDisputeResponse["outcomes"] = [];
   const nameOf = (id: number | null) => (id === null ? "" : names.get(id) ?? `#${id}`);
   if (transactionId !== null) {
-    const homeMills = (userId: number) => sale?.home?.shares.filter((share) => share.userId === userId).reduce((sum, share) => sum + share.mills, 0) ?? 0;
-    for (const answer of disputeAnswersOf({ sides: parties.map((one) => one.userId), pot, ruleNamesSomeone: !pot && (sale?.home?.shares.length ?? 0) > 0 })) {
+    const homeMills = (userId: number) => ruleHome?.shares.filter((share) => share.userId === userId).reduce((sum, share) => sum + share.mills, 0) ?? 0;
+    const ruleNamesSomeone = overGame ? ruleHome !== null && ruleHome.kind !== "pot" && ruleHome.shares.length > 0 : !pot && (sale?.home?.shares.length ?? 0) > 0;
+    for (const answer of disputeAnswersOf({ sides: parties.map((one) => one.userId), pot, ruleNamesSomeone })) {
       // What a split gives each, to the mill, by the one arithmetic of a decision (`splitShares`): 50/50 and any other.
       const halves = answer.outcome === "split" ? splitShares(net, answer.shares) : [];
       const gives = parties.map((one) => ({
@@ -2675,11 +2725,11 @@ async function disputeOf(app: ClaimsApp, claims: readonly SaleClaimRow[], now: D
     // A sale before the rule's first day has no stored home: the rule never moves it, a decision is kept for the record.
     home: sale !== undefined && sale.home === null && sale.occurredAt.getTime() < SALE_RULE.since
       ? { kind: "before_rule", reason: "sale_before_rule", words: SALE_HOME_REASON_TEXT.sale_before_rule, shares: [] }
-      : sale?.home == null ? null : {
-      kind: sale.home.home,
-      reason: sale.home.reason,
-      words: SALE_HOME_REASON_TEXT[sale.home.reason as SaleHomeReason] ?? sale.home.reason,
-      shares: sale.home.shares.map((share) => ({ userId: share.userId, name: names.get(share.userId) ?? `#${share.userId}`, mills: share.mills })),
+      : ruleHome === null ? null : {
+      kind: ruleHome.kind,
+      reason: ruleHome.reason,
+      words: SALE_HOME_REASON_TEXT[ruleHome.reason as SaleHomeReason] ?? ruleHome.reason,
+      shares: ruleHome.shares.map((share) => ({ userId: share.userId, name: names.get(share.userId) ?? `#${share.userId}`, mills: share.mills })),
     },
     parties,
     claims: await claimWires(db, claims),

@@ -365,22 +365,26 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
 
   // ── The sale game (PR-H2): how each sale's shares stand, and what the person may do with its row ──
   const playing = own && !preview && (phase === "draft" || phase === "counted");
-  const gameIds = playing ? [...baseIds, ...late.map((line) => line.transactionId!)] : [];
+  // Every row's words read the game (a lead's or the owner's look at a board, «Подтвердите» too): its open questions, its
+  // decisions' deliveries and their people; the presses (`game`) are only for the person's own board in play.
+  const rowIds = [...baseIds, ...late.map((line) => line.transactionId!)];
+  const gameIds = playing ? rowIds : [];
   const gameSales = new Map((gameIds.length === 0 ? [] : await listHandinSalesByIds(db, gameIds)).map((sale) => [sale.transactionId, sale]));
   // Every open question of the sale (a dispute of the board too): nothing moves until the decider's word.
-  const openClaims = gameIds.length === 0 ? [] : await listSaleClaims(db, { transactionIds: gameIds, states: ["asked", "owner"] });
+  const openClaims = rowIds.length === 0 ? [] : await listSaleClaims(db, { transactionIds: rowIds, states: ["asked", "owner"] });
   const disputeOf = (transactionId: number) => openClaims.find((claim) => claim.transactionId === transactionId) ?? null;
-  const gameDecisions = [...decisions.values()].filter((one) => one.transactionId !== null && gameIds.includes(one.transactionId));
+  const gameDecisions = [...decisions.values()].filter((one) => one.transactionId !== null && rowIds.includes(one.transactionId));
   const gameDeliveries = gameDecisions.length === 0 ? [] : await listSaleDeliveries(db, { decisionIds: gameDecisions.map((one) => one.id) });
   // The owner's word as the doors read it (`isOwnersWord`: line 3, or one from before the lines, his own Telegram message
   // too): a door the board offers is one the server takes.
   const ownersWordIds = new Set<number>();
   for (const one of gameDecisions) if (await isOwnersWord(db, one)) ownersWordIds.add(one.id);
-  const shareUsers = [...new Set([...gameSales.values()].flatMap((sale) => [
-    ...(currentSharesOf(sale, decisions.get(sale.transactionId))?.map((share) => share.userId) ?? []),
-    ...[decisions.get(sale.transactionId)?.movedByUserId ?? null, moveWordsOf(decisions.get(sale.transactionId) ?? { ledgerRef: null })?.toUserId ?? null]
+  // Everyone a row's words may name: the shares, a move's author and the one it came to (never a bare «#id»).
+  const shareUsers = [...new Set([
+    ...[...gameSales.values()].flatMap((sale) => currentSharesOf(sale, decisions.get(sale.transactionId))?.map((share) => share.userId) ?? []),
+    ...gameDecisions.flatMap((decision) => [...decision.shares.map((share) => share.userId), decision.movedByUserId, moveWordsOf(decision)?.toUserId ?? null])
       .filter((id): id is number => id !== null),
-  ]))];
+  ])];
   const sharePeople = await listHandinPeopleOfUsers(db, shareUsers);
   const shareNames = await listHandinNames(db, shareUsers);
   const nameOfShare = (userId: number) => shareNames.get(userId) ?? people.nameOf(userId);
@@ -389,8 +393,10 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   // The report's day paid, as Hub recorded it with its newest version: only «Оспорить у владельца» is left then.
   const dayPaid = counted && latest?.dayPaid === true;
   // The person's own shift a sale may be taken into now: the going one, else the newest closed one still a draft.
+  // A going shift handed in already (checking, to confirm, counted) takes no sale: only a draft does.
   const openShift = ownList === null ? null
-    : ownList.shifts.find((shift) => shift.state === "going") ?? ownList.shifts.find((shift) => shift.state === "closed" && phaseOf(ownList.handins.get(shift.id) ?? null) === "draft") ?? null;
+    : ownList.shifts.find((shift) => shift.state === "going" && phaseOf(ownList.handins.get(shift.id) ?? null) === "draft")
+      ?? ownList.shifts.find((shift) => shift.state === "closed" && phaseOf(ownList.handins.get(shift.id) ?? null) === "draft") ?? null;
   /**
    * Who decides an open question of a sale, as `disputeDeciderOf` has it: one with no other side, a paid day's, one
    * carried over from the ledger — the owner; else the sale's own decider.
@@ -401,6 +407,12 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   const deciderGen = (line: Pick<HandinVersionLine, "pageLabel" | "rule">, claim: Pick<SaleClaimRow, "sideUserId" | "escalatedWhy" | "kind"> | null) => {
     const one = claimDeciderOf(line, claim);
     return one.user === null ? "владельца" : one.user.forms.gen;
+  };
+
+  /** The person is a side of the sale's open question (its claimant or the other side). */
+  const sideOfDispute = (transactionId: number) => {
+    const open = disputeOf(transactionId);
+    return open !== null && [open.claimantUserId, open.sideUserId].some((userId) => userId !== null && mineLogin(userId));
   };
 
   /** What the person may do with a row of their own board, and how its shares stand (`ShiftReportGame`). */
@@ -429,6 +441,8 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
     const actions: ShiftReportGame["actions"] = [];
     if (!isLate && phase === "draft") {
       if (minePercent > 0 && movable && !disputed && recipients.length > 0) actions.push("give");
+      // A share a colleague's move gave: «Не моя» sends it back (the draft's word, the move undone).
+      if (received && minePercent > 0 && !disputed && gameDeliveries.some((row) => row.decision.id === decision.id && row.state === "pending" && mineLogin(row.recipient))) actions.push("not_mine");
       if (canWithdraw) actions.push("withdraw");
     } else if (!isLate && phase === "counted" && dayPaid) {
       // Gengar's verdict on a paid day is no door yet (its appeal comes with line 2's switch): the server says `verdict`.
@@ -450,7 +464,8 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       shares,
       recipients,
       actions,
-      why: decision !== undefined && (decision.line === 2 || decision.line === 3) ? decision.note : null,
+      // A decider's why is for the people of the sale: a share of it, or a side of its dispute (never a «Рядом» reader).
+      why: decision !== undefined && (decision.line === 2 || decision.line === 3) && (minePercent > 0 || sideOfDispute(id)) ? decision.note : null,
       disputed,
       dayPaid,
     };
@@ -675,12 +690,13 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       sighting: null,
       // A sale a colleague wrote to themself: the reader's own words on it change nothing while the take stands (it
       // counts as written); «Не согласен» under the row is their word.
-      editable: editable && !isLate && !takenFromMe,
+      // A decision that stands in a draft: no word of the draft over it (the card's presses instead, 409 `decided` else).
+      editable: editable && !isLate && !takenFromMe && !(phase === "draft" && decisions.has(id)),
       canNote: canNote && !isLate,
       attention,
       // A sale the person's own word settled (a take that stands, an agreement) has no menu either: the home is theirs
       // by that word, and the owner's menu of their own sale would say another thing over it — «Отменить» takes a take back.
-      choices: editable && !isLate && !takenFromMe && !(ask !== null && ask.state === "agreed") ? choicesOf(line, current) : [],
+      choices: editable && !isLate && !takenFromMe && !(ask !== null && ask.state === "agreed") && !(phase === "draft" && decisions.has(id)) ? choicesOf(line, current) : [],
       foundByHub: foundIds.has(id),
       decider: rowDecider,
       ...(game === undefined ? {} : { game }),

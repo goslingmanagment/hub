@@ -10,6 +10,7 @@ import {
   isTestPage,
   listActiveSaleDecisions,
   listCurrentReportsOfSales,
+  listHandinColleagues,
   listHandinNames,
   listHandinPeopleOfUsers,
   listHandinSaleFans,
@@ -242,7 +243,13 @@ export async function recordSaleDecision(
   const logins = await listLoginsByPersonCode(db, input.shares.map((share) => share.person), test ? "test" : "live");
   const unknown = input.shares.filter((share) => (logins.get(share.person) ?? []).length === 0).map((share) => share.person);
   if (unknown.length > 0) throw new BadRequestError(`No person with the code: ${unknown.join(", ")}`, { reason: "person_unknown" });
-  const shares = input.shares.map((share) => ({ userId: logins.get(share.person)![0]!, percent: share.percent }));
+  // A person's login that works the sale's page (a move lands only with a colleague of the page), else the first.
+  const onPage = found.pageId === null ? new Set<number>()
+    : new Set((await listHandinColleagues(db, { pageIds: [found.pageId], exceptUserIds: [] })).map((one) => one.userId));
+  const shares = input.shares.map((share) => {
+    const all = logins.get(share.person)!;
+    return { userId: all.find((id) => onPage.has(id)) ?? all[0]!, percent: share.percent };
+  });
   const sale = found.sale;
 
   const knownSale = sale !== null && input.kind !== "off_platform" ? sale : null;
@@ -316,7 +323,7 @@ export async function recordSaleDecision(
   // Whose message it was: the owner's is his word (line 3, the sale game); anyone else's is a chatters' move (line 1) of
   // the sender's own share — never the pot, «никому» or «мимо площадки», never a sale Hub does not know.
   if (!fromOwner) {
-    if (knownSale === null) throw new ConflictError("Ход чаттеров записывается только по продаже, которую знает Hub", { reason: "sale_unknown" });
+    if (knownSale === null) throw new ConflictError("Передача доли записывается только по продаже, которую знает Hub", { reason: "sale_unknown" });
     // The owner's word first: nobody's message moves a sale he (or the lead) decided.
     const active = (await listActiveSaleDecisions(db, [knownSale.transactionId])).get(knownSale.transactionId) ?? null;
     if (active !== null) await refuseOwners(db, actor, active);
@@ -334,7 +341,9 @@ export async function recordSaleDecision(
         also: async (txDb) => ({ answers: (await named(txDb)).answers }),
       }, now);
     } catch (error) {
-      if (error instanceof ConflictError && (error.reason === "not_giver" || error.reason === "not_own_share")) {
+      // The sender holds no share of a sale the door knows (the board says «нет такой продажи» to keep its search blind):
+      // here it is no share of theirs to give.
+      if ((error instanceof ConflictError && (error.reason === "not_giver" || error.reason === "not_own_share")) || error instanceof NotFoundError) {
         throw new ConflictError("Отдать можно только свою долю: продажу отдаёт тот, чья она, своими словами", { reason: "sender_not_giver" });
       }
       throw error;
@@ -396,13 +405,13 @@ export async function cancelSaleDecisionSaid(app: DoorApp, actor: DoorActor, inp
   const found = (await listSaleDecisions(app.db, { ids: [input.decisionId] }))[0] ?? null;
   if (found === null || !ofKeysPages(actor, found.pageId)) throw notFound();
   // Gengar's verdict (line 2) and the decider's word (line 3) are never cancelled through this door (the sale game).
-  if (found.line === 2) throw new ConflictError(`Решение ${found.id}: вердикт Генгара не отменяется, не согласные идут к владельцу`, { reason: "verdict" });
+  if (found.line === 2) throw new ConflictError(`Решение ${found.id}: решение Генгара не отменяется, не согласные идут к владельцу`, { reason: "verdict" });
   if (found.line === 3) throw new ConflictError(`Решение ${found.id}: решение владельца или тимлида окончательное, его меняет только он сам в Workboard`, { reason: "owner_decision" });
   // A chatters' move (line 1): only its author takes it back, as on the board — undisputed, the colleague's share still
   // waiting, never on a paid day; what it replaced comes back.
   if (found.line === 1) {
     const sender = await findHandinPersonBy(app.db, { telegramUserId: actor.telegramUserId });
-    if (sender === null) throw new ConflictError("Отменить ход может только тот, кто отдал", { reason: "not_author" });
+    if (sender === null) throw new ConflictError("Отменить передачу может только тот, кто отдал", { reason: "not_author" });
     await undoMove(app, { decisionId: found.id, userIds: sender.userIds, as: "author", by, note: input.note }, now);
     const [wire] = await decisionWires(app, [input.decisionId]);
     return { decision: wire!, versions: [], savedAt: now.toISOString() };

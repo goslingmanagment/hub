@@ -21,8 +21,9 @@ export function SaleCard({ api, row }: { api: BoardApi; row: Row }) {
   const first = useRef<HTMLButtonElement | null>(null);
   const quoteRef = useRef<HTMLDivElement>(null);
   const game = row.game;
-  const view = { dayPaid: api.dayPaid };
-  const items = useMemo(() => cardItemsOf(api.board, row, { dayPaid: api.dayPaid }), [api.board, row, api.dayPaid]);
+  const rowPaid = api.paidOf(row);
+  const view = { dayPaid: rowPaid };
+  const items = useMemo(() => cardItemsOf(api.board, row, { dayPaid: rowPaid }), [api.board, row, rowPaid]);
   const quote = cardQuoteOf(row);
   const [foot, setFoot] = useState<CardItem["foot"] | null>(null);
   const [full, setFull] = useState(false);
@@ -78,7 +79,7 @@ export function SaleCard({ api, row }: { api: BoardApi; row: Row }) {
   if (game === undefined) return null;
   const shares = game.shares.filter((share) => share.percent > 0);
   const head = `card-${row.key}`;
-  const paid = api.dayPaid || game.dayPaid;
+  const paid = rowPaid;
   return (
     <div className="menu" ref={ref} role="dialog" aria-labelledby={head} tabIndex={-1} onKeyDown={onKeyDown} onPointerOver={follow} onFocus={follow}>
       <div className="mn-h" id={head}><b>Чья продажа</b> · {fanOf(row)}, {usd(row.netMills)}</div>

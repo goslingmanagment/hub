@@ -97,7 +97,7 @@ function GiveForm({ api, row, open }: { api: BoardApi; row: Row; open: GiveOpen 
   const bar = { me: mine - (n ?? 0), go: n ?? 0, to: toBefore, o: thirds };
   const hint = error ?? (n === null ? (mine === 1 ? "Можно отдать только 1% продажи." : `Сколько процентов всей продажи отдать: от 1 до ${mine}.`)
     : draftWord ? (n === 50 ? `Запишется в черновик: ${person?.forms.nom ?? "коллега"} увидит, что продажа пополам.` : `Запишется в черновик: продажа целиком ${dat}, ${person?.forms.nom ?? "коллега"} увидит это сразу.`)
-      : `${person?.forms.nom ?? "Коллега"} увидит сразу. Пока доля не пришла в отчёт получателя, ход можно отменить.`);
+      : `${person?.forms.nom ?? "Коллега"} увидит сразу. Пока доля не попала в отчёт коллеги, передачу можно отменить.`);
   const label = !ok || to === null ? `Отдать ${dat} ?%` : draftWord ? (n === 50 ? "Записать пополам" : `Записать ${dat}`) : `Отдать ${dat} ${n}% · ${usd(delta)}`;
   const cancel = () => {
     setGive(null);
@@ -181,7 +181,7 @@ function GiveForm({ api, row, open }: { api: BoardApi; row: Row; open: GiveOpen 
 function DisputeForm({ api, row }: { api: BoardApi; row: Row }) {
   const [text, setText] = useState("");
   const id = `dispute-${row.key}`;
-  const paid = api.dayPaid || row.game?.dayPaid === true;
+  const paid = api.paidOf(row);
   const cancel = () => {
     api.setDisputeOpen(null);
     focusRow(row.key);
@@ -196,7 +196,7 @@ function DisputeForm({ api, row }: { api: BoardApi; row: Row }) {
       <div className="hint">
         {paid ? "День выплачен: спор уйдёт владельцу. До его решения выплата и доли не меняются."
           : canGame(row, "give") ? "Если договорились в чате, долю можно просто передать через «Отдать…» без спора. До решения доли не меняются."
-            : "До решения доли не меняются, кто разбирает, видно в строке продажи."}
+            : "До решения доли не меняются. Кто разбирает, видно в строке продажи."}
       </div>
       <div className="form-r">
         <span className="grow" />

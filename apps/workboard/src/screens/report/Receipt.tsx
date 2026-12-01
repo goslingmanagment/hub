@@ -13,7 +13,8 @@ export function Receipt({ api }: { api: BoardApi }) {
   const { board, report, host, own, preview } = api;
   const version = report.latest?.version ?? 1;
   const off = offShiftOf(board);
-  const paid = api.dayPaid;
+  // The paid seal is Hub's word on this report alone (never a row's refusal of someone else's paid day).
+  const paid = board.dayPaid === true;
   const hint = !own || preview ? null
     : paid ? "День выплачен: доли закрыты. Чтобы оспорить, откройте метку у продажи или нажмите Enter."
       : "Продажу можно изменить и после учёта: откройте метку у суммы или нажмите Enter.";

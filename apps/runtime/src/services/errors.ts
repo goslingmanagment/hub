@@ -105,8 +105,12 @@ export class TooManyRequestsError extends AppError {
 }
 
 export class ServiceUnavailableError extends AppError {
-  constructor(message = "Service unavailable") {
+  /** The machine reason (docs/error-handling.md §3), serialized only when non-null: `ledger_unavailable`. */
+  readonly reason: string | null;
+
+  constructor(message = "Service unavailable", options?: { reason?: string | null }) {
     super(message, 503, "service_unavailable");
+    this.reason = options?.reason ?? null;
   }
 }
 

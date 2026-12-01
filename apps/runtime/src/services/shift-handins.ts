@@ -45,6 +45,7 @@ import {
   listOffPlatform,
   listOpenPotOffers,
   listReportedSales,
+  listActiveSaleDecisions,
   listSaleClaims,
   listSaleDeliveries,
   listSaleFacts,
@@ -77,7 +78,7 @@ import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
 import { ledgerGet } from "./ledger-payouts.ts";
 import { parseLedgerReportDays } from "./ledger-reports.ts";
 import { pagesWithLines, reportSums } from "./sale-claim-rules.ts";
-import { claimsOfReport, personSettleBy, runSaleClaims, SALE_DELIVERY_DECLINED_KIND, saleDeliveryDeclinedKey, settleAskedTakes } from "./sale-claims.ts";
+import { claimsOfReport, personSettleBy, runSaleClaims, SALE_DELIVERY_DECLINED_KIND, saleDeliveryDeclinedKey, settleAskedTakes, type SettleBy } from "./sale-claims.ts";
 import { receivedMoveOf, undoMove } from "./sale-moves.ts";
 import { checkReportNow, moveWhenDue, syncCheckMatters } from "./shift-handin-check.ts";
 import { boardOn, phaseOf, readBoard } from "./shift-report-board-view.ts";
@@ -792,16 +793,29 @@ export async function setShiftReportLine(
   // «Не моя» on a share a colleague's move gave the person (line 1, the sale game): the move goes back as it came — what
   // it replaced, or the rule — never «declined» nor the owner's matter (those are for the owner's own decisions). Never
   // on a paid day of anyone holding the sale (the ledger asked first).
-  if (boardOn(subject) && wordChanged && statement === "not_mine" && actor.kind === "person") {
+  // The same by the person's own word through an agent («со слов»): never the owner's matter for a chatters' move.
+  if (boardOn(subject) && wordChanged && statement === "not_mine") {
     const received = await receivedMoveOf(app.db, { transactionId: input.transactionId, userIds: subject.userIds });
     const waiting = received === null ? [] : (await listSaleDeliveries(app.db, { decisionIds: [received.id], userIds: subject.userIds, pendingOnly: true }));
     if (received !== null && waiting.length > 0) {
-      await undoMove(app, {
-        decisionId: received.id, userIds: subject.userIds, as: "recipient", by: personSettleBy({ door: actor.door, userId: actor.userId }),
-        note: "Не моя: ход отклонён тем, кому отдали",
-      }, now);
+      const by: SettleBy = actor.kind === "person" ? personSettleBy({ door: actor.door, userId: actor.userId })
+        : { door: writer(actor).door, actorUserId: null, agentKeyId: actor.agentKeyId, telegramMessageRef: null, telegramSenderId: null };
+      await undoMove(app, { decisionId: received.id, userIds: subject.userIds, as: "recipient", by, note: "Не моя: передачу отклонил тот, кому отдали" }, now);
       await runSaleClaims(app, now).catch(() => undefined);
       return { savedAt: now.toISOString() };
+    }
+  }
+  // A word over a decision that stands (the sale game): the draft's words never say one thing while the decision counts
+  // another. Only the recipient's «Не моя» of a chatters' move (above) and the decline of the owner's delivery to this
+  // person («не моё» of line 3) remain; anything else is 409 `decided` (the card: «Отдать…», «Отменить ход», «Спор»).
+  if (boardOn(subject) && wordChanged) {
+    const decided = (await listActiveSaleDecisions(app.db, [input.transactionId])).get(input.transactionId);
+    if (decided !== undefined) {
+      // The owner's share delivered to the person: «не моё» declines it, and taking that word back reopens it.
+      const declineOrBack = statement === "not_mine" || (statement === null && before?.statement === "not_mine");
+      const ownersDelivery = declineOrBack && (decided.line === 3 || decided.line === null)
+        && (await listSaleDeliveries(app.db, { decisionIds: [decided.id], userIds: subject.userIds })).length > 0;
+      if (!ownersDelivery) throw new ConflictError("Эта продажа решена: «Отдать…», «Отменить передачу» или «Спор»", { reason: "decided" });
     }
   }
   // «Пополам» or «отдать» with a colleague who hands shifts in the old way (no board): the decider decides — a Telegram
@@ -1031,7 +1045,6 @@ export async function reportSaleToOwner(
       pageIds,
       realm,
       ...(ref !== "" ? { transactionRef: ref } : { fan, amountMills: input.amountMills }),
-      ownReports: { userIds: subject.userIds, exceptShiftId: subject.shift.id },
       limit: 2,
     });
     // Security invariant (H8): 0 matches, >1 matches, out-of-grant, and cross-realm all return the exact same error.

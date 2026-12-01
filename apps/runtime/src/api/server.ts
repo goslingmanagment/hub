@@ -46,6 +46,7 @@ import {
   GenerationNotEligibleError,
   NotFoundError,
   QuotaDeniedError,
+  ServiceUnavailableError,
   TooManyRequestsError,
   UnauthorizedError,
 } from "../services/errors.ts";
@@ -715,6 +716,7 @@ export async function buildApiServer(appContext: AppContext) {
         || error instanceof ConflictError
         || error instanceof BadRequestError
         || error instanceof NotFoundError
+        || error instanceof ServiceUnavailableError
         || error instanceof ClientFeatureDisabledError
         || error instanceof GenerationNotEligibleError)
       && error.reason !== null

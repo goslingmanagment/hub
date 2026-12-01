@@ -33,7 +33,7 @@ export function useBoardKeys(api: BoardApi): void {
       }
       if (typing || target?.closest(".form") != null) return;
       if ((event.metaKey || event.ctrlKey) && !event.altKey && event.code === "KeyZ") {
-        if (api.pressToast()) event.preventDefault();
+        if (api.pressToast(true)) event.preventDefault();
         return;
       }
       if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {

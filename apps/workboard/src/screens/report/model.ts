@@ -693,7 +693,7 @@ export function hasDoor(board: Board, row: Row, own: boolean, preview: boolean):
   if (hasMenu(board, row, preview)) return true;
   const game = row.game;
   if (!own || preview || game === undefined || (board.phase !== "draft" && board.phase !== "counted")) return false;
-  return game.actions.length > 0 || (game.why ?? "").trim() !== "" || game.shares.filter((share) => share.percent > 0).length > 1 || game.disputed || game.line === 3;
+  return game.actions.length > 0 || (game.why ?? "").trim() !== "" || game.shares.filter((share) => share.percent > 0).length > 1 || game.disputed || lineOfGame(game) === 3;
 }
 
 /** The frame's `state` message: what the collapsed bar shows. */

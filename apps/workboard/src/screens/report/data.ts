@@ -80,7 +80,7 @@ export type Write =
    */
   | { op: "move"; transactionId: number; expectedDecisionId: number | null; shares?: Array<{ userId: number; percent: number }>; word?: "not_mine" | "pot" }
   /** «Отменить» one's own move while the colleague has not got it yet. */
-  | { op: "unmove"; transactionId: number }
+  | { op: "unmove"; transactionId: number; expectedDecisionId: number | null }
   /** «Спор» on a row: the decider's, nothing moves until the decision. */
   | { op: "dispute"; transactionId: number; note: string | null }
   | { op: "proposal"; proposalId: number; answer: "decline" | "restore" | "accept"; note?: string | null }
@@ -109,7 +109,10 @@ function send(kernel: KernelClient, shiftId: number, write: Write): Promise<unkn
         ? { transactionId: write.transactionId, expectedDecisionId: write.expectedDecisionId, shares: write.shares }
         : { transactionId: write.transactionId, expectedDecisionId: write.expectedDecisionId, word: write.word ?? "not_mine" },
     });
-    case "unmove": return kernel.shiftReportMoveWithdraw({ params: { shiftId, transactionId: write.transactionId } });
+    case "unmove": return kernel.shiftReportMoveWithdraw({
+      params: { shiftId, transactionId: write.transactionId },
+      query: write.expectedDecisionId === null ? {} : { expectedDecisionId: write.expectedDecisionId },
+    });
     case "dispute": return kernel.shiftReportDispute({ params, body: { transactionId: write.transactionId, note: write.note } });
     case "proposal": return kernel.shiftReportProposalAnswer({ params: { shiftId, proposalId: write.proposalId }, body: { answer: write.answer, note: write.note ?? null } });
     case "sighting": return kernel.shiftReportSightingAdd({ params: { shiftId, sightingId: write.sightingId } });

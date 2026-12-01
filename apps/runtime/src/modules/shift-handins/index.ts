@@ -180,7 +180,7 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
   server.delete("/api/v1/shift-reports/:shiftId/moves/:transactionId", { schema: routeSchemas.shiftReportMoveWithdraw }, async (request, reply) => {
     const actor = await person(request);
     return withFreshBoard(reply, actor, request.params.shiftId, () => withdrawShiftReportMove(appContext, actor, {
-      shiftId: request.params.shiftId, transactionId: request.params.transactionId,
+      shiftId: request.params.shiftId, transactionId: request.params.transactionId, expectedDecisionId: request.query.expectedDecisionId ?? null,
     }));
   });
 

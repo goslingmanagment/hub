@@ -11,7 +11,7 @@ import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { AGENT_KEY_TOKEN_PREFIX, createUserAccount, setUserPassword, type HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
 import { createPerson } from "../apps/runtime/src/services/people/index.ts";
-import { answerSaleClaim, applySaleDecision, decideSaleDispute, runSaleClaims } from "../apps/runtime/src/services/sale-claims.ts";
+import { answerSaleClaim, applySaleDecision, decideSaleDispute, readSaleDispute, runSaleClaims } from "../apps/runtime/src/services/sale-claims.ts";
 import { cancelSaleDecisionSaid, markSaleDecisionTaken, recordSaleDecision } from "../apps/runtime/src/services/sale-decisions-door.ts";
 import { readSaleDecisionsFeed } from "../apps/runtime/src/services/sale-decisions-feed.ts";
 import { refreshSaleHomesForDay } from "../apps/runtime/src/services/sale-homes.ts";
@@ -373,7 +373,7 @@ describe("the sale game, line 1: moves, undo, disputes; the board without «Пр
     expect((await call("anna", "POST", `/api/v1/shift-reports/${annaShift}/disputes`, { transactionId: sale })).statusCode).toBe(200);
     await decideSaleDispute(app, ownerPrincipal(), { transactionId: sale, outcome: "rule", note: "по правилу" });
     expect(await activeOf(sale)).toBeUndefined();
-    expect((await q("select state, cancel_note from sale_owner_decisions where transaction_id = $1", [sale])).rows).toEqual([{ state: "cancelled", cancel_note: "Линия 3: по правилу" }]);
+    expect((await q("select state, cancel_note from sale_owner_decisions where transaction_id = $1", [sale])).rows).toEqual([{ state: "cancelled", cancel_note: "Решил владелец: по правилу" }]);
     expect((await newestLine(annaShift, sale)).line).toMatchObject({ amountMills: 9_000 });
   });
 
@@ -587,5 +587,142 @@ describe("the sale game, line 1: moves, undo, disputes; the board without «Пр
     const again = await accept();
     expect(again.statusCode).toBe(409);
     expect(await decisionsCount(sale)).toBe(1);
+  });
+
+  it("opens no dispute of a sale the person has nothing to do with on their board: the same 404 as none, nothing written", async (context) => {
+    if (!testDb) return context.skip();
+    const { sale } = await annaSale(5_000, 160);
+    // Вера works mia-1 (her going shift) but neither her report holds Аня's sale nor has she a share of it.
+    const foreign = await call("cora", "POST", `/api/v1/shift-reports/${coraGoing}/disputes`, { transactionId: sale, note: null });
+    const none = await call("cora", "POST", `/api/v1/shift-reports/${coraGoing}/disputes`, { transactionId: 999_999_999, note: null });
+    expect(foreign.statusCode).toBe(404);
+    expect(foreign.body).toBe(none.body);
+    expect((await q("select count(*)::int as n from sale_claims where transaction_id = $1", [sale])).rows[0].n).toBe(0);
+    // Nor a move or its undo tells her anything of it.
+    const moved = await move("cora", coraGoing, { transactionId: sale, expectedDecisionId: 12345, shares: [{ userId: users.cora, percent: 100 }] });
+    expect(moved.statusCode).toBe(404);
+    expect((await call("cora", "DELETE", `/api/v1/shift-reports/${coraGoing}/moves/${sale}`)).statusCode).toBe(404);
+  });
+
+  it("«Оставить по правилу» over a move shows the rule's own money, and ends the move to it", async (context) => {
+    if (!testDb) return context.skip();
+    const { sale, annaShift } = await annaSale(9_000, 170);
+    expect((await move("anna", annaShift, { transactionId: sale, expectedDecisionId: null, shares: [{ userId: users.anna, percent: 50 }, { userId: users.bella, percent: 50 }] })).statusCode).toBe(200);
+    expect((await call("bella", "POST", `/api/v1/shift-reports/${bellaGoing}/disputes`, { transactionId: sale, note: "не договаривались" })).statusCode).toBe(200);
+    const window = await readSaleDispute(app, ownerPrincipal(), sale);
+    // The home the answer gives: Аня's $9.00 by the rule, never the move's $4.50 / $4.50.
+    expect(window.home?.shares).toEqual([expect.objectContaining({ userId: users.anna, mills: 9_000 })]);
+    expect(window.home?.words).not.toBe("раздел владельца");
+    const rule = window.outcomes.find((one) => one.outcome === "rule")!;
+    expect(rule.gives).toEqual(expect.arrayContaining([{ userId: users.anna, mills: 9_000 }, { userId: users.bella, mills: 0 }]));
+    await decideSaleDispute(app, ownerPrincipal(), { transactionId: sale, outcome: "rule", note: null, seenSides: window.parties.map((one) => one.userId) });
+    expect(await activeOf(sale)).toBeUndefined();
+    expect((await newestLine(annaShift, sale)).line).toMatchObject({ amountMills: 9_000 });
+  });
+
+  it("asks the ledger only of the reports a move writes: someone's paid day holding the sale at $0 is no refusal", async (context) => {
+    if (!testDb) return context.skip();
+    const { sale, annaShift, at } = await annaSale(6_000, 180);
+    // Вера's paid report holds the sale as an empty «Рядом» at $0.
+    const coraShift = await insertShift(users.cora!, ["mia-1"], new Date(at.getTime() - 60 * 60_000), new Date(at.getTime() + 60 * 60_000), "closed");
+    await countedReport(users.cora!, coraShift, [mineLine(sale, "mia-1", 6_000, { group: "near", amountMills: 0 })]);
+    const coraDay = await reportDateOf(coraShift);
+    ledger.paid.add(`cora:${coraDay}`);
+    try {
+      const moved = await move("anna", annaShift, { transactionId: sale, expectedDecisionId: null, shares: [{ userId: users.anna, percent: 70 }, { userId: users.bella, percent: 30 }] });
+      expect(moved.statusCode, moved.body).toBe(200);
+    } finally {
+      ledger.paid.delete(`cora:${coraDay}`);
+    }
+  });
+
+  it("«Отменить» undoes the move the board showed, never one made since (409 stale, the newer move stays)", async (context) => {
+    if (!testDb) return context.skip();
+    const { sale, annaShift } = await annaSale(10_000, 190);
+    expect((await move("anna", annaShift, { transactionId: sale, expectedDecisionId: null, shares: [{ userId: users.anna, percent: 70 }, { userId: users.bella, percent: 30 }] })).statusCode).toBe(200);
+    const first = (await activeOf(sale))!.id;
+    expect((await move("anna", annaShift, { transactionId: sale, expectedDecisionId: first, shares: [{ userId: users.anna, percent: 50 }, { userId: users.bella, percent: 50 }] })).statusCode).toBe(200);
+    const second = (await activeOf(sale))!.id;
+    const stale = await call("anna", "DELETE", `/api/v1/shift-reports/${annaShift}/moves/${sale}?expectedDecisionId=${first}`);
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json()).toMatchObject({ reason: "stale" });
+    expect((await activeOf(sale))!.id).toBe(second);
+    expect((await call("anna", "DELETE", `/api/v1/shift-reports/${annaShift}/moves/${sale}?expectedDecisionId=${second}`)).statusCode).toBe(200);
+    expect(await activeOf(sale)).toMatchObject({ id: expect.any(Number), shares: [{ userId: users.anna, percent: 70 }, { userId: users.bella, percent: 30 }] });
+  });
+
+  it("an undo over Gengar's verdict restores it with its own moments: never announced again, its week not started over", async (context) => {
+    if (!testDb) return context.skip();
+    const { sale, annaShift } = await annaSale(8_000, 200);
+    const sold = (await listHandinSalesByIds(app.db, [sale]))[0];
+    const decidedAt = new Date(Date.now() - 3 * DAY_MS);
+    await applySaleDecision(app, {
+      transactionId: sale,
+      insert: {
+        kind: "split", shares: [{ userId: users.anna!, percent: 50 }, { userId: users.bella!, percent: 50 }], pot: null, outcome: "said", note: "Оба вели фана",
+        decidedByUserId: null, decidedAt, saidBy: "Генгар", source: "agent", ledgerDecisionId: null, ledgerRef: null, agentKeyId, line: 2,
+      },
+      madeFor: (decisionId) => ({ kind: "decision", decisionId: decisionId ?? 0, transactionId: sale, outcome: "said" }),
+      by: { door: "workboard", actorUserId: users.boss!, agentKeyId: null, telegramMessageRef: null, telegramSenderId: null },
+    }, sold, new Date());
+    const verdict = (await activeOf(sale))!.id;
+    const announced = new Date(Date.now() - 2 * DAY_MS);
+    await q("update sale_owner_decisions set announced_at = $1 where id = $2", [announced.toISOString(), verdict]);
+    expect((await move("anna", annaShift, { transactionId: sale, expectedDecisionId: verdict, shares: [{ userId: users.anna, percent: 40 }, { userId: users.bella, percent: 60 }] })).statusCode).toBe(200);
+    expect((await call("anna", "DELETE", `/api/v1/shift-reports/${annaShift}/moves/${sale}`)).statusCode).toBe(200);
+    const restored = (await q("select line, decided_at, announced_at from sale_owner_decisions where transaction_id = $1 and state = 'active'", [sale])).rows[0];
+    expect(restored.line).toBe(2);
+    expect(new Date(restored.decided_at).getTime()).toBe(decidedAt.getTime());
+    expect(new Date(restored.announced_at).getTime()).toBe(announced.getTime());
+  });
+
+  it("a draft takes no word over a decision that stands (409 decided); the recipient's «Не моя» still sends the share back", async (context) => {
+    if (!testDb) return context.skip();
+    const { sale, annaShift } = await annaSale(7_000, 210);
+    expect((await move("anna", annaShift, { transactionId: sale, expectedDecisionId: null, shares: [{ userId: users.anna, percent: 60 }, { userId: users.bella, percent: 40 }] })).statusCode).toBe(200);
+    const word = await call("bella", "PUT", `/api/v1/shift-reports/${bellaGoing}/lines/${sale}`, { statement: "give", toUserId: users.cora });
+    expect(word.statusCode).toBe(409);
+    expect(word.json()).toMatchObject({ reason: "decided" });
+    // Her board: no draft words on the row, the card's «Не моя» instead.
+    const board = shiftReportResponseSchema.parse((await call("bella", "GET", `/api/v1/shift-reports/${bellaGoing}`)).json()).board!;
+    const row = board.columns.flatMap((column) => column.rows).find((one) => one.transactionId === sale);
+    if (row !== undefined) {
+      expect(row.editable).toBe(false);
+      expect(row.choices ?? []).toEqual([]);
+      expect(row.game?.actions).toContain("not_mine");
+    }
+    expect((await call("bella", "PUT", `/api/v1/shift-reports/${bellaGoing}/lines/${sale}`, { statement: "not_mine" })).statusCode).toBe(200);
+    expect(await activeOf(sale)).toBeUndefined();
+  });
+
+  it("a split of a sale before the rule's first day is kept for the record only: no share delivered, no report changed", async (context) => {
+    if (!testDb) return context.skip();
+    const old = new Date(SALE_RULE.since - 5 * DAY_MS);
+    const sale = await insertSale("mia-2", 11_000, old);
+    await insertSaleClaim(app.db as unknown as Database, {
+      transactionId: sale, pageId: pages["mia-2"]!, kind: "claim", claimantUserId: users.anna!, claimantHandinId: null, claimantVersion: null,
+      statement: null, shareWithUserId: null, claimantNote: "моя продажа", claimedAt: new Date(), sideUserId: users.bella!, sideShiftId: null,
+      state: "owner", escalatedAt: new Date(), escalatedWhy: "disagree", origin: "move",
+    }, new Date());
+    const window = await readSaleDispute(app, ownerPrincipal(), sale);
+    expect(window.home?.kind).toBe("before_rule");
+    const decided = await decideSaleDispute(app, ownerPrincipal(), {
+      transactionId: sale, outcome: "split", note: null, seenSides: window.parties.map((one) => one.userId),
+      shares: [{ userId: users.anna!, percent: 70 }, { userId: users.bella!, percent: 30 }],
+    });
+    expect(decided).toMatchObject({ decided: true, versions: [] });
+    expect((await q("select count(*)::int as n from sale_decision_deliveries x join sale_owner_decisions d on d.id = x.decision_id where d.transaction_id = $1", [sale])).rows[0].n).toBe(0);
+    expect((await q("select state from sale_claims where transaction_id = $1", [sale])).rows.map((row) => row.state)).toEqual(["decided"]);
+  });
+
+  it("a going shift already handed in takes no sale: «Взять в открытую смену» never leads to it", async (context) => {
+    if (!testDb) return context.skip();
+    const { annaShift } = await annaSale(4_000, 220);
+    const db = app.db as unknown as Database;
+    const going = await insertShift(users.anna!, ["mia-1", "mia-2"], new Date(Date.now() - 10 * 60_000), new Date(), "going");
+    const handin = await ensureHandin(db, { shiftId: going, userId: users.anna!, personId: null, reportDate: await reportDateOf(going) });
+    await setHandinPhase(db, { handinId: handin.id, phase: "confirm", at: new Date() });
+    const board = shiftReportResponseSchema.parse((await call("anna", "GET", `/api/v1/shift-reports/${annaShift}`)).json()).board!;
+    expect(board.openShiftId ?? null).not.toBe(going);
   });
 });

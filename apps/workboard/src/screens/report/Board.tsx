@@ -72,7 +72,7 @@ function Toast({ api }: { api: BoardApi }) {
       {act !== null && (
         <>
           <button type="button" className="lk" onClick={() => api.pressToast()}>{act.label}</button>
-          <span className="tk" aria-hidden="true"><kbd>{MAC ? "⌘" : "Ctrl"}</kbd><kbd>Z</kbd></span>
+          {act.undo === true && <span className="tk" aria-hidden="true"><kbd>{MAC ? "⌘" : "Ctrl"}</kbd><kbd>Z</kbd></span>}
           <i className="toast-t" key={serial} style={{ animationDuration: `${ms}ms` }} />
         </>
       )}

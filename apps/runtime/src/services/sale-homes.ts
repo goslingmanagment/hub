@@ -145,11 +145,13 @@ export interface SaleRuleInput {
  * The rule's inputs of the sales named, by sale ref: the newest versions of the reports holding them, their claims and
  * the owner's active decisions. A sale nobody said anything of and the owner never decided has none. In turn.
  */
-export async function saleRuleInputs(db: Database, transactionIds: readonly number[]): Promise<Map<string, SaleRuleInput>> {
+export async function saleRuleInputs(db: Database, transactionIds: readonly number[], options: { ignoreDecisionsOf?: readonly number[] } = {}): Promise<Map<string, SaleRuleInput>> {
   if (transactionIds.length === 0) return new Map();
   const reports = await listCurrentReportsOfSales(db, transactionIds);
   const claims = await listSaleClaims(db, { transactionIds });
   const decisions = await listActiveSaleDecisions(db, transactionIds);
+  // The rule as if these sales' decisions were not there («По правилу» over a move or a verdict reads it so).
+  for (const id of options.ignoreDecisionsOf ?? []) decisions.delete(id);
   const views: ReportView[] = reports.map((report) => ({
     handinId: report.handinId, shiftId: report.shiftId, userId: report.userId, version: report.version, submittedAt: report.submittedAt.getTime(), lines: report.lines,
   }));
@@ -360,7 +362,7 @@ export async function readHandedInReportDates(db: Database, shiftRows: readonly 
  */
 export async function computeSaleHomes(
   db: Database,
-  input: { from: Date; to: Date; now: Date; rule?: SaleRuleConfig; slots?: SaleSlotProvider },
+  input: { from: Date; to: Date; now: Date; rule?: SaleRuleConfig; slots?: SaleSlotProvider; ignoreDecisionsOf?: readonly number[] },
 ): Promise<{ answer: AgentTeamSalesResponse; homes: SaleHome[]; pageIds: Map<string, number>; logins: PeopleLogins }> {
   const rule = input.rule ?? SALE_RULE;
   // Every page of both realms (sandbox/realm.ts): a test sale has its home like any other; the realms never meet in
@@ -373,12 +375,29 @@ export async function computeSaleHomes(
   const leftAt = await usersLeftAt(db, sendersOf(answer));
   const slots = await (input.slots ?? NO_SLOTS).slotsFor({ from: new Date(answer.workFrom), to: new Date(answer.workTo) });
   // What people said in their handed-in reports and what the owner decided, instead of the old shift-report tables.
-  const inputs = await saleRuleInputs(db, answer.sales.map((sale) => Number(sale.transactionRef)).filter(Number.isSafeInteger));
+  const inputs = await saleRuleInputs(db, answer.sales.map((sale) => Number(sale.transactionRef)).filter(Number.isSafeInteger),
+    input.ignoreDecisionsOf === undefined ? {} : { ignoreDecisionsOf: input.ignoreDecisionsOf });
   const homes = homesOfSales(
     ruleSalesOf(answer.sales, { pageIds, leftAt, inputs }), ruleWorksOf(answer.works, pageIds), slots, ruleNowOf(answer), rule,
     { personOf: logins.personOf, modelOf: (pageId) => modelOfPage.get(pageId) ?? `page:${pageId}` },
   );
   return { answer, homes, pageIds, logins };
+}
+
+/**
+ * The rule's home of one sale as if its active decision were not there — what «По правилу» over a chatters' move or
+ * Gengar's verdict gives (the stored home is the decision's): the day's facts read now, nothing written. Null — no home
+ * (a sale before the rule's first day, one not among the day's sales).
+ */
+export async function ruleHomeWithoutDecision(db: Database, input: { transactionId: number; occurredAt: Date; now: Date }): Promise<SaleHome | null> {
+  const day = moscowDayOf(input.occurredAt.getTime());
+  if (day < moscowDayOf(SALE_RULE.since)) return null;
+  const dayStart = new Date(`${day}T00:00:00+03:00`);
+  const dayEnd = new Date(Math.min(input.now.getTime(), dayStart.getTime() + DAY_MS));
+  if (!(dayStart.getTime() < dayEnd.getTime())) return null;
+  const { answer, homes } = await computeSaleHomes(db, { from: dayStart, to: dayEnd, now: input.now, slots: registrySlots(db), ignoreDecisionsOf: [input.transactionId] });
+  const at = answer.sales.findIndex((sale) => sale.transactionRef === String(input.transactionId));
+  return at < 0 ? null : homes[at] ?? null;
 }
 
 /** Every Moscow day (YYYY-MM-DD) overlapping [from, to) on or after `SALE_RULE.since`, oldest first. Pure. */

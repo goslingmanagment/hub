@@ -910,6 +910,8 @@ export interface SaleDecisionInsert {
   movedByUserId?: number | null;
   /** The decision a move replaced (0452). */
   replacesDecisionId?: number | null;
+  /** When the team chat was told of it (a decision restored as it was keeps its own: never announced twice). */
+  announcedAt?: Date | null;
 }
 
 /**
@@ -929,14 +931,14 @@ export async function insertSaleDecision(db: Database, input: SaleDecisionInsert
   const result = await db.execute<Row>(sql`
     insert into sale_owner_decisions (transaction_id, page_id, kind, shares, pot, outcome, rule_home, note, decided_by_user_id, decided_at,
       said_by, source, ledger_decision_id, ledger_ref, needs_link, created_at, said_at, source_link, agent_key_id, said_by_telegram_id,
-      line, moved_by_user_id, replaces_decision_id)
+      line, moved_by_user_id, replaces_decision_id, announced_at)
     values (${input.transactionId}, ${input.pageId}, ${input.kind}, ${JSON.stringify(input.shares)}::jsonb, ${input.pot}, ${input.outcome},
       ${input.ruleHome}, ${input.note}, ${input.decidedByUserId}, ${input.decidedAt.toISOString()}::timestamptz, ${input.saidBy}, ${input.source},
       ${input.ledgerDecisionId}, ${input.ledgerRef == null ? null : JSON.stringify(input.ledgerRef)}::jsonb,
       ${input.transactionId === null && input.kind !== "off_platform"}, ${at.toISOString()}::timestamptz,
       ${input.saidAt?.toISOString() ?? null}::timestamptz, ${input.sourceLink ?? null}, ${input.agentKeyId ?? null},
       ${input.saidByTelegramId ?? null}::bigint, ${input.line ?? null}::smallint, ${input.movedByUserId ?? null}::bigint,
-      ${input.replacesDecisionId ?? null}::bigint)
+      ${input.replacesDecisionId ?? null}::bigint, ${input.announcedAt?.toISOString() ?? null}::timestamptz)
     returning id`);
   const found = await listSaleDecisions(db, { ids: [num(result.rows[0]!.id)] });
   if (input.transactionId !== null) await enqueueSaleHomeRefreshForSales(db, [input.transactionId]);

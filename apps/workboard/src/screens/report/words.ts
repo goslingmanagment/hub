@@ -139,15 +139,16 @@ export function cardItemsOf(board: Board, row: Row, view: { dayPaid: boolean }):
   const game = row.game;
   if (game === undefined) return [];
   const paid = view.dayPaid || game.dayPaid;
-  const counted = board.phase === "counted";
+  // A draft's row with no words of its own (a decision stands on it): the card holds its presses, as on a counted one.
+  const counted = board.phase === "counted" || (board.phase === "draft" && (row.choices?.length ?? 0) === 0);
   // A paid day leaves the dispute alone, never on Gengar's verdict (Hub answers `verdict` there): the board's own guard too.
   const can = (act: CardAct) => game.actions.includes(act) && (!paid || (act === "dispute" && lineOfGame(game) !== 2));
   const others = othersOf(row);
   const received = game.decisionId !== null && !game.actions.includes("withdraw");
   const out: CardItem[] = [];
   if (can("withdraw")) {
-    out.push({ act: "withdraw", label: "Отменить ход", hint: "вернётся как было",
-      foot: { lead: "Отменить ход", text: `доли вернутся как были до него${others === "" ? "" : `, ${others} увидит сразу`}.` } });
+    out.push({ act: "withdraw", label: "Отменить передачу", hint: "вернётся как было",
+      foot: { lead: "Отменить передачу", text: `доли вернутся как были до передачи${others === "" ? "" : `, ${others} увидит сразу`}.` } });
   }
   if (counted && can("give")) {
     out.push({ act: "give", label: "Отдать долю…", hint: "часть или всю",
@@ -160,7 +161,7 @@ export function cardItemsOf(board: Board, row: Row, view: { dayPaid: boolean }):
   }
   if (counted && can("pot")) {
     const decider = deciderOf(board, row).words;
-    out.push({ act: "pot", label: "В общак", hint: `решит ${decider}`, foot: { lead: "В общак", text: `продажа сразу уйдёт в общак страницы, дальше решит ${decider}.` } });
+    out.push({ act: "pot", label: "В общак", hint: `решит ${decider}`, foot: { lead: "В общак", text: `отправит предложение в общак страницы, дальше решит ${decider}.` } });
   }
   if (counted && can("take")) {
     out.push({ act: "take", label: "Взять в открытую смену…", hint: "этот отчёт не изменится",
@@ -169,7 +170,7 @@ export function cardItemsOf(board: Board, row: Row, view: { dayPaid: boolean }):
   if (counted && can("dispute")) {
     out.push(paid
       ? { act: "dispute", label: "Оспорить у владельца…", hint: "доли не меняются", foot: { lead: "Оспорить", text: "день выплачен, спор уйдёт владельцу. До его решения выплата и доли не меняются." } }
-      : { act: "dispute", label: "Открыть спор…", hint: "доли не меняются", foot: { lead: "Открыть спор", text: "до решения доли не меняются, ответ появится в строке продажи." } });
+      : { act: "dispute", label: "Открыть спор…", hint: "доли не меняются", foot: { lead: "Открыть спор", text: "до решения доли не меняются. Ответ появится в строке продажи." } });
   }
   return out;
 }
@@ -183,14 +184,14 @@ export function cardRestOf(board: Board, row: Row, view: { dayPaid: boolean }): 
   const items = cardItemsOf(board, row, view);
   if (paid) {
     if (game.disputed) return "Пока спор открыт, доли и выплата не меняются.";
-    if (line === 2) return "Вердикт Генгара на выплаченном дне оспорить пока нельзя.";
+    if (line === 2) return "Решение Генгара по выплаченному дню оспорить нельзя.";
     if (line === 3) return "Решение окончательное.";
     return items.length > 0 ? "Наведите на пункт: здесь будет, что он изменит." : "День выплачен: доли закрыты.";
   }
   if (game.disputed) return "Пока спор открыт, доли не меняются. Ответ появится в строке продажи.";
   if (line === 3) return "Решение окончательное: изменить его нельзя.";
   if (line === 2) return items.some((one) => one.act === "dispute") ? "Генгар решил по переписке. Не согласны: откройте спор." : "Генгар решил по переписке.";
-  if (line === 1 && game.actions.includes("withdraw")) return `${othersOf(row) || "Коллега"} видит ход сразу. Пока доля не пришла в отчёт получателя, ход можно отменить.`;
+  if (line === 1 && game.actions.includes("withdraw")) return `${othersOf(row) || "Коллега"} видит передачу сразу. Пока доля не попала в отчёт коллеги, передачу можно отменить.`;
   if (line === 1 && game.decisionId !== null) return "Коллега отдал вам долю. Не согласны: «Не моя», доля вернётся тому, кто отдал.";
   if (myPercentOf(game) === 0) return `По правилу продажа не ваша${row.reasonWords === "" ? "" : `: ${row.reasonWords}`}.`;
   return items.length > 0 ? "Продажа ваша по правилу. Изменить её можно и после учёта." : "Продажа ваша по правилу.";
@@ -347,8 +348,8 @@ export function noticesOf(board: Board, report: Report, own: boolean): RailLine[
     const late = rows.filter(isLateOpen);
     if (late.length > 0) {
       out.push(line("late", "plus", null, late.length === 1
-        ? `После сдачи пришла продажа ${fanOf(late[0]!)}, ${usd(late[0]!.netMills)}: придёт в следующую смену.`
-        : `После сдачи пришло ${salesCount(late.length)}: придут в следующую смену.`, { rows: [late[0]!], link: "Показать" }));
+        ? `После сдачи появилась продажа ${fanOf(late[0]!)}, ${usd(late[0]!.netMills)}: учтётся в следующей смене.`
+        : `После сдачи появилось ${salesCount(late.length)}: учтутся в следующей смене.`, { rows: [late[0]!], link: "Показать" }));
     }
     const cards = rows.filter((row) => row.proposal?.state === "late");
     if (cards.length > 0) out.push(line("cards", "spark", "wait", `Генгар дочитал: ${cards.length}\u00a0${plural(cards.length, "правка", "правки", "правок")}.`, { rows: [cards[0]!], link: "Показать" }));

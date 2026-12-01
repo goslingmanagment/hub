@@ -591,6 +591,11 @@ export const shiftReportAskBodySchema = z.object({
 });
 
 /** A card of Gengar: decline it («Не согласен»), restore it («Вернуть правку»), or accept a late one («Принять»). */
+/** «Отменить» a move: the decision the person saw it by; another one stands now — 409 `stale` (the newer move stays). */
+export const shiftReportMoveWithdrawQuerySchema = z.object({
+  expectedDecisionId: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
+});
+
 export const shiftReportPostCopiedQuerySchema = z.object({
   /** The model whose post was copied: its slug, as the report's `posts` name it. */
   model: z.string().trim().min(1).max(100).optional(),
@@ -1110,8 +1115,9 @@ export const shiftHandinRouteSchemas = {
     auth: { kind: "any" }, tags: ["client"],
     summary: "«Отменить» one's own move while the colleague has not got it yet: the sale back to what it stood by before",
     description: `${ANY} Only the move's author, the move not disputed, every colleague's share still waiting; never on a `
-      + "paid day (409 `day_paid`).",
+      + "paid day (409 `day_paid`). `expectedDecisionId` is the move as the board showed it: another one since is 409 `stale`.",
     params: shiftReportLineParamsSchema,
+    querystring: shiftReportMoveWithdrawQuerySchema,
     response: { 200: shiftReportResponseSchema, ...personErrors, 409: shiftReportPhaseConflictSchema },
   },
   shiftReportDispute: {

@@ -47,8 +47,8 @@ export interface AskOpen { key: string; choice: Choice; initial: string }
 export interface RefuseOpen { key: string; proposalId: number }
 /** «Отдать…» under a row: to whom first (the form keeps what is typed itself). */
 export interface GiveOpen { key: string; toUserId: number | null }
-/** The toast's one press («Отменить» a move just made), alive while the toast is. */
-export interface ToastAct { label: string; run: () => void }
+/** The toast's one press («Отменить» a move just made, «Открыть» a shift), alive while the toast is; `undo` — ⌘Z too. */
+export interface ToastAct { label: string; run: () => void; undo?: boolean }
 /** What floats over the board besides the «чья» menu: «Ещё», its two windows, the keys. */
 export type Panel = "more" | "off" | "find" | "keys" | null;
 
@@ -69,6 +69,8 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   const own = report.access === "own";
   // The preview: Hub's flag; from an older server, whether this shift is a board shift, else the person's switch.
   const preview = own && (board.preview ?? (report.boardShift === false || report.enabled === false));
+  // «Найти продажу» opens only where a sale is added: a draft (a shift handed in meanwhile shows its board as it is).
+  const findHere = findOnOpen === true && board.phase === "draft";
   const editing = own && !preview && board.phase === "draft";
   const navigate = useNavigate();
   const write = useBoardWrite(shiftId);
@@ -80,7 +82,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   const [menu, setMenu] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel>(null);
   /** Panel queued to open right after a phase transition (e.g. «Не вижу свою продажу» from «Подтвердите»), or on open. */
-  const pendingPanel = useRef<Panel>(findOnOpen === true ? "find" : null);
+  const pendingPanel = useRef<Panel>(findHere ? "find" : null);
   const [ask, setAsk] = useState<AskOpen | null>(null);
   /** The sale whose comment is being written; its text is the field's (`noteDraft`). */
   const [edit, setEdit] = useState<string | null>(null);
@@ -89,9 +91,15 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   /** The sale game's forms under a row: «Отдать…», «Спор», and the open «Почему» of a verdict. */
   const [give, setGive] = useState<GiveOpen | null>(null);
   const [disputeOpen, setDisputeOpen] = useState<string | null>(null);
-  /** The ledger said the day is paid (409 `day_paid`) since this board was read: the board says so until it is read anew. */
-  const [paidSeen, setPaidSeen] = useState(false);
-  const dayPaid = (board.dayPaid ?? false) || paidSeen;
+  /**
+   * Sales the ledger said a paid day holds (409 `day_paid`) since the board was read: those rows alone take only the
+   * dispute, by the row as it stood (its decision, the report's version); a fresh read of either clears it. The paid seal
+   * of the report itself is Hub's `board.dayPaid` alone.
+   */
+  const [paidRows, setPaidRows] = useState<ReadonlySet<string>>(() => new Set());
+  const version = report.latest?.version ?? 0;
+  const paidKey = useCallback((row: Pick<Row, "transactionId" | "game">) => `${row.transactionId ?? 0}:${row.game?.decisionId ?? 0}:${version}`, [version]);
+  const paidOf = useCallback((row: Row) => row.game?.dayPaid === true || paidRows.has(paidKey(row)), [paidRows, paidKey]);
   /** A narrow board: the rail opened under its sticky summary («Детали», «Чек»). */
   const [railOpen, setRailOpen] = useState(false);
   const [beforeOpen, setBeforeOpen] = useState<Record<string, boolean>>({});
@@ -139,9 +147,9 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   /** ⌘Z / Ctrl+Z while the toast with its press is alive. */
   const toastActRef = useRef<ToastAct | null>(null);
   toastActRef.current = toastText.on ? toastText.act : null;
-  const pressToast = useCallback((): boolean => {
+  const pressToast = useCallback((keys = false): boolean => {
     const act = toastActRef.current;
-    if (act === null) return false;
+    if (act === null || (keys && act.undo !== true)) return false;
     hideToast();
     act.run();
     return true;
@@ -166,8 +174,18 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
       const reasonOf = error instanceof KernelApiError ? (error.body as { reason?: unknown } | null)?.reason : undefined;
       const reason = typeof reasonOf === "string" ? reasonOf : undefined;
       const said = error instanceof KernelApiError ? (error.body as { message?: unknown } | null)?.message : undefined;
-      if (reason === "day_paid") setPaidSeen(true);
+      if (reason === "day_paid") {
+        const transactionId = "transactionId" in one ? one.transactionId : null;
+        const row = transactionId === null ? null : allRows(boardRef.current).find((candidate) => candidate.transactionId === transactionId) ?? null;
+        if (row !== null) setPaidRows((was) => new Set([...was, paidKey(row)]));
+      }
       if (local?.(reason) === true) return false;
+      // «Уже в вашем отчёте смены …»: the way to that report from the toast.
+      const shiftOf = error instanceof KernelApiError ? (error.body as { shiftId?: unknown } | null)?.shiftId : undefined;
+      if (reason === "already_in_report" && typeof shiftOf === "number" && typeof said === "string") {
+        toast(said, { label: "Открыть", run: () => (host === "tab" ? navigate(`/report/${shiftOf}`) : navigate({ search: `?shift=${shiftOf}` })) });
+        return false;
+      }
       // The sale game's refusals say themselves in Hub's own Russian words (the day, the colleague, why).
       const hubWords = typeof said === "string" && /[а-яё]/iu.test(said) ? said : null;
       toast(reason === "claim_settled" ? "Эта продажа уже решена: изменить её может только решающий"
@@ -183,7 +201,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
         : status === null || status >= 500 ? "Hub не ответил: неизвестно, сохранилось ли" : "Не получилось. Hub вернул ошибку");
       return false;
     }
-  }, [toast, host]);
+  }, [toast, host, paidKey, navigate]);
   const run = useCallback((one: Write, done?: string | null | ((answer: unknown) => string | null), local?: (reason: string | undefined) => boolean) =>
     runWith(write, one, done, local), [runWith, write]);
 
@@ -570,11 +588,11 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
         const words = `Отдали ${name?.dat ?? "коллеге"} ${delta}%`;
         const decisionId = now?.game?.decisionId ?? null;
         if (now === null || decisionId === null || !canGame(now, "withdraw")) return words;
-        // «Отменить» undoes the move it names, never one made since: the board read anew decides.
-        toast(words, { label: "Отменить", run: () => {
+        // «Отменить» undoes the move it names, never one made since: the board read anew decides, Hub checks it again.
+        toast(words, { label: "Отменить", undo: true, run: () => {
           const current = rowByKey(boardRef.current, now.key);
           if (current?.game?.decisionId === decisionId && canGame(current, "withdraw")) withdraw(current);
-          else toast("Ход уже изменился: отменить его отсюда нельзя");
+          else toast("Передача уже изменилась: отменить её отсюда нельзя");
         } });
         return null;
       }, local);
@@ -586,18 +604,30 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     }
     return stale ? "stale" : "failed";
   };
-  /** «Не моя» / «В общак» on a counted line. */
+  /**
+   * «Не моя» / «В общак» on a counted line; in a draft «Не моя» of a share a colleague's move gave is the draft's word (the
+   * move undone). A share that keeps a part of the person's own by the rule goes back without leaving the report.
+   */
   const gameWord = (row: Row, word: "not_mine" | "pot") => {
     if (row.game === undefined || row.transactionId === null) return;
     setMenu(null);
-    void run({ op: "move", transactionId: row.transactionId, expectedDecisionId: row.game.decisionId, word },
-      word === "pot" ? `В общак: решит ${deciderOf(board, row).words}` : "Убрано из отчёта");
+    const transactionId = row.transactionId;
+    const done = word === "pot" ? `В общак: решит ${deciderOf(board, row).words}` : (answer: unknown) => {
+      const fresh = boardOfAnswer(answer);
+      const now = fresh === null ? null : allRows(fresh).find((one) => one.transactionId === transactionId) ?? null;
+      return now !== null && now.amountMills > 0 ? "Доля вернулась тому, кто отдал" : "Убрано из отчёта";
+    };
+    if (board.phase === "draft" && word === "not_mine") {
+      void run({ op: "line", transactionId, body: { statement: "not_mine" } }, done);
+      return;
+    }
+    void run({ op: "move", transactionId, expectedDecisionId: row.game.decisionId, word }, done);
   };
-  /** «Отменить ход» of one's own move. */
+  /** «Отменить ход» of one's own move: the move the board shows (`expectedDecisionId`), never one made since. */
   const withdraw = (row: Row) => {
     if (row.transactionId === null) return;
     setMenu(null);
-    void run({ op: "unmove", transactionId: row.transactionId }, "Ход отменён: продажа как была");
+    void run({ op: "unmove", transactionId: row.transactionId, expectedDecisionId: row.game?.decisionId ?? null }, "Передача отменена: продажа как была");
   };
   /** «Открыть спор» / «Оспорить у владельца»: the line of why is the person's choice; the toast says where it went. */
   const sendDispute = async (row: Row, note: string) => {
@@ -621,7 +651,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     lit, selected, setSelected, miss,
     toastText, toast, run, show, showLater, showMany, reveal,
     commitNote, openNote, unask, apply, tick, sendAsk, answer, sendRefuse, find, collapse, submit, confirm, reopen, openFind, copyPost, addSighting,
-    give, setGive, openGive, sendGive, gameWord, withdraw, disputeOpen, setDisputeOpen, sendDispute, goOpenShift, dayPaid, railOpen, setRailOpen,
+    give, setGive, openGive, sendGive, gameWord, withdraw, disputeOpen, setDisputeOpen, sendDispute, goOpenShift, paidOf, railOpen, setRailOpen,
     holdToast, pressToast, memoFlushes, saveComment, flushMemos,
   };
 }

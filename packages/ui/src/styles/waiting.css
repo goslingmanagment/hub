@@ -305,7 +305,7 @@
     --side-b: var(--ui-series-1);
   }
 
-  .wt-dot {
+  .wt-side-dot {
     flex: none;
     display: inline-block;
     width: 8px;
@@ -315,11 +315,11 @@
     vertical-align: 1px;
   }
 
-  .wt-dot.is-a {
+  .wt-side-dot.is-a {
     background: var(--side-a);
   }
 
-  .wt-dot.is-b {
+  .wt-side-dot.is-b {
     background: var(--side-b);
   }
 
@@ -490,7 +490,7 @@
     line-height: var(--ui-lh-15);
   }
 
-  .wt-side .wt-dot {
+  .wt-side .wt-side-dot {
     margin-right: 0;
   }
 
@@ -651,7 +651,7 @@
     color: var(--ui-warn-text);
   }
 
-  .wt-go {
+  .wt-split-go {
     min-width: 30ch;
     font-variant-numeric: tabular-nums;
   }
@@ -666,7 +666,7 @@
       justify-content: flex-end;
     }
 
-    .wt-go {
+    .wt-split-go {
       min-width: 0;
       width: 100%;
     }

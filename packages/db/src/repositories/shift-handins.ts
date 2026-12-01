@@ -1189,10 +1189,10 @@ export async function listHandinSalesOnPages(
 /**
  * Exact-match lookup for «Добавить продажу»: searches active sales strictly within the caller's granted pages and
  * realm, by platform/Hub transaction reference OR by (fan + amountMills). Returns up to `limit` (default 2) rows so
- * the caller distinguishes exact-1 from 0/>1 without ever exposing a candidate list. A sale the newest version of
- * another handed-in report of the caller's logins (`ownReports`) already counts is not matched, however old that
- * report: a nobody's sale stays nobody's after a «моё», and one person is never paid for it twice. Another person's
- * report holding it does not hide it (that is a take, settled with the colleague).
+ * the caller distinguishes exact-1 from 0/>1 without ever exposing a candidate list. A sale the newest version of any
+ * handed-in report already counts is not matched (H8), however old that report, whoever's — the caller's own, this
+ * report included: `findOwnSalesForReportClaim` then says where it is theirs; a colleague's: nobody's sale no more, a
+ * take of it is the board's word on its row, never a search. Nor one its holder gave to the pot (the owner decides it).
  */
 export async function findSalesForReportClaim(
   db: Database,
@@ -1202,8 +1202,6 @@ export async function findSalesForReportClaim(
     transactionRef?: string | undefined;
     fan?: string | undefined;
     amountMills?: number | undefined;
-    /** The caller's logins and the shift the sale is added to (its own report does not hide it). */
-    ownReports: { userIds: readonly number[]; exceptShiftId: number };
     limit?: number;
   },
 ): Promise<HandinSaleRow[]> {
@@ -1218,13 +1216,18 @@ export async function findSalesForReportClaim(
       and h.home = 'nobody'
       and not exists (select 1 from sale_owner_decisions d where d.transaction_id = t.id and d.state = 'active')
       and not exists (select 1 from sale_claims c where c.transaction_id = t.id and c.state = 'agreed')
+      -- H8: a sale any handed-in report counts already (a colleague's, or the caller's own — this report's too: the
+      -- second search says it is theirs) is no nobody's sale to take; nor one its holder gave to the pot (the owner's word).
       and not exists (
         select 1 from shift_handins rh
         join shift_handin_versions rv on rv.handin_id = rh.id and rv.version = rh.current_version
         cross join lateral jsonb_array_elements(rv.lines) as rl
-        where rh.user_id = any(${ids(input.ownReports.userIds)}) and rh.state = 'submitted' and rh.shift_id <> ${input.ownReports.exceptShiftId}
+        where rh.state = 'submitted'
           and (rl ->> 'transactionId')::bigint = t.id and rl ->> 'alreadyIn' is null
           and coalesce((rl ->> 'amountMills')::bigint, 0) > 0)
+      and not exists (
+        select 1 from shift_handin_marks pm
+        where pm.transaction_id = t.id and pm.statement = 'pot')
       and ${matchSql}
     order by t.occurred_at desc, t.id desc
     limit ${input.limit ?? 2}`);
@@ -1262,6 +1265,7 @@ export async function findOwnSalesForReportClaim(
   if (matchSql === null) return [];
   const result = await db.execute<Row>(sql`
     with matched as (
+      -- Every sale the words name (no cut before the caller's own rows are picked: the distinct ones are counted after).
       select t.id from transactions t
       left join fans f on f.id = t.fan_id
       left join page_fans pf on pf.platform_account_id = t.platform_account_id and pf.fan_id = t.fan_id
@@ -1269,7 +1273,6 @@ export async function findOwnSalesForReportClaim(
         and t.is_active and t.gross_amount_mills > 0
         and t.canonical_type in ('subscription', 'tip', 'message_purchase', 'post_purchase', 'stream_tip')
         and ${matchSql}
-      limit 50
     ), found as (
       select distinct on (m.id) m.id as transaction_id, 'report' as place, rh.shift_id, to_char(rh.report_date, 'YYYY-MM-DD') as report_date
       from matched m

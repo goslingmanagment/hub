@@ -45,7 +45,7 @@ export function RailBar({ api }: { api: BoardApi }) {
           {!counted && (was !== null && was !== total
             ? <span className="d">({signed(total - was)})</span>
             : <span className="d">{board.phase === "checking" ? sumLabelOf(board, own) : salesCount(board.totals.count)}</span>)}
-          {counted && api.dayPaid && <span className="stamp is-sm"><Ico name="lock" size={11} />Выплачено</span>}
+          {counted && board.dayPaid === true && <span className="stamp is-sm"><Ico name="lock" size={11} />Выплачено</span>}
           {counted && arriving !== null && <span className="rbar-chip"><Ico name="clock" size={12} />в следующую смену {usd(arriving.mills)}</span>}
         </div>
         {press !== null && (

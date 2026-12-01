@@ -598,6 +598,8 @@ export async function closeLegacyFixing(app: Pick<AppContext, "db" | "logger">, 
   for (const one of await listFixingHandins(app.db, { limit: 200 })) {
     const done = await app.db.transaction(async (tx) => {
       const db = tx as unknown as Database;
+      // The settlements first, the report after: the one order of every writer.
+      await lockSaleSettlements(db);
       const locked = await findHandinByShift(db, one.shiftId, { lock: true });
       if (locked === null || locked.phase !== "fixing") return false;
       await supersedeOpenHandinCandidates(db, { handinId: locked.id, at: now });
@@ -842,13 +844,19 @@ async function acceptLateCard(
   const mine = line !== null && line.group === "mine" && line.amountMills > 0;
   const active = (await listActiveSaleDecisions(app.db, [proposal.transactionId])).get(proposal.transactionId) ?? null;
   const word = proposal.toWord;
-  const accept = async (txDb: Database) => {
+  const accept = (recheck: boolean) => async (txDb: Database) => {
     const fresh = await findHandinProposal(txDb, proposal.id, { lock: true });
     if (fresh?.state !== "late") throw new ConflictError("This card is answered", { reason: "answered" });
+    // In the move's turn, before it is written: a decision or an agreement made since the card was checked outranks it
+    // (a word on the line checks the same itself: no decision, the line still the person's by the rule).
+    if (recheck && board.handin !== null) {
+      const now_ = (await listHandinVersions(txDb, board.handin.id)).at(-1)?.lines.find((one) => one.transactionId === proposal.transactionId);
+      if (now_ !== undefined && cardSuperseded(fresh, now_)) throw new ConflictError("The sale was settled after the card", { reason: "card_superseded" });
+    }
     await setHandinProposalState(txDb, { id: proposal.id, state: "accepted", byUserId: actor.userId, at: now });
   };
   if (mine && (word === "not_mine" || word === "pot")) {
-    await applyBoardMove(app, actor, board, { transactionId: proposal.transactionId, expectedDecisionId: active?.id ?? null, word }, now, accept);
+    await applyBoardMove(app, actor, board, { transactionId: proposal.transactionId, expectedDecisionId: active?.id ?? null, word }, now, accept(false));
   } else if (mine && (word === "give" || word === "share") && proposal.toUserId !== null) {
     const sale = (await listHandinSalesByIds(app.db, [proposal.transactionId]))[0];
     const current = sale === undefined ? null : currentSharesOf(sale, active ?? undefined);
@@ -857,13 +865,18 @@ async function acceptLateCard(
     const giving = word === "give" ? ownPercent : Math.floor(ownPercent / 2);
     if (current === null || ownPercent === 0 || giving === 0) throw new ConflictError("Эту продажу нельзя отдать", { reason: "not_movable" });
     const target = new Map(current.map((one) => [one.userId, one.percent]));
-    const giver = own[0]!.userId;
-    target.set(giver, (target.get(giver) ?? 0) - giving);
+    // From every login of the person's, in turn (two logins hold one share together).
+    let left = giving;
+    for (const one of own) {
+      const take = Math.min(left, target.get(one.userId) ?? 0);
+      target.set(one.userId, (target.get(one.userId) ?? 0) - take);
+      left -= take;
+    }
     target.set(proposal.toUserId, (target.get(proposal.toUserId) ?? 0) + giving);
     await applyBoardMove(app, actor, board, {
       transactionId: proposal.transactionId, expectedDecisionId: active?.id ?? null,
       shares: [...target].filter(([, percent]) => percent > 0).map(([userId, percent]) => ({ userId, percent })),
-    }, now, accept);
+    }, now, accept(true));
   } else {
     throw new ConflictError("Учтённый отчёт закрыт: эту правку можно взять только в открытой смене или через «Спор»", { reason: "counted_closed" });
   }

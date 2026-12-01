@@ -31,7 +31,8 @@ import { reportSums } from "./sale-claim-rules.ts";
 import {
   applySaleDecision,
   cancelSaleDecisionApplied,
-  paidDaysOfSale,
+  countsOrDisputes,
+  paidDaysOf,
   personSettleBy,
   refreshHomeOf,
   refreshHomeWithin,
@@ -135,6 +136,8 @@ export function currentSharesOf(sale: Pick<HandinSaleRow, "netMills" | "home">, 
   // By the rule: only a sale a shift or a look-in holds (never the pot's, nobody's, the owner's to decide, a PPV that still
   // waits for its sender's shift, one before the rule or not known).
   if (sale.home === null || (sale.home.home !== "shift" && sale.home.home !== "visit")) return null;
+  // Only a sale the holders' mills cover whole: $10 of a $40 sale (a part nobody holds) is never 100% of it to give.
+  if (sale.home.shares.reduce((sum, share) => sum + share.mills, 0) !== sale.netMills) return null;
   const shares = percentsOfMills(sale.netMills, sale.home.shares);
   return shares.length === 0 ? null : shares;
 }
@@ -212,6 +215,9 @@ async function planMove(
     && active.movedByUserId !== null && input.mover.userIds.includes(active.movedByUserId) && sameShares(active.shares, input.target)) {
     return { sale, active, delta: 0, recipientUserId: moveWordsOf(active)?.toUserId ?? active.shares[0]!.userId, idempotent: true };
   }
+  // A sale the mover holds no share of, and whose move is not theirs, says nothing of itself: the same 404 as none.
+  const holds = (currentSharesOf(sale, active) ?? []).some((share) => input.mover.userIds.includes(share.userId));
+  if (!holds && !(active?.movedByUserId != null && input.mover.userIds.includes(active.movedByUserId))) throw new NotFoundError("No such sale");
   if ((active?.id ?? null) !== input.expectedDecisionId) {
     throw new ConflictError("The sale has changed: read it again", { reason: "stale" });
   }
@@ -230,7 +236,7 @@ async function planMove(
     sale = (await listHandinSalesByIds(db, [input.transactionId]))[0] ?? sale;
   }
   const current = currentSharesOf(sale, active);
-  if (current === null) throw new ConflictError("Эту продажу нельзя отдать: она не принадлежит людям", { reason: "not_movable" });
+  if (current === null) throw new ConflictError("Эту продажу нельзя отдать: она в общаке или ничья", { reason: "not_movable" });
   const target = [...input.target].sort((a, b) => a.userId - b.userId);
   const people = await listHandinPeopleOfUsers(db, [...current, ...target].map((one) => one.userId).concat(input.mover.userIds));
   const refused = validateShares(target, { net: sale.netMills, personOf: (userId) => people.get(userId)?.personId ?? null });
@@ -268,7 +274,17 @@ export async function applyMove(
   now: Date,
 ): Promise<{ decisionId: number | null; idempotent: boolean; versions: Array<{ shiftId: number; version: number }> }> {
   const plan = await planMove(app.db, input);
-  if (plan.idempotent) return { decisionId: plan.active?.id ?? null, idempotent: true, versions: [] };
+  if (plan.idempotent) {
+    // The very move already stands (a press twice, a concurrent twin): the caller's own write still happens, in its turn.
+    if (input.also !== undefined) {
+      await app.db.transaction(async (tx) => {
+        const txDb = tx as unknown as Database;
+        await lockSaleSettlements(txDb);
+        await input.also!(txDb);
+      });
+    }
+    return { decisionId: plan.active?.id ?? null, idempotent: true, versions: [] };
+  }
   const target = [...input.target].sort((a, b) => a.userId - b.userId);
   const words: MoveWords = { fromUserId: input.mover.userId, toUserId: plan.recipientUserId, percent: plan.delta };
   const applied = await applySaleDecision(app, {
@@ -324,11 +340,11 @@ async function undoRefusal(
 }
 
 const UNDO_WORDS: Record<string, string> = {
-  not_move: "Это не ход чаттеров: отменить его нельзя",
-  not_author: "Отменить ход может только тот, кто отдал",
+  not_move: "Эту долю передавали не чаттеры: отменить нельзя",
+  not_author: "Отменить передачу может только тот, кто отдал",
   not_recipient: "Эта продажа пришла не вам",
   disputed: "По этой продаже идёт спор: до решения она не меняется",
-  delivered: "Коллега уже получил продажу в отчёт: отменить нельзя, остаётся «Спор»",
+  delivered: "Продажа уже в отчёте коллеги: отменить нельзя, остаётся «Спор»",
 };
 
 /**
@@ -347,6 +363,8 @@ export async function undoMove(
 ): Promise<void> {
   const check = async (decision: SaleDecisionRow | null, db: Database): Promise<SaleDecisionRow> => {
     if (decision === null) throw new NotFoundError("No such move");
+    // The move the person saw was replaced meanwhile: the newer one stays.
+    if (decision.state !== "active") throw new ConflictError("The sale has changed: read it again", { reason: "stale" });
     const why = await undoRefusal(db, { decision, userIds: input.userIds, as: input.as });
     if (why !== null) throw new ConflictError(UNDO_WORDS[why] ?? why, { reason: why });
     return decision;
@@ -364,8 +382,9 @@ export async function undoMove(
   await applySaleDecision(app, {
     transactionId: decision.transactionId!,
     insert: {
+      // The decision as it was, its own moments too: a verdict restored is never announced again, nor its week started over.
       kind: replaced.kind, shares: replaced.shares, pot: replaced.pot, outcome: replaced.outcome, note: replaced.note, decidedByUserId: replaced.decidedByUserId,
-      decidedAt: now, saidBy: replaced.saidBy, source: replaced.source, ledgerDecisionId: null, ledgerRef: replaced.ledgerRef, saidAt: replaced.saidAt,
+      decidedAt: replaced.decidedAt, announcedAt: replaced.announcedAt, saidBy: replaced.saidBy, source: replaced.source, ledgerDecisionId: null, ledgerRef: replaced.ledgerRef, saidAt: replaced.saidAt,
       sourceLink: replaced.sourceLink, agentKeyId: replaced.agentKeyId, saidByTelegramId: replaced.saidByTelegramId,
       line: replaced.line, movedByUserId: replaced.movedByUserId, replacesDecisionId: replaced.replacesDecisionId,
     },
@@ -462,14 +481,18 @@ async function wordOnCounted(
 ): Promise<void> {
   const { db } = app;
   const active = (await listActiveSaleDecisions(db, [input.transactionId])).get(input.transactionId);
+  const received = active !== undefined && input.word === "not_mine" ? await receivedMoveOf(db, { transactionId: input.transactionId, userIds: report.userIds }) : null;
+  // A sale this report holds no line of and no share came to the person from: the same 404 as none.
+  if (received === null && !(await reportHoldsSale(db, report.shiftId, input.transactionId))) throw new NotFoundError("This sale is not on your report");
   if ((active?.id ?? null) !== input.expectedDecisionId) throw new ConflictError("The sale has changed: read it again", { reason: "stale" });
   if (active !== undefined) {
-    const received = input.word === "not_mine" ? await receivedMoveOf(db, { transactionId: input.transactionId, userIds: report.userIds }) : null;
     if (received === null) {
       throw new ConflictError("Эта продажа решена: «Отдать…» или «Спор»", { reason: "decided" });
     }
+    // The move undone is the one the person saw (`expectedDecisionId`), never one made since.
+    if (received.id !== input.expectedDecisionId) throw new ConflictError("The sale has changed: read it again", { reason: "stale" });
     await undoMove(app, {
-      decisionId: received.id, userIds: report.userIds, as: "recipient", by: report.by, note: "Не моя: ход отклонён тем, кому отдали",
+      decisionId: received.id, userIds: report.userIds, as: "recipient", by: report.by, note: "Не моя: передачу отклонил тот, кому отдали",
       ...(also === undefined ? {} : { also }),
     }, now);
     return;
@@ -477,7 +500,9 @@ async function wordOnCounted(
   // The person's own report's day, asked before any lock: a paid day is never changed by a word.
   const before = await findHandinByShift(db, report.shiftId);
   if (before === null || before.state !== "submitted") throw new ConflictError("Nothing counted yet", { reason: "phase" });
-  refusePaidDays(new Map([[report.shiftId, await ledgerDayPaid(app, { personCode: report.personCode, reportDate: before.reportDate })]]));
+  // A ledger that cannot say is a refusal too (503 `ledger_unavailable`): a word never lands in a day that may be paid.
+  const dayPaid = await ledgerDayPaid(app, { personCode: report.personCode, reportDate: before.reportDate }, { strict: true });
+  refusePaidDays(new Map([[report.shiftId, dayPaid]]));
   const sale = (await listHandinSalesByIds(db, [input.transactionId]))[0];
   await db.transaction(async (tx) => {
     const txDb = tx as unknown as Database;
@@ -502,7 +527,7 @@ async function wordOnCounted(
     const version = await insertHandinVersion(txDb, {
       handin, door: actor.door, actorUserId: actor.userId, agentKeyId: null, telegramMessageRef: null, telegramSenderId: null,
       totalMills: sums.totalMills, pages: sums.pages, lines, offPlatform: current.offPlatform, comment: current.comment,
-      modelComments: current.modelComments, dayPaid: false, ruleVersion: SALE_RULE.version, reportDate: handin.reportDate, at: now,
+      modelComments: current.modelComments, dayPaid, ruleVersion: SALE_RULE.version, reportDate: handin.reportDate, at: now,
     });
     const mark = (await listHandinMarks(txDb, handin.id)).find((one) => one.transactionId === input.transactionId);
     await setHandinMark(txDb, {
@@ -520,16 +545,42 @@ async function wordOnCounted(
   if (input.word === "pot") await syncCheckMatters(app, now).catch((error: unknown) => warn(app, error, "the pot's matter after «В общак»"));
 }
 
-/** `shiftReportMoveWithdraw`: the author's «Отменить» of their move. The fresh board. */
+/** Whether this shift's report holds a line of the sale now (its current version, a «Рядом» at $0 too). */
+async function reportHoldsSale(db: Database, shiftId: number, transactionId: number): Promise<boolean> {
+  const handin = await findHandinByShift(db, shiftId);
+  if (handin === null) return false;
+  return (await listCurrentHandinVersions(db, [handin.id])).get(handin.id)?.lines.some((line) => line.transactionId === transactionId) === true;
+}
+
+/**
+ * Whether a sale is the person's to say a word of from this board: a line of this shift's report, a share of theirs now,
+ * or the move they made. Anything else is the same 404 as a sale that does not exist.
+ */
+async function saleSeenBy(db: Database, input: { shiftId: number; userIds: readonly number[]; transactionId: number }): Promise<boolean> {
+  if (await reportHoldsSale(db, input.shiftId, input.transactionId)) return true;
+  const sale = (await listHandinSalesByIds(db, [input.transactionId]))[0];
+  if (sale === undefined) return false;
+  const active = (await listActiveSaleDecisions(db, [input.transactionId])).get(input.transactionId);
+  if (active?.movedByUserId != null && input.userIds.includes(active.movedByUserId)) return true;
+  return (currentSharesOf(sale, active) ?? []).some((share) => input.userIds.includes(share.userId));
+}
+
+/**
+ * `shiftReportMoveWithdraw`: the author's «Отменить» of their move — the one the board showed (`expectedDecisionId`;
+ * another since is 409 `stale`, the newer move stays). Someone else's move is the same 404 as none. The fresh board.
+ */
 export async function withdrawShiftReportMove(
   app: MovesApp,
   actor: HandinPersonActor,
-  input: { shiftId: number; transactionId: number },
+  input: { shiftId: number; transactionId: number; expectedDecisionId?: number | null },
   now: Date = new Date(),
 ): Promise<ShiftReportResponse> {
   const { subject } = await boardFor(app, actor, input.shiftId, "move");
   const active = (await listActiveSaleDecisions(app.db, [input.transactionId])).get(input.transactionId);
-  if (active === undefined || active.line !== 1) throw new NotFoundError("No move of this sale to take back");
+  if (active === undefined || active.line !== 1 || active.movedByUserId === null || !subject.userIds.includes(active.movedByUserId)) {
+    throw new NotFoundError("No move of this sale to take back");
+  }
+  if (input.expectedDecisionId != null && active.id !== input.expectedDecisionId) throw new ConflictError("The sale has changed: read it again", { reason: "stale" });
   await undoMove(app, {
     decisionId: active.id, userIds: subject.userIds, as: "author", by: personSettleBy({ door: actor.door, userId: actor.userId }),
     note: "Отменил тот, кто отдал",
@@ -554,7 +605,13 @@ export async function disputeShiftReportSale(
   const { subject } = await boardFor(app, actor, input.shiftId, "move");
   const { db } = app;
   const note = input.note === null || input.note.trim() === "" ? null : input.note.trim();
-  const paid = await paidDaysOfSale(app, input.transactionId).catch(() => new Map<number, boolean | null>());
+  const seen = { shiftId: subject.shift.id, userIds: subject.userIds, transactionId: input.transactionId };
+  // A sale the person has nothing to do with on this board: the same 404 as none, before the ledger is ever asked.
+  if (!(await saleSeenBy(db, seen))) throw new NotFoundError("This sale is not on your report");
+  // A paid day of a report the sale really counts in (never a «Рядом» at $0 of someone's paid day): the owner decides.
+  const paid = await paidDaysOf(app, (await listCurrentReportsOfSales(db, [input.transactionId]))
+    .filter((report) => report.lines.some((line) => line.transactionId === input.transactionId && countsOrDisputes(line))))
+    .catch(() => new Map<number, boolean | null>());
   const ownPaid = await (async () => {
     const own = await findHandinByShift(db, subject.shift.id);
     return own?.state === "submitted" ? await ledgerDayPaid(app, { personCode: subject.person?.code ?? null, reportDate: own.reportDate }) : null;
@@ -565,12 +622,10 @@ export async function disputeShiftReportSale(
     await lockSaleSettlements(txDb);
     const sale = (await listHandinSalesByIds(txDb, [input.transactionId]))[0];
     if (sale === undefined) throw new NotFoundError("No such sale");
-    // The person's own sale, or one their report holds: a dispute of a sale they have nothing to do with is no word of theirs.
-    const held = (await listCurrentReportsOfSales(txDb, [input.transactionId])).some((report) => subject.userIds.includes(report.userId));
+    // Again under the lock: a line of this report, a share of the person's, the move they made; never a page alone.
+    if (!(await saleSeenBy(txDb, seen))) throw new NotFoundError("This sale is not on your report");
     const active = (await listActiveSaleDecisions(txDb, [input.transactionId])).get(input.transactionId);
     const shares = currentSharesOf(sale, active) ?? [];
-    const pageOfShift = subject.shift.pages.some((page) => page.pageLabel === sale.pageLabel);
-    if (!held && !pageOfShift && !shares.some((one) => subject.userIds.includes(one.userId))) throw new NotFoundError("This sale is not on your report");
     if (active !== undefined && (await isOwnersWord(txDb, active))) {
       throw new ConflictError("Эту продажу решил владелец: решение окончательное", { reason: "owner_decision" });
     }

@@ -234,7 +234,7 @@ describe("hasDoor: the stamp's press, Enter and the card's closing read one rule
     expect(hasDoor(counted([why]), why, true, true)).toBe(false);
   });
 
-  it("keeps «Отменить ход» of a draft reachable when the row has no words of its own", () => {
+  it("keeps «Отменить передачу» of a draft reachable when the row has no words of its own", () => {
     const moved = row({ editable: false, choices: [], game: game({ decisionId: 9, line: 1, actions: ["withdraw"], shares: [share(LEV, "Лев", 70, true), share(SEVA.userId, SEVA.name, 30)] }) });
     expect(hasDoor(board([moved]), moved, true, false)).toBe(true);
   });
@@ -310,7 +310,7 @@ describe("the card of a sale", () => {
   it("offers nothing on Gengar's verdict of a paid day (Hub refuses it) and says why", () => {
     const verdict = row({ reasonWords: "решил Генгар: вам 60%", game: game({ decisionId: 7, line: 2, dayPaid: true, why: "Фан писал Олегу", shares: [share(LEV, "Лев", 60, true), share(2, "Олег", 40)] }) });
     expect(cardItemsOf(counted([verdict]), verdict, { dayPaid: true })).toEqual([]);
-    expect(cardRestOf(counted([verdict]), verdict, { dayPaid: true })).toBe("Вердикт Генгара на выплаченном дне оспорить пока нельзя.");
+    expect(cardRestOf(counted([verdict]), verdict, { dayPaid: true })).toBe("Решение Генгара по выплаченному дню оспорить нельзя.");
     expect(cardQuoteOf(verdict)).toEqual({ by: "Решил Генгар", text: "Фан писал Олегу", tone: "card" });
   });
 });

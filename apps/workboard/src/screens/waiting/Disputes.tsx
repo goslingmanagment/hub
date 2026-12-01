@@ -84,8 +84,12 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
       : kernel.saleDisputeOfClaim({ params: { claimId: claimId! } })),
   });
   const [why, setWhy] = useState("");
-  /** The sides changed under the window (409 `sides_changed`): said above the split, the choice cleared by itself. */
-  const [sidesChanged, setSidesChanged] = useState(false);
+  /**
+   * The sides changed under the window (409 `sides_changed`): said above the split for the sides it was said of (gone once
+   * the window reads the new ones), and the split typed against the old sides is cleared at once.
+   */
+  const [sidesChanged, setSidesChanged] = useState<string | null>(null);
+  const [splitReset, setSplitReset] = useState(0);
   const decide = useMutation({
     // A button names its people (`shares`) and the sides the window showed: the server gives the sale to them, or answers
     // 409 `sides_changed` when the sides are no longer those — the window reads again.
@@ -99,7 +103,8 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
     onError: (error) => {
       const body = error instanceof KernelApiError ? error.body as { reason?: unknown } | null : null;
       if (body?.reason === "sides_changed") {
-        setSidesChanged(true);
+        setSidesChanged((read.data?.parties ?? []).map((party) => party.userId).join(","));
+        setSplitReset((one) => one + 1);
         toast.error("Пока вы смотрели, стороны спора изменились: окно обновлено");
         void read.refetch();
       }
@@ -136,7 +141,7 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
             <div className="wt-parties">
               {data.parties.map((party, index) => (
                 <section key={party.userId} className="wt-party" aria-label={party.name}>
-                  <h3 className="wt-party__name">{index < 2 && data.parties.length === 2 && <i className={`wt-dot is-${index === 0 ? "a" : "b"}`} aria-hidden="true" />}{party.name}</h3>
+                  <h3 className="wt-party__name">{index < 2 && data.parties.length === 2 && <i className={`wt-side-dot is-${index === 0 ? "a" : "b"}`} aria-hidden="true" />}{party.name}</h3>
                   <ul className="wt-party__says">{party.says.map((line) => <li key={line}>{line}</li>)}</ul>
                   <p className="wt-party__counted">
                     {party.countedMills === null ? "в сданном отчёте этой продажи нет"
@@ -166,7 +171,7 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
             <section className="wt-modal__block" aria-label="Решение">
               {data.decision !== null && (
                 // What the shares stand on now, while the dispute over it waits for this decision.
-                <Notice tone="info" title={`Сейчас доли стоят по решению ${formatDateTime(data.decision.decidedAt)}${data.decision.by ? `: ${data.decision.by}` : ""}`}>
+                <Notice tone="info" title={`Сейчас доли распределены по решению ${formatDateTime(data.decision.decidedAt)}${data.decision.by ? `: ${data.decision.by}` : ""}`}>
                   {data.decision.note ?? "без пояснения"}
                 </Notice>
               )}
@@ -190,12 +195,12 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
                   </Button>
                 ))}
               </div>
-              {sidesChanged && (
+              {sidesChanged !== null && sidesChanged === data.parties.map((party) => party.userId).join(",") && (
                 // Above the split, never inside it: it stays whatever the sides are now (three of them too).
                 <div className="wt-warn" role="alert">Стороны спора изменились. Проверьте участников и выберите доли заново.</div>
               )}
               {data.sale !== null && data.parties.length === 2 && data.outcomes.some((one) => one.outcome === "split") && (
-                <SplitCard data={data} pending={decide.isPending} pendingKey={decide.isPending ? decide.variables?.key ?? null : null}
+                <SplitCard key={splitReset} data={data} pending={decide.isPending} pendingKey={decide.isPending ? decide.variables?.key ?? null : null}
                   onDecide={(one) => decide.mutate(one)} />
               )}
               <p className="wt-modal__hint">
@@ -258,14 +263,14 @@ function SplitCard({ data, pending, pendingKey, onDecide }: {
   };
   const side = (party: typeof a, tone: "a" | "b") => (
     <label className={`wt-side is-${tone}`}>
-      {tone === "a" && <><i className="wt-dot is-a" /><span className="wt-nm">{party.name}</span></>}
-      {tone === "b" && <span className={`wt-usd${!ok || record ? " is-dim" : ""}`}>{ok ? formatMills(millsOf(party.userId)) : "$ –"}</span>}
-      <input className="wt-pct" inputMode="numeric" autoComplete="off" value={valueOf(party.userId)} placeholder={ok || input.editedUserId === party.userId ? "" : "–"}
+      {tone === "a" && <><i className="wt-side-dot is-a" /><span className="wt-nm">{party.name}</span></>}
+      {tone === "b" && <span className={`wt-usd${!ok || record ? " is-dim" : ""}`}>{ok ? formatMills(millsOf(party.userId)) : ""}</span>}
+      <input className="wt-pct" inputMode="numeric" autoComplete="off" value={valueOf(party.userId)}
         aria-label={`Доля: ${party.name}, %`} aria-invalid={error !== null && input.editedUserId === party.userId} aria-describedby="wt-split-msg"
         onChange={(event) => type(party.userId, event.target.value)} onKeyDown={onEnter} />
       <span className="wt-u">%</span>
-      {tone === "a" && <span className={`wt-usd${!ok || record ? " is-dim" : ""}`}>{ok ? formatMills(millsOf(party.userId)) : "$ –"}</span>}
-      {tone === "b" && <><span className="wt-nm">{party.name}</span><i className="wt-dot is-b" /></>}
+      {tone === "a" && <span className={`wt-usd${!ok || record ? " is-dim" : ""}`}>{ok ? formatMills(millsOf(party.userId)) : ""}</span>}
+      {tone === "b" && <><span className="wt-nm">{party.name}</span><i className="wt-side-dot is-b" /></>}
     </label>
   );
   return (
@@ -291,7 +296,7 @@ function SplitCard({ data, pending, pendingKey, onDecide }: {
           {record ? "Запишет только в историю: отчёты и выплаты не изменятся"
             : `Поделит ${formatMills(data.sale?.netMills ?? 0)} между ${personNameForms(a.name).ins} и ${personNameForms(b.name).ins}`}
         </span>
-        <Button size="md" variant="secondary" className="wt-go" loading={pending && pendingKey === outcome?.key} disabled={!ok || pending} onClick={send}>
+        <Button size="md" variant="secondary" className="wt-split-go" loading={pending && pendingKey === outcome?.key} disabled={!ok || pending} onClick={send}>
           {ok ? `Поделить: ${a.name} ${first}%, ${b.name} ${100 - first}%` : "Поделить: выберите доли"}
         </Button>
       </div>

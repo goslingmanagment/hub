@@ -110,10 +110,10 @@ export function OwnerMenu({ api, row }: { api: BoardApi; row: Row }) {
         <>
           <div className="mn-sep" role="separator" />
           <button type="button" className="mi" role="menuitem" disabled={api.pending}
-            data-foot={`Отменить ход: продажа снова как была до него${moveWith === null ? "" : `, ${moveWith.forms.nom} увидит сразу`}.`}
+            data-foot={`Отменить передачу: продажа снова как была до неё${moveWith === null ? "" : `, ${moveWith.forms.nom} увидит сразу`}.`}
             onClick={() => api.withdraw(row)}>
             <span className="mi-c is-ic"><Ico name="back" size={15} /></span>
-            <span className="mi-t">Отменить ход</span>
+            <span className="mi-t">Отменить передачу</span>
             <span className="mi-h">вернётся как было</span>
           </button>
         </>
@@ -121,7 +121,7 @@ export function OwnerMenu({ api, row }: { api: BoardApi; row: Row }) {
       {why !== "" && <div className="mn-q is-final"><div className="q-t">{why}</div></div>}
       <div className="mn-f" aria-live="polite">
         {foot ?? (moveWith !== null && canGame(row, "withdraw")
-          ? `Сейчас ${mine}/${100 - mine} с ${moveWith.forms.ins}: ваш ход, ${moveWith.forms.nom} его видит. Изменить долю: «Другая доля…».`
+          ? `Сейчас ${mine}/${100 - mine} с ${moveWith.forms.ins}: вы передали, ${moveWith.forms.nom} уже видит. Изменить долю: «Другая доля…».`
           : menu.foot)}
       </div>
     </div>

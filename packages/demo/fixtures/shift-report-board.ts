@@ -392,6 +392,8 @@ function gameOf(state: State, row: Base): ShiftReportGame | undefined {
   const canWithdraw = played?.line === 1 && played.movedBy === "lev" && !disputed;
   if (!late && state.phase === "draft") {
     if (lev > 0 && movable && !disputed) actions.push("give");
+    // A share a colleague's move gave: «Не моя» sends it back.
+    if (played?.line === 1 && played.to === "lev" && lev > 0 && !disputed) actions.push("not_mine");
     if (canWithdraw) actions.push("withdraw");
   } else if (!late && state.dayPaid) {
     // Gengar's verdict on a paid day is no door yet (Hub's `verdict`).
@@ -482,7 +484,8 @@ function rowOf(state: State, row: Base, own: boolean): ShiftReportRow {
   const askTo = ask === null ? null : ask.to;
   // Ticks and «чья» only in the draft; a comment in every phase (the next shift reads it); nothing in a preview.
   // A sale a colleague wrote to themself: Lev's words on it change nothing while the take stands (Hub's rule).
-  const editable = own && !state.preview && editing && plain && !takenFromMe;
+  // A decision that stands in a draft takes no word of the draft (Hub's `decided`): the card's presses instead.
+  const editable = own && !state.preview && editing && plain && !takenFromMe && !state.played.has(row.id);
   return {
     key: sighting ? `s${row.id}` : `t${row.id}`,
     transactionId: sighting ? null : row.id,
@@ -983,7 +986,16 @@ export function demoBoardWrite(request: DemoRequest, operation: "lineSet" | "com
     }
     if (!(editing(state) || (state.phase === "confirm" && body.statement === undefined))) return refused("The report is not open for changes");
     if (editing(state) && body.statement !== undefined) {
-      const own = fromWord({ ...body, statement: body.statement }, row);
+      // A word over a decision that stands (Hub's `decided`): only the recipient's «Не моя» of a colleague's move, which
+      // sends the share back.
+      const played = state.played.get(row.id) ?? null;
+      const sentBack = played !== null && played.line === 1 && played.to === "lev" && body.statement === "not_mine";
+      if (played !== null && !sentBack) return demoError(409, "Conflict", "Эта продажа решена: «Отдать…», «Отменить передачу» или «Спор»", { reason: "decided" });
+      if (sentBack) {
+        state.played.delete(row.id);
+        state.extra = state.extra.filter((one) => one.id !== row.id);
+      }
+      const own = sentBack ? ownNow(state, row) : fromWord({ ...body, statement: body.statement }, row);
       if (own === null) return refused("A word the line does not take");
       if (own !== ownNow(state, row)) {
         setOwn(state, row, own);

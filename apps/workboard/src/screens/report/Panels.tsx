@@ -30,10 +30,10 @@ export function Panels({ api }: { api: BoardApi }) {
   }
   if (panel === "keys") {
     const keys: Array<[string, string[]]> = [
-      ["Между продажами", ["J", "K", "↑", "↓"]], ["Галочка", ["Пробел"]], ["Чья продажа и ходы", ["Enter"]], ["Комментарий", ["C"]],
+      ["Между продажами", ["J", "K", "↑", "↓"]], ["Галочка", ["Пробел"]], ["Чья продажа и передача", ["Enter"]], ["Комментарий", ["C"]],
       ...(api.host === "frame" ? [["Показать на сайте", ["O"]] as [string, string[]]] : []),
       ["Сдать или подтвердить", [/Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl", "Enter"]],
-      ["Отменить ход, пока виден тост", [/Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl", "Z"]], ["Закрыть карточку или форму, свернуть", ["Esc"]],
+      ["Отменить передачу, пока виден тост", [/Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl", "Z"]], ["Закрыть карточку или форму, свернуть", ["Esc"]],
     ];
     return (
       <Popover anchor="keys" prefer="above" close={close} role="dialog" label="Клавиши" key="keys">

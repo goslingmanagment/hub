@@ -81,6 +81,13 @@ describe("the shares a move reads", () => {
     expect(currentSharesOf(home("shift"), { kind: "pot", shares: [] })).toBeNull();
   });
 
+  it("never reads a sale its holders cover only in part: $10 of a $40 sale is no 100% to give", () => {
+    const part = { netMills: 40_000, home: { home: "shift", reason: "holder", pot: null, shares: [{ userId: 101, workRef: null, shiftId: 1, mills: 10_000 }] } };
+    expect(currentSharesOf(part, undefined)).toBeNull();
+    const whole = { netMills: 40_000, home: { home: "shift", reason: "holder", pot: null, shares: [{ userId: 101, workRef: null, shiftId: 1, mills: 30_000 }, { userId: 102, workRef: null, shiftId: 2, mills: 10_000 }] } };
+    expect(currentSharesOf(whole, undefined)).toEqual([{ userId: 101, percent: 75 }, { userId: 102, percent: 25 }]);
+  });
+
   it("keeps who got how many percent with the move", () => {
     expect(moveWordsOf({ ledgerRef: { move: { fromUserId: 101, toUserId: 102, percent: 30 } } })).toEqual({ fromUserId: 101, toUserId: 102, percent: 30 });
     expect(moveWordsOf({ ledgerRef: { pageLabel: "mia-2" } })).toBeNull();
