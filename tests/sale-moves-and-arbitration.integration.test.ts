@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { shiftReportResponseSchema, type AdminPersonCreateBody } from "@agency_hub_core/contracts";
 import {
-  assignUserToPage, createFanslyPage, createModel, ensureHandin, insertAgentKey, insertHandinCandidate, insertHandinVersion, insertSaleClaim,
+  assignUserToPage, createFanslyPage, createModel, ensureHandin, insertAgentKey, insertHandinCandidate, insertHandinProposal, insertHandinVersion, insertSaleClaim,
   listHandinSalesByIds, setHandinMark, setHandinPhase, updateSaleClaim, type Database, type HandinVersionLine,
 } from "@agency_hub_core/db";
 import { moscowDayOfMs, sha256Hex } from "@agency_hub_core/shared";
@@ -487,5 +487,103 @@ describe("the sale game, line 1: moves, undo, disputes; the board without «Пр
     const none = await find("cora", coraGoing, "999999999");
     expect(theirs.statusCode).toBe(404);
     expect(theirs.body).toBe(none.body);
+  });
+
+  it("offers no door the server refuses: Gengar's verdict on a paid day has none; a paid day's dispute names the owner", async (context) => {
+    if (!testDb) return context.skip();
+    const { sale, annaShift } = await annaSale(9_000, 140);
+    const day = await reportDateOf(annaShift);
+    ledger.paid.add(`anna:${day}`);
+    try {
+      // The verdict lands on the paid day (the owner's matter follows), the version says the day is paid.
+      const sold = (await listHandinSalesByIds(app.db, [sale]))[0];
+      await applySaleDecision(app, {
+        transactionId: sale,
+        insert: {
+          kind: "split", shares: [{ userId: users.anna!, percent: 60 }, { userId: users.bella!, percent: 40 }], pot: null, outcome: "said", note: "Фан писал обоим",
+          decidedByUserId: null, decidedAt: new Date(), saidBy: "Генгар", source: "agent", ledgerDecisionId: null, ledgerRef: null, agentKeyId, line: 2,
+        },
+        madeFor: (decisionId) => ({ kind: "decision", decisionId: decisionId ?? 0, transactionId: sale, outcome: "said" }),
+        by: { door: "workboard", actorUserId: users.boss!, agentKeyId: null, telegramMessageRef: null, telegramSenderId: null },
+      }, sold, new Date());
+      const board = shiftReportResponseSchema.parse((await call("anna", "GET", `/api/v1/shift-reports/${annaShift}`)).json()).board!;
+      const row = board.columns.flatMap((column) => column.rows).find((one) => one.transactionId === sale)!;
+      expect(board.dayPaid).toBe(true);
+      expect(row.game).toMatchObject({ line: 2, dayPaid: true, actions: [] });
+      // The door it would have shown is the one the server refuses.
+      expect((await call("anna", "POST", `/api/v1/shift-reports/${annaShift}/disputes`, { transactionId: sale, note: null })).json()).toMatchObject({ reason: "verdict" });
+    } finally {
+      ledger.paid.delete(`anna:${day}`);
+    }
+
+    // A paid report's own sale disputed: the owner decides (whatever the page's lead), and the row says so.
+    const paid = await annaSale(9_000, 145, true);
+    ledger.paid.add(`anna:${await reportDateOf(paid.annaShift)}`);
+    try {
+      const disputed = await call("anna", "POST", `/api/v1/shift-reports/${paid.annaShift}/disputes`, { transactionId: paid.sale, note: "это моя продажа" });
+      expect(disputed.statusCode, disputed.body).toBe(200);
+      const row = shiftReportResponseSchema.parse(disputed.json()).board!.columns.flatMap((column) => column.rows).find((one) => one.transactionId === paid.sale)!;
+      expect(row.reasonWords).toBe("спор у владельца");
+      expect(row.decider).toMatchObject({ kind: "owner" });
+    } finally {
+      ledger.paid.delete(`anna:${await reportDateOf(paid.annaShift)}`);
+    }
+  });
+
+  it("«Вернуть в черновик» takes the settlements' lock before the report's: the order every writer of whose a sale keeps", async (context) => {
+    if (!testDb) return context.skip();
+    const db = app.db as unknown as Database;
+    const now = Date.now();
+    const shift = await insertShift(users.anna!, ["mia-2"], new Date(now - 210 * HOUR_MS), new Date(now - 208 * HOUR_MS), "closed");
+    const handin = await ensureHandin(db, { shiftId: shift, userId: users.anna!, personId: null, reportDate: await reportDateOf(shift) });
+    await insertHandinCandidate(db, {
+      handinId: handin.id, door: "workboard", actorUserId: users.anna!, agentKeyId: null, telegramMessageRef: null, telegramSenderId: null, cutoffAt: new Date(),
+      totalMills: 0, pages: [], lines: [], offPlatform: [], comment: "", modelComments: {}, ruleVersion: SALE_RULE.version, hubCheck: [], expectedReviewerPersonId: null, at: new Date(),
+    });
+    await setHandinPhase(db, { handinId: handin.id, phase: "confirm", at: new Date() });
+    // A decision's turn holds the settlements: «Вернуть в черновик» waits for it without holding the report meanwhile.
+    const holder = await testDb.pool.connect();
+    try {
+      await holder.query("begin");
+      await holder.query("select pg_advisory_xact_lock(hashtextextended('sale_settlements', 0))");
+      const reopened = call("anna", "POST", `/api/v1/shift-reports/${shift}/reopen`);
+      let waiting = 0;
+      for (let tries = 0; tries < 100 && waiting === 0; tries += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        waiting = Number((await q("select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted")).rows[0].n);
+      }
+      expect(waiting).toBe(1);
+      // The report is not held by the waiting press: the decision's turn may still take it (no deadlock).
+      await holder.query("select id from shift_handins where id = $1 for update nowait", [handin.id]);
+      await holder.query("commit");
+      const answer = await reopened;
+      expect(answer.statusCode, answer.body).toBe(200);
+      expect((await q("select phase from shift_handins where id = $1", [handin.id])).rows[0].phase).toBe("draft");
+    } finally {
+      holder.release();
+    }
+  });
+
+  it("a late card of Gengar accepted is its move and its «принято» in one turn: a second press moves nothing", async (context) => {
+    if (!testDb) return context.skip();
+    const db = app.db as unknown as Database;
+    const { sale, annaShift } = await annaSale(6_000, 150);
+    const handinId = Number((await q("select id from shift_handins where shift_id = $1", [annaShift])).rows[0].id);
+    const candidate = await insertHandinCandidate(db, {
+      handinId, door: "workboard", actorUserId: users.anna!, agentKeyId: null, telegramMessageRef: null, telegramSenderId: null, cutoffAt: new Date(),
+      totalMills: 6_000, pages: [], lines: [], offPlatform: [], comment: "", modelComments: {}, ruleVersion: SALE_RULE.version, hubCheck: [], expectedReviewerPersonId: null, at: new Date(),
+    });
+    const card = await insertHandinProposal(db, {
+      candidateId: candidate.id, handinId, transactionId: sale, kind: "owner_change", fromWord: "mine", fromUserId: null, toWord: "give", toUserId: users.bella!,
+      note: null, deltaMills: -6_000, why: "Фан писал Боре", messageRefs: [], state: "late", afterCounted: true, agentKeyId,
+    }, new Date());
+    const accept = () => call("anna", "POST", `/api/v1/shift-reports/${annaShift}/proposals/${card.id}/answer`, { answer: "accept" });
+    const first = await accept();
+    expect(first.statusCode, first.body).toBe(200);
+    expect(await activeOf(sale)).toMatchObject({ line: 1, moved_by: users.anna, shares: [{ userId: users.bella, percent: 100 }] });
+    expect((await q("select state from shift_handin_proposals where id = $1", [card.id])).rows[0].state).toBe("accepted");
+    const again = await accept();
+    expect(again.statusCode).toBe(409);
+    expect(await decisionsCount(sale)).toBe(1);
   });
 });

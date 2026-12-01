@@ -295,6 +295,34 @@
     font-weight: 500;
   }
 
+  /*
+   * The two sides of a dispute: Workboard's clay and the series blue, of a near brightness (neither side looks heavier).
+   * Local names on the two blocks (the window is a portal in <body>), never new tokens; only dots and the bar take them.
+   */
+  .wt-parties,
+  .wt-split-card {
+    --side-a: var(--ui-accent);
+    --side-b: var(--ui-series-1);
+  }
+
+  .wt-dot {
+    flex: none;
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: var(--ui-space-2);
+    border-radius: 50%;
+    vertical-align: 1px;
+  }
+
+  .wt-dot.is-a {
+    background: var(--side-a);
+  }
+
+  .wt-dot.is-b {
+    background: var(--side-b);
+  }
+
   /* The two people side by side: what each said, what their report counts. */
   .wt-parties {
     display: grid;
@@ -378,24 +406,270 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* «Свой %» of line 3: the first side's percent typed, each side's money under «Поделить так». */
-  .wt-outcomes--split {
+  .wt-warn {
+    padding: var(--ui-space-2) var(--ui-space-3);
+    border: 1px solid var(--ui-warn-line);
+    border-radius: var(--ui-radius);
+    background: var(--ui-warn-soft);
+    color: var(--ui-warn-text);
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
+  }
+
+  /* «Своя пропорция»: presets, a field a side, the slider over the two-coloured bar, the press that names both. */
+  .wt-split-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px var(--ui-space-4) var(--ui-space-4);
+    border: 1px solid var(--ui-line);
+    border-radius: 12px;
+    background: var(--ui-hover-soft);
+    color: var(--ui-text);
+  }
+
+  .wt-split-h {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: space-between;
+    gap: var(--ui-space-2) var(--ui-space-3);
+    font-size: var(--ui-fs-15);
+    line-height: var(--ui-lh-15);
+  }
+
+  .wt-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .wt-preset {
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--ui-line-strong);
+    border-radius: 14px;
+    background: var(--ui-surface);
+    color: var(--ui-text);
+    font: inherit;
+    font-size: var(--ui-fs-13);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
+
+  .wt-preset:hover {
+    background: var(--ui-hover);
+  }
+
+  .wt-preset[aria-pressed="true"] {
+    border-color: var(--ui-accent-line);
+    background: var(--ui-accent-soft);
+    font-weight: 600;
+  }
+
+  .wt-preset:focus-visible,
+  .wt-pct:focus-visible {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: 2px;
+  }
+
+  .wt-sides {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ui-space-2) var(--ui-space-4);
+  }
+
+  .wt-side {
+    display: flex;
+    align-items: center;
     gap: var(--ui-space-2);
+    font-size: var(--ui-fs-15);
+    line-height: var(--ui-lh-15);
+  }
+
+  .wt-side .wt-dot {
+    margin-right: 0;
+  }
+
+  .wt-nm {
+    font-weight: 600;
+  }
+
+  .wt-u {
+    color: var(--ui-text-2);
+  }
+
+  .wt-pct {
+    width: 56px;
+    height: 36px;
+    padding: 0 6px;
+    border: 1px solid var(--ui-line-strong);
+    border-radius: var(--ui-radius);
+    background: var(--ui-surface);
+    color: var(--ui-text);
+    font: inherit;
+    font-weight: 600;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .wt-pct[aria-invalid="true"] {
+    border-color: var(--ui-warn-line);
+    box-shadow: 0 0 0 3px var(--ui-warn-soft);
+  }
+
+  .wt-usd {
+    min-width: 7ch;
+    color: var(--ui-text-2);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .wt-side.is-b .wt-usd {
+    text-align: right;
+  }
+
+  .wt-usd.is-dim {
+    color: var(--ui-text-3);
+  }
+
+  /* The bar under the slider: side A's part, 2 px of the window's own colour, side B's. */
+  .wt-track {
+    --th: 20px;
+    position: relative;
+    height: 24px;
+  }
+
+  .wt-bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 8px;
+    display: flex;
+    gap: 2px;
+    height: 8px;
+    transition: opacity 0.18s;
+  }
+
+  .wt-bar .a {
+    flex: none;
+    width: calc(var(--th) / 2 + (100% - var(--th)) * var(--p) - 1px);
+    border-radius: 4px 2px 2px 4px;
+    background: var(--side-a);
+  }
+
+  .wt-bar .b {
+    flex: 1;
+    border-radius: 2px 4px 4px 2px;
+    background: var(--side-b);
+  }
+
+  .wt-track.is-dim .wt-bar {
+    opacity: 0.35;
+  }
+
+  .wt-range {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 24px;
+    margin: 0;
+    background: transparent;
+    cursor: pointer;
+    appearance: none;
+  }
+
+  .wt-range::-webkit-slider-runnable-track {
+    height: 24px;
+    border: 0;
+    background: transparent;
+  }
+
+  .wt-range::-webkit-slider-thumb {
+    width: 20px;
+    height: 20px;
+    margin-top: 2px;
+    border-radius: 50%;
+    background: var(--ui-raised);
+    box-shadow: 0 0 0 2px var(--ui-text-2), 0 1px 3px rgb(0 0 0 / 0.25);
+    appearance: none;
+  }
+
+  .wt-range::-moz-range-track {
+    height: 24px;
+    border: 0;
+    background: transparent;
+  }
+
+  .wt-range::-moz-range-thumb {
+    width: 20px;
+    height: 20px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--ui-raised);
+    box-shadow: 0 0 0 2px var(--ui-text-2), 0 1px 3px rgb(0 0 0 / 0.25);
+  }
+
+  .wt-range:focus {
+    outline: 0;
+  }
+
+  .wt-range:focus-visible::-webkit-slider-thumb {
+    box-shadow: 0 0 0 2px var(--ui-accent), 0 0 0 6px var(--ui-accent-soft);
+  }
+
+  .wt-range:focus-visible::-moz-range-thumb {
+    box-shadow: 0 0 0 2px var(--ui-accent), 0 0 0 6px var(--ui-accent-soft);
+  }
+
+  .wt-split-msg {
+    min-height: 20px;
+    margin-top: -2px;
+    color: var(--ui-warn-text);
+    font-size: var(--ui-fs-13);
+    line-height: var(--ui-lh-13);
+  }
+
+  .wt-split-f {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ui-space-2) var(--ui-space-4);
+  }
+
+  .wt-sum {
+    flex: 1 1 220px;
     color: var(--ui-text-2);
     font-size: var(--ui-fs-14);
     line-height: var(--ui-lh-14);
   }
 
-  .wt-split__label {
-    color: var(--ui-text-1);
-    font-weight: 600;
+  .wt-sum.is-rule {
+    color: var(--ui-warn-text);
   }
 
-  .wt-split__input {
-    width: 72px;
+  .wt-go {
+    min-width: 30ch;
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (max-width: 559px) {
+    .wt-side,
+    .wt-side.is-b {
+      flex: 1 1 100%;
+    }
+
+    .wt-side.is-b {
+      justify-content: flex-end;
+    }
+
+    .wt-go {
+      min-width: 0;
+      width: 100%;
+    }
   }
 
   /* «Мимо площадки»: a line, the page it counts on, the two answers. */

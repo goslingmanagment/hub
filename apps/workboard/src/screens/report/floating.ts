@@ -6,12 +6,22 @@ const GAP = 6;
 
 type Side = "below" | "above";
 
-/** Whether the anchor is seen in the area that scrolls it (the list, the rail): out of it, or under the head, it is not. */
+/** The height of a narrow board's sticky summary over the list (`--stick` on `.main`); 0 on a wide board. */
+export function stickOf(main: Element | null): number {
+  if (main === null) return 0;
+  return Number.parseFloat(getComputedStyle(main).getPropertyValue("--stick")) || 0;
+}
+
+/**
+ * Whether the anchor is seen in the area that scrolls it (the list, the rail): out of it, under the head, or under a
+ * narrow board's sticky summary (`--stick`), it is not.
+ */
 function anchorInView(anchor: Element): boolean {
   const area = anchor.closest(".main, .rail-b") ?? document.documentElement;
   const at = anchor.getBoundingClientRect();
   const view = area.getBoundingClientRect();
-  return at.bottom > view.top && at.top < view.bottom && at.width > 0;
+  const stick = area.classList.contains("main") ? stickOf(area) : 0;
+  return at.bottom > view.top + stick && at.top < view.bottom && at.width > 0;
 }
 
 /** The side a box opens to: the preferred one when it fits there, else the one with more room. Chosen once, at open. */

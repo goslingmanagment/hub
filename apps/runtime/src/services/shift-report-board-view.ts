@@ -53,7 +53,7 @@ import { moscowDayOfMs } from "@agency_hub_core/shared";
 import { reportSums } from "./sale-claim-rules.ts";
 import { draftFacts, draftLines, modelsOfPages, offPlatformOfRows, ruleWordsOfLine, type PageCatalog, type Subject } from "./shift-report-draft.ts";
 import { SALE_RULE, splitShares } from "./sale-rule.ts";
-import { currentSharesOf, moveWordsOf } from "./sale-moves.ts";
+import { currentSharesOf, isOwnersWord, moveWordsOf } from "./sale-moves.ts";
 import { commentText, dayWords, modelComment, shiftWords } from "./shift-handin-rules.ts";
 import {
   SHIFT_REPORT_SIGNATURE_DECLINED_EVENT, cardSuperseded, gengarState, holdsSale, isTake, mayAct, signedLines, takeNoticeOpen, withSettlementsNow, type BoardActor,
@@ -372,6 +372,10 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   const disputeOf = (transactionId: number) => openClaims.find((claim) => claim.transactionId === transactionId) ?? null;
   const gameDecisions = [...decisions.values()].filter((one) => one.transactionId !== null && gameIds.includes(one.transactionId));
   const gameDeliveries = gameDecisions.length === 0 ? [] : await listSaleDeliveries(db, { decisionIds: gameDecisions.map((one) => one.id) });
+  // The owner's word as the doors read it (`isOwnersWord`: line 3, or one from before the lines, his own Telegram message
+  // too): a door the board offers is one the server takes.
+  const ownersWordIds = new Set<number>();
+  for (const one of gameDecisions) if (await isOwnersWord(db, one)) ownersWordIds.add(one.id);
   const shareUsers = [...new Set([...gameSales.values()].flatMap((sale) => [
     ...(currentSharesOf(sale, decisions.get(sale.transactionId))?.map((share) => share.userId) ?? []),
     ...[decisions.get(sale.transactionId)?.movedByUserId ?? null, moveWordsOf(decisions.get(sale.transactionId) ?? { ledgerRef: null })?.toUserId ?? null]
@@ -387,9 +391,15 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   // The person's own shift a sale may be taken into now: the going one, else the newest closed one still a draft.
   const openShift = ownList === null ? null
     : ownList.shifts.find((shift) => shift.state === "going") ?? ownList.shifts.find((shift) => shift.state === "closed" && phaseOf(ownList.handins.get(shift.id) ?? null) === "draft") ?? null;
+  /**
+   * Who decides an open question of a sale, as `disputeDeciderOf` has it: one with no other side, a paid day's, one
+   * carried over from the ledger — the owner; else the sale's own decider.
+   */
+  const claimDeciderOf = (line: Pick<HandinVersionLine, "pageLabel" | "rule">, claim: Pick<SaleClaimRow, "sideUserId" | "escalatedWhy" | "kind"> | null) =>
+    (claim !== null && (claim.sideUserId === null || claim.escalatedWhy === "paid" || claim.kind === "imported" || claim.kind === "question") ? ownerDecider : deciderOfLine(line));
   /** The decider's name in «спор у владельца» / «апелляция у Марты». */
-  const deciderGen = (line: Pick<HandinVersionLine, "pageLabel" | "rule">) => {
-    const one = deciderOfLine(line);
+  const deciderGen = (line: Pick<HandinVersionLine, "pageLabel" | "rule">, claim: Pick<SaleClaimRow, "sideUserId" | "escalatedWhy" | "kind"> | null) => {
+    const one = claimDeciderOf(line, claim);
     return one.user === null ? "владельца" : one.user.forms.gen;
   };
 
@@ -406,7 +416,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       .map((share, index) => ({ userId: share.userId, name: nameOfShare(share.userId), forms: personNameForms(nameOfShare(share.userId)), percent: share.percent, mills: mills[index]?.mills ?? 0, mine: mineLogin(share.userId) }))
       .sort((a, b) => Number(b.mine) - Number(a.mine) || b.percent - a.percent || a.userId - b.userId);
     const minePercent = shares.filter((share) => share.mine).reduce((sum, share) => sum + share.percent, 0);
-    const ownersWord = decision !== undefined && (decision.line === 3 || (decision.line === null && (decision.source === "dispute" || decision.decidedByUserId !== null)));
+    const ownersWord = decision !== undefined && ownersWordIds.has(decision.id);
     const movable = current.length > 0 && !ownersWord && (decision === undefined || decision.kind === "split");
     const disputed = disputeOf(id) !== null;
     const recipients = colleagues.filter((one) => pageColleagues.get(line.pageLabel ?? "")?.has(one.userId) === true && onBoard(one.userId)).map((one) => people.person(one.userId));
@@ -421,7 +431,8 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       if (minePercent > 0 && movable && !disputed && recipients.length > 0) actions.push("give");
       if (canWithdraw) actions.push("withdraw");
     } else if (!isLate && phase === "counted" && dayPaid) {
-      if (!disputed && !ownersWord && (minePercent > 0 || line.netMills > 0)) actions.push("dispute");
+      // Gengar's verdict on a paid day is no door yet (its appeal comes with line 2's switch): the server says `verdict`.
+      if (!disputed && !ownersWord && decision?.line !== 2 && (minePercent > 0 || line.netMills > 0)) actions.push("dispute");
     } else if (!isLate && phase === "counted") {
       if (minePercent > 0 && movable && !disputed) {
         if (recipients.length > 0) actions.push("give");
@@ -452,11 +463,14 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   const gameWords = (line: HandinVersionLine, game: ShiftReportGame | undefined, amount: number): string | null => {
     const id = line.transactionId!;
     const open = disputeOf(id);
-    if (open !== null && (open.origin === "move" || open.escalatedWhy === "appeal")) {
+    // Every open question of the sale says itself on the row, unless a strip under it does (the person's own question,
+    // a colleague's word on the person's sale): someone else's dispute of a sale the person holds a share of too.
+    if (open !== null && open.id !== askOf(id)?.id && open.id !== incomingOf(id)?.id) {
       if (open.arbiterUntil !== null && open.arbiterUntil.getTime() > now.getTime()) {
         return `спор у Генгара, ответит до ${new Date(open.arbiterUntil.getTime() + 3 * HOUR_MS).toISOString().slice(11, 16)}`;
       }
-      return `${open.escalatedWhy === "appeal" ? "апелляция" : "спор"} у ${deciderGen(line)}`;
+      if (open.state === "asked") return "вопрос по продаже ждёт ответа";
+      return `${open.escalatedWhy === "appeal" ? "апелляция" : "спор"} у ${deciderGen(line, open)}`;
     }
     const decision = decisions.get(id);
     if (decision === undefined || decision.kind !== "split") return null;
@@ -474,7 +488,9 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       const mover = decision.movedByUserId;
       const formsOf = (userId: number) => personNameForms(nameOfShare(userId));
       if (mover !== null && mineLogin(mover) && words !== null) {
-        return mine === 0 ? `отдали ${formsOf(words.toUserId).dat}` : `делите с ${formsOf(words.toUserId).ins} ${mine}/${100 - mine}`;
+        // Three holders or more: the person's own part alone, never a colleague's part written to one of them.
+        const holders = new Set(decision.shares.filter((share) => share.percent > 0).map((share) => loginsOfShare(share.userId)[0] ?? share.userId)).size;
+        return mine === 0 ? `отдали ${formsOf(words.toUserId).dat}` : holders > 2 ? `ваши ${mine}%` : `делите с ${formsOf(words.toUserId).ins} ${mine}/${100 - mine}`;
       }
       if (words !== null && loginsOfShare(words.toUserId).some(mineLogin) && mover !== null) {
         // Delivered here from the move (a line of the landing shift, not of the sale's own): when the sale was.
@@ -530,7 +546,10 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
     const paidDay = ask !== null && ask.answer === null && ask.state === "owner" && ask.escalatedWhy === "paid";
     const taken = ask !== null && isTake(ask);
     const takenFromMe = incoming !== null && isTake(incoming) && incoming.claimantUserId !== null;
-    const rowDecider = ask !== null && (ask.sideUserId === null || paidDay) ? ownerDecider : deciderOfLine(line);
+    // A dispute of the board (no report of the claimant) is decided as any: a paid day's and one with no other side — the owner's.
+    const boardDispute = disputeOf(id);
+    const rowDecider = ask !== null && (ask.sideUserId === null || paidDay) ? ownerDecider
+      : boardDispute !== null && ask === null ? claimDeciderOf(line, boardDispute) : deciderOfLine(line);
     // A card of whose the sale is, outranked by a decision or an agreement made since: «решено иначе», it changes nothing.
     const superseded = proposal !== null && (proposal.state === "proposed" || proposal.state === "late") && cardSuperseded(proposal, line);
     let current = lineOwner(line, people, me);

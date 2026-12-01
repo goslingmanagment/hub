@@ -1909,6 +1909,8 @@ export async function cancelSaleDecisionApplied(
     decisionId: number; note: string; by: SettleBy; check: (decision: SaleDecisionRow | null, db: Database) => Promise<SaleDecisionRow>;
     /** `refuse` — the undo of a chatters' move: never on a paid day (`applySaleDecision`'s `paidPolicy`). */
     paidPolicy?: "refuse";
+    /** The caller's own write in the same turn, after its check there (a late card accepted with the undo); it throws to refuse. */
+    also?: (txDb: Database) => Promise<void>;
   },
   now: Date,
 ): Promise<{ versions: MadeVersion[] }> {
@@ -1922,6 +1924,7 @@ export async function cancelSaleDecisionApplied(
     const txDb = tx as unknown as Database;
     await lockSaleSettlements(txDb);
     const decision = await input.check((await listSaleDecisions(txDb, { ids: [input.decisionId] }))[0] ?? null, txDb);
+    await input.also?.(txDb);
     const saleId = decision.transactionId;
     if (input.paidPolicy === "refuse" && saleId !== null) await refuseUnaskedReports(txDb, saleId, paid);
     const sale = saleId === null ? undefined : (await listHandinSalesByIds(txDb, [saleId]))[0];

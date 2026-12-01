@@ -338,7 +338,11 @@ const UNDO_WORDS: Record<string, string> = {
  */
 export async function undoMove(
   app: MovesApp,
-  input: { decisionId: number; userIds: readonly number[]; as: "author" | "recipient"; by: SettleBy; note: string },
+  input: {
+    decisionId: number; userIds: readonly number[]; as: "author" | "recipient"; by: SettleBy; note: string;
+    /** The caller's own write in the same turn (a late card accepted with it); it throws to refuse. */
+    also?: (txDb: Database) => Promise<void>;
+  },
   now: Date,
 ): Promise<void> {
   const check = async (decision: SaleDecisionRow | null, db: Database): Promise<SaleDecisionRow> => {
@@ -349,7 +353,9 @@ export async function undoMove(
   };
   const decision = await check((await listSaleDecisions(app.db, { ids: [input.decisionId] }))[0] ?? null, app.db);
   if (decision.replacesDecisionId === null) {
-    await cancelSaleDecisionApplied(app, { decisionId: decision.id, note: input.note, by: input.by, check, paidPolicy: "refuse" }, now);
+    await cancelSaleDecisionApplied(app, {
+      decisionId: decision.id, note: input.note, by: input.by, check, paidPolicy: "refuse", ...(input.also === undefined ? {} : { also: input.also }),
+    }, now);
     return;
   }
   const replaced = (await listSaleDecisions(app.db, { ids: [decision.replacesDecisionId] }))[0];
@@ -367,6 +373,7 @@ export async function undoMove(
       const active = (await listActiveSaleDecisions(txDb, [decision.transactionId!])).get(decision.transactionId!);
       if (active?.id !== decision.id) throw new ConflictError("The sale has changed: read it again", { reason: "stale" });
       await check(active, txDb);
+      await input.also?.(txDb);
       return {};
     },
     madeFor: (decisionId) => ({ kind: "decision", decisionId: decisionId ?? 0, transactionId: decision.transactionId!, outcome: "said" }),
@@ -403,24 +410,40 @@ export async function moveShiftReportSale(
   input: { shiftId: number; body: ShiftReportMoveBody },
   now: Date = new Date(),
 ): Promise<ShiftReportResponse> {
-  const { subject, handin, phase } = await boardFor(app, actor, input.shiftId, "move");
-  const { body } = input;
+  const board = await boardFor(app, actor, input.shiftId, "move");
+  await applyBoardMove(app, actor, board, input.body, now);
+  await runSaleClaims(app, now).catch((error: unknown) => warn(app, error, "the claims pass after a move"));
+  return readSubject(app, actor, board.subject, now, { withPost: true });
+}
+
+/**
+ * A move or a word of the board (`shiftReportMove`'s body) on the person's own board, read by `boardFor`; `also` — the
+ * caller's own write in the very turn of the move (a late card of Gengar accepted with it), so neither stands alone.
+ */
+export async function applyBoardMove(
+  app: MovesApp,
+  actor: HandinPersonActor,
+  board: Pick<Awaited<ReturnType<typeof boardFor>>, "subject" | "handin" | "phase">,
+  body: ShiftReportMoveBody,
+  now: Date,
+  also?: (txDb: Database) => Promise<void>,
+): Promise<void> {
+  const { subject, handin, phase } = board;
   const by = personSettleBy({ door: actor.door, userId: actor.userId });
   if (body.shares !== undefined) {
     await applyMove(app, {
       transactionId: body.transactionId, expectedDecisionId: body.expectedDecisionId, target: body.shares,
       mover: { userIds: subject.userIds, userId: subject.shift.userId, name: await nameOf(app.db, subject.shift.userId, subject.person?.displayName ?? null), by },
+      ...(also === undefined ? {} : { also: async (txDb: Database) => { await also(txDb); return {}; } }),
     }, now);
-  } else {
-    if (phase !== "counted" || handin === null) {
-      throw new ConflictError("«Не моя» и «В общак» в черновике ставятся в строке", { reason: "use_line" });
-    }
-    await wordOnCounted(app, actor, { shiftId: subject.shift.id, userIds: subject.userIds, personCode: subject.person?.code ?? null, by }, {
-      transactionId: body.transactionId, word: body.word!, expectedDecisionId: body.expectedDecisionId,
-    }, now);
+    return;
   }
-  await runSaleClaims(app, now).catch((error: unknown) => warn(app, error, "the claims pass after a move"));
-  return readSubject(app, actor, subject, now, { withPost: true });
+  if (phase !== "counted" || handin === null) {
+    throw new ConflictError("«Не моя» и «В общак» в черновике ставятся в строке", { reason: "use_line" });
+  }
+  await wordOnCounted(app, actor, { shiftId: subject.shift.id, userIds: subject.userIds, personCode: subject.person?.code ?? null, by }, {
+    transactionId: body.transactionId, word: body.word!, expectedDecisionId: body.expectedDecisionId,
+  }, now, also);
 }
 
 /**
@@ -435,6 +458,7 @@ async function wordOnCounted(
   report: { shiftId: number; userIds: readonly number[]; personCode: string | null; by: SettleBy },
   input: { transactionId: number; word: "not_mine" | "pot"; expectedDecisionId: number | null },
   now: Date,
+  also?: (txDb: Database) => Promise<void>,
 ): Promise<void> {
   const { db } = app;
   const active = (await listActiveSaleDecisions(db, [input.transactionId])).get(input.transactionId);
@@ -444,7 +468,10 @@ async function wordOnCounted(
     if (received === null) {
       throw new ConflictError("Эта продажа решена: «Отдать…» или «Спор»", { reason: "decided" });
     }
-    await undoMove(app, { decisionId: received.id, userIds: report.userIds, as: "recipient", by: report.by, note: "Не моя: ход отклонён тем, кому отдали" }, now);
+    await undoMove(app, {
+      decisionId: received.id, userIds: report.userIds, as: "recipient", by: report.by, note: "Не моя: ход отклонён тем, кому отдали",
+      ...(also === undefined ? {} : { also }),
+    }, now);
     return;
   }
   // The person's own report's day, asked before any lock: a paid day is never changed by a word.
@@ -486,6 +513,7 @@ async function wordOnCounted(
       handinId: handin.id, event: "shift_report.line_word", door: who.door, actorUserId: who.byUserId, agentKeyId: null, onBehalfOfUserId: null,
       changes: { version: version.version, transactionId: input.transactionId, word: input.word }, at: now,
     });
+    await also?.(txDb);
   });
   await refreshHomeOf(app, sale?.occurredAt ?? null, now);
   // «В общак»: the owner's matter of the pot opens now, not at the next pass.

@@ -369,7 +369,8 @@ function playedWords(state: State, row: Base): string | null {
   const lev = levPercent(played);
   const forms = (who: Player | null) => personNameForms(who === null ? "коллега" : PLAYER[who].name);
   if (played.line === 1) {
-    if (played.movedBy === "lev") return lev === 0 ? `отдали ${forms(played.to).dat}` : `делите с ${forms(played.to).ins} ${lev}/${100 - lev}`;
+    const holders = played.shares.filter((share) => share.percent > 0).length;
+    if (played.movedBy === "lev") return lev === 0 ? `отдали ${forms(played.to).dat}` : holders > 2 ? `ваши ${lev}%` : `делите с ${forms(played.to).ins} ${lev}/${100 - lev}`;
     if (played.to === "lev") return played.arrived ? `пришла от ${forms(played.movedBy).gen} (${row.day} нояб.)` : lev === 100 ? `от ${forms(played.movedBy).gen} целиком` : `договорились: вам ${lev}%`;
     return lev > 0 ? `договорились: вам ${lev}%` : "договорились без вас";
   }
@@ -393,7 +394,8 @@ function gameOf(state: State, row: Base): ShiftReportGame | undefined {
     if (lev > 0 && movable && !disputed) actions.push("give");
     if (canWithdraw) actions.push("withdraw");
   } else if (!late && state.dayPaid) {
-    if (!disputed && !final) actions.push("dispute");
+    // Gengar's verdict on a paid day is no door yet (Hub's `verdict`).
+    if (!disputed && !final && played?.line !== 2) actions.push("dispute");
   } else if (!late) {
     if (lev > 0 && movable && !disputed) {
       actions.push("give");

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router";
 import type { ShiftReportResponse } from "@agency_hub_core/contracts";
 import { KernelApiError, hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { phaseConflictReport, useBoardWrite, type Write } from "./data";
+import { stickOf } from "./floating";
 import {
   agentNote,
   allRows,
@@ -10,9 +11,10 @@ import {
   choiceToast,
   deciderForms,
   deciderOf,
-  draftWordsGive,
+  canGame,
   giveTarget,
-  hasMenu,
+  hasDoor,
+  isDraftWord,
   keyOfTransaction,
   oldWayOwn,
   pickOf,
@@ -43,8 +45,10 @@ export type Host = "tab" | "frame";
 export interface AskOpen { key: string; choice: Choice; initial: string }
 /** «Не согласен» with Gengar's card. */
 export interface RefuseOpen { key: string; proposalId: number }
-/** «Отдать…» / «Поделить…» under a row: to whom, and the chip or the person's own percent. */
-export interface GiveOpen { key: string; toUserId: number | null; give: number | null; custom: string }
+/** «Отдать…» under a row: to whom first (the form keeps what is typed itself). */
+export interface GiveOpen { key: string; toUserId: number | null }
+/** The toast's one press («Отменить» a move just made), alive while the toast is. */
+export interface ToastAct { label: string; run: () => void }
 /** What floats over the board besides the «чья» menu: «Ещё», its two windows, the keys. */
 export type Panel = "more" | "off" | "find" | "keys" | null;
 
@@ -85,7 +89,11 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   /** The sale game's forms under a row: «Отдать…», «Спор», and the open «Почему» of a verdict. */
   const [give, setGive] = useState<GiveOpen | null>(null);
   const [disputeOpen, setDisputeOpen] = useState<string | null>(null);
-  const [whyOpen, setWhyOpen] = useState<string | null>(null);
+  /** The ledger said the day is paid (409 `day_paid`) since this board was read: the board says so until it is read anew. */
+  const [paidSeen, setPaidSeen] = useState(false);
+  const dayPaid = (board.dayPaid ?? false) || paidSeen;
+  /** A narrow board: the rail opened under its sticky summary («Детали», «Чек»). */
+  const [railOpen, setRailOpen] = useState(false);
   const [beforeOpen, setBeforeOpen] = useState<Record<string, boolean>>({});
   /** Lit rows (a link, Hub's found ones, a fresh write) for a moment, and the row the keys stand on. */
   const [lit, setLit] = useState<string[]>(light ? [keyOfTransaction(light)] : []);
@@ -94,21 +102,60 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   const [seenMills, setSeenMills] = useState<number | null>(null);
   const editRef = useRef(edit);
   editRef.current = edit;
+  /** The board now, for a press that comes later (the toast's «Отменить»). */
+  const boardRef = useRef(board);
+  boardRef.current = board;
 
-  // ── the toast ──
-  const [toastText, setToastText] = useState<{ text: string; on: boolean }>({ text: "", on: false });
+  // ── the toast: a word for 2.8 s; with its press («Отменить») 7 s, held while the pointer or the focus is on it ──
+  const [toastText, setToastText] = useState<{ text: string; on: boolean; act: ToastAct | null; ms: number; serial: number }>({ text: "", on: false, act: null, ms: 0, serial: 0 });
   const toastTimer = useRef<number | null>(null);
-  const toast = useCallback((text: string) => {
-    setToastText({ text, on: true });
+  const toastLeft = useRef<{ ms: number; since: number }>({ ms: 0, since: 0 });
+  const hideToast = useCallback(() => {
     if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToastText((one) => ({ ...one, on: false })), 2_800);
+    toastTimer.current = null;
+    setToastText((one) => ({ ...one, on: false, act: null }));
   }, []);
+  const armToast = useCallback((ms: number) => {
+    if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
+    toastLeft.current = { ms, since: Date.now() };
+    toastTimer.current = window.setTimeout(hideToast, ms);
+  }, [hideToast]);
+  const toast = useCallback((text: string, act: ToastAct | null = null) => {
+    const ms = act === null ? 2_800 : 7_000;
+    setToastText((one) => ({ text, on: true, act, ms, serial: one.serial + 1 }));
+    armToast(ms);
+  }, [armToast]);
+  /** The pointer or the focus on the toast holds it; leaving lets it run out what was left. */
+  const holdToast = useCallback((hold: boolean) => {
+    if (hold) {
+      if (toastTimer.current === null) return;
+      window.clearTimeout(toastTimer.current);
+      toastTimer.current = null;
+      toastLeft.current = { ms: Math.max(1_000, toastLeft.current.ms - (Date.now() - toastLeft.current.since)), since: Date.now() };
+    } else if (toastTimer.current === null) {
+      armToast(toastLeft.current.ms);
+    }
+  }, [armToast]);
+  /** ⌘Z / Ctrl+Z while the toast with its press is alive. */
+  const toastActRef = useRef<ToastAct | null>(null);
+  toastActRef.current = toastText.on ? toastText.act : null;
+  const pressToast = useCallback((): boolean => {
+    const act = toastActRef.current;
+    if (act === null) return false;
+    hideToast();
+    act.run();
+    return true;
+  }, [hideToast]);
   useEffect(() => () => {
     if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
   }, []);
 
-  /** A write and its toast; a failure says itself. */
-  const runWith = useCallback(async (mutation: typeof write, one: Write, done?: string | null | ((answer: unknown) => string | null)): Promise<boolean> => {
+  /**
+   * A write and its toast; a failure says itself — unless `local` takes its reason (a form that says it in place: the
+   * stale shares of «Отдать…»). A paid day the ledger found since the board was read turns the board to it.
+   */
+  const runWith = useCallback(async (mutation: typeof write, one: Write, done?: string | null | ((answer: unknown) => string | null),
+    local?: (reason: string | undefined) => boolean): Promise<boolean> => {
     try {
       const answer = await mutation.mutateAsync(one);
       const text = typeof done === "function" ? done(answer) : done;
@@ -116,8 +163,11 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
       return true;
     } catch (error) {
       const status = hubErrorStatus(error);
-      const reason = error instanceof KernelApiError ? (error.body as { reason?: unknown } | null)?.reason : undefined;
+      const reasonOf = error instanceof KernelApiError ? (error.body as { reason?: unknown } | null)?.reason : undefined;
+      const reason = typeof reasonOf === "string" ? reasonOf : undefined;
       const said = error instanceof KernelApiError ? (error.body as { message?: unknown } | null)?.message : undefined;
+      if (reason === "day_paid") setPaidSeen(true);
+      if (local?.(reason) === true) return false;
       // The sale game's refusals say themselves in Hub's own Russian words (the day, the colleague, why).
       const hubWords = typeof said === "string" && /[а-яё]/iu.test(said) ? said : null;
       toast(reason === "claim_settled" ? "Эта продажа уже решена: изменить её может только решающий"
@@ -134,7 +184,8 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
       return false;
     }
   }, [toast, host]);
-  const run = useCallback((one: Write, done?: string | null | ((answer: unknown) => string | null)) => runWith(write, one, done), [runWith, write]);
+  const run = useCallback((one: Write, done?: string | null | ((answer: unknown) => string | null), local?: (reason: string | undefined) => boolean) =>
+    runWith(write, one, done, local), [runWith, write]);
 
   // ── the comment for the next shift: each field registers its save, the phase's presses wait for it ──
   const memoFlushes = useRef(new Set<() => Promise<unknown>>());
@@ -149,13 +200,15 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     if (!main || !element) return;
     const box = element.getBoundingClientRect();
     const view = main.getBoundingClientRect();
+    // A narrow board's sticky summary covers the list's top: a row is seen under it.
+    const stick = stickOf(main);
     if (how === "near") {
       // The keys move a row at a time: scroll only as far as it takes to see it whole.
-      if (box.top < view.top + 72) main.scrollTop -= view.top + 72 - box.top;
+      if (box.top < view.top + 72 + stick) main.scrollTop -= view.top + 72 + stick - box.top;
       else if (box.bottom > view.bottom - 24) main.scrollTop += box.bottom - view.bottom + 24;
       return;
     }
-    const y = box.top - view.top + main.scrollTop - Math.max(80, (main.clientHeight - element.offsetHeight) / 2);
+    const y = box.top - view.top + main.scrollTop - Math.max(80 + stick, (main.clientHeight - element.offsetHeight) / 2);
     main.scrollTo({ top: Math.max(0, y), behavior: reducedMotion() ? "auto" : "smooth" });
   }, []);
   const pendingReveal = useRef<string | null>(light ? keyOfTransaction(light) : null);
@@ -232,11 +285,11 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     // «Было …» lives while the board waits for the second press.
     if (board.phase !== "confirm") setSeenMills(null);
   }, [board.phase]);
-  // The menu of a row that cannot change any more (Hub's answer, a colleague's word) closes.
+  // The menu or the card of a row that has nothing to open any more (Hub's answer, a colleague's word) closes.
   const menuRow = menu === null ? null : rowByKey(board, menu);
   useEffect(() => {
-    if (menu !== null && (menuRow === null || !hasMenu(board, menuRow, preview))) setMenu(null);
-  }, [board, menu, menuRow, preview]);
+    if (menu !== null && (menuRow === null || !hasDoor(board, menuRow, own, preview))) setMenu(null);
+  }, [board, menu, menuRow, own, preview]);
 
   // ── comments ──
   /** Save the open comment: an empty one deletes it. The word of the sale is not sent: Hub keeps it as it stands. */
@@ -479,52 +532,86 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   };
 
   // ── the sale game ──
-  /** «Отдать…» / «Поделить…»: the form under the row, the colleague chosen when there is one. */
-  const openGive = (row: Row) => {
+  /** «Отдать…» / «Другая доля…»: the form under the row, the colleague chosen when there is one. */
+  const openGive = (row: Row, toUserId: number | null = null) => {
     const recipients = row.game?.recipients ?? [];
     setMenu(null);
     setAsk(null);
     setDisputeOpen(null);
     setSelected(row.key);
-    setGive((one) => (one?.key === row.key ? null : { key: row.key, toUserId: recipients.length === 1 ? recipients[0]!.userId : null, give: null, custom: "" }));
+    setGive((one) => (one?.key === row.key && toUserId === null ? null
+      : { key: row.key, toUserId: toUserId ?? (recipients.length === 1 ? recipients[0]!.userId : null) }));
   };
   /**
-   * A part of the person's own share to the colleague: «100%» and «50/50» of one's own sale in a draft are the draft's
-   * words (Hub's «Отдать», «Пополам»); anything else is a move that takes effect at once.
+   * `delta` whole percents of the whole sale to the colleague: «Всю» and «Пополам» of one's own sale in a draft are the
+   * draft's words (Hub's «Отдать», «Пополам»); anything else is a move that takes effect at once, with «Отменить» in its
+   * toast while the move may still be taken back. Shares that changed meanwhile (409 `stale`) are said in the form itself.
    */
-  const sendGive = async (row: Row, toUserId: number, part: number) => {
+  const sendGive = async (row: Row, toUserId: number, delta: number): Promise<"ok" | "stale" | "failed"> => {
     const game = row.game;
-    if (game === undefined || row.transactionId === null) return false;
+    if (game === undefined || row.transactionId === null) return "failed";
     const name = game.recipients.find((one) => one.userId === toUserId)?.forms;
+    const transactionId = row.transactionId;
+    let stale = false;
+    const local = (reason: string | undefined) => {
+      stale = reason === "stale";
+      return stale;
+    };
     let ok: boolean;
-    if (draftWordsGive(board, row) && (part === 100 || part === 50)) {
-      ok = await run({ op: "line", transactionId: row.transactionId, body: part === 100 ? { statement: "give", toUserId } : { statement: "share", shareWithUserId: toUserId } },
-        part === 100 ? `Продажа теперь ${name?.gen ?? "коллеги"}` : `${name?.nom ?? "Коллега"} увидит: продажа пополам`);
+    if (isDraftWord(board, row, delta)) {
+      ok = await run({ op: "line", transactionId, body: delta === 100 ? { statement: "give", toUserId } : { statement: "share", shareWithUserId: toUserId } },
+        delta === 100 ? `Записано: продажа ${name?.gen ?? "коллеги"}` : `Записано пополам с ${name?.ins ?? "коллегой"}`, local);
     } else {
-      const target = giveTarget(game, toUserId, part);
-      if (target === null) return false;
-      ok = await run({ op: "move", transactionId: row.transactionId, expectedDecisionId: game.decisionId, shares: target.shares },
-        `Отдали ${name?.dat ?? "коллеге"} ${target.delta}%: действует сразу`);
+      const target = giveTarget(game, toUserId, delta);
+      if (target === null) return "failed";
+      ok = await run({ op: "move", transactionId, expectedDecisionId: game.decisionId, shares: target.shares }, (answer) => {
+        const fresh = boardOfAnswer(answer);
+        const now = fresh === null ? null : allRows(fresh).find((one) => one.transactionId === transactionId) ?? null;
+        const words = `Отдали ${name?.dat ?? "коллеге"} ${delta}%`;
+        const decisionId = now?.game?.decisionId ?? null;
+        if (now === null || decisionId === null || !canGame(now, "withdraw")) return words;
+        // «Отменить» undoes the move it names, never one made since: the board read anew decides.
+        toast(words, { label: "Отменить", run: () => {
+          const current = rowByKey(boardRef.current, now.key);
+          if (current?.game?.decisionId === decisionId && canGame(current, "withdraw")) withdraw(current);
+          else toast("Ход уже изменился: отменить его отсюда нельзя");
+        } });
+        return null;
+      }, local);
     }
-    if (ok) setGive(null);
-    return ok;
+    if (ok) {
+      setGive(null);
+      focusRow(row.key);
+      return "ok";
+    }
+    return stale ? "stale" : "failed";
   };
   /** «Не моя» / «В общак» on a counted line. */
   const gameWord = (row: Row, word: "not_mine" | "pot") => {
     if (row.game === undefined || row.transactionId === null) return;
+    setMenu(null);
     void run({ op: "move", transactionId: row.transactionId, expectedDecisionId: row.game.decisionId, word },
       word === "pot" ? `В общак: решит ${deciderOf(board, row).words}` : "Убрано из отчёта");
   };
-  /** «Отменить» one's own move. */
+  /** «Отменить ход» of one's own move. */
   const withdraw = (row: Row) => {
     if (row.transactionId === null) return;
+    setMenu(null);
     void run({ op: "unmove", transactionId: row.transactionId }, "Ход отменён: продажа как была");
   };
-  /** «Спор» / «Оспорить у владельца»: the line of why is the person's choice. */
+  /** «Открыть спор» / «Оспорить у владельца»: the line of why is the person's choice; the toast says where it went. */
   const sendDispute = async (row: Row, note: string) => {
     if (row.transactionId === null) return false;
-    const ok = await run({ op: "dispute", transactionId: row.transactionId, note: note.trim() === "" ? null : note.trim() }, `Спор решит ${deciderOf(board, row).words}`);
-    if (ok) setDisputeOpen(null);
+    const transactionId = row.transactionId;
+    const ok = await run({ op: "dispute", transactionId, note: note.trim() === "" ? null : note.trim() }, (answer) => {
+      const fresh = boardOfAnswer(answer);
+      const words = fresh === null ? "" : allRows(fresh).find((one) => one.transactionId === transactionId)?.reasonWords ?? "";
+      return words === "" ? "Спор открыт" : `Спор открыт: ${words}`;
+    });
+    if (ok) {
+      setDisputeOpen(null);
+      focusRow(row.key);
+    }
     return ok;
   };
 
@@ -534,8 +621,8 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     lit, selected, setSelected, miss,
     toastText, toast, run, show, showLater, showMany, reveal,
     commitNote, openNote, unask, apply, tick, sendAsk, answer, sendRefuse, find, collapse, submit, confirm, reopen, openFind, copyPost, addSighting,
-    give, setGive, openGive, sendGive, gameWord, withdraw, disputeOpen, setDisputeOpen, sendDispute, whyOpen, setWhyOpen, goOpenShift,
-    memoFlushes, saveComment, flushMemos,
+    give, setGive, openGive, sendGive, gameWord, withdraw, disputeOpen, setDisputeOpen, sendDispute, goOpenShift, dayPaid, railOpen, setRailOpen,
+    holdToast, pressToast, memoFlushes, saveComment, flushMemos,
   };
 }
 

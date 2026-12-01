@@ -82,7 +82,7 @@ import { reportSums } from "./sale-claim-rules.ts";
 import {
   afterTakeSettled, paidDaysOfSale, personSettleBy, runSaleClaims, settleTakeWithin, wordTakenBackWithin, type MadeVersion,
 } from "./sale-claims.ts";
-import { currentSharesOf, moveShiftReportSale } from "./sale-moves.ts";
+import { applyBoardMove, currentSharesOf } from "./sale-moves.ts";
 import { SALE_RULE } from "./sale-rule.ts";
 import { matchSightings, moveWhenDue, runHubChecks, settleGoneShifts, startHubCheck, syncCheckMatters, syncLateMarks } from "./shift-handin-check.ts";
 import { boardOn, otherShiftsOf, ownShiftsOf, phaseOf, signableOf } from "./shift-report-board-view.ts";
@@ -534,6 +534,9 @@ export async function reopenShiftReport(app: BoardApp, actor: HandinPersonActor,
   if (!mayAct({ access, kind: actor.kind, enabled: subject.enabled }, "reopen", phaseOf(found))) throw new PhaseConflictError(subject.shift.id, phaseOf(found));
   await app.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
+    // The settlements first, the report after (the order every writer of whose a sale is keeps): a decision or a move
+    // that finds this report's versions never waits on it while it waits on them.
+    await lockSaleSettlements(db);
     const locked = (await findHandinByShift(db, subject.shift.id, { lock: true }))!;
     if (phaseOf(locked) !== "confirm") throw new PhaseConflictError(subject.shift.id, phaseOf(locked));
     await supersedeOpenHandinCandidates(db, { handinId: locked.id, at: now });
@@ -815,7 +818,7 @@ export async function answerShiftReportProposal(
       }
     }
   });
-  if (lateCard !== null) await acceptLateCard(app, actor, { subject, card: lateCard }, now);
+  if (lateCard !== null) await acceptLateCard(app, actor, { board: { subject, handin, phase }, card: lateCard }, now);
   if (disputed) await runSaleClaims(app, now).catch((error: unknown) => warn(app, error, "the claims pass after a card's answer"));
   await syncBoardMatters(app, now).catch((error: unknown) => warn(app, error, "the board's matters after a card"));
   return readSubject(app, actor, subject, now);
@@ -824,24 +827,28 @@ export async function answerShiftReportProposal(
 /**
  * «Принять» a late card of Gengar on a counted report (the sale game): its one line as a move of the person's own share
  * («отдать» Олегу — all of it to him; «пополам» with Олег — half of it) or a word on the line («не моё», «в общак»), the
- * same doors a press on the row takes, then the card is accepted. A card that would give the person more (a colleague's
- * sale «моя», «пополам»), or take the line back to the rule, is no word on a closed report: 409 `counted_closed` (the
- * person takes a sale in their open shift, or disputes).
+ * same doors a press on the row takes, the card accepted in the very turn of the move (neither stands without the other).
+ * A card that would give the person more (a colleague's sale «моя», «пополам»), or take the line back to the rule, is no
+ * word on a closed report: 409 `counted_closed` (the person takes a sale in their open shift, or disputes).
  */
 async function acceptLateCard(
   app: BoardApp,
   actor: HandinPersonActor,
-  input: { subject: Subject; card: { proposal: ProposalRow; line: HandinVersionLine | null } },
+  input: { board: Pick<Board, "subject" | "handin" | "phase">; card: { proposal: ProposalRow; line: HandinVersionLine | null } },
   now: Date,
 ): Promise<void> {
-  const { subject, card: { proposal, line } } = input;
+  const { board, card: { proposal, line } } = input;
+  const { subject } = board;
   const mine = line !== null && line.group === "mine" && line.amountMills > 0;
   const active = (await listActiveSaleDecisions(app.db, [proposal.transactionId])).get(proposal.transactionId) ?? null;
   const word = proposal.toWord;
+  const accept = async (txDb: Database) => {
+    const fresh = await findHandinProposal(txDb, proposal.id, { lock: true });
+    if (fresh?.state !== "late") throw new ConflictError("This card is answered", { reason: "answered" });
+    await setHandinProposalState(txDb, { id: proposal.id, state: "accepted", byUserId: actor.userId, at: now });
+  };
   if (mine && (word === "not_mine" || word === "pot")) {
-    await moveShiftReportSale(app, actor, {
-      shiftId: subject.shift.id, body: { transactionId: proposal.transactionId, expectedDecisionId: active?.id ?? null, word },
-    }, now);
+    await applyBoardMove(app, actor, board, { transactionId: proposal.transactionId, expectedDecisionId: active?.id ?? null, word }, now, accept);
   } else if (mine && (word === "give" || word === "share") && proposal.toUserId !== null) {
     const sale = (await listHandinSalesByIds(app.db, [proposal.transactionId]))[0];
     const current = sale === undefined ? null : currentSharesOf(sale, active ?? undefined);
@@ -853,21 +860,14 @@ async function acceptLateCard(
     const giver = own[0]!.userId;
     target.set(giver, (target.get(giver) ?? 0) - giving);
     target.set(proposal.toUserId, (target.get(proposal.toUserId) ?? 0) + giving);
-    await moveShiftReportSale(app, actor, {
-      shiftId: subject.shift.id,
-      body: {
-        transactionId: proposal.transactionId, expectedDecisionId: active?.id ?? null,
-        shares: [...target].filter(([, percent]) => percent > 0).map(([userId, percent]) => ({ userId, percent })),
-      },
-    }, now);
+    await applyBoardMove(app, actor, board, {
+      transactionId: proposal.transactionId, expectedDecisionId: active?.id ?? null,
+      shares: [...target].filter(([, percent]) => percent > 0).map(([userId, percent]) => ({ userId, percent })),
+    }, now, accept);
   } else {
     throw new ConflictError("Учтённый отчёт закрыт: эту правку можно взять только в открытой смене или через «Спор»", { reason: "counted_closed" });
   }
-  await app.db.transaction(async (tx) => {
-    const db = tx as unknown as Database;
-    const fresh = await findHandinProposal(db, proposal.id, { lock: true });
-    if (fresh?.state === "late") await setHandinProposalState(db, { id: proposal.id, state: "accepted", byUserId: actor.userId, at: now });
-  });
+  await runSaleClaims(app, now).catch((error: unknown) => warn(app, error, "the claims pass after a late card"));
 }
 
 /** A question born of «Не согласен» with Gengar's card: the decider's at once, nobody else answers it. */

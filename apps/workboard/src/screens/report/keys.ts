@@ -1,13 +1,15 @@
 import { useEffect, useRef } from "react";
-import { canTick, hasMenu, rowByKey } from "./model";
+import { canTick, hasDoor, rowByKey } from "./model";
 import { focusRow, type BoardApi } from "./useBoard";
 
 /**
- * The board's keys: J/K and the arrows move between sales, Space ticks, Enter opens «чья», C the comment, O shows the
- * sale on the site (in the frame), ⌘Enter / Ctrl+Enter hands in or confirms, «?» the list. Space, Enter and C act on the
- * sale the focus stands on (its row), never on one chosen before: elsewhere Space scrolls. While a menu, a window or
- * the keys are open they keep the keys (their Esc closes them: `useDismiss`). None acts while the person types in a
- * field: there Esc leaves the field (a row's form takes its own Esc). With nothing open, Esc collapses the frame.
+ * The board's keys: J/K and the arrows move between sales, Space ticks, Enter opens «чья» (the draft's menu or the
+ * sale's card), C the comment, O shows the sale on the site (in the frame), ⌘Enter / Ctrl+Enter hands in or confirms,
+ * ⌘Z / Ctrl+Z takes back the move the toast names while it is up, «?» the list. Space, Enter and C act on the sale the
+ * focus stands on (its row), never on one chosen before: elsewhere Space scrolls. While a menu, a window or the keys are
+ * open they keep the keys (their Esc closes them: `useDismiss`). Inside a row's form (its chips, its buttons, its field)
+ * no key of the board acts but Esc. Esc closes one thing at a time, in the order of `ESC`; with nothing open it
+ * collapses the frame.
  */
 export function useBoardKeys(api: BoardApi): void {
   const ref = useRef(api);
@@ -20,14 +22,20 @@ export function useBoardKeys(api: BoardApi): void {
       const typing = target?.closest("input, textarea, select, [contenteditable='true']") != null;
       if (event.key === "Escape") {
         event.preventDefault();
-        if (typing) target!.blur();
-        else if (api.edit !== null) api.cancelNote();
-        else if (api.ask !== null) api.setAsk(null);
-        else if (api.refuse !== null) api.setRefuse(null);
+        if (typing) {
+          target!.blur();
+          return;
+        }
+        const open = ESC.find((one) => one.open(api));
+        if (open !== undefined) open.close(api);
         else if (api.host === "frame") api.collapse();
         return;
       }
-      if (typing) return;
+      if (typing || target?.closest(".form") != null) return;
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.code === "KeyZ") {
+        if (api.pressToast()) event.preventDefault();
+        return;
+      }
       if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
         event.preventDefault();
         if (api.editing) void api.submit();
@@ -59,7 +67,7 @@ export function useBoardKeys(api: BoardApi): void {
           void api.tick(row);
           return;
         case "Enter":
-          if (onControl || row === null || !hasMenu(api.board, row, api.preview)) return;
+          if (onControl || row === null || !hasDoor(api.board, row, api.own, api.preview)) return;
           event.preventDefault();
           api.setMenu(row.key);
           return;
@@ -79,6 +87,15 @@ export function useBoardKeys(api: BoardApi): void {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 }
+
+/** What Esc closes, one at a time and in this order; the focus goes back to the row the thing stood under. */
+const ESC: ReadonlyArray<{ open: (api: BoardApi) => boolean; close: (api: BoardApi) => void }> = [
+  { open: (api) => api.edit !== null, close: (api) => api.cancelNote() },
+  { open: (api) => api.ask !== null, close: (api) => { const key = api.ask!.key; api.setAsk(null); focusRow(key); } },
+  { open: (api) => api.refuse !== null, close: (api) => { const key = api.refuse!.key; api.setRefuse(null); focusRow(key); } },
+  { open: (api) => api.give !== null, close: (api) => { const key = api.give!.key; api.setGive(null); focusRow(key); } },
+  { open: (api) => api.disputeOpen !== null, close: (api) => { const key = api.disputeOpen!; api.setDisputeOpen(null); focusRow(key); } },
+];
 
 /** The focus to the next or the previous sale in the list (an open fold's ones too), scrolled only as far as needed. */
 function move(api: BoardApi, step: 1 | -1) {

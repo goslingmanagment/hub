@@ -1,12 +1,13 @@
-import { useState } from "react";
+import { useState, type KeyboardEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { OffPlatformPendingResponse, SaleDisputeResponse, ShiftReportLineFacts } from "@agency_hub_core/contracts";
+import { personNameForms, type OffPlatformPendingResponse, type SaleDisputeResponse, type ShiftReportLineFacts } from "@agency_hub_core/contracts";
 import { Badge, Button, ErrorState, Fan, Modal, Money, Notice, PageLabel, Select, Skeleton, TextInput, toast } from "@agency_hub_core/ui";
 import { formatDateTime, formatDay, formatMills } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { KernelApiError } from "@agency_hub_core/ui/hubClient";
 import { kernel } from "@/shared/hub";
 import { ChainMoney } from "@/shared/saleChain";
+import { disputeSettled, splitOf, splitPreview, type Outcome } from "./dispute-rules";
 
 /**
  * «Ждут вас» of the owner, package G: the dispute of a sale (both statements,
@@ -83,6 +84,8 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
       : kernel.saleDisputeOfClaim({ params: { claimId: claimId! } })),
   });
   const [why, setWhy] = useState("");
+  /** The sides changed under the window (409 `sides_changed`): said above the split, the choice cleared by itself. */
+  const [sidesChanged, setSidesChanged] = useState(false);
   const decide = useMutation({
     // A button names its people (`shares`) and the sides the window showed: the server gives the sale to them, or answers
     // 409 `sides_changed` when the sides are no longer those — the window reads again.
@@ -96,6 +99,7 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
     onError: (error) => {
       const body = error instanceof KernelApiError ? error.body as { reason?: unknown } | null : null;
       if (body?.reason === "sides_changed") {
+        setSidesChanged(true);
         toast.error("Пока вы смотрели, стороны спора изменились: окно обновлено");
         void read.refetch();
       }
@@ -109,15 +113,9 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
   });
   const data = read.data;
   const nameOf = (userId: number) => data?.parties.find((one) => one.userId === userId)?.name ?? "";
-  // «Свой %» (line 3, the sale game): any whole split of two sides, the first side's percent typed, each's money live.
-  const [firstPercent, setFirstPercent] = useState("");
-  const two = data !== undefined && data.sale !== null && data.parties.length === 2 && data.outcomes.some((one) => one.outcome === "split") ? data.parties : null;
-  const typed = /^\d{1,2}$/.test(firstPercent.trim()) ? Number(firstPercent.trim()) : null;
-  const custom = two === null || typed === null || typed < 1 || typed > 99 ? null : {
-    outcome: "split" as const, key: `split:${typed}`, label: `${two[0]!.name} ${typed}%, ${two[1]!.name} ${100 - typed}%`,
-    gives: splitPreview(data!.sale!.netMills, [{ userId: two[0]!.userId, percent: typed }, { userId: two[1]!.userId, percent: 100 - typed }]),
-    shares: [{ userId: two[0]!.userId, percent: typed }, { userId: two[1]!.userId, percent: 100 - typed }],
-  };
+  // The case is open while a question of it waits (a dispute or an appeal over a chatters' move or Gengar's verdict that
+  // stands) or nothing decides it yet (a sale given to the pot waits with no claim): the decision's presses stay then.
+  const settled = data !== undefined && disputeSettled(data);
   return (
     <Modal title={data?.potOffer ? "Продажа в общак" : "Спор о продаже"} size="wide" onClose={onClose}>
       {read.isPending && <div className="wt-modal"><Skeleton width="70%" /><Skeleton width="90%" /><Skeleton width="60%" /></div>}
@@ -136,9 +134,9 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
           )}
           {data.parties.length > 0 && (
             <div className="wt-parties">
-              {data.parties.map((party) => (
+              {data.parties.map((party, index) => (
                 <section key={party.userId} className="wt-party" aria-label={party.name}>
-                  <h3 className="wt-party__name">{party.name}</h3>
+                  <h3 className="wt-party__name">{index < 2 && data.parties.length === 2 && <i className={`wt-dot is-${index === 0 ? "a" : "b"}`} aria-hidden="true" />}{party.name}</h3>
                   <ul className="wt-party__says">{party.says.map((line) => <li key={line}>{line}</li>)}</ul>
                   <p className="wt-party__counted">
                     {party.countedMills === null ? "в сданном отчёте этой продажи нет"
@@ -160,12 +158,18 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
               <FactsList facts={data.facts} />
             </section>
           )}
-          {data.decision ? (
-            <Notice tone="success" title={`Решено ${formatDateTime(data.decision.decidedAt)}${data.decision.by ? `: ${data.decision.by}` : ""}`}>
-              {data.decision.note ?? "без пояснения"}
+          {settled ? (
+            <Notice tone="success" title={`Решено ${formatDateTime(data.decision!.decidedAt)}${data.decision!.by ? `: ${data.decision!.by}` : ""}`}>
+              {data.decision!.note ?? "без пояснения"}
             </Notice>
           ) : (
             <section className="wt-modal__block" aria-label="Решение">
+              {data.decision !== null && (
+                // What the shares stand on now, while the dispute over it waits for this decision.
+                <Notice tone="info" title={`Сейчас доли стоят по решению ${formatDateTime(data.decision.decidedAt)}${data.decision.by ? `: ${data.decision.by}` : ""}`}>
+                  {data.decision.note ?? "без пояснения"}
+                </Notice>
+              )}
               <h3 className="wt-modal__title">Ваше решение</h3>
               <TextInput value={why} onChange={(event) => setWhy(event.target.value)} maxLength={1000} placeholder="Почему так: одной строкой, по желанию" aria-label="Почему так" />
               <div className="wt-outcomes">
@@ -186,21 +190,13 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
                   </Button>
                 ))}
               </div>
-              {two !== null && (
-                <div className="wt-outcomes wt-outcomes--split" aria-label="Свой процент">
-                  <span className="wt-split__label">Свой %:</span>
-                  <span>{two[0]!.name}</span>
-                  <TextInput value={firstPercent} onChange={(event) => setFirstPercent(event.target.value.replace(/\D/g, "").slice(0, 2))} inputMode="numeric"
-                    placeholder="70" aria-label={`Процент: ${two[0]!.name}`} className="wt-split__input" />
-                  <span>{typed !== null && typed >= 1 && typed <= 99 ? `% · ${two[1]!.name} ${100 - typed}%` : `% · ${two[1]!.name} остальное`}</span>
-                  {custom !== null && (
-                    <Button size="md" variant="secondary" className="wt-outcome" loading={decide.isPending && decide.variables?.key === custom.key} disabled={decide.isPending}
-                      onClick={() => decide.mutate(custom)}>
-                      <span className="wt-outcome__label">Поделить так</span>
-                      <span className="wt-outcome__gives">{custom.gives.map((give) => `${nameOf(give.userId)} ${formatMills(give.mills)}`).join(" · ")}</span>
-                    </Button>
-                  )}
-                </div>
+              {sidesChanged && (
+                // Above the split, never inside it: it stays whatever the sides are now (three of them too).
+                <div className="wt-warn" role="alert">Стороны спора изменились. Проверьте участников и выберите доли заново.</div>
+              )}
+              {data.sale !== null && data.parties.length === 2 && data.outcomes.some((one) => one.outcome === "split") && (
+                <SplitCard data={data} pending={decide.isPending} pendingKey={decide.isPending ? decide.variables?.key ?? null : null}
+                  onDecide={(one) => decide.mutate(one)} />
               )}
               <p className="wt-modal__hint">
                 {data.home?.kind === "before_rule"
@@ -221,18 +217,86 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
   );
 }
 
-/** What each side's percent comes to, for the live preview: the largest remainder, as Hub splits a decision (Hub's own split counts). */
-function splitPreview(net: number, shares: ReadonlyArray<{ userId: number; percent: number }>): Array<{ userId: number; mills: number }> {
-  const size = Math.abs(net);
-  const sign = net < 0 ? -1 : 1;
-  const parts = shares.map((share) => ({ userId: share.userId, base: Math.floor((size * share.percent) / 100), rest: (size * share.percent) % 100 }));
-  let left = size - parts.reduce((sum, part) => sum + part.base, 0);
-  for (const part of [...parts].sort((a, b) => b.rest - a.rest || a.userId - b.userId)) {
-    if (left <= 0) break;
-    part.base += 1;
-    left -= 1;
-  }
-  return parts.map((part) => ({ userId: part.userId, mills: sign * part.base }));
+/**
+ * The owner's own split of two sides: presets, a field for each side (the typed one is bound to its person, never to a
+ * position: sides that change clear it), a slider (±1 by the arrows, ±10 by PageUp and PageDown), each side's money live
+ * and the press that names both. A sale before the rule's first day is written for the record only: the window says so.
+ */
+function SplitCard({ data, pending, pendingKey, onDecide }: {
+  data: SaleDisputeResponse; pending: boolean; pendingKey: string | null; onDecide: (one: Outcome) => void;
+}) {
+  const [a, b] = [data.parties[0]!, data.parties[1]!];
+  const sig = data.parties.map((one) => one.userId).join(",");
+  const [typed, setTyped] = useState<{ sig: string; editedUserId: number; raw: string }>({ sig, editedUserId: a.userId, raw: "" });
+  // Sides other than the ones typed against: the field is empty again (no effect, read as it is rendered).
+  const input = typed.sig === sig ? typed : { sig, editedUserId: a.userId, raw: "" };
+  const { first, error } = splitOf(data, input);
+  const ok = first !== null;
+  const gives = ok ? splitPreview(data.sale?.netMills ?? 0, [{ userId: a.userId, percent: first }, { userId: b.userId, percent: 100 - first }]) : [];
+  const millsOf = (userId: number) => gives.find((give) => give.userId === userId)?.mills ?? 0;
+  const record = data.home?.kind === "before_rule";
+  const valueOf = (userId: number) => (input.editedUserId === userId ? input.raw : ok ? String(userId === a.userId ? first : 100 - first) : "");
+  const type = (userId: number, raw: string) => setTyped({ sig, editedUserId: userId, raw });
+  const outcome: Outcome | null = !ok ? null : {
+    outcome: "split", key: `split:${first}`, label: `${a.name} ${first}%, ${b.name} ${100 - first}%`, gives,
+    shares: [{ userId: a.userId, percent: first }, { userId: b.userId, percent: 100 - first }],
+  };
+  const send = () => {
+    if (outcome !== null && !pending) onDecide(outcome);
+  };
+  const onEnter = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      send();
+    }
+  };
+  const onSlider = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== "PageUp" && event.key !== "PageDown") return onEnter(event);
+    event.preventDefault();
+    const now = first ?? 50;
+    type(a.userId, String(Math.max(1, Math.min(99, now + (event.key === "PageUp" ? 10 : -10)))));
+  };
+  const side = (party: typeof a, tone: "a" | "b") => (
+    <label className={`wt-side is-${tone}`}>
+      {tone === "a" && <><i className="wt-dot is-a" /><span className="wt-nm">{party.name}</span></>}
+      {tone === "b" && <span className={`wt-usd${!ok || record ? " is-dim" : ""}`}>{ok ? formatMills(millsOf(party.userId)) : "$ –"}</span>}
+      <input className="wt-pct" inputMode="numeric" autoComplete="off" value={valueOf(party.userId)} placeholder={ok || input.editedUserId === party.userId ? "" : "–"}
+        aria-label={`Доля: ${party.name}, %`} aria-invalid={error !== null && input.editedUserId === party.userId} aria-describedby="wt-split-msg"
+        onChange={(event) => type(party.userId, event.target.value)} onKeyDown={onEnter} />
+      <span className="wt-u">%</span>
+      {tone === "a" && <span className={`wt-usd${!ok || record ? " is-dim" : ""}`}>{ok ? formatMills(millsOf(party.userId)) : "$ –"}</span>}
+      {tone === "b" && <><span className="wt-nm">{party.name}</span><i className="wt-dot is-b" /></>}
+    </label>
+  );
+  return (
+    <div className="wt-split-card" role="group" aria-labelledby="wt-split-h">
+      <div className="wt-split-h">
+        <b id="wt-split-h">Своя пропорция</b>
+        <div className="wt-presets">
+          {[70, 60, 40, 30].map((value) => (
+            <button type="button" key={value} className="wt-preset" aria-pressed={ok && first === value} onClick={() => type(a.userId, String(value))}>{value}/{100 - value}</button>
+          ))}
+        </div>
+      </div>
+      <div className="wt-sides">{side(a, "a")}{side(b, "b")}</div>
+      <div className={`wt-track${ok ? "" : " is-dim"}`} style={{ ["--p" as string]: String(ok ? first / 100 : 0.5) }}>
+        <div className="wt-bar" aria-hidden="true"><i className="a" /><i className="b" /></div>
+        <input type="range" className="wt-range" min={1} max={99} step={1} value={ok ? first : 50}
+          aria-label={`Доли: ${a.name} и ${b.name}`} aria-valuetext={ok ? `${a.name} ${first}%, ${b.name} ${100 - first}%` : "Доли не выбраны"}
+          onChange={(event) => type(a.userId, event.target.value)} onKeyDown={onSlider} />
+      </div>
+      <div className="wt-split-msg" id="wt-split-msg" aria-live="polite">{error ?? ""}</div>
+      <div className="wt-split-f">
+        <span className={`wt-sum${record ? " is-rule" : ""}`}>
+          {record ? "Запишет только в историю: отчёты и выплаты не изменятся"
+            : `Поделит ${formatMills(data.sale?.netMills ?? 0)} между ${personNameForms(a.name).ins} и ${personNameForms(b.name).ins}`}
+        </span>
+        <Button size="md" variant="secondary" className="wt-go" loading={pending && pendingKey === outcome?.key} disabled={!ok || pending} onClick={send}>
+          {ok ? `Поделить: ${a.name} ${first}%, ${b.name} ${100 - first}%` : "Поделить: выберите доли"}
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 type PendingReport = OffPlatformPendingResponse["reports"][number];

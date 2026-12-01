@@ -10,6 +10,8 @@ import {
   gengarFoundRows,
   isLateOpen,
   isLost,
+  lineOfGame,
+  myPercentOf,
   oldWayOwn,
   plural,
   plus,
@@ -109,37 +111,99 @@ export function stripsOf(board: Board, row: Row, can: { own: boolean; editing: b
       text: `Вы не согласны с ${claim.from.forms.ins}. Спор решит ${decider}, до ответа продажа ваша.`,
     });
   }
-  // The sale game: a dispute waits for the decider, nothing moves until then.
+  // Amber only where something is to be pressed: a strip that only says what stands is calm.
+  return out.map((strip) => (strip.tone === "wait" && strip.acts.length === 0 ? { ...strip, tone: "calm" as const } : strip));
+}
+
+/** What the card of a sale offers (Hub's `game.actions`), in its order, and what each says. */
+export type CardAct = "withdraw" | "give" | "not_mine" | "pot" | "take" | "dispute";
+export interface CardItem {
+  act: CardAct;
+  label: string;
+  /** Short, beside the label. */
+  hint: string;
+  /** The footer while it is hovered or focused: its name, then what it does. */
+  foot: { lead: string; text: string };
+}
+
+/** The names of the other holders of a sale: «Сева», «Сева и Олег». */
+const othersOf = (row: Row) => (row.game?.shares ?? []).filter((share) => !share.mine && share.percent > 0).map((share) => share.forms.nom).join(" и ");
+
+/**
+ * The card's presses on one's own board (Hub's `game.actions`): «Отменить ход», «Отдать долю…», «Не моя», «В общак»,
+ * «Взять в открытую смену…», and the dispute last. A paid day (Hub's, or the ledger's 409 since) leaves only the
+ * dispute, «Оспорить у владельца…»; an unpaid one says «Открыть спор…» (owner, 2026-12-02: nobody is sent to the owner
+ * for what a move settles). In a draft the menu has its own words: only «Отменить ход» there.
+ */
+export function cardItemsOf(board: Board, row: Row, view: { dayPaid: boolean }): CardItem[] {
   const game = row.game;
-  if (game?.disputed === true && row.ask === null && row.incoming === null) {
-    out.push({ key: "game-dispute", mark: "people", tone: "wait", lead: null, acts: [], text: `Спор решит ${decider}. До решения продажа не меняется.` });
+  if (game === undefined) return [];
+  const paid = view.dayPaid || game.dayPaid;
+  const counted = board.phase === "counted";
+  // A paid day leaves the dispute alone, never on Gengar's verdict (Hub answers `verdict` there): the board's own guard too.
+  const can = (act: CardAct) => game.actions.includes(act) && (!paid || (act === "dispute" && lineOfGame(game) !== 2));
+  const others = othersOf(row);
+  const received = game.decisionId !== null && !game.actions.includes("withdraw");
+  const out: CardItem[] = [];
+  if (can("withdraw")) {
+    out.push({ act: "withdraw", label: "Отменить ход", hint: "вернётся как было",
+      foot: { lead: "Отменить ход", text: `доли вернутся как были до него${others === "" ? "" : `, ${others} увидит сразу`}.` } });
+  }
+  if (counted && can("give")) {
+    out.push({ act: "give", label: "Отдать долю…", hint: "часть или всю",
+      foot: { lead: "Отдать долю", text: "часть своей доли или всю: 10%, половину или свой процент. Коллега увидит сразу." } });
+  }
+  if (counted && can("not_mine")) {
+    out.push({ act: "not_mine", label: "Не моя", hint: "уйдёт из отчёта",
+      foot: { lead: "Не моя", text: received ? "доля вернётся тому, кто отдал: продажа уйдёт из вашего отчёта."
+        : "продажа сразу уйдёт из этого отчёта. Вернуть её сюда можно только через открытую смену или спор." } });
+  }
+  if (counted && can("pot")) {
+    const decider = deciderOf(board, row).words;
+    out.push({ act: "pot", label: "В общак", hint: `решит ${decider}`, foot: { lead: "В общак", text: `продажа сразу уйдёт в общак страницы, дальше решит ${decider}.` } });
+  }
+  if (counted && can("take")) {
+    out.push({ act: "take", label: "Взять в открытую смену…", hint: "этот отчёт не изменится",
+      foot: { lead: "Взять", text: "откроется ваша открытая смена, там продажу можно добавить. Этот отчёт не изменится." } });
+  }
+  if (counted && can("dispute")) {
+    out.push(paid
+      ? { act: "dispute", label: "Оспорить у владельца…", hint: "доли не меняются", foot: { lead: "Оспорить", text: "день выплачен, спор уйдёт владельцу. До его решения выплата и доли не меняются." } }
+      : { act: "dispute", label: "Открыть спор…", hint: "доли не меняются", foot: { lead: "Открыть спор", text: "до решения доли не меняются, ответ появится в строке продажи." } });
   }
   return out;
 }
 
-/** The game's line under a row: the actions Hub offers on it now (the person's own board only). */
-export interface GameBar {
-  acts: Array<{ act: "give" | "not_mine" | "pot" | "dispute" | "take" | "withdraw" | "why"; label: string }>;
-  /** A word before the presses: what stands («Решение окончательное»); null — none. */
-  lead: string | null;
-}
-export function gameBarOf(board: Board, row: Row, view: { own: boolean; preview: boolean }): GameBar | null {
+/** The card's footer when nothing is hovered: where the sale stands and what may change it. */
+export function cardRestOf(board: Board, row: Row, view: { dayPaid: boolean }): string {
   const game = row.game;
-  if (!view.own || view.preview || game === undefined || row.before !== null) return null;
-  const acts: GameBar["acts"] = [];
-  const counted = board.phase === "counted";
-  const can = (act: (typeof game.actions)[number]) => game.actions.includes(act);
-  // A draft has its own words in the «чья» menu; only «Отменить» of one's own move stands under the row there.
-  if (counted && can("give")) acts.push({ act: "give", label: game.line === 2 ? "Отдать своё" : "Отдать…" });
-  if (counted && can("not_mine")) acts.push({ act: "not_mine", label: "Не моя" });
-  if (counted && can("pot")) acts.push({ act: "pot", label: "В общак" });
-  if (counted && can("take")) acts.push({ act: "take", label: "Взять в текущую смену" });
-  if (can("withdraw")) acts.push({ act: "withdraw", label: "Отменить" });
-  if (game.why !== null && game.why.trim() !== "") acts.push({ act: "why", label: "Почему" });
-  if (counted && can("dispute")) acts.push({ act: "dispute", label: game.dayPaid ? "Оспорить у владельца" : "Спор" });
-  const final = game.line === 3 && !can("dispute");
-  if (acts.length === 0 && !final) return null;
-  return { acts, lead: final ? "Решение окончательное" : null };
+  if (game === undefined) return "";
+  const line = lineOfGame(game);
+  const paid = view.dayPaid || game.dayPaid;
+  const items = cardItemsOf(board, row, view);
+  if (paid) {
+    if (game.disputed) return "Пока спор открыт, доли и выплата не меняются.";
+    if (line === 2) return "Вердикт Генгара на выплаченном дне оспорить пока нельзя.";
+    if (line === 3) return "Решение окончательное.";
+    return items.length > 0 ? "Наведите на пункт: здесь будет, что он изменит." : "День выплачен: доли закрыты.";
+  }
+  if (game.disputed) return "Пока спор открыт, доли не меняются. Ответ появится в строке продажи.";
+  if (line === 3) return "Решение окончательное: изменить его нельзя.";
+  if (line === 2) return items.some((one) => one.act === "dispute") ? "Генгар решил по переписке. Не согласны: откройте спор." : "Генгар решил по переписке.";
+  if (line === 1 && game.actions.includes("withdraw")) return `${othersOf(row) || "Коллега"} видит ход сразу. Пока доля не пришла в отчёт получателя, ход можно отменить.`;
+  if (line === 1 && game.decisionId !== null) return "Коллега отдал вам долю. Не согласны: «Не моя», доля вернётся тому, кто отдал.";
+  if (myPercentOf(game) === 0) return `По правилу продажа не ваша${row.reasonWords === "" ? "" : `: ${row.reasonWords}`}.`;
+  return items.length > 0 ? "Продажа ваша по правилу. Изменить её можно и после учёта." : "Продажа ваша по правилу.";
+}
+
+/** The quote of a decision's why in the card: who decided, in Hub's words of the row («Решил Генгар», «Решение Марты»). */
+export function cardQuoteOf(row: Row): { by: string; text: string; tone: "card" | "final" } | null {
+  const game = row.game;
+  const why = game?.why?.trim() ?? "";
+  if (game === undefined || why === "") return null;
+  const line = lineOfGame(game);
+  const head = upper(row.reasonWords.split(":")[0]?.trim() ?? "");
+  return { by: head !== "" ? head : line === 2 ? "Решил Генгар" : "Решение", text: why, tone: line === 2 ? "card" : "final" };
 }
 
 /** The toast after a strip's press. */

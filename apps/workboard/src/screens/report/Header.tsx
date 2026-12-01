@@ -16,7 +16,7 @@ export function Header({ api }: { api: BoardApi }) {
           {host === "tab" && (
             // The comment for the next shift typed and not sent yet goes with the way out.
             <Link to="/" className="btn btn--quiet btn--sm top-back" title="Вернуться в Workboard" onClick={() => void api.flushMemos()}>
-              <Ico name="back" size={15} />На главную
+              <Ico name="back" size={15} /><span>На главную</span>
             </Link>
           )}
           <div className="top-t">

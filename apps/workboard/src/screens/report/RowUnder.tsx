@@ -1,15 +1,19 @@
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import { SHIFT_REPORT_QUICK_WORDS, SHIFT_REPORT_TAKE_REASONS } from "@agency_hub_core/contracts";
 import { GengarCard } from "./GengarCard";
 import { Ico } from "./icons";
-import { GIVE_CHIPS, deciderOf, draftWordsGive, giveTarget, myPercentOf, noteOf, previewMills, usd, whyFormOf, type Row } from "./model";
+import {
+  canGame, deciderOf, giveChips, giveInput, giveTarget, isDraftWord, myPercentOf, noteOf, previewMills, roundedToCent, usd, whyFormOf, type Row,
+} from "./model";
 import { focusRow, type AskOpen, type BoardApi, type GiveOpen } from "./useBoard";
-import { gameBarOf, stripsOf, type GameBar, type StripAct } from "./words";
+import { stripsOf, type StripAct } from "./words";
 
 /**
- * What stands under a row, inside its card: the site's «not found», the form of why, the strips of a question, a take
- * and a colleague's word, Gengar's card and its «Не согласен», the comment (its form or its line). A sale of the shift
- * before shows only its comment (the next shift reads it). The text being typed is the field's own.
+ * What stands under a row, inside its card (the slot `.ux`, in this order: the strips, Gengar's card, its «Не согласен»,
+ * the sale game's forms): the site's «not found», the form of why, the strips of a question, a take and a colleague's
+ * word, Gengar's card, «Отдать…» and the dispute's form, the comment (its form or its line). What the person may do with
+ * a sale is in its card (the stamp), never a row of presses here. A sale of the shift before shows only its comment
+ * (the next shift reads it). The text being typed is the field's own.
  */
 export function RowUnder({ api, row }: { api: BoardApi; row: Row }) {
   const parts: ReactNode[] = [];
@@ -29,11 +33,8 @@ export function RowUnder({ api, row }: { api: BoardApi; row: Row }) {
       parts.push(<GengarCard api={api} row={row} card={row.proposal} key="card" />);
     }
     if (api.refuse?.key === row.key) parts.push(<RefuseForm api={api} row={row} key="refuse" />);
-    // The sale game: what the person may do with the row now, and its forms.
-    const bar = gameBarOf(api.board, row, { own: api.own, preview: api.preview });
-    if (bar !== null) parts.push(<GameLine api={api} row={row} bar={bar} key="game" />);
-    if (api.whyOpen === row.key && row.game?.why) parts.push(<div className="note gm-why" key="why"><span className="t">Почему: {row.game.why}</span></div>);
-    if (api.give?.key === row.key) parts.push(<GiveForm api={api} row={row} open={api.give} key="give" />);
+    // The sale game's forms, opened from the card of the sale or the draft's menu.
+    if (api.give?.key === row.key && row.game !== undefined) parts.push(<GiveForm api={api} row={row} open={api.give} key="give" />);
     if (api.disputeOpen === row.key) parts.push(<DisputeForm api={api} row={row} key="dispute" />);
   }
   const note = noteOf(row);
@@ -44,116 +45,164 @@ export function RowUnder({ api, row }: { api: BoardApi; row: Row }) {
 
 const STRIP_PRESS: Record<StripAct, string> = { unask: "Отменить", understood: "Понятно", agree: "Согласен", disagree: "Не согласен" };
 
-/** The row's presses of the sale game: «Отдать…», «Не моя», «В общак», «Спор», «Взять в текущую смену», «Отменить», «Почему». */
-function GameLine({ api, row, bar }: { api: BoardApi; row: Row; bar: GameBar }) {
-  const press = (act: GameBar["acts"][number]["act"]) => {
-    switch (act) {
-      case "give": api.openGive(row); return;
-      case "not_mine": api.gameWord(row, "not_mine"); return;
-      case "pot": api.gameWord(row, "pot"); return;
-      case "take": api.goOpenShift(true); return;
-      case "withdraw": api.withdraw(row); return;
-      case "why": api.setWhyOpen(api.whyOpen === row.key ? null : row.key); return;
-      case "dispute":
-        api.setGive(null);
-        api.setDisputeOpen(api.disputeOpen === row.key ? null : row.key);
-    }
+/**
+ * «Отдать…»: whole percents OF THE WHOLE SALE (1 … the person's own), one field the chips write into (a typed number
+ * drops the chip), the colleague when there is a choice, the bar and «Было → Станет» of every holder, live (a wrong
+ * number dims them, never hides them: nothing jumps), the press with the money it moves. «Всю» and «Пополам» of one's
+ * own sale in a draft are the draft's words; anything else is a move at once. Shares changed meanwhile: said here.
+ */
+function GiveForm({ api, row, open }: { api: BoardApi; row: Row; open: GiveOpen }) {
+  const game = row.game!;
+  const mine = myPercentOf(game);
+  // To whom first: the one named (the menu's colleague), else the colleague who already holds a part, else the first.
+  const [to, setTo] = useState<number | null>(open.toUserId
+    ?? game.recipients.find((one) => game.shares.some((share) => share.userId === one.userId && share.percent > 0))?.userId
+    ?? game.recipients[0]?.userId ?? null);
+  const [raw, setRaw] = useState("");
+  const [chip, setChip] = useState<string | null>(null);
+  const [stale, setStale] = useState(false);
+  const { setGive } = api;
+  // Nothing to give any more (the board changed under the form): it closes.
+  const can = canGame(row, "give");
+  useEffect(() => {
+    if (!can) setGive(null);
+  }, [can, setGive]);
+  const person = game.recipients.find((one) => one.userId === to) ?? null;
+  const input = giveInput(raw, mine);
+  const target = to === null || input.n === null ? null : giveTarget(game, to, input.n);
+  const after = target === null ? null : previewMills(row.netMills, target.shares);
+  const zero = after !== null && [...after.values()].some((mills) => mills === 0);
+  const error = input.error ?? (zero ? "Сумма слишком мала: такая доля выйдет в $0.00" : null);
+  const ok = target !== null && !zero;
+  const n = ok ? input.n! : null;
+  const draftWord = ok && isDraftWord(api.board, row, n);
+  const dat = person?.forms.dat ?? "коллеге";
+  const mineMills = game.shares.filter((share) => share.mine).reduce((sum, share) => sum + share.mills, 0);
+  const millsBefore = (userId: number) => game.shares.find((share) => share.userId === userId)?.mills ?? 0;
+  const delta = ok && to !== null ? roundedToCent(after!.get(to) ?? 0) - roundedToCent(millsBefore(to)) : 0;
+  // Every holder before and after: the person (all their logins), the colleagues, the one it goes to.
+  const holders = [
+    { id: "me", name: "Вы", swatch: "s-me", before: mine, after: n === null ? null : mine - n,
+      mills: after === null ? null : game.shares.filter((share) => share.mine).reduce((sum, share) => sum + (after.get(share.userId) ?? 0), 0) },
+    ...game.shares.filter((share) => !share.mine && share.percent > 0).map((share) => ({
+      id: String(share.userId), name: share.forms.nom, swatch: share.userId === to ? "s-to" : "s-3", before: share.percent,
+      after: n === null ? null : share.percent + (share.userId === to ? n : 0), mills: after === null ? null : after.get(share.userId) ?? 0,
+    })),
+    ...(to === null || game.shares.some((share) => share.userId === to && share.percent > 0) ? [] : [{
+      id: String(to), name: person?.forms.nom ?? "", swatch: "s-to", before: 0, after: n, mills: after === null ? null : after.get(to) ?? 0,
+    }]),
+  ];
+  const thirds = game.shares.filter((share) => !share.mine && share.userId !== to).reduce((sum, share) => sum + share.percent, 0);
+  const toBefore = to === null ? 0 : game.shares.find((share) => share.userId === to)?.percent ?? 0;
+  const bar = { me: mine - (n ?? 0), go: n ?? 0, to: toBefore, o: thirds };
+  const hint = error ?? (n === null ? (mine === 1 ? "Можно отдать только 1% продажи." : `Сколько процентов всей продажи отдать: от 1 до ${mine}.`)
+    : draftWord ? (n === 50 ? `Запишется в черновик: ${person?.forms.nom ?? "коллега"} увидит, что продажа пополам.` : `Запишется в черновик: продажа целиком ${dat}, ${person?.forms.nom ?? "коллега"} увидит это сразу.`)
+      : `${person?.forms.nom ?? "Коллега"} увидит сразу. Пока доля не пришла в отчёт получателя, ход можно отменить.`);
+  const label = !ok || to === null ? `Отдать ${dat} ?%` : draftWord ? (n === 50 ? "Записать пополам" : `Записать ${dat}`) : `Отдать ${dat} ${n}% · ${usd(delta)}`;
+  const cancel = () => {
+    setGive(null);
+    focusRow(row.key);
   };
-  // Quiet small words under the row, not a wall of buttons: the board stays a list.
-  const open = (act: GameBar["acts"][number]["act"]) => (act === "why" ? api.whyOpen === row.key : act === "give" ? api.give?.key === row.key
-    : act === "dispute" ? api.disputeOpen === row.key : undefined);
+  const send = () => {
+    if (!ok || to === null || n === null || api.pending) return;
+    setStale(false);
+    void api.sendGive(row, to, n).then((result) => {
+      if (result === "stale") setStale(true);
+    });
+  };
+  const hintId = `give-hint-${row.key}`;
+  const fieldId = `give-n-${row.key}`;
   return (
-    <div className="gm">
-      {bar.lead !== null && <span className="gm-l">{bar.lead}</span>}
-      {bar.acts.map((one) => (
-        <button type="button" className="gm-a" key={one.act} disabled={api.pending && one.act !== "why"} aria-expanded={open(one.act)}
-          onClick={() => press(one.act)}>{one.label}</button>
-      ))}
+    <div className="form gv" role="group" aria-label="Отдать часть продажи">
+      <div className="gv-h"><b>Отдать часть продажи</b><span>у вас {mine}%, {usd(mineMills)}</span></div>
+      {stale && <div className="gv-stale" role="alert">Пока вы смотрели, доли изменились. Проверьте и отдайте снова.</div>}
+      {game.recipients.length > 1 && (
+        <div className="gv-r">
+          <span className="gv-l">Кому</span>
+          <div className="seg2" role="group" aria-label="Кому">
+            {game.recipients.map((one) => {
+              const holds = game.shares.find((share) => share.userId === one.userId)?.percent ?? 0;
+              return (
+                <button type="button" key={one.userId} aria-pressed={to === one.userId} onClick={() => setTo(one.userId)}>
+                  {one.forms.dat}{holds > 0 && <small> · {holds}%</small>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      <div className="qw gv-chips">
+        {mine >= 100 && <span className="qw-l">вам / {dat}:</span>}
+        {giveChips(mine).map((one) => (
+          <button type="button" key={one.label} className={chip === one.label ? "is-on" : undefined} aria-pressed={chip === one.label}
+            onClick={() => { setRaw(String(one.give)); setChip(one.label); }}>{one.label}</button>
+        ))}
+      </div>
+      <div className="gv-in">
+        <label htmlFor={fieldId}>Отдать <span>{dat}</span></label>
+        <input id={fieldId} className={`fld is-pct${input.error !== null || zero ? " is-bad" : ""}`} inputMode="numeric" autoComplete="off" spellCheck={false}
+          value={raw} aria-invalid={error !== null} aria-describedby={hintId} ref={focusField}
+          onChange={(event) => { setRaw(event.target.value); setChip(null); }}
+          onKeyDown={(event) => onField(event, send, cancel)} />
+        <span className="gv-u">% продажи</span>
+      </div>
+      <div className={`gv-hint${error !== null ? " is-bad" : ""}`} id={hintId}>{hint}</div>
+      <div className={`sb is-8 gv-sb${ok ? "" : " is-dim"}`} aria-hidden="true">
+        {(["me", "go", "to", "o"] as const).map((part) => (
+          <i key={part} className={`${part === "me" ? "s-me" : part === "go" ? "s-go" : part === "to" ? "s-to" : "s-3"}${bar[part] === 0 ? " z" : ""}`} style={{ flexGrow: bar[part] }} />
+        ))}
+      </div>
+      <div className={`lg${ok ? "" : " is-dim"}`}>
+        <span className="h" /><span className="h r">Было</span><span className="h" /><span className="h l is-now">Станет</span>
+        {holders.map((one) => {
+          const same = ok && one.after === one.before;
+          const tone = ok ? (same ? " is-same" : " is-ch") : "";
+          return [
+            <span className={`nm${same ? " is-same" : ""}`} key={`${one.id}-n`}><i className={one.swatch} />{one.name}</span>,
+            <span className={`r${same ? " is-same" : ""}`} key={`${one.id}-b`}>{one.before}%</span>,
+            <span className="ar" key={`${one.id}-a`}>→</span>,
+            <span className={`l now${tone}`} key={`${one.id}-p`}>{ok && one.after !== null ? `${one.after}%` : "?%"}</span>,
+            <span className={`r now${tone}`} key={`${one.id}-m`}>{ok && one.mills !== null ? usd(one.mills) : "?"}</span>,
+          ];
+        })}
+      </div>
+      <div className="gv-f">
+        <button type="button" className="btn btn--quiet btn--sm" onClick={cancel}>Отмена</button>
+        <button type="button" className="btn btn--main btn--sm is-live" disabled={!ok || to === null || api.pending} onClick={send}>{label}</button>
+      </div>
     </div>
   );
 }
 
 /**
- * «Отдать…» / «Поделить…»: the colleague (when there is a choice), the part of the person's own share — 100%, 50/50,
- * 70/30, 60/40, or their own — and what each gets, live. «100%» and «50/50» of one's own sale in a draft are the draft's
- * words; anything else is a move: it takes effect at once.
+ * «Открыть спор» / «Оспорить у владельца»: a line of why if the person wants. Nobody is sent to the decider for what a
+ * move settles: where the person may give their share, the form says so first (owner, 2026-12-02).
  */
-function GiveForm({ api, row, open }: { api: BoardApi; row: Row; open: GiveOpen }) {
-  const game = row.game!;
-  const [to, setTo] = useState<number | null>(open.toUserId);
-  const [chip, setChip] = useState<number | null>(open.give);
-  const [custom, setCustom] = useState(open.custom);
-  const customPart = /^\d{1,2}$/.test(custom.trim()) ? Number(custom.trim()) : null;
-  const part = customPart !== null && customPart >= 1 && customPart <= 99 ? customPart : chip;
-  const target = to === null || part === null ? null : giveTarget(game, to, part);
-  const preview = target === null ? null : previewMills(row.netMills, target.shares);
-  const person = game.recipients.find((one) => one.userId === to) ?? null;
-  const mine = myPercentOf(game);
-  const words = draftWordsGive(api.board, row) && (part === 100 || part === 50) && customPart === null;
-  const cancel = () => {
-    api.setGive(null);
-    focusRow(row.key);
-  };
-  const send = () => {
-    if (to === null || part === null || target === null) return;
-    void api.sendGive(row, to, part);
-  };
-  const mineAfter = target === null ? null : target.shares.filter((share) => game.shares.some((one) => one.mine && one.userId === share.userId)).reduce((sum, share) => sum + share.percent, 0);
-  return (
-    <div className="form gv">
-      <label>{api.board.phase === "draft" ? "Поделить продажу" : "Отдать часть своей продажи"}{mine < 100 ? ` (ваша доля ${mine}%)` : ""}</label>
-      {game.recipients.length > 1 && (
-        <div className="form-r qw" role="group" aria-label="Кому">
-          {game.recipients.map((one) => (
-            <button type="button" key={one.userId} className={to === one.userId ? "is-on" : undefined} aria-pressed={to === one.userId} onClick={() => setTo(one.userId)}>{one.forms.dat}</button>
-          ))}
-        </div>
-      )}
-      <div className="form-r qw" role="group" aria-label="Сколько">
-        {GIVE_CHIPS.map((one) => (
-          <button type="button" key={one.key} className={customPart === null && chip === one.give ? "is-on" : undefined} aria-pressed={customPart === null && chip === one.give}
-            onClick={() => { setChip(one.give); setCustom(""); }}>{one.label}</button>
-        ))}
-        <input className="fld is-pct" inputMode="numeric" placeholder="Свой %" aria-label="Свой процент, от 1 до 99" maxLength={2} value={custom}
-          onChange={(event) => setCustom(event.target.value.replace(/\D/g, ""))}
-          onKeyDown={(event) => onField(event, send, cancel)} />
-      </div>
-      {preview !== null && person !== null && target !== null && (
-        <div className="gv-p">
-          {person.forms.dat} {target.shares.find((share) => share.userId === person.userId)?.percent ?? target.delta}%: <b>{usd(preview.get(person.userId) ?? 0)}</b>
-          {mineAfter !== null && mineAfter > 0 ? <> · вам {mineAfter}%: <b>{usd([...preview].filter(([userId]) => game.shares.some((one) => one.mine && one.userId === userId)).reduce((sum, [, mills]) => sum + mills, 0))}</b></> : null}
-        </div>
-      )}
-      <div className="form-r">
-        <span className="hint">{words ? `Продажа сразу станет ${part === 100 ? person?.forms.gen ?? "коллеги" : "пополам"}, ${person?.forms.nom ?? "коллега"} увидит.` : "Действует сразу."}</span>
-        <span className="grow" />
-        <button type="button" className="btn btn--quiet btn--sm" onClick={cancel}>Отмена</button>
-        <button type="button" className="btn btn--main btn--sm" disabled={target === null || api.pending} onClick={send}>Отдать</button>
-      </div>
-    </div>
-  );
-}
-
-/** «Спор» / «Оспорить у владельца»: a line of why if the person wants, for the decider. */
 function DisputeForm({ api, row }: { api: BoardApi; row: Row }) {
   const [text, setText] = useState("");
   const id = `dispute-${row.key}`;
-  const paid = row.game?.dayPaid === true;
+  const paid = api.dayPaid || row.game?.dayPaid === true;
   const cancel = () => {
     api.setDisputeOpen(null);
     focusRow(row.key);
   };
+  const send = () => void api.sendDispute(row, text);
   return (
     <div className="form">
-      <label htmlFor={id}>{paid ? "Почему оспариваете?" : "Почему вы не согласны?"}</label>
-      <div className="form-r">
-        <input className="fld" id={id} ref={focusField} value={text} placeholder="Одной строкой, по желанию" autoComplete="off" maxLength={300}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => onField(event, () => void api.sendDispute(row, text), cancel)} />
-        <button type="button" className="btn btn--quiet btn--sm" onClick={cancel}>Отмена</button>
-        <button type="button" className="btn btn--main btn--sm" disabled={api.pending} onClick={() => void api.sendDispute(row, text)}>{paid ? "Оспорить" : "Спор"}</button>
+      <label htmlFor={id}>{paid ? "Почему оспариваете" : "Почему вы не согласны"}</label>
+      <textarea className="fld" id={id} ref={focusField} rows={3} value={text} placeholder="Например: фан писал мне, вторую часть видео продала я" maxLength={300}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => onField(event, send, cancel)} />
+      <div className="hint">
+        {paid ? "День выплачен: спор уйдёт владельцу. До его решения выплата и доли не меняются."
+          : canGame(row, "give") ? "Если договорились в чате, долю можно просто передать через «Отдать…» без спора. До решения доли не меняются."
+            : "До решения доли не меняются, кто разбирает, видно в строке продажи."}
       </div>
-      <div className="hint">Решит {paid ? "владелец" : deciderOf(api.board, row).words}. До решения продажа не меняется.</div>
+      <div className="form-r">
+        <span className="grow" />
+        <button type="button" className="btn btn--quiet btn--sm" onClick={cancel}>Отмена</button>
+        <button type="button" className="btn btn--main btn--sm" disabled={api.pending} onClick={send}>{paid ? "Оспорить" : "Открыть спор"}</button>
+      </div>
     </div>
   );
 }

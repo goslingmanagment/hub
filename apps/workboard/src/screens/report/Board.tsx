@@ -3,11 +3,13 @@ import { Link } from "react-router";
 import { Header } from "./Header";
 import { Ico } from "./icons";
 import { useBoardKeys } from "./keys";
-import { byModel, otherShiftWords, plural, said, salesCount, usd, type Board } from "./model";
+import { byModel, hasMenu, otherShiftWords, plural, said, salesCount, usd, type Board } from "./model";
 import { OwnerMenu } from "./OwnerMenu";
 import { PageCard } from "./PageCard";
 import { Panels } from "./Panels";
 import { Rail } from "./Rail";
+import { RailBar } from "./RailBar";
+import { SaleCard } from "./SaleCard";
 import { useBoard, type BoardApi, type Host } from "./useBoard";
 import type { PortTransport } from "./transport";
 
@@ -30,10 +32,12 @@ export function ReportBoard({ report, host, transport, light, find }: {
   const api = useBoard({ report, host, transport: transport ?? null, light: light ?? null, findOnOpen: find === true });
   useBoardKeys(api);
   return (
-    // In the frame the board takes the scheme the frame is given, never a choice saved in Workboard (board.css).
-    <div className={host === "frame" ? "rb is-frame" : "rb"}>
+    // In the frame the board takes the scheme the frame is given, never a choice saved in Workboard (board.css). A
+    // counted board has five columns (no comment's).
+    <div className={`rb${host === "frame" ? " is-frame" : ""}${api.board.phase === "counted" ? " is-five" : ""}`}>
       <Header api={api} />
       <main className="main" ref={api.mainRef}>
+        <RailBar api={api} />
         <div className="wrap">
           <div className="list">
             <Banners api={api} />
@@ -42,9 +46,36 @@ export function ReportBoard({ report, host, transport, light, find }: {
           <Rail api={api} />
         </div>
       </main>
-      {api.menuRow !== null && <OwnerMenu api={api} row={api.menuRow} key={api.menuRow.key} />}
+      {/* Floating layers live here, at the board's root, never inside `.list` (a size container). */}
+      {api.menuRow !== null && (api.board.phase === "draft" && hasMenu(api.board, api.menuRow, api.preview)
+        ? <OwnerMenu api={api} row={api.menuRow} key={api.menuRow.key} />
+        : <SaleCard api={api} row={api.menuRow} key={api.menuRow.key} />)}
       <Panels api={api} />
-      <div className={`toast${api.toastText.on ? " is-on" : ""}`} role="status" aria-live="polite">{api.toastText.text}</div>
+      <Toast api={api} />
+    </div>
+  );
+}
+
+const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+
+/**
+ * The toast: a word, or a word with its one press («Отменить» a move just made) for 7 s, ⌘Z / Ctrl+Z while it is up; the
+ * pointer or the focus on it holds it (its 2 px hair of time stops too). The focus never jumps into it by itself.
+ */
+function Toast({ api }: { api: BoardApi }) {
+  const { text, on, act, ms, serial } = api.toastText;
+  return (
+    <div className={`toast${on ? " is-on" : ""}${act !== null ? " has-act" : ""}`} role="status" aria-live="polite"
+      onPointerEnter={() => api.holdToast(true)} onPointerLeave={() => api.holdToast(false)}
+      onFocus={() => api.holdToast(true)} onBlur={() => api.holdToast(false)}>
+      <span className="tt">{text}</span>
+      {act !== null && (
+        <>
+          <button type="button" className="lk" onClick={() => api.pressToast()}>{act.label}</button>
+          <span className="tk" aria-hidden="true"><kbd>{MAC ? "⌘" : "Ctrl"}</kbd><kbd>Z</kbd></span>
+          <i className="toast-t" key={serial} style={{ animationDuration: `${ms}ms` }} />
+        </>
+      )}
     </div>
   );
 }
@@ -71,7 +102,7 @@ function Banners({ api }: { api: BoardApi }) {
   const arriving = board.arriving ?? null;
   return (
     <>
-      {arriving !== null && (
+      {arriving !== null && board.phase !== "counted" && (
         // Shares given to the person wait for a shift of theirs: they land there by themselves (the sale game).
         <div className="banner is-calm">
           <Ico name="report" size={18} />
