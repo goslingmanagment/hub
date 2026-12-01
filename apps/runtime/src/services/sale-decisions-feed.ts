@@ -1,6 +1,7 @@
 import type { AgentSaleDecisionsFeedResponse } from "@agency_hub_core/contracts";
 import {
   holdSaleDecisionChanges,
+  listAppealedPersons,
   listHandinPeopleOfUsers,
   listMatterPageLabels,
   listSaleDecisionChangesAfter,
@@ -63,18 +64,37 @@ export async function readSaleDecisionsFeed(
   const served = fresh.changes.filter(readable);
   const decisions = new Map((await listSaleDecisions(db, { ids: [...new Set([...served, ...held].map((change) => change.decisionId))] })).map((one) => [one.id, one]));
   const deliveries = await listSaleDeliveries(db, { decisionIds: [...new Set(served.map((change) => change.decisionId))] });
-  const appliedDeliveriesByDecision = new Map<number, Array<{ recipient: number; reportDate: string }>>();
+  const appliedDeliveriesByDecision = new Map<number, Array<{ recipient: number; reportDate: string; shiftId: number | null }>>();
+  const pendingDeliveriesByDecision = new Map<number, Array<{ recipient: number; reportDate: string | null; ownerSince: Date | null }>>();
   for (const row of deliveries) {
-    if (row.state !== "applied" || row.reportDate === null) continue;
-    const list = appliedDeliveriesByDecision.get(row.decision.id) ?? [];
-    list.push({ recipient: row.recipient, reportDate: row.reportDate });
-    appliedDeliveriesByDecision.set(row.decision.id, list);
+    if (row.state === "applied" && row.reportDate !== null) {
+      const list = appliedDeliveriesByDecision.get(row.decision.id) ?? [];
+      list.push({ recipient: row.recipient, reportDate: row.reportDate, shiftId: row.shiftId });
+      appliedDeliveriesByDecision.set(row.decision.id, list);
+    }
+    if (row.state === "pending") {
+      const list = pendingDeliveriesByDecision.get(row.decision.id) ?? [];
+      // The open shift it is bound to now (its living, not handed-in shift), by that shift's report date now.
+      list.push({ recipient: row.recipient, reportDate: row.shiftId === null ? null : row.shiftReportDate, ownerSince: row.ownerSince });
+      pendingDeliveriesByDecision.set(row.decision.id, list);
+    }
   }
   const userIds = [
     ...[...decisions.values()].flatMap((one) => [...one.shares.map((share) => share.userId), ...(one.appliedUserId === null ? [] : [one.appliedUserId])]),
     ...deliveries.map((row) => row.recipient),
   ];
   const codes = await listHandinPeopleOfUsers(db, userIds);
+  // An open dispute or appeal of the sale waiting for the decider: every person of it, both sides.
+  const appealed = await listAppealedPersons(db, [...new Set(served.flatMap((change) => {
+    const transactionId = decisions.get(change.decisionId)?.transactionId ?? null;
+    return transactionId === null ? [] : [transactionId];
+  }))]);
+  /** How a waiting share lands: the owner's (left, or handed to him), an old-way post, else the person's next shift. */
+  const landsWith = (recipient: number, ownerSince: Date | null): "next_shift" | "owner" | "post" => {
+    const person = codes.get(recipient);
+    if (person?.state === "left" || ownerSince !== null) return "owner";
+    return person?.submitsShiftSince == null ? "post" : "next_shift";
+  };
   const pages = await listMatterPageLabels(db);
   const labelOf = (decision: SaleDecisionRow) => (decision.pageId === null
     ? (typeof decision.ledgerRef?.pageLabel === "string" ? decision.ledgerRef.pageLabel : null)
@@ -107,7 +127,16 @@ export async function readSaleDecisionsFeed(
             person: codes.get(row.recipient)?.code ?? null,
             userId: row.recipient,
             reportDate: row.reportDate,
+            shiftId: row.shiftId,
           })),
+          pendingDeliveries: (pendingDeliveriesByDecision.get(decision.id) ?? []).map((row) => ({
+            person: codes.get(row.recipient)?.code ?? null,
+            userId: row.recipient,
+            since: decision.decidedAt.toISOString(),
+            reportDate: row.reportDate,
+            landsWith: landsWith(row.recipient, row.ownerSince),
+          })),
+          appealedPersons: decision.transactionId === null ? [] : appealed.get(decision.transactionId) ?? [],
           ledgerDecisionId: decision.ledgerDecisionId,
         },
       };

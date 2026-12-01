@@ -11,6 +11,7 @@ import { shiftReportDay } from "@agency_hub_core/look";
 
 import type { AppContext } from "../bootstrap.ts";
 import { readPeopleWork, type ComputedWork } from "./chatter-shifts.ts";
+import { landPendingDeliveries, landingPagesOf } from "./sale-landing.ts";
 import { ensureQueueCreated, type QueueCreationClient } from "./sync-queue.ts";
 
 /**
@@ -164,6 +165,11 @@ export async function syncShiftRowsSince(db: Database, input: { from: Date; now:
     endedAfter: new Date(from.getTime() - DAY_MS),
     now,
     plan: (existing) => planShiftRows({ existing, computed, from }),
+    // A shift that opened or moved takes the shares waiting for its person (sale-landing.ts), in the sync's transaction.
+    landing: async (tx, changed) => {
+      const pages = await landingPagesOf(tx);
+      await landPendingDeliveries(tx, { userIds: changed.userIds, ...pages, onlyShiftIds: changed.shiftIds });
+    },
   });
 }
 

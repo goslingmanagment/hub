@@ -719,19 +719,25 @@ describe("the owner's agent door", () => {
     expect(detached.rows).toEqual([{ agent_key_id: null, reversed_at: expect.any(Date) }]);
   });
 
-  it("attributes a sale added to a previously submitted report to the owner key", async (context) => {
+  it("never adds a sale to a previously submitted report: the share waits for the person's next shift", async (context) => {
     if (!testDb) return context.skip();
     const shift = await insertShift(anna, "2026-11-15T07:00:00Z", "2026-11-15T15:00:00Z");
     const report = await handInAndConfirm(asSession, "anna", shift);
     const transactionId = await bellasSale("fixture-added-line", 400);
     await testDb.pool.query("update transactions set occurred_at = $1 where id = $2", [`${report.shift.reportDate}T12:00:00Z`, transactionId]);
-    const { token, key } = await issueOwnerAgentKey(app, { name: "fixture-delivery", ownerLogin: "boss", expiresInDays: 7 }, AUDIT);
+    const versionsBefore = (await testDb.pool.query("select count(*)::int as n from shift_handin_versions v join shift_handins h on h.id = v.handin_id where h.shift_id = $1", [shift])).rows[0].n;
+    const { token } = await issueOwnerAgentKey(app, { name: "fixture-delivery", ownerLogin: "boss", expiresInDays: 7 }, AUDIT);
     const result = await call("sale.decide", { transactionId, kind: "owner", shares: [{ person: "anna", percent: 100 }], note: "fixture" }, { key: token });
     expect(result.statusCode, result.body).toBe(200);
-    const event = await testDb.pool.query(`select e.door, e.actor_agent_key_id::int as key, e.on_behalf_of_user_id::int as owner, e.changes->>'reason' as reason
-      from object_events e join shift_handins h on e.object_id = h.id::text where h.shift_id = $1 and e.event = 'shift_report.settled'
-      and e.changes->>'transactionId' = $2`, [shift, String(transactionId)]);
-    expect(event.rows).toEqual([{ door: "api", key: key.id, owner: boss, reason: WHY }]);
+    // The closed report stays as it was (the sale game, rule 3): no version, no settled event; the delivery waits.
+    const versionsAfter = (await testDb.pool.query("select count(*)::int as n from shift_handin_versions v join shift_handins h on h.id = v.handin_id where h.shift_id = $1", [shift])).rows[0].n;
+    expect(versionsAfter).toBe(versionsBefore);
+    const event = await testDb.pool.query(`select e.id from object_events e join shift_handins h on e.object_id = h.id::text
+      where h.shift_id = $1 and e.event = 'shift_report.settled' and e.changes->>'transactionId' = $2`, [shift, String(transactionId)]);
+    expect(event.rows).toEqual([]);
+    const delivery = await testDb.pool.query(`select x.state, x.shift_id from sale_decision_deliveries x join sale_owner_decisions d on d.id = x.decision_id
+      where d.transaction_id = $1 and d.state = 'active'`, [transactionId]);
+    expect(delivery.rows).toEqual([{ state: "pending", shift_id: null }]);
   });
 
   it("decides an open dispute as Workboard's window does, in halves, naming the key; sale.decide points to it", async (context) => {

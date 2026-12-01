@@ -189,11 +189,15 @@ describe("expected reviewer snapshot at hand-in (OA-002)", () => {
       token, name: "fixture-line-scope", pageIds: [pageMia], createdBy: users.boss!, agentCode: "fixture-reviewer",
     });
     const pages = (await q("select label from pages where id = $1", [pageMia])).rows;
+    // A second page of the same model the reviewer's key does not cover: a share lands only in a shift of its sale's model
+    // (sale-landing.ts), here the going shift on the first page.
+    const pageMiaTwo = (await createFanslyPage(app.db, { modelId: miaModelId, label: "fixture-mia-2" }))!.id;
     const shift = await insertShift([pages[0].label as string], 4, 1);
+    await q("update shifts set state = 'going' where id = $1", [shift]);
     const time = new Date(Date.now() - 3 * HOUR_MS);
-    const external = await insertSaleForShift(shift, pageNova, time, 1234);
+    const external = await insertSaleForShift(shift, pageMiaTwo, time, 1234);
     await q(`insert into sale_homes (transaction_id, page_id, occurred_at, net_mills, home, reason, shares, rule_version, computed_at)
-      values ($1, $2, $3, 1234, 'nobody', 'no_holder', '[]', 'fixture', now())`, [external, pageNova, time]);
+      values ($1, $2, $3, 1234, 'nobody', 'no_holder', '[]', 'fixture', now())`, [external, pageMiaTwo, time]);
     const given = await asSession("boss", "POST", "/api/v1/sale-nobody/give", { transactionId: external, userId: users.anna });
     expect(given.statusCode, given.body).toBe(200);
     const sent = await handInShiftReport(app, annaActor(), { shiftId: shift });

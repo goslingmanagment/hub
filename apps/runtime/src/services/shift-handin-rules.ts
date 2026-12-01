@@ -99,6 +99,11 @@ export interface DraftContext {
   soloDayWindow?: { pages: ReadonlySet<string>; from: number; to: number };
   /** Unclaimed `nobody` sales whose fan this person has personally messaged on that page in history: shown in «Рядом» ($0 until claimed). */
   messagedNobodyIds?: ReadonlySet<number>;
+  /**
+   * A page's model (`of`) and the models of the pages this shift holds sales of (`shift`): a «долёт» lands only in a
+   * shift of the sale's model (the ledger refuses a line of another model). Absent — not checked.
+   */
+  models?: { of: (pageLabel: string) => string; shift: ReadonlySet<string> };
 }
 
 export type DraftGroup = "mine" | "near";
@@ -139,6 +144,8 @@ export function classifySale(sale: DraftSale, context: DraftContext): Classified
     if (context.switchOnAt === null || sale.occurredAt < context.switchOnAt) return null;
     if (own.shiftId !== null && !context.submittedShiftIds.has(own.shiftId)) return null;
     if (alreadyIn !== null) return null;
+    // Only into a shift of the sale's model: another model's shift never takes it (it waits for one of its model).
+    if (context.models !== undefined && !context.models.shift.has(context.models.of(sale.pageLabel))) return null;
     return mine(true);
   }
   // The person said «не моё» of it in this report: it stays their own line with the word, counting nothing, whatever the

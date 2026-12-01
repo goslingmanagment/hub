@@ -5,10 +5,12 @@ import type { PersonScheduleSlotRow } from "@agency_hub_core/db";
 import { leftAtOf, ruleSlotsOf } from "../apps/runtime/src/services/sale-homes.ts";
 import {
   POT_OBSHAK,
+  halvesOf,
   homeOfSale,
   homesOfSales,
   slotRuns,
   splitShares,
+  validateShares,
   weekdayOfDay,
   type RuleMark,
   type RuleSale,
@@ -153,7 +155,7 @@ describe("ledger split_test.go, case by case", () => {
     expect(shares.reduce((sum, share) => sum + share.mills, 0)).toBe(7);
   });
 
-  it("a decision the owner split goes by his percents, the last taking the rounding", () => {
+  it("a decision the owner split goes by his percents, the odd mill to the largest remainder", () => {
     const a = shift(101, "2026-11-05 09:00", "2026-11-05 13:00");
     const b = shift(102, "2026-11-05 10:30", "2026-11-05 14:00");
     const one: RuleSale = {
@@ -526,5 +528,101 @@ describe("the people registry's slots and leaving", () => {
     const leftAt = leftAtOf({ ...none, personLeft: { leftOn: "2026-11-04", recordedAt: dateAt("2026-11-12 11:51") } });
     expectHome(homeOfSale(ppvBy(sale("ppv", "2026-11-05 14:00", 24_000, holder), 102, "chatter", leftAt), [holder], [], later),
       "shift", "ppv_sender_left", whole100(holder, 24_000));
+  });
+});
+
+describe("splitShares: the largest remainder (Hamilton) in mills", () => {
+  const sum = (shares: ReadonlyArray<{ mills: number }>) => shares.reduce((total, share) => total + share.mills, 0);
+
+  it("sums to the net exactly, each share within a mill of its exact part", () => {
+    for (const net of [1, 7, 99, 100, 101, 1_001, 33_333, 52_017, 999_999]) {
+      for (const percents of [[70, 30], [60, 40], [33, 33, 34], [1, 99], [25, 25, 25, 25], [10, 20, 30, 40]]) {
+        const shares = splitShares(net, percents.map((percent, index) => ({ userId: 101 + index, percent })));
+        expect(sum(shares)).toBe(net);
+        for (const [index, share] of shares.entries()) expect(Math.abs(share.mills - (net * percents[index]!) / 100)).toBeLessThan(1);
+      }
+    }
+  });
+
+  it("gives the leftover mills to the largest remainders, a tie to the lower login", () => {
+    // 1_001 × 33/33/34: 330.33, 330.33, 340.34 → the one leftover mill to the 34% (remainder 34).
+    expect(splitShares(1_001, [{ userId: 103, percent: 33 }, { userId: 101, percent: 33 }, { userId: 102, percent: 34 }]).map((share) => share.mills))
+      .toEqual([330, 330, 341]);
+    // 2 mills × 33/33/34: 0.66, 0.66, 0.68 → the 34% first, then the lower login of the two ties.
+    expect(splitShares(2, [{ userId: 103, percent: 33 }, { userId: 101, percent: 33 }, { userId: 102, percent: 34 }]).map((share) => share.mills))
+      .toEqual([0, 1, 1]);
+  });
+
+  it("does not depend on the order the shares come in", () => {
+    const net = 77_777;
+    const asked = [{ userId: 104, percent: 15 }, { userId: 101, percent: 45 }, { userId: 103, percent: 40 }];
+    const byUser = (shares: ReadonlyArray<{ userId: number; mills: number }>) => Object.fromEntries(shares.map((share) => [share.userId, share.mills]));
+    expect(byUser(splitShares(net, asked))).toEqual(byUser(splitShares(net, [...asked].reverse())));
+  });
+
+  it("splits a negative net (a refund) by the same parts, sign kept", () => {
+    const positive = splitShares(1_001, [{ userId: 101, percent: 70 }, { userId: 102, percent: 30 }]);
+    const negative = splitShares(-1_001, [{ userId: 101, percent: 70 }, { userId: 102, percent: 30 }]);
+    expect(negative.map((share) => share.mills)).toEqual(positive.map((share) => -share.mills));
+    expect(sum(negative)).toBe(-1_001);
+  });
+
+  it("is halvesOf to the mill on 50/50, either order, either sign", () => {
+    for (const net of [1, 2, 3, 101, 30_001, 52_017, -1, -101, -30_001]) {
+      const halves = halvesOf(net, 102, 101);
+      for (const order of [[101, 102], [102, 101]]) {
+        const shares = splitShares(net, order.map((userId) => ({ userId, percent: 50 })));
+        for (const half of halves) expect(shares.find((share) => share.userId === half.userId)?.mills).toBe(half.mills);
+      }
+    }
+  });
+});
+
+describe("validateShares", () => {
+  const people: Record<number, number | null> = { 101: 1, 102: 2, 103: 2, 104: null };
+  const check = (shares: Array<{ userId: number; percent: number }>, net: number | null = 10_000) =>
+    validateShares(shares, { net, personOf: (userId) => people[userId] ?? null });
+
+  it("takes whole percents from 1 to 100 that sum to 100, one share a login and a person", () => {
+    expect(check([{ userId: 101, percent: 70 }, { userId: 102, percent: 30 }])).toBeNull();
+    expect(check([{ userId: 101, percent: 100 }])).toBeNull();
+    expect(check([{ userId: 101, percent: 50 }, { userId: 104, percent: 50 }])).toBeNull();
+  });
+
+  it("refuses an empty list, a part that is not a whole percent of 1..100, and a sum other than 100", () => {
+    expect(check([])).toBe("shares_empty");
+    expect(check([{ userId: 101, percent: 70.5 }, { userId: 102, percent: 29.5 }])).toBe("shares_percent");
+    expect(check([{ userId: 101, percent: 0 }, { userId: 102, percent: 100 }])).toBe("shares_percent");
+    expect(check([{ userId: 101, percent: 70 }, { userId: 102, percent: 20 }])).toBe("shares_sum");
+  });
+
+  it("refuses two shares of one login or of one person's two logins", () => {
+    expect(check([{ userId: 101, percent: 50 }, { userId: 101, percent: 50 }])).toBe("shares_duplicate_user");
+    expect(check([{ userId: 102, percent: 50 }, { userId: 103, percent: 50 }])).toBe("shares_duplicate_person");
+  });
+
+  it("refuses a share worth nothing once split, only when the net is known and not zero", () => {
+    expect(check([{ userId: 101, percent: 99 }, { userId: 102, percent: 1 }], 10)).toBe("shares_zero_mills");
+    expect(check([{ userId: 101, percent: 99 }, { userId: 102, percent: 1 }], null)).toBeNull();
+    expect(check([{ userId: 101, percent: 99 }, { userId: 102, percent: 1 }], 0)).toBeNull();
+    expect(check([{ userId: 101, percent: 99 }, { userId: 102, percent: 1 }], 100)).toBeNull();
+  });
+});
+
+describe("a PPV's sender's shift of another model never takes it", () => {
+  const MODELS: Record<number, string> = { 1: "mia", 2: "mia", 3: "zoe" };
+  const logins = { personOf: (userId: number) => `login:${userId}`, modelOf: (pageId: number) => MODELS[pageId] ?? `page:${pageId}` };
+  const onPages = (one: RuleWork, ...pageIds: number[]): RuleWork => ({ ...one, pageIds });
+
+  it("passes over the sender's going shift of another model for their next shift of the sale's model", () => {
+    const holder = onPages(shift(101, "2026-11-05 13:00", "2026-11-05 20:00"), PAGE_A);
+    const otherModel = onPages(shift(102, "2026-11-05 12:00", "2026-11-05 18:00"), 3);
+    const sameModel = onPages(shift(102, "2026-11-06 10:00", "2026-11-06 18:00"), 2);
+    const ppv = ppvBy(sale("ppv", "2026-11-05 14:00", 24_000, holder), 102, "chatter");
+    expectHome(homeOfSale(ppv, [holder, otherModel, sameModel], [], later, undefined, logins), "shift", "ppv_sender_next_shift", whole100(sameModel, 24_000));
+    // Only another model's shifts within the wait: it waits, then nobody's as before.
+    expectHome(homeOfSale(ppv, [holder, otherModel], [], later, undefined, logins), "nobody", "ppv_sender_no_shift");
+    // The models not known (an old reader): as before, the going shift takes it.
+    expectHome(homeOfSale(ppv, [holder, otherModel], [], later), "shift", "ppv_sender_other_page", whole100(otherModel, 24_000));
   });
 });

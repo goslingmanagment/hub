@@ -260,6 +260,20 @@ export const saleDecisionLinkParamsSchema = z.object({ decisionId: idParam });
 export const saleDecisionLinkBodySchema = z.object({ transactionId: intId });
 export const saleDecisionLinkResponseSchema = z.object({ linked: z.boolean(), savedAt: isoTimestamp });
 
+/** «Зачесть в последний отчёт»: a share that waits, landed by the owner in a real handed-in report of its person. */
+export const saleDeliveryLandParamsSchema = z.object({ decisionId: idParam, userId: idParam });
+export const saleDeliveryLandBodySchema = z.object({
+  /** The report's shift to land it in; absent — the person's latest handed-in report of the sale's model. */
+  shiftId: intId.optional(),
+});
+export const saleDeliveryLandResponseSchema = z.object({
+  landed: z.boolean(),
+  shiftId: intId,
+  /** The report's new version; null — its line already said it. */
+  version: z.number().int().positive().nullable(),
+  savedAt: isoTimestamp,
+});
+
 // ── The agent's door ────────────────────────────────────────────────────────
 
 export const agentSaleClaimsQuerySchema = z.object({
@@ -404,6 +418,14 @@ export const saleClaimRouteSchemas = {
     params: saleDecisionLinkParamsSchema,
     body: saleDecisionLinkBodySchema,
     response: { 200: saleDecisionLinkResponseSchema, ...personErrors },
+  },
+  saleDeliveryLand: {
+    auth: { kind: "owner-session" }, tags: ["admin"],
+    summary: "Land a waiting share in the person's handed-in report of the sale's model («Зачесть в последний отчёт»)",
+    description: "Owner only (line 3). For a share whose person left or that waited over a week: a system version of a real handed-in report adds it (a paid day opens «после выплаты»); never a report made up for it (409 `no_report`). Database only.",
+    params: saleDeliveryLandParamsSchema,
+    body: saleDeliveryLandBodySchema,
+    response: { 200: saleDeliveryLandResponseSchema, ...personErrors },
   },
   agentSaleClaims: {
     auth: { kind: "agentKey" }, tags: ["agent"],

@@ -220,7 +220,13 @@ describe("the decider's window of a disputed sale", () => {
     expect(halves).toBeDefined();
     await press(junction, shown, halves!);
     expect((await decisionOf(junction))?.shares.map((one) => one.percent)).toEqual([50, 50]);
-    expect(await counted(annas, junction) + await counted(bellas, junction)).toBe(NET);
+    // Anna's report disputed the sale: her half is written there. Bella's closed report only had it nearby at $0: it is
+    // never raised (the sale game, rule 3); her half waits, pending, for her next shift of the model.
+    expect(await counted(annas, junction)).toBe(NET / 2);
+    expect(await counted(bellas, junction)).toBe(0);
+    const waiting = (await q(`select x.state, x.shift_id from sale_decision_deliveries x join sale_owner_decisions d on d.id = x.decision_id
+      join users u on u.id = x.recipient_user_id where d.transaction_id = $1 and d.state = 'active' and u.username = 'bella'`, [junction])).rows;
+    expect(waiting).toEqual([{ state: "pending", shift_id: null }]);
   });
 
   it("knows who holds the sale after the first of two takers settled with the holder (N3)", async (context) => {

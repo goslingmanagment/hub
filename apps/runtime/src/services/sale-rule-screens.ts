@@ -1,4 +1,7 @@
-import { listHandinSalesByIds, listLoginPeople, listOwnerLoginIds, listSaleHomes, readSaleRuleSwitch, type Database, type SaleHomeRow, type ShiftSale } from "@agency_hub_core/db";
+import {
+  listHandinSalesByIds, listLoginPeople, listOwnerLoginIds, listSaleDeliveries, listSaleHomes, readSaleRuleSwitch,
+  type Database, type SaleDeliveryState, type SaleHomeRow, type ShiftSale,
+} from "@agency_hub_core/db";
 
 import { dayOfWork, moscowDayOf, workHoldsSale, type ComputedWork } from "./chatter-shifts.ts";
 import { computeSaleHomes, registrySlots } from "./sale-homes.ts";
@@ -62,8 +65,74 @@ export interface ScreenHome {
   transactionId: number;
   kind: SaleHomeKind;
   reason: string;
-  /** A shift or look-in home's shares; the person's work as the rule named it (`<userId>:<startedAt ISO>`). */
-  shares: ReadonlyArray<{ userId: number; workRef: string | null; mills: number }>;
+  /**
+   * A shift or look-in home's shares; the person's work as the rule named it (`<userId>:<startedAt ISO>`). `day` — a
+   * delivered share's own day (`deliveredLanding`): it is the person's money of that day, whatever work held the sale.
+   */
+  shares: ReadonlyArray<{ userId: number; workRef: string | null; mills: number; day?: string }>;
+}
+
+// ─── A delivered share's day ─────────────────────────────────────────────────
+
+/** A decision's delivery of a share to its person, as `sale_homes` and the screens read it. */
+export interface ShareDelivery {
+  state: SaleDeliveryState;
+  shiftId: number | null;
+  reportDate: string | null;
+  /** A pending delivery's shift's own report date now; null — unbound. */
+  shiftReportDate: string | null;
+}
+
+export const shareDeliveryKey = (transactionId: number, userId: number) => `${transactionId}:${userId}`;
+
+/**
+ * Where a share a decision delivered lands, the one answer of `sale_homes` and «Мои смены»: counted in a report, or
+ * applied by hand — that report's date (`report`); waiting in an open shift it is bound to — that shift's report date now
+ * (`shift`); waiting unbound — the sale's day (`sale_day`), never «unresolved». Null — a declined one: the rule's landing
+ * stands. Pure.
+ */
+export function deliveredLanding(delivery: ShareDelivery, saleDay: string): { shiftId: number | null; reportDate: string; daySource: "report" | "shift" | "sale_day" } | null {
+  if (delivery.state === "applied") return { shiftId: delivery.shiftId, reportDate: delivery.reportDate ?? saleDay, daySource: "report" };
+  if (delivery.state !== "pending") return null;
+  if (delivery.shiftId !== null && delivery.shiftReportDate !== null) return { shiftId: delivery.shiftId, reportDate: delivery.shiftReportDate, daySource: "shift" };
+  return { shiftId: null, reportDate: saleDay, daySource: "sale_day" };
+}
+
+/** The deliveries of the active decisions of the sales named, by sale and recipient (`shareDeliveryKey`). In turn. */
+export async function readShareDeliveries(db: Database, transactionIds: readonly number[]): Promise<Map<string, ShareDelivery>> {
+  const out = new Map<string, ShareDelivery>();
+  if (transactionIds.length === 0) return out;
+  for (const row of await listSaleDeliveries(db, { transactionIds: [...new Set(transactionIds)] })) {
+    if (row.decision.transactionId === null) continue;
+    out.set(shareDeliveryKey(row.decision.transactionId, row.recipient), {
+      state: row.state, shiftId: row.shiftId, reportDate: row.reportDate, shiftReportDate: row.shiftReportDate,
+    });
+  }
+  return out;
+}
+
+/**
+ * The homes' shares a delivery moved to a day of its own (pending: its shift's or the sale's; applied by hand: its date),
+ * each given its `day`. A share counted in place in a report keeps the work that holds it. In place.
+ */
+async function withDeliveredDays(db: Database, homes: Map<number, ScreenHome>): Promise<void> {
+  const deliveries = await readShareDeliveries(db, [...homes.keys()]);
+  if (deliveries.size === 0) return;
+  const days = new Map<number, string>();
+  for (const id of homes.keys()) days.set(id, "");
+  const sales = await listHandinSalesByIds(db, [...homes.keys()]);
+  for (const sale of sales) days.set(sale.transactionId, reportDateOfSale(sale.occurredAt.getTime()));
+  for (const [id, home] of homes) {
+    let changed = false;
+    const shares = home.shares.map((share) => {
+      const delivery = deliveries.get(shareDeliveryKey(id, share.userId));
+      const landing = delivery === undefined ? null : deliveredLanding(delivery, days.get(id) ?? "");
+      if (landing === null || (landing.daySource === "report" && landing.shiftId !== null) || landing.reportDate === "") return share;
+      changed = true;
+      return { ...share, day: landing.reportDate };
+    });
+    if (changed) homes.set(id, { ...home, shares });
+  }
 }
 
 const KINDS: ReadonlySet<string> = new Set(SALE_HOME_KINDS);
@@ -118,7 +187,10 @@ export async function readScreenHomes(
     }
   }
   const from = salesToCompute({ sales: input.sales, stored: homes, openFrom: input.openFrom, live: input.live });
-  if (from === null) return homes;
+  if (from === null) {
+    await withDeliveredDays(db, homes);
+    return homes;
+  }
   const to = new Date(Math.max(input.now.getTime(), last + 1));
   const computed = await computeSaleHomes(db, { from: new Date(from), to, now: input.now, slots: registrySlots(db) });
   computed.answer.sales.forEach((sale, at) => {
@@ -130,6 +202,7 @@ export async function readScreenHomes(
       shares: home.shares.map((share) => ({ userId: share.userId, workRef: share.workRef, mills: share.mills })),
     });
   });
+  await withDeliveredDays(db, homes);
   return homes;
 }
 
@@ -314,6 +387,8 @@ export function homeCredit<P extends CreditPiece>(input: {
   const day = reportDateOfSale(sale.occurredAt.getTime());
   const counts = input.counts ?? (() => true);
   const shares = home.shares.map((share): ShareCredit<P> => {
+    // A delivered share is its person's money of its own day (`deliveredLanding`), as `sale_homes` dates it.
+    if (share.day !== undefined) return { userId: share.userId, person: logins.personOf(share.userId), piece: null, elsewhere: false, day: share.day, mills: share.mills };
     const land = landShare(share, sale, input.pieces, logins);
     const piece = land.piece !== null && counts(land.piece) ? land.piece : null;
     return { userId: share.userId, person: logins.personOf(share.userId), piece, elsewhere: land.elsewhere, day, mills: share.mills };

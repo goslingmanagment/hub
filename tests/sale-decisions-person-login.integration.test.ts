@@ -239,9 +239,12 @@ describe("a person code names the person's live login", () => {
     const feed = await readSaleDecisionsFeed(app, { pageIds: [pageId], limit: 200 });
     const entry = feed.changes.find((c) => c.decision.id === decId);
     expect(entry?.decision.appliedDeliveries).toEqual(expect.arrayContaining([
-      { person: "vera", userId: users["vera-new"], reportDate: "2026-11-20" },
-      { person: "gleb", userId: users["gleb-one"], reportDate: "2026-11-21" },
+      { person: "vera", userId: users["vera-new"], reportDate: "2026-11-20", shiftId: null },
+      { person: "gleb", userId: users["gleb-one"], reportDate: "2026-11-21", shiftId: null },
     ]));
+    // Nothing waits and no dispute is open: the feed's new fields are empty.
+    expect(entry?.decision.pendingDeliveries).toEqual([]);
+    expect(entry?.decision.appealedPersons).toEqual([]);
 
     // Linking a pre-applied imported decision preserves 'applied' state instead of re-scheduling 'pending'.
     const txPreApplied = await insertTx("tx-pre-applied-link");
@@ -274,7 +277,7 @@ describe("a person code names the person's live login", () => {
     const partialChange = deltaFeed.changes.find((c) => c.decision.id === partialId);
     expect(partialChange?.change).toBe("changed");
     expect(partialChange?.decision.appliedDeliveries).toEqual([
-      { person: "vera", userId: users["vera-new"], reportDate: "2026-11-22" },
+      { person: "vera", userId: users["vera-new"], reportDate: "2026-11-22", shiftId: null },
     ]);
   });
 });

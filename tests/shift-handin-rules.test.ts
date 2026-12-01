@@ -95,6 +95,17 @@ describe("which sales a shift's draft holds", () => {
     expect(classifySale(lookIn, context())).toMatchObject({ group: "mine", added: true });
   });
 
+  it("lands «долёт» only in a shift of the sale's model: another model's shift never takes it", () => {
+    const late = sale({
+      transactionId: 61, pageLabel: "mia-1", source: "before", heldByShift: false, occurredAt: START - 2 * 86_400_000,
+      home: { kind: "shift", reason: "holder", pot: null, shares: [{ userId: ME, workRef: "7:prev", shiftId: 99, mills: 12_000 }] },
+    });
+    const models = (...shift: string[]) => ({ of: (label: string) => (label.startsWith("mia") ? "mia" : "zoe"), shift: new Set(shift) });
+    expect(classifySale(late, context({ submittedShiftIds: new Set([99]), models: models("zoe") }))).toBeNull();
+    expect(classifySale(late, context({ submittedShiftIds: new Set([99]), models: models("zoe", "mia") })))
+      .toMatchObject({ group: "mine", added: true, shareMills: 12_000 });
+  });
+
   it("keeps a sale the person said «не моё» of as their own line with the word, even when it became nobody's (hidden from «Рядом»)", () => {
     // Its home's only person said «не моё»: by the rule it is nobody's now. Without the word it is hidden from «Рядом» (H8).
     const nobodys = { kind: "nobody" as const, reason: "agreed" as const, pot: null, shares: [] };

@@ -1,7 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
 
 import { livePageSql, liveUserSql, testPageSql, testUserSql } from "./realm.ts";
-import { updateReportDeliveries } from "./sale-claims.ts";
+import { unbindPendingDeliveriesOfShifts, updateReportDeliveries } from "./sale-claims.ts";
 import { enqueueSaleHomeRefreshForHandin } from "./sale-homes.ts";
 import type { Database } from "../client.ts";
 
@@ -575,6 +575,9 @@ export async function insertHandinVersion(
     transactionIds: input.lines.flatMap((line) => line.transactionId !== null && line.amountMills > 0 && line.alreadyIn == null ? [line.transactionId] : []),
     userId: input.handin.userId, shiftId: input.handin.shiftId, state: "applied", reportDate: input.reportDate,
   });
+  // What the version did not take of the pending deliveries bound to this shift waits unbound: a handed-in report is
+  // closed, the share lands in the person's next open shift (runtime sale-landing.ts); the feed hears of it (0452).
+  await unbindPendingDeliveriesOfShifts(db, [input.handin.shiftId]);
   await enqueueSaleHomeRefreshForHandin(db, {
     shiftId: input.handin.shiftId,
     reportDate: input.reportDate,
@@ -607,7 +610,10 @@ export async function listCurrentHandinVersions(db: Database, handinIds: readonl
  * The sales a person's reports hold now: every sale line of the newest version of each submitted report of the
  * person's logins whose report date is `since` or later, by transaction id — which report holds it. A line that only
  * says the sale is in another report of the person (`alreadyIn`: it counts nothing here) holds nothing — the report
- * it points at does, whichever of the two was handed in last.
+ * it points at does, whichever of the two was handed in last. Nor does a line at $0 with nothing on it («Рядом»): only
+ * a line that counts, carries the person's word, a dispute or a settlement holds its sale (runtime
+ * shift-report-phases.ts `holdsSale`), so an empty line never keeps the sale out of a later draft, and a «не моё»
+ * never comes back by «долёт».
  */
 export async function listReportedSales(
   db: Database,
@@ -621,6 +627,8 @@ export async function listReportedSales(
     cross join lateral jsonb_array_elements(v.lines) as line
     where h.user_id = any(${ids(input.userIds)}) and h.state = 'submitted' and h.report_date >= ${input.since}::date
       and line ->> 'transactionId' is not null and line ->> 'alreadyIn' is null
+      and (coalesce((line ->> 'amountMills')::bigint, 0) <> 0 or line ->> 'statement' is not null
+        or coalesce((line ->> 'disputed')::boolean, false) or line ->> 'settled' is not null)
     order by h.submitted_at`);
   const out = new Map<number, { handinId: number; shiftId: number; reportDate: string }>();
   for (const row of result.rows) {
@@ -1248,69 +1256,46 @@ export async function findSalesForReportClaim(
   return result.rows.map(saleOf);
 }
 
-/** Living shifts of a person on a Moscow report day, joined with their handin row (if any), newest first. */
-export interface RecipientDayHandinRow {
+/** A shift a delivered share may land in (runtime sale-landing.ts `landingShiftOf`). */
+export interface RecipientOpenShift {
   shiftId: number;
   userId: number;
-  shiftState: string;
+  state: "going" | "closed";
   reportDate: string;
+  startedAt: Date;
+  endedAt: Date;
+  /** The pages it holds sales of (`salesFrom` set), in its order. */
   pages: string[];
-  handinId: number | null;
-  handinState: "open" | "submitted" | null;
-  phase: string | null;
 }
 
-export async function listRecipientDayHandins(
-  db: Database,
-  input: { userIds: readonly number[]; reportDate: string },
-): Promise<RecipientDayHandinRow[]> {
-  if (input.userIds.length === 0) return [];
-  const result = await db.execute<Row>(sql`
-    select s.id as shift_id, s.user_id, s.state as shift_state,
-      to_char(coalesce(h.report_date, s.report_date), 'YYYY-MM-DD') as report_date,
-      s.pages,
-      h.id as handin_id, h.state as handin_state, h.phase
-    from shifts s
-    left join shift_handins h on h.shift_id = s.id
-    where s.user_id = any(${ids(input.userIds)}) and s.state in ('going', 'closed')
-      and (h.state = 'submitted' or (exists (select 1 from person_logins l join person_rights r using (person_id)
-        where l.user_id = s.user_id and r."right" = 'submits_shift' and r.granted_at <= s.started_at)
-      and (h.id is null or (h.state = 'open' and h.phase in ('draft', 'fixing')))))
-      and coalesce(h.report_date, s.report_date) = ${input.reportDate}::date
-    order by s.started_at desc, s.id desc`);
-  return result.rows.map((row) => ({
-    shiftId: num(row.shift_id),
-    userId: num(row.user_id),
-    shiftState: String(row.shift_state),
-    reportDate: String(row.report_date),
-    pages: jsonArray<{ pageLabel?: string }>(row.pages).map((page) => String(page.pageLabel ?? "")).filter((label) => label !== ""),
-    handinId: nullableNum(row.handin_id),
-    handinState: row.handin_state === null || row.handin_state === undefined ? null : (String(row.handin_state) as "open" | "submitted"),
-    phase: text(row.phase),
-  }));
-}
-
-/** Living unsubmitted shifts of a person (no handin or open handin), oldest first, for deterministic decision landing. */
+/**
+ * The living shifts of the logins handed in by the board (the right granted before the shift began) whose report is
+ * still a draft (no report row yet, or an open one in phase `draft`): never one being checked, waiting for «Подтверждаю»
+ * or counted. Oldest first, for the landing rule.
+ */
 export async function listRecipientOpenShifts(
   db: Database,
   input: { userIds: readonly number[] },
-): Promise<Array<{ shiftId: number; userId: number; reportDate: string; startedAt: Date; endedAt: Date }>> {
+): Promise<RecipientOpenShift[]> {
   if (input.userIds.length === 0) return [];
   const result = await db.execute<Row>(sql`
-    select s.id as shift_id, s.user_id, to_char(s.report_date, 'YYYY-MM-DD') as report_date, s.started_at, s.ended_at
+    select s.id as shift_id, s.user_id, s.state, to_char(s.report_date, 'YYYY-MM-DD') as report_date, s.started_at, s.ended_at, s.pages
     from shifts s
     left join shift_handins h on h.shift_id = s.id
     where s.user_id = any(${ids(input.userIds)}) and s.state in ('going', 'closed')
       and exists (select 1 from person_logins l join person_rights r using (person_id)
         where l.user_id = s.user_id and r."right" = 'submits_shift' and r.granted_at <= s.started_at)
-      and (h.id is null or (h.state = 'open' and h.phase in ('draft', 'fixing')))
+      and (h.id is null or (h.state = 'open' and h.phase = 'draft'))
     order by s.started_at asc, s.id asc`);
   return result.rows.map((row) => ({
     shiftId: num(row.shift_id),
     userId: num(row.user_id),
+    state: row.state === "going" ? "going" as const : "closed" as const,
     reportDate: String(row.report_date),
     startedAt: date(row.started_at),
     endedAt: date(row.ended_at),
+    pages: jsonArray<{ pageLabel?: string; salesFrom?: string | null }>(row.pages)
+      .flatMap((page) => (page.salesFrom == null || page.pageLabel === undefined || page.pageLabel === "" ? [] : [String(page.pageLabel)])),
   }));
 }
 

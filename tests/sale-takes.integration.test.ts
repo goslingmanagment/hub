@@ -469,10 +469,11 @@ describe("a colleague's sale written to oneself counts at once", () => {
     const reopened = await rawSession("bella", "POST", `/api/v1/shift-reports/${second}/reopen`);
     expect(reopened.statusCode, reopened.body).toBe(200);
     await take("bella", second, { transactionId: once, statement: "mine" });
-    // Counted once: in her report that holds the sale (the first handed in; the other's line only points at it).
-    expect((await newest(first, once)).line).toMatchObject({ amountMills: NET, settled: "agreed" });
-    expect((await newest(second, once)).line).toMatchObject({ amountMills: 0 });
-    expect((await newest(second, once)).line?.alreadyIn).toMatchObject({ shiftId: first });
+    // Counted once: in the report the word was said in. Her other closed report, whose line held nothing («Рядом», $0),
+    // is never raised (the sale game, rule 3): no empty settled version there either.
+    expect((await newest(second, once)).line).toMatchObject({ amountMills: NET, settled: "agreed" });
+    expect((await newest(first, once)).line).toMatchObject({ amountMills: 0 });
+    expect((await newest(first, once)).line?.settled).toBeUndefined();
     expect((await newest(worked, once)).line).toMatchObject({ amountMills: 0, settled: "agreed" });
   });
 });

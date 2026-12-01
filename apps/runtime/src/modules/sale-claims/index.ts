@@ -8,6 +8,7 @@ import {
   giveNobodySale,
   keepSalesNobody,
   linkUnlinkedDecision,
+  ownerLandInReport,
   readAgentSaleClaims,
   readOffPlatformPending,
   readSaleDispute,
@@ -129,6 +130,13 @@ export function registerSaleClaimRoutes(server: ApiServer, ctx: ApiModuleContext
 
   server.post("/api/v1/sale-decisions/:decisionId/link", { schema: routeSchemas.saleDecisionLink }, async (request) => {
     return linkUnlinkedDecision(appContext, await owner(request), { decisionId: request.params.decisionId, transactionId: request.body.transactionId });
+  });
+
+  // «Зачесть в последний отчёт» (line 3): the delivery is read in the owner's realm by the service.
+  server.post("/api/v1/sale-decisions/:decisionId/deliveries/:userId/land", { schema: routeSchemas.saleDeliveryLand }, async (request) => {
+    return ownerLandInReport(appContext, await owner(request), {
+      decisionId: request.params.decisionId, userId: request.params.userId, shiftId: request.body?.shiftId,
+    });
   });
 
   // --- The agent's door -----------------------------------------------------

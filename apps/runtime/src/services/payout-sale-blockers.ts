@@ -266,10 +266,13 @@ export function classifySaleBlocker(input: {
   if (pageScope !== "owner") {
     if (claim.pageId === null || !pageScope.has(claim.pageId)) return null;
   }
-  // 2. Date window check (inclusive Moscow days).
+  // 2. Date window check (inclusive Moscow days). A dispute of a sale (`claim`, `double`) is never dropped by the window's
+  // first day: a dispute or appeal of a sale of the week before still blocks this payout (a share lands in the next shift,
+  // across the week's edge).
   if (from !== null || to !== null) {
     const day = blockerMoscowDay(claim, sale);
-    if (from !== null && day < from) return null;
+    const dispute = claim.kind === "claim" || claim.kind === "double";
+    if (from !== null && day < from && !dispute) return null;
     if (to !== null && day > to) return null;
   }
   const userIds = new Set(person.userIds);

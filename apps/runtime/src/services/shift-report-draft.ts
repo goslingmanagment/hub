@@ -41,7 +41,6 @@ import {
   type HandinVersionRow,
   type OffPlatformRow,
 } from "@agency_hub_core/db";
-import { moscowDayOfMs } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import type { AgentAuthPrincipal, HumanAuthPrincipal } from "./auth.ts";
@@ -51,6 +50,7 @@ import { soloPagesForPerson } from "./page-workers.ts";
 import { settledShareOf } from "./sale-claim-rules.ts";
 import { SALE_RULE, slotRuns, type RuleSlot, type SaleHomeKind, type SaleHomeReason } from "./sale-rule.ts";
 import { computeSaleHomes, registrySlots, ruleWorksOf } from "./sale-homes.ts";
+import { landingShiftOf, modelOfCatalog } from "./sale-landing.ts";
 import { testPageIds } from "./sandbox/realm.ts";
 import {
   HANDIN_LOOKBACK_DAYS,
@@ -442,22 +442,23 @@ export async function draftFacts(
   const deliveryOf = new Map(deliveries.map((one) => [one.decision.transactionId!, one]));
   const openShifts = deliveries.some((one) => one.state === "pending" && one.shiftId === null)
     ? await listRecipientOpenShifts(db, { userIds: subject.userIds }) : [];
-  const landingShiftFor = (delivery: typeof deliveries[number], occurredAt: Date): number | null => {
+  const modelOf = modelOfCatalog(catalog);
+  // A share that came lands by the one rule (sale-landing.ts): from the moment it came, in a shift of the sale's model.
+  const landingShiftFor = (delivery: typeof deliveries[number], pageLabel: string | null): number | null => {
     if (delivery.shiftId !== null || delivery.state !== "pending") return delivery.shiftId;
-    const at = occurredAt.getTime();
-    const day = moscowDayOfMs(at);
-    return openShifts.find((one) => one.reportDate >= day || (at >= one.startedAt.getTime() && at <= one.endedAt.getTime()))?.shiftId ?? null;
+    if (pageLabel === null) return null;
+    return landingShiftOf(openShifts, { at: delivery.decision.decidedAt, pageLabel, modelOf })?.shiftId ?? null;
   };
 
   const unavailableDeliveries = new Set<number>();
-  const belongsElsewhere = (id: number, at: Date) => {
+  const belongsElsewhere = (id: number, pageLabel: string | null) => {
     const delivery = deliveryOf.get(id);
-    if (delivery === undefined || landingShiftFor(delivery, at) === shift.id) return false;
+    if (delivery === undefined || landingShiftFor(delivery, pageLabel) === shift.id) return false;
     unavailableDeliveries.add(id);
     return true;
   };
   for (const line of candidate) {
-    if (line.transactionId !== null && line.occurredAt !== null) belongsElsewhere(line.transactionId, new Date(line.occurredAt));
+    if (line.transactionId !== null) belongsElsewhere(line.transactionId, line.pageLabel);
   }
 
   // Which of the person's shifts were handed in, and which sales their reports hold.
@@ -486,14 +487,21 @@ export async function draftFacts(
   // A sale another handed-in report of the person counts already, however long ago (`reported` reads ~10 days back):
   // a «моё» on it here — added by hand, or said of a nobody's sale nearby, whose home a word never moves — is
   // «уже в отчёте» and counts 0, so one person is never paid for one sale twice.
+  // A share that came by a decision is «уже в отчёте» only where another report of the person COUNTS it: a «не моё» or an
+  // empty line at $0 in a closed report never zeroes the delivery here (nor does a «не моё» come back by «долёт»).
+  const pendingDelivered = deliveries.filter((one) => one.state === "pending").map((one) => one.decision.transactionId!);
   const counted = await listCountedSalesOfUsers(db, {
     userIds: subject.userIds,
     transactionIds: [
       ...marks.filter((mark) => mark.statement === "mine").map((mark) => mark.transactionId),
       ...nobodyCandidates.map((sale) => sale.transactionId),
+      ...pendingDelivered,
     ],
     exceptHandinId: handin?.id ?? null,
   });
+  for (const transactionId of pendingDelivered) {
+    if (reported.get(transactionId)?.handinId !== handin?.id) reported.delete(transactionId);
+  }
   for (const [transactionId, held] of counted) {
     const known = reported.get(transactionId);
     if (known === undefined || known.handinId === handin?.id) reported.set(transactionId, held);
@@ -501,6 +509,8 @@ export async function draftFacts(
   // The sales the person's words here say «не моё» of: each stays their own line (shift-handin-rules.ts).
   const notMine = new Set(marks.filter((mark) => mark.statement === "not_mine").map((mark) => mark.transactionId));
   const context = {
+    // «Долёт» lands only in a shift of the sale's model: the models of the pages this shift holds sales of.
+    models: { of: modelOf, shift: new Set(shift.pages.filter((page) => page.salesFrom !== null).map((page) => modelOf(page.pageLabel))) },
     shiftId: shift.id,
     workRef,
     userIds: new Set(subject.userIds),
@@ -518,7 +528,7 @@ export async function draftFacts(
   for (const sale of sales) {
     if (seen.has(sale.transactionId)) continue;
     const delivery = deliveryOf.get(sale.transactionId);
-    if (belongsElsewhere(sale.transactionId, new Date(sale.occurredAt))) continue;
+    if (belongsElsewhere(sale.transactionId, sale.pageLabel)) continue;
     // A historical decision may already be in an external report. Never carry it into another shift.
     if (delivery === undefined && sale.source === "before" && (sale.home.reason === "owner_claim" || sale.home.reason === "owner_split")
       && (handin === null || reported.get(sale.transactionId)?.handinId !== handin.id)) continue;
@@ -547,7 +557,7 @@ export async function draftFacts(
   });
   for (const one of classified) if (one.group === "near") one.otherReport = others.has(one.sale.transactionId);
   for (const row of claimedRows) {
-    if (belongsElsewhere(row.transactionId, row.occurredAt)) continue;
+    if (belongsElsewhere(row.transactionId, row.pageLabel)) continue;
     classified.push(claimedSale(saleOfRow(row), context, others.has(row.transactionId)));
     seen.add(row.transactionId);
   }
@@ -563,7 +573,7 @@ export async function draftFacts(
       const decision = delivery.decision;
       const saleId = decision.transactionId!;
       const row = byId.get(saleId);
-      if (row === undefined || landingShiftFor(delivery, row.occurredAt) !== shift.id) continue;
+      if (row === undefined || landingShiftFor(delivery, row.pageLabel) !== shift.id) continue;
       const share = settledShareOf({ netMills: row.netMills, userIds: context.userIds, decision, agreed: [] });
       if (share === null || share.amountMills <= 0) continue;
       const reason: SaleHomeReason = decision.ruleHome === "nobody" && decision.shares.filter((one) => one.percent > 0).length === 1
@@ -609,7 +619,7 @@ export async function draftFacts(
       netMills: one.sale.netMills, userIds: context.userIds, decision: decisions.get(id) ?? null,
       agreed: agreed.filter((claim) => claim.transactionId === id),
     });
-    if (unavailableDeliveries.has(id) || deliveryOf.get(id)?.state === "declined" || belongsElsewhere(id, new Date(one.sale.occurredAt))) settled.set(id, { amountMills: 0, settled: "owner" });
+    if (unavailableDeliveries.has(id) || deliveryOf.get(id)?.state === "declined" || belongsElsewhere(id, one.sale.pageLabel)) settled.set(id, { amountMills: 0, settled: "owner" });
     else if (share !== null) settled.set(id, share);
   }
   return {
