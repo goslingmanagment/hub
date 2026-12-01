@@ -550,7 +550,9 @@ describe("the sale game, line 1: moves, undo, disputes; the board without «Пр
       let waiting = 0;
       for (let tries = 0; tries < 100 && waiting === 0; tries += 1) {
         await new Promise((resolve) => setTimeout(resolve, 50));
-        waiting = Number((await q("select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted")).rows[0].n);
+        waiting = Number((await q(
+          "select count(*)::int as n from pg_locks l join pg_stat_activity a on a.pid = l.pid where a.datname = current_database() and l.locktype = 'advisory' and not l.granted",
+        )).rows[0].n);
       }
       expect(waiting).toBe(1);
       // The report is not held by the waiting press: the decision's turn may still take it (no deadlock).
