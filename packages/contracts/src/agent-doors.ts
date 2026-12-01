@@ -167,8 +167,9 @@ const saleArchiveSchema = z.object({
   /** Every name the fan has in the page's chats, in the database's own order (its collation): the greatest is last. */
   partnerUsernames: z.array(z.string()),
   /**
-   * A PPV purchase: the page's latest message in that chat priced at the sale's gross and sent at or before it; null —
-   * not a purchase of a message, or no such message.
+   * @deprecated Read the sale's `purchaseTarget`. The chat's PPV the purchase bought, when `purchaseTarget` is a
+   * `dm_offer` with its time known (never a message guessed by its price); null otherwise — a wall post, unknown, not a
+   * purchase. Still sent by every answer; a later Hub stops sending it, so a reader takes its absence as null.
    */
   pricedMessage: z.object({
     sentAt: isoTimestamp,
@@ -176,7 +177,7 @@ const saleArchiveSchema = z.object({
     sender: z.string().nullable(),
     /** Its text, at most 2,000 characters; null — without read:messages. */
     text: z.string().nullable(),
-  }).nullable(),
+  }).nullable().optional(),
   /**
    * The page's messages in that chat in the 7 days before the sale, by author (`name` null — no author), most first,
    * then by name in the database's order with no author last.
@@ -185,6 +186,40 @@ const saleArchiveSchema = z.object({
   /** The page's latest message with an author in that chat in the 60 days before the sale: who, when, within 48 hours. */
   lastAuthored60d: z.object({ name: z.string(), at: isoTimestamp, within48h: z.boolean() }).nullable(),
 });
+
+/**
+ * What a purchase of content bought (Hub's one computation, `listSaleFacts`): the chat's PPV (`dm_offer`; `alsoOnWall`
+ * — its content was on the wall by then too, `wallPostRef` that post when Hub knows it), a wall post (`wall_post`; by
+ * the post carrying the content, by the offer's wall placement, or a post purchase itself), or Hub cannot tell
+ * (`unknown`: `no_correlation` — the platform named no content; `offer_not_captured` — it did, and Hub holds neither its
+ * chat message nor its wall post). Facts, no rule.
+ */
+export const agentSalePurchaseTargetSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("dm_offer"),
+    /** The chat message's platform id. */
+    messageRef: z.string(),
+    /** When it was sent; null — the archive does not hold it. */
+    sentAt: isoTimestamp.nullable(),
+    /** Its author's login; null — sent without an author. */
+    sender: z.string().nullable(),
+    /** Its text, at most 2,000 characters; null — without read:messages, or the archive holds none. */
+    text: z.string().nullable(),
+    alsoOnWall: z.boolean(),
+    wallPostRef: z.string().nullable(),
+  }),
+  z.object({
+    kind: z.literal("wall_post"),
+    /** The post's platform id; null — on the wall, its post unknown to Hub. */
+    postRef: z.string().nullable(),
+    publishedAt: isoTimestamp.nullable(),
+    source: z.enum(["creator_posts", "media_offer_locations", "post_purchase"]),
+  }),
+  z.object({
+    kind: z.literal("unknown"),
+    reason: z.enum(["no_correlation", "offer_not_captured"]),
+  }),
+]);
 
 export const agentSaleContextResponseSchema = z.object({
   /** The sales found on the key's pages, oldest first. */
@@ -208,6 +243,8 @@ export const agentSaleContextResponseSchema = z.object({
       /** Its text, at most 2,000 characters; null — without read:messages, or the archive holds none. */
       text: z.string().nullable(),
     }).nullable(),
+    /** What the purchase bought; null — not a purchase of content (a tip, a subscription, a stream tip). */
+    purchaseTarget: agentSalePurchaseTargetSchema.nullable(),
     postTip: z.boolean(),
     campaign: z.boolean(),
     /** Who wrote to the fan on the page in the 48 hours (Hub's rule) and in the 7 days before the sale, most messages first. */

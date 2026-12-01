@@ -18,6 +18,7 @@ import {
   readFanWatch,
   type Database,
   type SaleArchiveRow,
+  type SalePurchaseTarget,
 } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
@@ -120,18 +121,39 @@ export async function readAgentFanWatch(db: Database, scope: AgentPages, body: A
   return { watches, serverNow: now.toISOString() };
 }
 
-/** A sale's `archive` on the wire; the priced message's text only with read:messages. */
-function archiveOut(archive: SaleArchiveRow | undefined, texts: boolean) {
+type WirePurchaseTarget = NonNullable<AgentSaleContextResponse["sales"][number]["purchaseTarget"]>;
+
+/** What a purchase bought on the wire: the author's login, never the user; the PPV's text as the caller may read it. */
+function purchaseTargetOut(target: SalePurchaseTarget | null | undefined, text: string | null): WirePurchaseTarget | null {
+  if (target == null) return null;
+  if (target.kind === "dm_offer") {
+    return {
+      kind: "dm_offer",
+      messageRef: target.messageRef,
+      sentAt: target.sentAt?.toISOString() ?? null,
+      sender: target.senderUsername,
+      text,
+      alsoOnWall: target.alsoOnWall,
+      wallPostRef: target.wallPostRef,
+    };
+  }
+  if (target.kind === "wall_post") {
+    return { kind: "wall_post", postRef: target.postRef, publishedAt: target.publishedAt?.toISOString() ?? null, source: target.source };
+  }
+  return { kind: "unknown", reason: target.reason };
+}
+
+/**
+ * A sale's `archive` on the wire. Its `pricedMessage` (deprecated) is the chat's PPV of `purchaseTarget` with its time
+ * known, never a message guessed by its price; its text only with read:messages (already in `target`).
+ */
+function archiveOut(archive: SaleArchiveRow | undefined, target: WirePurchaseTarget | null) {
   return {
     conversationRef: archive?.conversationRef ?? null,
     partnerUsername: archive?.partnerUsername ?? null,
     fanRecordUsername: archive?.fanRecordUsername ?? null,
     partnerUsernames: archive?.partnerUsernames ?? [],
-    pricedMessage: archive?.pricedMessage == null ? null : {
-      sentAt: archive.pricedMessage.sentAt.toISOString(),
-      sender: archive.pricedMessage.sender,
-      text: texts ? archive.pricedMessage.text : null,
-    },
+    pricedMessage: target?.kind !== "dm_offer" || target.sentAt === null ? null : { sentAt: target.sentAt, sender: target.sender, text: target.text },
     pageMessages7d: archive?.pageMessages7d ?? [],
     lastAuthored60d: archive?.lastAuthored60d == null ? null : {
       name: archive.lastAuthored60d.name,
@@ -143,8 +165,9 @@ function archiveOut(archive: SaleArchiveRow | undefined, texts: boolean) {
 
 /**
  * `agentSaleContext`: for each sale on the key's pages, its fan, the PPV it
- * bought (Hub's match, `listSaleFacts`), and who wrote to the fan before it;
- * and the fan's chat as the shift report check reads the archive (`listSaleArchive`).
+ * bought and what the purchase bought, the chat's PPV or a wall post (Hub's
+ * match, `listSaleFacts`), and who wrote to the fan before it; and the fan's
+ * chat as the shift report check reads the archive (`listSaleArchive`).
  * A sale not found there — unknown, or on a page the key does not reach — is
  * listed back in `notFound`, the same for both.
  */
@@ -171,7 +194,7 @@ export async function readAgentSaleContext(db: Database, scope: AgentPages, body
   const ids = [...wanted.keys()].filter((id) => Number.isSafeInteger(id));
   // The key's pages first: nothing of a sale elsewhere is read further.
   const rows = (await listSaleContext(db, { transactionIds: ids })).filter((row) => labelOf.has(row.pageId));
-  const facts = await listSaleFacts(db, { transactionIds: rows.map((row) => row.transactionId) });
+  const facts = await listSaleFacts(db, { transactionIds: rows.map((row) => row.transactionId), withPurchaseTarget: true });
   const factOf = new Map(facts.map((fact) => [fact.transactionId, fact]));
   const archiveOf = await listSaleArchive(db, { transactionIds: rows.map((row) => row.transactionId) });
   // The bought PPV's text, only with read:messages.
@@ -186,6 +209,8 @@ export async function readAgentSaleContext(db: Database, scope: AgentPages, body
     found.add(row.transactionId);
     const fact = factOf.get(row.transactionId);
     const isPpv = fact !== undefined && (fact.ppvMessageRef !== null || fact.ppvSender !== null);
+    const ppvText = fact?.ppvMessageRef == null ? null : texts.get(`${row.pageId}:${fact.ppvMessageRef}`) ?? null;
+    const purchaseTarget = purchaseTargetOut(fact?.purchaseTarget, ppvText);
     sales.push({
       saleRef: String(row.transactionId),
       pageLabel,
@@ -199,8 +224,9 @@ export async function readAgentSaleContext(db: Database, scope: AgentPages, body
       ppv: !isPpv ? null : {
         sentAt: fact.ppvSentAt?.toISOString() ?? null,
         sender: fact.ppvSender?.username ?? null,
-        text: fact.ppvMessageRef === null ? null : texts.get(`${row.pageId}:${fact.ppvMessageRef}`) ?? null,
+        text: ppvText,
       },
+      purchaseTarget,
       postTip: fact?.postTip ?? false,
       campaign: fact?.campaign ?? false,
       writers48h: (fact?.writers ?? []).map((writer) => ({ name: writer.username, messages: writer.messages })),
@@ -210,7 +236,7 @@ export async function readAgentSaleContext(db: Database, scope: AgentPages, body
         at: row.lastWriter60d.at.toISOString(),
         within48h: row.occurredAt.getTime() - row.lastWriter60d.at.getTime() <= 48 * 3_600_000,
       },
-      archive: archiveOut(archiveOf.get(row.transactionId), scope.texts),
+      archive: archiveOut(archiveOf.get(row.transactionId), purchaseTarget),
     });
   }
   for (const [id, sale] of wanted) {

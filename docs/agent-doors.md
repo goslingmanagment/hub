@@ -25,7 +25,7 @@ capture, delivery) is `agent-read-skill.md`; the CLI is `hub` (`hub <command> --
 | People | `POST /api/v1/agent/people/proposals`, `GET …/proposals` (`hub people propose\|proposals`) | `propose:people` | A change about a person (their working pages, schedule slot, state, Telegram, any field of the owner's edit), or a new person; it waits for the owner in Hub «Люди», and nothing changes until the owner accepts it. The way to change who works what and when: the registry is the home, not the person's card in the knowledge base. Never pay terms, never an invitation. `proposals` lists the key's own and what became of them |
 | Shifts | `GET /api/v1/agent/team/shift-review` (`hub shift-review`) | `read:team` + `read:money` | «Разбор смены» of one shift on the key's pages and the shift audit's numbers from it. Texts with `read:messages`; the AI's own texts never |
 | Shifts and sales | `POST /api/v1/agent/team/sales` | `read:team` + `read:money` | The team's work (with optional `personCode` and `reportDate`) and every sale on the key's pages in a window (≤ 31 days), with the facts whose a sale is computed from: holders, the bought PPV's sender, post tip, Campaign, last writer, `marks: []` (kept for backwards compatibility), the owner's split (`resolution`) and `decision` (`{kind: split\|nobody\|pot, pot}`) |
-| Sales (report check) | `POST /api/v1/agent/team/sale-context` (`hub sale-context`) | `read:team` + `read:money` | Each sale's fan, the PPV it bought (its text with `read:messages`), who wrote to the fan in 48 h, 7 days, last in 60 days; `archive`: the fan's chat as the report check reads the archive (the priced message, the page's messages of 7 days by author, the last author of 60 days) |
+| Sales (report check) | `POST /api/v1/agent/team/sale-context` (`hub sale-context`) | `read:team` + `read:money` | Each sale's fan, the PPV it bought (its text with `read:messages`), who wrote to the fan in 48 h, 7 days, last in 60 days; `purchaseTarget`: what the purchase bought (the chat's PPV, a wall post, or unknown); `archive`: the fan's chat as the report check reads the archive (the page's messages of 7 days by author, the last author of 60 days; `pricedMessage` deprecated) |
 | Sales (chain of money) | `GET /api/v1/agent/team/sale-chain` (`hub sale-chain <id>`) | `read:team` + `read:money` | From one sale: whose it is (home, why, the owner's decision, an open claim), the shift, the report of that day (Hub's version or the ledger's post), accrual and payout as states. Never a pay sum |
 | Fans (watch) | `POST /api/v1/agent/team/fan-watch` (`hub fan-watch`) | `read:messages` | A watched fan's new messages on a page since a mark (the archive's time, to the microsecond), and when the page last wrote to them. Tips with `read:money` |
 | Fans and messages | `hub resolve`, `person`, `timeline`, `threads`, `transcript`, `search` | `read:messages` and others | The read plane: `agent-read-skill.md` |
@@ -646,9 +646,9 @@ worked. The lists the audit draws (gantt, long waits, backlog, signals, hours) c
 `review.waits`.
 
 `archive` (the report check) is the archive as `report_check.py` read it over psql, so the check keeps its numbers:
-the fan's latest chat on the page by the fan's platform id; in it the page's latest message priced at the sale's
-gross and sent at or before it (the check's PPV; Hub's own match is `ppv`, by the bought media or the OnlyFans
-unlock), the page's messages of the 7 days before by author with no author counted (`writers7d` counts only reported
-sends), and the last message with an author in the 60 days before, by the archive's time (`lastWriter` goes by the
+the fan's latest chat on the page by the fan's platform id; in it the page's messages of the 7 days before by author
+with no author counted (`writers7d` counts only reported sends), and the last message with an author in the 60 days before, by the archive's time (`lastWriter` goes by the
 send's report, a minute or so earlier). Deleted messages are left out. Moving the check to Hub's facts changes its
-numbers: that is the owner's decision, not this door's.
+numbers: that is the owner's decision, not this door's. The PPV a purchase bought is no longer guessed by its price:
+`archive.pricedMessage` (deprecated) is the sale's `purchaseTarget` when it is a `dm_offer` with its time known (Hub's
+match by the bought media or the OnlyFans unlock), null for a wall post or an unknown one.

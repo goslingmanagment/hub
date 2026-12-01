@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import type { Database } from "../client.ts";
 import { isOwnerLogin } from "./chatter-activity.ts";
 import { listOnlyfansUnlockMatches } from "./onlyfans-unlocks.ts";
+import { saleWallSql } from "./purchase-target.ts";
 
 // The sales of a shift and their facts (Chat Memory week 4). The draft shift
 // report's own tables of 0311 and 0318 (`shift_reports`, `shift_report_lines`,
@@ -82,6 +83,64 @@ export interface SaleFacts {
   writers: Array<{ userId: number; username: string; messages: number }>;
   /** Personal messages to the fan in those 48 hours with no author. */
   withoutAuthor: number;
+  /** What the purchase bought (only when asked, `withPurchaseTarget`); null — not a purchase of content. */
+  purchaseTarget?: SalePurchaseTarget | null;
+}
+
+/**
+ * What a purchase of content bought: a chat's PPV (the `ppv` match of `listSaleFacts`, its author's login and user —
+ * the user stays in Hub, a door gives the login), a wall post (purchase-target.ts), or Hub cannot tell. A PPV whose
+ * content was on the wall by then too is still the chat's (`alsoOnWall`; its post may be unknown).
+ */
+export type SalePurchaseTarget =
+  | {
+    kind: "dm_offer";
+    messageRef: string;
+    sentAt: Date | null;
+    senderUserId: number | null;
+    senderUsername: string | null;
+    alsoOnWall: boolean;
+    wallPostRef: string | null;
+  }
+  | {
+    kind: "wall_post";
+    postRef: string | null;
+    publishedAt: Date | null;
+    source: "creator_posts" | "media_offer_locations" | "post_purchase";
+  }
+  | {
+    kind: "unknown";
+    /** `no_correlation` — the platform named no content; `offer_not_captured` — it did, and Hub holds neither its chat message nor its wall post. */
+    reason: "no_correlation" | "offer_not_captured";
+  };
+
+interface SaleWall {
+  postRef: string | null;
+  publishedAt: string | null;
+  source: "creator_posts" | "media_offer_locations" | "post_purchase";
+}
+
+function purchaseTargetOf(row: {
+  kind: string; correlated: boolean; wall: SaleWall | null; ppv_message_ref: string | null; ppv_sent_at: Date | string | null;
+  ppv_user_id: string | number | null; ppv_username: string | null;
+}): SalePurchaseTarget | null {
+  if (row.kind !== "message_purchase" && row.kind !== "post_purchase") return null;
+  const wall = row.wall;
+  if (row.ppv_message_ref !== null) {
+    return {
+      kind: "dm_offer",
+      messageRef: row.ppv_message_ref,
+      sentAt: row.ppv_sent_at === null ? null : new Date(row.ppv_sent_at),
+      senderUserId: row.ppv_user_id === null ? null : Number(row.ppv_user_id),
+      senderUsername: row.ppv_user_id === null ? null : row.ppv_username,
+      alsoOnWall: wall !== null,
+      wallPostRef: wall?.postRef ?? null,
+    };
+  }
+  if (wall !== null) {
+    return { kind: "wall_post", postRef: wall.postRef, publishedAt: wall.publishedAt === null ? null : new Date(wall.publishedAt), source: wall.source };
+  }
+  return { kind: "unknown", reason: row.correlated ? "offer_not_captured" : "no_correlation" };
 }
 
 /**
@@ -91,11 +150,15 @@ export interface SaleFacts {
  * one (onlyfans-unlocks.ts: two purchases never share a message). Its author
  * is week 1's (client_send_attributions). A tip under a wall post is the post's
  * (`creator_post_tips`); an OnlyFans Campaign contribution is a tip whose fan
- * wrote «… to your Campaign» within CAMPAIGN_TEXT_MINUTES of it.
+ * wrote «… to your Campaign» within CAMPAIGN_TEXT_MINUTES of it. What a purchase bought (`purchaseTarget`: the PPV
+ * above, else the wall, purchase-target.ts) only when asked: the sale rule's hot path does not read the wall.
  */
 const CAMPAIGN_TEXT_MINUTES = 2;
 
-export async function listSaleFacts(db: Database, input: { transactionIds: readonly number[] }): Promise<SaleFacts[]> {
+export async function listSaleFacts(
+  db: Database,
+  input: { transactionIds: readonly number[]; withPurchaseTarget?: boolean },
+): Promise<SaleFacts[]> {
   if (input.transactionIds.length === 0) return [];
   const ofPurchases = await db.execute<{ id: string | number; page_id: string | number; fan_ref: string; occurred_at: Date | string }>(sql`
     select t.id, t.platform_account_id as page_id, f.platform_user_id as fan_ref, t.occurred_at
@@ -114,14 +177,15 @@ export async function listSaleFacts(db: Database, input: { transactionIds: reado
     id: string | number; ppv_user_id: string | number | null; ppv_username: string | null; ppv_message_ref: string | null;
     ppv_sent_at: Date | string | null; post_tip: boolean; campaign: boolean;
     writers: Array<{ user_id: number; username: string; messages: number }> | null; written: string | number; outgoing: string | number;
+    kind: string; correlated: boolean; wall: SaleWall | null;
   }>(sql`
     with of_links as (
       select * from unnest(${sql.param(ofLinks.map((link) => String(link.transactionId)))}::bigint[],
         ${sql.param(ofLinks.map((link) => link.messageRef))}::text[]) as l(id, ref)
     ),
     sales as (
-      select t.id, t.platform_account_id as page_id, p.platform, t.canonical_type::text as kind, t.correlation_id, t.occurred_at,
-        t.gross_amount_mills as gross, f.platform_user_id as fan_ref, t.fan_id
+      select t.id, t.platform_account_id as page_id, p.platform, t.canonical_type::text as kind, t.correlation_id, t.raw_type,
+        t.occurred_at, t.gross_amount_mills as gross, f.platform_user_id as fan_ref, t.fan_id
       from transactions t
       join pages p on p.id = t.platform_account_id
       left join fans f on f.id = t.fan_id
@@ -189,7 +253,11 @@ export async function listSaleFacts(db: Database, input: { transactionIds: reado
       (select count(*) from message_archive m, chats c
         where c.id = s.id and m.account_id = s.page_id and m.conversation_ref = any(c.refs)
           and m.is_sent_by_me and coalesce(m.message_type, 1) <> 2
-          and m.occurred_at > s.occurred_at - interval '48 hours' and m.occurred_at <= s.occurred_at) as outgoing
+          and m.occurred_at > s.occurred_at - interval '48 hours' and m.occurred_at <= s.occurred_at) as outgoing,
+      s.kind, s.correlation_id is not null as correlated,
+      ${input.withPurchaseTarget === true
+        ? saleWallSql({ pageId: "s.page_id", platform: "s.platform", kind: "s.kind", correlationId: "s.correlation_id", rawType: "s.raw_type", occurredAt: "s.occurred_at" })
+        : sql`null::jsonb`} as wall
     from sales s
     left join ppv on ppv.id = s.id
     left join client_send_attributions a on a.page_id = s.page_id and a.platform = s.platform and a.platform_message_id = ppv.message_ref
@@ -204,6 +272,7 @@ export async function listSaleFacts(db: Database, input: { transactionIds: reado
     campaign: row.campaign === true,
     writers: (row.writers ?? []).map((writer) => ({ userId: Number(writer.user_id), username: writer.username, messages: Number(writer.messages) })),
     withoutAuthor: Math.max(0, Number(row.outgoing) - Number(row.written)),
+    ...(input.withPurchaseTarget === true ? { purchaseTarget: purchaseTargetOf(row) } : {}),
   }));
 }
 

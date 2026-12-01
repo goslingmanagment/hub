@@ -58,7 +58,7 @@ let server: Awaited<ReturnType<typeof buildApiServer>> | null = null;
 let ownerCookie = "";
 let chatterId = 0;
 let shiftAt = "";
-const saleRefs: { a: string; b: string; ppv: string } = { a: "", b: "", ppv: "" };
+const saleRefs: { a: string; b: string; ppv: string; wall: string } = { a: "", b: "", ppv: "", wall: "" };
 let pricedAt = "";
 
 const q = (text: string, values: unknown[] = []) => testDb!.pool.query(text, values);
@@ -158,11 +158,24 @@ describe("agent doors: who reads, and what", () => {
     await page("9500001002", -50, "no author here", null, false);
     await page("9500001003", -40, "deleted one", 20_000, true);
     pricedAt = at(-60).toISOString();
-    saleRefs.ppv = String(Number((await q(
+    // The PPV carried media «offer-ppv»; the fan bought that media in the shift. Then the fan bought a post's media at
+    // the very same price: the wall's, which the old guess by price took for the same PPV.
+    await q(`insert into message_media_offers (page_id, platform, message_ref, offer_ordinal, media_offer_ref, conversation_ref, fan_platform_user_id,
+               message_created_at, offer_type, mime_type, duration_ms, price_mills, purchase_state, first_observed_at, last_observed_at,
+               content_hash, source_event_id, source_observation_id, source_account_seq)
+             values ($1, 'fansly', '9500001001', 0, 'offer-ppv', 'conv-a', '7410000001', $2, 1, 'video/mp4', 1000, 20000, 'purchased',
+               now(), now(), $3, 1, 1, 1)`, [pageA, at(-60), "d".repeat(64)]);
+    await q(`insert into creator_posts (account_id, platform, platform_post_id, text_plain, published_at, first_observed_at, last_observed_at,
+               content_hash, attachment_count, attachment_refs, source_event_id, source_observation_id, source_account_seq)
+             values ($1, 'fansly', 'post-w', 'on the wall', $2, $2, $2, $3, 1, $4::jsonb, 1, 1, 1)`,
+      [pageA, at(-600), "d".repeat(64), JSON.stringify([{ pos: 0, contentId: "wall-media", contentType: 1 }])]);
+    const purchase = async (ref: string, correlation: string, offset: number) => String(Number((await q(
       `insert into transactions (platform_account_id, fan_id, transaction_id, raw_type, canonical_type, transaction_state, raw_status,
-         gross_amount_mills, source_destination_amount_mills, creator_net_amount_mills, occurred_at, source, currency)
-       values ($1, $2, 'tx-ppv', 'message_purchase', 'message_purchase', 'posted', 'ok', 20000, 20000, 16000, $3, 'fansly:rest', 'USD') returning id`,
-      [pageA, fanA, at(100)])).rows[0].id));
+         gross_amount_mills, source_destination_amount_mills, creator_net_amount_mills, occurred_at, source, currency, correlation_id)
+       values ($1, $2, $3, '2110', 'message_purchase', 'posted', 'ok', 20000, 20000, 16000, $4, 'fansly:rest', 'USD', $5) returning id`,
+      [pageA, fanA, ref, at(offset), correlation])).rows[0].id));
+    saleRefs.ppv = await purchase("tx-ppv", "offer-ppv", 100);
+    saleRefs.wall = await purchase("tx-wall", "wall-media", 110);
 
     server = await buildApiServer(app);
     await server.ready();
@@ -336,9 +349,11 @@ describe("agent doors: who reads, and what", () => {
       expect(response.body).not.toContain("tx-b\",\"kind");
     });
 
-    it("gives the fan's chat as the report check reads the archive: the priced message, the authors of 7 days, the last author", async (context) => {
+    it("gives the fan's chat as the report check reads the archive: the bought PPV, the authors of 7 days, the last author", async (context) => {
       if (!testDb) return context.skip();
-      const ask = (as: KeyName) => asKey(as, "POST", "/api/v1/agent/team/sale-context", { sales: [{ saleRef: saleRefs.ppv }, { saleRef: saleRefs.a }] });
+      const ask = (as: KeyName) => asKey(as, "POST", "/api/v1/agent/team/sale-context", {
+        sales: [{ saleRef: saleRefs.ppv }, { saleRef: saleRefs.a }, { saleRef: saleRefs.wall }],
+      });
       const response = await ask("full");
       expect(response.statusCode, response.body).toBe(200);
       const body = agentSaleContextResponseSchema.parse(response.json());
@@ -349,11 +364,21 @@ describe("agent doors: who reads, and what", () => {
         pageMessages7d: [{ name: "chat", messages: 30 }, { name: null, messages: 2 }],
         lastAuthored60d: { name: "chat", at: expect.any(String), within48h: true },
       });
+      expect(ppv.purchaseTarget).toEqual({
+        kind: "dm_offer", messageRef: "9500001001", sentAt: pricedAt, sender: null, text: "priced   for\nyou", alsoOnWall: false, wallPostRef: null,
+      });
       const tip = body.sales.find((sale) => sale.saleRef === saleRefs.a)!;
-      expect(tip.archive.pricedMessage).toBeNull();
+      expect([tip.archive.pricedMessage, tip.purchaseTarget]).toEqual([null, null]);
       expect(tip.archive.pageMessages7d).toEqual([{ name: "chat", messages: 30 }, { name: null, messages: 2 }]);
+      // A wall purchase at the PPV's price is the wall's: no priced message guessed for it.
+      const wall = body.sales.find((sale) => sale.saleRef === saleRefs.wall)!;
+      expect(wall.archive.pricedMessage).toBeNull();
+      expect(wall.purchaseTarget).toEqual({ kind: "wall_post", postRef: "post-w", publishedAt: expect.any(String), source: "creator_posts" });
       const plain = agentSaleContextResponseSchema.parse((await ask("plain")).json());
-      expect(plain.sales.find((sale) => sale.saleRef === saleRefs.ppv)!.archive.pricedMessage).toMatchObject({ sender: null, text: null });
+      const plainPpv = plain.sales.find((sale) => sale.saleRef === saleRefs.ppv)!;
+      expect(plainPpv.archive.pricedMessage).toEqual({ sentAt: pricedAt, sender: null, text: null });
+      expect(plainPpv.purchaseTarget).toMatchObject({ kind: "dm_offer", messageRef: "9500001001", text: null });
+      expect(JSON.stringify(plain)).not.toContain("priced   for");
     });
 
     it("refuses a key without read:money or read:team", async (context) => {
