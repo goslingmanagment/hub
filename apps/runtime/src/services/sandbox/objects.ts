@@ -136,6 +136,9 @@ export const ROUTE_OBJECTS: Readonly<Record<string, Readonly<Record<string, Fiel
   spenderBatch: { fans: "none" },
   // The operation disambiguates questionId inside args: sale.close names a claim, swaps name team questions.
   ownerAgentCall: { args: "nested" },
+  // The sale game's move is bound to the decision the board showed: compared with the sale's own active decision (the
+  // sale is walled by its `transactionId`), never read by itself — a number of another realm is simply not that one (409).
+  shiftReportMove: { expectedDecisionId: "none" },
 };
 
 /** Which object a route's field names; undefined — the field is not classified. */

@@ -168,6 +168,19 @@ export interface ClaimView {
   answer: "agree" | "disagree" | null;
   /** Settled by the claimant's word alone (a take): the side is told and has not objected. Absent — not so. */
   silenceAt?: Date | null;
+  /** `move` — «Спор» on a sale of the board (the sale game, 0452): no report of the claimant holds it. Absent — a report's. */
+  origin?: "version" | "draft" | "move";
+  /** `appeal` — an appeal of Gengar's verdict (0452). Absent — not known. */
+  escalatedWhy?: string | null;
+}
+
+/**
+ * A dispute of the board (`origin` move) or an appeal: it names no report of the claimant, so no report line holds it up
+ * or takes it back — it stands while it waits (asked, or the decider's) and ends only by the decider (decided) or the
+ * person's own «Отменить» (withdrawn). Pure.
+ */
+export function standsWithoutReport(claim: Pick<ClaimView, "origin" | "escalatedWhy">): boolean {
+  return claim.origin === "move" || claim.escalatedWhy === "appeal";
 }
 
 /**
@@ -179,6 +192,8 @@ export function claimStands(claim: ClaimView, reports: readonly ReportView[]): b
   // A question the agent asked stands until it is answered, decided or closed.
   if (claim.kind === "question") return claim.state === "owner" || claim.state === "asked";
   if (claim.transactionId === null) return false;
+  // A dispute of the board or an appeal: no report line of the claimant ever held it (the sale game, 0452).
+  if (standsWithoutReport(claim)) return claim.state === "owner" || claim.state === "asked";
   const own = reports.find((report) => report.handinId === claim.claimantHandinId);
   const line = own?.lines.find((one) => one.transactionId === claim.transactionId);
   if (line === undefined || (line.amountMills <= 0 && (line.claimedMills ?? 0) <= 0)) return false;
@@ -203,8 +218,11 @@ export function ruleMarksOf(input: { reports: readonly ReportView[]; claims: rea
   // A question still open — asked of the other side, or waiting for the decider — decides nothing: the one who asked
   // says «моё» / «делим», and until the answer or the decision that word is no confirmed mark (the owner's rule «спорная
   // строка ждёт отдельно»; sale-rule.ts `RuleMark.confirmed`). Else a «стык смен» would go to the asker at once.
+  // A dispute of the board (`move`) or an appeal holds nothing back: the sale stands as it is until the decider's word
+  // (the sale game: money does not move until the verdict), so the claimant's own words stay as confirmed as they were.
   const open = new Set(input.claims
-    .filter((claim) => claim.kind === "claim" && claim.transactionId !== null && claim.claimantUserId !== null && (claim.state === "asked" || claim.state === "owner"))
+    .filter((claim) => claim.kind === "claim" && claim.transactionId !== null && claim.claimantUserId !== null && (claim.state === "asked" || claim.state === "owner")
+      && !standsWithoutReport(claim))
     .map((claim) => `${claim.transactionId}:${claim.claimantUserId}`));
   const waits = (sale: number, userId: number) => open.has(`${sale}:${userId}`);
   // «Отдал Олегу» (R-board §3): the giver's «не моё» and the colleague's «моё», settled at once in his favour — the rule's

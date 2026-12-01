@@ -11,7 +11,7 @@ import { refreshSaleHomes } from "../apps/runtime/src/services/sale-homes.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
-import { handInAndConfirm, editingSession } from "./helpers/shift-report-hand-in.ts";
+import { draftAgainForTest, editingSession, handInAndConfirm } from "./helpers/shift-report-hand-in.ts";
 
 // The board's money, the final review's second reader (latent while the board is on for the test team only; each one
 // would lose or double money once pay goes by the counted report). (1) A sale given to a colleague whose report is
@@ -166,7 +166,7 @@ describe("the board's money, the final review's second reader", () => {
     await testDb?.stop();
   });
 
-  it("brings a sale given to a colleague whose report is counted into that report: «после сдачи», and «Досдать» takes it (1)", async (context) => {
+  it("never brings a sale given to a colleague into their counted report: «после сдачи», it comes to their next shift (1)", async (context) => {
     if (!testDb) return context.skip();
     const given = await sale(29.5 * 60);
     expect(await homeOf(given)).toMatchObject({ home: "shift", users: [anna] });
@@ -184,11 +184,12 @@ describe("the board's money, the final review's second reader", () => {
     await refreshHomes();
     expect(await homeOf(given)).toMatchObject({ users: [bella] });
     expect(await counted(worked, given)).toBe(0);
-    // bella's board says it came after the hand-in; «Досдать» takes it; then it counts once, in her report.
-    expect(await boardRow("bella", hers, given)).toMatchObject({ late: true });
+    // bella's board says it came after the hand-in and comes to her next shift (the sale game): nothing to press, her
+    // closed report never takes it («Досдать» is gone).
+    expect(await boardRow("bella", hers, given)).toMatchObject({ late: true, attention: false, reasonWords: "после сдачи: придёт в следующую смену" });
     const resent = await rawSession("bella", "POST", `/api/v1/shift-reports/${hers}/resend`, { transactionIds: [given] });
-    expect(resent.statusCode, resent.body).toBe(200);
-    expect(await counted(hers, given)).toBe(NET);
+    expect([resent.statusCode, resent.json().reason], resent.body).toEqual([409, "gone"]);
+    expect(await counted(hers, given)).toBe(0);
   });
 
   it("does not let a new word change the terms of a take that stands: the reports never count more than the sale (2)", async (context) => {
@@ -205,7 +206,7 @@ describe("the board's money, the final review's second reader", () => {
     expect(await counted(worked, shared)).toBe(NET / 2);
     expect(await counted(hers, shared)).toBe(NET / 2);
     // «Исправить», then «Моя» on the same sale.
-    expect((await rawSession("bella", "POST", `/api/v1/shift-reports/${hers}/reopen`)).statusCode).toBe(200);
+    await draftAgainForTest(hers);
     const again = await ask("bella", hers, { transactionId: shared, statement: "mine", note: "это мой фан" });
     if (again.statusCode === 200) await handInAndConfirm(asSession, "bella", hers);
     expect(await counted(worked, shared) + await counted(hers, shared)).toBeLessThanOrEqual(NET);
@@ -219,7 +220,7 @@ describe("the board's money, the final review's second reader", () => {
     const hers = await shiftRow(bella, 27.0, 25.8);
     for (const [who, shiftId] of [["anna", worked], ["bella", hers]] as const) {
       // «Исправить» first where the report is counted: a question is asked from the draft.
-      if (shiftId === worked) expect((await rawSession(who, "POST", `/api/v1/shift-reports/${shiftId}/reopen`)).statusCode).toBe(200);
+      if (shiftId === worked) await draftAgainForTest(shiftId);
       const said = await ask(who, shiftId, { transactionId: pot, statement: "mine", note: "мой фан" });
       expect(said.statusCode, said.body).toBe(200);
       await handInAndConfirm(asSession, who, shiftId);

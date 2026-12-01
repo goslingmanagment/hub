@@ -9,7 +9,6 @@ import { AGENT_KEY_TOKEN_PREFIX, createUserAccount, setUserPassword } from "../a
 import { runSaleClaims } from "../apps/runtime/src/services/sale-claims.ts";
 import { refreshSaleHomes } from "../apps/runtime/src/services/sale-homes.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
-import { waitForRowLockWait } from "./helpers/lock-waits.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
 import { handInAndConfirm, editingSession, insertReviewerAgentKey } from "./helpers/shift-report-hand-in.ts";
@@ -166,27 +165,14 @@ describe("the board «Отчёт», round 2, the second reader", () => {
     expect(shiftReportResponseSchema.parse(read.json()).afterSubmission).toMatchObject({ count: 1, mills: NET });
   });
 
-  it("makes nothing by «Досдать» that lost the race to «Исправить» (B4)", async (context) => {
+  it("makes nothing by «Досдать»: it is gone, the sale after the hand-in comes to the next shift (B4, the sale game)", async (context) => {
     if (!testDb) return context.skip();
     const versions = async () => Number((await q("select count(*)::int as n from shift_handin_versions v join shift_handins h on h.id = v.handin_id where h.shift_id = $1", [bellasShift])).rows[0].n);
     const before = await versions();
-    const meanwhile = await testDb.pool.connect();
-    try {
-      await meanwhile.query("begin");
-      await meanwhile.query("select id from shift_handins where shift_id = $1 for update", [bellasShift]);
-      const resend = rawSession("bella", "POST", `/api/v1/shift-reports/${bellasShift}/resend`, { transactionIds: [given] });
-      await waitForRowLockWait(testDb.pool, ["%shift_handins%for update%"], { blocked: resend });
-      // «Исправить» wins: the report is in «Правка» before «Досдать» gets the report.
-      await meanwhile.query("update shift_handins set phase = 'fixing', fixing_from = 'counted', phase_at = now() where shift_id = $1", [bellasShift]);
-      await meanwhile.query("commit");
-      const answer = await resend;
-      expect(answer.statusCode, answer.body).toBe(409);
-    } finally {
-      await meanwhile.query("rollback").catch(() => undefined);
-      meanwhile.release();
-    }
+    const answer = await rawSession("bella", "POST", `/api/v1/shift-reports/${bellasShift}/resend`, { transactionIds: [given] });
+    expect([answer.statusCode, answer.json().reason], answer.body).toEqual([409, "gone"]);
     expect(await versions()).toBe(before);
-    expect((await q("select phase from shift_handins where shift_id = $1", [bellasShift])).rows[0].phase).toBe("fixing");
+    expect((await q("select phase from shift_handins where shift_id = $1", [bellasShift])).rows[0].phase).toBe("counted");
   });
 
   it("never counts a sale two people hold in halves for more than itself when a third takes it (B3)", async (context) => {

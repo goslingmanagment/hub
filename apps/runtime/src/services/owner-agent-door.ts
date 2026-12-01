@@ -441,6 +441,8 @@ export const OWNER_AGENT_OPERATIONS: { [K in OwnerAgentOperation]: OwnerAgentRow
         insert: {
           kind, shares, pot: target?.potCode ?? null, outcome: "said", note: args.note, decidedByUserId: operator.onBehalfOfUserId, decidedAt: now,
           saidBy: null, source: "agent", ledgerDecisionId: null, ledgerRef: null, agentKeyId: operator.agentKeyId,
+          // The owner's own word through his agent: line 3 (the sale game).
+          line: 3,
         },
         first: async (txDb) => {
           await refusals(txDb);

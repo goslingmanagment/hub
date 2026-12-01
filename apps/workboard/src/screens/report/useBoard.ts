@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router";
 import type { ShiftReportResponse } from "@agency_hub_core/contracts";
 import { KernelApiError, hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { phaseConflictReport, useBoardWrite, type Write } from "./data";
@@ -9,7 +10,8 @@ import {
   choiceToast,
   deciderForms,
   deciderOf,
-  fanOf,
+  draftWordsGive,
+  giveTarget,
   hasMenu,
   keyOfTransaction,
   oldWayOwn,
@@ -17,7 +19,6 @@ import {
   rowByKey,
   tickChoice,
   upper,
-  usd,
   type Board,
   type Choice,
   type Row,
@@ -42,25 +43,30 @@ export type Host = "tab" | "frame";
 export interface AskOpen { key: string; choice: Choice; initial: string }
 /** «Не согласен» with Gengar's card. */
 export interface RefuseOpen { key: string; proposalId: number }
+/** «Отдать…» / «Поделить…» under a row: to whom, and the chip or the person's own percent. */
+export interface GiveOpen { key: string; toUserId: number | null; give: number | null; custom: string }
 /** What floats over the board besides the «чья» menu: «Ещё», its two windows, the keys. */
 export type Panel = "more" | "off" | "find" | "keys" | null;
 
 /** How long a lit row stays lit (its fade). */
 const LIT_MS = 2_600;
 
-export function useBoard({ report, host, transport, light }: {
+export function useBoard({ report, host, transport, light, findOnOpen }: {
   report: ShiftReportResponse & { board: Board };
   host: Host;
   transport: PortTransport | null;
   /** The row to light when the board opens (`?sale=`, a matter's link). */
   light: number | null;
+  /** «Найти продажу» open when the board opens (`?find=1`: «Не вижу свою продажу» of a counted report led here). */
+  findOnOpen?: boolean;
 }) {
   const board = report.board;
   const shiftId = report.shift.id;
   const own = report.access === "own";
   // The preview: Hub's flag; from an older server, whether this shift is a board shift, else the person's switch.
   const preview = own && (board.preview ?? (report.boardShift === false || report.enabled === false));
-  const editing = own && !preview && (board.phase === "draft" || board.phase === "fixing");
+  const editing = own && !preview && board.phase === "draft";
+  const navigate = useNavigate();
   const write = useBoardWrite(shiftId);
   // The comment for the next shift writes apart: its save on leaving the field never holds the phase's press.
   const commentWrite = useBoardWrite(shiftId);
@@ -69,13 +75,17 @@ export function useBoard({ report, host, transport, light }: {
   // ── what is open ──
   const [menu, setMenu] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel>(null);
-  /** Panel queued to open right after a phase transition (e.g. «Не вижу свою продажу» reopening a counted report). */
-  const pendingPanel = useRef<Panel>(null);
+  /** Panel queued to open right after a phase transition (e.g. «Не вижу свою продажу» from «Подтвердите»), or on open. */
+  const pendingPanel = useRef<Panel>(findOnOpen === true ? "find" : null);
   const [ask, setAsk] = useState<AskOpen | null>(null);
   /** The sale whose comment is being written; its text is the field's (`noteDraft`). */
   const [edit, setEdit] = useState<string | null>(null);
   const noteDraft = useRef("");
   const [refuse, setRefuse] = useState<RefuseOpen | null>(null);
+  /** The sale game's forms under a row: «Отдать…», «Спор», and the open «Почему» of a verdict. */
+  const [give, setGive] = useState<GiveOpen | null>(null);
+  const [disputeOpen, setDisputeOpen] = useState<string | null>(null);
+  const [whyOpen, setWhyOpen] = useState<string | null>(null);
   const [beforeOpen, setBeforeOpen] = useState<Record<string, boolean>>({});
   /** Lit rows (a link, Hub's found ones, a fresh write) for a moment, and the row the keys stand on. */
   const [lit, setLit] = useState<string[]>(light ? [keyOfTransaction(light)] : []);
@@ -107,10 +117,17 @@ export function useBoard({ report, host, transport, light }: {
     } catch (error) {
       const status = hubErrorStatus(error);
       const reason = error instanceof KernelApiError ? (error.body as { reason?: unknown } | null)?.reason : undefined;
+      const said = error instanceof KernelApiError ? (error.body as { message?: unknown } | null)?.message : undefined;
+      // The sale game's refusals say themselves in Hub's own Russian words (the day, the colleague, why).
+      const hubWords = typeof said === "string" && /[а-яё]/iu.test(said) ? said : null;
       toast(reason === "claim_settled" ? "Эта продажа уже решена: изменить её может только решающий"
         : reason === "card_dispute" ? "Продажа ждёт решающего. Передумали? Нажмите «Вернуть правку»"
         : reason === "sale_not_matched" ? "Не удалось точно найти продажу. Укажите номер транзакции или точные данные фана и сумму."
         : reason === "already_decided" ? "По этой продаже уже есть решение владельца"
+        : reason === "day_paid" ? "День уже выплачен: оспорить можно только у владельца"
+        : reason === "stale" ? "Пока вы смотрели, продажа изменилась: доска обновилась"
+        : (reason === "already_in_report" || reason === "arriving") && hubWords !== null ? hubWords
+        : hubWords !== null && status === 409 ? hubWords
         : phaseConflictReport(error) !== null ? "Сейчас это не меняется: доска обновилась"
         : status === 401 && host === "frame" ? "ChatGoose не вошёл в Hub: войдите в расширении"
         : status === null || status >= 500 ? "Hub не ответил: неизвестно, сохранилось ли" : "Не получилось. Hub вернул ошибку");
@@ -209,6 +226,8 @@ export function useBoard({ report, host, transport, light }: {
     setPanel(next);
     setMenu(null);
     setAsk(null);
+    setGive(null);
+    setDisputeOpen(null);
     if (board.phase !== "confirm") setRefuse(null);
     // «Было …» lives while the board waits for the second press.
     if (board.phase !== "confirm") setSeenMills(null);
@@ -399,19 +418,37 @@ export function useBoard({ report, host, transport, light }: {
     return run({ op: "reopen" });
   };
 
-  /** «Не вижу свою продажу»: opens «Найти продажу» right away, reopening a counted/confirm report first when needed. */
+  /** The person's open shift's board, «Найти продажу» open on it (a counted report is closed: a sale is added there). */
+  const goOpenShift = useCallback((withFind: boolean) => {
+    const target = board.openShiftId ?? null;
+    if (target === null) {
+      toast("Найдёте и добавите продажу, когда начнёте смену");
+      return;
+    }
+    void Promise.all([commitNote(), flushMemos()]).then(() => {
+      if (host === "tab") navigate(`/report/${target}${withFind ? "?find=1" : ""}`);
+      else navigate({ search: `?shift=${target}${withFind ? "&find=1" : ""}` });
+    });
+  }, [board.openShiftId, toast, commitNote, flushMemos, host, navigate]);
+
+  /**
+   * «Не вижу свою продажу»: «Найти продажу» right away in a draft; from «Подтвердите» the report goes back to its draft
+   * first («Вернуть в черновик»); a counted report is never reopened: the person's open shift, the search open there.
+   */
   const openFind = async () => {
     if (!own || preview || write.isPending) return;
-    if (board.phase === "draft" || board.phase === "fixing") {
+    if (board.phase === "draft") {
       setMenu(null);
       setPanel("find");
       return;
     }
-    if (board.phase === "counted" || board.phase === "confirm") {
+    if (board.phase === "confirm") {
       pendingPanel.current = "find";
       const ok = await reopen();
       if (!ok) pendingPanel.current = null;
+      return;
     }
+    if (board.phase === "counted") goOpenShift(true);
   };
 
   /** «Скопировать пост» of one model: only that model's text, never the posts joined («Отчётность» reads one model a post). */
@@ -434,16 +471,61 @@ export function useBoard({ report, host, transport, light }: {
     else here();
   }, [report.posts, toast, transport, write]);
 
-  /** Add a «нет в Hub» row to the report, or a sale after the hand-in to the counted one («Досдать»). */
+  /** Add a «нет в Hub» row to the report. */
   const addSighting = (row: Row) => {
     if (row.sighting === null) return;
     setLit([row.key]);
     void run({ op: "sighting", sightingId: row.sighting.id }, "Добавлено в отчёт");
   };
-  const resend = (row: Row) => {
+
+  // ── the sale game ──
+  /** «Отдать…» / «Поделить…»: the form under the row, the colleague chosen when there is one. */
+  const openGive = (row: Row) => {
+    const recipients = row.game?.recipients ?? [];
+    setMenu(null);
+    setAsk(null);
+    setDisputeOpen(null);
+    setSelected(row.key);
+    setGive((one) => (one?.key === row.key ? null : { key: row.key, toUserId: recipients.length === 1 ? recipients[0]!.userId : null, give: null, custom: "" }));
+  };
+  /**
+   * A part of the person's own share to the colleague: «100%» and «50/50» of one's own sale in a draft are the draft's
+   * words (Hub's «Отдать», «Пополам»); anything else is a move that takes effect at once.
+   */
+  const sendGive = async (row: Row, toUserId: number, part: number) => {
+    const game = row.game;
+    if (game === undefined || row.transactionId === null) return false;
+    const name = game.recipients.find((one) => one.userId === toUserId)?.forms;
+    let ok: boolean;
+    if (draftWordsGive(board, row) && (part === 100 || part === 50)) {
+      ok = await run({ op: "line", transactionId: row.transactionId, body: part === 100 ? { statement: "give", toUserId } : { statement: "share", shareWithUserId: toUserId } },
+        part === 100 ? `Продажа теперь ${name?.gen ?? "коллеги"}` : `${name?.nom ?? "Коллега"} увидит: продажа пополам`);
+    } else {
+      const target = giveTarget(game, toUserId, part);
+      if (target === null) return false;
+      ok = await run({ op: "move", transactionId: row.transactionId, expectedDecisionId: game.decisionId, shares: target.shares },
+        `Отдали ${name?.dat ?? "коллеге"} ${target.delta}%: действует сразу`);
+    }
+    if (ok) setGive(null);
+    return ok;
+  };
+  /** «Не моя» / «В общак» on a counted line. */
+  const gameWord = (row: Row, word: "not_mine" | "pot") => {
+    if (row.game === undefined || row.transactionId === null) return;
+    void run({ op: "move", transactionId: row.transactionId, expectedDecisionId: row.game.decisionId, word },
+      word === "pot" ? `В общак: решит ${deciderOf(board, row).words}` : "Убрано из отчёта");
+  };
+  /** «Отменить» one's own move. */
+  const withdraw = (row: Row) => {
     if (row.transactionId === null) return;
-    setLit([row.key]);
-    void run({ op: "resend", transactionIds: [row.transactionId] }, `Досдано: ${fanOf(row)} ${usd(row.netMills)} в отчёте`);
+    void run({ op: "unmove", transactionId: row.transactionId }, "Ход отменён: продажа как была");
+  };
+  /** «Спор» / «Оспорить у владельца»: the line of why is the person's choice. */
+  const sendDispute = async (row: Row, note: string) => {
+    if (row.transactionId === null) return false;
+    const ok = await run({ op: "dispute", transactionId: row.transactionId, note: note.trim() === "" ? null : note.trim() }, `Спор решит ${deciderOf(board, row).words}`);
+    if (ok) setDisputeOpen(null);
+    return ok;
   };
 
   return {
@@ -451,7 +533,8 @@ export function useBoard({ report, host, transport, light }: {
     menu, menuRow, setMenu, panel, setPanel, ask, setAsk, edit, noteDraft, cancelNote, refuse, setRefuse, beforeOpen, setBeforeOpen,
     lit, selected, setSelected, miss,
     toastText, toast, run, show, showLater, showMany, reveal,
-    commitNote, openNote, unask, apply, tick, sendAsk, answer, sendRefuse, find, collapse, submit, confirm, reopen, openFind, copyPost, addSighting, resend,
+    commitNote, openNote, unask, apply, tick, sendAsk, answer, sendRefuse, find, collapse, submit, confirm, reopen, openFind, copyPost, addSighting,
+    give, setGive, openGive, sendGive, gameWord, withdraw, disputeOpen, setDisputeOpen, sendDispute, whyOpen, setWhyOpen, goOpenShift,
     memoFlushes, saveComment, flushMemos,
   };
 }

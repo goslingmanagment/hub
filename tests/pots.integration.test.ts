@@ -274,6 +274,8 @@ describe("Workboard pots (0443, H11)", () => {
     kateUserId = await fixtureUserId(app, "kate");
     await setUserPassword(app, { userId: alexUserId, password: "alex-password-for-tests" }, { source: "cli" });
     await setUserPassword(app, { userId: kateUserId, password: "kate-password-for-tests" }, { source: "cli" });
+    // The pot decisions «со слов» below are the owner's (only his word puts a sale into a pot at the bot door): Telegram id 1.
+    await testDb.pool.query("insert into people (code, display_name, role, state, telegram_user_id) values ('pots-owner', 'Владелец', 'owner', 'working', 1)");
 
     const mia = await createModel(app.db, { slug: "mia", name: "Mia" });
     miaModelId = mia!.id;
@@ -561,7 +563,9 @@ describe("Workboard pots (0443, H11)", () => {
     expect(conflictResponses).toHaveLength(1);
     const distAId = (okResponses[0]!.json() as { distribution: { id: number } }).distribution.id;
 
-    // Move sale from event-alpha to event-beta (superseding decision)
+    // Move sale from event-alpha to event-beta (superseding decision): recorded before the lines (0452), the owner's own
+    // message still replaces it at the bot door (his line-3 word of today is final there).
+    await testDb.pool.query("update sale_owner_decisions set line = null where id = $1", [dec1.decision.id]);
     await recordSaleDecision(app, actor, {
       transactionId: saleId,
       kind: "pot",

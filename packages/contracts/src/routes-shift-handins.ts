@@ -224,9 +224,17 @@ export const shiftReportResponseSchema = z.object({
   serverNow: isoTimestamp,
 });
 
-/** A change the phase does not take now (ticks and «чья» in «Проверка», «Подтвердите», «Учтён»): 409 with the fresh board. */
+/**
+ * A change the phase does not take now (ticks and «чья» in «Проверка», «Подтвердите», «Учтён»): 409 with the fresh board.
+ * «Найти продажу» of a sale already the person's (`already_in_report`: its report's shift and day; `arriving`: a share
+ * that waits for their next shift) says where it is instead.
+ */
 export const shiftReportPhaseConflictSchema = errorResponseSchema.extend({
   report: shiftReportResponseSchema.optional(),
+  /** `already_in_report`: the shift whose report counts the sale. */
+  shiftId: intId.optional(),
+  /** `already_in_report`: that report's day. */
+  reportDate: businessDate.optional(),
 });
 
 export const shiftReportLineBodySchema = z.object({
@@ -546,10 +554,31 @@ export const shiftReportConfirmResponseSchema = z.object({
   report: shiftReportResponseSchema,
 });
 
-/** «Досдать»: late sales the rule gives the person, into the next version at once. */
+/** «Досдать» (gone since the sale game, PR-H2: 409 `gone`; the body kept for a client of the release before). */
 export const shiftReportResendBodySchema = z.object({
   transactionIds: z.array(intId).min(1).max(200),
 });
+
+/**
+ * A move of the sale game (PR-H2) on one row of the person's own report: `shares` — the sale's shares as they should be
+ * («Отдать…», «Поделить…»): only the person's own share falls, by exactly what the one colleague named gains, everyone
+ * else's stays (else 409); `word` — «Не моя» or «В общак» on a counted report. Bound to the decision the board showed
+ * (`expectedDecisionId`, null — the rule): another one stands now — 409 `stale` (the same move again — done, nothing new).
+ * A paid day is never moved: 409 `day_paid`.
+ */
+export const shiftReportMoveBodySchema = z.object({
+  transactionId: intId,
+  expectedDecisionId: intId.nullable(),
+  shares: z.array(z.object({ userId: intId, percent: z.number().int().min(1).max(100) }).strict()).min(1).max(10).optional(),
+  word: z.enum(["not_mine", "pot"]).optional(),
+}).strict().refine((body) => (body.shares === undefined) !== (body.word === undefined), "name the shares or the word");
+
+/** «Спор» on a row (PR-H2): the sale waits for the decider, nothing moves until the decision. */
+export const shiftReportDisputeBodySchema = z.object({
+  transactionId: intId,
+  /** The person's line of why, for the decider; optional. */
+  note: z.string().trim().max(SHIFT_REPORT_NOTE_MAX).nullable().optional(),
+}).strict();
 
 /** «Почему продажа ваша?» → «Спросить Олега» / «Спросить владельца»: a question from the draft. */
 export const shiftReportAskBodySchema = z.object({
@@ -705,6 +734,8 @@ export type ShiftReportConfirmResponse = z.infer<typeof shiftReportConfirmRespon
 export type ShiftReportSubmitBody = z.infer<typeof shiftReportSubmitBodySchema>;
 export type ShiftReportCurrentResponse = z.infer<typeof shiftReportCurrentResponseSchema>;
 export type ShiftReportAskBody = z.infer<typeof shiftReportAskBodySchema>;
+export type ShiftReportMoveBody = z.infer<typeof shiftReportMoveBodySchema>;
+export type ShiftReportDisputeBody = z.infer<typeof shiftReportDisputeBodySchema>;
 export type ClientSaleSightingsBody = z.infer<typeof clientSaleSightingsBodySchema>;
 export type AgentShiftReportChecksResponse = z.infer<typeof agentShiftReportChecksResponseSchema>;
 export type AgentShiftReportCheckBody = z.infer<typeof agentShiftReportCheckBodySchema>;
@@ -930,7 +961,7 @@ export const shiftHandinRouteSchemas = {
   shiftReportReportSale: {
     auth: { kind: "any" }, tags: ["client"],
     summary: "«Добавить продажу»: add an exact nobody's sale by transactionRef or fan + amount without revealing hidden sales",
-    description: `${ANY} Own shift, switched on. Matches strictly 1 nobody's sale within caller's granted pages and realm; 0 or >1 matches return the identical 404 refusal with no candidate list. On exact match, writes the person's «моё» on it: the line counts the whole net like any other (another person's report holding it makes the hand-in's claim one with that colleague). No owner claim.`,
+    description: `${ANY} Own shift, switched on. Matches strictly 1 nobody's sale within caller's granted pages and realm; 0 or >1 matches return the identical 404 refusal with no candidate list. On exact match, writes the person's «моё» on it: the line counts the whole net like any other (another person's report holding it makes the hand-in's claim one with that colleague). No owner claim. A sale already the person's own says where it is instead: 409 \`already_in_report\` (a counted line of theirs, its shift and day) or \`arriving\` (a share that waits for their next shift).`,
     params: shiftReportParamsSchema,
     body: shiftReportReportSaleBodySchema,
     response: { 200: shiftReportReportSaleResponseSchema, ...personErrors, 409: shiftReportPhaseConflictSchema },
@@ -1043,25 +1074,53 @@ export const shiftHandinRouteSchemas = {
   },
   shiftReportReopen: {
     auth: { kind: "any" }, tags: ["client"],
-    summary: "«Исправить»: back to editing («Правка»); a counted version stands until a new one is confirmed",
-    description: ANY,
+    summary: "«Вернуть в черновик»: a report waiting for «Подтверждаю» goes back to its draft (its candidate is void)",
+    description: `${ANY} Only from «Подтвердите»: a counted report is closed (409 \`counted_closed\`); it changes by one line at `
+      + "a time (shiftReportMove, shiftReportDispute).",
     params: shiftReportParamsSchema,
     response: { 200: shiftReportResponseSchema, ...personErrors },
   },
   shiftReportReopenCancel: {
     auth: { kind: "any" }, tags: ["client"],
-    summary: "«Отмена» of «Правка»: back to the counted report as it was",
+    summary: "Gone (the sale game, PR-H2): «Правка» is never entered, so there is nothing to cancel; 409 `gone`",
     description: ANY,
     params: shiftReportParamsSchema,
     response: { 200: shiftReportResponseSchema, ...personErrors },
   },
   shiftReportResend: {
     auth: { kind: "any" }, tags: ["client"],
-    summary: "«Досдать»: sales that came after the hand-in and are the person's by the rule go into the next version at once",
-    description: `${ANY} Own counted report. Only sales the rule gives the person and the report does not hold (else 400).`,
+    summary: "Gone (the sale game, PR-H2): a sale after the hand-in comes to the next shift by itself; 409 `gone`",
+    description: ANY,
     params: shiftReportParamsSchema,
     body: shiftReportResendBodySchema,
     response: { 200: shiftReportResponseSchema, ...personErrors },
+  },
+  shiftReportMove: {
+    auth: { kind: "any" }, tags: ["client"],
+    summary: "The sale game: a part of one's own share to a colleague («Отдать…», «Поделить…»), or «Не моя» / «В общак» on a counted line",
+    description: `${ANY} Own report, a draft or counted. A move takes effect at once (a decision of line 1): the person's `
+      + "counted report gets a quiet version, the colleague's share lands in their current or next shift. Only the person's "
+      + "own share falls (else 409); never over the owner's or the lead's decision (409 `owner_decision`), never on a paid "
+      + "day (409 `day_paid`), bound to the decision the board showed (409 `stale`).",
+    params: shiftReportParamsSchema,
+    body: shiftReportMoveBodySchema,
+    response: { 200: shiftReportResponseSchema, ...personErrors, 409: shiftReportPhaseConflictSchema },
+  },
+  shiftReportMoveWithdraw: {
+    auth: { kind: "any" }, tags: ["client"],
+    summary: "«Отменить» one's own move while the colleague has not got it yet: the sale back to what it stood by before",
+    description: `${ANY} Only the move's author, the move not disputed, every colleague's share still waiting; never on a `
+      + "paid day (409 `day_paid`).",
+    params: shiftReportLineParamsSchema,
+    response: { 200: shiftReportResponseSchema, ...personErrors, 409: shiftReportPhaseConflictSchema },
+  },
+  shiftReportDispute: {
+    auth: { kind: "any" }, tags: ["client"],
+    summary: "«Спор» on a row: the sale goes to its decider, nothing moves until the decision",
+    description: `${ANY} Own report. A paid day's dispute is the owner's at once.`,
+    params: shiftReportParamsSchema,
+    body: shiftReportDisputeBodySchema,
+    response: { 200: shiftReportResponseSchema, ...personErrors, 409: shiftReportPhaseConflictSchema },
   },
   shiftReportAsk: {
     auth: { kind: "any" }, tags: ["client"],

@@ -6,7 +6,6 @@ import {
   clock,
   fanOf,
   hasMenu,
-  isLateOpen,
   isLost,
   noteOf,
   pillOf,
@@ -59,11 +58,8 @@ export function SaleRow({ api, row }: { api: BoardApi; row: Row }) {
         )}
       </div>
       <div className="ow">
-        {own && !preview && isLost(row) && (board.phase === "draft" || board.phase === "fixing") && (
+        {own && !preview && isLost(row) && board.phase === "draft" && (
           <button type="button" className="btn btn--sec btn--xs" disabled={api.pending} onClick={() => api.addSighting(row)}><Ico name="plus" size={13} />Добавить</button>
-        )}
-        {own && !preview && isLateOpen(row) && board.phase === "counted" && row.transactionId !== null && (
-          <button type="button" className="btn btn--sec btn--xs" disabled={api.pending} onClick={() => api.resend(row)}>Досдать</button>
         )}
         <OwnerPill api={api} row={row} />
       </div>

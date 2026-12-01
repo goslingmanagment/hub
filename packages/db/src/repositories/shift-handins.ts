@@ -440,7 +440,7 @@ export type HandinVersionMadeFor =
    * `withdrawn`: the person took their word back, the sale as the rule has it; `disputed`: the side said «Не согласен»
    * to a take, the sale as the rule has it until the decision, the taker's line waiting.
    */
-  | { kind: "claim"; claimId: number; transactionId: number; outcome: "agreed" | "taken" | "first" | "second" | "half" | "nobody" | "pot" | "rule" | "withdrawn" | "disputed" }
+  | { kind: "claim"; claimId: number; transactionId: number; outcome: "agreed" | "taken" | "first" | "second" | "half" | "split" | "nobody" | "pot" | "rule" | "withdrawn" | "disputed" }
   | { kind: "off_platform"; offPlatformId: number; decision: "confirmed" | "rejected" }
   /**
    * A decision about the sale recorded «со слов» through the agent's door (review R2b-3): `said` — made, the version
@@ -1209,33 +1209,8 @@ export async function findSalesForReportClaim(
 ): Promise<HandinSaleRow[]> {
   if (input.pageIds.length === 0) return [];
   const realmSql = input.realm === "test" ? testPageSql(sql`t.platform_account_id`) : livePageSql(sql`t.platform_account_id`);
-  const ref = input.transactionRef?.trim() ?? "";
-  let matchSql: SQL;
-  if (ref !== "") {
-    matchSql = /^\d+$/u.test(ref) && Number.isSafeInteger(Number(ref))
-      ? sql`(t.transaction_id = ${ref} or t.id = ${Number(ref)})`
-      : sql`t.transaction_id = ${ref}`;
-  } else {
-    const fan = (input.fan ?? "").trim().replace(/^@+/u, "");
-    if (fan === "" || input.amountMills === undefined) return [];
-    const fanWithoutTrailingSlash = fan.replace(/\/+$/u, "");
-    // A note is matched only by a word with a letter or a digit: «+» or «+✅» is a mark thousands of fans share.
-    const aliasMeaningful = /[\p{L}\p{N}]/u.test(fan);
-    const aliasTrimmedMatch = fanWithoutTrailingSlash === "" || !aliasMeaningful
-      ? sql`false`
-      : sql`(nullif(rtrim(btrim(pf.page_alias), '/'), '') is not null
-          and lower(rtrim(btrim(pf.page_alias), '/')) = lower(${fanWithoutTrailingSlash}))`;
-    matchSql = sql`(lower(coalesce(f.username, '')) = lower(${fan})
-      or lower(coalesce(btrim(f.display_name), '')) = lower(${fan})
-      or f.platform_user_id = ${fan}
-      or ('u' || f.platform_user_id) = ${fan}
-      or ${aliasMeaningful ? sql`lower(coalesce(btrim(pf.page_alias), '')) = lower(${fan})` : sql`false`}
-      or ${aliasTrimmedMatch}
-      or (${aliasMeaningful ? sql`true` : sql`false`} and position('/' in coalesce(pf.page_alias, '')) > 0
-        and length(btrim(split_part(btrim(pf.page_alias), '/', 1))) >= 2
-        and lower(btrim(split_part(btrim(pf.page_alias), '/', 1))) = lower(${fan})))
-      and (t.creator_net_amount_mills = ${input.amountMills} or t.gross_amount_mills = ${input.amountMills})`;
-  }
+  const matchSql = reportClaimMatchSql(input);
+  if (matchSql === null) return [];
   const result = await db.execute<Row>(sql`${SALE_SELECT}
     where t.platform_account_id = any(${ids(input.pageIds)}) and ${realmSql}
       and t.is_active and t.gross_amount_mills > 0
@@ -1254,6 +1229,100 @@ export async function findSalesForReportClaim(
     order by t.occurred_at desc, t.id desc
     limit ${input.limit ?? 2}`);
   return result.rows.map(saleOf);
+}
+
+/** Where a sale «Найти продажу» names already is the caller's own (`findOwnSalesForReportClaim`). */
+export type OwnSaleOfReportClaim =
+  | { transactionId: number; where: "report"; shiftId: number; reportDate: string }
+  | { transactionId: number; where: "arriving" };
+
+/**
+ * «Найти продажу» found no nobody's sale (H8): the sale the words name may be the caller's own already — a line of a
+ * handed-in report of their logins that counts it (`amountMills > 0`; any report, the one asked from included), or a
+ * share given to them that waits for their next shift (a pending delivery of an active decision). Only the caller's
+ * own rows, only within their pages and realm: what the answer tells them is theirs anyway, so nothing hidden leaks.
+ * The distinct sales found, at most `limit`.
+ */
+export async function findOwnSalesForReportClaim(
+  db: Database,
+  input: {
+    pageIds: readonly number[];
+    realm: "live" | "test";
+    transactionRef?: string | undefined;
+    fan?: string | undefined;
+    amountMills?: number | undefined;
+    /** The caller's logins. */
+    userIds: readonly number[];
+    limit?: number;
+  },
+): Promise<OwnSaleOfReportClaim[]> {
+  if (input.pageIds.length === 0 || input.userIds.length === 0) return [];
+  const realmSql = input.realm === "test" ? testPageSql(sql`t.platform_account_id`) : livePageSql(sql`t.platform_account_id`);
+  const matchSql = reportClaimMatchSql(input);
+  if (matchSql === null) return [];
+  const result = await db.execute<Row>(sql`
+    with matched as (
+      select t.id from transactions t
+      left join fans f on f.id = t.fan_id
+      left join page_fans pf on pf.platform_account_id = t.platform_account_id and pf.fan_id = t.fan_id
+      where t.platform_account_id = any(${ids(input.pageIds)}) and ${realmSql}
+        and t.is_active and t.gross_amount_mills > 0
+        and t.canonical_type in ('subscription', 'tip', 'message_purchase', 'post_purchase', 'stream_tip')
+        and ${matchSql}
+      limit 50
+    ), found as (
+      select distinct on (m.id) m.id as transaction_id, 'report' as place, rh.shift_id, to_char(rh.report_date, 'YYYY-MM-DD') as report_date
+      from matched m
+      join shift_handins rh on rh.user_id = any(${ids(input.userIds)}) and rh.state = 'submitted'
+      join shift_handin_versions rv on rv.handin_id = rh.id and rv.version = rh.current_version
+      cross join lateral jsonb_array_elements(rv.lines) as rl
+      where (rl ->> 'transactionId')::bigint = m.id and rl ->> 'alreadyIn' is null and coalesce((rl ->> 'amountMills')::bigint, 0) > 0
+      order by m.id, rh.report_date desc, rh.shift_id desc
+    ), arriving as (
+      select distinct m.id as transaction_id, 'arriving' as place, null::bigint as shift_id, null::text as report_date
+      from matched m
+      join sale_owner_decisions d on d.transaction_id = m.id and d.state = 'active'
+      join sale_decision_deliveries x on x.decision_id = d.id and x.state = 'pending' and x.recipient_user_id = any(${ids(input.userIds)})
+      where not exists (select 1 from found where found.transaction_id = m.id)
+    )
+    select * from found union all select * from arriving
+    order by transaction_id
+    limit ${input.limit ?? 2}`);
+  return result.rows.map((row) => (String(row.place) === "report"
+    ? { transactionId: num(row.transaction_id), where: "report" as const, shiftId: num(row.shift_id), reportDate: String(row.report_date) }
+    : { transactionId: num(row.transaction_id), where: "arriving" as const }));
+}
+
+/** The words «Найти продажу» names a sale by, as SQL over `t` (transactions), `f` (fans), `pf` (page_fans); null — none. */
+function reportClaimMatchSql(input: { transactionRef?: string | undefined; fan?: string | undefined; amountMills?: number | undefined }): SQL | null {
+  const ref = input.transactionRef?.trim() ?? "";
+  let matchSql: SQL;
+  if (ref !== "") {
+    matchSql = /^\d+$/u.test(ref) && Number.isSafeInteger(Number(ref))
+      ? sql`(t.transaction_id = ${ref} or t.id = ${Number(ref)})`
+      : sql`t.transaction_id = ${ref}`;
+  } else {
+    const fan = (input.fan ?? "").trim().replace(/^@+/u, "");
+    if (fan === "" || input.amountMills === undefined) return null;
+    const fanWithoutTrailingSlash = fan.replace(/\/+$/u, "");
+    // A note is matched only by a word with a letter or a digit: «+» or «+✅» is a mark thousands of fans share.
+    const aliasMeaningful = /[\p{L}\p{N}]/u.test(fan);
+    const aliasTrimmedMatch = fanWithoutTrailingSlash === "" || !aliasMeaningful
+      ? sql`false`
+      : sql`(nullif(rtrim(btrim(pf.page_alias), '/'), '') is not null
+          and lower(rtrim(btrim(pf.page_alias), '/')) = lower(${fanWithoutTrailingSlash}))`;
+    matchSql = sql`(lower(coalesce(f.username, '')) = lower(${fan})
+      or lower(coalesce(btrim(f.display_name), '')) = lower(${fan})
+      or f.platform_user_id = ${fan}
+      or ('u' || f.platform_user_id) = ${fan}
+      or ${aliasMeaningful ? sql`lower(coalesce(btrim(pf.page_alias), '')) = lower(${fan})` : sql`false`}
+      or ${aliasTrimmedMatch}
+      or (${aliasMeaningful ? sql`true` : sql`false`} and position('/' in coalesce(pf.page_alias, '')) > 0
+        and length(btrim(split_part(btrim(pf.page_alias), '/', 1))) >= 2
+        and lower(btrim(split_part(btrim(pf.page_alias), '/', 1))) = lower(${fan})))
+      and (t.creator_net_amount_mills = ${input.amountMills} or t.gross_amount_mills = ${input.amountMills})`;
+  }
+  return matchSql;
 }
 
 /** A shift a delivered share may land in (runtime sale-landing.ts `landingShiftOf`). */

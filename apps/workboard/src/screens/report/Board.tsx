@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { Header } from "./Header";
 import { Ico } from "./icons";
 import { useBoardKeys } from "./keys";
-import { byModel, otherShiftWords, plural, said, type Board } from "./model";
+import { byModel, otherShiftWords, plural, said, salesCount, usd, type Board } from "./model";
 import { OwnerMenu } from "./OwnerMenu";
 import { PageCard } from "./PageCard";
 import { Panels } from "./Panels";
@@ -18,14 +18,16 @@ import type { PortTransport } from "./transport";
  * «чья»; the rail with the total, the check and the one press of the phase. State and writes: useBoard.ts; the words:
  * model.ts.
  */
-export function ReportBoard({ report, host, transport, light }: {
+export function ReportBoard({ report, host, transport, light, find }: {
   report: ShiftReportResponse & { board: Board };
   host: Host;
   transport?: PortTransport | null;
   /** The row to light when the board opens (`?sale=`, a matter's link). */
   light?: number | null;
+  /** «Найти продажу» open as the board opens (`?find=1`). */
+  find?: boolean;
 }) {
-  const api = useBoard({ report, host, transport: transport ?? null, light: light ?? null });
+  const api = useBoard({ report, host, transport: transport ?? null, light: light ?? null, findOnOpen: find === true });
   useBoardKeys(api);
   return (
     // In the frame the board takes the scheme the frame is given, never a choice saved in Workboard (board.css).
@@ -66,8 +68,16 @@ function Banners({ api }: { api: BoardApi }) {
   const { board, own, host } = api;
   if (!own) return null;
   const previous = board.previous ?? null;
+  const arriving = board.arriving ?? null;
   return (
     <>
+      {arriving !== null && (
+        // Shares given to the person wait for a shift of theirs: they land there by themselves (the sale game).
+        <div className="banner is-calm">
+          <Ico name="report" size={18} />
+          <span className="t">Придёт в вашу следующую смену: {salesCount(arriving.count)}, {usd(arriving.mills)}</span>
+        </div>
+      )}
       {(board.otherShifts ?? []).map((one) => (
         // Another shift of the person waits for them: its sales count only in its own report, so the way is here.
         <div className={`banner${one.ongoing ? " is-calm" : ""}`} key={one.shiftId}>

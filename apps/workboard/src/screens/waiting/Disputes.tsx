@@ -109,6 +109,15 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
   });
   const data = read.data;
   const nameOf = (userId: number) => data?.parties.find((one) => one.userId === userId)?.name ?? "";
+  // «Свой %» (line 3, the sale game): any whole split of two sides, the first side's percent typed, each's money live.
+  const [firstPercent, setFirstPercent] = useState("");
+  const two = data !== undefined && data.sale !== null && data.parties.length === 2 && data.outcomes.some((one) => one.outcome === "split") ? data.parties : null;
+  const typed = /^\d{1,2}$/.test(firstPercent.trim()) ? Number(firstPercent.trim()) : null;
+  const custom = two === null || typed === null || typed < 1 || typed > 99 ? null : {
+    outcome: "split" as const, key: `split:${typed}`, label: `${two[0]!.name} ${typed}%, ${two[1]!.name} ${100 - typed}%`,
+    gives: splitPreview(data!.sale!.netMills, [{ userId: two[0]!.userId, percent: typed }, { userId: two[1]!.userId, percent: 100 - typed }]),
+    shares: [{ userId: two[0]!.userId, percent: typed }, { userId: two[1]!.userId, percent: 100 - typed }],
+  };
   return (
     <Modal title={data?.potOffer ? "Продажа в общак" : "Спор о продаже"} size="wide" onClose={onClose}>
       {read.isPending && <div className="wt-modal"><Skeleton width="70%" /><Skeleton width="90%" /><Skeleton width="60%" /></div>}
@@ -177,6 +186,22 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
                   </Button>
                 ))}
               </div>
+              {two !== null && (
+                <div className="wt-outcomes wt-outcomes--split" aria-label="Свой процент">
+                  <span className="wt-split__label">Свой %:</span>
+                  <span>{two[0]!.name}</span>
+                  <TextInput value={firstPercent} onChange={(event) => setFirstPercent(event.target.value.replace(/\D/g, "").slice(0, 2))} inputMode="numeric"
+                    placeholder="70" aria-label={`Процент: ${two[0]!.name}`} className="wt-split__input" />
+                  <span>{typed !== null && typed >= 1 && typed <= 99 ? `% · ${two[1]!.name} ${100 - typed}%` : `% · ${two[1]!.name} остальное`}</span>
+                  {custom !== null && (
+                    <Button size="md" variant="secondary" className="wt-outcome" loading={decide.isPending && decide.variables?.key === custom.key} disabled={decide.isPending}
+                      onClick={() => decide.mutate(custom)}>
+                      <span className="wt-outcome__label">Поделить так</span>
+                      <span className="wt-outcome__gives">{custom.gives.map((give) => `${nameOf(give.userId)} ${formatMills(give.mills)}`).join(" · ")}</span>
+                    </Button>
+                  )}
+                </div>
+              )}
               <p className="wt-modal__hint">
                 {data.home?.kind === "before_rule"
                   ? "Продажа раньше 2 нояб., до правила: решение запишется для истории, но чья она и отчёты не изменятся."
@@ -194,6 +219,20 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
       )}
     </Modal>
   );
+}
+
+/** What each side's percent comes to, for the live preview: the largest remainder, as Hub splits a decision (Hub's own split counts). */
+function splitPreview(net: number, shares: ReadonlyArray<{ userId: number; percent: number }>): Array<{ userId: number; mills: number }> {
+  const size = Math.abs(net);
+  const sign = net < 0 ? -1 : 1;
+  const parts = shares.map((share) => ({ userId: share.userId, base: Math.floor((size * share.percent) / 100), rest: (size * share.percent) % 100 }));
+  let left = size - parts.reduce((sum, part) => sum + part.base, 0);
+  for (const part of [...parts].sort((a, b) => b.rest - a.rest || a.userId - b.userId)) {
+    if (left <= 0) break;
+    part.base += 1;
+    left -= 1;
+  }
+  return parts.map((part) => ({ userId: part.userId, mills: sign * part.base }));
 }
 
 type PendingReport = OffPlatformPendingResponse["reports"][number];

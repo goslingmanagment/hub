@@ -378,6 +378,26 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* «Свой %» of line 3: the first side's percent typed, each side's money under «Поделить так». */
+  .wt-outcomes--split {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ui-space-2);
+    color: var(--ui-text-2);
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
+  }
+
+  .wt-split__label {
+    color: var(--ui-text-1);
+    font-weight: 600;
+  }
+
+  .wt-split__input {
+    width: 72px;
+  }
+
   /* «Мимо площадки»: a line, the page it counts on, the two answers. */
   .wt-off__head {
     margin: 0;

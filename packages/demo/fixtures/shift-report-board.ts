@@ -1,6 +1,6 @@
 import {
   SHIFT_REPORT_PHASE_CHIPS, personNameForms,
-  type KernelOperationResponse, type ShiftReportBody, type ShiftReportBoard, type ShiftReportOwner, type ShiftReportPhase, type ShiftReportRow,
+  type KernelOperationResponse, type ShiftReportBody, type ShiftReportBoard, type ShiftReportGame, type ShiftReportOwner, type ShiftReportPhase, type ShiftReportRow,
 } from "@agency_hub_core/contracts";
 import { millsFromDollars, millsPercentOf, millsToNumber } from "@agency_hub_core/shared";
 
@@ -16,7 +16,7 @@ import { demoError, queryString, type DemoHandlers, type DemoReply, type DemoReq
  *
  * Each scenario has a stable shift id (`DEMO_BOARD_SHIFTS`): `/workboard/report/<id>`. The board is clickable through
  * the whole flow like the prototype: every write changes the scenario's board in memory (a tick, a word, a comment, a
- * question, «Сдать смену», «Подтверждаю», «Исправить», «Досдать»…), and Hub's and Gengar's answers to a hand-in play
+ * question, «Сдать смену», «Подтверждаю», «Вернуть в черновик», a move of the sale game…), and Hub's and Gengar's answers to a hand-in play
  * after a pause, as in the prototype (Hub a second, Gengar four). The cookie `hub-demo-board` names a fresh copy of
  * every scenario (the demo's index page `/workboard/__report` sets a new one on each link; a screenshot tool passes
  * its own). Invented data only.
@@ -37,7 +37,11 @@ export const DEMO_BOARD_SHIFTS = {
   dispute: 9_120_010,
   late: 9_120_011,
   counted: 9_120_012,
-  fixing: 9_120_013,
+  /**
+   * The sale game on a counted report (PR-H2): Lev's move 70/30 with Seva, Gengar's verdict with «Почему», the owner's
+   * final word, a dispute that waits, a colleague's sale to take in the open shift.
+   */
+  moves: 9_120_013,
   fivePages: 9_120_014,
   emptyPage: 9_120_015,
   /** A person without the board yet (`submits_shift` off): the read-only preview (the response's `enabled: false`). */
@@ -49,6 +53,12 @@ export const DEMO_BOARD_SHIFTS = {
    * of his evening names it above the columns, and the fold «До 18:00» says the sale is his.
    */
   splitDay: 9_120_018,
+  /** A counted report of a day the ledger paid: only «Оспорить у владельца». */
+  paid: 9_120_019,
+  /** No open shift, two shares given to Lev waiting for his next one: «Придёт в вашу следующую смену». */
+  arriving: 9_120_020,
+  /** A draft with a sale Oleg moved to Lev: «пришла от Олега», «Не моя» sends it back. */
+  moveIn: 9_120_021,
 } as const;
 export type DemoBoardScenario = keyof typeof DEMO_BOARD_SHIFTS;
 type Scenario = DemoBoardScenario;
@@ -231,6 +241,18 @@ interface Ask { to: Who | "owner"; want: Own; note: string; state: "asked" | "di
 interface Incoming { id: number; from: Who; note: string; state: "taken" | "agreed" | "disputed" }
 interface Proposal { id: number; from: Own; to: Own; why: string; state: "proposed" | "declined" | "accepted" }
 interface OffPlatform { id: number; amountMills: number; fromWhom: string; whatFor: string; state: "pending" | "confirmed" | "rejected"; pageLabel: string | null }
+/** The sale game on a row (PR-H2): the decision it stands by, its shares (Lev's included), what the row says. */
+type Player = "lev" | Who;
+interface Played {
+  decisionId: number;
+  line: 1 | 2 | 3;
+  shares: Array<{ who: Player; percent: number }>;
+  movedBy: Player | null;
+  to: Player | null;
+  why: string | null;
+  /** The move came to Lev in this shift (a draft row of a sale of another day). */
+  arrived?: boolean;
+}
 
 interface State {
   phase: ShiftReportPhase;
@@ -286,6 +308,12 @@ interface State {
   comment: string;
   modelComments: Partial<Record<ModelId, string>>;
   offPlatform: OffPlatform[];
+  /** The sale game: the rows that stand by a move, a verdict or the owner's word; the ones disputed. */
+  played: Map<number, Played>;
+  disputed: Set<number>;
+  dayPaid: boolean;
+  arriving: { count: number; mills: number } | null;
+  openShiftId: number | null;
 }
 
 function fresh(): State {
@@ -295,17 +323,7 @@ function fresh(): State {
     pages: ["m2", "m3", "fr", "vip"], mode: "found", gengar: null, submittedAtMs: null, submittedMills: 0, submittedCount: 0, candidates: 0, signed: false, signatureDeclined: false,
     wasMills: null, counted: false, countedAt: null, countedMills: 0, countedAtMs: null, gWait: false, snapshot: null, comment: "", modelComments: {}, offPlatform: [],
     hubFinds: false, found: false, post: { copiedAt: null, seen: false, changedSinceCopy: false, late: false }, postCopies: {}, preview: false, copiedAtMs: null, split: false,
-  };
-}
-
-function clone(state: State): State {
-  return {
-    ...state,
-    own: new Map(state.own), ok: new Map(state.ok), notes: new Map(state.notes), asks: new Map(state.asks),
-    incoming: state.incoming && { ...state.incoming }, proposals: new Map([...state.proposals].map(([id, one]) => [id, { ...one }])),
-    gNote: state.gNote && { ...state.gNote }, extra: [...state.extra], pages: [...state.pages], offPlatform: state.offPlatform.map((one) => ({ ...one })),
-    post: { ...state.post }, postCopies: { ...state.postCopies }, modelComments: { ...state.modelComments },
-    snapshot: null,
+    played: new Map(), disputed: new Set(), dayPaid: false, arriving: null, openShiftId: DEMO_BOARD_SHIFTS.draft,
   };
 }
 
@@ -323,7 +341,81 @@ function shareOf(state: State, row: Base): number {
   if (ask !== undefined) return ask.state === "taken" ? cut(ask.want, row.net) : 0;
   // Taken by a colleague: nothing of it is Lev's while it stands; disputed, it is the rule's (his) until the decision.
   if (state.incoming?.id === row.id && state.incoming.state !== "disputed") return 0;
+  // The sale game: Lev's percent of the decision it stands by.
+  const played = state.played.get(row.id);
+  if (played !== undefined) return (row.net * levPercent(played)) / 100;
   return cut(ownNow(state, row), row.net);
+}
+
+const PLAYER: Record<Player, { userId: number; name: string }> = { lev: LEV, oleg: OLEG, seva: SEVA };
+const playerOf = (userId: number): Player | null => (userId === LEV.userId ? "lev" : whoOf(userId));
+const levPercent = (played: Played) => played.shares.filter((share) => share.who === "lev").reduce((sum, share) => sum + share.percent, 0);
+/** The shares a row stands by now: a decision's, else the rule's word (Lev's, a half, a colleague's); none — the pot's, nobody's. */
+function sharesNow(state: State, row: Base): Array<{ who: Player; percent: number }> {
+  const played = state.played.get(row.id);
+  if (played !== undefined) return played.shares;
+  const own = ownNow(state, row);
+  const h = half(own);
+  if (own === "me") return [{ who: "lev", percent: 100 }];
+  if (h) return [{ who: "lev", percent: 50 }, { who: h, percent: 50 }];
+  if (own === "oleg" || own === "seva") return [{ who: own, percent: 100 }];
+  return [];
+}
+/** The row's grey words in the sale game (Hub's shift-report-board-view.ts `gameWords`). */
+function playedWords(state: State, row: Base): string | null {
+  if (state.disputed.has(row.id)) return "спор у владельца";
+  const played = state.played.get(row.id);
+  if (played === undefined) return null;
+  const lev = levPercent(played);
+  const forms = (who: Player | null) => personNameForms(who === null ? "коллега" : PLAYER[who].name);
+  if (played.line === 1) {
+    if (played.movedBy === "lev") return lev === 0 ? `отдали ${forms(played.to).dat}` : `делите с ${forms(played.to).ins} ${lev}/${100 - lev}`;
+    if (played.to === "lev") return played.arrived ? `пришла от ${forms(played.movedBy).gen} (${row.day} нояб.)` : lev === 100 ? `от ${forms(played.movedBy).gen} целиком` : `договорились: вам ${lev}%`;
+    return lev > 0 ? `договорились: вам ${lev}%` : "договорились без вас";
+  }
+  if (played.line === 2) return lev > 0 && lev < 100 ? `решил Генгар: вам ${lev}%` : lev === 100 ? "решил Генгар: ваша" : "решил Генгар";
+  return lev > 0 && lev < 100 ? `решил владелец: вам ${lev}%` : "решил владелец";
+}
+/** What Lev may do with a row now (Hub's `gameOf`). */
+function gameOf(state: State, row: Base): ShiftReportGame | undefined {
+  if (state.preview || row.before || row.lost || (state.phase !== "draft" && state.phase !== "counted")) return undefined;
+  const late = lateOpen(state, row);
+  const played = state.played.get(row.id) ?? null;
+  const shares = sharesNow(state, row);
+  const lev = shares.filter((share) => share.who === "lev").reduce((sum, share) => sum + share.percent, 0);
+  const disputed = state.disputed.has(row.id);
+  const final = played?.line === 3;
+  const movable = shares.length > 0 && !final;
+  const ruleLine = played === null && ownNow(state, row) === "me" && row.rule === "me";
+  const actions: ShiftReportGame["actions"] = [];
+  const canWithdraw = played?.line === 1 && played.movedBy === "lev" && !disputed;
+  if (!late && state.phase === "draft") {
+    if (lev > 0 && movable && !disputed) actions.push("give");
+    if (canWithdraw) actions.push("withdraw");
+  } else if (!late && state.dayPaid) {
+    if (!disputed && !final) actions.push("dispute");
+  } else if (!late) {
+    if (lev > 0 && movable && !disputed) {
+      actions.push("give");
+      if (ruleLine || (played?.line === 1 && played.to === "lev")) actions.push("not_mine");
+      if (ruleLine) actions.push("pot");
+    }
+    if (lev === 0 && !disputed && state.openShiftId !== null && ownNow(state, row) !== "pot") actions.push("take");
+    if (!disputed && !final && played?.line !== 2) actions.push("dispute");
+    if (canWithdraw) actions.push("withdraw");
+  }
+  const money = (percent: number) => m((row.net * percent) / 100);
+  return {
+    decisionId: played?.decisionId ?? null,
+    line: played?.line ?? null,
+    shares: shares.map((share) => ({ userId: PLAYER[share.who].userId, name: PLAYER[share.who].name, forms: personNameForms(PLAYER[share.who].name), percent: share.percent, mills: money(share.percent), mine: share.who === "lev" }))
+      .sort((a, b) => Number(b.mine) - Number(a.mine) || b.percent - a.percent),
+    recipients: [person(OLEG), person(SEVA)],
+    actions,
+    why: played !== null && played.line !== 1 ? played.why : null,
+    disputed,
+    dayPaid: state.dayPaid,
+  };
 }
 function setOwn(state: State, row: Base, own: Own) {
   if (own === (row.lost ? "me" : row.rule)) state.own.delete(row.id);
@@ -337,7 +429,7 @@ function rowOf(state: State, row: Base, own: boolean): ShiftReportRow {
   const fansly = page.platform === "fansly";
   const word = ownNow(state, row);
   const share = shareOf(state, row);
-  const editing = state.phase === "draft" || state.phase === "fixing";
+  const editing = state.phase === "draft";
   const sighting = !!row.lost;
   const plain = !row.before && !lostOpen(state, row) && !lateOpen(state, row) && !sighting;
   const proposal = state.proposals.get(row.id) ?? null;
@@ -355,7 +447,14 @@ function rowOf(state: State, row: Base, own: boolean): ShiftReportRow {
     reasonWords = "Hub не поймал";
   } else if (lateOpen(state, row)) {
     owner = { kind: "me", userId: LEV.userId, name: LEV.name, words: "после сдачи" };
-    reasonWords = row.why;
+    reasonWords = "после сдачи: придёт в следующую смену";
+  } else if (playedWords(state, row) !== null) {
+    reasonWords = playedWords(state, row)!;
+    const played = state.played.get(row.id);
+    if (played !== undefined && levPercent(played) === 0) {
+      const other = played.shares.find((one) => one.who !== "lev")?.who;
+      if (other !== undefined && other !== "lev") owner = ownerOf(other);
+    } else if (played !== undefined && levPercent(played) > 0) owner = ownerOf("me");
   } else if (ask?.state === "asked") {
     reasonWords = ask.to === "owner" ? "ждём владельца" : `ждём ответа ${personNameForms(WHO[ask.to].name).gen}`;
   } else if (taken && ask.to !== "owner") {
@@ -375,7 +474,8 @@ function rowOf(state: State, row: Base, own: boolean): ShiftReportRow {
   } else if (share <= 0) {
     reasonWords = row.why;
   }
-  const attention = lostOpen(state, row) || lateOpen(state, row) || incoming?.state === "taken"
+  const game = own ? gameOf(state, row) : undefined;
+  const attention = lostOpen(state, row) || incoming?.state === "taken"
     || (state.phase === "confirm" && (proposal?.state === "proposed" || (state.gNote?.id === row.id && note?.by === "agent")));
   const askTo = ask === null ? null : ask.to;
   // Ticks and «чья» only in the draft; a comment in every phase (the next shift reads it); nothing in a preview.
@@ -440,6 +540,7 @@ function rowOf(state: State, row: Base, own: boolean): ShiftReportRow {
     // A sale Lev wrote to himself has no menu of «чья» (Hub's rule): the tick or «Отменить» takes it back.
     ...(editable ? { choices: taken ? [] : choicesOf(row, owner) } : {}),
     foundByHub: row.found === true,
+    ...(game === undefined ? {} : { game }),
   };
 }
 
@@ -470,9 +571,9 @@ function boardOf(state: State, own: boolean, nowMs: number): ShiftReportBoard {
   const proposals = [...state.proposals.values()].length;
   const gengarState = state.gengar ?? "idle";
   const waiting = flat.filter((row) => row.ask?.state === "asked" || row.ask?.state === "disputed" || (row.incoming && row.incoming.state !== "settled")
-    || (row.sighting && !row.sighting.added) || (row.late && !row.ticked)).map((row) => ({
+    || (row.sighting && !row.sighting.added)).map((row) => ({
     key: row.key, transactionId: row.transactionId, pageLabel: row.pageLabel, fanName: row.fan.name, netMills: row.netMills,
-    why: row.ask ? "ask" as const : row.incoming ? "incoming" as const : row.sighting ? "sighting" as const : "late" as const,
+    why: row.ask ? "ask" as const : row.incoming ? "incoming" as const : "sighting" as const,
   }));
   const again = state.candidates > 1;
   return {
@@ -507,7 +608,7 @@ function boardOf(state: State, own: boolean, nowMs: number): ShiftReportBoard {
     colleagues: [person(OLEG), person(SEVA)],
     decider: { kind: "owner", user: null, words: "владелец" },
     canConfirm: own && state.phase === "confirm",
-    needsMe: own && (state.phase === "confirm" || waiting.some((one) => one.why === "incoming" || one.why === "late") || flat.some((row) => row.incoming?.canAnswer === true) || state.split),
+    needsMe: own && (state.phase === "confirm" || waiting.some((one) => one.why === "incoming") || flat.some((row) => row.incoming?.canAnswer === true) || state.split),
     handedInAt: handed ? HANDED_IN[again ? 1 : 0] : null,
     countedAt: state.counted ? state.countedAt : null,
     preview: state.preview ? true : undefined,
@@ -515,6 +616,9 @@ function boardOf(state: State, own: boolean, nowMs: number): ShiftReportBoard {
       ? [{ shiftId: MORNING.shiftId, startedAt: MORNING.from, endedAt: MORNING.to, ongoing: false, phase: "draft", count: 1, mills: m(40) }]
       : undefined,
     previous: own ? { user: person(OLEG), comment: PREVIOUS.comment, at: at(12, PREVIOUS.at) } : null,
+    arriving: own ? state.arriving : null,
+    openShiftId: own ? state.openShiftId : null,
+    dayPaid: state.counted && state.dayPaid,
     post: own && state.counted
       ? {
         ...state.post,
@@ -568,9 +672,9 @@ function gengarAnswers(state: State) {
   state.gengar = state.proposals.size > 0 || state.gNote ? "found" : "clean";
 }
 
-/** «Сдать смену» (and «Сдать заново»): a candidate, the check begins; `signed` — the bar's totals were the report's. */
+/** «Сдать смену»: a candidate, the check begins; `signed` — the bar's totals were the report's. */
 function handIn(state: State, nowMs: number, signed = false) {
-  const again = state.phase === "fixing";
+  const again = state.candidates > 0;
   state.signed = signed;
   state.signatureDeclined = false;
   // «Сдать заново»: «Было» is the report before the correction.
@@ -686,13 +790,28 @@ const SCENARIOS: Record<Scenario, (nowMs: number) => State> = {
   },
   late: () => ({ ...countedState(), late: true, post: { copiedAt: null, seen: false, changedSinceCopy: false, late: true } }),
   counted: () => ({ ...countedState(), post: { copiedAt: at(13, "02:11"), seen: false, changedSinceCopy: false, late: false } }),
-  fixing: () => {
-    const counted = countedState();
-    const state = clone(counted);
-    state.snapshot = counted;
-    state.phase = "fixing";
-    state.wasMills = counted.countedMills;
-    setOwn(state, BASE.find((row) => row.id === 7)!, "none");
+  moves: () => {
+    const state: State = { ...countedState(), post: { copiedAt: at(13, "02:11"), seen: true, changedSinceCopy: false, late: false } };
+    state.played.set(22, { decisionId: 7_401, line: 1, shares: [{ who: "lev", percent: 70 }, { who: "seva", percent: 30 }], movedBy: "lev", to: "seva", why: null });
+    state.played.set(7, {
+      decisionId: 7_402, line: 2, shares: [{ who: "lev", percent: 60 }, { who: "oleg", percent: 40 }], movedBy: null, to: null,
+      why: "Фан сначала писал Олегу и договорился о цене, Лев отправил и закрыл: 60 на 40.",
+    });
+    state.played.set(8, { decisionId: 7_403, line: 3, shares: [{ who: "lev", percent: 50 }, { who: "oleg", percent: 50 }], movedBy: null, to: null, why: "Работали оба: пополам." });
+    state.disputed.add(3);
+    state.countedMills = totalOf(state);
+    return state;
+  },
+  paid: () => {
+    const state: State = { ...countedState(), dayPaid: true, post: { copiedAt: at(13, "02:11"), seen: true, changedSinceCopy: false, late: false } };
+    return state;
+  },
+  arriving: () => ({ ...countedState(), openShiftId: null, arriving: { count: 2, mills: m(46) }, post: { copiedAt: at(13, "02:11"), seen: true, changedSinceCopy: false, late: false } }),
+  moveIn: () => {
+    const state = fresh();
+    const teo = CLAIMABLE.find((sale) => sale.id === 61)!;
+    state.extra.push({ ...teo, page: "m2" });
+    state.played.set(61, { decisionId: 7_404, line: 1, shares: [{ who: "lev", percent: 100 }], movedBy: "oleg", to: "lev", why: null, arrived: true });
     return state;
   },
   fivePages: () => ({ ...fresh(), pages: ["m2", "m3", "m4", "fr", "vip"] }),
@@ -785,7 +904,7 @@ function write(request: DemoRequest, shiftId: number, change: Write): Report | D
 }
 const shiftOf = (request: DemoRequest) => Number(request.params.shiftId);
 const rowById = (state: State, id: number) => rowsOf(state).find((row) => row.id === id) ?? null;
-const editing = (state: State) => state.phase === "draft" || state.phase === "fixing";
+const editing = (state: State) => state.phase === "draft";
 
 const fromWord = (body: { statement: string | null; shareWithUserId?: number | null; toUserId?: number | null }, row: Base): Own | null => {
   switch (body.statement) {
@@ -935,36 +1054,56 @@ export const shiftReportBoardHandlers: DemoHandlers = {
     confirm(state, request.now.getTime());
     return { confirmed: true, refused: null, report: reportOf(request, scenario) };
   },
+  // «Вернуть в черновик»: from «Подтвердите» only; a counted report is closed (the sale game).
   shiftReportReopen: (request) => write(request, shiftOf(request), (state) => {
-    if (state.phase !== "counted" && state.phase !== "confirm") return refused("Nothing to correct");
-    // «Исправить» (the prototype's `fix`): Gengar's cards are settled as they stand, then the board as it is now is kept
-    // for «Отмена», and the draft opens again with «Было» this total.
-    for (const [id, proposal] of state.proposals) {
-      if (proposal.state === "declined") {
-        state.proposals.delete(id);
-        state.ok.set(id, "Генгар предлагал иначе, решит владелец");
-      } else proposal.state = "accepted";
-    }
-    if (state.gNote) {
-      state.notes.set(state.gNote.id, { text: state.gNote.text, by: "agent" });
-      state.gNote = null;
-    }
-    state.snapshot = clone(state);
-    state.wasMills = totalOf(state);
-    state.phase = "fixing";
+    if (state.phase === "counted") return demoError(409, "Conflict", "Учтённый отчёт закрыт: меняется одной строкой", { reason: "counted_closed" });
+    if (state.phase !== "confirm") return refused("Nothing to send back");
+    for (const [id, proposal] of state.proposals) if (proposal.state === "declined") state.proposals.delete(id);
+    state.gNote = null;
+    state.wasMills = null;
+    state.phase = "draft";
     return null;
   }) ?? noBoard(),
-  shiftReportReopenCancel: (request) => write(request, shiftOf(request), (state) => {
-    if (state.phase !== "fixing" || state.snapshot === null) return refused("Not correcting");
-    Object.assign(state, clone(state.snapshot), { snapshot: null });
+  shiftReportReopenCancel: (request) => (SCENARIO_OF.has(shiftOf(request)) ? demoError(409, "Conflict", "«Отмены» правки больше нет", { reason: "gone" }) : noBoard()),
+  shiftReportResend: (request) => (SCENARIO_OF.has(shiftOf(request)) ? demoError(409, "Conflict", "«Досдать» больше нет", { reason: "gone" }) : noBoard()),
+  // The sale game: a part of Lev's share to a colleague (at once), «Не моя» / «В общак» on a counted line.
+  shiftReportMove: (request) => write(request, shiftOf(request), (state) => {
+    const body = request.body as { transactionId: number; expectedDecisionId: number | null; shares?: Array<{ userId: number; percent: number }>; word?: "not_mine" | "pot" };
+    const row = rowById(state, body.transactionId);
+    if (row === null) return demoError(404, "Not Found", "No such sale");
+    if (state.dayPaid) return demoError(409, "Conflict", "День уже выплачен: оспорить можно только у владельца", { reason: "day_paid" });
+    if (state.disputed.has(row.id)) return demoError(409, "Conflict", "По этой продаже идёт спор: до решения она не меняется", { reason: "disputed" });
+    const played = state.played.get(row.id) ?? null;
+    if ((played?.decisionId ?? null) !== body.expectedDecisionId) return demoError(409, "Conflict", "Пока вы смотрели, продажа изменилась", { reason: "stale" });
+    if (played?.line === 3) return demoError(409, "Conflict", "Эту продажу решил владелец: менять её может только он", { reason: "owner_decision" });
+    if (body.word !== undefined) {
+      if (played?.line === 1 && played.to === "lev" && body.word === "not_mine") {
+        state.played.delete(row.id);
+        state.extra = state.extra.filter((one) => one.id !== row.id);
+      } else if (played === null) setOwn(state, row, body.word === "pot" ? "pot" : "none");
+      else return demoError(409, "Conflict", "Эта продажа решена: «Отдать…» или «Спор»", { reason: "decided" });
+    } else {
+      const shares = (body.shares ?? []).map((one) => ({ who: playerOf(one.userId), percent: one.percent }));
+      if (shares.some((one) => one.who === null) || shares.reduce((sum, one) => sum + one.percent, 0) !== 100) return refused("The shares are not valid");
+      const to = shares.find((one) => one.who !== "lev" && !sharesNow(state, row).some((was) => was.who === one.who && was.percent >= one.percent))?.who ?? null;
+      state.played.set(row.id, { decisionId: 7_500 + row.id + state.played.size, line: 1, shares: shares as Array<{ who: Player; percent: number }>, movedBy: "lev", to, why: null });
+    }
+    if (state.counted) state.countedMills = totalOf(state);
     return null;
   }) ?? noBoard(),
-  shiftReportResend: (request) => write(request, shiftOf(request), (state) => {
-    if (state.phase !== "counted" || !state.late) return refused("Nothing came after the hand-in");
-    state.lateAdded = true;
-    state.ok.set(12, "досдано после сдачи");
-    if (state.post.copiedAt !== null) state.post.changedSinceCopy = true;
-    state.countedMills = totalOf(state);
+  shiftReportMoveWithdraw: (request) => write(request, shiftOf(request), (state) => {
+    const id = Number(request.params.transactionId);
+    const played = state.played.get(id);
+    if (played === undefined || played.line !== 1 || played.movedBy !== "lev") return demoError(404, "Not Found", "No move of this sale to take back");
+    state.played.delete(id);
+    if (state.counted) state.countedMills = totalOf(state);
+    return null;
+  }) ?? noBoard(),
+  shiftReportDispute: (request) => write(request, shiftOf(request), (state) => {
+    const body = request.body as { transactionId: number };
+    if (rowById(state, body.transactionId) === null) return demoError(404, "Not Found", "No such sale");
+    if (state.played.get(body.transactionId)?.line === 3) return demoError(409, "Conflict", "Эту продажу решил владелец: решение окончательное", { reason: "owner_decision" });
+    state.disputed.add(body.transactionId);
     return null;
   }) ?? noBoard(),
   shiftReportAsk: (request) => write(request, shiftOf(request), (state) => {

@@ -109,7 +109,37 @@ export function stripsOf(board: Board, row: Row, can: { own: boolean; editing: b
       text: `Вы не согласны с ${claim.from.forms.ins}. Спор решит ${decider}, до ответа продажа ваша.`,
     });
   }
+  // The sale game: a dispute waits for the decider, nothing moves until then.
+  const game = row.game;
+  if (game?.disputed === true && row.ask === null && row.incoming === null) {
+    out.push({ key: "game-dispute", mark: "people", tone: "wait", lead: null, acts: [], text: `Спор решит ${decider}. До решения продажа не меняется.` });
+  }
   return out;
+}
+
+/** The game's line under a row: the actions Hub offers on it now (the person's own board only). */
+export interface GameBar {
+  acts: Array<{ act: "give" | "not_mine" | "pot" | "dispute" | "take" | "withdraw" | "why"; label: string }>;
+  /** A word before the presses: what stands («Решение окончательное»); null — none. */
+  lead: string | null;
+}
+export function gameBarOf(board: Board, row: Row, view: { own: boolean; preview: boolean }): GameBar | null {
+  const game = row.game;
+  if (!view.own || view.preview || game === undefined || row.before !== null) return null;
+  const acts: GameBar["acts"] = [];
+  const counted = board.phase === "counted";
+  const can = (act: (typeof game.actions)[number]) => game.actions.includes(act);
+  // A draft has its own words in the «чья» menu; only «Отменить» of one's own move stands under the row there.
+  if (counted && can("give")) acts.push({ act: "give", label: game.line === 2 ? "Отдать своё" : "Отдать…" });
+  if (counted && can("not_mine")) acts.push({ act: "not_mine", label: "Не моя" });
+  if (counted && can("pot")) acts.push({ act: "pot", label: "В общак" });
+  if (counted && can("take")) acts.push({ act: "take", label: "Взять в текущую смену" });
+  if (can("withdraw")) acts.push({ act: "withdraw", label: "Отменить" });
+  if (game.why !== null && game.why.trim() !== "") acts.push({ act: "why", label: "Почему" });
+  if (counted && can("dispute")) acts.push({ act: "dispute", label: game.dayPaid ? "Оспорить у владельца" : "Спор" });
+  const final = game.line === 3 && !can("dispute");
+  if (acts.length === 0 && !final) return null;
+  return { acts, lead: final ? "Решение окончательное" : null };
 }
 
 /** The toast after a strip's press. */
@@ -230,7 +260,7 @@ function gengarFoundWords(rows: Row[]): string {
 export function noticesOf(board: Board, report: Report, own: boolean): RailLine[] {
   const out: RailLine[] = [];
   const rows = allRows(board);
-  const editing = board.phase === "draft" || board.phase === "fixing";
+  const editing = board.phase === "draft";
   if (own) {
     const lost = editing ? rows.find(isLost) : undefined;
     if (lost) out.push(line("lost", "plus", "wait", `Нет в Hub: ${fanOf(lost)}, ${plus(lost.netMills)}.`, { rows: [lost], link: "Показать" }));
@@ -249,8 +279,13 @@ export function noticesOf(board: Board, report: Report, own: boolean): RailLine[
   }
   if (board.phase !== "counted") return out;
   if (own) {
-    const late = rows.find(isLateOpen);
-    if (late) out.push(line("late", "plus", "wait", `После сдачи пришла продажа ${fanOf(late)}, ${usd(late.netMills)}.`, { rows: [late], link: "Показать" }));
+    // A sale after the hand-in comes to the next shift by itself: said calmly, nothing to press (the sale game).
+    const late = rows.filter(isLateOpen);
+    if (late.length > 0) {
+      out.push(line("late", "plus", null, late.length === 1
+        ? `После сдачи пришла продажа ${fanOf(late[0]!)}, ${usd(late[0]!.netMills)}: придёт в следующую смену.`
+        : `После сдачи пришло ${salesCount(late.length)}: придут в следующую смену.`, { rows: [late[0]!], link: "Показать" }));
+    }
     const cards = rows.filter((row) => row.proposal?.state === "late");
     if (cards.length > 0) out.push(line("cards", "spark", "wait", `Генгар дочитал: ${cards.length}\u00a0${plural(cards.length, "правка", "правки", "правок")}.`, { rows: [cards[0]!], link: "Показать" }));
   }
@@ -259,20 +294,17 @@ export function noticesOf(board: Board, report: Report, own: boolean): RailLine[
   return out;
 }
 
-/** The post in «Отчётность»: late, changed since its copy, not seen yet. */
+/**
+ * The post in «Отчётность»: late, not seen yet. Never «Пост изменился» (the sale game): a counted report changes one line
+ * at a time by a quiet version, and nobody is asked to fix a post for it.
+ */
 function postLinesOf(board: Board, report: Report): RailLine[] {
   const post = board.post ?? null;
   const out: RailLine[] = [];
   if (post?.late && post.copiedAt === null) {
     out.push(line("post-late", "clock", "wait", `Пост за ${day(`${report.shift.reportDate}T12:00:00+03:00`)} опоздал больше чем на сутки: ledger его сам не примет`));
   }
-  const changed = (post?.models ?? []).filter((model) => model.copiedAt !== null && model.changedSinceCopy);
-  if (changed.length > 0 && report.posts.length > 1) {
-    out.push(line("post-changed", "pen", "wait", `Пост ${changed.map((model) => model.modelName).join(", ")} изменился. Исправьте прежний пост в «Отчётности», новый не пишите`));
-  } else if (post && post.copiedAt !== null && report.posts.length <= 1 && (post.changedSinceCopy || changed.length > 0)) {
-    // One model: the report's own mark. Two: only a model whose post was copied (above), never one never sent.
-    out.push(line("post-changed", "pen", "wait", "Пост изменился. Исправьте прежний пост в «Отчётности», новый не пишите"));
-  } else if (post && post.copiedAt !== null && post.seen === false) {
+  if (post && post.copiedAt !== null && post.seen === false) {
     out.push(line("post-unseen", "clock", null, "Пост в «Отчётность» ещё не пришёл"));
   }
   return out;
@@ -282,7 +314,7 @@ function postLinesOf(board: Board, report: Report): RailLine[] {
 export function sumLabelOf(board: Board, own: boolean): string {
   if (board.phase === "checking" && board.candidate !== null) return `Сдано в ${clock(board.candidate.madeAt)}`;
   if (!own) return "Продаж в отчёте";
-  return board.phase === "fixing" ? "Правка отчёта" : "Ваши продажи";
+  return "Ваши продажи";
 }
 
 /** The line under the phase's press: what it signs, said before it is pressed (owner, 19.11), Hub's count and sum. */
@@ -292,7 +324,6 @@ export function pressLineOf(board: Board, report: Report, view: { own: boolean; 
   const what = `${salesCount(board.totals.count)} на ${usd(board.totals.nowMills)}`;
   switch (board.phase) {
     case "draft": return `Сдавая, вы подтверждаете ${what} и отвечаете за них материально.`;
-    case "fixing": return `Сдавая заново, вы подтверждаете ${what}. До этого действует учтённый отчёт.`;
     case "checking":
       // The second step is easy to miss (19.11: a person closed the board while it checked and never confirmed).
       return board.candidate?.signed === true

@@ -20,6 +20,7 @@ import { runCustomOrderChecks } from "../apps/runtime/src/services/custom-orders
 import { issueChatterDeviceToken, issueDeviceTokenForUserId } from "./helpers/device-credentials.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
+import { draftAgainForTest } from "./helpers/shift-report-hand-in.ts";
 
 // The wall of the test realm (apps/runtime/src/services/sandbox/realm.ts), proven on the contract itself:
 //
@@ -559,7 +560,7 @@ describe("the wall of the test realm", () => {
     });
     const handInAndConfirm = async () => {
       const phase = ((await as("GET", `/api/v1/shift-reports/${shiftId}`)).json().board as { phase: string } | null)?.phase;
-      if (phase === "counted" || phase === "confirm") expect((await as("POST", `/api/v1/shift-reports/${shiftId}/reopen`)).statusCode).toBe(200);
+      if (phase === "counted" || phase === "confirm") await draftAgainForTest(shiftId);
       const handed = await as("POST", `/api/v1/shift-reports/${shiftId}/submit`);
       expect(handed.statusCode, handed.body).toBe(200);
       const board = handed.json().board as { phase: string; candidate: { id: number } | null; totals: { nowMills: number; count: number } };

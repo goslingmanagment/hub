@@ -4,6 +4,7 @@ import { sha256Hex } from "@agency_hub_core/shared";
 import { expect } from "vitest";
 
 import { AGENT_KEY_TOKEN_PREFIX } from "../../apps/runtime/src/services/auth.ts";
+import { currentTestPool } from "./db.ts";
 import { readShiftReport, type HandinPersonActor } from "../../apps/runtime/src/services/shift-handins.ts";
 import { confirmShiftReport, reopenShiftReport, submitShiftReport } from "../../apps/runtime/src/services/shift-report-board.ts";
 
@@ -53,9 +54,26 @@ export async function insertReviewerAgentKey(
 }
 
 /**
+ * Test scaffolding only (the sale game, PR-H2): a counted report is closed in the product — no «Исправить», no second
+ * hand-in. A test that builds a report counting a set of sales hands it in again: its report is put straight into a
+ * «Правка» as one left from before the sale game (the only such row the server still takes words and a hand-in on,
+ * until its pass closes it), in the test database, never by any route.
+ */
+export async function draftAgainForTest(shiftId: number): Promise<void> {
+  const pool = currentTestPool();
+  if (pool === null) throw new Error("No test database started in this file");
+  // A report never counted that waits for «Подтверждаю»: back to its draft, its candidate void (what «Вернуть в черновик» does).
+  await pool.query(`update shift_handin_candidates set superseded_at = now()
+    where handin_id = (select id from shift_handins where shift_id = $1 and state = 'open') and superseded_at is null and confirmed_at is null`, [shiftId]);
+  await pool.query(`update shift_handins set phase = case when state = 'submitted' then 'fixing' else 'draft' end,
+    fixing_from = case when state = 'submitted' then 'counted' else null end where shift_id = $1`, [shiftId]);
+}
+
+/**
  * The «Отчёт» board (package R): «Сдать смену» records a candidate, «Подтверждаю» makes the version. What the tests of
- * the reports and the claims did with one «Сдать смену» is these two presses (and «Исправить» first when the report is
- * counted or waits for its confirmation), through the routes or the service.
+ * the reports and the claims did with one «Сдать смену» is these two presses (and, first, «Вернуть в черновик» when the
+ * report waits for its confirmation, or the scaffolding's way back to a draft when it is counted), through the routes or
+ * the service.
  */
 
 type Inject = (who: string, method: "GET" | "POST" | "PUT", url: string, payload?: Record<string, unknown>) =>
@@ -63,10 +81,11 @@ type Inject = (who: string, method: "GET" | "POST" | "PUT", url: string, payload
 
 export async function handInAndConfirm(asSession: Inject, who: string, shiftId: number): Promise<ShiftReportResponse> {
   const before = shiftReportResponseSchema.parse((await asSession(who, "GET", `/api/v1/shift-reports/${shiftId}`)).json());
-  if (before.board?.phase === "counted" || before.board?.phase === "confirm") {
+  if (before.board?.phase === "confirm") {
     const reopened = await asSession(who, "POST", `/api/v1/shift-reports/${shiftId}/reopen`);
     expect(reopened.statusCode, reopened.body).toBe(200);
   }
+  if (before.board?.phase === "counted") await draftAgainForTest(shiftId);
   const handed = await asSession(who, "POST", `/api/v1/shift-reports/${shiftId}/submit`);
   expect(handed.statusCode, handed.body).toBe(200);
   const candidateId = shiftReportResponseSchema.parse(handed.json()).board?.candidate?.id;
@@ -87,7 +106,8 @@ export async function handInAndConfirmDirect(
   options: Parameters<typeof confirmShiftReport>[3] = {},
 ): Promise<ShiftReportResponse> {
   const before = await readShiftReport(app, actor, input.shiftId);
-  if (before.board?.phase === "counted" || before.board?.phase === "confirm") await reopenShiftReport(app, actor, input);
+  if (before.board?.phase === "confirm") await reopenShiftReport(app, actor, input);
+  if (before.board?.phase === "counted") await draftAgainForTest(input.shiftId);
   const handed = await submitShiftReport(app, actor, input);
   const candidateId = handed.board?.candidate?.id;
   expect(candidateId).toBeDefined();
@@ -97,8 +117,9 @@ export async function handInAndConfirmDirect(
 }
 
 /**
- * On the board ticks and «чья» change only while the report is edited: a counted report (or one that waits for its
- * confirmation) is reopened first with «Исправить», as the person does. Wraps a test's session caller.
+ * On the board ticks and «чья» change only while the report is a draft: one that waits for its confirmation goes back
+ * with «Вернуть в черновик», as the person does; a counted one by the scaffolding's way back (`draftAgainForTest`).
+ * Wraps a test's session caller.
  */
 export function editingSession<T extends Inject>(asSession: T): T {
   return (async (who: string, method: "GET" | "POST" | "PUT", url: string, payload?: Record<string, unknown>) => {
@@ -106,7 +127,8 @@ export function editingSession<T extends Inject>(asSession: T): T {
     if (method === "PUT" && line !== null) {
       const report = shiftReportResponseSchema.safeParse((await asSession(who, "GET", `/api/v1/shift-reports/${line[1]}`)).json());
       const phase = report.success ? report.data.board?.phase : undefined;
-      if (phase === "counted" || phase === "confirm") await asSession(who, "POST", `/api/v1/shift-reports/${line[1]}/reopen`);
+      if (phase === "confirm") await asSession(who, "POST", `/api/v1/shift-reports/${line[1]}/reopen`);
+      if (phase === "counted") await draftAgainForTest(Number(line[1]));
     }
     return asSession(who, method, url, payload);
   }) as T;

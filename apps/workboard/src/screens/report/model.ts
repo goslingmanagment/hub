@@ -103,22 +103,21 @@ export type OtherShift = NonNullable<Board["otherShifts"]>[number];
 
 /**
  * Its line above the pages: «Не сдана ваша смена 19 нояб., 08:00–11:02: 1 продажа, $40.00. В этот отчёт она не
- * входит», «Смена … ждёт вашего «Подтверждаю»», «Смена … открыта для правки», «Идёт ваша смена с 13:24».
+ * входит», «Смена … ждёт вашего «Подтверждаю»», «Идёт ваша смена с 13:24».
  */
 export function otherShiftWords(one: OtherShift): string {
   if (one.ongoing) return `Идёт ваша смена с ${clock(one.startedAt)}`;
   const when = `${day(one.startedAt)}, ${clock(one.startedAt)}–${clock(one.endedAt)}`;
   if (one.phase === "confirm") return `Смена ${when} ждёт вашего «Подтверждаю»`;
-  if (one.phase === "fixing") return `Смена ${when} открыта для правки: сдайте её снова`;
   const sales = one.count === 0 ? "продаж в ней нет" : `${salesCount(one.count)}, ${usd(one.mills)}. В этот отчёт ${one.count === 1 ? "она не входит" : "они не входят"}`;
   return `Не сдана ваша смена ${when}: ${sales}`;
 }
 
 export type StepState = "done" | "now" | "next";
-/** The header's quiet steps: «Черновик · Проверка · Подтвердите · Учтён», «Правка» in the first place while fixing. */
+/** The header's quiet steps: «Черновик · Проверка · Подтвердите · Учтён» (no «Правка» any more: a counted report is closed). */
 export function stepsOf(phase: ShiftReportPhase): Array<{ label: string; state: StepState }> {
-  const at = phase === "draft" || phase === "fixing" ? 0 : phase === "checking" ? 1 : phase === "confirm" ? 2 : 3;
-  return [phase === "fixing" ? "Правка" : "Черновик", "Проверка", "Подтвердите", "Учтён"]
+  const at = phase === "draft" ? 0 : phase === "checking" ? 1 : phase === "confirm" ? 2 : 3;
+  return ["Черновик", "Проверка", "Подтвердите", "Учтён"]
     .map((label, index) => ({ label, state: index < at ? "done" : index === at ? "now" : "next" }));
 }
 
@@ -153,9 +152,9 @@ export const takenFromMeOpen = (row: Row) =>
 /** A strip under the row says what stands on it, its reason included: line 2 then leaves the reason to it. */
 const hasStrip = (row: Row) => askOpen(row) || incomingOpen(row) || takeStands(row) || takenFromMeOpen(row);
 
-/** Ticks and «чья» change only while the report is a draft (or a correction), never in a preview. */
+/** Ticks and «чья» change only while the report is a draft, never in a preview. */
 export const canTick = (board: Board, row: Row, preview: boolean) =>
-  row.editable && !preview && (board.phase === "draft" || board.phase === "fixing");
+  row.editable && !preview && board.phase === "draft";
 /** The row's «чья» opens its menu: it may change now and Hub offers words for it. */
 export const hasMenu = (board: Board, row: Row, preview: boolean) => canTick(board, row, preview) && (row.choices?.length ?? 0) > 0;
 
@@ -557,6 +556,66 @@ export function whyFormOf(board: Board, row: Row, choice: Choice): { label: stri
       : `Спросить ${deciderForms(board, row)?.acc ?? "владельца"}`;
   return { label: "Почему продажа ваша?", send, reasons: true, hint };
 }
+
+// ── The sale game: a part of one's own share, «Не моя», «В общак», «Спор» ──────
+
+export type Game = NonNullable<Row["game"]>;
+export type GameAction = Game["actions"][number];
+
+/** Whether Hub offers this action on the row now. */
+export const canGame = (row: Row, action: GameAction) => row.game?.actions.includes(action) === true;
+/** The person's own percent of the sale now (every login of theirs). */
+export const myPercentOf = (game: Game) => game.shares.filter((share) => share.mine).reduce((sum, share) => sum + share.percent, 0);
+
+/** The chips of «Отдать…» / «Поделить…»: the part of the person's own share that goes to the colleague. */
+export const GIVE_CHIPS = [
+  { key: "all", label: "100%", give: 100 },
+  { key: "half", label: "50/50", give: 50 },
+  { key: "70", label: "70/30", give: 30 },
+  { key: "60", label: "60/40", give: 40 },
+] as const;
+
+/**
+ * The sale's shares after the person gives `give` percent of their own share to `toUserId` (whole percents of the sale:
+ * the part rounded, never 0, never more than they hold); null — nothing to give so. Only the person's share falls and
+ * only the colleague's grows (Hub checks the same). Pure.
+ */
+export function giveTarget(game: Game, toUserId: number, give: number): { shares: Array<{ userId: number; percent: number }>; delta: number } | null {
+  const own = myPercentOf(game);
+  if (own <= 0) return null;
+  const delta = give >= 100 ? own : Math.round((own * give) / 100);
+  if (delta < 1 || delta > own) return null;
+  const next = new Map(game.shares.map((share) => [share.userId, share.percent]));
+  let left = delta;
+  for (const share of game.shares.filter((one) => one.mine)) {
+    const take = Math.min(left, next.get(share.userId) ?? 0);
+    next.set(share.userId, (next.get(share.userId) ?? 0) - take);
+    left -= take;
+  }
+  next.set(toUserId, (next.get(toUserId) ?? 0) + delta);
+  return { shares: [...next].filter(([, percent]) => percent > 0).map(([userId, percent]) => ({ userId, percent })), delta };
+}
+
+/**
+ * What each share comes to, in mills, for the live preview: the largest remainder, as Hub splits a decision (the server's
+ * own split is what counts). Pure.
+ */
+export function previewMills(net: number, shares: ReadonlyArray<{ userId: number; percent: number }>): Map<number, number> {
+  const size = Math.abs(net);
+  const sign = net < 0 ? -1 : 1;
+  const parts = shares.map((share) => ({ userId: share.userId, base: Math.floor((size * share.percent) / 100), rest: (size * share.percent) % 100 }));
+  let left = size - parts.reduce((sum, part) => sum + part.base, 0);
+  for (const part of [...parts].sort((a, b) => b.rest - a.rest || a.userId - b.userId)) {
+    if (left <= 0) break;
+    part.base += 1;
+    left -= 1;
+  }
+  return new Map(parts.map((part) => [part.userId, sign * part.base]));
+}
+
+/** «100%» and «50/50» in a draft are the draft's own words on one's own sale by the rule (Hub's «Отдать», «Пополам»). */
+export const draftWordsGive = (board: Board, row: Row) =>
+  board.phase === "draft" && row.game?.decisionId === null && row.rule.owner.kind === "me" && row.game !== undefined && myPercentOf(row.game) === 100;
 
 /** The frame's `state` message: what the collapsed bar shows. */
 export function frameState(shiftId: number | null, board: Board | null) {

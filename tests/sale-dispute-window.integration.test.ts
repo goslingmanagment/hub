@@ -11,7 +11,7 @@ import { refreshSaleHomes } from "../apps/runtime/src/services/sale-homes.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
-import { handInAndConfirm, editingSession, insertReviewerAgentKey } from "./helpers/shift-report-hand-in.ts";
+import { draftAgainForTest, editingSession, handInAndConfirm, insertReviewerAgentKey } from "./helpers/shift-report-hand-in.ts";
 
 // The decider's window of a disputed sale (review round 2, the third reader: N1–N3). A button names the person it gives
 // the sale to, and the decision gives it to that person — whoever asked first, in whatever order the database keeps the
@@ -282,7 +282,7 @@ describe("the decider's window of a disputed sale", () => {
     if (!testDb) return context.skip();
     const plain = await sale(29.3 * 60);
     const annas = Number((await q("select id from shifts where user_id = $1 and started_at < now() - interval '29 hours' order by started_at desc limit 1", [users.anna])).rows[0].id);
-    expect((await rawSession("anna", "POST", `/api/v1/shift-reports/${annas}/reopen`)).statusCode).toBe(200);
+    await draftAgainForTest(annas);
     await ask("anna", annas, plain);
     const claimId = Number((await q("select id from sale_claims where transaction_id = $1", [plain])).rows[0].id);
     expect((await rawSession("cora", "POST", `/api/v1/sale-claims/${claimId}/answer`, { answer: "disagree", note: "мой фан" })).statusCode).toBe(200);
@@ -334,7 +334,7 @@ describe("the decider's window of a disputed sale", () => {
     });
     const own = await sale(28.5 * 60);
     const coras = Number((await q("select id from shifts where user_id = $1 order by started_at limit 1", [users.cora])).rows[0].id);
-    expect((await rawSession("cora", "POST", `/api/v1/shift-reports/${coras}/reopen`)).statusCode).toBe(200);
+    await draftAgainForTest(coras);
     const handed = await rawSession("cora", "POST", `/api/v1/shift-reports/${coras}/submit`);
     expect(handed.statusCode, handed.body).toBe(200);
     const candidateId = shiftReportResponseSchema.parse(handed.json()).board!.candidate!.id;

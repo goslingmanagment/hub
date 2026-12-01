@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, useState, type KeyboardEvent, type Synthe
 import { useDismiss, useFocusScope } from "@agency_hub_core/ui";
 import { useFloating } from "./floating";
 import { Ico } from "./icons";
-import { ownerMenu, type MenuItem, type Row } from "./model";
+import { canGame, ownerMenu, type MenuItem, type Row } from "./model";
 import type { BoardApi } from "./useBoard";
 
 /**
@@ -30,7 +30,7 @@ export function OwnerMenu({ api, row }: { api: BoardApi; row: Row }) {
   useFocusScope(ref, true, { initial: first });
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const words = [...(ref.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])];
+    const words = [...(ref.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"],[role="menuitem"]') ?? [])];
     const at = words.indexOf(document.activeElement as HTMLElement);
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
@@ -80,6 +80,18 @@ export function OwnerMenu({ api, row }: { api: BoardApi; row: Row }) {
               )))}
             </div>
           ))}
+        </>
+      )}
+      {canGame(row, "give") && (
+        // The sale game: any part of one's own share to a colleague (70/30, 60/40, one's own %), at once.
+        <>
+          <div className="mn-sep" role="separator" />
+          <button type="button" className="mi" role="menuitem" data-foot="Отдать коллеге часть своей продажи: 70/30, 60/40 или свой процент. Действует сразу."
+            onClick={() => api.openGive(row)}>
+            <span className="mi-c" />
+            <span className="mi-t">Поделить…</span>
+            <span className="mi-h">действует сразу</span>
+          </button>
         </>
       )}
       <div className="mn-f" aria-live="polite">{foot ?? menu.foot}</div>

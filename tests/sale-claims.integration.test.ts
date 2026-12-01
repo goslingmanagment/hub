@@ -12,7 +12,7 @@ import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helper
 import { waitForRowLockWait } from "./helpers/lock-waits.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
-import { handInAndConfirm, editingSession } from "./helpers/shift-report-hand-in.ts";
+import { draftAgainForTest, editingSession, handInAndConfirm } from "./helpers/shift-report-hand-in.ts";
 
 // Заявки и договорённости (package G): who answers a claim, who decides a dispute, who sees what, and what the
 // settlement writes. A colleague's sale said «моё» in a handed-in report is a take: counted for the one who said it at
@@ -455,7 +455,7 @@ describe("claims of a sale: who answers, who decides, who sees", () => {
     expect(added.statusCode, added.body).toBe(200);
     // Counted once (the owner confirms on a page of the report), then «Исправить», «Сдать смену»: it waits in «Подтвердите».
     await handInAndConfirm(asSession, "anna", shift);
-    expect((await rawSession("anna", "POST", `/api/v1/shift-reports/${shift}/reopen`)).statusCode).toBe(200);
+    await draftAgainForTest(shift);
     await handIn(shift);
     expect((await board(shift)).totals).toMatchObject({ nowMills: 0, wasMills: null });
     const decided = await rawSession("boss", "POST", `/api/v1/off-platform/${added.json().line.id}/decide`, { decision: "confirm", pageLabel: "mia-1" });
@@ -477,7 +477,7 @@ describe("claims of a sale: who answers, who decides, who sees", () => {
     const claim = await testDb.pool.query("select id from sale_claims where transaction_id = $1 and state = 'agreed'", [sale]);
     expect(claim.rows).toHaveLength(1);
     // «Исправить», «Сдать смену»: the taken sale counts for anna at once.
-    expect((await rawSession("anna", "POST", `/api/v1/shift-reports/${shift}/reopen`)).statusCode).toBe(200);
+    await draftAgainForTest(shift);
     await handIn(shift);
     expect((await board(shift)).totals).toMatchObject({ nowMills: 10_000 });
     const disagreed = await rawSession("bella", "POST", `/api/v1/sale-claims/${Number(claim.rows[0].id)}/answer`, { answer: "disagree" });

@@ -13,7 +13,7 @@ import { settleGoneShifts } from "../apps/runtime/src/services/shift-handin-chec
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
-import { handInAndConfirm, editingSession, insertReviewerAgentKey } from "./helpers/shift-report-hand-in.ts";
+import { draftAgainForTest, editingSession, handInAndConfirm, insertReviewerAgentKey } from "./helpers/shift-report-hand-in.ts";
 
 // The board «Отчёт», the review arena's round 2. (N1) A report that counts money only by «мимо площадки» counts money:
 // a merge leaves a version with nothing under the shift that is gone, a cancel too — the ledger never sums it twice or
@@ -95,6 +95,8 @@ describe("the board «Отчёт», the review arena's round 2", () => {
     app = createTestAppContext(testDb);
     await createUserAccount(app, { username: "boss", role: "owner", password: "boss-password-for-tests" }, { source: "cli" });
     users.boss = await fixtureUserId(app, "boss");
+    // The owner's decisions «со слов» below: his Telegram id in the people registry (line 3, the sale game).
+    await testDb.pool.query("insert into people (code, display_name, role, state, telegram_user_id) values ('words-owner', 'Владелец', 'owner', 'working', $1)", [WORDS.telegramUserId]);
     const model = await createModel(app.db, { slug: "mia", name: "Mia" });
     pageOne = (await createFanslyPage(app.db, { modelId: model!.id, label: "mia-1" }))!.id;
     for (const name of ["anna", "bella"]) {
@@ -148,7 +150,7 @@ describe("the board «Отчёт», the review arena's round 2", () => {
     await readFeed();
     expect(countedByLedger([gone])).toBe(5_000);
     // «Исправить», the shifts merge, the report is handed in again under the shift that remains and signed.
-    expect((await rawSession("anna", "POST", `/api/v1/shift-reports/${gone}/reopen`)).statusCode).toBe(200);
+    await draftAgainForTest(gone);
     const kept = await shiftRow("anna", 12.1, 9.9);
     await q("update shifts set state = 'merged', merged_into = $2 where id = $1", [gone, kept]);
     await settleGoneShifts(app, new Date());

@@ -11,11 +11,12 @@ import type { SaleHomeKind, SaleHomeReason } from "./sale-rule.ts";
  * take of a colleague's sale is. No database (tests/shift-report-phases.test.ts); shift-report-board.ts reads and
  * writes.
  *
- *   draft     «Черновик»     the person edits; «Сдать смену» records a candidate
+ *   draft     «Черновик»     the person edits; «Сдать смену» records a candidate; a move of their own share
  *   checking  «Проверка»     Hub and Gengar check it; read only
- *   confirm   «Подтвердите»  «Подтверждаю» makes the version; «Исправить»
- *   counted   «Учтён»        «Исправить», «Досдать», a late card of Gengar
- *   fixing    «Правка»       as the draft; «Сдать заново» or «Отмена»
+ *   confirm   «Подтвердите»  «Подтверждаю» makes the version; «Вернуть в черновик»
+ *   counted   «Учтён»        closed (the sale game, PR-H2): one line at a time — a move, «Не моя», «В общак»,
+ *                            «Спор» — and a late card of Gengar; never «Исправить» or «Досдать» any more
+ *   fixing    «Правка»       never entered now: a report left in it from before is closed by the board's pass
  *
  * Only the person confirms: no agent door has a confirm, and a colleague, a team lead or the owner reading the board
  * may do nothing on it (a colleague answers a question about a sale on their OWN board).
@@ -27,9 +28,8 @@ export type BoardAction =
   | "ask" // «Спросить …», «Отменить»
   | "handIn" // «Сдать смену», «Сдать заново»
   | "confirm" // «Подтверждаю»
-  | "reopen" // «Исправить»
-  | "cancel" // «Отмена» of «Правка»
-  | "resend" // «Досдать»
+  | "reopen" // «Вернуть в черновик» (from «Подтвердите» only)
+  | "move" // the sale game: a move of one's own share, its «Отменить», «Не моя» / «В общак» on a counted line, «Спор»
   | "answerProposal"; // «Не согласен», «Вернуть правку», «Принять»
 
 export interface BoardActor {
@@ -42,11 +42,14 @@ export interface BoardActor {
 }
 
 const PERSON_ACTIONS: Record<ShiftReportPhase, readonly BoardAction[]> = {
-  draft: ["edit", "note", "ask", "handIn"],
+  draft: ["edit", "note", "ask", "handIn", "move"],
   checking: [],
   confirm: ["note", "confirm", "reopen", "answerProposal"],
-  counted: ["reopen", "resend", "answerProposal"],
-  fixing: ["edit", "note", "ask", "handIn", "cancel"],
+  // A counted report is closed: never back to editing; one line at a time, each a quiet version (the sale game).
+  counted: ["answerProposal", "move"],
+  // Never entered any more (the sale game): a report left in «Правка» from before still takes its person's words and
+  // hand-in until the board's pass closes it (`closeLegacyFixing`); the board shows it read only.
+  fixing: ["edit", "note", "ask", "handIn"],
 };
 
 /** An agent writes the person's words «со слов» and hands in a candidate; it never confirms, reopens or answers a card. */
@@ -61,11 +64,12 @@ export function mayAct(actor: BoardActor, action: BoardAction, phase: ShiftRepor
 
 /**
  * A change the phase does not take now (ticks and «чья» in «Проверка», «Подтвердите», «Учтён»): the route answers 409
- * with the fresh board; «Исправить» is the way back to editing.
+ * with the fresh board. «Вернуть в черновик» is the way back from «Подтвердите»; a counted report changes one line at a
+ * time (a move, «Спор»).
  */
 export class PhaseConflictError extends ConflictError {
   constructor(readonly shiftId: number, phase: ShiftReportPhase) {
-    super(`Not now: the report is in «${phase}»; «Исправить» first`, { reason: "phase" });
+    super(`Not now: the report is in «${phase}»`, { reason: "phase" });
   }
 }
 
@@ -173,8 +177,8 @@ export function proposalDelta(line: HandinVersionLine, proposal: Pick<ProposalRo
 
 /**
  * The lines a version is made of at «Подтверждаю»: the candidate's, each with its proposal applied unless the person
- * declined it. A late proposal (after the report was counted) is never applied here: it opens «Правка» only when the
- * person accepts it. Pure.
+ * declined it. A late proposal (after the report was counted) is never applied here: «Принять» applies it to its one
+ * line as a move or a word (the sale game). Pure.
  */
 export function confirmedLines(
   lines: readonly HandinVersionLine[],
@@ -281,8 +285,8 @@ export function sameAsSigned(
 /**
  * Whether a line of what is checked or counted holds its sale: it counts it, or it carries the person's word, a dispute
  * or a settlement. A line at $0 with nothing on it («Рядом», nobody's) holds nothing: when the rule gives the sale to the
- * person after the hand-in — a colleague gave it, a decision — it comes «после сдачи» and «Досдать» takes it, as a sale
- * that came after does. `countLateSales` (packages/db shift-handin-check.ts) reads the same in SQL. Pure.
+ * person after the hand-in — a colleague gave it, a decision — it comes «после сдачи» and lands in their next shift, as
+ * a sale that came after does. `countLateSales` (packages/db shift-handin-check.ts) reads the same in SQL. Pure.
  */
 export function holdsSale(line: Pick<HandinVersionLine, "amountMills" | "statement" | "disputed" | "settled">): boolean {
   return line.amountMills > 0 || line.statement !== null || line.disputed || line.settled !== undefined;

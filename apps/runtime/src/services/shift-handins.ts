@@ -18,6 +18,7 @@ import {
   findHandinShift,
   findLatestHandinShift,
   findPersonRowByCode,
+  findOwnSalesForReportClaim,
   findSalesForReportClaim,
   insertHandinEvent,
   insertOffPlatform,
@@ -45,6 +46,7 @@ import {
   listOpenPotOffers,
   listReportedSales,
   listSaleClaims,
+  listSaleDeliveries,
   listSaleFacts,
   lockSaleSettlements,
   reopenReportDeliveries,
@@ -75,7 +77,8 @@ import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
 import { ledgerGet } from "./ledger-payouts.ts";
 import { parseLedgerReportDays } from "./ledger-reports.ts";
 import { pagesWithLines, reportSums } from "./sale-claim-rules.ts";
-import { claimsOfReport, runSaleClaims, SALE_DELIVERY_DECLINED_KIND, saleDeliveryDeclinedKey, settleAskedTakes } from "./sale-claims.ts";
+import { claimsOfReport, personSettleBy, runSaleClaims, SALE_DELIVERY_DECLINED_KIND, saleDeliveryDeclinedKey, settleAskedTakes } from "./sale-claims.ts";
+import { receivedMoveOf, undoMove } from "./sale-moves.ts";
 import { checkReportNow, moveWhenDue, syncCheckMatters } from "./shift-handin-check.ts";
 import { boardOn, phaseOf, readBoard } from "./shift-report-board-view.ts";
 import { holdsSale, PhaseConflictError } from "./shift-report-phases.ts";
@@ -782,9 +785,25 @@ export async function setShiftReportLine(
     });
     return { savedAt: now.toISOString() };
   }
-  // On the board, ticks and «чья» change only while it is edited (draft, «Правка»); a sale's comment any time.
+  // On the board, ticks and «чья» change only while it is edited (the draft, or a «Правка» left from before the sale game
+  // until the pass closes it); a sale's comment any time.
   const phase = phaseOf(existing);
   if (boardOn(subject) && wordChanged && phase !== "draft" && phase !== "fixing") throw new PhaseConflictError(subject.shift.id, phase);
+  // «Не моя» on a share a colleague's move gave the person (line 1, the sale game): the move goes back as it came — what
+  // it replaced, or the rule — never «declined» nor the owner's matter (those are for the owner's own decisions). Never
+  // on a paid day of anyone holding the sale (the ledger asked first).
+  if (boardOn(subject) && wordChanged && statement === "not_mine" && actor.kind === "person") {
+    const received = await receivedMoveOf(app.db, { transactionId: input.transactionId, userIds: subject.userIds });
+    const waiting = received === null ? [] : (await listSaleDeliveries(app.db, { decisionIds: [received.id], userIds: subject.userIds, pendingOnly: true }));
+    if (received !== null && waiting.length > 0) {
+      await undoMove(app, {
+        decisionId: received.id, userIds: subject.userIds, as: "recipient", by: personSettleBy({ door: actor.door, userId: actor.userId }),
+        note: "Не моя: ход отклонён тем, кому отдали",
+      }, now);
+      await runSaleClaims(app, now).catch(() => undefined);
+      return { savedAt: now.toISOString() };
+    }
+  }
   // «Пополам» or «отдать» with a colleague who hands shifts in the old way (no board): the decider decides — a Telegram
   // post knows decisions, not agreements (arena round 3) — and no day of silence runs.
   let oldWayTo: { userId: number; pageId: number | null } | null = null;
@@ -924,6 +943,20 @@ export async function setShiftReportLine(
   return { savedAt: now.toISOString() };
 }
 
+/**
+ * «Найти продажу» of a sale that is the person's own already (H8: only their own rows are told): `already_in_report` — a
+ * counted line of theirs (its shift and day), `arriving` — a share given to them that waits for their next shift.
+ */
+export class SaleAlreadyYoursError extends ConflictError {
+  readonly shiftId: number | null;
+  readonly reportDate: string | null;
+  constructor(message: string, input: { reason: "already_in_report" | "arriving"; shiftId: number | null; reportDate: string | null }) {
+    super(message, { reason: input.reason });
+    this.shiftId = input.shiftId;
+    this.reportDate = input.reportDate;
+  }
+}
+
 /** How far back a sale may be added by hand. */
 export const CLAIMABLE_DAYS = 7;
 const CLAIMABLE_LIMIT = 1000;
@@ -957,8 +990,10 @@ async function claimableSales(db: Database, subject: Subject, actor: HandinActor
  * «Добавить продажу» (H8): one service operation behind both the Workboard add-sale dialog and
  * `hub shift-report line --report-sale`. Finds a nobody's sale strictly within the caller's granted pages and realm by
  * exact `transactionRef` OR (`fan` + `amountMills`). 0 or >1 matches return the identical refusal with NO candidate list
- * so hidden sales' existence/count is never leaked; a sale another handed-in report of the person already counts is no
- * match either (the same refusal), however old that report. Exact 1 match writes the person's «моё» on it under
+ * so hidden sales' existence/count is never leaked. A sale the person's own already (none of nobody's matched): exactly
+ * one counted line of theirs that holds it — any report, the one asked from too — is 409 `already_in_report` with its
+ * shift and day, one share given to them that waits for their next shift is 409 `arriving`; anything else (more than
+ * one, someone else's line, another page or realm) is the same 404 as before. Exact 1 match writes the person's «моё» on it under
  * `lockSaleSettlements`: the person's word (owner, 2026-11-26), so the line counts the whole net like any other — no
  * question to the owner; another person's report holding it makes the hand-in's claim one with that colleague.
  */
@@ -1001,6 +1036,19 @@ export async function reportSaleToOwner(
     });
     // Security invariant (H8): 0 matches, >1 matches, out-of-grant, and cross-realm all return the exact same error.
     if (matches.length !== 1) {
+      // Nothing of nobody's: the sale may be the person's own already — a counted line of theirs (any report, this one
+      // too) or a share that waits for their next shift. Only their own rows: telling them where it is leaks nothing.
+      const own = matches.length === 0 ? await findOwnSalesForReportClaim(db, {
+        pageIds, realm, userIds: subject.userIds, limit: 2,
+        ...(ref !== "" ? { transactionRef: ref } : { fan, amountMills: input.amountMills }),
+      }) : [];
+      if (own.length === 1) {
+        const found = own[0]!;
+        if (found.where === "report") {
+          throw new SaleAlreadyYoursError(`Эта продажа уже в вашем отчёте смены ${dayWords(found.reportDate)}`, { reason: "already_in_report", shiftId: found.shiftId, reportDate: found.reportDate });
+        }
+        throw new SaleAlreadyYoursError("Эта продажа уже ждёт вашей смены", { reason: "arriving", shiftId: null, reportDate: null });
+      }
       throw new NotFoundError("Не удалось точно найти продажу. Укажите номер транзакции или точные данные фана и сумму.", { reason: "sale_not_matched" });
     }
     const sale = matches[0]!;
@@ -1186,7 +1234,7 @@ export async function withdrawShiftReportOffPlatform(app: HandinApp, actor: Hand
 }
 
 /**
- * After a version the person made («Подтверждаю», «Досдать»): «Сдайте смену» closes, a version after the ledger paid the
+ * After a version the person made («Подтверждаю»): «Сдайте смену» closes, a version after the ledger paid the
  * day raises the owner's matter, and a statement that touches another person reaches them now.
  */
 export async function afterPersonVersion(

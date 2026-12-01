@@ -13,7 +13,7 @@ import { handInShiftReport, readShiftReportBoard, runShiftReportBoardPass } from
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
-import { insertReviewerAgentKey } from "./helpers/shift-report-hand-in.ts";
+import { draftAgainForTest, insertReviewerAgentKey } from "./helpers/shift-report-hand-in.ts";
 
 // «Сдать смену» is the person's signature (owner, 2026-11-19). The hand-in carries what the person saw; equal to the
 // candidate, it is signed, and a check that changes nothing counts the report by it — the version is exactly what was
@@ -180,7 +180,7 @@ describe("«Сдать смену» as the person's signature", () => {
     expect((await q("select 1 from matters where reason_key = $1 and state = 'open'", [`shift.report.confirm:${shift}`])).rows).toHaveLength(0);
 
     // «Исправить», then «Сдать заново» from a bar that showed another total: not signed, «Подтверждаю» is the person's.
-    expect((await asSession("anna", "POST", `/api/v1/shift-reports/${shift}/reopen`)).statusCode).toBe(200);
+    await draftAgainForTest(shift);
     const again = await handIn("anna", shift, { nowMills: draft.totals.nowMills + 1_000, count: draft.totals.count });
     expect(again.phase).toBe("confirm");
     expect(again.candidate).toMatchObject({ signed: false, signatureDeclined: false });

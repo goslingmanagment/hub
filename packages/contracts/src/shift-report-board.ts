@@ -5,8 +5,10 @@
  *
  * Phases: draft («Черновик») → «Сдать смену» records a CANDIDATE, checking («Проверка»: Hub and Gengar check it, 10
  * minutes at most) → confirm («Подтвердите»: the person signs the candidate again, Gengar's proposals that are not
- * declined applied) → counted («Учтён»: a version exists, the ledger sees it) → fixing («Правка»: the counted version
- * stands until a new one is confirmed). Only the person confirms; no agent door has a confirm.
+ * declined applied; «Вернуть в черновик» goes back) → counted («Учтён»: a version exists, the ledger sees it). A counted
+ * report is closed (the sale game, PR-H2): it changes only by one line at a time («Отдать…», «Не моя», «В общак»,
+ * «Спор»), each a quiet system version. `fixing` («Правка») is never entered any more: a report left in it is closed by
+ * the board's pass; an older client still reads the word. Only the person confirms; no agent door has a confirm.
  *
  * Everything is behind the person's right `submits_shift` (off for everyone in production).
  */
@@ -271,6 +273,44 @@ export const shiftReportDeciderSchema = z.object({
   words: z.string(),
 });
 
+/**
+ * What the reader may do with one row of their own board in the sale game (PR-H2):
+ *  - `give` — «Отдать…» / «Поделить…»: a part of one's own share to a colleague of the page, at once (a line-1 move);
+ *  - `not_mine` — «Не моя» on a counted report (a share given by a colleague goes back to them);
+ *  - `pot` — «В общак» on a counted report (the owner decides);
+ *  - `dispute` — «Спор» («Оспорить у владельца» on a paid day): the decider's, money does not move until then;
+ *  - `take` — «Взять в текущую смену»: the way to the person's open shift (nothing is written here);
+ *  - `withdraw` — «Отменить» one's own move while the colleague has not got it yet.
+ */
+export const SHIFT_REPORT_GAME_ACTIONS = ["give", "not_mine", "pot", "dispute", "take", "withdraw"] as const;
+
+export const shiftReportGameSchema = z.object({
+  /** The active decision the sale stands by (a move is bound to it, `expectedDecisionId`); null — the rule. */
+  decisionId: intId.nullable(),
+  /** Its line: 1 the chatters, 2 Gengar's verdict, 3 the owner or the lead; null — the rule, or a decision from before the lines. */
+  line: z.number().int().min(1).max(3).nullable(),
+  /** Every share of the sale now, the reader's own first: whose, how many percent, how much. */
+  shares: z.array(z.object({
+    userId: intId,
+    name: z.string(),
+    forms: personNameFormsSchema,
+    percent: z.number().int().min(0).max(100),
+    mills,
+    /** One of the reader's own logins. */
+    mine: z.boolean(),
+  })),
+  /** Who may get a part of the reader's share: colleagues of the sale's page who hand shifts in by the board. */
+  recipients: z.array(personSchema),
+  actions: z.array(z.enum(SHIFT_REPORT_GAME_ACTIONS)),
+  /** A verdict's or a decision's why («Почему: …»); null — none. */
+  why: z.string().nullable(),
+  /** A dispute of the sale waits for the decider: nothing moves until the decision. */
+  disputed: z.boolean(),
+  /** The report's day is paid (as Hub knows it): only «Оспорить у владельца» is left. */
+  dayPaid: z.boolean(),
+});
+export type ShiftReportGame = z.infer<typeof shiftReportGameSchema>;
+
 /** One row of a column: two lines, never more; the question, the claim, the card and the comment go under it. */
 export const shiftReportRowSchema = z.object({
   /** Stable within the board: `t<transactionId>`, or `s<sightingId>` for a row Hub does not hold. */
@@ -318,7 +358,7 @@ export const shiftReportRowSchema = z.object({
   amountMills: mills,
   /** Before the shift began (folded into «До 18:00: 3 продажи Олега»): whose shift it was; null — not before. */
   before: z.object({ user: personSchema.nullable() }).nullable(),
-  /** Came after the hand-in and is the person's by the rule: «после сдачи», «Досдать». */
+  /** Came after the hand-in and is the person's by the rule: «после сдачи: придёт в следующую смену» (no «Досдать» any more). */
   late: z.boolean(),
   ask: shiftReportAskSchema.nullable(),
   incoming: shiftReportIncomingSchema.nullable(),
@@ -340,6 +380,11 @@ export const shiftReportRowSchema = z.object({
    * the board's `decider`.
    */
   decider: shiftReportDeciderSchema.optional(),
+  /**
+   * The sale game (PR-H2): how the sale's shares stand now and what the reader may do with the row on their own board.
+   * Absent — no game on this row (a reader's board, a row before the shift, a «нет в Hub»).
+   */
+  game: shiftReportGameSchema.optional(),
 });
 export type ShiftReportRow = z.infer<typeof shiftReportRowSchema>;
 
@@ -459,7 +504,7 @@ export const shiftReportBoardSchema = z.object({
   decider: shiftReportDeciderSchema,
   /** The reader may press «Подтверждаю» now (own, phase confirm, the candidate not superseded). */
   canConfirm: z.boolean(),
-  /** The dot on «Отчёт»: confirm, a question to the person, a row «после сдачи», a late card of Gengar. */
+  /** The dot on «Отчёт»: confirm, a question to the person, a late card of Gengar (never a row «после сдачи»: it comes by itself). */
   needsMe: z.boolean(),
   /** When the newest candidate was handed in; null — not yet. */
   handedInAt: isoTimestamp.nullable(),
@@ -487,6 +532,18 @@ export const shiftReportBoardSchema = z.object({
   })).optional(),
   /** The comment of the latest shift before this one on any of its pages, as soon as it is written (a draft's too); null — none. */
   previous: z.object({ user: personSchema, comment: z.string(), at: isoTimestamp }).nullable().optional(),
+  /**
+   * Shares given to the person that wait for a shift of theirs to land in, while they have no open one (own board only):
+   * «Придёт в вашу следующую смену: 2 продажи, $40.00». Null or absent — none.
+   */
+  arriving: z.object({ count: z.number().int().positive(), mills }).nullable().optional(),
+  /**
+   * The person's own shift a sale may be taken into now (going, or closed with its report still a draft): «Взять в
+   * текущую смену» and «Не вижу свою продажу» lead there. Null or absent — none (the person has no open shift).
+   */
+  openShiftId: intId.nullable().optional(),
+  /** The report's day was paid when its newest version was made (Hub's own record): its rows only take «Оспорить у владельца». */
+  dayPaid: z.boolean().optional(),
   /**
    * The post for «Отчётность»: when the person last copied it, whether the ledger has seen the post of this report's
    * day (null — not known), whether a version made since the copy changed a page sum («Пост изменился. Исправьте прежний

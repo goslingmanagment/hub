@@ -78,6 +78,8 @@ describe("the decisions feed", () => {
       payload: { code: "anna", displayName: "anna", role: "chatter", state: "working", rights: ["submits_shift"], logins: { add: [anna] } },
     });
     expect(created.statusCode, created.body).toBe(200);
+    // The decisions below are the owner's words «со слов» (line 3): his message, his Telegram id in the people registry.
+    await testDb.pool.query("insert into people (code, display_name, role, state, telegram_user_id) values ('boss', 'Владелец', 'owner', 'working', $1)", [SAID.telegramUserId]);
   }, 180_000);
 
   afterAll(async () => {
@@ -97,6 +99,9 @@ describe("the decisions feed", () => {
     };
     const first = await decide({ transactionId: given, kind: "owner", shares: [{ person: "anna", percent: 100 }], note: "договорились" });
     const toPot = await decide({ transactionId: pot, kind: "pot", pot: "dragon" });
+    // Recorded before the lines (0452): the owner's own message still replaces and cancels them at the bot door (a line-3
+    // word of today is final there).
+    await testDb.pool.query("update sale_owner_decisions set line = null where id = any($1::bigint[])", [[first, toPot]]);
     const second = await decide({ transactionId: given, kind: "exclude", supersedes: first });
     expect((await asAgent("POST", "/api/v1/agent/sale-decisions/cancel", { decisionId: toPot, note: "ошибка", ...SAID })).statusCode).toBe(200);
 

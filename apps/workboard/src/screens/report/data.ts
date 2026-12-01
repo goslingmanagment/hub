@@ -72,9 +72,17 @@ export type Write =
   /** «Сдать смену» with what the bar showed: equal to what Hub hands in, it is the person's signature (no «Подтверждаю» after a clean check). */
   | { op: "submit"; seenTotalMills: number; seenCount: number }
   | { op: "confirm"; candidateId: number; seenTotalMills: number; seenCount: number }
+  /** «Вернуть в черновик»: from «Подтвердите» only (a counted report is closed). */
   | { op: "reopen" }
-  | { op: "reopenCancel" }
-  | { op: "resend"; transactionIds: number[] }
+  /**
+   * The sale game: a part of one's own share to a colleague (`shares`: the sale's shares as they should be), or «Не моя» /
+   * «В общак» on a counted line (`word`); bound to the decision the board showed.
+   */
+  | { op: "move"; transactionId: number; expectedDecisionId: number | null; shares?: Array<{ userId: number; percent: number }>; word?: "not_mine" | "pot" }
+  /** «Отменить» one's own move while the colleague has not got it yet. */
+  | { op: "unmove"; transactionId: number }
+  /** «Спор» on a row: the decider's, nothing moves until the decision. */
+  | { op: "dispute"; transactionId: number; note: string | null }
   | { op: "proposal"; proposalId: number; answer: "decline" | "restore" | "accept"; note?: string | null }
   | { op: "sighting"; sightingId: number }
   | { op: "claim"; claimId: number; answer: "agree" | "disagree" }
@@ -95,8 +103,14 @@ function send(kernel: KernelClient, shiftId: number, write: Write): Promise<unkn
     case "submit": return kernel.shiftReportSubmit({ params, body: { seenTotalMills: write.seenTotalMills, seenCount: write.seenCount } });
     case "confirm": return kernel.shiftReportConfirm({ params, body: { candidateId: write.candidateId, seenTotalMills: write.seenTotalMills, seenCount: write.seenCount } });
     case "reopen": return kernel.shiftReportReopen({ params });
-    case "reopenCancel": return kernel.shiftReportReopenCancel({ params });
-    case "resend": return kernel.shiftReportResend({ params, body: { transactionIds: write.transactionIds } });
+    case "move": return kernel.shiftReportMove({
+      params,
+      body: write.shares !== undefined
+        ? { transactionId: write.transactionId, expectedDecisionId: write.expectedDecisionId, shares: write.shares }
+        : { transactionId: write.transactionId, expectedDecisionId: write.expectedDecisionId, word: write.word ?? "not_mine" },
+    });
+    case "unmove": return kernel.shiftReportMoveWithdraw({ params: { shiftId, transactionId: write.transactionId } });
+    case "dispute": return kernel.shiftReportDispute({ params, body: { transactionId: write.transactionId, note: write.note } });
     case "proposal": return kernel.shiftReportProposalAnswer({ params: { shiftId, proposalId: write.proposalId }, body: { answer: write.answer, note: write.note ?? null } });
     case "sighting": return kernel.shiftReportSightingAdd({ params: { shiftId, sightingId: write.sightingId } });
     case "claim": return kernel.saleClaimAnswer({ params: { claimId: write.claimId }, body: { answer: write.answer, note: null } });

@@ -102,6 +102,9 @@ async function submit(shiftId: number, who = "anna") {
 async function decide(key: keyof typeof KEYS, body: Record<string, unknown>): Promise<{ id: number; versions: Array<{ shiftId: number; version: number }> }> {
   const said = await asKey(key, "POST", "/api/v1/agent/sale-decisions", { ...WORDS, ...body });
   expect(said.statusCode, said.body).toBe(200);
+  // Recorded as the owner's words before the lines (0452): his own message still replaces and cancels them at this door,
+  // the rules these tests are about (a line-3 word of today is final there: sale-moves-and-arbitration.integration).
+  await testDb!.pool.query("update sale_owner_decisions set line = null where id = $1", [said.json().decision.id]);
   return { id: said.json().decision.id as number, versions: said.json().versions };
 }
 
@@ -183,6 +186,9 @@ describe("«чья продажа» and the shift report, the final review's sec
       await createUserAccount(app, { username: name, role: "chatter" }, { source: "cli" });
       await setUserPassword(app, { userId: await fixtureUserId(app, name), password: `${name}-password-for-tests` }, { source: "cli" });
     }
+    // The decisions «со слов» are the owner's words (only his message records any kind of decision at the bot door since the
+    // sale game): his Telegram id in the people registry.
+    await testDb.pool.query("insert into people (code, display_name, role, state, telegram_user_id) values ('words-owner', 'Владелец', 'owner', 'working', $1)", [WORDS.telegramUserId]);
     const model = await createModel(app.db, { slug: "mia", name: "Mia" });
     pageOne = (await createFanslyPage(app.db, { modelId: model!.id, label: "mia-1" }))!.id;
     pageTwo = (await createFanslyPage(app.db, { modelId: model!.id, label: "mia-2" }))!.id;
@@ -407,8 +413,19 @@ describe("«чья продажа» and the shift report, the final review's sec
     expect((await newest(shift, disputed)).line).toMatchObject({ amountMills: 10_000, disputed: false, settled: "owner" });
   });
 
-  it("changes the owner's word recorded from his message only on his own message; his Workboard decision never through this door (9)", async (context) => {
+  it("never changes the owner's word through this door, his own message included; a chatter's move only by its author (9)", async (context) => {
     if (!testDb) return context.skip();
+    // WORDS is a stranger's message here: not the owner's for this test (given back to the owner at its end, whatever).
+    await q("update people set role = 'chatter' where code = 'words-owner'");
+    try {
+      await ownerWordAtTheDoor();
+    } finally {
+      await q("update people set role = 'owner' where code = 'words-owner'");
+    }
+  });
+
+  /** The body of (9), run with WORDS a stranger's message. */
+  async function ownerWordAtTheDoor() {
     const OWNER_SENDER = 700_000_900;
     const CHATTER_SENDER = 700_000_902;
     /** anna's «моё» on a sale of bella's, handed in: v1 handed in, v2 the take. */
@@ -431,8 +448,8 @@ describe("«чья продажа» and the shift report, the final review's sec
     /** The three ways through the door: cancel it, replace it naming it, decide the sale again without naming it. */
     const tries = async (target: { disputed: number; id: number }, sender: number) => [
       await asKey("one", "POST", "/api/v1/agent/sale-decisions/cancel", { decisionId: target.id, note: "передумал", ...from(sender) }),
-      await asKey("one", "POST", "/api/v1/agent/sale-decisions", { transactionId: target.disputed, kind: "exclude", supersedes: target.id, saidBy: "владелец", saidAt: "2026-11-12", ...from(sender) }),
-      await asKey("one", "POST", "/api/v1/agent/sale-decisions", { transactionId: target.disputed, kind: "exclude", saidBy: "владелец", saidAt: "2026-11-12", ...from(sender) }),
+      await asKey("one", "POST", "/api/v1/agent/sale-decisions", { transactionId: target.disputed, kind: "owner", shares: [{ person: "bella", percent: 100 }], supersedes: target.id, saidBy: "владелец", saidAt: "2026-11-12", ...from(sender) }),
+      await asKey("one", "POST", "/api/v1/agent/sale-decisions", { transactionId: target.disputed, kind: "owner", shares: [{ person: "bella", percent: 100 }], saidBy: "владелец", saidAt: "2026-11-12", ...from(sender) }),
     ];
     const refusedAll = async (target: { disputed: number; id: number }, sender: number, why: string) => {
       for (const refused of await tries(target, sender)) {
@@ -479,37 +496,28 @@ describe("«чья продажа» and the shift report, the final review's sec
     await refusedAll(said, CHATTER_SENDER, "a chatter's message on his words");
     await refusedAll(said, WORDS.telegramUserId, "a stranger's message on his words");
     await untouched(said, "agent", 11_000);
-    // His own message replaces them — named in supersedes, as any decision is — and the report follows.
-    const unnamed = await asKey("one", "POST", "/api/v1/agent/sale-decisions", {
-      transactionId: said.disputed, kind: "owner", shares: [{ person: "bella", percent: 100 }], saidBy: "владелец", saidAt: "2026-11-12", ...from(OWNER_SENDER),
-    });
-    expect([unnamed.statusCode, unnamed.json().reason], unnamed.body).toEqual([409, "decision_exists"]);
-    const replaced = await asKey("one", "POST", "/api/v1/agent/sale-decisions", {
-      transactionId: said.disputed, kind: "owner", shares: [{ person: "bella", percent: 100 }], supersedes: said.id, saidBy: "владелец", saidAt: "2026-11-12", ...from(OWNER_SENDER),
-    });
-    expect(replaced.statusCode, replaced.body).toBe(200);
-    expect(replaced.json().versions).toEqual([{ shiftId: said.shift, version: 4 }]);
-    expect(await decisionState(said.id)).toBe("superseded");
-    expect((await newest(said.shift, said.disputed)).line).toMatchObject({ amountMills: 0, disputed: false, settled: "owner" });
-    // The replacement is recorded from his message: his word too, with its sender kept.
-    expect((await q("select source, decided_by_user_id, said_by_telegram_id::int as sender from sale_owner_decisions where id = $1", [replaced.json().decision.id])).rows[0])
-      .toEqual({ source: "agent", decided_by_user_id: null, sender: OWNER_SENDER });
-    // And his own message cancels it: the report goes back to what rules without it — anna's word, a take again.
-    const replacement = { ...said, id: replaced.json().decision.id as number };
-    const strangers = await asKey("one", "POST", "/api/v1/agent/sale-decisions/cancel", { decisionId: replacement.id, note: "ошибка", ...from(CHATTER_SENDER) });
-    expect([strangers.statusCode, strangers.json().reason]).toEqual([409, "owner_decision"]);
-    const withdrawn = await asKey("one", "POST", "/api/v1/agent/sale-decisions/cancel", { decisionId: replacement.id, note: "передумал", ...from(OWNER_SENDER) });
-    expect(withdrawn.statusCode, withdrawn.body).toBe(200);
-    expect(withdrawn.json().versions).toEqual([{ shiftId: said.shift, version: 5 }]);
-    expect(await decisionState(replacement.id)).toBe("cancelled");
-    expect((await newest(said.shift, said.disputed)).line).toMatchObject({ amountMills: 11_000, disputed: false, settled: "agreed" });
+    // His own message changes them no more either: his word of today is line 3 (the sale game), final at this door; he
+    // changes it in Workboard or through his own agent door.
+    await refusedAll(said, OWNER_SENDER, "the owner's own message on his words");
+    await untouched(said, "agent", 11_000);
 
-    // What a key recorded from anyone else's message stays anyone's to change.
-    const theirs = await decide("one", { transactionId: (await handedIn(342, 133, 9_000)).disputed, kind: "owner", shares: [{ person: "bella", percent: 100 }], ...from(CHATTER_SENDER) });
-    const anyone = await asKey("one", "POST", "/api/v1/agent/sale-decisions/cancel", { decisionId: theirs.id, note: "ошибка", ...from(WORDS.telegramUserId) });
-    expect(anyone.statusCode, anyone.body).toBe(200);
-    expect(await decisionState(theirs.id)).toBe("cancelled");
-  });
+    // A chatter's move (line 1) recorded from the giver's own message: bella gives her own sale to anna; only her own
+    // message takes it back.
+    const BELLA_SENDER = 700_000_903;
+    await q("update people set telegram_user_id = $1 where code = 'bella'", [BELLA_SENDER]);
+    const moved = await sale(pageOne, 9_000, 133);
+    const theirs = await asKey("one", "POST", "/api/v1/agent/sale-decisions", {
+      transactionId: moved, kind: "owner", shares: [{ person: "anna", percent: 100 }], saidBy: "Боря", saidAt: "2026-11-12", ...from(BELLA_SENDER),
+    });
+    expect(theirs.statusCode, theirs.body).toBe(200);
+    const theirsId = theirs.json().decision.id as number;
+    expect((await q("select line, moved_by_user_id::int as mover from sale_owner_decisions where id = $1", [theirsId])).rows[0]).toEqual({ line: 1, mover: bella });
+    const anyone = await asKey("one", "POST", "/api/v1/agent/sale-decisions/cancel", { decisionId: theirsId, note: "ошибка", ...from(CHATTER_SENDER) });
+    expect([anyone.statusCode, anyone.json().reason]).toEqual([409, "not_author"]);
+    const author = await asKey("one", "POST", "/api/v1/agent/sale-decisions/cancel", { decisionId: theirsId, note: "передумала", ...from(BELLA_SENDER) });
+    expect(author.statusCode, author.body).toBe(200);
+    expect(await decisionState(theirsId)).toBe("cancelled");
+  }
 
   it("answers or closes a question once: the second answer or close is 409 and changes nothing", async (context) => {
     if (!testDb) return context.skip();
@@ -557,9 +565,11 @@ describe("«чья продажа» and the shift report, the final review's sec
       .find((one) => one.id === whole.id);
     expect(await listed()).toMatchObject({ status: "open" });
     expect((await listed())!.statusWords).toContain("ждёт отчёта: bella");
-    // Taken into bella's post: it leaves the open list.
-    expect((await asKey("one", "POST", "/api/v1/agent/sale-decisions/applied", { decisionId: whole.id, person: "bella", reportDate: "2026-11-12" })).statusCode).toBe(200);
-    expect(await listed()).toBeUndefined();
+    // bella hands shifts in by the board: her share comes to a report of hers, never ticked off by an agent (the sale game).
+    await q("update sale_owner_decisions set said_by_telegram_id = null where id = $1", [whole.id]);
+    const applied = await asKey("one", "POST", "/api/v1/agent/sale-decisions/applied", { decisionId: whole.id, person: "bella", reportDate: "2026-11-12" });
+    expect([applied.statusCode, applied.json().reason], applied.body).toEqual([409, "board_person"]);
+    expect(await listed()).toMatchObject({ status: "open" });
     // A decision whose every share is in a report handed in Hub is held, as before.
     const other = await sale(pageOne, 9_600, 115);
     await say(shift, other, "мой");

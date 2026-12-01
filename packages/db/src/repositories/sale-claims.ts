@@ -113,10 +113,10 @@ export type SaleClaimKind = "claim" | "double" | "imported" | "question";
 export type SaleClaimState = "asked" | "agreed" | "owner" | "decided" | "withdrawn";
 export type SaleClaimAnswer = "agree" | "disagree";
 /**
- * `paid` — a take on a sale the colleague's report of an already paid day counts (0434): the owner's at once. (0452 lets
- * the table hold `appeal` too, written by none yet.)
+ * `paid` — a take on a sale the colleague's report of an already paid day counts (0434): the owner's at once; `appeal` —
+ * an appeal of Gengar's verdict (0452; written from PR-H3: until then read only, and read as `disagree` on the wire).
  */
-export type SaleClaimEscalation = "disagree" | "silence" | "no_side" | "double" | "imported" | "question" | "paid";
+export type SaleClaimEscalation = "disagree" | "silence" | "no_side" | "double" | "imported" | "question" | "paid" | "appeal";
 
 export interface SaleClaimRow {
   id: number;
@@ -317,12 +317,17 @@ export interface SaleClaimInsert {
   askedOf?: "owner" | "chatters" | null;
   sourceLink?: string | null;
   askedByAgentKeyId?: number | null;
-  /** «Спросить» on the draft (0412); absent — a version's. */
-  origin?: "version" | "draft";
+  /**
+   * «Спросить» on the draft (0412); `move` — «Спор» on a sale of the board (the sale game, 0452: no claimant report, the
+   * claimant's handin is always null); absent — a version's.
+   */
+  origin?: "version" | "draft" | "move";
 }
 
 /** A new claim; a claim of the same report, sale and side already there — null (nothing written). */
 export async function insertSaleClaim(db: Database, input: SaleClaimInsert, at: Date): Promise<SaleClaimRow | null> {
+  // A dispute of the board names no report of the claimant (0452 `sale_claims_report_check`): never one by mistake.
+  if (input.origin === "move" && input.claimantHandinId !== null) input = { ...input, claimantHandinId: null, claimantVersion: null };
   const result = await db.execute<Row>(sql`
     with inserted as (
       insert into sale_claims (transaction_id, page_id, kind, claimant_user_id, claimant_handin_id, claimant_version, statement,

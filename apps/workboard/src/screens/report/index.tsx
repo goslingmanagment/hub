@@ -34,12 +34,14 @@ function Failed({ error, host, retry }: { error: unknown; host: Host; retry: () 
 }
 
 /** One shift's board, read and drawn. */
-function ShiftBoard({ shiftId, host, light, transport, seed }: {
+function ShiftBoard({ shiftId, host, light, transport, seed, find }: {
   shiftId: number;
   host: Host;
   light: number | null;
   transport: PortTransport | null;
   seed?: ShiftReportResponse;
+  /** «Найти продажу» open as it opens (`?find=1`). */
+  find?: boolean;
 }) {
   const read = useReport(shiftId, seed);
   const report = read.data;
@@ -55,7 +57,7 @@ function ShiftBoard({ shiftId, host, light, transport, seed }: {
   if (report.board === null) {
     return <Gate><b>У этой смены нет доски</b>Отчёт этой смены сдаётся постом в «Отчётность», как раньше.</Gate>;
   }
-  return <ReportBoard report={report as ShiftReportResponse & { board: NonNullable<ShiftReportResponse["board"]> }} host={host} transport={transport} light={light} />;
+  return <ReportBoard report={report as ShiftReportResponse & { board: NonNullable<ShiftReportResponse["board"]> }} host={host} transport={transport} light={light} find={find === true} />;
 }
 
 /** No shift named: the person's own shift that needs them most (`shift-reports/current`). */
@@ -81,6 +83,7 @@ export function ReportScreen() {
   const [search] = useSearchParams();
   const shiftId = numberOf(params.shiftId);
   const light = numberOf(search.get("sale"));
+  const find = search.get("find") === "1";
   useEffect(() => {
     document.title = TITLE;
   }, []);
@@ -90,7 +93,7 @@ export function ReportScreen() {
         ? <Gate><b>Такой смены нет</b>В адресе нет номера смены.</Gate>
         : shiftId === null
           ? <CurrentBoard host="tab" light={light} transport={null} />
-          : <ShiftBoard key={shiftId} shiftId={shiftId} host="tab" light={light} transport={null} />}
+          : <ShiftBoard key={shiftId} shiftId={shiftId} host="tab" light={light} transport={null} find={find} />}
     </BoardKernel.Provider>
   );
 }
@@ -99,6 +102,7 @@ export function ReportScreen() {
 export function FrameReportScreen() {
   const [search] = useSearchParams();
   const shiftId = numberOf(search.get("shift"));
+  const find = search.get("find") === "1";
   useEffect(() => {
     document.title = TITLE;
   }, []);
@@ -114,7 +118,7 @@ export function FrameReportScreen() {
     <BoardKernel.Provider value={kernel}>
       {shiftId === null
         ? <CurrentBoard host="frame" light={null} transport={transport} />
-        : <ShiftBoard key={shiftId} shiftId={shiftId} host="frame" light={null} transport={transport} />}
+        : <ShiftBoard key={shiftId} shiftId={shiftId} host="frame" light={null} transport={transport} find={find} />}
     </BoardKernel.Provider>
   );
 }

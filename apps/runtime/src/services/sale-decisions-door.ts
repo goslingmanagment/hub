@@ -1,6 +1,7 @@
 import type { AgentSaleDecision, AgentSaleQuestion } from "@agency_hub_core/contracts";
 import {
   applySaleDelivery,
+  findHandinPersonBy,
   findSaleClaim,
   findSaleIdByPlatformRef,
   insertSaleClaim,
@@ -36,7 +37,8 @@ import { recordOwnerWrite, type OperatorContext } from "./auth.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
 import { blockerMoscowDay, payoutSaleBlockers, type PayoutSaleBlockerItem, type SaleBlockerCoverage } from "./payout-sale-blockers.ts";
 import { recheckPotDecisionTarget, validatePotDecisionTarget } from "./pots.ts";
-import { applySaleDecision, cancelSaleDecisionApplied, closeDeclinedDeliveryMatters, runSaleClaims } from "./sale-claims.ts";
+import { applySaleDecision, cancelSaleDecisionApplied, closeDeclinedDeliveryMatters, runSaleClaims, type SettleBy } from "./sale-claims.ts";
+import { applyMove, isOwnersWord, undoMove } from "./sale-moves.ts";
 
 /**
  * «Чья продажа» «со слов» (review R2b-3): the agent's door for what the team's chat agent records — a decision about a
@@ -73,15 +75,11 @@ const notFound = () => new NotFoundError("Not found");
 const ofKeysPages = (actor: Pick<DoorActor, "pageIds">, pageId: number | null) => pageId !== null && actor.pageIds.includes(pageId);
 
 /**
- * Whether a decision is the owner's word: a dispute's (decided in the interface), one a signed-in decider made
- * (`decided_by_user_id`), or one recorded «со слов» from a message whose sender is the Telegram account the people
- * registry gives a person whose role is owner (`said_by_telegram_id`, `isOwnerTelegramUser`; an owner with no Telegram id
- * there has no such message). Read as the registry stands now: nothing is relabelled.
+ * Whether a decision is the owner's word (sale-moves.ts): line 3 by its line (the sale game); before the lines — a
+ * dispute's (decided in the interface), one a signed-in decider made (`decided_by_user_id`), or one recorded «со слов»
+ * from a message whose sender is the Telegram account the people registry gives a person whose role is owner.
  */
-export async function isOwnersWord(db: Database, decision: Pick<SaleDecisionRow, "source" | "decidedByUserId" | "saidByTelegramId">): Promise<boolean> {
-  if (decision.source === "dispute" || decision.decidedByUserId !== null) return true;
-  return decision.saidByTelegramId !== null && (await isOwnerTelegramUser(db, decision.saidByTelegramId));
-}
+export { isOwnersWord };
 
 /**
  * The owner's word (`isOwnersWord`: a decision made in Workboard, or recorded from his message) is changed only on the
@@ -92,7 +90,13 @@ export async function isOwnersWord(db: Database, decision: Pick<SaleDecisionRow,
 async function refuseOwners(
   db: Database,
   actor: Pick<DoorActor, "telegramUserId">,
-  decision: Pick<SaleDecisionRow, "id" | "source" | "decidedByUserId" | "saidByTelegramId">,
+  decision: Pick<SaleDecisionRow, "id" | "source" | "decidedByUserId" | "saidByTelegramId" | "line">,
+  /**
+   * `final` (the default): a write that changes whose the sale is (a new decision over it, its cancel) never touches the
+   * decider's word of line 3. False — a receipt only («учтено» in a post-based report): the owner's own message may
+   * still write it, as before the lines.
+   */
+  options: { final?: boolean } = {},
 ): Promise<void> {
   // A decision a signed-in owner made (Workboard, or the owner's agent door: `decided_by_user_id`) is changed only by
   // the owner's own principal, never through this door — not even with the owner's Telegram id (payouts plan §11,
@@ -102,6 +106,10 @@ async function refuseOwners(
       `Решение ${decision.id}: решение владельца, принятое им самим (в Workboard или его агентом), меняет только он сам — не через эту дверь`,
       { reason: "owner_decision" },
     );
+  }
+  // The decider's word of line 3 is final (the sale game): no message through this door changes it.
+  if (decision.line === 3 && options.final !== false) {
+    throw new ConflictError(`Решение ${decision.id}: решение владельца или тимлида окончательное, его меняет только он сам в Workboard, не через эту дверь`, { reason: "owner_decision" });
   }
   if (!(await isOwnersWord(db, decision)) || (await isOwnerTelegramUser(db, actor.telegramUserId))) return;
   throw new ConflictError(
@@ -224,6 +232,12 @@ export async function recordSaleDecision(
   const found = input.kind === "off_platform"
     ? await saleOf(db, actor.pageIds, { pageLabel: input.pageLabel, fanRef: input.fanRef, occurredAt: input.occurredAt, netMills: input.netMills })
     : await saleOf(db, actor.pageIds, input);
+  // Whose message it is decides what it may write (the sale game): the pot, «никому», «мимо площадки» are the owner's
+  // word alone — refused before anything else is asked (the pot's coverage, the ledger).
+  const fromOwner = await isOwnerTelegramUser(db, actor.telegramUserId);
+  if (!fromOwner && input.kind !== "owner" && input.kind !== "split") {
+    throw new ConflictError("Общак, «никому» и «мимо площадки» решает только владелец: задайте ему вопрос (hub sale ask)", { reason: "owner_only" });
+  }
   const test = found.pageId !== null && await isTestPage(db, found.pageId);
   const logins = await listLoginsByPersonCode(db, input.shares.map((share) => share.person), test ? "test" : "live");
   const unknown = input.shares.filter((share) => (logins.get(share.person) ?? []).length === 0).map((share) => share.person);
@@ -298,12 +312,44 @@ export async function recordSaleDecision(
     return { supersedes, answers };
   };
 
+  const by: SettleBy = { door: "telegram", actorUserId: null, agentKeyId: actor.agentKeyId, telegramMessageRef: actor.sourceRef, telegramSenderId: actor.telegramUserId };
+  // Whose message it was: the owner's is his word (line 3, the sale game); anyone else's is a chatters' move (line 1) of
+  // the sender's own share — never the pot, «никому» or «мимо площадки», never a sale Hub does not know.
+  if (!fromOwner) {
+    if (knownSale === null) throw new ConflictError("Ход чаттеров записывается только по продаже, которую знает Hub", { reason: "sale_unknown" });
+    // The owner's word first: nobody's message moves a sale he (or the lead) decided.
+    const active = (await listActiveSaleDecisions(db, [knownSale.transactionId])).get(knownSale.transactionId) ?? null;
+    if (active !== null) await refuseOwners(db, actor, active);
+    if (active !== null && input.supersedes !== active.id) {
+      throw new ConflictError(`The sale has an active decision ${active.id}: name it in supersedes (--supersedes ${active.id})`, { reason: "decision_exists" });
+    }
+    if (active === null && input.supersedes !== undefined) throw new ConflictError("The decision it replaces is not active", { reason: "not_active" });
+    const sender = await findHandinPersonBy(db, { telegramUserId: actor.telegramUserId });
+    if (sender === null || sender.userIds.length === 0) throw new ConflictError("Отдать продажу может только тот, чья она: отправитель не найден", { reason: "sender_not_giver" });
+    let moved: Awaited<ReturnType<typeof applyMove>>;
+    try {
+      moved = await applyMove(app, {
+        transactionId: knownSale.transactionId, expectedDecisionId: active?.id ?? null, target: shares,
+        mover: { userIds: sender.userIds, userId: sender.userIds[0]!, name: input.saidBy, by, said: { agentKeyId: actor.agentKeyId, sourceLink: actor.sourceRef, telegramSenderId: actor.telegramUserId } },
+        also: async (txDb) => ({ answers: (await named(txDb)).answers }),
+      }, now);
+    } catch (error) {
+      if (error instanceof ConflictError && (error.reason === "not_giver" || error.reason === "not_own_share")) {
+        throw new ConflictError("Отдать можно только свою долю: продажу отдаёт тот, чья она, своими словами", { reason: "sender_not_giver" });
+      }
+      throw error;
+    }
+    const [wire] = await decisionWires(app, moved.decisionId === null ? [] : [moved.decisionId]);
+    return { decision: wire!, versions: moved.versions, savedAt: now.toISOString() };
+  }
+
   const insert = {
     kind: hubKindOf(input.kind), shares: input.kind === "pot" || input.kind === "exclude" ? [] : shares, pot: input.kind === "pot" ? resolvedPot : null,
     outcome: "said" as const, note: input.note ?? null, decidedByUserId: null, decidedAt: now, saidBy: input.saidBy, source: "agent" as const,
     ledgerDecisionId: null, ledgerRef: found.ref, saidAt, sourceLink: actor.sourceRef, agentKeyId: actor.agentKeyId,
-    // Whose message it was recorded from: the owner's makes it his word (`isOwnersWord`).
+    // Whose message it was recorded from: the owner's makes it his word (`isOwnersWord`), line 3.
     saidByTelegramId: Number.isSafeInteger(actor.telegramUserId) && actor.telegramUserId > 0 ? actor.telegramUserId : null,
+    line: 3 as const,
   };
   let decisionId: number | null = null;
   let versions: Array<{ shiftId: number; version: number }> = [];
@@ -317,7 +363,7 @@ export async function recordSaleDecision(
       insert,
       first: named,
       madeFor: (id) => ({ kind: "decision", decisionId: id ?? 0, transactionId: knownSale.transactionId, outcome: "said" }),
-      by: { door: "telegram", actorUserId: null, agentKeyId: actor.agentKeyId, telegramMessageRef: actor.sourceRef, telegramSenderId: actor.telegramUserId },
+      by,
     }, knownSale, now);
     decisionId = applied.decisionId;
     versions = applied.versions.map((one) => ({ shiftId: one.shiftId, version: one.version }));
@@ -346,15 +392,31 @@ export async function recordSaleDecision(
  * claims and questions it decided wait again, the sale's home is computed without it (`cancelSaleDecisionApplied`).
  */
 export async function cancelSaleDecisionSaid(app: DoorApp, actor: DoorActor, input: { decisionId: number; note: string }, now: Date = new Date()) {
+  const by: SettleBy = { door: "telegram", actorUserId: null, agentKeyId: actor.agentKeyId, telegramMessageRef: actor.sourceRef, telegramSenderId: actor.telegramUserId };
+  const found = (await listSaleDecisions(app.db, { ids: [input.decisionId] }))[0] ?? null;
+  if (found === null || !ofKeysPages(actor, found.pageId)) throw notFound();
+  // Gengar's verdict (line 2) and the decider's word (line 3) are never cancelled through this door (the sale game).
+  if (found.line === 2) throw new ConflictError(`Решение ${found.id}: вердикт Генгара не отменяется, не согласные идут к владельцу`, { reason: "verdict" });
+  if (found.line === 3) throw new ConflictError(`Решение ${found.id}: решение владельца или тимлида окончательное, его меняет только он сам в Workboard`, { reason: "owner_decision" });
+  // A chatters' move (line 1): only its author takes it back, as on the board — undisputed, the colleague's share still
+  // waiting, never on a paid day; what it replaced comes back.
+  if (found.line === 1) {
+    const sender = await findHandinPersonBy(app.db, { telegramUserId: actor.telegramUserId });
+    if (sender === null) throw new ConflictError("Отменить ход может только тот, кто отдал", { reason: "not_author" });
+    await undoMove(app, { decisionId: found.id, userIds: sender.userIds, as: "author", by, note: input.note }, now);
+    const [wire] = await decisionWires(app, [input.decisionId]);
+    return { decision: wire!, versions: [], savedAt: now.toISOString() };
+  }
   const cancelled = await cancelSaleDecisionApplied(app, {
     decisionId: input.decisionId,
     note: input.note,
     check: async (decision, db) => {
       if (decision === null || !ofKeysPages(actor, decision.pageId)) throw notFound();
       await refuseOwners(db, actor, decision);
+      if (decision.line !== null) throw new ConflictError("The decision has changed: read it again", { reason: "stale" });
       return decision;
     },
-    by: { door: "telegram", actorUserId: null, agentKeyId: actor.agentKeyId, telegramMessageRef: actor.sourceRef, telegramSenderId: actor.telegramUserId },
+    by,
   }, now);
   const [wire] = await decisionWires(app, [input.decisionId]);
   return { decision: wire!, versions: cancelled.versions.map((one) => ({ shiftId: one.shiftId, version: one.version })), savedAt: now.toISOString() };
@@ -374,12 +436,17 @@ export async function markSaleDecisionTaken(
       if (test) throw notFound();
     } else {
       if (!ofKeysPages(actor, decision.pageId)) throw notFound();
-      await refuseOwners(db, actor, decision);
+      await refuseOwners(db, actor, decision, { final: false });
     }
     const logins = (await listLoginsByPersonCode(db, [input.person], test ? "test" : "live")).get(input.person);
     if (logins === undefined) throw new BadRequestError("Unknown person", { reason: "person_unknown" });
     const share = decision.shares.find((one) => one.percent > 0 && logins.includes(one.userId));
     if (share === undefined) throw new BadRequestError("This person has no share of the decision", { reason: "not_recipient" });
+    // A person who hands shifts in by the board gets their share in a report of theirs (the sale game): never ticked off
+    // by an agent with no report. The owner's own door (`hub owner sale applied`) still settles one by hand.
+    if (!("owner" in actor) && (await listHandinPeopleOfUsers(db, [share.userId])).get(share.userId)?.submitsShiftSince != null) {
+      throw new ConflictError("Этот человек сдаёт смену в системе: его доля придёт в его отчёт, отмечать её не нужно", { reason: "board_person" });
+    }
     if (decision.state !== "active" || !(await applySaleDelivery(db, { id: decision.id, userId: share.userId, reportDate: input.reportDate, at: now }))) {
       throw new ConflictError("Only an active share not yet taken into a report can be applied", { reason: "not_open" });
     }

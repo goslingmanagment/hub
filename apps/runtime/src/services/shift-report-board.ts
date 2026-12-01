@@ -27,8 +27,10 @@ import {
   isTestUser,
   listCandidatesAwaitingCheck,
   listCheckingHandins,
+  listActiveSaleDecisions,
   listCurrentReportsOfSales,
   listConfirmHandins,
+  listFixingHandins,
   listHandinCandidates,
   listHandinColleagues,
   listHandinMarks,
@@ -59,6 +61,7 @@ import {
   setHandinPostCopied,
   setHandinProposalState,
   setSaleSightingAdded,
+  supersedeOpenHandinCandidates,
   updateSaleClaim,
   type CandidateHubPage,
   type CandidateRow,
@@ -79,9 +82,10 @@ import { reportSums } from "./sale-claim-rules.ts";
 import {
   afterTakeSettled, paidDaysOfSale, personSettleBy, runSaleClaims, settleTakeWithin, wordTakenBackWithin, type MadeVersion,
 } from "./sale-claims.ts";
+import { currentSharesOf, moveShiftReportSale } from "./sale-moves.ts";
 import { SALE_RULE } from "./sale-rule.ts";
 import { matchSightings, moveWhenDue, runHubChecks, settleGoneShifts, startHubCheck, syncCheckMatters, syncLateMarks } from "./shift-handin-check.ts";
-import { boardOn, oldWayGives, otherShiftsOf, ownShiftsOf, phaseOf, signableOf } from "./shift-report-board-view.ts";
+import { boardOn, otherShiftsOf, ownShiftsOf, phaseOf, signableOf } from "./shift-report-board-view.ts";
 import { afterPersonVersion, readShiftReport, readSubject } from "./shift-handins.ts";
 import {
   accessOf,
@@ -106,7 +110,7 @@ import {
   type Subject,
 } from "./shift-report-draft.ts";
 import {
-  cardSuperseded, checkLetsConfirm, holdsSale, isTake, lineWithProposal, lineWithWord, mayAct, PhaseConflictError, proposalDelta, sameAsSigned, SHIFT_REPORT_SIGNATURE_DECLINED_EVENT,
+  cardSuperseded, checkLetsConfirm, isTake, mayAct, PhaseConflictError, proposalDelta, sameAsSigned, SHIFT_REPORT_SIGNATURE_DECLINED_EVENT,
   TAKE_NOTICE_MS, takeNoticeOpen,
   type BoardAction,
 } from "./shift-report-phases.ts";
@@ -137,7 +141,7 @@ export const SHIFT_REPORT_LATE_PROPOSALS_KIND = "shift.report.late_proposals";
 
 const boardLink = (shiftId: number) => `/workboard/report/${shiftId}`;
 
-interface Board {
+export interface Board {
   subject: Subject;
   catalog: PageCatalog;
   handin: HandinRow | null;
@@ -145,7 +149,7 @@ interface Board {
 }
 
 /** The report the actor acts on, with its phase; the action must be the actor's in that phase. */
-async function boardFor(app: BoardApp, actor: HandinActor, shiftId: number, action: BoardAction): Promise<Board> {
+export async function boardFor(app: BoardApp, actor: HandinActor, shiftId: number, action: BoardAction): Promise<Board> {
   const { subject, catalog } = await writableSubject(app, actor, shiftId);
   if (!boardOn(subject)) throw new ForbiddenError("This shift is handed in the old way: the right came after it began");
   const handin = await findHandinByShift(app.db, subject.shift.id);
@@ -231,7 +235,8 @@ export async function handInShiftReport(app: BoardApp, actor: HandinActor, input
     const db = tx as unknown as Database;
     await lockSaleSettlements(db);
     const handin = await handinFor(db, subject);
-    // Under the report's lock: only from a draft or «Правка» — a hand-in that lost the race to another answers 409.
+    // Under the report's lock: only from a draft (or a «Правка» left from before the sale game) — a hand-in that lost the
+    // race to another answers 409.
     const was = phaseOf(handin);
     if (was !== "draft" && was !== "fixing") throw new PhaseConflictError(subject.shift.id, was);
     const expectedReviewerPersonId = await resolveExpectedReviewer({ db, logger: app.logger }, { shift: subject.shift, catalog, at: now });
@@ -368,7 +373,7 @@ async function confirmCandidate(
     });
     await setCandidateConfirmed(db, { candidateId: candidate.id, version: made.version, at: now });
     // Every card the person kept is their own word from now on, written as their mark in this transaction (R-board §2, §4):
-    // «Исправить» and «Досдать» start from the words the counted version has, and «в общак» opens the owner's matter.
+    // the marks say what the counted version says, and «в общак» opens the owner's matter.
     await writeAcceptedWords(db, { handinId: locked.id, lines, proposals: applied, oldWay, claimantUserId: subject.shift.userId, byUserId: actor.userId, at: now });
     for (const proposal of proposals) {
       if (proposal.state === "proposed") await setHandinProposalState(db, { id: proposal.id, state: "accepted", byUserId: actor.userId, at: now });
@@ -511,57 +516,100 @@ async function writeAcceptedWords(
   }
 }
 
-// ── «Исправить», «Отмена», «Досдать» ─────────────────────────────────────────
-
-/** «Исправить»: back to editing; a counted version stands until a new one is confirmed. */
-export async function reopenShiftReport(app: BoardApp, actor: HandinPersonActor, input: { shiftId: number }, now: Date = new Date()): Promise<ShiftReportResponse> {
-  const { subject, handin, phase } = await boardFor(app, actor, input.shiftId, "reopen");
-  if (handin === null) throw new NotFoundError("Nothing handed in yet");
-  await app.db.transaction(async (tx) => {
-    const db = tx as unknown as Database;
-    if (await setHandinPhase(db, { handinId: handin.id, phase: "fixing", at: now, from: [phase === "counted" && handin.phase === "draft" ? "draft" : phase] })) {
-      // «Отмена» returns where «Исправить» came from.
-      await setHandinFixingFrom(db, { handinId: handin.id, from: phase === "confirm" ? "confirm" : "counted" });
-    }
-  });
-  await syncBoardMatters(app, now).catch((error: unknown) => warn(app, error, "the board's matters after «Исправить»"));
-  return readSubject(app, actor, subject, now);
-}
+// ── «Вернуть в черновик», and what is gone ───────────────────────────────────
 
 /**
- * «Отмена» of «Правка»: back to the phase «Исправить» came from — the counted report as it was (only when a counted
- * version exists: the words go back to its), or «Подтвердите» with the same candidate when it is still the newest (the
- * words go back to the candidate's) — else to the draft.
+ * «Вернуть в черновик»: a report waiting for «Подтверждаю» goes back to its draft — its open candidate is void from now
+ * (a new «Сдать смену» makes a new one). Never from a counted report: it is closed (the sale game: 409 `counted_closed`;
+ * it changes one line at a time). A report counted before and handed in again from the old «Правка» goes back to what
+ * it counts (its marks as its newest version says them), never to a draft over a counted report.
  */
-export async function cancelShiftReportFix(app: BoardApp, actor: HandinPersonActor, input: { shiftId: number }, now: Date = new Date()): Promise<ShiftReportResponse> {
-  const { subject, handin } = await boardFor(app, actor, input.shiftId, "cancel");
-  if (handin === null) throw new NotFoundError("Nothing handed in yet");
+export async function reopenShiftReport(app: BoardApp, actor: HandinPersonActor, input: { shiftId: number }, now: Date = new Date()): Promise<ShiftReportResponse> {
+  const { subject, catalog } = await writableSubject(app, actor, input.shiftId);
+  if (!boardOn(subject)) throw new ForbiddenError("This shift is handed in the old way: the right came after it began");
+  const found = await findHandinByShift(app.db, subject.shift.id);
+  if (found === null) throw new NotFoundError("Nothing handed in yet");
+  if (phaseOf(found) === "counted") throw new ConflictError("Учтённый отчёт закрыт: меняется одной строкой", { reason: "counted_closed" });
+  const { access } = accessOf(actor, subject, catalog);
+  if (!mayAct({ access, kind: actor.kind, enabled: subject.enabled }, "reopen", phaseOf(found))) throw new PhaseConflictError(subject.shift.id, phaseOf(found));
   await app.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
     const locked = (await findHandinByShift(db, subject.shift.id, { lock: true }))!;
-    const latest = (await listHandinVersions(db, locked.id)).at(-1) ?? null;
-    const candidate = (await listHandinCandidates(db, locked.id)).at(-1) ?? null;
-    const back: "counted" | "confirm" | "draft" = locked.fixingFrom === "confirm" && candidate !== null && candidate.supersededAt === null && candidate.confirmedAt === null
-      ? "confirm"
-      : latest !== null ? "counted" : "draft";
-    const source = back === "counted" ? latest!.lines : back === "confirm" ? candidate!.lines : null;
-    if (source !== null) {
-      const held = new Map(source.flatMap((line) => (line.transactionId === null ? [] : [[line.transactionId, line] as const])));
-      for (const mark of await listHandinMarks(db, locked.id)) {
-        const line = held.get(mark.transactionId);
-        const statement = line?.statement ?? null;
-        const note = line?.noteByAgent === true ? null : line?.note ?? null;
-        if (mark.statement === statement && mark.note === note) continue;
-        await setHandinMark(db, {
-          handinId: locked.id, transactionId: mark.transactionId, statement, shareWithUserId: statement === "share" ? line?.shareWithUserId ?? null : null,
-          toUserId: statement === "give" ? line?.toUserId ?? null : null, note, byUserId: actor.userId, byAgentKeyId: null, at: now,
-        });
-      }
+    if (phaseOf(locked) !== "confirm") throw new PhaseConflictError(subject.shift.id, phaseOf(locked));
+    await supersedeOpenHandinCandidates(db, { handinId: locked.id, at: now });
+    if (locked.currentVersion === null) {
+      await setHandinPhase(db, { handinId: locked.id, phase: "draft", at: now, from: ["confirm"] });
+    } else {
+      await marksBackToVersion(db, { handinId: locked.id, byUserId: actor.userId, at: now });
+      await setHandinPhase(db, { handinId: locked.id, phase: "counted", at: now, from: ["confirm"] });
     }
-    await setHandinPhase(db, { handinId: locked.id, phase: back, at: now, from: ["fixing"] });
-    await setHandinFixingFrom(db, { handinId: locked.id, from: null });
+    await insertHandinEvent(db, {
+      handinId: locked.id, event: "shift_report.reopened", door: actor.door, actorUserId: actor.userId, agentKeyId: null, onBehalfOfUserId: null,
+      changes: { to: locked.currentVersion === null ? "draft" : "counted" }, at: now,
+    });
   });
+  await syncBoardMatters(app, now).catch((error: unknown) => warn(app, error, "the board's matters after «Вернуть в черновик»"));
   return readSubject(app, actor, subject, now);
+}
+
+/** The report's marks as its newest version says them (its words and comments), in the caller's transaction. */
+async function marksBackToVersion(db: Database, input: { handinId: number; byUserId: number | null; at: Date }): Promise<void> {
+  const latest = (await listHandinVersions(db, input.handinId)).at(-1) ?? null;
+  if (latest === null) return;
+  const held = new Map(latest.lines.flatMap((line) => (line.transactionId === null ? [] : [[line.transactionId, line] as const])));
+  for (const mark of await listHandinMarks(db, input.handinId)) {
+    const line = held.get(mark.transactionId);
+    const statement = line?.statement ?? null;
+    const note = line?.noteByAgent === true ? null : line?.note ?? null;
+    if (mark.statement === statement && mark.note === note) continue;
+    await setHandinMark(db, {
+      handinId: input.handinId, transactionId: mark.transactionId, statement, shareWithUserId: statement === "share" ? line?.shareWithUserId ?? null : null,
+      toUserId: statement === "give" ? line?.toUserId ?? null : null, note, byUserId: input.byUserId, byAgentKeyId: null, at: input.at,
+    });
+  }
+}
+
+/** A route of the release before the sale game that has nothing to do now: 409 `gone`. */
+const gone = (what: string) => new ConflictError(`${what} больше нет: учтённый отчёт меняется одной строкой`, { reason: "gone" });
+
+/** «Отмена» of «Правка»: gone (the sale game, PR-H2) — «Правка» is never entered, the board's pass closes one left. */
+export async function cancelShiftReportFix(app: BoardApp, actor: HandinPersonActor, input: { shiftId: number }): Promise<ShiftReportResponse> {
+  await writableSubject(app, actor, input.shiftId);
+  throw gone("«Отмены» правки");
+}
+
+/** «Досдать»: gone (the sale game, PR-H2) — a sale after the hand-in lands in the person's next shift by itself. */
+export async function resendShiftReport(app: BoardApp, actor: HandinPersonActor, input: { shiftId: number; transactionIds: readonly number[] }): Promise<ShiftReportResponse> {
+  await writableSubject(app, actor, input.shiftId);
+  void input.transactionIds;
+  throw gone("«Досдать»");
+}
+
+/**
+ * A report left in «Правка» from before the sale game, closed once by the board's pass: one counted before goes back to
+ * what it counts (its marks as its newest version says them; event `shift_report.fix_closed`), one never counted goes
+ * back to its draft with the words its draft has. Nothing else of it changes.
+ */
+export async function closeLegacyFixing(app: Pick<AppContext, "db" | "logger">, now: Date): Promise<number> {
+  let closed = 0;
+  for (const one of await listFixingHandins(app.db, { limit: 200 })) {
+    const done = await app.db.transaction(async (tx) => {
+      const db = tx as unknown as Database;
+      const locked = await findHandinByShift(db, one.shiftId, { lock: true });
+      if (locked === null || locked.phase !== "fixing") return false;
+      await supersedeOpenHandinCandidates(db, { handinId: locked.id, at: now });
+      if (locked.currentVersion !== null) await marksBackToVersion(db, { handinId: locked.id, byUserId: null, at: now });
+      await setHandinPhase(db, { handinId: locked.id, phase: locked.currentVersion !== null ? "counted" : "draft", at: now, from: ["fixing"] });
+      await setHandinFixingFrom(db, { handinId: locked.id, from: null });
+      await insertHandinEvent(db, {
+        handinId: locked.id, event: "shift_report.fix_closed", door: "system", actorUserId: null, agentKeyId: null, onBehalfOfUserId: null,
+        changes: { to: locked.currentVersion !== null ? "counted" : "draft", version: locked.currentVersion }, at: now,
+      });
+      return true;
+    });
+    if (done) closed += 1;
+  }
+  return closed;
 }
 
 /** «Скопировать пост»: remember it, so a later version that changes a page sum says «Пост изменился» and opens a matter. */
@@ -574,60 +622,6 @@ export async function markShiftReportPostCopied(app: BoardApp, actor: HandinPers
   if (input.model != null && !models.includes(input.model)) throw new BadRequestError("No post of this model in the report", { reason: "model_not_in_post" });
   await setHandinPostCopied(app.db, { handinId: handin.id, version: handin.currentVersion, at: now, modelSlugs: input.model == null ? models : [input.model] });
   await syncCheckMatters(app, now).catch((error: unknown) => warn(app, error, "the post's matter after a copy"));
-  return readSubject(app, actor, subject, now);
-}
-
-/**
- * «Досдать»: sales that came after the hand-in and are the person's by the rule, unambiguously — no word of theirs on
- * it, no question or dispute open — go into the next version at once (the rule gave them, nothing to check). Any other
- * sale goes the ordinary way («Исправить», a question, the check): 400 `not_plain`.
- */
-export async function resendShiftReport(
-  app: BoardApp,
-  actor: HandinPersonActor,
-  input: { shiftId: number; transactionIds: readonly number[] },
-  options: { now?: Date; dayPaid?: (input: { personCode: string | null; reportDate: string }) => Promise<boolean | null> } = {},
-): Promise<ShiftReportResponse> {
-  const now = options.now ?? new Date();
-  const { subject, catalog, handin } = await boardFor(app, actor, input.shiftId, "resend");
-  if (handin === null) throw new NotFoundError("Nothing handed in yet");
-  const paidDay = reportDateOf(subject.shift, handin);
-  const dayPaid = await (options.dayPaid ?? ((one) => ledgerDayPaid(app, one)))({ personCode: subject.person?.code ?? null, reportDate: paidDay });
-  const made = await app.db.transaction(async (tx) => {
-    const db = tx as unknown as Database;
-    await lockSaleSettlements(db);
-    const locked = (await findHandinByShift(db, subject.shift.id, { lock: true }))!;
-    // Under the report's lock: «Досдать» only to a counted report — one «Исправить» took meanwhile answers 409.
-    if (phaseOf(locked) !== "counted") throw new PhaseConflictError(subject.shift.id, phaseOf(locked));
-    const latest = (await listHandinVersions(db, locked.id)).at(-1);
-    if (latest === undefined) throw new NotFoundError("Nothing counted yet");
-    const marks = await listHandinMarks(db, locked.id);
-    const draft = draftLines(await draftFacts(db, subject, locked, catalog, now, marks), marks);
-    // Held: a line of the counted version that counts the sale or says something of it (a word of the person's, even
-    // «не моё», keeps it theirs to change by «Исправить»). A $0 line with nothing on it holds nothing (`holdsSale`): the
-    // sale the rule gave the person since is taken here, in its place.
-    const held = new Set(latest.lines.filter(holdsSale).flatMap((line) => (line.transactionId === null ? [] : [line.transactionId])));
-    const open = await listSaleClaims(db, { transactionIds: [...input.transactionIds], states: ["asked", "owner"] });
-    const take: HandinVersionLine[] = [];
-    for (const id of new Set(input.transactionIds)) {
-      const line = draft.find((one) => one.transactionId === id);
-      const plain = line !== undefined && line.group === "mine" && line.statement === null && !line.disputed && line.amountMills > 0
-        && line.rule.shareMills > 0 && !held.has(id)
-        && !open.some((claim) => claim.transactionId === id);
-      if (!plain) throw new BadRequestError("This sale goes the ordinary way: «Исправить»", { reason: "not_plain" });
-      take.push(line);
-    }
-    const lines = [...latest.lines.filter((line) => !take.some((one) => one.transactionId === line.transactionId)), ...take];
-    const sums = reportSums(lines, latest.pages.map((page) => page.pageLabel), latest.offPlatform);
-    const version = await insertHandinVersion(db, {
-      handin: locked, door: actor.door, actorUserId: actor.userId, agentKeyId: null, telegramMessageRef: null, telegramSenderId: null,
-      totalMills: sums.totalMills, pages: sums.pages, lines, offPlatform: latest.offPlatform, comment: latest.comment, modelComments: latest.modelComments, dayPaid, ruleVersion: SALE_RULE.version,
-      reportDate: subject.shift.reportDate, at: now,
-    });
-    if (!(await setHandinPhase(db, { handinId: locked.id, phase: "counted", at: now, from: [locked.phase] }))) throw new PhaseConflictError(subject.shift.id, phaseOf(locked));
-    return { version, pages: sums.pages.map((page) => page.pageLabel) };
-  });
-  await afterPersonVersion(app, { subject, catalog, version: made.version, pages: made.pages, paidDay, dayPaid }, now);
   return readSubject(app, actor, subject, now);
 }
 
@@ -779,6 +773,7 @@ export async function answerShiftReportProposal(
 ): Promise<ShiftReportResponse> {
   const { subject, catalog, handin, phase } = await boardFor(app, actor, input.shiftId, "answerProposal");
   let disputed = false;
+  let lateCard: { proposal: ProposalRow; line: HandinVersionLine | null } | null = null;
   if (handin === null) throw new NotFoundError("No such card");
   await app.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
@@ -794,13 +789,8 @@ export async function answerShiftReportProposal(
       const line = latest?.lines.find((one) => one.transactionId === proposal.transactionId);
       // Decided or agreed since: the settlement outranks the card, there is nothing to take.
       if (line !== undefined && cardSuperseded(proposal, line)) throw new ConflictError("The sale was settled after the card", { reason: "card_superseded" });
-      if (line !== undefined) {
-        const oldWay = await oldWayGives(db, [proposal]);
-        const applied = oldWay.size > 0 ? lineWithWord(line, { statement: "not_mine" }) : lineWithProposal(line, proposal);
-        await writeAcceptedWords(db, { handinId: handin.id, lines: [applied], proposals: [proposal], oldWay, claimantUserId: subject.shift.userId, byUserId: actor.userId, at: now });
-      }
-      await setHandinProposalState(db, { id: proposal.id, state: "accepted", byUserId: actor.userId, at: now });
-      if (!(await setHandinPhase(db, { handinId: handin.id, phase: "fixing", at: now, from: [locked.phase] }))) throw new PhaseConflictError(subject.shift.id, phaseOf(locked));
+      // A counted report is closed (the sale game): the card is taken as the one line's move or word, never «Правка».
+      lateCard = { proposal, line: line ?? null };
       return;
     }
     if (input.answer === "decline") {
@@ -825,9 +815,59 @@ export async function answerShiftReportProposal(
       }
     }
   });
+  if (lateCard !== null) await acceptLateCard(app, actor, { subject, card: lateCard }, now);
   if (disputed) await runSaleClaims(app, now).catch((error: unknown) => warn(app, error, "the claims pass after a card's answer"));
   await syncBoardMatters(app, now).catch((error: unknown) => warn(app, error, "the board's matters after a card"));
   return readSubject(app, actor, subject, now);
+}
+
+/**
+ * «Принять» a late card of Gengar on a counted report (the sale game): its one line as a move of the person's own share
+ * («отдать» Олегу — all of it to him; «пополам» with Олег — half of it) or a word on the line («не моё», «в общак»), the
+ * same doors a press on the row takes, then the card is accepted. A card that would give the person more (a colleague's
+ * sale «моя», «пополам»), or take the line back to the rule, is no word on a closed report: 409 `counted_closed` (the
+ * person takes a sale in their open shift, or disputes).
+ */
+async function acceptLateCard(
+  app: BoardApp,
+  actor: HandinPersonActor,
+  input: { subject: Subject; card: { proposal: ProposalRow; line: HandinVersionLine | null } },
+  now: Date,
+): Promise<void> {
+  const { subject, card: { proposal, line } } = input;
+  const mine = line !== null && line.group === "mine" && line.amountMills > 0;
+  const active = (await listActiveSaleDecisions(app.db, [proposal.transactionId])).get(proposal.transactionId) ?? null;
+  const word = proposal.toWord;
+  if (mine && (word === "not_mine" || word === "pot")) {
+    await moveShiftReportSale(app, actor, {
+      shiftId: subject.shift.id, body: { transactionId: proposal.transactionId, expectedDecisionId: active?.id ?? null, word },
+    }, now);
+  } else if (mine && (word === "give" || word === "share") && proposal.toUserId !== null) {
+    const sale = (await listHandinSalesByIds(app.db, [proposal.transactionId]))[0];
+    const current = sale === undefined ? null : currentSharesOf(sale, active ?? undefined);
+    const own = current?.filter((one) => subject.userIds.includes(one.userId)) ?? [];
+    const ownPercent = own.reduce((sum, one) => sum + one.percent, 0);
+    const giving = word === "give" ? ownPercent : Math.floor(ownPercent / 2);
+    if (current === null || ownPercent === 0 || giving === 0) throw new ConflictError("Эту продажу нельзя отдать", { reason: "not_movable" });
+    const target = new Map(current.map((one) => [one.userId, one.percent]));
+    const giver = own[0]!.userId;
+    target.set(giver, (target.get(giver) ?? 0) - giving);
+    target.set(proposal.toUserId, (target.get(proposal.toUserId) ?? 0) + giving);
+    await moveShiftReportSale(app, actor, {
+      shiftId: subject.shift.id,
+      body: {
+        transactionId: proposal.transactionId, expectedDecisionId: active?.id ?? null,
+        shares: [...target].filter(([, percent]) => percent > 0).map(([userId, percent]) => ({ userId, percent })),
+      },
+    }, now);
+  } else {
+    throw new ConflictError("Учтённый отчёт закрыт: эту правку можно взять только в открытой смене или через «Спор»", { reason: "counted_closed" });
+  }
+  await app.db.transaction(async (tx) => {
+    const db = tx as unknown as Database;
+    const fresh = await findHandinProposal(db, proposal.id, { lock: true });
+    if (fresh?.state === "late") await setHandinProposalState(db, { id: proposal.id, state: "accepted", byUserId: actor.userId, at: now });
+  });
 }
 
 /** A question born of «Не согласен» with Gengar's card: the decider's at once, nobody else answers it. */
@@ -1095,6 +1135,8 @@ export async function runShiftReportBoardPass(app: BoardApp, now: Date = new Dat
   await runHubChecks(app, now).catch((error: unknown) => warn(app, error, "Hub's check"));
   await settleGoneShifts(app, now).catch((error: unknown) => warn(app, error, "cancelled and merged shifts"));
   await syncLateMarks(app, now).catch((error: unknown) => warn(app, error, "the «после сдачи» mark"));
+  // A report left in «Правка» from before the sale game: closed once (a counted one back to what it counts).
+  await closeLegacyFixing(app, now).catch((error: unknown) => warn(app, error, "closing a report left in «Правка»"));
   // The backstop: a read or «Подтверждаю» moves a report when it is due (`moveWhenDue`); this catches the rest.
   for (const one of await listCheckingHandins(db, { limit: 500 })) {
     if (await moveWhenDue(db, { shiftId: one.shiftId }, now)) moved += 1;
@@ -1195,7 +1237,7 @@ export async function readCurrentShiftReport(app: BoardApp, principal: HumanAuth
 /**
  * The pulse's `report` (`clientActivity`): the shift that needs the person most, its phase and whether it waits for
  * them — «Подтвердите», a question to them, a late card of Gengar. Null — no board for this person. Cheap: no draft is
- * computed (a row «после сдачи» lights the dot when the board is read).
+ * computed.
  */
 export async function pulseReport(app: Pick<AppContext, "db">, userId: number, now: Date = new Date()): Promise<{ shiftId: number; phase: ShiftReportPhase; needsMe: boolean } | null> {
   const current = await currentShiftOf(app, userId, now);
@@ -1210,9 +1252,8 @@ export async function pulseReport(app: Pick<AppContext, "db">, userId: number, n
       .filter((claim) => takeNoticeOpen(claim, now)),
   ];
   const late = current.handin === null ? false : (await listHandinProposals(app.db, current.handin.id)).some((one) => one.state === "late");
-  // «После сдачи» from the cheap mark the minute pass keeps (`late_sales`): no draft is computed here.
-  const afterHandIn = (current.handin?.lateSales ?? 0) > 0;
-  return { shiftId: current.shiftId, phase, needsMe: phase === "confirm" || asked.length > 0 || late || afterHandIn || current.othersWaiting };
+  // A sale after the hand-in waits for nobody: it lands in the person's next shift by itself (the sale game).
+  return { shiftId: current.shiftId, phase, needsMe: phase === "confirm" || asked.length > 0 || late || current.othersWaiting };
 }
 
 function warn(app: Pick<AppContext, "logger">, error: unknown, what: string) {

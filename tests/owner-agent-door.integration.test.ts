@@ -13,7 +13,7 @@ import { runSaleClaims } from "../apps/runtime/src/services/sale-claims.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { waitForRowLockWait } from "./helpers/lock-waits.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
-import { editingSession, handInAndConfirm, insertReviewerAgentKey } from "./helpers/shift-report-hand-in.ts";
+import { draftAgainForTest, editingSession, handInAndConfirm, insertReviewerAgentKey } from "./helpers/shift-report-hand-in.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
 
 // The owner's agent door (payouts plan 2026-11-24, §1.8, H9), on a real database and the real server: its key reaches
@@ -437,7 +437,8 @@ describe("the owner's agent door", () => {
     // read checks and moves on.
     await handInAndConfirm(asSession, "anna", shiftR);
     const reviewer = await insertReviewerAgentKey(testDb.db, { name: "owner-door-reviewer", token: `${AGENT_KEY_TOKEN_PREFIX}owner-door-reviewer`, pageIds: [pageOne], createdBy: boss });
-    expect((await asSession("anna", "POST", `/api/v1/shift-reports/${shiftR}/reopen`)).statusCode).toBe(200);
+    // (A counted report is closed in the product: the scaffolding takes it back for a second hand-in.)
+    await draftAgainForTest(shiftR);
     const handed = await asSession("anna", "POST", `/api/v1/shift-reports/${shiftR}/submit`);
     expect(handed.statusCode, handed.body).toBe(200);
     // Gengar's ten minutes are up: a board read now moves the report to «Подтвердите». The door's reads must not.
@@ -538,9 +539,10 @@ describe("the owner's agent door", () => {
     expect(cancelled.json().result.decision.status).toBe("cancelled");
   });
 
-  it("keeps the owner's word said in Telegram to the bot door's rule, and leaves an open dispute to Workboard", async (context) => {
+  it("keeps the owner's word said in Telegram final at the bot door, and leaves an open dispute to Workboard", async (context) => {
     if (!testDb) return context.skip();
-    // A decision recorded from the owner's own message (no signed-in decider): his message through the bot door changes it.
+    // A decision recorded from the owner's own message is line 3 (the sale game): final at the bot door, his own message
+    // included — he changes it in Workboard or through his own door.
     const said = await bellasSale("tx-owner-door-2", 8_000);
     const recorded = await asWriter("/api/v1/agent/sale-decisions", {
       transactionId: said, kind: "owner", shares: [{ person: "bella", percent: 100 }], saidBy: "владелец", saidAt: "2026-11-24",
@@ -550,7 +552,9 @@ describe("the owner's agent door", () => {
     const byStranger = await asWriter("/api/v1/agent/sale-decisions/cancel", { decisionId: recorded.json().decision.id, note: "x", telegramUserId: SENDER_B, sourceRef: "https://t.me/c/1/93" });
     expect(byStranger.statusCode).toBe(409);
     const byOwner = await asWriter("/api/v1/agent/sale-decisions/cancel", { decisionId: recorded.json().decision.id, note: "передумал", telegramUserId: OWNER_TG, sourceRef: "https://t.me/c/1/94" });
-    expect(byOwner.statusCode, byOwner.body).toBe(200);
+    expect(byOwner.statusCode, byOwner.body).toBe(409);
+    expect(byOwner.json().reason).toBe("owner_decision");
+    expect((await testDb.pool.query("select line, state from sale_owner_decisions where id = $1", [recorded.json().decision.id])).rows[0]).toEqual({ line: 3, state: "active" });
 
     // An open question of the sale: the door does not decide over it; it closes it once.
     const disputed = await bellasSale("tx-owner-door-3", 5_000);

@@ -2,9 +2,9 @@ import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { SHIFT_REPORT_QUICK_WORDS, SHIFT_REPORT_TAKE_REASONS } from "@agency_hub_core/contracts";
 import { GengarCard } from "./GengarCard";
 import { Ico } from "./icons";
-import { deciderOf, noteOf, whyFormOf, type Row } from "./model";
-import { focusRow, type AskOpen, type BoardApi } from "./useBoard";
-import { stripsOf, type StripAct } from "./words";
+import { GIVE_CHIPS, deciderOf, draftWordsGive, giveTarget, myPercentOf, noteOf, previewMills, usd, whyFormOf, type Row } from "./model";
+import { focusRow, type AskOpen, type BoardApi, type GiveOpen } from "./useBoard";
+import { gameBarOf, stripsOf, type GameBar, type StripAct } from "./words";
 
 /**
  * What stands under a row, inside its card: the site's «not found», the form of why, the strips of a question, a take
@@ -29,6 +29,12 @@ export function RowUnder({ api, row }: { api: BoardApi; row: Row }) {
       parts.push(<GengarCard api={api} row={row} card={row.proposal} key="card" />);
     }
     if (api.refuse?.key === row.key) parts.push(<RefuseForm api={api} row={row} key="refuse" />);
+    // The sale game: what the person may do with the row now, and its forms.
+    const bar = gameBarOf(api.board, row, { own: api.own, preview: api.preview });
+    if (bar !== null) parts.push(<GameLine api={api} row={row} bar={bar} key="game" />);
+    if (api.whyOpen === row.key && row.game?.why) parts.push(<div className="note gm-why" key="why"><span className="t">Почему: {row.game.why}</span></div>);
+    if (api.give?.key === row.key) parts.push(<GiveForm api={api} row={row} open={api.give} key="give" />);
+    if (api.disputeOpen === row.key) parts.push(<DisputeForm api={api} row={row} key="dispute" />);
   }
   const note = noteOf(row);
   if (api.edit === row.key) parts.push(<NoteForm api={api} key="note" />);
@@ -37,6 +43,120 @@ export function RowUnder({ api, row }: { api: BoardApi; row: Row }) {
 }
 
 const STRIP_PRESS: Record<StripAct, string> = { unask: "Отменить", understood: "Понятно", agree: "Согласен", disagree: "Не согласен" };
+
+/** The row's presses of the sale game: «Отдать…», «Не моя», «В общак», «Спор», «Взять в текущую смену», «Отменить», «Почему». */
+function GameLine({ api, row, bar }: { api: BoardApi; row: Row; bar: GameBar }) {
+  const press = (act: GameBar["acts"][number]["act"]) => {
+    switch (act) {
+      case "give": api.openGive(row); return;
+      case "not_mine": api.gameWord(row, "not_mine"); return;
+      case "pot": api.gameWord(row, "pot"); return;
+      case "take": api.goOpenShift(true); return;
+      case "withdraw": api.withdraw(row); return;
+      case "why": api.setWhyOpen(api.whyOpen === row.key ? null : row.key); return;
+      case "dispute":
+        api.setGive(null);
+        api.setDisputeOpen(api.disputeOpen === row.key ? null : row.key);
+    }
+  };
+  // Quiet small words under the row, not a wall of buttons: the board stays a list.
+  const open = (act: GameBar["acts"][number]["act"]) => (act === "why" ? api.whyOpen === row.key : act === "give" ? api.give?.key === row.key
+    : act === "dispute" ? api.disputeOpen === row.key : undefined);
+  return (
+    <div className="gm">
+      {bar.lead !== null && <span className="gm-l">{bar.lead}</span>}
+      {bar.acts.map((one) => (
+        <button type="button" className="gm-a" key={one.act} disabled={api.pending && one.act !== "why"} aria-expanded={open(one.act)}
+          onClick={() => press(one.act)}>{one.label}</button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * «Отдать…» / «Поделить…»: the colleague (when there is a choice), the part of the person's own share — 100%, 50/50,
+ * 70/30, 60/40, or their own — and what each gets, live. «100%» and «50/50» of one's own sale in a draft are the draft's
+ * words; anything else is a move: it takes effect at once.
+ */
+function GiveForm({ api, row, open }: { api: BoardApi; row: Row; open: GiveOpen }) {
+  const game = row.game!;
+  const [to, setTo] = useState<number | null>(open.toUserId);
+  const [chip, setChip] = useState<number | null>(open.give);
+  const [custom, setCustom] = useState(open.custom);
+  const customPart = /^\d{1,2}$/.test(custom.trim()) ? Number(custom.trim()) : null;
+  const part = customPart !== null && customPart >= 1 && customPart <= 99 ? customPart : chip;
+  const target = to === null || part === null ? null : giveTarget(game, to, part);
+  const preview = target === null ? null : previewMills(row.netMills, target.shares);
+  const person = game.recipients.find((one) => one.userId === to) ?? null;
+  const mine = myPercentOf(game);
+  const words = draftWordsGive(api.board, row) && (part === 100 || part === 50) && customPart === null;
+  const cancel = () => {
+    api.setGive(null);
+    focusRow(row.key);
+  };
+  const send = () => {
+    if (to === null || part === null || target === null) return;
+    void api.sendGive(row, to, part);
+  };
+  const mineAfter = target === null ? null : target.shares.filter((share) => game.shares.some((one) => one.mine && one.userId === share.userId)).reduce((sum, share) => sum + share.percent, 0);
+  return (
+    <div className="form gv">
+      <label>{api.board.phase === "draft" ? "Поделить продажу" : "Отдать часть своей продажи"}{mine < 100 ? ` (ваша доля ${mine}%)` : ""}</label>
+      {game.recipients.length > 1 && (
+        <div className="form-r qw" role="group" aria-label="Кому">
+          {game.recipients.map((one) => (
+            <button type="button" key={one.userId} className={to === one.userId ? "is-on" : undefined} aria-pressed={to === one.userId} onClick={() => setTo(one.userId)}>{one.forms.dat}</button>
+          ))}
+        </div>
+      )}
+      <div className="form-r qw" role="group" aria-label="Сколько">
+        {GIVE_CHIPS.map((one) => (
+          <button type="button" key={one.key} className={customPart === null && chip === one.give ? "is-on" : undefined} aria-pressed={customPart === null && chip === one.give}
+            onClick={() => { setChip(one.give); setCustom(""); }}>{one.label}</button>
+        ))}
+        <input className="fld is-pct" inputMode="numeric" placeholder="Свой %" aria-label="Свой процент, от 1 до 99" maxLength={2} value={custom}
+          onChange={(event) => setCustom(event.target.value.replace(/\D/g, ""))}
+          onKeyDown={(event) => onField(event, send, cancel)} />
+      </div>
+      {preview !== null && person !== null && target !== null && (
+        <div className="gv-p">
+          {person.forms.dat} {target.shares.find((share) => share.userId === person.userId)?.percent ?? target.delta}%: <b>{usd(preview.get(person.userId) ?? 0)}</b>
+          {mineAfter !== null && mineAfter > 0 ? <> · вам {mineAfter}%: <b>{usd([...preview].filter(([userId]) => game.shares.some((one) => one.mine && one.userId === userId)).reduce((sum, [, mills]) => sum + mills, 0))}</b></> : null}
+        </div>
+      )}
+      <div className="form-r">
+        <span className="hint">{words ? `Продажа сразу станет ${part === 100 ? person?.forms.gen ?? "коллеги" : "пополам"}, ${person?.forms.nom ?? "коллега"} увидит.` : "Действует сразу."}</span>
+        <span className="grow" />
+        <button type="button" className="btn btn--quiet btn--sm" onClick={cancel}>Отмена</button>
+        <button type="button" className="btn btn--main btn--sm" disabled={target === null || api.pending} onClick={send}>Отдать</button>
+      </div>
+    </div>
+  );
+}
+
+/** «Спор» / «Оспорить у владельца»: a line of why if the person wants, for the decider. */
+function DisputeForm({ api, row }: { api: BoardApi; row: Row }) {
+  const [text, setText] = useState("");
+  const id = `dispute-${row.key}`;
+  const paid = row.game?.dayPaid === true;
+  const cancel = () => {
+    api.setDisputeOpen(null);
+    focusRow(row.key);
+  };
+  return (
+    <div className="form">
+      <label htmlFor={id}>{paid ? "Почему оспариваете?" : "Почему вы не согласны?"}</label>
+      <div className="form-r">
+        <input className="fld" id={id} ref={focusField} value={text} placeholder="Одной строкой, по желанию" autoComplete="off" maxLength={300}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => onField(event, () => void api.sendDispute(row, text), cancel)} />
+        <button type="button" className="btn btn--quiet btn--sm" onClick={cancel}>Отмена</button>
+        <button type="button" className="btn btn--main btn--sm" disabled={api.pending} onClick={() => void api.sendDispute(row, text)}>{paid ? "Оспорить" : "Спор"}</button>
+      </div>
+      <div className="hint">Решит {paid ? "владелец" : deciderOf(api.board, row).words}. До решения продажа не меняется.</div>
+    </div>
+  );
+}
 
 function StripPress({ api, row, act }: { api: BoardApi; row: Row; act: StripAct }) {
   if (act === "unask") return <button type="button" className="lk" disabled={api.pending} onClick={() => api.answer(row, act)}>{STRIP_PRESS[act]}</button>;

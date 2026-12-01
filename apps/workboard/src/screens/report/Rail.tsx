@@ -197,23 +197,19 @@ function Foot({ api }: { api: BoardApi }) {
   const { board, report, own, preview, pending, host } = api;
   let press: ReactNode = null;
   if (own && !preview) {
-    if (board.phase === "draft" || board.phase === "fixing") {
-      press = board.phase === "fixing" ? (
-        <div className="btns">
-          <button type="button" className="btn btn--sec" disabled={pending} onClick={() => void api.run({ op: "reopenCancel" })}>Отмена</button>
-          <button type="button" className="btn btn--main" disabled={pending} onClick={() => void api.submit()}>Сдать заново</button>
-        </div>
-      ) : <button type="button" className="btn btn--main btn--wide" disabled={pending} onClick={() => void api.submit()}>Сдать смену</button>;
+    if (board.phase === "draft") {
+      press = <button type="button" className="btn btn--main btn--wide" disabled={pending} onClick={() => void api.submit()}>Сдать смену</button>;
     } else if (board.phase === "checking") {
       press = <button type="button" className="btn btn--main btn--wide" disabled>Подтверждаю</button>;
     } else if (board.phase === "confirm") {
       press = (
         <div className="btns">
-          <button type="button" className="btn btn--sec" disabled={pending} onClick={() => void api.reopen()}>Исправить</button>
+          <button type="button" className="btn btn--sec" disabled={pending} onClick={() => void api.reopen()}>Вернуть в черновик</button>
           <button type="button" className="btn btn--main" disabled={pending || !board.canConfirm || board.candidate === null} onClick={() => void api.confirm()}>Подтверждаю</button>
         </div>
       );
-    } else {
+    } else if (board.phase === "counted") {
+      // A counted report is closed (the sale game): the post to copy, nothing to reopen; a row changes one at a time.
       const copiedOf = (slug: string) => board.post?.models.find((model) => model.modelSlug === slug)?.copiedAt != null;
       press = (
         <>
@@ -229,12 +225,11 @@ function Foot({ api }: { api: BoardApi }) {
               </button>
             );
           })}
-          <button type="button" className="btn btn--sec btn--wide" disabled={pending} onClick={() => void api.reopen()}>Исправить</button>
         </>
       );
     }
   }
-  const canFind = own && !preview && board.phase !== "checking";
+  const canFind = own && !preview && (board.phase === "draft" || board.phase === "confirm" || board.phase === "counted");
   const line = pressLineOf(board, report, { own, preview, host });
   return (
     <div className="rail-f">

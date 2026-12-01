@@ -11,7 +11,7 @@ import { refreshSaleHomes } from "../apps/runtime/src/services/sale-homes.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
-import { handInAndConfirm, editingSession, insertReviewerAgentKey } from "./helpers/shift-report-hand-in.ts";
+import { draftAgainForTest, editingSession, handInAndConfirm, insertReviewerAgentKey } from "./helpers/shift-report-hand-in.ts";
 
 // The board «Отчёт», round 2, the third reader (N4, N5, what he did not check). (N4) «Спросить» from «Правка» of a counted
 // report stands, and a word on a sale «стык смен» never makes it the asker's without a decision. (N5) The decider sees
@@ -145,7 +145,7 @@ describe("the board «Отчёт», round 2, the third reader", () => {
     const annas = await shiftRow("anna", 23.5, 17.5);
     await handInAndConfirm(asSession, "anna", annas);
     // «Исправить», then «Моя» on the junction sale.
-    expect((await rawSession("anna", "POST", `/api/v1/shift-reports/${annas}/reopen`)).statusCode).toBe(200);
+    await draftAgainForTest(annas);
     const asked = await rawSession("anna", "POST", `/api/v1/shift-reports/${annas}/asks`, { transactionId: junction, statement: "mine", note: "мой фан" });
     expect(asked.statusCode, asked.body).toBe(200);
     expect(await claimsOf(junction)).toEqual(["owner"]);
@@ -203,7 +203,7 @@ describe("the board «Отчёт», round 2, the third reader", () => {
     expect(confirmed.statusCode, confirmed.body).toBe(200);
     await runSaleClaims(app);
     expect(await counted(bellas, own)).toBe(0);
-    expect((await rawSession("bella", "POST", `/api/v1/shift-reports/${bellas}/reopen`)).statusCode).toBe(200);
+    await draftAgainForTest(bellas);
     expect((await rawSession("bella", "POST", `/api/v1/shift-reports/${bellas}/submit`)).statusCode).toBe(200);
     await runSaleClaims(app);
     expect(await claimsOf(own)).toEqual(["owner"]);

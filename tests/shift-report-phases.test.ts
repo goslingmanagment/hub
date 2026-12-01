@@ -21,7 +21,7 @@ import {
 // The «Отчёт» board (package R): who may do what in each phase, when the check lets the person confirm, what a
 // version made at «Подтверждаю» counts with Gengar's proposals, and a take of a colleague's sale.
 
-const ACTIONS: BoardAction[] = ["edit", "note", "ask", "handIn", "confirm", "reopen", "cancel", "resend", "answerProposal"];
+const ACTIONS: BoardAction[] = ["edit", "note", "ask", "handIn", "confirm", "reopen", "move", "answerProposal"];
 const person = { access: "own" as const, kind: "person" as const, enabled: true };
 const colleague = { access: "read" as const, kind: "person" as const, enabled: true };
 const agent = { access: "own" as const, kind: "agent" as const, enabled: true };
@@ -56,22 +56,36 @@ describe("who may do what on the board", () => {
     }
   });
 
-  it("an agent never confirms, reopens, cancels, sends late sales or answers a card; it hands in «со слов» from the draft only", () => {
+  it("an agent never confirms, reopens, moves a share or answers a card; it hands in «со слов» from the draft only", () => {
     for (const phase of SHIFT_REPORT_PHASES) {
-      for (const action of ["confirm", "reopen", "cancel", "resend", "answerProposal", "ask"] as const) expect(mayAct(agent, action, phase)).toBe(false);
+      for (const action of ["confirm", "reopen", "move", "answerProposal", "ask"] as const) expect(mayAct(agent, action, phase)).toBe(false);
     }
     expect(mayAct(agent, "handIn", "draft")).toBe(true);
     expect(mayAct(agent, "handIn", "confirm")).toBe(false);
+    // A report left in «Правка» from before the sale game: its words until the pass closes it, never a move or a confirm.
+    expect(mayAct(agent, "confirm", "fixing")).toBe(false);
   });
 
-  it("the person confirms only in «Подтвердите», edits only in the draft and «Правка», and does nothing while it is checked", () => {
+  it("the person confirms only in «Подтвердите», edits only in the draft, and does nothing while it is checked", () => {
     for (const phase of SHIFT_REPORT_PHASES) {
       expect(mayAct(person, "confirm", phase)).toBe(phase === "confirm");
       expect(mayAct(person, "edit", phase)).toBe(phase === "draft" || phase === "fixing");
-      expect(mayAct(person, "resend", phase)).toBe(phase === "counted");
     }
     for (const action of ACTIONS) expect(mayAct(person, action, "checking")).toBe(false);
     expect(mayAct({ ...person, enabled: false }, "handIn", "draft")).toBe(false);
+  });
+
+  it("the sale game: «Правка» left from before takes no move, reopen or confirm; back to the draft only from «Подтвердите»; a counted report takes one line at a time", () => {
+    for (const action of ["move", "reopen", "confirm", "answerProposal"] as const) expect(mayAct(person, action, "fixing")).toBe(false);
+    expect(mayAct(person, "reopen", "confirm")).toBe(true);
+    expect(mayAct(person, "reopen", "counted")).toBe(false);
+    expect(mayAct(person, "reopen", "draft")).toBe(false);
+    expect(mayAct(person, "move", "counted")).toBe(true);
+    expect(mayAct(person, "move", "draft")).toBe(true);
+    expect(mayAct(person, "move", "confirm")).toBe(false);
+    expect(mayAct(person, "edit", "counted")).toBe(false);
+    expect(mayAct(person, "handIn", "counted")).toBe(false);
+    expect(mayAct(person, "answerProposal", "counted")).toBe(true);
   });
 });
 

@@ -470,7 +470,8 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
     expect(bellaLine).toMatchObject({ group: "mine", amountMills: 19_000, disputed: false });
     expect(bellaLine?.rule.words).toBe("отдано владельцем");
     const bellaBoardRow = bellaDraft.board?.columns.flatMap((col) => col.rows).find((row) => row.transactionId === saleA);
-    expect(bellaBoardRow?.reasonWords).toBe("отдано владельцем");
+    // The owner's word is line 3 of the sale game: «решил владелец» on the board.
+    expect(bellaBoardRow?.reasonWords).toBe("решил владелец");
 
     const decline = await asSession("bella", "PUT", `/api/v1/shift-reports/${shiftBellaOpen}/lines/${saleA}`, { statement: "not_mine" });
     expect(decline.statusCode, decline.body).toBe(200);
@@ -848,12 +849,14 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
     expect((await listOf("all")).sales.find((one) => one.transactionId === sale)?.report.link).toBe(reportLink);
     expect((await listOf("nobody")).sales.map((one) => one.transactionId)).not.toContain(sale);
 
-    // More than 10 days on, «Добавить продажу» on a new shift refuses it as it refuses a sale that does not exist.
+    // More than 10 days on, «Добавить продажу» on a new shift never adds it again: it is her own counted line, and she
+    // is told where (the sale game, H8: only her own rows say anything; a sale that does not exist is the same 404).
     const second = await insertShift(users.anna!, "solo-1", at(26), at(25));
     const missing = await rawSession("anna", "POST", `/api/v1/shift-reports/${second}/report-sale`, { transactionRef: "h8-twice-missing", note: "мой фан" });
+    expect(missing.statusCode).toBe(404);
     const again = await rawSession("anna", "POST", `/api/v1/shift-reports/${second}/report-sale`, { transactionRef: "h8-twice", note: "мой фан" });
-    expect(again.statusCode).toBe(404);
-    expect(again.body).toBe(missing.body);
+    expect(again.statusCode).toBe(409);
+    expect(again.json()).toMatchObject({ reason: "already_in_report", shiftId: first });
 
     // A «моё» on it there all the same (a word written before the refusal): «уже в отчёте», it counts 0.
     const person = await findHandinPersonOfUser(app.db, users.anna!);

@@ -112,6 +112,8 @@ describe("the shift report, review round 2b", () => {
     pageOne = (await createFanslyPage(app.db, { modelId: model!.id, label: "mia-1" }))!.id;
     pageTwo = (await createFanslyPage(app.db, { modelId: model!.id, label: "mia-2" }))!.id;
     for (const name of ["anna", "bella"]) await assignUserToPage(app.db, await fixtureUserId(app, name), pageOne);
+    // The decisions «со слов» below are the owner's words (line 3, the sale game): his Telegram id in the people registry.
+    await testDb.pool.query("insert into people (code, display_name, role, state, telegram_user_id) values ('boss', 'Владелец', 'owner', 'working', $1)", [SAID.telegramUserId]);
     await insertAgentKey(testDb.db, {
       name: "review2-gengar", keyPrefix: GENGAR.slice(0, AGENT_KEY_TOKEN_PREFIX.length + 6), keyDigest: sha256Hex(GENGAR),
       capabilities: ["write:shift_reports", "read:team", "read:money"] as never, pageIds: [pageOne],
@@ -209,10 +211,10 @@ describe("the shift report, review round 2b", () => {
     expect(line).toMatchObject({ amountMills: 20_000, disputed: false, settled: "owner" });
     expect((await testDb.pool.query("select state, decision_id is not null as decided from sale_claims where transaction_id = $1", [disputed])).rows).toEqual([{ state: "decided", decided: true }]);
     expect((await testDb.pool.query("select state from matters where kind = 'sale.claim' and evidence ->> 'transactionId' = $1", [String(disputed)])).rows).toEqual([{ state: "closed" }]);
-    // A second decision on the sale must name the first.
+    // The owner's word is line 3 (the sale game): final at this door, his own message included.
     expect((await asAgent("POST", "/api/v1/agent/sale-decisions", {
       transactionId: disputed, kind: "exclude", saidBy: "владелец", saidAt: "2026-11-12", ...SAID,
-    })).json().reason).toBe("decision_exists");
+    })).json().reason).toBe("owner_decision");
 
     // A nobody's sale given to anna «со слов»: the ledger's facts carry it as the owner's split.
     const nobody = await sale(9_000, 75, "nobody");
