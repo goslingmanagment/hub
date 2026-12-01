@@ -1359,7 +1359,7 @@ Global flags: `--base-url`, `--fail-on-partial`, `--pretty`, `--help`.
 | `hub capabilities` | What this deployment serves, what YOUR key may read, today's usage, the dataset catalog. Start here. |
 | `hub shift-review` | «Разбор смены» of one shift on your pages and the shift audit's numbers from it (`--person` or `--user-id`, `--at`). Needs `read:team` and `read:money`; texts with `read:messages`. The doors by object: `agent-doors.md`. |
 | `hub fan-watch` | Watched fans' new messages on your pages and when the page last wrote to them. Needs `read:messages`. |
-| `hub sale-context` | Each sale's fan, the PPV it bought and who wrote to the fan before it, for a shift report's check. Needs `read:team` and `read:money`. |
+| `hub sale-context` | Each sale's fan, the PPV it bought, what the purchase bought (`purchaseTarget`: the chat's PPV, a wall post, or unknown, below) and who wrote to the fan before it, for a shift report's check. Needs `read:team` and `read:money`. |
 | `hub sale-chain` | From one sale (Hub's id, or `--page` and `--ref`), its chain of money: whose it is and why, the shift, the report of that day, the accrual and the payout as states, no pay sums. Needs `read:team` and `read:money`. |
 | `hub sale decide\|cancel\|applied\|decisions` | «Чья продажа» «со слов»: record, cancel, mark taken into a post, list (`--open --md` is the memory file's list) the decisions about sales, in their one home. Writes need `write:shift_reports` with `--sender` and `--message`; see `agent-doors.md`, «Чья продажа» «со слов». |
 | `hub sale ask\|answer\|close\|questions` | Questions about whose a sale is: ask the owner or the chatters, answer in words, close, list (`--open --md`). Writes need `write:shift_reports`. |
@@ -1367,7 +1367,7 @@ Global flags: `--base-url`, `--fail-on-partial`, `--pretty`, `--help`.
 | `hub person` | One fan across every granted page: identity, memberships, threads, money, bounded post-tip attribution, subscriptions. |
 | `hub timeline` | One fan's merged timeline across lanes (money, separate post-tip attribution, subscriptions, follows, message refs). |
 | `hub threads` | Cross page DM thread inventory with per thread capture bounds. |
-| `hub transcript` | The full transcript of ONE thread. Needs `read:messages`; every call is audited. |
+| `hub transcript` | The full transcript of ONE thread. Needs `read:messages`; every call is audited. `--around <instant>` reads the hours around one moment instead of `--from`/`--to`; `--compact` prints each message in a few fields (below). |
 | `hub thread-availability` | Whether Fansly stopped serving ONE chat to its page: its open unavailability episode, or null (no open episode recorded, not proof that the chat is served). Needs `read:messages`. |
 | `hub cross-spenders` | The fans of a page's audience who paid the model's other pages (or any you name) and never paid the page: whom its mass message should leave out. `--all` prints the whole set. Needs `read:datasets` and `read:money`. |
 | `hub search` | Bounded full text search over the message archive. It does not paginate, by design. |
@@ -1468,6 +1468,44 @@ hub transcript --page-label lora-2 --conversation 810272281019305984 \
   --from 2026-01-01T00:00:00Z --to 2026-02-01T00:00:00Z \
   --limit 200 --claim-field textPlain
 ```
+
+Read a chat around one sale, small enough to read whole. `--around` takes the
+instant (RFC 3339 with an offset) and asks for `--before-hours` before it
+(default 6, 1 to 72) and `--after-hours` after it (default 1, 0 to 72); it never
+goes with `--from`/`--to` or `--cursor` (exit 4, nothing sent). `--compact`
+prints each message as `ref`, `at`, `atMsk` (Moscow time), `role`, `direction`,
+`text` (one line, at most 160 characters, a cut one ends with «…»), `priceUsd`,
+`tipUsd`, `mediaCount`, `deleted`, `isOpened`, beside `window`, `returned`,
+`truncated` (another page waits: follow `delivery.nextCursor` with `--cursor`
+alone), `hint`, `delivery` (`nextCursor`, `matchedInScope`) and the answer's
+whole `conclusion`: `blockers`, and exit 3 under `--fail-on-partial`, are the
+full transcript's. The whole text of a message is in the transcript without
+`--compact`:
+
+```
+hub transcript --page-label mia-1 --conversation 8800000001 \
+  --around 2026-11-15T15:00:00+03:00 --compact --fail-on-partial
+```
+
+What a sale bought, in `hub sale-context`: `purchaseTarget` (null for a tip, a
+subscription, a stream tip) is Hub's one answer, computed once:
+
+- `dm_offer`: the chat's PPV that carried the bought media (Fansly) or the
+  message unlocked with the purchase (OnlyFans): `messageRef`, `sentAt`,
+  `sender` (a login, null without an author), `text` (with `read:messages`),
+  and `alsoOnWall`: the same media was on the wall by then too (`wallPostRef`,
+  null when Hub does not know the post). A PPV stays the chat's either way.
+- `wall_post`: bought on the wall: a post carrying the media or set by the time
+  of the purchase (`source: "creator_posts"`), the offer's wall placement
+  (`"media_offer_locations"`; `postRef` null when the post is unknown), or a
+  post purchase itself (`"post_purchase"`). A post made later takes nothing back.
+- `unknown`: Hub cannot tell. `no_correlation`: the platform named no content;
+  `offer_not_captured`: it did, and Hub holds neither the chat message nor the
+  wall post. Never read a PPV of the same price into it.
+
+`archive.pricedMessage` is deprecated: it is now the `dm_offer` with its time
+known (never a message guessed by its price), null otherwise, and a later Hub
+stops sending it. Read `purchaseTarget`.
 
 Continue a traversal. Send the cursor and NOTHING else: the cursor carries the
 window and the filters, and resending them is an error. The value is the opaque

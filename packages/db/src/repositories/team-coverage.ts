@@ -1,6 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
+import { wallPurchaseSql } from "./purchase-target.ts";
 import { ppvBoughtSql } from "./shift-sql.ts";
 
 // Chat Memory week 6, «Покрытие» (docs/plans/2026-10-24-chat-memory/week-6.md
@@ -333,7 +334,7 @@ export interface BroadcastRow {
   bought: number;
   /** A priced one: the fan bought it — Hub links the purchase to the message, or a message purchase at its price within 7 days
    *  for which this was the last message at that price to the fan (a later PPV at the price takes it) and that Hub does not link
-   *  to another message. */
+   *  to another message or to the wall (purchase-target.ts, as of the purchase: a later post takes nothing back). */
   ppvBought: number;
 }
 
@@ -396,7 +397,9 @@ export async function listBroadcasts(
               and not exists (
                 select 1 from page_dm_messages d
                 where d.conversation_id = th.id and d.platform_message_id <> c.message_ref and d.purchased_at is not null
-                  and d.purchased_at between t.occurred_at - interval '3 minutes' and t.occurred_at + interval '3 minutes'))
+                  and d.purchased_at between t.occurred_at - interval '3 minutes' and t.occurred_at + interval '3 minutes')
+              -- Nor is a purchase of a post's content at the same price: the wall's, not the broadcast's.
+              and not ${wallPurchaseSql({ pageId: "t.platform_account_id", correlationId: "t.correlation_id", rawType: "t.raw_type", occurredAt: "t.occurred_at" })})
         ) as ppv_bought
       from casts c
     ),

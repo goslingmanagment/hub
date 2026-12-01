@@ -134,7 +134,8 @@ export function broadcastCtesSql(source: string, input: { minChats: number; ownW
     )`;
 }
 
-function columnOf(column: string): SQL {
+/** A qualified column (`alias.column`) put into a SQL builder's text; anything else throws. */
+export function columnOf(column: string): SQL {
   if (!/^[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*$/.test(column)) throw new Error(`Invalid SQL column: ${column}`);
   return sql.raw(column);
 }

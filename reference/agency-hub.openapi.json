@@ -212776,6 +212776,129 @@
                               }
                             ]
                           },
+                          "purchaseTarget": {
+                            "anyOf": [
+                              {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "dm_offer"
+                                        ]
+                                      },
+                                      "messageRef": {
+                                        "type": "string"
+                                      },
+                                      "sentAt": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "sender": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "text": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "alsoOnWall": {
+                                        "type": "boolean"
+                                      },
+                                      "wallPostRef": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "messageRef",
+                                      "sentAt",
+                                      "sender",
+                                      "text",
+                                      "alsoOnWall",
+                                      "wallPostRef"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "wall_post"
+                                        ]
+                                      },
+                                      "postRef": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "publishedAt": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "source": {
+                                        "type": "string",
+                                        "enum": [
+                                          "creator_posts",
+                                          "media_offer_locations",
+                                          "post_purchase"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "postRef",
+                                      "publishedAt",
+                                      "source"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown"
+                                        ]
+                                      },
+                                      "reason": {
+                                        "type": "string",
+                                        "enum": [
+                                          "no_correlation",
+                                          "offer_not_captured"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "reason"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "postTip": {
                             "type": "boolean"
                           },
@@ -212968,7 +213091,6 @@
                               "partnerUsername",
                               "fanRecordUsername",
                               "partnerUsernames",
-                              "pricedMessage",
                               "pageMessages7d",
                               "lastAuthored60d"
                             ],
@@ -212986,6 +213108,7 @@
                           "fanRef",
                           "fanUsername",
                           "ppv",
+                          "purchaseTarget",
                           "postTip",
                           "campaign",
                           "writers48h",

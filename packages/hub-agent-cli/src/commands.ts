@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import {
   AGENT_CLAIM_FIELDS,
   AGENT_REPORT_SECTIONS,
+  AGENT_RFC3339_TIMESTAMP_PATTERN,
   agentCoverageStatusEnum,
   agentCrossSpendersAudienceEnum,
   agentDatasetEnum,
@@ -100,6 +101,12 @@ import {
   type HubUploadItem,
   type HubUploadOutcome,
 } from "./upload.ts";
+import {
+  compactTranscript,
+  TRANSCRIPT_AROUND_AFTER_HOURS,
+  TRANSCRIPT_AROUND_BEFORE_HOURS,
+  transcriptAroundWindow,
+} from "./transcript-compact.ts";
 
 /**
  * The command table: exactly one command per agentKey operation, and nothing else.
@@ -457,6 +464,42 @@ const PAGING_OPTIONS: Record<string, HubOption> = {
     describe: "Continue a traversal. Do NOT resend the filters: the cursor carries them.",
   },
 };
+
+/** An `--around` hour count: an integer in its bounds, its default when absent. */
+function aroundHours(values: HubOptionValues, name: string, bounds: { default: number; min: number; max: number }): number {
+  const hours = readNumber(values, name);
+  if (hours === undefined) return bounds.default;
+  if (!Number.isInteger(hours) || hours < bounds.min || hours > bounds.max) {
+    throw new HubUsageError(`--${name} must be an integer in ${bounds.min}..${bounds.max}, got "${String(hours)}"`);
+  }
+  return hours;
+}
+
+/** `hub transcript`'s window: `--from`/`--to` as given, or the hours around `--around` (transcript-compact.ts). */
+function transcriptWindow(values: HubOptionValues): { from?: string; to?: string } {
+  const around = readString(values, "around");
+  if (around === undefined) {
+    for (const name of ["before-hours", "after-hours"]) {
+      if (values[name] !== undefined) throw new HubUsageError(`--${name} goes with --around`);
+    }
+    return defined({ from: readString(values, "from"), to: readString(values, "to") });
+  }
+  for (const name of ["from", "to", "cursor"]) {
+    if (values[name] !== undefined) {
+      throw new HubUsageError(name === "cursor"
+        ? "--around sets the window and a cursor pins one: continue a traversal with --cursor alone"
+        : `--around sets the window itself: give it or --from/--to, not both (got --${name})`);
+    }
+  }
+  if (!AGENT_RFC3339_TIMESTAMP_PATTERN.test(around) || !Number.isFinite(Date.parse(around))) {
+    throw new HubUsageError(`--around is an instant with an explicit offset, e.g. 2026-11-15T15:00:00+03:00, got "${around}"`);
+  }
+  return transcriptAroundWindow(
+    Date.parse(around),
+    aroundHours(values, "before-hours", TRANSCRIPT_AROUND_BEFORE_HOURS),
+    aroundHours(values, "after-hours", TRANSCRIPT_AROUND_AFTER_HOURS),
+  );
+}
 
 // --- the commands --------------------------------------------------------
 
@@ -3507,7 +3550,10 @@ export const HUB_COMMANDS: readonly HubCommand[] = [
   {
     name: "transcript",
     operation: "agentThreadMessages",
-    summary: "The full-fidelity transcript of ONE thread. Needs read:messages; every call is audited.",
+    summary: "The full-fidelity transcript of ONE thread. Needs read:messages; every call is audited. --around <instant>:"
+      + " the hours around one moment (a sale) instead of --from/--to; --compact: each message in a few fields, its text"
+      + " cut, the answer's conclusion and delivery kept (transcript-compact.ts).",
+    example: "hub transcript --page-label mia-1 --conversation 8800000001 --around 2026-11-15T15:00:00+03:00 --compact",
     options: {
       "page-label": { kind: "string", describe: "Page holding the thread (required)" },
       conversation: { kind: "string", describe: "Native conversation ref (required)" },
@@ -3522,31 +3568,49 @@ export const HUB_COMMANDS: readonly HubCommand[] = [
       },
       "sort-dir": { kind: "string", describe: "asc | desc (default asc)" },
       ...WINDOW_OPTIONS,
+      around: {
+        kind: "string",
+        describe: "Instead of --from/--to: the window around this instant, RFC 3339 with an explicit offset",
+      },
+      "before-hours": {
+        kind: "number",
+        describe: `With --around: hours before it, an integer in ${TRANSCRIPT_AROUND_BEFORE_HOURS.min}..${TRANSCRIPT_AROUND_BEFORE_HOURS.max} (default ${TRANSCRIPT_AROUND_BEFORE_HOURS.default})`,
+      },
+      "after-hours": {
+        kind: "number",
+        describe: `With --around: hours after it, an integer in ${TRANSCRIPT_AROUND_AFTER_HOURS.min}..${TRANSCRIPT_AROUND_AFTER_HOURS.max} (default ${TRANSCRIPT_AROUND_AFTER_HOURS.default})`,
+      },
+      compact: {
+        kind: "boolean",
+        describe: "Each message as ref, at, atMsk, role, direction, text (cut), priceUsd, tipUsd, mediaCount, deleted, isOpened",
+      },
       ...PAGING_OPTIONS,
       ...CLAIM_OPTION,
     },
-    run: (client, values) => client.agentThreadMessages({
-      params: {
-        pageLabel: requireString(values, "page-label"),
-        conversationRef: requireString(values, "conversation"),
-      },
-      query: {
-        ...defined({
-          from: readString(values, "from"),
-          to: readString(values, "to"),
-          direction: readEnum(values, "direction", agentMessageDirectionEnum.options),
+    run: async (client, values) => {
+      const data = await client.agentThreadMessages({
+        params: {
+          pageLabel: requireString(values, "page-label"),
+          conversationRef: requireString(values, "conversation"),
+        },
+        query: {
+          ...transcriptWindow(values),
+          ...defined({
+            direction: readEnum(values, "direction", agentMessageDirectionEnum.options),
           senderRole: readEnum(values, "sender-role", agentSenderRoleEnum.options),
-          hasMedia: readTristate(values, "has-media"),
-          hasPrice: readTristate(values, "has-price"),
-          isTip: readTristate(values, "is-tip"),
-          includeDeleted: readTristate(values, "include-deleted"),
-          sortDir: readEnum(values, "sort-dir", sortDirEnum.options),
-          limit: readNumber(values, "limit"),
-          cursor: readString(values, "cursor"),
-        }),
-        ...claimQuery(values),
-      },
-    }),
+            hasMedia: readTristate(values, "has-media"),
+            hasPrice: readTristate(values, "has-price"),
+            isTip: readTristate(values, "is-tip"),
+            includeDeleted: readTristate(values, "include-deleted"),
+            sortDir: readEnum(values, "sort-dir", sortDirEnum.options),
+            limit: readNumber(values, "limit"),
+            cursor: readString(values, "cursor"),
+          }),
+          ...claimQuery(values),
+        },
+      });
+      return readFlag(values, "compact") ? compactTranscript(data) : data;
+    },
   },
   {
     name: "thread-availability",
@@ -4723,7 +4787,8 @@ export const HUB_COMMANDS: readonly HubCommand[] = [
     name: "sale-context",
     operation: "agentSaleContext",
     summary:
-      "For a shift report's check: each sale's fan, the PPV it bought (sender, time; its text with read:messages) and"
+      "For a shift report's check: each sale's fan, the PPV it bought (sender, time; its text with read:messages), what"
+      + " the purchase bought (purchaseTarget: the chat's PPV, a wall post, or unknown, and why) and"
       + " who wrote to the fan in the 48 hours, the 7 days and last in the 60 days before it. Sales by Hub's id"
       + " (--sale-ref, repeatable) or from --file ({\"sales\": [{saleRef} | {pageLabel, transactionRef}]}). Needs"
       + " read:team and read:money.",

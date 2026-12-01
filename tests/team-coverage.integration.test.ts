@@ -223,4 +223,44 @@ describe("empty hours of a page", () => {
     expect(casts.map(({ massMessage, deliveries, bought, ppvBought }) => ({ massMessage, deliveries, bought, ppvBought })))
       .toEqual([{ massMessage: true, deliveries: 1, bought: 1, ppvBought: 0 }]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("does not credit a mass message with a post's media bought at its price; a post made later takes back nothing", async (context) => {
+    if (!testDb) return context.skip();
+    // A $15 and a $12 mass message, each to one fan, neither's offer captured. The first fan buys at $15 media that was
+    // on the wall already; the second buys at $12 media the page posts on the wall only hours after the purchase.
+    const model = await createModel(app.db, { slug: "cov-wall", name: "Cov wall" });
+    const page = (await createFanslyPage(app.db, { modelId: model!.id, label: "cov-wall" }))!.id;
+    const buyer = async (ref: string, conv: string) => {
+      const fanId = Number((await q("insert into fans (platform, platform_user_id, username) values ('fansly', $1, $1) returning id", [ref])).rows[0].id);
+      await q("insert into page_dm_threads (platform_account_id, fan_id, platform_conversation_id) values ($1, $2, $3)", [page, fanId, conv]);
+      return fanId;
+    };
+    const fanWall = await buyer("7510000001", "8960000001");
+    const fanChat = await buyer("7510000002", "8960000002");
+    const cast = (conv: string, ref: string, minutesAfterT0: number, text: string, priceMills: number) => q(
+      `insert into message_archive (account_id, platform, conversation_ref, message_ref, sender_role, is_sent_by_me, occurred_at, text_plain,
+         media_metadata, price_mills, message_type)
+       values ($1, 'fansly', $2, $3, 'model', true, $4, $5, '[]'::jsonb, $6, 2)`, [page, conv, ref, after(minutesAfterT0), text, priceMills]);
+    await cast("8960000001", "9510000001", 60, "wall look", 15_000);
+    await cast("8960000002", "9510000002", 70, "chat look", 12_000);
+    const wallPost = (ref: string, minutesAfterT0: number, contentId: string) => q(
+      `insert into creator_posts (account_id, platform, platform_post_id, text_plain, published_at, first_observed_at, last_observed_at,
+         content_hash, attachment_count, attachment_refs, source_event_id, source_observation_id, source_account_seq)
+       values ($1, 'fansly', $2, 'on the wall', $3, $3, $3, $4, 1, $5::jsonb, 1, 1, 1)`,
+      [page, ref, after(minutesAfterT0), "e".repeat(64), JSON.stringify([{ pos: 0, contentId, contentType: 1 }])]);
+    await wallPost("cov-post-early", -60, "cov-wall-media");
+    await wallPost("cov-post-late", 600, "cov-chat-media");
+    for (const [fanId, ref, mills, correlationId] of [[fanWall, "cov-wall-buy", 15_000n, "cov-wall-media"], [fanChat, "cov-chat-buy", 12_000n, "cov-chat-media"]] as const) {
+      await upsertTransaction(app.db, {
+        platformAccountId: page, source: "fansly:rest", fanId, transactionId: ref, rawType: "2110", canonicalType: "message_purchase",
+        transactionState: "posted", rawStatus: "ok", grossAmountMills: mills, sourceDestinationAmountMills: mills, creatorNetAmountMills: mills * 4n / 5n,
+        occurredAt: after(120), correlationId,
+      });
+    }
+    const casts = await listBroadcasts(app.db, { from: new Date(t0.getTime() - HOUR), to: now, pages: [page], burstMinFans: 5 });
+    expect(casts.map(({ preview, deliveries, bought, ppvBought }) => ({ preview, deliveries, bought, ppvBought }))).toEqual([
+      { preview: "chat look", deliveries: 1, bought: 1, ppvBought: 1 },
+      { preview: "wall look", deliveries: 1, bought: 1, ppvBought: 0 },
+    ]);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
 });
