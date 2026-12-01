@@ -202,12 +202,9 @@ function Foot({ api }: { api: BoardApi }) {
     } else if (board.phase === "checking") {
       press = <button type="button" className="btn btn--main btn--wide" disabled>Подтверждаю</button>;
     } else if (board.phase === "confirm") {
-      press = (
-        <div className="btns">
-          <button type="button" className="btn btn--sec" disabled={pending} onClick={() => void api.reopen()}>Вернуть в черновик</button>
-          <button type="button" className="btn btn--main" disabled={pending || !board.canConfirm || board.candidate === null} onClick={() => void api.confirm()}>Подтверждаю</button>
-        </div>
-      );
+      // One full-width press; the way back is a quiet button under the line of what the press signs (never side by side:
+      // the rail and the extension's frame are narrow).
+      press = <button type="button" className="btn btn--main btn--wide" disabled={pending || !board.canConfirm || board.candidate === null} onClick={() => void api.confirm()}>Подтверждаю</button>;
     } else if (board.phase === "counted") {
       // A counted report is closed (the sale game): the post to copy, nothing to reopen; a row changes one at a time.
       const copiedOf = (slug: string) => board.post?.models.find((model) => model.modelSlug === slug)?.copiedAt != null;
@@ -229,17 +226,23 @@ function Foot({ api }: { api: BoardApi }) {
       );
     }
   }
+  const canReopen = own && !preview && board.phase === "confirm";
   const canFind = own && !preview && (board.phase === "draft" || board.phase === "confirm" || board.phase === "counted");
   const line = pressLineOf(board, report, { own, preview, host });
   return (
     <div className="rail-f">
       {press}
-      {/* The line of what the press signs stands right under it (the approved board); the search comes after. */}
+      {/* The line of what the press signs stands right under it (the approved board); the way back and the search come after. */}
       <div className="fl">
         <span>{line}</span>
         <button type="button" className="kq" data-panel="keys" aria-label="Клавиши" title="Клавиши" aria-expanded={api.panel === "keys"}
           onClick={() => api.setPanel(api.panel === "keys" ? null : "keys")}>?</button>
       </div>
+      {canReopen && (
+        <button type="button" className="btn btn--quiet btn--sm btn--wide" disabled={pending} onClick={() => void api.reopen()}>
+          Вернуть в черновик
+        </button>
+      )}
       {canFind && (
         <button type="button" className="btn btn--quiet btn--sm btn--wide" disabled={pending} onClick={() => void api.openFind()}>
           Не вижу свою продажу
