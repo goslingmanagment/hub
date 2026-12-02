@@ -1197,8 +1197,9 @@ export async function listHandinSalesOnPages(
 
 /**
  * Exact-match lookup for «Добавить продажу»: searches active sales strictly within the caller's granted pages and
- * realm, by platform/Hub transaction reference OR by (fan + amountMills). Returns up to `limit` (default 2) rows so
- * the caller distinguishes exact-1 from 0/>1 without ever exposing a candidate list. A sale the newest version of any
+ * realm, by the platform's transaction reference OR by (fan + amountMills), since `since` when given (the caller's
+ * window). Returns up to `limit` (default 2) rows so the caller distinguishes exact-1 from 0/>1 without ever exposing a
+ * candidate list. A sale the newest version of any
  * handed-in report already counts is not matched (H8), however old that report, whoever's — the caller's own, this
  * report included: `findOwnSalesForReportClaim` then says where it is theirs; a colleague's: nobody's sale no more, a
  * take of it is the board's word on its row, never a search. Nor one its holder gave to the pot (the owner decides it).
@@ -1211,6 +1212,8 @@ export async function findSalesForReportClaim(
     transactionRef?: string | undefined;
     fan?: string | undefined;
     amountMills?: number | undefined;
+    /** Only sales from this moment on. */
+    since?: Date;
     limit?: number;
   },
 ): Promise<HandinSaleRow[]> {
@@ -1223,6 +1226,7 @@ export async function findSalesForReportClaim(
       and t.is_active and t.gross_amount_mills > 0
       and t.canonical_type in ('subscription', 'tip', 'message_purchase', 'post_purchase', 'stream_tip')
       and h.home = 'nobody'
+      ${input.since === undefined ? sql`` : sql`and t.occurred_at >= ${input.since.toISOString()}::timestamptz`}
       and not exists (select 1 from sale_owner_decisions d where d.transaction_id = t.id and d.state = 'active')
       and not exists (select 1 from sale_claims c where c.transaction_id = t.id and c.state = 'agreed')
       -- H8: a sale any handed-in report counts already (a colleague's, or the caller's own — this report's too: the
@@ -1405,14 +1409,16 @@ export async function findOwnSalesForReportClaim(
     : { transactionId: num(row.transaction_id), where: "arriving" as const }));
 }
 
-/** The words «Найти продажу» names a sale by, as SQL over `t` (transactions), `f` (fans), `pf` (page_fans); null — none. */
+/**
+ * The words «Найти продажу» names a sale by, as SQL over `t` (transactions), `f` (fans), `pf` (page_fans); null — none.
+ * A reference is the platform's own id of the sale, never Hub's (owner, 2026-12: Hub's ids run in order, so trying them
+ * one by one would find every hidden sale).
+ */
 function reportClaimMatchSql(input: { transactionRef?: string | undefined; fan?: string | undefined; amountMills?: number | undefined }): SQL | null {
   const ref = input.transactionRef?.trim() ?? "";
   let matchSql: SQL;
   if (ref !== "") {
-    matchSql = /^\d+$/u.test(ref) && Number.isSafeInteger(Number(ref))
-      ? sql`(t.transaction_id = ${ref} or t.id = ${Number(ref)})`
-      : sql`t.transaction_id = ${ref}`;
+    matchSql = sql`t.transaction_id = ${ref}`;
   } else {
     const fan = (input.fan ?? "").trim().replace(/^@+/u, "");
     if (fan === "" || input.amountMills === undefined) return null;

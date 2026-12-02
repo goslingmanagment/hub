@@ -252,8 +252,9 @@ export const shiftReportLineBodySchema = z.object({
   /** Empty or null — none; absent — the comment as it stands. «Моё» on «Рядом» needs one line of why. */
   note: z.string().trim().max(SHIFT_REPORT_NOTE_MAX).nullable().optional(),
   /**
-   * «Не моя» of a share a colleague's move gave: the move as the board showed it; another one since is 409 `stale` (the
-   * newer move stays). Absent — not checked.
+   * «Не моя» of a share a colleague's move gave: the move as the board showed it (null — it showed none); another one
+   * since is 409 `stale` (the newer move stays). The person's door sends it always (absent: 409 `stale`); an agent's
+   * absent — not checked.
    */
   expectedDecisionId: intId.nullable().optional(),
 });
@@ -269,7 +270,7 @@ export const shiftReportCommentBodySchema = z.object({
 
 /** «Добавить продажу» (H8): exact match by transactionRef OR (fan + amountMills), within caller's granted pages and realm. */
 const shiftReportReportSaleFields = {
-  /** Platform transaction reference or Hub transaction id. */
+  /** The platform's transaction reference (Hub's own id of the sale is never matched). */
   transactionRef: z.string().trim().min(1).max(120).optional(),
   /** Fan username, display name, page alias, or platform id (paired with `amountMills`). */
   fan: z.string().trim().min(1).max(200).optional(),
@@ -1008,7 +1009,7 @@ export const shiftHandinRouteSchemas = {
   shiftReportReportSale: {
     auth: { kind: "any" }, tags: ["client"],
     summary: "«Добавить продажу»: add an exact nobody's sale by transactionRef or fan + amount without revealing hidden sales",
-    description: `${ANY} Own shift, switched on. Matches strictly 1 nobody's sale within caller's granted pages and realm; 0 or >1 matches return the identical 404 refusal with no candidate list. On exact match, writes the person's «моё» on it: the line counts the whole net like any other (another person's report holding it makes the hand-in's claim one with that colleague). No owner claim. A sale already the person's own says where it is instead: 409 \`already_in_report\` (a counted line of theirs, its shift and day) or \`arriving\` (a share that waits for their next shift).`,
+    description: `${ANY} Own shift, switched on, its report taking lines (else 409 \`phase\` before anything is looked for). Matches strictly 1 nobody's sale of the last 7 days within caller's granted pages and realm, by the platform's transaction reference or fan + amount; 0 or >1 matches return the identical 404 refusal with no candidate list. On exact match, writes the person's «моё» on it: the line counts the whole net like any other (another person's report holding it makes the hand-in's claim one with that colleague). No owner claim. A sale already the person's own says where it is instead, whatever else the words name: 409 \`already_in_report\` (a counted line of theirs, its shift and day) or \`arriving\` (a share that waits for their next shift). At most 30 a minute per person (429).`,
     params: shiftReportParamsSchema,
     body: shiftReportReportSaleBodySchema,
     response: { 200: shiftReportReportSaleResponseSchema, ...personErrors, 409: shiftReportPhaseConflictSchema },
@@ -1073,7 +1074,7 @@ export const shiftHandinRouteSchemas = {
   agentShiftReportReportSale: {
     auth: { kind: "agentKey" }, tags: ["agent"],
     summary: "Add an exact nobody's sale to the person's report «со слов» (needs write:shift_reports)",
-    description: "Exact match by transactionRef or fan + amount within the person's pages, key's grant, and realm; 0 or >1 matches return the identical 404 refusal. Writes the person's «моё» on it: the line counts the whole net like any other (another person's report holding it makes the hand-in's claim one with that colleague). No owner claim.",
+    description: "Exact match of a nobody's sale of the last 7 days by the platform's transactionRef or fan + amount within the person's pages, key's grant, and realm, the report taking lines (else 409 `phase`); 0 or >1 matches return the identical 404 refusal. Writes the person's «моё» on it: the line counts the whole net like any other (another person's report holding it makes the hand-in's claim one with that colleague). No owner claim. At most 30 a minute per key and person (429).",
     body: agentShiftReportReportSaleBodySchema,
     response: { 200: shiftReportReportSaleResponseSchema, ...agentErrors },
   },

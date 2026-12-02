@@ -48,7 +48,7 @@ import { SALE_RULE, validateShares } from "./sale-rule.ts";
 import { syncCheckMatters } from "./shift-handin-check.ts";
 import { boardFor } from "./shift-report-board.ts";
 import { lineWithWord } from "./shift-report-phases.ts";
-import { readSubject, type HandinPersonActor } from "./shift-handins.ts";
+import { lockedBoard, readSubject, type HandinPersonActor } from "./shift-handins.ts";
 import { ledgerDayPaid, writer } from "./shift-report-draft.ts";
 
 /**
@@ -606,6 +606,8 @@ export async function withdrawShiftReportMove(
   await undoMove(app, {
     decisionId: active.id, userIds: subject.userIds, as: "author", by: personSettleBy({ door: actor.door, userId: actor.userId }),
     note: "Отменил тот, кто отдал",
+    // The phase again in the report's turn (`boardFor` read it before): never once «Сдать смену» closed the draft.
+    also: async (txDb) => { await lockedBoard(txDb, subject, actor, "move"); },
   }, now);
   await runSaleClaims(app, now).catch((error: unknown) => warn(app, error, "the claims pass after «Отменить»"));
   return readSubject(app, actor, subject, now, { withPost: true });

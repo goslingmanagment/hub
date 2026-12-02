@@ -287,7 +287,7 @@ describe("the sale game, line 1: moves, undo, disputes; the board without «Пр
     // Again, and Боря's «Не моя» on what came to him: the verdict again, no «declined», no owner's matter.
     const restoredVerdict = (await activeOf(sale))!.id;
     expect((await move("anna", annaShift, { transactionId: sale, expectedDecisionId: restoredVerdict, shares: [{ userId: users.anna, percent: 40 }, { userId: users.bella, percent: 60 }] })).statusCode).toBe(200);
-    const declined = await call("bella", "PUT", `/api/v1/shift-reports/${bellaGoing}/lines/${sale}`, { statement: "not_mine" });
+    const declined = await call("bella", "PUT", `/api/v1/shift-reports/${bellaGoing}/lines/${sale}`, { statement: "not_mine", expectedDecisionId: (await activeOf(sale))!.id });
     expect(declined.statusCode, declined.body).toBe(200);
     expect(await activeOf(sale)).toMatchObject({ line: 2, shares: [{ userId: users.anna, percent: 50 }, { userId: users.bella, percent: 50 }] });
     expect((await q("select count(*)::int as n from sale_decision_deliveries x join sale_owner_decisions d on d.id = x.decision_id where d.transaction_id = $1 and x.state = 'declined'", [sale])).rows[0].n).toBe(0);
@@ -299,7 +299,7 @@ describe("the sale game, line 1: moves, undo, disputes; the board without «Пр
     const { sale, annaShift } = await annaSale(12_000, 60);
     expect((await move("anna", annaShift, { transactionId: sale, expectedDecisionId: null, shares: [{ userId: users.cora, percent: 100 }] })).statusCode).toBe(200);
     expect((await newestLine(annaShift, sale)).line).toMatchObject({ amountMills: 0 });
-    const declined = await call("cora", "PUT", `/api/v1/shift-reports/${coraGoing}/lines/${sale}`, { statement: "not_mine" });
+    const declined = await call("cora", "PUT", `/api/v1/shift-reports/${coraGoing}/lines/${sale}`, { statement: "not_mine", expectedDecisionId: (await activeOf(sale))!.id });
     expect(declined.statusCode, declined.body).toBe(200);
     expect(await activeOf(sale)).toBeUndefined();
     expect((await newestLine(annaShift, sale)).line).toMatchObject({ amountMills: 12_000 });
@@ -318,7 +318,7 @@ describe("the sale game, line 1: moves, undo, disputes; the board without «Пр
       expect(again.statusCode).toBe(409);
       expect(again.json()).toMatchObject({ reason: "day_paid" });
       expect((await call("anna", "DELETE", `/api/v1/shift-reports/${annaShift}/moves/${sale}`)).json()).toMatchObject({ reason: "day_paid" });
-      expect((await call("bella", "PUT", `/api/v1/shift-reports/${bellaGoing}/lines/${sale}`, { statement: "not_mine" })).json()).toMatchObject({ reason: "day_paid" });
+      expect((await call("bella", "PUT", `/api/v1/shift-reports/${bellaGoing}/lines/${sale}`, { statement: "not_mine", expectedDecisionId: decision })).json()).toMatchObject({ reason: "day_paid" });
       expect((await activeOf(sale))!.id).toBe(decision);
     } finally {
       ledger.paid.delete(`anna:${day}`);
@@ -466,24 +466,28 @@ describe("the sale game, line 1: moves, undo, disputes; the board without «Пр
     expect(Number((await q("select count(*)::int as n from object_events where object_type = 'shift_report' and event = 'shift_report.fix_closed'")).rows[0].n)).toBe(2);
   });
 
-  it("«Найти продажу» says where the person's own sale is (their counted line, this report too; a share coming to them) and nothing else", async (context) => {
+  it("«Найти продажу» says where the person's own sale is (their counted line; a share coming to them) and nothing else", async (context) => {
     if (!testDb) return context.skip();
     const { sale, annaShift } = await annaSale(7_000, 130);
+    // The platform's own id of the sale: Hub's is never matched (owner, 2026-12).
+    const ref = String((await q("select transaction_id from transactions where id = $1", [sale])).rows[0].transaction_id);
     const annaGoing = await insertShift(users.anna!, ["mia-1", "mia-2"], new Date(Date.now() - 20 * 60_000), new Date(), "going");
-    const find = (who: string, shiftId: number, ref: string) => call(who, "POST", `/api/v1/shift-reports/${shiftId}/report-sale`, { transactionRef: ref, note: "моя" });
-    const here = await find("anna", annaGoing, String(sale));
+    const find = (who: string, shiftId: number, words: string) => call(who, "POST", `/api/v1/shift-reports/${shiftId}/report-sale`, { transactionRef: words, note: "моя" });
+    const here = await find("anna", annaGoing, ref);
     expect(here.statusCode).toBe(409);
     expect(here.json()).toMatchObject({ reason: "already_in_report", shiftId: annaShift, reportDate: await reportDateOf(annaShift) });
     expect(here.json().message).toMatch(/^Эта продажа уже в вашем отчёте смены /u);
-    // From the counted report itself, too.
-    expect((await find("anna", annaShift, String(sale))).json()).toMatchObject({ reason: "already_in_report", shiftId: annaShift });
+    // Hub's own id of it names nothing.
+    expect((await find("anna", annaGoing, String(sale))).json()).toMatchObject({ reason: "sale_not_matched" });
+    // From the counted report itself: it takes no new line, so nothing is looked for (409 `phase`, the board).
+    expect((await find("anna", annaShift, ref)).json()).toMatchObject({ reason: "phase" });
     // A share given to Боря that waits for his next shift.
     expect((await move("anna", annaShift, { transactionId: sale, expectedDecisionId: null, shares: [{ userId: users.bella, percent: 100 }] })).statusCode).toBe(200);
-    const coming = await find("bella", bellaGoing, String(sale));
+    const coming = await find("bella", bellaGoing, ref);
     expect(coming.statusCode).toBe(409);
     expect(coming.json()).toMatchObject({ reason: "arriving", message: "Эта продажа уже ждёт вашей смены" });
     // Someone else's line, and a sale that does not exist: byte for byte the same 404.
-    const theirs = await find("cora", coraGoing, String(sale));
+    const theirs = await find("cora", coraGoing, ref);
     const none = await find("cora", coraGoing, "999999999");
     expect(theirs.statusCode).toBe(404);
     expect(theirs.body).toBe(none.body);
@@ -690,7 +694,7 @@ describe("the sale game, line 1: moves, undo, disputes; the board without «Пр
     expect(row!.editable).toBe(false);
     expect(row!.choices ?? []).toEqual([]);
     expect(row!.game?.actions).toContain("not_mine");
-    expect((await call("bella", "PUT", `/api/v1/shift-reports/${bellaGoing}/lines/${sale}`, { statement: "not_mine" })).statusCode).toBe(200);
+    expect((await call("bella", "PUT", `/api/v1/shift-reports/${bellaGoing}/lines/${sale}`, { statement: "not_mine", expectedDecisionId: row!.game!.decisionId })).statusCode).toBe(200);
     expect(await activeOf(sale)).toBeUndefined();
   });
 
@@ -839,5 +843,31 @@ describe("the sale game, line 1: moves, undo, disputes; the board without «Пр
     expect(undone.statusCode, undone.body).toBe(200);
     expect(await activeOf(sale)).toMatchObject({ line: 2, shares: [{ userId: users.anna, percent: 50 }, { userId: users.bella, percent: 50 }] });
     expect((await newestLine(annaShift, sale)).line).toMatchObject({ amountMills: 4_000, settled: "owner" });
+  });
+
+  it("«Не моя» of a share a move gave is a word of the draft: only while it is edited, and only of the move the board showed", async (context) => {
+    if (!testDb) return context.skip();
+    const { sale, annaShift } = await annaSale(6_000, 260);
+    expect((await move("anna", annaShift, { transactionId: sale, expectedDecisionId: null, shares: [{ userId: users.cora, percent: 100 }] })).statusCode).toBe(200);
+    const moved = (await activeOf(sale))!;
+    const db = app.db as unknown as Database;
+    const handin = await ensureHandin(db, { shiftId: coraGoing, userId: users.cora!, personId: null, reportDate: await reportDateOf(coraGoing) });
+    // Her line says «не моё» already (the word unchanged), and «Сдать смену» closed the draft since: the move stays.
+    await setHandinMark(db, { handinId: handin.id, transactionId: sale, statement: "not_mine", shareWithUserId: null, note: null, byUserId: users.cora!, byAgentKeyId: null, at: new Date() });
+    await q("update shift_handins set phase = 'checking' where id = $1", [handin.id]);
+    try {
+      const closed = await call("cora", "PUT", `/api/v1/shift-reports/${coraGoing}/lines/${sale}`, { statement: "not_mine", expectedDecisionId: moved.id });
+      expect([closed.statusCode, closed.json().reason]).toEqual([409, "phase"]);
+      expect((await activeOf(sale))?.id).toBe(moved.id);
+    } finally {
+      await q("update shift_handins set phase = 'draft' where id = $1", [handin.id]);
+    }
+    // In the draft: not naming the move the board showed is 409 `stale`; naming it, the share goes back.
+    const blind = await call("cora", "PUT", `/api/v1/shift-reports/${coraGoing}/lines/${sale}`, { statement: "not_mine" });
+    expect([blind.statusCode, blind.json().reason]).toEqual([409, "stale"]);
+    expect((await activeOf(sale))?.id).toBe(moved.id);
+    const back = await call("cora", "PUT", `/api/v1/shift-reports/${coraGoing}/lines/${sale}`, { statement: "not_mine", expectedDecisionId: moved.id });
+    expect(back.statusCode, back.body).toBe(200);
+    expect(await activeOf(sale)).toBeUndefined();
   });
 });

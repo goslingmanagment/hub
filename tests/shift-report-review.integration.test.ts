@@ -14,7 +14,7 @@ import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helper
 import { listenOnLoopback } from "./helpers/network.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
-import { handInAndConfirm, editingSession } from "./helpers/shift-report-hand-in.ts";
+import { draftAgainForTest, editingSession, handInAndConfirm } from "./helpers/shift-report-hand-in.ts";
 
 // Review of the shift report (R2-a, R2-c). Money: after the owner decides a dispute (or the other side agrees), the
 // claimant's later hand-ins count exactly their share by it — settled, never disputed — whatever their old «моё» says;
@@ -158,7 +158,8 @@ describe("the shift report after a settled claim, and a reader of one page", () 
       const decided = await asSession("boss", "POST", "/api/v1/sale-disputes/decide", { transactionId: id, outcome });
       expect(decided.statusCode, decided.body).toBe(200);
       const afterDecision = pick((await newest(shiftClaims, id)).line);
-      // anna edits the comment and hands in again.
+      // anna edits the comment and hands in again (a counted report takes no comment: the scaffolding's way back first).
+      await draftAgainForTest(shiftClaims);
       expect((await asSession("anna", "PUT", `/api/v1/shift-reports/${shiftClaims}/comment`, { comment: `после решения: ${outcome}` })).statusCode).toBe(200);
       await submit(shiftClaims);
       const again = await newest(shiftClaims, id);

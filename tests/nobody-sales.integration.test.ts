@@ -403,12 +403,144 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
     const none = await rawSession("bella", "POST", `/api/v1/shift-reports/${shiftBella}/report-sale`, { transactionRef: "h8-no-such-sale", note: "тоже писала ему" });
     expect(bella.statusCode).toBe(404);
     expect(bella.body).toBe(none.body);
-    // Anna, from her own counted report: it is hers already (the second search), never a «phase» refusal.
-    const own = await rawSession("anna", "POST", `/api/v1/shift-reports/${shiftAnna}/report-sale`, { transactionRef: "h8-two-reports", note: "мой фан" });
+    // Anna, from her own counted report: it takes no new line, so nothing is looked for (409 `phase`); from a draft of
+    // hers, it is hers already (the second search) and she is told where.
+    const closed = await rawSession("anna", "POST", `/api/v1/shift-reports/${shiftAnna}/report-sale`, { transactionRef: "h8-two-reports", note: "мой фан" });
+    expect(closed.statusCode).toBe(409);
+    expect(closed.json()).toMatchObject({ reason: "phase" });
+    const annaDraft = await insertShift(users.anna!, "shared-1", at(2), at(1));
+    const own = await rawSession("anna", "POST", `/api/v1/shift-reports/${annaDraft}/report-sale`, { transactionRef: "h8-two-reports", note: "мой фан" });
     expect(own.statusCode).toBe(409);
     expect(own.json()).toMatchObject({ reason: "already_in_report", shiftId: shiftAnna });
     expect(await newestLine(shiftAnna, sale)).toMatchObject({ amountMills: 30_000 });
     expect(await claimsOf(sale)).toEqual([]);
+  });
+
+  it("«Найти продажу» tells nothing of hidden sales (H8): the phase before the search, the platform's id only, 7 days back, the person's own rows first", async (context) => {
+    if (!testDb) return context.skip();
+    const now = Math.floor(Date.now() / 60_000) * 60_000;
+    const at = (hours: number) => new Date(now - hours * 3_600_000).toISOString();
+    const fanOracle = await insertFan(sharedPage, "901090", "fan_oracle", "Oracle Fan");
+    const find = (shiftId: number, body: Record<string, unknown>) => rawSession("cora", "POST", `/api/v1/shift-reports/${shiftId}/report-sale`, { note: "моя", ...body });
+    const marksOf = async (transactionId: number) => (await testDb!.pool.query("select statement from shift_handin_marks where transaction_id = $1", [transactionId])).rows;
+
+    // Вера's counted report counts one sale of the fan by her word; a hidden nobody's sale of the same fan and amount came
+    // since, and another one 9 days back.
+    const counted = await insertShift(users.cora!, "shared-1", at(30), at(26));
+    await insertSale({ pageId: sharedPage, fanId: fanOracle, ref: "h8-oracle-hers", netMills: 17_000, occurredAt: at(28), home: "nobody", reason: "no_holder" });
+    expect((await find(counted, { transactionRef: "h8-oracle-hers" })).statusCode).toBe(200);
+    await handInAndConfirm(asSession, "cora", counted);
+    const hidden = await insertSale({ pageId: sharedPage, fanId: fanOracle, ref: "h8-oracle-hidden", netMills: 17_000, occurredAt: at(5), home: "nobody", reason: "no_holder" });
+    const older = await insertSale({ pageId: sharedPage, fanId: fanOracle, ref: "h8-oracle-older", netMills: 23_000, occurredAt: at(9 * 24), home: "nobody", reason: "no_holder" });
+
+    // From the counted report: 409 `phase` before anything is looked for, a hidden sale named exactly as one that is not.
+    const closedHidden = await find(counted, { transactionRef: "h8-oracle-hidden" });
+    const closedNone = await find(counted, { transactionRef: "h8-oracle-none" });
+    expect([closedHidden.statusCode, closedHidden.json().reason]).toEqual([409, "phase"]);
+    expect([closedNone.statusCode, closedNone.json().reason]).toEqual([409, "phase"]);
+
+    // From a draft of hers: Hub's own id of the hidden sale names nothing, nor the platform's id of one older than 7 days.
+    const draft = await insertShift(users.cora!, "shared-1", at(3), at(1));
+    const none = await find(draft, { transactionRef: "h8-oracle-none" });
+    expect(none.json()).toMatchObject({ reason: "sale_not_matched" });
+    expect((await find(draft, { transactionRef: String(hidden) })).body).toBe(none.body);
+    expect((await find(draft, { transactionRef: "h8-oracle-older" })).body).toBe(none.body);
+    // Words that name her own sale and a hidden one alike: her own speaks, the hidden one is never taken, and a second
+    // hidden one changes nothing in the answer.
+    const both = await find(draft, { fan: "fan_oracle", amountMills: 17_000 });
+    expect(both.statusCode).toBe(409);
+    expect(both.json()).toMatchObject({ reason: "already_in_report", shiftId: counted });
+    await insertSale({ pageId: sharedPage, fanId: fanOracle, ref: "h8-oracle-hidden-2", netMills: 17_000, occurredAt: at(4), home: "nobody", reason: "no_holder" });
+    expect((await find(draft, { fan: "fan_oracle", amountMills: 17_000 })).body).toBe(both.body);
+    expect(await marksOf(hidden)).toEqual([]);
+    expect(await marksOf(older)).toEqual([]);
+    // The platform's id of the hidden sale, from her draft: hers by her word.
+    expect((await find(draft, { transactionRef: "h8-oracle-hidden" })).statusCode).toBe(200);
+    expect(await marksOf(hidden)).toEqual([{ statement: "mine" }]);
+  });
+
+  it("a write of the board lands only in a phase that takes it, read in the report's turn: a hand-in that won the race refuses it", async (context) => {
+    if (!testDb) return context.skip();
+    // Anna, the one worker of solo-1: the day's nobody's sale is a «Рядом» row of her draft at $0, «моё» takes it.
+    const day = "2026-11-08";
+    const shift = await insertShift(users.anna!, "solo-1", `${day}T12:00:00+03:00`, `${day}T18:00:00+03:00`);
+    const sale = await insertSale({ pageId: soloPage, fanId: fanAlpha, ref: "board-turn-1", netMills: 11_000, occurredAt: `${day}T04:00:00+03:00`, home: "nobody", reason: "no_holder" });
+    const person = await findHandinPersonOfUser(app.db, users.anna!);
+    const handin = await ensureHandin(app.db, { shiftId: shift, userId: users.anna!, personId: person!.personId, reportDate: day });
+    // «Сдать смену» holds the settlements and closes the draft; a word, the comment and «Найти продажу» come meanwhile, each
+    // checked against the draft before the turn; a «мимо площадки» waits its turn too and lands after the hand-in (it waits
+    // for the owner then).
+    const holder = await testDb.pool.connect();
+    let answers: Array<{ statusCode: number; json(): unknown }>;
+    try {
+      await holder.query("begin");
+      await holder.query("select pg_advisory_xact_lock(hashtextextended('sale_settlements', 0))");
+      await holder.query("update shift_handins set phase = 'checking' where id = $1", [handin.id]);
+      const writes = Promise.all([
+        rawSession("anna", "PUT", `/api/v1/shift-reports/${shift}/lines/${sale}`, { statement: "mine", note: "мой фан" }),
+        rawSession("anna", "PUT", `/api/v1/shift-reports/${shift}/comment`, { comment: "после сдачи" }),
+        rawSession("anna", "POST", `/api/v1/shift-reports/${shift}/report-sale`, { transactionRef: "board-turn-none", note: "моя" }),
+        rawSession("anna", "POST", `/api/v1/shift-reports/${shift}/off-platform`, { amountMills: 5_000, fromWhom: "фан", whatFor: "видео" }),
+      ]);
+      let waiting = 0;
+      for (let tries = 0; tries < 100 && waiting < 4; tries += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        waiting = Number((await testDb.pool.query(
+          "select count(*)::int as n from pg_locks l join pg_stat_activity a on a.pid = l.pid where a.datname = current_database() and l.locktype = 'advisory' and not l.granted",
+        )).rows[0].n);
+      }
+      expect(waiting).toBe(4);
+      await holder.query("commit");
+      answers = await writes;
+    } finally {
+      await holder.query("rollback").catch(() => undefined);
+      holder.release();
+    }
+    const [word, comment, found, offPlatform] = answers;
+    for (const answer of [word!, comment!, found!]) expect([answer.statusCode, (answer.json() as { reason?: string }).reason]).toEqual([409, "phase"]);
+    expect(offPlatform!.statusCode).toBe(200);
+    expect((await testDb.pool.query("select statement from shift_handin_marks where handin_id = $1", [handin.id])).rows).toEqual([]);
+    expect((await testDb.pool.query("select comment from shift_handins where id = $1", [handin.id])).rows[0].comment ?? "").toBe("");
+    expect((await testDb.pool.query("select state from off_platform_sales where handin_id = $1", [handin.id])).rows).toEqual([{ state: "pending" }]);
+  });
+
+  it("a line's comment written while another word lands keeps that word: only the fields sent are written", async (context) => {
+    if (!testDb) return context.skip();
+    const now = Math.floor(Date.now() / 60_000) * 60_000;
+    const at = (hours: number) => new Date(now - hours * 3_600_000).toISOString();
+    const shift = await insertShift(users.cora!, "shared-1", at(20), at(17));
+    const sale = await insertSale({
+      pageId: sharedPage, fanId: fanBeta, ref: "board-turn-2", netMills: 9_000, occurredAt: at(18), home: "shift", reason: "holder",
+      shares: [{ userId: users.cora!, workRef: null, shiftId: shift, percent: 100, mills: 9_000 }],
+    });
+    const person = await findHandinPersonOfUser(app.db, users.cora!);
+    const handin = await ensureHandin(app.db, { shiftId: shift, userId: users.cora!, personId: person!.personId, reportDate: moscowDayOfMs(Date.parse(at(20))) });
+    await setHandinMark(app.db, { handinId: handin.id, transactionId: sale, statement: null, shareWithUserId: null, note: "старый", byUserId: users.cora!, byAgentKeyId: null, at: new Date() });
+    // Her «не моё» from another tab is in its turn when the comment's write reads the line.
+    const holder = await testDb.pool.connect();
+    let answer: { statusCode: number; body: string };
+    try {
+      await holder.query("begin");
+      await holder.query("select pg_advisory_xact_lock(hashtextextended('sale_settlements', 0))");
+      await holder.query("update shift_handin_marks set statement = 'not_mine' where handin_id = $1 and transaction_id = $2", [handin.id, sale]);
+      const write = rawSession("cora", "PUT", `/api/v1/shift-reports/${shift}/lines/${sale}`, { note: "новый" });
+      let waiting = 0;
+      for (let tries = 0; tries < 100 && waiting === 0; tries += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        waiting = Number((await testDb.pool.query(
+          "select count(*)::int as n from pg_locks l join pg_stat_activity a on a.pid = l.pid where a.datname = current_database() and l.locktype = 'advisory' and not l.granted",
+        )).rows[0].n);
+      }
+      expect(waiting).toBe(1);
+      await holder.query("commit");
+      answer = await write;
+    } finally {
+      await holder.query("rollback").catch(() => undefined);
+      holder.release();
+    }
+    expect(answer.statusCode, answer.body).toBe(200);
+    expect((await testDb.pool.query("select statement, note from shift_handin_marks where handin_id = $1 and transaction_id = $2", [handin.id, sale])).rows)
+      .toEqual([{ statement: "not_mine", note: "новый" }]);
   });
 
   it("opens no owner's line of unclaimed nobody sales, and closes one still open", async (context) => {
@@ -775,10 +907,11 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
     const bellaDraft = shiftReportResponseSchema.parse((await rawSession("bella", "GET", `/api/v1/shift-reports/${shiftBella}`)).json());
     expect(bellaDraft.view?.lines.find((line) => line.transactionId === earlyNobody)).toBeUndefined();
 
-    // «Добавить продажу» matches by page_alias ('Theo/UK/', 'Theo/UK', and first '/'-segment 'Theo'), while noisy '+' collisions stay 404.
+    // «Добавить продажу» matches by page_alias ('Theo/UK/', 'Theo/UK', and first '/'-segment 'Theo'), while noisy '+' collisions stay 404
+    // (sales of the last 7 days: what it lists).
     const aliasReportSale = await insertSale({
       pageId: sharedPage, fanId: fanAliasId, ref: "h8-alias-report-1", netMills: 41_000,
-      occurredAt: `${day}T08:15:00+03:00`, home: "nobody", reason: "no_holder",
+      occurredAt: new Date(Date.now() - 3 * 3_600_000).toISOString(), home: "nobody", reason: "no_holder",
     });
     const reportByFirstWord = await rawSession("anna", "POST", `/api/v1/shift-reports/${shiftAnna}/report-sale`, {
       fan: "theo", amountMills: 41_000, note: "общалась с Тео",
@@ -788,7 +921,7 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
 
     const aliasReportSale2 = await insertSale({
       pageId: sharedPage, fanId: fanAliasId, ref: "h8-alias-report-2", netMills: 43_000,
-      occurredAt: `${day}T08:20:00+03:00`, home: "nobody", reason: "no_holder",
+      occurredAt: new Date(Date.now() - 150 * 60_000).toISOString(), home: "nobody", reason: "no_holder",
     });
     const reportWithoutSlash = await rawSession("anna", "POST", `/api/v1/shift-reports/${shiftAnna}/report-sale`, {
       fan: "Theo/UK", amountMills: 43_000, note: "общалась с Тео",
@@ -856,10 +989,19 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
     const now = Math.floor(Date.now() / 60_000) * 60_000;
     const at = (hours: number) => new Date(now - hours * 3_600_000).toISOString();
     const fanTwice = await insertFan(soloPage, "901010", "fan_twice", "Twice Fan");
-    // A nobody's sale 16 days ago, counted by Anna's word in her report of that day.
+    // A nobody's sale 16 days ago, counted by Anna's word in her report of that day (written as it was then: «Найти
+    // продажу» looks only 7 days back now).
     const sale = await insertSale({ pageId: soloPage, fanId: fanTwice, ref: "h8-twice", netMills: 36_000, occurredAt: at(16 * 24), home: "nobody", reason: "no_holder" });
     const first = await insertShift(users.anna!, "solo-1", at(16 * 24 - 1), at(16 * 24 - 2));
-    expect((await rawSession("anna", "POST", `/api/v1/shift-reports/${first}/report-sale`, { transactionRef: "h8-twice", note: "мой фан" })).statusCode).toBe(200);
+    const person = await findHandinPersonOfUser(app.db, users.anna!);
+    const firstHandin = await ensureHandin(app.db, { shiftId: first, userId: users.anna!, personId: person!.personId, reportDate: moscowDayOfMs(Date.parse(at(16 * 24 - 1))) });
+    await setHandinMark(app.db, { handinId: firstHandin.id, transactionId: sale, statement: "mine", shareWithUserId: null, note: "мой фан", byUserId: users.anna!, byAgentKeyId: null, at: new Date() });
+    // Today the search finds it no more: the same 404 as a sale that does not exist.
+    const third = await insertShift(users.anna!, "solo-1", at(3), at(2));
+    const old = await rawSession("anna", "POST", `/api/v1/shift-reports/${third}/report-sale`, { transactionRef: "h8-twice", note: "мой фан" });
+    const nothing = await rawSession("anna", "POST", `/api/v1/shift-reports/${third}/report-sale`, { transactionRef: "h8-twice-nothing", note: "мой фан" });
+    expect(old.statusCode).toBe(404);
+    expect(old.body).toBe(nothing.body);
     await handInAndConfirm(asSession, "anna", first);
     expect(await newestLine(first, sale)).toMatchObject({ amountMills: 36_000, disputed: false });
 
@@ -884,7 +1026,6 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
     expect(again.json()).toMatchObject({ reason: "already_in_report", shiftId: first });
 
     // A «моё» on it there all the same (a word written before the refusal): «уже в отчёте», it counts 0.
-    const person = await findHandinPersonOfUser(app.db, users.anna!);
     const handin = await ensureHandin(app.db, { shiftId: second, userId: users.anna!, personId: person!.personId, reportDate: moscowDayOfMs(Date.parse(at(26))) });
     await setHandinMark(app.db, { handinId: handin.id, transactionId: sale, statement: "mine", shareWithUserId: null, note: "мой фан", byUserId: users.anna!, byAgentKeyId: null, at: new Date() });
     const draft = shiftReportResponseSchema.parse((await rawSession("anna", "GET", `/api/v1/shift-reports/${second}`)).json());

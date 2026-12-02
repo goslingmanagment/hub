@@ -86,7 +86,7 @@ import { applyBoardMove, currentSharesOf, isOwnersWord } from "./sale-moves.ts";
 import { SALE_RULE } from "./sale-rule.ts";
 import { matchSightings, moveWhenDue, runHubChecks, settleGoneShifts, startHubCheck, syncCheckMatters, syncLateMarks } from "./shift-handin-check.ts";
 import { boardOn, otherShiftsOf, ownShiftsOf, phaseOf, signableOf } from "./shift-report-board-view.ts";
-import { afterPersonVersion, readHandinVersionPosts, readShiftReport, readSubject } from "./shift-handins.ts";
+import { afterPersonVersion, lockedBoard, readHandinVersionPosts, readShiftReport, readSubject } from "./shift-handins.ts";
 import {
   accessOf,
   commentsOf,
@@ -670,7 +670,9 @@ export async function askShiftReport(app: BoardApp, actor: HandinPersonActor, in
   };
   await app.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
-    await lockSaleSettlements(db);
+    // The phase again in the report's turn (`boardFor` read it before): a question never lands in a report «Сдать смену»
+    // closed meanwhile.
+    await lockedBoard(db, subject, actor, "ask");
     const handin = await handinFor(db, subject);
     // The person's own word on this sale that already settled between the two — a take that stands, or agreed: its terms
     // made the reports' versions and the sale's home (it is no longer «рядом» for them). The same word again changes
@@ -763,7 +765,8 @@ export async function withdrawShiftReportAsk(app: BoardApp, actor: HandinPersonA
   let made: MadeVersion[] = [];
   await app.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
-    await lockSaleSettlements(db);
+    // The phase again in the report's turn (`boardFor` read it before).
+    await lockedBoard(db, subject, actor, "ask");
     const handin = await handinFor(db, subject);
     const mine = (await listSaleClaims(db, { transactionIds: [input.transactionId], states: ["asked", "owner", "agreed"] }))
       .filter((claim) => claim.claimantHandinId === handin.id && (claim.state !== "agreed" || isTake(claim)));
@@ -955,6 +958,8 @@ export async function addShiftReportSighting(app: BoardApp, actor: HandinPersonA
   }
   await app.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
+    // The phase again in the report's turn (`boardFor` read it before): a row of the draft, only while it is edited.
+    await lockedBoard(db, subject, actor, "edit");
     const handin = await handinFor(db, subject);
     if (!(await setSaleSightingAdded(db, { id: sighting.id, handinId: handin.id, byUserId: actor.userId, at: now }))) {
       throw new ConflictError("Already added, or Hub holds the sale now", { reason: "taken" });
