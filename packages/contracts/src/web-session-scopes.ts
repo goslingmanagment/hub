@@ -64,6 +64,7 @@ export const NARROW_WEB_SESSION_OPERATIONS = [
   "shiftReportMove",
   "shiftReportMoveWithdraw",
   "shiftReportDispute",
+  "shiftReportAppeal",
   // Заявки (ecosystem package G): the other side answers a claim on their shift report.
   "saleClaimAnswer",
   // Цепочка продажи (package T): from a sale of the shift screen, whose it is down to its payout, as the person may see it.

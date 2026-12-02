@@ -10,6 +10,7 @@ import {
   readMattersWaiting,
   type AgentMatterScope,
 } from "../../services/matters.ts";
+import { surfaceDueSaleDisputes } from "../../services/sale-claims.ts";
 import { beginAgentRequest, settleAgentRequest as settled, writeAgentAudit } from "../agent-read/index.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
@@ -34,6 +35,10 @@ export function registerMatterRoutes(server: ApiServer, ctx: ApiModuleContext) {
 
   server.get("/api/v1/matters/waiting", { schema: routeSchemas.mattersWaiting }, async (request) => {
     const principal = await requirePrincipal(request);
+    // A dispute whose time on Gengar's line is over reaches its decider now, not at the next claims' pass (PR-H3).
+    await surfaceDueSaleDisputes(appContext).catch((error: unknown) => {
+      appContext.logger.warn({ err: error }, "sale disputes: surfacing on «Ждут вас» failed");
+    });
     return readMattersWaiting(appContext, principal);
   });
 

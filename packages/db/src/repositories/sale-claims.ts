@@ -243,6 +243,8 @@ export async function listSaleClaims(
     decisionIds?: readonly number[];
     /** Settled without the side's answer at or after this moment (`silence_at`). */
     silenceSince?: Date;
+    /** Routed to Gengar's line (0452 `arbiter_until` set), whether or not its deadline has passed. */
+    withArbiter?: boolean;
     /** Maximum rows; pass `null` for no SQL cap when caller filters further before applying its own limit. */
     limit?: number | null;
   },
@@ -253,6 +255,7 @@ export async function listSaleClaims(
   const where = [sql`true`];
   if (input.ids !== undefined) where.push(sql`c.id = any(${ids(input.ids)})`);
   if (input.silenceSince !== undefined) where.push(sql`c.silence_at >= ${input.silenceSince.toISOString()}::timestamptz`);
+  if (input.withArbiter === true) where.push(sql`c.arbiter_until is not null`);
   if (input.decisionIds !== undefined) where.push(sql`c.decision_id = any(${ids(input.decisionIds)})`);
   if (input.transactionIds !== undefined) where.push(sql`c.transaction_id = any(${ids(input.transactionIds)})`);
   if (input.sideUserIds !== undefined) where.push(sql`c.side_user_id = any(${ids(input.sideUserIds)})`);
@@ -322,6 +325,8 @@ export interface SaleClaimInsert {
    * claimant's handin is always null); absent — a version's.
    */
   origin?: "version" | "draft" | "move";
+  /** A dispute of two board chatters waiting for Gengar's decision until this moment (0452): hidden from the decider meanwhile. */
+  arbiterUntil?: Date | null;
 }
 
 /** A new claim; a claim of the same report, sale and side already there — null (nothing written). */
@@ -333,7 +338,7 @@ export async function insertSaleClaim(db: Database, input: SaleClaimInsert, at: 
       insert into sale_claims (transaction_id, page_id, kind, claimant_user_id, claimant_handin_id, claimant_version, statement,
         share_with_user_id, claimant_note, claimed_at, side_user_id, side_shift_id, state, escalated_at, escalated_why, ledger_question_id,
         question, who_text, ledger_ref, needs_link, decision_id, closed_at, answer, answer_note, answered_at, created_at, updated_at,
-        asked_of, source_link, asked_by_agent_key_id, origin)
+        asked_of, source_link, asked_by_agent_key_id, origin, arbiter_until)
       values (${input.transactionId}, ${input.pageId}, ${input.kind}, ${input.claimantUserId}, ${input.claimantHandinId}, ${input.claimantVersion},
         ${input.statement}, ${input.shareWithUserId}, ${input.claimantNote}, ${input.claimedAt.toISOString()}::timestamptz, ${input.sideUserId},
         ${input.sideShiftId}, ${input.state}, ${input.escalatedAt?.toISOString() ?? null}::timestamptz, ${input.escalatedWhy ?? null},
@@ -341,7 +346,8 @@ export async function insertSaleClaim(db: Database, input: SaleClaimInsert, at: 
         ${input.ledgerRef == null ? null : JSON.stringify(input.ledgerRef)}::jsonb, ${input.transactionId === null}, ${input.decisionId ?? null},
         ${input.closedAt?.toISOString() ?? null}::timestamptz, ${input.answer ?? null}, ${input.answerNote ?? null},
         ${input.answeredAt?.toISOString() ?? null}::timestamptz, ${at.toISOString()}::timestamptz, ${at.toISOString()}::timestamptz,
-        ${input.askedOf ?? null}, ${input.sourceLink ?? null}, ${input.askedByAgentKeyId ?? null}, ${input.origin ?? "version"})
+        ${input.askedOf ?? null}, ${input.sourceLink ?? null}, ${input.askedByAgentKeyId ?? null}, ${input.origin ?? "version"},
+        ${input.arbiterUntil?.toISOString() ?? null}::timestamptz)
       on conflict do nothing
       returning id, transaction_id
     ), queued as (
@@ -378,7 +384,7 @@ export async function updateSaleClaim(
   patch: Partial<Pick<SaleClaimRow,
     "state" | "answer" | "answerNote" | "answeredAt" | "answeredByUserId" | "answeredByAgentKeyId" | "answerDoor" | "answerRef"
     | "escalatedAt" | "escalatedWhy" | "decisionId" | "closedAt" | "claimantVersion" | "claimantNote" | "sideShiftId" | "transactionId" | "pageId"
-    | "answerText" | "closeNote" | "question" | "silenceAt" | "statement" | "shareWithUserId" | "sideUserId">>,
+    | "answerText" | "closeNote" | "question" | "silenceAt" | "statement" | "shareWithUserId" | "sideUserId" | "arbiterUntil">>,
   at: Date,
   options: { ifState?: SaleClaimState | readonly SaleClaimState[] } = {},
 ): Promise<boolean> {
@@ -412,6 +418,7 @@ export async function updateSaleClaim(
   if (patch.statement !== undefined) put("statement", patch.statement);
   if (patch.shareWithUserId !== undefined) put("share_with_user_id", patch.shareWithUserId);
   if (patch.sideUserId !== undefined) put("side_user_id", patch.sideUserId);
+  if (patch.arbiterUntil !== undefined) put("arbiter_until", iso(patch.arbiterUntil), "::timestamptz");
   const only = options.ifState === undefined ? sql``
     : typeof options.ifState === "string" ? sql` and state = ${options.ifState}`
       : sql` and state = any(${sql.param([...options.ifState])}::text[])`;
@@ -609,9 +616,19 @@ export async function listSaleDecisions(
     since?: Date;
     /** Filter by page realm in SQL. */
     realm?: "live" | "test";
+    /** Of these lines of the dispute ladder only (0452). */
+    lines?: ReadonlyArray<1 | 2 | 3>;
+    /** Not announced to the team's chat yet (0452 `announced_at`). */
+    unannounced?: boolean;
+    /** Access scope: of these pages only, applied in SQL before `limit`. */
+    pageIds?: readonly number[];
   },
 ): Promise<SaleDecisionRow[]> {
+  if (input.pageIds !== undefined && input.pageIds.length === 0) return [];
   const where = [sql`true`];
+  if (input.lines !== undefined) where.push(sql`d.line = any(${sql.param([...input.lines])}::smallint[])`);
+  if (input.unannounced === true) where.push(sql`d.announced_at is null`);
+  if (input.pageIds !== undefined) where.push(sql`d.page_id = any(${ids(input.pageIds)})`);
   if (input.open === true) where.push(sql`d.state = 'active' and d.applied_at is null and (
     not exists (select 1 from sale_decision_deliveries x where x.decision_id = d.id)
     or exists (select 1 from sale_decision_deliveries x where x.decision_id = d.id and x.state = 'pending'))`);
@@ -943,6 +960,19 @@ export async function insertSaleDecision(db: Database, input: SaleDecisionInsert
   const found = await listSaleDecisions(db, { ids: [num(result.rows[0]!.id)] });
   if (input.transactionId !== null) await enqueueSaleHomeRefreshForSales(db, [input.transactionId]);
   return found[0] ?? null;
+}
+
+/**
+ * Reserves Gengar's one announcement of a verdict (0452 `announced_at`): only an active line-2 decision not announced
+ * yet. False — nothing changed (announced already, superseded or cancelled, not a verdict, or no such decision).
+ * Changes no state, shares or kind: the feed's trigger stays quiet.
+ */
+export async function announceSaleDecision(db: Database, input: { id: number; at: Date }): Promise<boolean> {
+  const result = await db.execute<Row>(sql`
+    update sale_owner_decisions set announced_at = ${input.at.toISOString()}::timestamptz
+    where id = ${input.id} and state = 'active' and line = 2 and announced_at is null
+    returning id`);
+  return (result.rowCount ?? 0) > 0;
 }
 
 /** Supersedes one decision by id (a newer one names it); false — not active. */

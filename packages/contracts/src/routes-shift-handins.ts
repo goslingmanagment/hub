@@ -585,6 +585,15 @@ export const shiftReportDisputeBodySchema = z.object({
   note: z.string().trim().max(SHIFT_REPORT_NOTE_MAX).nullable().optional(),
 }).strict();
 
+/** «Не согласен: владельцу» on Gengar's decision: the appeal goes to the decider, a line of why with it. */
+export const shiftReportAppealBodySchema = z.object({
+  transactionId: intId,
+  /** The decision the row showed (Gengar's): another since is 409 `stale`. */
+  expectedDecisionId: intId.optional(),
+  /** «Почему не согласны»: the person's line of why, for the decider; optional. */
+  note: z.string().trim().max(SHIFT_REPORT_NOTE_MAX).nullable().optional(),
+}).strict();
+
 /** «Почему продажа ваша?» → «Спросить Олега» / «Спросить владельца»: a question from the draft. */
 export const shiftReportAskBodySchema = z.object({
   transactionId: intId,
@@ -746,6 +755,7 @@ export type ShiftReportCurrentResponse = z.infer<typeof shiftReportCurrentRespon
 export type ShiftReportAskBody = z.infer<typeof shiftReportAskBodySchema>;
 export type ShiftReportMoveBody = z.infer<typeof shiftReportMoveBodySchema>;
 export type ShiftReportDisputeBody = z.infer<typeof shiftReportDisputeBodySchema>;
+export type ShiftReportAppealBody = z.infer<typeof shiftReportAppealBodySchema>;
 export type ClientSaleSightingsBody = z.infer<typeof clientSaleSightingsBodySchema>;
 export type AgentShiftReportChecksResponse = z.infer<typeof agentShiftReportChecksResponseSchema>;
 export type AgentShiftReportCheckBody = z.infer<typeof agentShiftReportCheckBodySchema>;
@@ -1132,6 +1142,15 @@ export const shiftHandinRouteSchemas = {
     description: `${ANY} Own report. A paid day's dispute is the owner's at once.`,
     params: shiftReportParamsSchema,
     body: shiftReportDisputeBodySchema,
+    response: { 200: shiftReportResponseSchema, ...personErrors, 409: shiftReportPhaseConflictSchema },
+  },
+  shiftReportAppeal: {
+    auth: { kind: "any" }, tags: ["client"],
+    summary: "«Не согласен: владельцу» on Gengar's decision: the appeal goes to the decider, both sides' payouts wait",
+    description: `${ANY} Own report; either side of the decision, the one it gave nothing too. A paid day is 409 \`day_paid\`; `
+      + "an appeal already open is the same one. Gengar's decision stands until the decider's word.",
+    params: shiftReportParamsSchema,
+    body: shiftReportAppealBodySchema,
     response: { 200: shiftReportResponseSchema, ...personErrors, 409: shiftReportPhaseConflictSchema },
   },
   shiftReportAsk: {

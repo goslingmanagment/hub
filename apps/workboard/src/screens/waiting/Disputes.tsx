@@ -124,6 +124,8 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
   // The case is open while a question of it waits (a dispute or an appeal over a chatters' move or Gengar's verdict that
   // stands) or nothing decides it yet (a sale given to the pot waits with no claim): the decision's presses stay then.
   const settled = data !== undefined && disputeSettled(data);
+  // An appeal over Gengar's decision: «Как решил Генгар: 70/30» confirms it, the same shares as the decider's own word.
+  const gengar = data === undefined ? null : gengarOutcomeOf(data, nameOf);
   return (
     <Modal title={data?.potOffer ? "Продажа в общак" : "Спор о продаже"} size="wide" onClose={onClose}>
       {read.isPending && <div className="wt-modal"><Skeleton width="70%" /><Skeleton width="90%" /><Skeleton width="60%" /></div>}
@@ -181,6 +183,13 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
               <h3 className="wt-modal__title">Ваше решение</h3>
               <TextInput value={why} onChange={(event) => setWhy(event.target.value)} maxLength={1000} placeholder="Почему так: одной строкой, по желанию" aria-label="Почему так" />
               <div className="wt-outcomes">
+                {gengar !== null && (
+                  <Button size="md" variant="secondary" loading={decide.isPending && decide.variables === gengar} disabled={decide.isPending}
+                    onClick={() => decide.mutate(gengar)} className="wt-outcome">
+                    <span className="wt-outcome__label">{gengar.label}</span>
+                    <span className="wt-outcome__gives">{gengar.gives.map((give) => `${nameOf(give.userId)} ${formatMills(give.mills)}`).join(" · ")}</span>
+                  </Button>
+                )}
                 {data.outcomes.map((one) => (
                   <Button
                     key={one.key || one.outcome}
@@ -223,6 +232,21 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
       )}
     </Modal>
   );
+}
+
+/**
+ * «Как решил Генгар»: over Gengar's decision that stands (an appeal of it waits), the decider's own decision with the same
+ * shares, «Как решил Генгар: 70/30» (one holder: «…: Аня целиком»); null — no decision of Gengar's stands.
+ */
+function gengarOutcomeOf(data: SaleDisputeResponse, nameOf: (userId: number) => string): SaleDisputeResponse["outcomes"][number] | null {
+  const decision = data.decision;
+  const shares = decision?.shares ?? [];
+  if (decision?.line !== 2 || shares.length === 0 || data.sale === null || disputeSettled(data)) return null;
+  const gives = splitPreview(data.sale.netMills, shares);
+  if (shares.length === 1) {
+    return { outcome: "give", key: "gengar", label: `Как решил Генгар: ${nameOf(shares[0]!.userId)} целиком`, gives, shares: [{ userId: shares[0]!.userId, percent: 100 }] };
+  }
+  return { outcome: "split", key: "gengar", label: `Как решил Генгар: ${shares.map((share) => share.percent).join("/")}`, gives, shares };
 }
 
 /**

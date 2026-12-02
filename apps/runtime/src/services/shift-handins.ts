@@ -77,6 +77,7 @@ import type { AgentAuthPrincipal } from "./auth.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
 import { ledgerGet } from "./ledger-payouts.ts";
 import { parseLedgerReportDays } from "./ledger-reports.ts";
+import { saleArbiterMinutesNow } from "./sale-arbiter.ts";
 import { pagesWithLines, reportSums } from "./sale-claim-rules.ts";
 import { claimsOfReport, personSettleBy, runSaleClaims, SALE_DELIVERY_DECLINED_KIND, saleDeliveryDeclinedKey, settleAskedTakes, type SettleBy } from "./sale-claims.ts";
 import { receivedMoveOf, undoMove } from "./sale-moves.ts";
@@ -484,6 +485,7 @@ export async function readSubject(app: HandinApp, actor: HandinActor, subject: S
       // Asked only once the post was copied: before that there is nothing for the ledger to have seen.
       postSeen: options.withPost === true && own && latest !== null && handin?.postCopiedAt != null ? await postSeenOf(app, subject, versionReportDate(latest, handin)) : null,
       actor: { access: access.access, kind: actor.kind, enabled: subject.enabled },
+      arbiterMinutes: await saleArbiterMinutesNow(app),
     }),
     serverNow: now.toISOString(),
   };

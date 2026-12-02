@@ -1073,6 +1073,9 @@ export async function answerShiftReportCheck(
   if (!pageIds.every((id) => granted.has(id))) throw new NotFoundError("Not found");
   const result = await app.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
+    // The settlements' turn first (the one lock order: settlements, then the report): a card of whose a sale is is read
+    // against the sale's decisions and disputes as they stand.
+    await lockSaleSettlements(db);
     const locked = await findHandinByShift(db, subject.shift.id, { lock: true });
     const lockedCandidate = await findHandinCandidate(db, input.candidateId, { lock: true });
     if (locked === null || lockedCandidate === null || lockedCandidate.handinId !== locked.id) {
@@ -1114,6 +1117,16 @@ export async function answerShiftReportCheck(
       }
       return { line, kind: "owner_change" as const, toWord: to.word as ProposalWord, toUserId: to.word === "share" || to.word === "give" ? userId : null, note: null, proposal };
     });
+    // A card of whose a sale is never comes over a decision of it (any active one, from before the lines too) or over a
+    // dispute waiting for its answer: that sale is settled, or is decided elsewhere (PR-H3). Nothing is written.
+    const changes = [...new Set(planned.filter((one) => one.kind === "owner_change").map((one) => one.line.transactionId!))];
+    if (changes.length > 0) {
+      const settled = (await listActiveSaleDecisions(db, changes)).size > 0
+        || (await listSaleClaims(db, { transactionIds: changes, states: ["asked", "owner"], limit: null })).length > 0;
+      if (settled) {
+        throw new ConflictError("A sale of these cards already has a decision or an open dispute: no card of whose it is", { reason: "sale_already_settled" });
+      }
+    }
     const late = lockedCandidate.confirmedAt !== null || phaseOf(locked) === "counted";
     if (!(await setCandidateGengarAnswer(db, { candidateId: lockedCandidate.id, clean: planned.length === 0, at: now }))) {
       throw new ConflictError("This candidate is already answered", { reason: "answered" });

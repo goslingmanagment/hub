@@ -7,7 +7,7 @@ import { Holders, ShareBar } from "./Shares";
 import type { BoardApi } from "./useBoard";
 import { cardItemsOf, cardQuoteOf, cardRestOf, type CardAct, type CardItem } from "./words";
 
-const ICON: Record<CardAct, IconName> = { withdraw: "back", give: "people", not_mine: "dash", mine: "check", pot: "report", take: "plus", dispute: "pen" };
+const ICON: Record<CardAct, IconName> = { withdraw: "back", give: "people", not_mine: "dash", mine: "check", pot: "report", take: "plus", dispute: "pen", appeal: "pen" };
 
 /**
  * The card of a sale (its «паспорт»), under the stamp of a counted report's row: its shares (the bar and the holders), a
@@ -58,8 +58,16 @@ export function SaleCard({ api, row }: { api: BoardApi; row: Row }) {
       case "dispute":
         api.setMenu(null);
         api.setGive(null);
+        api.setAppealOpen(null);
         api.setSelected(row.key);
         api.setDisputeOpen(row.key);
+        return;
+      case "appeal":
+        api.setMenu(null);
+        api.setGive(null);
+        api.setDisputeOpen(null);
+        api.setSelected(row.key);
+        api.setAppealOpen(row.key);
     }
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -88,7 +96,7 @@ export function SaleCard({ api, row }: { api: BoardApi; row: Row }) {
       {shares.length > 0 && <Holders shares={shares} />}
       {game.disputed && (
         <div className="mn-q is-wait">
-          <div className="q-h"><Ico name="clock" size={14} />Спор открыт</div>
+          <div className="q-h"><Ico name="clock" size={14} />{row.reasonWords.startsWith("апелляция") ? "Апелляция открыта" : "Спор открыт"}</div>
           <div className="q-t">{row.reasonWords === "" ? "" : `${row.reasonWords[0]!.toUpperCase()}${row.reasonWords.slice(1)}. `}До решения доли не меняются.</div>
         </div>
       )}
@@ -103,7 +111,7 @@ export function SaleCard({ api, row }: { api: BoardApi; row: Row }) {
       {items.length > 0 && (
         <div role="menu" aria-label="Действия с продажей">
           {items.map((item, index) => [
-            item.act === "dispute" && index > 0 ? <div className="mn-sep" role="separator" key="sep" /> : null,
+            (item.act === "dispute" || item.act === "appeal") && index > 0 ? <div className="mn-sep" role="separator" key="sep" /> : null,
             <button type="button" key={item.act} ref={index === 0 ? first : undefined} className="mi" role="menuitem" data-act={item.act}
               disabled={api.pending} onClick={() => press(item.act)}>
               <span className="mi-c is-ic"><Ico name={ICON[item.act]} size={15} /></span>

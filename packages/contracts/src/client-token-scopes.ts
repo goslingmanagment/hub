@@ -135,6 +135,7 @@ export const CLIENT_TOKEN_PROFILES = {
       "shiftReportMove",
       "shiftReportMoveWithdraw",
       "shiftReportDispute",
+      "shiftReportAppeal",
       "clientSaleSightings",
       // Workboard's screens in the extension's frame (products package R5; the frame host of package R): «Записать кастом»
       // (the customs record form) and «Спросить» (the question window) run their requests through the background with

@@ -24,10 +24,10 @@ body remain handler-checked and are noted per route in the service layer.
 
 The `chat-extension token` column is the narrow device token a client asks
 for at password sign-in (`client: "chat-extension"`): it reaches only the
-95 routes marked "yes", and every route marked "no" refuses it with 403.
+96 routes marked "yes", and every route marked "no" refuses it with 403.
 A full device token is not affected.
 
-## Routes (588)
+## Routes (595)
 
 | Method | Path | Route key | Kind | Roles | Page scope | chat-extension token |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -284,6 +284,7 @@ A full device token is not affected.
 | GET | `/api/v1/agent/reports` | `agentReportList` | `agentKey` | — | — | no |
 | PUT | `/api/v1/agent/reports/:slug` | `agentReportPut` | `agentKey` | — | — | no |
 | POST | `/api/v1/agent/resolve` | `agentResolve` | `agentKey` | — | — | no |
+| POST | `/api/v1/agent/sale-appeals` | `agentSaleAppeal` | `agentKey` | — | — | no |
 | GET | `/api/v1/agent/sale-claims` | `agentSaleClaims` | `agentKey` | — | — | no |
 | POST | `/api/v1/agent/sale-claims/answer` | `agentSaleClaimAnswer` | `agentKey` | — | — | no |
 | GET | `/api/v1/agent/sale-decisions` | `agentSaleDecisions` | `agentKey` | — | — | no |
@@ -291,6 +292,11 @@ A full device token is not affected.
 | POST | `/api/v1/agent/sale-decisions/applied` | `agentSaleDecisionApplied` | `agentKey` | — | — | no |
 | POST | `/api/v1/agent/sale-decisions/cancel` | `agentSaleDecisionCancel` | `agentKey` | — | — | no |
 | GET | `/api/v1/agent/sale-decisions/feed` | `agentSaleDecisionsFeed` | `agentKey` | — | — | no |
+| GET | `/api/v1/agent/sale-disputes` | `agentSaleDisputes` | `agentKey` | — | — | no |
+| POST | `/api/v1/agent/sale-disputes` | `agentSaleDisputeOpen` | `agentKey` | — | — | no |
+| POST | `/api/v1/agent/sale-disputes/:decisionId/announce` | `agentSaleVerdictAnnounce` | `agentKey` | — | — | no |
+| POST | `/api/v1/agent/sale-disputes/:transactionId/verdict` | `agentSaleVerdict` | `agentKey` | — | — | no |
+| GET | `/api/v1/agent/sale-disputes/unannounced` | `agentSaleVerdictsUnannounced` | `agentKey` | — | — | no |
 | GET | `/api/v1/agent/sale-homes/feed` | `agentSaleHomesFeed` | `agentKey` | — | — | no |
 | GET | `/api/v1/agent/sale-questions` | `agentSaleQuestions` | `agentKey` | — | — | no |
 | POST | `/api/v1/agent/sale-questions` | `agentSaleQuestionAsk` | `agentKey` | — | — | no |
@@ -545,6 +551,7 @@ A full device token is not affected.
 | GET | `/api/v1/shift-report-notes` | `shiftReportNotes` | `any-session` | — | — | no |
 | GET | `/api/v1/shift-reports` | `shiftReportsList` | `any` | — | — | yes |
 | GET | `/api/v1/shift-reports/:shiftId` | `shiftReport` | `any` | — | — | yes |
+| POST | `/api/v1/shift-reports/:shiftId/appeals` | `shiftReportAppeal` | `any` | — | — | yes |
 | POST | `/api/v1/shift-reports/:shiftId/asks` | `shiftReportAsk` | `any` | — | — | yes |
 | DELETE | `/api/v1/shift-reports/:shiftId/asks/:transactionId` | `shiftReportAskWithdraw` | `any` | — | — | yes |
 | GET | `/api/v1/shift-reports/:shiftId/claimable` | `shiftReportClaimable` | `any` | — | — | yes |

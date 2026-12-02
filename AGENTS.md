@@ -107,8 +107,10 @@ the owner's machine (outside this repository); a change that moves a home or add
   `sale_claims`, `sale_owner_decisions`). They reach the rule as its inputs (`sale-homes.ts`), never around it; a
   claim alone moves no home. A colleague's sale written to oneself («Моя», «Пополам с …») is a take: it counts at once
   (owner, 2026-11-21), the colleague is told, not asked, and while it stands it reads as their agreement, so the home
-  follows it; «Не согласен» is the decider's dispute, the sale back by the rule until decided. One path:
-  `settleTakeWithin`. A take on a sale the colleague's report of an already paid day counts is the owner's at once
+  follows it; «Не согласен» (and the board's «Спор») is a dispute, the sale back by the rule until decided. One path:
+  `settleTakeWithin`. A dispute of two board chatters on an unpaid day first waits the live `saleArbiterMinutes` (0: off)
+  for Gengar's decision (`services/sale-arbiter.ts`, `hub sale disputes|verdict|announce`), hidden from the decider until
+  then; either side's appeal («Не согласен: владельцу») takes Gengar's decision to the decider, both payouts held. A take on a sale the colleague's report of an already paid day counts is the owner's at once
   (`escalated_why = 'paid'`): the money is out, nothing moves by a word alone. Because the home follows it, the sale changes sides in both drafts while the take can still be
   undone: a settlement settles a draft's line whatever the line counts now (`draftLines`), and the taker's word lives
   in the claim, written back to their line on a dispute. Hub is their only home: what the chat agent records «со слов» comes through

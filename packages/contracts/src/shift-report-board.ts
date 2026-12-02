@@ -282,8 +282,12 @@ export const shiftReportDeciderSchema = z.object({
  *  - `take` — «Взять в текущую смену»: the way to the person's open shift (nothing is written here);
  *  - `withdraw` — «Отменить» one's own move while the colleague has not got it yet.
  */
-/** `mine` — «Вернуть себе»: the owner's share delivered to a draft, declined there, taken back. */
-export const SHIFT_REPORT_GAME_ACTIONS = ["give", "not_mine", "pot", "dispute", "take", "withdraw", "mine"] as const;
+/**
+ * `mine` — «Вернуть себе»: the owner's share delivered to a draft, declined there, taken back. `appeal` — «Не согласен:
+ * владельцу» (or the lead's name) on Gengar's decision, for both of its sides (the one it gave nothing too) while the day
+ * is unpaid and no appeal is open: the decider's, the payouts of both wait (PR-H3).
+ */
+export const SHIFT_REPORT_GAME_ACTIONS = ["give", "not_mine", "pot", "dispute", "take", "withdraw", "mine", "appeal"] as const;
 
 export const shiftReportGameSchema = z.object({
   /** The active decision the sale stands by (a move is bound to it, `expectedDecisionId`); null — the rule. */

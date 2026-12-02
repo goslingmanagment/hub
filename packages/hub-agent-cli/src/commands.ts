@@ -2895,6 +2895,149 @@ const SALE_SAID_COMMANDS: HubCommand[] = [
       },
     }),
   },
+  // ── A dispute of two chatters and Gengar's decision of it (PR-H3) ──
+  {
+    name: "sale move",
+    operation: "agentSaleDecisionAdd",
+    summary:
+      "A chatter gives a part or all of their own share of a sale to a colleague «со слов», from their own message: the"
+      + " board's «Отдать…» exactly (a move of the chatters, it counts at once, the colleague sees it). --share is how the"
+      + " sale should stand, by person code, 100% in all; the sender must hold the share they give. A sale with a decision"
+      + " standing needs --supersedes <its №> (hub sale-claims show). Needs write:shift_reports.",
+    example: "hub sale move --sale 1234567 --share anya:70 --share borya:30 --said-by Аня --sender 700000111 --message https://t.me/c/1/2",
+    options: {
+      sale: { kind: "number", describe: "The sale by Hub's id (required)" },
+      share: { kind: "list", describe: "<code>:<percent>, once per person, 100% in all (required)" },
+      "said-by": { kind: "string", describe: "The chatter who gives, by name (required)" },
+      "said-at": { kind: "string", describe: "When it was said: ГГГГ-ММ-ДД or an ISO time (default: now)" },
+      supersedes: { kind: "number", describe: "The decision standing on the sale (its move), if one stands" },
+      note: { kind: "string", describe: "Why, in one line" },
+      ...SALE_SAID_WORDS,
+    },
+    run: (client, values, deps) => client.agentSaleDecisionAdd({
+      body: {
+        transactionId: requireId(values, "sale"), kind: "split", shares: saleShares(values),
+        saidBy: requireString(values, "said-by"), saidAt: readString(values, "said-at") ?? new Date(deps.now()).toISOString(),
+        ...defined({ note: readString(values, "note"), supersedes: readId(values, "supersedes") }),
+        ...saleSaidWords(values),
+      },
+    }),
+  },
+  {
+    name: "sale dispute",
+    operation: "agentSaleDisputeOpen",
+    summary:
+      "«Спор» on a sale on a chatter's behalf, from their own message: the board's «Спор» exactly. The sender must hold a"
+      + " share of the sale, be named by the move it stands by, or hold it in a report of theirs. It goes to Gengar first"
+      + " (data.arbiterUntil: decide it with hub sale verdict before then) or straight to the decider. Needs write:shift_reports.",
+    example: "hub sale dispute --sale 1234567 --note \"фан писал мне\" --sender 700000111 --message https://t.me/c/1/2",
+    options: {
+      sale: { kind: "number", describe: "The sale by Hub's id (required)" },
+      note: { kind: "string", describe: "Their line of why" },
+      ...SALE_SAID_WORDS,
+    },
+    run: (client, values) => client.agentSaleDisputeOpen({
+      body: { transactionId: requireId(values, "sale"), ...defined({ note: readString(values, "note") }), ...saleSaidWords(values) },
+    }),
+  },
+  {
+    name: "sale disputes",
+    operation: "agentSaleDisputes",
+    summary:
+      "The disputes of sales waiting for Gengar's decision on the key's pages (--due, the default: open and before their"
+      + " deadline; --all: past it too), each with its sides, page, amount, day, their words and data.disputes[].arbiterUntil."
+      + " --unannounced instead lists Gengar's decisions not announced to the team's chat yet, younger than a day, with what"
+      + " the one message says (names, Telegram ids, amounts): reserve each with hub sale announce before sending. Needs"
+      + " review:shift_reports.",
+    example: "hub sale disputes --due",
+    options: {
+      due: { kind: "boolean", describe: "Only the ones on Gengar's line now (the default)" },
+      all: { kind: "boolean", describe: "Every open dispute that was routed to Gengar, past its deadline too" },
+      unannounced: { kind: "boolean", describe: "Gengar's decisions not announced yet instead" },
+    },
+    run: (client, values) => (values.unannounced === true
+      ? client.agentSaleVerdictsUnannounced()
+      : client.agentSaleDisputes({ query: { due: values.all === true ? "false" : "true" } })),
+  },
+  {
+    name: "sale verdict",
+    operation: "agentSaleVerdict",
+    summary:
+      "Gengar's decision of a dispute on his line: whole percents of 100 among its sides only, by person code (a side of 0"
+      + " is left out), with why: the facts, short, no long dash. It counts at once: the reports holding the sale get a quiet"
+      + " version, a share lands in its person's current or next shift. A paid day is 409 day_paid; past the deadline 409"
+      + " arbiter_expired (the decider's then). --dry-run checks it all and writes nothing. Announce it after: hub sale"
+      + " disputes --unannounced, hub sale announce. Needs review:shift_reports and write:shift_reports.",
+    example: "hub sale verdict --sale 1234567 --share anya:70 --share borya:30 --why \"фан писал Ане, видео отправил Боря\" --dry-run",
+    options: {
+      sale: { kind: "number", describe: "The sale by Hub's id (required)" },
+      share: { kind: "list", describe: "<code>:<percent>, once per side, 100% in all (required)" },
+      why: { kind: "string", describe: "Why: the facts, short (required; no long dash)" },
+      ref: { kind: "string", describe: "A link the facts lean on (a message, a transcript)" },
+      "dry-run": { kind: "boolean", describe: "Check and compute, write nothing" },
+    },
+    run: (client, values) => client.agentSaleVerdict({
+      params: { transactionId: requireId(values, "sale") },
+      body: {
+        shares: saleShares(values), why: requireString(values, "why"),
+        ...defined({ ref: readString(values, "ref") }), ...(values["dry-run"] === true ? { dryRun: true } : {}),
+      },
+    }),
+  },
+  {
+    name: "sale announce",
+    operation: "agentSaleVerdictAnnounce",
+    summary:
+      "Reserve the one announcement of Gengar's decision before sending it to the team's chat: once (again is 409"
+      + " already_announced; a decision replaced or cancelled since is 409 superseded: send nothing). Needs review:shift_reports.",
+    example: "hub sale announce --decision 812",
+    options: { decision: { kind: "number", describe: "The decision's number, data.verdicts[].decisionId (required)" } },
+    run: (client, values) => client.agentSaleVerdictAnnounce({ params: { decisionId: requireId(values, "decision") } }),
+  },
+  {
+    name: "sale appeal",
+    operation: "agentSaleAppeal",
+    summary:
+      "«Не согласен: владельцу» on Gengar's decision on a side's behalf, from their own message: the decider's, both sides'"
+      + " payouts wait for his word. Either side may (the one it gave nothing too); a paid day is 409 day_paid. --decision"
+      + " binds it to the decision they read (another since: 409 stale). Needs write:shift_reports.",
+    example: "hub sale appeal --sale 1234567 --decision 812 --note \"Генгар видел не весь чат\" --sender 700000111 --message https://t.me/c/1/2",
+    options: {
+      sale: { kind: "number", describe: "The sale by Hub's id (required)" },
+      decision: { kind: "number", describe: "Gengar's decision they disagree with" },
+      note: { kind: "string", describe: "Their line of why" },
+      ...SALE_SAID_WORDS,
+    },
+    run: (client, values) => client.agentSaleAppeal({
+      body: {
+        transactionId: requireId(values, "sale"),
+        ...defined({ decisionId: readId(values, "decision"), note: readString(values, "note") }),
+        ...saleSaidWords(values),
+      },
+    }),
+  },
+  {
+    name: "sale-claims answer",
+    operation: "agentSaleClaimAnswer",
+    summary:
+      "The other side's answer to a colleague's word on their sale «со слов», from their own message: agree (it stands) or"
+      + " disagree (a dispute: to Gengar first while the day is unpaid, or the decider's; a paid day's goes to the owner)."
+      + " The sender must be the other side. Needs write:shift_reports.",
+    example: "hub sale-claims answer --claim 41 --answer disagree --note \"фан мой\" --sender 700000111 --message https://t.me/c/1/2",
+    options: {
+      claim: { kind: "number", describe: "The claim's number (required)" },
+      answer: { kind: "string", describe: "agree | disagree (required)" },
+      note: { kind: "string", describe: "Their line of why" },
+      ...SALE_SAID_WORDS,
+    },
+    run: (client, values) => {
+      const answer = requireString(values, "answer");
+      if (answer !== "agree" && answer !== "disagree") throw new HubUsageError("--answer is agree or disagree");
+      return client.agentSaleClaimAnswer({
+        body: { claimId: requireId(values, "claim"), answer, note: readString(values, "note") ?? null, ...saleSaidWords(values) },
+      });
+    },
+  },
 ];
 
 const SHIFT_REPORT_COMMANDS: HubCommand[] = [

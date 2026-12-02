@@ -92,6 +92,8 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   /** The sale game's forms under a row: «Отдать…», «Спор», and the open «Почему» of a verdict. */
   const [give, setGive] = useState<GiveOpen | null>(null);
   const [disputeOpen, setDisputeOpen] = useState<string | null>(null);
+  /** «Не согласен: владельцу» on Gengar's decision: its line of why under the row. */
+  const [appealOpen, setAppealOpen] = useState<string | null>(null);
   /**
    * Sales the ledger said a paid day holds (409 `day_paid`) since the board was read: those rows alone take only the
    * dispute, by the row as it stood (its decision, the report's version); a fresh read of either clears it. The paid seal
@@ -300,6 +302,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     setAsk(null);
     setGive(null);
     setDisputeOpen(null);
+    setAppealOpen(null);
     if (board.phase !== "confirm") setRefuse(null);
     // «Было …» lives while the board waits for the second press.
     if (board.phase !== "confirm") setSeenMills(null);
@@ -557,6 +560,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     setMenu(null);
     setAsk(null);
     setDisputeOpen(null);
+    setAppealOpen(null);
     setSelected(row.key);
     setGive((one) => (one?.key === row.key && toUserId === null ? null
       : { key: row.key, toUserId: toUserId ?? (recipients.length === 1 ? recipients[0]!.userId : null) }));
@@ -649,6 +653,21 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     }
     return ok;
   };
+  /** «Не согласен: владельцу»: Gengar's decision the board shows goes to the decider, with the person's line of why. */
+  const sendAppeal = async (row: Row, note: string) => {
+    if (row.transactionId === null || row.game === undefined) return false;
+    const transactionId = row.transactionId;
+    const ok = await run({ op: "appeal", transactionId, expectedDecisionId: row.game.decisionId, note: note.trim() === "" ? null : note.trim() }, (answer) => {
+      const fresh = boardOfAnswer(answer);
+      const words = fresh === null ? "" : allRows(fresh).find((one) => one.transactionId === transactionId)?.reasonWords ?? "";
+      return words === "" ? "Отправлено решающему" : `Отправлено: ${words}`;
+    });
+    if (ok) {
+      setAppealOpen(null);
+      focusRow(row.key);
+    }
+    return ok;
+  };
 
   return {
     board, report, host, own, preview, editing, pending: write.isPending, seenMills, mainRef,
@@ -656,7 +675,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     lit, selected, setSelected, miss,
     toastText, toast, run, show, showLater, showMany, reveal,
     commitNote, openNote, unask, apply, tick, sendAsk, answer, sendRefuse, find, collapse, submit, confirm, reopen, openFind, copyPost, addSighting,
-    give, setGive, openGive, sendGive, gameWord, withdraw, disputeOpen, setDisputeOpen, sendDispute, goOpenShift, paidOf, railOpen, setRailOpen,
+    give, setGive, openGive, sendGive, gameWord, withdraw, disputeOpen, setDisputeOpen, sendDispute, appealOpen, setAppealOpen, sendAppeal, goOpenShift, paidOf, railOpen, setRailOpen,
     holdToast, pressToast, memoFlushes, saveComment, flushMemos,
   };
 }

@@ -36,6 +36,7 @@ export function RowUnder({ api, row }: { api: BoardApi; row: Row }) {
     // The sale game's forms, opened from the card of the sale or the draft's menu.
     if (api.give?.key === row.key && row.game !== undefined) parts.push(<GiveForm api={api} row={row} open={api.give} key="give" />);
     if (api.disputeOpen === row.key) parts.push(<DisputeForm api={api} row={row} key="dispute" />);
+    if (api.appealOpen === row.key && row.game !== undefined) parts.push(<AppealForm api={api} row={row} key="appeal" />);
   }
   const note = noteOf(row);
   if (api.edit === row.key) parts.push(<NoteForm api={api} key="note" />);
@@ -202,6 +203,32 @@ function DisputeForm({ api, row }: { api: BoardApi; row: Row }) {
         <span className="grow" />
         <button type="button" className="btn btn--quiet btn--sm" onClick={cancel}>Отмена</button>
         <button type="button" className="btn btn--main btn--sm" disabled={api.pending} onClick={send}>{paid ? "Оспорить" : "Открыть спор"}</button>
+      </div>
+    </div>
+  );
+}
+
+/** «Не согласен: владельцу» on Gengar's decision: a short line of why; the decider sees it with his decision. */
+function AppealForm({ api, row }: { api: BoardApi; row: Row }) {
+  const [text, setText] = useState("");
+  const id = `appeal-${row.key}`;
+  const decider = deciderOf(api.board, row);
+  const cancel = () => {
+    api.setAppealOpen(null);
+    focusRow(row.key);
+  };
+  const send = () => void api.sendAppeal(row, text);
+  return (
+    <div className="form">
+      <label htmlFor={id}>Почему не согласны</label>
+      <textarea className="fld" id={id} ref={focusField} rows={2} value={text} placeholder="Например: фан писал мне, Генгар видел не весь чат" maxLength={300}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => onField(event, send, cancel)} />
+      <div className="hint">{`Решение Генгара посмотрит ${decider.words}. До его решения выплата по этой продаже ждёт у обоих.`}</div>
+      <div className="form-r">
+        <span className="grow" />
+        <button type="button" className="btn btn--quiet btn--sm" onClick={cancel}>Отмена</button>
+        <button type="button" className="btn btn--main btn--sm" disabled={api.pending} onClick={send}>Отправить</button>
       </div>
     </div>
   );

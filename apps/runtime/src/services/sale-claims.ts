@@ -101,6 +101,7 @@ import {
 } from "./sale-claim-rules.ts";
 import { POT_OBSHAK, SALE_RULE, SALE_HOME_REASON_TEXT, splitShares, validateShares, type SaleHomeReason } from "./sale-rule.ts";
 import { landPendingDeliveries, modelOfCatalog } from "./sale-landing.ts";
+import { arbiterUntilFor, inArbiter, saleArbiterMinutesNow } from "./sale-arbiter.ts";
 import { soloPageSuggestions } from "./page-workers.ts";
 import { realmOf, testUserIds } from "./sandbox/realm.ts";
 import { deciderOf, modelOfPageId, personOfLogin, personsOfLogins, teamFactsFor, type Decider } from "./teams.ts";
@@ -218,7 +219,7 @@ async function sideShiftOf(db: Database, claim: DerivedClaim, sale: HandinSaleRo
   return latest?.id ?? null;
 }
 
-export async function runSaleClaims(app: Pick<AppContext, "db" | "logger">, now: Date = new Date()): Promise<SaleClaimsTally> {
+export async function runSaleClaims(app: Pick<AppContext, "db" | "config" | "logger">, now: Date = new Date()): Promise<SaleClaimsTally> {
   const { db } = app;
   const tally: SaleClaimsTally = { claims: 0, opened: 0, withdrawn: 0, escalated: 0, settled: 0, matters: 0 };
   const since = moscowDay(now.getTime() - LOOKBACK_DAYS * DAY_MS);
@@ -370,10 +371,12 @@ const disputeKey = (claim: Pick<SaleClaimRow, "transactionId" | "id">) => (claim
 
 /**
  * The side's notice of each take while it is open (`takeNoticeOpen`: unanswered, a week), the owner's ONE per sale
- * while any claim of it is his; everything else closes.
+ * while any claim of it is his; everything else closes. A dispute on Gengar's line (`inArbiter`: the setting on, its
+ * deadline ahead) is no matter of the decider's yet: it is his once the deadline passes or the setting is 0.
  */
-async function syncClaimMatters(app: Pick<AppContext, "db" | "logger">, now: Date): Promise<number> {
+async function syncClaimMatters(app: Pick<AppContext, "db" | "config" | "logger">, now: Date): Promise<number> {
   const { db } = app;
+  const arbiterMinutes = await saleArbiterMinutesNow(app);
   const claims = [
     ...await listSaleClaims(db, { states: ["owner"] }),
     ...(await listSaleClaims(db, { states: ["agreed"], kinds: ["claim"], silenceSince: new Date(now.getTime() - TAKE_NOTICE_MS) })).filter((claim) => takeNoticeOpen(claim, now)),
@@ -417,7 +420,7 @@ async function syncClaimMatters(app: Pick<AppContext, "db" | "logger">, now: Dat
       }, SYSTEM, now);
       if (opened.transition !== "unchanged") touched += 1;
     }
-    if (claim.state === "owner") {
+    if (claim.state === "owner" && !inArbiter(claim, arbiterMinutes, now)) {
       const key = disputeKey(claim);
       wantOwner.set(key, [...(wantOwner.get(key) ?? []), claim]);
     }
@@ -469,6 +472,19 @@ async function syncClaimMatters(app: Pick<AppContext, "db" | "logger">, now: Dat
 }
 
 /**
+ * «Ждут вас» read: a dispute whose time on Gengar's line is over (its deadline passed, or the setting is 0) and that the
+ * decider has no matter of yet gets it now, not at the next claims' pass. Nothing to do — two reads and nothing written.
+ */
+export async function surfaceDueSaleDisputes(app: Pick<AppContext, "db" | "config" | "logger">, now: Date = new Date()): Promise<number> {
+  const minutes = await saleArbiterMinutesNow(app);
+  const due = (await listSaleClaims(app.db, { states: ["owner"], withArbiter: true, limit: null })).filter((claim) => !inArbiter(claim, minutes, now));
+  if (due.length === 0) return 0;
+  const open = new Set((await listOpenMattersOfKinds(app.db, [SALE_DISPUTE_KIND])).map((matter) => matter.key));
+  if (due.every((claim) => open.has(disputeKey(claim)))) return 0;
+  return syncClaimMatters(app, now);
+}
+
+/**
  * The owner's matter of a question, never naming the fan: «Вопрос чаттерам без ответа с 5 нояб.: mia-1, $16.00,
  * 11 нояб., Аня и Боря» (asked of the chatters, nobody answered), else «Вопрос «чья продажа» из ledger: …» — the page,
  * the amount, the sale's day, the people.
@@ -498,7 +514,8 @@ function questionTitle(input: {
   return `Вопрос «чья продажа»${input.list.some((claim) => claim.kind === "imported") ? " из ledger" : ""}${words}`;
 }
 
-function fanName(fan: { name: string | null; username: string | null }): string | null {
+/** The fan as Hub's own rows name him: the display name, else «@login»; null — unknown. */
+export function fanName(fan: { name: string | null; username: string | null }): string | null {
   return fan.name?.trim() || (fan.username ? `@${fan.username}` : null);
 }
 
@@ -1390,8 +1407,11 @@ export async function answerSaleClaim(
     : { door, actorUserId: null, agentKeyId: actor.agentKeyId, telegramMessageRef: actor.sourceRef, telegramSenderId: actor.telegramUserId };
   const made: MadeVersion[] = [];
   const sale = found.transactionId === null ? undefined : (await listHandinSalesByIds(db, [found.transactionId]))[0];
-  // The ledger is asked before the turn whenever the answer may make versions: an agreement, or a take disputed.
-  const paid = (input.answer !== "agree" && found.state !== "agreed") || found.transactionId === null ? new Map<number, boolean | null>()
+  // «Не согласен» of two chatters of the board may wait for Gengar first (`arbiterUntilFor`): the setting read now.
+  const arbiterMinutes = input.answer === "disagree" ? await saleArbiterMinutesNow(app) : 0;
+  // The ledger is asked before the turn whenever the answer may make versions (an agreement, or a take disputed), or
+  // when a dispute may go to Gengar (never a paid day's).
+  const paid = (input.answer !== "agree" && found.state !== "agreed" && arbiterMinutes === 0) || found.transactionId === null ? new Map<number, boolean | null>()
     : await paidDaysOf(app, await listCurrentReportsOfSales(db, [found.transactionId]));
   await db.transaction(async (tx) => {
     const txDb = tx as unknown as Database;
@@ -1405,11 +1425,19 @@ export async function answerSaleClaim(
     const paidTake = claim.state === "agreed" && input.answer === "disagree" && claim.transactionId !== null
       && (await listCurrentReportsOfSales(txDb, [claim.transactionId])).some((report) => paid.get(report.shiftId) === true
         && report.lines.some((line) => line.transactionId === claim.transactionId && line.settled === "agreed"));
+    // A dispute of two chatters of the board on a day not paid goes to Gengar first (line 2, `arbiter_until`); a paid
+    // day's, a third holder's — the decider's at once (line 3).
+    const disagreed = input.answer === "disagree" && !thirdHolds && !paidTake;
+    const countedPaid = claim.transactionId !== null && (await listCurrentReportsOfSales(txDb, [claim.transactionId])).some((report) => paid.get(report.shiftId) === true
+      && report.lines.some((line) => line.transactionId === claim.transactionId && countsOrDisputes(line)));
+    const arbiterUntil = !disagreed ? null : await arbiterUntilFor(txDb, {
+      minutes: arbiterMinutes, claim: { ...claim, answer: "disagree", escalatedWhy: "disagree" }, dayPaid: countedPaid, now,
+    });
     const answered = {
       answer: input.answer, answerNote: note, answeredAt: now, answerDoor: door, answerRef: actor.kind === "agent" ? actor.sourceRef : null,
       answeredByUserId: actor.kind === "person" ? actor.userId : null, answeredByAgentKeyId: actor.kind === "agent" ? actor.agentKeyId : null,
       ...(input.answer === "agree" && !thirdHolds ? { state: "agreed" as const, closedAt: now }
-        : { state: "owner" as const, escalatedAt: now, escalatedWhy: thirdHolds ? "double" as const : paidTake ? "paid" as const : "disagree" as const }),
+        : { state: "owner" as const, escalatedAt: now, escalatedWhy: thirdHolds ? "double" as const : paidTake ? "paid" as const : "disagree" as const, arbiterUntil }),
     };
     await updateSaleClaim(txDb, claim.id, answered, now);
     // The answer to a take is the answer to the same take against the person's other login (`sameTakeOf`): its notice
@@ -2333,13 +2361,15 @@ export async function giveNobodySale(
  * waited over a week) in a real handed-in report of the person on a page of the sale's model — the one named
  * (`shiftId`), else their latest such report. Never a report made up for it: none — 409 `no_report`. The report gets a
  * system version with the share (`deliverSaleToReport`; a day the ledger paid opens the owner's matter «после выплаты»),
- * the delivery is applied there, the stuck matter closes by the pass.
+ * the delivery is applied there, the stuck matter closes by the pass. `via` — the owner's agent door (`sale.land`, the
+ * owner as `principal`): what it writes names the key and the owner it acts for (`ownerAgentSettleBy`).
  */
 export async function ownerLandInReport(
   app: ClaimsApp,
   principal: HumanAuthPrincipal,
   input: { decisionId: number; userId: number; shiftId?: number | undefined },
   now: Date = new Date(),
+  via?: OperatorContext,
 ): Promise<{ landed: boolean; shiftId: number; version: number | null; savedAt: string }> {
   requireOwnerSession(principal);
   const { db } = app;
@@ -2373,7 +2403,9 @@ export async function ownerLandInReport(
     await lockSaleSettlements(txDb);
     const fresh = await pickTarget(txDb);
     if (fresh.target.shiftId !== planned.target.shiftId) throw new ConflictError("The person's reports changed: read it again", { reason: "stale" });
-    const by: SettleBy = { door: "workboard", actorUserId: principal.user.id, agentKeyId: null, telegramMessageRef: null, telegramSenderId: null };
+    const by: SettleBy = via === undefined
+      ? { door: "workboard", actorUserId: principal.user.id, agentKeyId: null, telegramMessageRef: null, telegramSenderId: null }
+      : ownerAgentSettleBy(via);
     const decision = fresh.delivery.decision;
     const one = await deliverSaleToReport(txDb, {
       shiftId: fresh.target.shiftId, sale: fresh.sale, amountMills: fresh.mills,
@@ -2388,7 +2420,7 @@ export async function ownerLandInReport(
     });
     const still = (await listSaleDeliveries(txDb, { decisionIds: [decision.id], pendingOnly: true })).some((row) => row.recipient === fresh.delivery.recipient);
     if (still) throw new ConflictError("The share is no longer waiting: read it again", { reason: "stale" });
-    await recordOwnerWrite(txDb, principal.user.id, undefined, "sale.delivery_landed", {
+    await recordOwnerWrite(txDb, via?.onBehalfOfUserId ?? principal.user.id, via, "sale.delivery_landed", {
       decisionId: decision.id, recipientUserId: fresh.delivery.recipient, shiftId: fresh.target.shiftId, version: one?.version ?? null,
     });
   });
@@ -2565,8 +2597,8 @@ async function claimWires(db: Database, claims: readonly SaleClaimRow[]): Promis
       answer: claim.answer,
       answerNote: claim.answerNote,
       answeredAt: claim.answeredAt?.toISOString() ?? null,
-      // An appeal (0452) reads as a disagreement for a client of this release; its own word comes with the appeals (PR-H3).
-      escalatedWhy: claim.escalatedWhy === "appeal" ? "disagree" : claim.escalatedWhy,
+      // An appeal of Gengar's decision says itself (`appeal`, PR-H3).
+      escalatedWhy: claim.escalatedWhy,
       decision: decision === null ? null : { outcome: decision.outcome, note: decision.note, decidedAt: decision.decidedAt.toISOString() },
       // No deadline: a colleague's word counts at once and the side may object whenever (owner, 2026-11-21).
       answerBy: null,
@@ -2756,7 +2788,10 @@ async function disputeOf(app: ClaimsApp, claims: readonly SaleClaimRow[], now: D
     })),
     facts,
     outcomes,
-    decision: decision === undefined ? null : { outcome: decision.outcome, note: decision.note, decidedAt: decision.decidedAt.toISOString(), by: decider },
+    decision: decision === undefined ? null : {
+      outcome: decision.outcome, note: decision.note, decidedAt: decision.decidedAt.toISOString(), by: decision.line === 2 ? "Генгар" : decider,
+      decisionId: decision.id, line: decision.line, shares: decision.shares.filter((share) => share.percent > 0),
+    },
     reports: held.map((report) => ({ userId: report.userId, name: heldNames.get(report.userId) ?? `#${report.userId}`, shiftId: report.shiftId, reportDate: report.reportDate })),
     serverNow: now.toISOString(),
   };

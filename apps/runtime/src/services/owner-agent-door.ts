@@ -19,6 +19,8 @@ import {
   listLoginsByPersonCode,
   listPotCatalogModelsAndPages,
   listSaleClaims,
+  listSaleDecisions,
+  listSaleDeliveries,
   listTestPageIds,
   type Database,
   type SaleClaimRow,
@@ -56,6 +58,7 @@ import {
   decideSaleDispute,
   linkUnlinkedDecision,
   ownerAgentSettleBy,
+  ownerLandInReport,
   potOfferOf,
   readSaleDispute,
   readSaleDisputeOfClaim,
@@ -583,6 +586,22 @@ export const OWNER_AGENT_OPERATIONS: { [K in OwnerAgentOperation]: OwnerAgentRow
     console: "saleDisputeDecide",
     summary: "Close an open sale question without a decision, with why (once: a closed one is 409).",
     run: (app, _owner, operator, args, now) => closeSaleQuestionAsOwner(app, args, operator, now),
+  },
+  "sale.land": {
+    console: "saleDeliveryLand",
+    summary: "Land a share that waits (its person left, or it waited over a week) in the person's real handed-in report of the"
+      + " sale's model: the one named, else their latest. Never a report made up for it (409 no_report); a paid day opens «после выплаты».",
+    run: async (app, owner, operator, args, now) => {
+      const decision = (await listSaleDecisions(app.db, { ids: [args.decisionId] }))[0];
+      const live = await livePageCheck(app.db);
+      if (decision === undefined || !live(decision.pageId)) throw notFound();
+      // The person by code: their login the waiting share names.
+      const waiting = (await listSaleDeliveries(app.db, { decisionIds: [decision.id], pendingOnly: true })).map((row) => row.recipient);
+      const userId = ((await listLoginsByPersonCode(app.db, [args.person])).get(args.person) ?? []).find((login) => waiting.includes(login));
+      if (userId === undefined) throw new NotFoundError("No share of this person waits for a report");
+      const landed = await ownerLandInReport(app, owner, { decisionId: decision.id, userId, shiftId: args.shiftId }, now, operator);
+      return { landed: landed.landed, shiftId: landed.shiftId, version: landed.version };
+    },
   },
 
   // ── Человек ──
