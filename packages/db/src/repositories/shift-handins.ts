@@ -1248,6 +1248,106 @@ export type OwnSaleOfReportClaim =
   | { transactionId: number; where: "report"; shiftId: number; reportDate: string }
   | { transactionId: number; where: "arriving" };
 
+/** Caller's own already-counted or pending-delivery sale shown info-only in «Найти продажу» (H8-safe). */
+export interface OwnSaleForClaimableRow {
+  transactionId: number;
+  pageLabel: string;
+  platform: string;
+  kind: string;
+  occurredAt: Date;
+  netMills: number;
+  fan: { fanRef: string | null; name: string | null; username: string | null; alias: string | null };
+  where: "report" | "arriving";
+  shiftId: number | null;
+  reportDate: string | null;
+}
+
+/**
+ * Caller's own sales for «Найти продажу» (`shiftReportClaimable.own`, H8-safe):
+ * 1) sales counted (`amountMills > 0`, `alreadyIn IS NULL`) in another submitted report of their logins since `since`;
+ * 2) pending deliveries of active decisions waiting for their next shift (any sale date).
+ * Strictly limited to `pageIds`, `realm`, and `userIds`: reveals zero hidden nobody or colleague rows.
+ */
+export async function listOwnSalesForClaimable(
+  db: Database,
+  input: {
+    pageIds: readonly number[];
+    realm: "live" | "test";
+    userIds: readonly number[];
+    exceptHandinId: number | null;
+    since: string;
+    limit?: number;
+  },
+): Promise<OwnSaleForClaimableRow[]> {
+  if (input.pageIds.length === 0 || input.userIds.length === 0) return [];
+  const realmSql = input.realm === "test" ? testPageSql(sql`t.platform_account_id`) : livePageSql(sql`t.platform_account_id`);
+  const except = input.exceptHandinId === null ? sql`` : sql`and rh.id <> ${input.exceptHandinId}`;
+  const result = await db.execute<Row>(sql`
+    with reported as (
+      select distinct on ((rl ->> 'transactionId')::bigint)
+        (rl ->> 'transactionId')::bigint as transaction_id,
+        'report' as place,
+        rh.shift_id,
+        to_char(rh.report_date, 'YYYY-MM-DD') as report_date
+      from shift_handins rh
+      join shift_handin_versions rv on rv.handin_id = rh.id and rv.version = rh.current_version
+      cross join lateral jsonb_array_elements(rv.lines) as rl
+      where rh.user_id = any(${ids(input.userIds)})
+        and rh.state = 'submitted'
+        ${except}
+        and rh.report_date >= ${input.since}::date
+        and rl ->> 'transactionId' is not null
+        and rl ->> 'alreadyIn' is null
+        and coalesce((rl ->> 'amountMills')::bigint, 0) > 0
+      order by (rl ->> 'transactionId')::bigint, rh.report_date desc, rh.shift_id desc
+    ), arriving as (
+      select distinct
+        d.transaction_id,
+        'arriving' as place,
+        null::bigint as shift_id,
+        null::text as report_date
+      from sale_owner_decisions d
+      join sale_decision_deliveries x on x.decision_id = d.id
+      where d.state = 'active'
+        and x.state = 'pending'
+        and x.recipient_user_id = any(${ids(input.userIds)})
+        and not exists (select 1 from reported where reported.transaction_id = d.transaction_id)
+    ), combined as (
+      select * from reported union all select * from arriving
+    )
+    select c.place, c.shift_id, c.report_date,
+      t.id, p.label, p.platform,
+      t.canonical_type::text as kind, t.occurred_at,
+      t.creator_net_amount_mills as net,
+      f.platform_user_id as fan_ref,
+      coalesce(nullif(btrim(f.display_name), ''), f.username) as fan_name,
+      f.username as fan_username,
+      nullif(btrim(pf.page_alias), '') as fan_alias
+    from combined c
+    join transactions t on t.id = c.transaction_id
+    join pages p on p.id = t.platform_account_id
+    left join fans f on f.id = t.fan_id
+    left join page_fans pf on pf.platform_account_id = t.platform_account_id and pf.fan_id = t.fan_id
+    where t.platform_account_id = any(${ids(input.pageIds)})
+      and ${realmSql}
+      and t.is_active and t.gross_amount_mills > 0
+      and t.canonical_type in ('subscription', 'tip', 'message_purchase', 'post_purchase', 'stream_tip')
+    order by t.occurred_at desc, t.id desc
+    limit ${input.limit ?? 500}`);
+  return result.rows.map((row) => ({
+    transactionId: num(row.id),
+    pageLabel: String(row.label),
+    platform: String(row.platform),
+    kind: String(row.kind),
+    occurredAt: date(row.occurred_at),
+    netMills: num(row.net),
+    fan: { fanRef: text(row.fan_ref), name: text(row.fan_name), username: text(row.fan_username), alias: text(row.fan_alias) },
+    where: String(row.place) === "report" ? "report" as const : "arriving" as const,
+    shiftId: row.shift_id === null || row.shift_id === undefined ? null : num(row.shift_id),
+    reportDate: text(row.report_date),
+  }));
+}
+
 /**
  * «Найти продажу» found no nobody's sale (H8): the sale the words name may be the caller's own already — a line of a
  * handed-in report of their logins that counts it (`amountMills > 0`; any report, the one asked from included), or a

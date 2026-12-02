@@ -390,6 +390,8 @@ describe("the owner's agent door", () => {
     expect((await call("people.edit", { code: "vera", displayName: "Вера" })).statusCode).toBe(200);
     const pagesOfAnna = await call("people.edit", { code: "anna", workingPageLabels: ["mia-1"] });
     expect(pagesOfAnna.statusCode, pagesOfAnna.body).toBe(200);
+    // Clean up so mia-1 does not stay a solo working page of anna for later dispute tests using hand-written sale_homes.
+    await testDb.pool.query("delete from person_working_pages where person_id = (select id from people where code = 'anna')");
   });
 
   it("protects access by registry and login role, including a change committed while the edit waits", async (context) => {

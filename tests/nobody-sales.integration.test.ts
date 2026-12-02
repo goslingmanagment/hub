@@ -853,7 +853,7 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
 
   it("never counts one nobody's sale twice for one person, however old the report that counts it", async (context) => {
     if (!testDb) return context.skip();
-    const now = Date.now();
+    const now = Math.floor(Date.now() / 60_000) * 60_000;
     const at = (hours: number) => new Date(now - hours * 3_600_000).toISOString();
     const fanTwice = await insertFan(soloPage, "901010", "fan_twice", "Twice Fan");
     // A nobody's sale 16 days ago, counted by Anna's word in her report of that day.
@@ -950,6 +950,97 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
       },
     });
     expect(mutateRes.statusCode).toBe(404);
+  });
+
+  it("returns caller's own already-reported and pending arriving sales in claimable.own without leaking hidden or colleague rows (H8)", async (context) => {
+    if (!testDb) return context.skip();
+    const now = Math.floor(Date.now() / 60_000) * 60_000;
+    const at = (hours: number) => new Date(now - hours * 3_600_000).toISOString();
+    const fanOwn = await insertFan(sharedPage, "901050", "fan_own_finder", "Own Finder Fan");
+    const fanArr = await insertFan(sharedPage, "901051", "fan_arriving_finder", "Arriving Finder Fan");
+    const fanHid = await insertFan(sharedPage, "901052", "fan_hidden_finder", "Hidden Finder Fan");
+
+    // 1) Sale already counted in Anna's earlier submitted report.
+    const s1Start = at(74);
+    const shift1 = await insertShift(users.anna!, "shared-1", s1Start, at(70));
+    const countedSale = await insertSale({
+      pageId: sharedPage, fanId: fanOwn, ref: "h8-own-counted", netMills: 48_000,
+      occurredAt: at(72), home: "nobody", reason: "no_holder",
+    });
+    expect((await rawSession("anna", "POST", `/api/v1/shift-reports/${shift1}/report-sale`, { transactionRef: "h8-own-counted", note: "мой фан" })).statusCode).toBe(200);
+    await handInAndConfirm(asSession, "anna", shift1);
+    expect(await newestLine(shift1, countedSale)).toMatchObject({ amountMills: 48_000 });
+
+    // 2) Older sale with an active decision + pending delivery waiting for Anna's next shift.
+    const arrivingSale = await insertSale({
+      pageId: sharedPage, fanId: fanArr, ref: "h8-own-arriving", netMills: 32_000,
+      occurredAt: at(12 * 24), home: "shift", reason: "owner_split",
+      shares: [{ userId: users.anna!, workRef: null, shiftId: null, percent: 100, mills: 32_000 }],
+    });
+    const decRes = await testDb.pool.query<{ id: number }>(
+      `insert into sale_owner_decisions (transaction_id, page_id, kind, shares, outcome, note, decided_by_user_id, decided_at, source, state, line)
+       values ($1, $2, 'split', $3::jsonb, 'said', 'test arriving', $4, now(), 'dispute', 'active', 3)
+       returning id`,
+      [arrivingSale, sharedPage, JSON.stringify([{ userId: users.anna!, percent: 100 }]), users.boss!],
+    );
+    await testDb.pool.query(
+      `insert into sale_decision_deliveries (decision_id, recipient_user_id, state) values ($1, $2, 'pending')`,
+      [decRes.rows[0]!.id, users.anna!],
+    );
+
+    // 3) Hidden nobody sale nobody messaged (must appear in neither sales nor own).
+    const hiddenSale = await insertSale({
+      pageId: sharedPage, fanId: fanHid, ref: "h8-own-hidden", netMills: 25_000,
+      occurredAt: at(10), home: "nobody", reason: "no_holder",
+    });
+
+    const shift2 = await insertShift(users.anna!, "shared-1", at(4), at(1), "going");
+    const shiftBella = await insertShift(users.bella!, "shared-1", at(4), at(1), "going");
+
+    const annaRes = await rawSession("anna", "GET", `/api/v1/shift-reports/${shift2}/claimable`);
+    expect(annaRes.statusCode, annaRes.body).toBe(200);
+    const annaBody = annaRes.json() as {
+      sales: Array<{ transactionId: number }>;
+      own?: Array<{ transactionId: number; where: string; shiftId: number | null; reportDate: string | null }>;
+    };
+    expect(annaBody.sales.map((s) => s.transactionId)).not.toContain(countedSale);
+    expect(annaBody.sales.map((s) => s.transactionId)).not.toContain(arrivingSale);
+    expect(annaBody.sales.map((s) => s.transactionId)).not.toContain(hiddenSale);
+
+    const own = annaBody.own ?? [];
+    expect(own.find((s) => s.transactionId === countedSale)).toMatchObject({
+      transactionId: countedSale,
+      where: "report",
+      shiftId: shift1,
+      reportDate: moscowDayOfMs(Date.parse(at(74))),
+    });
+    expect(own.find((s) => s.transactionId === arrivingSale)).toMatchObject({
+      transactionId: arrivingSale,
+      where: "arriving",
+      shiftId: null,
+      reportDate: null,
+    });
+    expect(own.map((s) => s.transactionId)).not.toContain(hiddenSale);
+
+    // Info-only: Anna still cannot add an already-reported sale via PUT /lines.
+    const tryAdd = await rawSession("anna", "PUT", `/api/v1/shift-reports/${shift2}/lines/${countedSale}`, {
+      statement: "mine",
+      note: "повтор",
+    });
+    expect(tryAdd.statusCode).toBe(404);
+
+    // H8 isolation: Bella sees none of Anna's own rows or hiddenSale in her own list.
+    const bellaRes = await rawSession("bella", "GET", `/api/v1/shift-reports/${shiftBella}/claimable`);
+    expect(bellaRes.statusCode, bellaRes.body).toBe(200);
+    const bellaBody = bellaRes.json() as {
+      sales: Array<{ transactionId: number }>;
+      own?: Array<{ transactionId: number }>;
+    };
+    const bellaOwnIds = (bellaBody.own ?? []).map((s) => s.transactionId);
+    expect(bellaOwnIds).not.toContain(countedSale);
+    expect(bellaOwnIds).not.toContain(arrivingSale);
+    expect(bellaOwnIds).not.toContain(hiddenSale);
+    expect(bellaBody.sales.map((s) => s.transactionId)).not.toContain(hiddenSale);
   });
 
 });

@@ -517,9 +517,25 @@ export const shiftReportClaimableSaleSchema = z.object({
   waitsUntil: isoTimestamp.nullable().optional(),
 });
 
+/** Own sale already counted in another report of the person's logins, or waiting as a pending delivery (info-only, H8-safe). */
+export const shiftReportClaimableOwnSaleSchema = z.object({
+  transactionId: intId,
+  pageLabel: z.string(),
+  platform: z.string(),
+  kind: z.string(),
+  occurredAt: isoTimestamp,
+  netMills: mills,
+  fan: z.object({ fanRef: z.string().nullable(), name: z.string().nullable(), username: z.string().nullable(), alias: z.string().nullable().optional() }),
+  where: z.enum(["report", "arriving"]),
+  shiftId: intId.nullable(),
+  reportDate: businessDate.nullable(),
+});
+
 export const shiftReportClaimableResponseSchema = z.object({
   /** On the pages the person may open, in no report of theirs; nobody's first, then the newest first. */
   sales: z.array(shiftReportClaimableSaleSchema),
+  /** Caller's own already-reported sales (recent) and pending arriving shares so search tells where they are (H8-safe). */
+  own: z.array(shiftReportClaimableOwnSaleSchema).optional(),
   serverNow: isoTimestamp,
 });
 
