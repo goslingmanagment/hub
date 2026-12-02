@@ -465,7 +465,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   // ── the site ──
   /** Show the sale on the site under the frame: the extension finds the row; the frame hides until `show`. */
   const find = (row: Row) => {
-    if (host !== "frame" || transport === null) return;
+    if (host !== "frame" || transport === null || row.transactionId === null) return;
     void commitNote();
     setMenu(null);
     setMiss(null);

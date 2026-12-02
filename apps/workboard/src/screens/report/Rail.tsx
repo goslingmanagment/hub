@@ -9,9 +9,10 @@ import { checksOf, noticesOf, pressLineOf, sumLabelOf, type RailLine } from "./w
 
 /**
  * The rail beside the pages, its own card: the total and count («было …» after a change), Hub's and Gengar's check,
- * what wants a look, the pages (a press goes to one; the one in view is marked), the comment for the next shift (a
- * field only while the report is edited: the hand-in takes it), and at the bottom the ONE press of the phase with the
- * line of what it signs. Counted, it is the report's receipt.
+ * what wants a look, the pages (a press goes to one; the one in view is marked), the comment for the next shift, and at
+ * the bottom the ONE press of the phase with the line of what it signs. While the report is edited the comment is a
+ * field over the press (the hand-in takes it), never below a laptop's fold; else its text in the body. Counted, it is
+ * the report's receipt.
  */
 export function Rail({ api }: { api: BoardApi }) {
   const { board, own, preview, editing } = api;
@@ -32,7 +33,7 @@ export function Rail({ api }: { api: BoardApi }) {
         )}
         {!counted && notices}
         {!counted && <Pages api={api} />}
-        {editing ? <Memos api={api} /> : <CommentText report={api.report} />}
+        {!editing && <CommentText report={api.report} />}
       </div>
       <Foot api={api} />
     </aside>
@@ -226,7 +227,7 @@ export function pressOf(api: BoardApi): { label: string; disabled: boolean; run:
   const { board, own, preview, pending } = api;
   if (!own || preview) return null;
   if (board.phase === "draft") return { label: "Сдать смену", disabled: pending, run: () => void api.submit() };
-  if (board.phase === "checking") return { label: "Подтверждаю", disabled: true, run: () => {} };
+  // The check runs: nothing to press yet (its progress and clock say how long), no pale press that cannot be pressed.
   // «Подтверждаю $461.40»: the sum it signs on the press itself.
   if (board.phase === "confirm") {
     return { label: `Подтверждаю ${usd(board.totals.nowMills)}`, disabled: pending || !board.canConfirm || board.candidate === null, run: () => void api.confirm() };
@@ -276,6 +277,7 @@ function Foot({ api }: { api: BoardApi }) {
   const line = pressLineOf(board, report, { own, preview, host });
   return (
     <div className="rail-f">
+      {api.editing && <Memos api={api} />}
       {press}
       {/* The line of what the press signs stands right under it (the approved board); the quiet ways come after. */}
       <div className="fl">

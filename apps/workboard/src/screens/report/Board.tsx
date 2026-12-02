@@ -114,7 +114,7 @@ function Banners({ api }: { api: BoardApi }) {
         <div className={`banner${one.ongoing ? " is-calm" : ""}`} key={one.shiftId}>
           <Ico name="report" size={18} />
           <span className="t">{otherShiftWords(one)}</span>
-          <Link to={host === "tab" ? `/report/${one.shiftId}` : { search: `?shift=${one.shiftId}` }} className="btn btn--sec btn--sm"
+          <Link to={host === "tab" ? `/report/${one.shiftId}` : { search: `?shift=${one.shiftId}` }} replace={host === "frame"} className="btn btn--sec btn--sm"
             onClick={() => void Promise.all([api.commitNote(), api.flushMemos()])}>{one.ongoing ? "Вернуться" : "Открыть"}</Link>
         </div>
       ))}

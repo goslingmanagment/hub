@@ -1,22 +1,31 @@
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { Ico } from "./icons";
 import { stepsOf, titleOf, whenOf } from "./model";
 import type { BoardApi } from "./useBoard";
 
 /**
  * The board's head: «Отчёт смены», the shift's date and hours, the quiet steps «Черновик · Проверка · Подтвердите ·
- * Учтён», and «Свернуть» in the frame (in a tab the way back to Workboard instead, asked for on 19.11).
+ * Учтён», and «Свернуть» in the frame (in a tab the way back to Workboard instead, asked for on 19.11). In the frame,
+ * another shift's board (`?shift=`) has its way back to the current one, «Текущая смена».
  */
 export function Header({ api }: { api: BoardApi }) {
   const { report, host, own, preview } = api;
+  const [search] = useSearchParams();
+  // The comments typed and not sent yet go with the way out.
+  const leave = () => void Promise.all([api.commitNote(), api.flushMemos()]);
   return (
     <header className="top">
       <div className="top-in">
         <div className="top-l">
           {host === "tab" && (
-            // The comment for the next shift typed and not sent yet goes with the way out.
-            <Link to="/" className="btn btn--quiet btn--sm top-back" title="Вернуться в Workboard" onClick={() => void api.flushMemos()}>
+            <Link to="/" className="btn btn--quiet btn--sm top-back" title="Вернуться в Workboard" onClick={leave}>
               <Ico name="back" size={15} /><span>На главную</span>
+            </Link>
+          )}
+          {host === "frame" && search.has("shift") && (
+            // In place: the site's tab keeps its own history.
+            <Link to={{ search: "" }} replace className="btn btn--quiet btn--sm top-back" title="К отчёту текущей смены" onClick={leave}>
+              <Ico name="back" size={15} /><span>Текущая смена</span>
             </Link>
           )}
           <div className="top-t">
