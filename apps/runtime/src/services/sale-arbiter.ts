@@ -33,7 +33,7 @@ import type { AppContext } from "../bootstrap.ts";
 import { loadEffectiveConfigField } from "./effective-config.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
 import {
-  applySaleDecision, countsOrDisputes, fanName, paidDaysOf, refreshHomeWithin, refusePaidDays, refuseUnaskedReports, runSaleClaims, type SettleBy,
+  applySaleDecision, cancelWrites, countsOrDisputes, fanName, refreshHomeWithin, refusePaidDays, refuseUnaskedReports, runSaleClaims, withPaidGuard, type SettleBy,
 } from "./sale-claims.ts";
 import { currentSharesOf, isOwnersWord, moveWordsOf, openSaleDispute } from "./sale-moves.ts";
 import { SALE_RULE, splitShares, validateShares } from "./sale-rule.ts";
@@ -75,6 +75,24 @@ export function inArbiter(claim: Pick<SaleClaimRow, "state" | "arbiterUntil">, m
   return minutes > 0 && claim.state === "owner" && claim.arbiterUntil !== null && claim.arbiterUntil.getTime() > now.getTime();
 }
 
+/**
+ * Who answers a sale's dispute now: Gengar while every open claim of the sale (`asked`, `owner`) waits on his line; a
+ * question still asked of someone, or a claim already the decider's, makes the whole sale the decider's. The one word
+ * every door reads (Gengar's list and decision, the decider's matter and decision), so a dispute never hangs between the
+ * two. Pure.
+ */
+export function arbiterHolds(open: ReadonlyArray<Pick<SaleClaimRow, "state" | "arbiterUntil">>, minutes: number, now: Date): boolean {
+  return open.length > 0 && open.every((claim) => inArbiter(claim, minutes, now));
+}
+
+/**
+ * Whether the decider closed a dispute of the sale «По правилу» (a claim of the board decided with no decision, after it
+ * went to them): their word is final as their decision is — no new «Спор» of the sale, never Gengar's line. Pure.
+ */
+export function closedByRule(claims: ReadonlyArray<Pick<SaleClaimRow, "kind" | "state" | "decisionId" | "escalatedAt">>): boolean {
+  return claims.some((claim) => claim.kind === "claim" && claim.state === "decided" && claim.decisionId === null && claim.escalatedAt !== null);
+}
+
 /** «ЧЧ:ММ» of a moment, Moscow time. Pure. */
 export function moscowClock(at: Date): string {
   return new Date(at.getTime() + 3 * HOUR_MS).toISOString().slice(11, 16);
@@ -86,11 +104,13 @@ export type ArbiterDispute = Pick<SaleClaimRow, "transactionId" | "kind" | "orig
 /**
  * When a dispute about to go to the decider waits for Gengar until instead (now + the setting's minutes), or null — the
  * decider's at once. Read in the caller's transaction (the settlements' turn taken); `minutes` is the setting read
- * before it, `dayPaid` the ledger's word on the reports' days read before it too.
+ * before it, `dayPaid` the ledger's word on the reports' days read before it too. `claim.id` — the claim itself when it
+ * is written already (an answer): every OTHER open claim of the sale must wait on Gengar's line too (`arbiterHolds`).
+ * After the commit the caller computes the sale's home again (`refreshHomeOf`): its pots are never touched in the turn.
  */
 export async function arbiterUntilFor(
   db: Database,
-  input: { minutes: number; claim: ArbiterDispute; dayPaid: boolean; now: Date },
+  input: { minutes: number; claim: ArbiterDispute & { id?: number }; dayPaid: boolean; now: Date },
 ): Promise<Date | null> {
   const { minutes, claim, now } = input;
   if (minutes <= 0 || input.dayPaid) return null;
@@ -99,6 +119,12 @@ export async function arbiterUntilFor(
   // Gengar never judges his own card of the report check.
   if (isCardDispute(claim)) return null;
   if (claim.transactionId === null || claim.claimantUserId === null || claim.sideUserId === null) return null;
+  const claims = await listSaleClaims(db, { transactionIds: [claim.transactionId], limit: null });
+  // The decider closed a dispute of the sale «По правилу»: final, never Gengar's to judge again.
+  if (closedByRule(claims)) return null;
+  // Any other open claim of the sale not on Gengar's line (a question still asked, one the decider has): the decider's.
+  const others = claims.filter((one) => one.id !== claim.id && (one.state === "asked" || one.state === "owner"));
+  if (others.length > 0 && !arbiterHolds(others, minutes, now)) return null;
   const found = (await listHandinSalesByIds(db, [claim.transactionId]))[0];
   if (found === undefined) return null;
   const { sale, off } = await arbiterSaleOf(db, found, now);
@@ -128,12 +154,14 @@ export async function arbiterUntilFor(
 /**
  * The sale as the rule has it now, and whether it is off Gengar's line (`off`): the pot's (as any report holding it has
  * it, or as stored), one before the rule, or one whose home is not known. Nothing stored yet: its day is computed now
- * (the hourly job's own computation, as `isPotSale` does) rather than taken for anyone's.
+ * (the hourly job's own computation, as `isPotSale` does) rather than taken for anyone's — in the settlements' turn its
+ * pots deferred (the caller's `refreshHomeOf` after the commit), a failure the turn's own (never swallowed: it would
+ * leave the transaction aborted).
  */
 async function arbiterSaleOf(db: Database, found: HandinSaleRow, now: Date): Promise<{ sale: HandinSaleRow; off: boolean }> {
   let sale = found;
   if (sale.home === null && sale.occurredAt.getTime() >= SALE_RULE.since) {
-    await refreshHomeWithin(db, sale.occurredAt, now).catch(() => undefined);
+    await refreshHomeWithin(db, sale.occurredAt, now, { deferPots: true });
     sale = (await listHandinSalesByIds(db, [found.transactionId]))[0] ?? found;
   }
   if (sale.home === null || sale.home.home === "pot" || sale.home.home === "before_rule") return { sale, off: true };
@@ -219,6 +247,14 @@ export async function readArbiterDisputes(
     .filter((claim) => claim.transactionId !== null && (!dueOnly || inArbiter(claim, minutes, now)));
   const byTx = new Map<number, SaleClaimRow[]>();
   for (const claim of routed) byTx.set(claim.transactionId!, [...(byTx.get(claim.transactionId!) ?? []), claim]);
+  // Due: a sale Gengar holds now as a whole (`arbiterHolds`) — one with a question still asked, or a claim the decider
+  // has, is the decider's and never shown to Gengar as his to decide.
+  if (dueOnly && byTx.size > 0) {
+    const open = await listSaleClaims(db, { transactionIds: [...byTx.keys()], states: ["asked", "owner"], limit: null });
+    for (const transactionId of [...byTx.keys()]) {
+      if (!arbiterHolds(open.filter((claim) => claim.transactionId === transactionId), minutes, now)) byTx.delete(transactionId);
+    }
+  }
   const ids = [...byTx.keys()];
   const sales = new Map((await listHandinSalesByIds(db, ids)).map((sale) => [sale.transactionId, sale]));
   const decisions = await listActiveSaleDecisions(db, ids);
@@ -354,16 +390,18 @@ export async function decideSaleAsArbiter(
   const check = async (txDb: Database) => {
     const at = new Date();
     const minutes = await saleArbiterMinutesNow({ db: txDb, config: app.config });
+    // His own decision first: a verdict repeated after its answer was lost hears it was written (its questions are
+    // closed by it, so «no dispute» would hide what stands).
+    const active = (await listActiveSaleDecisions(txDb, [transactionId])).get(transactionId);
+    if (active?.line === 2) throw new ConflictError("Gengar has decided this sale already", { reason: "verdict" });
     const open = await listSaleClaims(txDb, { transactionIds: [transactionId], states: ["asked", "owner"], limit: null });
     if (open.length === 0) throw new ConflictError("No dispute of this sale waits for Gengar", { reason: "no_dispute" });
     if (open.some((claim) => isCardDispute(claim))) throw new ConflictError("A dispute of Gengar's own card is the decider's", { reason: "card_dispute" });
-    if (!open.every((claim) => inArbiter(claim, minutes, at))) {
+    if (!arbiterHolds(open, minutes, at)) {
       throw new ConflictError("This dispute is not on Gengar's line now: the decider has it", { reason: "arbiter_expired" });
     }
     const { sale: fresh, off } = await arbiterSaleOf(txDb, (await listHandinSalesByIds(txDb, [transactionId]))[0] ?? sale, at);
     if (off) throw new ConflictError("A sale of the pot or before the rule is the decider's", { reason: "not_arbiter_sale" });
-    const active = (await listActiveSaleDecisions(txDb, [transactionId])).get(transactionId);
-    if (active?.line === 2) throw new ConflictError("Gengar has decided this sale already", { reason: "verdict" });
     if (active !== undefined && (active.line === 3 || (await isOwnersWord(txDb, active)))) {
       throw new ConflictError("The owner decided this sale: the decision is final", { reason: "owner_decision" });
     }
@@ -394,7 +432,7 @@ export async function decideSaleAsArbiter(
   // The days of the reports that count the sale, asked of the ledger before the turn: a paid one is never Gengar's.
   const counting = (await listCurrentReportsOfSales(db, [transactionId]))
     .filter((report) => report.lines.some((line) => line.transactionId === transactionId && countsOrDisputes(line)));
-  refusePaidDays(await paidDaysOf(app, counting, { strict: true }));
+  refusePaidDays(await withPaidGuard(app, counting));
 
   const before = await check(db);
   const shares = sharesOf(before.sides);
@@ -510,17 +548,18 @@ export async function appealSaleVerdict(
     return { sides, personOf, mine };
   };
   await verdictOf(db);
-  // The days of the reports that count the sale, asked of the ledger before the turn: a paid one is never appealed.
+  // The days of the reports the verdict wrote, asked of the ledger before the turn: a paid one is never appealed — the
+  // losing side's too, whose line it settled at $0 (`cancelWrites`: what undoing the verdict would rewrite).
   const counting = (await listCurrentReportsOfSales(db, [input.transactionId]))
-    .filter((report) => report.lines.some((line) => line.transactionId === input.transactionId && countsOrDisputes(line)));
-  const paid = await paidDaysOf(app, counting, { strict: true });
+    .filter((report) => report.lines.some((line) => line.transactionId === input.transactionId && cancelWrites(line)));
+  const paid = await withPaidGuard(app, counting);
   refusePaidDays(paid, VERDICT_DAY_PAID);
   const claimId = await db.transaction(async (tx) => {
     const txDb = tx as unknown as Database;
     await lockSaleSettlements(txDb);
     const { sides, personOf, mine } = await verdictOf(txDb);
-    // A report that counts the sale and appeared since the ledger was asked: its day is not known unpaid.
-    await refuseUnaskedReports(txDb, input.transactionId, paid);
+    // A report the verdict wrote that appeared since the ledger was asked: its day is not known unpaid.
+    await refuseUnaskedReports(txDb, input.transactionId, paid, cancelWrites);
     // An appeal already open is the same one; any other open question of the sale does not stand in its way.
     const open = await listSaleClaims(txDb, { transactionIds: [input.transactionId], states: ["asked", "owner"], limit: null });
     const appeal = open.find((claim) => claim.state === "owner" && claim.escalatedWhy === "appeal" && claim.origin === "move");
@@ -603,11 +642,12 @@ export async function openSaleDisputeSaid(
   if (claimantUserId === null) throw senderNotPerson();
   // The sender's own reports holding the sale (a «Рядом» at $0 too): a paid day of one is the owner's, as on the board.
   const own = (await listCurrentReportsOfSales(db, [input.transactionId])).filter((report) => sender.userIds.includes(report.userId));
-  const ownDays = [...(await paidDaysOf(app, own)).values()];
+  const ownDays = [...(await withPaidGuard(app, own)).values()];
   const ownPaid = ownDays.some((one) => one === true) ? true : ownDays.length > 0 && ownDays.every((one) => one === false) ? false : null;
+  const by: SettleBy = { door: "telegram", actorUserId: null, agentKeyId: actor.agentKeyId, telegramMessageRef: actor.sourceRef, telegramSenderId: actor.telegramUserId };
   const opened = await openSaleDispute(app, {
     transactionId: input.transactionId, claimantUserId, userIds: sender.userIds, note: input.note,
-    seen: async (txDb) => (await senderSees(txDb, sale, sender.userIds)) !== null, ownPaid,
+    seen: async (txDb) => (await senderSees(txDb, sale, sender.userIds)) !== null, ownPaid, by,
     sourceLink: actor.sourceRef, agentKeyId: actor.agentKeyId,
   }, now);
   return { transactionId: input.transactionId, claimId: opened.claimId, arbiterUntil: opened.arbiterUntil?.toISOString() ?? null, savedAt: now.toISOString() };

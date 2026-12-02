@@ -905,13 +905,20 @@ export async function handinFor(db: Database, subject: Subject): Promise<HandinR
  */
 /**
  * Whether the ledger paid the person's day: true, false, or null — not known (no person, no ledger here, the test team,
- * a person the ledger has nothing of). A failure of the ledger is null too, unless `strict` (a chatters' move, which
- * never writes into a day that may be paid): then it refuses, 503 `ledger_unavailable`.
+ * a person the ledger has nothing of). A failure of the ledger is null too, unless `strict` (a write of whose a sale is,
+ * which never goes into a day that may be paid): then it refuses, 503 `ledger_unavailable` — and so does a production
+ * hub with no ledger key, which cannot say any day is unpaid (fail-closed; a stand with no ledger stays «не известно»).
  */
 export async function ledgerDayPaid(app: HandinApp, input: { personCode: string | null; reportDate: string }, options: { strict?: boolean } = {}): Promise<boolean | null> {
-  if (input.personCode === null || app.config.ledgerPayoutsKey == null) return null;
+  if (input.personCode === null) return null;
   // The test team is never asked of the ledger (sandbox/realm.ts): «не известно».
   if ((await findPersonRowByCode(app.db, input.personCode))?.isTest === true) return null;
+  if (app.config.ledgerPayoutsKey == null) {
+    if (options.strict === true && app.config.isProduction) {
+      throw new ServiceUnavailableError("Не удалось проверить, выплачен ли день: попробуйте чуть позже", { reason: "ledger_unavailable" });
+    }
+    return null;
+  }
   try {
     const payouts = await readLedgerPayouts(app, { from: input.reportDate, to: input.reportDate });
     const person = payouts.people.find((one) => one.slug === input.personCode);

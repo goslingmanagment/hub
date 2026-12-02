@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { shiftReportResponseSchema, type AdminPersonCreateBody } from "@agency_hub_core/contracts";
 import {
   assignUserToPage, createFanslyPage, createModel, ensureHandin, insertAgentKey, insertHandinCandidate, insertHandinProposal, insertHandinVersion, insertSaleClaim,
-  listHandinSalesByIds, setHandinMark, setHandinPhase, updateSaleClaim, type Database, type HandinVersionLine,
+  insertSaleDecision, listHandinSalesByIds, setHandinMark, setHandinPhase, updateSaleClaim, type Database, type HandinVersionLine,
 } from "@agency_hub_core/db";
 import { moscowDayOfMs, sha256Hex } from "@agency_hub_core/shared";
 
@@ -651,7 +651,7 @@ describe("the sale game, line 1: moves, undo, disputes; the board without «Пр
     expect(await activeOf(sale)).toMatchObject({ id: expect.any(Number), shares: [{ userId: users.anna, percent: 70 }, { userId: users.bella, percent: 30 }] });
   });
 
-  it("an undo over Gengar's verdict restores it with its own moments: never announced again, its week not started over", async (context) => {
+  it("an undo over Gengar's verdict restores it never announced again; its shares come anew (a fresh moment: no delivery stuck at once)", async (context) => {
     if (!testDb) return context.skip();
     const { sale, annaShift } = await annaSale(8_000, 200);
     const sold = (await listHandinSalesByIds(app.db, [sale]))[0];
@@ -672,7 +672,7 @@ describe("the sale game, line 1: moves, undo, disputes; the board without «Пр
     expect((await call("anna", "DELETE", `/api/v1/shift-reports/${annaShift}/moves/${sale}`)).statusCode).toBe(200);
     const restored = (await q("select line, decided_at, announced_at from sale_owner_decisions where transaction_id = $1 and state = 'active'", [sale])).rows[0];
     expect(restored.line).toBe(2);
-    expect(new Date(restored.decided_at).getTime()).toBe(decidedAt.getTime());
+    expect(new Date(restored.decided_at).getTime()).toBeGreaterThan(decidedAt.getTime() + DAY_MS);
     expect(new Date(restored.announced_at).getTime()).toBe(announced.getTime());
   });
 
@@ -792,5 +792,52 @@ describe("the sale game, line 1: moves, undo, disputes; the board without «Пр
     expect(asked.statusCode, asked.body).toBe(409);
     expect(asked.json()).toMatchObject({ reason: "owner_decision" });
     expect((await q("select count(*)::int as n from sale_claims where transaction_id = $1 and claimant_user_id = $2", [sale, users.cora])).rows[0].n).toBe(0);
+  });
+
+  it("a decision carried over from the ledger is the owner's final word: no move over it (409 owner_decision)", async (context) => {
+    if (!testDb) return context.skip();
+    const { sale, annaShift } = await annaSale(6_000, 230);
+    const sold = (await listHandinSalesByIds(app.db, [sale]))[0]!;
+    await insertSaleDecision(app.db as unknown as Database, {
+      transactionId: sale, pageId: sold.pageId, kind: "split", shares: [{ userId: users.anna!, percent: 100 }], pot: null, outcome: "imported", ruleHome: null,
+      note: null, decidedByUserId: null, decidedAt: new Date(), saidBy: "ledger", source: "ledger", ledgerDecisionId: 990_001, ledgerRef: {},
+    }, new Date());
+    const decision = (await activeOf(sale))!;
+    const moved = await move("anna", annaShift, { transactionId: sale, expectedDecisionId: decision.id, shares: [{ userId: users.anna, percent: 50 }, { userId: users.bella, percent: 50 }] });
+    expect(moved.statusCode, moved.body).toBe(409);
+    expect(moved.json()).toMatchObject({ reason: "owner_decision" });
+  });
+
+  it("an undo of a 100% give over an earlier decision gives the giver's share back to their report, never into their paid day", async (context) => {
+    if (!testDb) return context.skip();
+    const { sale, annaShift } = await annaSale(8_000, 234);
+    const sold = (await listHandinSalesByIds(app.db, [sale]))[0];
+    await applySaleDecision(app, {
+      transactionId: sale,
+      insert: {
+        kind: "split", shares: [{ userId: users.anna!, percent: 50 }, { userId: users.bella!, percent: 50 }], pot: null, outcome: "said", note: "Оба вели фана",
+        decidedByUserId: null, decidedAt: new Date(), saidBy: "Генгар", source: "agent", ledgerDecisionId: null, ledgerRef: null, agentKeyId, line: 2,
+      },
+      madeFor: (decisionId) => ({ kind: "decision", decisionId: decisionId ?? 0, transactionId: sale, outcome: "said" }),
+      by: { door: "workboard", actorUserId: users.boss!, agentKeyId: null, telegramMessageRef: null, telegramSenderId: null },
+    }, sold, new Date());
+    expect((await newestLine(annaShift, sale)).line).toMatchObject({ amountMills: 4_000, settled: "owner" });
+    const verdict = (await activeOf(sale))!.id;
+    expect((await move("anna", annaShift, { transactionId: sale, expectedDecisionId: verdict, shares: [{ userId: users.bella, percent: 100 }] })).statusCode).toBe(200);
+    expect((await newestLine(annaShift, sale)).line).toMatchObject({ amountMills: 0, settled: "owner" });
+    // Her day paid: the undo would write her line back — refused.
+    const day = await reportDateOf(annaShift);
+    ledger.paid.add(`anna:${day}`);
+    try {
+      const refused = await call("anna", "DELETE", `/api/v1/shift-reports/${annaShift}/moves/${sale}`);
+      expect(refused.statusCode, refused.body).toBe(409);
+      expect(refused.json()).toMatchObject({ reason: "day_paid" });
+    } finally {
+      ledger.paid.delete(`anna:${day}`);
+    }
+    const undone = await call("anna", "DELETE", `/api/v1/shift-reports/${annaShift}/moves/${sale}`);
+    expect(undone.statusCode, undone.body).toBe(200);
+    expect(await activeOf(sale)).toMatchObject({ line: 2, shares: [{ userId: users.anna, percent: 50 }, { userId: users.bella, percent: 50 }] });
+    expect((await newestLine(annaShift, sale)).line).toMatchObject({ amountMills: 4_000, settled: "owner" });
   });
 });

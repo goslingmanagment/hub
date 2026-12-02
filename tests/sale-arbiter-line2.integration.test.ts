@@ -31,14 +31,20 @@ import { fixtureUserId } from "./helpers/user-identity.ts";
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
-/** The ledger's word on a day, by «person:day»: true — paid; anything else — not known. */
-const ledger = vi.hoisted(() => ({ paid: new Set<string>() }));
+/**
+ * The ledger's word on a day, by «person:day»: true — paid; anything else — not known. `down` — the ledger does not
+ * answer: a strict ask refuses (503), any other is «не известно», as `ledgerDayPaid` does.
+ */
+const ledger = vi.hoisted(() => ({ paid: new Set<string>(), down: false }));
 vi.mock("../apps/runtime/src/services/shift-report-draft.ts", async (importOriginal) => {
   const real = await importOriginal<Record<string, unknown>>();
+  const { ServiceUnavailableError } = await import("../apps/runtime/src/services/errors.ts");
   return {
     ...real,
-    ledgerDayPaid: async (_app: unknown, input: { personCode: string | null; reportDate: string }) =>
-      (ledger.paid.has(`${input.personCode}:${input.reportDate}`) ? true : null),
+    ledgerDayPaid: async (_app: unknown, input: { personCode: string | null; reportDate: string }, options: { strict?: boolean } = {}) => {
+      if (ledger.down && options.strict === true) throw new ServiceUnavailableError("The ledger did not answer", { reason: "ledger_unavailable" });
+      return ledger.paid.has(`${input.personCode}:${input.reportDate}`) ? true : null;
+    },
   };
 });
 
@@ -109,6 +115,11 @@ const decisionsCount = async (transactionId: number) => Number((await q("select 
 const openClaimOf = async (transactionId: number) => (await q(
   `select id::int, state, origin, escalated_why, arbiter_until, claimant_handin_id from sale_claims where transaction_id = $1 and state in ('asked', 'owner')`,
   [transactionId])).rows[0] as { id: number; state: string; origin: string; escalated_why: string | null; arbiter_until: Date | null; claimant_handin_id: number | null } | undefined;
+/** The line of the sale in the shift's current version. */
+const countedLineOf = async (shiftId: number, transactionId: number) => ((await q(
+  `select v.lines from shift_handins h join shift_handin_versions v on v.handin_id = h.id and v.version = h.current_version where h.shift_id = $1`,
+  [shiftId])).rows[0]?.lines as HandinVersionLine[] | undefined)?.find((one) => one.transactionId === transactionId);
+const annaActor = () => ({ kind: "person" as const, userId: users.anna!, role: "chatter" as const, pageIds: Object.values(pages), door: "workboard" as const });
 const disputeMatterOpen = async (transactionId: number) =>
   Number((await q("select count(*)::int as n from matters where kind = 'sale.dispute' and reason_key = $1 and state = 'open'", [`sale.dispute:${transactionId}`])).rows[0].n) > 0;
 
@@ -649,5 +660,106 @@ describe("Gengar's line of a sale's dispute, his decision, its announcement and 
     await q("update sale_decision_deliveries set shift_id = null where decision_id = $1", [decisionId]);
     const landed = await land({ decisionId, person: "cora", shiftId: veraShift });
     expect(landed.statusCode, landed.body).toBe(200);
+  });
+
+  it("«Спор» on a sale no decision stands on holds the payout: the counting line is disputed until «По правилу» or a decision; «По правилу» is final", async (context) => {
+    if (!testDb) return context.skip();
+    await setMinutes(0);
+    const veraFrom = (hoursAgo: number) => insertShift(users.cora!, ["mia-1"], new Date(Date.now() - hoursAgo * HOUR_MS), new Date(Date.now() - (hoursAgo - 1) * HOUR_MS), "closed");
+    // Вера's report holds Аня's sale at $0 («Рядом»); her «Спор» names no decision: Аня's counted line says it is disputed.
+    const ruled = await annaSale(7_000, 150);
+    const coraShift = await veraFrom(149);
+    await countedReport(users.cora!, coraShift, [mineLine(ruled.sale, "mia-1", 7_000, { group: "near", amountMills: 0 })]);
+    const disputed = await call("cora", "POST", `/api/v1/shift-reports/${coraShift}/disputes`, { transactionId: ruled.sale, note: "фан писал мне" });
+    expect(disputed.statusCode, disputed.body).toBe(200);
+    expect(await countedLineOf(ruled.annaShift, ruled.sale)).toMatchObject({ amountMills: 7_000, disputed: true });
+    // «По правилу» takes the hold off; the decider's word is final: no new «Спор» of the sale.
+    const rule = await call("boss", "POST", "/api/v1/sale-disputes/decide", { transactionId: ruled.sale, outcome: "rule", note: null });
+    expect(rule.statusCode, rule.body).toBe(200);
+    expect(await countedLineOf(ruled.annaShift, ruled.sale)).toMatchObject({ amountMills: 7_000, disputed: false });
+    const again = await call("cora", "POST", `/api/v1/shift-reports/${coraShift}/disputes`, { transactionId: ruled.sale, note: "всё же мой" });
+    expect(again.statusCode, again.body).toBe(409);
+    expect(again.json()).toMatchObject({ reason: "owner_decision" });
+
+    // A decision settles the held line too.
+    const decided = await annaSale(3_000, 154);
+    const otherShift = await veraFrom(153);
+    await countedReport(users.cora!, otherShift, [mineLine(decided.sale, "mia-1", 3_000, { group: "near", amountMills: 0 })]);
+    expect((await call("cora", "POST", `/api/v1/shift-reports/${otherShift}/disputes`, { transactionId: decided.sale, note: "мой фан" })).statusCode).toBe(200);
+    expect(await countedLineOf(decided.annaShift, decided.sale)).toMatchObject({ disputed: true });
+    const window = await call("boss", "GET", `/api/v1/sale-disputes/${decided.sale}`);
+    expect(window.statusCode, window.body).toBe(200);
+    const given = await call("boss", "POST", "/api/v1/sale-disputes/decide", {
+      transactionId: decided.sale, outcome: "give", note: null, shares: [{ userId: users.cora, percent: 100 }], seenSides: window.json().parties.map((one: { userId: number }) => one.userId),
+    });
+    expect(given.statusCode, given.body).toBe(200);
+    expect(await countedLineOf(decided.annaShift, decided.sale)).toMatchObject({ amountMills: 0, disputed: false, settled: "owner" });
+  });
+
+  it("a ledger that cannot say refuses «Спор» (503) instead of sending a paid day's dispute on; nothing is written", async (context) => {
+    if (!testDb) return context.skip();
+    await setMinutes(60);
+    const { sale } = await annaSale(6_000, 158);
+    const coraShift = await insertShift(users.cora!, ["mia-1"], new Date(Date.now() - 157 * HOUR_MS), new Date(Date.now() - 156 * HOUR_MS), "closed");
+    await countedReport(users.cora!, coraShift, [mineLine(sale, "mia-1", 6_000, { group: "near", amountMills: 0 })]);
+    ledger.down = true;
+    try {
+      const refused = await call("cora", "POST", `/api/v1/shift-reports/${coraShift}/disputes`, { transactionId: sale, note: "фан писал мне" });
+      expect(refused.statusCode, refused.body).toBe(503);
+      expect(refused.json()).toMatchObject({ reason: "ledger_unavailable" });
+    } finally {
+      ledger.down = false;
+    }
+    expect(await openClaimOf(sale)).toBeUndefined();
+  });
+
+  it("the decider waits for Gengar's deadline (409 arbiter); Gengar's verdict said again hears 409 verdict, not «no dispute»", async (context) => {
+    if (!testDb) return context.skip();
+    await setMinutes(60);
+    const { sale } = await disputedMove(6_500, 162);
+    expect((await openClaimOf(sale))!.arbiter_until).not.toBeNull();
+    const early = await call("boss", "POST", "/api/v1/sale-disputes/decide", { transactionId: sale, outcome: "rule", note: null });
+    expect(early.statusCode, early.body).toBe(409);
+    expect(early.json()).toMatchObject({ reason: "arbiter" });
+    const verdict = { shares: [{ person: "bella", percent: 100 }], why: "Фан писал Боре" };
+    expect((await gengar("POST", `/api/v1/agent/sale-disputes/${sale}/verdict`, verdict)).statusCode).toBe(200);
+    const repeated = await gengar("POST", `/api/v1/agent/sale-disputes/${sale}/verdict`, verdict);
+    expect(repeated.statusCode, repeated.body).toBe(409);
+    expect(repeated.json()).toMatchObject({ reason: "verdict" });
+  });
+
+  it("«Не согласен» while another question of the sale is still asked is the decider's at once, never Gengar's", async (context) => {
+    if (!testDb) return context.skip();
+    await setMinutes(60);
+    const { sale, annaShift } = await annaSale(5_500, 166);
+    const bellaShift = await insertShift(users.bella!, ["mia-1"], new Date(Date.now() - 165 * HOUR_MS), new Date(Date.now() - 164 * HOUR_MS), "closed");
+    const bellaHandin = await countedReport(users.bella!, bellaShift, [mineLine(sale, "mia-1", 5_500, { group: "near", statement: "mine", amountMills: 0, disputed: true, claimedMills: 5_500 })]);
+    const asked = (await insertSaleClaim(app.db, {
+      transactionId: sale, pageId: pages["mia-1"]!, kind: "claim", claimantUserId: users.bella!, claimantHandinId: bellaHandin, claimantVersion: 1,
+      statement: "mine", shareWithUserId: null, claimantNote: "мой фан", claimedAt: new Date(), sideUserId: users.anna!, sideShiftId: annaShift, state: "asked",
+    }, new Date()))!;
+    await insertSaleClaim(app.db, {
+      transactionId: sale, pageId: pages["mia-1"]!, kind: "question", claimantUserId: null, claimantHandinId: null, claimantVersion: null, statement: null,
+      shareWithUserId: null, claimantNote: null, claimedAt: new Date(), sideUserId: null, sideShiftId: null, state: "asked", askedOf: "chatters", question: "Чья продажа?",
+    }, new Date());
+    await answerSaleClaim(app, annaActor(), { claimId: asked.id, answer: "disagree", note: "мой фан" });
+    expect((await q("select state, arbiter_until from sale_claims where id = $1", [asked.id])).rows[0]).toEqual({ state: "owner", arbiter_until: null });
+  });
+
+  it("an appeal of Gengar's verdict on the losing side's paid day is refused: its $0 line is what undoing the verdict rewrites", async (context) => {
+    if (!testDb) return context.skip();
+    await setMinutes(60);
+    const { sale, annaShift } = await disputedMove(4_500, 170);
+    expect((await gengar("POST", `/api/v1/agent/sale-disputes/${sale}/verdict`, { shares: [{ person: "bella", percent: 100 }], why: "Фан писал Боре" })).statusCode).toBe(200);
+    expect(await countedLineOf(annaShift, sale)).toMatchObject({ amountMills: 0, settled: "owner" });
+    const day = await reportDateOf(annaShift);
+    ledger.paid.add(`anna:${day}`);
+    try {
+      const appeal = await call("bella", "POST", `/api/v1/shift-reports/${bellaGoing}/appeals`, { transactionId: sale, note: null });
+      expect(appeal.statusCode, appeal.body).toBe(409);
+      expect(appeal.json()).toMatchObject({ reason: "day_paid" });
+    } finally {
+      ledger.paid.delete(`anna:${day}`);
+    }
   });
 });

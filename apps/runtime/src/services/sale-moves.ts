@@ -33,15 +33,17 @@ import {
   applySaleDecision,
   cancelSaleDecisionApplied,
   countsOrDisputes,
-  paidDaysOf,
+  disputedReportsWithin,
   personSettleBy,
   refreshHomeOf,
   refreshHomeWithin,
   refusePaidDays,
+  refuseUnaskedReports,
   runSaleClaims,
+  withPaidGuard,
   type SettleBy,
 } from "./sale-claims.ts";
-import { appealSaleVerdict, arbiterUntilFor, saleArbiterMinutesNow } from "./sale-arbiter.ts";
+import { appealSaleVerdict, arbiterUntilFor, closedByRule, saleArbiterMinutesNow } from "./sale-arbiter.ts";
 import { SALE_RULE, validateShares } from "./sale-rule.ts";
 import { syncCheckMatters } from "./shift-handin-check.ts";
 import { boardFor } from "./shift-report-board.ts";
@@ -83,16 +85,17 @@ export function moveWordsOf(decision: Pick<SaleDecisionRow, "ledgerRef">): MoveW
 }
 
 /**
- * Whether a decision is the owner's (or the lead's) word: line 3; a decision from before the lines — a dispute's, one a
- * signed-in decider made (`decided_by_user_id`), or one recorded «со слов» from the owner's own Telegram message. Read as
- * the people registry stands now.
+ * Whether a decision is the owner's (or the lead's) word: line 3; a decision from before the lines — a dispute's, one
+ * carried over from the ledger (the owner's word there, owner 2026-12-03), one a signed-in decider made
+ * (`decided_by_user_id`), or one recorded «со слов» from the owner's own Telegram message. Read as the people registry
+ * stands now.
  */
 export async function isOwnersWord(
   db: Database,
   decision: Pick<SaleDecisionRow, "source" | "decidedByUserId" | "saidByTelegramId" | "line">,
 ): Promise<boolean> {
   if (decision.line !== null) return decision.line === 3;
-  if (decision.source === "dispute" || decision.decidedByUserId !== null) return true;
+  if (decision.source === "dispute" || decision.source === "ledger" || decision.decidedByUserId !== null) return true;
   return decision.saidByTelegramId !== null && (await isOwnerTelegramUser(db, decision.saidByTelegramId));
 }
 
@@ -392,9 +395,10 @@ export async function undoMove(
   await applySaleDecision(app, {
     transactionId: decision.transactionId!,
     insert: {
-      // The decision as it was, its own moments too: a verdict restored is never announced again, nor its week started over.
+      // The decision as it was: a verdict restored is never announced again. Its shares come anew now (`decidedAt`): the
+      // deliveries it makes land from now and wait their own week before they are stuck.
       kind: replaced.kind, shares: replaced.shares, pot: replaced.pot, outcome: replaced.outcome, note: replaced.note, decidedByUserId: replaced.decidedByUserId,
-      decidedAt: replaced.decidedAt, announcedAt: replaced.announcedAt, saidBy: replaced.saidBy, source: replaced.source, ledgerDecisionId: null, ledgerRef: replaced.ledgerRef, saidAt: replaced.saidAt,
+      decidedAt: now, announcedAt: replaced.announcedAt, saidBy: replaced.saidBy, source: replaced.source, ledgerDecisionId: null, ledgerRef: replaced.ledgerRef, saidAt: replaced.saidAt,
       sourceLink: replaced.sourceLink, agentKeyId: replaced.agentKeyId, saidByTelegramId: replaced.saidByTelegramId,
       line: replaced.line, movedByUserId: replaced.movedByUserId, replacesDecisionId: replaced.replacesDecisionId,
     },
@@ -412,6 +416,9 @@ export async function undoMove(
     madeFor: (decisionId) => ({ kind: "decision", decisionId: decisionId ?? 0, transactionId: decision.transactionId!, outcome: "said" }),
     by: input.by,
     paidPolicy: "refuse",
+    // What it replaced stood: written again as it was, never refused by a check of its shares; the giver's line the move
+    // settled at $0 takes its share back (asked of the ledger first).
+    restoring: true,
   }, sale, now);
 }
 
@@ -620,10 +627,14 @@ export async function disputeShiftReportSale(
   // A sale the person has nothing to do with on this board: the same 404 as none, before the ledger is ever asked.
   if (!(await saleSeenBy(db, seen))) throw new NotFoundError("This sale is not on your report");
   const own = await findHandinByShift(db, subject.shift.id);
-  const ownPaid = own?.state === "submitted" ? await ledgerDayPaid(app, { personCode: subject.person?.code ?? null, reportDate: own.reportDate }) : null;
+  // The person's own day, asked strictly (`withPaidGuard`): a ledger that cannot say refuses, never routes a paid day's
+  // dispute to Gengar or the lead.
+  const ownPaid = own?.state === "submitted"
+    ? (await withPaidGuard(app, [{ shiftId: subject.shift.id, userId: subject.shift.userId, reportDate: own.reportDate }])).get(subject.shift.id) ?? null
+    : null;
   await openSaleDispute(app, {
     transactionId: input.transactionId, claimantUserId: subject.shift.userId, userIds: subject.userIds, note: input.note,
-    seen: (txDb) => saleSeenBy(txDb, seen), ownPaid,
+    seen: (txDb) => saleSeenBy(txDb, seen), ownPaid, by: personSettleBy({ door: actor.door, userId: actor.userId }),
   }, now);
   return readSubject(app, actor, subject, now, { withPost: true });
 }
@@ -634,25 +645,29 @@ export async function disputeShiftReportSale(
  * chatters of the board waits for Gengar first (`arbiterUntilFor`, `arbiter_until`: the decider does not see it until
  * then); anything else is the decider's at once, a paid day's the owner's (`paid`). Nothing moves until the decision (the
  * rule's marks wait for nobody, the reports stay as they are); the ledger hears of it by the claims' trigger and holds
- * both sides' payouts. One open dispute a sale: a second press is the same one. `seen` — the caller's check that the sale
- * is the claimant's to dispute, again in the turn; `ownPaid` — the ledger's word on the claimant's own report's day;
- * `sourceLink`, `agentKeyId` — the message and the key of a «Спор» «со слов».
+ * both sides' payouts. With no decision on the sale there is nothing for that trigger to tell: every handed-in report
+ * that counts the sale says it is disputed instead (`disputedReportsWithin`, a quiet version by `by`), which the ledger
+ * holds on. One open dispute a sale: a second press is the same one. A sale whose dispute the decider closed «По
+ * правилу» is final (409 `owner_decision`). `seen` — the caller's check that the sale is the claimant's to dispute, again
+ * in the turn; `ownPaid` — the ledger's word on the claimant's own report's day (asked strictly); `sourceLink`,
+ * `agentKeyId` — the message and the key of a «Спор» «со слов».
  */
 export async function openSaleDispute(
   app: MovesApp,
   input: {
     transactionId: number; claimantUserId: number; userIds: readonly number[]; note: string | null;
-    seen: (txDb: Database) => Promise<boolean>; ownPaid: boolean | null; sourceLink?: string | null; agentKeyId?: number | null;
+    seen: (txDb: Database) => Promise<boolean>; ownPaid: boolean | null; by: SettleBy; sourceLink?: string | null; agentKeyId?: number | null;
   },
   now: Date = new Date(),
 ): Promise<{ claimId: number | null; arbiterUntil: Date | null }> {
   const { db } = app;
   const note = input.note === null || input.note.trim() === "" ? null : input.note.trim();
   // A paid day of a report the sale really counts in (never a «Рядом» at $0 of someone's paid day): the owner decides.
-  const paid = await paidDaysOf(app, (await listCurrentReportsOfSales(db, [input.transactionId]))
-    .filter((report) => report.lines.some((line) => line.transactionId === input.transactionId && countsOrDisputes(line))))
-    .catch(() => new Map<number, boolean | null>());
+  // Asked strictly (`withPaidGuard`): a ledger that cannot say refuses, never sends a paid day's dispute elsewhere.
+  const paid = await withPaidGuard(app, (await listCurrentReportsOfSales(db, [input.transactionId]))
+    .filter((report) => report.lines.some((line) => line.transactionId === input.transactionId && countsOrDisputes(line))));
   const dayPaid = input.ownPaid === true || [...paid.values()].some((one) => one === true);
+  let homeless: Date | null = null;
   const opened = await db.transaction(async (tx) => {
     const txDb = tx as unknown as Database;
     await lockSaleSettlements(txDb);
@@ -662,12 +677,19 @@ export async function openSaleDispute(
     if (sale === undefined) throw new NotFoundError("No such sale");
     // Again under the lock: a line of this report, a share of the person's, the move they made; never a page alone.
     if (!(await input.seen(txDb))) throw new NotFoundError("This sale is not on your report");
+    // A report that counts the sale and appeared since the ledger was asked: its day is not known — read it again.
+    await refuseUnaskedReports(txDb, input.transactionId, paid);
+    if (sale.home === null) homeless = sale.occurredAt;
     const active = (await listActiveSaleDecisions(txDb, [input.transactionId])).get(input.transactionId);
     const shares = currentSharesOf(sale, active) ?? [];
     if (active !== undefined && (await isOwnersWord(txDb, active))) {
       throw new ConflictError("Эту продажу решил владелец: решение окончательное", { reason: "owner_decision" });
     }
     if (active?.line === 2) throw new ConflictError("Это решение Генгара: можно отдать свою долю или нажать «Не согласен»", { reason: "verdict" });
+    // «По правилу» of the decider is their final word as a decision of theirs is: no new dispute of the sale.
+    if (active === undefined && closedByRule(await listSaleClaims(txDb, { transactionIds: [input.transactionId], states: ["decided"], limit: null }))) {
+      throw new ConflictError("Эту продажу решил владелец: решение окончательное", { reason: "owner_decision" });
+    }
     // One open dispute of a sale: the sale already waits for the decider — the same press again changes nothing. A
     // question still asked of someone is no dispute: this one is written, the decider's at once (never Gengar's while
     // a question of the sale stands open off his line).
@@ -686,6 +708,7 @@ export async function openSaleDispute(
       transactionId: input.transactionId, kind: "claim" as const, origin: "move" as const, answer: null,
       escalatedWhy: dayPaid ? "paid" as const : "disagree" as const, claimantUserId: input.claimantUserId, sideUserId: side,
     };
+    // Gengar's line only when every other open claim of the sale is his too (`arbiterUntilFor` reads them).
     const arbiterUntil = asked ? null : await arbiterUntilFor(txDb, { minutes, claim, dayPaid, now });
     const inserted = await insertSaleClaim(txDb, {
       ...claim, pageId: sale.pageId, claimantHandinId: null, claimantVersion: null, statement: null, shareWithUserId: null, claimantNote: note,
@@ -693,8 +716,14 @@ export async function openSaleDispute(
       sourceLink: input.sourceLink ?? null, askedByAgentKeyId: input.agentKeyId ?? null,
     }, now);
     if (inserted === null) throw new ConflictError("The sale has changed: read it again", { reason: "stale" });
+    // No decision stands: the claims' trigger tells the ledger nothing, so the reports that count the sale hold it.
+    if (active === undefined) {
+      await disputedReportsWithin(txDb, { transactionId: input.transactionId, claimId: inserted.id, by: input.by, paid, now });
+    }
     return { claimId: inserted.id, arbiterUntil };
   });
+  // A home computed in the turn (`arbiterUntilFor`) kept its pots for after the commit.
+  if (homeless !== null) await refreshHomeOf(app, homeless, now);
   await runSaleClaims(app, now).catch((error: unknown) => warn(app, error, "the claims pass after «Спор»"));
   return opened;
 }

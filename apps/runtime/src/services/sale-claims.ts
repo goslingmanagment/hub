@@ -102,7 +102,7 @@ import {
 } from "./sale-claim-rules.ts";
 import { POT_OBSHAK, SALE_RULE, SALE_HOME_REASON_TEXT, splitShares, validateShares, type SaleHomeReason } from "./sale-rule.ts";
 import { landPendingDeliveries, modelOfCatalog } from "./sale-landing.ts";
-import { arbiterUntilFor, inArbiter, saleArbiterMinutesNow } from "./sale-arbiter.ts";
+import { arbiterHolds, arbiterUntilFor, inArbiter, moscowClock, saleArbiterMinutesNow } from "./sale-arbiter.ts";
 import { soloPageSuggestions } from "./page-workers.ts";
 import { realmOf, testUserIds } from "./sandbox/realm.ts";
 import { deciderOf, modelOfPageId, personOfLogin, personsOfLogins, teamFactsFor, type Decider } from "./teams.ts";
@@ -390,6 +390,17 @@ async function syncClaimMatters(app: Pick<AppContext, "db" | "config" | "logger"
   const pages = await listMatterPageLabels(db);
   const teams = await teamFactsFor(app);
   let touched = 0;
+  // A sale Gengar does not hold as a whole any more (`arbiterHolds`: a question asked of someone since it went to him):
+  // the decider's now, and for good — its line cleared, so it never hangs between the two.
+  const onLine = claims.filter((claim) => claim.state === "owner" && claim.transactionId !== null && inArbiter(claim, arbiterMinutes, now));
+  const offLine = new Set<number>();
+  if (onLine.length > 0) {
+    const open = await listSaleClaims(db, { transactionIds: [...new Set(onLine.map((claim) => claim.transactionId!))], states: ["asked", "owner"], limit: null });
+    for (const claim of onLine) {
+      if (arbiterHolds(open.filter((one) => one.transactionId === claim.transactionId), arbiterMinutes, now)) continue;
+      if (await updateSaleClaim(db, claim.id, { arbiterUntil: null }, now, { ifState: "owner" })) offLine.add(claim.id);
+    }
+  }
   const wantSide = new Set<string>();
   const wantOwner = new Map<string, SaleClaimRow[]>();
   for (const claim of claims) {
@@ -423,7 +434,7 @@ async function syncClaimMatters(app: Pick<AppContext, "db" | "config" | "logger"
       }, SYSTEM, now);
       if (opened.transition !== "unchanged") touched += 1;
     }
-    if (claim.state === "owner" && !inArbiter(claim, arbiterMinutes, now)) {
+    if (claim.state === "owner" && (!inArbiter(claim, arbiterMinutes, now) || offLine.has(claim.id))) {
       const key = disputeKey(claim);
       wantOwner.set(key, [...(wantOwner.get(key) ?? []), claim]);
     }
@@ -747,6 +758,17 @@ export async function paidDaysOf(
 }
 
 /**
+ * The paid-day guard of a write of whose a sale is (a move and its undo, «Спор», an answer, Gengar's decision, an
+ * appeal): the ledger's word on each report's day asked strictly, before the turn — a ledger that does not answer, or a
+ * production hub without its key, refuses (503 `ledger_unavailable`), never lets the write pass into a day that may be
+ * paid. The test team keeps its own branch (never asked: «не известно»). The turn then refuses a report that appeared
+ * since (`refuseUnaskedReports`).
+ */
+export function withPaidGuard(app: ClaimsApp, reports: ReadonlyArray<{ shiftId: number; userId: number; reportDate: string }>): Promise<PaidDays> {
+  return paidDaysOf(app, reports, { strict: true });
+}
+
+/**
  * A chatters' move never touches a paid day (the sale game): any report the ledger said paid — 409 `day_paid`, in the
  * caller's words when it has its own (an appeal of Gengar's decision).
  */
@@ -782,7 +804,7 @@ export async function refuseUnaskedReports(
 const reportsWritten = (reports: readonly CurrentReport[], transactionId: number, writes: (line: HandinVersionLine, report: CurrentReport) => boolean) =>
   reports.filter((report) => report.lines.some((line) => line.transactionId === transactionId && writes(line, report)));
 /** What a cancelled decision rewrites: a line it settled (at $0 too), or one that counts or disputes the sale. */
-const cancelWrites = (line: HandinVersionLine) => line.settled === "owner" || countsOrDisputes(line);
+export const cancelWrites = (line: HandinVersionLine) => line.settled === "owner" || countsOrDisputes(line);
 
 /** A version the system made of a report: which, and whether the ledger had said its day paid. */
 interface MadeVersion {
@@ -1342,6 +1364,32 @@ export async function wordTakenBackWithin(
   });
 }
 
+/**
+ * «Спор» on a sale no decision stands on, in the caller's transaction (the settlements' turn taken, the claim written):
+ * the ledger holds a payout on a decision's change (0452) or on a disputed line, so every handed-in report that counts
+ * the sale on a day not paid says it is disputed now — a quiet version, its amount kept — as a take's dispute does. The
+ * decision settles the line (`followDecision`), «По правилу» takes it back to the draft (`reportsBackToDraft`): either
+ * clears it. A paid day is never written: that dispute is the owner's (`paid`).
+ */
+export async function disputedReportsWithin(
+  txDb: Database,
+  input: { transactionId: number; claimId: number; by: SettleBy; paid: ReadonlyMap<number, boolean | null>; now: Date },
+): Promise<MadeVersion[]> {
+  const { transactionId } = input;
+  const made: MadeVersion[] = [];
+  for (const report of await listCurrentReportsOfSales(txDb, [transactionId])) {
+    const line = report.lines.find((one) => one.transactionId === transactionId);
+    if (line === undefined || line.amountMills === 0 || line.disputed || input.paid.get(report.shiftId) === true) continue;
+    const one = await settleReport(txDb, {
+      shiftId: report.shiftId, transactionId, to: { line: { ...line, disputed: true } },
+      madeFor: { kind: "claim", claimId: input.claimId, transactionId, outcome: "disputed" }, by: input.by, at: input.now,
+      dayPaid: input.paid.get(report.shiftId) ?? null,
+    });
+    if (one !== null) made.push(one);
+  }
+  return made;
+}
+
 /** After a settlement's commit: the owner's matter of a paid day changed, and the sale's home computed again. */
 export async function afterTakeSettled(app: ClaimsApp, made: readonly MadeVersion[], transactionId: number, now: Date): Promise<void> {
   await afterPaid(app, made, now);
@@ -1428,11 +1476,11 @@ export async function answerSaleClaim(
   // «Не согласен» of two chatters of the board may wait for Gengar first (`arbiterUntilFor`): the setting read now.
   const arbiterMinutes = input.answer === "disagree" ? await saleArbiterMinutesNow(app) : 0;
   // The ledger is asked before the turn whenever the answer may make versions (an agreement, or a take disputed), or
-  // when a dispute may go to Gengar (never a paid day's).
-  // «Не согласен» to a take takes the sale back from the taker's reports: never into a day the ledger cannot say is unpaid.
-  const takeBack = input.answer === "disagree" && found.state === "agreed";
-  const paid = (input.answer !== "agree" && found.state !== "agreed" && arbiterMinutes === 0) || found.transactionId === null ? new Map<number, boolean | null>()
-    : await paidDaysOf(app, await listCurrentReportsOfSales(db, [found.transactionId]), { strict: takeBack });
+  // when a dispute may go to Gengar (never a paid day's) — strictly (`withPaidGuard`): a ledger that cannot say refuses,
+  // never lets an agreement into a paid day unseen nor sends a paid day's dispute to Gengar or the lead.
+  const asksLedger = !((input.answer !== "agree" && found.state !== "agreed" && arbiterMinutes === 0) || found.transactionId === null);
+  const paid = !asksLedger || found.transactionId === null ? new Map<number, boolean | null>()
+    : await withPaidGuard(app, await listCurrentReportsOfSales(db, [found.transactionId]));
   await db.transaction(async (tx) => {
     const txDb = tx as unknown as Database;
     await lockSaleSettlements(txDb);
@@ -1443,6 +1491,8 @@ export async function answerSaleClaim(
     if (input.answer === "disagree" && claim.state === "agreed" && found.state !== "agreed") {
       throw new ConflictError("The claim has changed: read it again", { reason: "stale" });
     }
+    // A report that counts the sale and appeared since the ledger was asked: its day is not known — read it again.
+    if (asksLedger && claim.transactionId !== null) await refuseUnaskedReports(txDb, claim.transactionId, paid);
     // The setting as it is in the turn (Gengar's line only when it was on before the ledger was asked too).
     const minutesInTurn = arbiterMinutes > 0 ? await saleArbiterMinutesNow({ db: txDb, config: app.config }) : 0;
     // Someone else counts the sale too (a holder of the other half): the two sides alone cannot settle it — the decider.
@@ -1494,7 +1544,8 @@ export async function answerSaleClaim(
     }));
   });
   await afterPaid(app, made, now);
-  if (input.answer === "agree" || found.state === "agreed") await refreshHomeOf(app, sale?.occurredAt ?? null, now);
+  // Always: a home computed in the turn for Gengar's line (`arbiterUntilFor`) kept its pots for after the commit.
+  await refreshHomeOf(app, sale?.occurredAt ?? null, now);
   await runSaleClaims(app, now).catch((error: unknown) => {
     app.logger.warn({ claimId: input.claimId, err: error instanceof Error ? error.message : String(error) }, "sale claims: the pass after an answer failed; the next one will");
   });
@@ -1601,6 +1652,15 @@ export async function decideSaleDispute(
   if (!open.length && claims.length) throw stale();
   if (open.length === 0) throw new NotFoundError("No dispute of this sale waits for a decision");
   const transactionId = input.transactionId ?? open[0]!.transactionId;
+  // While Gengar holds the sale's dispute (`arbiterHolds`, the one word every door reads) it is not the decider's yet:
+  // the decision waits for his deadline, as the decider's matter does.
+  if (transactionId !== null) {
+    const onLine = await listSaleClaims(db, { transactionIds: [transactionId], states: ["asked", "owner"], limit: null });
+    if (arbiterHolds(onLine, await saleArbiterMinutesNow(app), now)) {
+      const until = new Date(Math.min(...onLine.map((claim) => claim.arbiterUntil!.getTime())));
+      throw new ConflictError(`Спор у Генгара до ${moscowClock(until)}: решить его можно после`, { reason: "arbiter" });
+    }
+  }
   const note = input.note === null || input.note.trim() === "" ? null : input.note.trim();
   // Why a question was closed without a decision: kept on the claim (`close_note`, which a fan's erasure clears), never in the audit.
   const closeNote = note === null ? {} : { closeNote: note };
@@ -1832,6 +1892,11 @@ export async function applySaleDecision(
      * delivered and no report gets a version (the window says «отчёты и выплаты не изменятся»).
      */
     historyOnly?: boolean;
+    /**
+     * A decision written again as it was (a move's undo restoring what it replaced): its shares are not checked again
+     * (they stood), and it rewrites what the move had settled at $0 as well (`cancelWrites`) — asked of the ledger too.
+     */
+    restoring?: boolean;
   },
   sale: HandinSaleRow | undefined,
   now: Date,
@@ -1841,7 +1906,8 @@ export async function applySaleDecision(
   const made: MadeVersion[] = [];
   // The shares in one order (by login), checked: whole percents of 100, one share a person, none worth nothing.
   const shares = [...input.insert.shares].sort((a, b) => a.userId - b.userId);
-  if (input.insert.kind === "split") {
+  const restoring = input.restoring === true;
+  if (input.insert.kind === "split" && !restoring) {
     const people = await listHandinPeopleOfUsers(db, shares.map((share) => share.userId));
     const refused = validateShares(shares, { net: sale?.netMills ?? null, personOf: (userId) => people.get(userId)?.personId ?? null });
     if (refused !== null) throw new BadRequestError(`The shares are not valid: ${refused}`, { reason: refused });
@@ -1852,7 +1918,7 @@ export async function applySaleDecision(
   // A report the decision leaves as it is (a third holder whose settled share stays the same) is no write: not asked.
   const holders = await listHandinPeopleOfUsers(db, holding.map((report) => report.userId));
   const writes = (line: HandinVersionLine, report: CurrentReport) => {
-    if (!countsOrDisputes(line)) return false;
+    if (!(restoring ? cancelWrites(line) : countsOrDisputes(line))) return false;
     if (line.settled !== "owner") return true;
     const logins = holders.get(report.userId)?.userIds;
     if (logins === undefined) return true;
@@ -1868,6 +1934,14 @@ export async function applySaleDecision(
     const txDb = tx as unknown as Database;
     await lockSaleSettlements(txDb);
     const also = (await input.first?.(txDb)) ?? {};
+    // The sale as it stands in the turn: a net, a page or a moment corrected since it was read (before the ledger's
+    // HTTP) is 409 `stale` — the reports and the deliveries would count the old one.
+    if (sale !== undefined) {
+      const fresh = (await listHandinSalesByIds(txDb, [transactionId]))[0];
+      if (fresh === undefined || fresh.netMills !== sale.netMills || fresh.pageId !== sale.pageId || fresh.occurredAt.getTime() !== sale.occurredAt.getTime()) {
+        throw new ConflictError("The sale has changed: read it again", { reason: "stale" });
+      }
+    }
     if (input.paidPolicy === "refuse") await refuseUnaskedReports(txDb, transactionId, paid, writes);
     const replacedIds = [...(await listActiveSaleDecisions(txDb, [transactionId])).values()].map((one) => one.id);
     if (also.supersedes != null) replacedIds.push(also.supersedes);
@@ -1882,7 +1956,7 @@ export async function applySaleDecision(
     made.push(...await followDecision(txDb, {
       transactionId, decisionId, decision: { kind: input.insert.kind, shares }, answers: also.answers ?? null,
       madeFor: input.madeFor(decisionId), by: input.by, at: now, paid, saleNet: sale?.netMills ?? 0,
-      sale, ruleHome: sale?.home?.home ?? null, historyOnly: input.historyOnly === true,
+      sale, ruleHome: sale?.home?.home ?? null, historyOnly: input.historyOnly === true, restoring,
     }));
   });
   await afterPaid(app, made, now);
@@ -1924,6 +1998,8 @@ async function followDecision(
     ruleHome?: string | null;
     /** For the record only: the questions close, nothing else changes. */
     historyOnly?: boolean;
+    /** A decision written again as it was: a line the move settled at $0 takes its share back too (`cancelWrites`). */
+    restoring?: boolean;
   },
 ): Promise<MadeVersion[]> {
   const { transactionId, decisionId, at } = input;
@@ -1954,8 +2030,9 @@ async function followDecision(
     // Another report of the person holds the sale: it counts there, nothing here.
     if (line === undefined || line.alreadyIn != null) continue;
     // A line that holds nothing (an empty «Рядом», a «не моё», an old settlement at $0): the closed report stays as it
-    // is; what the decision gives this person lands in their open shift (below).
-    if (!countsOrDisputes(line)) continue;
+    // is; what the decision gives this person lands in their open shift (below). A decision restored rewrites the line
+    // the move it undoes settled at $0: the share goes back where it was.
+    if (!(input.restoring === true ? cancelWrites(line) : countsOrDisputes(line))) continue;
     const logins = people.get(report.userId)?.userIds ?? [report.userId];
     const receipt = deliveries.find((row) => logins.includes(row.recipient));
     const alreadyDelivered = receipt !== undefined && receipt.state !== "pending" && (receipt.state === "declined" || receipt.shiftId !== report.shiftId);
