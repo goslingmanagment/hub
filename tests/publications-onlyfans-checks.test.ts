@@ -6,6 +6,7 @@ import {
   findPublicationMatch,
   normalizePostText,
   onlyfansCheckPlan,
+  publicationWindow,
   type PublicationMatchTarget,
 } from "../apps/runtime/src/services/publications-onlyfans-checks.ts";
 import { entryFacts, queueReadDue } from "../apps/runtime/src/services/publications-onlyfans-queue.ts";
@@ -75,6 +76,26 @@ describe("which post is the publication", () => {
   });
 });
 
+describe("where in time a post is looked for", () => {
+  const DAY = 24 * HOUR;
+  const window = (mode: Parameters<typeof publicationWindow>[0]["mode"], kind = "subscriber_post", searching = true) =>
+    publicationWindow({ kind, mode, publishAt: at(60 * DAY), sentAt: NOW, searching, now: at(2 * DAY) });
+
+  it("a post sent into the schedule weeks ahead: by its content only in its slot, by its own id since its send", () => {
+    expect(window("scheduled")).toEqual({ from: at(60 * DAY - 5 * MIN), to: at(60 * DAY + HOUR), idFrom: at(-5 * MIN) });
+    // A create without its mode on record, sent well ahead: the same.
+    expect(window(null)).toEqual(window("scheduled"));
+    expect(window("scheduled", "subscriber_post", false).to).toEqual(at(2 * DAY));
+  });
+
+  it("a post sent now and a story keep the window from the earlier of their time and their send", () => {
+    expect(window("now")).toEqual({ from: at(-5 * MIN), to: at(60 * DAY + HOUR), idFrom: at(-5 * MIN) });
+    expect(window("story", "story").from).toEqual(at(-5 * MIN));
+    expect(window("scheduled", "story").from).toEqual(at(-5 * MIN));
+    expect(publicationWindow({ kind: "subscriber_post", mode: null, publishAt: at(3 * MIN), sentAt: NOW, searching: false, now: NOW }).from).toEqual(at(-5 * MIN));
+  });
+});
+
 describe("the schedule in windows of at most 100 posts", () => {
   it("joins days up to 100 posts, skips empty days and leaves out a day it cannot read whole", () => {
     const postsPerDay = new Map([["2026-10-24", 60], ["2026-10-25", 30], ["2026-10-26", 20], ["2026-10-28", 150], ["2026-10-29", 5]]);
@@ -92,7 +113,7 @@ describe("the schedule in windows of at most 100 posts", () => {
 describe("when a publication is read", () => {
   const candidate = (overrides: Partial<OnlyfansCheckCandidate> = {}): OnlyfansCheckCandidate => ({
     id: 1, pageId: 2, kind: "subscriber_post", status: "scheduled", publishAt: at(-20 * MIN), statusChangedAt: at(-2 * HOUR),
-    platformPostRef: "9001", approvedRevisionId: 3, dispatchedAt: at(-2 * HOUR), withdrawState: null, checks: [], ...overrides,
+    platformPostRef: "9001", approvedRevisionId: 3, dispatchedAt: at(-2 * HOUR), dispatchMode: "scheduled", withdrawState: null, checks: [], ...overrides,
   });
 
   it("a scheduled post 10 minutes after its time, once", () => {

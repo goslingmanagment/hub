@@ -81,6 +81,7 @@ import {
   PUBLICATION_WAIT_ITEMS_MAX,
   PUBLICATION_WAIT_MAX_WAIT_SECONDS_MAX,
   PUBLICATION_WAIT_POLL_SECONDS,
+  PUBLICATION_WAIT_REQUEST_TIMEOUT_MS,
   PUBLICATION_WAIT_STALL_SECONDS,
   runPublicationWait,
 } from "./publication-wait.ts";
@@ -571,6 +572,12 @@ export interface HubCommand {
   profile?: "owner-desk";
   /** Answers from this build alone: no key, no call. */
   offline?: true;
+  /**
+   * Each request's own limit (main.ts): a request Hub holds longer fails as a
+   * timeout. Only for a command that tries a read again (`publication-wait`);
+   * every other command waits as long as Hub answers.
+   */
+  requestTimeoutMs?: number;
   run(client: KernelClient, values: HubOptionValues, deps: HubRunDeps, args: readonly string[]): Promise<unknown>;
 }
 
@@ -4305,14 +4312,19 @@ export const HUB_COMMANDS: readonly HubCommand[] = [
     summary:
       "COMPOSITE. Wait until approved wall posts are on the platform's schedule (Hub sends them at once, five per page"
       + " in a row, the next five 10 minutes later): reads each with publication-get, the first round at once, then the"
-      + " pending ones every --poll-seconds, 4 at a time. Each ends scheduled (its approved revision, the platform's"
-      + " post id, more than 5 minutes ahead), dueNow (out or going out now), a problem (draft, rejected, missed,"
-      + " unknown, not_published, withdrawn, cancelled, revision_changed, missing_platform_ref, withdrawing, not_found)"
-      + " or still pending. Stops when nothing is pending, when every page with pending posts is stalled (no change"
-      + " for --stall-seconds, 35 minutes at least while one is submitting), at --max-wait-seconds, or after five rounds"
-      + " without an answer (exit 4). Before «all scheduled» it reads them all once more. With --fail-on-partial every"
-      + " problem and pending post is a blocker (exit 3). Progress goes to stderr. Needs write:publication_drafts.",
+      + " pending ones every --poll-seconds, 4 at a time, each read at most 20 seconds. Each ends scheduled (its approved"
+      + " revision, the platform's post id, more than 5 minutes ahead), dueNow (out or going out now), a problem (draft,"
+      + " rejected, missed, unknown, not_published, withdrawn, cancelled, revision_changed, missing_platform_ref,"
+      + " withdrawing, withdraw_rejected, waits_for_time — a story or vault album approved for later, not_found) or still"
+      + " pending (with why: its status reason, or unconfirmed). Stops when nothing is pending, when every page with"
+      + " pending posts is stalled (no change for --stall-seconds, 35 minutes at least while one is submitting), at"
+      + " --max-wait-seconds, or with Hub unreachable: five rounds without an answer, or not one answer by the limit"
+      + " (exit 4). After more than one round it reads every classified post once more (up to five tries): one it cannot"
+      + " confirm is pending unconfirmed, and a wait that would have ended well ends hub_unreachable (exit 4). data ends"
+      + " with counts and outcome. With --fail-on-partial every problem and pending post is a blocker (exit 3). Progress"
+      + " goes to stderr. Needs write:publication_drafts.",
     example: "hub publication-wait --items 149,150,151:812 --fail-on-partial",
+    requestTimeoutMs: PUBLICATION_WAIT_REQUEST_TIMEOUT_MS,
     options: {
       items: {
         kind: "list",

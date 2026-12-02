@@ -241,6 +241,16 @@ describe("publications: the checks (spec §8.1)", () => {
     const noDefault = normalizePublicationDraft(body(), { ...CONTEXT, walls: [] });
     expect(codes(noDefault, { walls: [] })).toEqual(["wall_default_unknown:blocking"]);
   });
+
+  it("a time more than 90 days ahead is a warning (a typo in the day or the year, more likely); never for a vault album", () => {
+    const at = (ms: number) => normalizePublicationDraft(body({ publishAt: new Date(NOW.getTime() + ms).toISOString() }), CONTEXT);
+    expect(codes(at(90 * DAY))).not.toContain("publish_time_far_future:warning");
+    expect(codes(at(90 * DAY + 1))).toContain("publish_time_far_future:warning");
+    const album = normalizePublicationDraft(body({
+      kind: "vault_album", text: "PPV-016", media: [{ source: "vault", mediaRef: "m1" }], publishAt: new Date(NOW.getTime() + 120 * DAY).toISOString(),
+    }), CONTEXT);
+    expect(codes(album).filter((code) => code.startsWith("publish_time_"))).toEqual([]);
+  });
 });
 
 describe("publications: the approved form", () => {

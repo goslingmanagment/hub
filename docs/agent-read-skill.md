@@ -792,26 +792,40 @@ Never say a post is «в отложке» on the approval alone: say it once thi
 command says so. `hub publication-wait --items 149,150,151 --fail-on-partial`
 (`id` or `id:revision`, the approved revision you saw; up to 200) reads each
 with `publication-get` — at once, then the pending ones every 30 s
-(`--poll-seconds` 15–120) — and prints one compact document: `outcome`,
-`counts`, the ids `scheduled` (on the platform's schedule: its approved
+(`--poll-seconds` 15–120; each read at most 20 s) — and prints one compact
+document: the ids `scheduled` (on the platform's schedule: its approved
 revision, the platform's post id, more than 5 minutes ahead) and `dueNow` (out
 or going out now: `published`, `processing`, or `scheduled` within 5 minutes —
 OnlyFans' «now» mode), `problems[]` (`id`, `page`, `publishAt`, `status`,
 `reason`: `draft`, `rejected`, `missed`, `unknown`, `not_published`,
 `withdrawn`, `cancelled`, `revision_changed`, `missing_platform_ref`,
-`withdrawing`, `not_found`) and `pending[]` (`approved` or `submitting`, with
-`quietSeconds`). It stops when nothing is pending (`scheduled` or `problems`;
-before «all scheduled» it reads every post once more, catching one taken off
-meanwhile), when every page with pending posts is `stalled` (none of its posts
-moved for `--stall-seconds`, 20 minutes by default, 35 at least while one is
-`submitting`: a page whose publishing is off or stopped waits there), at
-`--max-wait-seconds` (`timed_out`; left out — from the busiest page's posts,
-one to four hours), or after five rounds no read answered (`hub_unreachable`,
-exit 4, the last known state printed). `--once`: one round, where each stands
-now. With `--fail-on-partial` every problem and pending post is a blocker
+`withdrawing`, `withdraw_rejected` — the platform refused to take it off, it
+stays in the schedule —, `waits_for_time` — a story or a vault album approved
+for later: Hub sends those at their time, so pass only wall posts —,
+`not_found`), `pending[]` (`approved` or `submitting`, with `quietSeconds` and
+`why`: its status reason, e.g. a page held, or `unconfirmed`), then
+`conclusion`, and last `counts` and `outcome` (a reader of the answer's tail
+still sees them). It stops when nothing is pending (`scheduled` or
+`problems`), when every page with pending posts is `stalled` (none of its posts
+moved — status, its change, events — for `--stall-seconds`, 20 minutes by
+default, 35 at least while one is `submitting`: a page whose publishing is off
+or stopped waits there; a post never read counts as quiet since the start), at
+`--max-wait-seconds` (`timed_out`; no new read starts past it; left out — from
+the busiest page's posts as each is first read, one to four hours), or with Hub
+unreachable (`hub_unreachable`, exit 4, the last known state printed: five
+rounds no read answered, or the limit reached without one answer). After more
+than one round, unless Hub is unreachable, it reads every post it classified
+once more (a post taken off meanwhile, an unknown one settled, a withdrawal
+ended), a failed read up to five times: a post it still cannot confirm is never
+reported as it was — it is `pending` with `why: "unconfirmed"` (blocker
+`publication:<id>:unconfirmed`), and a wait that would have ended well ends
+`hub_unreachable` (exit 4). `--once`: one round, where each stands now. With
+`--fail-on-partial` every problem and pending post is a blocker
 (`publication:<id>:<reason>`): exit 3; all on the schedule or out — exit 0.
-Progress lines go to stderr. A wait cut short is safe to run again: it only
-reads.
+Exit 4 with `data.outcome: "hub_unreachable"` is Hub not answering: read again
+later; exit 4 without `data` (an `error`: the key refused, a bad flag, an
+answer outside the contract) is not fixed by running it again. Progress lines
+go to stderr. A wait cut short is safe to run again: it only reads.
 
 A vault album's outcome, both platforms:
 

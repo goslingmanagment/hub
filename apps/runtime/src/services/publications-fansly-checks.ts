@@ -39,6 +39,7 @@ import {
   couldBePublication,
   findPublicationMatch,
   onlyfansCheckPlan,
+  publicationWindow,
   settlePublicationCheck,
   type PublicationMatchAmbiguity,
   type PublicationMatchTarget,
@@ -77,10 +78,6 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 /** Publications checked per minute. */
 const CHECKS_PER_TICK = 20;
-/** A post's time window starts this long before the earlier of its time and its send. */
-const WINDOW_LEAD_MS = 5 * MINUTE_MS;
-/** The unknown search looks this long after the later of its time and its send. */
-const SEARCH_WINDOW_TAIL_MS = HOUR_MS;
 /** A verify work still open this long after it was asked for counts as a failed read (the page held, its reads failing). */
 export const FANSLY_VERIFY_STALL_MS = 3 * HOUR_MS;
 
@@ -96,6 +93,8 @@ export interface FanslyCheckTarget extends PublicationMatchTarget {
   publishAt: Date;
   /** When the post's or story's request was admitted (null: not known). */
   sentAt: Date | null;
+  /** Read by its own id, the post may sit from here (`publicationWindow`); left out — `from`. */
+  idFrom?: Date;
   /** Fansly answered Hub's cancel of it (plan PR 9): a later complete read without it, its time ahead, is "withdrawn". */
   withdrawAnswered?: boolean;
 }
@@ -194,7 +193,7 @@ export function concludeFanslyVerify(input: {
     evidence.postedAt = found.atMs === null ? null : new Date(found.atMs).toISOString();
     if (found.atMs !== null && found.atMs > now.getTime() + MINUTE_MS) return conclude("unknown", "not_out_yet", evidence);
     // The id names some post; it must also look like this one.
-    if (!couldBePublication(target, itemOfPost(found))) return conclude("unknown", "id_reads_another_post", evidence);
+    if (!couldBePublication({ ...target, from: target.idFrom ?? target.from }, itemOfPost(found))) return conclude("unknown", "id_reads_another_post", evidence);
     return conclude("published", "read_by_id", evidence, target.ref);
   }
   // Absent by its id. A post with a new id still in the schedule…
@@ -251,7 +250,7 @@ export function concludeFanslySearch(input: {
     }
   }
   const found = reads.byId?.found ?? null;
-  if (found !== null && !ahead && couldBePublication({ ...target, to: new Date(Math.max(target.to.getTime(), now.getTime())) }, itemOfPost(found))) {
+  if (found !== null && !ahead && couldBePublication({ ...target, from: target.idFrom ?? target.from, to: new Date(Math.max(target.to.getTime(), now.getTime())) }, itemOfPost(found))) {
     return conclude("published", "read_by_id", evidence, target.ref);
   }
   if (reads.timeline !== undefined) {
@@ -422,8 +421,7 @@ async function checkOne(
   const last = commands.find((command) => (command.step === "post" || command.step === "story") && command.state !== "refused");
   const sentAt = last?.admittedAt ?? c.dispatchedAt;
   const searching = plan.action === "search";
-  const from = new Date(Math.min(record.publishAt.getTime(), (sentAt ?? record.publishAt).getTime()) - WINDOW_LEAD_MS);
-  const to = searching ? new Date(Math.max(record.publishAt.getTime(), (sentAt ?? record.publishAt).getTime()) + SEARCH_WINDOW_TAIL_MS) : now;
+  const { from, to, idFrom } = publicationWindow({ kind: record.kind, mode: dispatch?.mode ?? null, publishAt: record.publishAt, sentAt, searching, now });
   const attachmentIds = postAttachmentIds(commands);
   const target: FanslyCheckTarget = {
     kind: record.kind,
@@ -437,6 +435,7 @@ async function checkOne(
     mediaCount: attachmentIds?.length ?? record.media.filter((item) => item.role === "media").length,
     from,
     to,
+    idFrom,
   };
   const claimed = await listClaimedPlatformPostRefs(app.db, record.pageId, record.id);
   if (plan.action === "search" && !plan.fresh) {
@@ -444,7 +443,8 @@ async function checkOne(
       await settlePublicationCheck(app, record, kind, notFound("story_not_collected"), now, report, "fansly");
       return;
     }
-    const posts = await listCollectedPostsBetween(app.db, { pageId: record.pageId, from, to });
+    // Its own id over the whole window; by content `findPublicationMatch` keeps to the target's.
+    const posts = await listCollectedPostsBetween(app.db, { pageId: record.pageId, from: idFrom, to });
     await settlePublicationCheck(app, record, kind, concludeFanslyCollected({ target, posts, claimed }), now, report, "fansly");
     return;
   }

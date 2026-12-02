@@ -30,6 +30,7 @@ import { seedSyncPage } from "./helpers/sync-engine-host.ts";
  */
 
 const MIN = 60_000;
+const DAY = 24 * 60 * MIN;
 const HASH = "f".repeat(64);
 
 let testDb: StartedTestDatabase | null = null;
@@ -88,9 +89,8 @@ async function settleCommand(id: string, result: Record<string, unknown>) {
   expect(await settleFanslyWriteCommand(app.db, { id: Number(id), attemptId, to: "answered", reason: null, result })).toBe(true);
 }
 
-/** A post Hub put in Fansly's schedule as "p1", due in a few minutes. */
-async function scheduledPost(): Promise<{ id: number; publishAt: Date }> {
-  const publishAt = new Date(Date.now() + 10 * MIN);
+/** A post Hub put in Fansly's schedule as "p1", due in a few minutes (or at `publishAt`). */
+async function scheduledPost(publishAt = new Date(Date.now() + 10 * MIN)): Promise<{ id: number; publishAt: Date }> {
   const body: PublicationContentBody = {
     kind: "fyp_post", text: "new set", media: [{ source: "vault", mediaRef: "m1" }], previews: [],
     publishAt: publishAt.toISOString(), expiresAt: null, wallRefs: [], tierRefs: [], priceMills: null, repost: false, pinWallRefs: [], replyLock: [], subscribersOnly: false, extraAttachments: [],
@@ -178,6 +178,36 @@ describe("did the Fansly post go out (spec §3.6)", () => {
     expect((await runFanslyChecksTick(app, at(15))).readsAsked).toBe(0);
     expect((await runFanslyChecksTick(app, at(23))).readsAsked).toBe(1);
     expect(await status(id)).toMatchObject({ status: "scheduled" });
+  });
+});
+
+/** A post on the page's wall as Hub collected it. */
+async function collectedPost(ref: string, at: Date) {
+  await sql(
+    `insert into creator_posts (account_id, platform, platform_post_id, text_plain, published_at, first_observed_at,
+                                last_observed_at, content_hash, attachment_count, source_event_id, source_observation_id, source_account_seq)
+     values ($1, 'fansly', $2, 'new set', $3, now(), now(), $4, 1, 1, 1, 1)`,
+    [pageId, ref, at, HASH],
+  );
+}
+
+describe("an unknown post sent into the schedule weeks ahead", () => {
+  it("is looked for by its content in its slot only: a post put up by hand meanwhile is another one", async () => {
+    const sentAt = Date.now();
+    const { id, publishAt } = await scheduledPost(new Date(sentAt + 60 * DAY));
+    // Its create's answer was lost: unknown since the send; from the third day the daily round reads the collected posts.
+    await sql("update publications set status = 'unknown', status_changed_at = now() where id = $1", [id]);
+    await collectedPost("by-hand", new Date(sentAt + 2 * DAY));
+    const at = (days: number) => ({ now: new Date(sentAt + days * DAY + MIN) });
+
+    await runFanslyChecksTick(app, at(2));
+    expect(await status(id)).toMatchObject({ status: "unknown", platform_post_ref: "p1" });
+    expect(await checks(id)).toEqual([expect.objectContaining({ kind: "search", outcome: "not_found", reason: "collected_posts_only" })]);
+
+    // The real one, in its slot under a new id: found by its content, beside the one by hand.
+    await collectedPost("p-out", publishAt);
+    await runFanslyChecksTick(app, at(3));
+    expect(await status(id)).toMatchObject({ status: "published", status_reason: "found_in_collected_posts", platform_post_ref: "p-out" });
   });
 });
 
