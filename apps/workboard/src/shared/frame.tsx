@@ -41,6 +41,19 @@ export function useFramePort(options: { client: boolean }): FrameLink {
 }
 
 /**
+ * A frame the extension keeps loaded while folded (`display: none`, the board's and «Кастомы»): its polling may be off
+ * meanwhile (a counted report, no shift), so each open from the extension (`show`) reads the screen again.
+ */
+export function useRereadOnShow(transport: PortTransport | null, reread: () => void) {
+  useEffect(() => {
+    if (transport === null) return;
+    return transport.on((message) => {
+      if (message.t === "show") reread();
+    });
+  }, [transport, reread]);
+}
+
+/**
  * The frame's own states before its screen: waiting for the port, opened outside the extension, an older extension.
  * `opensFrom` — where in ChatGoose the screen opens, for the page opened outside it (the fan panel's by default).
  */
