@@ -36,7 +36,7 @@ export function ClaimAnswer({ claimId }: { claimId: number }) {
       void client.invalidateQueries({ queryKey: ["matters"] });
       void client.invalidateQueries({ queryKey: ["report"] });
     },
-    onError: () => toast.error("Не получилось. Попробуйте ещё раз"),
+    // A failure is said once, by the common words (shared/hub.ts `writeFailed`): never a second toast of its own.
   });
   return (
     <span className="wt-answer">

@@ -32,7 +32,7 @@ const MINUTE = 60_000;
 export function WaitingScreen() {
   const { isOwner } = useMe();
   const { page, setPage } = usePageFilter();
-  const [search, setParam] = useSearchParam();
+  const [search, setParam, setParams] = useSearchParam();
   const location = useLocation();
   const navigate = useNavigate();
   const pages = usePages();
@@ -151,7 +151,7 @@ export function WaitingScreen() {
           key={`${disputeParam}:${claimParam}`}
           transactionId={disputeParam > 0 ? disputeParam : null}
           claimId={disputeParam > 0 ? null : claimParam}
-          onClose={() => { setParam("dispute", null); setParam("claim", null); }}
+          onClose={() => setParams({ dispute: null, claim: null })}
         />
       )}
       {isOwner && Number.isSafeInteger(offPlatformParam) && offPlatformParam > 0 && (

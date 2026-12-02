@@ -184,12 +184,18 @@ function lineOf(matter: Matter, context: Context): Line {
     case "sale.dispute": {
       const net = number(evidence.netMills);
       const why = Array.isArray(evidence.why) ? evidence.why : [];
-      const reason = why.includes("disagree") ? "вторая сторона не согласна" : why.includes("silence") ? "вторая сторона не ответила за сутки"
-        : why.includes("paid") ? "день коллеги уже выплачен"
-          : why.includes("double") ? "продажа посчитана в двух отчётах" : why.includes("imported") ? "вопрос из ledger" : "спросить некого";
+      // A side's «Не согласен» to Gengar's decision is an appeal, no dispute of two words: the title says so when it is
+      // Hub's «Спор о продаже: …», else the line does.
+      const appeal = why.includes("appeal");
+      const title = appeal ? matter.title.replace(/^Спор о продаже/u, "Апелляция на решение Генгара") : matter.title;
+      const reason = appeal ? (title === matter.title ? "апелляция на решение Генгара" : null)
+        : why.includes("disagree") ? "вторая сторона не согласна" : why.includes("silence") ? "вторая сторона не ответила за сутки"
+          : why.includes("paid") ? "день коллеги уже выплачен"
+            : why.includes("double") ? "продажа посчитана в двух отчётах" : why.includes("imported") ? "вопрос из ledger" : "спросить некого";
       const transactionId = number(evidence.transactionId);
       return {
         ...base,
+        title,
         about: [...pages, net === null ? null : formatMills(net), reason].filter((part): part is string => part !== null),
         action: (
           <Button size="sm" variant="secondary" onClick={() => (transactionId !== null ? context.open("dispute", String(transactionId)) : context.open("claim", String(matter.object?.id ?? "")))}>

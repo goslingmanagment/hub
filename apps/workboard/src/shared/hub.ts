@@ -82,9 +82,10 @@ declare module "@tanstack/react-query" {
 
 /**
  * A write's fallback, when its screen says nothing itself; a read has none: the
- * screen shows «Hub не ответил» in its place. Never Hub's English.
+ * screen shows «Hub не ответил» in its place. Never Hub's English. A screen that
+ * says some failures itself (`suppressGlobalError`) says the rest with this.
  */
-function writeFailed(error: unknown, meta?: { suppressGlobalError?: boolean }) {
+export function writeFailed(error: unknown, meta?: { suppressGlobalError?: boolean }) {
   if (meta?.suppressGlobalError) return;
   const status = hubErrorStatus(error);
   if (status === 401) return;
