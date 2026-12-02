@@ -11,7 +11,7 @@ import { refreshSaleHomes } from "../apps/runtime/src/services/sale-homes.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
-import { handInAndConfirm, editingSession } from "./helpers/shift-report-hand-in.ts";
+import { draftAgainForTest, editingSession, handInAndConfirm } from "./helpers/shift-report-hand-in.ts";
 
 // A take (owner, 2026-11-21): «Моя» / «Пополам с …» on a colleague's sale counts at once — no question, no day of
 // silence. In the same request the sale is written to the one who said it, the colleague's handed-in report follows by
@@ -336,8 +336,7 @@ describe("a colleague's sale written to oneself counts at once", () => {
 
     // Taken between «Сдать смену» and «Подтверждаю»: the candidate had counted it for anna.
     const late = await sale(28 * 60 + 30);
-    const reopened = await rawSession("anna", "POST", `/api/v1/shift-reports/${worked}/reopen`);
-    expect(reopened.statusCode, reopened.body).toBe(200);
+    await draftAgainForTest(worked);
     const handed = await rawSession("anna", "POST", `/api/v1/shift-reports/${worked}/submit`);
     expect(handed.statusCode, handed.body).toBe(200);
     const candidate = shiftReportResponseSchema.parse(handed.json()).board?.candidate;
@@ -466,8 +465,7 @@ describe("a colleague's sale written to oneself counts at once", () => {
     const second = await shiftRow(bella, 26.7, 26.3);
     await handInAndConfirm(asSession, "bella", first);
     await handInAndConfirm(asSession, "bella", second);
-    const reopened = await rawSession("bella", "POST", `/api/v1/shift-reports/${second}/reopen`);
-    expect(reopened.statusCode, reopened.body).toBe(200);
+    await draftAgainForTest(second);
     await take("bella", second, { transactionId: once, statement: "mine" });
     // Counted once: in the report the word was said in. Her other closed report, whose line held nothing («Рядом», $0),
     // is never raised (the sale game, rule 3): no empty settled version there either.

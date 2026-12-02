@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router";
 import type { ShiftReportResponse } from "@agency_hub_core/contracts";
 import { KernelApiError, hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { phaseConflictReport, useBoardWrite, type Write } from "./data";
+import { stickOf } from "./floating";
 import {
   agentNote,
   allRows,
@@ -9,15 +11,17 @@ import {
   choiceToast,
   deciderForms,
   deciderOf,
-  fanOf,
-  hasMenu,
+  canGame,
+  giveTarget,
+  hasDoor,
+  isDraftWord,
   keyOfTransaction,
+  lineOfGame,
   oldWayOwn,
   pickOf,
   rowByKey,
   tickChoice,
   upper,
-  usd,
   type Board,
   type Choice,
   type Row,
@@ -42,25 +46,34 @@ export type Host = "tab" | "frame";
 export interface AskOpen { key: string; choice: Choice; initial: string }
 /** «Не согласен» with Gengar's card. */
 export interface RefuseOpen { key: string; proposalId: number }
+/** «Отдать…» under a row: to whom first (the form keeps what is typed itself). */
+export interface GiveOpen { key: string; toUserId: number | null }
+/** The toast's one press («Отменить» a move just made, «Открыть» a shift), alive while the toast is; `undo` — ⌘Z too. */
+export interface ToastAct { label: string; run: () => void; undo?: boolean }
 /** What floats over the board besides the «чья» menu: «Ещё», its two windows, the keys. */
 export type Panel = "more" | "off" | "find" | "keys" | null;
 
 /** How long a lit row stays lit (its fade). */
 const LIT_MS = 2_600;
 
-export function useBoard({ report, host, transport, light }: {
+export function useBoard({ report, host, transport, light, findOnOpen }: {
   report: ShiftReportResponse & { board: Board };
   host: Host;
   transport: PortTransport | null;
   /** The row to light when the board opens (`?sale=`, a matter's link). */
   light: number | null;
+  /** «Найти продажу» open when the board opens (`?find=1`: «Не вижу свою продажу» of a counted report led here). */
+  findOnOpen?: boolean;
 }) {
   const board = report.board;
   const shiftId = report.shift.id;
   const own = report.access === "own";
   // The preview: Hub's flag; from an older server, whether this shift is a board shift, else the person's switch.
   const preview = own && (board.preview ?? (report.boardShift === false || report.enabled === false));
-  const editing = own && !preview && (board.phase === "draft" || board.phase === "fixing");
+  // «Найти продажу» opens only where a sale is added: a draft (a shift handed in meanwhile shows its board as it is).
+  const findHere = findOnOpen === true && board.phase === "draft";
+  const editing = own && !preview && board.phase === "draft";
+  const navigate = useNavigate();
   const write = useBoardWrite(shiftId);
   // The comment for the next shift writes apart: its save on leaving the field never holds the phase's press.
   const commentWrite = useBoardWrite(shiftId);
@@ -69,13 +82,27 @@ export function useBoard({ report, host, transport, light }: {
   // ── what is open ──
   const [menu, setMenu] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel>(null);
-  /** Panel queued to open right after a phase transition (e.g. «Не вижу свою продажу» reopening a counted report). */
-  const pendingPanel = useRef<Panel>(null);
+  /** Panel queued to open right after a phase transition (e.g. «Не вижу свою продажу» from «Подтвердите»), or on open. */
+  const pendingPanel = useRef<Panel>(findHere ? "find" : null);
   const [ask, setAsk] = useState<AskOpen | null>(null);
   /** The sale whose comment is being written; its text is the field's (`noteDraft`). */
   const [edit, setEdit] = useState<string | null>(null);
   const noteDraft = useRef("");
   const [refuse, setRefuse] = useState<RefuseOpen | null>(null);
+  /** The sale game's forms under a row: «Отдать…», «Спор», and the open «Почему» of a verdict. */
+  const [give, setGive] = useState<GiveOpen | null>(null);
+  const [disputeOpen, setDisputeOpen] = useState<string | null>(null);
+  /**
+   * Sales the ledger said a paid day holds (409 `day_paid`) since the board was read: those rows alone take only the
+   * dispute, by the row as it stood (its decision, the report's version); a fresh read of either clears it. The paid seal
+   * of the report itself is Hub's `board.dayPaid` alone.
+   */
+  const [paidRows, setPaidRows] = useState<ReadonlySet<string>>(() => new Set());
+  const version = report.latest?.version ?? 0;
+  const paidKey = useCallback((row: Pick<Row, "transactionId" | "game">) => `${row.transactionId ?? 0}:${row.game?.decisionId ?? 0}:${version}`, [version]);
+  const paidOf = useCallback((row: Row) => row.game?.dayPaid === true || paidRows.has(paidKey(row)), [paidRows, paidKey]);
+  /** A narrow board: the rail opened under its sticky summary («Детали», «Чек»). */
+  const [railOpen, setRailOpen] = useState(false);
   const [beforeOpen, setBeforeOpen] = useState<Record<string, boolean>>({});
   /** Lit rows (a link, Hub's found ones, a fresh write) for a moment, and the row the keys stand on. */
   const [lit, setLit] = useState<string[]>(light ? [keyOfTransaction(light)] : []);
@@ -84,21 +111,60 @@ export function useBoard({ report, host, transport, light }: {
   const [seenMills, setSeenMills] = useState<number | null>(null);
   const editRef = useRef(edit);
   editRef.current = edit;
+  /** The board now, for a press that comes later (the toast's «Отменить»). */
+  const boardRef = useRef(board);
+  boardRef.current = board;
 
-  // ── the toast ──
-  const [toastText, setToastText] = useState<{ text: string; on: boolean }>({ text: "", on: false });
+  // ── the toast: a word for 2.8 s; with its press («Отменить») 7 s, held while the pointer or the focus is on it ──
+  const [toastText, setToastText] = useState<{ text: string; on: boolean; act: ToastAct | null; ms: number; serial: number }>({ text: "", on: false, act: null, ms: 0, serial: 0 });
   const toastTimer = useRef<number | null>(null);
-  const toast = useCallback((text: string) => {
-    setToastText({ text, on: true });
+  const toastLeft = useRef<{ ms: number; since: number }>({ ms: 0, since: 0 });
+  const hideToast = useCallback(() => {
     if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToastText((one) => ({ ...one, on: false })), 2_800);
+    toastTimer.current = null;
+    setToastText((one) => ({ ...one, on: false, act: null }));
   }, []);
+  const armToast = useCallback((ms: number) => {
+    if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
+    toastLeft.current = { ms, since: Date.now() };
+    toastTimer.current = window.setTimeout(hideToast, ms);
+  }, [hideToast]);
+  const toast = useCallback((text: string, act: ToastAct | null = null) => {
+    const ms = act === null ? 2_800 : 7_000;
+    setToastText((one) => ({ text, on: true, act, ms, serial: one.serial + 1 }));
+    armToast(ms);
+  }, [armToast]);
+  /** The pointer or the focus on the toast holds it; leaving lets it run out what was left. */
+  const holdToast = useCallback((hold: boolean) => {
+    if (hold) {
+      if (toastTimer.current === null) return;
+      window.clearTimeout(toastTimer.current);
+      toastTimer.current = null;
+      toastLeft.current = { ms: Math.max(1_000, toastLeft.current.ms - (Date.now() - toastLeft.current.since)), since: Date.now() };
+    } else if (toastTimer.current === null) {
+      armToast(toastLeft.current.ms);
+    }
+  }, [armToast]);
+  /** ⌘Z / Ctrl+Z while the toast with its press is alive. */
+  const toastActRef = useRef<ToastAct | null>(null);
+  toastActRef.current = toastText.on ? toastText.act : null;
+  const pressToast = useCallback((keys = false): boolean => {
+    const act = toastActRef.current;
+    if (act === null || (keys && act.undo !== true)) return false;
+    hideToast();
+    act.run();
+    return true;
+  }, [hideToast]);
   useEffect(() => () => {
     if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
   }, []);
 
-  /** A write and its toast; a failure says itself. */
-  const runWith = useCallback(async (mutation: typeof write, one: Write, done?: string | null | ((answer: unknown) => string | null)): Promise<boolean> => {
+  /**
+   * A write and its toast; a failure says itself — unless `local` takes its reason (a form that says it in place: the
+   * stale shares of «Отдать…»). A paid day the ledger found since the board was read turns the board to it.
+   */
+  const runWith = useCallback(async (mutation: typeof write, one: Write, done?: string | null | ((answer: unknown) => string | null),
+    local?: (reason: string | undefined) => boolean): Promise<boolean> => {
     try {
       const answer = await mutation.mutateAsync(one);
       const text = typeof done === "function" ? done(answer) : done;
@@ -106,18 +172,39 @@ export function useBoard({ report, host, transport, light }: {
       return true;
     } catch (error) {
       const status = hubErrorStatus(error);
-      const reason = error instanceof KernelApiError ? (error.body as { reason?: unknown } | null)?.reason : undefined;
+      const reasonOf = error instanceof KernelApiError ? (error.body as { reason?: unknown } | null)?.reason : undefined;
+      const reason = typeof reasonOf === "string" ? reasonOf : undefined;
+      const said = error instanceof KernelApiError ? (error.body as { message?: unknown } | null)?.message : undefined;
+      if (reason === "day_paid") {
+        const transactionId = "transactionId" in one ? one.transactionId : null;
+        const row = transactionId === null ? null : allRows(boardRef.current).find((candidate) => candidate.transactionId === transactionId) ?? null;
+        if (row !== null) setPaidRows((was) => new Set([...was, paidKey(row)]));
+      }
+      if (local?.(reason) === true) return false;
+      // «Уже в вашем отчёте смены …»: the way to that report from the toast.
+      const shiftOf = error instanceof KernelApiError ? (error.body as { shiftId?: unknown } | null)?.shiftId : undefined;
+      if (reason === "already_in_report" && typeof shiftOf === "number" && typeof said === "string") {
+        toast(said, { label: "Открыть", run: () => (host === "tab" ? navigate(`/report/${shiftOf}`) : navigate({ search: `?shift=${shiftOf}` })) });
+        return false;
+      }
+      // The sale game's refusals say themselves in Hub's own Russian words (the day, the colleague, why).
+      const hubWords = typeof said === "string" && /[а-яё]/iu.test(said) ? said : null;
       toast(reason === "claim_settled" ? "Эта продажа уже решена: изменить её может только решающий"
         : reason === "card_dispute" ? "Продажа ждёт решающего. Передумали? Нажмите «Вернуть правку»"
         : reason === "sale_not_matched" ? "Не удалось точно найти продажу. Укажите номер транзакции или точные данные фана и сумму."
         : reason === "already_decided" ? "По этой продаже уже есть решение владельца"
+        : reason === "day_paid" ? "День уже выплачен: оспорить можно только у владельца"
+        : reason === "stale" ? "Пока вы смотрели, продажа изменилась: доска обновилась"
+        : (reason === "already_in_report" || reason === "arriving" || reason === "ledger_unavailable") && hubWords !== null ? hubWords
+        : hubWords !== null && status === 409 ? hubWords
         : phaseConflictReport(error) !== null ? "Сейчас это не меняется: доска обновилась"
         : status === 401 && host === "frame" ? "ChatGoose не вошёл в Hub: войдите в расширении"
         : status === null || status >= 500 ? "Hub не ответил: неизвестно, сохранилось ли" : "Не получилось. Hub вернул ошибку");
       return false;
     }
-  }, [toast, host]);
-  const run = useCallback((one: Write, done?: string | null | ((answer: unknown) => string | null)) => runWith(write, one, done), [runWith, write]);
+  }, [toast, host, paidKey, navigate]);
+  const run = useCallback((one: Write, done?: string | null | ((answer: unknown) => string | null), local?: (reason: string | undefined) => boolean) =>
+    runWith(write, one, done, local), [runWith, write]);
 
   // ── the comment for the next shift: each field registers its save, the phase's presses wait for it ──
   const memoFlushes = useRef(new Set<() => Promise<unknown>>());
@@ -132,13 +219,15 @@ export function useBoard({ report, host, transport, light }: {
     if (!main || !element) return;
     const box = element.getBoundingClientRect();
     const view = main.getBoundingClientRect();
+    // A narrow board's sticky summary covers the list's top: a row is seen under it.
+    const stick = stickOf(main);
     if (how === "near") {
       // The keys move a row at a time: scroll only as far as it takes to see it whole.
-      if (box.top < view.top + 72) main.scrollTop -= view.top + 72 - box.top;
+      if (box.top < view.top + 72 + stick) main.scrollTop -= view.top + 72 + stick - box.top;
       else if (box.bottom > view.bottom - 24) main.scrollTop += box.bottom - view.bottom + 24;
       return;
     }
-    const y = box.top - view.top + main.scrollTop - Math.max(80, (main.clientHeight - element.offsetHeight) / 2);
+    const y = box.top - view.top + main.scrollTop - Math.max(80 + stick, (main.clientHeight - element.offsetHeight) / 2);
     main.scrollTo({ top: Math.max(0, y), behavior: reducedMotion() ? "auto" : "smooth" });
   }, []);
   const pendingReveal = useRef<string | null>(light ? keyOfTransaction(light) : null);
@@ -209,15 +298,17 @@ export function useBoard({ report, host, transport, light }: {
     setPanel(next);
     setMenu(null);
     setAsk(null);
+    setGive(null);
+    setDisputeOpen(null);
     if (board.phase !== "confirm") setRefuse(null);
     // «Было …» lives while the board waits for the second press.
     if (board.phase !== "confirm") setSeenMills(null);
   }, [board.phase]);
-  // The menu of a row that cannot change any more (Hub's answer, a colleague's word) closes.
+  // The menu or the card of a row that has nothing to open any more (Hub's answer, a colleague's word) closes.
   const menuRow = menu === null ? null : rowByKey(board, menu);
   useEffect(() => {
-    if (menu !== null && (menuRow === null || !hasMenu(board, menuRow, preview))) setMenu(null);
-  }, [board, menu, menuRow, preview]);
+    if (menu !== null && (menuRow === null || !hasDoor(board, menuRow, own, preview))) setMenu(null);
+  }, [board, menu, menuRow, own, preview]);
 
   // ── comments ──
   /** Save the open comment: an empty one deletes it. The word of the sale is not sent: Hub keeps it as it stands. */
@@ -399,19 +490,37 @@ export function useBoard({ report, host, transport, light }: {
     return run({ op: "reopen" });
   };
 
-  /** «Не вижу свою продажу»: opens «Найти продажу» right away, reopening a counted/confirm report first when needed. */
+  /** The person's open shift's board, «Найти продажу» open on it (a counted report is closed: a sale is added there). */
+  const goOpenShift = useCallback((withFind: boolean) => {
+    const target = board.openShiftId ?? null;
+    if (target === null) {
+      toast("Найдёте и добавите продажу, когда начнёте смену");
+      return;
+    }
+    void Promise.all([commitNote(), flushMemos()]).then(() => {
+      if (host === "tab") navigate(`/report/${target}${withFind ? "?find=1" : ""}`);
+      else navigate({ search: `?shift=${target}${withFind ? "&find=1" : ""}` });
+    });
+  }, [board.openShiftId, toast, commitNote, flushMemos, host, navigate]);
+
+  /**
+   * «Не вижу свою продажу»: «Найти продажу» right away in a draft; from «Подтвердите» the report goes back to its draft
+   * first («Вернуть в черновик»); a counted report is never reopened: the person's open shift, the search open there.
+   */
   const openFind = async () => {
     if (!own || preview || write.isPending) return;
-    if (board.phase === "draft" || board.phase === "fixing") {
+    if (board.phase === "draft") {
       setMenu(null);
       setPanel("find");
       return;
     }
-    if (board.phase === "counted" || board.phase === "confirm") {
+    if (board.phase === "confirm") {
       pendingPanel.current = "find";
       const ok = await reopen();
       if (!ok) pendingPanel.current = null;
+      return;
     }
+    if (board.phase === "counted") goOpenShift(true);
   };
 
   /** «Скопировать пост» of one model: only that model's text, never the posts joined («Отчётность» reads one model a post). */
@@ -434,16 +543,111 @@ export function useBoard({ report, host, transport, light }: {
     else here();
   }, [report.posts, toast, transport, write]);
 
-  /** Add a «нет в Hub» row to the report, or a sale after the hand-in to the counted one («Досдать»). */
+  /** Add a «нет в Hub» row to the report. */
   const addSighting = (row: Row) => {
     if (row.sighting === null) return;
     setLit([row.key]);
     void run({ op: "sighting", sightingId: row.sighting.id }, "Добавлено в отчёт");
   };
-  const resend = (row: Row) => {
+
+  // ── the sale game ──
+  /** «Отдать…» / «Другая доля…»: the form under the row, the colleague chosen when there is one. */
+  const openGive = (row: Row, toUserId: number | null = null) => {
+    const recipients = row.game?.recipients ?? [];
+    setMenu(null);
+    setAsk(null);
+    setDisputeOpen(null);
+    setSelected(row.key);
+    setGive((one) => (one?.key === row.key && toUserId === null ? null
+      : { key: row.key, toUserId: toUserId ?? (recipients.length === 1 ? recipients[0]!.userId : null) }));
+  };
+  /**
+   * `delta` whole percents of the whole sale to the colleague: «Всю» and «Пополам» of one's own sale in a draft are the
+   * draft's words (Hub's «Отдать», «Пополам»); anything else is a move that takes effect at once, with «Отменить» in its
+   * toast while the move may still be taken back. Shares that changed meanwhile (409 `stale`) are said in the form itself.
+   */
+  const sendGive = async (row: Row, toUserId: number, delta: number): Promise<"ok" | "stale" | "failed"> => {
+    const game = row.game;
+    if (game === undefined || row.transactionId === null) return "failed";
+    const name = game.recipients.find((one) => one.userId === toUserId)?.forms;
+    const transactionId = row.transactionId;
+    let stale = false;
+    const local = (reason: string | undefined) => {
+      stale = reason === "stale";
+      return stale;
+    };
+    let ok: boolean;
+    if (isDraftWord(board, row, delta)) {
+      ok = await run({ op: "line", transactionId, body: delta === 100 ? { statement: "give", toUserId } : { statement: "share", shareWithUserId: toUserId } },
+        delta === 100 ? `Записано: продажа ${name?.gen ?? "коллеги"}` : `Записано пополам с ${name?.ins ?? "коллегой"}`, local);
+    } else {
+      const target = giveTarget(game, toUserId, delta);
+      if (target === null) return "failed";
+      ok = await run({ op: "move", transactionId, expectedDecisionId: game.decisionId, shares: target.shares }, (answer) => {
+        const fresh = boardOfAnswer(answer);
+        const now = fresh === null ? null : allRows(fresh).find((one) => one.transactionId === transactionId) ?? null;
+        const words = `Отдали ${name?.dat ?? "коллеге"} ${delta}%`;
+        const decisionId = now?.game?.decisionId ?? null;
+        if (now === null || decisionId === null || !canGame(now, "withdraw")) return words;
+        // «Отменить» undoes the move it names, never one made since: the board read anew decides, Hub checks it again.
+        toast(words, { label: "Отменить", undo: true, run: () => {
+          const current = rowByKey(boardRef.current, now.key);
+          if (current?.game?.decisionId === decisionId && canGame(current, "withdraw")) withdraw(current);
+          else toast("Передача уже изменилась: отменить её отсюда нельзя");
+        } });
+        return null;
+      }, local);
+    }
+    if (ok) {
+      setGive(null);
+      focusRow(row.key);
+      return "ok";
+    }
+    return stale ? "stale" : "failed";
+  };
+  /**
+   * «Не моя» / «В общак» on a counted line; in a draft «Не моя» of a share a colleague's move gave is the draft's word (the
+   * move undone). A share that keeps a part of the person's own by the rule goes back without leaving the report.
+   */
+  const gameWord = (row: Row, word: "not_mine" | "pot" | "mine") => {
+    if (row.game === undefined || row.transactionId === null) return;
+    setMenu(null);
+    const transactionId = row.transactionId;
+    const decisionId = row.game.decisionId;
+    // A share someone gave the person goes back to whoever gave it, a part of their own by the rule or not.
+    const owners = decisionId !== null && lineOfGame(row.game) === 3;
+    const done = word === "pot" ? `В общак: решит ${deciderOf(board, row).words}`
+      : word === "mine" ? "Доля снова ваша"
+        : owners ? "Отказались: владелец узнает"
+          : decisionId !== null ? "Доля вернулась тому, кто отдал" : "Убрано из отчёта";
+    if (board.phase === "draft") {
+      // The draft's own word on the line: «не моё», or back to the rule's (the owner's share taken back).
+      void run({ op: "line", transactionId, body: word === "mine" ? { statement: null } : { statement: "not_mine", ...(owners ? {} : { expectedDecisionId: decisionId }) } }, done);
+      return;
+    }
+    if (word === "mine") return;
+    void run({ op: "move", transactionId, expectedDecisionId: decisionId, word }, done);
+  };
+  /** «Отменить ход» of one's own move: the move the board shows (`expectedDecisionId`), never one made since. */
+  const withdraw = (row: Row) => {
     if (row.transactionId === null) return;
-    setLit([row.key]);
-    void run({ op: "resend", transactionIds: [row.transactionId] }, `Досдано: ${fanOf(row)} ${usd(row.netMills)} в отчёте`);
+    setMenu(null);
+    void run({ op: "unmove", transactionId: row.transactionId, expectedDecisionId: row.game?.decisionId ?? null }, "Передача отменена: продажа как была");
+  };
+  /** «Открыть спор» / «Оспорить у владельца»: the line of why is the person's choice; the toast says where it went. */
+  const sendDispute = async (row: Row, note: string) => {
+    if (row.transactionId === null) return false;
+    const transactionId = row.transactionId;
+    const ok = await run({ op: "dispute", transactionId, note: note.trim() === "" ? null : note.trim() }, (answer) => {
+      const fresh = boardOfAnswer(answer);
+      const words = fresh === null ? "" : allRows(fresh).find((one) => one.transactionId === transactionId)?.reasonWords ?? "";
+      return words === "" ? "Спор открыт" : `Спор открыт: ${words}`;
+    });
+    if (ok) {
+      setDisputeOpen(null);
+      focusRow(row.key);
+    }
+    return ok;
   };
 
   return {
@@ -451,8 +655,9 @@ export function useBoard({ report, host, transport, light }: {
     menu, menuRow, setMenu, panel, setPanel, ask, setAsk, edit, noteDraft, cancelNote, refuse, setRefuse, beforeOpen, setBeforeOpen,
     lit, selected, setSelected, miss,
     toastText, toast, run, show, showLater, showMany, reveal,
-    commitNote, openNote, unask, apply, tick, sendAsk, answer, sendRefuse, find, collapse, submit, confirm, reopen, openFind, copyPost, addSighting, resend,
-    memoFlushes, saveComment, flushMemos,
+    commitNote, openNote, unask, apply, tick, sendAsk, answer, sendRefuse, find, collapse, submit, confirm, reopen, openFind, copyPost, addSighting,
+    give, setGive, openGive, sendGive, gameWord, withdraw, disputeOpen, setDisputeOpen, sendDispute, goOpenShift, paidOf, railOpen, setRailOpen,
+    holdToast, pressToast, memoFlushes, saveComment, flushMemos,
   };
 }
 

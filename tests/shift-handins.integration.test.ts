@@ -11,7 +11,7 @@ import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helper
 import { issueDeviceTokenForUserId } from "./helpers/device-credentials.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
-import { editingSession, insertReviewerAgentKey } from "./helpers/shift-report-hand-in.ts";
+import { draftAgainForTest, editingSession, insertReviewerAgentKey } from "./helpers/shift-report-hand-in.ts";
 
 // Отчёт смены (ecosystem package F): who reads and who writes a shift's report.
 // The person hands in their own shift, only with their switch on, by their
@@ -143,7 +143,7 @@ describe("the shift report: who reads, who writes", () => {
     // The extension's narrow token is the same person through the other door: «Исправить», «Сдать заново», «Подтверждаю».
     const ext = (method: "POST", url: string, payload?: Record<string, unknown>) =>
       server!.inject({ method, url, headers: { authorization: `Bearer ${extensionToken}` }, ...(payload ? { payload } : {}) });
-    expect((await ext("POST", `/api/v1/shift-reports/${shiftA}/reopen`)).statusCode).toBe(200);
+    await draftAgainForTest(shiftA);
     const again = shiftReportResponseSchema.parse((await ext("POST", `/api/v1/shift-reports/${shiftA}/submit`)).json());
     expect(again.board?.candidate?.number).toBe(2);
     // The first candidate is superseded: signing it is refused with the fresh board, and nothing is made.
@@ -216,7 +216,7 @@ describe("the shift report: who reads, who writes", () => {
     expect((await asKey("writer", "POST", "/api/v1/agent/shift-reports/comment", { shiftId: shiftA, comment: "x", telegramUserId: SENDER + 1 })).statusCode).toBe(409);
     // Counted: the agent cannot hand it in again until the person reopens it («Исправить» is the person's).
     expect((await asKey("writer", "POST", "/api/v1/agent/shift-reports/submit", { shiftId: shiftA, telegramUserId: SENDER, sourceRef: "chat:3" })).statusCode).toBe(409);
-    expect((await asSession("anna", "POST", `/api/v1/shift-reports/${shiftA}/reopen`)).statusCode).toBe(200);
+    await draftAgainForTest(shiftA);
     const versionsBefore = (await testDb.pool.query("select count(*)::int as n from shift_handin_versions")).rows[0].n as number;
     const done = await asKey("writer", "POST", "/api/v1/agent/shift-reports/submit", { shiftId: shiftA, telegramUserId: SENDER, sourceRef: "chat:3" });
     expect(done.statusCode, done.body).toBe(200);
@@ -293,7 +293,7 @@ describe("the shift report: who reads, who writes", () => {
     const fedBefore = (await feed()).reports.filter((report) => report.shiftId === shiftA);
     // The test before took a sale by hand: the report is already in «Правка» (its words change only there).
     const phase = shiftReportResponseSchema.parse((await asSession("anna", "GET", `/api/v1/shift-reports/${shiftA}`)).json()).board?.phase;
-    if (phase === "counted" || phase === "confirm") expect((await asSession("anna", "POST", `/api/v1/shift-reports/${shiftA}/reopen`)).statusCode).toBe(200);
+    if (phase === "counted" || phase === "confirm") await draftAgainForTest(shiftA);
     expect(shiftReportResponseSchema.parse((await asSession("anna", "GET", `/api/v1/shift-reports/${shiftA}`)).json()).board?.phase).toBe("fixing");
     const handed = shiftReportResponseSchema.parse((await asSession("anna", "POST", `/api/v1/shift-reports/${shiftA}/submit`)).json());
     // A key reviews the shift's page: the report waits for its check.
@@ -382,7 +382,7 @@ describe("the shift report: who reads, who writes", () => {
     // A hand-in, Gengar's one card on the sale, «Подтверждаю» without «Не согласен».
     const keepCard = async (on: number, to: Record<string, unknown>) => {
       const phase = shiftReportResponseSchema.parse((await asSession("anna", "GET", `/api/v1/shift-reports/${shiftA}`)).json()).board?.phase;
-      if (phase === "counted" || phase === "confirm") expect((await asSession("anna", "POST", `/api/v1/shift-reports/${shiftA}/reopen`)).statusCode).toBe(200);
+      if (phase === "counted" || phase === "confirm") await draftAgainForTest(shiftA);
       const handed = shiftReportResponseSchema.parse((await asSession("anna", "POST", `/api/v1/shift-reports/${shiftA}/submit`)).json());
       const candidateId = handed.board!.candidate!.id;
       const card = await asKey("reviewer", "POST", `/api/v1/agent/shift-reports/checks/${candidateId}`, {
@@ -468,7 +468,7 @@ describe("the shift report: who reads, who writes", () => {
     if (!testDb) return context.skip();
     const checks = async () => agentShiftReportChecksResponseSchema.parse((await asKey("reviewer", "GET", "/api/v1/agent/shift-reports/checks")).json());
     const phase = shiftReportResponseSchema.parse((await asSession("anna", "GET", `/api/v1/shift-reports/${shiftA}`)).json()).board?.phase;
-    if (phase === "counted" || phase === "confirm") expect((await asSession("anna", "POST", `/api/v1/shift-reports/${shiftA}/reopen`)).statusCode).toBe(200);
+    if (phase === "counted" || phase === "confirm") await draftAgainForTest(shiftA);
     const handed = shiftReportResponseSchema.parse((await asSession("anna", "POST", `/api/v1/shift-reports/${shiftA}/submit`)).json());
     const candidateId = handed.board!.candidate!.id;
     // Still checked: not yet waiting for the person.

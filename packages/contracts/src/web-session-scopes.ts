@@ -60,6 +60,10 @@ export const NARROW_WEB_SESSION_OPERATIONS = [
   "shiftReportProposalAnswer",
   "shiftReportSightingAdd",
   "shiftReportPostCopied",
+  // The sale game (PR-H2): a move of one's own share, its «Отменить», «Спор» on a sale.
+  "shiftReportMove",
+  "shiftReportMoveWithdraw",
+  "shiftReportDispute",
   // Заявки (ecosystem package G): the other side answers a claim on their shift report.
   "saleClaimAnswer",
   // Цепочка продажи (package T): from a sale of the shift screen, whose it is down to its payout, as the person may see it.

@@ -10,6 +10,8 @@ import {
   gengarFoundRows,
   isLateOpen,
   isLost,
+  lineOfGame,
+  myPercentOf,
   oldWayOwn,
   plural,
   plus,
@@ -109,7 +111,107 @@ export function stripsOf(board: Board, row: Row, can: { own: boolean; editing: b
       text: `Вы не согласны с ${claim.from.forms.ins}. Спор решит ${decider}, до ответа продажа ваша.`,
     });
   }
+  // Amber only where something is to be pressed: a strip that only says what stands is calm.
+  return out.map((strip) => (strip.tone === "wait" && strip.acts.length === 0 ? { ...strip, tone: "calm" as const } : strip));
+}
+
+/** What the card of a sale offers (Hub's `game.actions`), in its order, and what each says. */
+export type CardAct = "withdraw" | "give" | "not_mine" | "mine" | "pot" | "take" | "dispute";
+export interface CardItem {
+  act: CardAct;
+  label: string;
+  /** Short, beside the label. */
+  hint: string;
+  /** The footer while it is hovered or focused: its name, then what it does. */
+  foot: { lead: string; text: string };
+}
+
+/** The names of the other holders of a sale: «Сева», «Сева и Олег». */
+const othersOf = (row: Row) => (row.game?.shares ?? []).filter((share) => !share.mine && share.percent > 0).map((share) => share.forms.nom).join(" и ");
+
+/**
+ * The card's presses on one's own board (Hub's `game.actions`): «Отменить ход», «Отдать долю…», «Не моя», «В общак»,
+ * «Взять в открытую смену…», and the dispute last. A paid day (Hub's, or the ledger's 409 since) leaves only the
+ * dispute, «Оспорить у владельца…»; an unpaid one says «Открыть спор…» (owner, 2026-12-02: nobody is sent to the owner
+ * for what a move settles). In a draft the menu has its own words: only «Отменить ход» there.
+ */
+export function cardItemsOf(board: Board, row: Row, view: { dayPaid: boolean }): CardItem[] {
+  const game = row.game;
+  if (game === undefined) return [];
+  const paid = view.dayPaid || game.dayPaid;
+  // A draft's row with no words of its own (a decision stands on it): the card holds its presses, as on a counted one.
+  const counted = board.phase === "counted" || (board.phase === "draft" && (row.choices?.length ?? 0) === 0);
+  // A paid day leaves the dispute alone, never on Gengar's verdict (Hub answers `verdict` there): the board's own guard too.
+  const can = (act: CardAct) => game.actions.includes(act) && (!paid || (act === "dispute" && lineOfGame(game) !== 2));
+  const others = othersOf(row);
+  const owners = game.decisionId !== null && lineOfGame(game) === 3;
+  const received = game.decisionId !== null && !game.actions.includes("withdraw");
+  const out: CardItem[] = [];
+  if (can("withdraw")) {
+    out.push({ act: "withdraw", label: "Отменить передачу", hint: "вернётся как было",
+      foot: { lead: "Отменить передачу", text: `доли вернутся как были до передачи${others === "" ? "" : `, ${others} увидит сразу`}.` } });
+  }
+  if (counted && can("give")) {
+    out.push({ act: "give", label: "Отдать долю…", hint: "часть или всю",
+      foot: { lead: "Отдать долю", text: "часть своей доли или всю: 10%, половину или свой процент. Коллега увидит сразу." } });
+  }
+  if (counted && can("not_mine")) {
+    out.push({ act: "not_mine", label: "Не моя", hint: owners ? "владелец узнает" : "уйдёт из отчёта",
+      foot: { lead: "Не моя", text: owners ? "доля, которую отдал владелец, уйдёт из отчёта, владелец узнает о вашем отказе."
+        : received ? "доля вернётся тому, кто отдал: продажа уйдёт из вашего отчёта."
+          : "продажа сразу уйдёт из этого отчёта. Вернуть её сюда можно только через открытую смену или спор." } });
+  }
+  if (can("mine")) {
+    out.push({ act: "mine", label: "Вернуть себе", hint: "доля снова ваша", foot: { lead: "Вернуть себе", text: "доля, от которой вы отказались, снова в отчёте." } });
+  }
+  if (counted && can("pot")) {
+    const decider = deciderOf(board, row).words;
+    out.push({ act: "pot", label: "В общак", hint: `решит ${decider}`, foot: { lead: "В общак", text: `отправит предложение в общак страницы, дальше решит ${decider}.` } });
+  }
+  if (counted && can("take")) {
+    out.push({ act: "take", label: "Взять в открытую смену…", hint: "этот отчёт не изменится",
+      foot: { lead: "Взять", text: "откроется ваша открытая смена, там продажу можно добавить. Этот отчёт не изменится." } });
+  }
+  if (counted && can("dispute")) {
+    out.push(paid
+      ? { act: "dispute", label: "Оспорить у владельца…", hint: "доли не меняются", foot: { lead: "Оспорить", text: "день выплачен, спор уйдёт владельцу. До его решения выплата и доли не меняются." } }
+      : { act: "dispute", label: "Открыть спор…", hint: "доли не меняются", foot: { lead: "Открыть спор", text: "до решения доли не меняются. Ответ появится в строке продажи." } });
+  }
   return out;
+}
+
+/** The card's footer when nothing is hovered: where the sale stands and what may change it. */
+export function cardRestOf(board: Board, row: Row, view: { dayPaid: boolean }): string {
+  const game = row.game;
+  if (game === undefined) return "";
+  const line = lineOfGame(game);
+  const paid = view.dayPaid || game.dayPaid;
+  const items = cardItemsOf(board, row, view);
+  if (paid) {
+    if (game.disputed) return "Пока спор открыт, доли и выплата не меняются.";
+    if (line === 2) return "Решение Генгара по выплаченному дню оспорить нельзя.";
+    if (line === 3) return "Решение окончательное.";
+    return items.length > 0 ? "Наведите на пункт: здесь будет, что он изменит." : "День выплачен: доли закрыты.";
+  }
+  if (game.disputed) return "Пока спор открыт, доли не меняются. Ответ появится в строке продажи.";
+  if (line === 3 && game.actions.includes("mine")) return "Вы отказались от этой доли. Передумали: «Вернуть себе».";
+  if (line === 3 && game.actions.includes("not_mine")) return "Долю отдал владелец. Не согласны: «Не моя», владелец узнает.";
+  if (line === 3) return "Решение окончательное: изменить его нельзя.";
+  if (line === 2) return items.some((one) => one.act === "dispute") ? "Генгар решил по переписке. Не согласны: откройте спор." : "Генгар решил по переписке.";
+  if (line === 1 && game.actions.includes("withdraw")) return `${othersOf(row) || "Коллега"} видит передачу сразу. Пока доля не попала в отчёт коллеги, передачу можно отменить.`;
+  if (line === 1 && game.decisionId !== null) return "Коллега отдал вам долю. Не согласны: «Не моя», доля вернётся тому, кто отдал.";
+  if (myPercentOf(game) === 0) return `По правилу продажа не ваша${row.reasonWords === "" ? "" : `: ${row.reasonWords}`}.`;
+  return items.length > 0 ? "Продажа ваша по правилу. Изменить её можно и после учёта." : "Продажа ваша по правилу.";
+}
+
+/** The quote of a decision's why in the card: who decided, in Hub's words of the row («Решил Генгар», «Решение Марты»). */
+export function cardQuoteOf(row: Row): { by: string; text: string; tone: "card" | "final" } | null {
+  const game = row.game;
+  const why = game?.why?.trim() ?? "";
+  if (game === undefined || why === "") return null;
+  const line = lineOfGame(game);
+  const head = upper(row.reasonWords.split(":")[0]?.trim() ?? "");
+  return { by: head !== "" ? head : line === 2 ? "Решил Генгар" : "Решение", text: why, tone: line === 2 ? "card" : "final" };
 }
 
 /** The toast after a strip's press. */
@@ -230,7 +332,7 @@ function gengarFoundWords(rows: Row[]): string {
 export function noticesOf(board: Board, report: Report, own: boolean): RailLine[] {
   const out: RailLine[] = [];
   const rows = allRows(board);
-  const editing = board.phase === "draft" || board.phase === "fixing";
+  const editing = board.phase === "draft";
   if (own) {
     const lost = editing ? rows.find(isLost) : undefined;
     if (lost) out.push(line("lost", "plus", "wait", `Нет в Hub: ${fanOf(lost)}, ${plus(lost.netMills)}.`, { rows: [lost], link: "Показать" }));
@@ -249,8 +351,13 @@ export function noticesOf(board: Board, report: Report, own: boolean): RailLine[
   }
   if (board.phase !== "counted") return out;
   if (own) {
-    const late = rows.find(isLateOpen);
-    if (late) out.push(line("late", "plus", "wait", `После сдачи пришла продажа ${fanOf(late)}, ${usd(late.netMills)}.`, { rows: [late], link: "Показать" }));
+    // A sale after the hand-in comes to the next shift by itself: said calmly, nothing to press (the sale game).
+    const late = rows.filter(isLateOpen);
+    if (late.length > 0) {
+      out.push(line("late", "plus", null, late.length === 1
+        ? `После сдачи появилась продажа ${fanOf(late[0]!)}, ${usd(late[0]!.netMills)}: учтётся в следующей смене.`
+        : `После сдачи появилось ${salesCount(late.length)}: учтутся в следующей смене.`, { rows: [late[0]!], link: "Показать" }));
+    }
     const cards = rows.filter((row) => row.proposal?.state === "late");
     if (cards.length > 0) out.push(line("cards", "spark", "wait", `Генгар дочитал: ${cards.length}\u00a0${plural(cards.length, "правка", "правки", "правок")}.`, { rows: [cards[0]!], link: "Показать" }));
   }
@@ -259,20 +366,17 @@ export function noticesOf(board: Board, report: Report, own: boolean): RailLine[
   return out;
 }
 
-/** The post in «Отчётность»: late, changed since its copy, not seen yet. */
+/**
+ * The post in «Отчётность»: late, not seen yet. Never «Пост изменился» (the sale game): a counted report changes one line
+ * at a time by a quiet version, and nobody is asked to fix a post for it.
+ */
 function postLinesOf(board: Board, report: Report): RailLine[] {
   const post = board.post ?? null;
   const out: RailLine[] = [];
   if (post?.late && post.copiedAt === null) {
     out.push(line("post-late", "clock", "wait", `Пост за ${day(`${report.shift.reportDate}T12:00:00+03:00`)} опоздал больше чем на сутки: ledger его сам не примет`));
   }
-  const changed = (post?.models ?? []).filter((model) => model.copiedAt !== null && model.changedSinceCopy);
-  if (changed.length > 0 && report.posts.length > 1) {
-    out.push(line("post-changed", "pen", "wait", `Пост ${changed.map((model) => model.modelName).join(", ")} изменился. Исправьте прежний пост в «Отчётности», новый не пишите`));
-  } else if (post && post.copiedAt !== null && report.posts.length <= 1 && (post.changedSinceCopy || changed.length > 0)) {
-    // One model: the report's own mark. Two: only a model whose post was copied (above), never one never sent.
-    out.push(line("post-changed", "pen", "wait", "Пост изменился. Исправьте прежний пост в «Отчётности», новый не пишите"));
-  } else if (post && post.copiedAt !== null && post.seen === false) {
+  if (post && post.copiedAt !== null && post.seen === false) {
     out.push(line("post-unseen", "clock", null, "Пост в «Отчётность» ещё не пришёл"));
   }
   return out;
@@ -282,7 +386,7 @@ function postLinesOf(board: Board, report: Report): RailLine[] {
 export function sumLabelOf(board: Board, own: boolean): string {
   if (board.phase === "checking" && board.candidate !== null) return `Сдано в ${clock(board.candidate.madeAt)}`;
   if (!own) return "Продаж в отчёте";
-  return board.phase === "fixing" ? "Правка отчёта" : "Ваши продажи";
+  return "Ваши продажи";
 }
 
 /** The line under the phase's press: what it signs, said before it is pressed (owner, 19.11), Hub's count and sum. */
@@ -292,7 +396,6 @@ export function pressLineOf(board: Board, report: Report, view: { own: boolean; 
   const what = `${salesCount(board.totals.count)} на ${usd(board.totals.nowMills)}`;
   switch (board.phase) {
     case "draft": return `Сдавая, вы подтверждаете ${what} и отвечаете за них материально.`;
-    case "fixing": return `Сдавая заново, вы подтверждаете ${what}. До этого действует учтённый отчёт.`;
     case "checking":
       // The second step is easy to miss (19.11: a person closed the board while it checked and never confirmed).
       return board.candidate?.signed === true

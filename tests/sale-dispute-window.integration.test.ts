@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { saleDisputeResponseSchema, shiftReportResponseSchema, type SaleDisputeResponse } from "@agency_hub_core/contracts";
-import { assignUserToPage, createFanslyPage, createModel } from "@agency_hub_core/db";
+import { assignUserToPage, createFanslyPage, createModel, insertSaleClaim, type Database } from "@agency_hub_core/db";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
@@ -11,7 +11,7 @@ import { refreshSaleHomes } from "../apps/runtime/src/services/sale-homes.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
-import { handInAndConfirm, editingSession, insertReviewerAgentKey } from "./helpers/shift-report-hand-in.ts";
+import { draftAgainForTest, editingSession, handInAndConfirm, insertReviewerAgentKey } from "./helpers/shift-report-hand-in.ts";
 
 // The decider's window of a disputed sale (review round 2, the third reader: N1–N3). A button names the person it gives
 // the sale to, and the decision gives it to that person — whoever asked first, in whatever order the database keeps the
@@ -282,7 +282,7 @@ describe("the decider's window of a disputed sale", () => {
     if (!testDb) return context.skip();
     const plain = await sale(29.3 * 60);
     const annas = Number((await q("select id from shifts where user_id = $1 and started_at < now() - interval '29 hours' order by started_at desc limit 1", [users.anna])).rows[0].id);
-    expect((await rawSession("anna", "POST", `/api/v1/shift-reports/${annas}/reopen`)).statusCode).toBe(200);
+    await draftAgainForTest(annas);
     await ask("anna", annas, plain);
     const claimId = Number((await q("select id from sale_claims where transaction_id = $1", [plain])).rows[0].id);
     expect((await rawSession("cora", "POST", `/api/v1/sale-claims/${claimId}/answer`, { answer: "disagree", note: "мой фан" })).statusCode).toBe(200);
@@ -310,11 +310,17 @@ describe("the decider's window of a disputed sale", () => {
     const first = await windowOf(contested);
     await press(contested, first, first.outcomes.find((one) => one.label === "cora: целиком")!);
     expect(await counted(annas, contested)).toBe(0);
-    // A third person says «моё» now: on a decided sale it is the decider's at once (one take per sale), nobody is told.
+    // A third person's «моё» from the board on a decided sale: the owner's word is final, no question reopens it (409).
     const bellas = await shiftRow("bella", 29.9, 29.1);
-    await ask("bella", bellas, contested);
-    expect((await q("select state, escalated_why from sale_claims where transaction_id = $1 and claimant_user_id = $2", [contested, users.bella])).rows)
-      .toEqual([{ state: "owner", escalated_why: "double" }]);
+    const refused = await rawSession("bella", "POST", `/api/v1/shift-reports/${bellas}/asks`, { transactionId: contested, statement: "mine", note: "мой фан" });
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(refused.json()).toMatchObject({ reason: "owner_decision" });
+    // A question that reaches the owner another way (his own dispute of it): the window's button is still the decision's.
+    await insertSaleClaim(app.db as unknown as Database, {
+      transactionId: contested, pageId: pageOne, kind: "claim", claimantUserId: users.bella!, claimantHandinId: null, claimantVersion: null,
+      statement: "mine", shareWithUserId: null, claimantNote: "мой фан", claimedAt: new Date(), sideUserId: null, sideShiftId: null,
+      state: "owner", escalatedAt: new Date(), escalatedWhy: "double", origin: "move",
+    }, new Date());
     const shown = await windowOf(contested);
     expect(shown.parties.map((one) => one.userId)).toContain(users.anna);
     const bellasButton = shown.outcomes.find((one) => one.label === "bella: целиком");
@@ -334,7 +340,7 @@ describe("the decider's window of a disputed sale", () => {
     });
     const own = await sale(28.5 * 60);
     const coras = Number((await q("select id from shifts where user_id = $1 order by started_at limit 1", [users.cora])).rows[0].id);
-    expect((await rawSession("cora", "POST", `/api/v1/shift-reports/${coras}/reopen`)).statusCode).toBe(200);
+    await draftAgainForTest(coras);
     const handed = await rawSession("cora", "POST", `/api/v1/shift-reports/${coras}/submit`);
     expect(handed.statusCode, handed.body).toBe(200);
     const candidateId = shiftReportResponseSchema.parse(handed.json()).board!.candidate!.id;

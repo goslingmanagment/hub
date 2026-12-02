@@ -97,6 +97,9 @@ async function submit(shiftId: number) {
 async function decide(body: Record<string, unknown>): Promise<{ id: number; versions: Array<{ shiftId: number; version: number }> }> {
   const said = await asKey("POST", "/api/v1/agent/sale-decisions", { ...WORDS, ...body });
   expect(said.statusCode, said.body).toBe(200);
+  // Recorded as the owner's words before the lines (0452): his own message still replaces and cancels them at this door,
+  // the rules these tests are about (a line-3 word of today is final there: sale-moves-and-arbitration.integration).
+  await testDb!.pool.query("update sale_owner_decisions set line = null where id = $1", [said.json().decision.id]);
   return { id: said.json().decision.id as number, versions: said.json().versions };
 }
 
@@ -130,6 +133,9 @@ describe("«чья продажа» and the shift report, the final review's thi
     await createUserAccount(app, { username: "anna", role: "chatter" }, { source: "cli" });
     anna = await fixtureUserId(app, "anna");
     await setUserPassword(app, { userId: anna, password: "anna-password-for-tests" }, { source: "cli" });
+    // The decisions «со слов» are the owner's words (only his message records any kind of decision at the bot door since the
+    // sale game): his Telegram id in the people registry.
+    await testDb.pool.query("insert into people (code, display_name, role, state, telegram_user_id) values ('words-owner', 'Владелец', 'owner', 'working', $1)", [WORDS.telegramUserId]);
     const model = await createModel(app.db, { slug: "mia", name: "Mia" });
     pageOne = (await createFanslyPage(app.db, { modelId: model!.id, label: "mia-1" }))!.id;
     await assignUserToPage(app.db, anna, pageOne);

@@ -44,7 +44,7 @@ import {
 
 import type { AppContext } from "../bootstrap.ts";
 import type { AgentAuthPrincipal, HumanAuthPrincipal } from "./auth.ts";
-import { ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
+import { ConflictError, ForbiddenError, NotFoundError, ServiceUnavailableError } from "./errors.ts";
 import { readLedgerPayouts } from "./ledger-payouts.ts";
 import { soloPagesForPerson } from "./page-workers.ts";
 import { settledShareOf } from "./sale-claim-rules.ts";
@@ -903,7 +903,12 @@ export async function handinFor(db: Database, subject: Subject): Promise<HandinR
  * Whether the ledger paid the person's report date: a day with money accrued and not wholly unpaid. Null — not known
  * (the ledger is not connected, did not answer, or does not know the person).
  */
-export async function ledgerDayPaid(app: HandinApp, input: { personCode: string | null; reportDate: string }): Promise<boolean | null> {
+/**
+ * Whether the ledger paid the person's day: true, false, or null — not known (no person, no ledger here, the test team,
+ * a person the ledger has nothing of). A failure of the ledger is null too, unless `strict` (a chatters' move, which
+ * never writes into a day that may be paid): then it refuses, 503 `ledger_unavailable`.
+ */
+export async function ledgerDayPaid(app: HandinApp, input: { personCode: string | null; reportDate: string }, options: { strict?: boolean } = {}): Promise<boolean | null> {
   if (input.personCode === null || app.config.ledgerPayoutsKey == null) return null;
   // The test team is never asked of the ledger (sandbox/realm.ts): «не известно».
   if ((await findPersonRowByCode(app.db, input.personCode))?.isTest === true) return null;
@@ -917,6 +922,9 @@ export async function ledgerDayPaid(app: HandinApp, input: { personCode: string 
     return unpaid < accrued;
   } catch (error) {
     app.logger.warn({ reportDate: input.reportDate, err: error instanceof Error ? error.message : String(error) }, "shift report: the ledger did not say whether the day is paid");
+    if (options.strict === true) {
+      throw new ServiceUnavailableError("Не удалось проверить, выплачен ли день: попробуйте чуть позже", { reason: "ledger_unavailable" });
+    }
     return null;
   }
 }

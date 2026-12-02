@@ -24,10 +24,10 @@ body remain handler-checked and are noted per route in the service layer.
 
 The `chat-extension token` column is the narrow device token a client asks
 for at password sign-in (`client: "chat-extension"`): it reaches only the
-92 routes marked "yes", and every route marked "no" refuses it with 403.
+95 routes marked "yes", and every route marked "no" refuses it with 403.
 A full device token is not affected.
 
-## Routes (585)
+## Routes (588)
 
 | Method | Path | Route key | Kind | Roles | Page scope | chat-extension token |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -550,7 +550,10 @@ A full device token is not affected.
 | GET | `/api/v1/shift-reports/:shiftId/claimable` | `shiftReportClaimable` | `any` | — | — | yes |
 | PUT | `/api/v1/shift-reports/:shiftId/comment` | `shiftReportCommentSet` | `any` | — | — | yes |
 | POST | `/api/v1/shift-reports/:shiftId/confirm` | `shiftReportConfirm` | `any` | — | — | yes |
+| POST | `/api/v1/shift-reports/:shiftId/disputes` | `shiftReportDispute` | `any` | — | — | yes |
 | PUT | `/api/v1/shift-reports/:shiftId/lines/:transactionId` | `shiftReportLineSet` | `any` | — | — | yes |
+| POST | `/api/v1/shift-reports/:shiftId/moves` | `shiftReportMove` | `any` | — | — | yes |
+| DELETE | `/api/v1/shift-reports/:shiftId/moves/:transactionId` | `shiftReportMoveWithdraw` | `any` | — | — | yes |
 | POST | `/api/v1/shift-reports/:shiftId/off-platform` | `shiftReportOffPlatformAdd` | `any` | — | — | yes |
 | DELETE | `/api/v1/shift-reports/:shiftId/off-platform/:offPlatformId` | `shiftReportOffPlatformWithdraw` | `any` | — | — | yes |
 | POST | `/api/v1/shift-reports/:shiftId/post-copied` | `shiftReportPostCopied` | `any` | — | — | yes |

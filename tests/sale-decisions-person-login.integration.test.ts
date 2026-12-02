@@ -61,6 +61,8 @@ describe("a person code names the person's live login", () => {
     // vera's older login was switched off, she works on the newer one; gleb left: both his logins are off.
     await person("vera", "Вера", "working", [users["vera-old"]!, users["vera-new"]!]);
     await person("gleb", "Глеб", "left", [users["gleb-one"]!, users["gleb-two"]!]);
+    // The decisions below are the owner's words «со слов» (line 3): his message, his Telegram id in the people registry.
+    await testDb.pool.query("insert into people (code, display_name, role, state, telegram_user_id) values ('boss', 'Владелец', 'owner', 'working', $1)", [SAID.telegramUserId]);
     await testDb.pool.query("update users set disabled_at = now() where id = any($1::bigint[])", [[users["vera-old"], users["gleb-one"], users["gleb-two"]]]);
 
     const model = await createModel(app.db, { slug: "mia", name: "Mia" });
@@ -111,6 +113,9 @@ describe("a person code names the person's live login", () => {
     const gleb = await decide("gleb", "7700000702");
     expect(await sharedLogins(gleb.id)).toEqual([users["gleb-one"]]);
 
+    // Their receipt («учтено» in a post) is the agent's to write for words recorded before the lines and not the owner's:
+    // so these two read (the owner's own word of today, line 3, takes a receipt only on his own message).
+    await testDb.pool.query("update sale_owner_decisions set line = null, said_by_telegram_id = null where id = any($1::bigint[])", [[vera.id, gleb.id]]);
     const receipt = { decisionId: vera.id, reportDate: "2026-11-20" };
     const outsider = await asAgent("/api/v1/agent/sale-decisions/applied", { ...receipt, person: "gleb" });
     expect([outsider.statusCode, outsider.json().reason]).toEqual([400, "not_recipient"]);

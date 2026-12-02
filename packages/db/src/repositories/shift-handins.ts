@@ -440,7 +440,7 @@ export type HandinVersionMadeFor =
    * `withdrawn`: the person took their word back, the sale as the rule has it; `disputed`: the side said «Не согласен»
    * to a take, the sale as the rule has it until the decision, the taker's line waiting.
    */
-  | { kind: "claim"; claimId: number; transactionId: number; outcome: "agreed" | "taken" | "first" | "second" | "half" | "nobody" | "pot" | "rule" | "withdrawn" | "disputed" }
+  | { kind: "claim"; claimId: number; transactionId: number; outcome: "agreed" | "taken" | "first" | "second" | "half" | "split" | "nobody" | "pot" | "rule" | "withdrawn" | "disputed" }
   | { kind: "off_platform"; offPlatformId: number; decision: "confirmed" | "rejected" }
   /**
    * A decision about the sale recorded «со слов» through the agent's door (review R2b-3): `said` — made, the version
@@ -1161,6 +1161,15 @@ export async function listHandinSalesOnPages(
   const allowMessagedNobody = input.hideNobody === true && input.includeNobodyForUserIds !== undefined && input.includeNobodyForUserIds.length > 0
     ? sql`or (h.home = 'nobody' and h.reason <> 'owner_nobody'
         and not exists (select 1 from sale_owner_decisions d where d.transaction_id = t.id and d.state = 'active')
+        -- H8, as «Найти продажу»: a sale any handed-in report counts, or its holder gave to the pot, is no nobody's to take.
+        and not exists (
+          select 1 from shift_handins rh
+          join shift_handin_versions rv on rv.handin_id = rh.id and rv.version = rh.current_version
+          cross join lateral jsonb_array_elements(rv.lines) as rl
+          where rh.state = 'submitted'
+            and (rl ->> 'transactionId')::bigint = t.id and rl ->> 'alreadyIn' is null
+            and coalesce((rl ->> 'amountMills')::bigint, 0) > 0)
+        and not exists (select 1 from shift_handin_marks pm where pm.transaction_id = t.id and pm.statement = 'pot')
         and f.platform_user_id is not null
         and exists (
           select 1 from client_send_attributions a
@@ -1189,10 +1198,10 @@ export async function listHandinSalesOnPages(
 /**
  * Exact-match lookup for «Добавить продажу»: searches active sales strictly within the caller's granted pages and
  * realm, by platform/Hub transaction reference OR by (fan + amountMills). Returns up to `limit` (default 2) rows so
- * the caller distinguishes exact-1 from 0/>1 without ever exposing a candidate list. A sale the newest version of
- * another handed-in report of the caller's logins (`ownReports`) already counts is not matched, however old that
- * report: a nobody's sale stays nobody's after a «моё», and one person is never paid for it twice. Another person's
- * report holding it does not hide it (that is a take, settled with the colleague).
+ * the caller distinguishes exact-1 from 0/>1 without ever exposing a candidate list. A sale the newest version of any
+ * handed-in report already counts is not matched (H8), however old that report, whoever's — the caller's own, this
+ * report included: `findOwnSalesForReportClaim` then says where it is theirs; a colleague's: nobody's sale no more, a
+ * take of it is the board's word on its row, never a search. Nor one its holder gave to the pot (the owner decides it).
  */
 export async function findSalesForReportClaim(
   db: Database,
@@ -1202,13 +1211,102 @@ export async function findSalesForReportClaim(
     transactionRef?: string | undefined;
     fan?: string | undefined;
     amountMills?: number | undefined;
-    /** The caller's logins and the shift the sale is added to (its own report does not hide it). */
-    ownReports: { userIds: readonly number[]; exceptShiftId: number };
     limit?: number;
   },
 ): Promise<HandinSaleRow[]> {
   if (input.pageIds.length === 0) return [];
   const realmSql = input.realm === "test" ? testPageSql(sql`t.platform_account_id`) : livePageSql(sql`t.platform_account_id`);
+  const matchSql = reportClaimMatchSql(input);
+  if (matchSql === null) return [];
+  const result = await db.execute<Row>(sql`${SALE_SELECT}
+    where t.platform_account_id = any(${ids(input.pageIds)}) and ${realmSql}
+      and t.is_active and t.gross_amount_mills > 0
+      and t.canonical_type in ('subscription', 'tip', 'message_purchase', 'post_purchase', 'stream_tip')
+      and h.home = 'nobody'
+      and not exists (select 1 from sale_owner_decisions d where d.transaction_id = t.id and d.state = 'active')
+      and not exists (select 1 from sale_claims c where c.transaction_id = t.id and c.state = 'agreed')
+      -- H8: a sale any handed-in report counts already (a colleague's, or the caller's own — this report's too: the
+      -- second search says it is theirs) is no nobody's sale to take; nor one its holder gave to the pot (the owner's word).
+      and not exists (
+        select 1 from shift_handins rh
+        join shift_handin_versions rv on rv.handin_id = rh.id and rv.version = rh.current_version
+        cross join lateral jsonb_array_elements(rv.lines) as rl
+        where rh.state = 'submitted'
+          and (rl ->> 'transactionId')::bigint = t.id and rl ->> 'alreadyIn' is null
+          and coalesce((rl ->> 'amountMills')::bigint, 0) > 0)
+      and not exists (
+        select 1 from shift_handin_marks pm
+        where pm.transaction_id = t.id and pm.statement = 'pot')
+      and ${matchSql}
+    order by t.occurred_at desc, t.id desc
+    limit ${input.limit ?? 2}`);
+  return result.rows.map(saleOf);
+}
+
+/** Where a sale «Найти продажу» names already is the caller's own (`findOwnSalesForReportClaim`). */
+export type OwnSaleOfReportClaim =
+  | { transactionId: number; where: "report"; shiftId: number; reportDate: string }
+  | { transactionId: number; where: "arriving" };
+
+/**
+ * «Найти продажу» found no nobody's sale (H8): the sale the words name may be the caller's own already — a line of a
+ * handed-in report of their logins that counts it (`amountMills > 0`; any report, the one asked from included), or a
+ * share given to them that waits for their next shift (a pending delivery of an active decision). Only the caller's
+ * own rows, only within their pages and realm: what the answer tells them is theirs anyway, so nothing hidden leaks.
+ * The distinct sales found, at most `limit`.
+ */
+export async function findOwnSalesForReportClaim(
+  db: Database,
+  input: {
+    pageIds: readonly number[];
+    realm: "live" | "test";
+    transactionRef?: string | undefined;
+    fan?: string | undefined;
+    amountMills?: number | undefined;
+    /** The caller's logins. */
+    userIds: readonly number[];
+    limit?: number;
+  },
+): Promise<OwnSaleOfReportClaim[]> {
+  if (input.pageIds.length === 0 || input.userIds.length === 0) return [];
+  const realmSql = input.realm === "test" ? testPageSql(sql`t.platform_account_id`) : livePageSql(sql`t.platform_account_id`);
+  const matchSql = reportClaimMatchSql(input);
+  if (matchSql === null) return [];
+  const result = await db.execute<Row>(sql`
+    with matched as (
+      -- Every sale the words name (no cut before the caller's own rows are picked: the distinct ones are counted after).
+      select t.id from transactions t
+      left join fans f on f.id = t.fan_id
+      left join page_fans pf on pf.platform_account_id = t.platform_account_id and pf.fan_id = t.fan_id
+      where t.platform_account_id = any(${ids(input.pageIds)}) and ${realmSql}
+        and t.is_active and t.gross_amount_mills > 0
+        and t.canonical_type in ('subscription', 'tip', 'message_purchase', 'post_purchase', 'stream_tip')
+        and ${matchSql}
+    ), found as (
+      select distinct on (m.id) m.id as transaction_id, 'report' as place, rh.shift_id, to_char(rh.report_date, 'YYYY-MM-DD') as report_date
+      from matched m
+      join shift_handins rh on rh.user_id = any(${ids(input.userIds)}) and rh.state = 'submitted'
+      join shift_handin_versions rv on rv.handin_id = rh.id and rv.version = rh.current_version
+      cross join lateral jsonb_array_elements(rv.lines) as rl
+      where (rl ->> 'transactionId')::bigint = m.id and rl ->> 'alreadyIn' is null and coalesce((rl ->> 'amountMills')::bigint, 0) > 0
+      order by m.id, rh.report_date desc, rh.shift_id desc
+    ), arriving as (
+      select distinct m.id as transaction_id, 'arriving' as place, null::bigint as shift_id, null::text as report_date
+      from matched m
+      join sale_owner_decisions d on d.transaction_id = m.id and d.state = 'active'
+      join sale_decision_deliveries x on x.decision_id = d.id and x.state = 'pending' and x.recipient_user_id = any(${ids(input.userIds)})
+      where not exists (select 1 from found where found.transaction_id = m.id)
+    )
+    select * from found union all select * from arriving
+    order by transaction_id
+    limit ${input.limit ?? 2}`);
+  return result.rows.map((row) => (String(row.place) === "report"
+    ? { transactionId: num(row.transaction_id), where: "report" as const, shiftId: num(row.shift_id), reportDate: String(row.report_date) }
+    : { transactionId: num(row.transaction_id), where: "arriving" as const }));
+}
+
+/** The words «Найти продажу» names a sale by, as SQL over `t` (transactions), `f` (fans), `pf` (page_fans); null — none. */
+function reportClaimMatchSql(input: { transactionRef?: string | undefined; fan?: string | undefined; amountMills?: number | undefined }): SQL | null {
   const ref = input.transactionRef?.trim() ?? "";
   let matchSql: SQL;
   if (ref !== "") {
@@ -1217,7 +1315,7 @@ export async function findSalesForReportClaim(
       : sql`t.transaction_id = ${ref}`;
   } else {
     const fan = (input.fan ?? "").trim().replace(/^@+/u, "");
-    if (fan === "" || input.amountMills === undefined) return [];
+    if (fan === "" || input.amountMills === undefined) return null;
     const fanWithoutTrailingSlash = fan.replace(/\/+$/u, "");
     // A note is matched only by a word with a letter or a digit: «+» or «+✅» is a mark thousands of fans share.
     const aliasMeaningful = /[\p{L}\p{N}]/u.test(fan);
@@ -1236,24 +1334,7 @@ export async function findSalesForReportClaim(
         and lower(btrim(split_part(btrim(pf.page_alias), '/', 1))) = lower(${fan})))
       and (t.creator_net_amount_mills = ${input.amountMills} or t.gross_amount_mills = ${input.amountMills})`;
   }
-  const result = await db.execute<Row>(sql`${SALE_SELECT}
-    where t.platform_account_id = any(${ids(input.pageIds)}) and ${realmSql}
-      and t.is_active and t.gross_amount_mills > 0
-      and t.canonical_type in ('subscription', 'tip', 'message_purchase', 'post_purchase', 'stream_tip')
-      and h.home = 'nobody'
-      and not exists (select 1 from sale_owner_decisions d where d.transaction_id = t.id and d.state = 'active')
-      and not exists (select 1 from sale_claims c where c.transaction_id = t.id and c.state = 'agreed')
-      and not exists (
-        select 1 from shift_handins rh
-        join shift_handin_versions rv on rv.handin_id = rh.id and rv.version = rh.current_version
-        cross join lateral jsonb_array_elements(rv.lines) as rl
-        where rh.user_id = any(${ids(input.ownReports.userIds)}) and rh.state = 'submitted' and rh.shift_id <> ${input.ownReports.exceptShiftId}
-          and (rl ->> 'transactionId')::bigint = t.id and rl ->> 'alreadyIn' is null
-          and coalesce((rl ->> 'amountMills')::bigint, 0) > 0)
-      and ${matchSql}
-    order by t.occurred_at desc, t.id desc
-    limit ${input.limit ?? 2}`);
-  return result.rows.map(saleOf);
+  return matchSql;
 }
 
 /** A shift a delivered share may land in (runtime sale-landing.ts `landingShiftOf`). */

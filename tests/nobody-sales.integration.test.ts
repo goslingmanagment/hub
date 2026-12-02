@@ -381,7 +381,7 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
     expect((await rawSession("lena", "GET", `/api/v1/sales/chain?saleId=${uniqueHuman}`)).statusCode).toBe(404);
   });
 
-  it("makes a second «моё» on a nobody sale another report counts a claim with that colleague, never paid to both", async (context) => {
+  it("never finds a nobody sale another report counts already (H8): a second «моё» by search is the same 404 as none", async (context) => {
     if (!testDb) return context.skip();
     const now = Date.now();
     const sale = await insertSale({ pageId: sharedPage, fanId: fanBeta, ref: "h8-two-reports", netMills: 30_000,
@@ -397,18 +397,18 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
     expect(await newestLine(shiftAnna, sale)).toMatchObject({ amountMills: 30_000, disputed: false });
     expect(await claimsOf(sale)).toEqual([]);
 
-    // Bella says it is hers too: Anna's handed-in report holds it, so her line counts nothing in the draft and the hand-in
-    // makes it a claim with Anna — the colleague, not the owner.
-    expect((await rawSession("bella", "POST", `/api/v1/shift-reports/${shiftBella}/report-sale`, { transactionRef: "h8-two-reports", note: "тоже писала ему" })).statusCode).toBe(200);
-    const bellaDraft = shiftReportResponseSchema.parse((await rawSession("bella", "GET", `/api/v1/shift-reports/${shiftBella}`)).json());
-    expect(bellaDraft.view?.lines.find((line) => line.transactionId === sale)).toMatchObject({ statement: "mine", amountMills: 0, disputed: true, claimedMills: 30_000 });
-    await handInAndConfirm(asSession, "bella", shiftBella);
-    await runSaleClaims(app);
-    // A take of a colleague's sale (owner, 2026-11-21): written to Bella at once, Anna told and free to say «Не согласен».
-    expect(await claimsOf(sale)).toEqual([{ claimant: users.bella!, side: users.anna!, state: "agreed", escalated_why: null }]);
-    // The two reports never count it twice: Anna's got its new version without it.
-    expect(await newestLine(shiftAnna, sale)).toMatchObject({ amountMills: 0 });
-    expect(await newestLine(shiftBella, sale)).toMatchObject({ amountMills: 30_000 });
+    // Bella's search: Anna's handed-in report counts it, so it is nobody's no more — byte for byte the 404 of a sale that
+    // does not exist (nothing tells her someone counted it). Anna keeps it, nobody is paid twice.
+    const bella = await rawSession("bella", "POST", `/api/v1/shift-reports/${shiftBella}/report-sale`, { transactionRef: "h8-two-reports", note: "тоже писала ему" });
+    const none = await rawSession("bella", "POST", `/api/v1/shift-reports/${shiftBella}/report-sale`, { transactionRef: "h8-no-such-sale", note: "тоже писала ему" });
+    expect(bella.statusCode).toBe(404);
+    expect(bella.body).toBe(none.body);
+    // Anna, from her own counted report: it is hers already (the second search), never a «phase» refusal.
+    const own = await rawSession("anna", "POST", `/api/v1/shift-reports/${shiftAnna}/report-sale`, { transactionRef: "h8-two-reports", note: "мой фан" });
+    expect(own.statusCode).toBe(409);
+    expect(own.json()).toMatchObject({ reason: "already_in_report", shiftId: shiftAnna });
+    expect(await newestLine(shiftAnna, sale)).toMatchObject({ amountMills: 30_000 });
+    expect(await claimsOf(sale)).toEqual([]);
   });
 
   it("opens no owner's line of unclaimed nobody sales, and closes one still open", async (context) => {
@@ -470,7 +470,8 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
     expect(bellaLine).toMatchObject({ group: "mine", amountMills: 19_000, disputed: false });
     expect(bellaLine?.rule.words).toBe("отдано владельцем");
     const bellaBoardRow = bellaDraft.board?.columns.flatMap((col) => col.rows).find((row) => row.transactionId === saleA);
-    expect(bellaBoardRow?.reasonWords).toBe("отдано владельцем");
+    // The owner's word is line 3 of the sale game: «решил владелец» on the board.
+    expect(bellaBoardRow?.reasonWords).toBe("решил владелец");
 
     const decline = await asSession("bella", "PUT", `/api/v1/shift-reports/${shiftBellaOpen}/lines/${saleA}`, { statement: "not_mine" });
     expect(decline.statusCode, decline.body).toBe(200);
@@ -712,6 +713,31 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
     expect((await testDb.pool.query("select id from sale_owner_decisions where transaction_id = $1", [unseen])).rows).toEqual([]);
   });
 
+  it("never offers a nobody sale another report counts to a colleague who wrote to the fan too (claimable, H8)", async (context) => {
+    if (!testDb) return context.skip();
+    const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+    const fanId = await insertFan(sharedPage, "901077", "two_writers", "");
+    for (const [userId, ref] of [[users.anna!, "777101"], [users.bella!, "777102"]] as const) {
+      await testDb.pool.query(
+        `insert into client_send_attributions (platform, page_id, platform_message_id, fan_ref, user_id, source, priced, with_media, observed_at)
+         values ('fansly', $1, $2, '901077', $3, 'fansly-extension', false, false, '2026-10-20T10:00:00Z')`,
+        [sharedPage, ref, userId],
+      );
+    }
+    const sale = await insertSale({ pageId: sharedPage, fanId, ref: "h8-claimable-counted", netMills: 22_000,
+      occurredAt: hoursAgo(10), home: "nobody", reason: "no_holder" });
+    const shiftAnna = await insertShift(users.anna!, "shared-1", hoursAgo(6), hoursAgo(3), "closed");
+    const shiftBella = await insertShift(users.bella!, "shared-1", hoursAgo(6), hoursAgo(3), "closed");
+    const claimableOf = async (who: string, shiftId: number) =>
+      ((await rawSession(who, "GET", `/api/v1/shift-reports/${shiftId}/claimable`)).json() as { sales: Array<{ transactionId: number }> }).sales.map((one) => one.transactionId);
+    // Nobody counts it yet: both who wrote to the fan may add it.
+    expect(await claimableOf("bella", shiftBella)).toContain(sale);
+    // Anna's «моё», handed in and counted: it is nobody's no more.
+    expect((await asSession("anna", "PUT", `/api/v1/shift-reports/${shiftAnna}/lines/${sale}`, { statement: "mine", note: "мой фан" })).statusCode).toBe(200);
+    await handInAndConfirm(asSession, "anna", shiftAnna);
+    expect(await claimableOf("bella", shiftBella)).not.toContain(sale);
+  });
+
   it("surfaces nobody sales to chatters who personally messaged that fan in history, matches page_alias, and names waiting PPV senders", async (context) => {
     if (!testDb) return context.skip();
     const day = "2026-11-11";
@@ -848,12 +874,14 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
     expect((await listOf("all")).sales.find((one) => one.transactionId === sale)?.report.link).toBe(reportLink);
     expect((await listOf("nobody")).sales.map((one) => one.transactionId)).not.toContain(sale);
 
-    // More than 10 days on, «Добавить продажу» on a new shift refuses it as it refuses a sale that does not exist.
+    // More than 10 days on, «Добавить продажу» on a new shift never adds it again: it is her own counted line, and she
+    // is told where (the sale game, H8: only her own rows say anything; a sale that does not exist is the same 404).
     const second = await insertShift(users.anna!, "solo-1", at(26), at(25));
     const missing = await rawSession("anna", "POST", `/api/v1/shift-reports/${second}/report-sale`, { transactionRef: "h8-twice-missing", note: "мой фан" });
+    expect(missing.statusCode).toBe(404);
     const again = await rawSession("anna", "POST", `/api/v1/shift-reports/${second}/report-sale`, { transactionRef: "h8-twice", note: "мой фан" });
-    expect(again.statusCode).toBe(404);
-    expect(again.body).toBe(missing.body);
+    expect(again.statusCode).toBe(409);
+    expect(again.json()).toMatchObject({ reason: "already_in_report", shiftId: first });
 
     // A «моё» on it there all the same (a word written before the refusal): «уже в отчёте», it counts 0.
     const person = await findHandinPersonOfUser(app.db, users.anna!);

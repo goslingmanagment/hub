@@ -65,6 +65,10 @@ async function seedHealthyStorageSample(pool: ReturnType<typeof createPool>) {
  * provide, so that one caller gets an empty database migrated to its bound by
  * the production runner. It stays on the shared cluster: it kills backends by
  * exact pid, not by anything cluster-wide. */
+/** The pool of the database this file started last (test scaffolding reads it: helpers/shift-report-hand-in.ts). */
+let currentPool: ReturnType<typeof createPool> | null = null;
+export const currentTestPool = () => currentPool;
+
 export async function startTestDatabase(input?: {
   through?: string;
 }) {
@@ -93,6 +97,7 @@ export async function startTestDatabase(input?: {
   }
 
   const pool = createPool(connectionString.toString());
+  currentPool = pool;
   try {
     await waitForDatabaseReady(pool);
 

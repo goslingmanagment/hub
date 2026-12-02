@@ -5,8 +5,8 @@ import {
   canTick,
   clock,
   fanOf,
+  hasDoor,
   hasMenu,
-  isLateOpen,
   isLost,
   noteOf,
   pillOf,
@@ -33,10 +33,15 @@ export function SaleRow({ api, row }: { api: BoardApi; row: Row }) {
   const amount = amountOf(row);
   const noteShown = noteOf(row) !== null;
   const cls = ["row"];
+  // A form open under the row: the row and its form read as one block (no hairlines, no marker of the keys).
+  const open = api.ask?.key === row.key || api.edit === row.key || api.refuse?.key === row.key || api.give?.key === row.key || api.disputeOpen === row.key;
   if (!row.ticked) cls.push("is-off");
   if (row.before !== null) cls.push("is-before");
   if (api.lit.includes(row.key)) cls.push("is-hl");
-  if (api.selected === row.key) cls.push("is-sel");
+  if (api.selected === row.key && !open) cls.push("is-sel");
+  if (open) cls.push("is-open");
+  // A counted report takes no comment: no column for its press (the description gets the room).
+  const noteColumn = board.phase !== "counted";
   return (
     // The keys move the focus from row to row (J, K, the arrows): a focused row is the one they act on.
     <div className={cls.join(" ")} data-row={row.key} tabIndex={-1} onFocus={() => api.setSelected(row.key)}>
@@ -59,11 +64,8 @@ export function SaleRow({ api, row }: { api: BoardApi; row: Row }) {
         )}
       </div>
       <div className="ow">
-        {own && !preview && isLost(row) && (board.phase === "draft" || board.phase === "fixing") && (
+        {own && !preview && isLost(row) && board.phase === "draft" && (
           <button type="button" className="btn btn--sec btn--xs" disabled={api.pending} onClick={() => api.addSighting(row)}><Ico name="plus" size={13} />Добавить</button>
-        )}
-        {own && !preview && isLateOpen(row) && board.phase === "counted" && row.transactionId !== null && (
-          <button type="button" className="btn btn--sec btn--xs" disabled={api.pending} onClick={() => api.resend(row)}>Досдать</button>
         )}
         <OwnerPill api={api} row={row} />
       </div>
@@ -71,13 +73,15 @@ export function SaleRow({ api, row }: { api: BoardApi; row: Row }) {
         <div className="am1">{amount.main}</div>
         {amount.sub !== null && <div className="am2">{amount.sub}</div>}
       </div>
-      <div className="cmc">
-        {row.canNote && !preview && !noteShown && api.edit !== row.key && (
-          <button type="button" className={`cm${wantsNote(row) ? " is-ask" : ""}`} aria-label="Комментарий к продаже"
-            title={wantsNote(row) ? "Продажа от $30: напишите пару слов" : "Комментарий"}
-            onClick={() => api.openNote(row.key)}><Ico name="note" size={17} /></button>
-        )}
-      </div>
+      {noteColumn && (
+        <div className="cmc">
+          {row.canNote && !preview && !noteShown && api.edit !== row.key && (
+            <button type="button" className={`cm${wantsNote(row) ? " is-ask" : ""}`} aria-label="Комментарий к продаже"
+              title={wantsNote(row) ? "Продажа от $30: напишите пару слов" : "Комментарий"}
+              onClick={() => api.openNote(row.key)}><Ico name="note" size={17} /></button>
+          )}
+        </div>
+      )}
       <RowUnder api={api} row={row} />
     </div>
   );
@@ -104,21 +108,34 @@ function Tick({ api, row }: { api: BoardApi; row: Row }) {
   );
 }
 
-/** «чья»: a button that opens the menu while the row may change, else a quiet word; hidden on one's own ticked sale. */
+/**
+ * «чья»: a stamp of two weights («60/40» and «с Севой»), the line's mark before it; a button while it opens something
+ * (`hasDoor`: the draft's menu, or the sale's card), else a quiet word. Its name says what it shows and whose sale it is.
+ */
 function OwnerPill({ api, row }: { api: BoardApi; row: Row }) {
   const pill = pillOf(api.board, row);
   if (pill === null) return null;
   const cls = `pill is-${pill.tone}${pill.hidden ? " is-hid" : ""}`;
-  if (!hasMenu(api.board, row, api.preview)) return pill.hidden ? null : <span className={cls}>{pill.text}</span>;
+  const inner = (
+    <>
+      {pill.icon !== null && <span className="pl-i"><Ico name={pill.icon} size={12} /></span>}
+      <span className="pl-h">{pill.head}</span>
+      {pill.tail !== "" && <span className="pl-tail">{pill.tail}</span>}
+    </>
+  );
+  const title = pill.title ?? pill.text;
+  if (!hasDoor(api.board, row, api.own, api.preview)) return pill.hidden ? null : <span className={cls} title={title}>{inner}</span>;
   const open = api.menu === row.key;
+  const menu = hasMenu(api.board, row, api.preview) && api.board.phase === "draft";
   return (
-    <button type="button" className={cls} data-menu={row.key} aria-haspopup="menu" aria-expanded={open} title="Чья продажа"
+    <button type="button" className={cls} data-menu={row.key} aria-haspopup={menu ? "menu" : "dialog"} aria-expanded={open} title={title}
+      aria-label={`${pill.text}: чья продажа ${fanOf(row)}, ${clock(row.occurredAt)}`}
       onClick={() => {
         api.setPanel(null);
         api.setSelected(row.key);
         api.setMenu(open ? null : row.key);
       }}>
-      <span>{pill.text}</span><Ico name="chev" size={12} />
+      {inner}<span className="pl-cv"><Ico name="chev" size={12} /></span>
     </button>
   );
 }

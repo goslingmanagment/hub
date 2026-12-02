@@ -57,8 +57,8 @@ export type DemoHandler<K extends KernelOperationKey> = (
 export type DemoHandlers = { [K in KernelOperationKey]?: DemoHandler<K> };
 
 /** An error body in the hub's shape (`errorResponseSchema`). */
-export function demoError(statusCode: number, error: string, message: string): DemoReply {
-  return new DemoReply(statusCode, { error, message, statusCode });
+export function demoError(statusCode: number, error: string, message: string, extra: { reason?: string } = {}): DemoReply {
+  return new DemoReply(statusCode, { error, message, statusCode, ...extra });
 }
 
 export function queryString(request: DemoRequest, key: string): string | undefined {

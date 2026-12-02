@@ -130,6 +130,11 @@ export const CLIENT_TOKEN_PROFILES = {
       "shiftReportProposalAnswer",
       "shiftReportSightingAdd",
       "shiftReportPostCopied",
+      // The sale game (PR-H2): a move of one's own share («Отдать…», «Поделить…», «Не моя», «В общак» on a counted
+      // report), its «Отменить», and «Спор» on a sale; every path under /api/v1/shift-reports (no extension change).
+      "shiftReportMove",
+      "shiftReportMoveWithdraw",
+      "shiftReportDispute",
       "clientSaleSightings",
       // Workboard's screens in the extension's frame (products package R5; the frame host of package R): «Записать кастом»
       // (the customs record form) and «Спросить» (the question window) run their requests through the background with

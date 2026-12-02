@@ -25,14 +25,17 @@ const SCENARIOS: ReadonlyArray<{ id: number; name: string; what: string }> = [
   { id: 9_120_008, name: "Генгар прочитал", what: "Замечаний нет, остаётся подтвердить" },
   { id: 9_120_009, name: "Генгар молчит", what: "Подтвердить по проверке Hub, Генгар дочитает позже" },
   { id: 9_120_010, name: "Коллега записывает себе", what: "Сева записывает себе продажу Ash/UK: «Понятно» или «Не согласен»" },
-  { id: 9_120_011, name: "Продажа после сдачи", what: "«Досдать» в учтённый отчёт" },
-  { id: 9_120_012, name: "Учтён", what: "«Скопировать пост», «Исправить»" },
-  { id: 9_120_013, name: "Правка", what: "Отчёт открыт снова: «Было …, стало …»" },
+  { id: 9_120_011, name: "Продажа после сдачи", what: "Придёт в следующую смену сама, без «Досдать»" },
+  { id: 9_120_012, name: "Учтён", what: "«Скопировать пост», на строке «Отдать…», «Не моя», «В общак», «Спор»" },
+  { id: 9_120_013, name: "Передачи и споры", what: "Передача 70/30 с Севой, решение Генгара с «Почему», решение владельца, спор у владельца" },
   { id: 9_120_014, name: "5 страниц", what: "Пять карточек одна под другой, справа «Страницы»" },
   { id: 9_120_015, name: "Страница без продаж", what: "Карточка «За смену продаж нет»" },
   { id: 9_120_016, name: "Просмотр без права", what: "Сдача смены доской не включена: доска только для чтения" },
   { id: 9_120_017, name: "Две модели", what: "Mia и Nova: комментарий и пост у каждой" },
   { id: 9_120_018, name: "День с перерывом", what: "Утренняя смена не сдана: её продажа и путь к её отчёту" },
+  { id: 9_120_019, name: "День выплачен", what: "Учтён и выплачен: только «Оспорить у владельца»" },
+  { id: 9_120_020, name: "Придёт в следующую смену", what: "Открытой смены нет: две доли ждут следующей смены" },
+  { id: 9_120_021, name: "Пришла от коллеги", what: "Черновик: продажа от Олега, «Не моя» возвращает её" },
 ];
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -193,7 +196,7 @@ export function ReportDemoFrame() {
         {!open && (
           <section className="mini" aria-label="Отчёт смены, свёрнут">
             <span className="mini-t"><Ico name="report" />Отчёт смены</span>
-            {state && state.phase !== "none" && <span className={`chip${state.phase === "confirm" || state.phase === "fixing" ? " is-clay" : state.phase === "counted" ? " is-good" : ""}`}>{state.chip}</span>}
+            {state && state.phase !== "none" && <span className={`chip${state.phase === "confirm" ? " is-clay" : state.phase === "counted" ? " is-good" : ""}`}>{state.chip}</span>}
             {compare && missing !== null && <span className="mini-c">{missing}</span>}
             {compare && missing === null && <span className="mini-c">Сверка: <b>{compare.pageLabel}</b>, {siteWords(compare)} {compare.fanName}, {compare.platformRef ? `#…${compare.platformRef.slice(-4)}` : new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Moscow" }).format(new Date(compare.occurredAt))}</span>}
             <span className="grow" />

@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { stickOf } from "./floating";
 import { CommentText, Memos } from "./Memo";
-import { Receipt } from "./Receipt";
+import { Coupon, Receipt } from "./Receipt";
 import { Ico } from "./icons";
-import { bareRows, byModel, checkClock, fanOf, offShiftOf, platformName, salesCount, usd } from "./model";
+import { bareRows, byModel, checkClock, fanOf, gengarFoundRows, offShiftOf, platformName, salesCount, signed, usd } from "./model";
 import { reducedMotion, type BoardApi } from "./useBoard";
 import { checksOf, noticesOf, pressLineOf, sumLabelOf, type RailLine } from "./words";
 
@@ -16,12 +17,15 @@ export function Rail({ api }: { api: BoardApi }) {
   const { board, own, preview, editing } = api;
   const counted = board.phase === "counted";
   const notices = <Lines api={api} kind="notices" lines={noticesOf(board, api.report, own && !preview)} />;
+  const body = useRef<HTMLDivElement>(null);
+  const over = useOverflow(body);
   return (
-    <aside className="rail" aria-label="Итог смены">
-      <div className="rail-b">
+    <aside className={`rail${api.railOpen ? " is-open" : ""}`} aria-label="Итог смены" id="rail">
+      <div className={`rail-b${over ? " is-over" : ""}`} ref={body}>
         {/* Counted, what waits for the person comes before the receipt: on a laptop the receipt fills the rail. */}
         {counted && notices}
         {counted ? <Receipt api={api} /> : <Sum api={api} />}
+        {counted && own && !preview && <Coupon api={api} />}
         {!preview && <Lines api={api} kind="checks" lines={checksOf(board, own)} clock={board.phase === "checking" ? board.candidate?.madeAt : undefined} />}
         {preview && (
           <div className="blk nts"><div className="nt"><Ico name="clock" /><span className="t">Сдача смены здесь ещё не включена. Отчёт по-прежнему собирает Генгар по /smena, а вы отправляете его в «Отчётность». Здесь видно, как его посчитает Hub.</span></div></div>
@@ -35,12 +39,37 @@ export function Rail({ api }: { api: BoardApi }) {
   );
 }
 
-/** The total, «было …» after a change, the count; «Ещё» while the draft is edited. */
+/** The rail's body overflows and is not scrolled to its end: its bottom fades (`.is-over`). */
+function useOverflow(ref: RefObject<HTMLElement | null>): boolean {
+  const [over, setOver] = useState(false);
+  useLayoutEffect(() => {
+    const box = ref.current;
+    if (!box) return;
+    const check = () => setOver(box.scrollHeight - box.scrollTop - box.clientHeight > 2);
+    check();
+    box.addEventListener("scroll", check, { passive: true });
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
+    observer?.observe(box);
+    if (box.firstElementChild) observer?.observe(box.firstElementChild);
+    return () => {
+      box.removeEventListener("scroll", check);
+      observer?.disconnect();
+    };
+  });
+  return over;
+}
+
+/**
+ * The total and the count, then «было …» after a change with what it moved and the way to Gengar's edits on one line
+ * («18 продаж · было $477.40 (−$16.00) · Посмотреть правки»); «Ещё» while the draft is edited.
+ */
 function Sum({ api }: { api: BoardApi }) {
   const { board, own } = api;
   const total = board.totals.nowMills;
   // «Было»: Hub's (a correction, Gengar's edits), or what the person saw when «Подтверждаю» was refused as changed.
   const was = api.seenMills ?? board.totals.wasMills;
+  const changed = was !== null && was !== total;
+  const edits = board.phase === "confirm" ? gengarFoundRows(board) : [];
   return (
     <div className="sum">
       <div className="sum-l">
@@ -51,8 +80,11 @@ function Sum({ api }: { api: BoardApi }) {
         )}
       </div>
       <div className="sum-v">{usd(total)}</div>
-      {was !== null && was !== total && <div className="sum-was">было <s>{usd(was)}</s></div>}
-      <div className="sum-s">{salesCount(board.totals.count)}</div>
+      <div className="sum-s">
+        {salesCount(board.totals.count)}
+        {changed && <> · было <s>{usd(was)}</s> ({signed(total - was)})</>}
+        {changed && edits.length > 0 && <> · <button type="button" className="lk" onClick={() => api.showMany(edits.map((row) => row.key))}>Посмотреть правки</button></>}
+      </div>
     </div>
   );
 }
@@ -164,7 +196,7 @@ function usePageInView(api: BoardApi) {
         if (Date.now() < hold.current) return;
         const sections = [...main.querySelectorAll<HTMLElement>("[data-page]")];
         if (sections.length === 0) return;
-        const top = main.getBoundingClientRect().top + 24;
+        const top = main.getBoundingClientRect().top + 24 + stickOf(main);
         let now = sections[0]!.dataset.page ?? null;
         for (const section of sections) if (section.getBoundingClientRect().top <= top) now = section.dataset.page ?? now;
         if (main.scrollTop > 4 && main.scrollTop + main.clientHeight >= main.scrollHeight - 2) now = sections.at(-1)!.dataset.page ?? now;
@@ -184,72 +216,83 @@ function usePageInView(api: BoardApi) {
     setLabel(page);
     hold.current = Date.now() + 900;
     const top = section.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop;
-    main.scrollTo({ top: Math.max(0, top - 4), behavior: reducedMotion() ? "auto" : "smooth" });
+    main.scrollTo({ top: Math.max(0, top - 4 - stickOf(main)), behavior: reducedMotion() ? "auto" : "smooth" });
   };
   return { label, go };
 }
 
+/** The ONE press of the phase, shared by the rail and its narrow summary (`RailBar`): what it says and does. */
+export function pressOf(api: BoardApi): { label: string; disabled: boolean; run: () => void } | null {
+  const { board, own, preview, pending } = api;
+  if (!own || preview) return null;
+  if (board.phase === "draft") return { label: "Сдать смену", disabled: pending, run: () => void api.submit() };
+  if (board.phase === "checking") return { label: "Подтверждаю", disabled: true, run: () => {} };
+  // «Подтверждаю $461.40»: the sum it signs on the press itself.
+  if (board.phase === "confirm") {
+    return { label: `Подтверждаю ${usd(board.totals.nowMills)}`, disabled: pending || !board.canConfirm || board.candidate === null, run: () => void api.confirm() };
+  }
+  return null;
+}
+
+/** «Добавить в текущую смену» (the going one) or «…в открытую смену» (closed, its report a draft); null — no open shift. */
+export function addWordsOf(api: BoardApi): string | null {
+  const target = api.board.openShiftId ?? null;
+  if (target === null) return null;
+  return api.board.otherShifts?.find((one) => one.shiftId === target)?.ongoing === true ? "Добавить в текущую смену" : "Добавить в открытую смену";
+}
+
 /**
- * The rail's bottom: the ONE press of the phase, the line of what it signs, «?» with the keys. A press never waits for
- * the comment's save to let go of the mouse: it saves it first itself.
+ * The rail's bottom: the ONE press of the phase, the line of what it signs, «?» with the keys, and the quiet ways on one
+ * line under it («Вернуть в черновик», «Не вижу продажу»; counted: the open shift to add a sale in). A press never waits
+ * for the comment's save to let go of the mouse: it saves it first itself.
  */
 function Foot({ api }: { api: BoardApi }) {
   const { board, report, own, preview, pending, host } = api;
-  let press: ReactNode = null;
-  if (own && !preview) {
-    if (board.phase === "draft" || board.phase === "fixing") {
-      press = board.phase === "fixing" ? (
-        <div className="btns">
-          <button type="button" className="btn btn--sec" disabled={pending} onClick={() => void api.run({ op: "reopenCancel" })}>Отмена</button>
-          <button type="button" className="btn btn--main" disabled={pending} onClick={() => void api.submit()}>Сдать заново</button>
-        </div>
-      ) : <button type="button" className="btn btn--main btn--wide" disabled={pending} onClick={() => void api.submit()}>Сдать смену</button>;
-    } else if (board.phase === "checking") {
-      press = <button type="button" className="btn btn--main btn--wide" disabled>Подтверждаю</button>;
-    } else if (board.phase === "confirm") {
-      press = (
-        <div className="btns">
-          <button type="button" className="btn btn--sec" disabled={pending} onClick={() => void api.reopen()}>Исправить</button>
-          <button type="button" className="btn btn--main" disabled={pending || !board.canConfirm || board.candidate === null} onClick={() => void api.confirm()}>Подтверждаю</button>
-        </div>
-      );
-    } else {
-      const copiedOf = (slug: string) => board.post?.models.find((model) => model.modelSlug === slug)?.copiedAt != null;
-      press = (
-        <>
-          {report.posts.map((one) => {
-            // One button per model of the shift: «Отчётность» takes one post per model, never two joined.
-            const copied = copiedOf(one.modelSlug);
-            const two = report.posts.length > 1;
-            const label = copied ? two ? `Пост ${one.modelName} скопирован` : "Пост скопирован" : two ? `Скопировать пост: ${one.modelName}` : "Скопировать пост";
-            return (
-              <button key={one.modelSlug} type="button" className={`btn ${copied ? "btn--sec" : "btn--main"} btn--wide`} title={copied ? "Скопировать ещё раз" : undefined}
-                onClick={() => api.copyPost(one.modelSlug)}>
-                <Ico name={copied ? "check" : "copy"} size={15} />{label}
-              </button>
-            );
-          })}
-          <button type="button" className="btn btn--sec btn--wide" disabled={pending} onClick={() => void api.reopen()}>Исправить</button>
-        </>
-      );
-    }
+  const phasePress = pressOf(api);
+  let press: ReactNode = phasePress === null ? null
+    : <button type="button" className="btn btn--main btn--wide" disabled={phasePress.disabled} onClick={phasePress.run}>{phasePress.label}</button>;
+  if (own && !preview && board.phase === "counted") {
+    // A counted report is closed (the sale game): the post to copy, nothing to reopen; a row changes one at a time.
+    const copiedOf = (slug: string) => board.post?.models.find((model) => model.modelSlug === slug)?.copiedAt != null;
+    press = (
+      <>
+        {report.posts.map((one) => {
+          // One button per model of the shift: «Отчётность» takes one post per model, never two joined.
+          const copied = copiedOf(one.modelSlug);
+          const two = report.posts.length > 1;
+          const label = copied ? two ? `Пост ${one.modelName} скопирован` : "Пост скопирован" : two ? `Скопировать пост: ${one.modelName}` : "Скопировать пост";
+          return (
+            <button key={one.modelSlug} type="button" className={`btn ${copied ? "btn--sec" : "btn--main"} btn--wide`} title={copied ? "Скопировать ещё раз" : undefined}
+              onClick={() => api.copyPost(one.modelSlug)}>
+              <Ico name={copied ? "check" : "copy"} size={15} />{label}
+            </button>
+          );
+        })}
+      </>
+    );
   }
-  const canFind = own && !preview && board.phase !== "checking";
+  const mine = own && !preview;
+  const add = mine && board.phase === "counted" ? addWordsOf(api) : null;
   const line = pressLineOf(board, report, { own, preview, host });
   return (
     <div className="rail-f">
       {press}
-      {/* The line of what the press signs stands right under it (the approved board); the search comes after. */}
+      {/* The line of what the press signs stands right under it (the approved board); the quiet ways come after. */}
       <div className="fl">
         <span>{line}</span>
         <button type="button" className="kq" data-panel="keys" aria-label="Клавиши" title="Клавиши" aria-expanded={api.panel === "keys"}
           onClick={() => api.setPanel(api.panel === "keys" ? null : "keys")}>?</button>
       </div>
-      {canFind && (
-        <button type="button" className="btn btn--quiet btn--sm btn--wide" disabled={pending} onClick={() => void api.openFind()}>
-          Не вижу свою продажу
-        </button>
+      {mine && (board.phase === "draft" || board.phase === "confirm") && (
+        <div className="rail-sub">
+          {board.phase === "confirm" && <button type="button" className="lk is-quiet" disabled={pending} onClick={() => void api.reopen()}>Вернуть в черновик</button>}
+          <button type="button" className="lk is-quiet" disabled={pending} onClick={() => void api.openFind()}>Не вижу продажу</button>
+        </div>
       )}
+      {mine && board.phase === "counted" && (add !== null
+        // A counted report is closed: a sale it misses is added in the person's open shift (no «!dayPaid»: it goes there).
+        ? <div className="rail-sub"><button type="button" className="lk is-quiet" disabled={pending} onClick={() => void api.openFind()}>{add}</button></div>
+        : <div className="rail-q">Не видите продажу? Добавите её, когда откроете смену</div>)}
     </div>
   );
 }

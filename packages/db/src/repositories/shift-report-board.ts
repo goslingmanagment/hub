@@ -196,6 +196,23 @@ const CANDIDATE_COLUMNS_RAW = `id, handin_id, number, made_at, door, actor_user_
   hub_checked_at, gengar_answered_at, gengar_clean, superseded_at, superseded_by, confirmed_version, confirmed_at,
   signed_total_mills, signed_count, signed_at, expected_reviewer_person_id`;
 
+/**
+ * The report's open candidate (neither superseded nor confirmed) is void from now: «Вернуть в черновик» took the report
+ * back to its draft, and a later hand-in makes a new one. The candidates voided.
+ */
+export async function supersedeOpenHandinCandidates(db: Database, input: { handinId: number; at: Date }): Promise<number> {
+  const result = await db.execute(sql`
+    update shift_handin_candidates set superseded_at = ${input.at.toISOString()}::timestamptz
+    where handin_id = ${input.handinId} and superseded_at is null and confirmed_at is null`);
+  return result.rowCount ?? 0;
+}
+
+/** Reports left in «Правка» (`fixing`) from before the sale game: the board's pass closes them once. */
+export async function listFixingHandins(db: Database, input: { limit: number }): Promise<Array<{ handinId: number; shiftId: number }>> {
+  const result = await db.execute<Row>(sql`select id, shift_id from shift_handins where phase = 'fixing' order by id limit ${input.limit}`);
+  return result.rows.map((row) => ({ handinId: num(row.id), shiftId: num(row.shift_id) }));
+}
+
 /** Every candidate of a report, oldest first. */
 export async function listHandinCandidates(db: Database, handinId: number): Promise<CandidateRow[]> {
   const result = await db.execute<Row>(sql`select ${CANDIDATE_COLUMNS} from shift_handin_candidates c where c.handin_id = ${handinId} order by c.number`);

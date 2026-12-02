@@ -4,9 +4,11 @@ import { personNameForms, type ShiftReportBoard, type ShiftReportOwner, type Shi
 import { DEMO_BOARD_SHIFTS, demoBoardReport } from "../packages/demo/fixtures/shift-report-board.ts";
 import type { DemoRequest } from "../packages/demo/core.ts";
 import {
-  allRows, amountOf, moment, ownerMenu, pickOf, pillOf, reasonOf, tickChoice, whyFormOf,
+  allRows, amountOf, giveChips, giveInput, giveTarget, hasDoor, isDraftWord, moment, ownerMenu, pickOf, pillOf, reasonOf, tickChoice, whyFormOf, type Game,
 } from "../apps/workboard/src/screens/report/model.ts";
-import { cardWordsOf, checksOf, noticesOf, pressLineOf, stripsOf, sumLabelOf } from "../apps/workboard/src/screens/report/words.ts";
+import {
+  cardItemsOf, cardQuoteOf, cardRestOf, cardWordsOf, checksOf, noticesOf, pressLineOf, stripsOf, sumLabelOf,
+} from "../apps/workboard/src/screens/report/words.ts";
 
 // The «Отчёт» board's menu «Чья продажа» is built from Hub's `choices` alone: which words are plain items, which go to
 // the colleagues' matrix (named once, «пополам / отдать»), what each says short and in full, how each is written
@@ -193,18 +195,136 @@ describe("pillOf", () => {
   };
 
   it("hides «моя» on one's own ticked sale by the rule, and shows it on hover only", () => {
-    expect(pill({})).toEqual({ text: "моя", tone: "tint", hidden: true });
+    expect(pill({})).toMatchObject({ text: "моя", tone: "tint", hidden: true });
   });
 
   it("says «чужая» of a colleague's and a waiting sale, «отдана …» of one's own given away", () => {
     expect(pill({ ticked: false, owner: theirs(OLEG), rule: { owner: theirs(OLEG), reason: "", words: "" } })?.text).toBe("чужая");
     expect(pill({ ticked: false, owner: waiting, rule: { owner: waiting, reason: "", words: "" } })?.text).toBe("чужая");
-    expect(pill({ ticked: false, owner: theirs(OLEG), statement: "give" })).toEqual({ text: "отдана Олегу", tone: "plain", hidden: false });
+    expect(pill({ ticked: false, owner: theirs(OLEG), statement: "give" })).toMatchObject({ text: "отдана Олегу", tone: "plain", hidden: false });
   });
 
   it("says what waits in amber", () => {
-    expect(pill({ ticked: false, sighting: { id: 1, seenAt: "2026-11-12T19:30:00.000Z", added: false } })).toEqual({ text: "нет в Hub", tone: "wait", hidden: false });
-    expect(pill({ ticked: false, owner: pot, ask: { ...asked, note: "" } })).toEqual({ text: "ждём владельца", tone: "wait", hidden: false });
+    expect(pill({ ticked: false, sighting: { id: 1, seenAt: "2026-11-12T19:30:00.000Z", added: false } })).toMatchObject({ text: "нет в Hub", tone: "wait", hidden: false });
+    expect(pill({ ticked: false, owner: pot, ask: { ...asked, note: "" } })).toMatchObject({ text: "ждём владельца", tone: "wait", hidden: false });
+  });
+});
+
+// ── The sale game (PR-H2's polish): one door, the stamp of a decision, «Отдать…» in percents of the whole sale ──
+
+const LEV = 1;
+const SEVA = { userId: 4, name: "Сева" };
+const share = (userId: number, name: string, percent: number, mine = false) =>
+  ({ userId, name, forms: personNameForms(name), percent, mills: percent * 400, mine });
+function game(over: Partial<Game>): Game {
+  return {
+    decisionId: null, line: null, shares: [share(LEV, "Лев", 100, true)], recipients: [person(OLEG), person(SEVA)],
+    actions: [], why: null, disputed: false, dayPaid: false, ...over,
+  };
+}
+const counted = (rows: ShiftReportRow[]): ShiftReportBoard => ({ ...board(rows), phase: "counted" });
+
+describe("hasDoor: the stamp's press, Enter and the card's closing read one rule", () => {
+  it("opens a counted row's card for what it shows, even with nothing to press (it never closes right after opening)", () => {
+    const why = row({ editable: false, choices: [], game: game({ decisionId: 7, line: 2, why: "по переписке", shares: [share(LEV, "Лев", 60, true), share(2, "Олег", 40)] }) });
+    expect(hasDoor(counted([why]), why, true, false)).toBe(true);
+    const plain = row({ editable: false, choices: [], game: game({}) });
+    expect(hasDoor(counted([plain]), plain, true, false)).toBe(false);
+    expect(hasDoor(counted([why]), why, false, false)).toBe(false);
+    expect(hasDoor(counted([why]), why, true, true)).toBe(false);
+  });
+
+  it("keeps «Отменить передачу» of a draft reachable when the row has no words of its own", () => {
+    const moved = row({ editable: false, choices: [], game: game({ decisionId: 9, line: 1, actions: ["withdraw"], shares: [share(LEV, "Лев", 70, true), share(SEVA.userId, SEVA.name, 30)] }) });
+    expect(hasDoor(board([moved]), moved, true, false)).toBe(true);
+  });
+});
+
+describe("the stamp of a decision: its shares and its line", () => {
+  it("reads Gengar's verdict as «60/40» with «с Олегом», his spark, and the owner's word from before the lines as final", () => {
+    const verdict = row({ game: game({ decisionId: 7, line: 2, shares: [share(LEV, "Лев", 60, true), share(2, "Олег", 40)] }) });
+    expect(pillOf(counted([verdict]), verdict)).toMatchObject({ head: "60/40", tail: " с Олегом", text: "60/40 с Олегом", icon: "spark", tone: "card" });
+    const legacy = row({ game: game({ decisionId: 8, line: null, shares: [share(LEV, "Лев", 50, true), share(2, "Олег", 50)] }) });
+    expect(pillOf(counted([legacy]), legacy)).toMatchObject({ head: "50/50", icon: "lock", tone: "final" });
+  });
+
+  it("says «отдана Олегу» of a share all given, and only the person's own part among three holders", () => {
+    const given = row({ ticked: false, amountMills: 0, game: game({ decisionId: 9, line: 1, actions: ["withdraw"], shares: [share(LEV, "Лев", 0, true), share(2, "Олег", 100)] }) });
+    expect(pillOf(counted([given]), given)?.text).toBe("отдана Олегу");
+    const three = row({ game: game({ decisionId: 10, line: 1, shares: [share(LEV, "Лев", 35, true), share(SEVA.userId, SEVA.name, 35), share(2, "Олег", 30)] }) });
+    expect(pillOf(counted([three]), three)).toMatchObject({ text: "ваши 35%", title: "Вы 35%, Сева 35%, Олег 30%" });
+  });
+
+  it("shows one's own counted sale by the rule as a quiet «моя», always there", () => {
+    const own = row({ editable: false, choices: [], game: game({ actions: ["give", "not_mine", "pot", "dispute"] }) });
+    expect(pillOf(counted([own]), own)).toMatchObject({ text: "моя", tone: "quiet", hidden: false });
+  });
+});
+
+describe("«Отдать…»: whole percents of the whole sale", () => {
+  const three = game({ decisionId: 5, line: 1, shares: [share(LEV, "Лев", 70, true), share(SEVA.userId, SEVA.name, 30)] });
+
+  it("gives from the person's own share only, to a colleague who holds nothing yet or holds a part", () => {
+    const sorted = (target: ReturnType<typeof giveTarget>) => target === null ? null : { ...target, shares: [...target.shares].sort((a, b) => a.userId - b.userId) };
+    expect(sorted(giveTarget(three, OLEG.userId, 20))).toEqual({ shares: [{ userId: LEV, percent: 50 }, { userId: OLEG.userId, percent: 20 }, { userId: SEVA.userId, percent: 30 }], delta: 20 });
+    // Two logins of the person (80% and 20%): one share of theirs after, on one login (never two shares of one person).
+    const twoLogins = game({ shares: [share(LEV, "Лев", 80, true), share(11, "Лев", 20, true)] });
+    expect(sorted(giveTarget(twoLogins, OLEG.userId, 50))).toEqual({ shares: [{ userId: LEV, percent: 50 }, { userId: OLEG.userId, percent: 50 }], delta: 50 });
+    expect(giveTarget(three, SEVA.userId, 70)).toEqual({ shares: [{ userId: SEVA.userId, percent: 100 }], delta: 70 });
+    expect(giveTarget(three, OLEG.userId, 71)).toBeNull();
+    expect(giveTarget(three, OLEG.userId, 0)).toBeNull();
+    expect(giveTarget(three, LEV, 10)).toBeNull();
+  });
+
+  it("refuses what is no whole percent the person holds, in their words (never the old silent 0)", () => {
+    expect(giveInput("", 70)).toEqual({ n: null, error: null });
+    expect(giveInput("6,5", 70)).toEqual({ n: null, error: "Введите целое число от 1 до 70" });
+    expect(giveInput("0", 70)).toEqual({ n: null, error: "Введите целое число от 1 до 70" });
+    expect(giveInput("80", 70)).toEqual({ n: null, error: "У вас только 70% этой продажи" });
+    expect(giveInput("0", 1)).toEqual({ n: null, error: "Можно отдать только 1%" });
+    expect(giveInput(" 30 ", 70)).toEqual({ n: 30, error: null });
+  });
+
+  it("offers chips the person can give, never two of one number", () => {
+    expect(giveChips(100).map((one) => [one.label, one.give])).toEqual([["70/30", 30], ["60/40", 40], ["Пополам", 50], ["Всю", 100]]);
+    expect(giveChips(20).map((one) => one.give)).toEqual([10, 20]);
+    expect(giveChips(70).map((one) => one.label)).toEqual(["10%", "Половину · 35%", "Все 70%"]);
+    expect(giveChips(3).map((one) => one.give)).toEqual([1, 2, 3]);
+    expect(giveChips(1).map((one) => one.label)).toEqual(["1%"]);
+  });
+
+  it("writes 50 and 100 of one's own sale in a draft as the draft's words, typed or chosen; anything else is a move", () => {
+    const own = row({ game: game({ actions: ["give"] }) });
+    expect(isDraftWord(board([own]), own, 50)).toBe(true);
+    expect(isDraftWord(board([own]), own, 100)).toBe(true);
+    expect(isDraftWord(board([own]), own, 30)).toBe(false);
+    expect(isDraftWord(counted([own]), own, 50)).toBe(false);
+    const moved = row({ game: three });
+    expect(isDraftWord(board([moved]), moved, 50)).toBe(false);
+  });
+});
+
+describe("the card of a sale", () => {
+  it("names the dispute calmly on an unpaid day and the owner only on a paid one", () => {
+    const own = row({ game: game({ actions: ["give", "not_mine", "pot", "dispute"] }) });
+    expect(cardItemsOf(counted([own]), own, { dayPaid: false }).map((one) => one.label)).toEqual(["Отдать долю…", "Не моя", "В общак", "Открыть спор…"]);
+    expect(cardItemsOf(counted([own]), own, { dayPaid: true }).map((one) => one.label)).toEqual(["Оспорить у владельца…"]);
+  });
+
+  it("lets the person decline the owner's share delivered to their draft, and take it back", () => {
+    const delivered = row({ choices: [], editable: false, game: game({ decisionId: 12, line: 3, actions: ["not_mine"] }) });
+    expect(cardItemsOf(board([delivered]), delivered, { dayPaid: false }).map((one) => [one.label, one.hint])).toEqual([["Не моя", "владелец узнает"]]);
+    expect(cardRestOf(board([delivered]), delivered, { dayPaid: false })).toBe("Долю отдал владелец. Не согласны: «Не моя», владелец узнает.");
+    const declined = row({ choices: [], editable: false, game: game({ decisionId: 12, line: 3, actions: ["mine"] }) });
+    expect(cardItemsOf(board([declined]), declined, { dayPaid: false }).map((one) => one.label)).toEqual(["Вернуть себе"]);
+    expect(cardRestOf(board([declined]), declined, { dayPaid: false })).toBe("Вы отказались от этой доли. Передумали: «Вернуть себе».");
+  });
+
+  it("offers nothing on Gengar's verdict of a paid day (Hub refuses it) and says why", () => {
+    const verdict = row({ reasonWords: "решил Генгар: вам 60%", game: game({ decisionId: 7, line: 2, dayPaid: true, why: "Фан писал Олегу", shares: [share(LEV, "Лев", 60, true), share(2, "Олег", 40)] }) });
+    expect(cardItemsOf(counted([verdict]), verdict, { dayPaid: true })).toEqual([]);
+    expect(cardRestOf(counted([verdict]), verdict, { dayPaid: true })).toBe("Решение Генгара по выплаченному дню оспорить нельзя.");
+    expect(cardQuoteOf(verdict)).toEqual({ by: "Решил Генгар", text: "Фан писал Олегу", tone: "card" });
   });
 });
 
@@ -234,6 +354,8 @@ describe("the board's words on the demo's scenarios", () => {
             const card = cardWordsOf(view, one, one.proposal);
             if (card !== null) texts.push(card.head, card.why ?? "", card.note);
           }
+          const items = cardItemsOf(view, one, { dayPaid: false });
+          texts.push(...items.flatMap((item) => [item.label, item.hint, item.foot.lead, item.foot.text]), cardRestOf(view, one, { dayPaid: false }), cardQuoteOf(one)?.by ?? "");
           const menu = ownerMenu(view, one);
           texts.push(menu.subject, menu.foot, ...menu.items.flatMap((item) => [item.label, item.short, item.foot]));
           texts.push(...menu.colleagues.flatMap((colleague) => [colleague.name, colleague.note, colleague.share?.foot ?? "", colleague.give?.foot ?? ""]));

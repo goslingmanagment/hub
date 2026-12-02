@@ -435,12 +435,15 @@ export function blockerTextOf(claim: SaleClaimRow, names: ReadonlyMap<number, st
     return claim.claimantNote ? `${base}: ${claim.claimantNote}` : base;
   }
   const shareWith = nameOf(claim.shareWithUserId ?? claim.sideUserId);
+  // A dispute of the board (`move`, the sale game) or any claim with no word says no «моё»: it is a dispute, with whom.
+  const side = nameOf(claim.sideUserId);
   let text = claim.statement === "share"
     ? `${claimant} просит пополам${shareWith === null ? "" : ` с ${shareWith}`}`
-    : `${claimant} заявляет «моё»`;
+    : claim.statement === "mine" ? `${claimant} заявляет «моё»`
+      : `${claimant} оспаривает продажу${side === null ? "" : ` с ${personNameForms(side).ins}`}`;
   if (claim.claimantNote) text += `: ${claim.claimantNote}`;
   if (claim.answer === "disagree") {
-    text += claim.answerNote ? ` — «Не согласен»: ${claim.answerNote}` : " — «Не согласен»";
+    text += claim.answerNote ? `. «Не согласен»: ${claim.answerNote}` : `. «Не согласен»`;
   }
   return text;
 }

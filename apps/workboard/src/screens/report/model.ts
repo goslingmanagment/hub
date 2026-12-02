@@ -29,6 +29,8 @@ type Column = Board["columns"][number];
 
 /** Hub's own rounding to the cent (half up, as a page's sum): a half of $10.01 shows $5.01, as the page says. */
 const toCents = (mills: number) => millsToNumber(millsRoundedTo(mills, "cent"));
+/** Mills rounded to the cent as Hub shows them: a difference of two shown sums is the difference of these. */
+export const roundedToCent = (mills: number) => toCents(mills);
 /** `$477.40`, `$1,204.00`. */
 export const usd = (mills: number) => formatMills(toCents(mills));
 /** Fansly's way: `+$48`, `+$17.60`. */
@@ -103,22 +105,21 @@ export type OtherShift = NonNullable<Board["otherShifts"]>[number];
 
 /**
  * Its line above the pages: «Не сдана ваша смена 19 нояб., 08:00–11:02: 1 продажа, $40.00. В этот отчёт она не
- * входит», «Смена … ждёт вашего «Подтверждаю»», «Смена … открыта для правки», «Идёт ваша смена с 13:24».
+ * входит», «Смена … ждёт вашего «Подтверждаю»», «Идёт ваша смена с 13:24».
  */
 export function otherShiftWords(one: OtherShift): string {
   if (one.ongoing) return `Идёт ваша смена с ${clock(one.startedAt)}`;
   const when = `${day(one.startedAt)}, ${clock(one.startedAt)}–${clock(one.endedAt)}`;
   if (one.phase === "confirm") return `Смена ${when} ждёт вашего «Подтверждаю»`;
-  if (one.phase === "fixing") return `Смена ${when} открыта для правки: сдайте её снова`;
   const sales = one.count === 0 ? "продаж в ней нет" : `${salesCount(one.count)}, ${usd(one.mills)}. В этот отчёт ${one.count === 1 ? "она не входит" : "они не входят"}`;
   return `Не сдана ваша смена ${when}: ${sales}`;
 }
 
 export type StepState = "done" | "now" | "next";
-/** The header's quiet steps: «Черновик · Проверка · Подтвердите · Учтён», «Правка» in the first place while fixing. */
+/** The header's quiet steps: «Черновик · Проверка · Подтвердите · Учтён» (no «Правка» any more: a counted report is closed). */
 export function stepsOf(phase: ShiftReportPhase): Array<{ label: string; state: StepState }> {
-  const at = phase === "draft" || phase === "fixing" ? 0 : phase === "checking" ? 1 : phase === "confirm" ? 2 : 3;
-  return [phase === "fixing" ? "Правка" : "Черновик", "Проверка", "Подтвердите", "Учтён"]
+  const at = phase === "draft" ? 0 : phase === "checking" ? 1 : phase === "confirm" ? 2 : 3;
+  return ["Черновик", "Проверка", "Подтвердите", "Учтён"]
     .map((label, index) => ({ label, state: index < at ? "done" : index === at ? "now" : "next" }));
 }
 
@@ -153,9 +154,9 @@ export const takenFromMeOpen = (row: Row) =>
 /** A strip under the row says what stands on it, its reason included: line 2 then leaves the reason to it. */
 const hasStrip = (row: Row) => askOpen(row) || incomingOpen(row) || takeStands(row) || takenFromMeOpen(row);
 
-/** Ticks and «чья» change only while the report is a draft (or a correction), never in a preview. */
+/** Ticks and «чья» change only while the report is a draft, never in a preview. */
 export const canTick = (board: Board, row: Row, preview: boolean) =>
-  row.editable && !preview && (board.phase === "draft" || board.phase === "fixing");
+  row.editable && !preview && board.phase === "draft";
 /** The row's «чья» opens its menu: it may change now and Hub offers words for it. */
 export const hasMenu = (board: Board, row: Row, preview: boolean) => canTick(board, row, preview) && (row.choices?.length ?? 0) > 0;
 
@@ -185,34 +186,79 @@ export function formsOf(board: Board, userId: number | null, name: string | null
 }
 
 /**
- * The «чья» pill of a row. `hidden` — one's own sale by the rule, ticked: the tick says «моя», the pill shows on hover
- * and focus only. `wait` — what waits (amber), `card` — Gengar's change in «Подтвердите», `tint` — one's own word.
+ * The «чья» stamp of a row: a head that reads first («60/40», «моя», «отдана Олегу») and a quieter tail («с Севой»; hidden
+ * where the list is narrow, kept in `text` and the press's name), the line's mark (Gengar's spark, the owner's lock).
+ * `hidden` — one's own sale by the rule, ticked, in a draft: the tick says «моя», the stamp shows on hover and focus.
+ * `quiet` — the same on a counted report: a quiet «моя ⌄» stands always (the door to the sale's card). `wait` — what
+ * waits (amber), `card` — Gengar's change in «Подтвердите» or his verdict, `final` — the owner's word, `tint` — one's own.
  */
 export interface Pill {
+  /** The whole words: the head and the tail. */
   text: string;
-  tone: "plain" | "tint" | "wait" | "card";
+  head: string;
+  tail: string;
+  icon: "spark" | "lock" | null;
+  tone: "plain" | "tint" | "wait" | "card" | "final" | "quiet";
   hidden: boolean;
+  /** The holders in full (three and more): the stamp's hover. */
+  title: string | null;
 }
+const pillOfWords = (head: string, tone: Pill["tone"], more: Partial<Pill> = {}): Pill =>
+  ({ head, tail: "", icon: null, tone, hidden: false, title: null, ...more, text: head + (more.tail ?? "") });
+
+/** A decision's line as the board reads it: an owner's decision from before the lines is line 3 (nothing to press on it). */
+export function lineOfGame(game: Game): 1 | 2 | 3 | null {
+  if (game.line !== null) return game.line as 1 | 2 | 3;
+  return game.decisionId !== null && !game.disputed && game.actions.length === 0 ? 3 : null;
+}
+
+/** The stamp of a sale a decision holds, from its shares and its line (one's own board, a draft or a counted report). */
+function gameStamp(board: Board, row: Row, game: Game): Pill | null {
+  // A draft's own word on the row (a mark over the decision) is Hub's `owner`: the stamp says it as before.
+  if (game.decisionId === null || (board.phase === "draft" && row.statement !== null)) return null;
+  const line = lineOfGame(game);
+  const tone: Pill["tone"] = line === 1 ? "tint" : line === 2 ? "card" : line === 3 ? "final" : "plain";
+  const icon = line === 2 ? "spark" as const : line === 3 ? "lock" as const : null;
+  const mine = myPercentOf(game);
+  const others = game.shares.filter((share) => !share.mine && share.percent > 0);
+  const named = (share: Game["shares"][number]) => formsOf(board, share.userId, share.name);
+  if (mine === 0 && others.length === 1) return pillOfWords(`отдана ${named(others[0]!).dat}`, tone, { icon });
+  if (mine === 0) return pillOfWords("чужая", "plain", { title: holdersWords(game) });
+  if (others.length === 0) return pillOfWords("моя", tone === "plain" ? "quiet" : tone, { icon });
+  if (others.length > 1) return pillOfWords(`ваши ${mine}%`, tone, { icon, title: holdersWords(game) });
+  const other = others[0]!;
+  return pillOfWords(line === null && mine === 50 ? "пополам" : `${mine}/${other.percent}`, tone, { icon, tail: ` с ${named(other).ins}` });
+}
+/** «Вы 35%, Сева 35%, Олег 30%». */
+const holdersWords = (game: Game) => game.shares.filter((share) => share.percent > 0).map((share) => `${share.mine ? "Вы" : share.name} ${share.percent}%`).join(", ");
+
 export function pillOf(board: Board, row: Row): Pill | null {
   if (row.before !== null) return null;
-  const pill = (text: string, tone: Pill["tone"], hidden = false): Pill => ({ text, tone, hidden });
-  if (isLost(row)) return pill("нет в Hub", "wait");
-  if (isLateOpen(row)) return pill("после сдачи", "wait");
+  if (isLost(row)) return pillOfWords("нет в Hub", "wait");
+  if (isLateOpen(row)) return pillOfWords("после сдачи", "wait");
   if (row.ask !== null && askOpen(row)) {
-    if (row.ask.state === "disputed") return pill("спор", "wait");
+    if (row.ask.state === "disputed") return pillOfWords("спор", "wait");
     // To the decider: the pot's, a team lead's sale, a colleague who hands in the old way.
-    return pill(row.ask.to === "owner" || row.ask.oldWay === true ? `ждём ${deciderForms(board, row)?.gen ?? "владельца"}` : "ждём ответа", "wait");
+    return pillOfWords(row.ask.to === "owner" || row.ask.oldWay === true ? `ждём ${deciderForms(board, row)?.gen ?? "владельца"}` : "ждём ответа", "wait");
   }
-  if (row.incoming !== null && incomingOpen(row)) return pill(row.incoming.state === "disputed" ? "спор" : "ждёт ответа", "wait");
+  if (row.incoming !== null && incomingOpen(row)) return pillOfWords(row.incoming.state === "disputed" ? "спор" : "ждёт ответа", "wait");
+  if (row.game?.disputed === true) return pillOfWords("спор", "wait");
+  const card = board.phase === "confirm" && row.proposal?.kind === "owner_change" && row.proposal.state === "proposed" && row.proposal.superseded !== true;
+  // One's own board in a draft or counted: a decision's stamp from its shares and line; the rule's and the marks' from Hub's word.
+  const decided = card || row.game === undefined ? null : gameStamp(board, row, row.game);
+  if (decided !== null) return decided;
   const owner = row.owner;
   // Names carry no gender: one's own sale given away is «отдана Олегу».
   const text = owner.kind === "user" && row.statement === "give" ? `отдана ${formsOf(board, owner.userId, owner.name).dat}`
     : owner.kind === "user" || owner.kind === "waiting" ? "чужая"
       : owner.words;
-  const card = board.phase === "confirm" && row.proposal?.kind === "owner_change" && row.proposal.state === "proposed" && row.proposal.superseded !== true;
-  if (card) return pill(text, "card");
+  if (card) return pillOfWords(text, "card");
+  // «пополам с Севой»: the head and the tail apart, as a decision's stamp.
+  const half = owner.kind === "share" && text.startsWith("пополам ") ? { head: "пополам", tail: text.slice("пополам".length) } : null;
   const mine = owner.kind === "me" || owner.kind === "share";
-  return pill(text, mine ? "tint" : "plain", owner.kind === "me" && row.ticked && sameOwner(owner, row.rule.owner));
+  const quietOwn = owner.kind === "me" && row.ticked && sameOwner(owner, row.rule.owner);
+  if (quietOwn && board.phase === "counted" && row.game !== undefined) return pillOfWords(text, "quiet");
+  return pillOfWords(half?.head ?? text, mine ? "tint" : "plain", { hidden: quietOwn, ...(half === null ? {} : { tail: half.tail }) });
 }
 
 /** Line 2's reason: Hub's words, unless a strip under the row says them (a strip names its reason itself). */
@@ -556,6 +602,95 @@ export function whyFormOf(board: Board, row: Row, choice: Choice): { label: stri
     : choice.asks?.to === "colleague" ? choice.question.statement === "share" ? "Записать пополам" : "Записать себе"
       : `Спросить ${deciderForms(board, row)?.acc ?? "владельца"}`;
   return { label: "Почему продажа ваша?", send, reasons: true, hint };
+}
+
+// ── The sale game: a part of one's own share, «Не моя», «В общак», «Спор» ──────
+
+export type Game = NonNullable<Row["game"]>;
+export type GameAction = Game["actions"][number];
+
+/** Whether Hub offers this action on the row now. */
+export const canGame = (row: Row, action: GameAction) => row.game?.actions.includes(action) === true;
+/** The person's own percent of the sale now (every login of theirs). */
+export const myPercentOf = (game: Game) => game.shares.filter((share) => share.mine).reduce((sum, share) => sum + share.percent, 0);
+
+/**
+ * The chips of «Отдать…»: whole percents of the whole sale the person may give (`mine` is theirs now). Holding all of
+ * it: what stays with them and what goes, «70/30», «60/40», «Пополам», «Всю»; holding a part: «10%», a half of it, all of
+ * it — never two chips of one number. Pure.
+ */
+export function giveChips(mine: number): Array<{ label: string; give: number }> {
+  if (mine >= 100) return [{ label: "70/30", give: 30 }, { label: "60/40", give: 40 }, { label: "Пополам", give: 50 }, { label: "Всю", give: 100 }];
+  const out: Array<{ label: string; give: number }> = [];
+  const half = Math.floor(mine / 2);
+  if (mine >= 20 && half !== 10) out.push({ label: "10%", give: 10 });
+  if (mine >= 4) out.push({ label: `Половину · ${half}%`, give: half });
+  if (mine === 3) out.push({ label: "1%", give: 1 }, { label: "2%", give: 2 });
+  if (mine === 2) out.push({ label: "1%", give: 1 });
+  out.push(mine === 1 ? { label: "1%", give: 1 } : { label: `Все ${mine}%`, give: mine });
+  return out;
+}
+
+/**
+ * The sale's shares after the person gives `delta` whole percents OF THE WHOLE SALE (1…their own) to `toUserId`; null —
+ * nothing to give so. Only the person's own share falls and only the colleague's grows (Hub checks the same). Pure.
+ */
+export function giveTarget(game: Game, toUserId: number, delta: number): { shares: Array<{ userId: number; percent: number }>; delta: number } | null {
+  const own = myPercentOf(game);
+  if (!Number.isInteger(delta) || delta < 1 || delta > own) return null;
+  if (game.shares.some((share) => share.mine && share.userId === toUserId)) return null;
+  // The person's own share, all their logins together, kept on one login (two logins of one person are never two shares).
+  const keeper = game.shares.find((share) => share.mine)!.userId;
+  const next = new Map(game.shares.filter((share) => !share.mine).map((share) => [share.userId, share.percent]));
+  if (own - delta > 0) next.set(keeper, own - delta);
+  next.set(toUserId, (next.get(toUserId) ?? 0) + delta);
+  return { shares: [...next].filter(([, percent]) => percent > 0).map(([userId, percent]) => ({ userId, percent })), delta };
+}
+
+/** What the typed «Отдать» says: the whole percent, or why not (in the person's words). Pure. */
+export function giveInput(raw: string, mine: number): { n: number | null; error: string | null } {
+  const text = raw.trim();
+  if (text === "") return { n: null, error: null };
+  if (!/^\d+$/.test(text) || Number(text) === 0) return { n: null, error: mine === 1 ? "Можно отдать только 1%" : `Введите целое число от 1 до ${mine}` };
+  if (Number(text) > mine) return { n: null, error: `У вас только ${mine}% этой продажи` };
+  return { n: Number(text), error: null };
+}
+
+/**
+ * What each share comes to, in mills, for the live preview: the largest remainder, as Hub splits a decision (the server's
+ * own split is what counts). Pure.
+ */
+export function previewMills(net: number, shares: ReadonlyArray<{ userId: number; percent: number }>): Map<number, number> {
+  const size = Math.abs(net);
+  const sign = net < 0 ? -1 : 1;
+  const parts = shares.map((share) => ({ userId: share.userId, base: Math.floor((size * share.percent) / 100), rest: (size * share.percent) % 100 }));
+  let left = size - parts.reduce((sum, part) => sum + part.base, 0);
+  for (const part of [...parts].sort((a, b) => b.rest - a.rest || a.userId - b.userId)) {
+    if (left <= 0) break;
+    part.base += 1;
+    left -= 1;
+  }
+  return new Map(parts.map((part) => [part.userId, sign * part.base]));
+}
+
+/**
+ * «Всю» and «Пополам» of one's own sale by the rule in a draft are the draft's own words (Hub's «Отдать», «Пополам»): one
+ * rule for the hint and the route, the typed 50 and 100 too. Anything else is a move that takes effect at once.
+ */
+export const isDraftWord = (board: Board, row: Row, delta: number | null) =>
+  board.phase === "draft" && row.game !== undefined && row.game.decisionId === null && row.rule.owner.kind === "me" && myPercentOf(row.game) === 100
+  && (delta === 50 || delta === 100);
+
+/**
+ * Whether a row's «чья» opens something: the draft's menu, or the card of the sale (its shares, the why of a decision,
+ * what the person may do). One rule for the stamp's press, Enter and the card's closing when the board changes.
+ */
+export function hasDoor(board: Board, row: Row, own: boolean, preview: boolean): boolean {
+  if (row.before !== null) return false;
+  if (hasMenu(board, row, preview)) return true;
+  const game = row.game;
+  if (!own || preview || game === undefined || (board.phase !== "draft" && board.phase !== "counted")) return false;
+  return game.actions.length > 0 || (game.why ?? "").trim() !== "" || game.shares.filter((share) => share.percent > 0).length > 1 || game.disputed || lineOfGame(game) === 3;
 }
 
 /** The frame's `state` message: what the collapsed bar shows. */

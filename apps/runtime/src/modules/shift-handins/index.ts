@@ -12,6 +12,7 @@ import {
   readShiftReportClaimable,
   readShiftReportsFeed,
   reportSaleToOwner,
+  SaleAlreadyYoursError,
   setShiftReportComment,
   setShiftReportLine,
   withdrawShiftReportOffPlatform,
@@ -33,6 +34,7 @@ import {
   submitShiftReport,
   withdrawShiftReportAsk,
 } from "../../services/shift-report-board.ts";
+import { disputeShiftReportSale, moveShiftReportSale, withdrawShiftReportMove } from "../../services/sale-moves.ts";
 import { recordSaleSightings } from "../../services/shift-handin-check.ts";
 import { realmOf, requireShiftOfRealm } from "../../services/sandbox/realm.ts";
 import { beginAgentRequest, settleAgentRequest as settled, writeAgentAudit } from "../agent-read/index.ts";
@@ -100,13 +102,22 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
 
   server.post("/api/v1/shift-reports/:shiftId/report-sale", { schema: routeSchemas.shiftReportReportSale }, async (request, reply) => {
     const actor = await person(request);
-    return withFreshBoard(reply, actor, request.params.shiftId, () => reportSaleToOwner(appContext, actor, {
-      shiftId: request.params.shiftId,
-      transactionRef: request.body.transactionRef,
-      fan: request.body.fan,
-      amountMills: request.body.amountMills,
-      note: request.body.note,
-    }));
+    try {
+      return await withFreshBoard(reply, actor, request.params.shiftId, () => reportSaleToOwner(appContext, actor, {
+        shiftId: request.params.shiftId,
+        transactionRef: request.body.transactionRef,
+        fan: request.body.fan,
+        amountMills: request.body.amountMills,
+        note: request.body.note,
+      }));
+    } catch (error) {
+      // A sale already the person's own (H8: their own rows only): where it is — the report's shift and day.
+      if (!(error instanceof SaleAlreadyYoursError)) throw error;
+      return reply.code(409).send({
+        error: "Conflict", message: error.message, statusCode: 409, reason: error.reason ?? "already_in_report",
+        ...(error.shiftId === null ? {} : { shiftId: error.shiftId }), ...(error.reportDate === null ? {} : { reportDate: error.reportDate }),
+      });
+    }
   });
 
   server.put("/api/v1/shift-reports/:shiftId/comment", { schema: routeSchemas.shiftReportCommentSet }, async (request) => {
@@ -158,6 +169,26 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
 
   server.post("/api/v1/shift-reports/:shiftId/resend", { schema: routeSchemas.shiftReportResend }, async (request) => {
     return resendShiftReport(appContext, await person(request), { shiftId: request.params.shiftId, transactionIds: request.body.transactionIds });
+  });
+
+  // The sale game (PR-H2): a move of one's own share, its «Отменить», «Спор» — every path under /api/v1/shift-reports.
+  server.post("/api/v1/shift-reports/:shiftId/moves", { schema: routeSchemas.shiftReportMove }, async (request, reply) => {
+    const actor = await person(request);
+    return withFreshBoard(reply, actor, request.params.shiftId, () => moveShiftReportSale(appContext, actor, { shiftId: request.params.shiftId, body: request.body }));
+  });
+
+  server.delete("/api/v1/shift-reports/:shiftId/moves/:transactionId", { schema: routeSchemas.shiftReportMoveWithdraw }, async (request, reply) => {
+    const actor = await person(request);
+    return withFreshBoard(reply, actor, request.params.shiftId, () => withdrawShiftReportMove(appContext, actor, {
+      shiftId: request.params.shiftId, transactionId: request.params.transactionId, expectedDecisionId: request.query.expectedDecisionId ?? null,
+    }));
+  });
+
+  server.post("/api/v1/shift-reports/:shiftId/disputes", { schema: routeSchemas.shiftReportDispute }, async (request, reply) => {
+    const actor = await person(request);
+    return withFreshBoard(reply, actor, request.params.shiftId, () => disputeShiftReportSale(appContext, actor, {
+      shiftId: request.params.shiftId, transactionId: request.body.transactionId, note: request.body.note ?? null,
+    }));
   });
 
   server.post("/api/v1/shift-reports/:shiftId/asks", { schema: routeSchemas.shiftReportAsk }, async (request, reply) => {

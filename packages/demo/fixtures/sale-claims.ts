@@ -440,11 +440,12 @@ function disputeOf(claim: DemoClaim, now: Date): KernelOperationResponse<"saleDi
       pot: null,
       renewalOf: null,
     },
+    // Hub's answers of the sale game: each side whole, half and half (any split by «Своя пропорция»), nobody.
     outcomes: [
-      { outcome: "first", key: "first", label: `${claim.claimant.name}: целиком`, gives: [{ userId: claim.claimant.id, mills: net }, { userId: claim.side.id, mills: 0 }] , shares: [] },
-      { outcome: "second", key: "second", label: `${claim.side.name}: целиком`, gives: [{ userId: claim.claimant.id, mills: 0 }, { userId: claim.side.id, mills: net }] , shares: [] },
-      { outcome: "half", key: "half", label: "Пополам", gives: [{ userId: low.id, mills: half }, { userId: high.id, mills: net - half }] , shares: [] },
-      { outcome: "nobody", key: "nobody", label: "Никому", gives: [{ userId: claim.claimant.id, mills: 0 }, { userId: claim.side.id, mills: 0 }] , shares: [] },
+      { outcome: "give", key: `give:${claim.claimant.id}`, label: `${claim.claimant.name}: целиком`, gives: [{ userId: claim.claimant.id, mills: net }, { userId: claim.side.id, mills: 0 }], shares: [{ userId: claim.claimant.id, percent: 100 }] },
+      { outcome: "give", key: `give:${claim.side.id}`, label: `${claim.side.name}: целиком`, gives: [{ userId: claim.claimant.id, mills: 0 }, { userId: claim.side.id, mills: net }], shares: [{ userId: claim.side.id, percent: 100 }] },
+      { outcome: "split", key: "split", label: `Пополам: ${low.name} и ${high.name}`, gives: [{ userId: low.id, mills: half }, { userId: high.id, mills: net - half }], shares: [{ userId: low.id, percent: 50 }, { userId: high.id, percent: 50 }] },
+      { outcome: "nobody", key: "nobody", label: "Никому", gives: [{ userId: claim.claimant.id, mills: 0 }, { userId: claim.side.id, mills: 0 }], shares: [] },
     ],
     decision: claim.decision === null ? null : { outcome: claim.decision.outcome, note: claim.decision.note, decidedAt: new Date(claim.decision.decidedAt).toISOString(), by: "Владелец" },
     serverNow: now.toISOString(),
@@ -507,17 +508,23 @@ export const saleClaimHandlers: DemoHandlers = {
   saleDisputeDecide: (request) => {
     const denied = ownerOnly(request);
     if (denied) return denied;
-    const body = request.body as { transactionId?: number; outcome: Outcome | "dismiss" | "pot" | "return"; note?: string | null };
+    const body = request.body as { transactionId?: number; outcome: Outcome | "dismiss" | "pot" | "return" | "give" | "split" | "rule"; note?: string | null; shares?: Array<{ userId: number; percent: number }> };
     if (body.transactionId === POT_OFFER_SALE && (body.outcome === "pot" || body.outcome === "return" || body.outcome === "nobody")) {
       potOffer.decided = { outcome: body.outcome, note: body.note?.trim() || null, at: request.now.getTime() };
       return { decided: true, versions: body.outcome === "return" ? [{ shiftId: 2_611_201, version: 2 }] : [], savedAt: request.now.toISOString() };
     }
-    if (body.outcome === "pot" || body.outcome === "return") return demoError(400, "Bad Request", "Only a sale given to the pot takes this answer");
+    if (body.outcome === "pot" || body.outcome === "return" || body.outcome === "rule") return demoError(400, "Bad Request", "Only a sale given to the pot takes this answer");
     const claim = world(request.now).claims.find((one) => one.transactionId === body.transactionId && one.state === "owner");
     if (claim === undefined || body.outcome === "dismiss") return demoError(404, "Not Found", "No dispute of this sale waits for a decision");
     claim.state = "decided";
-    claim.decision = { outcome: body.outcome, note: body.note?.trim() || null, decidedAt: request.now.getTime() };
-    const words = { first: "решение владельца по спору о продаже", second: "решение владельца по спору о продаже", half: "решение владельца: пополам", nobody: "решение владельца: никому" }[body.outcome];
+    // The sale game's answers in the old words of the demo's world: a side whole, half and half (or another split), nobody.
+    const whole = body.outcome === "give" ? body.shares?.[0]?.userId : undefined;
+    const split = body.outcome === "split" ? body.shares ?? [] : [];
+    const outcome: Outcome = body.outcome === "give" ? (whole === claim.claimant.id ? "first" : "second") : body.outcome === "split" ? "half" : body.outcome;
+    claim.decision = { outcome, note: body.note?.trim() || null, decidedAt: request.now.getTime() };
+    const words = body.outcome === "split" && split.some((one) => one.percent !== 50)
+      ? `решение владельца: доли ${split.map((one) => one.percent).join("/")}`
+      : { first: "решение владельца по спору о продаже", second: "решение владельца по спору о продаже", half: "решение владельца: пополам", nobody: "решение владельца: никому" }[outcome];
     settle(claim, request.now, words);
     return { decided: true, versions: [{ shiftId: claim.sideShiftId, version: 2 }, { shiftId: claim.claimantShiftId, version: 2 }], savedAt: request.now.toISOString() };
   },
