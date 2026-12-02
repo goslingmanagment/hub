@@ -96,7 +96,7 @@ export function SaleCard({ api, row }: { api: BoardApi; row: Row }) {
       {shares.length > 0 && <Holders shares={shares} />}
       {game.disputed && (
         <div className="mn-q is-wait">
-          <div className="q-h"><Ico name="clock" size={14} />{row.reasonWords.startsWith("апелляция") ? "Апелляция открыта" : "Спор открыт"}</div>
+          <div className="q-h"><Ico name="clock" size={14} />{row.dispute?.appeal === true ? "Апелляция открыта" : "Спор открыт"}</div>
           <div className="q-t">{row.reasonWords === "" ? "" : `${row.reasonWords[0]!.toUpperCase()}${row.reasonWords.slice(1)}. `}До решения доли не меняются.</div>
         </div>
       )}

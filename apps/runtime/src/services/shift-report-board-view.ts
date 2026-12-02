@@ -413,7 +413,19 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
     return one.user === null ? "владельца" : one.user.forms.gen;
   };
 
-  /** The person is a side of the sale's open question (its claimant or the other side). */
+  /**
+   * The sale's open dispute or appeal for the row (`ShiftReportRow.dispute`): on Gengar's line until his deadline (the
+   * setting on), else the decider's; null — none of the decider's open.
+   */
+  const disputeWireOf = (transactionId: number): ShiftReportRow["dispute"] => {
+    const owned = openClaims.filter((claim) => claim.transactionId === transactionId && claim.state === "owner");
+    if (owned.length === 0) return null;
+    const gengar = owned.find((claim) => inArbiter(claim, arbiterMinutes, now));
+    return gengar !== undefined
+      ? { at: "gengar", until: gengar.arbiterUntil!.toISOString(), appeal: false }
+      : { at: "decider", until: null, appeal: owned.some((claim) => claim.escalatedWhy === "appeal") };
+  };
+
   /** The person is a side of the sale's question: open now, or one the decision standing decided (its losing side too). */
   const sideOfDispute = (transactionId: number, decisionId: number | null) => {
     const sides = (claim: { claimantUserId: number | null; sideUserId: number | null }) =>
@@ -498,7 +510,8 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
     const open = disputeOf(id);
     // A dispute on Gengar's line (PR-H3) says so on the row of both its sides, whoever opened it: the decider sees it
     // only when his time is over.
-    if (open !== null && inArbiter(open, arbiterMinutes, now)) return `спор у Генгара, ответит до ${moscowClock(open.arbiterUntil!)}`;
+    const onLine = disputeWireOf(id);
+    if (onLine?.at === "gengar" && onLine.until !== null) return `спор у Генгара, ответит до ${moscowClock(new Date(onLine.until))}`;
     // Every open question of the sale says itself on the row, unless a strip under it does (the person's own question,
     // a colleague's word on the person's sale): someone else's dispute of a sale the person holds a share of too.
     if (open !== null && open.id !== askOf(id)?.id && open.id !== incomingOf(id)?.id) {
@@ -718,6 +731,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       foundByHub: foundIds.has(id),
       decider: rowDecider,
       ...(game === undefined ? {} : { game }),
+      dispute: disputeWireOf(id),
     };
   };
 

@@ -18,6 +18,7 @@ import {
   listSaleDecisions,
   listSaleDeliveries,
   lockSaleSettlements,
+  relinkClosedSaleClaims,
   setHandinMark,
   type Database,
   type HandinPerson,
@@ -358,7 +359,8 @@ const UNDO_WORDS: Record<string, string> = {
 /**
  * A move undone, in the settlements' turn, never on a paid day: over a decision it replaced, that decision is written
  * again as it was — its shares, its line (Gengar's verdict stays his), what it replaced (a chain A → B → C goes back one
- * step) — else the move is cancelled and the sale is the rule's again. Nobody else is asked: the owner is not troubled.
+ * step), and the questions it closed (its sides, the one it gave nothing too, may still appeal it) — else the move is
+ * cancelled and the sale is the rule's again. Nobody else is asked: the owner is not troubled.
  */
 export async function undoMove(
   app: MovesApp,
@@ -402,6 +404,10 @@ export async function undoMove(
       await check(active, txDb);
       await input.also?.(txDb);
       return {};
+    },
+    // The questions the decision closed are the copy's: the same decision to its people.
+    after: async (txDb, decisionId) => {
+      await relinkClosedSaleClaims(txDb, { fromDecisionId: replaced.id, toDecisionId: decisionId, at: now });
     },
     madeFor: (decisionId) => ({ kind: "decision", decisionId: decisionId ?? 0, transactionId: decision.transactionId!, outcome: "said" }),
     by: input.by,
@@ -629,13 +635,14 @@ export async function disputeShiftReportSale(
  * then); anything else is the decider's at once, a paid day's the owner's (`paid`). Nothing moves until the decision (the
  * rule's marks wait for nobody, the reports stay as they are); the ledger hears of it by the claims' trigger and holds
  * both sides' payouts. One open dispute a sale: a second press is the same one. `seen` — the caller's check that the sale
- * is the claimant's to dispute, again in the turn; `ownPaid` — the ledger's word on the claimant's own report's day.
+ * is the claimant's to dispute, again in the turn; `ownPaid` — the ledger's word on the claimant's own report's day;
+ * `sourceLink`, `agentKeyId` — the message and the key of a «Спор» «со слов».
  */
 export async function openSaleDispute(
   app: MovesApp,
   input: {
     transactionId: number; claimantUserId: number; userIds: readonly number[]; note: string | null;
-    seen: (txDb: Database) => Promise<boolean>; ownPaid: boolean | null;
+    seen: (txDb: Database) => Promise<boolean>; ownPaid: boolean | null; sourceLink?: string | null; agentKeyId?: number | null;
   },
   now: Date = new Date(),
 ): Promise<{ claimId: number | null; arbiterUntil: Date | null }> {
@@ -659,7 +666,7 @@ export async function openSaleDispute(
     if (active !== undefined && (await isOwnersWord(txDb, active))) {
       throw new ConflictError("Эту продажу решил владелец: решение окончательное", { reason: "owner_decision" });
     }
-    if (active?.line === 2) throw new ConflictError("Это решение Генгара: можно отдать свою долю или нажать «Не согласен: владельцу»", { reason: "verdict" });
+    if (active?.line === 2) throw new ConflictError("Это решение Генгара: можно отдать свою долю или нажать «Не согласен»", { reason: "verdict" });
     // One open dispute of a sale: the sale already waits for the decider — the same press again changes nothing.
     const already = await listSaleClaims(txDb, { transactionIds: [input.transactionId], states: ["asked", "owner"] });
     if (already.length > 0) return { claimId: already[0]!.id, arbiterUntil: already[0]!.arbiterUntil };
@@ -678,6 +685,7 @@ export async function openSaleDispute(
     const inserted = await insertSaleClaim(txDb, {
       ...claim, pageId: sale.pageId, claimantHandinId: null, claimantVersion: null, statement: null, shareWithUserId: null, claimantNote: note,
       claimedAt: now, sideShiftId: null, state: "owner", escalatedAt: now, arbiterUntil,
+      sourceLink: input.sourceLink ?? null, askedByAgentKeyId: input.agentKeyId ?? null,
     }, now);
     if (inserted === null) throw new ConflictError("The sale has changed: read it again", { reason: "stale" });
     return { claimId: inserted.id, arbiterUntil };
@@ -697,9 +705,11 @@ export async function appealShiftReportSale(
   now: Date = new Date(),
 ): Promise<ShiftReportResponse> {
   const { subject } = await boardFor(app, actor, input.shiftId, "move");
+  const seen = { shiftId: subject.shift.id, userIds: subject.userIds, transactionId: input.transactionId };
   await appealSaleVerdict(app, {
     transactionId: input.transactionId, userIds: subject.userIds, expectedDecisionId: input.expectedDecisionId, note: input.note,
-    notSide: () => new NotFoundError("This sale is not on your report"),
+    // A sale the person has nothing to do with on this board: the same 404 as none, whatever stands on it.
+    seen: (txDb) => saleSeenBy(txDb, seen), notSide: () => new NotFoundError("This sale is not on your report"),
   }, now);
   return readSubject(app, actor, subject, now, { withPost: true });
 }

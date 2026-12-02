@@ -11,6 +11,7 @@ import { moscowDayOfMs } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
+import { issueOwnerAgentKey } from "../apps/runtime/src/services/agent-keys.ts";
 import { AGENT_KEY_TOKEN_PREFIX, createUserAccount, setUserPassword } from "../apps/runtime/src/services/auth.ts";
 import { createPerson } from "../apps/runtime/src/services/people/index.ts";
 import { arbiterUntilFor, moscowClock } from "../apps/runtime/src/services/sale-arbiter.ts";
@@ -241,6 +242,13 @@ describe("Gengar's line of a sale's dispute, his decision, its announcement and 
     expect(late.statusCode, late.body).toBe(409);
     expect(late.json()).toMatchObject({ reason: "arbiter_expired" });
     expect((await gengar("GET", "/api/v1/agent/sale-disputes")).json().disputes.some((one: { transactionId: number }) => one.transactionId === sale)).toBe(false);
+    // Surfaced is the decider's for good (no deadline kept); the list of matters surfaces one too.
+    expect((await openClaimOf(sale))!.arbiter_until).toBeNull();
+    const listed2 = await disputedMove(8_500, 31);
+    await q("update sale_claims set arbiter_until = now() - interval '1 minute' where transaction_id = $1 and state = 'owner'", [listed2.sale]);
+    expect((await call("boss", "GET", "/api/v1/matters")).statusCode).toBe(200);
+    expect(await disputeMatterOpen(listed2.sale)).toBe(true);
+    expect((await openClaimOf(listed2.sale))!.arbiter_until).toBeNull();
   });
 
   it("the setting at 0 shows the decider every dispute at once, the ones already waiting for Gengar too", async (context) => {
@@ -259,9 +267,14 @@ describe("Gengar's line of a sale's dispute, his decision, its announcement and 
       const fresh = await disputedMove(7_000, 35);
       expect((await openClaimOf(fresh.sale))!.arbiter_until).toBeNull();
       expect(await disputeMatterOpen(fresh.sale)).toBe(true);
+      expect((await openClaimOf(sale))!.arbiter_until).toBeNull();
     } finally {
       await setMinutes(60);
     }
+    // Turned on again: what the decider has stays his.
+    await runSaleClaims(app);
+    expect(await disputeMatterOpen(sale)).toBe(true);
+    expect((await rowOf("anna", annaShift, sale))?.reasonWords).toBe("спор у владельца");
   });
 
   it("Gengar decides among the dispute's sides only, with why: a long dash 400, a dry run writes nothing, his decision counts at once", async (context) => {
@@ -425,5 +438,191 @@ describe("Gengar's line of a sale's dispute, his decision, its announcement and 
     expect(card.statusCode, card.body).toBe(409);
     expect(card.json()).toMatchObject({ reason: "sale_already_settled" });
     expect(Number((await q("select count(*)::int as n from shift_handin_proposals where candidate_id = $1", [candidateId])).rows[0].n)).toBe(0);
+  });
+  it("a third holder keeps a dispute off Gengar's line: «Спор» from «Рядом» on 70/30, and on 50/40/10; one that appears later is 409 third_holder", async (context) => {
+    if (!testDb) return context.skip();
+    await setMinutes(60);
+    // 70/30 of Аня and Боря: Вера, whose report holds the sale at $0 («Рядом»), disputes it — Боря's 30% is never Gengar's to take.
+    const first = await annaSale(8_000, 72);
+    const moved = await call("anna", "POST", `/api/v1/shift-reports/${first.annaShift}/moves`, {
+      transactionId: first.sale, expectedDecisionId: null, shares: [{ userId: users.anna, percent: 70 }, { userId: users.bella, percent: 30 }],
+    });
+    expect(moved.statusCode, moved.body).toBe(200);
+    const now = Date.now();
+    const coraShift = await insertShift(users.cora!, ["mia-1"], new Date(now - 71 * HOUR_MS), new Date(now - 70 * HOUR_MS), "closed");
+    await countedReport(users.cora!, coraShift, [mineLine(first.sale, "mia-1", 8_000, { group: "near", amountMills: 0 })]);
+    const near = await call("cora", "POST", `/api/v1/shift-reports/${coraShift}/disputes`, { transactionId: first.sale, note: "фан писал мне" });
+    expect(near.statusCode, near.body).toBe(200);
+    expect(await openClaimOf(first.sale)).toMatchObject({ state: "owner", arbiter_until: null });
+    await runSaleClaims(app);
+    expect(await disputeMatterOpen(first.sale)).toBe(true);
+
+    // 50/40/10 after two moves of Аня's: Боря disputes the move to Вера — Аня's 50% stays out of Gengar's reach.
+    const second = await annaSale(10_000, 76);
+    const one = await call("anna", "POST", `/api/v1/shift-reports/${second.annaShift}/moves`, {
+      transactionId: second.sale, expectedDecisionId: null, shares: [{ userId: users.anna, percent: 60 }, { userId: users.bella, percent: 40 }],
+    });
+    expect(one.statusCode, one.body).toBe(200);
+    const two = await call("anna", "POST", `/api/v1/shift-reports/${second.annaShift}/moves`, {
+      transactionId: second.sale, expectedDecisionId: (await activeOf(second.sale))!.id,
+      shares: [{ userId: users.anna, percent: 50 }, { userId: users.bella, percent: 40 }, { userId: users.cora, percent: 10 }],
+    });
+    expect(two.statusCode, two.body).toBe(200);
+    const three = await call("bella", "POST", `/api/v1/shift-reports/${bellaGoing}/disputes`, { transactionId: second.sale, note: "мой фан" });
+    expect(three.statusCode, three.body).toBe(200);
+    expect(await openClaimOf(second.sale)).toMatchObject({ state: "owner", arbiter_until: null });
+
+    // Routed to Gengar, then Вера's report counts the sale too: his decision would take her share — 409, nothing written.
+    const routed = await disputedMove(6_000, 80);
+    expect((await openClaimOf(routed.sale))!.arbiter_until).not.toBeNull();
+    const veraShift = await insertShift(users.cora!, ["mia-1"], new Date(Date.now() - 79 * HOUR_MS), new Date(Date.now() - 78 * HOUR_MS), "closed");
+    await countedReport(users.cora!, veraShift, [mineLine(routed.sale, "mia-1", 6_000, { statement: "mine" })]);
+    const refused = await gengar("POST", `/api/v1/agent/sale-disputes/${routed.sale}/verdict`, { shares: [{ person: "anna", percent: 50 }, { person: "bella", percent: 50 }], why: "Оба вели фана" });
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(refused.json()).toMatchObject({ reason: "third_holder" });
+    expect((await activeOf(routed.sale))?.line).toBe(1);
+  });
+
+  it("the door's move: one share of 100 is all of it to one person, named as Hub knows the sender; the owner's message is never a move", async (context) => {
+    if (!testDb) return context.skip();
+    const { sale } = await annaSale(3_500, 84);
+    const body = { transactionId: sale, kind: "owner", shares: [{ person: "bella", percent: 100 }], move: true, saidBy: "Анечка", saidAt: new Date().toISOString(), sourceRef: "https://t.me/c/1/90" };
+    const owner = await gengar("POST", "/api/v1/agent/sale-decisions", { ...body, telegramUserId: TG.boss });
+    expect(owner.statusCode, owner.body).toBe(409);
+    expect(owner.json()).toMatchObject({ reason: "owner_sender" });
+    expect(await activeOf(sale)).toBeUndefined();
+    const moved = await gengar("POST", "/api/v1/agent/sale-decisions", { ...body, telegramUserId: TG.anna });
+    expect(moved.statusCode, moved.body).toBe(200);
+    expect(await activeOf(sale)).toMatchObject({ line: 1, shares: [{ userId: users.bella, percent: 100 }] });
+    expect((await q("select said_by from sale_owner_decisions where transaction_id = $1 and state = 'active'", [sale])).rows[0]).toEqual({ said_by: "Аня" });
+  });
+
+  it("an appeal: a stranger gets one 404 whatever stands, another open question never swallows it, the announcement names the side at 0 until it", async (context) => {
+    if (!testDb) return context.skip();
+    await setMinutes(60);
+    const { sale, annaShift } = await disputedMove(11_000, 88);
+    const coraGoing = await insertShift(users.cora!, ["mia-2"], new Date(Date.now() - 20 * MINUTE_MS), new Date(), "going");
+    const early = await call("cora", "POST", `/api/v1/shift-reports/${coraGoing}/appeals`, { transactionId: sale, note: null });
+    expect(early.statusCode, early.body).toBe(404);
+    expect((await gengar("POST", `/api/v1/agent/sale-disputes/${sale}/verdict`, { shares: [{ person: "bella", percent: 100 }], why: "Фан писал Боре" })).statusCode).toBe(200);
+    const verdict = (await activeOf(sale))!;
+    for (const expectedDecisionId of [verdict.id, verdict.id + 999]) {
+      const stranger = await call("cora", "POST", `/api/v1/shift-reports/${coraGoing}/appeals`, { transactionId: sale, expectedDecisionId, note: null });
+      expect(stranger.statusCode, stranger.body).toBe(404);
+    }
+    // The one message names Аня too, at 0.
+    const listed = (await gengar("GET", "/api/v1/agent/sale-disputes/unannounced")).json().verdicts.find((one: { decisionId: number }) => one.decisionId === verdict.id);
+    expect(listed.shares).toEqual(expect.arrayContaining([
+      expect.objectContaining({ personCode: "bella", percent: 100, mills: 11_000 }),
+      expect.objectContaining({ personCode: "anna", name: "Аня", telegramUserId: TG.anna, percent: 0, mills: 0 }),
+    ]));
+    // An agent's question to the chatters stands open: the appeal is written all the same, the decider's.
+    await insertSaleClaim(app.db, {
+      transactionId: sale, pageId: pages["mia-1"]!, kind: "question", claimantUserId: null, claimantHandinId: null, claimantVersion: null, statement: null,
+      shareWithUserId: null, claimantNote: null, claimedAt: new Date(), sideUserId: null, sideShiftId: null, state: "asked", askedOf: "chatters", question: "Чья продажа?",
+    }, new Date());
+    const appealed = await call("anna", "POST", `/api/v1/shift-reports/${annaShift}/appeals`, { transactionId: sale, expectedDecisionId: verdict.id, note: "Генгар видел не весь чат" });
+    expect(appealed.statusCode, appealed.body).toBe(200);
+    expect((await q("select state from sale_claims where transaction_id = $1 and escalated_why = 'appeal'", [sale])).rows).toEqual([{ state: "owner" }]);
+    await runSaleClaims(app);
+    expect(await disputeMatterOpen(sale)).toBe(true);
+    // Appealed: no announcement of Gengar's decision any more, the decider's word comes instead.
+    expect((await gengar("GET", "/api/v1/agent/sale-disputes/unannounced")).json().verdicts.some((one: { decisionId: number }) => one.decisionId === verdict.id)).toBe(false);
+  });
+
+  it("a move over Gengar's decision taken back writes it again with its people: the side at 0 still appeals it", async (context) => {
+    if (!testDb) return context.skip();
+    await setMinutes(60);
+    const { sale, annaShift } = await disputedMove(13_000, 92);
+    expect((await gengar("POST", `/api/v1/agent/sale-disputes/${sale}/verdict`, { shares: [{ person: "bella", percent: 100 }], why: "Фан писал Боре" })).statusCode).toBe(200);
+    const verdict = (await activeOf(sale))!;
+    const give = await call("bella", "POST", `/api/v1/shift-reports/${bellaGoing}/moves`, {
+      transactionId: sale, expectedDecisionId: verdict.id, shares: [{ userId: users.anna, percent: 1 }, { userId: users.bella, percent: 99 }],
+    });
+    expect(give.statusCode, give.body).toBe(200);
+    const move = (await activeOf(sale))!;
+    expect(move).toMatchObject({ line: 1, replaces: verdict.id });
+    const back = await call("bella", "DELETE", `/api/v1/shift-reports/${bellaGoing}/moves/${sale}?expectedDecisionId=${move.id}`);
+    expect(back.statusCode, back.body).toBe(200);
+    const again = (await activeOf(sale))!;
+    expect(again).toMatchObject({ line: 2, shares: [{ userId: users.bella, percent: 100 }], note: "Фан писал Боре" });
+    expect(again.id).not.toBe(verdict.id);
+    // The dispute it closed is the copy's: Аня, at 0, is still its side.
+    expect((await q("select distinct decision_id::int as id from sale_claims where transaction_id = $1 and state = 'decided'", [sale])).rows).toEqual([{ id: again.id }]);
+    expect((await rowOf("anna", annaShift, sale))?.game?.actions).toContain("appeal");
+    const appealed = await call("anna", "POST", `/api/v1/shift-reports/${annaShift}/appeals`, { transactionId: sale, expectedDecisionId: again.id, note: null });
+    expect(appealed.statusCode, appealed.body).toBe(200);
+  });
+
+  it("an agent's «Спор» keeps the message and the key; a paid day of the sender's own «Рядом» is the owner's", async (context) => {
+    if (!testDb) return context.skip();
+    await setMinutes(60);
+    const { sale } = await annaSale(4_500, 100);
+    const now = Date.now();
+    const coraShift = await insertShift(users.cora!, ["mia-1"], new Date(now - 99 * HOUR_MS), new Date(now - 98 * HOUR_MS), "closed");
+    await countedReport(users.cora!, coraShift, [mineLine(sale, "mia-1", 4_500, { group: "near", amountMills: 0 })]);
+    const day = await reportDateOf(coraShift);
+    ledger.paid.add(`cora:${day}`);
+    try {
+      const opened = await gengar("POST", "/api/v1/agent/sale-disputes", { transactionId: sale, note: "фан писал мне", telegramUserId: TG.cora, sourceRef: "https://t.me/c/1/91" });
+      expect(opened.statusCode, opened.body).toBe(200);
+      expect(opened.json()).toMatchObject({ arbiterUntil: null });
+    } finally {
+      ledger.paid.delete(`cora:${day}`);
+    }
+    expect((await q("select escalated_why, source_link, asked_by_agent_key_id::int as key from sale_claims where transaction_id = $1 and state = 'owner'", [sale])).rows)
+      .toEqual([{ escalated_why: "paid", source_link: "https://t.me/c/1/91", key: gengarKeyId }]);
+  });
+
+  it("a card of whose a sale is over an active decision: 409 sale_already_settled naming the sale, before any other refusal of the card", async (context) => {
+    if (!testDb) return context.skip();
+    const { sale, annaShift } = await annaSale(2_200, 104, { counted: false });
+    const handed = await call("anna", "POST", `/api/v1/shift-reports/${annaShift}/submit`);
+    expect(handed.statusCode, handed.body).toBe(200);
+    const candidateId = shiftReportResponseSchema.parse(handed.json()).board!.candidate!.id;
+    // The owner decides the sale while Gengar reads the report.
+    const decided = await gengar("POST", "/api/v1/agent/sale-decisions", {
+      transactionId: sale, kind: "split", shares: [{ person: "anna", percent: 50 }, { person: "bella", percent: 50 }], saidBy: "владелец",
+      saidAt: new Date().toISOString(), telegramUserId: TG.boss, sourceRef: "https://t.me/c/1/92",
+    });
+    expect(decided.statusCode, decided.body).toBe(200);
+    // «Отдал» to someone of no page of the shift would be 400 colleague_unknown: the settled sale is said first.
+    const card = await gengar("POST", `/api/v1/agent/shift-reports/checks/${candidateId}`, {
+      proposals: [{ transactionId: sale, kind: "owner_change", to: { word: "give", userId: users.boss }, why: "Фан писал владельцу." }],
+    });
+    expect(card.statusCode, card.body).toBe(409);
+    expect(card.json()).toMatchObject({ reason: "sale_already_settled" });
+    expect(card.body).toContain(String(sale));
+    expect(Number((await q("select count(*)::int as n from shift_handin_proposals where candidate_id = $1", [candidateId])).rows[0].n)).toBe(0);
+  });
+
+  it("«Зачесть» by the owner's agent door: a fresh share of a working person is 409 not_waiting; after a week it lands", async (context) => {
+    if (!testDb) return context.skip();
+    const issued = await issueOwnerAgentKey(app, { name: "sale-arbiter-owner-desk", ownerLogin: "boss", expiresInDays: 30 }, { source: "cli", actorUserId: users.boss! });
+    const land = (args: Record<string, unknown>) => server!.inject({
+      method: "POST", url: "/api/v1/owner-agent/call",
+      headers: { authorization: `Bearer ${issued.token}`, "x-hub-owner-reason": encodeURIComponent("разбираю доли") },
+      payload: { op: "sale.land", args },
+    });
+    const now = Date.now();
+    // Вера's counted report of the model, and a sale the owner gives her whole.
+    const veraShift = await insertShift(users.cora!, ["mia-1"], new Date(now - 109 * HOUR_MS), new Date(now - 108 * HOUR_MS), "closed");
+    const filler = await annaSale(1_000, 110);
+    await countedReport(users.cora!, veraShift, [mineLine(filler.sale, "mia-1", 1_000, { group: "near", amountMills: 0 })]);
+    const { sale } = await annaSale(5_000, 112, { counted: false });
+    const decided = await gengar("POST", "/api/v1/agent/sale-decisions", {
+      transactionId: sale, kind: "owner", shares: [{ person: "cora", percent: 100 }], saidBy: "владелец",
+      saidAt: new Date().toISOString(), telegramUserId: TG.boss, sourceRef: "https://t.me/c/1/93",
+    });
+    expect(decided.statusCode, decided.body).toBe(200);
+    const decisionId = (await activeOf(sale))!.id;
+    const fresh = await land({ decisionId, person: "cora" });
+    expect(fresh.statusCode, fresh.body).toBe(409);
+    expect(fresh.json()).toMatchObject({ reason: "not_waiting" });
+    // A week on, and no going shift of hers holds it (bound to one, it lands there by itself): the owner lands it.
+    await q("update sale_owner_decisions set decided_at = now() - interval '8 days' where id = $1", [decisionId]);
+    await q("update sale_decision_deliveries set shift_id = null where decision_id = $1", [decisionId]);
+    const landed = await land({ decisionId, person: "cora", shiftId: veraShift });
+    expect(landed.statusCode, landed.body).toBe(200);
   });
 });

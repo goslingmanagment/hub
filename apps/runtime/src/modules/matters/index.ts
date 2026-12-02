@@ -28,17 +28,21 @@ export function registerMatterRoutes(server: ApiServer, ctx: ApiModuleContext) {
   const { requirePrincipal, requireAgentKeyPrincipal } = ctx.auth;
   const db = appContext.db;
 
+  // A dispute whose time on Gengar's line is over reaches its decider now, not at the next claims' pass (PR-H3): on
+  // «Ждут вас» and on the list of matters alike.
+  const surfaceDisputes = () => surfaceDueSaleDisputes(appContext).catch((error: unknown) => {
+    appContext.logger.warn({ err: error }, "sale disputes: surfacing on a read of matters failed");
+  });
+
   server.get("/api/v1/matters", { schema: routeSchemas.mattersList }, async (request) => {
     const principal = await requirePrincipal(request);
+    await surfaceDisputes();
     return readMattersList(appContext, principal, request.query);
   });
 
   server.get("/api/v1/matters/waiting", { schema: routeSchemas.mattersWaiting }, async (request) => {
     const principal = await requirePrincipal(request);
-    // A dispute whose time on Gengar's line is over reaches its decider now, not at the next claims' pass (PR-H3).
-    await surfaceDueSaleDisputes(appContext).catch((error: unknown) => {
-      appContext.logger.warn({ err: error }, "sale disputes: surfacing on «Ждут вас» failed");
-    });
+    await surfaceDisputes();
     return readMattersWaiting(appContext, principal);
   });
 

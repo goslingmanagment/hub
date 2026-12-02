@@ -93,13 +93,18 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
   const decide = useMutation({
     // A button names its people (`shares`) and the sides the window showed: the server gives the sale to them, or answers
     // 409 `sides_changed` when the sides are no longer those — the window reads again.
-    mutationFn: (one: SaleDisputeResponse["outcomes"][number]) => kernel.saleDisputeDecide({
-      body: {
-        ...(transactionId !== null ? { transactionId } : { claimId: claimId! }), outcome: one.outcome, note: why.trim() === "" ? null : why.trim(),
-        ...(one.shares.length > 0 ? { shares: one.shares } : {}),
-        seenSides: (read.data?.parties ?? []).map((party) => party.userId),
-      },
-    }),
+    mutationFn: (one: SaleDisputeResponse["outcomes"][number]) => {
+      const shown = read.data?.decision?.decisionId;
+      return kernel.saleDisputeDecide({
+        body: {
+          ...(transactionId !== null ? { transactionId } : { claimId: claimId! }), outcome: one.outcome, note: why.trim() === "" ? null : why.trim(),
+          ...(one.shares.length > 0 ? { shares: one.shares } : {}),
+          seenSides: (read.data?.parties ?? []).map((party) => party.userId),
+          // «Как решил Генгар» is about the decision the window shows: another standing now is 409, the window reads again.
+          ...(one.key === "gengar" && shown !== undefined ? { expectedDecisionId: shown } : {}),
+        },
+      });
+    },
     // A new press is made on the sides the window shows now: the old warning has said its word.
     onMutate: () => setSidesChanged(false),
     onError: (error) => {
@@ -108,6 +113,9 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
         setSidesChanged(true);
         setSplitReset((one) => one + 1);
         toast.error("Пока вы смотрели, стороны спора изменились: окно обновлено");
+        void read.refetch();
+      } else if (body?.reason === "decision_exists" || body?.reason === "not_active" || body?.reason === "claim_closed") {
+        toast.error("Пока вы смотрели, решение по продаже изменилось: окно обновлено");
         void read.refetch();
       }
     },
@@ -184,7 +192,7 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
               <TextInput value={why} onChange={(event) => setWhy(event.target.value)} maxLength={1000} placeholder="Почему так: одной строкой, по желанию" aria-label="Почему так" />
               <div className="wt-outcomes">
                 {gengar !== null && (
-                  <Button size="md" variant="secondary" loading={decide.isPending && decide.variables === gengar} disabled={decide.isPending}
+                  <Button size="md" variant="secondary" loading={decide.isPending && decide.variables?.key === gengar.key} disabled={decide.isPending}
                     onClick={() => decide.mutate(gengar)} className="wt-outcome">
                     <span className="wt-outcome__label">{gengar.label}</span>
                     <span className="wt-outcome__gives">{gengar.gives.map((give) => `${nameOf(give.userId)} ${formatMills(give.mills)}`).join(" · ")}</span>

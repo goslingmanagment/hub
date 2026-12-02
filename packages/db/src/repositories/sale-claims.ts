@@ -451,6 +451,30 @@ export async function updateSaleClaim(
 }
 
 /**
+ * The claims a decision closed, closed by another now (a decision written again as it was, under a new id: the move
+ * over it undone): its people read it as the same one. In the caller's transaction. The number moved.
+ */
+export async function relinkClosedSaleClaims(db: Database, input: { fromDecisionId: number; toDecisionId: number; at: Date }): Promise<number> {
+  const result = await db.execute<Row>(sql`
+    update sale_claims set decision_id = ${input.toDecisionId}, updated_at = ${input.at.toISOString()}::timestamptz
+    where decision_id = ${input.fromDecisionId} and state not in ('asked', 'owner', 'agreed')`);
+  return result.rowCount ?? 0;
+}
+
+/**
+ * The decider's disputes whose time on Gengar's line is over (`arbiter_until` at or before `before`; every one when
+ * `before` is null — the setting is 0): no longer routed, so a setting turned on again never hides them. The ids.
+ */
+export async function clearSaleClaimsArbiter(db: Database, input: { before: Date | null; at: Date }): Promise<number[]> {
+  const result = await db.execute<Row>(sql`
+    update sale_claims set arbiter_until = null, updated_at = ${input.at.toISOString()}::timestamptz
+    where state = 'owner' and arbiter_until is not null
+      ${input.before === null ? sql`` : sql`and arbiter_until <= ${input.before.toISOString()}::timestamptz`}
+    returning id`);
+  return result.rows.map((row) => num(row.id));
+}
+
+/**
  * A withdrawn claim its report makes again: the same row is the claim again (there is one row per report, sale and
  * side), written as a new one would be — the kind and the word, the note, the version and the moment of now, asked of
  * the side or the owner's at once — and with nothing of its first life: no answer, no decision, not settled, not

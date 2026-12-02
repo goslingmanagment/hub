@@ -589,8 +589,9 @@ export const OWNER_AGENT_OPERATIONS: { [K in OwnerAgentOperation]: OwnerAgentRow
   },
   "sale.land": {
     console: "saleDeliveryLand",
-    summary: "Land a share that waits (its person left, or it waited over a week) in the person's real handed-in report of the"
-      + " sale's model: the one named, else their latest. Never a report made up for it (409 no_report); a paid day opens «после выплаты».",
+    summary: "Land a share that waits (handed to the owner, its person left, or it waited over a week; a fresh one of a working"
+      + " person 409 not_waiting) in the person's real handed-in report of the sale's model: the one named, else their latest."
+      + " Never a report made up for it (409 no_report); a paid day opens «после выплаты».",
     run: async (app, owner, operator, args, now) => {
       const decision = (await listSaleDecisions(app.db, { ids: [args.decisionId] }))[0];
       const live = await livePageCheck(app.db);

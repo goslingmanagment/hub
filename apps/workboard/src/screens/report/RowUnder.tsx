@@ -213,8 +213,14 @@ function AppealForm({ api, row }: { api: BoardApi; row: Row }) {
   const [text, setText] = useState("");
   const id = `appeal-${row.key}`;
   const decider = deciderOf(api.board, row);
+  const { setAppealOpen } = api;
+  // Nothing to appeal any more (the decision changed under the form, the day turned out paid): it closes.
+  const can = canGame(row, "appeal") && !api.paidOf(row);
+  useEffect(() => {
+    if (!can) setAppealOpen(null);
+  }, [can, setAppealOpen]);
   const cancel = () => {
-    api.setAppealOpen(null);
+    setAppealOpen(null);
     focusRow(row.key);
   };
   const send = () => void api.sendAppeal(row, text);
@@ -224,7 +230,7 @@ function AppealForm({ api, row }: { api: BoardApi; row: Row }) {
       <textarea className="fld" id={id} ref={focusField} rows={2} value={text} placeholder="Например: фан писал мне, Генгар видел не весь чат" maxLength={300}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => onField(event, send, cancel)} />
-      <div className="hint">{`Решение Генгара посмотрит ${decider.words}. До его решения выплата по этой продаже ждёт у обоих.`}</div>
+      <div className="hint">{`Решение Генгара посмотрит ${decider.words}. До решения выплата по этой продаже ждёт у обоих.`}</div>
       <div className="form-r">
         <span className="grow" />
         <button type="button" className="btn btn--quiet btn--sm" onClick={cancel}>Отмена</button>

@@ -1098,6 +1098,22 @@ export async function answerShiftReportCheck(
     const lineOf = new Map(lockedCandidate.lines.flatMap((line) => (line.transactionId === null ? [] : [[line.transactionId, line] as const])));
     const proposedIds = input.body.proposals.map((one) => one.transactionId).filter((id) => lineOf.has(id));
     if (!(await areHandinSalesOnPages(db, proposedIds, input.pageIds))) throw new NotFoundError("Not found");
+    // A card of whose a sale is never comes over a decision of it (any active one, from before the lines too) or over a
+    // dispute waiting for its answer: that sale is settled, or is decided elsewhere (PR-H3). Said first, whatever else the
+    // card gets wrong, naming the sales; nothing is written.
+    const changes = [...new Set(input.body.proposals.filter((one) => one.kind !== "note" && lineOf.has(one.transactionId)).map((one) => one.transactionId))];
+    if (changes.length > 0) {
+      const decided = [...(await listActiveSaleDecisions(db, changes)).keys()];
+      const disputed = (await listSaleClaims(db, { transactionIds: changes, states: ["asked", "owner"], limit: null }))
+        .flatMap((claim) => (claim.transactionId === null ? [] : [claim.transactionId]));
+      const settled = changes.filter((id) => decided.includes(id) || disputed.includes(id));
+      if (settled.length > 0) {
+        throw new ConflictError(
+          `A sale of these cards already has a decision or an open dispute: no card of whose it is (transaction ${settled.join(", ")})`,
+          { reason: "sale_already_settled" },
+        );
+      }
+    }
     // Validate every proposal before writing any.
     const planned = input.body.proposals.map((proposal) => {
       const line = lineOf.get(proposal.transactionId);
@@ -1117,16 +1133,6 @@ export async function answerShiftReportCheck(
       }
       return { line, kind: "owner_change" as const, toWord: to.word as ProposalWord, toUserId: to.word === "share" || to.word === "give" ? userId : null, note: null, proposal };
     });
-    // A card of whose a sale is never comes over a decision of it (any active one, from before the lines too) or over a
-    // dispute waiting for its answer: that sale is settled, or is decided elsewhere (PR-H3). Nothing is written.
-    const changes = [...new Set(planned.filter((one) => one.kind === "owner_change").map((one) => one.line.transactionId!))];
-    if (changes.length > 0) {
-      const settled = (await listActiveSaleDecisions(db, changes)).size > 0
-        || (await listSaleClaims(db, { transactionIds: changes, states: ["asked", "owner"], limit: null })).length > 0;
-      if (settled) {
-        throw new ConflictError("A sale of these cards already has a decision or an open dispute: no card of whose it is", { reason: "sale_already_settled" });
-      }
-    }
     const late = lockedCandidate.confirmedAt !== null || phaseOf(locked) === "counted";
     if (!(await setCandidateGengarAnswer(db, { candidateId: lockedCandidate.id, clean: planned.length === 0, at: now }))) {
       throw new ConflictError("This candidate is already answered", { reason: "answered" });

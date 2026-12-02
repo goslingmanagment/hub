@@ -195,7 +195,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
         : reason === "card_dispute" ? "Продажа ждёт решающего. Передумали? Нажмите «Вернуть правку»"
         : reason === "sale_not_matched" ? "Не удалось точно найти продажу. Укажите номер транзакции или точные данные фана и сумму."
         : reason === "already_decided" ? "По этой продаже уже есть решение владельца"
-        : reason === "day_paid" ? "День уже выплачен: оспорить можно только у владельца"
+        : reason === "day_paid" ? (one.op === "appeal" ? "Решение Генгара по выплаченному дню оспорить нельзя" : "День уже выплачен: оспорить можно только у владельца")
         : reason === "stale" ? "Пока вы смотрели, продажа изменилась: доска обновилась"
         : (reason === "already_in_report" || reason === "arriving" || reason === "ledger_unavailable") && hubWords !== null ? hubWords
         : hubWords !== null && status === 409 ? hubWords
@@ -422,7 +422,12 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     }
     const claimId = row.incoming?.claimId;
     if (claimId === undefined) return;
-    void run({ op: "claim", claimId, answer: act === "disagree" ? "disagree" : "agree" }, stripToastOf(board, row, act));
+    // «Не согласен» is said as Hub routed it (Gengar's line, or the decider): by the row of the board it answered.
+    void run({ op: "claim", claimId, answer: act === "disagree" ? "disagree" : "agree" }, act !== "disagree" ? stripToastOf(board, row, act) : (answer) => {
+      const fresh = boardOfAnswer(answer);
+      const now = fresh === null ? undefined : allRows(fresh).find((one) => one.key === row.key);
+      return stripToastOf(fresh ?? board, now ?? row, act);
+    });
   };
 
   /** «Не согласен» with Gengar's card: the one line of why, for whoever decides the sale. */

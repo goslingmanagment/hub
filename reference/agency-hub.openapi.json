@@ -188693,6 +188693,9 @@
                     "exclusiveMinimum": 0,
                     "maximum": 9007199254740991
                   },
+                  "move": {
+                    "type": "boolean"
+                  },
                   "telegramUserId": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
@@ -202626,6 +202629,40 @@
                                             "dayPaid"
                                           ],
                                           "additionalProperties": false
+                                        },
+                                        "dispute": {
+                                          "anyOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "at": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "gengar",
+                                                    "decider"
+                                                  ]
+                                                },
+                                                "until": {
+                                                  "type": [
+                                                    "string",
+                                                    "null"
+                                                  ]
+                                                },
+                                                "appeal": {
+                                                  "type": "boolean"
+                                                }
+                                              },
+                                              "required": [
+                                                "at",
+                                                "until",
+                                                "appeal"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
                                         }
                                       },
                                       "required": [
@@ -203990,6 +204027,40 @@
                                                 "dayPaid"
                                               ],
                                               "additionalProperties": false
+                                            },
+                                            "dispute": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "at": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "gengar",
+                                                        "decider"
+                                                      ]
+                                                    },
+                                                    "until": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "appeal": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "at",
+                                                    "until",
+                                                    "appeal"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
                                             }
                                           },
                                           "required": [
@@ -208560,6 +208631,40 @@
                                             "dayPaid"
                                           ],
                                           "additionalProperties": false
+                                        },
+                                        "dispute": {
+                                          "anyOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "at": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "gengar",
+                                                    "decider"
+                                                  ]
+                                                },
+                                                "until": {
+                                                  "type": [
+                                                    "string",
+                                                    "null"
+                                                  ]
+                                                },
+                                                "appeal": {
+                                                  "type": "boolean"
+                                                }
+                                              },
+                                              "required": [
+                                                "at",
+                                                "until",
+                                                "appeal"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
                                         }
                                       },
                                       "required": [
@@ -209924,6 +210029,40 @@
                                                 "dayPaid"
                                               ],
                                               "additionalProperties": false
+                                            },
+                                            "dispute": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "at": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "gengar",
+                                                        "decider"
+                                                      ]
+                                                    },
+                                                    "until": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "appeal": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "at",
+                                                    "until",
+                                                    "appeal"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
                                             }
                                           },
                                           "required": [
@@ -322822,6 +322961,11 @@
                       "maximum": 9007199254740991
                     }
                   },
+                  "expectedDecisionId": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
                   "note": {
                     "anyOf": [
                       {
@@ -329180,6 +329324,40 @@
                                                     "dayPaid"
                                                   ],
                                                   "additionalProperties": false
+                                                },
+                                                "dispute": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "object",
+                                                      "properties": {
+                                                        "at": {
+                                                          "type": "string",
+                                                          "enum": [
+                                                            "gengar",
+                                                            "decider"
+                                                          ]
+                                                        },
+                                                        "until": {
+                                                          "type": [
+                                                            "string",
+                                                            "null"
+                                                          ]
+                                                        },
+                                                        "appeal": {
+                                                          "type": "boolean"
+                                                        }
+                                                      },
+                                                      "required": [
+                                                        "at",
+                                                        "until",
+                                                        "appeal"
+                                                      ],
+                                                      "additionalProperties": false
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ]
                                                 }
                                               },
                                               "required": [
@@ -330544,6 +330722,40 @@
                                                         "dayPaid"
                                                       ],
                                                       "additionalProperties": false
+                                                    },
+                                                    "dispute": {
+                                                      "anyOf": [
+                                                        {
+                                                          "type": "object",
+                                                          "properties": {
+                                                            "at": {
+                                                              "type": "string",
+                                                              "enum": [
+                                                                "gengar",
+                                                                "decider"
+                                                              ]
+                                                            },
+                                                            "until": {
+                                                              "type": [
+                                                                "string",
+                                                                "null"
+                                                              ]
+                                                            },
+                                                            "appeal": {
+                                                              "type": "boolean"
+                                                            }
+                                                          },
+                                                          "required": [
+                                                            "at",
+                                                            "until",
+                                                            "appeal"
+                                                          ],
+                                                          "additionalProperties": false
+                                                        },
+                                                        {
+                                                          "type": "null"
+                                                        }
+                                                      ]
                                                     }
                                                   },
                                                   "required": [
@@ -334142,6 +334354,40 @@
                                             "dayPaid"
                                           ],
                                           "additionalProperties": false
+                                        },
+                                        "dispute": {
+                                          "anyOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "at": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "gengar",
+                                                    "decider"
+                                                  ]
+                                                },
+                                                "until": {
+                                                  "type": [
+                                                    "string",
+                                                    "null"
+                                                  ]
+                                                },
+                                                "appeal": {
+                                                  "type": "boolean"
+                                                }
+                                              },
+                                              "required": [
+                                                "at",
+                                                "until",
+                                                "appeal"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
                                         }
                                       },
                                       "required": [
@@ -335506,6 +335752,40 @@
                                                 "dayPaid"
                                               ],
                                               "additionalProperties": false
+                                            },
+                                            "dispute": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "at": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "gengar",
+                                                        "decider"
+                                                      ]
+                                                    },
+                                                    "until": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "appeal": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "at",
+                                                    "until",
+                                                    "appeal"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
                                             }
                                           },
                                           "required": [
@@ -339108,6 +339388,40 @@
                                             "dayPaid"
                                           ],
                                           "additionalProperties": false
+                                        },
+                                        "dispute": {
+                                          "anyOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "at": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "gengar",
+                                                    "decider"
+                                                  ]
+                                                },
+                                                "until": {
+                                                  "type": [
+                                                    "string",
+                                                    "null"
+                                                  ]
+                                                },
+                                                "appeal": {
+                                                  "type": "boolean"
+                                                }
+                                              },
+                                              "required": [
+                                                "at",
+                                                "until",
+                                                "appeal"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
                                         }
                                       },
                                       "required": [
@@ -340472,6 +340786,40 @@
                                                 "dayPaid"
                                               ],
                                               "additionalProperties": false
+                                            },
+                                            "dispute": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "at": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "gengar",
+                                                        "decider"
+                                                      ]
+                                                    },
+                                                    "until": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "appeal": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "at",
+                                                    "until",
+                                                    "appeal"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
                                             }
                                           },
                                           "required": [
@@ -343956,6 +344304,40 @@
                                                 "dayPaid"
                                               ],
                                               "additionalProperties": false
+                                            },
+                                            "dispute": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "at": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "gengar",
+                                                        "decider"
+                                                      ]
+                                                    },
+                                                    "until": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "appeal": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "at",
+                                                    "until",
+                                                    "appeal"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
                                             }
                                           },
                                           "required": [
@@ -345320,6 +345702,40 @@
                                                     "dayPaid"
                                                   ],
                                                   "additionalProperties": false
+                                                },
+                                                "dispute": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "object",
+                                                      "properties": {
+                                                        "at": {
+                                                          "type": "string",
+                                                          "enum": [
+                                                            "gengar",
+                                                            "decider"
+                                                          ]
+                                                        },
+                                                        "until": {
+                                                          "type": [
+                                                            "string",
+                                                            "null"
+                                                          ]
+                                                        },
+                                                        "appeal": {
+                                                          "type": "boolean"
+                                                        }
+                                                      },
+                                                      "required": [
+                                                        "at",
+                                                        "until",
+                                                        "appeal"
+                                                      ],
+                                                      "additionalProperties": false
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ]
                                                 }
                                               },
                                               "required": [
@@ -348773,6 +349189,40 @@
                                             "dayPaid"
                                           ],
                                           "additionalProperties": false
+                                        },
+                                        "dispute": {
+                                          "anyOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "at": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "gengar",
+                                                    "decider"
+                                                  ]
+                                                },
+                                                "until": {
+                                                  "type": [
+                                                    "string",
+                                                    "null"
+                                                  ]
+                                                },
+                                                "appeal": {
+                                                  "type": "boolean"
+                                                }
+                                              },
+                                              "required": [
+                                                "at",
+                                                "until",
+                                                "appeal"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
                                         }
                                       },
                                       "required": [
@@ -350137,6 +350587,40 @@
                                                 "dayPaid"
                                               ],
                                               "additionalProperties": false
+                                            },
+                                            "dispute": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "at": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "gengar",
+                                                        "decider"
+                                                      ]
+                                                    },
+                                                    "until": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "appeal": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "at",
+                                                    "until",
+                                                    "appeal"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
                                             }
                                           },
                                           "required": [
@@ -353621,6 +354105,40 @@
                                                 "dayPaid"
                                               ],
                                               "additionalProperties": false
+                                            },
+                                            "dispute": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "at": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "gengar",
+                                                        "decider"
+                                                      ]
+                                                    },
+                                                    "until": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "appeal": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "at",
+                                                    "until",
+                                                    "appeal"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
                                             }
                                           },
                                           "required": [
@@ -354985,6 +355503,40 @@
                                                     "dayPaid"
                                                   ],
                                                   "additionalProperties": false
+                                                },
+                                                "dispute": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "object",
+                                                      "properties": {
+                                                        "at": {
+                                                          "type": "string",
+                                                          "enum": [
+                                                            "gengar",
+                                                            "decider"
+                                                          ]
+                                                        },
+                                                        "until": {
+                                                          "type": [
+                                                            "string",
+                                                            "null"
+                                                          ]
+                                                        },
+                                                        "appeal": {
+                                                          "type": "boolean"
+                                                        }
+                                                      },
+                                                      "required": [
+                                                        "at",
+                                                        "until",
+                                                        "appeal"
+                                                      ],
+                                                      "additionalProperties": false
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ]
                                                 }
                                               },
                                               "required": [
@@ -358402,6 +358954,40 @@
                                             "dayPaid"
                                           ],
                                           "additionalProperties": false
+                                        },
+                                        "dispute": {
+                                          "anyOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "at": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "gengar",
+                                                    "decider"
+                                                  ]
+                                                },
+                                                "until": {
+                                                  "type": [
+                                                    "string",
+                                                    "null"
+                                                  ]
+                                                },
+                                                "appeal": {
+                                                  "type": "boolean"
+                                                }
+                                              },
+                                              "required": [
+                                                "at",
+                                                "until",
+                                                "appeal"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
                                         }
                                       },
                                       "required": [
@@ -359766,6 +360352,40 @@
                                                 "dayPaid"
                                               ],
                                               "additionalProperties": false
+                                            },
+                                            "dispute": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "at": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "gengar",
+                                                        "decider"
+                                                      ]
+                                                    },
+                                                    "until": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "appeal": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "at",
+                                                    "until",
+                                                    "appeal"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
                                             }
                                           },
                                           "required": [
@@ -363250,6 +363870,40 @@
                                                 "dayPaid"
                                               ],
                                               "additionalProperties": false
+                                            },
+                                            "dispute": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "at": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "gengar",
+                                                        "decider"
+                                                      ]
+                                                    },
+                                                    "until": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "appeal": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "at",
+                                                    "until",
+                                                    "appeal"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
                                             }
                                           },
                                           "required": [
@@ -364614,6 +365268,40 @@
                                                     "dayPaid"
                                                   ],
                                                   "additionalProperties": false
+                                                },
+                                                "dispute": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "object",
+                                                      "properties": {
+                                                        "at": {
+                                                          "type": "string",
+                                                          "enum": [
+                                                            "gengar",
+                                                            "decider"
+                                                          ]
+                                                        },
+                                                        "until": {
+                                                          "type": [
+                                                            "string",
+                                                            "null"
+                                                          ]
+                                                        },
+                                                        "appeal": {
+                                                          "type": "boolean"
+                                                        }
+                                                      },
+                                                      "required": [
+                                                        "at",
+                                                        "until",
+                                                        "appeal"
+                                                      ],
+                                                      "additionalProperties": false
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ]
                                                 }
                                               },
                                               "required": [
@@ -368706,6 +369394,40 @@
                                                 "dayPaid"
                                               ],
                                               "additionalProperties": false
+                                            },
+                                            "dispute": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "at": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "gengar",
+                                                        "decider"
+                                                      ]
+                                                    },
+                                                    "until": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "appeal": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "at",
+                                                    "until",
+                                                    "appeal"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
                                             }
                                           },
                                           "required": [
@@ -370070,6 +370792,40 @@
                                                     "dayPaid"
                                                   ],
                                                   "additionalProperties": false
+                                                },
+                                                "dispute": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "object",
+                                                      "properties": {
+                                                        "at": {
+                                                          "type": "string",
+                                                          "enum": [
+                                                            "gengar",
+                                                            "decider"
+                                                          ]
+                                                        },
+                                                        "until": {
+                                                          "type": [
+                                                            "string",
+                                                            "null"
+                                                          ]
+                                                        },
+                                                        "appeal": {
+                                                          "type": "boolean"
+                                                        }
+                                                      },
+                                                      "required": [
+                                                        "at",
+                                                        "until",
+                                                        "appeal"
+                                                      ],
+                                                      "additionalProperties": false
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ]
                                                 }
                                               },
                                               "required": [
@@ -373675,6 +374431,40 @@
                                             "dayPaid"
                                           ],
                                           "additionalProperties": false
+                                        },
+                                        "dispute": {
+                                          "anyOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "at": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "gengar",
+                                                    "decider"
+                                                  ]
+                                                },
+                                                "until": {
+                                                  "type": [
+                                                    "string",
+                                                    "null"
+                                                  ]
+                                                },
+                                                "appeal": {
+                                                  "type": "boolean"
+                                                }
+                                              },
+                                              "required": [
+                                                "at",
+                                                "until",
+                                                "appeal"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
                                         }
                                       },
                                       "required": [
@@ -375039,6 +375829,40 @@
                                                 "dayPaid"
                                               ],
                                               "additionalProperties": false
+                                            },
+                                            "dispute": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "at": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "gengar",
+                                                        "decider"
+                                                      ]
+                                                    },
+                                                    "until": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "appeal": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "at",
+                                                    "until",
+                                                    "appeal"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
                                             }
                                           },
                                           "required": [
@@ -378523,6 +379347,40 @@
                                                 "dayPaid"
                                               ],
                                               "additionalProperties": false
+                                            },
+                                            "dispute": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "at": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "gengar",
+                                                        "decider"
+                                                      ]
+                                                    },
+                                                    "until": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "appeal": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "at",
+                                                    "until",
+                                                    "appeal"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
                                             }
                                           },
                                           "required": [
@@ -379887,6 +380745,40 @@
                                                     "dayPaid"
                                                   ],
                                                   "additionalProperties": false
+                                                },
+                                                "dispute": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "object",
+                                                      "properties": {
+                                                        "at": {
+                                                          "type": "string",
+                                                          "enum": [
+                                                            "gengar",
+                                                            "decider"
+                                                          ]
+                                                        },
+                                                        "until": {
+                                                          "type": [
+                                                            "string",
+                                                            "null"
+                                                          ]
+                                                        },
+                                                        "appeal": {
+                                                          "type": "boolean"
+                                                        }
+                                                      },
+                                                      "required": [
+                                                        "at",
+                                                        "until",
+                                                        "appeal"
+                                                      ],
+                                                      "additionalProperties": false
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ]
                                                 }
                                               },
                                               "required": [
@@ -383559,6 +384451,40 @@
                                                 "dayPaid"
                                               ],
                                               "additionalProperties": false
+                                            },
+                                            "dispute": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "at": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "gengar",
+                                                        "decider"
+                                                      ]
+                                                    },
+                                                    "until": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "appeal": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "at",
+                                                    "until",
+                                                    "appeal"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
                                             }
                                           },
                                           "required": [
@@ -384923,6 +385849,40 @@
                                                     "dayPaid"
                                                   ],
                                                   "additionalProperties": false
+                                                },
+                                                "dispute": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "object",
+                                                      "properties": {
+                                                        "at": {
+                                                          "type": "string",
+                                                          "enum": [
+                                                            "gengar",
+                                                            "decider"
+                                                          ]
+                                                        },
+                                                        "until": {
+                                                          "type": [
+                                                            "string",
+                                                            "null"
+                                                          ]
+                                                        },
+                                                        "appeal": {
+                                                          "type": "boolean"
+                                                        }
+                                                      },
+                                                      "required": [
+                                                        "at",
+                                                        "until",
+                                                        "appeal"
+                                                      ],
+                                                      "additionalProperties": false
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ]
                                                 }
                                               },
                                               "required": [
@@ -388396,6 +389356,40 @@
                                             "dayPaid"
                                           ],
                                           "additionalProperties": false
+                                        },
+                                        "dispute": {
+                                          "anyOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "at": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "gengar",
+                                                    "decider"
+                                                  ]
+                                                },
+                                                "until": {
+                                                  "type": [
+                                                    "string",
+                                                    "null"
+                                                  ]
+                                                },
+                                                "appeal": {
+                                                  "type": "boolean"
+                                                }
+                                              },
+                                              "required": [
+                                                "at",
+                                                "until",
+                                                "appeal"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
                                         }
                                       },
                                       "required": [
@@ -389760,6 +390754,40 @@
                                                 "dayPaid"
                                               ],
                                               "additionalProperties": false
+                                            },
+                                            "dispute": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "at": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "gengar",
+                                                        "decider"
+                                                      ]
+                                                    },
+                                                    "until": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "appeal": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "at",
+                                                    "until",
+                                                    "appeal"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
                                             }
                                           },
                                           "required": [
@@ -393244,6 +394272,40 @@
                                                 "dayPaid"
                                               ],
                                               "additionalProperties": false
+                                            },
+                                            "dispute": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "at": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "gengar",
+                                                        "decider"
+                                                      ]
+                                                    },
+                                                    "until": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "appeal": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "at",
+                                                    "until",
+                                                    "appeal"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
                                             }
                                           },
                                           "required": [
@@ -394608,6 +395670,40 @@
                                                     "dayPaid"
                                                   ],
                                                   "additionalProperties": false
+                                                },
+                                                "dispute": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "object",
+                                                      "properties": {
+                                                        "at": {
+                                                          "type": "string",
+                                                          "enum": [
+                                                            "gengar",
+                                                            "decider"
+                                                          ]
+                                                        },
+                                                        "until": {
+                                                          "type": [
+                                                            "string",
+                                                            "null"
+                                                          ]
+                                                        },
+                                                        "appeal": {
+                                                          "type": "boolean"
+                                                        }
+                                                      },
+                                                      "required": [
+                                                        "at",
+                                                        "until",
+                                                        "appeal"
+                                                      ],
+                                                      "additionalProperties": false
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ]
                                                 }
                                               },
                                               "required": [
@@ -398035,6 +399131,40 @@
                                             "dayPaid"
                                           ],
                                           "additionalProperties": false
+                                        },
+                                        "dispute": {
+                                          "anyOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "at": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "gengar",
+                                                    "decider"
+                                                  ]
+                                                },
+                                                "until": {
+                                                  "type": [
+                                                    "string",
+                                                    "null"
+                                                  ]
+                                                },
+                                                "appeal": {
+                                                  "type": "boolean"
+                                                }
+                                              },
+                                              "required": [
+                                                "at",
+                                                "until",
+                                                "appeal"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
                                         }
                                       },
                                       "required": [
@@ -399399,6 +400529,40 @@
                                                 "dayPaid"
                                               ],
                                               "additionalProperties": false
+                                            },
+                                            "dispute": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "at": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "gengar",
+                                                        "decider"
+                                                      ]
+                                                    },
+                                                    "until": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "appeal": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "at",
+                                                    "until",
+                                                    "appeal"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
                                             }
                                           },
                                           "required": [
@@ -402883,6 +404047,40 @@
                                                 "dayPaid"
                                               ],
                                               "additionalProperties": false
+                                            },
+                                            "dispute": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "at": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "gengar",
+                                                        "decider"
+                                                      ]
+                                                    },
+                                                    "until": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "appeal": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "at",
+                                                    "until",
+                                                    "appeal"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
                                             }
                                           },
                                           "required": [
@@ -404247,6 +405445,40 @@
                                                     "dayPaid"
                                                   ],
                                                   "additionalProperties": false
+                                                },
+                                                "dispute": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "object",
+                                                      "properties": {
+                                                        "at": {
+                                                          "type": "string",
+                                                          "enum": [
+                                                            "gengar",
+                                                            "decider"
+                                                          ]
+                                                        },
+                                                        "until": {
+                                                          "type": [
+                                                            "string",
+                                                            "null"
+                                                          ]
+                                                        },
+                                                        "appeal": {
+                                                          "type": "boolean"
+                                                        }
+                                                      },
+                                                      "required": [
+                                                        "at",
+                                                        "until",
+                                                        "appeal"
+                                                      ],
+                                                      "additionalProperties": false
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ]
                                                 }
                                               },
                                               "required": [
@@ -408272,6 +409504,40 @@
                                             "dayPaid"
                                           ],
                                           "additionalProperties": false
+                                        },
+                                        "dispute": {
+                                          "anyOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "at": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "gengar",
+                                                    "decider"
+                                                  ]
+                                                },
+                                                "until": {
+                                                  "type": [
+                                                    "string",
+                                                    "null"
+                                                  ]
+                                                },
+                                                "appeal": {
+                                                  "type": "boolean"
+                                                }
+                                              },
+                                              "required": [
+                                                "at",
+                                                "until",
+                                                "appeal"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
                                         }
                                       },
                                       "required": [
@@ -409636,6 +410902,40 @@
                                                 "dayPaid"
                                               ],
                                               "additionalProperties": false
+                                            },
+                                            "dispute": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "at": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "gengar",
+                                                        "decider"
+                                                      ]
+                                                    },
+                                                    "until": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "appeal": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "at",
+                                                    "until",
+                                                    "appeal"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
                                             }
                                           },
                                           "required": [
@@ -413245,6 +414545,40 @@
                                             "dayPaid"
                                           ],
                                           "additionalProperties": false
+                                        },
+                                        "dispute": {
+                                          "anyOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "at": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "gengar",
+                                                    "decider"
+                                                  ]
+                                                },
+                                                "until": {
+                                                  "type": [
+                                                    "string",
+                                                    "null"
+                                                  ]
+                                                },
+                                                "appeal": {
+                                                  "type": "boolean"
+                                                }
+                                              },
+                                              "required": [
+                                                "at",
+                                                "until",
+                                                "appeal"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
                                         }
                                       },
                                       "required": [
@@ -414609,6 +415943,40 @@
                                                 "dayPaid"
                                               ],
                                               "additionalProperties": false
+                                            },
+                                            "dispute": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "at": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "gengar",
+                                                        "decider"
+                                                      ]
+                                                    },
+                                                    "until": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "appeal": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "at",
+                                                    "until",
+                                                    "appeal"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
                                             }
                                           },
                                           "required": [
@@ -418174,6 +419542,40 @@
                                             "dayPaid"
                                           ],
                                           "additionalProperties": false
+                                        },
+                                        "dispute": {
+                                          "anyOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "at": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "gengar",
+                                                    "decider"
+                                                  ]
+                                                },
+                                                "until": {
+                                                  "type": [
+                                                    "string",
+                                                    "null"
+                                                  ]
+                                                },
+                                                "appeal": {
+                                                  "type": "boolean"
+                                                }
+                                              },
+                                              "required": [
+                                                "at",
+                                                "until",
+                                                "appeal"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
                                         }
                                       },
                                       "required": [
@@ -419538,6 +420940,40 @@
                                                 "dayPaid"
                                               ],
                                               "additionalProperties": false
+                                            },
+                                            "dispute": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "at": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "gengar",
+                                                        "decider"
+                                                      ]
+                                                    },
+                                                    "until": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "appeal": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "at",
+                                                    "until",
+                                                    "appeal"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
                                             }
                                           },
                                           "required": [
@@ -423103,6 +424539,40 @@
                                             "dayPaid"
                                           ],
                                           "additionalProperties": false
+                                        },
+                                        "dispute": {
+                                          "anyOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "at": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "gengar",
+                                                    "decider"
+                                                  ]
+                                                },
+                                                "until": {
+                                                  "type": [
+                                                    "string",
+                                                    "null"
+                                                  ]
+                                                },
+                                                "appeal": {
+                                                  "type": "boolean"
+                                                }
+                                              },
+                                              "required": [
+                                                "at",
+                                                "until",
+                                                "appeal"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
                                         }
                                       },
                                       "required": [
@@ -424467,6 +425937,40 @@
                                                 "dayPaid"
                                               ],
                                               "additionalProperties": false
+                                            },
+                                            "dispute": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "at": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "gengar",
+                                                        "decider"
+                                                      ]
+                                                    },
+                                                    "until": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "appeal": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "at",
+                                                    "until",
+                                                    "appeal"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
                                             }
                                           },
                                           "required": [
@@ -428252,6 +429756,40 @@
                                                 "dayPaid"
                                               ],
                                               "additionalProperties": false
+                                            },
+                                            "dispute": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "at": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "gengar",
+                                                        "decider"
+                                                      ]
+                                                    },
+                                                    "until": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "appeal": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "at",
+                                                    "until",
+                                                    "appeal"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
                                             }
                                           },
                                           "required": [
@@ -429616,6 +431154,40 @@
                                                     "dayPaid"
                                                   ],
                                                   "additionalProperties": false
+                                                },
+                                                "dispute": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "object",
+                                                      "properties": {
+                                                        "at": {
+                                                          "type": "string",
+                                                          "enum": [
+                                                            "gengar",
+                                                            "decider"
+                                                          ]
+                                                        },
+                                                        "until": {
+                                                          "type": [
+                                                            "string",
+                                                            "null"
+                                                          ]
+                                                        },
+                                                        "appeal": {
+                                                          "type": "boolean"
+                                                        }
+                                                      },
+                                                      "required": [
+                                                        "at",
+                                                        "until",
+                                                        "appeal"
+                                                      ],
+                                                      "additionalProperties": false
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ]
                                                 }
                                               },
                                               "required": [
@@ -433048,6 +434620,40 @@
                                             "dayPaid"
                                           ],
                                           "additionalProperties": false
+                                        },
+                                        "dispute": {
+                                          "anyOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "at": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "gengar",
+                                                    "decider"
+                                                  ]
+                                                },
+                                                "until": {
+                                                  "type": [
+                                                    "string",
+                                                    "null"
+                                                  ]
+                                                },
+                                                "appeal": {
+                                                  "type": "boolean"
+                                                }
+                                              },
+                                              "required": [
+                                                "at",
+                                                "until",
+                                                "appeal"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
                                         }
                                       },
                                       "required": [
@@ -434412,6 +436018,40 @@
                                                 "dayPaid"
                                               ],
                                               "additionalProperties": false
+                                            },
+                                            "dispute": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "at": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "gengar",
+                                                        "decider"
+                                                      ]
+                                                    },
+                                                    "until": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "appeal": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "at",
+                                                    "until",
+                                                    "appeal"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
                                             }
                                           },
                                           "required": [
@@ -437987,6 +439627,40 @@
                                             "dayPaid"
                                           ],
                                           "additionalProperties": false
+                                        },
+                                        "dispute": {
+                                          "anyOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "at": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "gengar",
+                                                    "decider"
+                                                  ]
+                                                },
+                                                "until": {
+                                                  "type": [
+                                                    "string",
+                                                    "null"
+                                                  ]
+                                                },
+                                                "appeal": {
+                                                  "type": "boolean"
+                                                }
+                                              },
+                                              "required": [
+                                                "at",
+                                                "until",
+                                                "appeal"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
                                         }
                                       },
                                       "required": [
@@ -439351,6 +441025,40 @@
                                                 "dayPaid"
                                               ],
                                               "additionalProperties": false
+                                            },
+                                            "dispute": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "at": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "gengar",
+                                                        "decider"
+                                                      ]
+                                                    },
+                                                    "until": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "appeal": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "at",
+                                                    "until",
+                                                    "appeal"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
                                             }
                                           },
                                           "required": [
@@ -442835,6 +444543,40 @@
                                                 "dayPaid"
                                               ],
                                               "additionalProperties": false
+                                            },
+                                            "dispute": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "at": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "gengar",
+                                                        "decider"
+                                                      ]
+                                                    },
+                                                    "until": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "appeal": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "at",
+                                                    "until",
+                                                    "appeal"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
                                             }
                                           },
                                           "required": [
@@ -444199,6 +445941,40 @@
                                                     "dayPaid"
                                                   ],
                                                   "additionalProperties": false
+                                                },
+                                                "dispute": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "object",
+                                                      "properties": {
+                                                        "at": {
+                                                          "type": "string",
+                                                          "enum": [
+                                                            "gengar",
+                                                            "decider"
+                                                          ]
+                                                        },
+                                                        "until": {
+                                                          "type": [
+                                                            "string",
+                                                            "null"
+                                                          ]
+                                                        },
+                                                        "appeal": {
+                                                          "type": "boolean"
+                                                        }
+                                                      },
+                                                      "required": [
+                                                        "at",
+                                                        "until",
+                                                        "appeal"
+                                                      ],
+                                                      "additionalProperties": false
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ]
                                                 }
                                               },
                                               "required": [
@@ -447636,6 +449412,40 @@
                                             "dayPaid"
                                           ],
                                           "additionalProperties": false
+                                        },
+                                        "dispute": {
+                                          "anyOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "at": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "gengar",
+                                                    "decider"
+                                                  ]
+                                                },
+                                                "until": {
+                                                  "type": [
+                                                    "string",
+                                                    "null"
+                                                  ]
+                                                },
+                                                "appeal": {
+                                                  "type": "boolean"
+                                                }
+                                              },
+                                              "required": [
+                                                "at",
+                                                "until",
+                                                "appeal"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
                                         }
                                       },
                                       "required": [
@@ -449000,6 +450810,40 @@
                                                 "dayPaid"
                                               ],
                                               "additionalProperties": false
+                                            },
+                                            "dispute": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "at": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "gengar",
+                                                        "decider"
+                                                      ]
+                                                    },
+                                                    "until": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "appeal": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "at",
+                                                    "until",
+                                                    "appeal"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
                                             }
                                           },
                                           "required": [

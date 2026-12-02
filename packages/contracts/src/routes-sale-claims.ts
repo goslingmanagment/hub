@@ -123,6 +123,11 @@ export const saleDisputeDecideBodySchema = z.object({
   pot: z.string().trim().min(1).max(64).optional(),
   /** The sides the window showed (its `parties`): when they are no longer the sides now, 409 `sides_changed`. */
   seenSides: z.array(intId).max(20).optional(),
+  /**
+   * The active decision the window showed and the press is about («Как решил Генгар»): another standing now — 409
+   * `decision_exists`, none — 409 `not_active`; absent — not asked.
+   */
+  expectedDecisionId: intId.optional(),
   /** Why: kept with the decision. */
   note: z.string().trim().max(1000).nullable().optional(),
 }).refine((body) => (body.transactionId === undefined) !== (body.claimId === undefined), "name the sale or the claim");

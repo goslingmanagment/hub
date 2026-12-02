@@ -142,8 +142,10 @@ export const ROUTE_OBJECTS: Readonly<Record<string, Readonly<Record<string, Fiel
   shiftReportMoveWithdraw: { expectedDecisionId: "none" },
   shiftReportLineSet: { expectedDecisionId: "none" },
   agentShiftReportLineSet: { expectedDecisionId: "none" },
-  // An appeal of Gengar's decision is bound to the decision the row showed the same way (the sale walled by its id).
+  // An appeal of Gengar's decision is bound to the decision the row showed the same way (the sale walled by its id), and
+  // so is the decider's «Как решил Генгар» (the sale walled by its `transactionId`, a claim by its `claimId`).
   shiftReportAppeal: { expectedDecisionId: "none" },
+  saleDisputeDecide: { expectedDecisionId: "none" },
   // Gengar's line (PR-H3): a decision is read only as one of the sale's (walled by `transactionId`) or through the key's
   // pages (a test key's are test pages), a number of another realm answers as one that does not exist; a share names a
   // person by code; `telegramUserId` is Telegram's id of the message's sender, checked against the person, not a login.
@@ -151,6 +153,8 @@ export const ROUTE_OBJECTS: Readonly<Record<string, Readonly<Record<string, Fiel
   agentSaleVerdictAnnounce: { decisionId: "none" },
   agentSaleDisputeOpen: { telegramUserId: "none" },
   agentSaleAppeal: { decisionId: "none", telegramUserId: "none" },
+  // `hub sale move`'s mark: a yes or no, no object.
+  agentSaleDecisionAdd: { move: "none" },
 };
 
 /** Which object a route's field names; undefined — the field is not classified. */

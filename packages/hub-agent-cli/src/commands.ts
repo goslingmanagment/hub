@@ -2902,26 +2902,31 @@ const SALE_SAID_COMMANDS: HubCommand[] = [
     summary:
       "A chatter gives a part or all of their own share of a sale to a colleague «со слов», from their own message: the"
       + " board's «Отдать…» exactly (a move of the chatters, it counts at once, the colleague sees it). --share is how the"
-      + " sale should stand, by person code, 100% in all; the sender must hold the share they give. A sale with a decision"
-      + " standing needs --supersedes <its №> (hub sale-claims show). Needs write:shift_reports.",
+      + " sale should stand, by person code, 100% in all (one --share of 100: all of it to one person); the sender must hold"
+      + " the share they give, and the record names the sender as Hub knows them. Never the owner's message (409"
+      + " owner_sender: his word is hub sale decide). A sale with a decision standing needs --supersedes <its №> (the 409"
+      + " decision_exists names it). Needs write:shift_reports.",
     example: "hub sale move --sale 1234567 --share anya:70 --share borya:30 --said-by Аня --sender 700000111 --message https://t.me/c/1/2",
     options: {
       sale: { kind: "number", describe: "The sale by Hub's id (required)" },
       share: { kind: "list", describe: "<code>:<percent>, once per person, 100% in all (required)" },
-      "said-by": { kind: "string", describe: "The chatter who gives, by name (required)" },
+      "said-by": { kind: "string", describe: "The chatter who gives, as their message names them (required; the record keeps the sender's name in Hub)" },
       "said-at": { kind: "string", describe: "When it was said: ГГГГ-ММ-ДД or an ISO time (default: now)" },
       supersedes: { kind: "number", describe: "The decision standing on the sale (its move), if one stands" },
-      note: { kind: "string", describe: "Why, in one line" },
       ...SALE_SAID_WORDS,
     },
-    run: (client, values, deps) => client.agentSaleDecisionAdd({
-      body: {
-        transactionId: requireId(values, "sale"), kind: "split", shares: saleShares(values),
-        saidBy: requireString(values, "said-by"), saidAt: readString(values, "said-at") ?? new Date(deps.now()).toISOString(),
-        ...defined({ note: readString(values, "note"), supersedes: readId(values, "supersedes") }),
-        ...saleSaidWords(values),
-      },
-    }),
+    run: (client, values, deps) => {
+      const shares = saleShares(values);
+      return client.agentSaleDecisionAdd({
+        body: {
+          // One person's 100% is «owner»; two or more, a split (the door refuses a split of one).
+          transactionId: requireId(values, "sale"), kind: shares.length === 1 ? "owner" : "split", shares, move: true,
+          saidBy: requireString(values, "said-by"), saidAt: readString(values, "said-at") ?? new Date(deps.now()).toISOString(),
+          ...defined({ supersedes: readId(values, "supersedes") }),
+          ...saleSaidWords(values),
+        },
+      });
+    },
   },
   {
     name: "sale dispute",

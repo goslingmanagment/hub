@@ -551,6 +551,8 @@ function rowOf(state: State, row: Base, own: boolean): ShiftReportRow {
     ...(editable ? { choices: taken ? [] : choicesOf(row, owner) } : {}),
     foundByHub: row.found === true,
     ...(game === undefined ? {} : { game }),
+    // The sale's open dispute (Hub's `disputeWireOf`): the demo's go to the owner, an appeal says so.
+    dispute: sighting || !state.disputed.has(row.id) ? null : { at: "decider", until: null, appeal: state.appealed.has(row.id) },
   };
 }
 

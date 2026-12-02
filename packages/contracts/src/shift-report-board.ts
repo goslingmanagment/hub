@@ -390,6 +390,11 @@ export const shiftReportRowSchema = z.object({
    * Absent — no game on this row (a reader's board, a row before the shift, a «нет в Hub»).
    */
   game: shiftReportGameSchema.optional(),
+  /**
+   * The sale's open dispute (or appeal) as the row's people see it (PR-H3): `gengar` — on Gengar's line, he answers by
+   * `until`; `decider` — the decider has it (`appeal`: an appeal of Gengar's decision). Null or absent — none open.
+   */
+  dispute: z.object({ at: z.enum(["gengar", "decider"]), until: isoTimestamp.nullable(), appeal: z.boolean() }).nullable().optional(),
 });
 export type ShiftReportRow = z.infer<typeof shiftReportRowSchema>;
 
