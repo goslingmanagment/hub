@@ -200444,7 +200444,8 @@
                                                   "pot",
                                                   "dispute",
                                                   "take",
-                                                  "withdraw"
+                                                  "withdraw",
+                                                  "mine"
                                                 ]
                                               }
                                             },
@@ -201806,7 +201807,8 @@
                                                       "pot",
                                                       "dispute",
                                                       "take",
-                                                      "withdraw"
+                                                      "withdraw",
+                                                      "mine"
                                                     ]
                                                   }
                                                 },
@@ -202895,6 +202897,18 @@
                       {
                         "type": "string",
                         "maxLength": 300
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "expectedDecisionId": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
                       },
                       {
                         "type": "null"
@@ -206361,7 +206375,8 @@
                                                   "pot",
                                                   "dispute",
                                                   "take",
-                                                  "withdraw"
+                                                  "withdraw",
+                                                  "mine"
                                                 ]
                                               }
                                             },
@@ -207723,7 +207738,8 @@
                                                       "pot",
                                                       "dispute",
                                                       "take",
-                                                      "withdraw"
+                                                      "withdraw",
+                                                      "mine"
                                                     ]
                                                   }
                                                 },
@@ -249203,6 +249219,41 @@
             }
           },
           "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -324293,6 +324344,41 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         }
       }
@@ -326823,7 +326909,8 @@
                                                           "pot",
                                                           "dispute",
                                                           "take",
-                                                          "withdraw"
+                                                          "withdraw",
+                                                          "mine"
                                                         ]
                                                       }
                                                     },
@@ -328185,7 +328272,8 @@
                                                               "pot",
                                                               "dispute",
                                                               "take",
-                                                              "withdraw"
+                                                              "withdraw",
+                                                              "mine"
                                                             ]
                                                           }
                                                         },
@@ -329175,6 +329263,41 @@
             }
           },
           "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -331745,7 +331868,8 @@
                                                   "pot",
                                                   "dispute",
                                                   "take",
-                                                  "withdraw"
+                                                  "withdraw",
+                                                  "mine"
                                                 ]
                                               }
                                             },
@@ -333107,7 +333231,8 @@
                                                       "pot",
                                                       "dispute",
                                                       "take",
-                                                      "withdraw"
+                                                      "withdraw",
+                                                      "mine"
                                                     ]
                                                   }
                                                 },
@@ -334064,6 +334189,41 @@
             }
           },
           "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -336680,7 +336840,8 @@
                                                   "pot",
                                                   "dispute",
                                                   "take",
-                                                  "withdraw"
+                                                  "withdraw",
+                                                  "mine"
                                                 ]
                                               }
                                             },
@@ -338042,7 +338203,8 @@
                                                       "pot",
                                                       "dispute",
                                                       "take",
-                                                      "withdraw"
+                                                      "withdraw",
+                                                      "mine"
                                                     ]
                                                   }
                                                 },
@@ -341523,7 +341685,8 @@
                                                       "pot",
                                                       "dispute",
                                                       "take",
-                                                      "withdraw"
+                                                      "withdraw",
+                                                      "mine"
                                                     ]
                                                   }
                                                 },
@@ -342885,7 +343048,8 @@
                                                           "pot",
                                                           "dispute",
                                                           "take",
-                                                          "withdraw"
+                                                          "withdraw",
+                                                          "mine"
                                                         ]
                                                       }
                                                     },
@@ -343706,6 +343870,41 @@
                     "reportDate": {
                       "type": "string",
                       "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -346264,7 +346463,8 @@
                                                   "pot",
                                                   "dispute",
                                                   "take",
-                                                  "withdraw"
+                                                  "withdraw",
+                                                  "mine"
                                                 ]
                                               }
                                             },
@@ -347626,7 +347826,8 @@
                                                       "pot",
                                                       "dispute",
                                                       "take",
-                                                      "withdraw"
+                                                      "withdraw",
+                                                      "mine"
                                                     ]
                                                   }
                                                 },
@@ -351107,7 +351308,8 @@
                                                       "pot",
                                                       "dispute",
                                                       "take",
-                                                      "withdraw"
+                                                      "withdraw",
+                                                      "mine"
                                                     ]
                                                   }
                                                 },
@@ -352469,7 +352671,8 @@
                                                           "pot",
                                                           "dispute",
                                                           "take",
-                                                          "withdraw"
+                                                          "withdraw",
+                                                          "mine"
                                                         ]
                                                       }
                                                     },
@@ -353301,6 +353504,41 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         }
       }
@@ -353616,6 +353854,41 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         }
       }
@@ -353832,6 +354105,41 @@
             }
           },
           "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -356453,7 +356761,8 @@
                                                       "pot",
                                                       "dispute",
                                                       "take",
-                                                      "withdraw"
+                                                      "withdraw",
+                                                      "mine"
                                                     ]
                                                   }
                                                 },
@@ -357815,7 +358124,8 @@
                                                           "pot",
                                                           "dispute",
                                                           "take",
-                                                          "withdraw"
+                                                          "withdraw",
+                                                          "mine"
                                                         ]
                                                       }
                                                     },
@@ -358780,6 +359090,41 @@
             }
           },
           "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -361382,7 +361727,8 @@
                                                   "pot",
                                                   "dispute",
                                                   "take",
-                                                  "withdraw"
+                                                  "withdraw",
+                                                  "mine"
                                                 ]
                                               }
                                             },
@@ -362744,7 +363090,8 @@
                                                       "pot",
                                                       "dispute",
                                                       "take",
-                                                      "withdraw"
+                                                      "withdraw",
+                                                      "mine"
                                                     ]
                                                   }
                                                 },
@@ -366225,7 +366572,8 @@
                                                       "pot",
                                                       "dispute",
                                                       "take",
-                                                      "withdraw"
+                                                      "withdraw",
+                                                      "mine"
                                                     ]
                                                   }
                                                 },
@@ -367587,7 +367935,8 @@
                                                           "pot",
                                                           "dispute",
                                                           "take",
-                                                          "withdraw"
+                                                          "withdraw",
+                                                          "mine"
                                                         ]
                                                       }
                                                     },
@@ -368419,6 +368768,41 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         }
       }
@@ -368483,6 +368867,18 @@
                       {
                         "type": "string",
                         "maxLength": 300
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "expectedDecisionId": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
                       },
                       {
                         "type": "null"
@@ -371209,7 +371605,8 @@
                                                       "pot",
                                                       "dispute",
                                                       "take",
-                                                      "withdraw"
+                                                      "withdraw",
+                                                      "mine"
                                                     ]
                                                   }
                                                 },
@@ -372571,7 +372968,8 @@
                                                           "pot",
                                                           "dispute",
                                                           "take",
-                                                          "withdraw"
+                                                          "withdraw",
+                                                          "mine"
                                                         ]
                                                       }
                                                     },
@@ -373392,6 +373790,41 @@
                     "reportDate": {
                       "type": "string",
                       "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -376006,7 +376439,8 @@
                                                   "pot",
                                                   "dispute",
                                                   "take",
-                                                  "withdraw"
+                                                  "withdraw",
+                                                  "mine"
                                                 ]
                                               }
                                             },
@@ -377368,7 +377802,8 @@
                                                       "pot",
                                                       "dispute",
                                                       "take",
-                                                      "withdraw"
+                                                      "withdraw",
+                                                      "mine"
                                                     ]
                                                   }
                                                 },
@@ -380849,7 +381284,8 @@
                                                       "pot",
                                                       "dispute",
                                                       "take",
-                                                      "withdraw"
+                                                      "withdraw",
+                                                      "mine"
                                                     ]
                                                   }
                                                 },
@@ -382211,7 +382647,8 @@
                                                           "pot",
                                                           "dispute",
                                                           "take",
-                                                          "withdraw"
+                                                          "withdraw",
+                                                          "mine"
                                                         ]
                                                       }
                                                     },
@@ -383032,6 +383469,41 @@
                     "reportDate": {
                       "type": "string",
                       "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -385600,7 +386072,8 @@
                                                   "pot",
                                                   "dispute",
                                                   "take",
-                                                  "withdraw"
+                                                  "withdraw",
+                                                  "mine"
                                                 ]
                                               }
                                             },
@@ -386962,7 +387435,8 @@
                                                       "pot",
                                                       "dispute",
                                                       "take",
-                                                      "withdraw"
+                                                      "withdraw",
+                                                      "mine"
                                                     ]
                                                   }
                                                 },
@@ -390443,7 +390917,8 @@
                                                       "pot",
                                                       "dispute",
                                                       "take",
-                                                      "withdraw"
+                                                      "withdraw",
+                                                      "mine"
                                                     ]
                                                   }
                                                 },
@@ -391805,7 +392280,8 @@
                                                           "pot",
                                                           "dispute",
                                                           "take",
-                                                          "withdraw"
+                                                          "withdraw",
+                                                          "mine"
                                                         ]
                                                       }
                                                     },
@@ -392637,6 +393113,41 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         }
       }
@@ -392940,6 +393451,41 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         }
       }
@@ -393142,6 +393688,41 @@
             }
           },
           "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -395722,7 +396303,8 @@
                                                   "pot",
                                                   "dispute",
                                                   "take",
-                                                  "withdraw"
+                                                  "withdraw",
+                                                  "mine"
                                                 ]
                                               }
                                             },
@@ -397084,7 +397666,8 @@
                                                       "pot",
                                                       "dispute",
                                                       "take",
-                                                      "withdraw"
+                                                      "withdraw",
+                                                      "mine"
                                                     ]
                                                   }
                                                 },
@@ -398041,6 +398624,41 @@
             }
           },
           "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -400655,7 +401273,8 @@
                                                   "pot",
                                                   "dispute",
                                                   "take",
-                                                  "withdraw"
+                                                  "withdraw",
+                                                  "mine"
                                                 ]
                                               }
                                             },
@@ -402017,7 +402636,8 @@
                                                       "pot",
                                                       "dispute",
                                                       "take",
-                                                      "withdraw"
+                                                      "withdraw",
+                                                      "mine"
                                                     ]
                                                   }
                                                 },
@@ -402974,6 +403594,41 @@
             }
           },
           "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -405544,7 +406199,8 @@
                                                   "pot",
                                                   "dispute",
                                                   "take",
-                                                  "withdraw"
+                                                  "withdraw",
+                                                  "mine"
                                                 ]
                                               }
                                             },
@@ -406906,7 +407562,8 @@
                                                       "pot",
                                                       "dispute",
                                                       "take",
-                                                      "withdraw"
+                                                      "withdraw",
+                                                      "mine"
                                                     ]
                                                   }
                                                 },
@@ -407863,6 +408520,41 @@
             }
           },
           "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -410433,7 +411125,8 @@
                                                   "pot",
                                                   "dispute",
                                                   "take",
-                                                  "withdraw"
+                                                  "withdraw",
+                                                  "mine"
                                                 ]
                                               }
                                             },
@@ -411795,7 +412488,8 @@
                                                       "pot",
                                                       "dispute",
                                                       "take",
-                                                      "withdraw"
+                                                      "withdraw",
+                                                      "mine"
                                                     ]
                                                   }
                                                 },
@@ -412752,6 +413446,41 @@
             }
           },
           "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -415542,7 +416271,8 @@
                                                       "pot",
                                                       "dispute",
                                                       "take",
-                                                      "withdraw"
+                                                      "withdraw",
+                                                      "mine"
                                                     ]
                                                   }
                                                 },
@@ -416904,7 +417634,8 @@
                                                           "pot",
                                                           "dispute",
                                                           "take",
-                                                          "withdraw"
+                                                          "withdraw",
+                                                          "mine"
                                                         ]
                                                       }
                                                     },
@@ -417725,6 +418456,41 @@
                     "reportDate": {
                       "type": "string",
                       "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -420298,7 +421064,8 @@
                                                   "pot",
                                                   "dispute",
                                                   "take",
-                                                  "withdraw"
+                                                  "withdraw",
+                                                  "mine"
                                                 ]
                                               }
                                             },
@@ -421660,7 +422427,8 @@
                                                       "pot",
                                                       "dispute",
                                                       "take",
-                                                      "withdraw"
+                                                      "withdraw",
+                                                      "mine"
                                                     ]
                                                   }
                                                 },
@@ -422617,6 +423385,41 @@
             }
           },
           "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -425197,7 +426000,8 @@
                                                   "pot",
                                                   "dispute",
                                                   "take",
-                                                  "withdraw"
+                                                  "withdraw",
+                                                  "mine"
                                                 ]
                                               }
                                             },
@@ -426559,7 +427363,8 @@
                                                       "pot",
                                                       "dispute",
                                                       "take",
-                                                      "withdraw"
+                                                      "withdraw",
+                                                      "mine"
                                                     ]
                                                   }
                                                 },
@@ -430040,7 +430845,8 @@
                                                       "pot",
                                                       "dispute",
                                                       "take",
-                                                      "withdraw"
+                                                      "withdraw",
+                                                      "mine"
                                                     ]
                                                   }
                                                 },
@@ -431402,7 +432208,8 @@
                                                           "pot",
                                                           "dispute",
                                                           "take",
-                                                          "withdraw"
+                                                          "withdraw",
+                                                          "mine"
                                                         ]
                                                       }
                                                     },
@@ -432223,6 +433030,41 @@
                     "reportDate": {
                       "type": "string",
                       "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -434801,7 +435643,8 @@
                                                   "pot",
                                                   "dispute",
                                                   "take",
-                                                  "withdraw"
+                                                  "withdraw",
+                                                  "mine"
                                                 ]
                                               }
                                             },
@@ -436163,7 +437006,8 @@
                                                       "pot",
                                                       "dispute",
                                                       "take",
-                                                      "withdraw"
+                                                      "withdraw",
+                                                      "mine"
                                                     ]
                                                   }
                                                 },
@@ -437120,6 +437964,41 @@
             }
           },
           "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -461178,6 +462057,41 @@
             }
           },
           "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
             "description": "Default Response",
             "content": {
               "application/json": {

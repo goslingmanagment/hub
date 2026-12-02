@@ -373,7 +373,7 @@ describe("the sale game, line 1: moves, undo, disputes; the board without «Пр
     expect((await call("anna", "POST", `/api/v1/shift-reports/${annaShift}/disputes`, { transactionId: sale })).statusCode).toBe(200);
     await decideSaleDispute(app, ownerPrincipal(), { transactionId: sale, outcome: "rule", note: "по правилу" });
     expect(await activeOf(sale)).toBeUndefined();
-    expect((await q("select state, cancel_note from sale_owner_decisions where transaction_id = $1", [sale])).rows).toEqual([{ state: "cancelled", cancel_note: "Решил владелец: по правилу" }]);
+    expect((await q("select state, cancel_note from sale_owner_decisions where transaction_id = $1", [sale])).rows).toEqual([{ state: "cancelled", cancel_note: "По правилу" }]);
     expect((await newestLine(annaShift, sale)).line).toMatchObject({ amountMills: 9_000 });
   });
 
@@ -686,11 +686,10 @@ describe("the sale game, line 1: moves, undo, disputes; the board without «Пр
     // Her board: no draft words on the row, the card's «Не моя» instead.
     const board = shiftReportResponseSchema.parse((await call("bella", "GET", `/api/v1/shift-reports/${bellaGoing}`)).json()).board!;
     const row = board.columns.flatMap((column) => column.rows).find((one) => one.transactionId === sale);
-    if (row !== undefined) {
-      expect(row.editable).toBe(false);
-      expect(row.choices ?? []).toEqual([]);
-      expect(row.game?.actions).toContain("not_mine");
-    }
+    expect(row).toBeDefined();
+    expect(row!.editable).toBe(false);
+    expect(row!.choices ?? []).toEqual([]);
+    expect(row!.game?.actions).toContain("not_mine");
     expect((await call("bella", "PUT", `/api/v1/shift-reports/${bellaGoing}/lines/${sale}`, { statement: "not_mine" })).statusCode).toBe(200);
     expect(await activeOf(sale)).toBeUndefined();
   });
@@ -724,5 +723,74 @@ describe("the sale game, line 1: moves, undo, disputes; the board without «Пр
     await setHandinPhase(db, { handinId: handin.id, phase: "confirm", at: new Date() });
     const board = shiftReportResponseSchema.parse((await call("anna", "GET", `/api/v1/shift-reports/${annaShift}`)).json()).board!;
     expect(board.openShiftId ?? null).not.toBe(going);
+  });
+
+  it("a sale whose stored home says «before the rule» (a night shift's first minutes) is decided for the record only too", async (context) => {
+    if (!testDb) return context.skip();
+    const sale = await insertSale("mia-2", 9_000, new Date(SALE_RULE.since + 20 * 60_000));
+    await q("delete from sale_homes where transaction_id = $1", [sale]);
+    await q(`insert into sale_homes (transaction_id, page_id, occurred_at, net_mills, home, reason, shares, rule_version, computed_at)
+      select $1, $2, occurred_at, $3, 'before_rule', 'work_before_rule', '[]'::jsonb, '2026-11-12.1', now() from transactions where id = $1`, [sale, pages["mia-2"], 9_000]);
+    await insertSaleClaim(app.db as unknown as Database, {
+      transactionId: sale, pageId: pages["mia-2"]!, kind: "claim", claimantUserId: users.anna!, claimantHandinId: null, claimantVersion: null,
+      statement: null, shareWithUserId: null, claimantNote: "моя продажа", claimedAt: new Date(), sideUserId: users.bella!, sideShiftId: null,
+      state: "owner", escalatedAt: new Date(), escalatedWhy: "disagree", origin: "move",
+    }, new Date());
+    const window = await readSaleDispute(app, ownerPrincipal(), sale);
+    expect(window.home?.kind).toBe("before_rule");
+    expect(await decideSaleDispute(app, ownerPrincipal(), {
+      transactionId: sale, outcome: "split", note: null, seenSides: window.parties.map((one) => one.userId),
+      shares: [{ userId: users.anna!, percent: 60 }, { userId: users.bella!, percent: 40 }],
+    })).toMatchObject({ decided: true, versions: [] });
+    expect((await q("select count(*)::int as n from sale_decision_deliveries x join sale_owner_decisions d on d.id = x.decision_id where d.transaction_id = $1", [sale])).rows[0].n).toBe(0);
+  });
+
+  it("a decision on a corrected sale counts the report and the delivery by the sale's net now, never the report's old one", async (context) => {
+    if (!testDb) return context.skip();
+    const { sale, annaShift, at } = await annaSale(40_000, 230);
+    // The platform corrected the sale to $20 after Аня's report counted $40.
+    await q("update transactions set creator_net_amount_mills = 20000, gross_amount_mills = 20000, source_destination_amount_mills = 20000 where id = $1", [sale]);
+    await homesOf(at);
+    const moved = await move("anna", annaShift, { transactionId: sale, expectedDecisionId: null, shares: [{ userId: users.anna, percent: 70 }, { userId: users.bella, percent: 30 }] });
+    expect(moved.statusCode, moved.body).toBe(200);
+    // 70% of $20, as the delivery's 30% is of $20: the two never add up to more than the sale.
+    expect((await newestLine(annaShift, sale)).line).toMatchObject({ amountMills: 14_000 });
+  });
+
+  it("shows the decider's why to the side a decided dispute left with nothing, never to a bystander", async (context) => {
+    if (!testDb) return context.skip();
+    const { sale, annaShift } = await annaSale(10_000, 240);
+    expect((await move("anna", annaShift, { transactionId: sale, expectedDecisionId: null, shares: [{ userId: users.anna, percent: 50 }, { userId: users.bella, percent: 50 }] })).statusCode).toBe(200);
+    expect((await call("bella", "POST", `/api/v1/shift-reports/${bellaGoing}/disputes`, { transactionId: sale, note: "договаривались иначе" })).statusCode).toBe(200);
+    const window = await readSaleDispute(app, ownerPrincipal(), sale);
+    await decideSaleDispute(app, ownerPrincipal(), {
+      transactionId: sale, outcome: "give", note: "Фан купил после сообщения Бори", seenSides: window.parties.map((one) => one.userId),
+      shares: [{ userId: users.bella!, percent: 100 }],
+    });
+    const board = shiftReportResponseSchema.parse((await call("anna", "GET", `/api/v1/shift-reports/${annaShift}`)).json()).board!;
+    const row = board.columns.flatMap((column) => column.rows).find((one) => one.transactionId === sale);
+    expect(row?.game).toMatchObject({ line: 3, why: "Фан купил после сообщения Бори" });
+    expect(row?.game?.shares.filter((one) => one.mine).reduce((sum, one) => sum + one.percent, 0)).toBe(0);
+  });
+
+  it("asks nothing over a decision that stands: the owner's word is final (409 owner_decision)", async (context) => {
+    if (!testDb) return context.skip();
+    const { sale, at } = await annaSale(6_000, 250);
+    const sold = (await listHandinSalesByIds(app.db, [sale]))[0];
+    await applySaleDecision(app, {
+      transactionId: sale,
+      insert: {
+        kind: "split", shares: [{ userId: users.anna!, percent: 100 }], pot: null, outcome: "said", note: "Решено",
+        decidedByUserId: users.boss!, decidedAt: new Date(), saidBy: null, source: "dispute", ledgerDecisionId: null, ledgerRef: null, line: 3,
+      },
+      madeFor: (decisionId) => ({ kind: "decision", decisionId: decisionId ?? 0, transactionId: sale, outcome: "said" }),
+      by: { door: "workboard", actorUserId: users.boss!, agentKeyId: null, telegramMessageRef: null, telegramSenderId: null },
+    }, sold, new Date());
+    // Вера's draft of a shift that held mia-1 at the sale's time: the sale is «Рядом» there, Аня's.
+    const veraShift = await insertShift(users.cora!, ["mia-1"], new Date(at.getTime() - 30 * 60_000), new Date(at.getTime() + 30 * 60_000), "closed");
+    const asked = await call("cora", "POST", `/api/v1/shift-reports/${veraShift}/asks`, { transactionId: sale, statement: "mine", note: "мой фан" });
+    expect(asked.statusCode, asked.body).toBe(409);
+    expect(asked.json()).toMatchObject({ reason: "owner_decision" });
+    expect((await q("select count(*)::int as n from sale_claims where transaction_id = $1 and claimant_user_id = $2", [sale, users.cora])).rows[0].n).toBe(0);
   });
 });

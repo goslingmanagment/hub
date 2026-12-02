@@ -140,6 +140,8 @@ export const ROUTE_OBJECTS: Readonly<Record<string, Readonly<Record<string, Fiel
   // sale is walled by its `transactionId`), never read by itself — a number of another realm is simply not that one (409).
   shiftReportMove: { expectedDecisionId: "none" },
   shiftReportMoveWithdraw: { expectedDecisionId: "none" },
+  shiftReportLineSet: { expectedDecisionId: "none" },
+  agentShiftReportLineSet: { expectedDecisionId: "none" },
 };
 
 /** Which object a route's field names; undefined — the field is not classified. */

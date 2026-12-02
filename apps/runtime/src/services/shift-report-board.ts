@@ -82,7 +82,7 @@ import { reportSums } from "./sale-claim-rules.ts";
 import {
   afterTakeSettled, paidDaysOfSale, personSettleBy, runSaleClaims, settleTakeWithin, wordTakenBackWithin, type MadeVersion,
 } from "./sale-claims.ts";
-import { applyBoardMove, currentSharesOf } from "./sale-moves.ts";
+import { applyBoardMove, currentSharesOf, isOwnersWord } from "./sale-moves.ts";
 import { SALE_RULE } from "./sale-rule.ts";
 import { matchSightings, moveWhenDue, runHubChecks, settleGoneShifts, startHubCheck, syncCheckMatters, syncLateMarks } from "./shift-handin-check.ts";
 import { boardOn, otherShiftsOf, ownShiftsOf, phaseOf, signableOf } from "./shift-report-board-view.ts";
@@ -648,6 +648,14 @@ export async function askShiftReport(app: BoardApp, actor: HandinPersonActor, in
   const paid = await paidDaysOfSale(app, input.body.transactionId).catch(() => new Map<number, boolean | null>());
   const by = personSettleBy(actor);
   let made: MadeVersion[] = [];
+  // A decision that stands on the sale (a stale tab, a direct call): no question reopens it — the owner's word is final,
+  // a chatters' share is moved or disputed from its card. Read in the settlements' turn, after the sale is seen.
+  const refuseDecided = async (db: Database) => {
+    const decided = (await listActiveSaleDecisions(db, [input.body.transactionId])).get(input.body.transactionId);
+    if (decided === undefined) return;
+    if (await isOwnersWord(db, decided)) throw new ConflictError("Эту продажу решил владелец: решение окончательное", { reason: "owner_decision" });
+    throw new ConflictError("Эта продажа решена: «Отдать…», «Отменить передачу» или «Спор»", { reason: "decided" });
+  };
   await app.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
     await lockSaleSettlements(db);
@@ -657,6 +665,7 @@ export async function askShiftReport(app: BoardApp, actor: HandinPersonActor, in
     // only the line of why; another word is refused: «Отменить» first, then written again, else only the decider.
     const own = (await listSaleClaims(db, { transactionIds: [input.body.transactionId], states: ["agreed"] })).find((claim) => claim.claimantHandinId === handin.id);
     if (own !== undefined) {
+      await refuseDecided(db);
       const same = own.statement === input.body.statement && (input.body.statement !== "share" || own.shareWithUserId === (input.body.shareWithUserId ?? null));
       if (!same) throw new ConflictError("This sale is already settled: only the decider changes it now", { reason: "claim_settled" });
       await setHandinMark(db, {
@@ -670,6 +679,7 @@ export async function askShiftReport(app: BoardApp, actor: HandinPersonActor, in
     const facts = await draftFacts(db, subject, handin, catalog, now, marks);
     const one = facts.classified.find((sale) => sale.sale.transactionId === input.body.transactionId);
     if (one === undefined || one.group !== "near") throw new BadRequestError("Only a sale the rule gives someone else is asked about", { reason: "not_asked" });
+    await refuseDecided(db);
     // The other side: the sale's holder by the rule; of a sale that waits for its PPV's sender, that colleague.
     const side = one.toUserId ?? (one.sale.home.kind === "waiting" ? facts.senders.get(one.sale.transactionId) ?? null : null);
     // A colleague without the board (they hand shifts in the old way) is no take: the decider decides.
@@ -844,19 +854,19 @@ async function acceptLateCard(
   const mine = line !== null && line.group === "mine" && line.amountMills > 0;
   const active = (await listActiveSaleDecisions(app.db, [proposal.transactionId])).get(proposal.transactionId) ?? null;
   const word = proposal.toWord;
-  const accept = (recheck: boolean) => async (txDb: Database) => {
+  // In the move's turn under the settlements' lock, before it is written: a decision or an agreement made since the card
+  // was checked outranks it. The very move standing already (a twin press): its own settlement is no such thing.
+  const accept = async (txDb: Database, info?: { idempotent?: boolean }) => {
     const fresh = await findHandinProposal(txDb, proposal.id, { lock: true });
     if (fresh?.state !== "late") throw new ConflictError("This card is answered", { reason: "answered" });
-    // In the move's turn, before it is written: a decision or an agreement made since the card was checked outranks it
-    // (a word on the line checks the same itself: no decision, the line still the person's by the rule).
-    if (recheck && board.handin !== null) {
+    if (info?.idempotent !== true && board.handin !== null) {
       const now_ = (await listHandinVersions(txDb, board.handin.id)).at(-1)?.lines.find((one) => one.transactionId === proposal.transactionId);
       if (now_ !== undefined && cardSuperseded(fresh, now_)) throw new ConflictError("The sale was settled after the card", { reason: "card_superseded" });
     }
     await setHandinProposalState(txDb, { id: proposal.id, state: "accepted", byUserId: actor.userId, at: now });
   };
   if (mine && (word === "not_mine" || word === "pot")) {
-    await applyBoardMove(app, actor, board, { transactionId: proposal.transactionId, expectedDecisionId: active?.id ?? null, word }, now, accept(false));
+    await applyBoardMove(app, actor, board, { transactionId: proposal.transactionId, expectedDecisionId: active?.id ?? null, word }, now, accept);
   } else if (mine && (word === "give" || word === "share") && proposal.toUserId !== null) {
     const sale = (await listHandinSalesByIds(app.db, [proposal.transactionId]))[0];
     const current = sale === undefined ? null : currentSharesOf(sale, active ?? undefined);
@@ -864,19 +874,16 @@ async function acceptLateCard(
     const ownPercent = own.reduce((sum, one) => sum + one.percent, 0);
     const giving = word === "give" ? ownPercent : Math.floor(ownPercent / 2);
     if (current === null || ownPercent === 0 || giving === 0) throw new ConflictError("Эту продажу нельзя отдать", { reason: "not_movable" });
-    const target = new Map(current.map((one) => [one.userId, one.percent]));
-    // From every login of the person's, in turn (two logins hold one share together).
-    let left = giving;
-    for (const one of own) {
-      const take = Math.min(left, target.get(one.userId) ?? 0);
-      target.set(one.userId, (target.get(one.userId) ?? 0) - take);
-      left -= take;
-    }
+    // The person's own share, all their logins together, kept on one login (the shift's, else the first that held it):
+    // two logins of one person never stand as two shares.
+    const target = new Map(current.filter((one) => !subject.userIds.includes(one.userId)).map((one) => [one.userId, one.percent]));
+    const keeper = own.some((one) => one.userId === subject.shift.userId) ? subject.shift.userId : own[0]!.userId;
+    if (ownPercent - giving > 0) target.set(keeper, ownPercent - giving);
     target.set(proposal.toUserId, (target.get(proposal.toUserId) ?? 0) + giving);
     await applyBoardMove(app, actor, board, {
       transactionId: proposal.transactionId, expectedDecisionId: active?.id ?? null,
       shares: [...target].filter(([, percent]) => percent > 0).map(([userId, percent]) => ({ userId, percent })),
-    }, now, accept(true));
+    }, now, accept);
   } else {
     throw new ConflictError("Учтённый отчёт закрыт: эту правку можно взять только в открытой смене или через «Спор»", { reason: "counted_closed" });
   }

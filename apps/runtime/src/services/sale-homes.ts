@@ -148,7 +148,10 @@ export interface SaleRuleInput {
 export async function saleRuleInputs(db: Database, transactionIds: readonly number[], options: { ignoreDecisionsOf?: readonly number[] } = {}): Promise<Map<string, SaleRuleInput>> {
   if (transactionIds.length === 0) return new Map();
   const reports = await listCurrentReportsOfSales(db, transactionIds);
-  const claims = await listSaleClaims(db, { transactionIds });
+  // «По правилу» closes these sales' open questions too: the rule is read as it stands once they are closed.
+  const ignored = new Set(options.ignoreDecisionsOf ?? []);
+  const claims = (await listSaleClaims(db, { transactionIds }))
+    .filter((claim) => !(claim.transactionId !== null && ignored.has(claim.transactionId) && (claim.state === "owner" || claim.state === "asked")));
   const decisions = await listActiveSaleDecisions(db, transactionIds);
   // The rule as if these sales' decisions were not there («По правилу» over a move or a verdict reads it so).
   for (const id of options.ignoreDecisionsOf ?? []) decisions.delete(id);
@@ -385,9 +388,9 @@ export async function computeSaleHomes(
 }
 
 /**
- * The rule's home of one sale as if its active decision were not there — what «По правилу» over a chatters' move or
- * Gengar's verdict gives (the stored home is the decision's): the day's facts read now, nothing written. Null — no home
- * (a sale before the rule's first day, one not among the day's sales).
+ * The rule's home of one sale as if its active decision were not there and its open questions closed — what «По правилу»
+ * over a chatters' move or Gengar's decision gives (the stored home is the decision's): the day's facts read now, nothing
+ * written. Null — no home (a sale before the rule's first day, one not among the day's sales).
  */
 export async function ruleHomeWithoutDecision(db: Database, input: { transactionId: number; occurredAt: Date; now: Date }): Promise<SaleHome | null> {
   const day = moscowDayOf(input.occurredAt.getTime());

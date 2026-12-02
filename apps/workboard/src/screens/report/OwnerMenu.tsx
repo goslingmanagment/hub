@@ -94,7 +94,7 @@ export function OwnerMenu({ api, row }: { api: BoardApi; row: Row }) {
           ))}
         </>
       )}
-      {canGame(row, "give") && (
+      {canGame(row, "give") && !api.paidOf(row) && (
         // The sale game: any part of one's own share to a colleague (70/30, 60/40, one's own %), at once.
         <>
           <div className="mn-sep" role="separator" />
@@ -106,7 +106,7 @@ export function OwnerMenu({ api, row }: { api: BoardApi; row: Row }) {
           </button>
         </>
       )}
-      {canGame(row, "withdraw") && (
+      {canGame(row, "withdraw") && !api.paidOf(row) && (
         <>
           <div className="mn-sep" role="separator" />
           <button type="button" className="mi" role="menuitem" disabled={api.pending}

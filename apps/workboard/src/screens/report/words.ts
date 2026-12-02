@@ -116,7 +116,7 @@ export function stripsOf(board: Board, row: Row, can: { own: boolean; editing: b
 }
 
 /** What the card of a sale offers (Hub's `game.actions`), in its order, and what each says. */
-export type CardAct = "withdraw" | "give" | "not_mine" | "pot" | "take" | "dispute";
+export type CardAct = "withdraw" | "give" | "not_mine" | "mine" | "pot" | "take" | "dispute";
 export interface CardItem {
   act: CardAct;
   label: string;
@@ -144,6 +144,7 @@ export function cardItemsOf(board: Board, row: Row, view: { dayPaid: boolean }):
   // A paid day leaves the dispute alone, never on Gengar's verdict (Hub answers `verdict` there): the board's own guard too.
   const can = (act: CardAct) => game.actions.includes(act) && (!paid || (act === "dispute" && lineOfGame(game) !== 2));
   const others = othersOf(row);
+  const owners = game.decisionId !== null && lineOfGame(game) === 3;
   const received = game.decisionId !== null && !game.actions.includes("withdraw");
   const out: CardItem[] = [];
   if (can("withdraw")) {
@@ -155,9 +156,13 @@ export function cardItemsOf(board: Board, row: Row, view: { dayPaid: boolean }):
       foot: { lead: "Отдать долю", text: "часть своей доли или всю: 10%, половину или свой процент. Коллега увидит сразу." } });
   }
   if (counted && can("not_mine")) {
-    out.push({ act: "not_mine", label: "Не моя", hint: "уйдёт из отчёта",
-      foot: { lead: "Не моя", text: received ? "доля вернётся тому, кто отдал: продажа уйдёт из вашего отчёта."
-        : "продажа сразу уйдёт из этого отчёта. Вернуть её сюда можно только через открытую смену или спор." } });
+    out.push({ act: "not_mine", label: "Не моя", hint: owners ? "владелец узнает" : "уйдёт из отчёта",
+      foot: { lead: "Не моя", text: owners ? "доля, которую отдал владелец, уйдёт из отчёта, владелец узнает о вашем отказе."
+        : received ? "доля вернётся тому, кто отдал: продажа уйдёт из вашего отчёта."
+          : "продажа сразу уйдёт из этого отчёта. Вернуть её сюда можно только через открытую смену или спор." } });
+  }
+  if (can("mine")) {
+    out.push({ act: "mine", label: "Вернуть себе", hint: "доля снова ваша", foot: { lead: "Вернуть себе", text: "доля, от которой вы отказались, снова в отчёте." } });
   }
   if (counted && can("pot")) {
     const decider = deciderOf(board, row).words;
@@ -189,6 +194,8 @@ export function cardRestOf(board: Board, row: Row, view: { dayPaid: boolean }): 
     return items.length > 0 ? "Наведите на пункт: здесь будет, что он изменит." : "День выплачен: доли закрыты.";
   }
   if (game.disputed) return "Пока спор открыт, доли не меняются. Ответ появится в строке продажи.";
+  if (line === 3 && game.actions.includes("mine")) return "Вы отказались от этой доли. Передумали: «Вернуть себе».";
+  if (line === 3 && game.actions.includes("not_mine")) return "Долю отдал владелец. Не согласны: «Не моя», владелец узнает.";
   if (line === 3) return "Решение окончательное: изменить его нельзя.";
   if (line === 2) return items.some((one) => one.act === "dispute") ? "Генгар решил по переписке. Не согласны: откройте спор." : "Генгар решил по переписке.";
   if (line === 1 && game.actions.includes("withdraw")) return `${othersOf(row) || "Коллега"} видит передачу сразу. Пока доля не попала в отчёт коллеги, передачу можно отменить.`;

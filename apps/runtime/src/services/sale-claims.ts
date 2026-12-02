@@ -732,10 +732,10 @@ export async function refuseUnaskedReports(
   txDb: Database,
   transactionId: number,
   paid: ReadonlyMap<number, boolean | null>,
-  writes: (line: HandinVersionLine) => boolean = countsOrDisputes,
+  writes: (line: HandinVersionLine, report: CurrentReport) => boolean = countsOrDisputes,
 ): Promise<void> {
   const reports = await listCurrentReportsOfSales(txDb, [transactionId]);
-  if (reports.some((report) => !paid.has(report.shiftId) && report.lines.some((line) => line.transactionId === transactionId && writes(line)))) {
+  if (reports.some((report) => !paid.has(report.shiftId) && report.lines.some((line) => line.transactionId === transactionId && writes(line, report)))) {
     throw new ConflictError("The sale's reports changed: read it again", { reason: "stale" });
   }
 }
@@ -744,8 +744,8 @@ export async function refuseUnaskedReports(
  * The reports a write of the sale changes, by the line it takes (`writes`): only their days are asked of the ledger for a
  * chatters' move — someone's paid day that holds the sale as an empty «Рядом» at $0 is no write into it.
  */
-const reportsWritten = (reports: readonly CurrentReport[], transactionId: number, writes: (line: HandinVersionLine) => boolean) =>
-  reports.filter((report) => report.lines.some((line) => line.transactionId === transactionId && writes(line)));
+const reportsWritten = (reports: readonly CurrentReport[], transactionId: number, writes: (line: HandinVersionLine, report: CurrentReport) => boolean) =>
+  reports.filter((report) => report.lines.some((line) => line.transactionId === transactionId && writes(line, report)));
 /** What a cancelled decision rewrites: a line it settled (at $0 too), or one that counts or disputes the sale. */
 const cancelWrites = (line: HandinVersionLine) => line.settled === "owner" || countsOrDisputes(line);
 
@@ -1620,7 +1620,10 @@ export async function decideSaleDispute(
       // or one from before the lines) is not a dispute's to undo.
       const active = (await listActiveSaleDecisions(txDb, [transactionId])).get(transactionId);
       if (active !== undefined && (active.line === 1 || active.line === 2)) {
-        if (!(await cancelSaleDecision(txDb, { id: active.id, note: "Решил владелец: по правилу", at: now }))) throw stale();
+        // The rule without it, read again in the turn: a rule that gives the sale to nobody or the pot cancels nothing.
+        const again = now_.sale === undefined ? null : await ruleHomeWithoutDecision(txDb, { transactionId, occurredAt: now_.sale.occurredAt, now });
+        if (again === null || again.kind === "pot" || again.shares.length === 0) throw new BadRequestError("The rule gives this sale to nobody: decide it", { reason: "no_rule_owner" });
+        if (!(await cancelSaleDecision(txDb, { id: active.id, note: "По правилу", at: now }))) throw stale();
         await closeDeclinedDeliveryMatters(txDb, [active.id], now);
       }
       // The questions close. A settlement of two sides that stands (a take, an agreement) is no question: it is part of
@@ -1721,7 +1724,7 @@ export async function decideSaleDispute(
     madeFor: () => ({ kind: "claim", claimId: open[0]!.id, transactionId, outcome: decision.made }),
     by,
     // A sale before the rule's first day: for the record only (the window promised as much).
-    historyOnly: sale !== undefined && sale.home === null && sale.occurredAt.getTime() < SALE_RULE.since,
+    historyOnly: sale !== undefined && (sale.home?.home === "before_rule" || (sale.home === null && sale.occurredAt.getTime() < SALE_RULE.since)),
   }, sale, now);
   return { decided: true, decisionId: applied.decisionId, versions: applied.versions.map((one) => ({ shiftId: one.shiftId, version: one.version })), savedAt: now.toISOString() };
 }
@@ -1782,8 +1785,18 @@ export async function applySaleDecision(
   // A decision writes only into reports that already hold the sale: their days are the only ones asked of the ledger. A
   // chatters' move asks only of the reports it changes, and a ledger that cannot say refuses it (503 `ledger_unavailable`).
   const holding = await listCurrentReportsOfSales(db, [transactionId]);
+  // A report the decision leaves as it is (a third holder whose settled share stays the same) is no write: not asked.
+  const holders = await listHandinPeopleOfUsers(db, holding.map((report) => report.userId));
+  const writes = (line: HandinVersionLine, report: CurrentReport) => {
+    if (!countsOrDisputes(line)) return false;
+    if (line.settled !== "owner") return true;
+    const logins = holders.get(report.userId)?.userIds;
+    if (logins === undefined) return true;
+    const next = settledShareOf({ netMills: sale?.netMills ?? line.netMills, userIds: new Set(logins), decision: { kind: input.insert.kind, shares }, agreed: [] })?.amountMills ?? 0;
+    return next !== line.amountMills;
+  };
   const paid = input.historyOnly === true ? new Map<number, boolean | null>()
-    : input.paidPolicy === "refuse" ? await paidDaysOf(app, reportsWritten(holding, transactionId, countsOrDisputes), { strict: true })
+    : input.paidPolicy === "refuse" ? await paidDaysOf(app, reportsWritten(holding, transactionId, writes), { strict: true })
       : await paidDaysOf(app, holding);
   if (input.paidPolicy === "refuse") refusePaidDays(paid);
   let decisionId: number | null = null;
@@ -1791,7 +1804,7 @@ export async function applySaleDecision(
     const txDb = tx as unknown as Database;
     await lockSaleSettlements(txDb);
     const also = (await input.first?.(txDb)) ?? {};
-    if (input.paidPolicy === "refuse") await refuseUnaskedReports(txDb, transactionId, paid);
+    if (input.paidPolicy === "refuse") await refuseUnaskedReports(txDb, transactionId, paid, writes);
     const replacedIds = [...(await listActiveSaleDecisions(txDb, [transactionId])).values()].map((one) => one.id);
     if (also.supersedes != null) replacedIds.push(also.supersedes);
     const saved = await insertSaleDecision(txDb, { ...input.insert, shares, transactionId, pageId: sale?.pageId ?? null, ruleHome: sale?.home?.home ?? null }, now);
@@ -1865,7 +1878,9 @@ async function followDecision(
     .sort((a, b) => Number((lineOf(b.report)?.amountMills ?? 0) !== 0) - Number((lineOf(a.report)?.amountMills ?? 0) !== 0) || a.order - b.order)
     .map(({ report }) => report);
   const people = await listHandinPeopleOfUsers(txDb, reports.map((report) => report.userId));
-  const net = reports.flatMap((report) => report.lines).find((line) => line.transactionId === transactionId)?.netMills ?? input.saleNet;
+  // The sale's net now (a corrected transaction), the one a delivery counts by too: never a report's older net.
+  const net = input.sale !== undefined ? input.sale.netMills
+    : reports.flatMap((report) => report.lines).find((line) => line.transactionId === transactionId)?.netMills ?? input.saleNet;
   const deliveries = input.decision.kind === "split" && decisionId !== null ? await listSaleDeliveries(txDb, { decisionIds: [decisionId] }) : [];
   const coveredUsers = new Set<number>();
   const creditedUsers = new Set<number>();

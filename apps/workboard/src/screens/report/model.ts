@@ -639,13 +639,10 @@ export function giveTarget(game: Game, toUserId: number, delta: number): { share
   const own = myPercentOf(game);
   if (!Number.isInteger(delta) || delta < 1 || delta > own) return null;
   if (game.shares.some((share) => share.mine && share.userId === toUserId)) return null;
-  const next = new Map(game.shares.map((share) => [share.userId, share.percent]));
-  let left = delta;
-  for (const share of game.shares.filter((one) => one.mine)) {
-    const take = Math.min(left, next.get(share.userId) ?? 0);
-    next.set(share.userId, (next.get(share.userId) ?? 0) - take);
-    left -= take;
-  }
+  // The person's own share, all their logins together, kept on one login (two logins of one person are never two shares).
+  const keeper = game.shares.find((share) => share.mine)!.userId;
+  const next = new Map(game.shares.filter((share) => !share.mine).map((share) => [share.userId, share.percent]));
+  if (own - delta > 0) next.set(keeper, own - delta);
   next.set(toUserId, (next.get(toUserId) ?? 0) + delta);
   return { shares: [...next].filter(([, percent]) => percent > 0).map(([userId, percent]) => ({ userId, percent })), delta };
 }

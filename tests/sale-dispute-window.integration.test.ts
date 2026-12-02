@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { saleDisputeResponseSchema, shiftReportResponseSchema, type SaleDisputeResponse } from "@agency_hub_core/contracts";
-import { assignUserToPage, createFanslyPage, createModel } from "@agency_hub_core/db";
+import { assignUserToPage, createFanslyPage, createModel, insertSaleClaim, type Database } from "@agency_hub_core/db";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
@@ -310,11 +310,17 @@ describe("the decider's window of a disputed sale", () => {
     const first = await windowOf(contested);
     await press(contested, first, first.outcomes.find((one) => one.label === "cora: целиком")!);
     expect(await counted(annas, contested)).toBe(0);
-    // A third person says «моё» now: on a decided sale it is the decider's at once (one take per sale), nobody is told.
+    // A third person's «моё» from the board on a decided sale: the owner's word is final, no question reopens it (409).
     const bellas = await shiftRow("bella", 29.9, 29.1);
-    await ask("bella", bellas, contested);
-    expect((await q("select state, escalated_why from sale_claims where transaction_id = $1 and claimant_user_id = $2", [contested, users.bella])).rows)
-      .toEqual([{ state: "owner", escalated_why: "double" }]);
+    const refused = await rawSession("bella", "POST", `/api/v1/shift-reports/${bellas}/asks`, { transactionId: contested, statement: "mine", note: "мой фан" });
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(refused.json()).toMatchObject({ reason: "owner_decision" });
+    // A question that reaches the owner another way (his own dispute of it): the window's button is still the decision's.
+    await insertSaleClaim(app.db as unknown as Database, {
+      transactionId: contested, pageId: pageOne, kind: "claim", claimantUserId: users.bella!, claimantHandinId: null, claimantVersion: null,
+      statement: "mine", shareWithUserId: null, claimantNote: "мой фан", claimedAt: new Date(), sideUserId: null, sideShiftId: null,
+      state: "owner", escalatedAt: new Date(), escalatedWhy: "double", origin: "move",
+    }, new Date());
     const shown = await windowOf(contested);
     expect(shown.parties.map((one) => one.userId)).toContain(users.anna);
     const bellasButton = shown.outcomes.find((one) => one.label === "bella: целиком");

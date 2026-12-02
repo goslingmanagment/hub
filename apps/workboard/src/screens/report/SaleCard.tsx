@@ -7,7 +7,7 @@ import { Holders, ShareBar } from "./Shares";
 import type { BoardApi } from "./useBoard";
 import { cardItemsOf, cardQuoteOf, cardRestOf, type CardAct, type CardItem } from "./words";
 
-const ICON: Record<CardAct, IconName> = { withdraw: "back", give: "people", not_mine: "dash", pot: "report", take: "plus", dispute: "pen" };
+const ICON: Record<CardAct, IconName> = { withdraw: "back", give: "people", not_mine: "dash", mine: "check", pot: "report", take: "plus", dispute: "pen" };
 
 /**
  * The card of a sale (its «паспорт»), under the stamp of a counted report's row: its shares (the bar and the holders), a
@@ -49,6 +49,7 @@ export function SaleCard({ api, row }: { api: BoardApi; row: Row }) {
       case "withdraw": api.withdraw(row); return;
       case "give": api.openGive(row); return;
       case "not_mine": api.gameWord(row, "not_mine"); return;
+      case "mine": api.gameWord(row, "mine"); return;
       case "pot": api.gameWord(row, "pot"); return;
       case "take":
         api.setMenu(null);

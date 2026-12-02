@@ -250,7 +250,8 @@ export function lineAmount(input: {
   if (input.group === "mine" && input.claimed !== true) {
     // Given to a colleague or to the pot: the person's no more, at once (R-board §3).
     if (input.statement === "not_mine" || input.statement === "give" || input.statement === "pot") return { amountMills: 0, disputed: false };
-    if (input.statement === "share") return { amountMills: millsToNumber(millsPercentOf(input.netMills, 50)), disputed: false };
+    // «Пополам» halves the person's own share by the rule (all of a sale they hold whole; never more than they hold).
+    if (input.statement === "share") return { amountMills: millsToNumber(millsPercentOf(input.shareMills, 50)), disputed: false };
     return { amountMills: input.shareMills, disputed: false };
   }
   // «Пополам с …» on someone else's sale: a question, counted nowhere until it is settled, claiming the half.

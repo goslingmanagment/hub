@@ -62,8 +62,8 @@ function GiveForm({ api, row, open }: { api: BoardApi; row: Row; open: GiveOpen 
   const [chip, setChip] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
   const { setGive } = api;
-  // Nothing to give any more (the board changed under the form): it closes.
-  const can = canGame(row, "give");
+  // Nothing to give any more (the board changed under the form, the day turned out paid): it closes.
+  const can = canGame(row, "give") && !api.paidOf(row);
   useEffect(() => {
     if (!can) setGive(null);
   }, [can, setGive]);

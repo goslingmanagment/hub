@@ -251,6 +251,11 @@ export const shiftReportLineBodySchema = z.object({
   toUserId: intId.nullable().optional(),
   /** Empty or null — none; absent — the comment as it stands. «Моё» on «Рядом» needs one line of why. */
   note: z.string().trim().max(SHIFT_REPORT_NOTE_MAX).nullable().optional(),
+  /**
+   * «Не моя» of a share a colleague's move gave: the move as the board showed it; another one since is 409 `stale` (the
+   * newer move stays). Absent — not checked.
+   */
+  expectedDecisionId: intId.nullable().optional(),
 });
 
 export const shiftReportCommentBodySchema = z.object({
@@ -912,8 +917,9 @@ export type ShiftReportsListResponse = z.infer<typeof shiftReportsListResponseSc
 export type ShiftReportClaimableResponse = z.infer<typeof shiftReportClaimableResponseSchema>;
 export type AgentShiftReportsFeedResponse = z.infer<typeof agentShiftReportsFeedResponseSchema>;
 
+/** 503 `ledger_unavailable` — a chatters' move whose day the ledger could not say is unpaid (never written then). */
 const personErrors = {
-  400: errorResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema, 404: errorResponseSchema, 409: errorResponseSchema,
+  400: errorResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema, 404: errorResponseSchema, 409: errorResponseSchema, 503: errorResponseSchema,
 } as const;
 const agentErrors = { ...personErrors, 503: errorResponseSchema } as const;
 

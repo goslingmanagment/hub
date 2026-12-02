@@ -16,6 +16,7 @@ import {
   hasDoor,
   isDraftWord,
   keyOfTransaction,
+  lineOfGame,
   oldWayOwn,
   pickOf,
   rowByKey,
@@ -194,7 +195,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
         : reason === "already_decided" ? "По этой продаже уже есть решение владельца"
         : reason === "day_paid" ? "День уже выплачен: оспорить можно только у владельца"
         : reason === "stale" ? "Пока вы смотрели, продажа изменилась: доска обновилась"
-        : (reason === "already_in_report" || reason === "arriving") && hubWords !== null ? hubWords
+        : (reason === "already_in_report" || reason === "arriving" || reason === "ledger_unavailable") && hubWords !== null ? hubWords
         : hubWords !== null && status === 409 ? hubWords
         : phaseConflictReport(error) !== null ? "Сейчас это не меняется: доска обновилась"
         : status === 401 && host === "frame" ? "ChatGoose не вошёл в Hub: войдите в расширении"
@@ -608,20 +609,24 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
    * «Не моя» / «В общак» on a counted line; in a draft «Не моя» of a share a colleague's move gave is the draft's word (the
    * move undone). A share that keeps a part of the person's own by the rule goes back without leaving the report.
    */
-  const gameWord = (row: Row, word: "not_mine" | "pot") => {
+  const gameWord = (row: Row, word: "not_mine" | "pot" | "mine") => {
     if (row.game === undefined || row.transactionId === null) return;
     setMenu(null);
     const transactionId = row.transactionId;
-    const done = word === "pot" ? `В общак: решит ${deciderOf(board, row).words}` : (answer: unknown) => {
-      const fresh = boardOfAnswer(answer);
-      const now = fresh === null ? null : allRows(fresh).find((one) => one.transactionId === transactionId) ?? null;
-      return now !== null && now.amountMills > 0 ? "Доля вернулась тому, кто отдал" : "Убрано из отчёта";
-    };
-    if (board.phase === "draft" && word === "not_mine") {
-      void run({ op: "line", transactionId, body: { statement: "not_mine" } }, done);
+    const decisionId = row.game.decisionId;
+    // A share someone gave the person goes back to whoever gave it, a part of their own by the rule or not.
+    const owners = decisionId !== null && lineOfGame(row.game) === 3;
+    const done = word === "pot" ? `В общак: решит ${deciderOf(board, row).words}`
+      : word === "mine" ? "Доля снова ваша"
+        : owners ? "Отказались: владелец узнает"
+          : decisionId !== null ? "Доля вернулась тому, кто отдал" : "Убрано из отчёта";
+    if (board.phase === "draft") {
+      // The draft's own word on the line: «не моё», or back to the rule's (the owner's share taken back).
+      void run({ op: "line", transactionId, body: word === "mine" ? { statement: null } : { statement: "not_mine", ...(owners ? {} : { expectedDecisionId: decisionId }) } }, done);
       return;
     }
-    void run({ op: "move", transactionId, expectedDecisionId: row.game.decisionId, word }, done);
+    if (word === "mine") return;
+    void run({ op: "move", transactionId, expectedDecisionId: decisionId, word }, done);
   };
   /** «Отменить ход» of one's own move: the move the board shows (`expectedDecisionId`), never one made since. */
   const withdraw = (row: Row) => {

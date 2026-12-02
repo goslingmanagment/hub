@@ -410,9 +410,13 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   };
 
   /** The person is a side of the sale's open question (its claimant or the other side). */
-  const sideOfDispute = (transactionId: number) => {
+  /** The person is a side of the sale's question: open now, or one the decision standing decided (its losing side too). */
+  const sideOfDispute = (transactionId: number, decisionId: number | null) => {
+    const sides = (claim: { claimantUserId: number | null; sideUserId: number | null }) =>
+      [claim.claimantUserId, claim.sideUserId].some((userId) => userId !== null && mineLogin(userId));
     const open = disputeOf(transactionId);
-    return open !== null && [open.claimantUserId, open.sideUserId].some((userId) => userId !== null && mineLogin(userId));
+    if (open !== null && sides(open)) return true;
+    return decisionId !== null && [...claims, ...openClaims].some((claim) => claim.transactionId === transactionId && claim.decisionId === decisionId && sides(claim));
   };
 
   /** What the person may do with a row of their own board, and how its shares stand (`ShiftReportGame`). */
@@ -444,6 +448,12 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       // A share a colleague's move gave: «Не моя» sends it back (the draft's word, the move undone).
       if (received && minePercent > 0 && !disputed && gameDeliveries.some((row) => row.decision.id === decision.id && row.state === "pending" && mineLogin(row.recipient))) actions.push("not_mine");
       if (canWithdraw) actions.push("withdraw");
+      // The owner's share delivered to this draft: «Не моя» declines it (he hears of it), «Вернуть себе» takes it back.
+      if (decision !== undefined && ownersWord) {
+        const delivered = gameDeliveries.filter((row) => row.decision.id === decision.id && mineLogin(row.recipient));
+        if (delivered.some((row) => row.state === "pending")) actions.push("not_mine");
+        if (delivered.some((row) => row.state === "declined")) actions.push("mine");
+      }
     } else if (!isLate && phase === "counted" && dayPaid) {
       // Gengar's verdict on a paid day is no door yet (its appeal comes with line 2's switch): the server says `verdict`.
       if (!disputed && !ownersWord && decision?.line !== 2 && (minePercent > 0 || line.netMills > 0)) actions.push("dispute");
@@ -465,7 +475,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       recipients,
       actions,
       // A decider's why is for the people of the sale: a share of it, or a side of its dispute (never a «Рядом» reader).
-      why: decision !== undefined && (decision.line === 2 || decision.line === 3) && (minePercent > 0 || sideOfDispute(id)) ? decision.note : null,
+      why: decision !== undefined && (decision.line === 2 || decision.line === 3) && (minePercent > 0 || sideOfDispute(id, decision.id)) ? decision.note : null,
       disputed,
       dayPaid,
     };

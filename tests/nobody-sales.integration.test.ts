@@ -713,6 +713,31 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
     expect((await testDb.pool.query("select id from sale_owner_decisions where transaction_id = $1", [unseen])).rows).toEqual([]);
   });
 
+  it("never offers a nobody sale another report counts to a colleague who wrote to the fan too (claimable, H8)", async (context) => {
+    if (!testDb) return context.skip();
+    const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+    const fanId = await insertFan(sharedPage, "901077", "two_writers", "");
+    for (const [userId, ref] of [[users.anna!, "777101"], [users.bella!, "777102"]] as const) {
+      await testDb.pool.query(
+        `insert into client_send_attributions (platform, page_id, platform_message_id, fan_ref, user_id, source, priced, with_media, observed_at)
+         values ('fansly', $1, $2, '901077', $3, 'fansly-extension', false, false, '2026-10-20T10:00:00Z')`,
+        [sharedPage, ref, userId],
+      );
+    }
+    const sale = await insertSale({ pageId: sharedPage, fanId, ref: "h8-claimable-counted", netMills: 22_000,
+      occurredAt: hoursAgo(10), home: "nobody", reason: "no_holder" });
+    const shiftAnna = await insertShift(users.anna!, "shared-1", hoursAgo(6), hoursAgo(3), "closed");
+    const shiftBella = await insertShift(users.bella!, "shared-1", hoursAgo(6), hoursAgo(3), "closed");
+    const claimableOf = async (who: string, shiftId: number) =>
+      ((await rawSession(who, "GET", `/api/v1/shift-reports/${shiftId}/claimable`)).json() as { sales: Array<{ transactionId: number }> }).sales.map((one) => one.transactionId);
+    // Nobody counts it yet: both who wrote to the fan may add it.
+    expect(await claimableOf("bella", shiftBella)).toContain(sale);
+    // Anna's «моё», handed in and counted: it is nobody's no more.
+    expect((await asSession("anna", "PUT", `/api/v1/shift-reports/${shiftAnna}/lines/${sale}`, { statement: "mine", note: "мой фан" })).statusCode).toBe(200);
+    await handInAndConfirm(asSession, "anna", shiftAnna);
+    expect(await claimableOf("bella", shiftBella)).not.toContain(sale);
+  });
+
   it("surfaces nobody sales to chatters who personally messaged that fan in history, matches page_alias, and names waiting PPV senders", async (context) => {
     if (!testDb) return context.skip();
     const day = "2026-11-11";

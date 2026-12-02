@@ -794,28 +794,20 @@ export async function setShiftReportLine(
   // it replaced, or the rule — never «declined» nor the owner's matter (those are for the owner's own decisions). Never
   // on a paid day of anyone holding the sale (the ledger asked first).
   // The same by the person's own word through an agent («со слов»): never the owner's matter for a chatters' move.
-  if (boardOn(subject) && wordChanged && statement === "not_mine") {
+  // Said even when the line already had «не моё» before the share came (the word unchanged): it sends the share back.
+  if (boardOn(subject) && !keepWord && statement === "not_mine") {
     const received = await receivedMoveOf(app.db, { transactionId: input.transactionId, userIds: subject.userIds });
     const waiting = received === null ? [] : (await listSaleDeliveries(app.db, { decisionIds: [received.id], userIds: subject.userIds, pendingOnly: true }));
     if (received !== null && waiting.length > 0) {
+      // The move the board showed, never one made since (the newer move stays).
+      if (input.body.expectedDecisionId != null && received.id !== input.body.expectedDecisionId) {
+        throw new ConflictError("Пока вы смотрели, доли изменились", { reason: "stale" });
+      }
       const by: SettleBy = actor.kind === "person" ? personSettleBy({ door: actor.door, userId: actor.userId })
         : { door: writer(actor).door, actorUserId: null, agentKeyId: actor.agentKeyId, telegramMessageRef: null, telegramSenderId: null };
       await undoMove(app, { decisionId: received.id, userIds: subject.userIds, as: "recipient", by, note: "Не моя: передачу отклонил тот, кому отдали" }, now);
       await runSaleClaims(app, now).catch(() => undefined);
       return { savedAt: now.toISOString() };
-    }
-  }
-  // A word over a decision that stands (the sale game): the draft's words never say one thing while the decision counts
-  // another. Only the recipient's «Не моя» of a chatters' move (above) and the decline of the owner's delivery to this
-  // person («не моё» of line 3) remain; anything else is 409 `decided` (the card: «Отдать…», «Отменить ход», «Спор»).
-  if (boardOn(subject) && wordChanged) {
-    const decided = (await listActiveSaleDecisions(app.db, [input.transactionId])).get(input.transactionId);
-    if (decided !== undefined) {
-      // The owner's share delivered to the person: «не моё» declines it, and taking that word back reopens it.
-      const declineOrBack = statement === "not_mine" || (statement === null && before?.statement === "not_mine");
-      const ownersDelivery = declineOrBack && (decided.line === 3 || decided.line === null)
-        && (await listSaleDeliveries(app.db, { decisionIds: [decided.id], userIds: subject.userIds })).length > 0;
-      if (!ownersDelivery) throw new ConflictError("Эта продажа решена: «Отдать…», «Отменить передачу» или «Спор»", { reason: "decided" });
     }
   }
   // «Пополам» or «отдать» with a colleague who hands shifts in the old way (no board): the decider decides — a Telegram
@@ -865,6 +857,19 @@ export async function setShiftReportLine(
   await app.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
     await lockSaleSettlements(db);
+    // A word over a decision that stands (the sale game), read in the settlements' turn and after the line was seen: the
+    // draft's words never say one thing while the decision counts another. Only the recipient's «Не моя» of a chatters'
+    // move (above) and the decline of the owner's delivery to this person («не моё» of line 3, and taking it back) remain;
+    // anything else is 409 `decided` (the card: «Отдать…», «Отменить передачу», «Спор»).
+    if (boardOn(subject) && wordChanged) {
+      const decided = (await listActiveSaleDecisions(db, [input.transactionId])).get(input.transactionId);
+      if (decided !== undefined) {
+        const declineOrBack = statement === "not_mine" || (statement === null && before?.statement === "not_mine");
+        const ownersDelivery = declineOrBack && (decided.line === 3 || decided.line === null)
+          && (await listSaleDeliveries(db, { decisionIds: [decided.id], userIds: subject.userIds })).length > 0;
+        if (!ownersDelivery) throw new ConflictError("Эта продажа решена: «Отдать…», «Отменить передачу» или «Спор»", { reason: "decided" });
+      }
+    }
     const handin = await handinFor(db, subject);
     // Given to a colleague without the board: the person's share goes now (their «не моё»), the colleague's waits for the
     // decider; «пополам» keeps the person's half and the other half waits.
@@ -1007,9 +1012,10 @@ async function claimableSales(db: Database, subject: Subject, actor: HandinActor
  * so hidden sales' existence/count is never leaked. A sale the person's own already (none of nobody's matched): exactly
  * one counted line of theirs that holds it — any report, the one asked from too — is 409 `already_in_report` with its
  * shift and day, one share given to them that waits for their next shift is 409 `arriving`; anything else (more than
- * one, someone else's line, another page or realm) is the same 404 as before. Exact 1 match writes the person's «моё» on it under
- * `lockSaleSettlements`: the person's word (owner, 2026-11-26), so the line counts the whole net like any other — no
- * question to the owner; another person's report holding it makes the hand-in's claim one with that colleague.
+ * one, someone else's line, another page or realm) is the same 404 as before. A sale any handed-in report counts already,
+ * or one its holder gave to the pot, is nobody's no more and never matched. Exact 1 match writes the person's «моё» on it
+ * under `lockSaleSettlements`: the person's word (owner, 2026-11-26), so the line counts the whole net like any other,
+ * no question to the owner.
  */
 export async function reportSaleToOwner(
   app: HandinApp,

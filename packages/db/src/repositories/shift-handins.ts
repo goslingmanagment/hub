@@ -1161,6 +1161,15 @@ export async function listHandinSalesOnPages(
   const allowMessagedNobody = input.hideNobody === true && input.includeNobodyForUserIds !== undefined && input.includeNobodyForUserIds.length > 0
     ? sql`or (h.home = 'nobody' and h.reason <> 'owner_nobody'
         and not exists (select 1 from sale_owner_decisions d where d.transaction_id = t.id and d.state = 'active')
+        -- H8, as «Найти продажу»: a sale any handed-in report counts, or its holder gave to the pot, is no nobody's to take.
+        and not exists (
+          select 1 from shift_handins rh
+          join shift_handin_versions rv on rv.handin_id = rh.id and rv.version = rh.current_version
+          cross join lateral jsonb_array_elements(rv.lines) as rl
+          where rh.state = 'submitted'
+            and (rl ->> 'transactionId')::bigint = t.id and rl ->> 'alreadyIn' is null
+            and coalesce((rl ->> 'amountMills')::bigint, 0) > 0)
+        and not exists (select 1 from shift_handin_marks pm where pm.transaction_id = t.id and pm.statement = 'pot')
         and f.platform_user_id is not null
         and exists (
           select 1 from client_send_attributions a

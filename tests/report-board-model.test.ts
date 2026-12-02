@@ -265,7 +265,11 @@ describe("«Отдать…»: whole percents of the whole sale", () => {
   const three = game({ decisionId: 5, line: 1, shares: [share(LEV, "Лев", 70, true), share(SEVA.userId, SEVA.name, 30)] });
 
   it("gives from the person's own share only, to a colleague who holds nothing yet or holds a part", () => {
-    expect(giveTarget(three, OLEG.userId, 20)).toEqual({ shares: [{ userId: LEV, percent: 50 }, { userId: SEVA.userId, percent: 30 }, { userId: OLEG.userId, percent: 20 }], delta: 20 });
+    const sorted = (target: ReturnType<typeof giveTarget>) => target === null ? null : { ...target, shares: [...target.shares].sort((a, b) => a.userId - b.userId) };
+    expect(sorted(giveTarget(three, OLEG.userId, 20))).toEqual({ shares: [{ userId: LEV, percent: 50 }, { userId: OLEG.userId, percent: 20 }, { userId: SEVA.userId, percent: 30 }], delta: 20 });
+    // Two logins of the person (80% and 20%): one share of theirs after, on one login (never two shares of one person).
+    const twoLogins = game({ shares: [share(LEV, "Лев", 80, true), share(11, "Лев", 20, true)] });
+    expect(sorted(giveTarget(twoLogins, OLEG.userId, 50))).toEqual({ shares: [{ userId: LEV, percent: 50 }, { userId: OLEG.userId, percent: 50 }], delta: 50 });
     expect(giveTarget(three, SEVA.userId, 70)).toEqual({ shares: [{ userId: SEVA.userId, percent: 100 }], delta: 70 });
     expect(giveTarget(three, OLEG.userId, 71)).toBeNull();
     expect(giveTarget(three, OLEG.userId, 0)).toBeNull();
@@ -305,6 +309,15 @@ describe("the card of a sale", () => {
     const own = row({ game: game({ actions: ["give", "not_mine", "pot", "dispute"] }) });
     expect(cardItemsOf(counted([own]), own, { dayPaid: false }).map((one) => one.label)).toEqual(["Отдать долю…", "Не моя", "В общак", "Открыть спор…"]);
     expect(cardItemsOf(counted([own]), own, { dayPaid: true }).map((one) => one.label)).toEqual(["Оспорить у владельца…"]);
+  });
+
+  it("lets the person decline the owner's share delivered to their draft, and take it back", () => {
+    const delivered = row({ choices: [], editable: false, game: game({ decisionId: 12, line: 3, actions: ["not_mine"] }) });
+    expect(cardItemsOf(board([delivered]), delivered, { dayPaid: false }).map((one) => [one.label, one.hint])).toEqual([["Не моя", "владелец узнает"]]);
+    expect(cardRestOf(board([delivered]), delivered, { dayPaid: false })).toBe("Долю отдал владелец. Не согласны: «Не моя», владелец узнает.");
+    const declined = row({ choices: [], editable: false, game: game({ decisionId: 12, line: 3, actions: ["mine"] }) });
+    expect(cardItemsOf(board([declined]), declined, { dayPaid: false }).map((one) => one.label)).toEqual(["Вернуть себе"]);
+    expect(cardRestOf(board([declined]), declined, { dayPaid: false })).toBe("Вы отказались от этой доли. Передумали: «Вернуть себе».");
   });
 
   it("offers nothing on Gengar's verdict of a paid day (Hub refuses it) and says why", () => {

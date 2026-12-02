@@ -85,10 +85,10 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
   });
   const [why, setWhy] = useState("");
   /**
-   * The sides changed under the window (409 `sides_changed`): said above the split for the sides it was said of (gone once
-   * the window reads the new ones), and the split typed against the old sides is cleared at once.
+   * The sides changed under the window (409 `sides_changed`): said above the split until the next decision is pressed
+   * (the window reads the new sides meanwhile), and the split typed against the old sides is cleared at once.
    */
-  const [sidesChanged, setSidesChanged] = useState<string | null>(null);
+  const [sidesChanged, setSidesChanged] = useState(false);
   const [splitReset, setSplitReset] = useState(0);
   const decide = useMutation({
     // A button names its people (`shares`) and the sides the window showed: the server gives the sale to them, or answers
@@ -100,16 +100,19 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
         seenSides: (read.data?.parties ?? []).map((party) => party.userId),
       },
     }),
+    // A new press is made on the sides the window shows now: the old warning has said its word.
+    onMutate: () => setSidesChanged(false),
     onError: (error) => {
       const body = error instanceof KernelApiError ? error.body as { reason?: unknown } | null : null;
       if (body?.reason === "sides_changed") {
-        setSidesChanged((read.data?.parties ?? []).map((party) => party.userId).join(","));
+        setSidesChanged(true);
         setSplitReset((one) => one + 1);
         toast.error("Пока вы смотрели, стороны спора изменились: окно обновлено");
         void read.refetch();
       }
     },
     onSuccess: (answer) => {
+      setSidesChanged(false);
       toast.success(answer.versions.length > 0
         ? `Решение записано: ${plural(answer.versions.length, "отчёт получил", "отчёта получили", "отчётов получили")} новую версию`
         : "Решение записано");
@@ -195,7 +198,7 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
                   </Button>
                 ))}
               </div>
-              {sidesChanged !== null && sidesChanged === data.parties.map((party) => party.userId).join(",") && (
+              {sidesChanged && (
                 // Above the split, never inside it: it stays whatever the sides are now (three of them too).
                 <div className="wt-warn" role="alert">Стороны спора изменились. Проверьте участников и выберите доли заново.</div>
               )}

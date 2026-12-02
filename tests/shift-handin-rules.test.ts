@@ -226,11 +226,13 @@ describe("the report's window and sales added by hand", () => {
 
 describe("what a line counts", () => {
   const base = { netMills: 40_000, shareMills: 40_000, homeKind: "shift" as const, homeReason: "holder" as const, alreadyIn: false };
-  it("is the share by the rule, 0 for «не моё», half the net for «делим с…»", () => {
+  it("is the share by the rule, 0 for «не моё», half of one's own share for «делим с…»", () => {
     expect(lineAmount({ ...base, group: "mine", statement: null })).toEqual({ amountMills: 40_000, disputed: false });
     expect(lineAmount({ ...base, group: "mine", statement: "not_mine" })).toEqual({ amountMills: 0, disputed: false });
     expect(lineAmount({ ...base, group: "mine", statement: "share" })).toEqual({ amountMills: 20_000, disputed: false });
-    expect(lineAmount({ ...base, netMills: 7_201, group: "mine", statement: "share" }).amountMills).toBe(3_601);
+    expect(lineAmount({ ...base, netMills: 7_201, shareMills: 7_201, group: "mine", statement: "share" }).amountMills).toBe(3_601);
+    // A part of the sale by the rule ($10 of $40): «пополам» halves that part, never grows it to half the sale.
+    expect(lineAmount({ ...base, shareMills: 10_000, group: "mine", statement: "share" })).toEqual({ amountMills: 5_000, disputed: false });
   });
   it("counts «моё» on a near sale whole when nobody's; when someone else's it is disputed: claimed, counting nothing until settled", () => {
     const nobodys = { ...base, shareMills: 0, homeKind: "nobody" as const, homeReason: "no_holder" as const, group: "near" as const, statement: "mine" as const };

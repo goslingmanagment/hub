@@ -217,7 +217,14 @@ async function planMove(
   }
   // A sale the mover holds no share of, and whose move is not theirs, says nothing of itself: the same 404 as none.
   const holds = (currentSharesOf(sale, active) ?? []).some((share) => input.mover.userIds.includes(share.userId));
-  if (!holds && !(active?.movedByUserId != null && input.mover.userIds.includes(active.movedByUserId))) throw new NotFoundError("No such sale");
+  if (!holds && !(active?.movedByUserId != null && input.mover.userIds.includes(active.movedByUserId))) {
+    // A line of the mover's own report whose share went elsewhere meanwhile (the pot, nobody, a colleague): the board they
+    // saw is stale. Anyone else's sale: the same 404 as none.
+    const ownLine = (await listCurrentReportsOfSales(db, [input.transactionId]))
+      .some((report) => input.mover.userIds.includes(report.userId) && report.lines.some((line) => line.transactionId === input.transactionId));
+    if (ownLine) throw new ConflictError("Пока вы смотрели, доли изменились", { reason: "stale" });
+    throw new NotFoundError("No such sale");
+  }
   if ((active?.id ?? null) !== input.expectedDecisionId) {
     throw new ConflictError("The sale has changed: read it again", { reason: "stale" });
   }
@@ -269,7 +276,7 @@ export async function applyMove(
   input: {
     transactionId: number; expectedDecisionId: number | null; target: readonly Share[]; mover: Mover;
     /** The caller's own checks in the turn (the agent's door: the question it answers); it throws to refuse. */
-    also?: (txDb: Database) => Promise<{ answers?: number | null }>;
+    also?: (txDb: Database, info?: { idempotent?: boolean }) => Promise<{ answers?: number | null }>;
   },
   now: Date,
 ): Promise<{ decisionId: number | null; idempotent: boolean; versions: Array<{ shiftId: number; version: number }> }> {
@@ -280,7 +287,7 @@ export async function applyMove(
       await app.db.transaction(async (tx) => {
         const txDb = tx as unknown as Database;
         await lockSaleSettlements(txDb);
-        await input.also!(txDb);
+        await input.also!(txDb, { idempotent: true });
       });
     }
     return { decisionId: plan.active?.id ?? null, idempotent: true, versions: [] };
@@ -357,14 +364,14 @@ export async function undoMove(
   input: {
     decisionId: number; userIds: readonly number[]; as: "author" | "recipient"; by: SettleBy; note: string;
     /** The caller's own write in the same turn (a late card accepted with it); it throws to refuse. */
-    also?: (txDb: Database) => Promise<void>;
+    also?: (txDb: Database, info?: { idempotent?: boolean }) => Promise<void>;
   },
   now: Date,
 ): Promise<void> {
   const check = async (decision: SaleDecisionRow | null, db: Database): Promise<SaleDecisionRow> => {
     if (decision === null) throw new NotFoundError("No such move");
     // The move the person saw was replaced meanwhile: the newer one stays.
-    if (decision.state !== "active") throw new ConflictError("The sale has changed: read it again", { reason: "stale" });
+    if (decision.state !== "active") throw new ConflictError("Передача уже изменилась: отменить её нельзя", { reason: "stale" });
     const why = await undoRefusal(db, { decision, userIds: input.userIds, as: input.as });
     if (why !== null) throw new ConflictError(UNDO_WORDS[why] ?? why, { reason: why });
     return decision;
@@ -445,7 +452,7 @@ export async function applyBoardMove(
   board: Pick<Awaited<ReturnType<typeof boardFor>>, "subject" | "handin" | "phase">,
   body: ShiftReportMoveBody,
   now: Date,
-  also?: (txDb: Database) => Promise<void>,
+  also?: (txDb: Database, info?: { idempotent?: boolean }) => Promise<void>,
 ): Promise<void> {
   const { subject, handin, phase } = board;
   const by = personSettleBy({ door: actor.door, userId: actor.userId });
@@ -453,7 +460,7 @@ export async function applyBoardMove(
     await applyMove(app, {
       transactionId: body.transactionId, expectedDecisionId: body.expectedDecisionId, target: body.shares,
       mover: { userIds: subject.userIds, userId: subject.shift.userId, name: await nameOf(app.db, subject.shift.userId, subject.person?.displayName ?? null), by },
-      ...(also === undefined ? {} : { also: async (txDb: Database) => { await also(txDb); return {}; } }),
+      ...(also === undefined ? {} : { also: async (txDb: Database, info?: { idempotent?: boolean }) => { await also(txDb, info); return {}; } }),
     }, now);
     return;
   }
@@ -477,7 +484,7 @@ async function wordOnCounted(
   report: { shiftId: number; userIds: readonly number[]; personCode: string | null; by: SettleBy },
   input: { transactionId: number; word: "not_mine" | "pot"; expectedDecisionId: number | null },
   now: Date,
-  also?: (txDb: Database) => Promise<void>,
+  also?: (txDb: Database, info?: { idempotent?: boolean }) => Promise<void>,
 ): Promise<void> {
   const { db } = app;
   const active = (await listActiveSaleDecisions(db, [input.transactionId])).get(input.transactionId);
@@ -520,6 +527,8 @@ async function wordOnCounted(
     if (current === undefined || line === undefined || line.amountMills <= 0 || line.disputed || line.settled !== undefined || line.group !== "mine") {
       throw new ConflictError("«Не моя» и «В общак» ставятся только на свою продажу по правилу", { reason: "not_own_line" });
     }
+    // The caller's own write, in this turn, before the word is (it reads the line as it stood).
+    await also?.(txDb);
     const next = lineWithWord(line, { statement: input.word });
     const lines = current.lines.map((one) => (one.transactionId === input.transactionId ? next : one));
     const sums = reportSums(lines, current.pages.map((page) => page.pageLabel), current.offPlatform);
@@ -538,7 +547,6 @@ async function wordOnCounted(
       handinId: handin.id, event: "shift_report.line_word", door: who.door, actorUserId: who.byUserId, agentKeyId: null, onBehalfOfUserId: null,
       changes: { version: version.version, transactionId: input.transactionId, word: input.word }, at: now,
     });
-    await also?.(txDb);
   });
   await refreshHomeOf(app, sale?.occurredAt ?? null, now);
   // «В общак»: the owner's matter of the pot opens now, not at the next pass.
