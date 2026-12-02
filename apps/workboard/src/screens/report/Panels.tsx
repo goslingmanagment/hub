@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Link } from "react-router";
 import { useDismiss, useFocusScope } from "@agency_hub_core/ui";
 import { millsFromDollars } from "@agency_hub_core/shared";
 import type { ShiftReportReportSaleResponse } from "@agency_hub_core/contracts";
@@ -166,10 +167,13 @@ function FindSale({ api, close }: { api: BoardApi; close: () => void }) {
   const { once, sending } = useOnce();
   const onBoard = new Set(allRows(api.board).map((row) => row.transactionId));
   const sales = (read.data?.sales ?? []).filter((sale) => !onBoard.has(sale.transactionId));
+  const ownSales = (read.data?.own ?? []).filter((sale) => !onBoard.has(sale.transactionId));
   const words = query.trim().toLowerCase().replace(/^@/, "");
-  const found = words === "" ? [] : sales.filter((sale) =>
-    [sale.fan.alias ?? null, sale.fan.name, sale.fan.username].some((name) => name !== null && name.toLowerCase().includes(words)),
-  );
+  const matches = (sale: { transactionId: number; fan: { alias?: string | null; name: string | null; username: string | null } }) =>
+    [sale.fan.alias ?? null, sale.fan.name, sale.fan.username, String(sale.transactionId)]
+      .some((name) => name !== null && name.toLowerCase().includes(words));
+  const found = words === "" ? [] : sales.filter(matches);
+  const foundOwn = words === "" ? [] : ownSales.filter(matches);
   const claim = (transactionId: number, note: string) => once(async () => {
     if (await api.run({ op: "line", transactionId, body: { statement: "mine", note } }, "Продажа добавлена в отчёт")) {
       setClaiming(null);
@@ -231,16 +235,42 @@ function FindSale({ api, close }: { api: BoardApi; close: () => void }) {
       </div>
     );
   };
+  const ownSaleRow = (sale: (typeof ownSales)[number]) => {
+    const shownFan = fanOf(sale);
+    const loginSuffix = sale.fan.username !== null && sale.fan.username !== shownFan ? ` (@${sale.fan.username})` : "";
+    const whereText = sale.where === "report" && sale.reportDate !== null
+      ? `уже в вашем отчёте смены ${day(`${sale.reportDate}T12:00:00+03:00`)}`
+      : "уже ждёт вашей смены";
+    return (
+      <div className="dr" key={`own-${sale.transactionId}`}>
+        <span>{sale.pageLabel} · {shownFan}{loginSuffix}</span>
+        <span className="a">{usd(sale.netMills)}</span>
+        <span className="s">
+          {day(sale.occurredAt)}, {clock(sale.occurredAt)} · {whereText}
+          {sale.where === "report" && sale.shiftId !== null && (
+            <Link to={api.host === "tab" ? `/report/${sale.shiftId}` : { search: `?shift=${sale.shiftId}` }} className="lk" onClick={close}>Открыть</Link>
+          )}
+        </span>
+      </div>
+    );
+  };
   return (
     <>
-      <p className="hint">Продажи последних 7 дней на ваших страницах, которых нет ни в одном вашем отчёте.</p>
+      <p className="hint">Продажи последних 7 дней на ваших страницах, которых нет в этом отчёте.</p>
       {read.isPending && <div className="dlg-e"><i className="spin" /></div>}
       {read.isError && <div className="dlg-e">Список не пришёл. <button type="button" className="lk" onClick={() => void read.refetch()}>Ещё раз</button></div>}
       {read.data && (
         <>
           <div className="dlg-t">Найти среди продаж команды</div>
           <input className="fld" placeholder="Имя, логин или заметка фана" aria-label="Имя, логин или заметка фана" value={query} onChange={(event) => setQuery(event.target.value)} data-autofocus />
-          {words !== "" && (found.length === 0 ? <div className="dlg-e">Таких продаж нет.</div> : found.slice(0, 50).map(saleRow))}
+          {words !== "" && (found.length === 0 && foundOwn.length === 0
+            ? <div className="dlg-e">Таких продаж нет.</div>
+            : (
+              <>
+                {found.slice(0, 50).map(saleRow)}
+                {foundOwn.slice(0, 50).map(ownSaleRow)}
+              </>
+            ))}
         </>
       )}
       <div className="dlg-t">Добавить продажу</div>
@@ -260,6 +290,9 @@ function FindSale({ api, close }: { api: BoardApi; close: () => void }) {
           }} />
         <button type="button" className="btn btn--main btn--sm" disabled={!reportReady || sending} onClick={() => void addReported()}>Добавить</button>
       </div>
+      {(hasRef || hasFanAmount) && reportNote.trim() === "" && (
+        <p className="hint">Укажите короткую причину, чтобы включить кнопку «Добавить».</p>
+      )}
     </>
   );
 }

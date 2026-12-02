@@ -44,6 +44,7 @@ import {
   releaseHandinFeedHeld,
   listOffPlatform,
   listOpenPotOffers,
+  listOwnSalesForClaimable,
   listReportedSales,
   listActiveSaleDecisions,
   listSaleClaims,
@@ -982,16 +983,19 @@ export class SaleAlreadyYoursError extends ConflictError {
 export const CLAIMABLE_DAYS = 7;
 const CLAIMABLE_LIMIT = 1000;
 
+async function claimablePageIds(db: Database, subject: Subject, actor: HandinActor): Promise<number[]> {
+  const pageIds = await listHandinAccessiblePageIds(db, subject.userIds);
+  if (actor.kind !== "agent") return pageIds;
+  const granted = new Set(actor.pageIds);
+  return pageIds.filter((id) => granted.has(id));
+}
+
 /**
  * The sales the person may add to this report by hand: of the last 7 days, on the pages they may open (an agent: of
  * its grant too), in no report of theirs (the newest version of each).
  */
 async function claimableSales(db: Database, subject: Subject, actor: HandinActor, handin: HandinRow | null, now: Date): Promise<HandinSaleRow[]> {
-  let pageIds = await listHandinAccessiblePageIds(db, subject.userIds);
-  if (actor.kind === "agent") {
-    const granted = new Set(actor.pageIds);
-    pageIds = pageIds.filter((id) => granted.has(id));
-  }
+  const pageIds = await claimablePageIds(db, subject, actor);
   const rows = await listHandinSalesOnPages(db, {
     pageIds,
     from: new Date(now.getTime() - CLAIMABLE_DAYS * DAY_MS),
@@ -1167,7 +1171,32 @@ export async function readShiftReportClaimable(app: HandinApp, actor: HandinActo
     };
   });
   sales.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
-  return { sales, serverNow: now.toISOString() };
+  const pageIds = await claimablePageIds(app.db, subject, actor);
+  const realm = (await userIsTest(app, subject.shift.userId)) ? "test" : "live";
+  const claimableIds = new Set(sales.map((sale) => sale.transactionId));
+  const ownRows = await listOwnSalesForClaimable(app.db, {
+    pageIds,
+    realm,
+    userIds: subject.userIds,
+    exceptHandinId: handin?.id ?? null,
+    since: new Date(now.getTime() - (CLAIMABLE_DAYS + 3) * DAY_MS).toISOString().slice(0, 10),
+    limit: 500,
+  });
+  const own = ownRows
+    .filter((row) => !claimableIds.has(row.transactionId))
+    .map((row) => ({
+      transactionId: row.transactionId,
+      pageLabel: row.pageLabel,
+      platform: row.platform,
+      kind: row.kind,
+      occurredAt: row.occurredAt.toISOString(),
+      netMills: row.netMills,
+      fan: row.fan,
+      where: row.where,
+      shiftId: row.shiftId,
+      reportDate: row.reportDate,
+    }));
+  return { sales, own, serverNow: now.toISOString() };
 }
 
 /**
