@@ -10,7 +10,7 @@ import { perHourMills } from "@/shared/metrics";
 import { useMe } from "@/shared/useMe";
 import { MyMoneyBlock } from "../my-shifts/MyMoney";
 import { PeriodQualityLine } from "../my-shifts/MyQuality";
-import { rowsOf, type MyShiftRow } from "../my-shifts/model";
+import { reportStepOf, rowsOf, todayShiftsOf, type MyShiftRow, type ReportStep } from "../my-shifts/model";
 import { MyMatters } from "../waiting/MyMatters";
 import { WEEK_DAYS, useToday, useTodayNumbers, useTodayShifts } from "./data";
 import { MyPotsBlock } from "./MyPots";
@@ -27,18 +27,30 @@ import "../my-shifts/my-shifts.css";
 
 type Today = KernelOperationResponse<"workboardToday">;
 
+const STEP_TONE: Record<ReportStep["tone"], "warning" | "success" | "info" | "off"> = { warn: "warning", good: "success", live: "info", quiet: "off" };
+
+/**
+ * A board's report in the words of «Мои смены» (`reportStepOf`: the board's phase too, «Подтвердите отчёт» is never a
+ * green «Сдан») and its one button; `when` — an older shift's label, before its words.
+ */
+function BoardStep({ row, shiftId, when }: { row: MyShiftRow; shiftId: number; when?: string }) {
+  const step = reportStepOf(row);
+  return (
+    <div className="today-report">
+      {when !== undefined && <span className="today-report__words">{when}</span>}
+      <Badge tone={STEP_TONE[step.tone]} bare>{step.words}</Badge>
+      {step.action === null && step.note !== null && <span className="today-report__words">{step.note}</span>}
+      <Tooltip content={step.action === null ? "" : step.note ?? ""}>
+        <LinkButton size="sm" variant={step.action !== null ? "primary" : "secondary"} to={`/report/${shiftId}`}>{step.action ?? "Отчёт"}</LinkButton>
+      </Tooltip>
+    </div>
+  );
+}
+
 /** The report of the shift, in the words of the board (with the switch) or of the old way (the post). */
 function ReportState({ row }: { row: MyShiftRow }) {
   const { test } = useMe();
-  if (row.hub !== null) {
-    const words = row.state === "handed" ? "Сдан" : row.state === "ongoing" ? "Смена идёт" : "Сдайте смену";
-    return (
-      <div className="today-report">
-        <Badge tone={row.state === "handed" ? "success" : row.state === "ongoing" ? "info" : "warning"} bare>{words}</Badge>
-        <LinkButton size="sm" variant={row.state === "due" ? "primary" : "secondary"} to={`/report/${row.hub.shiftId}`}>Отчёт</LinkButton>
-      </div>
-    );
-  }
+  if (row.hub !== null) return <BoardStep row={row} shiftId={row.hub.shiftId} />;
   const words: Record<MyShiftRow["state"], string> = {
     posted: "Пост в «Отчётности» отправлен",
     draft: "Отчёт собран: проверьте его и отправьте пост",
@@ -54,7 +66,8 @@ function ReportState({ row }: { row: MyShiftRow }) {
 }
 
 function MyShift({ rows, loading, failed }: { rows: readonly MyShiftRow[] | undefined; loading: boolean; failed: boolean }) {
-  const row = rows?.find((one) => one.shift !== null) ?? null;
+  // The shift going on or the last, and an older one whose report waits for the person: a new shift never hides it.
+  const { row, waiting } = todayShiftsOf(rows ?? []);
   let body;
   if (loading) body = <Skeleton height={96} radius={8} />;
   else if (failed) body = <p className="ui-muted">Смены не пришли. Спросим Hub снова через минуту.</p>;
@@ -89,6 +102,7 @@ function MyShift({ rows, loading, failed }: { rows: readonly MyShiftRow[] | unde
           </div>
         </dl>
         <ReportState row={row} />
+        {waiting.map((one) => <BoardStep key={one.key} row={one} shiftId={one.hub!.shiftId} when={one.when.label} />)}
       </>
     );
   }
@@ -147,7 +161,7 @@ function Week({ rows, loading }: { rows: readonly MyShiftRow[] | undefined; load
     { label: "Смен", value: String(shifts.length) },
     { label: "Часов", value: <Duration minutes={worked} /> },
     { label: "Продажи по правилу", value: <Money mills={rule} />, hint: "Продажи ваших смен по правилу «чья продажа». Суммы отчётов в «Смены → Мои»." },
-    { label: "В час", value: perHourMills(rule, worked) === null ? "—" : <Money mills={perHourMills(rule, worked)!} />, hint: "Продажи по правилу за час работы, паузы не считаются." },
+    { label: "В час", value: perHourMills(rule, worked) === null ? <span className="ui-muted">пока нет</span> : <Money mills={perHourMills(rule, worked)!} />, hint: "Продажи по правилу за час работы, паузы не считаются." },
   ];
   return (
     <section className="today-card today-card--wide today-week" aria-labelledby="today-week">

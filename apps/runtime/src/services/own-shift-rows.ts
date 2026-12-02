@@ -29,11 +29,13 @@ type OwnShiftsApp = AppContext;
 export async function readAccountShifts(app: OwnShiftsApp, principal: HumanAuthPrincipal, query: AccountShiftsQuery, now: Date = new Date()): Promise<AccountShiftsResponse> {
   requireSessionUser(principal);
   const window = ownShiftsWindow({ days: query.days, until: query.until, now: now.getTime() });
-  const [stats, reports, previousReports, hub] = await Promise.allSettled([
+  const [stats, reports, previousReports, hub, previousHub] = await Promise.allSettled([
     readAccountChatterStats(app, principal, { days: query.days, until: query.until }),
     readAccountReports(app, principal, { from: window.reportsFrom, to: window.reportsTo }, { now }),
     readAccountReports(app, principal, { from: window.previous.reportsFrom, to: window.previous.reportsTo }, { now }),
     listShiftReports(app, handinActorOf(principal), { from: addDays(window.from, -1), to: window.to }, now),
+    // The window before's reports handed in on the board: the comparison counts them as the window's rows do.
+    listShiftReports(app, handinActorOf(principal), { from: window.previous.reportsFrom, to: window.previous.reportsTo }, now),
   ]);
   // Hub not answering fails the read; the ledger not answering leaves the shifts alone.
   if (stats.status === "rejected") throw stats.reason;
@@ -48,7 +50,8 @@ export async function readAccountShifts(app: OwnShiftsApp, principal: HumanAuthP
   });
   const ongoing = stats.value.shifts.find((shift) => shift.ongoing)?.startedAt ?? null;
   const comparison = comparisonOf(window, now.getTime(), ongoing);
-  const before = previousReports.status === "fulfilled" && previousReports.value.postsRead ? previousReports.value.reports : null;
+  // Without the board's reports of the window before, a sum of its ledger reports alone compares nothing honest.
+  const before = previousReports.status === "fulfilled" && previousReports.value.postsRead && previousHub.status === "fulfilled" ? previousReports.value.reports : null;
   return {
     stats: stats.value,
     window: { from: window.from, to: window.to, startsAt: new Date(window.startsAt).toISOString(), endsAt: new Date(window.endsAt).toISOString() },
@@ -59,7 +62,7 @@ export async function readAccountShifts(app: OwnShiftsApp, principal: HumanAuthP
       startsAt: new Date(comparison.startsAt).toISOString(),
       endsAt: new Date(comparison.endsAt).toISOString(),
       sameTime: comparison.sameTime,
-      reportedMills: previousReportedMills(before, comparison),
+      reportedMills: previousReportedMills(before, comparison, previousHub.status === "fulfilled" ? previousHub.value : null),
     },
     serverNow: now.toISOString(),
   };
