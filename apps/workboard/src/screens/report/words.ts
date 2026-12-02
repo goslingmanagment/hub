@@ -225,7 +225,10 @@ export function cardRestOf(board: Board, row: Row, view: { dayPaid: boolean }): 
     return appeal !== undefined ? `Генгар решил по переписке. Не согласны: «${appeal.label.replace("…", "")}».` : "Генгар решил по переписке.";
   }
   if (line === 1 && game.actions.includes("withdraw")) return `${othersOf(row) || "Коллега"} видит передачу сразу. Пока доля не попала в отчёт коллеги, передачу можно отменить.`;
-  if (line === 1 && game.decisionId !== null) return "Коллега отдал вам долю. Не согласны: «Не моя», доля вернётся тому, кто отдал.";
+  // The one a colleague's move gave a share has «Не моя»; its author, once the share is in the colleague's report, has
+  // nothing left to press: the words never tell them a share was given to them.
+  if (line === 1 && game.actions.includes("not_mine")) return "Коллега отдал вам долю. Не согласны: «Не моя», доля вернётся тому, кто отдал.";
+  if (line === 1 && game.decisionId !== null) return "Передача доли уже в отчёте получателя: отменить её нельзя.";
   if (myPercentOf(game) === 0) return `По правилу продажа не ваша${row.reasonWords === "" ? "" : `: ${row.reasonWords}`}.`;
   return items.length > 0 ? "Продажа ваша по правилу. Изменить её можно и после учёта." : "Продажа ваша по правилу.";
 }
@@ -406,7 +409,7 @@ function postLinesOf(board: Board, report: Report): RailLine[] {
   const post = board.post ?? null;
   const out: RailLine[] = [];
   if (post?.late && post.copiedAt === null) {
-    out.push(line("post-late", "clock", "wait", `Пост за ${day(`${report.shift.reportDate}T12:00:00+03:00`)} опоздал больше чем на сутки: ledger его сам не примет`));
+    out.push(line("post-late", "clock", "wait", `Пост за ${day(`${report.shift.reportDate}T12:00:00+03:00`)} опоздал больше чем на сутки: сам он в учёт не попадёт`));
   }
   if (post && post.copiedAt !== null && post.seen === false) {
     out.push(line("post-unseen", "clock", null, "Пост в «Отчётность» ещё не пришёл"));

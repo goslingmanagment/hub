@@ -125,7 +125,7 @@ function Summary({ totals, filter, onFilter, people, person, onPerson }: {
       label: "По отчётам",
       strong: true,
       value: <Money mills={totals.reportedMills} strong />,
-      hint: "Сумма сданных отчётов периода, как Hub считает их для вас: отчёт с чужими страницами — только по вашим.",
+      hint: "Сумма сданных отчётов периода, как Hub считает их для вас. В отчёте с чужими страницами считаются только ваши.",
     },
   ];
   const quiet = [

@@ -58,7 +58,7 @@ describe("the ledger's links of a person's day", () => {
     expect(countedPaid.accrual).toMatchObject({ state: "done", amountMills: 40_000 });
     expect(countedPaid.accrual.words).toBe("начислено за 11 нояб. по модели Mia (отчёт Hub): $40.00 за день");
     expect(countedPaid.payout).toMatchObject({ state: "done", amountMills: 40_000 });
-    expect(countedPaid.payout.words).toBe("в версии 2 — засчитано; день по модели Mia оплачен полностью 12 нояб.");
+    expect(countedPaid.payout.words).toBe("в версии 2: засчитано; день по модели Mia оплачен полностью 12 нояб.");
 
     const countedPartial = payLinksOf({
       pay: pay([{ amountMills: 40_000, paidMills: 10_000, unpaidMills: 30_000, paidBy: [77] }]),
@@ -66,7 +66,7 @@ describe("the ledger's links of a person's day", () => {
     });
     expect(countedPartial.accrual).toMatchObject({ state: "done", amountMills: null });
     expect(countedPartial.payout).toMatchObject({ state: "wait", amountMills: null });
-    expect(countedPartial.payout.words).toBe("в версии 3 — засчитано; день по модели Mia оплачен частично 12 нояб., остальное к выплате");
+    expect(countedPartial.payout.words).toBe("в версии 3: засчитано; день по модели Mia оплачен частично 12 нояб., остальное к выплате");
     expect(`${countedPartial.accrual.words} ${countedPartial.payout.words}`).not.toMatch(/\$/u);
 
     const countedToPay = payLinksOf({
@@ -74,35 +74,35 @@ describe("the ledger's links of a person's day", () => {
       unknown: null, reportDate: "2026-11-11", model: "Mia", basis: "hub", hubReport: { version: 1, status: "counted" }, sums: ALL, link: null,
     });
     expect(countedToPay.payout).toMatchObject({ state: "wait", amountMills: null });
-    expect(countedToPay.payout.words).toBe("в версии 1 — засчитано; день по модели Mia к выплате: $40.00");
+    expect(countedToPay.payout.words).toBe("в версии 1: засчитано; день по модели Mia к выплате: $40.00");
 
     const disputedPaid = payLinksOf({
       pay: pay([{ amountMills: 40_000, paidMills: 40_000, unpaidMills: 0, paidBy: [77] }]),
       unknown: null, reportDate: "2026-11-11", model: "Mia", basis: "hub", hubReport: { version: 2, status: "disputed" }, sums: ALL, link: null,
     });
     expect(disputedPaid.payout).toMatchObject({ state: "open", amountMills: 40_000 });
-    expect(disputedPaid.payout.words).toBe("в версии 2 — спорно; день по модели Mia оплачен полностью 12 нояб.");
+    expect(disputedPaid.payout.words).toBe("в версии 2: спорно; день по модели Mia оплачен полностью 12 нояб.");
 
     const disputedPartial = payLinksOf({
       pay: pay([{ amountMills: 40_000, paidMills: 10_000, unpaidMills: 30_000, paidBy: [77] }]),
       unknown: null, reportDate: "2026-11-11", model: "Mia", basis: "hub", hubReport: { version: 2, status: "disputed" }, sums: ALL, link: null,
     });
     expect(disputedPartial.payout).toMatchObject({ state: "open", amountMills: 10_000 });
-    expect(disputedPartial.payout.words).toBe("в версии 2 — спорно; день по модели Mia оплачен частично 12 нояб., остальное к выплате: $30.00");
+    expect(disputedPartial.payout.words).toBe("в версии 2: спорно; день по модели Mia оплачен частично 12 нояб., остальное к выплате: $30.00");
 
     const zeroPaid = payLinksOf({
       pay: pay([{ amountMills: 40_000, paidMills: 40_000, unpaidMills: 0, paidBy: [77] }]),
       unknown: null, reportDate: "2026-11-11", model: "Mia", basis: "hub", hubReport: { version: 2, status: "zero" }, sums: ALL, link: null,
     });
     expect(zeroPaid.payout).toMatchObject({ state: "none", amountMills: 40_000 });
-    expect(zeroPaid.payout.words).toBe("в версии 2 — ноль; день по модели Mia оплачен полностью 12 нояб.");
+    expect(zeroPaid.payout.words).toBe("в версии 2: ноль; день по модели Mia оплачен полностью 12 нояб.");
 
     const zeroPartial = payLinksOf({
       pay: pay([{ amountMills: 40_000, paidMills: 10_000, unpaidMills: 30_000, paidBy: [77] }]),
       unknown: null, reportDate: "2026-11-11", model: "Mia", basis: "hub", hubReport: { version: 4, status: "zero" }, sums: ALL, link: null,
     });
     expect(zeroPartial.payout).toMatchObject({ state: "none", amountMills: 10_000 });
-    expect(zeroPartial.payout.words).toBe("в версии 4 — ноль; день по модели Mia оплачен частично 12 нояб., остальное к выплате: $30.00");
+    expect(zeroPartial.payout.words).toBe("в версии 4: ноль; день по модели Mia оплачен частично 12 нояб., остальное к выплате: $30.00");
 
     const missingInHub = payLinksOf({
       pay: pay([{ amountMills: 40_000, paidMills: 40_000, unpaidMills: 0, paidBy: [77] }]),
@@ -170,7 +170,7 @@ describe("the ledger's links of a person's day", () => {
     });
     expect(two.accrual).toMatchObject({ state: "done", amountMills: 9_000 });
     expect(two.payout).toMatchObject({ state: "wait", amountMills: null });
-    expect(two.payout.words).toBe("в версии 2 — засчитано; день по модели Ivy к выплате: $9.00");
+    expect(two.payout.words).toBe("в версии 2: засчитано; день по модели Ivy к выплате: $9.00");
     expect(two.payout.words).not.toMatch(/оплачен/u);
 
     // If Ivy is not accrued yet while Mia is already paid on the same day, Ivy must NOT fall back to Mia.
@@ -181,7 +181,7 @@ describe("the ledger's links of a person's day", () => {
     expect(otherModelPaid.accrual).toMatchObject({ state: "wait", amountMills: null });
     expect(otherModelPaid.accrual.words).toContain("по модели Ivy");
     expect(otherModelPaid.payout).toMatchObject({ state: "none", amountMills: null });
-    expect(otherModelPaid.payout.words).toBe("в версии 2 — засчитано; день по модели Ivy не начислен");
+    expect(otherModelPaid.payout.words).toBe("в версии 2: засчитано; день по модели Ivy не начислен");
     expect(otherModelPaid.payout.words).not.toMatch(/оплачен/u);
 
     const none = payLinksOf({

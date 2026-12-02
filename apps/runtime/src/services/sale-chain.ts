@@ -412,7 +412,7 @@ export function payLinksOf(input: {
     const payout: SaleChainLink = input.basis === "hub" && input.hubReport !== null
       ? {
         state: input.hubReport.status === "disputed" ? "open" : "none",
-        words: `в версии ${input.hubReport.version} — ${hubStatusWords(input.hubReport.status)}; день${modelPart} не начислен`,
+        words: `в версии ${input.hubReport.version}: ${hubStatusWords(input.hubReport.status)}; день${modelPart} не начислен`,
         link: input.link,
         amountMills: null,
       }
@@ -444,7 +444,7 @@ export function payLinksOf(input: {
         ? `день по модели ${input.model} оплачен частично${when}, остальное к выплате${input.sums.pay ? `: ${money(unpaid)}` : ""}`
         : `день по модели ${input.model} к выплате${input.sums.pay ? `: ${money(unpaid)}` : ""}`;
     const lineWords = input.hubReport !== null
-      ? `в версии ${input.hubReport.version} — ${hubStatusWords(input.hubReport.status)}`
+      ? `в версии ${input.hubReport.version}: ${hubStatusWords(input.hubReport.status)}`
       : "этой продажи нет в сданном отчёте";
     const state: SaleChainLink["state"] = input.hubReport === null
       ? "wait"
