@@ -30,6 +30,7 @@ import { createTestAppContext } from "./helpers/runtime.ts";
 const ACCOUNT = "acct_23000000000000000000000000000000";
 const MIN = 60_000;
 const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
 
 let testDb: StartedTestDatabase | null = null;
 let app: AppContext;
@@ -250,6 +251,32 @@ describe("an unknown publication is found by reading only", () => {
     expect(reads).toEqual([]);
     await runOnlyfansChecksTick(app, new Date(Date.now() + 11 * MIN));
     expect(await statusOf(id)).toMatchObject({ status: "scheduled", platform_post_ref: "990003", status_reason: "found_in_schedule" });
+    expect(created).toHaveLength(1);
+  });
+
+  it("sent into the schedule weeks ahead, it is looked for by its content in its slot only: a post put up by hand meanwhile is another one", async () => {
+    createAnswer = () => json({ error: "upstream" }, 502);
+    const sentAt = Date.now();
+    const { id, publishAt } = await sent({ publishAt: new Date(sentAt + 60 * DAY).toISOString() });
+    expect(await statusOf(id)).toMatchObject({ status: "unknown", platform_post_ref: null });
+    const collected = (ref: string, at: Date) => testDb!.pool.query(
+      `insert into creator_posts (account_id, platform, platform_post_id, text_plain, published_at, first_observed_at,
+                                  last_observed_at, content_hash, attachment_count, source_event_id, source_observation_id, source_account_seq)
+       values ($1, 'onlyfans', $2, 'new set', $3, now(), now(), $4, 1, 1, 1, 1)`,
+      [pageId, ref, at, "f".repeat(64)],
+    );
+    await collected("990090", new Date(sentAt + 2 * DAY));
+
+    // From the third day the daily round reads the posts Hub collected, and nothing of OnlyFans.
+    await runOnlyfansChecksTick(app, new Date(sentAt + 2 * DAY + MIN));
+    expect(await statusOf(id)).toMatchObject({ status: "unknown", platform_post_ref: null });
+    expect((await checksOf(id)).map((check) => `${check.outcome}:${check.reason}`)).toEqual(["not_found:collected_posts_only"]);
+
+    // The real one, in its slot: found by its content, beside the one by hand.
+    await collected("990091", publishAt);
+    await runOnlyfansChecksTick(app, new Date(sentAt + 3 * DAY + MIN));
+    expect(await statusOf(id)).toMatchObject({ status: "published", platform_post_ref: "990091", status_reason: "found_in_collected_posts" });
+    expect(reads).toEqual([]);
     expect(created).toHaveLength(1);
   });
 

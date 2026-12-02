@@ -107,6 +107,14 @@ export interface HubCliDeps {
   writeFile?: (path: string, bytes: Uint8Array) => void;
 }
 
+/** `fetch` with each request's own limit (the body's read included): past it the request fails as a timeout. */
+function fetchWithin(timeoutMs: number): typeof fetch {
+  return (input, init) => {
+    const limit = AbortSignal.timeout(timeoutMs);
+    return fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, limit]) : limit });
+  };
+}
+
 function writeLocalFile(path: string, bytes: Uint8Array): void {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, bytes);
@@ -358,6 +366,7 @@ export async function runHubCli(deps: HubCliDeps): Promise<HubCliResult> {
       baseUrl: input.baseUrl,
       auth: { mode: "bearer", token: () => input.token },
       ...(input.headers === undefined ? {} : { headers: input.headers }),
+      ...(command.requestTimeoutMs === undefined ? {} : { fetch: fetchWithin(command.requestTimeoutMs) }),
     }));
   const client = createHubClient({ baseUrl, token: credentials.token, ...(headers === undefined ? {} : { headers }) });
 

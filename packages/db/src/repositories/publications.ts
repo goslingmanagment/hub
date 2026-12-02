@@ -1549,6 +1549,8 @@ export interface OnlyfansCheckCandidate {
   approvedRevisionId: number;
   /** When the post or story command was recorded (its send). */
   dispatchedAt: Date | null;
+  /** How the create was sent (`scheduled`: into the platform's schedule ahead of its time); null without one. */
+  dispatchMode: PublicationDispatchMode | null;
   /** Its withdrawal's owner-action state, when Hub sent one (plan PR 5b). */
   withdrawState: string | null;
   checks: Array<{ kind: PublicationCheckKind; outcome: PublicationCheckOutcome; at: Date }>;
@@ -1558,7 +1560,7 @@ export interface OnlyfansCheckCandidate {
 export async function listOnlyfansCheckCandidates(db: Database): Promise<OnlyfansCheckCandidate[]> {
   const result = await db.execute<Row>(sql`
     select p.id, p.page_id, p.kind, p.status, p.publish_at, p.status_changed_at, p.platform_post_ref,
-           p.approved_revision_id, d.created_at as dispatched_at,
+           p.approved_revision_id, d.created_at as dispatched_at, d.mode as dispatch_mode,
            (select i.state from publication_dispatches w join ofapi_action_intents i on i.id = w.ofapi_action_intent_id
              where w.publication_id = p.id and w.kind = 'withdraw') as withdraw_state,
            coalesce((
@@ -1585,6 +1587,7 @@ export async function listOnlyfansCheckCandidates(db: Database): Promise<Onlyfan
     platformPostRef: (row.platform_post_ref as string | null) ?? null,
     approvedRevisionId: num(row.approved_revision_id),
     dispatchedAt: nullableDate(row.dispatched_at),
+    dispatchMode: (row.dispatch_mode as PublicationDispatchMode | null) ?? null,
     withdrawState: (row.withdraw_state as string | null) ?? null,
     checks: (Array.isArray(row.checks) ? row.checks as Row[] : []).map((check) => ({
       kind: check.kind as PublicationCheckKind,
@@ -1609,7 +1612,7 @@ export interface FanslyCheckCandidate extends OnlyfansCheckCandidate {
 export async function listFanslyCheckCandidates(db: Database): Promise<FanslyCheckCandidate[]> {
   const result = await db.execute<Row>(sql`
     select p.id, p.page_id, p.kind, p.status, p.publish_at, p.status_changed_at, p.platform_post_ref,
-           p.approved_revision_id, d.created_at as dispatched_at,
+           p.approved_revision_id, d.created_at as dispatched_at, d.mode as dispatch_mode,
            (select fc.state from publication_dispatches w join fansly_write_commands fc on fc.dispatch_id = w.id and fc.step = 'post_cancel'
              where w.publication_id = p.id and w.kind = 'withdraw' order by fc.id desc limit 1) as withdraw_state,
            coalesce((
@@ -1640,6 +1643,7 @@ export async function listFanslyCheckCandidates(db: Database): Promise<FanslyChe
       platformPostRef: (row.platform_post_ref as string | null) ?? null,
       approvedRevisionId: num(row.approved_revision_id),
       dispatchedAt: nullableDate(row.dispatched_at),
+      dispatchMode: (row.dispatch_mode as PublicationDispatchMode | null) ?? null,
       withdrawState: (row.withdraw_state as string | null) ?? null,
       checks: checks.map((check) => ({
         kind: check.kind as PublicationCheckKind,

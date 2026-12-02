@@ -8,6 +8,7 @@ import {
   transitionPublication,
   type OnlyfansCheckCandidate,
   type PublicationCheckKind,
+  type PublicationDispatchMode,
   type PublicationCheckOutcome,
   type PublicationRecord,
 } from "@agency_hub_core/db";
@@ -191,6 +192,47 @@ export function findPublicationMatch(target: PublicationMatchTarget, items: read
   return possible.length === 0 ? { kind: "none" } : { kind: "ambiguous", reason: "could_be_unproven" };
 }
 
+/** Where in time a check looks for one post (`publicationWindow`). */
+export interface PublicationWindow {
+  /** By its content: from here… */
+  from: Date;
+  /** …to here (by its own id too). */
+  to: Date;
+  /** By its own id: from here (the earlier of its time and its send). */
+  idFrom: Date;
+}
+
+/**
+ * Where a check looks for a post (both platforms): from five minutes before the
+ * earlier of its time and its send, up to now for a verify, to an hour after
+ * the later of the two for the unknown search. By its CONTENT a post sent into
+ * the platform's schedule (`scheduled`, or a create without its mode on record
+ * sent well ahead of its time) is looked for in its slot only, from five
+ * minutes before its time: it goes out then, and a post put up by hand in the
+ * weeks between with the same caption and files is another one (2026-12-02: a
+ * lost answer for a post two months ahead would have taken a manual post's id).
+ * Read by its own id it keeps the whole window (`idFrom`). A post sent now and a
+ * story keep the whole window for both.
+ */
+export function publicationWindow(input: {
+  kind: string;
+  /** The create's mode; null when Hub has none on record. */
+  mode: PublicationDispatchMode | null;
+  publishAt: Date;
+  /** When it was sent; null — its time. */
+  sentAt: Date | null;
+  searching: boolean;
+  now: Date;
+}): PublicationWindow {
+  const publishAt = input.publishAt.getTime();
+  const sentAt = (input.sentAt ?? input.publishAt).getTime();
+  const idFrom = new Date(Math.min(publishAt, sentAt) - WINDOW_LEAD_MS);
+  const to = input.searching ? new Date(Math.max(publishAt, sentAt) + SEARCH_WINDOW_TAIL_MS) : input.now;
+  const slot = input.kind !== "story"
+    && (input.mode === "scheduled" || (input.mode === null && publishAt - sentAt > WINDOW_LEAD_MS));
+  return { from: slot ? new Date(publishAt - WINDOW_LEAD_MS) : idFrom, to, idFrom };
+}
+
 // ---------------------------------------------------------------------------
 // When (pure)
 // ---------------------------------------------------------------------------
@@ -308,15 +350,15 @@ function collectedItems(rows: Awaited<ReturnType<typeof listCollectedPostsBetwee
 async function verifyPost(ctx: OnlyfansReadContext, c: OnlyfansCheckCandidate, record: PublicationRecord, now: Date): Promise<Conclusion> {
   const ref = c.platformPostRef;
   if (!ref) return conclude("unknown", "no_platform_ref", {});
-  const sentAt = c.dispatchedAt ?? c.publishAt;
-  const target = targetOf(record, new Date(Math.min(c.publishAt.getTime(), sentAt.getTime()) - WINDOW_LEAD_MS), now);
+  const span = publicationWindow({ kind: record.kind, mode: c.dispatchMode, publishAt: c.publishAt, sentAt: c.dispatchedAt, searching: false, now });
+  const target = targetOf(record, span.from, span.to);
   const byId = await readOnlyfansPostById(ctx, ref);
   const evidence: Record<string, unknown> = { createRef: ref, intentIds: [...byId.intentIds] };
   if (!byId.ok) return failed(`post_read: ${byId.reason}`, evidence);
   if (byId.found) {
     const post = byId.found;
     // The id names some post; it must also look like this one, or it is not ours.
-    if (!couldBePublication(target, post)) return conclude("unknown", "id_reads_another_post", { ...evidence, postedAt: post.at?.toISOString() ?? null });
+    if (!couldBePublication({ ...target, from: span.idFrom }, post)) return conclude("unknown", "id_reads_another_post", { ...evidence, postedAt: post.at?.toISOString() ?? null });
     if (post.at && post.at.getTime() > now.getTime() + MINUTE_MS) return conclude("unknown", "not_out_yet", { ...evidence, postedAt: post.at.toISOString() });
     return conclude("published", "read_by_id", evidence, ref);
   }
@@ -376,15 +418,15 @@ async function verifyStory(ctx: OnlyfansReadContext, c: OnlyfansCheckCandidate, 
  * by text, media and time, and settled when found. Not found stays unknown.
  */
 async function searchUnknown(ctx: OnlyfansReadContext, c: OnlyfansCheckCandidate, record: PublicationRecord, now: Date, fresh: boolean): Promise<Conclusion> {
-  const sentAt = c.dispatchedAt ?? c.publishAt;
-  const from = new Date(Math.min(c.publishAt.getTime(), sentAt.getTime()) - WINDOW_LEAD_MS);
-  const to = new Date(Math.max(c.publishAt.getTime(), sentAt.getTime()) + SEARCH_WINDOW_TAIL_MS);
+  const span = publicationWindow({ kind: record.kind, mode: c.dispatchMode, publishAt: c.publishAt, sentAt: c.dispatchedAt, searching: true, now });
+  const { from, to } = span;
   const target = targetOf(record, from, to);
   const claimed = await listClaimedPlatformPostRefs(ctx.app.db, record.pageId, record.id);
   const evidence: Record<string, unknown> = { createRef: c.platformPostRef, intentIds: [] as string[] };
   const intentIds = evidence.intentIds as string[];
   if (record.kind !== "story") {
-    const collected = collectedItems(await listCollectedPostsBetween(ctx.app.db, { pageId: record.pageId, from, to }));
+    // Its own id over the whole window; by content `findPublicationMatch` keeps to the target's.
+    const collected = collectedItems(await listCollectedPostsBetween(ctx.app.db, { pageId: record.pageId, from: span.idFrom, to }));
     if (c.platformPostRef && collected.some((item) => item.id === c.platformPostRef)) {
       return conclude("published", "collected_post_by_id", evidence, c.platformPostRef);
     }
@@ -421,7 +463,7 @@ async function searchUnknown(ctx: OnlyfansReadContext, c: OnlyfansCheckCandidate
     const byId = await readOnlyfansPostById(ctx, ref);
     intentIds.push(...byId.intentIds);
     if (!byId.ok) failure = `post_read: ${byId.reason}`;
-    else if (byId.found && couldBePublication({ ...target, to: new Date(Math.max(to.getTime(), now.getTime())) }, byId.found)) {
+    else if (byId.found && couldBePublication({ ...target, from: span.idFrom, to: new Date(Math.max(to.getTime(), now.getTime())) }, byId.found)) {
       const out = !byId.found.at || byId.found.at.getTime() <= now.getTime();
       return conclude(out ? "published" : "scheduled", "read_by_id", evidence, ref);
     }
