@@ -101,7 +101,7 @@ import {
   type SoloPageSuggestion,
 } from "./sale-claim-rules.ts";
 import { POT_OBSHAK, SALE_RULE, SALE_HOME_REASON_TEXT, splitShares, validateShares, type SaleHomeReason } from "./sale-rule.ts";
-import { landPendingDeliveries, modelOfCatalog } from "./sale-landing.ts";
+import { draftHoldersOf, keepHoldersInDraft, landPendingDeliveries, modelOfCatalog } from "./sale-landing.ts";
 import { arbiterHolds, arbiterUntilFor, inArbiter, moscowClock, saleArbiterMinutesNow } from "./sale-arbiter.ts";
 import { soloPageSuggestions } from "./page-workers.ts";
 import { realmOf, testUserIds } from "./sandbox/realm.ts";
@@ -1943,12 +1943,21 @@ export async function applySaleDecision(
       }
     }
     if (input.paidPolicy === "refuse") await refuseUnaskedReports(txDb, transactionId, paid, writes);
-    const replacedIds = [...(await listActiveSaleDecisions(txDb, [transactionId])).values()].map((one) => one.id);
+    const standing = (await listActiveSaleDecisions(txDb, [transactionId])).get(transactionId);
+    const replacedIds = standing === undefined ? [] : [standing.id];
     if (also.supersedes != null) replacedIds.push(also.supersedes);
+    // Where the sale's holders keep it in an open draft now, read before the decision replaces what stands.
+    const held = sale === undefined || input.historyOnly === true || input.insert.kind !== "split" ? new Map<number, number>()
+      : await draftHoldersOf(txDb, {
+        active: standing, homeShares: sale.home?.shares ?? [], pageLabel: sale.pageLabel, occurredAt: sale.occurredAt, modelOf: modelOfCatalog(await pageCatalog(txDb)),
+      });
     const saved = await insertSaleDecision(txDb, { ...input.insert, shares, transactionId, pageId: sale?.pageId ?? null, ruleHome: sale?.home?.home ?? null }, now);
     decisionId = saved?.id ?? null;
     if (saved !== null) await input.after?.(txDb, saved.id);
-    if (saved !== null && input.historyOnly !== true) await scheduleSaleDeliveries(txDb, saved);
+    if (saved !== null && input.historyOnly !== true) {
+      await scheduleSaleDeliveries(txDb, saved);
+      await keepHoldersInDraft(txDb, { decisionId: saved.id, held });
+    }
     if (also.supersedes != null && !(await supersedeSaleDecision(txDb, { id: also.supersedes, at: now }))) {
       throw new ConflictError("The decision it replaces is not active", { reason: "not_active" });
     }

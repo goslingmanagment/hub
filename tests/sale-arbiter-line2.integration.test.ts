@@ -762,4 +762,18 @@ describe("Gengar's line of a sale's dispute, his decision, its announcement and 
       ledger.paid.delete(`anna:${day}`);
     }
   });
+
+  it("a 70/30 give from the draft of a closed shift not handed in keeps the giver's 70 in that draft", async (context) => {
+    if (!testDb) return context.skip();
+    await setMinutes(0);
+    const { sale, annaShift } = await annaSale(10_000, 174, { counted: false });
+    expect((await rowOf("anna", annaShift, sale))?.amountMills).toBe(10_000);
+    const moved = await call("anna", "POST", `/api/v1/shift-reports/${annaShift}/moves`, {
+      transactionId: sale, expectedDecisionId: null, shares: [{ userId: users.anna, percent: 70 }, { userId: users.bella, percent: 30 }],
+    });
+    expect(moved.statusCode, moved.body).toBe(200);
+    expect((await rowOf("anna", annaShift, sale))?.amountMills).toBe(7_000);
+    expect((await q(`select x.shift_id::int as shift from sale_decision_deliveries x join sale_owner_decisions d on d.id = x.decision_id
+      where d.transaction_id = $1 and d.state = 'active' and x.recipient_user_id = $2`, [sale, users.anna])).rows[0]).toEqual({ shift: annaShift });
+  });
 });

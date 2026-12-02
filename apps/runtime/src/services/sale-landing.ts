@@ -8,6 +8,7 @@ import {
   listVisiblePages,
   type Database,
   type RecipientOpenShift,
+  type SaleDecisionRow,
 } from "@agency_hub_core/db";
 
 /**
@@ -115,4 +116,62 @@ export async function landPendingDeliveries(
     }
   }
   return moved;
+}
+
+/**
+ * Where each person who holds a sale in an open draft now keeps it, by login (every login of theirs): their pending
+ * share of the decision standing (bound, else where this rule lands it), else — the rule's — the open shift of theirs
+ * the share names (`homeShares`), or the one that held the sale's page at its moment. Read in the caller's transaction
+ * before a new decision replaces what stands (`keepHoldersInDraft`).
+ */
+export async function draftHoldersOf(
+  txDb: Database,
+  input: {
+    active: Pick<SaleDecisionRow, "id" | "decidedAt"> | undefined;
+    homeShares: ReadonlyArray<{ userId: number; shiftId: number | null }>;
+    pageLabel: string;
+    occurredAt: Date;
+    modelOf: (pageLabel: string) => string;
+  },
+): Promise<Map<number, number>> {
+  const held = new Map<number, number>();
+  const pending = input.active === undefined ? [] : await listSaleDeliveries(txDb, { decisionIds: [input.active.id], pendingOnly: true });
+  const holders = input.active === undefined ? input.homeShares.map((share) => share.userId) : pending.map((delivery) => delivery.recipient);
+  if (holders.length === 0) return held;
+  const people = await listHandinPeopleOfUsers(txDb, holders);
+  const loginsOf = (userId: number) => people.get(userId)?.userIds ?? [userId];
+  const open = await listRecipientOpenShifts(txDb, { userIds: [...new Set(holders.flatMap(loginsOf))] });
+  const keep = (userId: number, shiftId: number | null) => {
+    if (shiftId === null || !open.some((shift) => shift.shiftId === shiftId)) return;
+    for (const login of loginsOf(userId)) held.set(login, shiftId);
+  };
+  if (input.active === undefined) {
+    const at = input.occurredAt.getTime();
+    for (const share of input.homeShares) {
+      const own = open.filter((shift) => loginsOf(share.userId).includes(shift.userId));
+      const holding = share.shiftId !== null ? own.find((shift) => shift.shiftId === share.shiftId)
+        : own.find((shift) => shift.pages.includes(input.pageLabel) && shift.startedAt.getTime() <= at && (shift.state === "going" || at <= shift.endedAt.getTime()));
+      keep(share.userId, holding?.shiftId ?? null);
+    }
+    return held;
+  }
+  for (const delivery of pending) {
+    const own = open.filter((shift) => loginsOf(delivery.recipient).includes(shift.userId));
+    keep(delivery.recipient, delivery.shiftId ?? landingShiftOf(own, { at: input.active.decidedAt, pageLabel: input.pageLabel, modelOf: input.modelOf })?.shiftId ?? null);
+  }
+  return held;
+}
+
+/**
+ * A new decision's share of a person whose open draft held the sale (`draftHoldersOf`, read before it) stays in that
+ * draft: what they keep is no share that came, so it is bound to that shift — never dropped from the draft of a closed
+ * shift not handed in to wait for their next one (a 70/30 give keeps the giver's 70 where it was). In the caller's
+ * transaction, after the decision's deliveries are scheduled.
+ */
+export async function keepHoldersInDraft(txDb: Database, input: { decisionId: number; held: ReadonlyMap<number, number> }): Promise<void> {
+  if (input.held.size === 0) return;
+  for (const delivery of await listSaleDeliveries(txDb, { decisionIds: [input.decisionId], pendingOnly: true })) {
+    const shiftId = input.held.get(delivery.recipient);
+    if (shiftId !== undefined) await bindSaleDelivery(txDb, { decisionId: input.decisionId, recipientUserId: delivery.recipient, shiftId });
+  }
 }
