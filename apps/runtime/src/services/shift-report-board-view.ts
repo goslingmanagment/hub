@@ -53,6 +53,7 @@ import { moscowDayOfMs } from "@agency_hub_core/shared";
 import { reportSums } from "./sale-claim-rules.ts";
 import { draftFacts, draftLines, modelsOfPages, offPlatformOfRows, ruleWordsOfLine, type PageCatalog, type Subject } from "./shift-report-draft.ts";
 import { SALE_RULE, splitShares } from "./sale-rule.ts";
+import { inArbiter, moscowClock } from "./sale-arbiter.ts";
 import { currentSharesOf, isOwnersWord, moveWordsOf } from "./sale-moves.ts";
 import { commentText, dayWords, modelComment, shiftWords } from "./shift-handin-rules.ts";
 import {
@@ -212,11 +213,14 @@ export interface BoardRead {
   /** The report's posts, one per model (own, counted), and each model's copy (0427). */
   posts?: ReadonlyArray<{ modelSlug: string; modelName: string }>;
   postCopies?: ReadonlyArray<{ modelSlug: string; version: number; copiedAt: Date }>;
+  /** The live `saleArbiterMinutes`: a dispute is on Gengar's line only while it is above 0 (PR-H3); unset — 0. */
+  arbiterMinutes?: number;
 }
 
 /** The board of a shift as the reader may see it; null — no board for this shift (the right is off, or was granted after it began). */
 export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | null> {
   const { db, subject, catalog, handin, now } = input;
+  const arbiterMinutes = input.arbiterMinutes ?? 0;
   // Without the board (the right off, or granted after the shift began) the person still sees their own shift as the old
   // screen showed it: read only, by the rule, the old notice. Anyone else sees no board of such a shift.
   const preview = !boardOn(subject);
@@ -409,7 +413,22 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
     return one.user === null ? "владельца" : one.user.forms.gen;
   };
 
-  /** The person is a side of the sale's open question (its claimant or the other side). */
+  /**
+   * The sale's open dispute or appeal for the row (`ShiftReportRow.dispute`): on Gengar's line until his deadline (the
+   * setting on) while every open question of the sale is there (as `decideSaleAsArbiter` decides), else the decider's;
+   * null — none of the decider's open.
+   */
+  const disputeWireOf = (transactionId: number): ShiftReportRow["dispute"] => {
+    const open = openClaims.filter((claim) => claim.transactionId === transactionId);
+    const owned = open.filter((claim) => claim.state === "owner");
+    if (owned.length === 0) return null;
+    if (open.every((claim) => inArbiter(claim, arbiterMinutes, now))) {
+      const until = Math.min(...owned.map((claim) => claim.arbiterUntil!.getTime()));
+      return { at: "gengar", until: new Date(until).toISOString(), appeal: false };
+    }
+    return { at: "decider", until: null, appeal: owned.some((claim) => claim.escalatedWhy === "appeal") };
+  };
+
   /** The person is a side of the sale's question: open now, or one the decision standing decided (its losing side too). */
   const sideOfDispute = (transactionId: number, decisionId: number | null) => {
     const sides = (claim: { claimantUserId: number | null; sideUserId: number | null }) =>
@@ -442,6 +461,10 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       && gameDeliveries.filter((row) => row.decision.id === decision.id && gainer.includes(row.recipient)).every((row) => row.state === "pending");
     const received = decision?.line === 1 && words !== null && gainer.some(mineLogin);
     const ruleLine = decision === undefined && line.group === "mine" && line.amountMills > 0 && line.settled === undefined && !line.disputed;
+    // Gengar's decision: either side of it (the one it gave nothing too) may take it to the decider while the day is unpaid;
+    // only an appeal already open stands in the way (an open question of the chatters does not).
+    const appealed = openClaims.some((claim) => claim.transactionId === id && claim.state === "owner" && claim.escalatedWhy === "appeal");
+    const appealable = decision?.line === 2 && !appealed && (minePercent > 0 || sideOfDispute(id, decision.id));
     const actions: ShiftReportGame["actions"] = [];
     if (!isLate && phase === "draft") {
       if (minePercent > 0 && movable && !disputed && recipients.length > 0) actions.push("give");
@@ -454,8 +477,9 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
         if (delivered.some((row) => row.state === "pending")) actions.push("not_mine");
         if (delivered.some((row) => row.state === "declined")) actions.push("mine");
       }
+      if (appealable) actions.push("appeal");
     } else if (!isLate && phase === "counted" && dayPaid) {
-      // Gengar's verdict on a paid day is no door yet (its appeal comes with line 2's switch): the server says `verdict`.
+      // Gengar's decision on a paid day has no appeal: the money is out (the server says `day_paid`).
       if (!disputed && !ownersWord && decision?.line !== 2 && (minePercent > 0 || line.netMills > 0)) actions.push("dispute");
     } else if (!isLate && phase === "counted") {
       if (minePercent > 0 && movable && !disputed) {
@@ -467,6 +491,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       if (minePercent === 0 && !disputed && openShift !== null && openShift.id !== subject.shift.id && line.rule.home !== "pot") actions.push("take");
       if (!disputed && !ownersWord && decision?.line !== 2) actions.push("dispute");
       if (canWithdraw) actions.push("withdraw");
+      if (appealable) actions.push("appeal");
     }
     return {
       decisionId: decision?.id ?? null,
@@ -488,12 +513,13 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   const gameWords = (line: HandinVersionLine, game: ShiftReportGame | undefined, amount: number): string | null => {
     const id = line.transactionId!;
     const open = disputeOf(id);
+    // A dispute on Gengar's line (PR-H3) says so on the row of both its sides, whoever opened it: the decider sees it
+    // only when his time is over.
+    const onLine = disputeWireOf(id);
+    if (onLine?.at === "gengar" && onLine.until !== null) return `спор у Генгара, ответит до ${moscowClock(new Date(onLine.until))}`;
     // Every open question of the sale says itself on the row, unless a strip under it does (the person's own question,
     // a colleague's word on the person's sale): someone else's dispute of a sale the person holds a share of too.
     if (open !== null && open.id !== askOf(id)?.id && open.id !== incomingOf(id)?.id) {
-      if (open.arbiterUntil !== null && open.arbiterUntil.getTime() > now.getTime()) {
-        return `спор у Генгара, ответит до ${new Date(open.arbiterUntil.getTime() + 3 * HOUR_MS).toISOString().slice(11, 16)}`;
-      }
       if (open.state === "asked") return "вопрос по продаже ждёт ответа";
       return `${open.escalatedWhy === "appeal" ? "апелляция" : "спор"} у ${deciderGen(line, open)}`;
     }
@@ -710,6 +736,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       foundByHub: foundIds.has(id),
       decider: rowDecider,
       ...(game === undefined ? {} : { game }),
+      dispute: disputeWireOf(id),
     };
   };
 

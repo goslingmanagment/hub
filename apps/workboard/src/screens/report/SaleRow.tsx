@@ -34,7 +34,7 @@ export function SaleRow({ api, row }: { api: BoardApi; row: Row }) {
   const noteShown = noteOf(row) !== null;
   const cls = ["row"];
   // A form open under the row: the row and its form read as one block (no hairlines, no marker of the keys).
-  const open = api.ask?.key === row.key || api.edit === row.key || api.refuse?.key === row.key || api.give?.key === row.key || api.disputeOpen === row.key;
+  const open = api.ask?.key === row.key || api.edit === row.key || api.refuse?.key === row.key || api.give?.key === row.key || api.disputeOpen === row.key || api.appealOpen === row.key;
   if (!row.ticked) cls.push("is-off");
   if (row.before !== null) cls.push("is-before");
   if (api.lit.includes(row.key)) cls.push("is-hl");

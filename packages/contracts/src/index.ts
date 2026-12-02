@@ -103,6 +103,8 @@ export * from "./routes-pots.ts";
 export * from "./routes-publication-files.ts";
 // Publications: wall posts through Hub (owner + agent drafts), spread by routes.ts.
 export * from "./routes-publications.ts";
+// Gengar's line of a sale's dispute (the sale game, PR-H3).
+export * from "./routes-sale-arbiter.ts";
 // Цепочка продажи (package T): from one sale, whose it is down to its payout.
 export * from "./routes-sale-chain.ts";
 export * from "./routes-sale-claims.ts";

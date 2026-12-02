@@ -34,7 +34,7 @@ import {
   submitShiftReport,
   withdrawShiftReportAsk,
 } from "../../services/shift-report-board.ts";
-import { disputeShiftReportSale, moveShiftReportSale, withdrawShiftReportMove } from "../../services/sale-moves.ts";
+import { appealShiftReportSale, disputeShiftReportSale, moveShiftReportSale, withdrawShiftReportMove } from "../../services/sale-moves.ts";
 import { recordSaleSightings } from "../../services/shift-handin-check.ts";
 import { realmOf, requireShiftOfRealm } from "../../services/sandbox/realm.ts";
 import { beginAgentRequest, settleAgentRequest as settled, writeAgentAudit } from "../agent-read/index.ts";
@@ -188,6 +188,15 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
     const actor = await person(request);
     return withFreshBoard(reply, actor, request.params.shiftId, () => disputeShiftReportSale(appContext, actor, {
       shiftId: request.params.shiftId, transactionId: request.body.transactionId, note: request.body.note ?? null,
+    }));
+  });
+
+  // «Не согласен: владельцу» on Gengar's decision (PR-H3): the appeal goes to the decider, both sides' payouts wait.
+  server.post("/api/v1/shift-reports/:shiftId/appeals", { schema: routeSchemas.shiftReportAppeal }, async (request, reply) => {
+    const actor = await person(request);
+    return withFreshBoard(reply, actor, request.params.shiftId, () => appealShiftReportSale(appContext, actor, {
+      shiftId: request.params.shiftId, transactionId: request.body.transactionId, expectedDecisionId: request.body.expectedDecisionId,
+      note: request.body.note ?? null,
     }));
   });
 

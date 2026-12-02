@@ -324,6 +324,20 @@ const saleCloseArgs = z.object({ questionId: id, note }).strict();
 
 const saleCloseResult = z.object({ question: agentSaleQuestionSchema });
 
+/**
+ * «Зачесть в последний отчёт»: a share that waits (its person left, it waited over a week) landed in a real handed-in
+ * report of the person on a page of the sale's model: the one named (`shiftId`), else their latest. Never a report made
+ * up for it (409 `no_report`).
+ */
+const saleLandArgs = z.object({ decisionId: id, person: personCodeSchema, shiftId: id.optional() }).strict();
+
+const saleLandResult = z.object({
+  landed: z.boolean(),
+  shiftId: id,
+  /** The report's new version; null — its line already said it. */
+  version: z.number().int().positive().nullable(),
+});
+
 // ── Человек ──────────────────────────────────────────────────────────────────
 
 /**
@@ -529,6 +543,7 @@ export const OWNER_AGENT_OPERATION_SCHEMAS = {
   "sale.applied": { args: z.object({ decisionId: id, person: personCodeSchema, reportDate: businessDate }).strict(), result: saleWriteResult, writes: true },
   "sale.cancel": { args: saleCancelArgs, result: saleWriteResult, writes: true },
   "sale.close": { args: saleCloseArgs, result: saleCloseResult, writes: true },
+  "sale.land": { args: saleLandArgs, result: saleLandResult, writes: true },
   "people.show": { args: peopleShowArgs, result: peopleResult, writes: false },
   "people.edit": { args: peopleEditArgs, result: peopleResult, writes: true },
   // Part 2 (H10).

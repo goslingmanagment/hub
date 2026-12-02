@@ -47,7 +47,9 @@ capture, delivery) is `agent-read-skill.md`; the CLI is `hub` (`hub <command> --
 | «Чья продажа» (the ledger's feed) | `GET /api/v1/agent/sale-decisions/feed` | `read:money` | Every change of a decision after a cursor, in the order made: what the ledger follows instead of writing its own. Below |
 | Computed sale homes (the ledger's feed) | `GET /api/v1/agent/sale-homes/feed` | `read:money` | Every change (`upsert` or `retract`) of `sale_homes` after a cursor, with `personCode`, `reportDate`, and `daySource` on every share. Test realm filtered before `held`. Below |
 | Pot distributions (the ledger's feed, K2) | `GET /api/v1/agent/pot-distributions/feed` | `read:money` | Every posted or reversed Workboard pot distribution after a cursor (`changes`, `held`, `next`, `more`, `serverNow`), in base mills. Test realm filtered before `held`. Below |
-| Claims | `GET /api/v1/agent/sale-claims`, `POST …/sale-claims/answer` | `write:shift_reports` (the list: or `read:team`) | The claims and decisions of a person or a sale; the other side's answer «со слов» |
+| Claims | `GET /api/v1/agent/sale-claims`, `POST …/sale-claims/answer` (`hub sale-claims answer`) | `write:shift_reports` (the list: or `read:team`) | The claims and decisions of a person or a sale; the other side's answer «со слов» |
+| A dispute: Gengar's line | `GET /api/v1/agent/sale-disputes`, `GET …/sale-disputes/unannounced`, `POST …/sale-disputes/:transactionId/verdict`, `POST …/sale-disputes/:decisionId/announce` (`hub sale disputes [--all\|--unannounced]\|verdict\|announce`) | `review:shift_reports` (the decision: `+ write:shift_reports`) | The disputes of two board chatters waiting for Gengar, his decision of one, its one announcement: below |
+| A dispute and an appeal «со слов» | `POST /api/v1/agent/sale-disputes`, `POST /api/v1/agent/sale-appeals` (`hub sale dispute\|appeal`); a move: `hub sale move` (`POST …/sale-decisions`, a chatter's message) | `write:shift_reports` | The board's «Спор», «Не согласен: владельцу» and «Отдать…» on a chatter's behalf, from their own message: below |
 | Keys (for services) | `POST /api/v1/agent/keys/introspect` | `introspect:agent_keys` | Another service asks who an agent's hub key is: below |
 
 A page outside the key's grant is the plane's static 404, the same as one that does not exist. A session never
@@ -371,6 +373,58 @@ Carried over from the ledger (`sale-claims:import`, on the server): run again wi
 twice and completes what an earlier run left out — a decision the ledger marked taken into a post (`applied`: the
 person, the date) is marked so in Hub and leaves `--open`; a question's note joins its text.
 
+### A dispute of two chatters: Gengar's decision and its appeal
+
+A sale's shares move in three steps: the chatters' own moves (the board's «Отдать…», `hub sale move` from the giver's
+message: at once, the colleague sees it), Gengar's decision of a dispute, and the decider's word (the owner, or the
+lead of the sale's team). With the live setting `saleArbiterMinutes` above 0 (Hub's settings, 0..1440, 0 by default),
+a dispute (the board's «Спор», `hub sale dispute`, a colleague's «Не согласен» to a take) waits that many minutes for
+Gengar before the decider sees it, when all of these hold: two working chatters of the board, two people, and nobody
+else holding the sale (a share of it, or a report of theirs that counts it); an unpaid day; not the pot's sale, not one
+before the rule, not «мимо площадки»; no decision of Gengar's or the owner's on it; not a «Не согласен» to Gengar's
+own card; and a reviewer agent's live `review:shift_reports` key covers the sale's page. Meanwhile both sides read
+«спор у Генгара, ответит до ЧЧ:ММ» (Moscow time) and nothing is in the decider's «Ждут вас»; once the time is over (or
+the setting is 0, the waiting ones too) the decider sees it at the next claims' pass or the first read of «Ждут вас» or
+of the matters, and it stays his (a setting turned on again never takes it back to Gengar). A take disputed on a paid
+day goes to the owner at once.
+
+- `hub sale disputes` (`--due`, the default; `--all`: past the deadline too, until the decider's pass takes it): each
+  dispute's sale (page, kind, fan, net, day), its claimant and sides by person code, name and Telegram id, their words,
+  how the shares stand now, `arbiterUntil`. `arbiterMinutes` says the setting.
+- `hub sale verdict --sale <id> --share <code>:<percent> … --why "…" [--ref <link>] [--dry-run]`: whole percents of
+  100 among the dispute's sides only (400 `not_a_side`; a side of 0 is left out; no share of $0 on a sale that is not),
+  `why` the facts, short (400 `long_dash` for a long dash). The ledger is asked first: a paid day is 409 `day_paid`, a
+  ledger that cannot say 503 `ledger_unavailable`. Then, in the settlements' turn, at its own moment and setting: no
+  open question of the sale 409 `no_dispute`; any open one not on his line now (past the deadline, the setting turned
+  off, one that never went to him) 409 `arbiter_expired` (the decider's); his own card's 409 `card_dispute`; the pot's
+  or before the rule 409 `not_arbiter_sale`; a decision of his or the owner's already 409 (`verdict`, `owner_decision`);
+  sides that are not exactly two people 409 `not_two_sides`; someone else holding the sale 409 `third_holder`. It
+  counts at once: the reports holding the sale get a quiet version, a
+  share lands in its person's current or next shift, the dispute closes. `--dry-run` checks and computes it all
+  (`shares` with the mills), writes nothing.
+- `hub sale disputes --unannounced`: Gengar's decisions younger than a day not announced yet and without an open appeal, with
+  what the one message says (the sale, every side's person, Telegram id, percent and mills by the largest remainder —
+  the side it gave nothing to at 0 — and the why). Before sending, `hub sale announce --decision <№>` reserves it: once
+  (again 409 `already_announced`; one replaced or cancelled since 409 `superseded`, one appealed since 409
+  `appealed`: send nothing; one off the key's pages or realm 404).
+- `hub sale appeal --sale <id> [--decision <№>] [--note …] --sender S --message M`: «Не согласен» on Gengar's
+  decision for a side of it (the one it gave nothing too; anyone else, or a sender of the other realm, 409
+  `sender_not_person`, whatever stands on the sale). Not Gengar's decision 409 `not_verdict`; another decision than the
+  one named 409 `stale`; a paid day 409 `day_paid` (a ledger that cannot say 503). An appeal already open is the same
+  one; the message and the key are kept on it. The decider's at once; both sides' payouts are held
+  (the ledger's feed names them) until the decider's word, which is the only thing that closes it (Workboard's «Как
+  решил Генгар: 70/30» confirms his shares as the decider's own decision). The board has the same press on both sides'
+  rows.
+- `hub sale dispute --sale <id> [--note …] --sender S --message M`: the board's «Спор» for its sender (a holder of the
+  sale, the one a move named, or one whose report holds it; anyone else, or a sender of the other realm, 409
+  `sender_not_person`): to Gengar (`arbiterUntil`) or to the decider (null); a paid day of the sender's own report
+  holding it, the owner's. The message and the key are kept on it.
+- `hub sale move --sale <id> --share <code>:<percent> … --said-by … --sender S --message M`: one `--share` of 100 is
+  all of it to one person, two or more a split; the record names the sender as Hub knows them. Never from the owner's
+  message: 409 `owner_sender` (his word is `hub sale decide`).
+- Gengar's report check never proposes «чья продажа» over a sale with a decision or an open dispute: 409
+  `sale_already_settled` naming the sales, before any other refusal of the card, nothing written.
+
 ### The ledger's feed of decisions
 
 `GET /api/v1/agent/sale-decisions/feed?since=<next>&limit=<1..500>` (`read:money`): every change of a decision
@@ -533,6 +587,7 @@ The CLI is `hub owner …` with the owner's desk's key: `HUB_OWNER_KEY`, or `HUB
 | `sale.dispute` | `sale dispute (--sale N \| --claim №) --outcome O [--share C[:P] …] [--pot CODE] [--side C …] [--supersedes №] --note W` | An open dispute decided as Workboard's dispute window decides it, the same service (`decideSaleDispute`) with the owner as principal: `give` (`--share C`: one side whole), `split` (`--share A:50 --share B:50`: two sides in halves), `nobody`, `rule` (the questions closed, the sale as the rule has it), `pot` (`--pot`; before `pots_from` the ledger's slug is required), `dismiss` (a question closed without a decision), `return` (a sale its holder gave to the pot). No positional answers (Workboard's legacy `first`, `second`, `half` are not the door's): people are named by code, compared by person (a person of two logins is one side, never split between their own logins). A person who is no side: 409 `not_a_side`; other shares: 400 — both are `sale decide --over-dispute`. Every check of the window holds, the sides read again in the decision's transaction: the sides changed since the read (409 `sides_changed`; `--side` names the sides the agent read, `dispute-show`'s `sides`), a claim closed meanwhile (409 `claim_closed`). `--claim №` of a sale decides its sale's dispute only while that claim is open (a closed one is 409 `claim_closed`, never a newer one decided); of a question that names no sale, that question. A sale with an active decision: an answer that writes one names it (`--supersedes`, else 409 `decision_exists`). `rule` and `dismiss` keep `--note` on the claims (`close_note`, cleared by a fan's erasure), their audit row names the claims, the outcome, the key and the owner. Answers `decided`, the `decision` written (null for `rule`, `dismiss`) and the reports' new `versions` |
 | `sale.cancel` | `sale cancel № --note W` | Cancels an active decision; the reports it settled get a new version |
 | `sale.close` | `sale close № --note W` | Closes an open sale question without a decision, once (409 `question_closed`) |
+| `sale.land` | `sale land --decision № --person C [--shift N]` | «Зачесть в последний отчёт»: a share that waits (handed to the owner, its person left, or it waited over a week; a fresh one of a working person 409 `not_waiting`) lands in the person's real handed-in report of the sale's model, the one named or their latest; never a report made up for it (409 `no_report`) |
 | `people.show` | `people show C` | A person: who, logins, pages, schedule, rights, onboarding, the owner's note. Never pay terms, payout details, keys or proposals |
 | `people.edit` | `people edit C [--display-name] [--note] [--state] [--left-on] [--working-page …] [--json '{"onboarding":…,"schedule":…}']`; `people set C [--state] [--left-on D] [--working-page …] [--schedule '{…}']` | Those fields of a person (kind human) and nothing else (400; a right, a login, a key, the role, Telegram, pay terms, a proposal: 403). A person with a content manager's login: their working pages are the owner's own (409 `content_manager_pages`). `people set` is the same operation with the state, the day left, the working pages and a schedule line alone |
 | `custom.board` | `custom board [--page L]` | «Кастомы» as the owner's board shows it: the live orders, the findings' line, what changed by itself |

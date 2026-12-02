@@ -88,8 +88,16 @@ export const saleDisputeResponseSchema = z.object({
     /** Whom it gives the sale to (`give`, `split`): sent back as it is when pressed. */
     shares: z.array(z.object({ userId: intId, percent: z.number().int().min(1).max(100) })).default([]),
   })),
-  /** The owner's decision already standing; null — none. */
-  decision: z.object({ outcome: z.string(), note: z.string().nullable(), decidedAt: isoTimestamp, by: z.string().nullable() }).nullable(),
+  /**
+   * The decision already standing; null — none. Its line (1 the chatters, 2 Gengar's, 3 the owner or the lead; null — one
+   * from before the lines) and its shares: over Gengar's decision the window offers «Как решил Генгар» with the same.
+   */
+  decision: z.object({
+    outcome: z.string(), note: z.string().nullable(), decidedAt: isoTimestamp, by: z.string().nullable(),
+    decisionId: intId.optional(),
+    line: z.number().int().min(1).max(3).nullable().optional(),
+    shares: z.array(z.object({ userId: intId, percent: z.number().int().min(1).max(100) })).optional(),
+  }).nullable(),
   /**
    * The reports handed in Hub that hold the sale (review R2b-3d): each gets a new version with the decision. A report
    * that is a post in «Отчётность» is recomputed by nobody: the decision is read by the next report.
@@ -115,6 +123,11 @@ export const saleDisputeDecideBodySchema = z.object({
   pot: z.string().trim().min(1).max(64).optional(),
   /** The sides the window showed (its `parties`): when they are no longer the sides now, 409 `sides_changed`. */
   seenSides: z.array(intId).max(20).optional(),
+  /**
+   * The active decision the window showed and the press is about («Как решил Генгар»): another standing now — 409
+   * `decision_exists`, none — 409 `not_active`; absent — not asked.
+   */
+  expectedDecisionId: intId.optional(),
   /** Why: kept with the decision. */
   note: z.string().trim().max(1000).nullable().optional(),
 }).refine((body) => (body.transactionId === undefined) !== (body.claimId === undefined), "name the sale or the claim");

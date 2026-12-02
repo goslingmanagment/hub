@@ -56,6 +56,7 @@ import { teamQuestionRouteSchemas } from "./routes-team-questions.ts";
 import { learnRouteSchemas } from "./routes-learn.ts";
 import { fanRouteSchemas } from "./routes-fans.ts";
 import { shiftHandinRouteSchemas } from "./routes-shift-handins.ts";
+import { saleArbiterRouteSchemas } from "./routes-sale-arbiter.ts";
 import { saleClaimRouteSchemas } from "./routes-sale-claims.ts";
 import { saleChainRouteSchemas } from "./routes-sale-chain.ts";
 import { shiftReportNoteRouteSchemas } from "./routes-shift-report-notes.ts";
@@ -8143,6 +8144,7 @@ export type RouteSchemas = typeof baseRouteSchemas
   & typeof customCandidateRouteSchemas
   & typeof shiftHandinRouteSchemas
   & typeof peopleMessageRouteSchemas
+  & typeof saleArbiterRouteSchemas
   & typeof saleClaimRouteSchemas
   & typeof saleChainRouteSchemas
   & typeof shiftReportNoteRouteSchemas
@@ -8176,6 +8178,7 @@ export const routeSchemas: RouteSchemas = {
   ...customCandidateRouteSchemas,
   ...shiftHandinRouteSchemas,
   ...peopleMessageRouteSchemas,
+  ...saleArbiterRouteSchemas,
   ...saleClaimRouteSchemas,
   ...saleChainRouteSchemas,
   ...shiftReportNoteRouteSchemas,

@@ -61,6 +61,11 @@ export const agentSaleDecisionBodySchema = z.object({
    * and fan). Another's is 409 `other_sale`; one of a page outside the key's answers as none (409 `question_closed`).
    */
   answers: intId.optional(),
+  /**
+   * A chatters' move only (`hub sale move`): the sender gives their own share (line 1, the record names the sender as
+   * Hub knows them). The owner's message is never a move: 409 `owner_sender` (his word is `hub sale decide`).
+   */
+  move: z.boolean().optional(),
   ...saidWords,
 });
 

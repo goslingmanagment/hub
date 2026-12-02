@@ -95,6 +95,7 @@ const ESC: ReadonlyArray<{ open: (api: BoardApi) => boolean; close: (api: BoardA
   { open: (api) => api.refuse !== null, close: (api) => { const key = api.refuse!.key; api.setRefuse(null); focusRow(key); } },
   { open: (api) => api.give !== null, close: (api) => { const key = api.give!.key; api.setGive(null); focusRow(key); } },
   { open: (api) => api.disputeOpen !== null, close: (api) => { const key = api.disputeOpen!; api.setDisputeOpen(null); focusRow(key); } },
+  { open: (api) => api.appealOpen !== null, close: (api) => { const key = api.appealOpen!; api.setAppealOpen(null); focusRow(key); } },
 ];
 
 /** The focus to the next or the previous sale in the list (an open fold's ones too), scrolled only as far as needed. */

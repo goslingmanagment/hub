@@ -68,9 +68,12 @@ export const saleClaimSchema = z.object({
   /**
    * Why it went to the owner: disagree, silence (before the board), no_side, double (another person counts or already
    * wrote the sale to themself), imported, paid (the colleague's report of a day the ledger already paid counts the
-   * sale: nothing moves by a word alone); null — it did not.
+   * sale: nothing moves by a word alone), appeal (a side said «Не согласен» to Gengar's decision: the decider's, the
+   * payouts of both sides wait); null — it did not.
    */
-  escalatedWhy: z.enum(["disagree", "silence", "no_side", "double", "imported", "question", "paid"]).nullable(),
+  escalatedWhy: z.enum(["disagree", "silence", "no_side", "double", "imported", "question", "paid", "appeal"]).nullable(),
+  /** A dispute on Gengar's line: until when he answers; null or absent — the decider's (or no dispute). */
+  arbiterUntil: isoTimestamp.nullable().optional(),
   /** The owner's decision of the sale; null — none. */
   decision: z.object({
     outcome: z.enum(["first", "second", "half", "nobody", "imported", "said"]),

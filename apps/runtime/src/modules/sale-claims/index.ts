@@ -2,6 +2,14 @@ import { routeSchemas } from "@agency_hub_core/contracts";
 
 import { requireHumanPrincipal, requireOwner } from "../../services/auth.ts";
 import {
+  announceSaleVerdict,
+  appealSaleVerdictSaid,
+  decideSaleAsArbiter,
+  openSaleDisputeSaid,
+  readArbiterDisputes,
+  readUnannouncedVerdicts,
+} from "../../services/sale-arbiter.ts";
+import {
   answerSaleClaim,
   decideOffPlatformLine,
   decideSaleDispute,
@@ -99,6 +107,8 @@ export function registerSaleClaimRoutes(server: ApiServer, ctx: ApiModuleContext
     return decideSaleDispute(appContext, await decider(request), {
       transactionId: request.body.transactionId, claimId: request.body.claimId, outcome: request.body.outcome, note: request.body.note ?? null,
       shares: request.body.shares, seenSides: request.body.seenSides, pot: request.body.pot,
+      // The decision the window's press is about (its «Как решил Генгар»): the one standing, or 409.
+      ...(request.body.expectedDecisionId === undefined ? {} : { supersedes: request.body.expectedDecisionId }),
     });
   });
 
@@ -180,6 +190,60 @@ export function registerSaleClaimRoutes(server: ApiServer, ctx: ApiModuleContext
       await scope.finish(delivered);
     }
   });
+
+  // --- Gengar's line of a sale's dispute (PR-H3) -----------------------------
+
+  async function arbiterDoor<T>(
+    request: Parameters<typeof requireAgentKeyPrincipal>[0],
+    operation: "agentSaleDisputes" | "agentSaleVerdictsUnannounced" | "agentSaleVerdict" | "agentSaleVerdictAnnounce" | "agentSaleDisputeOpen" | "agentSaleAppeal",
+    capabilities: Array<"review:shift_reports" | "write:shift_reports">,
+    run: (scope: { agentKeyId: number; pageIds: number[]; realm: "live" | "test" }) => Promise<T>,
+    summary: (answer: T) => { returned?: number; claimId?: number; decisionId?: number; outcome?: string },
+  ): Promise<T> {
+    const principal = await requireAgentKeyPrincipal(request);
+    // The wall (sandbox/realm.ts), besides the key's pages: the sale named is of the key's realm.
+    const named = { ...((request as { params?: unknown }).params ?? {}), ...((request as { body?: unknown }).body ?? {}) } as Record<string, unknown>;
+    const transactionId = typeof named.transactionId === "number" ? named.transactionId : Number.isSafeInteger(Number(named.transactionId)) ? Number(named.transactionId) : null;
+    await requireDecidedOfRealm(appContext, principal, { transactionIds: transactionId === null ? [] : [transactionId] });
+    const scope = await beginAgentRequest(appContext, principal, { operation, requiredCapabilities: capabilities });
+    const pageIds = scope.pages.map((page) => page.id);
+    let delivered = 0;
+    try {
+      const answer = await run({ agentKeyId: principal.agentKeyId, pageIds, realm: realmOf(principal) });
+      const said = summary(answer);
+      delivered = said.returned ?? 1;
+      await writeAgentAudit(db, {
+        agentKeyId: principal.agentKeyId, operation, pageIds: said.returned === undefined ? [] : pageIds, verbatimText: false, requestSummary: said,
+      });
+      return answer;
+    } finally {
+      await scope.finish(delivered);
+    }
+  }
+
+  server.get("/api/v1/agent/sale-disputes", { schema: routeSchemas.agentSaleDisputes }, async (request) =>
+    arbiterDoor(request, "agentSaleDisputes", ["review:shift_reports"], (scope) => readArbiterDisputes(appContext, scope, request.query),
+      (answer) => ({ returned: answer.disputes.length })));
+  server.get("/api/v1/agent/sale-disputes/unannounced", { schema: routeSchemas.agentSaleVerdictsUnannounced }, async (request) =>
+    arbiterDoor(request, "agentSaleVerdictsUnannounced", ["review:shift_reports"], (scope) => readUnannouncedVerdicts(appContext, scope),
+      (answer) => ({ returned: answer.verdicts.length })));
+  server.post("/api/v1/agent/sale-disputes", { schema: routeSchemas.agentSaleDisputeOpen }, async (request) =>
+    arbiterDoor(request, "agentSaleDisputeOpen", ["write:shift_reports"], (scope) => openSaleDisputeSaid(appContext, {
+      ...scope, telegramUserId: request.body.telegramUserId, sourceRef: request.body.sourceRef,
+    }, { transactionId: request.body.transactionId, note: request.body.note ?? null }),
+    (answer) => ({ ...(answer.claimId === null ? {} : { claimId: answer.claimId }), outcome: answer.arbiterUntil === null ? "decider" : "arbiter" })));
+  server.post("/api/v1/agent/sale-disputes/:transactionId/verdict", { schema: routeSchemas.agentSaleVerdict }, async (request) =>
+    arbiterDoor(request, "agentSaleVerdict", ["review:shift_reports", "write:shift_reports"], (scope) => decideSaleAsArbiter(appContext, scope, {
+      transactionId: request.params.transactionId, shares: request.body.shares, why: request.body.why, ref: request.body.ref, dryRun: request.body.dryRun,
+    }), (answer) => ({ ...(answer.decisionId === null ? {} : { decisionId: answer.decisionId }), outcome: answer.written ? "decided" : "dry_run" })));
+  server.post("/api/v1/agent/sale-disputes/:decisionId/announce", { schema: routeSchemas.agentSaleVerdictAnnounce }, async (request) =>
+    arbiterDoor(request, "agentSaleVerdictAnnounce", ["review:shift_reports"], (scope) => announceSaleVerdict(appContext, scope, request.params.decisionId),
+      (answer) => ({ decisionId: answer.decisionId, outcome: "announced" })));
+  server.post("/api/v1/agent/sale-appeals", { schema: routeSchemas.agentSaleAppeal }, async (request) =>
+    arbiterDoor(request, "agentSaleAppeal", ["write:shift_reports"], (scope) => appealSaleVerdictSaid(appContext, {
+      ...scope, telegramUserId: request.body.telegramUserId, sourceRef: request.body.sourceRef,
+    }, { transactionId: request.body.transactionId, decisionId: request.body.decisionId, note: request.body.note ?? null }),
+    (answer) => ({ ...(answer.claimId === null ? {} : { claimId: answer.claimId }), outcome: "appealed" })));
 
   // «Чья продажа» «со слов» (review R2b-3): Gengar's decisions and questions, written in Hub — write:shift_reports.
   async function said<T>(

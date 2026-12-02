@@ -55,6 +55,8 @@ export interface Strip {
 export function stripsOf(board: Board, row: Row, can: { own: boolean; editing: boolean }): Strip[] {
   const out: Strip[] = [];
   const decider = deciderOf(board, row).words;
+  // A dispute on Gengar's line (Hub's `row.dispute`): he decides it first, by the time he answers.
+  const judge = disputeJudgeOf(board, row);
   const asked = row.ask;
   if (asked !== null && asked.state === "asked") {
     const why = upper(row.reasonWords);
@@ -84,7 +86,7 @@ export function stripsOf(board: Board, row: Row, can: { own: boolean; editing: b
     const who = asked.toUser;
     out.push({
       key: "disputed", mark: "people", tone: "calm", lead: null, acts: [],
-      text: who === null ? `Спор решит ${decider}.` : `${who.forms.nom} против. Спор решит ${decider}, до ответа продажа ${who.forms.gen}.`,
+      text: who === null ? `${judge}.` : `${who.forms.nom} против. ${judge}, до ответа продажа ${who.forms.gen}.`,
     });
   }
   const claim = row.incoming;
@@ -108,15 +110,30 @@ export function stripsOf(board: Board, row: Row, can: { own: boolean; editing: b
   if (claim !== null && claim.state === "disputed") {
     out.push({
       key: "incoming", mark: "people", tone: "calm", lead: null, acts: [],
-      text: `Вы не согласны с ${claim.from.forms.ins}. Спор решит ${decider}, до ответа продажа ваша.`,
+      text: `Вы не согласны с ${claim.from.forms.ins}. ${judge}, до ответа продажа ваша.`,
     });
   }
   // Amber only where something is to be pressed: a strip that only says what stands is calm.
   return out.map((strip) => (strip.tone === "wait" && strip.acts.length === 0 ? { ...strip, tone: "calm" as const } : strip));
 }
 
+/**
+ * Who answers the sale's open dispute, as a strip says it: «Спор у Генгара, ответит до 14:30» while it is on his line
+ * (Hub's `row.dispute`), else «Спор решит Марта».
+ */
+export function disputeJudgeOf(board: Board, row: Row): string {
+  const open = row.dispute ?? null;
+  if (open !== null && open.at === "gengar") return open.until === null ? "Спор у Генгара" : `Спор у Генгара, ответит до ${clock(open.until)}`;
+  return `Спор решит ${deciderOf(board, row).words}`;
+}
+
+/** A strip's «Не согласен» said as Hub routed it: on Gengar's line until his time (the claim's `arbiterUntil`), else the decider's. */
+export function disagreedToastOf(board: Board, row: Row, arbiterUntil: string | null): string {
+  return arbiterUntil !== null ? `Спор у Генгара, ответит до ${clock(arbiterUntil)}` : `Спор решит ${deciderOf(board, row).words}`;
+}
+
 /** What the card of a sale offers (Hub's `game.actions`), in its order, and what each says. */
-export type CardAct = "withdraw" | "give" | "not_mine" | "mine" | "pot" | "take" | "dispute";
+export type CardAct = "withdraw" | "give" | "not_mine" | "mine" | "pot" | "take" | "dispute" | "appeal";
 export interface CardItem {
   act: CardAct;
   label: string;
@@ -177,6 +194,12 @@ export function cardItemsOf(board: Board, row: Row, view: { dayPaid: boolean }):
       ? { act: "dispute", label: "Оспорить у владельца…", hint: "доли не меняются", foot: { lead: "Оспорить", text: "день выплачен, спор уйдёт владельцу. До его решения выплата и доли не меняются." } }
       : { act: "dispute", label: "Открыть спор…", hint: "доли не меняются", foot: { lead: "Открыть спор", text: "до решения доли не меняются. Ответ появится в строке продажи." } });
   }
+  // Gengar's decision, either side of it: to the decider while the day is unpaid (never on a paid one).
+  if (can("appeal") && !paid) {
+    const decider = deciderOf(board, row);
+    out.push({ act: "appeal", label: `Не согласен: ${decider.user === null ? "владельцу" : decider.user.forms.dat}…`, hint: "выплата подождёт",
+      foot: { lead: "Не согласен", text: `решение Генгара посмотрит ${decider.words}. До решения выплата по этой продаже ждёт у обоих.` } });
+  }
   return out;
 }
 
@@ -197,31 +220,40 @@ export function cardRestOf(board: Board, row: Row, view: { dayPaid: boolean }): 
   if (line === 3 && game.actions.includes("mine")) return "Вы отказались от этой доли. Передумали: «Вернуть себе».";
   if (line === 3 && game.actions.includes("not_mine")) return "Долю отдал владелец. Не согласны: «Не моя», владелец узнает.";
   if (line === 3) return "Решение окончательное: изменить его нельзя.";
-  if (line === 2) return items.some((one) => one.act === "dispute") ? "Генгар решил по переписке. Не согласны: откройте спор." : "Генгар решил по переписке.";
+  if (line === 2) {
+    const appeal = items.find((one) => one.act === "appeal");
+    return appeal !== undefined ? `Генгар решил по переписке. Не согласны: «${appeal.label.replace("…", "")}».` : "Генгар решил по переписке.";
+  }
   if (line === 1 && game.actions.includes("withdraw")) return `${othersOf(row) || "Коллега"} видит передачу сразу. Пока доля не попала в отчёт коллеги, передачу можно отменить.`;
   if (line === 1 && game.decisionId !== null) return "Коллега отдал вам долю. Не согласны: «Не моя», доля вернётся тому, кто отдал.";
   if (myPercentOf(game) === 0) return `По правилу продажа не ваша${row.reasonWords === "" ? "" : `: ${row.reasonWords}`}.`;
   return items.length > 0 ? "Продажа ваша по правилу. Изменить её можно и после учёта." : "Продажа ваша по правилу.";
 }
 
-/** The quote of a decision's why in the card: who decided, in Hub's words of the row («Решил Генгар», «Решение Марты»). */
+/**
+ * The quote of a decision's why in the card: who decided — Gengar's always «Решил Генгар» (whatever the row says now:
+ * «апелляция у Марты»), else in Hub's words of the row («Решение Марты»).
+ */
 export function cardQuoteOf(row: Row): { by: string; text: string; tone: "card" | "final" } | null {
   const game = row.game;
   const why = game?.why?.trim() ?? "";
   if (game === undefined || why === "") return null;
   const line = lineOfGame(game);
+  if (line === 2) return { by: "Решил Генгар", text: why, tone: "card" };
   const head = upper(row.reasonWords.split(":")[0]?.trim() ?? "");
-  return { by: head !== "" ? head : line === 2 ? "Решил Генгар" : "Решение", text: why, tone: line === 2 ? "card" : "final" };
+  return { by: head !== "" ? head : "Решение", text: why, tone: "final" };
 }
 
-/** The toast after a strip's press. */
+/**
+ * The toast after a strip's press. «Не согласен» is said by the row as Hub answered it (`row` — the fresh one): on
+ * Gengar's line «Спор у Генгара, ответит до 14:30», with the decider «Спор решит Марта».
+ */
 export function stripToastOf(board: Board, row: Row, act: StripAct): string {
-  const decider = deciderOf(board, row).words;
   const from = row.incoming?.from.forms;
   if (act === "unask") return row.ask?.taken === true ? `Продажа снова ${row.ask.toUser?.forms.gen ?? row.rule.owner.words}` : "Вопрос отменён";
   if (act === "understood") return "Записано";
   if (act === "agree") return row.incoming?.statement === "share" ? "Продажа теперь пополам" : `Продажа теперь ${from?.gen ?? "коллеги"}`;
-  return `Спор решит ${decider}`;
+  return disputeJudgeOf(board, row);
 }
 
 /** Gengar's card under a row, in words. */

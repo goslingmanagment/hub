@@ -123,6 +123,8 @@ const envSchema = z.object({
   // correction (custom-tier-overrides.ts, [] — none).
   CUSTOMS_FACTS: booleanSchema.default(false),
   CUSTOM_TIER_OVERRIDES: z.string().default("[]"),
+  // Gengar's minutes on a dispute of two board chatters before the decider sees it (0 — the decider at once).
+  SALE_ARBITER_MINUTES: z.coerce.number().int().min(0).max(1440).default(0),
   SERVICE_EGRESS_PROXY_URL: optionalTrimmedStringSchema,
   SERVICE_EGRESS_PROXY_USERNAME: optionalTrimmedStringSchema,
   SERVICE_EGRESS_PROXY_PASSWORD: optionalTrimmedStringSchema,
@@ -500,6 +502,8 @@ export interface AppConfig {
   customsFacts?: boolean;
   /** CUSTOM_TIER_OVERRIDES (live): which tiers include a custom where the wording match is wrong, JSON (custom-tier-overrides.ts). */
   customTierOverrides?: string;
+  /** SALE_ARBITER_MINUTES (live): how long a board dispute waits for Gengar's decision before the decider sees it; 0 — at once. */
+  saleArbiterMinutes?: number;
   serviceEgressProxyUrl: string | null;
   serviceEgressProxyUsername: string | null;
   serviceEgressProxyPassword: string | null;
@@ -926,6 +930,7 @@ export function loadConfig(
     peopleMessageChats: parsed.PEOPLE_MESSAGE_CHATS,
     customsFacts: parsed.CUSTOMS_FACTS,
     customTierOverrides: parsed.CUSTOM_TIER_OVERRIDES,
+    saleArbiterMinutes: parsed.SALE_ARBITER_MINUTES,
     serviceEgressProxyUrl: serviceEgressProxy.url,
     serviceEgressProxyUsername: serviceEgressProxy.username,
     serviceEgressProxyPassword: serviceEgressProxy.password,

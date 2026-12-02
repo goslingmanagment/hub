@@ -221,6 +221,7 @@ export async function recordSaleDecision(
     transactionId?: number | undefined; pageLabel?: string | undefined; transactionRef?: string | undefined; fanRef?: string | undefined;
     occurredAt?: string | undefined; netMills?: number | undefined; kind: LedgerKind; shares: ReadonlyArray<{ person: string; percent: number }>;
     pot?: string | undefined; saidBy: string; saidAt: string; note?: string | undefined; supersedes?: number | undefined; answers?: number | undefined;
+    move?: boolean | undefined;
   },
   now: Date = new Date(),
   options: { fetchImpl?: typeof fetch } = {},
@@ -236,6 +237,10 @@ export async function recordSaleDecision(
   // Whose message it is decides what it may write (the sale game): the pot, «никому», «мимо площадки» are the owner's
   // word alone — refused before anything else is asked (the pot's coverage, the ledger).
   const fromOwner = await isOwnerTelegramUser(db, actor.telegramUserId);
+  // A move asked for is never the owner's word: his message is a decision of his own (line 3), not a chatters' move.
+  if (input.move === true && fromOwner) {
+    throw new ConflictError("The owner's message is his decision, not a move: record it with hub sale decide", { reason: "owner_sender" });
+  }
   if (!fromOwner && input.kind !== "owner" && input.kind !== "split") {
     throw new ConflictError("Общак, «никому» и «мимо площадки» решает только владелец: задайте ему вопрос (hub sale ask)", { reason: "owner_only" });
   }
@@ -333,11 +338,13 @@ export async function recordSaleDecision(
     if (active === null && input.supersedes !== undefined) throw new ConflictError("The decision it replaces is not active", { reason: "not_active" });
     const sender = await findHandinPersonBy(db, { telegramUserId: actor.telegramUserId });
     if (sender === null || sender.userIds.length === 0) throw new ConflictError("Отдать продажу может только тот, чья она: отправитель не найден", { reason: "sender_not_giver" });
+    // The move is the sender's: the record names them as Hub knows them, whatever name the words gave.
+    const senderName = (await listHandinPeopleOfUsers(db, [sender.userIds[0]!])).get(sender.userIds[0]!)?.displayName ?? input.saidBy;
     let moved: Awaited<ReturnType<typeof applyMove>>;
     try {
       moved = await applyMove(app, {
         transactionId: knownSale.transactionId, expectedDecisionId: active?.id ?? null, target: shares,
-        mover: { userIds: sender.userIds, userId: sender.userIds[0]!, name: input.saidBy, by, said: { agentKeyId: actor.agentKeyId, sourceLink: actor.sourceRef, telegramSenderId: actor.telegramUserId } },
+        mover: { userIds: sender.userIds, userId: sender.userIds[0]!, name: senderName, by, said: { agentKeyId: actor.agentKeyId, sourceLink: actor.sourceRef, telegramSenderId: actor.telegramUserId } },
         also: async (txDb) => ({ answers: (await named(txDb)).answers }),
       }, now);
     } catch (error) {
@@ -630,30 +637,35 @@ export async function askSaleQuestion(
   const people = input.people.map((code) => logins.get(code)![0]!);
   const askedAt = instantOf(input.askedAt);
   const owner = input.askedOf === "owner";
-  const inserted = await insertSaleClaim(db, {
-    transactionId: found.sale?.transactionId ?? null,
-    pageId: found.pageId,
-    kind: "question",
-    claimantUserId: people[0] ?? null,
-    claimantHandinId: null,
-    claimantVersion: null,
-    statement: null,
-    shareWithUserId: null,
-    claimantNote: null,
-    claimedAt: askedAt,
-    sideUserId: people[1] ?? null,
-    sideShiftId: null,
-    // Asked of the owner: the owner's dispute at once; of the chatters: theirs to settle, no matter.
-    state: owner ? "owner" : "asked",
-    escalatedAt: owner ? now : null,
-    escalatedWhy: owner ? "question" : null,
-    question: input.note === undefined ? input.question : `${input.question}\n${input.note}`,
-    whoText: input.who ?? null,
-    ledgerRef: found.ref,
-    askedOf: input.askedOf,
-    sourceLink: actor.sourceRef,
-    askedByAgentKeyId: actor.agentKeyId,
-  }, now);
+  // In the settlements' turn: a question never lands between a decision's read and its write (`lockSaleSettlements`).
+  const inserted = await db.transaction(async (tx) => {
+    const txDb = tx as unknown as Database;
+    await lockSaleSettlements(txDb);
+    return insertSaleClaim(txDb, {
+      transactionId: found.sale?.transactionId ?? null,
+      pageId: found.pageId,
+      kind: "question",
+      claimantUserId: people[0] ?? null,
+      claimantHandinId: null,
+      claimantVersion: null,
+      statement: null,
+      shareWithUserId: null,
+      claimantNote: null,
+      claimedAt: askedAt,
+      sideUserId: people[1] ?? null,
+      sideShiftId: null,
+      // Asked of the owner: the owner's dispute at once; of the chatters: theirs to settle, no matter.
+      state: owner ? "owner" : "asked",
+      escalatedAt: owner ? now : null,
+      escalatedWhy: owner ? "question" : null,
+      question: input.note === undefined ? input.question : `${input.question}\n${input.note}`,
+      whoText: input.who ?? null,
+      ledgerRef: found.ref,
+      askedOf: input.askedOf,
+      sourceLink: actor.sourceRef,
+      askedByAgentKeyId: actor.agentKeyId,
+    }, now);
+  });
   if (inserted === null) throw new ConflictError("The question was not written", { reason: "not_written" });
   await runSaleClaims(app, now).catch(() => undefined);
   const [wire] = await questionWires(app, [inserted.id]);

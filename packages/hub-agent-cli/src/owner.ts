@@ -247,6 +247,23 @@ export const HUB_OWNER_COMMANDS: readonly HubCommand[] = [
     run: (client, values, _deps, args) => call(client, "sale.close", { questionId: id(args[0], "<question №>"), note: required(values, "note") }),
   }),
   command({
+    name: "owner sale land",
+    summary: "«Зачесть в последний отчёт»: a share that waits (its person left, or it waited over a week) lands in the person's"
+      + " real handed-in report of the sale's model: --shift the one named, else their latest. Never a report made up for"
+      + " it (409 no_report).",
+    example: "hub owner sale land --decision 812 --person anya --why \"ушла из команды\"",
+    options: {
+      decision: { kind: "number", describe: "The decision whose share waits (required)" },
+      person: { kind: "string", describe: "Whose share: the person's code (required)" },
+      shift: { kind: "number", describe: "Their handed-in report's shift; default: their latest" },
+    },
+    run: (client, values) => call(client, "sale.land", defined({
+      decisionId: id(text(values, "decision"), "--decision"),
+      person: required(values, "person"),
+      shiftId: text(values, "shift") === undefined ? undefined : id(text(values, "shift"), "--shift"),
+    })),
+  }),
+  command({
     name: "owner people show",
     summary: "A person: who, logins, pages, schedule, rights, onboarding, the owner's note. Never pay terms or payout details.",
     arguments: { name: "<code>", describe: "The person's code", min: 1, max: 1 },

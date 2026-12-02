@@ -311,6 +311,8 @@ interface State {
   /** The sale game: the rows that stand by a move, a verdict or the owner's word; the ones disputed. */
   played: Map<number, Played>;
   disputed: Set<number>;
+  /** Of the disputed ones, those appealed over Gengar's decision («Не согласен: владельцу»). */
+  appealed: Set<number>;
   dayPaid: boolean;
   arriving: { count: number; mills: number } | null;
   openShiftId: number | null;
@@ -323,7 +325,7 @@ function fresh(): State {
     pages: ["m2", "m3", "fr", "vip"], mode: "found", gengar: null, submittedAtMs: null, submittedMills: 0, submittedCount: 0, candidates: 0, signed: false, signatureDeclined: false,
     wasMills: null, counted: false, countedAt: null, countedMills: 0, countedAtMs: null, gWait: false, snapshot: null, comment: "", modelComments: {}, offPlatform: [],
     hubFinds: false, found: false, post: { copiedAt: null, seen: false, changedSinceCopy: false, late: false }, postCopies: {}, preview: false, copiedAtMs: null, split: false,
-    played: new Map(), disputed: new Set(), dayPaid: false, arriving: null, openShiftId: DEMO_BOARD_SHIFTS.draft,
+    played: new Map(), disputed: new Set(), appealed: new Set(), dayPaid: false, arriving: null, openShiftId: DEMO_BOARD_SHIFTS.draft,
   };
 }
 
@@ -363,6 +365,7 @@ function sharesNow(state: State, row: Base): Array<{ who: Player; percent: numbe
 }
 /** The row's grey words in the sale game (Hub's shift-report-board-view.ts `gameWords`). */
 function playedWords(state: State, row: Base): string | null {
+  if (state.appealed.has(row.id)) return "апелляция у владельца";
   if (state.disputed.has(row.id)) return "спор у владельца";
   const played = state.played.get(row.id);
   if (played === undefined) return null;
@@ -395,8 +398,9 @@ function gameOf(state: State, row: Base): ShiftReportGame | undefined {
     // A share a colleague's move gave: «Не моя» sends it back.
     if (played?.line === 1 && played.to === "lev" && lev > 0 && !disputed) actions.push("not_mine");
     if (canWithdraw) actions.push("withdraw");
+    if (played?.line === 2 && !disputed) actions.push("appeal");
   } else if (!late && state.dayPaid) {
-    // Gengar's verdict on a paid day is no door yet (Hub's `verdict`).
+    // Gengar's decision on a paid day has no appeal (Hub's `day_paid`).
     if (!disputed && !final && played?.line !== 2) actions.push("dispute");
   } else if (!late) {
     if (lev > 0 && movable && !disputed) {
@@ -407,6 +411,7 @@ function gameOf(state: State, row: Base): ShiftReportGame | undefined {
     if (lev === 0 && !disputed && state.openShiftId !== null && ownNow(state, row) !== "pot") actions.push("take");
     if (!disputed && !final && played?.line !== 2) actions.push("dispute");
     if (canWithdraw) actions.push("withdraw");
+    if (played?.line === 2 && !disputed) actions.push("appeal");
   }
   const money = (percent: number) => m((row.net * percent) / 100);
   return {
@@ -546,6 +551,8 @@ function rowOf(state: State, row: Base, own: boolean): ShiftReportRow {
     ...(editable ? { choices: taken ? [] : choicesOf(row, owner) } : {}),
     foundByHub: row.found === true,
     ...(game === undefined ? {} : { game }),
+    // The sale's open dispute (Hub's `disputeWireOf`): the demo's go to the owner, an appeal says so.
+    dispute: sighting || !state.disputed.has(row.id) ? null : { at: "decider", until: null, appeal: state.appealed.has(row.id) },
   };
 }
 
@@ -1118,6 +1125,18 @@ export const shiftReportBoardHandlers: DemoHandlers = {
     if (rowById(state, body.transactionId) === null) return demoError(404, "Not Found", "No such sale");
     if (state.played.get(body.transactionId)?.line === 3) return demoError(409, "Conflict", "Эту продажу решил владелец: решение окончательное", { reason: "owner_decision" });
     state.disputed.add(body.transactionId);
+    return null;
+  }) ?? noBoard(),
+  // «Не согласен: владельцу» on Gengar's decision: to the owner, the payouts wait.
+  shiftReportAppeal: (request) => write(request, shiftOf(request), (state) => {
+    const body = request.body as { transactionId: number; expectedDecisionId?: number };
+    if (rowById(state, body.transactionId) === null) return demoError(404, "Not Found", "No such sale");
+    const played = state.played.get(body.transactionId);
+    if (played?.line !== 2) return demoError(409, "Conflict", "Решения Генгара по этой продаже нет", { reason: "not_verdict" });
+    if (body.expectedDecisionId !== undefined && body.expectedDecisionId !== played.decisionId) return demoError(409, "Conflict", "Пока вы смотрели, продажа изменилась", { reason: "stale" });
+    if (state.dayPaid) return demoError(409, "Conflict", "День уже выплачен", { reason: "day_paid" });
+    state.disputed.add(body.transactionId);
+    state.appealed.add(body.transactionId);
     return null;
   }) ?? noBoard(),
   shiftReportAsk: (request) => write(request, shiftOf(request), (state) => {
