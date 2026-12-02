@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { memoSaver } from "./saves";
 import type { BoardApi } from "./useBoard";
 
 type Report = BoardApi["report"];
@@ -30,37 +31,32 @@ export function Memos({ api }: { api: BoardApi }) {
 /**
  * One comment for the next shift (a model's, or the general one): saved on Enter, on leaving the field, after a pause in
  * typing, before the phase's presses (`flushMemos`) and when the board goes away. Its own write: a save never holds
- * «Сдать смену» down.
+ * «Сдать смену» down. The saves and what Hub's reads may change in the field: saves.ts `memoSaver`.
  */
 function Memo({ api, model, id }: { api: BoardApi; model: ModelComment | null; id: string }) {
   const saved = model?.comment ?? api.report.view?.comment ?? "";
   const [text, setText] = useState(saved);
-  const last = useRef(saved);
-  const typed = useRef(saved);
+  const field = useRef<HTMLTextAreaElement>(null);
   const timer = useRef<number | null>(null);
-  const inFlight = useRef<Promise<unknown>>(Promise.resolve());
   const slug = model?.modelSlug ?? null;
-  const { saveComment, memoFlushes } = api;
+  // The board's save as it is now (it changes with the board); the field's saver is made once and calls the latest.
+  const save = useRef((value: string) => api.saveComment(value, slug));
+  save.current = (value: string) => api.saveComment(value, slug);
+  const [saver] = useState(() => memoSaver((value) => save.current(value), saved));
+  const { memoFlushes } = api;
   useEffect(() => {
-    // Hub's comment comes back with every read; the field keeps what is being typed.
-    if (timer.current === null && text === last.current && saved !== last.current) {
-      setText(saved);
-      typed.current = saved;
-      last.current = saved;
-    }
-  }, [saved, text]);
+    // Hub's comment comes back with every read; the field keeps what is being typed, saved, or not saved yet.
+    const next = saver.read(saved, timer.current !== null || document.activeElement === field.current);
+    if (next !== null) setText(next);
+  }, [saved, saver]);
   const flush = useCallback(() => {
     if (timer.current !== null) window.clearTimeout(timer.current);
     timer.current = null;
-    if (typed.current !== last.current) {
-      last.current = typed.current;
-      inFlight.current = saveComment(typed.current, slug);
-    }
-    return inFlight.current;
-  }, [saveComment, slug]);
+    return saver.flush();
+  }, [saver]);
   useEffect(() => {
-    memoFlushes.current.add(flush);
     const flushes = memoFlushes.current;
+    flushes.add(flush);
     return () => {
       flushes.delete(flush);
       // Leaving the board (a link, another shift): what was typed is sent, not dropped.
@@ -68,11 +64,11 @@ function Memo({ api, model, id }: { api: BoardApi; model: ModelComment | null; i
     };
   }, [flush, memoFlushes]);
   return (
-    <textarea className="fld memo" id={id} rows={3} value={text} placeholder="Что важно знать следующей смене" maxLength={2000}
+    <textarea ref={field} className="fld memo" id={id} rows={3} value={text} placeholder="Что важно знать следующей смене" maxLength={2000}
       onChange={(event) => {
         const value = event.target.value;
         setText(value);
-        typed.current = value;
+        saver.type(value);
         if (timer.current !== null) window.clearTimeout(timer.current);
         timer.current = window.setTimeout(() => void flush(), 1_000);
       }}

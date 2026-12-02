@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { KernelClient } from "@kernel/sdk";
 import { shiftReportResponseSchema, type ShiftReportConfirmResponse, type ShiftReportLineBody, type ShiftReportOffPlatformBody, type ShiftReportReportSaleBody, type ShiftReportResponse } from "@agency_hub_core/contracts";
 import { KernelApiError } from "@agency_hub_core/ui/hubClient";
+import type { WriteOrder } from "./saves";
 
 /**
  * The «Отчёт» board's data: one read (`shiftReport`, its `board`), the writes of the board, all on ONE API client the
@@ -135,24 +136,43 @@ function send(kernel: KernelClient, shiftId: number, write: Write): Promise<unkn
 const isReport = (value: unknown): value is ShiftReportResponse =>
   typeof value === "object" && value !== null && "shift" in value && "board" in value;
 
-export function useBoardWrite(shiftId: number) {
+/**
+ * One kind of the board's writes. Every write of the board shares its `order` (saves.ts): the read of the board on its
+ * way when a write starts or answers is dropped (it would land after the answer, with the board before it), an answer
+ * older than the board shown never replaces it, and crossed writes read the board again once the last one has ended.
+ */
+export function useBoardWrite(shiftId: number, order: WriteOrder) {
   const kernel = useKernel();
   const queryClient = useQueryClient();
+  const board = { queryKey: reportKey(shiftId), exact: true } as const;
+  /** A write ended with this board (null — none came): shown if it is the newest, else the board is read again. */
+  const settle = (fresh: ShiftReportResponse | null, serial: number | undefined) => {
+    const { show, reread } = serial === undefined ? { show: false, reread: true } : order.end(serial);
+    if (fresh !== null && show) {
+      void queryClient.cancelQueries(board);
+      queryClient.setQueryData(reportKey(shiftId), fresh);
+    }
+    if (fresh === null || !show || reread) void queryClient.invalidateQueries(board);
+  };
   return useMutation({
     // The board says a failure itself, in its own toast.
     meta: { suppressGlobalError: true },
-    mutationFn: (write: Write) => send(kernel, shiftId, write),
-    onSuccess: (answer) => {
-      const fresh = isReport(answer) ? answer : isReport((answer as ShiftReportConfirmResponse | null)?.report) ? (answer as ShiftReportConfirmResponse).report : null;
-      if (fresh !== null) queryClient.setQueryData(reportKey(shiftId), fresh);
-      else void queryClient.invalidateQueries({ queryKey: reportKey(shiftId), exact: true });
-      void queryClient.invalidateQueries({ queryKey: ["my-shifts"] });
+    onMutate: async () => {
+      const serial = order.start();
+      await queryClient.cancelQueries(board);
+      return { serial };
     },
-    onError: (error) => {
+    mutationFn: (write: Write) => send(kernel, shiftId, write),
+    onSuccess: (answer, _write, started) => {
+      const fresh = isReport(answer) ? answer : isReport((answer as ShiftReportConfirmResponse | null)?.report) ? (answer as ShiftReportConfirmResponse).report : null;
+      settle(fresh, started.serial);
+      void queryClient.invalidateQueries({ queryKey: ["my-shifts"] });
+      // «Найти продажу» lists the sales that are in no report: a sale just added or given away is read again there.
+      void queryClient.invalidateQueries({ queryKey: [...reportKey(shiftId), "claimable"] });
+    },
+    onError: (error, _write, started) => {
       // A change the phase does not take now (409) comes with the fresh board: it replaces the read, no second request.
-      const fresh = phaseConflictReport(error);
-      if (fresh !== null) queryClient.setQueryData(reportKey(shiftId), fresh);
-      else void queryClient.invalidateQueries({ queryKey: reportKey(shiftId), exact: true });
+      settle(phaseConflictReport(error), started?.serial);
     },
   });
 }
