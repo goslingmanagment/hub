@@ -988,14 +988,17 @@ export async function insertSaleDecision(db: Database, input: SaleDecisionInsert
 
 /**
  * Reserves Gengar's one announcement of a verdict (0452 `announced_at`): only an active line-2 decision not announced
- * yet. False — nothing changed (announced already, superseded or cancelled, not a verdict, or no such decision).
+ * yet and not appealed. False — nothing changed (announced already, appealed, superseded or cancelled, not a verdict, or
+ * no such decision).
  * Changes no state, shares or kind: the feed's trigger stays quiet.
  */
 export async function announceSaleDecision(db: Database, input: { id: number; at: Date }): Promise<boolean> {
+  // Never one appealed: the decider's word comes instead (read in the same statement as the reservation).
   const result = await db.execute<Row>(sql`
-    update sale_owner_decisions set announced_at = ${input.at.toISOString()}::timestamptz
-    where id = ${input.id} and state = 'active' and line = 2 and announced_at is null
-    returning id`);
+    update sale_owner_decisions d set announced_at = ${input.at.toISOString()}::timestamptz
+    where d.id = ${input.id} and d.state = 'active' and d.line = 2 and d.announced_at is null
+      and not exists (select 1 from sale_claims c where c.transaction_id = d.transaction_id and c.state = 'owner' and c.escalated_why = 'appeal')
+    returning d.id`);
   return (result.rowCount ?? 0) > 0;
 }
 

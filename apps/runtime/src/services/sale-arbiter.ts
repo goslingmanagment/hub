@@ -33,7 +33,7 @@ import type { AppContext } from "../bootstrap.ts";
 import { loadEffectiveConfigField } from "./effective-config.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
 import {
-  applySaleDecision, countsOrDisputes, fanName, paidDaysOf, refusePaidDays, refuseUnaskedReports, runSaleClaims, type SettleBy,
+  applySaleDecision, countsOrDisputes, fanName, paidDaysOf, refreshHomeWithin, refusePaidDays, refuseUnaskedReports, runSaleClaims, type SettleBy,
 } from "./sale-claims.ts";
 import { currentSharesOf, isOwnersWord, moveWordsOf, openSaleDispute } from "./sale-moves.ts";
 import { SALE_RULE, splitShares, validateShares } from "./sale-rule.ts";
@@ -99,8 +99,10 @@ export async function arbiterUntilFor(
   // Gengar never judges his own card of the report check.
   if (isCardDispute(claim)) return null;
   if (claim.transactionId === null || claim.claimantUserId === null || claim.sideUserId === null) return null;
-  const sale = (await listHandinSalesByIds(db, [claim.transactionId]))[0];
-  if (sale === undefined || (await potOrBeforeRule(db, sale))) return null;
+  const found = (await listHandinSalesByIds(db, [claim.transactionId]))[0];
+  if (found === undefined) return null;
+  const { sale, off } = await arbiterSaleOf(db, found, now);
+  if (off) return null;
   const active = (await listActiveSaleDecisions(db, [claim.transactionId])).get(claim.transactionId);
   if (active !== undefined) {
     if (active.line === 2 || active.line === 3 || active.kind !== "split") return null;
@@ -124,14 +126,20 @@ export async function arbiterUntilFor(
 }
 
 /**
- * A sale of the pot (as any report holding it has it, or as stored) or one before the rule (stored so, or nothing stored
- * and its moment before the rule's first day): never Gengar's, the decider's at once.
+ * The sale as the rule has it now, and whether it is off Gengar's line (`off`): the pot's (as any report holding it has
+ * it, or as stored), one before the rule, or one whose home is not known. Nothing stored yet: its day is computed now
+ * (the hourly job's own computation, as `isPotSale` does) rather than taken for anyone's.
  */
-async function potOrBeforeRule(db: Database, sale: HandinSaleRow): Promise<boolean> {
-  if (sale.home?.home === "pot" || sale.home?.home === "before_rule") return true;
-  if (sale.home === null && sale.occurredAt.getTime() < SALE_RULE.since) return true;
-  return (await listCurrentReportsOfSales(db, [sale.transactionId]))
+async function arbiterSaleOf(db: Database, found: HandinSaleRow, now: Date): Promise<{ sale: HandinSaleRow; off: boolean }> {
+  let sale = found;
+  if (sale.home === null && sale.occurredAt.getTime() >= SALE_RULE.since) {
+    await refreshHomeWithin(db, sale.occurredAt, now).catch(() => undefined);
+    sale = (await listHandinSalesByIds(db, [found.transactionId]))[0] ?? found;
+  }
+  if (sale.home === null || sale.home.home === "pot" || sale.home.home === "before_rule") return { sale, off: true };
+  const potLine = (await listCurrentReportsOfSales(db, [sale.transactionId]))
     .some((report) => report.lines.some((line) => line.transactionId === sale.transactionId && line.rule.home === "pot"));
+  return { sale, off: potLine };
 }
 
 /**
@@ -141,8 +149,17 @@ async function potOrBeforeRule(db: Database, sale: HandinSaleRow): Promise<boole
  */
 async function thirdHolds(db: Database, sale: HandinSaleRow, active: SaleDecisionRow | undefined, pair: ReadonlySet<number>): Promise<boolean> {
   const transactionId = sale.transactionId;
+  const shares = currentSharesOf(sale, active);
+  // No decision and the rule does not give the sale whole to its holders ($10 of $40 a third person's, a home of nobody):
+  // nobody may say the pair alone holds it — the decider's.
+  if (shares === null && active === undefined) {
+    const ruled = sale.home?.shares ?? [];
+    if (sale.home === null || ruled.reduce((sum, share) => sum + share.mills, 0) !== sale.netMills) return true;
+    const people = await listHandinPeopleOfUsers(db, ruled.map((share) => share.userId));
+    if (ruled.some((share) => share.mills > 0 && !pair.has(people.get(share.userId)?.personId ?? -share.userId))) return true;
+  }
   const holders = [
-    ...(currentSharesOf(sale, active) ?? []).map((share) => share.userId),
+    ...(shares ?? []).map((share) => share.userId),
     ...(await listCurrentReportsOfSales(db, [transactionId]))
       .filter((report) => report.lines.some((line) => line.transactionId === transactionId && countsOrDisputes(line)))
       .map((report) => report.userId),
@@ -258,7 +275,7 @@ export async function readUnannouncedVerdicts(app: ArbiterApp, scope: ArbiterSco
     activeOnly: true, lines: [2], unannounced: true, pageIds: scope.pageIds, realm: scope.realm, since: new Date(now.getTime() - DAY_MS),
   })).filter((decision) => decision.transactionId !== null && decision.kind === "split");
   const appealed = new Set((await listSaleClaims(db, { transactionIds: listed.map((decision) => decision.transactionId!), states: ["owner"], limit: null }))
-    .map((claim) => claim.transactionId));
+    .filter((claim) => claim.escalatedWhy === "appeal").map((claim) => claim.transactionId));
   const decisions = listed.filter((decision) => !appealed.has(decision.transactionId));
   const sales = new Map((await listHandinSalesByIds(db, decisions.map((decision) => decision.transactionId!))).map((sale) => [sale.transactionId, sale]));
   const sidesOf = new Map<number, number[]>();
@@ -343,8 +360,8 @@ export async function decideSaleAsArbiter(
     if (!open.every((claim) => inArbiter(claim, minutes, at))) {
       throw new ConflictError("This dispute is not on Gengar's line now: the decider has it", { reason: "arbiter_expired" });
     }
-    const fresh = (await listHandinSalesByIds(txDb, [transactionId]))[0] ?? sale;
-    if (await potOrBeforeRule(txDb, fresh)) throw new ConflictError("A sale of the pot or before the rule is the decider's", { reason: "not_arbiter_sale" });
+    const { sale: fresh, off } = await arbiterSaleOf(txDb, (await listHandinSalesByIds(txDb, [transactionId]))[0] ?? sale, at);
+    if (off) throw new ConflictError("A sale of the pot or before the rule is the decider's", { reason: "not_arbiter_sale" });
     const active = (await listActiveSaleDecisions(txDb, [transactionId])).get(transactionId);
     if (active?.line === 2) throw new ConflictError("Gengar has decided this sale already", { reason: "verdict" });
     if (active !== undefined && (active.line === 3 || (await isOwnersWord(txDb, active)))) {
@@ -418,8 +435,8 @@ export async function decideSaleAsArbiter(
 
 /**
  * `agentSaleVerdictAnnounce`: the one announcement of Gengar's decision reserved (`announced_at`), atomically. A decision
- * off the key's pages or realm, not Gengar's, or none — 404; replaced or cancelled — 409 `superseded`; announced already — 409
- * `already_announced`.
+ * off the key's pages or realm, not Gengar's, or none — 404; replaced or cancelled — 409 `superseded`; appealed (an appeal
+ * open, read in the same statement) — 409 `appealed`; announced already — 409 `already_announced`.
  */
 export async function announceSaleVerdict(app: ArbiterApp, scope: ArbiterScope, decisionId: number, now: Date = new Date()) {
   const { db } = app;
@@ -430,6 +447,7 @@ export async function announceSaleVerdict(app: ArbiterApp, scope: ArbiterScope, 
   if (await announceSaleDecision(db, { id: decisionId, at: now })) return { decisionId, announcedAt: now.toISOString() };
   const again = (await listSaleDecisions(db, { ids: [decisionId] }))[0] ?? found;
   if (again.state !== "active") throw new ConflictError("Gengar's decision was replaced or cancelled", { reason: "superseded" });
+  if (again.announcedAt === null) throw new ConflictError("Gengar's decision is appealed: the decider's word comes instead", { reason: "appealed" });
   throw new ConflictError("Gengar's decision is announced already", { reason: "already_announced" });
 }
 

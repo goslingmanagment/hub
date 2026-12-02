@@ -28,7 +28,7 @@ import {
 } from "./model";
 import type { PortTransport } from "./transport";
 import { useBoardExtension } from "./useBoardExtension";
-import { stripToastOf, type StripAct } from "./words";
+import { disagreedToastOf, stripToastOf, type StripAct } from "./words";
 
 /**
  * The «Отчёт» board's state and writes, in one place: what is open (the «чья» menu, a row's form, a panel), what is lit
@@ -422,12 +422,9 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     }
     const claimId = row.incoming?.claimId;
     if (claimId === undefined) return;
-    // «Не согласен» is said as Hub routed it (Gengar's line, or the decider): by the row of the board it answered.
-    void run({ op: "claim", claimId, answer: act === "disagree" ? "disagree" : "agree" }, act !== "disagree" ? stripToastOf(board, row, act) : (answer) => {
-      const fresh = boardOfAnswer(answer);
-      const now = fresh === null ? undefined : allRows(fresh).find((one) => one.key === row.key);
-      return stripToastOf(fresh ?? board, now ?? row, act);
-    });
+    // «Не согласен» is said as Hub routed it (Gengar's line, or the decider): by the claim it answered.
+    void run({ op: "claim", claimId, answer: act === "disagree" ? "disagree" : "agree" }, act !== "disagree" ? stripToastOf(board, row, act)
+      : (answer) => disagreedToastOf(board, row, arbiterUntilOf(answer)));
   };
 
   /** «Не согласен» with Gengar's card: the one line of why, for whoever decides the sale. */
@@ -694,6 +691,12 @@ export function focusRow(key: string) {
 
 /** The person's own comment of a row: a line of why already said. */
 const personNote = (row: Row) => (row.note?.by === "person" ? row.note.text : null);
+
+/** Until when Gengar answers the dispute a claim's answer opened (`claim.arbiterUntil`); null — the decider's. */
+function arbiterUntilOf(answer: unknown): string | null {
+  if (typeof answer !== "object" || answer === null || !("claim" in answer)) return null;
+  return (answer as { claim: { arbiterUntil?: string | null } | null }).claim?.arbiterUntil ?? null;
+}
 
 /** The board a write's answer carries (the fresh report), if it does. */
 function boardOfAnswer(answer: unknown): Board | null {

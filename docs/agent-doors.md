@@ -402,11 +402,11 @@ day goes to the owner at once.
   counts at once: the reports holding the sale get a quiet version, a
   share lands in its person's current or next shift, the dispute closes. `--dry-run` checks and computes it all
   (`shares` with the mills), writes nothing.
-- `hub sale disputes --unannounced`: Gengar's decisions younger than a day not announced yet and not appealed, with
+- `hub sale disputes --unannounced`: Gengar's decisions younger than a day not announced yet and without an open appeal, with
   what the one message says (the sale, every side's person, Telegram id, percent and mills by the largest remainder —
   the side it gave nothing to at 0 — and the why). Before sending, `hub sale announce --decision <№>` reserves it: once
-  (again 409 `already_announced`; one replaced or cancelled since 409 `superseded`: send nothing; one off the key's
-  pages or realm 404).
+  (again 409 `already_announced`; one replaced or cancelled since 409 `superseded`, one appealed since 409
+  `appealed`: send nothing; one off the key's pages or realm 404).
 - `hub sale appeal --sale <id> [--decision <№>] [--note …] --sender S --message M`: «Не согласен» on Gengar's
   decision for a side of it (the one it gave nothing too; anyone else, or a sender of the other realm, 409
   `sender_not_person`, whatever stands on the sale). Not Gengar's decision 409 `not_verdict`; another decision than the

@@ -415,15 +415,18 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
 
   /**
    * The sale's open dispute or appeal for the row (`ShiftReportRow.dispute`): on Gengar's line until his deadline (the
-   * setting on), else the decider's; null — none of the decider's open.
+   * setting on) while every open question of the sale is there (as `decideSaleAsArbiter` decides), else the decider's;
+   * null — none of the decider's open.
    */
   const disputeWireOf = (transactionId: number): ShiftReportRow["dispute"] => {
-    const owned = openClaims.filter((claim) => claim.transactionId === transactionId && claim.state === "owner");
+    const open = openClaims.filter((claim) => claim.transactionId === transactionId);
+    const owned = open.filter((claim) => claim.state === "owner");
     if (owned.length === 0) return null;
-    const gengar = owned.find((claim) => inArbiter(claim, arbiterMinutes, now));
-    return gengar !== undefined
-      ? { at: "gengar", until: gengar.arbiterUntil!.toISOString(), appeal: false }
-      : { at: "decider", until: null, appeal: owned.some((claim) => claim.escalatedWhy === "appeal") };
+    if (open.every((claim) => inArbiter(claim, arbiterMinutes, now))) {
+      const until = Math.min(...owned.map((claim) => claim.arbiterUntil!.getTime()));
+      return { at: "gengar", until: new Date(until).toISOString(), appeal: false };
+    }
+    return { at: "decider", until: null, appeal: owned.some((claim) => claim.escalatedWhy === "appeal") };
   };
 
   /** The person is a side of the sale's question: open now, or one the decision standing decided (its losing side too). */
@@ -458,8 +461,10 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       && gameDeliveries.filter((row) => row.decision.id === decision.id && gainer.includes(row.recipient)).every((row) => row.state === "pending");
     const received = decision?.line === 1 && words !== null && gainer.some(mineLogin);
     const ruleLine = decision === undefined && line.group === "mine" && line.amountMills > 0 && line.settled === undefined && !line.disputed;
-    // Gengar's decision: either side of it (the one it gave nothing too) may take it to the decider while the day is unpaid.
-    const appealable = decision?.line === 2 && !disputed && (minePercent > 0 || sideOfDispute(id, decision.id));
+    // Gengar's decision: either side of it (the one it gave nothing too) may take it to the decider while the day is unpaid;
+    // only an appeal already open stands in the way (an open question of the chatters does not).
+    const appealed = openClaims.some((claim) => claim.transactionId === id && claim.state === "owner" && claim.escalatedWhy === "appeal");
+    const appealable = decision?.line === 2 && !appealed && (minePercent > 0 || sideOfDispute(id, decision.id));
     const actions: ShiftReportGame["actions"] = [];
     if (!isLate && phase === "draft") {
       if (minePercent > 0 && movable && !disputed && recipients.length > 0) actions.push("give");

@@ -72,6 +72,8 @@ export const saleClaimSchema = z.object({
    * payouts of both sides wait); null — it did not.
    */
   escalatedWhy: z.enum(["disagree", "silence", "no_side", "double", "imported", "question", "paid", "appeal"]).nullable(),
+  /** A dispute on Gengar's line: until when he answers; null or absent — the decider's (or no dispute). */
+  arbiterUntil: isoTimestamp.nullable().optional(),
   /** The owner's decision of the sale; null — none. */
   decision: z.object({
     outcome: z.enum(["first", "second", "half", "nobody", "imported", "said"]),

@@ -653,10 +653,11 @@ export async function openSaleDispute(
     .filter((report) => report.lines.some((line) => line.transactionId === input.transactionId && countsOrDisputes(line))))
     .catch(() => new Map<number, boolean | null>());
   const dayPaid = input.ownPaid === true || [...paid.values()].some((one) => one === true);
-  const minutes = await saleArbiterMinutesNow(app);
   const opened = await db.transaction(async (tx) => {
     const txDb = tx as unknown as Database;
     await lockSaleSettlements(txDb);
+    // The setting as it is in the turn: a dispute goes to Gengar only by what stands now.
+    const minutes = await saleArbiterMinutesNow({ db: txDb, config: app.config });
     const sale = (await listHandinSalesByIds(txDb, [input.transactionId]))[0];
     if (sale === undefined) throw new NotFoundError("No such sale");
     // Again under the lock: a line of this report, a share of the person's, the move they made; never a page alone.
@@ -667,9 +668,13 @@ export async function openSaleDispute(
       throw new ConflictError("Эту продажу решил владелец: решение окончательное", { reason: "owner_decision" });
     }
     if (active?.line === 2) throw new ConflictError("Это решение Генгара: можно отдать свою долю или нажать «Не согласен»", { reason: "verdict" });
-    // One open dispute of a sale: the sale already waits for the decider — the same press again changes nothing.
-    const already = await listSaleClaims(txDb, { transactionIds: [input.transactionId], states: ["asked", "owner"] });
-    if (already.length > 0) return { claimId: already[0]!.id, arbiterUntil: already[0]!.arbiterUntil };
+    // One open dispute of a sale: the sale already waits for the decider — the same press again changes nothing. A
+    // question still asked of someone is no dispute: this one is written, the decider's at once (never Gengar's while
+    // a question of the sale stands open off his line).
+    const open = await listSaleClaims(txDb, { transactionIds: [input.transactionId], states: ["asked", "owner"] });
+    const already = open.find((one) => one.state === "owner");
+    if (already !== undefined) return { claimId: already.id, arbiterUntil: already.arbiterUntil };
+    const asked = open.length > 0;
     // The other side: the move's other person (its author, or the one it came to), else whoever else holds the sale.
     const words = active === undefined ? null : moveWordsOf(active);
     const mine = (userId: number) => input.userIds.includes(userId);
@@ -681,7 +686,7 @@ export async function openSaleDispute(
       transactionId: input.transactionId, kind: "claim" as const, origin: "move" as const, answer: null,
       escalatedWhy: dayPaid ? "paid" as const : "disagree" as const, claimantUserId: input.claimantUserId, sideUserId: side,
     };
-    const arbiterUntil = await arbiterUntilFor(txDb, { minutes, claim, dayPaid, now });
+    const arbiterUntil = asked ? null : await arbiterUntilFor(txDb, { minutes, claim, dayPaid, now });
     const inserted = await insertSaleClaim(txDb, {
       ...claim, pageId: sale.pageId, claimantHandinId: null, claimantVersion: null, statement: null, shareWithUserId: null, claimantNote: note,
       claimedAt: now, sideShiftId: null, state: "owner", escalatedAt: now, arbiterUntil,

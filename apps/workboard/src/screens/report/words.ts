@@ -127,6 +127,11 @@ export function disputeJudgeOf(board: Board, row: Row): string {
   return `Спор решит ${deciderOf(board, row).words}`;
 }
 
+/** A strip's «Не согласен» said as Hub routed it: on Gengar's line until his time (the claim's `arbiterUntil`), else the decider's. */
+export function disagreedToastOf(board: Board, row: Row, arbiterUntil: string | null): string {
+  return arbiterUntil !== null ? `Спор у Генгара, ответит до ${clock(arbiterUntil)}` : `Спор решит ${deciderOf(board, row).words}`;
+}
+
 /** What the card of a sale offers (Hub's `game.actions`), in its order, and what each says. */
 export type CardAct = "withdraw" | "give" | "not_mine" | "mine" | "pot" | "take" | "dispute" | "appeal";
 export interface CardItem {

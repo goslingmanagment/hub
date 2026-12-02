@@ -521,13 +521,38 @@ describe("Gengar's line of a sale's dispute, his decision, its announcement and 
       transactionId: sale, pageId: pages["mia-1"]!, kind: "question", claimantUserId: null, claimantHandinId: null, claimantVersion: null, statement: null,
       shareWithUserId: null, claimantNote: null, claimedAt: new Date(), sideUserId: null, sideShiftId: null, state: "asked", askedOf: "chatters", question: "Чья продажа?",
     }, new Date());
+    // The open question hides neither the press nor the announcement: only an appeal does.
+    expect((await rowOf("anna", annaShift, sale))?.game?.actions).toContain("appeal");
+    expect((await gengar("GET", "/api/v1/agent/sale-disputes/unannounced")).json().verdicts.some((one: { decisionId: number }) => one.decisionId === verdict.id)).toBe(true);
     const appealed = await call("anna", "POST", `/api/v1/shift-reports/${annaShift}/appeals`, { transactionId: sale, expectedDecisionId: verdict.id, note: "Генгар видел не весь чат" });
     expect(appealed.statusCode, appealed.body).toBe(200);
     expect((await q("select state from sale_claims where transaction_id = $1 and escalated_why = 'appeal'", [sale])).rows).toEqual([{ state: "owner" }]);
     await runSaleClaims(app);
     expect(await disputeMatterOpen(sale)).toBe(true);
-    // Appealed: no announcement of Gengar's decision any more, the decider's word comes instead.
+    // Appealed: no announcement of Gengar's decision any more, the decider's word comes instead (409 appealed).
     expect((await gengar("GET", "/api/v1/agent/sale-disputes/unannounced")).json().verdicts.some((one: { decisionId: number }) => one.decisionId === verdict.id)).toBe(false);
+    const announce = await gengar("POST", `/api/v1/agent/sale-disputes/${verdict.id}/announce`);
+    expect(announce.statusCode, announce.body).toBe(409);
+    expect(announce.json()).toMatchObject({ reason: "appealed" });
+    expect((await activeOf(sale))?.announced_at).toBeNull();
+  });
+
+  it("a question still asked of the chatters keeps «Спор» off Gengar's line: the decider's at once", async (context) => {
+    if (!testDb) return context.skip();
+    await setMinutes(60);
+    const { sale, annaShift } = await annaSale(9_000, 116);
+    const moved = await call("anna", "POST", `/api/v1/shift-reports/${annaShift}/moves`, {
+      transactionId: sale, expectedDecisionId: null, shares: [{ userId: users.anna, percent: 70 }, { userId: users.bella, percent: 30 }],
+    });
+    expect(moved.statusCode, moved.body).toBe(200);
+    await insertSaleClaim(app.db, {
+      transactionId: sale, pageId: pages["mia-1"]!, kind: "question", claimantUserId: null, claimantHandinId: null, claimantVersion: null, statement: null,
+      shareWithUserId: null, claimantNote: null, claimedAt: new Date(), sideUserId: null, sideShiftId: null, state: "asked", askedOf: "chatters", question: "Чья продажа?",
+    }, new Date());
+    const disputed = await call("bella", "POST", `/api/v1/shift-reports/${bellaGoing}/disputes`, { transactionId: sale, note: "фан писал мне" });
+    expect(disputed.statusCode, disputed.body).toBe(200);
+    expect((await q("select state, arbiter_until from sale_claims where transaction_id = $1 and origin = 'move'", [sale])).rows).toEqual([{ state: "owner", arbiter_until: null }]);
+    expect((await rowOf("bella", bellaGoing, sale))?.dispute).toMatchObject({ at: "decider" });
   });
 
   it("a move over Gengar's decision taken back writes it again with its people: the side at 0 still appeals it", async (context) => {

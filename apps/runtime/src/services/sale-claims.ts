@@ -717,6 +717,11 @@ interface SettleBy {
   reason?: string;
 }
 
+/** The ledger's word on each report's day, by shift, and the day each was asked about (`dates`). */
+export class PaidDays extends Map<number, boolean | null> {
+  readonly dates = new Map<number, string>();
+}
+
 /**
  * Whether the ledger paid the day of each report, by shift: asked once per person and day, before any report is locked
  * — the ledger's HTTP (up to 20 s a call) never runs under a lock. A report that appears after this read is «not known».
@@ -725,15 +730,16 @@ export async function paidDaysOf(
   app: ClaimsApp,
   reports: ReadonlyArray<{ shiftId: number; userId: number; reportDate: string }>,
   options: { strict?: boolean } = {},
-): Promise<Map<number, boolean | null>> {
+): Promise<PaidDays> {
   const codes = await listHandinPeopleOfUsers(app.db, reports.map((report) => report.userId));
   const byDay = new Map<string, boolean | null>();
-  const out = new Map<number, boolean | null>();
+  const out = new PaidDays();
   for (const report of reports) {
     const personCode = codes.get(report.userId)?.code ?? null;
     const key = `${personCode ?? `#${report.userId}`}:${report.reportDate}`;
     if (!byDay.has(key)) byDay.set(key, await ledgerDayPaid(app, { personCode, reportDate: report.reportDate }, options));
     out.set(report.shiftId, byDay.get(key) ?? null);
+    out.dates.set(report.shiftId, report.reportDate);
   }
   return out;
 }
@@ -750,8 +756,8 @@ export function refusePaidDays(paid: ReadonlyMap<number, boolean | null>, words 
 
 /**
  * In the turn: a handed-in report the write would change (its line of the sale is one `writes` takes) whose day was not
- * asked of the ledger before the turn (it appeared since) is 409 `stale`: a chatters' move never writes into a day it
- * does not know is unpaid.
+ * asked of the ledger before the turn (it appeared since, or its day is another now) is 409 `stale`: a chatters' move
+ * never writes into a day it does not know is unpaid.
  */
 export async function refuseUnaskedReports(
   txDb: Database,
@@ -760,7 +766,9 @@ export async function refuseUnaskedReports(
   writes: (line: HandinVersionLine, report: CurrentReport) => boolean = countsOrDisputes,
 ): Promise<void> {
   const reports = await listCurrentReportsOfSales(txDb, [transactionId]);
-  if (reports.some((report) => !paid.has(report.shiftId) && report.lines.some((line) => line.transactionId === transactionId && writes(line, report)))) {
+  const askedDay = (shiftId: number) => (paid instanceof PaidDays ? paid.dates.get(shiftId) : undefined);
+  const unasked = (report: CurrentReport) => !paid.has(report.shiftId) || (askedDay(report.shiftId) !== undefined && askedDay(report.shiftId) !== report.reportDate);
+  if (reports.some((report) => unasked(report) && report.lines.some((line) => line.transactionId === transactionId && writes(line, report)))) {
     throw new ConflictError("The sale's reports changed: read it again", { reason: "stale" });
   }
 }
@@ -1428,6 +1436,13 @@ export async function answerSaleClaim(
     await lockSaleSettlements(txDb);
     const claim = await findSaleClaim(txDb, input.claimId, { lock: true });
     if (claim === null || !answerable(claim)) throw new ConflictError("This claim is already answered or decided", { reason: "claim_closed" });
+    // A question that became a take since it was read (a day of silence): its «Не согласен» would take the sale back
+    // from reports whose days the ledger was not asked about strictly — read it again.
+    if (input.answer === "disagree" && claim.state === "agreed" && found.state !== "agreed") {
+      throw new ConflictError("The claim has changed: read it again", { reason: "stale" });
+    }
+    // The setting as it is in the turn (Gengar's line only when it was on before the ledger was asked too).
+    const minutesInTurn = arbiterMinutes > 0 ? await saleArbiterMinutesNow({ db: txDb, config: app.config }) : 0;
     // Someone else counts the sale too (a holder of the other half): the two sides alone cannot settle it — the decider.
     const thirdHolds = input.answer === "agree" && (await othersCount(txDb, claim, sideIds));
     // «Не согласен» to a take a report of an already paid day counts (the taker was paid by it): the paid report is never
@@ -1441,7 +1456,7 @@ export async function answerSaleClaim(
     const countedPaid = claim.transactionId !== null && (await listCurrentReportsOfSales(txDb, [claim.transactionId])).some((report) => paid.get(report.shiftId) === true
       && report.lines.some((line) => line.transactionId === claim.transactionId && countsOrDisputes(line)));
     const arbiterUntil = !disagreed ? null : await arbiterUntilFor(txDb, {
-      minutes: arbiterMinutes, claim: { ...claim, answer: "disagree", escalatedWhy: "disagree" }, dayPaid: countedPaid, now,
+      minutes: minutesInTurn, claim: { ...claim, answer: "disagree", escalatedWhy: "disagree" }, dayPaid: countedPaid, now,
     });
     const answered = {
       answer: input.answer, answerNote: note, answeredAt: now, answerDoor: door, answerRef: actor.kind === "agent" ? actor.sourceRef : null,
@@ -2626,6 +2641,8 @@ async function claimWires(db: Database, claims: readonly SaleClaimRow[]): Promis
       answeredAt: claim.answeredAt?.toISOString() ?? null,
       // An appeal of Gengar's decision says itself (`appeal`, PR-H3).
       escalatedWhy: claim.escalatedWhy,
+      // A dispute on Gengar's line: until when he answers (PR-H3).
+      arbiterUntil: claim.arbiterUntil?.toISOString() ?? null,
       decision: decision === null ? null : { outcome: decision.outcome, note: decision.note, decidedAt: decision.decidedAt.toISOString() },
       // No deadline: a colleague's word counts at once and the side may object whenever (owner, 2026-11-21).
       answerBy: null,

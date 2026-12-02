@@ -637,30 +637,35 @@ export async function askSaleQuestion(
   const people = input.people.map((code) => logins.get(code)![0]!);
   const askedAt = instantOf(input.askedAt);
   const owner = input.askedOf === "owner";
-  const inserted = await insertSaleClaim(db, {
-    transactionId: found.sale?.transactionId ?? null,
-    pageId: found.pageId,
-    kind: "question",
-    claimantUserId: people[0] ?? null,
-    claimantHandinId: null,
-    claimantVersion: null,
-    statement: null,
-    shareWithUserId: null,
-    claimantNote: null,
-    claimedAt: askedAt,
-    sideUserId: people[1] ?? null,
-    sideShiftId: null,
-    // Asked of the owner: the owner's dispute at once; of the chatters: theirs to settle, no matter.
-    state: owner ? "owner" : "asked",
-    escalatedAt: owner ? now : null,
-    escalatedWhy: owner ? "question" : null,
-    question: input.note === undefined ? input.question : `${input.question}\n${input.note}`,
-    whoText: input.who ?? null,
-    ledgerRef: found.ref,
-    askedOf: input.askedOf,
-    sourceLink: actor.sourceRef,
-    askedByAgentKeyId: actor.agentKeyId,
-  }, now);
+  // In the settlements' turn: a question never lands between a decision's read and its write (`lockSaleSettlements`).
+  const inserted = await db.transaction(async (tx) => {
+    const txDb = tx as unknown as Database;
+    await lockSaleSettlements(txDb);
+    return insertSaleClaim(txDb, {
+      transactionId: found.sale?.transactionId ?? null,
+      pageId: found.pageId,
+      kind: "question",
+      claimantUserId: people[0] ?? null,
+      claimantHandinId: null,
+      claimantVersion: null,
+      statement: null,
+      shareWithUserId: null,
+      claimantNote: null,
+      claimedAt: askedAt,
+      sideUserId: people[1] ?? null,
+      sideShiftId: null,
+      // Asked of the owner: the owner's dispute at once; of the chatters: theirs to settle, no matter.
+      state: owner ? "owner" : "asked",
+      escalatedAt: owner ? now : null,
+      escalatedWhy: owner ? "question" : null,
+      question: input.note === undefined ? input.question : `${input.question}\n${input.note}`,
+      whoText: input.who ?? null,
+      ledgerRef: found.ref,
+      askedOf: input.askedOf,
+      sourceLink: actor.sourceRef,
+      askedByAgentKeyId: actor.agentKeyId,
+    }, now);
+  });
   if (inserted === null) throw new ConflictError("The question was not written", { reason: "not_written" });
   await runSaleClaims(app, now).catch(() => undefined);
   const [wire] = await questionWires(app, [inserted.id]);
