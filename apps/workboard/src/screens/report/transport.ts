@@ -182,11 +182,21 @@ export interface FrameWindowLike {
 /** No port in this long: «Откройте отчёт из ChatGoose». */
 export const PORT_WAIT_MS = 10_000;
 
+/** The extension finds a sale with no number in Hub («Нет в Hub», `transactionId: null`) by its platform id. */
+export const FRAME_CAP_FIND_NULL = "find-null";
+
+export interface FrameKey {
+  key: string;
+  v: number;
+  /** What the extension can do within the protocol version (`caps=`, a comma list); an older extension names none. */
+  caps: string[];
+}
+
 /**
- * The frame's own address carries the key and the version: `#k=<key>&v=2`. Read once, then the hash is removed from
- * the address (a reload or a copied address never holds it). Null — no key.
+ * The frame's own address carries the key, the version and the extension's capabilities: `#k=<key>&v=2&caps=find-null`.
+ * Read once, then the hash is removed from the address (a reload or a copied address never holds it). Null — no key.
  */
-export function takeFrameKey(win: Pick<FrameWindowLike, "location" | "history">): { key: string; v: number } | null {
+export function takeFrameKey(win: Pick<FrameWindowLike, "location" | "history">): FrameKey | null {
   const hash = win.location.hash.replace(/^#/, "");
   if (hash === "") return null;
   const params = new URLSearchParams(hash);
@@ -194,7 +204,8 @@ export function takeFrameKey(win: Pick<FrameWindowLike, "location" | "history">)
   const key = params.get("k");
   if (key === null || !/^[0-9a-f]{16,128}$/i.test(key)) return null;
   const v = Number(params.get("v") ?? FRAME_PROTOCOL_VERSION);
-  return { key, v: Number.isInteger(v) ? v : -1 };
+  const caps = (params.get("caps") ?? "").split(",").map((cap) => cap.trim()).filter((cap) => /^[a-z0-9-]{1,40}$/.test(cap));
+  return { key, v: Number.isInteger(v) ? v : -1, caps };
 }
 
 export type Handshake =

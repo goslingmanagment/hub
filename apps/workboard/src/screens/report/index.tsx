@@ -3,7 +3,7 @@ import { Navigate, useParams, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { createClient } from "@kernel/sdk";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
-import { Gate, useFramePort, useRereadOnShow } from "@/shared/frame";
+import { FrameCaps, Gate, useFramePort, useRereadOnShow } from "@/shared/frame";
 import { kernel as sessionKernel } from "@/shared/hub";
 import { ReportBoard } from "./Board";
 import { BoardKernel, useCurrentReport, useReport } from "./data";
@@ -20,6 +20,7 @@ import type { ShiftReportResponse } from "@agency_hub_core/contracts";
  */
 
 const TITLE = "Отчёт смены";
+const NO_CAPS: ReadonlySet<string> = new Set();
 
 function Failed({ error, host, retry }: { error: unknown; host: Host; retry: () => void }) {
   const status = hubErrorStatus(error);
@@ -121,9 +122,11 @@ export function FrameReportScreen() {
   if (transport === null || kernel === null) return <Gate><b>Откройте отчёт из ChatGoose</b>Отчёт смены открывается кнопкой «Отчёт» в ChatGoose на Fansly или в ChatSpace.</Gate>;
   return (
     <BoardKernel.Provider value={kernel}>
-      {shiftId === null
-        ? <CurrentBoard host="frame" light={null} transport={transport} />
-        : <ShiftBoard key={shiftId} shiftId={shiftId} host="frame" light={null} transport={transport} find={find} />}
+      <FrameCaps.Provider value={link.kind === "port" ? link.caps : NO_CAPS}>
+        {shiftId === null
+          ? <CurrentBoard host="frame" light={null} transport={transport} />
+          : <ShiftBoard key={shiftId} shiftId={shiftId} host="frame" light={null} transport={transport} find={find} />}
+      </FrameCaps.Provider>
     </BoardKernel.Provider>
   );
 }

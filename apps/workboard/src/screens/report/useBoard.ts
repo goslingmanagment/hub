@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import type { ShiftReportResponse } from "@agency_hub_core/contracts";
 import { KernelApiError, hubErrorStatus } from "@agency_hub_core/ui/hubClient";
+import { FrameCaps } from "@/shared/frame";
 import { phaseConflictReport, useBoardWrite, type Write } from "./data";
 import { stickOf } from "./floating";
 import {
@@ -27,7 +28,7 @@ import {
   type Row,
 } from "./model";
 import { writeOrder } from "./saves";
-import type { PortTransport } from "./transport";
+import { FRAME_CAP_FIND_NULL, type PortTransport } from "./transport";
 import { useBoardExtension } from "./useBoardExtension";
 import { disagreedToastOf, stripToastOf, type StripAct } from "./words";
 
@@ -73,6 +74,9 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   const preview = own && (board.preview ?? (report.boardShift === false || report.enabled === false));
   // «Найти продажу» opens only where a sale is added: a draft (a shift handed in meanwhile shows its board as it is).
   const findHere = findOnOpen === true && board.phase === "draft";
+  // An extension that finds a sale with no number in Hub by the site's id names `find-null` in the frame's address.
+  const caps = useContext(FrameCaps);
+  const findsNull = host === "frame" && caps.has(FRAME_CAP_FIND_NULL);
   const editing = own && !preview && board.phase === "draft";
   const navigate = useNavigate();
   // The board's writes in one order: an older answer never replaces a newer board (saves.ts).
@@ -463,9 +467,12 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   };
 
   // ── the site ──
-  /** Show the sale on the site under the frame: the extension finds the row; the frame hides until `show`. */
+  /**
+   * Show the sale on the site under the frame: the extension finds the row; the frame hides until `show`. A sale with no
+   * number in Hub only for an extension that finds it by the site's id (`find-null`).
+   */
   const find = (row: Row) => {
-    if (host !== "frame" || transport === null || row.transactionId === null) return;
+    if (host !== "frame" || transport === null || (row.transactionId === null && !findsNull)) return;
     void commitNote();
     setMenu(null);
     setMiss(null);
@@ -726,7 +733,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     menu, menuRow, setMenu, panel, setPanel, ask, setAsk, edit, noteDraft, cancelNote, refuse, setRefuse, beforeOpen, setBeforeOpen,
     lit, selected, setSelected, miss,
     toastText, toast, run, show, showLater, showMany, reveal,
-    commitNote, openNote, unask, apply, tick, sendAsk, answer, sendRefuse, find, collapse, submit, confirm, reopen, openFind, copyPost, addSighting,
+    commitNote, openNote, unask, apply, tick, sendAsk, answer, sendRefuse, find, findsNull, collapse, submit, confirm, reopen, openFind, copyPost, addSighting,
     give, setGive, openGive, sendGive, gameWord, withdraw, disputeOpen, setDisputeOpen, sendDispute, appealOpen, setAppealOpen, sendAppeal, goOpenShift, paidOf, railOpen, setRailOpen,
     holdToast, pressToast, memoFlushes, saveComment, flushMemos,
   };

@@ -27,8 +27,9 @@ export function SaleRow({ api, row }: { api: BoardApi; row: Row }) {
   const { board, preview, host, own } = api;
   const fansly = row.platform === "fansly";
   const time = clock(row.occurredAt);
-  // A sale with no number in Hub («Нет в Hub») is not looked for: an extension before it hangs on one.
-  const findable = host === "frame" && row.transactionId !== null;
+  // A sale with no number in Hub («Нет в Hub») is looked for only by an extension that finds it by the site's id
+  // (`find-null`): one before it hangs on such a sale.
+  const findable = host === "frame" && (row.transactionId !== null || api.findsNull);
   const findTitle = fansly ? `Показать на Fansly, номер ${row.platformRef ?? ""}` : "Показать в выписке ChatSpace";
   const reason = reasonOf(board, row);
   const amount = amountOf(row);

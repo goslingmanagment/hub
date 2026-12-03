@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { createContext, useEffect, useState, type ReactNode } from "react";
 import { acceptPort, portTransport, takeFrameKey, type PortTransport } from "../screens/report/transport.js";
 import { setFrameClient } from "./hub.js";
 import "../screens/report/board.css";
@@ -11,7 +11,14 @@ import "../screens/report/board.css";
  * The board's own frame (`/frame/report`) takes its port the same way, with `client: false`: it makes its own client
  * over the port and never touches Workboard's one; it keeps the port of a `version` answer for «Открыть во вкладке».
  */
-export type FrameLink = { kind: "waiting" } | { kind: "none" } | { kind: "version"; port: MessagePort | null } | { kind: "port"; transport: PortTransport };
+export type FrameLink =
+  | { kind: "waiting" }
+  | { kind: "none" }
+  | { kind: "version"; port: MessagePort | null }
+  | { kind: "port"; transport: PortTransport; caps: ReadonlySet<string> };
+
+/** The capabilities the extension named in the frame's address (transport.ts `takeFrameKey`); none outside a frame. */
+export const FrameCaps = createContext<ReadonlySet<string>>(new Set());
 
 export function useFramePort(options: { client: boolean }): FrameLink {
   const { client } = options;
@@ -29,7 +36,7 @@ export function useFramePort(options: { client: boolean }): FrameLink {
       if (result.kind === "port") {
         held = portTransport(result.port);
         if (client) setFrameClient(held.fetch, held.copy);
-        setLink({ kind: "port", transport: held });
+        setLink({ kind: "port", transport: held, caps: new Set(key?.caps ?? []) });
       } else setLink(result);
     });
     return () => {
