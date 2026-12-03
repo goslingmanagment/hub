@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { shiftReportResponseSchema, type AdminPersonCreateBody, type ShiftReportResponse } from "@agency_hub_core/contracts";
 import {
-  assignUserToPage, createFanslyPage, createModel, ensureHandin, insertHandinVersion, insertSaleClaim, listAppealedPersons, setConfigOverride,
+  assignUserToPage, createFanslyPage, createModel, ensureHandin, insertHandinVersion, insertSaleClaim, listAppealedPersons, lockSaleSettlements, setConfigOverride,
   setHandinPhase, updateSaleClaim, type Database, type HandinVersionLine,
 } from "@agency_hub_core/db";
 import { moscowDayOfMs } from "@agency_hub_core/shared";
@@ -15,7 +15,7 @@ import { issueOwnerAgentKey } from "../apps/runtime/src/services/agent-keys.ts";
 import { AGENT_KEY_TOKEN_PREFIX, createUserAccount, setUserPassword } from "../apps/runtime/src/services/auth.ts";
 import { createPerson } from "../apps/runtime/src/services/people/index.ts";
 import { arbiterUntilFor, moscowClock } from "../apps/runtime/src/services/sale-arbiter.ts";
-import { answerSaleClaim, runSaleClaims } from "../apps/runtime/src/services/sale-claims.ts";
+import { answerSaleClaim, runSaleClaims, settleTakeWithin } from "../apps/runtime/src/services/sale-claims.ts";
 import { refreshSaleHomesForDay } from "../apps/runtime/src/services/sale-homes.ts";
 import { SALE_RULE } from "../apps/runtime/src/services/sale-rule.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
@@ -775,6 +775,34 @@ describe("Gengar's line of a sale's dispute, his decision, its announcement and 
     expect((await rowOf("anna", annaShift, sale))?.amountMills).toBe(7_000);
     expect((await q(`select x.shift_id::int as shift from sale_decision_deliveries x join sale_owner_decisions d on d.id = x.decision_id
       where d.transaction_id = $1 and d.state = 'active' and x.recipient_user_id = $2`, [sale, users.anna])).rows[0]).toEqual({ shift: annaShift });
+  });
+
+  it("a take's half never lands by a word in the side's report of a paid day, though its line counted nothing: the owner decides", async (context) => {
+    if (!testDb) return context.skip();
+    const { sale, annaShift } = await annaSale(6_000, 186, { counted: false });
+    // Аня's report of a paid day holds her sale at $0: she said «не моё».
+    await countedReport(users.anna!, annaShift, [mineLine(sale, "mia-1", 6_000, { statement: "not_mine", amountMills: 0 })], true);
+    const now = Date.now();
+    const bellaShift = await insertShift(users.bella!, ["mia-1"], new Date(now - 187 * HOUR_MS), new Date(now - 186 * HOUR_MS), "closed");
+    const bellaHandin = await countedReport(users.bella!, bellaShift, [mineLine(sale, "mia-1", 6_000, {
+      group: "near", amountMills: 0, statement: "share", shareWithUserId: users.anna!, disputed: true, claimedMills: 3_000,
+      rule: { home: "shift", reason: "holder", shareMills: 0, toUserId: users.anna!, senderUserId: null },
+    })]);
+    const asked = (await insertSaleClaim(app.db, {
+      transactionId: sale, pageId: pages["mia-1"]!, kind: "claim", claimantUserId: users.bella!, claimantHandinId: bellaHandin, claimantVersion: 1,
+      statement: "share", shareWithUserId: users.anna!, claimantNote: "вели вдвоём", claimedAt: new Date(), sideUserId: users.anna!, sideShiftId: annaShift, state: "asked",
+    }, new Date()))!;
+    const settled = await app.db.transaction(async (tx) => {
+      const txDb = tx as unknown as Database;
+      await lockSaleSettlements(txDb);
+      return settleTakeWithin(txDb, {
+        claimId: asked.id, paid: new Map([[annaShift, true], [bellaShift, null]]), now: new Date(),
+        by: { door: "workboard", actorUserId: users.bella!, agentKeyId: null, telegramMessageRef: null, telegramSenderId: null },
+      });
+    });
+    expect(settled?.outcome).toBe("decider");
+    expect((await q("select state, escalated_why from sale_claims where id = $1", [asked.id])).rows[0]).toEqual({ state: "owner", escalated_why: "paid" });
+    expect((await countedLineOf(annaShift, sale))?.amountMills).toBe(0);
   });
 
   it("a dispute and Gengar's verdict are for the sale's people: a third chatter's «Рядом» row at $0 says neither, only whose the sale is", async (context) => {

@@ -1161,17 +1161,22 @@ async function settleAgreedReports(
   // A line another report of the person already holds counts there, nothing here (as a decision reads it).
   const holding = reports.filter((report) => report.lines.some((line) => line.transactionId === claim.transactionId && line.alreadyIn == null));
   const lineOf = (report: CurrentReport) => report.lines.find((line) => line.transactionId === claim.transactionId && line.alreadyIn == null)!;
-  // The claimant's share is written once: into the report the word was said in, else the first of theirs whose line
-  // counts or disputes the sale — two reports of one person never both count it, and a closed report whose line holds
-  // nothing gets no empty settled version.
-  const claimants = holding.filter((report) => report.userId === claim.claimantUserId);
+  // Each person's share is written once, into one report of all their logins' (review 2026-12, P1-1): the claimant's
+  // into the report the word was said in, else the first of theirs whose line counts or disputes the sale — two reports
+  // of one person never both count it, and a closed report whose line holds nothing gets no empty settled version; the
+  // side's into `sideReportOf` (a half never twice: once more in another login's report of the sale at $0), any other
+  // of theirs that counts it set to nothing.
+  const claimantIds = (await findHandinPersonOfUser(txDb, claim.claimantUserId))?.userIds ?? [claim.claimantUserId];
+  const claimants = holding.filter((report) => claimantIds.includes(report.userId));
   const counts = claimants.find((report) => report.handinId === claim.claimantHandinId) ?? claimants.find((report) => countsOrDisputes(lineOf(report)));
+  const side = sideReportOf(holding, sideIds, claim.transactionId);
   for (const report of holding) {
-    const mine = report.userId === claim.claimantUserId;
+    const mine = claimantIds.includes(report.userId);
     const theirs = sideIds.includes(report.userId);
     if (!mine && !theirs) continue;
     if (mine && report !== counts) continue;
-    const amount = shareAfter({
+    // The side's other reports keep none of it: one that counted it too counts nothing now (the person credited once).
+    const amount = !mine && report !== side ? 0 : shareAfter({
       netMills: net, userId: mine ? claim.claimantUserId : claim.sideUserId!, outcome: "agreed",
       first: claim.claimantUserId, second: claim.sideUserId, statement: claim.statement,
     });
@@ -1185,6 +1190,16 @@ async function settleAgreedReports(
     if (one !== null) made.push(one);
   }
   return made;
+}
+
+/**
+ * The one report of the side an agreement writes their share into, of all their logins' (review 2026-12, P1-1): theirs
+ * whose line counts or disputes the sale, else the first that holds it. Never every one: a half once more in another
+ * login's report of the sale at $0, and a paid day's report changed by a word.
+ */
+function sideReportOf(holding: readonly CurrentReport[], sideIds: readonly number[], transactionId: number): CurrentReport | undefined {
+  const theirs = holding.filter((report) => sideIds.includes(report.userId));
+  return theirs.find((report) => report.lines.some((line) => line.transactionId === transactionId && line.alreadyIn == null && countsOrDisputes(line))) ?? theirs[0];
 }
 
 /** The ledger's word on the day of every report that holds a sale, asked before the settlements' turn (never under it). */
@@ -1263,7 +1278,7 @@ export async function settleTakeWithin(
   }
   // The colleague's report of a day the ledger already paid counts the sale: that money is out, so nothing moves by a
   // word alone — the owner decides (owner, 2026-11-21). A day the ledger did not answer about is not known to be paid.
-  if (await sidePaidFor(txDb, transactionId, sideIds, input.paid)) {
+  if (await sidePaidFor(txDb, transactionId, sideIds, input.paid, claim.statement)) {
     await toDecider("paid");
     await othersToDecider(txDb, claim, now);
     return { outcome: "decider", made: [] };
@@ -1276,10 +1291,19 @@ export async function settleTakeWithin(
   return { outcome: "settled", made };
 }
 
-/** Whether a handed-in report of the side counts the sale on a day the ledger said is paid (`paid`, by shift). */
-async function sidePaidFor(db: Database, transactionId: number, sideIds: readonly number[], paid: ReadonlyMap<number, boolean | null>): Promise<boolean> {
-  return (await listCurrentReportsOfSales(db, [transactionId])).some((report) => sideIds.includes(report.userId) && paid.get(report.shiftId) === true
-    && report.lines.some((line) => line.transactionId === transactionId && line.alreadyIn == null && line.amountMills > 0));
+/**
+ * Whether a handed-in report of the side counts the sale on a day the ledger said is paid (`paid`, by shift), or a half
+ * the side keeps would land in one (`sideReportOf`: their report of the sale at $0 changes too).
+ */
+async function sidePaidFor(
+  db: Database, transactionId: number, sideIds: readonly number[], paid: ReadonlyMap<number, boolean | null>, statement: SaleClaimRow["statement"],
+): Promise<boolean> {
+  const reports = await listCurrentReportsOfSales(db, [transactionId]);
+  if (reports.some((report) => sideIds.includes(report.userId) && paid.get(report.shiftId) === true
+    && report.lines.some((line) => line.transactionId === transactionId && line.alreadyIn == null && line.amountMills > 0))) return true;
+  const holding = reports.filter((report) => report.lines.some((line) => line.transactionId === transactionId && line.alreadyIn == null));
+  const side = sideReportOf(holding, sideIds, transactionId);
+  return statement === "share" && side !== undefined && paid.get(side.shiftId) === true;
 }
 
 /**

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { shiftReportResponseSchema, type AdminPersonCreateBody } from "@agency_hub_core/contracts";
 import {
-  assignUserToPage, createFanslyPage, createModel, ensureHandin, insertAgentKey, insertHandinVersion, listHandinSalesByIds, openMatter,
+  assignUserToPage, createFanslyPage, createModel, ensureHandin, insertAgentKey, insertHandinVersion, insertSaleClaim, listHandinSalesByIds, openMatter,
   setHandinPhase, syncShiftRows, type Database, type HandinVersionLine,
 } from "@agency_hub_core/db";
 import { moscowDayOfMs, sha256Hex } from "@agency_hub_core/shared";
@@ -11,7 +11,7 @@ import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { AGENT_KEY_TOKEN_PREFIX, createUserAccount, setUserPassword } from "../apps/runtime/src/services/auth.ts";
 import { createPerson } from "../apps/runtime/src/services/people/index.ts";
-import { applySaleDecision, runSaleClaims } from "../apps/runtime/src/services/sale-claims.ts";
+import { answerSaleClaim, applySaleDecision, runSaleClaims } from "../apps/runtime/src/services/sale-claims.ts";
 import { readSaleDecisionsFeed } from "../apps/runtime/src/services/sale-decisions-feed.ts";
 import { landPendingDeliveries, landingPagesOf } from "../apps/runtime/src/services/sale-landing.ts";
 import { settleGoneShifts, syncCheckMatters } from "../apps/runtime/src/services/shift-handin-check.ts";
@@ -225,6 +225,32 @@ describe("the sale game's foundation: landing, closed reports, deliveries and th
     const fed = await feedOf(await activeDecisionOf(sale));
     expect(fed?.appliedDeliveries).toEqual([{ person: "anna", userId: users.anna, reportDate: expect.any(String), shiftId: a !== 0 ? first : second }]);
     await q("update shifts set state = 'closed' where id = $1", [bellaGoing]);
+  });
+
+  it("writes an agreement's share once a person, however many of their logins' reports hold the sale: a half never twice", async (context) => {
+    if (!testDb) return context.skip();
+    const holder = { home: "shift", reason: "holder", shareMills: 100_000, toUserId: null, senderUserId: null };
+    // Anna's report counts the sale whole; her other login's report of the same hours holds it at $0, «Рядом» (or
+    // counts it too). Bella's report asks «пополам» of Anna; Anna agrees.
+    for (const [days, other] of [[11, line(0, "mia-1", 100_000, {})], [12, line(0, "mia-1", 100_000, { group: "mine", amountMills: 100_000, rule: holder })]] as const) {
+      const at = new Date(Date.now() - days * DAY_MS);
+      const sale = await insertSale("mia-1", 100_000, at);
+      const counting = await insertShift(users.anna!, ["mia-1"], new Date(at.getTime() - HOUR_MS), new Date(at.getTime() + HOUR_MS), "closed");
+      const nearby = await insertShift(users.anna2!, ["mia-1"], new Date(at.getTime() - 30 * 60_000), new Date(at.getTime() + 2 * HOUR_MS), "closed");
+      await countedReport(users.anna!, counting, [line(sale, "mia-1", 100_000, { group: "mine", amountMills: 100_000, rule: holder })]);
+      await countedReport(users.anna2!, nearby, [{ ...other, transactionId: sale }]);
+      const bellaShift = await insertShift(users.bella!, ["mia-1"], new Date(at.getTime() - 2 * HOUR_MS), new Date(at.getTime() + 30 * 60_000), "closed");
+      const bellaHandin = await countedReport(users.bella!, bellaShift, [line(sale, "mia-1", 100_000, { statement: "share", shareWithUserId: users.anna!, disputed: true, claimedMills: 50_000 })]);
+      const claim = (await insertSaleClaim(app.db, {
+        transactionId: sale, pageId: pages["mia-1"]!, kind: "claim", claimantUserId: users.bella!, claimantHandinId: bellaHandin, claimantVersion: 1,
+        statement: "share", shareWithUserId: users.anna!, claimantNote: "вели вдвоём", claimedAt: new Date(), sideUserId: users.anna!, sideShiftId: counting, state: "asked",
+      }, new Date()))!;
+      await answerSaleClaim(app, { kind: "person", userId: users.anna!, role: "chatter", pageIds: Object.values(pages), door: "workboard" }, { claimId: claim.id, answer: "agree", note: null });
+      // $100 counted as $100: Anna's half in one report of hers (where she counted it), nothing in the other, Bella's half in hers.
+      const [first, second, bellas] = await Promise.all([counting, nearby, bellaShift].map(async (shift) => (await newestLine(shift, sale)).line?.amountMills ?? 0));
+      expect(days === 11 ? [first, second] : [first, second].sort((x, y) => x! - y!), `${days} days ago`).toEqual(days === 11 ? [50_000, 0] : [0, 50_000]);
+      expect(bellas).toBe(50_000);
+    }
   });
 
   it("refuses shares that are not whole percents of 100 or name one person twice", async (context) => {
