@@ -412,6 +412,12 @@ export function modelComment(report: ReportComments, modelSlug: string): string 
 }
 
 /**
+ * How long «От прошлой смены» is said, on the board and on «Сегодня»: a day from the end of the shift that wrote it. In
+ * a day every shift of the page has read it once; a page whose shifts leave no comment showed the last one for days.
+ */
+export const HANDOVER_MS = 24 * 3_600_000;
+
+/**
  * A report's comments as one text, for a reader of one text (the ledger's feed, «От прошлой смены»): the general one
  * when no model of `models` has its own; the one text when every model's comment (`modelComment`) is the same; else each
  * model's comment that is not empty as `format.line(name, text)`, joined by `format.separator`. Pure.

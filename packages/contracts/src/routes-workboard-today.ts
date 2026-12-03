@@ -84,7 +84,7 @@ const todayPersonSchema = z.object({ userId: intId, name: z.string() });
 
 export const workboardTodayResponseSchema = z.object({
   /**
-   * «От прошлой смены»: the comment a colleague left for the next shift on their last report (the last 36 hours) on
+   * «От прошлой смены»: the comment a colleague left for the next shift on their last report (the last 24 hours) on
    * the person's pages, newest first; never the person's own.
    */
   handover: z.array(z.object({

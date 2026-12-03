@@ -540,7 +540,10 @@ export const shiftReportBoardSchema = z.object({
     count: z.number().int().nonnegative(),
     mills,
   })).optional(),
-  /** The comment of the latest shift before this one on any of its pages, as soon as it is written (a draft's too); null — none. */
+  /**
+   * The comment of the latest shift before this one on any of its pages, as soon as it is written (a draft's too) and
+   * for a day after that shift's end; null — none.
+   */
   previous: z.object({ user: personSchema, comment: z.string(), at: isoTimestamp }).nullable().optional(),
   /**
    * Shares given to the person that wait for a shift of theirs to land in, while they have no open one (own board only):
