@@ -1620,6 +1620,8 @@ export async function decideSaleDispute(
   };
   if (input.outcome === "dismiss") {
     if (open.some((claim) => claim.kind !== "imported" && claim.kind !== "question")) throw new BadRequestError("Only a question closes without a decision", { reason: "not_imported" });
+    // Named (null: none), as «Оставить по правилу»: a window that showed another decision closes nothing over one made meanwhile.
+    requireNamed(observedDecision);
     await db.transaction(async (tx) => {
       const txDb = tx as unknown as Database;
       await lockSaleSettlements(txDb);
@@ -1652,7 +1654,8 @@ export async function decideSaleDispute(
     const again = await disputeSidesNow({ ...app, db: txDb }, (await claimsNow(txDb)).filter((claim) => claim.state !== "withdrawn"), now);
     if (again.sides.length !== sides.length || again.sides.some((id) => !sides.includes(id))) throw sidesChanged();
   };
-  if (input.outcome !== "rule") requireNamed(observedDecision);
+  // «Оставить по правилу» too: a window that showed another decision, or none, never cancels a verdict made meanwhile.
+  requireNamed(observedDecision);
   if (input.outcome === "rule") {
     // «По правилу»: the questions are closed and the sale is as the rule has it — no decision is recorded, so a later fact
     // still moves it by the rule. Every handed-in report holding the sale holds what the rule gives its person now — one an

@@ -218,6 +218,37 @@ describe("the decider's window of a disputed sale", () => {
     expect((await q("select state from sale_owner_decisions where id = $1", [meanwhile.id])).rows).toEqual([{ state: "superseded" }]);
   });
 
+  // Review R12 (money): «Оставить по правилу» cancels a chatters' move or Gengar's verdict. Pressed in a window that showed
+  // no decision, it is refused once a verdict stands meanwhile (so is «Закрыть без решения»): the verdict stays; read
+  // again, the press names it.
+  it("refuses «Оставить по правилу» from a window that showed no decision once a verdict stands meanwhile (R12)", async (context) => {
+    if (!testDb) return context.skip();
+    const held = await sale(26 * 60);
+    await q(`insert into sale_claims (transaction_id, page_id, kind, state, asked_of, question, claimed_at)
+      values ($1, $2, 'question', 'owner', 'owner', 'Чья продажа?', now())`, [held, pageOne]);
+    const shown = await windowOf(held);
+    expect(shown.decision).toBeNull();
+    const rule = shown.outcomes.find((one) => one.label === "Оставить по правилу");
+    expect(rule).toBeDefined();
+    const verdict = (await insertSaleDecision(app.db, {
+      transactionId: held, pageId: pageOne, kind: "split", shares: [{ userId: users.anna!, percent: 100 }], pot: null, outcome: "said", ruleHome: null,
+      note: "Генгар: фан писал Ане", decidedByUserId: null, decidedAt: new Date(), saidBy: null, source: "agent", ledgerDecisionId: null, ledgerRef: null, line: 2,
+    }, new Date()))!;
+    const stale = await rawSession("boss", "POST", "/api/v1/sale-disputes/decide", { transactionId: held, outcome: "rule", note: null, expectedDecisionId: null });
+    expect([stale.statusCode, stale.json().reason], stale.body).toEqual([409, "decision_exists"]);
+    const named = await rawSession("boss", "POST", "/api/v1/sale-disputes/decide", { transactionId: held, outcome: "rule", note: null, expectedDecisionId: verdict.id + 1000 });
+    expect([named.statusCode, named.json().reason], named.body).toEqual([409, "decision_exists"]);
+    // «Закрыть без решения» from that window too: the question stays open under the verdict.
+    const closed = await rawSession("boss", "POST", "/api/v1/sale-disputes/decide", { transactionId: held, outcome: "dismiss", note: null, expectedDecisionId: null });
+    expect([closed.statusCode, closed.json().reason], closed.body).toEqual([409, "decision_exists"]);
+    expect((await q("select state from sale_owner_decisions where id = $1", [verdict.id])).rows).toEqual([{ state: "active" }]);
+    expect((await q("select state from sale_claims where transaction_id = $1", [held])).rows).toEqual([{ state: "owner" }]);
+    // Read again, the window shows the verdict: «Оставить по правилу» names it and ends it.
+    await press(held, await windowOf(held), rule!);
+    expect((await q("select state from sale_owner_decisions where id = $1", [verdict.id])).rows).toEqual([{ state: "cancelled" }]);
+    expect((await q("select state from sale_claims where transaction_id = $1", [held])).rows).toEqual([{ state: "decided" }]);
+  });
+
   it("keeps a submitted mine statement on a junction in the owner's dispute queue", async (context) => {
     if (!testDb) return context.skip();
     const junction = await sale(20 * 60);
