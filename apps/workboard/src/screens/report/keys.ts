@@ -32,7 +32,8 @@ export function useBoardKeys(api: BoardApi): void {
         return;
       }
       if (typing || target?.closest(".form") != null) return;
-      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.code === "KeyZ") {
+      // ⌘Z undoes; ⌘⇧Z (redo) is not undo.
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.code === "KeyZ") {
         if (api.pressToast(true)) event.preventDefault();
         return;
       }

@@ -47,16 +47,24 @@ function useOverflow(ref: RefObject<HTMLElement | null>): boolean {
     const box = ref.current;
     if (!box) return;
     const check = () => setOver(box.scrollHeight - box.scrollTop - box.clientHeight > 2);
-    check();
     box.addEventListener("scroll", check, { passive: true });
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
-    observer?.observe(box);
-    if (box.firstElementChild) observer?.observe(box.firstElementChild);
+    // The box's size and each part's in it; the parts change with the phase (one comes, one goes): watched again then.
+    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
+    const watch = () => {
+      sizes?.disconnect();
+      sizes?.observe(box);
+      for (const part of Array.from(box.children)) sizes?.observe(part);
+      check();
+    };
+    watch();
+    const parts = typeof MutationObserver === "undefined" ? null : new MutationObserver(watch);
+    parts?.observe(box, { childList: true });
     return () => {
       box.removeEventListener("scroll", check);
-      observer?.disconnect();
+      sizes?.disconnect();
+      parts?.disconnect();
     };
-  });
+  }, [ref]);
   return over;
 }
 
