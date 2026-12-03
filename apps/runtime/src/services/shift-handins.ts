@@ -84,7 +84,7 @@ import { pagesWithLines, reportSums } from "./sale-claim-rules.ts";
 import { claimsOfReport, personSettleBy, runSaleClaims, SALE_DELIVERY_DECLINED_KIND, saleDeliveryDeclinedKey, settleAskedTakes, type SettleBy } from "./sale-claims.ts";
 import { receivedMoveOf, undoMove } from "./sale-moves.ts";
 import { checkReportNow, moveWhenDue, syncCheckMatters } from "./shift-handin-check.ts";
-import { boardOn, phaseOf, readBoard } from "./shift-report-board-view.ts";
+import { boardOn, nobodysNearLine, phaseOf, readBoard } from "./shift-report-board-view.ts";
 import { holdsSale, mayAct, PhaseConflictError, type BoardAction } from "./shift-report-phases.ts";
 import type { SaleHomeKind, SaleHomeReason } from "./sale-rule.ts";
 import {
@@ -216,7 +216,8 @@ function projectionOf(input: {
   cutTo: Set<string> | null;
 }) {
   const cut = input.cutTo;
-  const lines = cut === null ? input.lines : input.lines.filter((line) => line.pageLabel !== null && cut.has(line.pageLabel));
+  // A cut reader (a colleague, a team lead) never sees a nobody's sale the report only lies near (H8): it counts $0.
+  const lines = cut === null ? input.lines : input.lines.filter((line) => line.pageLabel !== null && cut.has(line.pageLabel) && !nobodysNearLine(line));
   const pages = cut === null ? input.shiftPages : input.shiftPages.filter((page) => cut.has(page));
   // A colleague reads the report's sales, not what the person says came past the platform: nor its sums.
   const offPlatform = cut === null ? input.offPlatform : [];

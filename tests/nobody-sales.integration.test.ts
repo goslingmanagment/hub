@@ -313,6 +313,34 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
     expect(coraDraft.view?.lines.find((line) => line.transactionId === outsideNobody)).toBeUndefined();
   });
 
+  it("a colleague's or a team lead's read of the sole worker's report never shows a nobody's sale it only lies near (H8); the owner reads it whole", async (context) => {
+    if (!testDb) return context.skip();
+    const day = "2026-11-10";
+    const shift = await insertShift(users.anna!, "solo-1", `${day}T12:00:00+03:00`, `${day}T18:00:00+03:00`, "closed");
+    const near = await insertSale({
+      pageId: soloPage, fanId: fanAlpha, ref: "h8-read-near", netMills: 27_000, occurredAt: `${day}T03:10:00+03:00`, home: "nobody", reason: "no_holder",
+    });
+    const seenBy = async (who: string) => {
+      const read = await rawSession(who, "GET", `/api/v1/shift-reports/${shift}`);
+      expect(read.statusCode, `${who}: ${read.body}`).toBe(200);
+      const body = shiftReportResponseSchema.parse(read.json());
+      return {
+        view: body.view?.lines.some((line) => line.transactionId === near) ?? false,
+        board: body.board?.columns.flatMap((column) => column.rows).some((row) => row.transactionId === near) ?? false,
+      };
+    };
+    // The draft: Anna's «Рядом» at $0; the team lead's preview of it never names it, the owner's does.
+    expect(await seenBy("anna")).toEqual({ view: true, board: true });
+    expect(await seenBy("lena")).toEqual({ view: false, board: false });
+    expect(await seenBy("boss")).toEqual({ view: true, board: true });
+    // Counted: the version keeps the line, every cut reader's read leaves it out.
+    await handInAndConfirm(asSession, "anna", shift);
+    expect(await newestLine(shift, near)).toMatchObject({ group: "near", amountMills: 0, statement: null });
+    expect(await seenBy("anna")).toEqual({ view: true, board: true });
+    for (const reader of ["cora", "lena"]) expect(await seenBy(reader), reader).toEqual({ view: false, board: false });
+    expect(await seenBy("boss")).toEqual({ view: true, board: true });
+  });
+
   it("supports «Добавить продажу» (human + agent doors) with identical 0/>1/cross-realm refusal; an exact match counts the whole net, no owner claim", async (context) => {
     if (!testDb) return context.skip();
     const now = Date.now();

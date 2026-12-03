@@ -776,4 +776,27 @@ describe("Gengar's line of a sale's dispute, his decision, its announcement and 
     expect((await q(`select x.shift_id::int as shift from sale_decision_deliveries x join sale_owner_decisions d on d.id = x.decision_id
       where d.transaction_id = $1 and d.state = 'active' and x.recipient_user_id = $2`, [sale, users.anna])).rows[0]).toEqual({ shift: annaShift });
   });
+
+  it("a dispute and Gengar's verdict are for the sale's people: a third chatter's «Рядом» row at $0 says neither, only whose the sale is", async (context) => {
+    if (!testDb) return context.skip();
+    await setMinutes(60);
+    const { sale, annaShift, at } = await disputedMove(9_500, 180);
+    // Вера's counted report holds the sale at $0: «Рядом», Аня's by the rule, nothing said on it.
+    const veraShift = await insertShift(users.cora!, ["mia-1"], new Date(at.getTime() - 30 * MINUTE_MS), new Date(at.getTime() + 30 * MINUTE_MS), "closed");
+    await countedReport(users.cora!, veraShift, [mineLine(sale, "mia-1", 9_500, {
+      group: "near", amountMills: 0, rule: { home: "shift", reason: "holder", shareMills: 0, toUserId: users.anna!, senderUserId: null },
+    })]);
+    // On Gengar's line: its sides read it, Вера nothing of it.
+    expect((await rowOf("anna", annaShift, sale))?.dispute).toMatchObject({ at: "gengar" });
+    const open = (await rowOf("cora", veraShift, sale))!;
+    expect(open.dispute).toBeNull();
+    expect(open.reasonWords).not.toMatch(/спор|Генгар/);
+    // Gengar's verdict: «решил Генгар» for the side it gave nothing; Вера's row says whose the sale is now, never who decided.
+    expect((await gengar("POST", `/api/v1/agent/sale-disputes/${sale}/verdict`, { shares: [{ person: "bella", percent: 100 }], why: "Фан писал Боре" })).statusCode).toBe(200);
+    expect((await rowOf("anna", annaShift, sale))?.reasonWords).toBe("решил Генгар");
+    const decided = (await rowOf("cora", veraShift, sale))!;
+    expect(decided.reasonWords).not.toMatch(/Генгар/);
+    expect(decided.owner).toMatchObject({ kind: "user", userId: users.bella });
+    expect(decided.game?.why ?? null).toBeNull();
+  });
 });
