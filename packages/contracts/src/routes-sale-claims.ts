@@ -55,6 +55,8 @@ const saleSchema = z.object({
 /** One person of a dispute: what they said, what their report counts, what each answer gives them. */
 export const saleDisputePartySchema = z.object({
   userId: intId,
+  /** The person of the login (one person may sign in by several); null — the login is no person's. */
+  personId: intId.nullable().optional(),
   name: z.string(),
   /** first — the one whose statement opened it; second — the other side. */
   role: z.enum(["first", "second"]),
@@ -96,7 +98,8 @@ export const saleDisputeResponseSchema = z.object({
     outcome: z.string(), note: z.string().nullable(), decidedAt: isoTimestamp, by: z.string().nullable(),
     decisionId: intId.optional(),
     line: z.number().int().min(1).max(3).nullable().optional(),
-    shares: z.array(z.object({ userId: intId, percent: z.number().int().min(1).max(100) })).optional(),
+    /** `personId` — the person of the share's login: a side signed in by another login is the same side. */
+    shares: z.array(z.object({ userId: intId, personId: intId.nullable().optional(), percent: z.number().int().min(1).max(100) })).optional(),
   }).nullable(),
   /**
    * The reports handed in Hub that hold the sale (review R2b-3d): each gets a new version with the decision. A report

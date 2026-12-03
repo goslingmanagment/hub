@@ -2763,6 +2763,9 @@ async function disputeOf(app: ClaimsApp, claims: readonly SaleClaimRow[], now: D
     : sale?.home == null ? null : { kind: sale.home.home, reason: sale.home.reason, shares: sale.home.shares };
   const ids = [...sides, ...(legacy.first === null ? [] : [legacy.first]), ...(ruleHome?.shares.map((share) => share.userId) ?? [])];
   const names = await listHandinNames(db, ids);
+  // The person of each side's and each decision share's login: «Как решил Генгар» matches a side by person.
+  const people = await listHandinPeopleOfUsers(db, [...ids, ...(decision?.shares.map((share) => share.userId) ?? [])]);
+  const personOf = (userId: number) => people.get(userId)?.personId ?? null;
   const decider = decision?.decidedByUserId == null ? null : (await listHandinNames(db, [decision.decidedByUserId])).get(decision.decidedByUserId) ?? null;
   const counted = (userId: number) => {
     const report = reports.find((one) => one.userId === userId);
@@ -2770,7 +2773,7 @@ async function disputeOf(app: ClaimsApp, claims: readonly SaleClaimRow[], now: D
     return { mills: line === undefined ? null : line.amountMills, claimed: line?.claimedMills ?? null, shiftId: report?.shiftId ?? null };
   };
   const party = (userId: number, role: "first" | "second") => ({
-    userId, name: names.get(userId) ?? `#${userId}`, role,
+    userId, personId: personOf(userId), name: names.get(userId) ?? `#${userId}`, role,
     says: claims.flatMap((claim) => saysOf(claim, userId, now)),
     countedMills: counted(userId).mills,
     claimedMills: counted(userId).claimed,
@@ -2834,7 +2837,8 @@ async function disputeOf(app: ClaimsApp, claims: readonly SaleClaimRow[], now: D
     outcomes,
     decision: decision === undefined ? null : {
       outcome: decision.outcome, note: decision.note, decidedAt: decision.decidedAt.toISOString(), by: decision.line === 2 ? "Генгар" : decider,
-      decisionId: decision.id, line: decision.line, shares: decision.shares.filter((share) => share.percent > 0),
+      decisionId: decision.id, line: decision.line,
+      shares: decision.shares.filter((share) => share.percent > 0).map((share) => ({ userId: share.userId, personId: personOf(share.userId), percent: share.percent })),
     },
     reports: held.map((report) => ({ userId: report.userId, name: heldNames.get(report.userId) ?? `#${report.userId}`, shiftId: report.shiftId, reportDate: report.reportDate })),
     serverNow: now.toISOString(),

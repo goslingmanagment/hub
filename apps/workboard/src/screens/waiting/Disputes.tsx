@@ -250,16 +250,23 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
 
 /**
  * «Как решил Генгар»: over Gengar's decision that stands (an appeal of it waits), the decider's own decision with the same
- * shares, «Как решил Генгар: 70/30» in the order of the window's sides (one holder: «…: Аня целиком»); null — no decision
- * of Gengar's stands, or it names someone who is not a side by that id (another login of a person: Hub would refuse the
- * press as `sides_changed` each time, the window offers the other answers).
+ * shares, «Как решил Генгар: 70/30» in the order of the window's sides (one holder: «…: Аня целиком»). A share is matched
+ * to its side by person: Gengar may have named another login of the side's person, the press names the side's own login
+ * (the one the window's sides carry, so Hub never refuses it as `sides_changed`). Null — no decision of Gengar's stands,
+ * or it names someone who is not a side.
  */
 function gengarOutcomeOf(data: SaleDisputeResponse, nameOf: (userId: number) => string): SaleDisputeResponse["outcomes"][number] | null {
   const decision = data.decision;
-  const sideAt = (userId: number) => data.parties.findIndex((party) => party.userId === userId);
-  const shares = [...(decision?.shares ?? [])].sort((a, b) => sideAt(a.userId) - sideAt(b.userId));
-  if (decision?.line !== 2 || shares.length === 0 || data.sale === null || disputeSettled(data)) return null;
-  if (shares.some((share) => sideAt(share.userId) < 0)) return null;
+  if (decision?.line !== 2 || (decision.shares ?? []).length === 0 || data.sale === null || disputeSettled(data)) return null;
+  const sideOf = (share: { userId: number; personId?: number | null | undefined }) => data.parties.findIndex((party) =>
+    party.userId === share.userId || (share.personId != null && party.personId === share.personId));
+  const bySide = new Map<number, number>();
+  for (const share of decision.shares ?? []) {
+    const side = sideOf(share);
+    if (side < 0) return null;
+    bySide.set(side, (bySide.get(side) ?? 0) + share.percent);
+  }
+  const shares = [...bySide].sort(([a], [b]) => a - b).map(([side, percent]) => ({ userId: data.parties[side]!.userId, percent }));
   const gives = splitPreview(data.sale.netMills, shares);
   if (shares.length === 1) {
     return { outcome: "give", key: "gengar", label: `Как решил Генгар: ${nameOf(shares[0]!.userId)} целиком`, gives, shares: [{ userId: shares[0]!.userId, percent: 100 }] };
