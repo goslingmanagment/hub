@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Navigate, useParams, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { createClient } from "@kernel/sdk";
@@ -82,26 +82,6 @@ function CurrentBoard({ host, light, transport }: { host: Host; light: number | 
 
 const numberOf = (value: string | null | undefined) => (value && /^\d{1,15}$/.test(value) ? Number(value) : null);
 
-/** A `show` this soon after the board was used or read: the frame was in sight all along, nothing to read again. */
-const FRESH_MS = 2_000;
-
-/** When the person last pressed or typed in the frame (a folded frame takes neither). */
-function useLastUse() {
-  const usedAt = useRef(0);
-  useEffect(() => {
-    const used = () => {
-      usedAt.current = Date.now();
-    };
-    document.addEventListener("pointerdown", used, true);
-    document.addEventListener("keydown", used, true);
-    return () => {
-      document.removeEventListener("pointerdown", used, true);
-      document.removeEventListener("keydown", used, true);
-    };
-  }, []);
-  return usedAt;
-}
-
 /** `/report/:shiftId`, `/report`: the board in a tab, on Workboard's session. */
 export function ReportScreen() {
   const params = useParams();
@@ -137,15 +117,9 @@ export function FrameReportScreen() {
   const transport = link.kind === "port" ? link.transport : null;
   const kernel = useMemo(() => (transport ? createClient({ baseUrl: "", fetch: transport.fetch }) : null), [transport]);
   // The extension keeps the frame loaded while folded: each open reads the board again (and which shift is current). A
-  // `show` while the board was in use a moment ago (a find the extension answers in place: the frame never folded), or
-  // just read, reads nothing again.
+  // find answered in place posts `show` too: one read more, nothing lost.
   const queryClient = useQueryClient();
-  const usedAt = useLastUse();
-  useRereadOnShow(transport, useCallback(() => {
-    const readAt = Math.max(0, ...queryClient.getQueryCache().findAll({ queryKey: ["report"] }).map((query) => query.state.dataUpdatedAt));
-    if (Date.now() - Math.max(usedAt.current, readAt) < FRESH_MS) return;
-    void queryClient.invalidateQueries({ queryKey: ["report"] });
-  }, [queryClient, usedAt]));
+  useRereadOnShow(transport, useCallback(() => void queryClient.invalidateQueries({ queryKey: ["report"] }), [queryClient]));
   if (link.kind === "waiting") return <Gate waiting>Открываем отчёт…</Gate>;
   if (link.kind === "version") return <UpdateExtension port={link.port} />;
   if (transport === null || kernel === null) return <Gate><b>Откройте отчёт из ChatGoose</b>Отчёт смены открывается кнопкой «Отчёт» в ChatGoose на Fansly или в ChatSpace.</Gate>;

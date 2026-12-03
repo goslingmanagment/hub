@@ -560,11 +560,16 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
 
   /**
    * Leave the board (another shift's, Workboard's main page, the current shift's), the comments typed here saved first:
-   * one that did not save keeps the person here, with what was typed (its toast says so).
+   * one that did not save keeps the person here once, with what was typed (its toast says so); a second press leaves.
    */
+  const leaveHeld = useRef(false);
   const leave = useCallback((to: To, options?: { replace?: boolean }) => {
     void Promise.all([commitNote(), flushMemos()]).then(([note, memos]) => {
-      if (note && memos) navigate(to, options);
+      // A save that failed keeps the person here once (its toast says so); pressed again, they leave all the same.
+      if ((note && memos) || leaveHeld.current) {
+        leaveHeld.current = false;
+        navigate(to, options);
+      } else leaveHeld.current = true;
     });
   }, [commitNote, flushMemos, navigate]);
 
