@@ -55,7 +55,7 @@ import { draftFacts, draftLines, modelsOfPages, offPlatformOfRows, ruleWordsOfLi
 import { SALE_RULE, splitShares } from "./sale-rule.ts";
 import { inArbiter, moscowClock } from "./sale-arbiter.ts";
 import { currentSharesOf, isOwnersWord, moveWordsOf } from "./sale-moves.ts";
-import { commentText, dayWords, modelComment, shiftWords } from "./shift-handin-rules.ts";
+import { commentText, dayWords, HANDOVER_MS, modelComment, shiftWords } from "./shift-handin-rules.ts";
 import {
   SHIFT_REPORT_SIGNATURE_DECLINED_EVENT, cardSuperseded, gengarState, holdsSale, isTake, mayAct, signedLines, takeNoticeOpen, withSettlementsNow, type BoardActor,
 } from "./shift-report-phases.ts";
@@ -963,7 +963,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   const canConfirm = own && mayAct(actor, "confirm", phase) && candidate !== null && candidate.supersededAt === null;
   const lateCards = proposals.some((one) => one.state === "late");
   const previousComment = previousShiftComment(
-    await listPreviousShiftComments(db, { shiftId: subject.shift.id, pageLabels: shiftLabels, before: subject.shift.startedAt, limit: 10 }),
+    await listPreviousShiftComments(db, { shiftId: subject.shift.id, pageLabels: shiftLabels, before: subject.shift.startedAt, since: new Date(now.getTime() - HANDOVER_MS), limit: 10 }),
     modelsOfPages(catalog, shiftLabels),
   );
   const previousNames = previousComment === null ? new Map<number, string>() : await listHandinNames(db, [previousComment.userId]);
@@ -1019,7 +1019,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
 }
 
 /**
- * «От прошлой смены» (0432): the latest earlier shift whose comment speaks to one of this shift's models — its own, else
+ * «От прошлой смены» (0432): the latest earlier shift of the last day (`HANDOVER_MS`) whose comment speaks to one of this shift's models — its own, else
  * its general one (`modelComment`) — and what it says to them: one text for one model or the same text for all, else
  * «Model: text» of each model joined by « · ». A shift that holds only model B never reads what was written for model A.
  * `rows` the newest first. Pure.

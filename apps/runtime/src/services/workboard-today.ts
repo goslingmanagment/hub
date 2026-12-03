@@ -18,7 +18,7 @@ import { moscowDayOf } from "./chatter-shifts.ts";
 import { awaitingGivingOf, waitsSince } from "./custom-orders/readers.ts";
 import { ruleSlotsOf } from "./sale-homes.ts";
 import { slotRuns, type RuleSlot } from "./sale-rule.ts";
-import { commentText } from "./shift-handin-rules.ts";
+import { commentText, HANDOVER_MS } from "./shift-handin-rules.ts";
 import { modelsOfPages, pageCatalog } from "./shift-handins.ts";
 import { pagesOfModels, personOfLogin, teamFactsFor, teamsOfPerson } from "./teams.ts";
 
@@ -34,7 +34,6 @@ import { pagesOfModels, personOfLogin, teamFactsFor, teamsOfPerson } from "./tea
  *   shifts on the teams' pages with no note of a lead. A narrow session (from the extension) leads nothing here.
  */
 
-const HOUR_MS = 3_600_000;
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
 /** A slot that began less than this ago does not yet make a person «не вышел». */
@@ -42,8 +41,6 @@ const LATE_AFTER_MS = 15 * MINUTE_MS;
 /** The gaps' step and horizon. */
 const GAP_STEP_MS = 30 * MINUTE_MS;
 const GAP_HORIZON_MS = 3 * DAY_MS;
-/** How far back «От прошлой смены» looks. */
-const HANDOVER_MS = 36 * HOUR_MS;
 /** A lead record this fresh (or none yet) shows the card «Первый день». */
 const FIRST_DAY_MS = 3 * DAY_MS;
 
