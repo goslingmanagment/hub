@@ -481,7 +481,8 @@ async function gengarHolds(app: PayoutSaleBlockersApp, claims: readonly SaleClai
   for (const id of ids) {
     const ofSale = open.filter((claim) => claim.transactionId === id);
     if (!arbiterHolds(ofSale, minutes, now)) continue;
-    held.set(id, new Date(Math.max(...ofSale.map((claim) => claim.arbiterUntil!.getTime()))));
+    // His line ends with the first deadline among them (`arbiterHolds` needs every one ahead), as the decider's 409 says.
+    held.set(id, new Date(Math.min(...ofSale.map((claim) => claim.arbiterUntil!.getTime()))));
   }
   return held;
 }
