@@ -84,7 +84,7 @@ import { pagesWithLines, reportSums } from "./sale-claim-rules.ts";
 import { claimsOfReport, personSettleBy, runSaleClaims, SALE_DELIVERY_DECLINED_KIND, saleDeliveryDeclinedKey, settleAskedTakes, type SettleBy } from "./sale-claims.ts";
 import { receivedMoveOf, undoMove } from "./sale-moves.ts";
 import { checkReportNow, moveWhenDue, syncCheckMatters } from "./shift-handin-check.ts";
-import { boardOn, nobodysNearLine, phaseOf, readBoard } from "./shift-report-board-view.ts";
+import { arrivingShares, boardOn, nobodysNearLine, phaseOf, readBoard } from "./shift-report-board-view.ts";
 import { holdsSale, mayAct, PhaseConflictError, type BoardAction } from "./shift-report-phases.ts";
 import type { SaleHomeKind, SaleHomeReason } from "./sale-rule.ts";
 import {
@@ -1240,15 +1240,19 @@ export async function readShiftReportClaimable(app: HandinApp, actor: HandinActo
     since: new Date(now.getTime() - (CLAIMABLE_DAYS + 3) * DAY_MS).toISOString().slice(0, 10),
     limit: 500,
   });
+  // «уже ждёт вашей смены» by the board's own rule (`arrivingShares`): never a share this report holds already or one
+  // handed to the owner. Each row says the person's part: what the report counts, the share waiting, never the whole
+  // sale's net (review 2026-12, B-9).
+  const arriving = await arrivingShares(app.db, subject.userIds, subject.shift.id);
   const own = ownRows
-    .filter((row) => !claimableIds.has(row.transactionId))
+    .filter((row) => !claimableIds.has(row.transactionId) && (row.where === "report" || arriving.has(row.transactionId)))
     .map((row) => ({
       transactionId: row.transactionId,
       pageLabel: row.pageLabel,
       platform: row.platform,
       kind: row.kind,
       occurredAt: row.occurredAt.toISOString(),
-      netMills: row.netMills,
+      netMills: (row.where === "arriving" ? arriving.get(row.transactionId) : row.countedMills) ?? row.netMills,
       fan: row.fan,
       where: row.where,
       shiftId: row.shiftId,

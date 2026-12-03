@@ -1264,12 +1264,15 @@ export interface OwnSaleForClaimableRow {
   where: "report" | "arriving";
   shiftId: number | null;
   reportDate: string | null;
+  /** `report` — what that report counts of the sale (its line's amount); `arriving` — null (the decision's share). */
+  countedMills: number | null;
 }
 
 /**
  * Caller's own sales for «Найти продажу» (`shiftReportClaimable.own`, H8-safe):
  * 1) sales counted (`amountMills > 0`, `alreadyIn IS NULL`) in another submitted report of their logins since `since`;
- * 2) pending deliveries of active decisions waiting for their next shift (any sale date).
+ * 2) pending deliveries of active decisions (any sale date): the caller keeps those that wait for the person's shift
+ *    (runtime `arrivingShares`).
  * Strictly limited to `pageIds`, `realm`, and `userIds`: reveals zero hidden nobody or colleague rows.
  */
 export async function listOwnSalesForClaimable(
@@ -1292,7 +1295,8 @@ export async function listOwnSalesForClaimable(
         (rl ->> 'transactionId')::bigint as transaction_id,
         'report' as place,
         rh.shift_id,
-        to_char(rh.report_date, 'YYYY-MM-DD') as report_date
+        to_char(rh.report_date, 'YYYY-MM-DD') as report_date,
+        (rl ->> 'amountMills')::bigint as counted_mills
       from shift_handins rh
       join shift_handin_versions rv on rv.handin_id = rh.id and rv.version = rh.current_version
       cross join lateral jsonb_array_elements(rv.lines) as rl
@@ -1309,7 +1313,8 @@ export async function listOwnSalesForClaimable(
         d.transaction_id,
         'arriving' as place,
         null::bigint as shift_id,
-        null::text as report_date
+        null::text as report_date,
+        null::bigint as counted_mills
       from sale_owner_decisions d
       join sale_decision_deliveries x on x.decision_id = d.id
       where d.state = 'active'
@@ -1319,7 +1324,7 @@ export async function listOwnSalesForClaimable(
     ), combined as (
       select * from reported union all select * from arriving
     )
-    select c.place, c.shift_id, c.report_date,
+    select c.place, c.shift_id, c.report_date, c.counted_mills,
       t.id, p.label, p.platform,
       t.canonical_type::text as kind, t.occurred_at,
       t.creator_net_amount_mills as net,
@@ -1349,6 +1354,7 @@ export async function listOwnSalesForClaimable(
     where: String(row.place) === "report" ? "report" as const : "arriving" as const,
     shiftId: row.shift_id === null || row.shift_id === undefined ? null : num(row.shift_id),
     reportDate: text(row.report_date),
+    countedMills: row.counted_mills === null || row.counted_mills === undefined ? null : num(row.counted_mills),
   }));
 }
 

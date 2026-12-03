@@ -1151,15 +1151,16 @@ export async function signableOf(db: Database, input: { subject: Subject; catalo
 }
 
 /**
- * Shares given to the person that wait for a shift of theirs (pending, neither bound nor the owner's yet): how many, and
- * their part of each sale by the decision (`splitShares`). Null — none.
+ * Shares given to the person that wait for a shift of theirs (pending, not the owner's yet, not bound to the shift named:
+ * its report holds them already), by sale: their part of each by the decision (`splitShares`), never 0. The one rule of
+ * the board's «Придёт в вашу следующую смену» and of «Найти продажу»'s «уже ждёт вашей смены» (review 2026-12, B-9).
  */
-async function arrivingOf(db: Database, userIds: readonly number[]): Promise<{ count: number; mills: number } | null> {
-  const waiting = (await listSaleDeliveries(db, { userIds, pendingOnly: true, linkedOnly: true }))
-    .filter((row) => row.ownerSince === null && row.decision.kind === "split");
-  if (waiting.length === 0) return null;
-  const sales = new Map((await listHandinSalesByIds(db, waiting.map((row) => row.decision.transactionId!))).map((sale) => [sale.transactionId, sale]));
+export async function arrivingShares(db: Database, userIds: readonly number[], exceptShiftId: number | null = null): Promise<Map<number, number>> {
   const bySale = new Map<number, number>();
+  const waiting = (await listSaleDeliveries(db, { userIds, pendingOnly: true, linkedOnly: true }))
+    .filter((row) => row.ownerSince === null && row.decision.kind === "split" && (exceptShiftId === null || row.shiftId !== exceptShiftId));
+  if (waiting.length === 0) return bySale;
+  const sales = new Map((await listHandinSalesByIds(db, waiting.map((row) => row.decision.transactionId!))).map((sale) => [sale.transactionId, sale]));
   for (const row of waiting) {
     const sale = sales.get(row.decision.transactionId!);
     if (sale === undefined) continue;
@@ -1167,6 +1168,12 @@ async function arrivingOf(db: Database, userIds: readonly number[]): Promise<{ c
     if (share === undefined || share.mills === 0) continue;
     bySale.set(sale.transactionId, (bySale.get(sale.transactionId) ?? 0) + share.mills);
   }
+  return bySale;
+}
+
+/** The board's shares that wait for the person's next shift (`arrivingShares`): how many sales, and their sum. Null — none. */
+async function arrivingOf(db: Database, userIds: readonly number[]): Promise<{ count: number; mills: number } | null> {
+  const bySale = await arrivingShares(db, userIds);
   if (bySale.size === 0) return null;
   return { count: bySale.size, mills: [...bySale.values()].reduce((sum, one) => sum + one, 0) };
 }

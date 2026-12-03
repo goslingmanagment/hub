@@ -469,4 +469,35 @@ describe("the sale game's foundation: landing, closed reports, deliveries and th
     await syncCheckMatters(app, new Date());
     expect((await q("select state from matters where kind = 'shift.report.post_changed'")).rows).toEqual([{ state: "closed" }]);
   });
+
+  it("tells «уже ждёт вашей смены» in «Найти продажу» by the board's own rule, each own row with the person's part, never the whole sale", async (context) => {
+    if (!testDb) return context.skip();
+    const now = Date.now();
+    // Her report of three days ago counted half of a sale.
+    const counted = await insertShift(users.bella!, ["mia-1"], new Date(now - 3 * DAY_MS), new Date(now - 3 * DAY_MS + 4 * HOUR_MS), "closed");
+    const halfCounted = await insertSale("mia-1", 40_000, new Date(now - 3 * DAY_MS + HOUR_MS));
+    await countedReport(users.bella!, counted, [line(halfCounted, "mia-1", 40_000, { group: "mine", amountMills: 20_000 })]);
+    // Of sales older than the list of the last days: half of one given to her and Cora waits for her next shift; a whole
+    // one already sits in the report she opens; another was handed to the owner.
+    const half = await insertSale("mia-1", 30_000, new Date(now - 9 * DAY_MS));
+    await decide(half, [{ userId: users.bella!, percent: 50 }, { userId: users.cora!, percent: 50 }]);
+    const here = await insertSale("mia-1", 20_000, new Date(now - 9 * DAY_MS));
+    await decide(here, [{ userId: users.bella!, percent: 100 }]);
+    const owners = await insertSale("mia-1", 10_000, new Date(now - 9 * DAY_MS));
+    await decide(owners, [{ userId: users.bella!, percent: 100 }]);
+    const current = await insertShift(users.bella!, ["mia-1"], new Date(now - HOUR_MS), new Date(now), "going");
+    await q(`update sale_decision_deliveries x set shift_id = $2 from sale_owner_decisions d
+             where d.id = x.decision_id and d.state = 'active' and d.transaction_id = $1`, [here, current]);
+    await q(`update sale_decision_deliveries x set owner_since = now() from sale_owner_decisions d
+             where d.id = x.decision_id and d.state = 'active' and d.transaction_id = $1`, [owners]);
+
+    const read = await session("bella", "GET", `/api/v1/shift-reports/${current}/claimable`);
+    expect(read.statusCode, read.body).toBe(200);
+    const own = (read.json().own as Array<{ transactionId: number; where: string; netMills: number }>)
+      .filter((one) => [halfCounted, half, here, owners].includes(one.transactionId))
+      .map((one) => ({ transactionId: one.transactionId, where: one.where, netMills: one.netMills }))
+      .sort((a, b) => a.transactionId - b.transactionId);
+    expect(own).toEqual([{ transactionId: halfCounted, where: "report", netMills: 20_000 }, { transactionId: half, where: "arriving", netMills: 15_000 }]);
+    await q("update shifts set state = 'closed' where id = $1", [current]);
+  });
 });

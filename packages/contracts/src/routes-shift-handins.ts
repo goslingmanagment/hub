@@ -530,6 +530,7 @@ export const shiftReportClaimableOwnSaleSchema = z.object({
   platform: z.string(),
   kind: z.string(),
   occurredAt: isoTimestamp,
+  /** The person's part: what that report counts of the sale, or their share that waits; never the whole sale's net. */
   netMills: mills,
   fan: z.object({ fanRef: z.string().nullable(), name: z.string().nullable(), username: z.string().nullable(), alias: z.string().nullable().optional() }),
   where: z.enum(["report", "arriving"]),
