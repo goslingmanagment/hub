@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { memoSaver, writeOrder } from "../apps/workboard/src/screens/report/saves.ts";
+import { inFlight, memoSaver, writeOrder } from "../apps/workboard/src/screens/report/saves.ts";
 
 // The board's saves in their order (saves.ts): a write's answer never replaces a newer board, and a field of «Комментарий
 // для следующей смены» never loses what was typed to a failed save or to a read of the board that came meanwhile.
@@ -39,6 +39,31 @@ describe("writeOrder", () => {
     const second = order.start();
     expect(order.end(first)).toEqual({ show: true, reread: false });
     expect(order.end(second)).toEqual({ show: true, reread: true });
+  });
+});
+
+describe("inFlight", () => {
+  // Review R14: Enter closed a sale's comment and its save went out; «Сдать смену» pressed at once signed without it.
+  it("lets a press wait for the saves on their way: true once Hub took them all, false while one failed", async () => {
+    const saves = inFlight();
+    expect(await saves.settled()).toBe(true);
+    let answer: (ok: boolean) => void = () => {};
+    void saves.track(new Promise<boolean>((resolve) => {
+      answer = resolve;
+    }));
+    let pressed: boolean | null = null;
+    void saves.settled().then((ok) => {
+      pressed = ok;
+    });
+    await tick();
+    expect(pressed).toBeNull();
+    answer(false);
+    await tick();
+    expect(pressed).toBe(false);
+    // Answered, the save is waited for no more; one that throws counts as failed.
+    expect(await saves.settled()).toBe(true);
+    expect(await saves.track(Promise.reject(new Error("network")))).toBe(false);
+    expect(await saves.settled()).toBe(true);
   });
 });
 

@@ -1,4 +1,4 @@
-import { Link, useSearchParams } from "react-router";
+import { Link, useSearchParams, type LinkProps } from "react-router";
 import { Ico } from "./icons";
 import { stepsOf, titleOf, whenOf } from "./model";
 import type { BoardApi } from "./useBoard";
@@ -11,22 +11,20 @@ import type { BoardApi } from "./useBoard";
 export function Header({ api }: { api: BoardApi }) {
   const { report, host, own, preview } = api;
   const [search] = useSearchParams();
-  // The comments typed and not sent yet go with the way out.
-  const leave = () => void Promise.all([api.commitNote(), api.flushMemos()]);
   return (
     <header className="top">
       <div className="top-in">
         <div className="top-l">
           {host === "tab" && (
-            <Link to="/" className="btn btn--quiet btn--sm top-back" title="Вернуться в Workboard" onClick={leave}>
+            <LeaveLink api={api} to="/" className="btn btn--quiet btn--sm top-back" title="Вернуться в Workboard">
               <Ico name="back" size={15} /><span>На главную</span>
-            </Link>
+            </LeaveLink>
           )}
           {host === "frame" && search.has("shift") && (
             // In place: the site's tab keeps its own history.
-            <Link to={{ search: "" }} replace className="btn btn--quiet btn--sm top-back" title="К отчёту текущей смены" onClick={leave}>
+            <LeaveLink api={api} to={{ search: "" }} replace className="btn btn--quiet btn--sm top-back" title="К отчёту текущей смены">
               <Ico name="back" size={15} /><span>Текущая смена</span>
-            </Link>
+            </LeaveLink>
           )}
           <div className="top-t">
             <h1>{titleOf(report.shift.personName, own)}</h1>
@@ -52,5 +50,20 @@ export function Header({ api }: { api: BoardApi }) {
         )}
       </div>
     </header>
+  );
+}
+
+/**
+ * A way off the board: a plain click leaves once the comments typed here are saved (one that did not save keeps the
+ * board, `leave`); a new tab or window opens at once, the board stays. `onLeave` — what closes with the press.
+ */
+export function LeaveLink({ api, to, replace, onLeave, ...rest }: Omit<LinkProps, "onClick"> & { api: BoardApi; onLeave?: () => void }) {
+  return (
+    <Link {...rest} to={to} replace={replace} onClick={(event) => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      onLeave?.();
+      api.leave(to, { replace });
+    }} />
   );
 }

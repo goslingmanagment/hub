@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Link } from "react-router";
 import { useDismiss, useFocusScope } from "@agency_hub_core/ui";
 import { millsFromDollars } from "@agency_hub_core/shared";
 import type { ShiftReportReportSaleResponse } from "@agency_hub_core/contracts";
 import { useClaimable } from "./data";
 import { useFloating } from "./floating";
+import { LeaveLink } from "./Header";
 import { allRows, clock, day, fanOf, keyOfTransaction, usd } from "./model";
 import type { BoardApi } from "./useBoard";
 import { offPlatformStateOf } from "./words";
@@ -268,12 +268,8 @@ function FindSale({ api, close }: { api: BoardApi; close: () => void }) {
         <span className="s">
           {day(sale.occurredAt)}, {clock(sale.occurredAt)} · {whereText}
           {sale.where === "report" && sale.shiftId !== null && (
-            <Link to={api.host === "tab" ? `/report/${sale.shiftId}` : { search: `?shift=${sale.shiftId}` }} replace={api.host === "frame"} className="lk"
-              onClick={() => {
-                // The comments typed on this board go with the way to the other one.
-                void Promise.all([api.commitNote(), api.flushMemos()]);
-                close();
-              }}>Открыть</Link>
+            <LeaveLink api={api} to={api.host === "tab" ? `/report/${sale.shiftId}` : { search: `?shift=${sale.shiftId}` }} replace={api.host === "frame"}
+              className="lk" onLeave={close}>Открыть</LeaveLink>
           )}
         </span>
       </div>

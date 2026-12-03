@@ -39,6 +39,31 @@ export function writeOrder(): WriteOrder {
 }
 
 /**
+ * Saves on their way that a later press waits for. A sale's comment closed by Enter saves while its field is already
+ * gone: «Сдать смену» pressed in that moment signs only once the save answered, and a failed save holds it back.
+ */
+export interface InFlight {
+  /** A save goes out: its answer as it comes, a failure false. */
+  track(save: Promise<boolean>): Promise<boolean>;
+  /** Every save on its way has answered: true — Hub took them all (or none was on its way). */
+  settled(): Promise<boolean>;
+}
+
+export function inFlight(): InFlight {
+  const saves = new Set<Promise<boolean>>();
+  return {
+    track(save) {
+      const mine: Promise<boolean> = save.catch(() => false).finally(() => saves.delete(mine));
+      saves.add(mine);
+      return mine;
+    },
+    async settled() {
+      return (await Promise.all([...saves])).every(Boolean);
+    },
+  };
+}
+
+/**
  * One comment field's saves: what is typed goes to Hub one save at a time, in order, and counts as saved only once Hub
  * took it (a failed save is sent again by the next flush). Hub's comment read again never replaces what is typed and not
  * saved yet, nor a field in use or with a save on its way.

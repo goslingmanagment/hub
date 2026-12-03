@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { useNavigate, type To } from "react-router";
 import type { ShiftReportResponse } from "@agency_hub_core/contracts";
 import { KernelApiError, hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { FrameCaps } from "@/shared/frame";
@@ -27,7 +27,7 @@ import {
   type Choice,
   type Row,
 } from "./model";
-import { writeOrder } from "./saves";
+import { inFlight, writeOrder } from "./saves";
 import { FRAME_CAP_FIND_NULL, type PortTransport } from "./transport";
 import { useBoardExtension } from "./useBoardExtension";
 import { disagreedToastOf, stripToastOf, type StripAct } from "./words";
@@ -333,30 +333,33 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   // ── comments ──
   /**
    * Save the open comment: an empty one deletes it. The word of the sale is not sent: Hub keeps it as it stands. True —
-   * nothing to save, or Hub took it; a save that failed (its toast says so) opens the comment again with what was typed,
-   * unless another one is open by then.
+   * Hub has every comment saved on this board: this one, and any still on its way (Enter closed it a moment ago); a save
+   * that failed (its toast says so) opens the comment again with what was typed, unless another one is open by then.
    */
   const sendNote = noteWrite.mutateAsync;
+  const [noteSaves] = useState(inFlight);
   const commitNote = useCallback(async (): Promise<boolean> => {
     const open = editRef.current;
-    if (open === null) return true;
-    // Closed at once: a second press in the same moment (Enter, then a button) saves nothing twice.
+    if (open === null) return noteSaves.settled();
+    // Closed at once: a second press in the same moment (Enter, then a button) saves nothing twice; it waits for this save.
     editRef.current = null;
     setEdit(null);
     const row = rowByKey(board, open);
-    if (!row || row.transactionId === null) return true;
+    if (!row || row.transactionId === null) return noteSaves.settled();
     const typed = noteDraft.current;
     const text = typed.trim();
     const was = row.note?.by === "person" ? row.note.text : "";
     const agent = agentNote(row);
-    if (text === was || (was === "" && agent !== null && text === agent)) return true;
-    const ok = await runWith(sendNote, { op: "line", transactionId: row.transactionId, body: { note: text === "" ? null : text } });
-    if (!ok && editRef.current === null && rowByKey(boardRef.current, open)?.canNote === true) {
-      noteDraft.current = typed;
-      setEdit(open);
-    }
-    return ok;
-  }, [board, runWith, sendNote]);
+    if (text === was || (was === "" && agent !== null && text === agent)) return noteSaves.settled();
+    void noteSaves.track(runWith(sendNote, { op: "line", transactionId: row.transactionId, body: { note: text === "" ? null : text } }).then((ok) => {
+      if (!ok && editRef.current === null && rowByKey(boardRef.current, open)?.canNote === true) {
+        noteDraft.current = typed;
+        setEdit(open);
+      }
+      return ok;
+    }));
+    return noteSaves.settled();
+  }, [board, runWith, sendNote, noteSaves]);
   const openNote = useCallback((key: string, draft?: string) => {
     const row = rowByKey(board, key);
     if (!row) return;
@@ -507,7 +510,8 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     try {
       const seen = { seenTotalMills: board.totals.nowMills, seenCount: board.totals.count };
       const [note, memos] = await Promise.all([commitNote(), flushMemos()]);
-      if (note && memos) await run({ op: "submit", ...seen });
+      // A comment for the next shift typed while those saves ran goes too: the hand-in takes what the fields show.
+      if (note && memos && (await flushMemos())) await run({ op: "submit", ...seen });
     } finally {
       pressing.current = false;
     }
@@ -541,16 +545,20 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   };
 
   /**
-   * Another shift's board, the comments typed here saved first (one that did not save keeps the person here: its toast
-   * says so). In the frame the address changes in place: the site's tab gets no step back into the frame's history.
+   * Leave the board (another shift's, Workboard's main page, the current shift's), the comments typed here saved first:
+   * one that did not save keeps the person here, with what was typed (its toast says so).
    */
-  const goShift = useCallback((target: number, withFind: boolean) => {
+  const leave = useCallback((to: To, options?: { replace?: boolean }) => {
     void Promise.all([commitNote(), flushMemos()]).then(([note, memos]) => {
-      if (!note || !memos) return;
-      if (host === "tab") navigate(`/report/${target}${withFind ? "?find=1" : ""}`);
-      else navigate({ search: `?shift=${target}${withFind ? "&find=1" : ""}` }, { replace: true });
+      if (note && memos) navigate(to, options);
     });
-  }, [commitNote, flushMemos, host, navigate]);
+  }, [commitNote, flushMemos, navigate]);
+
+  /** Another shift's board. In the frame the address changes in place: the site's tab gets no step back into the frame's history. */
+  const goShift = useCallback((target: number, withFind: boolean) => {
+    if (host === "tab") leave(`/report/${target}${withFind ? "?find=1" : ""}`);
+    else leave({ search: `?shift=${target}${withFind ? "&find=1" : ""}` }, { replace: true });
+  }, [host, leave]);
   goShiftRef.current = goShift;
 
   /** The person's open shift's board, «Найти продажу» open on it (a counted report is closed: a sale is added there). */
@@ -739,7 +747,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     toastText, toast, run, show, showLater, showMany, reveal,
     commitNote, openNote, unask, apply, tick, sendAsk, answer, sendRefuse, find, findsNull, collapse, submit, confirm, reopen, openFind, copyPost, addSighting,
     give, setGive, openGive, sendGive, gameWord, withdraw, disputeOpen, setDisputeOpen, sendDispute, appealOpen, setAppealOpen, sendAppeal, goOpenShift, paidOf, railOpen, setRailOpen,
-    holdToast, pressToast, memoFlushes, saveComment, flushMemos,
+    holdToast, pressToast, memoFlushes, saveComment, flushMemos, leave,
   };
 }
 

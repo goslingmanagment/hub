@@ -1,6 +1,5 @@
 import type { ShiftReportResponse } from "@agency_hub_core/contracts";
-import { Link } from "react-router";
-import { Header } from "./Header";
+import { Header, LeaveLink } from "./Header";
 import { Ico } from "./icons";
 import { useBoardKeys } from "./keys";
 import { byModel, hasMenu, otherShiftWords, plural, said, salesCount, usd, type Board } from "./model";
@@ -114,8 +113,8 @@ function Banners({ api }: { api: BoardApi }) {
         <div className={`banner${one.ongoing ? " is-calm" : ""}`} key={one.shiftId}>
           <Ico name="report" size={18} />
           <span className="t">{otherShiftWords(one)}</span>
-          <Link to={host === "tab" ? `/report/${one.shiftId}` : { search: `?shift=${one.shiftId}` }} replace={host === "frame"} className="btn btn--sec btn--sm"
-            onClick={() => void Promise.all([api.commitNote(), api.flushMemos()])}>{one.ongoing ? "Вернуться" : "Открыть"}</Link>
+          <LeaveLink api={api} to={host === "tab" ? `/report/${one.shiftId}` : { search: `?shift=${one.shiftId}` }} replace={host === "frame"}
+            className="btn btn--sec btn--sm">{one.ongoing ? "Вернуться" : "Открыть"}</LeaveLink>
         </div>
       ))}
       {previous !== null && previous.comment.trim() !== "" && (
