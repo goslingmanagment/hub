@@ -138,7 +138,7 @@ function OffPlatform({ api }: { api: BoardApi }) {
     }
   });
   const onEnter = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Enter" && !event.nativeEvent.isComposing) void add();
+    if (event.key === "Enter" && !event.nativeEvent.isComposing && !event.repeat) void add();
   };
   return (
     <>
@@ -246,7 +246,7 @@ function FindSale({ api, close }: { api: BoardApi; close: () => void }) {
             <input className="fld" autoFocus placeholder="Почему она ваша? Одной строкой" maxLength={300} value={open.text}
               onChange={(event) => setClaiming({ ...open, text: event.target.value })}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.nativeEvent.isComposing && open.text.trim() !== "") void claim(sale.transactionId, open.text.trim());
+                if (event.key === "Enter" && !event.nativeEvent.isComposing && !event.repeat && open.text.trim() !== "") void claim(sale.transactionId, open.text.trim());
               }} />
             <button type="button" className="btn btn--quiet btn--sm" onClick={() => setClaiming(null)}>Отмена</button>
             <button type="button" className="btn btn--main btn--sm" disabled={open.text.trim() === "" || sending} onClick={() => void claim(sale.transactionId, open.text.trim())}>Добавить</button>
@@ -304,7 +304,9 @@ function FindSale({ api, close }: { api: BoardApi; close: () => void }) {
         <input className="fld" placeholder="Почему продажа ваша? Одной строкой" aria-label="Почему продажа ваша" maxLength={300} value={reportNote}
           onChange={(event) => setReportNote(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && reportReady) void addReported();
+            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            if (!event.repeat && reportReady) void addReported();
           }} />
         <button type="button" className="btn btn--main btn--sm" disabled={!reportReady || sending} onClick={() => void addReported()}>Добавить</button>
       </div>

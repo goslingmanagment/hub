@@ -58,12 +58,13 @@ function GiveForm({ api, row, open }: { api: BoardApi; row: Row; open: GiveOpen 
   const game = row.game!;
   const mine = myPercentOf(game);
   const among = (userId: number | null) => (userId !== null && game.recipients.some((one) => one.userId === userId) ? userId : null);
-  const [picked, setTo] = useState<number | null>(open.toUserId);
-  // To whom: the one picked while still one to give to (the board read again may name others), else the one the menu
-  // named, else the colleague who already holds a part, else the first.
-  const to = among(picked) ?? among(open.toUserId)
+  // To whom, set when the form opens: the one the menu named, else the colleague who already holds a part, else the first.
+  // The one picked is never swapped for another: gone from the list when the board is read again, the form asks again.
+  const [picked, setTo] = useState<number | null>(() => among(open.toUserId)
     ?? game.recipients.find((one) => game.shares.some((share) => share.userId === one.userId && share.percent > 0))?.userId
-    ?? game.recipients[0]?.userId ?? null;
+    ?? game.recipients[0]?.userId ?? null);
+  const to = among(picked);
+  const gone = picked !== null && to === null;
   const [raw, setRaw] = useState("");
   const [chip, setChip] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
@@ -77,16 +78,19 @@ function GiveForm({ api, row, open }: { api: BoardApi; row: Row; open: GiveOpen 
   const input = giveInput(raw, mine);
   const target = to === null || input.n === null ? null : giveTarget(game, to, input.n);
   const after = target === null ? null : previewMills(row.netMills, target.shares);
-  // A part that comes out as $0.00 on the press and in the lines is too small, whatever its mills.
-  const zero = after !== null && [...after.values()].some((mills) => roundedToCent(mills) === 0);
+  const millsBefore = (userId: number) => game.shares.find((share) => share.userId === userId)?.mills ?? 0;
+  // What the colleague gets, as the press shows it.
+  const gain = after === null || to === null ? null : roundedToCent(after.get(to) ?? 0) - roundedToCent(millsBefore(to));
+  // A part that comes out as $0.00 on the press or in the lines is too small, whatever its mills: a holder left with
+  // $0.00, or a gain shown as $0.00 (a $0.20 sale at 50/50 plus 1%: 98 and 102 mills, both $0.10).
+  const zero = after !== null && ([...after.values()].some((mills) => roundedToCent(mills) === 0) || (gain !== null && gain <= 0));
   const error = input.error ?? (zero ? "Сумма слишком мала: такая доля выйдет в $0.00" : null);
   const ok = target !== null && !zero;
   const n = ok ? input.n! : null;
   const draftWord = ok && isDraftWord(api.board, row, n);
   const dat = person?.forms.dat ?? "коллеге";
   const mineMills = game.shares.filter((share) => share.mine).reduce((sum, share) => sum + share.mills, 0);
-  const millsBefore = (userId: number) => game.shares.find((share) => share.userId === userId)?.mills ?? 0;
-  const delta = ok && to !== null ? roundedToCent(after!.get(to) ?? 0) - roundedToCent(millsBefore(to)) : 0;
+  const delta = ok ? gain ?? 0 : 0;
   // Every holder before and after: the person (all their logins), the colleagues, the one it goes to.
   const holders = [
     { id: "me", name: "Вы", swatch: "s-me", before: mine, after: n === null ? null : mine - n,
@@ -102,7 +106,7 @@ function GiveForm({ api, row, open }: { api: BoardApi; row: Row; open: GiveOpen 
   const thirds = game.shares.filter((share) => !share.mine && share.userId !== to).reduce((sum, share) => sum + share.percent, 0);
   const toBefore = to === null ? 0 : game.shares.find((share) => share.userId === to)?.percent ?? 0;
   const bar = { me: mine - (n ?? 0), go: n ?? 0, to: toBefore, o: thirds };
-  const hint = error ?? (n === null ? (mine === 1 ? "Можно отдать только 1% продажи." : `Сколько процентов всей продажи отдать: от 1 до ${mine}.`)
+  const hint = gone ? "Выберите, кому отдать: этого коллеги больше нет в списке." : error ?? (n === null ? (mine === 1 ? "Можно отдать только 1% продажи." : `Сколько процентов всей продажи отдать: от 1 до ${mine}.`)
     : draftWord ? (n === 50 ? `Запишется в черновик: ${person?.forms.nom ?? "коллега"} увидит, что продажа пополам.` : `Запишется в черновик: продажа целиком ${dat}, ${person?.forms.nom ?? "коллега"} увидит это сразу.`)
       : `${person?.forms.nom ?? "Коллега"} увидит сразу. Пока доля не попала в отчёт коллеги, передачу можно отменить.`);
   const label = !ok || to === null ? `Отдать ${dat} ?%` : draftWord ? (n === 50 ? "Записать пополам" : `Записать ${dat}`) : `Отдать ${dat} ${n}% · ${usd(delta)}`;
@@ -123,7 +127,7 @@ function GiveForm({ api, row, open }: { api: BoardApi; row: Row; open: GiveOpen 
     <div className="form gv" role="group" aria-label="Отдать часть продажи">
       <div className="gv-top">
         <div className="gv-h"><b>Отдать часть продажи</b><span>у вас {mine}%, {usd(mineMills)}</span></div>
-        {game.recipients.length > 1 && (
+        {(game.recipients.length > 1 || gone) && (
           <div className="gv-r">
             <span className="gv-l">Кому</span>
             <div className="seg2" role="group" aria-label="Кому">
@@ -176,7 +180,7 @@ function GiveForm({ api, row, open }: { api: BoardApi; row: Row; open: GiveOpen 
         })}
       </div>
       <div className="gv-f">
-        <div className={`gv-hint${error !== null ? " is-bad" : ""}`} id={hintId}>{hint}</div>
+        <div className={`gv-hint${error !== null || gone ? " is-bad" : ""}`} id={hintId}>{hint}</div>
         <button type="button" className="btn btn--quiet btn--sm" onClick={cancel}>Отмена</button>
         <button type="button" className="btn btn--main btn--sm is-live" disabled={!ok || to === null || person === null || api.pending} onClick={send}>{label}</button>
       </div>
