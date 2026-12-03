@@ -61,7 +61,8 @@ export interface ShiftRowsSyncResult {
 
 /**
  * What a sync wrote that a delivered share may land in (runtime sale-landing.ts): every shift it opened, and every
- * living shift whose report date or working pages (`salesFrom` set) changed. Given to the caller's `landing` step in the
+ * living shift whose report date or working pages (`salesFrom` set) changed; `userIds` — their people, and the people of
+ * the shifts it merged or dropped (the shares those held wait unbound). Given to the caller's `landing` step in the
  * sync's own transaction, after the rows are written.
  */
 export interface ShiftRowsLanding {
@@ -217,6 +218,9 @@ export async function syncShiftRows(
       if (one.change !== null) await trace(one.id, one.change, traceOf(one.before), traceOf(after));
     }
     const landed: ShiftRowsLanding = { shiftIds: [], userIds: [] };
+    // A retired shift's shares, unbound above, land again in the same sync: in its person's shift that stays (a merge's
+    // own), else their next (review 2026-12, P1-12).
+    for (const one of [...plan.merge, ...plan.drop]) landed.userIds.push(one.before.userId);
     const newPages: string[] = [];
     for (const one of plan.update) {
       const before = workingPagesOf(one.before.pages);
@@ -247,7 +251,7 @@ export async function syncShiftRows(
     // A PPV waiting for its sender takes the shift that just began on a page of its model: its day is computed again
     // within the due pass (minutes), not at the hourly job.
     if (newPages.length > 0) await enqueueWaitingPpvDays(tx, { pageLabels: [...new Set(newPages)], now: input.now });
-    if (input.landing !== undefined && landed.shiftIds.length > 0) {
+    if (input.landing !== undefined && landed.userIds.length > 0) {
       await input.landing(tx, { shiftIds: [...new Set(landed.shiftIds)], userIds: [...new Set(landed.userIds)] });
     }
     return result;

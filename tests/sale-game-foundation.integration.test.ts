@@ -336,6 +336,40 @@ describe("the sale game's foundation: landing, closed reports, deliveries and th
     await q("update shifts set state = 'closed' where id = $1", [opened]);
   });
 
+  it("lands a share waiting in a shift the rows merge or drop in the person's shift that stays, in the same sync", async (context) => {
+    if (!testDb) return context.skip();
+    const now = new Date();
+    const sale = await insertSale("mia-1", 9_500, new Date(now.getTime() - 5 * DAY_MS));
+    const landing = async (tx: Database, changed: { shiftIds: number[]; userIds: number[] }) => {
+      await landPendingDeliveries(tx, { userIds: changed.userIds, ...(await landingPagesOf(tx)), onlyShiftIds: changed.shiftIds });
+    };
+    const at = (minutesAgo: number) => new Date(now.getTime() - minutesAgo * 60_000);
+    const rowOf = (id: number, startedAt: Date, endedAt: Date) => ({
+      id, userId: users.bella!, state: "going" as const, startedAt, endedAt, workedMinutes: 120, messages: 30, reportDate: moscowDayOfMs(now.getTime()),
+      pages: [{ pageLabel: "mia-1", activeMinutes: 120, messages: 30, salesFrom: startedAt.toISOString() }], pauses: [], mergedInto: null,
+    });
+    const first = await insertShift(users.bella!, ["mia-1"], at(30), at(20), "going");
+    const second = await insertShift(users.bella!, ["mia-1"], at(15), at(10), "going");
+    await q("update shifts set report_date = $2::date where id = any($1::bigint[])", [[first, second], moscowDayOfMs(now.getTime())]);
+    await decide(sale, [{ userId: users.bella!, percent: 100 }]);
+    expect(await deliveriesOf(sale)).toEqual([{ recipient: users.bella, state: "pending", shift: first, owner: false }]);
+
+    // The first merges into the second, which only grows (nothing a share lands by changes there): the share follows.
+    const kept = rowOf(second, at(15), at(10));
+    await syncShiftRows(app.db, {
+      endedAfter: at(24 * 60), now,
+      plan: () => ({ open: [], update: [{ id: second, change: null, before: kept, after: { ...kept, startedAt: at(30) } }], merge: [{ id: first, into: second, before: rowOf(first, at(30), at(20)) }], drop: [] }),
+      landing,
+    });
+    expect(await deliveriesOf(sale)).toEqual([{ recipient: users.bella, state: "pending", shift: second, owner: false }]);
+
+    // The second is dropped: the share lands in the person's next shift of the model.
+    const third = await insertShift(users.bella!, ["mia-1"], at(5), now, "going");
+    await syncShiftRows(app.db, { endedAfter: at(24 * 60), now, plan: () => ({ open: [], update: [], merge: [], drop: [{ id: second, before: { ...kept, startedAt: at(30) } }] }), landing });
+    expect(await deliveriesOf(sale)).toEqual([{ recipient: users.bella, state: "pending", shift: third, owner: false }]);
+    await q("update shifts set state = 'closed' where id = $1", [third]);
+  });
+
   it("hands a share that waited over a week to the owner, who lands it in the person's last report of the model", async (context) => {
     if (!testDb) return context.skip();
     const now = Date.now();
