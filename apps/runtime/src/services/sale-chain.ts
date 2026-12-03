@@ -138,7 +138,7 @@ export function homeLinkOf(input: {
     const who = decision.kind === "nobody" ? "никому" : decision.kind === "pot" ? `в общак ${decision.pot ?? ""}`.trim()
       : decision.shares.map((share) => `${nameOf(share.userId)}${share.percent === 100 ? "" : ` ${share.percent}%`}`).join(" и ");
     above = decision.source === "ledger"
-      ? `решение из ledger${decision.saidBy ? ` (сказал ${decision.saidBy})` : ""}: ${who}`
+      ? `решение из учёта${decision.saidBy ? ` (сказал ${decision.saidBy})` : ""}: ${who}`
       : `решение владельца: ${who}`;
     if (before) above += "; продажа до правила, дом не меняется";
   } else if (home?.reason === "agreed") {
@@ -306,7 +306,7 @@ export function postReportLinkOf(input: {
 }): SaleChainLink {
   const { day } = input;
   const date = dayWords(input.reportDate);
-  if (day === null) return { state: "wait", words: `отчёта за ${date} в ledger пока нет`, link: input.link, amountMills: null };
+  if (day === null) return { state: "wait", words: `отчёта за ${date} в учёте пока нет`, link: input.link, amountMills: null };
   const blocking = input.posts.find((post) => day.postIds.includes(post.id) && post.blocking);
   if (blocking !== undefined) {
     return { state: "wait", words: `пост за ${date} не разобран, не начислен: ${blocking.flags.join(", ")}`, link: input.link, amountMills: null };
@@ -387,7 +387,7 @@ export function payLinksOf(input: {
   link: string | null;
 }): { accrual: SaleChainLink; payout: SaleChainLink } {
   if (input.pay === null) {
-    const words = `неизвестно: ${input.unknown ?? "ledger не ответил"}`;
+    const words = `неизвестно: ${input.unknown ?? "учёт не ответил"}`;
     return { accrual: { state: "unknown", words, link: input.link, amountMills: null }, payout: { state: "unknown", words, link: input.link, amountMills: null } };
   }
   const date = dayWords(input.reportDate);
@@ -398,7 +398,7 @@ export function payLinksOf(input: {
       return { accrual: { state: "unknown", words, link: input.link, amountMills: null }, payout: { state: "unknown", words, link: input.link, amountMills: null } };
     }
     if (ofDay.length > 0) {
-      const words = "неизвестно: модель страницы в ledger не определена";
+      const words = "неизвестно: модель страницы в учёте не определена";
       return { accrual: { state: "unknown", words, link: input.link, amountMills: null }, payout: { state: "unknown", words, link: input.link, amountMills: null } };
     }
   }
@@ -418,7 +418,7 @@ export function payLinksOf(input: {
       }
       : { state: "none", words: "платить пока нечего", link: input.link, amountMills: null };
     return {
-      accrual: { state: "wait", words: notYet ? `за ${date}${modelPart} пока не начислено: ledger начисляет по отчёту дня` : `за ${date}${modelPart} не начислено`, link: input.link, amountMills: null },
+      accrual: { state: "wait", words: notYet ? `за ${date}${modelPart} пока не начислено: учёт начисляет по отчёту дня` : `за ${date}${modelPart} не начислено`, link: input.link, amountMills: null },
       payout,
     };
   }
@@ -475,9 +475,9 @@ export const TEST_REALM_NO_MONEY: SaleChainLink = { state: "none", words: "в т
 
 function unknownWords(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
-  if (/not connected/u.test(message)) return "ledger не подключён";
-  if (/no payout tab/u.test(message)) return "в ledger нет вкладки этого человека";
-  return "ledger не ответил";
+  if (/not connected/u.test(message)) return "учёт не подключён";
+  if (/no payout tab/u.test(message)) return "в учёте нет вкладки этого человека";
+  return "учёт не ответил";
 }
 
 /** `saleChain`, `agentSaleChain`: a sale's chain as the reader may see it; another sale is 404. */
@@ -597,7 +597,7 @@ export async function readSaleChain(
     } else if (testRealm) {
       report = TEST_REALM_NO_MONEY;
     } else if (person === null) {
-      report = { state: "unknown", words: "неизвестно: вход не связан с человеком в реестре, ledger его не знает", link: null, amountMills: null };
+      report = { state: "unknown", words: "неизвестно: вход не связан с человеком в реестре, учёт его не знает", link: null, amountMills: null };
     } else if (read instanceof Error) {
       report = { state: "unknown", words: `неизвестно: ${reportsUnknown}`, link: postLink, amountMills: null };
     } else {
@@ -660,7 +660,7 @@ export async function readSaleChain(
         const { potsFrom } = await readPotsSwitch(db);
         note = potsFrom !== null && moscowDayOf(sale.occurredAt) >= potsFrom
           ? "общак: делится в Workboard между участниками общака, по человеку здесь не показан"
-          : "общак: делится в ledger между участниками общака, по человеку здесь не показан";
+          : "общак: делится в учёте между участниками общака, по человеку здесь не показан";
         break;
       }
       case "nobody": note = "ничья: ни в чей отчёт не входит, пока её не заявят"; break;

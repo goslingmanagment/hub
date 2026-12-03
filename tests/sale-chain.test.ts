@@ -41,11 +41,11 @@ const pay = (
 describe("the ledger's links of a person's day", () => {
   it("says «неизвестно» with why when the ledger did not answer, never «оплачено»", () => {
     const links = payLinksOf({
-      pay: null, unknown: "ledger не ответил", reportDate: "2026-11-11", model: null, basis: null, hubReport: null, sums: ALL, link: null,
+      pay: null, unknown: "учёт не ответил", reportDate: "2026-11-11", model: null, basis: null, hubReport: null, sums: ALL, link: null,
     });
     for (const link of [links.accrual, links.payout]) {
       expect(link).toMatchObject({ state: "unknown", amountMills: null });
-      expect(link.words).toBe("неизвестно: ledger не ответил");
+      expect(link.words).toBe("неизвестно: учёт не ответил");
       expect(link.words).not.toMatch(/оплачен/u);
     }
   });
@@ -223,10 +223,10 @@ describe("the ledger's links of a person's day", () => {
 
     const reportsDown = payLinksOf({
       pay: pay([]),
-      unknown: null, reportDate: "2026-11-11", model: null, basis: null, hubReport: { version: 1, status: "counted" }, reportsUnknown: "ledger не ответил", sums: ALL, link: null,
+      unknown: null, reportDate: "2026-11-11", model: null, basis: null, hubReport: { version: 1, status: "counted" }, reportsUnknown: "учёт не ответил", sums: ALL, link: null,
     });
     for (const link of [reportsDown.accrual, reportsDown.payout]) {
-      expect(link).toMatchObject({ state: "unknown", amountMills: null, words: "неизвестно: ledger не ответил" });
+      expect(link).toMatchObject({ state: "unknown", amountMills: null, words: "неизвестно: учёт не ответил" });
     }
   });
 });

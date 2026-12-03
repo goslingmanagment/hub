@@ -306,13 +306,13 @@ describe("a sale's chain of money: who reads it and how much", () => {
       const off = (await chainOf("boss", sales.anna)).people[0]!;
       for (const link of [off.report, off.accrual, off.payout]) {
         expect(link).toMatchObject({ state: "unknown", amountMills: null });
-        expect(link.words).toBe("неизвестно: ledger не подключён");
+        expect(link.words).toBe("неизвестно: учёт не подключён");
       }
       Object.assign(app.config, { ledgerPayoutsKey: key });
       broken = true;
       const down = (await chainOf("anna", sales.anna)).people[0]!;
       for (const link of [down.accrual, down.payout]) {
-        expect(link).toMatchObject({ state: "unknown", words: "неизвестно: ledger не ответил", amountMills: null });
+        expect(link).toMatchObject({ state: "unknown", words: "неизвестно: учёт не ответил", amountMills: null });
         expect(link.words).not.toMatch(/оплачено/u);
       }
       // The shift and whose it is are Hub's own: still there.
