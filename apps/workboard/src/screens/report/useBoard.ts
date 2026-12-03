@@ -301,7 +301,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     // Once, on the board the link opened.
   }, []);
 
-  const { hidden, miss, setMiss } = useBoardExtension({ transport, shiftId, board, show, toast });
+  const { hidden, findKey, miss, setMiss } = useBoardExtension({ transport, shiftId, board, show, toast });
 
   // Gengar's late reading after «по проверке Hub»: «замечаний нет» clears the waiting line.
   const gengarWas = useRef(board.candidate?.gengar.state ?? null);
@@ -480,8 +480,10 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     setMenu(null);
     setMiss(null);
     setSelected(row.key);
-    // The frame stays as it is until the extension hides it: a sale it cannot look for on this site (`where: none`) is
-    // answered at once, and its toast is seen.
+    // The frame folds while the extension looks: a «не найдено» waits for its `show`. A path that does not fold (a sale
+    // it cannot look for on this site, `where: none`) posts `show` before the answer, so its toast is seen at once.
+    hidden.current = true;
+    findKey.current = row.key;
     transport.post({ t: "find", sale: {
       transactionId: row.transactionId, pageLabel: row.pageLabel, platform: row.platform, platformRef: row.platformRef, kind: row.kind,
       occurredAt: row.occurredAt, netMills: row.netMills, grossMills: row.grossMills, fanName: row.fan.name, fanHandle: row.fan.username,

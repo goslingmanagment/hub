@@ -16,6 +16,8 @@ export function useBoardExtension({ transport, shiftId, board, show, toast }: {
   toast: (text: string) => void;
 }) {
   const hidden = useRef(false);
+  /** The row the last find came from: a «нет в Hub» row's answer names no sale (`transactionId` null). */
+  const findKey = useRef<string | null>(null);
   const missToast = useRef<string | null>(null);
   /** The site could not find the row: a quiet line under it until the person's next action. */
   const [miss, setMiss] = useState<{ key: string | null; words: string } | null>(null);
@@ -33,7 +35,7 @@ export function useBoardExtension({ transport, shiftId, board, show, toast }: {
       } else if (message.t === "found" && !message.ok && message.words) {
         // A toast when the board is visible, and a quiet line under the row; `ok: true` needs nothing.
         const words = message.words;
-        setMiss({ key: message.transactionId === null ? null : keyOfTransaction(message.transactionId), words });
+        setMiss({ key: message.transactionId === null ? findKey.current : keyOfTransaction(message.transactionId), words });
         if (hidden.current) missToast.current = words;
         else toast(words);
       }
@@ -67,5 +69,5 @@ export function useBoardExtension({ transport, shiftId, board, show, toast }: {
     transport.post({ t: "statement", pages });
   }, [transport, board.candidate]);
 
-  return { hidden, miss, setMiss };
+  return { hidden, findKey, miss, setMiss };
 }
