@@ -279,6 +279,15 @@ describe("the draft's lines and sums", () => {
       totalMills: 70_000,
     });
   });
+
+  it("counts a sale under an open «Спор» no decision stands on and says it is disputed, so the ledger holds it (review 2026-12, P0-1)", () => {
+    const facts = { classified: [classifySale(sale({ transactionId: 4 }), context())!], senders: new Map<number, number>() };
+    const [held] = draftLines({ ...facts, held: new Set([4]) }, []);
+    expect(held).toMatchObject({ amountMills: 40_000, disputed: true });
+    expect(held).not.toHaveProperty("claimedMills");
+    // Decided or closed: nothing holds it.
+    expect(draftLines({ ...facts, held: new Set<number>() }, [])[0]).toMatchObject({ amountMills: 40_000, disputed: false });
+  });
 });
 
 describe("the sums add up", () => {

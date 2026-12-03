@@ -99,12 +99,17 @@ const decisionOf = async (transactionId: number) => (await q(
   "select kind, shares, pot from sale_owner_decisions where transaction_id = $1 and state = 'active'", [transactionId],
 )).rows[0] as { kind: string; shares: Array<{ userId: number; percent: number }>; pot: string | null } | undefined;
 
-async function counted(shiftId: number, transactionId: number): Promise<number> {
+/** The sale's line in the shift's current version. */
+async function lineOf(shiftId: number, transactionId: number) {
   const row = (await q(
     `select v.lines from shift_handins h join shift_handin_versions v on v.handin_id = h.id and v.version = h.current_version where h.shift_id = $1`,
     [shiftId],
-  )).rows[0] as { lines: Array<{ transactionId: number | null; amountMills: number }> } | undefined;
-  return row?.lines.find((one) => one.transactionId === transactionId)?.amountMills ?? 0;
+  )).rows[0] as { lines: Array<{ transactionId: number | null; amountMills: number; disputed: boolean }> } | undefined;
+  return row?.lines.find((one) => one.transactionId === transactionId);
+}
+
+async function counted(shiftId: number, transactionId: number): Promise<number> {
+  return (await lineOf(shiftId, transactionId))?.amountMills ?? 0;
 }
 
 describe("the decider's window of a disputed sale", () => {
@@ -382,6 +387,28 @@ describe("the decider's window of a disputed sale", () => {
     expect(bellasButton).toBeDefined();
     await press(contested, shown, bellasButton!);
     expect((await decisionOf(contested))?.shares).toEqual([{ userId: users.bella, percent: 100 }]);
+  });
+
+  // Review 2026-12 (P0-1): «Спор» on a sale no decision stands on holds the payout of every report that counts it, one
+  // handed in after it too, until the decider's word; «Оставить по правилу» takes the hold off.
+  it("holds a sale under an open «Спор» in a report handed in after it, until «Оставить по правилу» (review 2026-12, P0-1)", async (context) => {
+    if (!testDb) return context.skip();
+    const held = await sale(26 * 60);
+    // anna's shift had the sale «Рядом» (cora's by the rule): her counted report holds it at $0, and she disputes it.
+    const annas = await shiftRow("anna", 26.4, 25.6);
+    await handInAndConfirm(asSession, "anna", annas);
+    expect(await lineOf(annas, held)).toMatchObject({ amountMills: 0 });
+    const disputed = await rawSession("anna", "POST", `/api/v1/shift-reports/${annas}/disputes`, { transactionId: held, note: "фан писал мне" });
+    expect(disputed.statusCode, disputed.body).toBe(200);
+    // cora hands her shift in only now: her report counts the sale and says it is disputed.
+    const coras = await shiftRow("cora", 26.5, 25.5);
+    await handInAndConfirm(asSession, "cora", coras);
+    expect(await lineOf(coras, held)).toMatchObject({ amountMills: NET, disputed: true });
+    const shown = await windowOf(held);
+    const rule = shown.outcomes.find((one) => one.label === "Оставить по правилу");
+    expect(rule).toBeDefined();
+    await press(held, shown, rule!);
+    expect(await lineOf(coras, held)).toMatchObject({ amountMills: NET, disputed: false });
   });
 
   // Round 3 (1), the other order: the person said «Не согласен» to Gengar's card, her line waited and was counted at $0;

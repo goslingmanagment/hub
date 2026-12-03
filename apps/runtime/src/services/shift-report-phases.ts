@@ -226,6 +226,11 @@ export function withSettlementsNow(lines: readonly HandinVersionLine[], draft: r
     if (fresh.settled === undefined && line.settled === undefined && fresh.disputed && !line.disputed && fresh.amountMills === 0) {
       return [{ ...line, amountMills: 0, disputed: true, ...(fresh.claimedMills === undefined ? {} : { claimedMills: fresh.claimedMills }) }];
     }
+    // A line that counts the same, held by a «Спор» opened since or no longer (decided or closed): the hold follows it,
+    // the amount stays (shift-report-draft.ts `facts.held`).
+    if (fresh.settled === undefined && line.settled === undefined && line.amountMills > 0 && fresh.amountMills === line.amountMills && fresh.disputed !== line.disputed) {
+      return [{ ...line, disputed: fresh.disputed }];
+    }
     if (fresh.settled === undefined && line.settled === undefined) return [line];
     const next: HandinVersionLine = { ...line, amountMills: fresh.amountMills, disputed: fresh.disputed };
     if (fresh.settled === undefined) delete next.settled;
@@ -259,8 +264,12 @@ export function signedLines(input: {
     delete next.noteByAgent;
     return next;
   });
+  // A sale a «Спор» holds now (the draft counts it, disputed, nothing settled): a line of it that still counts after a
+  // card says it is disputed too (shift-report-draft.ts `facts.held`).
+  const held = new Set(input.draft.flatMap((line) => (line.transactionId !== null && line.disputed && line.amountMills > 0 && line.settled === undefined ? [line.transactionId] : [])));
   return confirmedLines(settled, input.proposals)
-    .map((line) => (line.transactionId !== null && input.oldWay.has(line.transactionId) && line.settled === undefined ? lineWithWord(line, { statement: "not_mine" }) : line));
+    .map((line) => (line.transactionId !== null && input.oldWay.has(line.transactionId) && line.settled === undefined ? lineWithWord(line, { statement: "not_mine" }) : line))
+    .map((line) => (line.transactionId !== null && held.has(line.transactionId) && line.amountMills > 0 && line.settled === undefined && !line.disputed ? { ...line, disputed: true } : line));
 }
 
 /**

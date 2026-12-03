@@ -253,6 +253,11 @@ export interface DraftFacts {
    * согласен» to): the sale waits, counting nothing here until answered or decided («спорная строка ждёт отдельно»).
    */
   waiting?: Set<number>;
+  /**
+   * A sale under an open «Спор» that no decision stands on (review 2026-12, P0-1): the line that counts it says it is
+   * disputed, its amount kept, so the ledger holds the payout until the dispute is decided or closed.
+   */
+  held?: Set<number>;
 }
 
 /** The shift's own work among the rule's works: the person's shift that ran with it the longest. */
@@ -611,8 +616,14 @@ export async function draftFacts(
   const saleIds = classified.map((one) => one.sale.transactionId);
   const decisions = await listActiveSaleDecisions(db, saleIds);
   const agreed = await listSaleClaims(db, { transactionIds: saleIds, states: ["agreed"] });
-  const waiting = new Set(handin === null ? [] : (await listSaleClaims(db, { transactionIds: saleIds, states: ["asked", "owner"] }))
+  const open = await listSaleClaims(db, { transactionIds: saleIds, states: ["asked", "owner"] });
+  const waiting = new Set(handin === null ? [] : open
     .filter((claim) => claim.kind === "claim" && claim.claimantHandinId === handin.id && claim.statement === "mine" && claim.transactionId !== null)
+    .map((claim) => claim.transactionId!));
+  // «Спор» on a sale no decision stands on: every version handed in or made again while it is open holds the sale, as
+  // the version made when it opened does (sale-claims.ts `disputedReportsWithin`); decided or closed, it holds no more.
+  const heldSales = new Set(open
+    .filter((claim) => claim.kind === "claim" && claim.origin === "move" && claim.state === "owner" && claim.transactionId !== null && !decisions.has(claim.transactionId))
     .map((claim) => claim.transactionId!));
   const settled = new Map<number, { amountMills: number; settled: "owner" | "agreed" }>();
   for (const one of classified) {
@@ -633,6 +644,7 @@ export async function draftFacts(
     senders,
     settled,
     waiting,
+    held: heldSales,
   };
 }
 
@@ -742,7 +754,7 @@ export async function lineDetails(db: Database, subject: Subject, facts: DraftFa
  * sides agreed on counts what that gives the person (`facts.settled`), settled and not disputed, whatever the word.
  * Pure.
  */
-export function draftLines(facts: Pick<DraftFacts, "classified" | "senders"> & Partial<Pick<DraftFacts, "settled" | "waiting">>, marks: readonly HandinMarkRow[]): HandinVersionLine[] {
+export function draftLines(facts: Pick<DraftFacts, "classified" | "senders"> & Partial<Pick<DraftFacts, "settled" | "waiting" | "held">>, marks: readonly HandinMarkRow[]): HandinVersionLine[] {
   const markOf = new Map(marks.map((mark) => [mark.transactionId, mark]));
   return facts.classified.map((one) => {
     const mark = markOf.get(one.sale.transactionId);
@@ -765,7 +777,13 @@ export function draftLines(facts: Pick<DraftFacts, "classified" | "senders"> & P
     // The person's own «моё» still open (`facts.waiting`): it waits, counting nothing, and says what it claims.
     const waits = settled === null && plain.amountMills > 0 && facts.waiting?.has(one.sale.transactionId) === true;
     if (waits) plain.claimedMills = plain.amountMills;
-    const { amountMills, disputed } = settled !== null ? { amountMills: settled.amountMills, disputed: false } : waits ? { amountMills: 0, disputed: true } : plain;
+    // A sale under an open «Спор» no decision stands on (`facts.held`): the line counts it and says it is disputed, so the
+    // ledger holds the payout until the dispute is decided or closed.
+    const holds = settled === null && !waits && plain.amountMills > 0 && facts.held?.has(one.sale.transactionId) === true;
+    const { amountMills, disputed } = settled !== null ? { amountMills: settled.amountMills, disputed: false }
+      : waits ? { amountMills: 0, disputed: true }
+      : holds ? { amountMills: plain.amountMills, disputed: true }
+      : plain;
     return {
       transactionId: one.sale.transactionId,
       offPlatformId: null,

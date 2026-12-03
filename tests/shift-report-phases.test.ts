@@ -190,6 +190,14 @@ describe("what changed since the hand-in, read at «Подтверждаю»", (
     expect(cancelled).toMatchObject({ amountMills: 0, disputed: true, claimedMills: 16_000 });
     expect(cancelled).not.toHaveProperty("settled");
   });
+
+  it("holds a line a «Спор» opened on since the hand-in, and lets it go once the dispute is closed (review 2026-12, P0-1)", () => {
+    const own = line(34, { netMills: 9_000 });
+    const [held] = withSettlementsNow([own], [{ ...own, disputed: true }]);
+    expect(held).toMatchObject({ amountMills: 9_000, disputed: true });
+    const [free] = withSettlementsNow([held!], [own]);
+    expect(free).toMatchObject({ amountMills: 9_000, disputed: false });
+  });
 });
 
 describe("what «Подтверждаю» signs is what «Подтвердите» shows (`signedLines`)", () => {
@@ -234,6 +242,15 @@ describe("what «Подтверждаю» signs is what «Подтвердите
       proposals: [{ transactionId: 45, kind: "owner_change", toWord: "give", toUserId: 7, note: null, state: "proposed" }],
     });
     expect(given).toMatchObject({ statement: "not_mine" });
+  });
+
+  it("keeps a sale a «Спор» holds disputed through a card that still counts it (review 2026-12, P0-1)", () => {
+    const own = line(46, { netMills: 10_000 });
+    const [signed] = signedLines({
+      candidate: [own], draft: [{ ...own, disputed: true }], notes: new Map(), oldWay: none,
+      proposals: [{ transactionId: 46, kind: "owner_change", toWord: "share", toUserId: 7, note: null, state: "proposed" }],
+    });
+    expect(signed).toMatchObject({ statement: "share", amountMills: 5_000, disputed: true });
   });
 });
 
