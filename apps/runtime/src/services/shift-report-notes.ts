@@ -10,7 +10,7 @@ import { listMatterPageLabels, listSalePlatformRefs, type Database, type ShiftSa
 import { formatUsdFromMills, millsRoundedTo, millsToNumber } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
-import { requireSessionUser, type AuthPrincipal } from "./auth.ts";
+import { isNarrowPrincipal, requireSessionUser, type AuthPrincipal } from "./auth.ts";
 import { teamReadPages } from "./chatter-shifts.ts";
 import { millsOf } from "./ledger-payouts.ts";
 import { readTeamLedgerReportsWithBreakdowns } from "./ledger-team-reports.ts";
@@ -327,8 +327,8 @@ async function labelsOf(db: Database, pageIds: readonly number[]): Promise<Set<s
  * anyone else, a team lead too — and for a narrow session (the one the extension opens, no password) whatever the
  * role, as every read it may make.
  */
-export function readsEveryone(principal: { narrowDeviceTokenId?: number | undefined; user: { role: string } }): boolean {
-  return principal.narrowDeviceTokenId === undefined && principal.user.role === "owner";
+export function readsEveryone(principal: { kind?: unknown; narrowDeviceTokenId?: number | undefined; clientProfile?: unknown; user: { role: string } }): boolean {
+  return !isNarrowPrincipal(principal as AuthPrincipal) && principal.user.role === "owner";
 }
 
 export async function readShiftReportNotes(

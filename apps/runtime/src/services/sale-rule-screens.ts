@@ -68,8 +68,10 @@ export interface ScreenHome {
   /**
    * A shift or look-in home's shares; the person's work as the rule named it (`<userId>:<startedAt ISO>`). `day` — a
    * delivered share's own day (`deliveredLanding`): it is the person's money of that day, whatever work held the sale.
+   * `counted` — the date of the report that counted a delivered share: it stays on the shift holding it when that shift's
+   * report is the one (its report day); else it is the person's money of that day (`homeCredit`).
    */
-  shares: ReadonlyArray<{ userId: number; workRef: string | null; mills: number; day?: string }>;
+  shares: ReadonlyArray<{ userId: number; workRef: string | null; mills: number; day?: string; counted?: string }>;
 }
 
 // ─── A delivered share's day ─────────────────────────────────────────────────
@@ -113,7 +115,8 @@ export async function readShareDeliveries(db: Database, transactionIds: readonly
 
 /**
  * The homes' shares a delivery moved to a day of its own (pending: its shift's or the sale's; applied by hand: its date),
- * each given its `day`. A share counted in place in a report keeps the work that holds it. In place.
+ * each given its `day`; a share a report counted, that report's date (`counted`): counted in place, it keeps the work
+ * that holds it, counted in a later report, it is that day's (review 2026-12, P1-10). In place.
  */
 async function withDeliveredDays(db: Database, homes: Map<number, ScreenHome>): Promise<void> {
   const deliveries = await readShareDeliveries(db, [...homes.keys()]);
@@ -127,9 +130,9 @@ async function withDeliveredDays(db: Database, homes: Map<number, ScreenHome>): 
     const shares = home.shares.map((share) => {
       const delivery = deliveries.get(shareDeliveryKey(id, share.userId));
       const landing = delivery === undefined ? null : deliveredLanding(delivery, days.get(id) ?? "");
-      if (landing === null || (landing.daySource === "report" && landing.shiftId !== null) || landing.reportDate === "") return share;
+      if (landing === null || landing.reportDate === "") return share;
       changed = true;
-      return { ...share, day: landing.reportDate };
+      return landing.daySource === "report" && landing.shiftId !== null ? { ...share, counted: landing.reportDate } : { ...share, day: landing.reportDate };
     });
     if (changed) homes.set(id, { ...home, shares });
   }
@@ -391,6 +394,11 @@ export function homeCredit<P extends CreditPiece>(input: {
     if (share.day !== undefined) return { userId: share.userId, person: logins.personOf(share.userId), piece: null, elsewhere: false, day: share.day, mills: share.mills };
     const land = landShare(share, sale, input.pieces, logins);
     const piece = land.piece !== null && counts(land.piece) ? land.piece : null;
+    // A share a report counted stays on the shift holding it only when that shift's report is the one; one a later
+    // report counted is its person's money of that report's day, as `sale_homes` dates it (review 2026-12, P1-10).
+    if (share.counted !== undefined && !land.elsewhere && (piece === null || piece.work.kind !== "shift" || reportDateOfShift(piece.work) !== share.counted)) {
+      return { userId: share.userId, person: logins.personOf(share.userId), piece: null, elsewhere: false, day: share.counted, mills: share.mills };
+    }
     return { userId: share.userId, person: logins.personOf(share.userId), piece, elsewhere: land.elsewhere, day, mills: share.mills };
   });
   const rest = sale.netMills - shares.reduce((sum, share) => sum + share.mills, 0);

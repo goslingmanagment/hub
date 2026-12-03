@@ -80,13 +80,14 @@ import type { AgentAuthPrincipal, HumanAuthPrincipal } from "./auth.ts";
 import { AppError, BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
 import { reportSums } from "./sale-claim-rules.ts";
 import {
-  afterTakeSettled, paidDaysOfSale, personSettleBy, runSaleClaims, settleTakeWithin, wordTakenBackWithin, type MadeVersion,
+  DAY_PAID_WORDS, afterTakeSettled, countsOrDisputes, holdDisputedWithin, paidDaysOfSale, personSettleBy, refuseUnaskedReports, runSaleClaims, settleTakeWithin,
+  takePaidIn, withPaidGuard, wordTakenBackWithin, type MadeVersion,
 } from "./sale-claims.ts";
-import { applyBoardMove, currentSharesOf, isOwnersWord } from "./sale-moves.ts";
+import { applyBoardMove, currentSharesOf, saleFinalized } from "./sale-moves.ts";
 import { SALE_RULE } from "./sale-rule.ts";
 import { matchSightings, moveWhenDue, runHubChecks, settleGoneShifts, startHubCheck, syncCheckMatters, syncLateMarks } from "./shift-handin-check.ts";
 import { boardOn, otherShiftsOf, ownShiftsOf, phaseOf, signableOf } from "./shift-report-board-view.ts";
-import { afterPersonVersion, readHandinVersionPosts, readShiftReport, readSubject } from "./shift-handins.ts";
+import { afterPersonVersion, lockedBoard, readHandinVersionPosts, readShiftReport, readSubject } from "./shift-handins.ts";
 import {
   accessOf,
   commentsOf,
@@ -656,21 +657,27 @@ export async function markShiftReportPostCopied(
 export async function askShiftReport(app: BoardApp, actor: HandinPersonActor, input: { shiftId: number; body: ShiftReportAskBody }, now: Date = new Date()): Promise<ShiftReportResponse> {
   const { subject, catalog } = await boardFor(app, actor, input.shiftId, "ask");
   const note = input.body.note.trim();
-  // A take settles in the turn below: the ledger is asked of the days of the reports holding the sale before it.
-  const paid = await paidDaysOfSale(app, input.body.transactionId).catch(() => new Map<number, boolean | null>());
+  // A take settles in the turn below: the ledger is asked of the days of the reports holding the sale before it, strictly
+  // (`paidDaysOfSale`): a ledger that cannot say refuses the word (503), as it refuses «Спор».
+  const paid = await paidDaysOfSale(app, input.body.transactionId);
   const by = personSettleBy(actor);
   let made: MadeVersion[] = [];
   // A decision that stands on the sale (a stale tab, a direct call): no question reopens it — the owner's word is final,
   // a chatters' share is moved or disputed from its card. Read in the settlements' turn, after the sale is seen.
   const refuseDecided = async (db: Database) => {
     const decided = (await listActiveSaleDecisions(db, [input.body.transactionId])).get(input.body.transactionId);
+    // The owner's word, or a dispute the decider closed «По правилу»: final, no take reopens it (review 2026-12, e).
+    if (await saleFinalized(db, input.body.transactionId, decided ?? null)) {
+      throw new ConflictError("Эту продажу решил владелец: решение окончательное", { reason: "owner_decision" });
+    }
     if (decided === undefined) return;
-    if (await isOwnersWord(db, decided)) throw new ConflictError("Эту продажу решил владелец: решение окончательное", { reason: "owner_decision" });
     throw new ConflictError("Эта продажа решена: «Отдать…», «Отменить передачу» или «Спор»", { reason: "decided" });
   };
   await app.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
-    await lockSaleSettlements(db);
+    // The phase again in the report's turn (`boardFor` read it before): a question never lands in a report «Сдать смену»
+    // closed meanwhile.
+    await lockedBoard(db, subject, actor, "ask");
     const handin = await handinFor(db, subject);
     // The person's own word on this sale that already settled between the two — a take that stands, or agreed: its terms
     // made the reports' versions and the sale's home (it is no longer «рядом» for them). The same word again changes
@@ -756,14 +763,16 @@ export async function askShiftReport(app: BoardApp, actor: HandinPersonActor, in
  */
 export async function withdrawShiftReportAsk(app: BoardApp, actor: HandinPersonActor, input: { shiftId: number; transactionId: number }, now: Date = new Date()): Promise<ShiftReportResponse> {
   const { subject } = await boardFor(app, actor, input.shiftId, "ask");
-  // Asked of the ledger before the turn, only when a handed-in report holds the sale (a version may follow).
+  // Asked of the ledger before the turn, only when a handed-in report holds the sale (a version may follow), strictly: a
+  // ledger that cannot say refuses it (503), as it refuses the take.
   const paid = (await listCurrentReportsOfSales(app.db, [input.transactionId])).length === 0 ? new Map<number, boolean | null>()
-    : await paidDaysOfSale(app, input.transactionId).catch(() => new Map<number, boolean | null>());
+    : await paidDaysOfSale(app, input.transactionId);
   const by = personSettleBy(actor);
   let made: MadeVersion[] = [];
   await app.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
-    await lockSaleSettlements(db);
+    // The phase again in the report's turn (`boardFor` read it before).
+    await lockedBoard(db, subject, actor, "ask");
     const handin = await handinFor(db, subject);
     const mine = (await listSaleClaims(db, { transactionIds: [input.transactionId], states: ["asked", "owner", "agreed"] }))
       .filter((claim) => claim.claimantHandinId === handin.id && (claim.state !== "agreed" || isTake(claim)));
@@ -772,6 +781,13 @@ export async function withdrawShiftReportAsk(app: BoardApp, actor: HandinPersonA
     // правку» takes the disagreement back (review round 2, «не проверено»).
     const open = mine.filter((claim) => !isCardDispute(claim));
     if (open.length === 0) throw new ConflictError("This sale waits for the decider: «Вернуть правку» takes the disagreement back", { reason: "card_dispute" });
+    // A report «Отменить» would write that appeared since the ledger was asked: its day is not known — read it again.
+    await refuseUnaskedReports(db, input.transactionId, paid, (line) => line.settled === "agreed" || countsOrDisputes(line));
+    // A take written into a report of a day the ledger paid is never taken back by a word (review 2026-12, R03): the
+    // money is out, only the owner changes it.
+    if (open.some((claim) => claim.state === "agreed") && (await takePaidIn(db, input.transactionId, paid))) {
+      throw new ConflictError(DAY_PAID_WORDS, { reason: "day_paid" });
+    }
     for (const claim of open) await updateSaleClaim(db, claim.id, { state: "withdrawn", closedAt: now }, now, { ifState: claim.state });
     const mark = (await listHandinMarks(db, handin.id)).find((one) => one.transactionId === input.transactionId);
     await setHandinMark(db, {
@@ -802,9 +818,19 @@ export async function answerShiftReportProposal(
   let disputed = false;
   let lateCard: { proposal: ProposalRow; line: HandinVersionLine | null } | null = null;
   if (handin === null) throw new NotFoundError("No such card");
+  // «Не согласен» with a card of whose the sale is holds the reports that count it (review 2026-12, b): the ledger is
+  // asked of their days before the turn, strictly (a ledger that cannot say refuses, as it refuses «Спор»).
+  const card = input.answer === "decline" ? await findHandinProposal(app.db, input.proposalId) : null;
+  const holding = card === null || card.handinId !== handin.id || card.kind !== "owner_change" ? []
+    : (await listCurrentReportsOfSales(app.db, [card.transactionId]))
+      .filter((report) => report.lines.some((line) => line.transactionId === card.transactionId && line.amountMills > 0 && !line.disputed));
+  const paid = holding.length === 0 ? new Map<number, boolean | null>() : await withPaidGuard(app, holding);
+  const by = personSettleBy(actor);
   await app.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
-    await lockSaleSettlements(db);
+    // The settlements, then the report: its phase read under them (review 2026-12, h) — a card answered only in a phase
+    // that takes it.
+    const locked = await lockedBoard(db, subject, actor, "answerProposal");
     const proposal = await findHandinProposal(db, input.proposalId, { lock: true });
     if (proposal === null || proposal.handinId !== handin.id) throw new NotFoundError("No such card");
     if (input.answer === "accept") {
@@ -827,12 +853,18 @@ export async function answerShiftReportProposal(
       // sale waits meanwhile as any disputed row — the person's «моё» against the card, a question to the decider.
       if (proposal.kind === "owner_change") {
         const note = input.note === undefined || input.note === null || input.note.trim() === "" ? null : input.note.trim();
-        await disputeCard(db, { proposal, handin, subject, catalog, note, at: now });
+        // A report that counts the sale, not held yet, that appeared since the ledger was asked: read it again.
+        await refuseUnaskedReports(db, proposal.transactionId, paid, (line) => line.amountMills > 0 && !line.disputed);
+        const claimId = await disputeCard(db, { proposal, handin, subject, catalog, note, at: now });
+        // The decider's now: the reports that count the sale hold it until the decision.
+        if (claimId !== null) await holdDisputedWithin(db, { transactionId: proposal.transactionId, claimId, by, paid, now });
         disputed = true;
       }
       return;
     }
-    if (proposal.state !== "declined" || proposal.afterCounted || phase !== "confirm") throw new ConflictError("Nothing to bring back", { reason: "not_declined" });
+    if (proposal.state !== "declined" || proposal.afterCounted) throw new ConflictError("Nothing to bring back", { reason: "not_declined" });
+    // «Вернуть правку» only in «Подтвердите», as the turn reads it: a report counted meanwhile answers 409 `phase`.
+    if (phaseOf(locked) !== "confirm") throw new PhaseConflictError(subject.shift.id, phaseOf(locked));
     await setHandinProposalState(db, { id: proposal.id, state: "proposed", byUserId: null, at: now });
     // «Вернуть правку»: the card stands again, the question it raised is taken back.
     for (const claim of await listSaleClaims(db, { transactionIds: [proposal.transactionId], states: ["asked", "owner"] })) {
@@ -915,7 +947,7 @@ export function isCardDispute(claim: Pick<SaleClaimRow, "origin" | "escalatedWhy
 async function disputeCard(
   db: Database,
   input: { proposal: ProposalRow; handin: HandinRow; subject: Board["subject"]; catalog: PageCatalog; note: string | null; at: Date },
-): Promise<void> {
+): Promise<number | null> {
   const { proposal, handin, subject, catalog, note, at } = input;
   const sale = (await listHandinSalesByIds(db, [proposal.transactionId]))[0];
   // The person's word is the opposite of the card's: a card that would give them more («это ваше», «пополам» of a
@@ -933,12 +965,14 @@ async function disputeCard(
   const existing = (await listSaleClaims(db, { transactionIds: [proposal.transactionId] }))
     .find((claim) => claim.claimantHandinId === handin.id && (claim.sideUserId ?? 0) === (side ?? 0));
   if (existing === undefined) {
-    await insertSaleClaim(db, { ...fields, transactionId: proposal.transactionId, claimantUserId: subject.shift.userId, claimantHandinId: handin.id, sideUserId: side, origin: "draft" }, at);
-  } else if (existing.state === "withdrawn") {
+    return (await insertSaleClaim(db, { ...fields, transactionId: proposal.transactionId, claimantUserId: subject.shift.userId, claimantHandinId: handin.id, sideUserId: side, origin: "draft" }, at))?.id ?? null;
+  }
+  if (existing.state === "withdrawn") {
     await reopenSaleClaim(db, existing.id, fields, at);
   } else if (existing.state === "asked") {
     await updateSaleClaim(db, existing.id, { state: "owner", escalatedAt: at, escalatedWhy: "disagree", claimantNote: note ?? existing.claimantNote }, at, { ifState: "asked" });
   }
+  return existing.state === "withdrawn" || existing.state === "asked" || existing.state === "owner" ? existing.id : null;
 }
 
 // ── «Нет в Hub» ──────────────────────────────────────────────────────────────
@@ -955,6 +989,8 @@ export async function addShiftReportSighting(app: BoardApp, actor: HandinPersonA
   }
   await app.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
+    // The phase again in the report's turn (`boardFor` read it before): a row of the draft, only while it is edited.
+    await lockedBoard(db, subject, actor, "edit");
     const handin = await handinFor(db, subject);
     if (!(await setSaleSightingAdded(db, { id: sighting.id, handinId: handin.id, byUserId: actor.userId, at: now }))) {
       throw new ConflictError("Already added, or Hub holds the sale now", { reason: "taken" });

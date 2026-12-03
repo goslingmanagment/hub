@@ -226,6 +226,11 @@ export function withSettlementsNow(lines: readonly HandinVersionLine[], draft: r
     if (fresh.settled === undefined && line.settled === undefined && fresh.disputed && !line.disputed && fresh.amountMills === 0) {
       return [{ ...line, amountMills: 0, disputed: true, ...(fresh.claimedMills === undefined ? {} : { claimedMills: fresh.claimedMills }) }];
     }
+    // A line that counts, held by a dispute opened since or no longer (decided or closed): the hold follows the draft, the
+    // candidate's amount stays (shift-report-draft.ts `facts.held`; review 2026-12, c) — whatever the draft counts now.
+    if (fresh.settled === undefined && line.settled === undefined && line.amountMills > 0 && fresh.disputed !== line.disputed) {
+      return [{ ...line, disputed: fresh.disputed }];
+    }
     if (fresh.settled === undefined && line.settled === undefined) return [line];
     const next: HandinVersionLine = { ...line, amountMills: fresh.amountMills, disputed: fresh.disputed };
     if (fresh.settled === undefined) delete next.settled;
@@ -240,8 +245,8 @@ export function withSettlementsNow(lines: readonly HandinVersionLine[], draft: r
  * What «Подтверждаю» would sign now, line by line — the one computation the board's «Подтвердите» shows and the
  * confirmation writes: the candidate's sales and words, what was settled since the hand-in (`withSettlementsNow`), the
  * person's comment of each sale as it is now (a comment written in «Подтвердите» is signed, never dropped), the cards of
- * Gengar not declined, and «отдать» a colleague without the board as the person's «не моё» (`oldWay`: the decider's).
- * Pure.
+ * Gengar not declined, and «отдать» a colleague without the board as the person's «не моё» (`oldWay`: the decider's);
+ * every line that counts its sale disputed exactly while a dispute holds it (`held`). Pure.
  */
 export function signedLines(input: {
   candidate: readonly HandinVersionLine[];
@@ -250,6 +255,12 @@ export function signedLines(input: {
   /** The person's comment of each sale now, by transaction (their marks); a sale with no mark keeps the candidate's. */
   notes: ReadonlyMap<number, string | null>;
   oldWay: ReadonlyMap<number, number>;
+  /**
+   * The sales an open dispute holds now (shift-report-draft.ts `heldSalesOf`: the draft's `facts.held`, and the
+   * candidate's sales the draft has not): a line that counts one says it is disputed — settled by an agreement or not —
+   * and one that counts a sale no dispute holds any more says it is not (R01, review 2026-12 c).
+   */
+  held: ReadonlySet<number>;
 }): HandinVersionLine[] {
   const settled = withSettlementsNow(input.candidate, input.draft).map((line) => {
     if (line.transactionId === null || !input.notes.has(line.transactionId)) return line;
@@ -259,8 +270,16 @@ export function signedLines(input: {
     delete next.noteByAgent;
     return next;
   });
+  // A line that counts its sale after the cards says whether a dispute holds the sale now: a counted line is disputed
+  // only by a hold (a waiting «моё» counts nothing), and a decision's settlement holds nothing (no dispute holds a sale
+  // a decision stands on).
   return confirmedLines(settled, input.proposals)
-    .map((line) => (line.transactionId !== null && input.oldWay.has(line.transactionId) && line.settled === undefined ? lineWithWord(line, { statement: "not_mine" }) : line));
+    .map((line) => (line.transactionId !== null && input.oldWay.has(line.transactionId) && line.settled === undefined ? lineWithWord(line, { statement: "not_mine" }) : line))
+    .map((line) => {
+      if (line.transactionId === null || line.amountMills <= 0) return line;
+      const held = input.held.has(line.transactionId);
+      return line.disputed === held ? line : { ...line, disputed: held };
+    });
 }
 
 /**

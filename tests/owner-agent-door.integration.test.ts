@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { assignUserToPage, createFanslyPage, createModel, insertAgentKey, recordAgentKeyUse } from "@agency_hub_core/db";
+import { assignUserToPage, createFanslyPage, createModel, insertAgentKey, insertSaleDecision, recordAgentKeyUse } from "@agency_hub_core/db";
 import { sha256Hex } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
@@ -539,6 +539,22 @@ describe("the owner's agent door", () => {
     const cancelled = await call("sale.cancel", { decisionId: replaced.json().result.decision.id, note: "по правилу" });
     expect(cancelled.statusCode, cancelled.body).toBe(200);
     expect(cancelled.json().result.decision.status).toBe("cancelled");
+  });
+
+  it("never cancels Gengar's verdict at the owner's door: the owner decides over it instead", async (context) => {
+    if (!testDb) return context.skip();
+    // A cancel would leave its dispute decided by nothing, the move it replaced gone and an appeal against it hanging.
+    const sale = await bellasSale("tx-owner-door-verdict", 6_000);
+    const verdict = (await insertSaleDecision(app.db, {
+      transactionId: sale, pageId: pageOne, kind: "split", shares: [{ userId: anna, percent: 100 }], pot: null, outcome: "first", ruleHome: "shift", note: "вела Анна",
+      decidedByUserId: null, decidedAt: new Date(), saidBy: "Генгар", source: "agent", ledgerDecisionId: null, ledgerRef: null, line: 2,
+    }, new Date()))!;
+    const cancel = await call("sale.cancel", { decisionId: verdict.id, note: "передумал" });
+    expect(cancel.statusCode, cancel.body).toBe(409);
+    expect(cancel.json().reason).toBe("verdict");
+    expect((await testDb.pool.query("select line, state from sale_owner_decisions where id = $1", [verdict.id])).rows[0]).toEqual({ line: 2, state: "active" });
+    const over = await call("sale.decide", { transactionId: sale, kind: "owner", shares: [{ person: "bella", percent: 100 }], note: "вела Белла", supersedes: verdict.id });
+    expect(over.statusCode, over.body).toBe(200);
   });
 
   it("keeps the owner's word said in Telegram final at the bot door, and leaves an open dispute to Workboard", async (context) => {

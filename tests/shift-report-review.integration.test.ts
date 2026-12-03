@@ -14,7 +14,7 @@ import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helper
 import { listenOnLoopback } from "./helpers/network.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
-import { handInAndConfirm, editingSession } from "./helpers/shift-report-hand-in.ts";
+import { draftAgainForTest, editingSession, handInAndConfirm } from "./helpers/shift-report-hand-in.ts";
 
 // Review of the shift report (R2-a, R2-c). Money: after the owner decides a dispute (or the other side agrees), the
 // claimant's later hand-ins count exactly their share by it — settled, never disputed — whatever their old «моё» says;
@@ -158,7 +158,8 @@ describe("the shift report after a settled claim, and a reader of one page", () 
       const decided = await asSession("boss", "POST", "/api/v1/sale-disputes/decide", { transactionId: id, outcome });
       expect(decided.statusCode, decided.body).toBe(200);
       const afterDecision = pick((await newest(shiftClaims, id)).line);
-      // anna edits the comment and hands in again.
+      // anna edits the comment and hands in again (a counted report takes no comment: the scaffolding's way back first).
+      await draftAgainForTest(shiftClaims);
       expect((await asSession("anna", "PUT", `/api/v1/shift-reports/${shiftClaims}/comment`, { comment: `после решения: ${outcome}` })).statusCode).toBe(200);
       await submit(shiftClaims);
       const again = await newest(shiftClaims, id);
@@ -231,8 +232,10 @@ describe("the shift report after a settled claim, and a reader of one page", () 
     const id = await sale(pageOne, 12_000, 100, "bella");
     expect((await asSession("anna", "PUT", `/api/v1/shift-reports/${shiftClaims}/lines/${id}`, { statement: "mine", note: "моё" })).statusCode).toBe(200);
     await submit(shiftClaims);
-    // A ledger that, each time it is asked, checks whether anna's report is locked at that moment.
+    // A ledger that, each time it is asked, checks whether anna's report is locked at that moment. Down at first; then it
+    // answers, knowing nothing of the day («не известно»).
     const underLock: string[] = [];
+    let down = true;
     const ledger = createServer((request, response) => {
       void (async () => {
         const probe = await testDb!.pool.connect();
@@ -245,8 +248,13 @@ describe("the shift report after a settled claim, and a reader of one page", () 
           await probe.query("rollback").catch(() => undefined);
           probe.release();
         }
-        response.writeHead(503, { "content-type": "application/json" });
-        response.end(JSON.stringify({ error: "down" }));
+        const url = new URL(request.url ?? "/", "http://ledger.test");
+        const answer = down || url.pathname !== "/v1/payouts" ? null : {
+          from: url.searchParams.get("from"), to: url.searchParams.get("to"), accrualFrom: "2026-11-02", generatedAt: new Date().toISOString(),
+          people: [], checks: { stale: false, lastSheetsCollectAt: null, lastRebuildAt: null },
+        };
+        response.writeHead(answer === null ? 503 : 200, { "content-type": "application/json" });
+        response.end(JSON.stringify(answer ?? { error: "down" }));
       })();
     });
     const address = await listenOnLoopback(ledger, "the fake agency ledger");
@@ -254,6 +262,12 @@ describe("the shift report after a settled claim, and a reader of one page", () 
     const config = { ledgerUrl: app.config.ledgerUrl, ledgerPayoutsKey: app.config.ledgerPayoutsKey };
     Object.assign(app.config, { ledgerUrl: `http://${address.host}:${address.port}`, ledgerPayoutsKey: "test-review-key" });
     try {
+      // The decision reads the ledger strictly (review 2026-12, 7): a ledger that cannot say refuses it, nothing written.
+      const before = (await newest(shiftClaims, id)).version;
+      const refused = await asSession("boss", "POST", "/api/v1/sale-disputes/decide", { transactionId: id, outcome: "half" });
+      expect([refused.statusCode, refused.json().reason], refused.body).toEqual([503, "ledger_unavailable"]);
+      expect((await newest(shiftClaims, id)).version).toBe(before);
+      down = false;
       const decided = await asSession("boss", "POST", "/api/v1/sale-disputes/decide", { transactionId: id, outcome: "half" });
       expect(decided.statusCode, decided.body).toBe(200);
       expect(decided.json().versions).toHaveLength(1);

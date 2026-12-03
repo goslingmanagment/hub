@@ -225,9 +225,10 @@ describe("a colleague's sale written to oneself counts at once", () => {
     const answered = await rawSession("anna", "POST", `/api/v1/sale-claims/${claim.id}/answer`, { answer: "disagree" });
     expect(answered.statusCode, answered.body).toBe(200);
     expect(await claimOf(taken, bella)).toMatchObject({ state: "owner", answer: "disagree", escalated_why: "disagree" });
-    // anna's report: hers by the rule again until the decision.
+    // anna's report: hers by the rule again, held until the decision (an open dispute holds the payout: review
+    // 2026-12, b).
     const annas = await newest(worked, taken);
-    expect(annas.line).toMatchObject({ amountMills: NET, disputed: false });
+    expect(annas.line).toMatchObject({ amountMills: NET, disputed: true });
     expect(annas.line?.settled).toBeUndefined();
     expect(annas.madeFor).toMatchObject({ kind: "claim", outcome: "disputed" });
     // bella's report: her word waits for the decider, counting nothing, claiming the sale.
@@ -349,12 +350,13 @@ describe("a colleague's sale written to oneself counts at once", () => {
     expect((await newest(worked, late)).line).toMatchObject({ amountMills: 0, settled: "agreed" });
     expect(await boardRow("bella", bellas, late)).toMatchObject({ amountMills: NET });
 
-    // «Не согласен» to the take her report was handed in after: the sale is in her report again, bella's word waits.
+    // «Не согласен» to the take her report was handed in after: the sale is in her report again, held until the
+    // decision; bella's word waits.
     const claim = await claimOf(early, bella);
     const answered = await rawSession("anna", "POST", `/api/v1/sale-claims/${claim.id}/answer`, { answer: "disagree" });
     expect(answered.statusCode, answered.body).toBe(200);
     const back = await newest(worked, early);
-    expect(back.line).toMatchObject({ amountMills: NET, disputed: false });
+    expect(back.line).toMatchObject({ amountMills: NET, disputed: true });
     expect(back.madeFor).toMatchObject({ kind: "claim", outcome: "disputed" });
     expect(await boardRow("bella", bellas, early)).toMatchObject({ amountMills: 0, ask: { state: "disputed" } });
     expect((await homeNow(early)).people).toEqual([anna]);

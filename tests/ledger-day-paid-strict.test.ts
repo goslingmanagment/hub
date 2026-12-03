@@ -31,6 +31,13 @@ describe("the ledger's word on a paid day", () => {
     await expect(ledgerDayPaid(app, day)).resolves.toBeNull();
   });
 
+  it("refuses a strict ask on a production hub with no ledger key (fail-closed); a stand with no ledger says «не известно»", async () => {
+    const bare = (isProduction: boolean) => ({ db: {}, config: { ledgerPayoutsKey: null, isProduction }, logger: { warn: () => undefined } }) as unknown as Parameters<typeof ledgerDayPaid>[0];
+    await expect(ledgerDayPaid(bare(true), day, { strict: true })).rejects.toMatchObject({ statusCode: 503, reason: "ledger_unavailable" });
+    await expect(ledgerDayPaid(bare(true), day)).resolves.toBeNull();
+    await expect(ledgerDayPaid(bare(false), day, { strict: true })).resolves.toBeNull();
+  });
+
   it("is «не известно» for a person the ledger has nothing of, strict or not", async () => {
     ledger.fail = false;
     await expect(ledgerDayPaid(app, day, { strict: true })).resolves.toBeNull();

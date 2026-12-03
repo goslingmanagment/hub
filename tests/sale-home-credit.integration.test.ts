@@ -154,4 +154,32 @@ describe("whom a home credits", () => {
     expect(report.outside.after).toMatchObject({ person: NET.claimed });
     expect(report.unplaced).toEqual([]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("dates a share a later report counted by that report, never back on the sale's day; one counted in place stays on its shift", async (context) => {
+    if (!testDb) return context.skip();
+    const shiftRow = async (userId: number, from: Date, to: Date, reportDate: string) => Number((await q(
+      "insert into shifts (user_id, state, started_at, ended_at, worked_minutes, messages, report_date) values ($1, 'closed', $2, $3, 240, 0, $4) returning id",
+      [userId, from, to, reportDate])).rows[0].id);
+    const applied = (decisionId: number, userId: number, shiftId: number, reportDate: string) => q(
+      "insert into sale_decision_deliveries (decision_id, recipient_user_id, state, shift_id, report_date) values ($1, $2, 'applied', $3, $4)",
+      [decisionId, userId, shiftId, reportDate]);
+    // A sale nobody's shift held, given to the claimant after the day: their report of the next day counted it.
+    const late = await tip(pages.main, "4", 7_000, "16:00");
+    const given = (await insertSaleDecision(app.db, {
+      transactionId: late, pageId: pages.main, kind: "split", shares: [{ userId: users.claimant, percent: 100 }], pot: null, outcome: "first", ruleHome: "nobody",
+      note: null, decidedByUserId: null, decidedAt: now, saidBy: null, source: "dispute", ledgerDecisionId: null, ledgerRef: null,
+    }, now))!;
+    await applied(given.id, users.claimant, await shiftRow(users.claimant, new Date(`${nextDay}T18:00:00+03:00`), new Date(`${nextDay}T22:00:00+03:00`), nextDay), nextDay);
+    // The sale the working login's shift held: that shift's own report counted it.
+    const decided = Number((await q("select id from sale_owner_decisions where transaction_id = $1 and state = 'active'", [sales.decided])).rows[0].id);
+    await applied(decided, users.oldLogin, await shiftRow(users.working, msk("10:00"), msk("14:00"), day), day);
+
+    const stats = await computeChatterStats(app.db, {
+      userId: users.claimant, username: "credit-claimant", pages: [{ pageId: pages.main, label: "credit-a", platform: "fansly" }, { pageId: pages.other, label: "credit-b", platform: "fansly" }],
+      days: 7, until: nextDay, now,
+    });
+    expect(stats.withoutShift?.filter((one) => one.netMills === 7_000).map((one) => one.date)).toEqual([nextDay]);
+    const read = await teamShiftSalesRead(app.db, { days: 7, until: nextDay, now, pages: "all" });
+    expect(read.response.shifts.find((one) => one.userId === users.working)?.salesNetMills).toBe(NET.held + NET.decided);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
 });

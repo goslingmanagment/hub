@@ -84,8 +84,8 @@ import { pagesWithLines, reportSums } from "./sale-claim-rules.ts";
 import { claimsOfReport, personSettleBy, runSaleClaims, SALE_DELIVERY_DECLINED_KIND, saleDeliveryDeclinedKey, settleAskedTakes, type SettleBy } from "./sale-claims.ts";
 import { receivedMoveOf, undoMove } from "./sale-moves.ts";
 import { checkReportNow, moveWhenDue, syncCheckMatters } from "./shift-handin-check.ts";
-import { boardOn, phaseOf, readBoard } from "./shift-report-board-view.ts";
-import { holdsSale, PhaseConflictError } from "./shift-report-phases.ts";
+import { arrivingShares, boardOn, nobodysNearLine, phaseOf, readBoard } from "./shift-report-board-view.ts";
+import { holdsSale, mayAct, PhaseConflictError, type BoardAction } from "./shift-report-phases.ts";
 import type { SaleHomeKind, SaleHomeReason } from "./sale-rule.ts";
 import {
   commentText,
@@ -216,7 +216,8 @@ function projectionOf(input: {
   cutTo: Set<string> | null;
 }) {
   const cut = input.cutTo;
-  const lines = cut === null ? input.lines : input.lines.filter((line) => line.pageLabel !== null && cut.has(line.pageLabel));
+  // A cut reader (a colleague, a team lead) never sees a nobody's sale the report only lies near (H8): it counts $0.
+  const lines = cut === null ? input.lines : input.lines.filter((line) => line.pageLabel !== null && cut.has(line.pageLabel) && !nobodysNearLine(line));
   const pages = cut === null ? input.shiftPages : input.shiftPages.filter((page) => cut.has(page));
   // A colleague reads the report's sales, not what the person says came past the platform: nor its sums.
   const offPlatform = cut === null ? input.offPlatform : [];
@@ -456,14 +457,21 @@ export async function readSubject(app: HandinApp, actor: HandinActor, subject: S
     : [];
 
   // The claims of the report's sales (package G): someone's claim of the person's sale, the person's own, answered here.
+  // Another reader's are of the lines they see (review 2026-12, R11): never of a sale the view hides from them. A claim
+  // they are no side of (by every login of theirs) says neither its people, nor its why, nor the decision — unless they
+  // decide (the owner, a team lead): the sale's people's (S-5).
+  const seenIds = own ? lineIds : (view?.lines ?? []).flatMap((line) => (line.transactionId === null ? [] : [line.transactionId]));
+  const reader = own || actor.kind !== "person" ? null
+    : { userIds: (await findHandinPersonOfUser(db, actor.userId))?.userIds ?? [actor.userId], decides: actor.role === "owner" || actor.role === "team_lead" };
   const claims = await claimsOfReport(db, {
     shiftId: subject.shift.id,
     handinId: handin?.id ?? null,
     userIds: subject.userIds,
-    lineIds: [...new Set(lineIds)],
+    lineIds: [...new Set(seenIds)],
     own,
     readerUserId: actor.kind === "person" ? actor.userId : subject.shift.userId,
     cutToPageIds: access.cutTo === null ? null : new Set([...access.cutTo].map((label) => catalog.idOf.get(label)).filter((id): id is number => id !== undefined)),
+    reader,
   });
 
   return {
@@ -760,6 +768,29 @@ export async function readStoredShiftReportVersions(app: HandinApp, input: { shi
 
 // ── Writes ───────────────────────────────────────────────────────────────────
 
+/**
+ * A write of the board in the report's turn (review 2026-12, P1-11): the settlements' lock every writer of whose a sale is
+ * takes first, then the report's row, and its phase read under them — the action must be the writer's in that phase
+ * (`mayAct`), else 409 `phase`. Every write of the board takes it (a line, «Спросить», «нет в Hub», the comment, «мимо
+ * площадки», «Найти продажу», a move undone), so none lands in a report «Сдать смену» closed meanwhile. A shift handed in
+ * the old way (no board) has no phases: the lock alone; so does a null action (a sale's comment, «мимо площадки»: any
+ * time). The report, or null — none written yet (a draft).
+ */
+export async function lockedBoard(db: Database, subject: Subject, actor: HandinActor, action: BoardAction | null): Promise<HandinRow | null> {
+  await lockSaleSettlements(db);
+  const handin = await findHandinByShift(db, subject.shift.id, { lock: true });
+  if (action !== null && boardOn(subject)) {
+    const phase = phaseOf(handin);
+    // The writer passed `writableSubject`: the shift is their own, switched on.
+    if (!mayAct({ access: "own", kind: actor.kind, enabled: subject.enabled }, action, phase)) throw new PhaseConflictError(subject.shift.id, phase);
+  }
+  return handin;
+}
+
+/** The word a mark says (its kind and its colleague), to tell whether two marks say the same. */
+const wordOf = (mark: { statement: string | null; shareWithUserId: number | null; toUserId?: number | null } | undefined) =>
+  `${mark?.statement ?? ""}:${mark?.shareWithUserId ?? ""}:${mark?.toUserId ?? ""}`;
+
 /** `shiftReportLineSet`: what the person says of a sale of the draft, and its note. */
 export async function setShiftReportLine(
   app: HandinApp,
@@ -800,9 +831,15 @@ export async function setShiftReportLine(
     && (await listSaleClaims(app.db, { transactionIds: [input.transactionId], states: ["agreed"], kinds: ["claim"] })).some((claim) => claim.claimantHandinId === existing.id)) {
     if (statement !== null) throw new ConflictError("This sale is already settled: only the decider changes it now", { reason: "claim_settled" });
     const who = writer(actor);
-    await setHandinMark(app.db, {
-      handinId: existing.id, transactionId: input.transactionId, statement: before.statement, shareWithUserId: before.shareWithUserId, toUserId: before.toUserId ?? null,
-      note, byUserId: who.byUserId, byAgentKeyId: who.byAgentKeyId, at: now,
+    await app.db.transaction(async (tx) => {
+      const db = tx as unknown as Database;
+      // The comment alone, in the report's turn: the word as it stands now, the comment only when the body sent one.
+      await lockedBoard(db, subject, actor, null);
+      const stored = (await listHandinMarks(db, existing.id)).find((mark) => mark.transactionId === input.transactionId) ?? before;
+      await setHandinMark(db, {
+        handinId: existing.id, transactionId: input.transactionId, statement: stored.statement, shareWithUserId: stored.shareWithUserId, toUserId: stored.toUserId ?? null,
+        note: input.body.note === undefined ? stored.note : note, byUserId: who.byUserId, byAgentKeyId: who.byAgentKeyId, at: now,
+      });
     });
     return { savedAt: now.toISOString() };
   }
@@ -819,13 +856,21 @@ export async function setShiftReportLine(
     const received = await receivedMoveOf(app.db, { transactionId: input.transactionId, userIds: subject.userIds });
     const waiting = received === null ? [] : (await listSaleDeliveries(app.db, { decisionIds: [received.id], userIds: subject.userIds, pendingOnly: true }));
     if (received !== null && waiting.length > 0) {
-      // The move the board showed, never one made since (the newer move stays).
-      if (input.body.expectedDecisionId != null && received.id !== input.body.expectedDecisionId) {
+      // A draft's word, only while the draft is edited: the phase before any undo (again in its turn, `lockedBoard`).
+      if (phase !== "draft" && phase !== "fixing") throw new PhaseConflictError(subject.shift.id, phase);
+      // The move the board showed, never one made since (the newer move stays): the person's door names it always (null —
+      // the board showed none, so not this one); an agent «со слов», when it knows it.
+      const expected = input.body.expectedDecisionId;
+      if (actor.kind === "person" ? expected !== received.id : expected !== undefined && expected !== received.id) {
         throw new ConflictError("Пока вы смотрели, доли изменились", { reason: "stale" });
       }
       const by: SettleBy = actor.kind === "person" ? personSettleBy({ door: actor.door, userId: actor.userId })
         : { door: writer(actor).door, actorUserId: null, agentKeyId: actor.agentKeyId, telegramMessageRef: null, telegramSenderId: null };
-      await undoMove(app, { decisionId: received.id, userIds: subject.userIds, as: "recipient", by, note: "Не моя: передачу отклонил тот, кому отдали" }, now);
+      await undoMove(app, {
+        decisionId: received.id, userIds: subject.userIds, as: "recipient", by, note: "Не моя: передачу отклонил тот, кому отдали",
+        // In the report's turn: a draft's word, only while the draft is edited (never once «Сдать смену» closed it).
+        also: async (txDb) => { await lockedBoard(txDb, subject, actor, "edit"); },
+      }, now);
       await runSaleClaims(app, now).catch(() => undefined);
       return { savedAt: now.toISOString() };
     }
@@ -876,7 +921,13 @@ export async function setShiftReportLine(
   const isTest = await userIsTest(app, subject.shift.userId);
   await app.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
-    await lockSaleSettlements(db);
+    // The report's turn (P1-11): a new word only in a phase that takes it, read under the lock; a comment alone any time.
+    const turn = await lockedBoard(db, subject, actor, wordChanged ? "edit" : null);
+    // The line as the turn reads it: a field the body did not send is the one stored now, never the one read before the
+    // turn (a write since keeps its comment, or its word). A word said over a line whose word changed since is 409
+    // `stale`: it was checked against the other one.
+    const stored = turn === null ? undefined : (await listHandinMarks(db, turn.id)).find((mark) => mark.transactionId === input.transactionId);
+    if (!keepWord && wordOf(stored) !== wordOf(before)) throw new ConflictError("Пока вы смотрели, строка изменилась", { reason: "stale" });
     // A word over a decision that stands (the sale game), read in the settlements' turn and after the line was seen: the
     // draft's words never say one thing while the decision counts another. Only the recipient's «Не моя» of a chatters'
     // move (above) and the decline of the owner's delivery to this person («не моё» of line 3, and taking it back) remain;
@@ -892,10 +943,13 @@ export async function setShiftReportLine(
     }
     const handin = await handinFor(db, subject);
     // Given to a colleague without the board: the person's share goes now (their «не моё»), the colleague's waits for the
-    // decider; «пополам» keeps the person's half and the other half waits.
-    const written = oldWayTo !== null && statement === "give" ? "not_mine" as const : statement;
+    // decider; «пополам» keeps the person's half and the other half waits. No word in the body: the one stored now.
+    const written = keepWord ? stored?.statement ?? null : oldWayTo !== null && statement === "give" ? "not_mine" as const : statement;
     await setHandinMark(db, {
-      handinId: handin.id, transactionId: input.transactionId, statement: written, shareWithUserId: shareWith, toUserId: written === "give" ? giveTo : null, note,
+      handinId: handin.id, transactionId: input.transactionId, statement: written,
+      shareWithUserId: keepWord ? stored?.shareWithUserId ?? null : shareWith,
+      toUserId: keepWord ? stored?.toUserId ?? null : written === "give" ? giveTo : null,
+      note: input.body.note === undefined ? stored?.note ?? null : note,
       byUserId: who.byUserId, byAgentKeyId: who.byAgentKeyId, at: now,
     });
     let declinedDeliveries: UpdatedDeliveryRow[] = [];
@@ -1030,15 +1084,17 @@ async function claimableSales(db: Database, subject: Subject, actor: HandinActor
 
 /**
  * «Добавить продажу» (H8): one service operation behind both the Workboard add-sale dialog and
- * `hub shift-report line --report-sale`. Finds a nobody's sale strictly within the caller's granted pages and realm by
- * exact `transactionRef` OR (`fan` + `amountMills`). 0 or >1 matches return the identical refusal with NO candidate list
- * so hidden sales' existence/count is never leaked. A sale the person's own already (none of nobody's matched): exactly
- * one counted line of theirs that holds it — any report, the one asked from too — is 409 `already_in_report` with its
- * shift and day, one share given to them that waits for their next shift is 409 `arriving`; anything else (more than
- * one, someone else's line, another page or realm) is the same 404 as before. A sale any handed-in report counts already,
- * or one its holder gave to the pot, is nobody's no more and never matched. Exact 1 match writes the person's «моё» on it
- * under `lockSaleSettlements`: the person's word (owner, 2026-11-26), so the line counts the whole net like any other,
- * no question to the owner.
+ * `hub shift-report line --report-sale`. The report's phase first, in its turn (`lockedBoard`): a report that takes no
+ * new line is 409 `phase` before anything is looked for. Then a nobody's sale of the last `CLAIMABLE_DAYS`, strictly
+ * within the caller's granted pages and realm, by the platform's exact `transactionRef` (never Hub's own id of the sale)
+ * OR (`fan` + `amountMills`). The person's own rows are asked every time and speak first: exactly one counted line of
+ * theirs that holds a sale the words name — any report — is 409 `already_in_report` with its shift and day, one share
+ * given to them that waits for their next shift is 409 `arriving`. Anything else that is not exactly one nobody's sale
+ * (more than one of theirs, 0 or >1 nobody's, someone else's line, another page or realm, an older sale) is the
+ * identical 404 with NO candidate list, so hidden sales' existence/count is never leaked. A sale any handed-in report
+ * counts already, or one its holder gave to the pot, is nobody's no more and never matched. Exact 1 match writes the
+ * person's «моё» on it in the same turn: the person's word (owner, 2026-11-26), so the line counts the whole net like
+ * any other, no question to the owner.
  */
 export async function reportSaleToOwner(
   app: HandinApp,
@@ -1067,38 +1123,32 @@ export async function reportSaleToOwner(
   }
   const realm = (await userIsTest(app, subject.shift.userId)) ? "test" : "live";
   const who = writer(actor);
+  const words = ref !== "" ? { transactionRef: ref } : { fan, amountMills: input.amountMills };
   const sale = await app.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
-    await lockSaleSettlements(db);
-    const matches = await findSalesForReportClaim(db, {
-      pageIds,
-      realm,
-      ...(ref !== "" ? { transactionRef: ref } : { fan, amountMills: input.amountMills }),
-      limit: 2,
-    });
-    // Security invariant (H8): 0 matches, >1 matches, out-of-grant, and cross-realm all return the exact same error.
-    if (matches.length !== 1) {
-      // Nothing of nobody's: the sale may be the person's own already — a counted line of theirs (any report, this one
-      // too) or a share that waits for their next shift. Only their own rows: telling them where it is leaks nothing.
-      const own = matches.length === 0 ? await findOwnSalesForReportClaim(db, {
-        pageIds, realm, userIds: subject.userIds, limit: 2,
-        ...(ref !== "" ? { transactionRef: ref } : { fan, amountMills: input.amountMills }),
-      }) : [];
-      if (own.length === 1) {
-        const found = own[0]!;
-        if (found.where === "report") {
-          throw new SaleAlreadyYoursError(`Эта продажа уже в вашем отчёте смены ${dayWords(found.reportDate)}`, { reason: "already_in_report", shiftId: found.shiftId, reportDate: found.reportDate });
-        }
-        throw new SaleAlreadyYoursError("Эта продажа уже ждёт вашей смены", { reason: "arriving", shiftId: null, reportDate: null });
+    // The phase in the report's turn before anything is looked for (H8): a report that takes no new line answers 409
+    // whatever the words name, so a closed board never tells a hidden sale from none.
+    const existing = await lockedBoard(db, subject, actor, "edit");
+    // Both searches, always (H8): nobody's sales of the last `CLAIMABLE_DAYS` (what «Добавить продажу» lists), and the
+    // person's own rows — a counted line of theirs (any report, this one too) or a share that waits for their next shift.
+    const matches = await findSalesForReportClaim(db, { pageIds, realm, ...words, since: new Date(now.getTime() - CLAIMABLE_DAYS * DAY_MS), limit: 2 });
+    const own = await findOwnSalesForReportClaim(db, { pageIds, realm, userIds: subject.userIds, ...words, limit: 2 });
+    // The person's own rows speak first, and alone: one of theirs is told where it is (that leaks nothing), whatever
+    // hidden sales the words name too — never a nobody's sale taken past their own, and never an answer that tells how
+    // many hidden ones there are.
+    if (own.length === 1) {
+      const found = own[0]!;
+      if (found.where === "report") {
+        throw new SaleAlreadyYoursError(`Эта продажа уже в вашем отчёте смены ${dayWords(found.reportDate)}`, { reason: "already_in_report", shiftId: found.shiftId, reportDate: found.reportDate });
       }
+      throw new SaleAlreadyYoursError("Эта продажа уже ждёт вашей смены", { reason: "arriving", shiftId: null, reportDate: null });
+    }
+    // Security invariant (H8): more than one of their own, 0 or >1 nobody's matches, out-of-grant, out of the window and
+    // cross-realm all return the exact same error.
+    if (own.length > 1 || matches.length !== 1) {
       throw new NotFoundError("Не удалось точно найти продажу. Укажите номер транзакции или точные данные фана и сумму.", { reason: "sale_not_matched" });
     }
     const sale = matches[0]!;
-    const existing = await findHandinByShift(db, subject.shift.id, { lock: true });
-    const phase = phaseOf(existing);
-    if (boardOn(subject) && phase !== "draft" && phase !== "fixing") {
-      throw new PhaseConflictError(subject.shift.id, phase);
-    }
     const handin = existing ?? await handinFor(db, subject);
     await setHandinMark(db, {
       handinId: handin.id,
@@ -1199,15 +1249,19 @@ export async function readShiftReportClaimable(app: HandinApp, actor: HandinActo
     since: new Date(now.getTime() - (CLAIMABLE_DAYS + 3) * DAY_MS).toISOString().slice(0, 10),
     limit: 500,
   });
+  // «уже ждёт вашей смены» by the board's own rule (`arrivingShares`): never a share this report holds already or one
+  // handed to the owner. Each row says the person's part: what the report counts, the share waiting, never the whole
+  // sale's net (review 2026-12, B-9).
+  const arriving = await arrivingShares(app.db, subject.userIds, subject.shift.id);
   const own = ownRows
-    .filter((row) => !claimableIds.has(row.transactionId))
+    .filter((row) => !claimableIds.has(row.transactionId) && (row.where === "report" || arriving.has(row.transactionId)))
     .map((row) => ({
       transactionId: row.transactionId,
       pageLabel: row.pageLabel,
       platform: row.platform,
       kind: row.kind,
       occurredAt: row.occurredAt.toISOString(),
-      netMills: row.netMills,
+      netMills: (row.where === "arriving" ? arriving.get(row.transactionId) : row.countedMills) ?? row.netMills,
       fan: row.fan,
       where: row.where,
       shiftId: row.shiftId,
@@ -1234,6 +1288,8 @@ export async function setShiftReportComment(
   }
   await app.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
+    // In the report's turn: while the report takes the person's comments (the hand-in takes the comment with it).
+    await lockedBoard(db, subject, actor, "note");
     const handin = await handinFor(db, subject);
     await setHandinComment(db, { handinId: handin.id, comment: input.comment, modelSlug, at: now });
   });
@@ -1275,6 +1331,9 @@ export async function addShiftReportOffPlatform(app: HandinApp, actor: HandinAct
   const who = writer(actor);
   const row = await app.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
+    // In the report's turn, any phase: before the hand-in it goes with the candidate; after it, it waits for the owner,
+    // whose «Подтвердить» makes the report's version (`decideOffPlatformLine`).
+    await lockedBoard(db, subject, actor, null);
     const handin = await handinFor(db, subject);
     const added = await insertOffPlatform(db, {
       handinId: handin.id, userId: subject.shift.userId, amountMills: input.body.amountMills, fromWhom: input.body.fromWhom.trim(),
@@ -1293,10 +1352,14 @@ export async function addShiftReportOffPlatform(app: HandinApp, actor: HandinAct
 /** `shiftReportOffPlatformWithdraw`: the person takes back a line the owner has not decided. */
 export async function withdrawShiftReportOffPlatform(app: HandinApp, actor: HandinActor, input: { shiftId: number; offPlatformId: number }, now: Date = new Date()) {
   const { subject } = await writableSubject(app, actor, input.shiftId);
-  const handin = await findHandinByShift(app.db, subject.shift.id);
-  if (handin === null || !(await withdrawOffPlatform(app.db, { handinId: handin.id, id: input.offPlatformId, at: now }))) {
-    throw new NotFoundError("No such «мимо площадки» line waiting in this report");
-  }
+  await app.db.transaction(async (tx) => {
+    const db = tx as unknown as Database;
+    // In the report's turn, as it was added (a line still waiting for the owner).
+    const handin = await lockedBoard(db, subject, actor, null);
+    if (handin === null || !(await withdrawOffPlatform(db, { handinId: handin.id, id: input.offPlatformId, at: now }))) {
+      throw new NotFoundError("No such «мимо площадки» line waiting in this report");
+    }
+  });
   return { savedAt: now.toISOString() };
 }
 

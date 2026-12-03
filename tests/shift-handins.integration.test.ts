@@ -487,5 +487,23 @@ describe("the shift report: who reads, who writes", () => {
     expect(shiftReportConfirmResponseSchema.parse((await asSession("anna", "POST", `/api/v1/shift-reports/${shiftA}/confirm`, { candidateId })).json()).confirmed).toBe(true);
     expect((await checks()).awaitingConfirm.map((one) => one.shiftId)).not.toContain(shiftA);
   });
+
+  it("reads a narrow token of the owner or a lead as anyone's: the owner's reads no other person's report or shifts, the lead's no draft", async (context) => {
+    if (!testDb) return context.skip();
+    const narrow = async (name: string) => (await issueDeviceTokenForUserId(app, { userId: await fixtureUserId(app, name), label: "ext", clientProfile: "chat-extension" })).token;
+    const asToken = (token: string, url: string) => server!.inject({ method: "GET", url, headers: { authorization: `Bearer ${token}` } });
+    // The owner's extension token: a person of no page, never the owner.
+    const owner = await narrow("boss");
+    expect((await asToken(owner, `/api/v1/shift-reports/${shiftA}`)).statusCode).toBe(403);
+    const list = await asToken(owner, `/api/v1/shift-reports?from=2026-11-09&to=2026-11-11&userId=${await fixtureUserId(app, "anna")}`);
+    expect(list.statusCode, list.body).toBe(200);
+    expect(list.json().shifts).toEqual([]);
+    // A draft not handed in: the lead's own session previews it, the lead's extension token reads no draft.
+    const draft = await insertShift(await fixtureUserId(app, "anna"), "mia-1", "2026-11-13T15:00:00Z", "2026-11-13T23:00:00Z");
+    expect(shiftReportResponseSchema.parse((await asSession("lead", "GET", `/api/v1/shift-reports/${draft}`)).json()).view?.source).toBe("draft");
+    const read = await asToken(await narrow("lead"), `/api/v1/shift-reports/${draft}`);
+    expect(read.statusCode, read.body).toBe(200);
+    expect(shiftReportResponseSchema.parse(read.json()).view).toBeNull();
+  });
 });
 

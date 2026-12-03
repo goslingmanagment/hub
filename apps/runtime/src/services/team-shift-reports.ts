@@ -26,7 +26,7 @@ import {
 } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
-import type { AuthPrincipal } from "./auth.ts";
+import { isNarrowPrincipal, type AuthPrincipal } from "./auth.ts";
 import { teamReadPages } from "./chatter-shifts.ts";
 import { realmOf } from "./sandbox/realm.ts";
 import { saleKindOf } from "./sale-kinds.ts";
@@ -178,7 +178,7 @@ export async function readTeamShiftReports(
   const labels = pages === "all" ? null : new Set(pages.map((id) => catalog.labelOf.get(id)).filter((label): label is string => label !== undefined));
   // The owner reads a report whole (as `shiftReport`), and so does the person; anyone else — their pages. A narrow
   // session reads as a chatter whatever the role. A page asked for is that page's part, for everyone.
-  const ownerReader = principal.user.role === "owner" && principal.narrowDeviceTokenId === undefined;
+  const ownerReader = principal.user.role === "owner" && !isNarrowPrincipal(principal);
   const asked = pageLabel === undefined ? null : new Set([pageLabel]);
   const readerCut = ownerReader ? null : labels ?? new Set<string>();
 

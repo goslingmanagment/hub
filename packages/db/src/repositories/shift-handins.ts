@@ -1197,8 +1197,9 @@ export async function listHandinSalesOnPages(
 
 /**
  * Exact-match lookup for «Добавить продажу»: searches active sales strictly within the caller's granted pages and
- * realm, by platform/Hub transaction reference OR by (fan + amountMills). Returns up to `limit` (default 2) rows so
- * the caller distinguishes exact-1 from 0/>1 without ever exposing a candidate list. A sale the newest version of any
+ * realm, by the platform's transaction reference OR by (fan + amountMills), since `since` when given (the caller's
+ * window). Returns up to `limit` (default 2) rows so the caller distinguishes exact-1 from 0/>1 without ever exposing a
+ * candidate list. A sale the newest version of any
  * handed-in report already counts is not matched (H8), however old that report, whoever's — the caller's own, this
  * report included: `findOwnSalesForReportClaim` then says where it is theirs; a colleague's: nobody's sale no more, a
  * take of it is the board's word on its row, never a search. Nor one its holder gave to the pot (the owner decides it).
@@ -1211,6 +1212,8 @@ export async function findSalesForReportClaim(
     transactionRef?: string | undefined;
     fan?: string | undefined;
     amountMills?: number | undefined;
+    /** Only sales from this moment on. */
+    since?: Date;
     limit?: number;
   },
 ): Promise<HandinSaleRow[]> {
@@ -1223,6 +1226,7 @@ export async function findSalesForReportClaim(
       and t.is_active and t.gross_amount_mills > 0
       and t.canonical_type in ('subscription', 'tip', 'message_purchase', 'post_purchase', 'stream_tip')
       and h.home = 'nobody'
+      ${input.since === undefined ? sql`` : sql`and t.occurred_at >= ${input.since.toISOString()}::timestamptz`}
       and not exists (select 1 from sale_owner_decisions d where d.transaction_id = t.id and d.state = 'active')
       and not exists (select 1 from sale_claims c where c.transaction_id = t.id and c.state = 'agreed')
       -- H8: a sale any handed-in report counts already (a colleague's, or the caller's own — this report's too: the
@@ -1260,12 +1264,15 @@ export interface OwnSaleForClaimableRow {
   where: "report" | "arriving";
   shiftId: number | null;
   reportDate: string | null;
+  /** `report` — what that report counts of the sale (its line's amount); `arriving` — null (the decision's share). */
+  countedMills: number | null;
 }
 
 /**
  * Caller's own sales for «Найти продажу» (`shiftReportClaimable.own`, H8-safe):
  * 1) sales counted (`amountMills > 0`, `alreadyIn IS NULL`) in another submitted report of their logins since `since`;
- * 2) pending deliveries of active decisions waiting for their next shift (any sale date).
+ * 2) pending deliveries of active decisions (any sale date): the caller keeps those that wait for the person's shift
+ *    (runtime `arrivingShares`).
  * Strictly limited to `pageIds`, `realm`, and `userIds`: reveals zero hidden nobody or colleague rows.
  */
 export async function listOwnSalesForClaimable(
@@ -1288,7 +1295,8 @@ export async function listOwnSalesForClaimable(
         (rl ->> 'transactionId')::bigint as transaction_id,
         'report' as place,
         rh.shift_id,
-        to_char(rh.report_date, 'YYYY-MM-DD') as report_date
+        to_char(rh.report_date, 'YYYY-MM-DD') as report_date,
+        (rl ->> 'amountMills')::bigint as counted_mills
       from shift_handins rh
       join shift_handin_versions rv on rv.handin_id = rh.id and rv.version = rh.current_version
       cross join lateral jsonb_array_elements(rv.lines) as rl
@@ -1305,7 +1313,8 @@ export async function listOwnSalesForClaimable(
         d.transaction_id,
         'arriving' as place,
         null::bigint as shift_id,
-        null::text as report_date
+        null::text as report_date,
+        null::bigint as counted_mills
       from sale_owner_decisions d
       join sale_decision_deliveries x on x.decision_id = d.id
       where d.state = 'active'
@@ -1315,7 +1324,7 @@ export async function listOwnSalesForClaimable(
     ), combined as (
       select * from reported union all select * from arriving
     )
-    select c.place, c.shift_id, c.report_date,
+    select c.place, c.shift_id, c.report_date, c.counted_mills,
       t.id, p.label, p.platform,
       t.canonical_type::text as kind, t.occurred_at,
       t.creator_net_amount_mills as net,
@@ -1345,15 +1354,17 @@ export async function listOwnSalesForClaimable(
     where: String(row.place) === "report" ? "report" as const : "arriving" as const,
     shiftId: row.shift_id === null || row.shift_id === undefined ? null : num(row.shift_id),
     reportDate: text(row.report_date),
+    countedMills: row.counted_mills === null || row.counted_mills === undefined ? null : num(row.counted_mills),
   }));
 }
 
 /**
  * «Найти продажу» found no nobody's sale (H8): the sale the words name may be the caller's own already — a line of a
  * handed-in report of their logins that counts it (`amountMills > 0`; any report, the one asked from included), or a
- * share given to them that waits for their next shift (a pending delivery of an active decision). Only the caller's
- * own rows, only within their pages and realm: what the answer tells them is theirs anyway, so nothing hidden leaks.
- * The distinct sales found, at most `limit`.
+ * share given to them that waits for their next shift (a pending delivery of an active split, not handed to the owner:
+ * the board's own rule, runtime `arrivingShares`; review 2026-12, R21). Only the caller's own rows, only within their
+ * pages and realm: what the answer tells them is theirs anyway, so nothing hidden leaks. The distinct sales found, at
+ * most `limit`.
  */
 export async function findOwnSalesForReportClaim(
   db: Database,
@@ -1393,8 +1404,9 @@ export async function findOwnSalesForReportClaim(
     ), arriving as (
       select distinct m.id as transaction_id, 'arriving' as place, null::bigint as shift_id, null::text as report_date
       from matched m
-      join sale_owner_decisions d on d.transaction_id = m.id and d.state = 'active'
-      join sale_decision_deliveries x on x.decision_id = d.id and x.state = 'pending' and x.recipient_user_id = any(${ids(input.userIds)})
+      join sale_owner_decisions d on d.transaction_id = m.id and d.state = 'active' and d.kind = 'split'
+      join sale_decision_deliveries x on x.decision_id = d.id and x.state = 'pending' and x.owner_since is null
+        and x.recipient_user_id = any(${ids(input.userIds)})
       where not exists (select 1 from found where found.transaction_id = m.id)
     )
     select * from found union all select * from arriving
@@ -1405,14 +1417,16 @@ export async function findOwnSalesForReportClaim(
     : { transactionId: num(row.transaction_id), where: "arriving" as const }));
 }
 
-/** The words «Найти продажу» names a sale by, as SQL over `t` (transactions), `f` (fans), `pf` (page_fans); null — none. */
+/**
+ * The words «Найти продажу» names a sale by, as SQL over `t` (transactions), `f` (fans), `pf` (page_fans); null — none.
+ * A reference is the platform's own id of the sale, never Hub's (owner, 2026-12: Hub's ids run in order, so trying them
+ * one by one would find every hidden sale).
+ */
 function reportClaimMatchSql(input: { transactionRef?: string | undefined; fan?: string | undefined; amountMills?: number | undefined }): SQL | null {
   const ref = input.transactionRef?.trim() ?? "";
   let matchSql: SQL;
   if (ref !== "") {
-    matchSql = /^\d+$/u.test(ref) && Number.isSafeInteger(Number(ref))
-      ? sql`(t.transaction_id = ${ref} or t.id = ${Number(ref)})`
-      : sql`t.transaction_id = ${ref}`;
+    matchSql = sql`t.transaction_id = ${ref}`;
   } else {
     const fan = (input.fan ?? "").trim().replace(/^@+/u, "");
     if (fan === "" || input.amountMills === undefined) return null;

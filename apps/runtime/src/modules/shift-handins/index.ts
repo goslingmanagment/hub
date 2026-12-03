@@ -1,5 +1,5 @@
 import { routeSchemas } from "@agency_hub_core/contracts";
-import type { FastifyReply } from "fastify";
+import type { FastifyReply, FastifyRequest } from "fastify";
 
 import { requireHumanPrincipal, type AgentAuthPrincipal } from "../../services/auth.ts";
 import {
@@ -50,6 +50,25 @@ import type { ApiModuleContext, ApiServer } from "../context.ts";
  * Telegram id; the ledger's key reads the handed-in versions (read:team and
  * read:money). Database only, and the ledger's payouts read at a hand-in.
  */
+/** «Найти продажу» per person per minute (H8): a person's searches pass, a crawl of hidden sales does not. */
+const REPORT_SALE_PER_MINUTE = 30;
+
+/**
+ * The bucket of «Найти продажу»: the person's login (resolved at the request's start by the route's policy), an agent's
+ * key with the person it writes for; anything else, the address.
+ */
+function reportSaleKey(request: FastifyRequest): string {
+  const auth = request.auth;
+  if (auth != null && auth.kind === undefined) return `report-sale:user:${auth.user.id}`;
+  if (auth != null && auth.kind === "agent") {
+    const body = request.body as { telegramUserId?: unknown } | undefined;
+    return `report-sale:agent:${auth.agentKeyId}:${typeof body?.telegramUserId === "number" ? body.telegramUserId : "-"}`;
+  }
+  return `report-sale:ip:${request.ip}`;
+}
+
+const reportSaleRateLimit = { max: REPORT_SALE_PER_MINUTE, timeWindow: 60_000, hook: "preHandler" as const, keyGenerator: reportSaleKey };
+
 export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleContext) {
   const { appContext } = ctx;
   const { requirePrincipal, requireAgentKeyPrincipal } = ctx.auth;
@@ -100,7 +119,7 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
     }));
   });
 
-  server.post("/api/v1/shift-reports/:shiftId/report-sale", { schema: routeSchemas.shiftReportReportSale }, async (request, reply) => {
+  server.post("/api/v1/shift-reports/:shiftId/report-sale", { schema: routeSchemas.shiftReportReportSale, config: { rateLimit: reportSaleRateLimit } }, async (request, reply) => {
     const actor = await person(request);
     try {
       return await withFreshBoard(reply, actor, request.params.shiftId, () => reportSaleToOwner(appContext, actor, {
@@ -120,8 +139,11 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
     }
   });
 
-  server.put("/api/v1/shift-reports/:shiftId/comment", { schema: routeSchemas.shiftReportCommentSet }, async (request) => {
-    return setShiftReportComment(appContext, await person(request), { shiftId: request.params.shiftId, comment: request.body.comment, modelSlug: request.body.modelSlug });
+  server.put("/api/v1/shift-reports/:shiftId/comment", { schema: routeSchemas.shiftReportCommentSet }, async (request, reply) => {
+    const actor = await person(request);
+    return withFreshBoard(reply, actor, request.params.shiftId, () => setShiftReportComment(appContext, actor, {
+      shiftId: request.params.shiftId, comment: request.body.comment, modelSlug: request.body.modelSlug,
+    }));
   });
 
   server.post("/api/v1/shift-reports/:shiftId/off-platform", { schema: routeSchemas.shiftReportOffPlatformAdd }, async (request) => {
@@ -270,7 +292,7 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
     });
   });
 
-  server.post("/api/v1/agent/shift-reports/report-sale", { schema: routeSchemas.agentShiftReportReportSale }, async (request) => {
+  server.post("/api/v1/agent/shift-reports/report-sale", { schema: routeSchemas.agentShiftReportReportSale, config: { rateLimit: reportSaleRateLimit } }, async (request) => {
     const { principal, scope, pageIds } = await agentScope(request, "agentShiftReportReportSale", ["write:shift_reports"]);
     return settled(scope, async () => {
       const saved = await reportSaleToOwner(appContext, handinAgentActorOf(principal, pageIds, request.body), {

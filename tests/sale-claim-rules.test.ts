@@ -112,8 +112,10 @@ describe("which statements reach another person", () => {
   it("asks whom the rule gives it to of a disputed «моё», and the colleague a «делим» names", () => {
     const claims = deriveClaims([
       report(101, 1, "2026-11-05 22:00", [
-        line(7, { statement: "mine", amountMills: 36_000, disputed: true, note: "договорились вчера", rule: { home: "shift", reason: "holder", shareMills: 0, toUserId: 102, senderUserId: null } }),
+        line(7, { statement: "mine", amountMills: 0, claimedMills: 36_000, disputed: true, note: "договорились вчера", rule: { home: "shift", reason: "holder", shareMills: 0, toUserId: 102, senderUserId: null } }),
         line(8, { group: "mine", statement: "share", shareWithUserId: 103, amountMills: 2_000, netMills: 4_000, rule: { home: "shift", reason: "holder", shareMills: 4_000, toUserId: null, senderUserId: null } }),
+        // A counted «моё» a dispute holds (its amount kept, disputed: review 2026-12, a) asks nobody.
+        line(6, { group: "mine", statement: "mine", amountMills: 36_000, disputed: true, rule: { home: "shift", reason: "holder", shareMills: 36_000, toUserId: null, senderUserId: null } }),
       ]),
     ]);
     expect(claims.map((claim) => [claim.kind, claim.transactionId, claim.claimantUserId, claim.statement, claim.sideUserId])).toEqual([
@@ -146,7 +148,7 @@ describe("which statements reach another person", () => {
     // A «моё» against a report that counts it is one claim, not a second dispute.
     const one = deriveClaims([
       report(101, 1, "2026-11-05 22:00", [line(9, counted)]),
-      report(102, 2, "2026-11-06 02:00", [line(9, { statement: "mine", amountMills: 36_000, disputed: true, rule: { home: "shift", reason: "holder", shareMills: 0, toUserId: 101, senderUserId: null } })]),
+      report(102, 2, "2026-11-06 02:00", [line(9, { statement: "mine", amountMills: 0, claimedMills: 36_000, disputed: true, rule: { home: "shift", reason: "holder", shareMills: 0, toUserId: 101, senderUserId: null } })]),
     ]);
     expect(one.map((claim) => [claim.kind, claim.claimantUserId, claim.sideUserId])).toEqual([["claim", 102, 101]]);
   });

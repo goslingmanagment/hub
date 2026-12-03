@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { shiftReportResponseSchema, type AdminPersonCreateBody } from "@agency_hub_core/contracts";
 import {
-  assignUserToPage, createFanslyPage, createModel, ensureHandin, insertAgentKey, insertHandinVersion, listHandinSalesByIds, openMatter,
+  assignUserToPage, createFanslyPage, createModel, ensureHandin, insertAgentKey, insertHandinVersion, insertSaleClaim, listHandinSalesByIds, openMatter,
   setHandinPhase, syncShiftRows, type Database, type HandinVersionLine,
 } from "@agency_hub_core/db";
 import { moscowDayOfMs, sha256Hex } from "@agency_hub_core/shared";
@@ -11,7 +11,7 @@ import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { AGENT_KEY_TOKEN_PREFIX, createUserAccount, setUserPassword } from "../apps/runtime/src/services/auth.ts";
 import { createPerson } from "../apps/runtime/src/services/people/index.ts";
-import { applySaleDecision, runSaleClaims } from "../apps/runtime/src/services/sale-claims.ts";
+import { answerSaleClaim, applySaleDecision, runSaleClaims } from "../apps/runtime/src/services/sale-claims.ts";
 import { readSaleDecisionsFeed } from "../apps/runtime/src/services/sale-decisions-feed.ts";
 import { landPendingDeliveries, landingPagesOf } from "../apps/runtime/src/services/sale-landing.ts";
 import { settleGoneShifts, syncCheckMatters } from "../apps/runtime/src/services/shift-handin-check.ts";
@@ -227,6 +227,32 @@ describe("the sale game's foundation: landing, closed reports, deliveries and th
     await q("update shifts set state = 'closed' where id = $1", [bellaGoing]);
   });
 
+  it("writes an agreement's share once a person, however many of their logins' reports hold the sale: a half never twice", async (context) => {
+    if (!testDb) return context.skip();
+    const holder = { home: "shift", reason: "holder", shareMills: 100_000, toUserId: null, senderUserId: null };
+    // Anna's report counts the sale whole; her other login's report of the same hours holds it at $0, «Рядом» (or
+    // counts it too). Bella's report asks «пополам» of Anna; Anna agrees.
+    for (const [days, other] of [[11, line(0, "mia-1", 100_000, {})], [12, line(0, "mia-1", 100_000, { group: "mine", amountMills: 100_000, rule: holder })]] as const) {
+      const at = new Date(Date.now() - days * DAY_MS);
+      const sale = await insertSale("mia-1", 100_000, at);
+      const counting = await insertShift(users.anna!, ["mia-1"], new Date(at.getTime() - HOUR_MS), new Date(at.getTime() + HOUR_MS), "closed");
+      const nearby = await insertShift(users.anna2!, ["mia-1"], new Date(at.getTime() - 30 * 60_000), new Date(at.getTime() + 2 * HOUR_MS), "closed");
+      await countedReport(users.anna!, counting, [line(sale, "mia-1", 100_000, { group: "mine", amountMills: 100_000, rule: holder })]);
+      await countedReport(users.anna2!, nearby, [{ ...other, transactionId: sale }]);
+      const bellaShift = await insertShift(users.bella!, ["mia-1"], new Date(at.getTime() - 2 * HOUR_MS), new Date(at.getTime() + 30 * 60_000), "closed");
+      const bellaHandin = await countedReport(users.bella!, bellaShift, [line(sale, "mia-1", 100_000, { statement: "share", shareWithUserId: users.anna!, disputed: true, claimedMills: 50_000 })]);
+      const claim = (await insertSaleClaim(app.db, {
+        transactionId: sale, pageId: pages["mia-1"]!, kind: "claim", claimantUserId: users.bella!, claimantHandinId: bellaHandin, claimantVersion: 1,
+        statement: "share", shareWithUserId: users.anna!, claimantNote: "вели вдвоём", claimedAt: new Date(), sideUserId: users.anna!, sideShiftId: counting, state: "asked",
+      }, new Date()))!;
+      await answerSaleClaim(app, { kind: "person", userId: users.anna!, role: "chatter", pageIds: Object.values(pages), door: "workboard" }, { claimId: claim.id, answer: "agree", note: null });
+      // $100 counted as $100: Anna's half in one report of hers (where she counted it), nothing in the other, Bella's half in hers.
+      const [first, second, bellas] = await Promise.all([counting, nearby, bellaShift].map(async (shift) => (await newestLine(shift, sale)).line?.amountMills ?? 0));
+      expect(days === 11 ? [first, second] : [first, second].sort((x, y) => x! - y!), `${days} days ago`).toEqual(days === 11 ? [50_000, 0] : [0, 50_000]);
+      expect(bellas).toBe(50_000);
+    }
+  });
+
   it("refuses shares that are not whole percents of 100 or name one person twice", async (context) => {
     if (!testDb) return context.skip();
     const sale = await insertSale("mia-1", 1_000, new Date(Date.now() - 5 * DAY_MS));
@@ -310,6 +336,40 @@ describe("the sale game's foundation: landing, closed reports, deliveries and th
     await q("update shifts set state = 'closed' where id = $1", [opened]);
   });
 
+  it("lands a share waiting in a shift the rows merge or drop in the person's shift that stays, in the same sync", async (context) => {
+    if (!testDb) return context.skip();
+    const now = new Date();
+    const sale = await insertSale("mia-1", 9_500, new Date(now.getTime() - 5 * DAY_MS));
+    const landing = async (tx: Database, changed: { shiftIds: number[]; userIds: number[] }) => {
+      await landPendingDeliveries(tx, { userIds: changed.userIds, ...(await landingPagesOf(tx)), onlyShiftIds: changed.shiftIds });
+    };
+    const at = (minutesAgo: number) => new Date(now.getTime() - minutesAgo * 60_000);
+    const rowOf = (id: number, startedAt: Date, endedAt: Date) => ({
+      id, userId: users.bella!, state: "going" as const, startedAt, endedAt, workedMinutes: 120, messages: 30, reportDate: moscowDayOfMs(now.getTime()),
+      pages: [{ pageLabel: "mia-1", activeMinutes: 120, messages: 30, salesFrom: startedAt.toISOString() }], pauses: [], mergedInto: null,
+    });
+    const first = await insertShift(users.bella!, ["mia-1"], at(30), at(20), "going");
+    const second = await insertShift(users.bella!, ["mia-1"], at(15), at(10), "going");
+    await q("update shifts set report_date = $2::date where id = any($1::bigint[])", [[first, second], moscowDayOfMs(now.getTime())]);
+    await decide(sale, [{ userId: users.bella!, percent: 100 }]);
+    expect(await deliveriesOf(sale)).toEqual([{ recipient: users.bella, state: "pending", shift: first, owner: false }]);
+
+    // The first merges into the second, which only grows (nothing a share lands by changes there): the share follows.
+    const kept = rowOf(second, at(15), at(10));
+    await syncShiftRows(app.db, {
+      endedAfter: at(24 * 60), now,
+      plan: () => ({ open: [], update: [{ id: second, change: null, before: kept, after: { ...kept, startedAt: at(30) } }], merge: [{ id: first, into: second, before: rowOf(first, at(30), at(20)) }], drop: [] }),
+      landing,
+    });
+    expect(await deliveriesOf(sale)).toEqual([{ recipient: users.bella, state: "pending", shift: second, owner: false }]);
+
+    // The second is dropped: the share lands in the person's next shift of the model.
+    const third = await insertShift(users.bella!, ["mia-1"], at(5), now, "going");
+    await syncShiftRows(app.db, { endedAfter: at(24 * 60), now, plan: () => ({ open: [], update: [], merge: [], drop: [{ id: second, before: { ...kept, startedAt: at(30) } }] }), landing });
+    expect(await deliveriesOf(sale)).toEqual([{ recipient: users.bella, state: "pending", shift: third, owner: false }]);
+    await q("update shifts set state = 'closed' where id = $1", [third]);
+  });
+
   it("hands a share that waited over a week to the owner, who lands it in the person's last report of the model", async (context) => {
     if (!testDb) return context.skip();
     const now = Date.now();
@@ -342,6 +402,30 @@ describe("the sale game's foundation: landing, closed reports, deliveries and th
     const refused = await session("boss", "POST", `/api/v1/sale-decisions/${loneDecision}/deliveries/${users.cora}/land`, {});
     expect(refused.statusCode, refused.body).toBe(409);
     expect(refused.json()).toMatchObject({ reason: "no_report" });
+  });
+
+  it("lands by hand a share still bound to a draft the person never handed in: into the report chosen, the draft keeps none", async (context) => {
+    if (!testDb) return context.skip();
+    const now = Date.now();
+    const sale = await insertSale("mia-2", 7_000, new Date(now - 13 * DAY_MS));
+    const counted = await insertShift(users.bella!, ["mia-1"], new Date(now - 12 * DAY_MS), new Date(now - 12 * DAY_MS + 4 * HOUR_MS), "closed");
+    const filler = await insertSale("mia-1", 1_000, new Date(now - 12 * DAY_MS + HOUR_MS));
+    await countedReport(users.bella!, counted, [line(filler, "mia-1", 1_000, { group: "mine", amountMills: 1_000 })]);
+    // Her later shift of the model, never handed in: the share waits bound to its draft for over a week.
+    const abandoned = await insertShift(users.bella!, ["mia-1"], new Date(now - 11 * DAY_MS), new Date(now - 11 * DAY_MS + 4 * HOUR_MS), "closed");
+    await decide(sale, [{ userId: users.bella!, percent: 100 }]);
+    const decisionId = await activeDecisionOf(sale);
+    await q("update sale_decision_deliveries set shift_id = $2 where decision_id = $1", [decisionId, abandoned]);
+    await q("update sale_owner_decisions set decided_at = now() - interval '8 days' where id = $1", [decisionId]);
+    expect(await deliveriesOf(sale)).toEqual([expect.objectContaining({ recipient: users.bella, state: "pending", shift: abandoned })]);
+
+    const landed = await session("boss", "POST", `/api/v1/sale-decisions/${decisionId}/deliveries/${users.bella}/land`, { shiftId: counted });
+    expect(landed.statusCode, landed.body).toBe(200);
+    expect(landed.json()).toMatchObject({ landed: true, shiftId: counted, version: 2 });
+    expect((await newestLine(counted, sale)).line).toMatchObject({ amountMills: 7_000, settled: "owner", added: true });
+    expect(await deliveriesOf(sale)).toEqual([expect.objectContaining({ recipient: users.bella, state: "applied", shift: counted })]);
+    const draft = shiftReportResponseSchema.parse((await session("bella", "GET", `/api/v1/shift-reports/${abandoned}`)).json());
+    expect(draft.view?.lines.find((one) => one.transactionId === sale)?.amountMills ?? 0).toBe(0);
   });
 
   it("tells the feed of a dispute entering the decider on a decided sale, with every person of it", async (context) => {
@@ -384,5 +468,36 @@ describe("the sale game's foundation: landing, closed reports, deliveries and th
     }, { door: "system" }, new Date());
     await syncCheckMatters(app, new Date());
     expect((await q("select state from matters where kind = 'shift.report.post_changed'")).rows).toEqual([{ state: "closed" }]);
+  });
+
+  it("tells «уже ждёт вашей смены» in «Найти продажу» by the board's own rule, each own row with the person's part, never the whole sale", async (context) => {
+    if (!testDb) return context.skip();
+    const now = Date.now();
+    // Her report of three days ago counted half of a sale.
+    const counted = await insertShift(users.bella!, ["mia-1"], new Date(now - 3 * DAY_MS), new Date(now - 3 * DAY_MS + 4 * HOUR_MS), "closed");
+    const halfCounted = await insertSale("mia-1", 40_000, new Date(now - 3 * DAY_MS + HOUR_MS));
+    await countedReport(users.bella!, counted, [line(halfCounted, "mia-1", 40_000, { group: "mine", amountMills: 20_000 })]);
+    // Of sales older than the list of the last days: half of one given to her and Cora waits for her next shift; a whole
+    // one already sits in the report she opens; another was handed to the owner.
+    const half = await insertSale("mia-1", 30_000, new Date(now - 9 * DAY_MS));
+    await decide(half, [{ userId: users.bella!, percent: 50 }, { userId: users.cora!, percent: 50 }]);
+    const here = await insertSale("mia-1", 20_000, new Date(now - 9 * DAY_MS));
+    await decide(here, [{ userId: users.bella!, percent: 100 }]);
+    const owners = await insertSale("mia-1", 10_000, new Date(now - 9 * DAY_MS));
+    await decide(owners, [{ userId: users.bella!, percent: 100 }]);
+    const current = await insertShift(users.bella!, ["mia-1"], new Date(now - HOUR_MS), new Date(now), "going");
+    await q(`update sale_decision_deliveries x set shift_id = $2 from sale_owner_decisions d
+             where d.id = x.decision_id and d.state = 'active' and d.transaction_id = $1`, [here, current]);
+    await q(`update sale_decision_deliveries x set owner_since = now() from sale_owner_decisions d
+             where d.id = x.decision_id and d.state = 'active' and d.transaction_id = $1`, [owners]);
+
+    const read = await session("bella", "GET", `/api/v1/shift-reports/${current}/claimable`);
+    expect(read.statusCode, read.body).toBe(200);
+    const own = (read.json().own as Array<{ transactionId: number; where: string; netMills: number }>)
+      .filter((one) => [halfCounted, half, here, owners].includes(one.transactionId))
+      .map((one) => ({ transactionId: one.transactionId, where: one.where, netMills: one.netMills }))
+      .sort((a, b) => a.transactionId - b.transactionId);
+    expect(own).toEqual([{ transactionId: halfCounted, where: "report", netMills: 20_000 }, { transactionId: half, where: "arriving", netMills: 15_000 }]);
+    await q("update shifts set state = 'closed' where id = $1", [current]);
   });
 });
