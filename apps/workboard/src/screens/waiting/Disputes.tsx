@@ -4,7 +4,7 @@ import { personNameForms, type OffPlatformPendingResponse, type SaleDisputeRespo
 import { Badge, Button, ErrorState, Fan, Modal, Money, Notice, PageLabel, Select, Skeleton, TextInput, toast } from "@agency_hub_core/ui";
 import { formatDateTime, formatDay, formatMills } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
-import { KernelApiError } from "@agency_hub_core/ui/hubClient";
+import { KernelApiError, hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { kernel, writeFailed } from "@/shared/hub";
 import { ChainMoney } from "@/shared/saleChain";
 import { disputeSettled, splitOf, splitPreview, type Outcome } from "./dispute-rules";
@@ -111,7 +111,7 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
     // A new press is made on the sides the window shows now: the old warning has said its word.
     onMutate: () => setSidesChanged(false),
     onError: (error) => {
-      const body = error instanceof KernelApiError ? error.body as { reason?: unknown } | null : null;
+      const body = error instanceof KernelApiError ? error.body as { reason?: unknown; message?: unknown } | null : null;
       if (body?.reason === "sides_changed") {
         setSidesChanged(true);
         setSplitReset((one) => one + 1);
@@ -119,6 +119,10 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
         void read.refetch();
       } else if (body?.reason === "decision_exists" || body?.reason === "not_active" || body?.reason === "claim_closed") {
         toast.error("Пока вы смотрели, решение по продаже изменилось: окно обновлено");
+        void read.refetch();
+      } else if (hubErrorStatus(error) === 409 && typeof body?.message === "string" && /[а-яё]/iu.test(body.message)) {
+        // Any other refusal of the moment (Gengar holds the dispute) says itself in Hub's own words.
+        toast.error(body.message);
         void read.refetch();
       } else {
         writeFailed(error);

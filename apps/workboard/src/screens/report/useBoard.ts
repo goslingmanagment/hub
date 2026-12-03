@@ -213,6 +213,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
         : (reason === "already_in_report" || reason === "arriving" || reason === "ledger_unavailable") && hubWords !== null ? hubWords
         : hubWords !== null && status === 409 ? hubWords
         : phaseConflictReport(error) !== null ? "Сейчас это не меняется: доска обновилась"
+        : status === 429 ? "Слишком много попыток: попробуйте через минуту"
         : status === 401 && host === "frame" ? "ChatGoose не вошёл в Hub: войдите в расширении"
         : status === null || status >= 500 ? (one.op === "confirm" ? "Hub не ответил: неизвестно, учтён ли отчёт" : "Hub не ответил: неизвестно, сохранилось ли")
         : "Не получилось. Hub вернул ошибку");
