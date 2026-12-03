@@ -446,7 +446,9 @@ async function syncClaimMatters(app: Pick<AppContext, "db" | "config" | "logger"
           names: who.length > 0 ? who : first.whoText === null ? [] : [first.whoText],
         })
         : sale
-          ? disputeTitle({ names: who, kind: sale.kind, netMills: sale.netMills, day: moscowDay(sale.occurredAt.getTime()) })
+          ? disputeTitle({
+            names: who, kind: sale.kind, netMills: sale.netMills, day: moscowDay(sale.occurredAt.getTime()), appeal: list.some((claim) => claim.escalatedWhy === "appeal"),
+          })
           : questionTitle({ list, pageLabel: label, ref: first.ledgerRef ?? {}, sale, names: who.length > 0 ? who : first.whoText === null ? [] : [first.whoText] }),
       object: first.transactionId === null ? { type: "sale_claim", id: String(first.id) } : { type: "transaction", id: String(first.transactionId) },
       pageIds: label === null ? [] : [pages.idOf.get(label)].filter((id): id is number => id !== undefined),
