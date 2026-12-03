@@ -176,6 +176,12 @@ async function fakeLedger(onCall: (call: number) => Promise<void>, body: (url: U
   };
 }
 
+/** A ledger's answer that knows nothing of these people: every day «не известно», never a failure. */
+const knowsNobody = (url: URL) => (url.pathname !== "/v1/payouts" ? null : {
+  from: url.searchParams.get("from"), to: url.searchParams.get("to"), accrualFrom: "2026-11-02", generatedAt: new Date().toISOString(),
+  people: [], checks: { stale: false, lastSheetsCollectAt: null, lastRebuildAt: null },
+});
+
 describe("«чья продажа» and the shift report, the final review's second round", () => {
   beforeAll(async () => {
     testDb = await startIntegrationTestDatabase();
@@ -393,11 +399,12 @@ describe("«чья продажа» and the shift report, the final review's sec
     const disputed = await sale(pageOne, 10_000, 75);
     await say(shift, disputed, "мой");
     await submit(shift);
-    // The ledger answers slowly: while the door's decision waits for it, another decision of the sale is recorded.
+    // The ledger answers slowly: while the door's decision waits for it, another decision of the sale is recorded. It
+    // answers (a decision asks it strictly: review 2026-12, 7), knowing nothing of the day.
     let between: number | null = null;
     const ledger = await fakeLedger(async (call) => {
       if (call === 1) between = (await decide("one", { transactionId: disputed, kind: "owner", shares: [{ person: "anna", percent: 100 }] })).id;
-    });
+    }, knowsNobody);
     if (!ledger) return context.skip();
     let said: Awaited<ReturnType<typeof asKey>>;
     try {
