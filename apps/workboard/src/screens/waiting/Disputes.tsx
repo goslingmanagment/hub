@@ -96,13 +96,14 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
     // A button names its people (`shares`) and the sides the window showed: the server gives the sale to them, or answers
     // 409 `sides_changed` when the sides are no longer those — the window reads again.
     mutationFn: (one: SaleDisputeResponse["outcomes"][number]) => {
-      const shown = read.data?.decision?.decisionId;
+      // The decision the window shows (null — none; a pot offer's answered one has no id and no buttons).
+      const shown = read.data?.decision === null ? null : read.data?.decision?.decisionId;
       return kernel.saleDisputeDecide({
         body: {
           ...(transactionId !== null ? { transactionId } : { claimId: claimId! }), outcome: one.outcome, note: why.trim() === "" ? null : why.trim(),
           ...(one.shares.length > 0 ? { shares: one.shares } : {}),
           seenSides: (read.data?.parties ?? []).map((party) => party.userId),
-          // Every answer is about the decision the window shows: another standing now (or none) is 409, the window reads again.
+          // Every answer is about the decision the window shows, or about none: another standing now is 409, the window reads again.
           ...(shown !== undefined ? { expectedDecisionId: shown } : {}),
         },
       });

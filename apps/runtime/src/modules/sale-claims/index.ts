@@ -107,7 +107,7 @@ export function registerSaleClaimRoutes(server: ApiServer, ctx: ApiModuleContext
     return decideSaleDispute(appContext, await decider(request), {
       transactionId: request.body.transactionId, claimId: request.body.claimId, outcome: request.body.outcome, note: request.body.note ?? null,
       shares: request.body.shares, seenSides: request.body.seenSides, pot: request.body.pot,
-      // The decision the window's press is about (its «Как решил Генгар»): the one standing, or 409.
+      // The decision the window's press is about (its «Как решил Генгар»), null — none shown: the one standing, or 409.
       ...(request.body.expectedDecisionId === undefined ? {} : { supersedes: request.body.expectedDecisionId }),
     });
   });

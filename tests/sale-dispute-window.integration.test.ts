@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { saleDisputeResponseSchema, shiftReportResponseSchema, type SaleDisputeResponse } from "@agency_hub_core/contracts";
-import { assignUserToPage, createFanslyPage, createModel, insertSaleClaim, type Database } from "@agency_hub_core/db";
+import { assignUserToPage, createFanslyPage, createModel, insertSaleClaim, insertSaleDecision, type Database } from "@agency_hub_core/db";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
@@ -84,12 +84,13 @@ async function windowOf(transactionId: number): Promise<SaleDisputeResponse> {
   return saleDisputeResponseSchema.parse(read.json());
 }
 
-/** Presses a button of the window as Workboard does: what the button carries, nothing else. */
+/** Presses a button of the window as Workboard does: what the button carries and the decision the window shows (null — none). */
 async function press(transactionId: number, shown: SaleDisputeResponse, button: SaleDisputeResponse["outcomes"][number]) {
   const carried = button as typeof button & { shares?: Array<{ userId: number; percent: number }> };
   const pressed = await rawSession("boss", "POST", "/api/v1/sale-disputes/decide", {
     transactionId, outcome: button.outcome, note: null,
     ...(carried.shares !== undefined && carried.shares.length > 0 ? { shares: carried.shares, seenSides: shown.parties.map((one) => one.userId) } : {}),
+    ...(shown.decision === null ? { expectedDecisionId: null } : shown.decision.decisionId === undefined ? {} : { expectedDecisionId: shown.decision.decisionId }),
   });
   expect(pressed.statusCode, pressed.body).toBe(200);
 }
@@ -192,6 +193,29 @@ describe("the decider's window of a disputed sale", () => {
     expect(stays).toBeDefined();
     await press(pot, shown, stays!);
     expect(await decisionOf(pot)).toMatchObject({ kind: "pot" });
+  });
+
+  it("refuses a press from a window that showed no decision once one stands meanwhile (409 decision_exists), nothing written", async (context) => {
+    if (!testDb) return context.skip();
+    const pot = await sale(8 * 60, true);
+    await ask("anna", await shiftRow("anna", 8.5, 7.5), pot);
+    const shown = await windowOf(pot);
+    expect(shown.decision).toBeNull();
+    const annaPerson = Number((await q("select person_id from person_logins where user_id = $1", [users.anna])).rows[0].person_id);
+    expect(shown.parties.map((one) => [one.userId, one.personId])).toEqual([[users.anna, annaPerson]]);
+    // Another door decides the sale meanwhile; the question stays open, the window still shows no decision.
+    const meanwhile = (await insertSaleDecision(app.db, {
+      transactionId: pot, pageId: pageOne, kind: "nobody", shares: [], pot: null, outcome: "nobody", ruleHome: null, note: null,
+      decidedByUserId: users.boss!, decidedAt: new Date(), saidBy: null, source: "dispute", ledgerDecisionId: null, ledgerRef: null,
+    }, new Date()))!;
+    const stays = shown.outcomes.find((one) => one.label === "Остаётся в общаке")!;
+    const refused = await rawSession("boss", "POST", "/api/v1/sale-disputes/decide", { transactionId: pot, outcome: stays.outcome, note: null, expectedDecisionId: null });
+    expect([refused.statusCode, refused.json().reason], refused.body).toEqual([409, "decision_exists"]);
+    expect(await decisionOf(pot)).toMatchObject({ kind: "nobody" });
+    // Read again, the window shows it: the press names it and is taken.
+    await press(pot, await windowOf(pot), stays);
+    expect(await decisionOf(pot)).toMatchObject({ kind: "pot" });
+    expect((await q("select state from sale_owner_decisions where id = $1", [meanwhile.id])).rows).toEqual([{ state: "superseded" }]);
   });
 
   it("keeps a submitted mine statement on a junction in the owner's dispute queue", async (context) => {
