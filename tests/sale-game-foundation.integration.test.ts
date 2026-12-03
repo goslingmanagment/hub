@@ -370,6 +370,30 @@ describe("the sale game's foundation: landing, closed reports, deliveries and th
     expect(refused.json()).toMatchObject({ reason: "no_report" });
   });
 
+  it("lands by hand a share still bound to a draft the person never handed in: into the report chosen, the draft keeps none", async (context) => {
+    if (!testDb) return context.skip();
+    const now = Date.now();
+    const sale = await insertSale("mia-2", 7_000, new Date(now - 13 * DAY_MS));
+    const counted = await insertShift(users.bella!, ["mia-1"], new Date(now - 12 * DAY_MS), new Date(now - 12 * DAY_MS + 4 * HOUR_MS), "closed");
+    const filler = await insertSale("mia-1", 1_000, new Date(now - 12 * DAY_MS + HOUR_MS));
+    await countedReport(users.bella!, counted, [line(filler, "mia-1", 1_000, { group: "mine", amountMills: 1_000 })]);
+    // Her later shift of the model, never handed in: the share waits bound to its draft for over a week.
+    const abandoned = await insertShift(users.bella!, ["mia-1"], new Date(now - 11 * DAY_MS), new Date(now - 11 * DAY_MS + 4 * HOUR_MS), "closed");
+    await decide(sale, [{ userId: users.bella!, percent: 100 }]);
+    const decisionId = await activeDecisionOf(sale);
+    await q("update sale_decision_deliveries set shift_id = $2 where decision_id = $1", [decisionId, abandoned]);
+    await q("update sale_owner_decisions set decided_at = now() - interval '8 days' where id = $1", [decisionId]);
+    expect(await deliveriesOf(sale)).toEqual([expect.objectContaining({ recipient: users.bella, state: "pending", shift: abandoned })]);
+
+    const landed = await session("boss", "POST", `/api/v1/sale-decisions/${decisionId}/deliveries/${users.bella}/land`, { shiftId: counted });
+    expect(landed.statusCode, landed.body).toBe(200);
+    expect(landed.json()).toMatchObject({ landed: true, shiftId: counted, version: 2 });
+    expect((await newestLine(counted, sale)).line).toMatchObject({ amountMills: 7_000, settled: "owner", added: true });
+    expect(await deliveriesOf(sale)).toEqual([expect.objectContaining({ recipient: users.bella, state: "applied", shift: counted })]);
+    const draft = shiftReportResponseSchema.parse((await session("bella", "GET", `/api/v1/shift-reports/${abandoned}`)).json());
+    expect(draft.view?.lines.find((one) => one.transactionId === sale)?.amountMills ?? 0).toBe(0);
+  });
+
   it("tells the feed of a dispute entering the decider on a decided sale, with every person of it", async (context) => {
     if (!testDb) return context.skip();
     const sale = await insertSale("mia-1", 6_000, new Date(Date.now() - 5 * DAY_MS));

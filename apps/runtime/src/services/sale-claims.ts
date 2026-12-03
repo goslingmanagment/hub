@@ -14,6 +14,7 @@ import {
   listHandinMarks,
   listOpenPotOffers,
   setHandinMark,
+  bindSaleDelivery,
   cancelSaleDecision,
   clearSaleClaimsArbiter,
   closeMatter,
@@ -2564,6 +2565,9 @@ export async function ownerLandInReport(
       ? { door: "workboard", actorUserId: principal.user.id, agentKeyId: null, telegramMessageRef: null, telegramSenderId: null }
       : ownerAgentSettleBy(via);
     const decision = fresh.delivery.decision;
+    // A share still bound to a draft the person never handed in leaves it first (review 2026-12, P1-7): the report
+    // chosen takes it, never the draft too, and the delivery is applied there.
+    await bindSaleDelivery(txDb, { decisionId: decision.id, recipientUserId: fresh.delivery.recipient, shiftId: null });
     const one = await deliverSaleToReport(txDb, {
       shiftId: fresh.target.shiftId, sale: fresh.sale, amountMills: fresh.mills,
       reason: decision.ruleHome === "nobody" && decision.shares.filter((share) => share.percent > 0).length === 1 ? "owner_claim" : "owner_split",
