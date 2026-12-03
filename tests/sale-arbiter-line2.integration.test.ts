@@ -713,6 +713,63 @@ describe("Gengar's line of a sale's dispute, his decision, its announcement and 
     expect(await openClaimOf(sale)).toBeUndefined();
   });
 
+  it("a ledger that cannot say refuses a take (503) as it refuses «Спор», and its «Отменить» too; nothing is written", async (context) => {
+    if (!testDb) return context.skip();
+    await setMinutes(0);
+    // Аня's counted report counts her sale; Боря's closed shift has it «Рядом»: his «моё» is a take of it.
+    const { sale, annaShift, at } = await annaSale(4_000, 194);
+    const bellaShift = await insertShift(users.bella!, ["mia-1"], new Date(at.getTime() - 30 * MINUTE_MS), new Date(at.getTime() + 30 * MINUTE_MS), "closed");
+    const take = () => call("bella", "POST", `/api/v1/shift-reports/${bellaShift}/asks`, { transactionId: sale, statement: "mine", note: "мой фан" });
+    ledger.down = true;
+    try {
+      const refused = await take();
+      expect(refused.statusCode, refused.body).toBe(503);
+      expect(refused.json()).toMatchObject({ reason: "ledger_unavailable" });
+    } finally {
+      ledger.down = false;
+    }
+    expect(await openClaimOf(sale)).toBeUndefined();
+    expect(await countedLineOf(annaShift, sale)).toMatchObject({ amountMills: 4_000 });
+    // The ledger answers: the take settles at once. Taken back while the ledger cannot say: refused the same way.
+    const taken = await take();
+    expect(taken.statusCode, taken.body).toBe(200);
+    expect(await countedLineOf(annaShift, sale)).toMatchObject({ amountMills: 0 });
+    ledger.down = true;
+    try {
+      const back = await call("bella", "DELETE", `/api/v1/shift-reports/${bellaShift}/asks/${sale}`);
+      expect(back.statusCode, back.body).toBe(503);
+      expect(back.json()).toMatchObject({ reason: "ledger_unavailable" });
+    } finally {
+      ledger.down = false;
+    }
+    expect(await countedLineOf(annaShift, sale)).toMatchObject({ amountMills: 0 });
+  });
+
+  it("the claims' pass leaves a take asked while the ledger cannot say whether the days are paid, and settles it once it can", async (context) => {
+    if (!testDb) return context.skip();
+    const { sale, annaShift } = await annaSale(3_000, 198);
+    const now = Date.now();
+    const bellaShift = await insertShift(users.bella!, ["mia-1"], new Date(now - 199 * HOUR_MS), new Date(now - 198 * HOUR_MS), "closed");
+    const bellaHandin = await countedReport(users.bella!, bellaShift, [mineLine(sale, "mia-1", 3_000, { group: "near", statement: "mine", amountMills: 0, disputed: true, claimedMills: 3_000 })]);
+    const asked = (await insertSaleClaim(app.db, {
+      transactionId: sale, pageId: pages["mia-1"]!, kind: "claim", claimantUserId: users.bella!, claimantHandinId: bellaHandin, claimantVersion: 1,
+      statement: "mine", shareWithUserId: null, claimantNote: "мой фан", claimedAt: new Date(), sideUserId: users.anna!, sideShiftId: annaShift, state: "asked",
+    }, new Date()))!;
+    const stateOf = async () => String((await q("select state from sale_claims where id = $1", [asked.id])).rows[0].state);
+    ledger.down = true;
+    try {
+      await runSaleClaims(app);
+    } finally {
+      ledger.down = false;
+    }
+    expect(await stateOf()).toBe("asked");
+    expect(await countedLineOf(annaShift, sale)).toMatchObject({ amountMills: 3_000 });
+    await runSaleClaims(app);
+    expect(await stateOf()).toBe("agreed");
+    expect(await countedLineOf(annaShift, sale)).toMatchObject({ amountMills: 0 });
+    expect(await countedLineOf(bellaShift, sale)).toMatchObject({ amountMills: 3_000 });
+  });
+
   it("the decider waits for Gengar's deadline (409 arbiter); Gengar's verdict said again hears 409 verdict, not «no dispute»", async (context) => {
     if (!testDb) return context.skip();
     await setMinutes(60);

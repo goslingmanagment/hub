@@ -79,7 +79,7 @@ import {
 
 import type { AppContext } from "../bootstrap.ts";
 import { recordOwnerWrite, type HumanAuthPrincipal, type OperatorContext } from "./auth.ts";
-import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, ServiceUnavailableError } from "./errors.ts";
 import { potMarkerNamed, recheckPotDecisionTarget, validatePotDecisionTarget } from "./pots.ts";
 import { refreshSaleHomesForDay, ruleHomeWithoutDecision } from "./sale-homes.ts";
 import { TAKE_NOTICE_MS, isTake, takeNoticeOpen, takeSettles } from "./shift-report-phases.ts";
@@ -1203,9 +1203,13 @@ function sideReportOf(holding: readonly CurrentReport[], sideIds: readonly numbe
   return theirs.find((report) => report.lines.some((line) => line.transactionId === transactionId && line.alreadyIn == null && countsOrDisputes(line))) ?? theirs[0];
 }
 
-/** The ledger's word on the day of every report that holds a sale, asked before the settlements' turn (never under it). */
+/**
+ * The ledger's word on the day of every report that holds a sale, asked before the settlements' turn (never under it) —
+ * a take's: strictly, as «Спор» asks (`withPaidGuard`), so a ledger that cannot say refuses it with the same 503
+ * `ledger_unavailable`, never lets a take write into a day that may be paid. The test team is never asked.
+ */
 export async function paidDaysOfSale(app: ClaimsApp, transactionId: number): Promise<ReadonlyMap<number, boolean | null>> {
-  return paidDaysOf(app, await listCurrentReportsOfSales(app.db, [transactionId]));
+  return withPaidGuard(app, await listCurrentReportsOfSales(app.db, [transactionId]));
 }
 
 /** Who a person's own press on the board is, for the versions it makes. */
@@ -1433,7 +1437,16 @@ async function settleTake(app: Pick<AppContext, "db" | "logger">, claim: SaleCla
     const moved = await updateSaleClaim(db, claim.id, { state: "owner", escalatedAt: now, escalatedWhy: "no_side" }, now, { ifState: "asked" });
     return moved ? "decider" : null;
   }
-  const paid = await paidDaysOfSale(app as ClaimsApp, claim.transactionId).catch(() => new Map<number, boolean | null>());
+  // A ledger that cannot say leaves the take asked — counted for nobody yet — until a pass or a read of the board that
+  // can; the rest of the pass goes on.
+  let paid: ReadonlyMap<number, boolean | null>;
+  try {
+    paid = await paidDaysOfSale(app as ClaimsApp, claim.transactionId);
+  } catch (error) {
+    if (!(error instanceof ServiceUnavailableError)) throw error;
+    app.logger.warn({ claimId: claim.id, err: error.message }, "sale claims: the ledger did not say whether the days are paid; the take waits");
+    return null;
+  }
   const by: SettleBy = { door: "workboard", actorUserId: claim.claimantUserId, agentKeyId: null, telegramMessageRef: null, telegramSenderId: null };
   const done = await db.transaction(async (tx) => {
     const txDb = tx as unknown as Database;

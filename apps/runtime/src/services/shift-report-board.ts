@@ -656,8 +656,9 @@ export async function markShiftReportPostCopied(
 export async function askShiftReport(app: BoardApp, actor: HandinPersonActor, input: { shiftId: number; body: ShiftReportAskBody }, now: Date = new Date()): Promise<ShiftReportResponse> {
   const { subject, catalog } = await boardFor(app, actor, input.shiftId, "ask");
   const note = input.body.note.trim();
-  // A take settles in the turn below: the ledger is asked of the days of the reports holding the sale before it.
-  const paid = await paidDaysOfSale(app, input.body.transactionId).catch(() => new Map<number, boolean | null>());
+  // A take settles in the turn below: the ledger is asked of the days of the reports holding the sale before it, strictly
+  // (`paidDaysOfSale`): a ledger that cannot say refuses the word (503), as it refuses «Спор».
+  const paid = await paidDaysOfSale(app, input.body.transactionId);
   const by = personSettleBy(actor);
   let made: MadeVersion[] = [];
   // A decision that stands on the sale (a stale tab, a direct call): no question reopens it — the owner's word is final,
@@ -758,9 +759,10 @@ export async function askShiftReport(app: BoardApp, actor: HandinPersonActor, in
  */
 export async function withdrawShiftReportAsk(app: BoardApp, actor: HandinPersonActor, input: { shiftId: number; transactionId: number }, now: Date = new Date()): Promise<ShiftReportResponse> {
   const { subject } = await boardFor(app, actor, input.shiftId, "ask");
-  // Asked of the ledger before the turn, only when a handed-in report holds the sale (a version may follow).
+  // Asked of the ledger before the turn, only when a handed-in report holds the sale (a version may follow), strictly: a
+  // ledger that cannot say refuses it (503), as it refuses the take.
   const paid = (await listCurrentReportsOfSales(app.db, [input.transactionId])).length === 0 ? new Map<number, boolean | null>()
-    : await paidDaysOfSale(app, input.transactionId).catch(() => new Map<number, boolean | null>());
+    : await paidDaysOfSale(app, input.transactionId);
   const by = personSettleBy(actor);
   let made: MadeVersion[] = [];
   await app.db.transaction(async (tx) => {
