@@ -598,8 +598,10 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
       // Two models: two messages. «Отчётность» (the ledger's reader) takes one model from a message, never a second.
       toast(report.posts.length > 1 ? `Пост ${post.modelName} скопирован: отправьте его в «Отчётность» отдельным сообщением` : "Пост скопирован, вставьте его в «Отчётность»");
       // Hub remembers the copy of this model's post, of the version it was (its own write: never the phase's press on
-      // its way); its failure changes nothing the person sees.
-      sendCopied({ op: "postCopied", model: modelSlug, version }).catch(() => {});
+      // its way). A mark that failed is said apart: the text is copied all the same.
+      sendCopied({ op: "postCopied", model: modelSlug, version }).catch(() => {
+        toast("Пост скопирован, но Hub не отметил копию: нажмите «Скопировать пост» ещё раз");
+      });
     };
     const refused = () => toast("Не получилось скопировать: браузер не дал доступ к буферу");
     const here = () => void copyHere(text).then((done) => (done ? ok() : refused()));

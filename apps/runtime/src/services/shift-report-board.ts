@@ -86,7 +86,7 @@ import { applyBoardMove, currentSharesOf, isOwnersWord } from "./sale-moves.ts";
 import { SALE_RULE } from "./sale-rule.ts";
 import { matchSightings, moveWhenDue, runHubChecks, settleGoneShifts, startHubCheck, syncCheckMatters, syncLateMarks } from "./shift-handin-check.ts";
 import { boardOn, otherShiftsOf, ownShiftsOf, phaseOf, signableOf } from "./shift-report-board-view.ts";
-import { afterPersonVersion, readShiftReport, readSubject } from "./shift-handins.ts";
+import { afterPersonVersion, readHandinVersionPosts, readShiftReport, readSubject } from "./shift-handins.ts";
 import {
   accessOf,
   commentsOf,
@@ -625,14 +625,19 @@ export async function markShiftReportPostCopied(
   app: BoardApp, actor: HandinPersonActor, input: { shiftId: number; model?: string | null; version?: number | null }, now: Date = new Date(),
 ): Promise<ShiftReportResponse> {
   const { subject } = await writableSubject(app, actor, input.shiftId);
-  const handin = await findHandinByShift(app.db, subject.shift.id);
-  if (handin === null || handin.currentVersion === null) throw new NotFoundError("Nothing counted yet");
-  const version = input.version ?? handin.currentVersion;
-  if (version > handin.currentVersion) throw new BadRequestError("No such version of the report", { reason: "version_unknown" });
-  // Each model's post is copied by its own button: the copy of the one named. A client before that copies them all.
-  const models = (await readSubject(app, actor, subject, now)).posts.map((post) => post.modelSlug);
-  if (input.model != null && !models.includes(input.model)) throw new BadRequestError("No post of this model in the report", { reason: "model_not_in_post" });
-  await setHandinPostCopied(app.db, { handinId: handin.id, version, at: now, modelSlugs: input.model == null ? models : [input.model] });
+  // The version is checked and marked under the report's lock: a version written meanwhile is either seen or waits.
+  await app.db.transaction(async (tx) => {
+    const db = tx as unknown as Database;
+    const handin = await findHandinByShift(db, subject.shift.id, { lock: true });
+    if (handin === null || handin.currentVersion === null) throw new NotFoundError("Nothing counted yet");
+    const version = input.version ?? handin.currentVersion;
+    if (version > handin.currentVersion) throw new BadRequestError("No such version of the report", { reason: "version_unknown" });
+    // Each model's post is copied by its own button: the copy of the one named, among the posts of the version copied (a
+    // newer one may have dropped that model). A client before that copies them all.
+    const models = ((await readHandinVersionPosts({ db }, { shiftId: subject.shift.id, version }))?.posts ?? []).map((post) => post.modelSlug);
+    if (input.model != null && !models.includes(input.model)) throw new BadRequestError("No post of this model in the report", { reason: "model_not_in_post" });
+    await setHandinPostCopied(db, { handinId: handin.id, version, at: now, modelSlugs: input.model == null ? models : [input.model] });
+  });
   await syncCheckMatters(app, now).catch((error: unknown) => warn(app, error, "the post's matter after a copy"));
   return readSubject(app, actor, subject, now);
 }
