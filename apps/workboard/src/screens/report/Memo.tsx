@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { memoSaver } from "./saves";
 import type { BoardApi } from "./useBoard";
 
@@ -21,19 +21,22 @@ export function Memos({ api }: { api: BoardApi }) {
         : comments.map((model, index) => (
           <div key={model.modelSlug}>
             {named && <label className="sub-lbl" htmlFor={`memo-${index}`}>{model.modelName}</label>}
-            <Memo api={api} model={model} id={`memo-${index}`} />
+            <Memo api={api} model={model} id={`memo-${index}`} fit={named} />
           </div>
         ))}
     </div>
   );
 }
 
+/** Three lines of a field (`textarea.fld`: 22px lines, 8px above and below): the most a field of two models takes. */
+const FIT_MAX_PX = 3 * 22 + 16;
+
 /**
  * One comment for the next shift (a model's, or the general one): saved on Enter, on leaving the field, after a pause in
  * typing, before the phase's presses (`flushMemos`) and when the board goes away. Its own write: a save never holds
  * «Сдать смену» down. The saves and what Hub's reads may change in the field: saves.ts `memoSaver`.
  */
-function Memo({ api, model, id }: { api: BoardApi; model: ModelComment | null; id: string }) {
+function Memo({ api, model, id, fit = false }: { api: BoardApi; model: ModelComment | null; id: string; fit?: boolean }) {
   const saved = model?.comment ?? api.report.view?.comment ?? "";
   const [text, setText] = useState(saved);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -44,11 +47,20 @@ function Memo({ api, model, id }: { api: BoardApi; model: ModelComment | null; i
   save.current = (value: string) => api.saveComment(value, slug);
   const [saver] = useState(() => memoSaver((value) => save.current(value), saved));
   const { memoFlushes } = api;
+  const [focused, setFocused] = useState(false);
   useEffect(() => {
-    // Hub's comment comes back with every read; the field keeps what is being typed, saved, or not saved yet.
-    const next = saver.read(saved, timer.current !== null || document.activeElement === field.current);
+    // Hub's comment comes back with every read; the field keeps what is being typed, saved, or not saved yet. Read while
+    // the field was in use, it is taken once the field is left (and nothing of the person's waits).
+    const next = saver.read(saved, timer.current !== null || focused);
     if (next !== null) setText(next);
-  }, [saved, saver]);
+  }, [saved, saver, focused]);
+  // Two models or more: each field as tall as its text, one line to three, so the fields never squeeze the rail's list.
+  useLayoutEffect(() => {
+    const box = field.current;
+    if (!fit || !box) return;
+    box.style.height = "auto";
+    box.style.height = `${Math.min(box.scrollHeight, FIT_MAX_PX)}px`;
+  }, [fit, text]);
   const flush = useCallback(() => {
     if (timer.current !== null) window.clearTimeout(timer.current);
     timer.current = null;
@@ -64,7 +76,7 @@ function Memo({ api, model, id }: { api: BoardApi; model: ModelComment | null; i
     };
   }, [flush, memoFlushes]);
   return (
-    <textarea ref={field} className="fld memo" id={id} rows={3} value={text} placeholder="Что важно знать следующей смене" maxLength={2000}
+    <textarea ref={field} className="fld memo" id={id} rows={fit ? 1 : 3} value={text} placeholder="Что важно знать следующей смене" maxLength={2000}
       onChange={(event) => {
         const value = event.target.value;
         setText(value);
@@ -72,7 +84,11 @@ function Memo({ api, model, id }: { api: BoardApi; model: ModelComment | null; i
         if (timer.current !== null) window.clearTimeout(timer.current);
         timer.current = window.setTimeout(() => void flush(), 1_000);
       }}
-      onBlur={() => void flush()}
+      onFocus={() => setFocused(true)}
+      onBlur={() => {
+        setFocused(false);
+        void flush();
+      }}
       onKeyDown={(event) => {
         // One line of text, as the post takes it: Enter saves.
         if (event.key === "Enter" && !event.nativeEvent.isComposing) {

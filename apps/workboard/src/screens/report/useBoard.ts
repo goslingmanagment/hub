@@ -226,8 +226,19 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   // ── the comment for the next shift: each field registers its save, the phase's presses wait for it ──
   const memoFlushes = useRef(new Set<() => Promise<boolean>>());
   const sendComment = commentWrite.mutateAsync;
-  const saveComment = useCallback((comment: string, modelSlug: string | null) =>
-    runWith(sendComment, modelSlug === null ? { op: "comment", comment } : { op: "comment", comment, modelSlug }), [runWith, sendComment]);
+  /**
+   * One field's save: true — Hub has it, or the phase takes comments no more (409 `phase`: handed in meanwhile; its toast
+   * says so): the field stops waiting and sends it no more, and nothing waits for it.
+   */
+  const saveComment = useCallback(async (comment: string, modelSlug: string | null) => {
+    const refused = { phase: false };
+    const saved = await runWith(sendComment, modelSlug === null ? { op: "comment", comment } : { op: "comment", comment, modelSlug }, undefined, (reason) => {
+      refused.phase = reason === "phase";
+      // Said as any write's refusal is: the toast stays.
+      return false;
+    });
+    return saved || refused.phase;
+  }, [runWith, sendComment]);
   /** Every comment field's save: true — Hub has them all (a failed one said itself in its toast). */
   const flushMemos = useCallback(async () => (await Promise.all([...memoFlushes.current].map((flush) => flush()))).every(Boolean), []);
 
