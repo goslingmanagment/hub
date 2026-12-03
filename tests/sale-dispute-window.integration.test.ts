@@ -411,6 +411,24 @@ describe("the decider's window of a disputed sale", () => {
     expect(await lineOf(coras, held)).toMatchObject({ amountMills: NET, disputed: false });
   });
 
+  // Review 2026-12 (R01): a take's agreement counts the sale in the taker's draft; an open «Спор» holds it, so the report
+  // handed in after the «Спор» counts it and says it is disputed, the agreement's line as any other.
+  it("keeps the hold of an agreement's line under an open «Спор» in the report handed in after it (review 2026-12, R01)", async (context) => {
+    if (!testDb) return context.skip();
+    const agreed = await sale(26.8 * 60);
+    // anna's shift had the sale «Рядом» (cora's by the rule): her «моё» is a take, settled at once.
+    const annas = await shiftRow("anna", 27.1, 26.5);
+    await ask("anna", annas, agreed);
+    expect((await q("select state from sale_claims where transaction_id = $1", [agreed])).rows.map((row) => row.state)).toEqual(["agreed"]);
+    // bella's counted report holds it «Рядом» too: her «Спор» names no decision.
+    const bellas = await shiftRow("bella", 27.0, 26.6);
+    await handInAndConfirm(asSession, "bella", bellas);
+    const disputed = await rawSession("bella", "POST", `/api/v1/shift-reports/${bellas}/disputes`, { transactionId: agreed, note: "фан писал мне" });
+    expect(disputed.statusCode, disputed.body).toBe(200);
+    await handInAndConfirm(asSession, "anna", annas);
+    expect(await lineOf(annas, agreed)).toMatchObject({ amountMills: NET, disputed: true });
+  });
+
   // Round 3 (1), the other order: the person said «Не согласен» to Gengar's card, her line waited and was counted at $0;
   // «Оставить по правилу» gives her what the rule gives — the sale whole — in her counted report. (Last: a reviewing key
   // makes every later hand-in wait for its check.)

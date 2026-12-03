@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { saleNobodyResponseSchema, shiftReportResponseSchema, type AdminPersonCreateBody } from "@agency_hub_core/contracts";
 import {
-  assignUserToPage, createFanslyPage, createModel, ensureHandin, findHandinPersonOfUser, insertAgentKey, openMatter, setHandinMark, syncShiftRows,
+  assignUserToPage, createFanslyPage, createModel, ensureHandin, findHandinPersonOfUser, insertAgentKey, insertSaleClaim, openMatter, setHandinMark, syncShiftRows,
 } from "@agency_hub_core/db";
 import { moscowDayOfMs, sha256Hex } from "@agency_hub_core/shared";
 
@@ -327,18 +327,28 @@ describe("H8: nobody sales are owner-only, solo page suggests its chatter, repor
       return {
         view: body.view?.lines.some((line) => line.transactionId === near) ?? false,
         board: body.board?.columns.flatMap((column) => column.rows).some((row) => row.transactionId === near) ?? false,
+        claims: body.claims.some((claim) => claim.transactionId === near),
       };
     };
     // The draft: Anna's «Рядом» at $0; the team lead's preview of it never names it, the owner's does.
-    expect(await seenBy("anna")).toEqual({ view: true, board: true });
-    expect(await seenBy("lena")).toEqual({ view: false, board: false });
-    expect(await seenBy("boss")).toEqual({ view: true, board: true });
+    expect(await seenBy("anna")).toEqual({ view: true, board: true, claims: false });
+    expect(await seenBy("lena")).toEqual({ view: false, board: false, claims: false });
+    expect(await seenBy("boss")).toEqual({ view: true, board: true, claims: false });
     // Counted: the version keeps the line, every cut reader's read leaves it out.
     await handInAndConfirm(asSession, "anna", shift);
     expect(await newestLine(shift, near)).toMatchObject({ group: "near", amountMills: 0, statement: null });
-    expect(await seenBy("anna")).toEqual({ view: true, board: true });
-    for (const reader of ["cora", "lena"]) expect(await seenBy(reader), reader).toEqual({ view: false, board: false });
-    expect(await seenBy("boss")).toEqual({ view: true, board: true });
+    expect(await seenBy("anna")).toEqual({ view: true, board: true, claims: false });
+    for (const reader of ["cora", "lena"]) expect(await seenBy(reader), reader).toEqual({ view: false, board: false, claims: false });
+    expect(await seenBy("boss")).toEqual({ view: true, board: true, claims: false });
+    // A «Спор» of that sale with Anna as its side: a cut reader's read leaves it out with the line (review 2026-12, R11).
+    await insertSaleClaim(app.db, {
+      transactionId: near, pageId: soloPage, kind: "claim", claimantUserId: users.cora!, claimantHandinId: null, claimantVersion: null,
+      statement: null, shareWithUserId: null, claimantNote: "мой фан", claimedAt: new Date(), sideUserId: users.anna!, sideShiftId: shift,
+      state: "owner", escalatedAt: new Date(), escalatedWhy: "disagree", origin: "move",
+    }, new Date());
+    expect(await seenBy("anna")).toEqual({ view: true, board: true, claims: true });
+    for (const reader of ["cora", "lena"]) expect(await seenBy(reader), reader).toEqual({ view: false, board: false, claims: false });
+    expect(await seenBy("boss")).toEqual({ view: true, board: true, claims: true });
   });
 
   it("supports «Добавить продажу» (human + agent doors) with identical 0/>1/cross-realm refusal; an exact match counts the whole net, no owner claim", async (context) => {

@@ -33,7 +33,7 @@ import {
   applySaleDecision,
   cancelSaleDecisionApplied,
   countsOrDisputes,
-  disputedReportsWithin,
+  holdDisputedWithin,
   personSettleBy,
   refreshHomeOf,
   refreshHomeWithin,
@@ -97,6 +97,20 @@ export async function isOwnersWord(
   if (decision.line !== null) return decision.line === 3;
   if (decision.source === "dispute" || decision.source === "ledger" || decision.decidedByUserId !== null) return true;
   return decision.saidByTelegramId !== null && (await isOwnerTelegramUser(db, decision.saidByTelegramId));
+}
+
+/**
+ * Whether a sale's dispute is over for good (review 2026-12, e): the owner's (or the lead's) decision stands on it
+ * (`isOwnersWord`), or the decider closed a dispute of it «По правилу» (`closedByRule`), whatever decision is active.
+ * It blocks three things: a new «Спор» (`openSaleDispute`), Gengar's line (`arbiterUntilFor`) and another person's take
+ * (`askShiftReport`). A move and a word on a counted line check the owner's word only: the one the rule left the sale
+ * to may still give their share or say «Не моя». `active` — the sale's active decision as the caller read it on `db`
+ * (null — none); absent — read here.
+ */
+export async function saleFinalized(db: Database, transactionId: number, active?: SaleDecisionRow | null): Promise<boolean> {
+  const decision = active === undefined ? (await listActiveSaleDecisions(db, [transactionId])).get(transactionId) ?? null : active;
+  if (decision !== null && (await isOwnersWord(db, decision))) return true;
+  return closedByRule(await listSaleClaims(db, { transactionIds: [transactionId], states: ["decided"], limit: null }));
 }
 
 // ── The arithmetic, pure ─────────────────────────────────────────────────────
@@ -474,7 +488,13 @@ export async function applyBoardMove(
     await applyMove(app, {
       transactionId: body.transactionId, expectedDecisionId: body.expectedDecisionId, target: body.shares,
       mover: { userIds: subject.userIds, userId: subject.shift.userId, name: await nameOf(app.db, subject.shift.userId, subject.person?.displayName ?? null), by },
-      ...(also === undefined ? {} : { also: async (txDb: Database, info?: { idempotent?: boolean }) => { await also(txDb, info); return {}; } }),
+      // The phase again in the move's turn (`boardFor` read it before; review 2026-12, R09): never a give once «Сдать
+      // смену» closed the draft into the check meanwhile. Then the caller's own write.
+      also: async (txDb: Database, info?: { idempotent?: boolean }) => {
+        await lockedBoard(txDb, subject, actor, "move");
+        await also?.(txDb, info);
+        return {};
+      },
     }, now);
     return;
   }
@@ -684,21 +704,24 @@ export async function openSaleDispute(
     if (sale.home === null) homeless = sale.occurredAt;
     const active = (await listActiveSaleDecisions(txDb, [input.transactionId])).get(input.transactionId);
     const shares = currentSharesOf(sale, active) ?? [];
-    if (active !== undefined && (await isOwnersWord(txDb, active))) {
+    // The owner's word, or «По правилу» of the decider (their final word as a decision of theirs is), whatever decision
+    // is active: no new dispute of the sale (review 2026-12, e).
+    if (await saleFinalized(txDb, input.transactionId, active ?? null)) {
       throw new ConflictError("Эту продажу решил владелец: решение окончательное", { reason: "owner_decision" });
     }
     if (active?.line === 2) throw new ConflictError("Это решение Генгара: можно отдать свою долю или нажать «Не согласен»", { reason: "verdict" });
-    // «По правилу» of the decider is their final word as a decision of theirs is: no new dispute of the sale.
-    if (active === undefined && closedByRule(await listSaleClaims(txDb, { transactionIds: [input.transactionId], states: ["decided"], limit: null }))) {
-      throw new ConflictError("Эту продажу решил владелец: решение окончательное", { reason: "owner_decision" });
-    }
-    // One open dispute of a sale: the sale already waits for the decider — the same press again changes nothing. A
-    // question still asked of someone is no dispute: this one is written, the decider's at once (never Gengar's while
-    // a question of the sale stands open off his line).
+    // One «Спор» of a sale: the sale already waits for the decider — the same press again changes nothing, but the
+    // reports that count it hold it (a version made since without the hold: review 2026-12, b). Another claim of the sale
+    // gone to the decider is no «Спор»: this one is written too, and holds the reports (review 2026-12, 8). A question
+    // still asked of someone is no dispute either: this one is the decider's at once (never Gengar's while a question of
+    // the sale stands open off his line).
     const open = await listSaleClaims(txDb, { transactionIds: [input.transactionId], states: ["asked", "owner"] });
-    const already = open.find((one) => one.state === "owner");
-    if (already !== undefined) return { claimId: already.id, arbiterUntil: already.arbiterUntil };
-    const asked = open.length > 0;
+    const already = open.find((one) => one.origin === "move");
+    if (already !== undefined) {
+      await holdDisputedWithin(txDb, { transactionId: input.transactionId, claimId: already.id, by: input.by, paid, now });
+      return { claimId: already.id, arbiterUntil: already.arbiterUntil };
+    }
+    const asked = open.some((one) => one.state === "asked");
     // The other side: the move's other person (its author, or the one it came to), else whoever else holds the sale.
     const words = active === undefined ? null : moveWordsOf(active);
     const mine = (userId: number) => input.userIds.includes(userId);
@@ -718,10 +741,9 @@ export async function openSaleDispute(
       sourceLink: input.sourceLink ?? null, askedByAgentKeyId: input.agentKeyId ?? null,
     }, now);
     if (inserted === null) throw new ConflictError("The sale has changed: read it again", { reason: "stale" });
-    // No decision stands: the claims' trigger tells the ledger nothing, so the reports that count the sale hold it.
-    if (active === undefined) {
-      await disputedReportsWithin(txDb, { transactionId: input.transactionId, claimId: inserted.id, by: input.by, paid, now });
-    }
+    // No decision stands: the claims' trigger tells the ledger nothing, so the reports that count the sale hold it — a
+    // line waiting for the decider at $0 (another's «Не согласен») counts nothing and stays as it is.
+    await holdDisputedWithin(txDb, { transactionId: input.transactionId, claimId: inserted.id, by: input.by, paid, now });
     return { claimId: inserted.id, arbiterUntil };
   });
   // A home computed in the turn (`arbiterUntilFor`) kept its pots for after the commit.

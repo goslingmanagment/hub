@@ -197,40 +197,44 @@ describe("what changed since the hand-in, read at «Подтверждаю»", (
     expect(held).toMatchObject({ amountMills: 9_000, disputed: true });
     const [free] = withSettlementsNow([held!], [own]);
     expect(free).toMatchObject({ amountMills: 9_000, disputed: false });
+    // The hold follows the draft whatever the draft counts now: the candidate's amount stays (review 2026-12, c).
+    const [moved] = withSettlementsNow([own], [{ ...own, amountMills: 4_500, statement: "share", disputed: true }]);
+    expect(moved).toMatchObject({ amountMills: 9_000, disputed: true });
   });
 });
 
 describe("what «Подтверждаю» signs is what «Подтвердите» shows (`signedLines`)", () => {
   const none = new Map<number, number>();
+  const free = new Set<number>();
   const noteCard = (transactionId: number, note: string) => ({ transactionId, kind: "note" as const, toWord: null, toUserId: null, note, state: "proposed" as const });
 
   it("signs the comment the person wrote in «Подтвердите», keeps the candidate's where they wrote none", () => {
     const written = line(40, { note: "старый" });
     const untouched = line(41, { note: "как сдал" });
-    const lines = signedLines({ candidate: [written, untouched], draft: [written, untouched], proposals: [], notes: new Map([[40, "фан сам написал в чат"]]), oldWay: none });
+    const lines = signedLines({ candidate: [written, untouched], draft: [written, untouched], proposals: [], notes: new Map([[40, "фан сам написал в чат"]]), oldWay: none, held: free });
     expect(lines.map((one) => one.note)).toEqual(["фан сам написал в чат", "как сдал"]);
   });
 
   it("a person's comment wins over Gengar's card of a comment; with none, the card's is signed", () => {
     const sale = line(42);
-    const [mine] = signedLines({ candidate: [sale], draft: [sale], proposals: [noteCard(42, "Генгар: PPV из рассылки")], notes: new Map([[42, "мой PPV"]]), oldWay: none });
+    const [mine] = signedLines({ candidate: [sale], draft: [sale], proposals: [noteCard(42, "Генгар: PPV из рассылки")], notes: new Map([[42, "мой PPV"]]), oldWay: none, held: free });
     expect(mine).toMatchObject({ note: "мой PPV" });
     expect(mine).not.toHaveProperty("noteByAgent");
-    const [gengar] = signedLines({ candidate: [sale], draft: [sale], proposals: [noteCard(42, "Генгар: PPV из рассылки")], notes: new Map(), oldWay: none });
+    const [gengar] = signedLines({ candidate: [sale], draft: [sale], proposals: [noteCard(42, "Генгар: PPV из рассылки")], notes: new Map(), oldWay: none, held: free });
     expect(gengar).toMatchObject({ note: "Генгар: PPV из рассылки", noteByAgent: true });
   });
 
   it("signs a colleague's agreement given in «Подтвердите»: taken at 0, agreed — 10", () => {
     const taken = line(43, { netMills: 10_000, shareMills: 0, home: "shift", toUserId: 5, statement: "mine", amountMills: 0, disputed: true, claimedMills: 10_000 });
     const { claimedMills: _claimed, ...plain } = taken;
-    const [signed] = signedLines({ candidate: [taken], draft: [{ ...plain, amountMills: 10_000, disputed: false, settled: "agreed" }], proposals: [], notes: new Map(), oldWay: none });
+    const [signed] = signedLines({ candidate: [taken], draft: [{ ...plain, amountMills: 10_000, disputed: false, settled: "agreed" }], proposals: [], notes: new Map(), oldWay: none, held: free });
     expect(signed).toMatchObject({ amountMills: 10_000, disputed: false });
     expect(reportSums([signed!], ["mia-2"]).totalMills).toBe(10_000);
   });
 
   it("the total signed counts «мимо площадки» the owner confirmed, on its page", () => {
     const sale = line(44, { netMills: 20_000 });
-    const lines = signedLines({ candidate: [sale], draft: [sale], proposals: [], notes: new Map(), oldWay: none });
+    const lines = signedLines({ candidate: [sale], draft: [sale], proposals: [], notes: new Map(), oldWay: none, held: free });
     const sums = reportSums(lines, ["mia-2"], [{ amountMills: 5_000, state: "confirmed", pageLabel: "mia-2" }, { amountMills: 7_000, state: "pending", pageLabel: null }]);
     expect(sums.totalMills).toBe(25_000);
   });
@@ -238,7 +242,7 @@ describe("what «Подтверждаю» signs is what «Подтвердите
   it("«отдать» a colleague without the board is signed as the person's «не моё»", () => {
     const sale = line(45, { netMills: 10_000 });
     const [given] = signedLines({
-      candidate: [sale], draft: [sale], notes: new Map(), oldWay: new Map([[45, 7]]),
+      candidate: [sale], draft: [sale], notes: new Map(), oldWay: new Map([[45, 7]]), held: free,
       proposals: [{ transactionId: 45, kind: "owner_change", toWord: "give", toUserId: 7, note: null, state: "proposed" }],
     });
     expect(given).toMatchObject({ statement: "not_mine" });
@@ -247,10 +251,28 @@ describe("what «Подтверждаю» signs is what «Подтвердите
   it("keeps a sale a «Спор» holds disputed through a card that still counts it (review 2026-12, P0-1)", () => {
     const own = line(46, { netMills: 10_000 });
     const [signed] = signedLines({
-      candidate: [own], draft: [{ ...own, disputed: true }], notes: new Map(), oldWay: none,
+      candidate: [own], draft: [{ ...own, disputed: true }], notes: new Map(), oldWay: none, held: new Set([46]),
       proposals: [{ transactionId: 46, kind: "owner_change", toWord: "share", toUserId: 7, note: null, state: "proposed" }],
     });
     expect(signed).toMatchObject({ statement: "share", amountMills: 5_000, disputed: true });
+  });
+
+  it("holds an agreement's line while a dispute holds the sale, and lets it go once none does (review 2026-12, R01)", () => {
+    const agreed = line(47, { netMills: 10_000, amountMills: 5_000, settled: "agreed" });
+    const [held] = signedLines({ candidate: [agreed], draft: [agreed], proposals: [], notes: new Map(), oldWay: none, held: new Set([47]) });
+    expect(held).toMatchObject({ amountMills: 5_000, settled: "agreed", disputed: true });
+    const [free] = signedLines({ candidate: [held!], draft: [agreed], proposals: [], notes: new Map(), oldWay: none, held: new Set() });
+    expect(free).toMatchObject({ amountMills: 5_000, settled: "agreed", disputed: false });
+  });
+
+  it("holds a candidate's sale the draft no longer offers by the held set alone (review 2026-12, c)", () => {
+    const gone = line(48, { netMills: 6_000 });
+    const [held] = signedLines({ candidate: [gone], draft: [], proposals: [], notes: new Map(), oldWay: none, held: new Set([48]) });
+    expect(held).toMatchObject({ amountMills: 6_000, disputed: true });
+    // A waiting «моё» counts nothing: no hold makes it count, nor changes its dispute.
+    const waits = line(49, { netMills: 6_000, statement: "mine", amountMills: 0, disputed: true, claimedMills: 6_000 });
+    const [still] = signedLines({ candidate: [waits], draft: [waits], proposals: [], notes: new Map(), oldWay: none, held: new Set() });
+    expect(still).toMatchObject({ amountMills: 0, disputed: true, claimedMills: 6_000 });
   });
 });
 
@@ -284,16 +306,17 @@ describe("the sites' words of a row (third reader, 8)", () => {
 });
 
 describe("a settlement outranks Gengar's card (round 2, N3)", () => {
+  const free = new Set<number>();
   const share = { transactionId: 70, kind: "owner_change" as const, toWord: "share" as const, toUserId: 9, note: null, state: "proposed" as const };
 
   it("signs the decision made after the card: «пополам» on a sale decided away changes nothing", () => {
     const own = line(70, { netMills: 10_000 });
     const decided = { ...own, amountMills: 0, settled: "owner" as const };
-    const [signed] = signedLines({ candidate: [own], draft: [decided], proposals: [share], notes: new Map(), oldWay: new Map() });
+    const [signed] = signedLines({ candidate: [own], draft: [decided], proposals: [share], notes: new Map(), oldWay: new Map(), held: free });
     expect(signed).toMatchObject({ amountMills: 0, settled: "owner" });
     expect(cardSuperseded(share, decided)).toBe(true);
     // Without a settlement the card applies, as before.
-    const [carded] = signedLines({ candidate: [own], draft: [own], proposals: [share], notes: new Map(), oldWay: new Map() });
+    const [carded] = signedLines({ candidate: [own], draft: [own], proposals: [share], notes: new Map(), oldWay: new Map(), held: free });
     expect(carded).toMatchObject({ amountMills: 5_000, statement: "share" });
   });
 

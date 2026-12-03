@@ -47,7 +47,7 @@ import { isNarrowPrincipal, type AgentAuthPrincipal, type HumanAuthPrincipal } f
 import { ConflictError, ForbiddenError, NotFoundError, ServiceUnavailableError } from "./errors.ts";
 import { readLedgerPayouts } from "./ledger-payouts.ts";
 import { soloPagesForPerson } from "./page-workers.ts";
-import { settledShareOf } from "./sale-claim-rules.ts";
+import { holdsPayout, settledShareOf } from "./sale-claim-rules.ts";
 import { SALE_RULE, slotRuns, type RuleSlot, type SaleHomeKind, type SaleHomeReason } from "./sale-rule.ts";
 import { computeSaleHomes, registrySlots, ruleWorksOf } from "./sale-homes.ts";
 import { landingShiftOf, modelOfCatalog } from "./sale-landing.ts";
@@ -254,8 +254,9 @@ export interface DraftFacts {
    */
   waiting?: Set<number>;
   /**
-   * A sale under an open «Спор» that no decision stands on (review 2026-12, P0-1): the line that counts it says it is
-   * disputed, its amount kept, so the ledger holds the payout until the dispute is decided or closed.
+   * A sale an open dispute holds, no decision standing on it (`heldSalesOf`; review 2026-12, P0-1, R01): the line that
+   * counts it says it is disputed, its amount kept (an agreement's too), so the ledger holds the payout until the
+   * dispute is decided or closed.
    */
   held?: Set<number>;
 }
@@ -620,10 +621,11 @@ export async function draftFacts(
   const waiting = new Set(handin === null ? [] : open
     .filter((claim) => claim.kind === "claim" && claim.claimantHandinId === handin.id && claim.statement === "mine" && claim.transactionId !== null)
     .map((claim) => claim.transactionId!));
-  // «Спор» on a sale no decision stands on: every version handed in or made again while it is open holds the sale, as
-  // the version made when it opened does (sale-claims.ts `disputedReportsWithin`); decided or closed, it holds no more.
+  // A dispute gone to the decider on a sale no decision stands on (`holdsPayout`: «Спор», a take or an answer disputed,
+  // a card declined): every version handed in or made again while it is open holds the sale, as the version made when
+  // it opened does (sale-claims.ts `disputedReportsWithin`); decided or closed, it holds no more (`heldSalesOf`).
   const heldSales = new Set(open
-    .filter((claim) => claim.kind === "claim" && claim.origin === "move" && claim.state === "owner" && claim.transactionId !== null && !decisions.has(claim.transactionId))
+    .filter((claim) => holdsPayout(claim) && claim.transactionId !== null && !decisions.has(claim.transactionId))
     .map((claim) => claim.transactionId!));
   const settled = new Map<number, { amountMills: number; settled: "owner" | "agreed" }>();
   for (const one of classified) {
@@ -646,6 +648,21 @@ export async function draftFacts(
     waiting,
     held: heldSales,
   };
+}
+
+/**
+ * The sales a dispute holds now (`holdsPayout`): an open claim gone to the decider — «Спор», a take or an answer
+ * disputed, a card declined, a double count — on a sale no decision stands on. Every handed-in line that counts such a
+ * sale says it is disputed, settled by an agreement or not (review 2026-12, R01 and b), so the ledger holds the payout
+ * until the dispute is decided or closed. `db` — the caller's transaction when it writes by it.
+ */
+export async function heldSalesOf(db: Database, saleIds: readonly number[]): Promise<Set<number>> {
+  if (saleIds.length === 0) return new Set();
+  const open = (await listSaleClaims(db, { transactionIds: [...new Set(saleIds)], states: ["owner"], limit: null }))
+    .filter((claim) => claim.transactionId !== null && holdsPayout(claim));
+  if (open.length === 0) return new Set();
+  const decided = await listActiveSaleDecisions(db, [...new Set(open.map((claim) => claim.transactionId!))]);
+  return new Set(open.flatMap((claim) => (decided.has(claim.transactionId!) ? [] : [claim.transactionId!])));
 }
 
 /** A sale read by id as the draft reads a sale: its home as `sale_homes` keeps it, «unknown» when not computed yet. */
@@ -751,8 +768,8 @@ export async function lineDetails(db: Database, subject: Subject, facts: DraftFa
 
 /**
  * The person's words on the facts: the version's lines, as they would be handed in now. A sale the owner decided or the
- * sides agreed on counts what that gives the person (`facts.settled`), settled and not disputed, whatever the word.
- * Pure.
+ * sides agreed on counts what that gives the person (`facts.settled`), settled whatever the word — disputed only while
+ * an open dispute holds the sale (`facts.held`). Pure.
  */
 export function draftLines(facts: Pick<DraftFacts, "classified" | "senders"> & Partial<Pick<DraftFacts, "settled" | "waiting" | "held">>, marks: readonly HandinMarkRow[]): HandinVersionLine[] {
   const markOf = new Map(marks.map((mark) => [mark.transactionId, mark]));
@@ -777,10 +794,11 @@ export function draftLines(facts: Pick<DraftFacts, "classified" | "senders"> & P
     // The person's own «моё» still open (`facts.waiting`): it waits, counting nothing, and says what it claims.
     const waits = settled === null && plain.amountMills > 0 && facts.waiting?.has(one.sale.transactionId) === true;
     if (waits) plain.claimedMills = plain.amountMills;
-    // A sale under an open «Спор» no decision stands on (`facts.held`): the line counts it and says it is disputed, so the
-    // ledger holds the payout until the dispute is decided or closed.
-    const holds = settled === null && !waits && plain.amountMills > 0 && facts.held?.has(one.sale.transactionId) === true;
-    const { amountMills, disputed } = settled !== null ? { amountMills: settled.amountMills, disputed: false }
+    // A sale an open dispute no decision stands on holds (`facts.held`): the line that counts it says it is disputed, so
+    // the ledger holds the payout until the dispute is decided or closed — a line an agreement settled too (R01).
+    const held = facts.held?.has(one.sale.transactionId) === true;
+    const holds = settled === null && !waits && plain.amountMills > 0 && held;
+    const { amountMills, disputed } = settled !== null ? { amountMills: settled.amountMills, disputed: held && settled.amountMills > 0 }
       : waits ? { amountMills: 0, disputed: true }
       : holds ? { amountMills: plain.amountMills, disputed: true }
       : plain;
@@ -919,10 +937,6 @@ export async function handinFor(db: Database, subject: Subject): Promise<HandinR
   return ensureHandin(db, { shiftId: subject.shift.id, userId: subject.shift.userId, personId: subject.person?.personId ?? null, reportDate: subject.shift.reportDate });
 }
 
-/**
- * Whether the ledger paid the person's report date: a day with money accrued and not wholly unpaid. Null — not known
- * (the ledger is not connected, did not answer, or does not know the person).
- */
 /**
  * Whether the ledger paid the person's day: true, false, or null — not known (no person, no ledger here, the test team,
  * a person the ledger has nothing of). A failure of the ledger is null too, unless `strict` (a write of whose a sale is,

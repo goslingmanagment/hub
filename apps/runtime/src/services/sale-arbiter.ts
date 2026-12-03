@@ -30,12 +30,12 @@ import {
 } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
-import { loadEffectiveConfigField } from "./effective-config.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
+import { arbiterHolds, inArbiter, moscowClock, saleArbiterMinutesNow } from "./sale-arbiter-line.ts";
 import {
   applySaleDecision, cancelWrites, countsOrDisputes, fanName, refreshHomeWithin, refusePaidDays, refuseUnaskedReports, runSaleClaims, withPaidGuard, type SettleBy,
 } from "./sale-claims.ts";
-import { currentSharesOf, isOwnersWord, moveWordsOf, openSaleDispute } from "./sale-moves.ts";
+import { currentSharesOf, isOwnersWord, moveWordsOf, openSaleDispute, saleFinalized } from "./sale-moves.ts";
 import { SALE_RULE, splitShares, validateShares } from "./sale-rule.ts";
 import { isCardDispute } from "./shift-report-board.ts";
 
@@ -62,40 +62,17 @@ type ArbiterApp = Pick<AppContext, "db" | "config" | "logger">;
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
-const HOUR_MS = 3_600_000;
 
-/** The live setting: how long a board dispute waits for Gengar, in minutes; 0 — Gengar's line is off. */
-export async function saleArbiterMinutesNow(app: Pick<AppContext, "db" | "config">): Promise<number> {
-  const value = await loadEffectiveConfigField(app.db, app.config, "saleArbiterMinutes");
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.min(1440, Math.trunc(value)) : 0;
-}
-
-/** Whether a dispute is on Gengar's line now: the decider's claim, the setting on, its deadline still ahead. Pure. */
-export function inArbiter(claim: Pick<SaleClaimRow, "state" | "arbiterUntil">, minutes: number, now: Date): boolean {
-  return minutes > 0 && claim.state === "owner" && claim.arbiterUntil !== null && claim.arbiterUntil.getTime() > now.getTime();
-}
+// Gengar's line as every door reads it: the setting and whether a dispute waits on it (sale-arbiter-line.ts).
+export { arbiterHolds, inArbiter, moscowClock, saleArbiterMinutesNow };
 
 /**
- * Who answers a sale's dispute now: Gengar while every open claim of the sale (`asked`, `owner`) waits on his line; a
- * question still asked of someone, or a claim already the decider's, makes the whole sale the decider's. The one word
- * every door reads (Gengar's list and decision, the decider's matter and decision), so a dispute never hangs between the
- * two. Pure.
- */
-export function arbiterHolds(open: ReadonlyArray<Pick<SaleClaimRow, "state" | "arbiterUntil">>, minutes: number, now: Date): boolean {
-  return open.length > 0 && open.every((claim) => inArbiter(claim, minutes, now));
-}
-
-/**
- * Whether the decider closed a dispute of the sale «По правилу» (a claim of the board decided with no decision, after it
- * went to them): their word is final as their decision is — no new «Спор» of the sale, never Gengar's line. Pure.
+ * Whether the decider closed a dispute of the sale «По правилу» (a claim of whose the sale is — a claim, a double count,
+ * one carried over from the ledger; never a question — decided with no decision, after it went to them): their word is
+ * final as their decision is — no new «Спор» of the sale, never Gengar's line (review 2026-12, R08). Pure.
  */
 export function closedByRule(claims: ReadonlyArray<Pick<SaleClaimRow, "kind" | "state" | "decisionId" | "escalatedAt">>): boolean {
-  return claims.some((claim) => claim.kind === "claim" && claim.state === "decided" && claim.decisionId === null && claim.escalatedAt !== null);
-}
-
-/** «ЧЧ:ММ» of a moment, Moscow time. Pure. */
-export function moscowClock(at: Date): string {
-  return new Date(at.getTime() + 3 * HOUR_MS).toISOString().slice(11, 16);
+  return claims.some((claim) => claim.kind !== "question" && claim.state === "decided" && claim.decisionId === null && claim.escalatedAt !== null);
 }
 
 /** What a dispute is, as the routing reads it: the claim as it is about to be written. */
@@ -120,20 +97,17 @@ export async function arbiterUntilFor(
   if (isCardDispute(claim)) return null;
   if (claim.transactionId === null || claim.claimantUserId === null || claim.sideUserId === null) return null;
   const claims = await listSaleClaims(db, { transactionIds: [claim.transactionId], limit: null });
-  // The decider closed a dispute of the sale «По правилу»: final, never Gengar's to judge again.
-  if (closedByRule(claims)) return null;
   // Any other open claim of the sale not on Gengar's line (a question still asked, one the decider has): the decider's.
   const others = claims.filter((one) => one.id !== claim.id && (one.state === "asked" || one.state === "owner"));
   if (others.length > 0 && !arbiterHolds(others, minutes, now)) return null;
+  const active = (await listActiveSaleDecisions(db, [claim.transactionId])).get(claim.transactionId);
+  // The owner's word, or a dispute the decider closed «По правилу»: final, never Gengar's to judge again.
+  if (await saleFinalized(db, claim.transactionId, active ?? null)) return null;
+  if (active !== undefined && (active.line === 2 || active.line === 3 || active.kind !== "split")) return null;
   const found = (await listHandinSalesByIds(db, [claim.transactionId]))[0];
   if (found === undefined) return null;
   const { sale, off } = await arbiterSaleOf(db, found, now);
   if (off) return null;
-  const active = (await listActiveSaleDecisions(db, [claim.transactionId])).get(claim.transactionId);
-  if (active !== undefined) {
-    if (active.line === 2 || active.line === 3 || active.kind !== "split") return null;
-    if (await isOwnersWord(db, active)) return null;
-  }
   // Two working chatters of the board, two people.
   const people = await listHandinPeopleOfUsers(db, [claim.claimantUserId, claim.sideUserId]);
   const onBoard = (userId: number) => {
@@ -429,6 +403,11 @@ export async function decideSaleAsArbiter(
     return shares;
   };
 
+  // His own decision first, before the ledger is asked: a verdict repeated after its answer was lost hears it was
+  // written, even when the ledger cannot say now or the day was paid since (review 2026-12, R21).
+  if ((await listActiveSaleDecisions(db, [transactionId])).get(transactionId)?.line === 2) {
+    throw new ConflictError("Gengar has decided this sale already", { reason: "verdict" });
+  }
   // The days of the reports that count the sale, asked of the ledger before the turn: a paid one is never Gengar's.
   const counting = (await listCurrentReportsOfSales(db, [transactionId]))
     .filter((report) => report.lines.some((line) => line.transactionId === transactionId && countsOrDisputes(line)));

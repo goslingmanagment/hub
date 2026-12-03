@@ -1018,10 +1018,10 @@ export const shiftHandinRouteSchemas = {
   shiftReportCommentSet: {
     auth: { kind: "any" }, tags: ["client"],
     summary: "The draft's comment for the next shift and the owner; saved at once",
-    description: ANY,
+    description: `${ANY} A report that no longer takes comments (handed in meanwhile) is 409 \`phase\` with the fresh report.`,
     params: shiftReportParamsSchema,
     body: shiftReportCommentBodySchema,
-    response: { 200: shiftReportSavedResponseSchema, ...personErrors },
+    response: { 200: shiftReportSavedResponseSchema, ...personErrors, 409: shiftReportPhaseConflictSchema },
   },
   shiftReportOffPlatformAdd: {
     auth: { kind: "any" }, tags: ["client"],

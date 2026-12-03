@@ -22,7 +22,7 @@ import {
 import { moscowDayOf } from "@agency_hub_core/look";
 
 import type { AppContext } from "../bootstrap.ts";
-import type { AuthPrincipal } from "./auth.ts";
+import { isNarrowPrincipal, type AuthPrincipal } from "./auth.ts";
 import { teamReadPages } from "./chatter-shifts.ts";
 import { BadRequestError } from "./errors.ts";
 import { readTeamLedgerReports } from "./ledger-team-reports.ts";
@@ -122,7 +122,7 @@ export async function readTeamSalesList(
   const { query } = input;
   const window = windowOf(query);
   const pages = await teamReadPages(app as AppContext, principal, { pageLabel: query.pageLabel, pageScope: input.pageScope });
-  const owner = principal.user.role === "owner" && principal.narrowDeviceTokenId === undefined;
+  const owner = principal.user.role === "owner" && !isNarrowPrincipal(principal);
   const self = (await listHandinPeopleOfUsers(db, [principal.user.id])).get(principal.user.id);
   const viewer: ListViewer = { owner, logins: [...new Set([principal.user.id, ...(self?.userIds ?? [])])] };
 
@@ -231,7 +231,7 @@ export async function readTeamSalesList(
       people: sharePeople.map((userId) => ({ userId, name: names.get(userId) ?? `#${userId}`, mine: viewer.logins.includes(userId) })),
       report,
       // The chain is the owner's and a team's reader's for a sale of their pages; a chatter's for a sale of theirs.
-      chain: principal.user.role !== "chatter" && principal.narrowDeviceTokenId === undefined ? true : own.length > 0 || mineInClaims || mineInReports,
+      chain: principal.user.role !== "chatter" && !isNarrowPrincipal(principal) ? true : own.length > 0 || mineInClaims || mineInReports,
     };
   });
 

@@ -1361,9 +1361,10 @@ export async function listOwnSalesForClaimable(
 /**
  * «Найти продажу» found no nobody's sale (H8): the sale the words name may be the caller's own already — a line of a
  * handed-in report of their logins that counts it (`amountMills > 0`; any report, the one asked from included), or a
- * share given to them that waits for their next shift (a pending delivery of an active decision). Only the caller's
- * own rows, only within their pages and realm: what the answer tells them is theirs anyway, so nothing hidden leaks.
- * The distinct sales found, at most `limit`.
+ * share given to them that waits for their next shift (a pending delivery of an active split, not handed to the owner:
+ * the board's own rule, runtime `arrivingShares`; review 2026-12, R21). Only the caller's own rows, only within their
+ * pages and realm: what the answer tells them is theirs anyway, so nothing hidden leaks. The distinct sales found, at
+ * most `limit`.
  */
 export async function findOwnSalesForReportClaim(
   db: Database,
@@ -1403,8 +1404,9 @@ export async function findOwnSalesForReportClaim(
     ), arriving as (
       select distinct m.id as transaction_id, 'arriving' as place, null::bigint as shift_id, null::text as report_date
       from matched m
-      join sale_owner_decisions d on d.transaction_id = m.id and d.state = 'active'
-      join sale_decision_deliveries x on x.decision_id = d.id and x.state = 'pending' and x.recipient_user_id = any(${ids(input.userIds)})
+      join sale_owner_decisions d on d.transaction_id = m.id and d.state = 'active' and d.kind = 'split'
+      join sale_decision_deliveries x on x.decision_id = d.id and x.state = 'pending' and x.owner_since is null
+        and x.recipient_user_id = any(${ids(input.userIds)})
       where not exists (select 1 from found where found.transaction_id = m.id)
     )
     select * from found union all select * from arriving

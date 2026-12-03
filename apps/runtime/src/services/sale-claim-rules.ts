@@ -120,7 +120,9 @@ export function deriveClaims(reports: readonly ReportView[]): DerivedClaim[] {
         pairs.add(pairKey(sale, report.userId, side));
         continue;
       }
-      if (line.statement !== "mine" || !line.disputed) continue;
+      // A «моё» that waits counts nothing and claims the sale; one that counts it (amount > 0) is no question: a counted
+      // «моё» a dispute holds (`disputed`, its amount kept: review 2026-12, a) — never a claim of its own, nobody's to ask.
+      if (line.statement !== "mine" || !line.disputed || line.amountMills > 0) continue;
       const sides = new Map<number, number | null>();
       if (line.rule.toUserId !== null && line.rule.toUserId !== report.userId) sides.set(line.rule.toUserId, null);
       if (line.rule.home === "waiting" && line.rule.senderUserId !== null && line.rule.senderUserId !== report.userId) sides.set(line.rule.senderUserId, null);
@@ -172,6 +174,16 @@ export interface ClaimView {
   origin?: "version" | "draft" | "move";
   /** `appeal` — an appeal of Gengar's verdict (0452). Absent — not known. */
   escalatedWhy?: string | null;
+}
+
+/**
+ * A dispute that holds its sale's payout (review 2026-12, P0-1 and b): an open claim of whose the sale is, or a double
+ * count, gone to the decider (`owner`, Gengar's line too), while no decision stands on the sale (a decision holds it by
+ * the ledger's own trigger, and settles the lines). Every handed-in line of the sale that counts says it is disputed
+ * meanwhile, settled by an agreement or not, its amount kept (shift-report-draft.ts `heldSalesOf`). Pure.
+ */
+export function holdsPayout(claim: Pick<ClaimView, "kind" | "state">): boolean {
+  return claim.state === "owner" && (claim.kind === "claim" || claim.kind === "double");
 }
 
 /**
@@ -246,9 +258,12 @@ export function ruleMarksOf(input: { reports: readonly ReportView[]; claims: rea
       // A word on a sale «стык смен, решит владелец» decides nothing without his decision (review round 2, N4): the
       // junction is the owner's, never «по меткам чаттеров».
       const junction = line.rule.home === "decide";
+      // A counted «моё» a dispute holds (amount > 0, disputed: review 2026-12, a) is no word that waits: it stays as
+      // confirmed as it was, the sale where it stood until the decider's word.
+      const held = line.statement === "mine" && line.disputed && line.amountMills > 0;
       put(line.transactionId, {
         userId: report.userId, mark: line.statement, shareWith: line.statement === "share" ? line.shareWithUserId : null, ownAmountMills: null,
-        confirmed: !(claims && (waits(line.transactionId, report.userId) || junction)),
+        confirmed: !(claims && ((waits(line.transactionId, report.userId) && !held) || junction)),
       });
     }
   }
@@ -346,12 +361,14 @@ export function settledVersion(input: {
   transactionId: number;
   amountMills: number;
   settled: "agreed" | "owner";
+  /** Held by a dispute no decision stands on (`holdsPayout`): a line that counts says it is disputed. Absent — not held. */
+  held?: boolean;
 }): { lines: ReportLine[]; pages: Array<{ pageLabel: string; amountMills: number }>; totalMills: number } {
   const lines = input.lines.map((line) => {
     if (line.transactionId !== input.transactionId) return line;
-    // Settled: it counts what the settlement gives, and claims nothing any more.
+    // Settled: it counts what the settlement gives, and claims nothing any more; held while a dispute stands open.
     const { claimedMills: _claimed, ...rest } = line;
-    return { ...rest, amountMills: input.amountMills, disputed: false, settled: input.settled };
+    return { ...rest, amountMills: input.amountMills, disputed: input.held === true && input.amountMills > 0, settled: input.settled };
   });
   return { lines, ...reportSums(lines, input.pages, input.offPlatform) };
 }

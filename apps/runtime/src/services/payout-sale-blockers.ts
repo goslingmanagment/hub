@@ -16,6 +16,7 @@ import { moscowDayOfMs } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { NotFoundError } from "./errors.ts";
+import { arbiterHolds, moscowClock, saleArbiterMinutesNow } from "./sale-arbiter-line.ts";
 
 /**
  * One canonical selector of a person's open sale questions and disputes (`payoutSaleBlockers`):
@@ -39,7 +40,7 @@ import { NotFoundError } from "./errors.ts";
  *   `truncated`) is reported honestly alongside the results.
  */
 
-export type PayoutSaleBlockersApp = Pick<AppContext, "db">;
+export type PayoutSaleBlockersApp = Pick<AppContext, "db" | "config">;
 
 export type SaleBlockerMatch = "party" | "named" | "page" | "unlinked";
 export type SaleBlockerCoverageReason = "person_not_in_hub" | "pages_outside_key" | "unlinked_questions_omitted" | "truncated";
@@ -464,6 +465,32 @@ export function blockerAskedOf(claim: SaleClaimRow): "owner" | "chatters" {
   return claim.state === "owner" ? "owner" : "chatters";
 }
 
+/**
+ * The sales whose dispute Gengar holds now (`arbiterHolds`, the one word every door reads; review 2026-12, m), with the
+ * moment his line ends: still open, so still a blocker of the payout, but not the decider's to decide before then (the
+ * decider's door refuses it meanwhile: 409 `arbiter`). Read only when a dispute of the list waits on his line.
+ */
+async function gengarHolds(app: PayoutSaleBlockersApp, claims: readonly SaleClaimRow[], now: Date): Promise<Map<number, Date>> {
+  const onLine = claims.filter((claim) => claim.transactionId !== null && claim.state === "owner" && claim.arbiterUntil !== null && claim.arbiterUntil.getTime() > now.getTime());
+  const held = new Map<number, Date>();
+  if (onLine.length === 0) return held;
+  const minutes = await saleArbiterMinutesNow(app);
+  if (minutes === 0) return held;
+  const ids = [...new Set(onLine.map((claim) => claim.transactionId!))];
+  const open = await listSaleClaims(app.db, { transactionIds: ids, states: ["asked", "owner"], limit: null });
+  for (const id of ids) {
+    const ofSale = open.filter((claim) => claim.transactionId === id);
+    if (!arbiterHolds(ofSale, minutes, now)) continue;
+    held.set(id, new Date(Math.max(...ofSale.map((claim) => claim.arbiterUntil!.getTime()))));
+  }
+  return held;
+}
+
+/** A blocker's text of a dispute on Gengar's line: whose it is and until when, before what it is. Pure. */
+export function gengarText(text: string, until: Date | undefined): string {
+  return until === undefined ? text : `У Генгара до ${moscowClock(until)}. ${text}`;
+}
+
 /** Workboard link to open and decide the dispute/question. Pure. */
 export function blockerLinkOf(claim: Pick<SaleClaimRow, "id" | "transactionId">): string {
   return claim.transactionId === null
@@ -565,9 +592,10 @@ export async function payoutSaleBlockers(
   });
 
   const nameIds = matched.flatMap(({ claim }) => [claim.claimantUserId, claim.sideUserId, claim.shareWithUserId].filter((id): id is number => id !== null));
-  const [names, pages] = await Promise.all([
+  const [names, pages, gengar] = await Promise.all([
     listHandinNames(db, nameIds),
     listMatterPageLabels(db),
+    gengarHolds(app, matched.map(({ claim }) => claim), now),
   ]);
 
   const items: PayoutSaleBlockerItem[] = matched.map(({ claim, sale, match }) => {
@@ -589,7 +617,7 @@ export async function payoutSaleBlockers(
       askedAt: claim.claimedAt.toISOString(),
       askedOf: blockerAskedOf(claim),
       who: blockerWhoOf(claim, names),
-      text: blockerTextOf(claim, names),
+      text: gengarText(blockerTextOf(claim, names), claim.transactionId === null ? undefined : gengar.get(claim.transactionId)),
       match,
       link: blockerLinkOf(claim),
       sourceLink: claim.sourceLink,

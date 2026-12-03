@@ -457,14 +457,21 @@ export async function readSubject(app: HandinApp, actor: HandinActor, subject: S
     : [];
 
   // The claims of the report's sales (package G): someone's claim of the person's sale, the person's own, answered here.
+  // Another reader's are of the lines they see (review 2026-12, R11): never of a sale the view hides from them. A claim
+  // they are no side of (by every login of theirs) says neither its people, nor its why, nor the decision — unless they
+  // decide (the owner, a team lead): the sale's people's (S-5).
+  const seenIds = own ? lineIds : (view?.lines ?? []).flatMap((line) => (line.transactionId === null ? [] : [line.transactionId]));
+  const reader = own || actor.kind !== "person" ? null
+    : { userIds: (await findHandinPersonOfUser(db, actor.userId))?.userIds ?? [actor.userId], decides: actor.role === "owner" || actor.role === "team_lead" };
   const claims = await claimsOfReport(db, {
     shiftId: subject.shift.id,
     handinId: handin?.id ?? null,
     userIds: subject.userIds,
-    lineIds: [...new Set(lineIds)],
+    lineIds: [...new Set(seenIds)],
     own,
     readerUserId: actor.kind === "person" ? actor.userId : subject.shift.userId,
     cutToPageIds: access.cutTo === null ? null : new Set([...access.cutTo].map((label) => catalog.idOf.get(label)).filter((id): id is number => id !== undefined)),
+    reader,
   });
 
   return {
@@ -849,6 +856,8 @@ export async function setShiftReportLine(
     const received = await receivedMoveOf(app.db, { transactionId: input.transactionId, userIds: subject.userIds });
     const waiting = received === null ? [] : (await listSaleDeliveries(app.db, { decisionIds: [received.id], userIds: subject.userIds, pendingOnly: true }));
     if (received !== null && waiting.length > 0) {
+      // A draft's word, only while the draft is edited: the phase before any undo (again in its turn, `lockedBoard`).
+      if (phase !== "draft" && phase !== "fixing") throw new PhaseConflictError(subject.shift.id, phase);
       // The move the board showed, never one made since (the newer move stays): the person's door names it always (null —
       // the board showed none, so not this one); an agent «со слов», when it knows it.
       const expected = input.body.expectedDecisionId;

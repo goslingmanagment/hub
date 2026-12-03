@@ -139,8 +139,11 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
     }
   });
 
-  server.put("/api/v1/shift-reports/:shiftId/comment", { schema: routeSchemas.shiftReportCommentSet }, async (request) => {
-    return setShiftReportComment(appContext, await person(request), { shiftId: request.params.shiftId, comment: request.body.comment, modelSlug: request.body.modelSlug });
+  server.put("/api/v1/shift-reports/:shiftId/comment", { schema: routeSchemas.shiftReportCommentSet }, async (request, reply) => {
+    const actor = await person(request);
+    return withFreshBoard(reply, actor, request.params.shiftId, () => setShiftReportComment(appContext, actor, {
+      shiftId: request.params.shiftId, comment: request.body.comment, modelSlug: request.body.modelSlug,
+    }));
   });
 
   server.post("/api/v1/shift-reports/:shiftId/off-platform", { schema: routeSchemas.shiftReportOffPlatformAdd }, async (request) => {
