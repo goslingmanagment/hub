@@ -156,7 +156,9 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
   });
 
   server.post("/api/v1/shift-reports/:shiftId/post-copied", { schema: routeSchemas.shiftReportPostCopied }, async (request) => {
-    return markShiftReportPostCopied(appContext, await person(request), { shiftId: request.params.shiftId, model: request.query.model ?? null });
+    return markShiftReportPostCopied(appContext, await person(request), {
+      shiftId: request.params.shiftId, model: request.query.model ?? null, version: request.query.version ?? null,
+    });
   });
 
   server.post("/api/v1/shift-reports/:shiftId/reopen", { schema: routeSchemas.shiftReportReopen }, async (request) => {

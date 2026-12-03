@@ -94,7 +94,7 @@ export type Write =
   /** «Добавить продажу» (H8): exact match by transactionRef or fan + amount; the line counts like any other. */
   | { op: "reportSale"; body: ShiftReportReportSaleBody }
   /** «Скопировать пост» of one model's post: Hub remembers the copy (a later version that changes its page sums says «Пост изменился»). */
-  | { op: "postCopied"; model: string };
+  | { op: "postCopied"; model: string; version: number | null };
 
 function send(kernel: KernelClient, shiftId: number, write: Write): Promise<unknown> {
   const params = { shiftId };
@@ -129,7 +129,7 @@ function send(kernel: KernelClient, shiftId: number, write: Write): Promise<unkn
     case "offPlatformAdd": return kernel.shiftReportOffPlatformAdd({ params, body: write.body });
     case "offPlatformWithdraw": return kernel.shiftReportOffPlatformWithdraw({ params: { shiftId, offPlatformId: write.offPlatformId } });
     case "reportSale": return kernel.shiftReportReportSale({ params, body: write.body });
-    case "postCopied": return kernel.shiftReportPostCopied({ params, query: { model: write.model } });
+    case "postCopied": return kernel.shiftReportPostCopied({ params, query: { model: write.model, ...(write.version === null ? {} : { version: write.version }) } });
   }
 }
 

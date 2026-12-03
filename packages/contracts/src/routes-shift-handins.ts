@@ -634,6 +634,11 @@ export const shiftReportMoveWithdrawQuerySchema = z.object({
 export const shiftReportPostCopiedQuerySchema = z.object({
   /** The model whose post was copied: its slug, as the report's `posts` name it. */
   model: z.string().trim().min(1).max(100).optional(),
+  /**
+   * The version whose post was copied (the report's `latest` the board showed): a copy of an older version is recorded
+   * as that one's, never as a newer one's; above the newest — 400 `version_unknown`. Absent — the newest (an older client).
+   */
+  version: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
 });
 
 export const shiftReportProposalAnswerBodySchema = z.object({

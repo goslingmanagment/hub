@@ -232,5 +232,25 @@ describe("«Скопировать пост» on a shift of two models", () => {
     await q("delete from shift_handin_post_copies where handin_id = $1", [handin]);
     expect(await item()).toEqual({ postCopied: true, posts: { copied: 2, total: 2 } });
   });
+
+  it("records a copy as the version the board showed: a stale board's copy never marks a newer version", async (context) => {
+    if (!testDb) return context.skip();
+    const row = (await q("select id, current_version from shift_handins where shift_id = $1", [shift])).rows[0];
+    const [handin, current] = [Number(row.id), Number(row.current_version)];
+    expect(current).toBeGreaterThan(1);
+    const copyOf = async (model: string) => Number((await q("select version from shift_handin_post_copies where handin_id = $1 and model_slug = $2", [handin, model])).rows[0]?.version);
+    // The board showed version 1 while a newer one was made: the copy is version 1's.
+    expect((await rawSession("anna", "POST", `/api/v1/shift-reports/${shift}/post-copied?model=ari&version=1`)).statusCode).toBe(200);
+    expect(await copyOf("ari")).toBe(1);
+    // The newest version's copy; one without a version (an older client) is the newest's too.
+    expect((await rawSession("anna", "POST", `/api/v1/shift-reports/${shift}/post-copied?model=ari&version=${current}`)).statusCode).toBe(200);
+    expect(await copyOf("ari")).toBe(current);
+    expect((await rawSession("anna", "POST", `/api/v1/shift-reports/${shift}/post-copied?model=lilly`)).statusCode).toBe(200);
+    expect(await copyOf("lilly")).toBe(current);
+    // A version the report does not have yet: refused, nothing written.
+    const ahead = await rawSession("anna", "POST", `/api/v1/shift-reports/${shift}/post-copied?model=ari&version=${current + 1}`);
+    expect([ahead.statusCode, ahead.json().reason]).toEqual([400, "version_unknown"]);
+    expect(await copyOf("ari")).toBe(current);
+  });
 });
 

@@ -588,6 +588,8 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   const copyPost = useCallback((modelSlug: string) => {
     const post = report.posts.find((one) => one.modelSlug === modelSlug) ?? null;
     const text = post?.text ?? "";
+    // The posts are the newest version's: the copy is of that one.
+    const version = report.latest?.version ?? null;
     if (post === null || text === "") {
       toast("Поста пока нет: он появится, когда отчёт учтён");
       return;
@@ -595,15 +597,15 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     const ok = () => {
       // Two models: two messages. «Отчётность» (the ledger's reader) takes one model from a message, never a second.
       toast(report.posts.length > 1 ? `Пост ${post.modelName} скопирован: отправьте его в «Отчётность» отдельным сообщением` : "Пост скопирован, вставьте его в «Отчётность»");
-      // Hub remembers the copy of this model's post (its own write: never the phase's press on its way); its failure
-      // changes nothing the person sees.
-      sendCopied({ op: "postCopied", model: modelSlug }).catch(() => {});
+      // Hub remembers the copy of this model's post, of the version it was (its own write: never the phase's press on
+      // its way); its failure changes nothing the person sees.
+      sendCopied({ op: "postCopied", model: modelSlug, version }).catch(() => {});
     };
     const refused = () => toast("Не получилось скопировать: браузер не дал доступ к буферу");
     const here = () => void copyHere(text).then((done) => (done ? ok() : refused()));
     if (transport) void transport.copy(text).then((done) => (done ? ok() : here()));
     else here();
-  }, [report.posts, toast, transport, sendCopied]);
+  }, [report.posts, report.latest, toast, transport, sendCopied]);
 
   /** Add a «нет в Hub» row to the report. */
   const addSighting = (row: Row) => {
