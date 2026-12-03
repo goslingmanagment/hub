@@ -101,6 +101,23 @@ describe("the board's requests over the port", () => {
     expect(seen[0]).toEqual({ t: "show", transactionId: 42 });
   });
 
+  // Review R22: an answer names no request, so two quick presses once both took the first answer ([true, true]).
+  it("asks the clipboard one copy at a time: each answer goes to the copy waiting for it", async () => {
+    const { port, sent, answer } = fakePort();
+    const transport = portTransport(port);
+    const first = transport.copy("первый");
+    const second = transport.copy("второй");
+    expect(sent).toEqual([{ t: "copy", text: "первый" }]);
+    answer({ t: "copy:result", ok: true });
+    expect(await first).toBe(true);
+    expect(sent).toEqual([{ t: "copy", text: "первый" }, { t: "copy", text: "второй" }]);
+    answer({ t: "copy:result", ok: false });
+    expect(await second).toBe(false);
+    // Nothing waits any more: the next copy goes at once.
+    void transport.copy("третий");
+    expect(sent.at(-1)).toEqual({ t: "copy", text: "третий" });
+  });
+
   it("passes the result of a find to the board, found or not", () => {
     const { port, answer } = fakePort();
     const transport = portTransport(port);

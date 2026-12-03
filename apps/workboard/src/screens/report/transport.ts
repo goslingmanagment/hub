@@ -127,6 +127,30 @@ export function portTransport(port: PortLike, options: { timeoutMs?: number } = 
     });
   };
 
+  const copyOnce = (text: string) => new Promise<boolean>((resolve) => {
+    if (closed) {
+      resolve(false);
+      return;
+    }
+    let stop = () => {};
+    const timer = setTimeout(() => {
+      stop();
+      resolve(false);
+    }, COPY_TIMEOUT_MS);
+    const listener = (message: ExtensionMessage) => {
+      if (message.t !== "copy:result") return;
+      clearTimeout(timer);
+      stop();
+      resolve(message.ok);
+    };
+    listeners.add(listener);
+    stop = () => listeners.delete(listener);
+    port.postMessage({ t: "copy", text } satisfies FrameMessage);
+  });
+  // `copy:result` names no request: one copy at a time, so each answer is the copy waiting for it (a second press waits
+  // for the first's answer, never takes it).
+  let copying: Promise<boolean> | null = null;
+
   return {
     fetch: fetchOverPort as typeof fetch,
     post: (message) => {
@@ -136,26 +160,14 @@ export function portTransport(port: PortLike, options: { timeoutMs?: number } = 
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    copy: (text) => new Promise<boolean>((resolve) => {
-      if (closed) {
-        resolve(false);
-        return;
-      }
-      let stop = () => {};
-      const timer = setTimeout(() => {
-        stop();
-        resolve(false);
-      }, COPY_TIMEOUT_MS);
-      const listener = (message: ExtensionMessage) => {
-        if (message.t !== "copy:result") return;
-        clearTimeout(timer);
-        stop();
-        resolve(message.ok);
-      };
-      listeners.add(listener);
-      stop = () => listeners.delete(listener);
-      port.postMessage({ t: "copy", text } satisfies FrameMessage);
-    }),
+    copy: (text) => {
+      const mine: Promise<boolean> = copying === null ? copyOnce(text) : copying.then(() => copyOnce(text));
+      copying = mine;
+      void mine.then(() => {
+        if (copying === mine) copying = null;
+      });
+      return mine;
+    },
     close: () => {
       closed = true;
       port.removeEventListener("message", onMessage);
