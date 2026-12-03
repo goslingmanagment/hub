@@ -139,6 +139,8 @@ export interface ReportStep {
   note: string | null;
   /** The button's words, opening the board; null — nothing to do now. */
   action: string | null;
+  /** How many posts are copied of a shift of two models or more («скопировано 1 из 2»): seen beside a button too. */
+  progress?: string;
 }
 
 /** The step of a row. Pure. */
@@ -163,7 +165,8 @@ export function reportStepOf(row: OwnShiftRow): ReportStep {
         const note = posts !== null && posts.total > 1
           ? `осталось скопировать в «Отчётность» постов: ${posts.total - posts.copied} из ${posts.total}`
           : "осталось скопировать пост в «Отчётность»";
-        return { words: "Учтён", tone: "good", note, action: "Скопировать пост" };
+        return { words: "Учтён", tone: "good", note, action: "Скопировать пост",
+          ...(posts !== null && posts.total > 1 ? { progress: `скопировано ${posts.copied} из ${posts.total}` } : {}) };
       }
       const at = row.hub?.submittedAt ?? null;
       const version = row.hub?.version ?? null;

@@ -24,7 +24,7 @@ export function Freshness({ updatedAt, onRefresh, refreshing = false, stale = fa
   }, []);
   if (!updatedAt) return null;
   const words = stale
-    ? `Не обновилось — данные на ${formatTimeOfDay(updatedAt)}`
+    ? `Не обновилось: данные на ${formatTimeOfDay(updatedAt)}`
     : `Обновлено в ${formatTimeOfDay(updatedAt)}, ${formatAgo(updatedAt, Math.max(now, updatedAt))}`;
   const className = stale ? "wb-fresh wb-fresh--stale" : "wb-fresh";
   if (!onRefresh) return <span className={className} title={stale ? "Hub не ответил на повторное чтение; он спросится снова сам" : undefined}>{words}</span>;

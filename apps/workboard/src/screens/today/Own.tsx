@@ -40,6 +40,7 @@ function BoardStep({ row, shiftId, when }: { row: MyShiftRow; shiftId: number; w
       {when !== undefined && <span className="today-report__words">{when}</span>}
       <Badge tone={STEP_TONE[step.tone]} bare>{step.words}</Badge>
       {step.action === null && step.note !== null && <span className="today-report__words">{step.note}</span>}
+      {step.action !== null && step.progress !== undefined && <span className="today-report__words">{step.progress}</span>}
       {/* One accent on «Сегодня»: an older shift's step is a quiet button, its dot and words carry the urgency. */}
       <Tooltip content={step.action === null ? "" : step.note ?? ""}>
         <LinkButton size="sm" variant={step.action !== null && when === undefined ? "primary" : "secondary"} to={`/report/${shiftId}`}>{step.action ?? "Отчёт"}</LinkButton>
