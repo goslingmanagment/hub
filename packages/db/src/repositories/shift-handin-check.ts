@@ -141,6 +141,16 @@ export async function listHandinPostCopies(db: Database, handinId: number): Prom
   return result.rows.map((row) => ({ modelSlug: String(row.model_slug), version: num(row.version), copiedAt: date(row.copied_at) }));
 }
 
+/** The models whose post is copied, of each report named (0427): one read for a list of shifts. */
+export async function listHandinsCopiedModels(db: Database, handinIds: readonly number[]): Promise<Map<number, string[]>> {
+  const out = new Map<number, string[]>();
+  if (handinIds.length === 0) return out;
+  const result = await db.execute<Row>(sql`
+    select handin_id, model_slug from shift_handin_post_copies where handin_id = any(${ids(handinIds)}) order by handin_id, model_slug`);
+  for (const row of result.rows) out.set(num(row.handin_id), [...(out.get(num(row.handin_id)) ?? []), String(row.model_slug)]);
+  return out;
+}
+
 /**
  * Posts copied from a version older than the report's newest: one row per model copied (0427); a report copied before
  * 0427 (no model's copy kept) — one row for the whole report, `modelSlug` null.

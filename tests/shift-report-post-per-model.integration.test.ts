@@ -210,5 +210,27 @@ describe("«Скопировать пост» on a shift of two models", () => {
     await syncCheckMatters(app, new Date());
     expect((await q("select count(*)::int as n from matters where kind = 'shift.report.post_missing' and state = 'open' and reason_key like $1", [`%:${handin.id}:%`])).rows[0].n).toBe(0);
   });
+
+  it("says a shift of two models copied on «Сегодня» and «Мои смены» only when both posts are: how many of how many", async (context) => {
+    if (!testDb) return context.skip();
+    const handin = Number((await q("select id from shift_handins where shift_id = $1", [shift])).rows[0].id);
+    await q("delete from shift_handin_post_copies where handin_id = $1", [handin]);
+    await q("update shift_handins set post_copied_at = null, post_copied_version = null where id = $1", [handin]);
+    const day = new Date(Date.now() + 3 * HOUR_MS).toISOString().slice(0, 10);
+    const item = async () => {
+      const list = await rawSession("anna", "GET", `/api/v1/shift-reports?from=${new Date(Date.parse(day) - 86_400_000).toISOString().slice(0, 10)}&to=${day}`);
+      expect(list.statusCode, list.body).toBe(200);
+      const found = (list.json().shifts as Array<{ shiftId: number; postCopied: boolean | null; posts: { copied: number; total: number } | null }>).find((one) => one.shiftId === shift);
+      return { postCopied: found?.postCopied, posts: found?.posts };
+    };
+    expect(await item()).toEqual({ postCopied: false, posts: { copied: 0, total: 2 } });
+    expect((await rawSession("anna", "POST", `/api/v1/shift-reports/${shift}/post-copied?model=ari`)).statusCode).toBe(200);
+    expect(await item()).toEqual({ postCopied: false, posts: { copied: 1, total: 2 } });
+    expect((await rawSession("anna", "POST", `/api/v1/shift-reports/${shift}/post-copied?model=lilly`)).statusCode).toBe(200);
+    expect(await item()).toEqual({ postCopied: true, posts: { copied: 2, total: 2 } });
+    // A report copied before each model's copy was kept (only the report's own mark): every post copied.
+    await q("delete from shift_handin_post_copies where handin_id = $1", [handin]);
+    expect(await item()).toEqual({ postCopied: true, posts: { copied: 2, total: 2 } });
+  });
 });
 

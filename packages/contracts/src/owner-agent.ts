@@ -101,7 +101,7 @@ const shiftReportListArgs = z.object({
   to: businessDate,
 }).strict();
 
-const storedShiftItemSchema = shiftReportsListItemSchema.omit({ draftTotalMills: true, postCopied: true }).extend({
+const storedShiftItemSchema = shiftReportsListItemSchema.omit({ draftTotalMills: true, postCopied: true, posts: true }).extend({
   /** The board's phase as stored; null — no hand-in yet, or no board. */
   phase: shiftReportPhaseEnum.nullable(),
 });
