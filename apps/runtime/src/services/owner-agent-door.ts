@@ -575,6 +575,12 @@ export const OWNER_AGENT_OPERATIONS: { [K in OwnerAgentOperation]: OwnerAgentRow
         note: args.note,
         check: async (decision) => {
           if (decision === null || !live(decision.pageId)) throw notFound();
+          // Gengar's verdict is never cancelled: its dispute, the move it replaced and an appeal against it would stand on
+          // nothing (review 2026-12, B-6). The owner decides over it.
+          if (decision.line === 2) {
+            throw new ConflictError(`Решение ${decision.id}: решение Генгара не отменяется. Решите поверх него (hub owner sale decide …`
+              + ` --supersedes ${decision.id}, при открытой апелляции: hub owner sale dispute)`, { reason: "verdict" });
+          }
           return decision;
         },
         by: ownerAgentSettleBy(operator),
