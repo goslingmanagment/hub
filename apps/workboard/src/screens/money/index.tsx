@@ -59,7 +59,7 @@ export function MineScreen() {
                   columns={DAY_COLUMNS}
                   rows={days}
                   rowKey={(day) => day.date}
-                  empty={<EmptyState compact title="За эти дни начислений нет">Начисление появится, когда ledger примет отчёт дня.</EmptyState>}
+                  empty={<EmptyState compact title="За эти дни начислений нет">Начисление появится, когда учёт примет отчёт дня.</EmptyState>}
                 />
               </Section>
             )}

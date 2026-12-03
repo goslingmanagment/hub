@@ -66,6 +66,14 @@ function withoutReportWords(count: number): string {
   return `${count} ${ruPlural(count, "смена", "смены", "смен")} без отчёта`;
 }
 
+/** What to do about them: a board's shift is handed in on its board, the old way's report is asked of the agent. */
+function withoutReportHint(facts: MyShiftsFacts): string {
+  const ask = `${MISSING_NEXT[0]!.toUpperCase()}${MISSING_NEXT.slice(1)}. Агент соберёт его по продажам смены.`;
+  if (facts.toHandIn === 0) return `Смена закончилась, а отчёта по ней нет. ${ask}`;
+  if (facts.toHandIn === facts.withoutReport) return "Смена закончилась, а отчёт не сдан. Откройте смену и нажмите «Сдать смену».";
+  return `Смена закончилась, а отчёта по ней нет. Смену с доской откройте и нажмите «Сдать смену», по остальным ${MISSING_NEXT}.`;
+}
+
 // ───────────────────────────────────────────────────────────── The day's note
 
 /** A row's shift, for the day's note; a report Hub saw no shift for stands under no day. */
@@ -135,7 +143,7 @@ function FactsLine({ facts, previous, versus, unavailable, onRetry, retrying }: 
     <div className="mys-facts">
       <Facts items={items} label="Итог периода" />
       {facts.withoutReport > 0 && (
-        <Tooltip content={`Смена закончилась, а отчёта по ней нет. ${MISSING_NEXT[0]!.toUpperCase()}${MISSING_NEXT.slice(1)}. Агент соберёт его по продажам смены.`} align="end">
+        <Tooltip content={withoutReportHint(facts)} align="end">
           <Badge tone="warning" className="mys-facts__mark">{withoutReportWords(facts.withoutReport)}</Badge>
         </Tooltip>
       )}

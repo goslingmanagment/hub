@@ -27,7 +27,9 @@ export function SaleRow({ api, row }: { api: BoardApi; row: Row }) {
   const { board, preview, host, own } = api;
   const fansly = row.platform === "fansly";
   const time = clock(row.occurredAt);
-  const findable = host === "frame";
+  // A sale with no number in Hub («Нет в Hub») is looked for only by an extension that finds it by the site's id
+  // (`find-null`): one before it hangs on such a sale.
+  const findable = host === "frame" && (row.transactionId !== null || api.findsNull);
   const findTitle = fansly ? `Показать на Fansly, номер ${row.platformRef ?? ""}` : "Показать в выписке ChatSpace";
   const reason = reasonOf(board, row);
   const amount = amountOf(row);
@@ -90,13 +92,15 @@ export function SaleRow({ api, row }: { api: BoardApi; row: Row }) {
 function Tick({ api, row }: { api: BoardApi; row: Row }) {
   const look = tickLook(row);
   if (look === "none") return <span className="ck is-none" aria-hidden="true" />;
-  if (look === "x") return <span className="ck is-x" title="Пока не в отчёте" aria-hidden="true" />;
+  // A counted report ticks nothing any more: a sale in it keeps a quiet ✓, one outside it no box at all.
+  const done = api.board.phase === "counted";
+  if (look === "x") return done ? <span className="ck is-done" aria-hidden="true" /> : <span className="ck is-x" title="Пока не в отчёте" aria-hidden="true" />;
   const cls = look === "mix" ? " is-mix" : look === "on" ? " is-on" : "";
   const inner = look === "mix" ? <Ico name="dash" size={13} /> : look === "on" ? <Ico name="tick" size={14} /> : null;
   const checked = look === "mix" ? "mixed" as const : look === "on";
   const label = `${row.siteWords} ${fanOf(row)}, ${clock(row.occurredAt)}`;
   if (!canTick(api.board, row, api.preview)) {
-    return <span className={`ck${cls}`} role="checkbox" aria-checked={checked} aria-disabled="true" aria-label={label}>{inner}</span>;
+    return <span className={`ck${done && look !== "mix" ? " is-done" : cls}`} role="checkbox" aria-checked={checked} aria-disabled="true" aria-label={label}>{inner}</span>;
   }
   const tip = look === "mix" ? "Ждём ответа. Нажмите, чтобы отменить вопрос"
     : row.ask?.taken === true ? `${row.ask.want.kind === "share" ? "Записано пополам" : "Записано вам"}. Снять галочку: вернуть ${row.ask.toUser?.forms.dat ?? "по правилу"}`

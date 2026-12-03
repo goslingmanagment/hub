@@ -3756,6 +3756,33 @@
                                       "boolean",
                                       "null"
                                     ]
+                                  },
+                                  "posts": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "copied": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "total": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          }
+                                        },
+                                        "required": [
+                                          "copied",
+                                          "total"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   }
                                 },
                                 "required": [
@@ -322046,6 +322073,18 @@
                             "exclusiveMinimum": 0,
                             "maximum": 9007199254740991
                           },
+                          "personId": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "name": {
                             "type": "string"
                           },
@@ -322739,6 +322778,18 @@
                                     "exclusiveMinimum": 0,
                                     "maximum": 9007199254740991
                                   },
+                                  "personId": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
                                   "percent": {
                                     "type": "integer",
                                     "minimum": 1,
@@ -323106,9 +323157,16 @@
                     }
                   },
                   "expectedDecisionId": {
-                    "type": "integer",
-                    "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "note": {
                     "anyOf": [
@@ -323530,6 +323588,18 @@
                             "exclusiveMinimum": 0,
                             "maximum": 9007199254740991
                           },
+                          "personId": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "name": {
                             "type": "string"
                           },
@@ -324222,6 +324292,18 @@
                                     "type": "integer",
                                     "exclusiveMinimum": 0,
                                     "maximum": 9007199254740991
+                                  },
+                                  "personId": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   },
                                   "percent": {
                                     "type": "integer",
@@ -326670,6 +326752,33 @@
                             "type": [
                               "boolean",
                               "null"
+                            ]
+                          },
+                          "posts": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "copied": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "total": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": [
+                                  "copied",
+                                  "total"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
                             ]
                           }
                         },
@@ -407300,6 +407409,16 @@
             },
             "in": "query",
             "name": "model",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "version",
             "required": false
           },
           {

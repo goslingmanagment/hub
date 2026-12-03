@@ -157,6 +157,7 @@
 .rb .ck.is-mix{box-shadow:inset 0 0 0 1.5px var(--yellow);color:var(--yellow)}
 .rb .ck.is-x{box-shadow:none;border:1.5px dashed var(--l3)}
 .rb .ck.is-none{box-shadow:none}
+.rb .ck.is-done{box-shadow:none;background:none;color:var(--l2)}
 .rb .ck.is-none::after{content:"";width:8px;height:1.5px;border-radius:1px;background:var(--l4)}
 .rb .tm{grid-column:2;justify-self:start;color:var(--l2);font-variant-numeric:tabular-nums}
 .rb .tm.is-find,.rb .ref{text-decoration:underline dotted;text-underline-offset:3px;text-decoration-color:var(--l3)}
@@ -240,7 +241,10 @@
 .rb .qw button:hover{background:var(--tint-soft);box-shadow:inset 0 0 0 1px var(--tint-line)}
 .rb .qw button.is-on{background:var(--tint-soft);box-shadow:inset 0 0 0 1px var(--tint-line);color:var(--l1);font-weight:600}
 .rb .qw .qw-l{font-size:13px;line-height:20px;color:var(--l3)}
-/* «Отдать…»: one scale, whole percents of the whole sale */
+/* «Отдать…»: one scale, whole percents of the whole sale; the colleague beside the title, the chips beside the field */
+.rb .form.gv{gap:8px}
+.rb .gv-top,.rb .gv-pick{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.rb .gv-top{justify-content:space-between}
 .rb .gv-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;font-size:15px;line-height:22px}
 .rb .gv-h b{font-weight:600}
 .rb .gv-h span{font-size:13px;color:var(--l2);font-variant-numeric:tabular-nums}
@@ -257,13 +261,12 @@
 .rb .fld.is-pct{flex:none;width:56px;height:32px;padding:0 8px;border-radius:8px;text-align:center;font-weight:600;font-variant-numeric:tabular-nums}
 .rb .fld.is-bad,.rb .fld.is-bad:focus{box-shadow:inset 0 0 0 1px var(--yellow-line),0 0 0 3px var(--yellow-soft)}
 .rb .gv-u{color:var(--l2)}
-.rb .gv-hint{min-height:40px;margin-top:-4px;font-size:13px;line-height:20px;color:var(--l2)}
+/* what the press does, beside it */
+.rb .gv-hint{flex:1 1 240px;min-width:0;font-size:13px;line-height:20px;color:var(--l2)}
 .rb .gv-hint.is-bad{color:var(--yellow)}
-/* «Было → Станет» of every holder, aligned; a wrong number dims the side «Станет», never hides it */
+/* «было → станет» of every holder, aligned; a wrong number dims the side «станет», never hides it */
 .rb .lg{display:grid;grid-template-columns:minmax(0,1fr) 5ch 2ch 5ch 9ch;column-gap:8px;row-gap:2px;font-size:13px;line-height:20px;font-variant-numeric:tabular-nums}
 .rb .lg span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.rb .lg .h{overflow:visible;font-weight:500;color:var(--l3)}
-.rb .lg .h.is-now{grid-column:span 2}
 .rb .lg .r{text-align:right}
 .rb .lg .l{text-align:left}
 .rb .lg .ar{text-align:center;color:var(--l3)}
@@ -272,7 +275,7 @@
 .rb .lg .is-ch{font-weight:600;color:var(--l1)}
 .rb .lg .is-same{color:var(--l3)}
 .rb .lg.is-dim .now{opacity:.4}
-.rb .gv-f{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+.rb .gv-f{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px}
 /* the shares bar: one look in the card, the draft's menu and the form; 2 px of air, a 1% part never vanishes */
 .rb .sb{display:flex;gap:2px;height:6px}
 .rb .sb.is-8{height:8px}
@@ -302,11 +305,13 @@
 .rb .bf[aria-expanded="true"] .ico{transform:none}
 
 /* ── the rail ── */
-.rb .rail{position:sticky;top:48px;display:flex;flex-direction:column;min-width:0;height:calc(100dvh - 136px);min-height:320px;margin-top:48px;overflow:hidden;border-radius:16px;background:var(--elev);box-shadow:var(--shadow-card)}
+.rb .rail{position:sticky;top:16px;display:flex;flex-direction:column;min-width:0;height:calc(100dvh - 104px);min-height:320px;margin-top:16px;overflow:hidden;border-radius:16px;background:var(--elev);box-shadow:var(--shadow-card)}
 .rb .rail-b{flex:1;min-height:0;overflow:auto;padding:20px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 /* more below: the bottom fades, the scroll says it is there */
 .rb .rail-b.is-over{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 24px),transparent)}
 .rb .rail-f{display:flex;flex-direction:column;gap:12px;padding:16px 20px;border-top:1px solid var(--sep)}
+/* the comment for the next shift over the press: the hand-in takes it */
+.rb .rail-f>.blk{margin-top:0}
 .rb .fl{display:flex;align-items:flex-start;gap:8px;font-size:13px;line-height:20px;color:var(--l2)}
 .rb .fl span{flex:1;min-width:0}
 .rb .kq{flex:none;width:20px;height:20px;border-radius:50%;box-shadow:inset 0 0 0 1px var(--line);font-size:13px;line-height:20px;font-weight:600;color:var(--l2);text-align:center}
@@ -378,6 +383,14 @@
 .rb .rl.is-tot b{font:600 24px/32px var(--display);letter-spacing:-.015em}
 .rb .rc-off{margin-top:12px;font-size:13px;line-height:20px;color:var(--l2)}
 .rb .rc-l{display:inline-block;margin-top:12px}
+/* a laptop's short screen: the receipt keeps its words and drops its mark, its lines a little closer, so it is seen
+   whole under what waits */
+@media (max-height:800px){
+  .rb .rc-ic{display:none}
+  .rb .perf{margin:12px -4px}
+  .rb .nts+.rc{margin-top:16px}
+  .rb .rail-b{padding-top:16px;padding-bottom:16px}
+}
 /* a paid day: a straight ink seal with a double ring, in the flow under the date */
 .rb .stamp-w{display:flex;justify-content:center;margin-top:12px}
 .rb .stamp{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border:1.5px solid var(--l3);border-radius:6px;outline:1px solid var(--l4);outline-offset:2px;color:var(--l2);font:600 11px/16px var(--sans);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
@@ -469,6 +482,8 @@
 .rb .dlg-h .btn{margin-right:-12px}
 .rb .dlg-t{margin-top:6px;font-size:13px;line-height:20px;font-weight:600;color:var(--l2)}
 .rb .dlg-e{padding:6px 0;color:var(--l2)}
+/* a field right in the window's column (the search) keeps its height: the column never squeezes it */
+.rb .dlg>.fld{flex:none}
 .rb .dr{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;padding:8px 0;border-top:1px solid var(--sep);font-size:15px;line-height:22px}
 .rb .dr .a{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 .rb .dr .s{grid-column:1 / 3;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:13px;line-height:20px;color:var(--l2)}

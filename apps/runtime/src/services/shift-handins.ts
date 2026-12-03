@@ -28,6 +28,7 @@ import {
   listHandinColleagues,
   listHandinMarks,
   listHandinPostCopies,
+  listHandinsCopiedModels,
   listHandinNames,
   listHandinPeopleOfUsers,
   listHandinSaleFans,
@@ -619,20 +620,36 @@ export async function listShiftReports(
   const handins = await listHandinsOfShifts(db, shifts.map((shift) => shift.id));
   const versions = await listCurrentHandinVersions(db, [...handins.values()].map((handin) => handin.id));
   const drafts = own && enabled ? await ownDraftTotals(db, { person: person!, userIds, shifts, handins, catalog, now }) : new Map<number, number>();
+  const copiedModels = own ? await listHandinsCopiedModels(db, [...versions.keys()]) : new Map<number, string[]>();
   return {
     enabled,
     enabledSince: person?.submitsShiftSince?.toISOString() ?? null,
     shifts: shifts.map((shift) => {
       const handin = handins.get(shift.id) ?? null;
-      const item = shiftListItemOf(shift, handin, handin === null ? null : versions.get(handin.id) ?? null, person, cutTo);
+      const version = handin === null ? null : versions.get(handin.id) ?? null;
+      const item = shiftListItemOf(shift, handin, version, person, cutTo);
+      // Own counted board report: each model's post copied or not; a shift of two models is copied when both are.
+      const posts = own && item.phase === "counted" && handin !== null && version !== null
+        ? postsCopiedOf(version, shift, catalog, copiedModels.get(handin.id) ?? [], handin.postCopiedAt !== null)
+        : null;
       return {
         ...item,
-        postCopied: own && item.phase === "counted" ? handin?.postCopiedAt != null : null,
+        postCopied: posts === null ? null : posts.copied >= posts.total,
+        posts,
         draftTotalMills: drafts.get(shift.id) ?? null,
       };
     }),
     serverNow: now.toISOString(),
   };
+}
+
+/**
+ * How many of a version's posts (one per model, `postPagesOf`) are copied, of how many. A report copied before the copy
+ * of each model was kept (0427: none kept, the report's own mark set) counts every post copied. Pure.
+ */
+function postsCopiedOf(version: HandinVersionRow, shift: HandinShift, catalog: PageCatalog, copied: readonly string[], copiedBefore: boolean): { copied: number; total: number } {
+  const models = modelsOfPages(catalog, postPagesOf(version, { shift }).map((page) => page.pageLabel)).map((model) => model.slug);
+  return { copied: copied.length === 0 && copiedBefore ? models.length : models.filter((slug) => copied.includes(slug)).length, total: models.length };
 }
 
 /** A shift of a list with its stored report: the newest version's number and total (cut to the reader's pages). Pure. */

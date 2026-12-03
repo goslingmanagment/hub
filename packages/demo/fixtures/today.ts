@@ -35,6 +35,7 @@ function accountShifts(request: DemoRequest): Shifts {
   const reports = accountReports(ask({ from: window.reportsFrom, to: window.reportsTo }));
   const previous = accountReports(ask({ from: window.previous.reportsFrom, to: window.previous.reportsTo }));
   const hub = shiftReportHandlers.shiftReportsList!(ask({ from: addDays(window.from, -1), to: window.to }));
+  const previousHub = shiftReportHandlers.shiftReportsList!(ask({ from: window.previous.reportsFrom, to: window.previous.reportsTo }));
   if (isDemoReply(stats)) throw new Error("demo: accountChatterStats refused the window");
   const read = isDemoReply(reports) ? null : reports;
   const postsRead = read?.postsRead ?? true;
@@ -48,7 +49,8 @@ function accountShifts(request: DemoRequest): Shifts {
     rows: pairShiftsWithReports({ shifts: stats.shifts, reports: read?.reports ?? null, postsRead, window, hub: isDemoReply(hub) ? null : hub }),
     previous: {
       startsAt: iso(cut.startsAt), endsAt: iso(cut.endsAt), sameTime: cut.sameTime,
-      reportedMills: previousReportedMills(isDemoReply(previous) || !previous.postsRead ? null : previous.reports, cut),
+      reportedMills: isDemoReply(previousHub) ? null
+        : previousReportedMills(isDemoReply(previous) || !previous.postsRead ? null : previous.reports, cut, previousHub),
     },
     serverNow: request.now.toISOString(),
   };

@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Navigate, useParams, useSearchParams } from "react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { createClient } from "@kernel/sdk";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
-import { Gate, useFramePort } from "@/shared/frame";
+import { FrameCaps, Gate, useFramePort, useRereadOnShow } from "@/shared/frame";
 import { kernel as sessionKernel } from "@/shared/hub";
 import { ReportBoard } from "./Board";
 import { BoardKernel, useCurrentReport, useReport } from "./data";
@@ -19,6 +20,7 @@ import type { ShiftReportResponse } from "@agency_hub_core/contracts";
  */
 
 const TITLE = "Отчёт смены";
+const NO_CAPS: ReadonlySet<string> = new Set();
 
 function Failed({ error, host, retry }: { error: unknown; host: Host; retry: () => void }) {
   const status = hubErrorStatus(error);
@@ -67,12 +69,15 @@ function CurrentBoard({ host, light, transport }: { host: Host; light: number | 
     if (transport && read.data && read.data.report === null) transport.post(frameState(null, null));
   }, [transport, read.data]);
   if (read.isPending) return <Gate waiting>Открываем отчёт…</Gate>;
-  if (read.isError) return <Failed error={read.error} host={host} retry={() => void read.refetch()} />;
+  // As `ShiftBoard`: a read again that failed (a deploy's 502 when the frame opens) keeps the board and what is typed on it.
+  const status = read.isError ? hubErrorStatus(read.error) : null;
+  if (!read.data || status === 401 || status === 403 || status === 404) return <Failed error={read.error} host={host} retry={() => void read.refetch()} />;
   const report = read.data.report;
   // In a tab, no shift to report: Workboard's own «Смены → Мои», in its frame, says so (no dark screen without a way out).
   if (report === null && host === "tab") return <Navigate to={{ pathname: "/shifts/mine", search: "?noreport=1" }} replace />;
   if (report === null) return <Gate><b>Смены для отчёта нет</b>Отчёт откроется здесь, когда начнётся смена.</Gate>;
-  return <ShiftBoard shiftId={report.shift.id} host={host} light={light} transport={transport} seed={report} />;
+  // Another shift is current (the frame kept loaded overnight): its own board, nothing of the last one's carried over.
+  return <ShiftBoard key={report.shift.id} shiftId={report.shift.id} host={host} light={light} transport={transport} seed={report} />;
 }
 
 const numberOf = (value: string | null | undefined) => (value && /^\d{1,15}$/.test(value) ? Number(value) : null);
@@ -111,14 +116,20 @@ export function FrameReportScreen() {
   // The board's API client in the frame: no credentials, every request over the port.
   const transport = link.kind === "port" ? link.transport : null;
   const kernel = useMemo(() => (transport ? createClient({ baseUrl: "", fetch: transport.fetch }) : null), [transport]);
+  // The extension keeps the frame loaded while folded: each open reads the board again (and which shift is current). A
+  // find answered in place posts `show` too: one read more, nothing lost.
+  const queryClient = useQueryClient();
+  useRereadOnShow(transport, useCallback(() => void queryClient.invalidateQueries({ queryKey: ["report"] }), [queryClient]));
   if (link.kind === "waiting") return <Gate waiting>Открываем отчёт…</Gate>;
   if (link.kind === "version") return <UpdateExtension port={link.port} />;
   if (transport === null || kernel === null) return <Gate><b>Откройте отчёт из ChatGoose</b>Отчёт смены открывается кнопкой «Отчёт» в ChatGoose на Fansly или в ChatSpace.</Gate>;
   return (
     <BoardKernel.Provider value={kernel}>
-      {shiftId === null
-        ? <CurrentBoard host="frame" light={null} transport={transport} />
-        : <ShiftBoard key={shiftId} shiftId={shiftId} host="frame" light={null} transport={transport} find={find} />}
+      <FrameCaps.Provider value={link.kind === "port" ? link.caps : NO_CAPS}>
+        {shiftId === null
+          ? <CurrentBoard host="frame" light={null} transport={transport} />
+          : <ShiftBoard key={shiftId} shiftId={shiftId} host="frame" light={null} transport={transport} find={find} />}
+      </FrameCaps.Provider>
     </BoardKernel.Provider>
   );
 }

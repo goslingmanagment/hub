@@ -48,6 +48,7 @@ import {
   isTestUser,
   sumSaleHomesOfShifts,
 } from "@agency_hub_core/db";
+import { mapFanslyTransactionType } from "@agency_hub_core/fansly";
 import { moscowDayOfMs } from "@agency_hub_core/shared";
 
 import { reportSums } from "./sale-claim-rules.ts";
@@ -806,6 +807,8 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
     const label = catalog.labelOf.get(one.pageId) ?? String(one.pageId);
     const platform = platformOf(catalog.info.get(label)?.platform);
     const added = one.addedHandinId !== null && one.addedHandinId === handin?.id;
+    // Fansly's list names a sale by its type code («2010»): read as Hub's kind, as every other row's, so the words are the site's.
+    const kind = platform === "fansly" && /^\d{1,9}$/.test(one.kind) ? mapFanslyTransactionType(Number(one.kind)) : one.kind;
     // Added, it counts on the board while it is edited; a version takes it only once Hub holds the sale.
     const counts = added && (phase === "draft" || phase === "fixing");
     return {
@@ -815,8 +818,8 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       platform,
       platformRef: one.platformRef,
       refLabel: platform === "fansly" ? `#…${one.platformRef.slice(-4)}` : null,
-      kind: one.kind,
-      siteWords: siteWordsOf(platform, one.kind),
+      kind,
+      siteWords: siteWordsOf(platform, kind),
       fan: { fanRef: one.fanRef, name: one.fanName, username: one.fanRef, alias: null },
       occurredAt: one.occurredAt.toISOString(),
       netMills: one.netMills,

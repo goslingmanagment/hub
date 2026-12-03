@@ -548,8 +548,10 @@ export const OWNER_AGENT_OPERATIONS: { [K in OwnerAgentOperation]: OwnerAgentRow
           + " to anyone else: sale.decide --over-dispute", { reason: "not_a_side" });
       }
       const shares = args.shares.length === 0 ? undefined : await shareLogins(app.db, args.shares, sides);
+      // An answer that writes a decision names the active one (none: null); «rule» and «dismiss» write none: checked only when named.
+      const supersedes = args.supersedes ?? (args.outcome === "rule" || args.outcome === "dismiss" ? undefined : null);
       const decided = await decideSaleDispute(app, owner, {
-        ...named, outcome: args.outcome, note: args.note, shares, seenSides: sides, pot: args.pot, supersedes: args.supersedes ?? null,
+        ...named, outcome: args.outcome, note: args.note, shares, seenSides: sides, pot: args.pot, supersedes,
       }, now, operator);
       const decision = decided.decisionId === null ? null : await saleDecisionWire(app, decided.decisionId);
       return { decided: decided.decided, decision, versions: decided.versions };

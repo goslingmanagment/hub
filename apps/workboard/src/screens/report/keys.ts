@@ -32,7 +32,8 @@ export function useBoardKeys(api: BoardApi): void {
         return;
       }
       if (typing || target?.closest(".form") != null) return;
-      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.code === "KeyZ") {
+      // ⌘Z undoes; ⌘⇧Z (redo) is not undo.
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.code === "KeyZ") {
         if (api.pressToast(true)) event.preventDefault();
         return;
       }
@@ -64,7 +65,8 @@ export function useBoardKeys(api: BoardApi): void {
         case "Space":
           if (onControl || row === null || !canTick(api.board, row, api.preview)) return;
           event.preventDefault();
-          void api.tick(row);
+          // A held Space repeats: one tick a press, never a row flipped back and forth.
+          if (!event.repeat) void api.tick(row);
           return;
         case "Enter":
           if (onControl || row === null || !hasDoor(api.board, row, api.own, api.preview)) return;

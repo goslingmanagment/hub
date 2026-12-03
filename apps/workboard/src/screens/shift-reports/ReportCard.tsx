@@ -113,8 +113,9 @@ export function ReportCard({ report, numbers, maxSaleMills, back }: {
       numbers={found === undefined ? undefined : { numbers: found.numbers, quality: qualityOfChatterNumbers(found.numbers), ongoing: found.ongoing }}
       maxSaleMills={maxSaleMills}
       note={report.comments.length > 0 ? <NextComment comments={report.comments} /> : undefined}
-      // One's own step with its button: the note is the button's hint. A colleague's card has no button, its note stays.
-      step={report.own && step.action !== null ? { ...step, note: null } : step}
+      // One's own step with its button: the note is the button's hint (posts copied of two models stay in sight). A
+      // colleague's card has no button, its note stays.
+      step={report.own && step.action !== null ? { ...step, note: step.progress ?? null } : step}
       facts={step.facts}
       actions={report.own
         ? (

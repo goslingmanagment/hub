@@ -39,7 +39,7 @@ export function GengarCard({ api, row, card }: { api: BoardApi; row: Row; card: 
       <div className="gc-a">
         {own && words.state === "late" && (
           <button type="button" className="btn btn--sec btn--xs" disabled={pending}
-            onClick={() => void run({ op: "proposal", proposalId, answer: "accept" }, "Правка принята: проверьте и сдайте заново")}>Принять</button>
+            onClick={() => void run({ op: "proposal", proposalId, answer: "accept" }, "Правка принята: продажа изменилась в отчёте")}>Принять</button>
         )}
         {own && <button type="button" className="btn btn--sec btn--xs" disabled={pending} onClick={() => api.setRefuse({ key: row.key, proposalId })}>Не согласен</button>}
         <span>{words.note}</span>

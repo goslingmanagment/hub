@@ -1,10 +1,10 @@
-import { useCallback, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Link } from "react-router";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useDismiss, useFocusScope } from "@agency_hub_core/ui";
 import { millsFromDollars } from "@agency_hub_core/shared";
 import type { ShiftReportReportSaleResponse } from "@agency_hub_core/contracts";
 import { useClaimable } from "./data";
 import { useFloating } from "./floating";
+import { LeaveLink } from "./Header";
 import { allRows, clock, day, fanOf, keyOfTransaction, usd } from "./model";
 import type { BoardApi } from "./useBoard";
 import { offPlatformStateOf } from "./words";
@@ -108,6 +108,17 @@ function useOnce() {
   return { once, sending };
 }
 
+/**
+ * Dollars as typed («12,50», «12.5»): mills, or null when it is no amount Hub takes (a mill to $100 000, at most three
+ * digits after the point; «1e21» and the like are no amount).
+ */
+function typedMills(raw: string): number | null {
+  const text = raw.trim().replace(",", ".");
+  if (!/^\d{1,6}(\.\d{1,3})?$/.test(text)) return null;
+  const mills = Number(millsFromDollars(text));
+  return mills >= 1 && mills <= 100_000_000 ? mills : null;
+}
+
 /** «Мимо площадки»: money that came past the platform; it waits for the owner and is never in the sums before. */
 function OffPlatform({ api }: { api: BoardApi }) {
   const lines = api.report.view?.offPlatform ?? [];
@@ -115,11 +126,11 @@ function OffPlatform({ api }: { api: BoardApi }) {
   const [from, setFrom] = useState("");
   const [what, setWhat] = useState("");
   const { once, sending } = useOnce();
-  const dollars = Number(amount.replace(",", "."));
-  const ready = Number.isFinite(dollars) && dollars > 0 && from.trim() !== "" && what.trim() !== "";
+  const amountMills = typedMills(amount);
+  const ready = amountMills !== null && from.trim() !== "" && what.trim() !== "";
   const add = () => once(async () => {
     if (!ready) return;
-    const done = await api.run({ op: "offPlatformAdd", body: { amountMills: Number(millsFromDollars(dollars)), fromWhom: from.trim(), whatFor: what.trim() } }, "Добавлено: ждёт подтверждения владельца");
+    const done = await api.run({ op: "offPlatformAdd", body: { amountMills, fromWhom: from.trim(), whatFor: what.trim() } }, "Добавлено: ждёт подтверждения владельца");
     if (done) {
       setAmount("");
       setFrom("");
@@ -127,7 +138,7 @@ function OffPlatform({ api }: { api: BoardApi }) {
     }
   });
   const onEnter = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Enter") void add();
+    if (event.key === "Enter" && !event.nativeEvent.isComposing && !event.repeat) void add();
   };
   return (
     <>
@@ -165,6 +176,19 @@ function FindSale({ api, close }: { api: BoardApi; close: () => void }) {
   const [reportAmount, setReportAmount] = useState("");
   const [reportNote, setReportNote] = useState("");
   const { once, sending } = useOnce();
+  // Esc in «Это моё» leaves that step only: caught on the window, before the window's own Esc (`useDismiss`, on the
+  // document) closes the whole search with what was typed.
+  const claimingOpen = claiming !== null;
+  useEffect(() => {
+    if (!claimingOpen) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      setClaiming(null);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [claimingOpen]);
   const onBoard = new Set(allRows(api.board).map((row) => row.transactionId));
   const sales = (read.data?.sales ?? []).filter((sale) => !onBoard.has(sale.transactionId));
   const ownSales = (read.data?.own ?? []).filter((sale) => !onBoard.has(sale.transactionId));
@@ -182,15 +206,15 @@ function FindSale({ api, close }: { api: BoardApi; close: () => void }) {
       api.showLater(keyOfTransaction(transactionId));
     }
   });
-  const dollars = Number(reportAmount.replace(",", "."));
+  const reportMills = typedMills(reportAmount);
   const hasRef = reportRef.trim() !== "";
-  const hasFanAmount = reportFan.trim() !== "" && Number.isFinite(dollars) && dollars > 0;
+  const hasFanAmount = reportFan.trim() !== "" && reportMills !== null;
   const reportReady = (hasRef || hasFanAmount) && reportNote.trim() !== "";
   const addReported = () => once(async () => {
     if (!reportReady) return;
     const body = hasRef
       ? { transactionRef: reportRef.trim(), note: reportNote.trim() }
-      : { fan: reportFan.trim(), amountMills: Number(millsFromDollars(dollars)), note: reportNote.trim() };
+      : { fan: reportFan.trim(), amountMills: reportMills!, note: reportNote.trim() };
     const added = (answer: unknown) => {
       // Hub names the sale it found: its row lights once the board read again has it.
       const transactionId = (answer as Partial<ShiftReportReportSaleResponse> | null)?.transactionId;
@@ -222,11 +246,7 @@ function FindSale({ api, close }: { api: BoardApi; close: () => void }) {
             <input className="fld" autoFocus placeholder="Почему она ваша? Одной строкой" maxLength={300} value={open.text}
               onChange={(event) => setClaiming({ ...open, text: event.target.value })}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && open.text.trim() !== "") void claim(sale.transactionId, open.text.trim());
-                if (event.key === "Escape") {
-                  event.stopPropagation();
-                  setClaiming(null);
-                }
+                if (event.key === "Enter" && !event.nativeEvent.isComposing && !event.repeat && open.text.trim() !== "") void claim(sale.transactionId, open.text.trim());
               }} />
             <button type="button" className="btn btn--quiet btn--sm" onClick={() => setClaiming(null)}>Отмена</button>
             <button type="button" className="btn btn--main btn--sm" disabled={open.text.trim() === "" || sending} onClick={() => void claim(sale.transactionId, open.text.trim())}>Добавить</button>
@@ -248,7 +268,8 @@ function FindSale({ api, close }: { api: BoardApi; close: () => void }) {
         <span className="s">
           {day(sale.occurredAt)}, {clock(sale.occurredAt)} · {whereText}
           {sale.where === "report" && sale.shiftId !== null && (
-            <Link to={api.host === "tab" ? `/report/${sale.shiftId}` : { search: `?shift=${sale.shiftId}` }} className="lk" onClick={close}>Открыть</Link>
+            <LeaveLink api={api} to={api.host === "tab" ? `/report/${sale.shiftId}` : { search: `?shift=${sale.shiftId}` }} replace={api.host === "frame"}
+              className="lk" onLeave={close}>Открыть</LeaveLink>
           )}
         </span>
       </div>
@@ -257,22 +278,19 @@ function FindSale({ api, close }: { api: BoardApi; close: () => void }) {
   return (
     <>
       <p className="hint">Продажи последних 7 дней на ваших страницах, которых нет в этом отчёте.</p>
+      <div className="dlg-t">Найти среди продаж команды</div>
+      {/* There from the start, so the window opens on it: what is typed while the list comes is searched when it is here. */}
+      <input className="fld" placeholder="Имя, логин или заметка фана" aria-label="Имя, логин или заметка фана" value={query} onChange={(event) => setQuery(event.target.value)} data-autofocus />
       {read.isPending && <div className="dlg-e"><i className="spin" /></div>}
       {read.isError && <div className="dlg-e">Список не пришёл. <button type="button" className="lk" onClick={() => void read.refetch()}>Ещё раз</button></div>}
-      {read.data && (
-        <>
-          <div className="dlg-t">Найти среди продаж команды</div>
-          <input className="fld" placeholder="Имя, логин или заметка фана" aria-label="Имя, логин или заметка фана" value={query} onChange={(event) => setQuery(event.target.value)} data-autofocus />
-          {words !== "" && (found.length === 0 && foundOwn.length === 0
-            ? <div className="dlg-e">Таких продаж нет.</div>
-            : (
-              <>
-                {found.slice(0, 50).map(saleRow)}
-                {foundOwn.slice(0, 50).map(ownSaleRow)}
-              </>
-            ))}
-        </>
-      )}
+      {read.data && words !== "" && (found.length === 0 && foundOwn.length === 0
+        ? <div className="dlg-e">Таких продаж нет.</div>
+        : (
+          <>
+            {found.slice(0, 50).map(saleRow)}
+            {foundOwn.slice(0, 50).map(ownSaleRow)}
+          </>
+        ))}
       <div className="dlg-t">Добавить продажу</div>
       <p className="hint">Если продажи нет в списке, укажите номер транзакции или точные данные фана и сумму. Продажа попадёт в отчёт и посчитается, как любая другая.</p>
       <div className="form-r">
@@ -286,7 +304,9 @@ function FindSale({ api, close }: { api: BoardApi; close: () => void }) {
         <input className="fld" placeholder="Почему продажа ваша? Одной строкой" aria-label="Почему продажа ваша" maxLength={300} value={reportNote}
           onChange={(event) => setReportNote(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && reportReady) void addReported();
+            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            if (!event.repeat && reportReady) void addReported();
           }} />
         <button type="button" className="btn btn--main btn--sm" disabled={!reportReady || sending} onClick={() => void addReported()}>Добавить</button>
       </div>

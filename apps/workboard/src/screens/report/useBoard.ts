@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useNavigate, type To } from "react-router";
 import type { ShiftReportResponse } from "@agency_hub_core/contracts";
 import { KernelApiError, hubErrorStatus } from "@agency_hub_core/ui/hubClient";
+import { FrameCaps } from "@/shared/frame";
 import { phaseConflictReport, useBoardWrite, type Write } from "./data";
 import { stickOf } from "./floating";
 import {
@@ -26,7 +27,8 @@ import {
   type Choice,
   type Row,
 } from "./model";
-import type { PortTransport } from "./transport";
+import { inFlight, writeOrder } from "./saves";
+import { FRAME_CAP_FIND_NULL, type PortTransport } from "./transport";
 import { useBoardExtension } from "./useBoardExtension";
 import { disagreedToastOf, stripToastOf, type StripAct } from "./words";
 
@@ -72,11 +74,19 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   const preview = own && (board.preview ?? (report.boardShift === false || report.enabled === false));
   // «Найти продажу» opens only where a sale is added: a draft (a shift handed in meanwhile shows its board as it is).
   const findHere = findOnOpen === true && board.phase === "draft";
+  // An extension that finds a sale with no number in Hub by the site's id names `find-null` in the frame's address.
+  const caps = useContext(FrameCaps);
+  const findsNull = host === "frame" && caps.has(FRAME_CAP_FIND_NULL);
   const editing = own && !preview && board.phase === "draft";
   const navigate = useNavigate();
-  const write = useBoardWrite(shiftId);
-  // The comment for the next shift writes apart: its save on leaving the field never holds the phase's press.
-  const commentWrite = useBoardWrite(shiftId);
+  // The board's writes in one order: an older answer never replaces a newer board (saves.ts).
+  const [order] = useState(writeOrder);
+  const write = useBoardWrite(shiftId, order);
+  // The comments (for the next shift, a sale's) and the copy's mark write apart: their saves never hold the phase's
+  // press, nor show it as on its way.
+  const commentWrite = useBoardWrite(shiftId, order);
+  const noteWrite = useBoardWrite(shiftId, order);
+  const copyWrite = useBoardWrite(shiftId, order);
   const mainRef = useRef<HTMLElement>(null);
 
   // ── what is open ──
@@ -161,14 +171,16 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
   }, []);
 
+  /** Another shift's board (`goShift` below): the toast's «Открыть» of a sale already in another report takes it. */
+  const goShiftRef = useRef<(target: number, withFind: boolean) => void>(() => {});
   /**
    * A write and its toast; a failure says itself — unless `local` takes its reason (a form that says it in place: the
    * stale shares of «Отдать…»). A paid day the ledger found since the board was read turns the board to it.
    */
-  const runWith = useCallback(async (mutation: typeof write, one: Write, done?: string | null | ((answer: unknown) => string | null),
+  const runWith = useCallback(async (mutate: typeof write.mutateAsync, one: Write, done?: string | null | ((answer: unknown) => string | null),
     local?: (reason: string | undefined) => boolean): Promise<boolean> => {
     try {
-      const answer = await mutation.mutateAsync(one);
+      const answer = await mutate(one);
       const text = typeof done === "function" ? done(answer) : done;
       if (text) toast(text);
       return true;
@@ -177,7 +189,8 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
       const reasonOf = error instanceof KernelApiError ? (error.body as { reason?: unknown } | null)?.reason : undefined;
       const reason = typeof reasonOf === "string" ? reasonOf : undefined;
       const said = error instanceof KernelApiError ? (error.body as { message?: unknown } | null)?.message : undefined;
-      if (reason === "day_paid") {
+      // An appeal refused on a paid day says so; the row keeps what else it takes (its own day may be unpaid).
+      if (reason === "day_paid" && one.op !== "appeal") {
         const transactionId = "transactionId" in one ? one.transactionId : null;
         const row = transactionId === null ? null : allRows(boardRef.current).find((candidate) => candidate.transactionId === transactionId) ?? null;
         if (row !== null) setPaidRows((was) => new Set([...was, paidKey(row)]));
@@ -186,7 +199,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
       // «Уже в вашем отчёте смены …»: the way to that report from the toast.
       const shiftOf = error instanceof KernelApiError ? (error.body as { shiftId?: unknown } | null)?.shiftId : undefined;
       if (reason === "already_in_report" && typeof shiftOf === "number" && typeof said === "string") {
-        toast(said, { label: "Открыть", run: () => (host === "tab" ? navigate(`/report/${shiftOf}`) : navigate({ search: `?shift=${shiftOf}` })) });
+        toast(said, { label: "Открыть", run: () => goShiftRef.current(shiftOf, false) });
         return false;
       }
       // The sale game's refusals say themselves in Hub's own Russian words (the day, the colleague, why).
@@ -200,19 +213,35 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
         : (reason === "already_in_report" || reason === "arriving" || reason === "ledger_unavailable") && hubWords !== null ? hubWords
         : hubWords !== null && status === 409 ? hubWords
         : phaseConflictReport(error) !== null ? "Сейчас это не меняется: доска обновилась"
+        : status === 429 ? "Слишком много попыток: попробуйте через минуту"
         : status === 401 && host === "frame" ? "ChatGoose не вошёл в Hub: войдите в расширении"
-        : status === null || status >= 500 ? "Hub не ответил: неизвестно, сохранилось ли" : "Не получилось. Hub вернул ошибку");
+        : status === null || status >= 500 ? (one.op === "confirm" ? "Hub не ответил: неизвестно, учтён ли отчёт" : "Hub не ответил: неизвестно, сохранилось ли")
+        : "Не получилось. Hub вернул ошибку");
       return false;
     }
-  }, [toast, host, paidKey, navigate]);
+  }, [toast, host, paidKey]);
+  const sendWrite = write.mutateAsync;
   const run = useCallback((one: Write, done?: string | null | ((answer: unknown) => string | null), local?: (reason: string | undefined) => boolean) =>
-    runWith(write, one, done, local), [runWith, write]);
+    runWith(sendWrite, one, done, local), [runWith, sendWrite]);
 
   // ── the comment for the next shift: each field registers its save, the phase's presses wait for it ──
-  const memoFlushes = useRef(new Set<() => Promise<unknown>>());
-  const saveComment = useCallback((comment: string, modelSlug: string | null) =>
-    runWith(commentWrite, modelSlug === null ? { op: "comment", comment } : { op: "comment", comment, modelSlug }), [runWith, commentWrite]);
-  const flushMemos = useCallback(() => Promise.all([...memoFlushes.current].map((flush) => flush())), []);
+  const memoFlushes = useRef(new Set<() => Promise<boolean>>());
+  const sendComment = commentWrite.mutateAsync;
+  /**
+   * One field's save: true — Hub has it, or the phase takes comments no more (409 `phase`: handed in meanwhile; its toast
+   * says so): the field stops waiting and sends it no more, and nothing waits for it.
+   */
+  const saveComment = useCallback(async (comment: string, modelSlug: string | null) => {
+    const refused = { phase: false };
+    const saved = await runWith(sendComment, modelSlug === null ? { op: "comment", comment } : { op: "comment", comment, modelSlug }, undefined, (reason) => {
+      refused.phase = reason === "phase";
+      // Said as any write's refusal is: the toast stays.
+      return false;
+    });
+    return saved || refused.phase;
+  }, [runWith, sendComment]);
+  /** Every comment field's save: true — Hub has them all (a failed one said itself in its toast). */
+  const flushMemos = useCallback(async () => (await Promise.all([...memoFlushes.current].map((flush) => flush()))).every(Boolean), []);
 
   // ── scrolling to a row ──
   const reveal = useCallback((key: string, how: "center" | "near") => {
@@ -284,7 +313,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     // Once, on the board the link opened.
   }, []);
 
-  const { hidden, miss, setMiss } = useBoardExtension({ transport, shiftId, board, show, toast });
+  const { hidden, findKey, miss, setMiss } = useBoardExtension({ transport, shiftId, board, show, toast });
 
   // Gengar's late reading after «по проверке Hub»: «замечаний нет» clears the waiting line.
   const gengarWas = useRef(board.candidate?.gengar.state ?? null);
@@ -314,19 +343,35 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   }, [board, menu, menuRow, own, preview]);
 
   // ── comments ──
-  /** Save the open comment: an empty one deletes it. The word of the sale is not sent: Hub keeps it as it stands. */
-  const commitNote = useCallback(async () => {
+  /**
+   * Save the open comment: an empty one deletes it. The word of the sale is not sent: Hub keeps it as it stands. True —
+   * Hub has every comment saved on this board: this one, and any still on its way (Enter closed it a moment ago); a save
+   * that failed (its toast says so) opens the comment again with what was typed, unless another one is open by then.
+   */
+  const sendNote = noteWrite.mutateAsync;
+  const [noteSaves] = useState(inFlight);
+  const commitNote = useCallback(async (): Promise<boolean> => {
     const open = editRef.current;
-    if (open === null) return;
+    if (open === null) return noteSaves.settled();
+    // Closed at once: a second press in the same moment (Enter, then a button) saves nothing twice; it waits for this save.
+    editRef.current = null;
     setEdit(null);
     const row = rowByKey(board, open);
-    if (!row || row.transactionId === null) return;
-    const text = noteDraft.current.trim();
+    if (!row || row.transactionId === null) return noteSaves.settled();
+    const typed = noteDraft.current;
+    const text = typed.trim();
     const was = row.note?.by === "person" ? row.note.text : "";
     const agent = agentNote(row);
-    if (text === was || (was === "" && agent !== null && text === agent)) return;
-    await run({ op: "line", transactionId: row.transactionId, body: { note: text === "" ? null : text } });
-  }, [board, run]);
+    if (text === was || (was === "" && agent !== null && text === agent)) return noteSaves.settled();
+    void noteSaves.track(runWith(sendNote, { op: "line", transactionId: row.transactionId, body: { note: text === "" ? null : text } }).then((ok) => {
+      if (!ok && editRef.current === null && rowByKey(boardRef.current, open)?.canNote === true) {
+        noteDraft.current = typed;
+        setEdit(open);
+      }
+      return ok;
+    }));
+    return noteSaves.settled();
+  }, [board, runWith, sendNote, noteSaves]);
   const openNote = useCallback((key: string, draft?: string) => {
     const row = rowByKey(board, key);
     if (!row) return;
@@ -437,14 +482,20 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   };
 
   // ── the site ──
-  /** Show the sale on the site under the frame: the extension finds the row; the frame hides until `show`. */
+  /**
+   * Show the sale on the site under the frame: the extension finds the row; the frame hides until `show`. A sale with no
+   * number in Hub only for an extension that finds it by the site's id (`find-null`).
+   */
   const find = (row: Row) => {
-    if (host !== "frame" || transport === null) return;
+    if (host !== "frame" || transport === null || (row.transactionId === null && !findsNull)) return;
     void commitNote();
     setMenu(null);
     setMiss(null);
     setSelected(row.key);
+    // The frame folds while the extension looks: a «не найдено» waits for its `show`. A path that does not fold (a sale
+    // it cannot look for on this site, `where: none`) posts `show` before the answer, so its toast is seen at once.
     hidden.current = true;
+    findKey.current = row.key;
     transport.post({ t: "find", sale: {
       transactionId: row.transactionId, pageLabel: row.pageLabel, platform: row.platform, platformRef: row.platformRef, kind: row.kind,
       occurredAt: row.occurredAt, netMills: row.netMills, grossMills: row.grossMills, fanName: row.fan.name, fanHandle: row.fan.username,
@@ -461,13 +512,23 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   }, [commitNote, flushMemos, transport, hidden]);
 
   // ── the phase's presses ──
-  /** «Сдать смену» / «Сдать заново» with what the rail shows: equal to the report, it is the person's signature. */
+  /** A phase's press on its way, the saves before it included: ⌘Enter and the button never press it twice. */
+  const pressing = useRef(false);
+  /**
+   * «Сдать смену» / «Сдать заново» with what the rail shows: equal to the report, it is the person's signature. A comment
+   * that did not save holds it back (its toast said why): the hand-in would go without it.
+   */
   const submit = async () => {
-    // ⌘Enter as well as the button: never a second hand-in while one is on its way.
-    if (write.isPending) return;
-    const seen = { seenTotalMills: board.totals.nowMills, seenCount: board.totals.count };
-    await Promise.all([commitNote(), flushMemos()]);
-    await run({ op: "submit", ...seen });
+    if (pressing.current || write.isPending) return;
+    pressing.current = true;
+    try {
+      const seen = { seenTotalMills: board.totals.nowMills, seenCount: board.totals.count };
+      const [note, memos] = await Promise.all([commitNote(), flushMemos()]);
+      // A comment for the next shift typed while those saves ran goes too: the hand-in takes what the fields show.
+      if (note && memos && (await flushMemos())) await run({ op: "submit", ...seen });
+    } finally {
+      pressing.current = false;
+    }
   };
 
   /**
@@ -476,17 +537,19 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
    */
   const confirm = async () => {
     const candidate = board.candidate;
-    if (candidate === null || !board.canConfirm || !own || preview || write.isPending) return;
-    const seen = { total: board.totals.nowMills, count: board.totals.count };
-    await commitNote();
+    if (candidate === null || !board.canConfirm || !own || preview || pressing.current || write.isPending) return;
+    pressing.current = true;
     try {
-      const answer = await write.mutateAsync({ op: "confirm", candidateId: candidate.id, seenTotalMills: seen.total, seenCount: seen.count });
-      const { confirmed, refused } = answer as { confirmed: boolean; refused: string | null };
-      setSeenMills(!confirmed && (refused === "changed" || refused === "superseded") ? seen.total : null);
-      toast(confirmed ? "Отчёт учтён" : refused === "changed" || refused === "superseded" ? "Отчёт изменился: проверьте его и подтвердите снова" : "Отчёт пока нельзя подтвердить");
-    } catch (error) {
-      const status = hubErrorStatus(error);
-      toast(status === null || status >= 500 ? "Hub не ответил: неизвестно, учтён ли отчёт" : "Не получилось. Hub вернул ошибку");
+      const seen = { total: board.totals.nowMills, count: board.totals.count };
+      if (!(await commitNote())) return;
+      // Hub's refusals say themselves as every write's do (runWith: a phase that changed, a signed-out extension).
+      await run({ op: "confirm", candidateId: candidate.id, seenTotalMills: seen.total, seenCount: seen.count }, (answer) => {
+        const { confirmed, refused } = answer as { confirmed: boolean; refused: string | null };
+        setSeenMills(!confirmed && (refused === "changed" || refused === "superseded") ? seen.total : null);
+        return confirmed ? "Отчёт учтён" : refused === "changed" || refused === "superseded" ? "Отчёт изменился: проверьте его и подтвердите снова" : "Отчёт пока нельзя подтвердить";
+      });
+    } finally {
+      pressing.current = false;
     }
   };
 
@@ -495,6 +558,28 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     return run({ op: "reopen" });
   };
 
+  /**
+   * Leave the board (another shift's, Workboard's main page, the current shift's), the comments typed here saved first:
+   * one that did not save keeps the person here once, with what was typed (its toast says so); a second press leaves.
+   */
+  const leaveHeld = useRef(false);
+  const leave = useCallback((to: To, options?: { replace?: boolean }) => {
+    void Promise.all([commitNote(), flushMemos()]).then(([note, memos]) => {
+      // A save that failed keeps the person here once (its toast says so); pressed again, they leave all the same.
+      if ((note && memos) || leaveHeld.current) {
+        leaveHeld.current = false;
+        navigate(to, options);
+      } else leaveHeld.current = true;
+    });
+  }, [commitNote, flushMemos, navigate]);
+
+  /** Another shift's board. In the frame the address changes in place: the site's tab gets no step back into the frame's history. */
+  const goShift = useCallback((target: number, withFind: boolean) => {
+    if (host === "tab") leave(`/report/${target}${withFind ? "?find=1" : ""}`);
+    else leave({ search: `?shift=${target}${withFind ? "&find=1" : ""}` }, { replace: true });
+  }, [host, leave]);
+  goShiftRef.current = goShift;
+
   /** The person's open shift's board, «Найти продажу» open on it (a counted report is closed: a sale is added there). */
   const goOpenShift = useCallback((withFind: boolean) => {
     const target = board.openShiftId ?? null;
@@ -502,11 +587,8 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
       toast("Найдёте и добавите продажу, когда начнёте смену");
       return;
     }
-    void Promise.all([commitNote(), flushMemos()]).then(() => {
-      if (host === "tab") navigate(`/report/${target}${withFind ? "?find=1" : ""}`);
-      else navigate({ search: `?shift=${target}${withFind ? "&find=1" : ""}` });
-    });
-  }, [board.openShiftId, toast, commitNote, flushMemos, host, navigate]);
+    goShift(target, withFind);
+  }, [board.openShiftId, toast, goShift]);
 
   /**
    * «Не вижу свою продажу»: «Найти продажу» right away in a draft; from «Подтвердите» the report goes back to its draft
@@ -529,9 +611,12 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   };
 
   /** «Скопировать пост» of one model: only that model's text, never the posts joined («Отчётность» reads one model a post). */
+  const sendCopied = copyWrite.mutateAsync;
   const copyPost = useCallback((modelSlug: string) => {
     const post = report.posts.find((one) => one.modelSlug === modelSlug) ?? null;
     const text = post?.text ?? "";
+    // The posts are the newest version's: the copy is of that one.
+    const version = report.latest?.version ?? null;
     if (post === null || text === "") {
       toast("Поста пока нет: он появится, когда отчёт учтён");
       return;
@@ -539,14 +624,17 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     const ok = () => {
       // Two models: two messages. «Отчётность» (the ledger's reader) takes one model from a message, never a second.
       toast(report.posts.length > 1 ? `Пост ${post.modelName} скопирован: отправьте его в «Отчётность» отдельным сообщением` : "Пост скопирован, вставьте его в «Отчётность»");
-      // Hub remembers the copy of this model's post; its failure changes nothing the person sees.
-      write.mutateAsync({ op: "postCopied", model: modelSlug }).catch(() => {});
+      // Hub remembers the copy of this model's post, of the version it was (its own write: never the phase's press on
+      // its way). A mark that failed is said apart: the text is copied all the same.
+      sendCopied({ op: "postCopied", model: modelSlug, version }).catch(() => {
+        toast("Пост скопирован, но Hub не отметил копию: нажмите «Скопировать пост» ещё раз");
+      });
     };
     const refused = () => toast("Не получилось скопировать: браузер не дал доступ к буферу");
     const here = () => void copyHere(text).then((done) => (done ? ok() : refused()));
     if (transport) void transport.copy(text).then((done) => (done ? ok() : here()));
     else here();
-  }, [report.posts, toast, transport, write]);
+  }, [report.posts, report.latest, toast, transport, sendCopied]);
 
   /** Add a «нет в Hub» row to the report. */
   const addSighting = (row: Row) => {
@@ -676,9 +764,9 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     menu, menuRow, setMenu, panel, setPanel, ask, setAsk, edit, noteDraft, cancelNote, refuse, setRefuse, beforeOpen, setBeforeOpen,
     lit, selected, setSelected, miss,
     toastText, toast, run, show, showLater, showMany, reveal,
-    commitNote, openNote, unask, apply, tick, sendAsk, answer, sendRefuse, find, collapse, submit, confirm, reopen, openFind, copyPost, addSighting,
+    commitNote, openNote, unask, apply, tick, sendAsk, answer, sendRefuse, find, findsNull, collapse, submit, confirm, reopen, openFind, copyPost, addSighting,
     give, setGive, openGive, sendGive, gameWord, withdraw, disputeOpen, setDisputeOpen, sendDispute, appealOpen, setAppealOpen, sendAppeal, goOpenShift, paidOf, railOpen, setRailOpen,
-    holdToast, pressToast, memoFlushes, saveComment, flushMemos,
+    holdToast, pressToast, memoFlushes, saveComment, flushMemos, leave,
   };
 }
 

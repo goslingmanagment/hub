@@ -4,8 +4,8 @@ import { personNameForms, type OffPlatformPendingResponse, type SaleDisputeRespo
 import { Badge, Button, ErrorState, Fan, Modal, Money, Notice, PageLabel, Select, Skeleton, TextInput, toast } from "@agency_hub_core/ui";
 import { formatDateTime, formatDay, formatMills } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
-import { KernelApiError } from "@agency_hub_core/ui/hubClient";
-import { kernel } from "@/shared/hub";
+import { KernelApiError, hubErrorStatus } from "@agency_hub_core/ui/hubClient";
+import { kernel, writeFailed } from "@/shared/hub";
 import { ChainMoney } from "@/shared/saleChain";
 import { disputeSettled, splitOf, splitPreview, type Outcome } from "./dispute-rules";
 
@@ -91,24 +91,27 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
   const [sidesChanged, setSidesChanged] = useState(false);
   const [splitReset, setSplitReset] = useState(0);
   const decide = useMutation({
+    // The window says its own refusals; any other failure, the common words (one toast, never two).
+    meta: { suppressGlobalError: true },
     // A button names its people (`shares`) and the sides the window showed: the server gives the sale to them, or answers
     // 409 `sides_changed` when the sides are no longer those — the window reads again.
     mutationFn: (one: SaleDisputeResponse["outcomes"][number]) => {
-      const shown = read.data?.decision?.decisionId;
+      // The decision the window shows (null — none; a pot offer's answered one has no id and no buttons).
+      const shown = read.data?.decision === null ? null : read.data?.decision?.decisionId;
       return kernel.saleDisputeDecide({
         body: {
           ...(transactionId !== null ? { transactionId } : { claimId: claimId! }), outcome: one.outcome, note: why.trim() === "" ? null : why.trim(),
           ...(one.shares.length > 0 ? { shares: one.shares } : {}),
           seenSides: (read.data?.parties ?? []).map((party) => party.userId),
-          // «Как решил Генгар» is about the decision the window shows: another standing now is 409, the window reads again.
-          ...(one.key === "gengar" && shown !== undefined ? { expectedDecisionId: shown } : {}),
+          // Every answer is about the decision the window shows, or about none: another standing now is 409, the window reads again.
+          ...(shown !== undefined ? { expectedDecisionId: shown } : {}),
         },
       });
     },
     // A new press is made on the sides the window shows now: the old warning has said its word.
     onMutate: () => setSidesChanged(false),
     onError: (error) => {
-      const body = error instanceof KernelApiError ? error.body as { reason?: unknown } | null : null;
+      const body = error instanceof KernelApiError ? error.body as { reason?: unknown; message?: unknown } | null : null;
       if (body?.reason === "sides_changed") {
         setSidesChanged(true);
         setSplitReset((one) => one + 1);
@@ -117,6 +120,12 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
       } else if (body?.reason === "decision_exists" || body?.reason === "not_active" || body?.reason === "claim_closed") {
         toast.error("Пока вы смотрели, решение по продаже изменилось: окно обновлено");
         void read.refetch();
+      } else if (hubErrorStatus(error) === 409 && typeof body?.message === "string" && /[а-яё]/iu.test(body.message)) {
+        // Any other refusal of the moment (Gengar holds the dispute) says itself in Hub's own words.
+        toast.error(body.message);
+        void read.refetch();
+      } else {
+        writeFailed(error);
       }
     },
     onSuccess: (answer) => {
@@ -134,8 +143,10 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
   const settled = data !== undefined && disputeSettled(data);
   // An appeal over Gengar's decision: «Как решил Генгар: 70/30» confirms it, the same shares as the decider's own word.
   const gengar = data === undefined ? null : gengarOutcomeOf(data, nameOf);
+  // A side's «Не согласен» to Gengar's decision brought the window: an appeal, no dispute of two words.
+  const appeal = data?.claims.some((claim) => claim.escalatedWhy === "appeal") === true;
   return (
-    <Modal title={data?.potOffer ? "Продажа в общак" : "Спор о продаже"} size="wide" onClose={onClose}>
+    <Modal title={data?.potOffer ? "Продажа в общак" : appeal ? "Апелляция на решение Генгара" : "Спор о продаже"} size="wide" onClose={onClose}>
       {read.isPending && <div className="wt-modal"><Skeleton width="70%" /><Skeleton width="90%" /><Skeleton width="60%" /></div>}
       {read.isError && <ErrorState compact onRetry={() => void read.refetch()} retrying={read.isFetching}>Спор не пришёл.</ErrorState>}
       {data && (
@@ -244,12 +255,23 @@ export function DisputeModal({ transactionId, claimId, onClose }: { transactionI
 
 /**
  * «Как решил Генгар»: over Gengar's decision that stands (an appeal of it waits), the decider's own decision with the same
- * shares, «Как решил Генгар: 70/30» (one holder: «…: Аня целиком»); null — no decision of Gengar's stands.
+ * shares, «Как решил Генгар: 70/30» in the order of the window's sides (one holder: «…: Аня целиком»). A share is matched
+ * to its side by person: Gengar may have named another login of the side's person, the press names the side's own login
+ * (the one the window's sides carry, so Hub never refuses it as `sides_changed`). Null — no decision of Gengar's stands,
+ * or it names someone who is not a side.
  */
 function gengarOutcomeOf(data: SaleDisputeResponse, nameOf: (userId: number) => string): SaleDisputeResponse["outcomes"][number] | null {
   const decision = data.decision;
-  const shares = decision?.shares ?? [];
-  if (decision?.line !== 2 || shares.length === 0 || data.sale === null || disputeSettled(data)) return null;
+  if (decision?.line !== 2 || (decision.shares ?? []).length === 0 || data.sale === null || disputeSettled(data)) return null;
+  const sideOf = (share: { userId: number; personId?: number | null | undefined }) => data.parties.findIndex((party) =>
+    party.userId === share.userId || (share.personId != null && party.personId === share.personId));
+  const bySide = new Map<number, number>();
+  for (const share of decision.shares ?? []) {
+    const side = sideOf(share);
+    if (side < 0) return null;
+    bySide.set(side, (bySide.get(side) ?? 0) + share.percent);
+  }
+  const shares = [...bySide].sort(([a], [b]) => a - b).map(([side, percent]) => ({ userId: data.parties[side]!.userId, percent }));
   const gives = splitPreview(data.sale.netMills, shares);
   if (shares.length === 1) {
     return { outcome: "give", key: "gengar", label: `Как решил Генгар: ${nameOf(shares[0]!.userId)} целиком`, gives, shares: [{ userId: shares[0]!.userId, percent: 100 }] };
@@ -416,6 +438,7 @@ export function NobodyModal({ week, onClose }: { week?: string | undefined; onCl
     void read.refetch();
   };
   const give = useMutation({
+    meta: { suppressGlobalError: true },
     mutationFn: (input: { transactionId: number; userId: number; name: string }) =>
       kernel.saleNobodyGive({ body: { transactionId: input.transactionId, userId: input.userId } }),
     onError: (error) => {
@@ -423,6 +446,8 @@ export function NobodyModal({ week, onClose }: { week?: string | undefined; onCl
       if (reason === "already_decided" || reason === "not_nobody") {
         toast.error("Эта продажа уже решена: список обновлён");
         refresh();
+      } else {
+        writeFailed(error);
       }
     },
     onSuccess: (answer, vars) => {
@@ -437,6 +462,7 @@ export function NobodyModal({ week, onClose }: { week?: string | undefined; onCl
     },
   });
   const keep = useMutation({
+    meta: { suppressGlobalError: true },
     mutationFn: ({ transactionIds }: { transactionIds: number[]; all?: boolean }) =>
       kernel.saleNobodyKeep({ body: { transactionIds } }),
     onError: (error) => {
@@ -444,6 +470,8 @@ export function NobodyModal({ week, onClose }: { week?: string | undefined; onCl
       if (reason === "already_decided") {
         toast.error("Часть продаж уже решена: список обновлён");
         refresh();
+      } else {
+        writeFailed(error);
       }
     },
     onSuccess: (answer, vars) => {

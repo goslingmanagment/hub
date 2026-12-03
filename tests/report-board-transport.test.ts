@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   acceptPort,
+  FRAME_CAP_FIND_NULL,
   portTransport,
   takeFrameKey,
   type FrameWindowLike,
@@ -100,6 +101,23 @@ describe("the board's requests over the port", () => {
     expect(seen[0]).toEqual({ t: "show", transactionId: 42 });
   });
 
+  // Review R22: an answer names no request, so two quick presses once both took the first answer ([true, true]).
+  it("asks the clipboard one copy at a time: each answer goes to the copy waiting for it", async () => {
+    const { port, sent, answer } = fakePort();
+    const transport = portTransport(port);
+    const first = transport.copy("первый");
+    const second = transport.copy("второй");
+    expect(sent).toEqual([{ t: "copy", text: "первый" }]);
+    answer({ t: "copy:result", ok: true });
+    expect(await first).toBe(true);
+    expect(sent).toEqual([{ t: "copy", text: "первый" }, { t: "copy", text: "второй" }]);
+    answer({ t: "copy:result", ok: false });
+    expect(await second).toBe(false);
+    // Nothing waits any more: the next copy goes at once.
+    void transport.copy("третий");
+    expect(sent.at(-1)).toEqual({ t: "copy", text: "третий" });
+  });
+
   it("passes the result of a find to the board, found or not", () => {
     const { port, answer } = fakePort();
     const transport = portTransport(port);
@@ -148,10 +166,18 @@ describe("the handshake (version 2)", () => {
 
   it("reads the key once from its own address and removes it", () => {
     const { win, replaced } = frameWindow();
-    expect(takeFrameKey(win)).toEqual({ key: KEY, v: 2 });
+    expect(takeFrameKey(win)).toEqual({ key: KEY, v: 2, caps: [] });
     expect(replaced).toEqual(["/workboard/frame/report?shift=7"]);
     expect(takeFrameKey(frameWindow("").win)).toBeNull();
     expect(takeFrameKey(frameWindow("#v=2").win)).toBeNull();
+  });
+
+  it("reads the extension's capabilities from the same address, a comma list within protocol 2", () => {
+    expect(takeFrameKey(frameWindow(`#k=${KEY}&v=2&caps=find-null`).win)).toEqual({ key: KEY, v: 2, caps: [FRAME_CAP_FIND_NULL] });
+    expect(takeFrameKey(frameWindow(`#k=${KEY}&v=2&caps=find-null,%20later-one,,`).win)?.caps).toEqual(["find-null", "later-one"]);
+    // Whatever is not a capability's name is dropped, the key stays.
+    expect(takeFrameKey(frameWindow(`#k=${KEY}&v=2&caps=Find-Null,<b>,find-null`).win)?.caps).toEqual(["find-null"]);
+    expect(takeFrameKey(frameWindow(`#k=${KEY}&v=2&caps=`).win)?.caps).toEqual([]);
   });
 
   it("takes the first port from the parent with its key, answers ready on it, and says nothing to the parent", async () => {

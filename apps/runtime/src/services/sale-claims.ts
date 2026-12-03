@@ -446,7 +446,9 @@ async function syncClaimMatters(app: Pick<AppContext, "db" | "config" | "logger"
           names: who.length > 0 ? who : first.whoText === null ? [] : [first.whoText],
         })
         : sale
-          ? disputeTitle({ names: who, kind: sale.kind, netMills: sale.netMills, day: moscowDay(sale.occurredAt.getTime()) })
+          ? disputeTitle({
+            names: who, kind: sale.kind, netMills: sale.netMills, day: moscowDay(sale.occurredAt.getTime()), appeal: list.some((claim) => claim.escalatedWhy === "appeal"),
+          })
           : questionTitle({ list, pageLabel: label, ref: first.ledgerRef ?? {}, sale, names: who.length > 0 ? who : first.whoText === null ? [] : [first.whoText] }),
       object: first.transactionId === null ? { type: "sale_claim", id: String(first.id) } : { type: "transaction", id: String(first.transactionId) },
       pageIds: label === null ? [] : [pages.idOf.get(label)].filter((id): id is number => id !== undefined),
@@ -1618,6 +1620,8 @@ export async function decideSaleDispute(
   };
   if (input.outcome === "dismiss") {
     if (open.some((claim) => claim.kind !== "imported" && claim.kind !== "question")) throw new BadRequestError("Only a question closes without a decision", { reason: "not_imported" });
+    // Named (null: none), as «Оставить по правилу»: a window that showed another decision closes nothing over one made meanwhile.
+    requireNamed(observedDecision);
     await db.transaction(async (tx) => {
       const txDb = tx as unknown as Database;
       await lockSaleSettlements(txDb);
@@ -1650,7 +1654,8 @@ export async function decideSaleDispute(
     const again = await disputeSidesNow({ ...app, db: txDb }, (await claimsNow(txDb)).filter((claim) => claim.state !== "withdrawn"), now);
     if (again.sides.length !== sides.length || again.sides.some((id) => !sides.includes(id))) throw sidesChanged();
   };
-  if (input.outcome !== "rule") requireNamed(observedDecision);
+  // «Оставить по правилу» too: a window that showed another decision, or none, never cancels a verdict made meanwhile.
+  requireNamed(observedDecision);
   if (input.outcome === "rule") {
     // «По правилу»: the questions are closed and the sale is as the rule has it — no decision is recorded, so a later fact
     // still moves it by the rule. Every handed-in report holding the sale holds what the rule gives its person now — one an
@@ -2763,6 +2768,9 @@ async function disputeOf(app: ClaimsApp, claims: readonly SaleClaimRow[], now: D
     : sale?.home == null ? null : { kind: sale.home.home, reason: sale.home.reason, shares: sale.home.shares };
   const ids = [...sides, ...(legacy.first === null ? [] : [legacy.first]), ...(ruleHome?.shares.map((share) => share.userId) ?? [])];
   const names = await listHandinNames(db, ids);
+  // The person of each side's and each decision share's login: «Как решил Генгар» matches a side by person.
+  const people = await listHandinPeopleOfUsers(db, [...ids, ...(decision?.shares.map((share) => share.userId) ?? [])]);
+  const personOf = (userId: number) => people.get(userId)?.personId ?? null;
   const decider = decision?.decidedByUserId == null ? null : (await listHandinNames(db, [decision.decidedByUserId])).get(decision.decidedByUserId) ?? null;
   const counted = (userId: number) => {
     const report = reports.find((one) => one.userId === userId);
@@ -2770,7 +2778,7 @@ async function disputeOf(app: ClaimsApp, claims: readonly SaleClaimRow[], now: D
     return { mills: line === undefined ? null : line.amountMills, claimed: line?.claimedMills ?? null, shiftId: report?.shiftId ?? null };
   };
   const party = (userId: number, role: "first" | "second") => ({
-    userId, name: names.get(userId) ?? `#${userId}`, role,
+    userId, personId: personOf(userId), name: names.get(userId) ?? `#${userId}`, role,
     says: claims.flatMap((claim) => saysOf(claim, userId, now)),
     countedMills: counted(userId).mills,
     claimedMills: counted(userId).claimed,
@@ -2834,7 +2842,8 @@ async function disputeOf(app: ClaimsApp, claims: readonly SaleClaimRow[], now: D
     outcomes,
     decision: decision === undefined ? null : {
       outcome: decision.outcome, note: decision.note, decidedAt: decision.decidedAt.toISOString(), by: decision.line === 2 ? "Генгар" : decider,
-      decisionId: decision.id, line: decision.line, shares: decision.shares.filter((share) => share.percent > 0),
+      decisionId: decision.id, line: decision.line,
+      shares: decision.shares.filter((share) => share.percent > 0).map((share) => ({ userId: share.userId, personId: personOf(share.userId), percent: share.percent })),
     },
     reports: held.map((report) => ({ userId: report.userId, name: heldNames.get(report.userId) ?? `#${report.userId}`, shiftId: report.shiftId, reportDate: report.reportDate })),
     serverNow: now.toISOString(),

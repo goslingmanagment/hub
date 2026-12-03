@@ -34,7 +34,8 @@ export function RowUnder({ api, row }: { api: BoardApi; row: Row }) {
     }
     if (api.refuse?.key === row.key) parts.push(<RefuseForm api={api} row={row} key="refuse" />);
     // The sale game's forms, opened from the card of the sale or the draft's menu.
-    if (api.give?.key === row.key && row.game !== undefined) parts.push(<GiveForm api={api} row={row} open={api.give} key="give" />);
+    // Another colleague named from the menu while the form is open: the form starts again for them.
+    if (api.give?.key === row.key && row.game !== undefined) parts.push(<GiveForm api={api} row={row} open={api.give} key={`give-${api.give.toUserId ?? ""}`} />);
     if (api.disputeOpen === row.key) parts.push(<DisputeForm api={api} row={row} key="dispute" />);
     if (api.appealOpen === row.key && row.game !== undefined) parts.push(<AppealForm api={api} row={row} key="appeal" />);
   }
@@ -48,17 +49,22 @@ const STRIP_PRESS: Record<StripAct, string> = { unask: "Отменить", under
 
 /**
  * «Отдать…»: whole percents OF THE WHOLE SALE (1 … the person's own), one field the chips write into (a typed number
- * drops the chip), the colleague when there is a choice, the bar and «Было → Станет» of every holder, live (a wrong
+ * drops the chip), the colleague when there is a choice, the bar and «было → станет» of every holder, live (a wrong
  * number dims them, never hides them: nothing jumps), the press with the money it moves. «Всю» and «Пополам» of one's
  * own sale in a draft are the draft's words; anything else is a move at once. Shares changed meanwhile: said here.
+ * Compact: the colleague beside the title, the chips beside the field, what happens beside the press.
  */
 function GiveForm({ api, row, open }: { api: BoardApi; row: Row; open: GiveOpen }) {
   const game = row.game!;
   const mine = myPercentOf(game);
-  // To whom first: the one named (the menu's colleague), else the colleague who already holds a part, else the first.
-  const [to, setTo] = useState<number | null>(open.toUserId
+  const among = (userId: number | null) => (userId !== null && game.recipients.some((one) => one.userId === userId) ? userId : null);
+  // To whom, set when the form opens: the one the menu named, else the colleague who already holds a part, else the first.
+  // The one picked is never swapped for another: gone from the list when the board is read again, the form asks again.
+  const [picked, setTo] = useState<number | null>(() => among(open.toUserId)
     ?? game.recipients.find((one) => game.shares.some((share) => share.userId === one.userId && share.percent > 0))?.userId
     ?? game.recipients[0]?.userId ?? null);
+  const to = among(picked);
+  const gone = picked !== null && to === null;
   const [raw, setRaw] = useState("");
   const [chip, setChip] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
@@ -72,15 +78,19 @@ function GiveForm({ api, row, open }: { api: BoardApi; row: Row; open: GiveOpen 
   const input = giveInput(raw, mine);
   const target = to === null || input.n === null ? null : giveTarget(game, to, input.n);
   const after = target === null ? null : previewMills(row.netMills, target.shares);
-  const zero = after !== null && [...after.values()].some((mills) => mills === 0);
+  const millsBefore = (userId: number) => game.shares.find((share) => share.userId === userId)?.mills ?? 0;
+  // What the colleague gets, as the press shows it.
+  const gain = after === null || to === null ? null : roundedToCent(after.get(to) ?? 0) - roundedToCent(millsBefore(to));
+  // A part that comes out as $0.00 on the press or in the lines is too small, whatever its mills: a holder left with
+  // $0.00, or a gain shown as $0.00 (a $0.20 sale at 50/50 plus 1%: 98 and 102 mills, both $0.10).
+  const zero = after !== null && ([...after.values()].some((mills) => roundedToCent(mills) === 0) || (gain !== null && gain <= 0));
   const error = input.error ?? (zero ? "Сумма слишком мала: такая доля выйдет в $0.00" : null);
   const ok = target !== null && !zero;
   const n = ok ? input.n! : null;
   const draftWord = ok && isDraftWord(api.board, row, n);
   const dat = person?.forms.dat ?? "коллеге";
   const mineMills = game.shares.filter((share) => share.mine).reduce((sum, share) => sum + share.mills, 0);
-  const millsBefore = (userId: number) => game.shares.find((share) => share.userId === userId)?.mills ?? 0;
-  const delta = ok && to !== null ? roundedToCent(after!.get(to) ?? 0) - roundedToCent(millsBefore(to)) : 0;
+  const delta = ok ? gain ?? 0 : 0;
   // Every holder before and after: the person (all their logins), the colleagues, the one it goes to.
   const holders = [
     { id: "me", name: "Вы", swatch: "s-me", before: mine, after: n === null ? null : mine - n,
@@ -96,7 +106,7 @@ function GiveForm({ api, row, open }: { api: BoardApi; row: Row; open: GiveOpen 
   const thirds = game.shares.filter((share) => !share.mine && share.userId !== to).reduce((sum, share) => sum + share.percent, 0);
   const toBefore = to === null ? 0 : game.shares.find((share) => share.userId === to)?.percent ?? 0;
   const bar = { me: mine - (n ?? 0), go: n ?? 0, to: toBefore, o: thirds };
-  const hint = error ?? (n === null ? (mine === 1 ? "Можно отдать только 1% продажи." : `Сколько процентов всей продажи отдать: от 1 до ${mine}.`)
+  const hint = gone ? "Выберите, кому отдать: этого коллеги больше нет в списке." : error ?? (n === null ? (mine === 1 ? "Можно отдать только 1% продажи." : `Сколько процентов всей продажи отдать: от 1 до ${mine}.`)
     : draftWord ? (n === 50 ? `Запишется в черновик: ${person?.forms.nom ?? "коллега"} увидит, что продажа пополам.` : `Запишется в черновик: продажа целиком ${dat}, ${person?.forms.nom ?? "коллега"} увидит это сразу.`)
       : `${person?.forms.nom ?? "Коллега"} увидит сразу. Пока доля не попала в отчёт коллеги, передачу можно отменить.`);
   const label = !ok || to === null ? `Отдать ${dat} ?%` : draftWord ? (n === 50 ? "Записать пополам" : `Записать ${dat}`) : `Отдать ${dat} ${n}% · ${usd(delta)}`;
@@ -105,7 +115,7 @@ function GiveForm({ api, row, open }: { api: BoardApi; row: Row; open: GiveOpen 
     focusRow(row.key);
   };
   const send = () => {
-    if (!ok || to === null || n === null || api.pending) return;
+    if (!ok || to === null || person === null || n === null || api.pending) return;
     setStale(false);
     void api.sendGive(row, to, n).then((result) => {
       if (result === "stale") setStale(true);
@@ -115,46 +125,48 @@ function GiveForm({ api, row, open }: { api: BoardApi; row: Row; open: GiveOpen 
   const fieldId = `give-n-${row.key}`;
   return (
     <div className="form gv" role="group" aria-label="Отдать часть продажи">
-      <div className="gv-h"><b>Отдать часть продажи</b><span>у вас {mine}%, {usd(mineMills)}</span></div>
-      {stale && <div className="gv-stale" role="alert">Пока вы смотрели, доли изменились. Проверьте и отдайте снова.</div>}
-      {game.recipients.length > 1 && (
-        <div className="gv-r">
-          <span className="gv-l">Кому</span>
-          <div className="seg2" role="group" aria-label="Кому">
-            {game.recipients.map((one) => {
-              const holds = game.shares.find((share) => share.userId === one.userId)?.percent ?? 0;
-              return (
-                <button type="button" key={one.userId} aria-pressed={to === one.userId} onClick={() => setTo(one.userId)}>
-                  {one.forms.dat}{holds > 0 && <small> · {holds}%</small>}
-                </button>
-              );
-            })}
+      <div className="gv-top">
+        <div className="gv-h"><b>Отдать часть продажи</b><span>у вас {mine}%, {usd(mineMills)}</span></div>
+        {(game.recipients.length > 1 || gone) && (
+          <div className="gv-r">
+            <span className="gv-l">Кому</span>
+            <div className="seg2" role="group" aria-label="Кому">
+              {game.recipients.map((one) => {
+                const holds = game.shares.find((share) => share.userId === one.userId)?.percent ?? 0;
+                return (
+                  <button type="button" key={one.userId} aria-pressed={to === one.userId} onClick={() => setTo(one.userId)}>
+                    {one.forms.dat}{holds > 0 && <small> · {holds}%</small>}
+                  </button>
+                );
+              })}
+            </div>
           </div>
+        )}
+      </div>
+      {stale && <div className="gv-stale" role="alert">Пока вы смотрели, доли изменились. Проверьте и отдайте снова.</div>}
+      <div className="gv-pick">
+        <div className="qw gv-chips">
+          {mine >= 100 && <span className="qw-l">вам / {dat}:</span>}
+          {giveChips(mine).map((one) => (
+            <button type="button" key={one.label} className={chip === one.label ? "is-on" : undefined} aria-pressed={chip === one.label}
+              onClick={() => { setRaw(String(one.give)); setChip(one.label); }}>{one.label}</button>
+          ))}
         </div>
-      )}
-      <div className="qw gv-chips">
-        {mine >= 100 && <span className="qw-l">вам / {dat}:</span>}
-        {giveChips(mine).map((one) => (
-          <button type="button" key={one.label} className={chip === one.label ? "is-on" : undefined} aria-pressed={chip === one.label}
-            onClick={() => { setRaw(String(one.give)); setChip(one.label); }}>{one.label}</button>
-        ))}
+        <div className="gv-in">
+          <label htmlFor={fieldId}>Отдать <span>{dat}</span></label>
+          <input id={fieldId} className={`fld is-pct${input.error !== null || zero ? " is-bad" : ""}`} inputMode="numeric" autoComplete="off" spellCheck={false}
+            value={raw} aria-invalid={error !== null} aria-describedby={hintId} ref={focusField}
+            onChange={(event) => { setRaw(event.target.value); setChip(null); }}
+            onKeyDown={(event) => onField(event, send, cancel)} />
+          <span className="gv-u">% продажи</span>
+        </div>
       </div>
-      <div className="gv-in">
-        <label htmlFor={fieldId}>Отдать <span>{dat}</span></label>
-        <input id={fieldId} className={`fld is-pct${input.error !== null || zero ? " is-bad" : ""}`} inputMode="numeric" autoComplete="off" spellCheck={false}
-          value={raw} aria-invalid={error !== null} aria-describedby={hintId} ref={focusField}
-          onChange={(event) => { setRaw(event.target.value); setChip(null); }}
-          onKeyDown={(event) => onField(event, send, cancel)} />
-        <span className="gv-u">% продажи</span>
-      </div>
-      <div className={`gv-hint${error !== null ? " is-bad" : ""}`} id={hintId}>{hint}</div>
       <div className={`sb is-8 gv-sb${ok ? "" : " is-dim"}`} aria-hidden="true">
         {(["me", "go", "to", "o"] as const).map((part) => (
           <i key={part} className={`${part === "me" ? "s-me" : part === "go" ? "s-go" : part === "to" ? "s-to" : "s-3"}${bar[part] === 0 ? " z" : ""}`} style={{ flexGrow: bar[part] }} />
         ))}
       </div>
       <div className={`lg${ok ? "" : " is-dim"}`}>
-        <span className="h" /><span className="h r">Было</span><span className="h" /><span className="h l is-now">Станет</span>
         {holders.map((one) => {
           const same = ok && one.after === one.before;
           const tone = ok ? (same ? " is-same" : " is-ch") : "";
@@ -168,8 +180,9 @@ function GiveForm({ api, row, open }: { api: BoardApi; row: Row; open: GiveOpen 
         })}
       </div>
       <div className="gv-f">
+        <div className={`gv-hint${error !== null || gone ? " is-bad" : ""}`} id={hintId}>{hint}</div>
         <button type="button" className="btn btn--quiet btn--sm" onClick={cancel}>Отмена</button>
-        <button type="button" className="btn btn--main btn--sm is-live" disabled={!ok || to === null || api.pending} onClick={send}>{label}</button>
+        <button type="button" className="btn btn--main btn--sm is-live" disabled={!ok || to === null || person === null || api.pending} onClick={send}>{label}</button>
       </div>
     </div>
   );
@@ -187,7 +200,9 @@ function DisputeForm({ api, row }: { api: BoardApi; row: Row }) {
     api.setDisputeOpen(null);
     focusRow(row.key);
   };
-  const send = () => void api.sendDispute(row, text);
+  const send = () => {
+    if (!api.pending) void api.sendDispute(row, text);
+  };
   return (
     <div className="form">
       <label htmlFor={id}>{paid ? "Почему оспариваете" : "Почему вы не согласны"}</label>
@@ -223,7 +238,9 @@ function AppealForm({ api, row }: { api: BoardApi; row: Row }) {
     setAppealOpen(null);
     focusRow(row.key);
   };
-  const send = () => void api.sendAppeal(row, text);
+  const send = () => {
+    if (!api.pending) void api.sendAppeal(row, text);
+  };
   return (
     <div className="form">
       <label htmlFor={id}>Почему не согласны</label>
@@ -260,7 +277,9 @@ function AskForm({ api, row, ask }: { api: BoardApi; row: Row; ask: AskOpen }) {
       <div className="form-r">
         <input className="fld" id={id} ref={focusField} value={text} placeholder="Одной строкой" autoComplete="off" maxLength={300}
           onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => onField(event, () => void api.sendAsk(text), cancel)} />
+          onKeyDown={(event) => onField(event, () => {
+            if (text.trim() !== "" && !api.pending) void api.sendAsk(text);
+          }, cancel)} />
       </div>
       <div className="form-r">
         {words.reasons && <QuickWords words={SHIFT_REPORT_TAKE_REASONS} text={text} onText={setText} />}
@@ -287,7 +306,9 @@ function RefuseForm({ api, row }: { api: BoardApi; row: Row }) {
       <div className="form-r">
         <input className="fld" id={id} ref={focusField} value={text} placeholder="Одной строкой" autoComplete="off" maxLength={300}
           onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => onField(event, () => void api.sendRefuse(text), cancel)} />
+          onKeyDown={(event) => onField(event, () => {
+            if (text.trim() !== "" && !api.pending) void api.sendRefuse(text);
+          }, cancel)} />
         <button type="button" className="btn btn--quiet btn--sm" onClick={cancel}>Отмена</button>
         <button type="button" className="btn btn--main btn--sm" disabled={text.trim() === "" || api.pending} onClick={() => void api.sendRefuse(text)}>Не согласен</button>
       </div>
@@ -358,7 +379,7 @@ function focusField(element: HTMLInputElement | HTMLTextAreaElement | null) {
   });
 }
 
-/** Enter saves a field (Shift+Enter is a new line of a comment), Esc leaves it. */
+/** Enter saves a field (Shift+Enter is a new line of a comment; a held Enter saves once), Esc leaves it. */
 function onField(event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>, save: () => void, cancel: () => void) {
   if (event.key === "Escape") {
     event.preventDefault();
@@ -366,6 +387,6 @@ function onField(event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>, s
     cancel();
   } else if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
     event.preventDefault();
-    save();
+    if (!event.repeat) save();
   }
 }

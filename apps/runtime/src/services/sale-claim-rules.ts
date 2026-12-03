@@ -408,10 +408,14 @@ export function claimTitle(input: { claimant: string; statement: "mine" | "share
   return `${input.claimant} записывает себе: ${what}`;
 }
 
-/** The owner's matter: «Спор о продаже: Катя и Алекс, PPV, $36.00, 11 нояб.». */
-export function disputeTitle(input: { names: readonly string[]; kind: string; netMills: number; day: string }): string {
+/**
+ * The owner's matter: «Спор о продаже: Катя и Алекс, PPV, $36.00, 11 нояб.»; a side's «Не согласен» to Gengar's decision
+ * (`appeal`) is no dispute of two words: «Апелляция на решение Генгара: …».
+ */
+export function disputeTitle(input: { names: readonly string[]; kind: string; netMills: number; day: string; appeal?: boolean }): string {
   const who = input.names.length === 0 ? "" : `${input.names.join(" и ")}, `;
-  return `Спор о продаже: ${who}${saleKindAccusative(input.kind) === "продажу" ? "продажа" : kindNominative(input.kind)}, ${money(input.netMills)}, ${dayWords(input.day)}`;
+  const head = input.appeal === true ? "Апелляция на решение Генгара" : "Спор о продаже";
+  return `${head}: ${who}${saleKindAccusative(input.kind) === "продажу" ? "продажа" : kindNominative(input.kind)}, ${money(input.netMills)}, ${dayWords(input.day)}`;
 }
 
 function kindNominative(kind: string): string {

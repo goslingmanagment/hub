@@ -210,5 +210,90 @@ describe("«Скопировать пост» on a shift of two models", () => {
     await syncCheckMatters(app, new Date());
     expect((await q("select count(*)::int as n from matters where kind = 'shift.report.post_missing' and state = 'open' and reason_key like $1", [`%:${handin.id}:%`])).rows[0].n).toBe(0);
   });
+
+  it("says a shift of two models copied on «Сегодня» and «Мои смены» only when both posts are: how many of how many", async (context) => {
+    if (!testDb) return context.skip();
+    const handin = Number((await q("select id from shift_handins where shift_id = $1", [shift])).rows[0].id);
+    await q("delete from shift_handin_post_copies where handin_id = $1", [handin]);
+    await q("update shift_handins set post_copied_at = null, post_copied_version = null where id = $1", [handin]);
+    const day = new Date(Date.now() + 3 * HOUR_MS).toISOString().slice(0, 10);
+    const item = async () => {
+      const list = await rawSession("anna", "GET", `/api/v1/shift-reports?from=${new Date(Date.parse(day) - 86_400_000).toISOString().slice(0, 10)}&to=${day}`);
+      expect(list.statusCode, list.body).toBe(200);
+      const found = (list.json().shifts as Array<{ shiftId: number; postCopied: boolean | null; posts: { copied: number; total: number } | null }>).find((one) => one.shiftId === shift);
+      return { postCopied: found?.postCopied, posts: found?.posts };
+    };
+    expect(await item()).toEqual({ postCopied: false, posts: { copied: 0, total: 2 } });
+    expect((await rawSession("anna", "POST", `/api/v1/shift-reports/${shift}/post-copied?model=ari`)).statusCode).toBe(200);
+    expect(await item()).toEqual({ postCopied: false, posts: { copied: 1, total: 2 } });
+    expect((await rawSession("anna", "POST", `/api/v1/shift-reports/${shift}/post-copied?model=lilly`)).statusCode).toBe(200);
+    expect(await item()).toEqual({ postCopied: true, posts: { copied: 2, total: 2 } });
+    // A report copied before each model's copy was kept (only the report's own mark): every post copied.
+    await q("delete from shift_handin_post_copies where handin_id = $1", [handin]);
+    expect(await item()).toEqual({ postCopied: true, posts: { copied: 2, total: 2 } });
+  });
+
+  it("records a copy as the version the board showed: a stale board's copy never marks a newer version", async (context) => {
+    if (!testDb) return context.skip();
+    const row = (await q("select id, current_version from shift_handins where shift_id = $1", [shift])).rows[0];
+    const [handin, current] = [Number(row.id), Number(row.current_version)];
+    expect(current).toBeGreaterThan(1);
+    const copyOf = async (model: string) => Number((await q("select version from shift_handin_post_copies where handin_id = $1 and model_slug = $2", [handin, model])).rows[0]?.version);
+    // The board showed version 1 while a newer one was made: the copy is version 1's.
+    expect((await rawSession("anna", "POST", `/api/v1/shift-reports/${shift}/post-copied?model=ari&version=1`)).statusCode).toBe(200);
+    expect(await copyOf("ari")).toBe(1);
+    // The newest version's copy; one without a version (an older client) is the newest's too.
+    expect((await rawSession("anna", "POST", `/api/v1/shift-reports/${shift}/post-copied?model=ari&version=${current}`)).statusCode).toBe(200);
+    expect(await copyOf("ari")).toBe(current);
+    expect((await rawSession("anna", "POST", `/api/v1/shift-reports/${shift}/post-copied?model=lilly`)).statusCode).toBe(200);
+    expect(await copyOf("lilly")).toBe(current);
+    // A version the report does not have yet: refused, nothing written.
+    const ahead = await rawSession("anna", "POST", `/api/v1/shift-reports/${shift}/post-copied?model=ari&version=${current + 1}`);
+    expect([ahead.statusCode, ahead.json().reason]).toEqual([400, "version_unknown"]);
+    expect(await copyOf("ari")).toBe(current);
+  });
+
+  // Review R23 and the mark's order: a copy is checked against the posts of the version copied (a newer version may have
+  // dropped that model), and an older tab's copy after a newer one never takes the mark back (no false «Пост изменился»).
+  it("checks a copy against its own version's posts, and never takes a newer copy back with an older one", async (context) => {
+    if (!testDb) return context.skip();
+    const startedAt = new Date(Date.now() - 0.4 * HOUR_MS);
+    const reportDate = startedAt.toISOString().slice(0, 10);
+    const two = Number((await q(
+      `insert into shifts (user_id, state, started_at, ended_at, worked_minutes, messages, report_date, pages)
+       values ($1, 'closed', $2::timestamptz, now() - interval '15 minutes', 20, 10, $3::date, $4::jsonb) returning id`,
+      [anna, startedAt.toISOString(), reportDate, JSON.stringify([{ pageLabel: "ari-1", activeMinutes: 20, messages: 10, salesFrom: startedAt.toISOString() }])],
+    )).rows[0].id);
+    const ari = await sale("ari-1", 40_000, 22);
+    const lilly = await sale("lilly-1", 20_000, 21);
+    const mine = (transactionId: number, pageLabel: string, amountMills: number): HandinVersionLine => ({
+      transactionId, offPlatformId: null, group: "mine", pageLabel, kind: "tip", occurredAt: new Date().toISOString(), netMills: amountMills,
+      rule: { home: "shift", reason: "holder", shareMills: amountMills, toUserId: null, senderUserId: null },
+      alreadyIn: null, statement: null, shareWithUserId: null, note: null, amountMills, added: false, disputed: false,
+    });
+    const handin = await ensureHandin(app.db, { shiftId: two, userId: anna, personId: null, reportDate });
+    const version = (current: number | null, lines: HandinVersionLine[]) => insertHandinVersion(app.db, {
+      handin: { ...handin, currentVersion: current }, door: "workboard", actorUserId: anna, agentKeyId: null, telegramMessageRef: null, telegramSenderId: null,
+      totalMills: lines.reduce((sum, line) => sum + line.amountMills, 0), pages: lines.map((line) => ({ pageLabel: line.pageLabel!, amountMills: line.amountMills })),
+      lines, offPlatform: [], comment: "", modelComments: {}, dayPaid: null, ruleVersion: "test", reportDate, at: new Date(),
+    });
+    // Version 1 has both models' posts; version 2 has Ари's alone (Лилли's sale went elsewhere).
+    await version(null, [mine(ari, "ari-1", 40_000), mine(lilly, "lilly-1", 20_000)]);
+    await version(1, [mine(ari, "ari-1", 40_000)]);
+    const copy = (query: string) => rawSession("anna", "POST", `/api/v1/shift-reports/${two}/post-copied?${query}`);
+    const refused = await copy("model=lilly&version=2");
+    expect([refused.statusCode, refused.json().reason]).toEqual([400, "model_not_in_post"]);
+    expect((await copy("model=lilly")).json().reason).toBe("model_not_in_post");
+    const older = await copy("model=lilly&version=1");
+    expect(older.statusCode, older.body).toBe(200);
+    // Ари copied from the newest version, then from a tab still on version 1: the newest copy stands, its time too.
+    expect((await copy("model=ari&version=2")).statusCode).toBe(200);
+    const ariCopy = async () => (await q("select version, copied_at from shift_handin_post_copies where handin_id = $1 and model_slug = 'ari'", [handin.id])).rows[0];
+    const report = async () => (await q("select post_copied_version, post_copied_at from shift_handins where id = $1", [handin.id])).rows[0];
+    const [newest, marked] = [await ariCopy(), await report()];
+    expect([newest.version, marked.post_copied_version]).toEqual([2, 2]);
+    expect((await copy("model=ari&version=1")).statusCode).toBe(200);
+    expect([await ariCopy(), await report()]).toEqual([newest, marked]);
+  });
 });
 

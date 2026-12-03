@@ -262,12 +262,34 @@ export function pairShiftsWithReports(input: {
 }
 
 /**
- * The sum of the report totals of the window before, to compare with; null — nothing to compare with: the reports did
- * not come, or none of that window is in the ledger (the reports began later: unknown, never a zero). Pure.
+ * The sum of the report totals of the window before, to compare with, counted as the window's own rows count them
+ * («По отчётам»): a shift handed in on the board (`hub`, the person's switch on, a shift begun after it) counts the
+ * total handed in, its post in the ledger is not counted again, and one not handed in counts nothing yet; every other
+ * report in the ledger counts its total. A board shift is in the window by the middle of its work, as Hub's shift is.
+ * Null — nothing to compare with: the reports did not come, or none of that window is known (the reports began later:
+ * unknown, never a zero). Pure.
  */
-export function previousReportedMills(reports: readonly AccountShiftReport[] | null, previous: { startsAt: number; endsAt: number }): number | null {
+export function previousReportedMills(
+  reports: readonly AccountShiftReport[] | null,
+  previous: { startsAt: number; endsAt: number },
+  hub: ShiftReportsListResponse | null = null,
+): number | null {
   if (reports === null || previous.endsAt <= previous.startsAt) return null;
-  const inside = reports.filter((report) => reportInWindow(report, previous.startsAt, previous.endsAt));
-  if (inside.length === 0) return null;
-  return inside.reduce((sum, report) => sum + report.totalMills, 0);
+  const since = hub !== null && hub.enabled && hub.enabledSince !== null ? Date.parse(hub.enabledSince) : null;
+  const board = since === null ? [] : hub!.shifts.filter((row) => Date.parse(row.startedAt) >= since);
+  // The ledger's report of a board shift (its post): the one that ran at the same time, or a post without a window of
+  // the day the shift began.
+  const ofBoard = (report: AccountShiftReport) => {
+    const window = windowOf(report);
+    return board.some((row) => window === null
+      ? row.reportDate === report.reportDate
+      : Math.min(window.to, Date.parse(row.endedAt)) > Math.max(window.from, Date.parse(row.startedAt)));
+  };
+  const inside = reports.filter((report) => reportInWindow(report, previous.startsAt, previous.endsAt) && !ofBoard(report));
+  const handed = board.filter((row) => {
+    const middle = Math.floor((Date.parse(row.startedAt) + Math.max(Date.parse(row.startedAt) + 1, Date.parse(row.endedAt)) - 1) / 2);
+    return row.state === "submitted" && row.totalMills !== null && middle >= previous.startsAt && middle < previous.endsAt;
+  });
+  if (inside.length === 0 && handed.length === 0) return null;
+  return inside.reduce((sum, report) => sum + report.totalMills, 0) + handed.reduce((sum, row) => sum + row.totalMills!, 0);
 }

@@ -343,8 +343,13 @@ export const shiftReportsListItemSchema = z.object({
    * «Мои смены» («Сдать смену», «Подтвердить»); null — no board (the report goes the old way). Absent from an older server.
    */
   phase: shiftReportPhaseEnum.nullable().optional(),
-  /** The reader's own counted board report: its post for «Отчётность» was copied; null — not counted, not one's own, or no board. */
+  /**
+   * The reader's own counted board report: its posts for «Отчётность» were copied, every model's (a shift of two models
+   * is not copied while one is left); null — not counted, not one's own, or no board.
+   */
   postCopied: z.boolean().nullable().optional(),
+  /** With `postCopied`: how many of the report's posts (one per model) are copied, of how many. */
+  posts: z.object({ copied: z.number().int().nonnegative(), total: z.number().int().nonnegative() }).nullable().optional(),
 });
 
 export const shiftReportsListResponseSchema = z.object({
@@ -629,6 +634,11 @@ export const shiftReportMoveWithdrawQuerySchema = z.object({
 export const shiftReportPostCopiedQuerySchema = z.object({
   /** The model whose post was copied: its slug, as the report's `posts` name it. */
   model: z.string().trim().min(1).max(100).optional(),
+  /**
+   * The version whose post was copied (the report's `latest` the board showed): a copy of an older version is recorded
+   * as that one's, never as a newer one's; above the newest — 400 `version_unknown`. Absent — the newest (an older client).
+   */
+  version: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
 });
 
 export const shiftReportProposalAnswerBodySchema = z.object({

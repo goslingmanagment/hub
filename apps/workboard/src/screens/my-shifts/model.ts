@@ -76,12 +76,20 @@ export interface MyShiftsFacts {
   shifts: number;
   /** Hub's worked time of the shifts, pauses left out. */
   workedMinutes: number;
-  /** The sum of the reports' one numbers (what was posted, else the draft's total); null — the reports or the posts did not come. */
+  /**
+   * The sum of the reports' one numbers (handed in on the board, posted, else the agent's draft; never the board's
+   * «предварительно» of a shift not handed in); null — the reports or the posts did not come.
+   */
   reportedMills: number | null;
-  /** The report totals of shifts with a report over their worked time; null — no such shift. */
+  /** The same report numbers of the shifts that have one over their worked time; null — no such shift. */
   perHourMills: number | null;
-  /** Ended shifts with neither a draft nor a post: the one thing to act on. 0 while the reports or the posts are unknown. */
+  /**
+   * Ended shifts without a report: neither a draft nor a post (the old way; 0 while the reports or the posts are
+   * unknown), or not handed in on the board. The one thing to act on.
+   */
   withoutReport: number;
+  /** Of them, the board's: handed in by «Сдать смену» on the board, never asked for in the chat. */
+  toHandIn: number;
   /** Reports to check and send («Собран»). */
   drafts: number;
 }
@@ -93,9 +101,11 @@ export function factsOf(rows: readonly MyShiftRow[], reportsKnown: boolean): MyS
   let pairedMinutes = 0;
   for (const row of rows) {
     workedMinutes += row.workedMinutes ?? 0;
-    reportedMills += row.totalMills ?? 0;
-    if (row.shift !== null && row.report !== null) {
-      pairedMills += row.report.totalMills;
+    // The row's one number; a board's draft of a shift not handed in («предварительно») is no report yet.
+    const counted = row.preliminary ? null : row.totalMills;
+    reportedMills += counted ?? 0;
+    if (row.shift !== null && counted !== null) {
+      pairedMills += counted;
       pairedMinutes += row.shift.workedMinutes;
     }
   }
@@ -104,7 +114,8 @@ export function factsOf(rows: readonly MyShiftRow[], reportsKnown: boolean): MyS
     workedMinutes,
     reportedMills: reportsKnown ? reportedMills : null,
     perHourMills: reportsKnown ? perHourMills(pairedMills, pairedMinutes) : null,
-    withoutReport: rows.filter((row) => row.state === "missing").length,
+    withoutReport: rows.filter((row) => row.state === "missing" || row.state === "due").length,
+    toHandIn: rows.filter((row) => row.state === "due").length,
     drafts: rows.filter((row) => row.state === "draft").length,
   };
 }
@@ -128,6 +139,8 @@ export interface ReportStep {
   note: string | null;
   /** The button's words, opening the board; null — nothing to do now. */
   action: string | null;
+  /** How many posts are copied of a shift of two models or more («скопировано 1 из 2»): seen beside a button too. */
+  progress?: string;
 }
 
 /** The step of a row. Pure. */
@@ -146,8 +159,14 @@ export function reportStepOf(row: OwnShiftRow): ReportStep {
     case "handed": {
       if (phase === "fixing") return { words: "Отчёт открыт снова", tone: "warn", note: "исправьте и сдайте заново", action: "Сдать заново" };
       if (phase === "counted" && row.hub?.postCopied === false) {
-        // Counted is done: good news in its own colour; the post left to copy is the note's and the button's.
-        return { words: "Учтён", tone: "good", note: "осталось скопировать пост в «Отчётность»", action: "Скопировать пост" };
+        // Counted is done: good news in its own colour; the post left to copy is the note's and the button's. A shift of
+        // two models has a post of each: copied when both are, the note says how many are left.
+        const posts = row.hub.posts ?? null;
+        const note = posts !== null && posts.total > 1
+          ? `осталось скопировать в «Отчётность» постов: ${posts.total - posts.copied} из ${posts.total}`
+          : "осталось скопировать пост в «Отчётность»";
+        return { words: "Учтён", tone: "good", note, action: "Скопировать пост",
+          ...(posts !== null && posts.total > 1 ? { progress: `скопировано ${posts.copied} из ${posts.total}` } : {}) };
       }
       const at = row.hub?.submittedAt ?? null;
       const version = row.hub?.version ?? null;
@@ -165,6 +184,21 @@ export function reportStepOf(row: OwnShiftRow): ReportStep {
     case "unknown":
       return { words: "", tone: "quiet", note: null, action: null };
   }
+}
+
+/**
+ * «Сегодня»'s shifts: the one going on or the last (`row`), and every older board shift whose report is the person's to
+ * do now (`waiting`: hand it in, confirm it, hand it in again), so a new shift never hides yesterday's. Pure.
+ */
+export function todayShiftsOf(rows: readonly MyShiftRow[]): { row: MyShiftRow | null; waiting: MyShiftRow[] } {
+  const [row = null, ...older] = rows.filter((one) => one.shift !== null);
+  return {
+    row,
+    waiting: older.filter((one) => {
+      const step = reportStepOf(one);
+      return one.hub !== null && step.tone === "warn" && step.action !== null;
+    }),
+  };
 }
 
 /** The kinds of a sale as a card says them, short. */

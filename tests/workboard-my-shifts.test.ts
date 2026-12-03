@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import type { AccountShiftReport } from "@agency_hub_core/contracts";
+import type { AccountShiftReport, ShiftReportsListResponse } from "@agency_hub_core/contracts";
 import { comparisonOf, ownShiftsWindow, pairShiftsWithReports, previousReportedMills } from "../packages/contracts/src/own-shift-rows.ts";
 import { resolvePeriod } from "../packages/ui/src/period.ts";
 import {
   factsOf,
   myShiftsWindow,
+  reportStepOf,
   rowsOf,
+  todayShiftsOf,
   UNKNOWN_TIME,
   type StatsShift,
 } from "../apps/workboard/src/screens/my-shifts/model.ts";
@@ -48,6 +50,21 @@ function post(reportDate: string, totalMills: number): AccountShiftReport {
     totalMills, draftTotalMills: null, savedAt: null, postedAt: msk(reportDate, "23:50"),
     pages: [{ pageLabel: "page-a", amountMills: totalMills, draftMills: null, postedMills: totalMills, postState: "post_only" }], lines: [],
   };
+}
+
+type HubRow = ShiftReportsListResponse["shifts"][number];
+
+/** A shift's report in Hub (the board), handed in and counted unless said otherwise. */
+function hubRow(shiftId: number, reportDate: string, from: string, to: string, extra: Partial<HubRow> = {}): HubRow {
+  return {
+    shiftId, startedAt: from, endedAt: to, ongoing: false, reportDate, pages: ["page-a"], state: "submitted", version: 1, submittedAt: to,
+    totalMills: 120_000, draftTotalMills: null, phase: "counted", postCopied: true, ...extra,
+  };
+}
+
+/** The person's switch «сдаёт смену» on since `since`, with Hub's reports of their shifts. */
+function boardOf(since: string, shifts: HubRow[]): ShiftReportsListResponse {
+  return { enabled: true, enabledSince: since, shifts, serverNow: since };
 }
 
 // The week of Monday 2 November 2026, Moscow.
@@ -275,8 +292,65 @@ describe("factsOf", () => {
       // $200 over the 4 hours of the one shift that has a report; the report without a shift has no hours.
       perHourMills: 50_000,
       withoutReport: 1,
+      toHandIn: 0,
       drafts: 0,
     });
+  });
+
+  it("counts a board's report once handed in, never its «предварительно», and names a board shift not handed in", () => {
+    const handed = shift(msk("2026-11-03", "10:00"), msk("2026-11-03", "14:00"));
+    const due = shift(msk("2026-11-04", "10:00"), msk("2026-11-04", "14:00"));
+    const rows = joinShifts({
+      shifts: [handed, due],
+      reports: [],
+      window: WEEK,
+      hub: boardOf(msk("2026-11-01", "00:00"), [
+        hubRow(1, "2026-11-03", handed.startedAt, handed.endedAt, { totalMills: 200_000 }),
+        hubRow(2, "2026-11-04", due.startedAt, due.endedAt, { state: "open", version: null, submittedAt: null, totalMills: null, draftTotalMills: 90_000, phase: "draft", postCopied: null }),
+      ]),
+    });
+    expect(rows.map((row) => [row.state, row.preliminary])).toEqual([["due", true], ["handed", false]]);
+    expect(factsOf(rows, true)).toMatchObject({
+      reportedMills: 200_000,
+      // $200 over the 4 hours of the shift handed in; the one not handed in has no report yet.
+      perHourMills: 50_000,
+      withoutReport: 1,
+      toHandIn: 1,
+    });
+  });
+});
+
+describe("the report's step on the board", () => {
+  const board = (extra: Partial<HubRow>) => {
+    const one = shift(msk("2026-11-03", "10:00"), msk("2026-11-03", "14:00"));
+    return joinShifts({ shifts: [one], reports: [], window: WEEK, hub: boardOf(msk("2026-11-01", "00:00"), [hubRow(1, "2026-11-03", one.startedAt, one.endedAt, extra)]) })[0]!;
+  };
+
+  it("reads the board's phase, never a green «Сдан» for a report that waits for the person", () => {
+    expect(reportStepOf(board({ phase: "confirm" }))).toMatchObject({ words: "Подтвердите отчёт", tone: "warn", action: "Подтвердить" });
+    expect(reportStepOf(board({ phase: "checking" }))).toMatchObject({ words: "Проверяется", tone: "live", action: null });
+    expect(reportStepOf(board({ phase: "counted", postCopied: false }))).toMatchObject({ words: "Учтён", tone: "good", action: "Скопировать пост" });
+    expect(reportStepOf(board({ phase: "counted", postCopied: true }))).toMatchObject({ tone: "good", action: null });
+  });
+
+  it("keeps an older shift's report that waits for the person beside the shift going on", () => {
+    const yesterday = shift(msk("2026-11-03", "18:00"), msk("2026-11-04", "02:00"));
+    const before = shift(msk("2026-11-02", "18:00"), msk("2026-11-03", "02:00"));
+    const now = shift(msk("2026-11-04", "18:00"), msk("2026-11-04", "20:00"), { ongoing: true });
+    const rows = joinShifts({
+      shifts: [now, yesterday, before],
+      reports: [],
+      window: WEEK,
+      hub: boardOf(msk("2026-11-01", "00:00"), [
+        hubRow(3, "2026-11-04", now.startedAt, now.endedAt, { ongoing: true, state: "open", version: null, submittedAt: null, totalMills: null, phase: "draft", postCopied: null }),
+        hubRow(2, "2026-11-03", yesterday.startedAt, yesterday.endedAt, { phase: "confirm", postCopied: null }),
+        hubRow(1, "2026-11-02", before.startedAt, before.endedAt),
+      ]),
+    });
+    const today = todayShiftsOf(rows);
+    expect(today.row?.shift).toBe(now);
+    // Yesterday's waits for «Подтверждаю»; the counted one before it asks nothing.
+    expect(today.waiting.map((row) => row.shift)).toEqual([yesterday]);
   });
 });
 
@@ -309,6 +383,26 @@ describe("the window and the comparison", () => {
     // A week that is over is compared with the whole week before it.
     const past = ownShiftsWindow({ days: 7, until: "2026-11-08", now });
     expect(comparisonOf(past, now, null)).toMatchObject({ startsAt: Date.parse(msk("2026-10-26", "00:00")), endsAt: Date.parse(msk("2026-11-02", "00:00")), sameTime: false });
+  });
+
+  it("counts a report handed in on the board in the week before, and its post in the ledger not again", () => {
+    // A week that is over: the whole week before it.
+    const later = Date.parse(msk("2026-11-16", "12:00"));
+    const cut = comparisonOf(ownShiftsWindow({ days: 7, until: "2026-11-15", now: later }), later, null);
+    const reports = [
+      // Before the switch: the old way's post counts.
+      report(13, "2026-11-02", msk("2026-11-02", "10:00"), msk("2026-11-02", "14:00"), { totalMills: 60_000 }),
+      // The board's shift: its post, copied into «Отчётность», is the same report.
+      report(14, "2026-11-04", msk("2026-11-04", "10:00"), msk("2026-11-04", "14:00"), { totalMills: 120_000 }),
+    ];
+    const hub = boardOf(msk("2026-11-03", "00:00"), [
+      hubRow(5, "2026-11-04", msk("2026-11-04", "10:00"), msk("2026-11-04", "14:00"), { totalMills: 125_000 }),
+      // Not handed in yet: nothing to count.
+      hubRow(6, "2026-11-05", msk("2026-11-05", "10:00"), msk("2026-11-05", "14:00"), { state: "open", version: null, submittedAt: null, totalMills: null, draftTotalMills: 40_000, phase: "draft", postCopied: null }),
+    ]);
+    expect(previousReportedMills(reports, cut, hub)).toBe(60_000 + 125_000);
+    // The board alone, no post in the ledger: still a week to compare with.
+    expect(previousReportedMills([], cut, hub)).toBe(125_000);
   });
 
   it("has nothing to compare with when the ledger holds no report of the window before", () => {

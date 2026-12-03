@@ -2,7 +2,7 @@ import { Minimize2 } from "lucide-react";
 import { useCallback, useEffect, useMemo } from "react";
 import { useSearchParams } from "react-router";
 import { Button, ErrorState, Skeleton } from "@agency_hub_core/ui";
-import { FrameGate, useFramePort } from "@/shared/frame";
+import { FrameGate, useFramePort, useRereadOnShow } from "@/shared/frame";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import type { PortTransport } from "../report/transport";
 import { readFailure, useCustomBoard, useCustomsReread } from "./data";
@@ -59,14 +59,6 @@ function useEscapeFolds(collapse: () => void) {
   }, [collapse]);
 }
 
-/** The extension says `show` on each open from the launcher: what the screen shows is read again. */
-function useShowRereads(transport: PortTransport) {
-  const reread = useCustomsReread();
-  useEffect(() => transport.on((message) => {
-    if (message.t === "show") reread();
-  }), [transport, reread]);
-}
-
 /** Before the board's first answer: the header with «Свернуть», then the wait or why the board did not come. */
 function FrameWaiting({ collapse }: { collapse: () => void }) {
   const board = useCustomBoard(null);
@@ -90,7 +82,8 @@ function FramedCustoms({ transport }: { transport: PortTransport }) {
   const collapse = useCallback(() => transport.post({ t: "collapse" }), [transport]);
   const frame = useMemo(() => ({ collapse }), [collapse]);
   useEscapeFolds(collapse);
-  useShowRereads(transport);
+  // The extension says `show` on each open from the launcher: what the screen shows is read again.
+  useRereadOnShow(transport, useCustomsReread());
   const board = useCustomBoard(null);
   return (
     <main className="wb-main cus-frame-main">

@@ -184,9 +184,13 @@ function lineOf(matter: Matter, context: Context): Line {
     case "sale.dispute": {
       const net = number(evidence.netMills);
       const why = Array.isArray(evidence.why) ? evidence.why : [];
-      const reason = why.includes("disagree") ? "вторая сторона не согласна" : why.includes("silence") ? "вторая сторона не ответила за сутки"
-        : why.includes("paid") ? "день коллеги уже выплачен"
-          : why.includes("double") ? "продажа посчитана в двух отчётах" : why.includes("imported") ? "вопрос из ledger" : "спросить некого";
+      // A side's «Не согласен» to Gengar's decision is an appeal, no dispute of two words: Hub's title of a sale says so
+      // («Апелляция на решение Генгара: …»), the line says it of any other.
+      const appeal = why.includes("appeal");
+      const reason = appeal ? (/^Апелляция/u.test(matter.title) ? null : "апелляция на решение Генгара")
+        : why.includes("disagree") ? "вторая сторона не согласна" : why.includes("silence") ? "вторая сторона не ответила за сутки"
+          : why.includes("paid") ? "день коллеги уже выплачен"
+            : why.includes("double") ? "продажа посчитана в двух отчётах" : why.includes("imported") ? "вопрос из ledger" : "спросить некого";
       const transactionId = number(evidence.transactionId);
       return {
         ...base,

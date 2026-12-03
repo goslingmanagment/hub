@@ -107,17 +107,22 @@ export async function setHandinFixingFrom(db: Database, input: { handinId: numbe
 
 /**
  * «Скопировать пост» of one model's post (0427), or of each model named: which version, and when. The report's own mark
- * (the newest copy of any) is kept too, as the readers before 0427 read it.
+ * (the newest copy of any) is kept too, as the readers before 0427 read it. A mark never goes back: an older tab's copy
+ * of an older version leaves a newer copy as it is (no false «Пост изменился»).
  */
 export async function setHandinPostCopied(db: Database, input: { handinId: number; version: number; at: Date; modelSlugs: readonly string[] }): Promise<void> {
   await db.execute(sql`
-    update shift_handins set post_copied_at = ${input.at.toISOString()}::timestamptz, post_copied_version = ${input.version}, updated_at = clock_timestamp()
+    update shift_handins set
+      post_copied_at = case when post_copied_version is null or ${input.version}::integer >= post_copied_version then ${input.at.toISOString()}::timestamptz else post_copied_at end,
+      post_copied_version = greatest(post_copied_version, ${input.version}::integer), updated_at = clock_timestamp()
     where id = ${input.handinId}`);
   for (const modelSlug of new Set(input.modelSlugs)) {
     await db.execute(sql`
       insert into shift_handin_post_copies (handin_id, model_slug, version, copied_at)
       values (${input.handinId}, ${modelSlug}, ${input.version}, ${input.at.toISOString()}::timestamptz)
-      on conflict (handin_id, model_slug) do update set version = excluded.version, copied_at = excluded.copied_at`);
+      on conflict (handin_id, model_slug) do update set
+        version = greatest(shift_handin_post_copies.version, excluded.version),
+        copied_at = case when excluded.version >= shift_handin_post_copies.version then excluded.copied_at else shift_handin_post_copies.copied_at end`);
   }
 }
 
@@ -139,6 +144,16 @@ export async function listHandinPostCopies(db: Database, handinId: number): Prom
   const result = await db.execute<Row>(sql`
     select model_slug, version, copied_at from shift_handin_post_copies where handin_id = ${handinId} order by model_slug`);
   return result.rows.map((row) => ({ modelSlug: String(row.model_slug), version: num(row.version), copiedAt: date(row.copied_at) }));
+}
+
+/** The models whose post is copied, of each report named (0427): one read for a list of shifts. */
+export async function listHandinsCopiedModels(db: Database, handinIds: readonly number[]): Promise<Map<number, string[]>> {
+  const out = new Map<number, string[]>();
+  if (handinIds.length === 0) return out;
+  const result = await db.execute<Row>(sql`
+    select handin_id, model_slug from shift_handin_post_copies where handin_id = any(${ids(handinIds)}) order by handin_id, model_slug`);
+  for (const row of result.rows) out.set(num(row.handin_id), [...(out.get(num(row.handin_id)) ?? []), String(row.model_slug)]);
+  return out;
 }
 
 /**

@@ -34,7 +34,7 @@ export interface ScreenHeaderProps {
   updatedAt?: number;
   onRefresh?: () => void;
   refreshing?: boolean;
-  /** The screen's last read again failed: «Не обновилось — данные на 23:41». */
+  /** The screen's last read again failed: «Не обновилось: данные на 23:41». */
   stale?: boolean;
   /** Below the header line, still above the content: tabs of the screen. */
   tabs?: ReactNode;
