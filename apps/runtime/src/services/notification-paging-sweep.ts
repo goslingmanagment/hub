@@ -5,7 +5,9 @@ import {
   getNotificationIncidentByKey,
   hasManualIncidentResolveSince,
   listNotificationPagingCandidates,
+  listOpenOfapiAuthIncidents,
   listPageBrowserLogins,
+  lockNotificationIncidentForPaging,
   markNotificationIncidentCyclesPaged,
   recordNotificationIncidentCycle,
   settleNotificationIncidentCycle,
@@ -38,6 +40,7 @@ import {
   decideChatspaceTabReminder,
   decideLoginReminder,
   decideNotificationPaging,
+  decideOfapiAuthReminder,
   formatDurationShort,
   isLoginConsequence,
   notificationPagingPolicyFor,
@@ -45,6 +48,7 @@ import {
   type LoginReminderPage,
   type NotificationPagingDecision,
   type NotificationPagingPolicy,
+  type OfapiAuthReminder,
 } from "./notification-paging-policy.ts";
 import { durationRu, notificationLanguage, timesRu, type NotificationLanguage } from "./notification-ru.ts";
 import { ofapiUploadLinkOrigin } from "./ofapi-upload-links.ts";
@@ -371,6 +375,64 @@ async function remindOfChatspaceTab(app: SweepApp, now: Date): Promise<number> {
   return latches.length;
 }
 
+/** The OFAPI logins that need a hand: every such page in one message, with its state and since when. */
+function renderOfapiAuthReminder(input: {
+  reminder: OfapiAuthReminder;
+  consoleOrigin: string;
+  now: Date;
+  language?: NotificationLanguage;
+}): string {
+  const ru = input.language === "ru";
+  const escalated = input.reminder.reason === "escalation";
+  return [
+    ru
+      ? (escalated
+        ? "🚨 OnlyFans: вход OFAPI не восстановился сам, нужен вход, сбор страницы стоит:"
+        : "🚨 OnlyFans: всё ещё нужен вход OFAPI, сбор страницы стоит:")
+      : (escalated
+        ? "🚨 OnlyFans: the OFAPI login did not heal by itself, a sign-in is needed, the page's sync is stopped:"
+        : "🚨 OnlyFans: an OFAPI sign-in is still needed, the page's sync is stopped:"),
+    ...input.reminder.pages.map((page) => {
+      const waited = input.now.getTime() - page.lostAt.getTime();
+      const since = ru
+        ? `с ${formatDateTimeMsk(page.lostAt)} (${durationRu(waited)})`
+        : `since ${formatUtcMinute(page.lostAt, true)} UTC (${formatDurationShort(waited)})`;
+      return `• ${page.pageLabel} · accounts.${page.authStatus} · ${since}`;
+    }),
+    `${input.consoleOrigin}/system/onlyfans-api`,
+  ].join("\n");
+}
+
+/** Reminds the owner of the OnlyFans pages whose OFAPI login needs a hand: every two hours, and at once when one
+ *  escalated after its page. The outbox row is the only state; `ofapi_auth` reminders count apart from every other
+ *  kind's. OFAPI switched off (no key): nothing is read from it, so nothing is reminded of. */
+async function remindOfOfapiAuth(app: SweepApp, now: Date): Promise<number> {
+  if (!app.config?.ofapiApiKey) return 0;
+  const open = await listOpenOfapiAuthIncidents(app.db);
+  const reminder = decideOfapiAuthReminder({
+    open,
+    lastReminderAt: open.length === 0 ? null : await getLastNotificationReminderAt(app.db, { incidentKind: "ofapi_auth" }),
+  }, now);
+  if (reminder === null) return 0;
+  await enqueueNotificationDeliveryOutbox(app.db, {
+    notificationIncidentId: reminder.pages[0]!.incidentId,
+    transition: "reminder",
+    transitionAt: reminder.transitionAt,
+    request: {
+      channel: "telegram",
+      messageText: renderOfapiAuthReminder({
+        reminder,
+        consoleOrigin: ofapiUploadLinkOrigin(app.config),
+        now,
+        language: await notificationLanguage(app),
+      }),
+      pagingPolicy: "sync_failure",
+    },
+    now,
+  });
+  return reminder.pages.length;
+}
+
 async function evaluateCandidate(
   app: SweepApp,
   candidate: NotificationPagingCandidate,
@@ -464,16 +526,19 @@ async function evaluateCandidate(
   }
 
   if (decision.action === "page") {
-    const messageText = renderPagingOpenMessage({
-      candidate,
-      decision,
-      policy,
-      episodesInWindow: window.count,
-      now,
-      language,
-    });
     await app.db.transaction(async (tx) => {
       const txDb = tx as unknown as Database;
+      // The opening says the latch's cause as it is now, not as listed: an OFAPI login that stopped healing by itself
+      // between the two reads is said here, and an event after this lock waits for the page to be written.
+      const current = await lockNotificationIncidentForPaging(txDb, candidate.incidentId);
+      const messageText = renderPagingOpenMessage({
+        candidate: current === null ? candidate : { ...candidate, errorSummary: current.errorSummary },
+        decision,
+        policy,
+        episodesInWindow: window.count,
+        now,
+        language,
+      });
       await enqueueNotificationDeliveryOutbox(txDb, {
         notificationIncidentId: candidate.incidentId,
         transition: decision.transition,
@@ -654,6 +719,12 @@ export async function runNotificationPagingSweep(
     result.failed += 1;
     app.logger.warn({ err: error }, "ChatSpace tab reminder failed; the next sweep tries again");
   }
+  try {
+    result.reminded += await remindOfOfapiAuth(app, now);
+  } catch (error) {
+    result.failed += 1;
+    app.logger.warn({ err: error }, "OFAPI login reminder failed; the next sweep tries again");
+  }
   return result;
 }
 
@@ -668,7 +739,7 @@ export async function runNotificationPagingSweep(
  * transaction-scoped lock can span.
  */
 export async function runNotificationPagingSweepExclusive(
-  app: Pick<AppContext, "db" | "logger" | "pool">,
+  app: Pick<AppContext, "db" | "logger" | "pool"> & Partial<Pick<AppContext, "config">>,
   input?: { now?: Date },
 ): Promise<NotificationPagingSweepResult | null> {
   const client = await app.pool.connect();
@@ -710,7 +781,7 @@ export async function runNotificationPagingSweepExclusive(
 }
 
 export function startNotificationPagingSweepWorker(
-  app: Pick<AppContext, "db" | "logger" | "pool">,
+  app: Pick<AppContext, "db" | "logger" | "pool" | "config">,
   boss: Pick<PgBoss, "work" | "send">,
 ): Promise<string> {
   return boss.work(NOTIFICATION_PAGING_SWEEP_QUEUE, CRON_SWEEP_WORK_OPTIONS, async () => {

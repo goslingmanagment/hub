@@ -2,8 +2,11 @@ import type {
   NotificationIncidentKind,
   NotificationIncidentStatus,
   NotificationPagingMode,
+  OpenOfapiAuthIncident,
   PageBrowserLogin,
 } from "@agency_hub_core/db";
+
+import { ofapiAuthStatusNeedsAction } from "./ofapi-lifecycle-contract.ts";
 
 // The paging policy that sits between an incident latch and the
 // owner's Telegram. The latch answers "is the condition true right now"; this
@@ -287,6 +290,63 @@ export function decideChatspaceTabReminder(
     Math.min(...input.open.map((latch) => latch.openedAt.getTime())),
   );
   return now.getTime() - since >= CHATSPACE_TAB_REMINDER_EVERY_MS ? [...input.open] : [];
+}
+
+/** While an OnlyFans page's OFAPI login needs a hand, one message about every such page goes out this often: the
+ *  page's sync stands until the owner signs it in again (owner, 2026-12-05). `session_expired` heals by itself and is
+ *  never reminded of. */
+export const OFAPI_AUTH_REMINDER_EVERY_MS = 2 * HOUR_MS;
+
+export interface OfapiAuthReminderPage {
+  incidentId: number;
+  pageId: number;
+  pageLabel: string;
+  authStatus: string;
+  /** Since when the page needs a hand: `actionRequiredAt`, else the incident's opening. */
+  lostAt: Date;
+}
+
+export interface OfapiAuthReminder {
+  /** `escalation`: a state that heals by itself turned into one that needs a hand after its page went out. */
+  reason: "escalation" | "repeat";
+  transitionAt: Date;
+  pages: OfapiAuthReminderPage[];
+}
+
+/** A stored ISO time, or null when there is none or it does not read. */
+function parseValidIso(value: string | null): Date | null {
+  if (value === null) return null;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date : null;
+}
+
+/** The OFAPI logins to remind the owner of now, all in one message; null: none needs a hand, or it is not time.
+ *  At once when one escalated after its page went out and no reminder has said it since; else two hours after the
+ *  earliest loss or the last reminder, whichever is later. Pure. */
+export function decideOfapiAuthReminder(
+  input: { open: readonly OpenOfapiAuthIncident[]; lastReminderAt: Date | null },
+  now: Date,
+): OfapiAuthReminder | null {
+  const due = input.open.filter((incident) => ofapiAuthStatusNeedsAction(incident.authStatus));
+  if (due.length === 0) return null;
+  const pages = due
+    .map((incident): OfapiAuthReminderPage => ({
+      incidentId: incident.incidentId,
+      pageId: incident.pageId,
+      pageLabel: incident.pageLabel,
+      authStatus: incident.authStatus!,
+      lostAt: parseValidIso(incident.actionRequiredAt) ?? incident.openedAt,
+    }))
+    .sort((a, b) => a.lostAt.getTime() - b.lostAt.getTime() || a.pageId - b.pageId);
+  const lastReminderMs = input.lastReminderAt?.getTime() ?? null;
+  const escalated = due.some((incident) => {
+    const escalatedAt = parseValidIso(incident.escalatedAt)?.getTime() ?? null;
+    return escalatedAt !== null && incident.pagedAt !== null && incident.pagedAt.getTime() < escalatedAt
+      && (lastReminderMs === null || lastReminderMs < escalatedAt);
+  });
+  if (escalated) return { reason: "escalation", transitionAt: now, pages };
+  const since = Math.max(lastReminderMs ?? 0, Math.min(...pages.map((page) => page.lostAt.getTime())));
+  return now.getTime() - since >= OFAPI_AUTH_REMINDER_EVERY_MS ? { reason: "repeat", transitionAt: now, pages } : null;
 }
 
 /** Whether an alert is only the page's lost login talking: while the login is lost and LOGIN_SETTLE_MS after it is

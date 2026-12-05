@@ -11,7 +11,7 @@ import {
 import type { AppContext } from "../bootstrap.ts";
 import { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError } from "./errors.ts";
 import { asRecord, idToString } from "./ofapi-payloads.ts";
-import { OFAPI_OPTIONAL_WEBHOOK_GROUPS, lifecycleTimestamp } from "./ofapi-lifecycle-contract.ts";
+import { OFAPI_OPTIONAL_WEBHOOK_GROUPS, OFAPI_RETIRED_WEBHOOK_GROUPS, lifecycleTimestamp } from "./ofapi-lifecycle-contract.ts";
 import { OfapiApiError, OfapiHistoryRequestError, ofapiSafeErrorDiagnostics, type OfapiClient } from "./ofapi.ts";
 import { buildOfapiWebhookEventSet, registerOfapiWebhook, resolveOfapiClient } from "./ofapi-webhooks.ts";
 import { runCanonicalization } from "./canonicalize-driver.ts";
@@ -25,6 +25,8 @@ const DAY_MS = 86_400_000;
 // boundary seconds; do not infer subsecond exclusion from a JS Date window.
 const historySecond = (date: Date) => Math.floor(date.getTime() / 1000) * 1000;
 const groupIds = Object.keys(OFAPI_OPTIONAL_WEBHOOK_GROUPS);
+/** The groups the owner chooses from: a retired group's events are base now. */
+const choosableGroupIds = groupIds.filter(id => !OFAPI_RETIRED_WEBHOOK_GROUPS.has(id));
 type Group = keyof typeof OFAPI_OPTIONAL_WEBHOOK_GROUPS;
 
 function errorCode(error: unknown) {
@@ -437,14 +439,18 @@ export async function webhookCollectionPolicyStatus(app: AppContext) {
   return { version: policy.version, desiredGroups: policy.desired_groups, appliedGroups: policy.applied_groups,
     historyEnabled: policy.history_enabled, applyState: policy.apply_state, errorCode: policy.error_code,
     appliedAt: policy.applied_at?.toISOString() ?? null,
-    groups: groupIds.map(id => ({ id, events: [...OFAPI_OPTIONAL_WEBHOOK_GROUPS[id as Group]] })) };
+    groups: choosableGroupIds.map(id => ({ id, events: [...OFAPI_OPTIONAL_WEBHOOK_GROUPS[id as Group]] })) };
 }
 export async function saveOfapiWebhookCollectionPolicy(app: AppContext, input: { expectedVersion: number; groups: string[]; historyEnabled: boolean; actorUserId: number }) {
   if (input.groups.some(group => !groupIds.includes(group))) throw new BadRequestError("Unknown optional webhook group");
+  // Every saved policy names the retired groups: here they add nothing to the
+  // base set, while an image rolled back to (where they are still optional)
+  // applies the same events instead of switching `accounts.disconnected` off.
+  const groups = [...new Set([...input.groups, ...OFAPI_RETIRED_WEBHOOK_GROUPS])].sort();
   await app.db.transaction(async tx => {
-    if (!await saveWebhookCollectionPolicy(tx, { ...input, groups: [...new Set(input.groups)].sort() })) throw new ConflictError("Webhook policy version changed or application is in progress");
+    if (!await saveWebhookCollectionPolicy(tx, { ...input, groups })) throw new ConflictError("Webhook policy version changed or application is in progress");
     await insertAuditEvent(tx, { actorUserId: input.actorUserId, source: "api", eventType: "admin.ofapi_webhook_policy_saved",
-      metadata: { groups: input.groups, historyEnabled: input.historyEnabled, previousVersion: input.expectedVersion } });
+      metadata: { groups, historyEnabled: input.historyEnabled, previousVersion: input.expectedVersion } });
   });
   return webhookCollectionPolicyStatus(app);
 }

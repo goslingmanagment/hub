@@ -56,7 +56,31 @@ type LockedNotificationIncidentRow = NotificationIncidentRow & {
   status: NotificationIncidentStatus;
   resolvedAt: Date | string | null;
   lastSeenAt: Date | string | null;
+  openedAt: Date | string;
+  errorCode: string | null;
+  metadata: unknown;
 };
+
+/** What an open incident holds when a newer event of it arrives. */
+export interface OpenNotificationIncidentState {
+  openedAt: Date;
+  errorCode: string | null;
+  metadata: Record<string, unknown>;
+}
+
+/** The metadata a newer event writes to an incident already open, from what
+ * the row holds. Runs in the opener's transaction, under its locks; `at` is
+ * the moment the row was locked (`now` when the caller gives one). */
+export type OnExistingOpenNotificationIncident = (
+  existing: OpenNotificationIncidentState,
+  at: Date,
+) => Record<string, unknown>;
+
+function metadataRecord(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+}
 
 function normalizeDate(value: Date | string | null | undefined) {
   if (!value) {
@@ -284,6 +308,7 @@ async function openNotificationIncidentInternal(
     errorSummary?: string | null;
     metadata?: Record<string, unknown>;
     outbox?: NotificationDeliveryOutboxRequest;
+    onExistingOpen?: OnExistingOpenNotificationIncident;
     now?: Date;
   },
   guard?: {
@@ -344,7 +369,10 @@ async function openNotificationIncidentInternal(
           select id,
                  status,
                  resolved_at as "resolvedAt",
-                 last_seen_at as "lastSeenAt"
+                 last_seen_at as "lastSeenAt",
+                 opened_at as "openedAt",
+                 error_code as "errorCode",
+                 metadata
           from ${notificationIncidents}
           where ${notificationIncidents.incidentKey} = ${input.incidentKey}
           for update
@@ -446,7 +474,16 @@ async function openNotificationIncidentInternal(
         }
 
         const [existing] = await tx.update(notificationIncidents)
-          .set(existingUpdate)
+          .set(input.onExistingOpen
+            ? {
+              ...existingUpdate,
+              metadata: input.onExistingOpen({
+                openedAt: normalizeDate(locked.openedAt) ?? eventTime,
+                errorCode: locked.errorCode ?? null,
+                metadata: metadataRecord(locked.metadata),
+              }, input.now ?? new Date()),
+            }
+            : existingUpdate)
           .where(eq(notificationIncidents.id, lockedId))
           .returning();
 
@@ -509,6 +546,7 @@ export async function openNotificationIncidentWithRecoveryGuard(
     errorSummary?: string | null;
     metadata?: Record<string, unknown>;
     outbox?: NotificationDeliveryOutboxRequest;
+    onExistingOpen?: OnExistingOpenNotificationIncident;
     occurredAt: Date;
     now?: Date;
   },

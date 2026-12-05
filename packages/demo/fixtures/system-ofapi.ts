@@ -30,7 +30,6 @@ function uuidOf(seed: string): string {
 
 const OPTIONAL_GROUPS: ReadonlyArray<{ id: string; events: string[] }> = [
   { id: "subscription_expiry", events: ["subscriptions.expired"] },
-  { id: "account_lifecycle", events: ["accounts.disconnected"] },
   { id: "media_uploads", events: ["media_uploads.completed", "media_uploads.failed"] },
   {
     id: "data_exports",
@@ -42,6 +41,8 @@ const OPTIONAL_GROUPS: ReadonlyArray<{ id: string; events: string[] }> = [
   { id: "engagement", events: ["posts.liked"] },
 ];
 
+// `account_lifecycle` is retired (its `accounts.disconnected` is base): a saved
+// policy still names it, the server no longer offers it as a choice.
 const APPLIED_GROUPS = ["subscription_expiry", "account_lifecycle", "engagement"];
 const WEBHOOK_ID = "wh_01JB7Q2XK4M9T6V3R8N5D2C1FZ";
 
@@ -99,7 +100,7 @@ const CATALOG: ReadonlyArray<[string, string, boolean]> = [
 const BASE_EVENTS = new Set([
   "messages.received", "messages.sent", "messages.ppv.unlocked", "messages.deleted", "subscriptions.new",
   "subscriptions.renewed", "transactions.new", "tips.received", "users.online", "users.offline", "accounts.connected",
-  "accounts.reconnected", "accounts.session_expired", "accounts.authentication_failed", "accounts.otp_code_required",
+  "accounts.reconnected", "accounts.disconnected", "accounts.session_expired", "accounts.authentication_failed", "accounts.otp_code_required",
   "accounts.face_otp_required", "queue.updated", "queue.finished",
 ]);
 
