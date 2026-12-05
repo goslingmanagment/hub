@@ -612,7 +612,8 @@ describe("ofapi flag-flip hardening (audit session 4)", () => {
           account_id: ACCOUNT_ID,
           payload: {
             createdAt: "2026-06-13T10:00:00Z",
-            user: { id: 801, username: "fan_801", name: "Fan 801", subscribePrice: 4.99 },
+            replacePairs: { "{PRICE}": "$7.99" },
+            user: { id: 801, username: "fan_801", name: "Fan 801" },
           },
         },
         projectionStatus: "pending",
@@ -645,8 +646,8 @@ describe("ofapi flag-flip hardening (audit session 4)", () => {
           fanId: fan.id,
           rawStatus: 0,
           canonicalStatus: "active",
-          priceMills: 4990n,
-          renewPriceMills: 4990n,
+          priceMills: 5990n,
+          renewPriceMills: 6990n,
           autoRenew: true,
           renewDate,
           endsAt: renewDate,
@@ -666,7 +667,8 @@ describe("ofapi flag-flip hardening (audit session 4)", () => {
           account_id: ACCOUNT_ID,
           payload: {
             createdAt: "2026-06-13T10:00:00Z",
-            user: { id: 801, username: "fan_801", name: "Fan 801", subscribePrice: 4.99 },
+            replacePairs: { "{PRICE}": "$7.99" },
+            user: { id: 801, username: "fan_801", name: "Fan 801" },
           },
         },
         projectionStatus: "pending",
@@ -691,6 +693,9 @@ describe("ofapi flag-flip hardening (audit session 4)", () => {
       expect(subscription?.lastSeenGeneration).toBe(7);
       expect(subscription?.autoRenew).toBe(true);
       expect(subscription?.isCurrent).toBe(true);
+      // The renewal's own price lands; the renewal price stays the sweep's.
+      expect(subscription?.priceMills).toBe(7990n);
+      expect(subscription?.renewPriceMills).toBe(6990n);
     }, INTEGRATION_TEST_TIMEOUT_MS);
   });
 });

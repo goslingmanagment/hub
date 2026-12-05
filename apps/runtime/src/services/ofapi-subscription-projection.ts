@@ -22,6 +22,7 @@ import {
 } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
+import { parseOfapiPpvAmountUsd } from "./canonicalize/ofapi-webhook.ts";
 import {
   settleOfapiJournalProjection,
   sweepOfapiJournalProjection,
@@ -47,17 +48,17 @@ function nonEmpty(value: unknown): string | null {
   return typeof value === "string" && value.trim().length > 0 ? value : null;
 }
 
-// replacePairs["{PRICE}"] arrives as a formatted string like "$4.00".
-function parseDollarString(value: unknown): number | null {
+// replacePairs["{PRICE}"] is the price of THIS subscription to our page: a
+// formatted string like "$4.99" (read by the same strict dollar parser as a PPV
+// amount), or "free" for a free page and a free trial. Anything else (absent,
+// unreadable, out of range) is unknown: null, and the projection keeps the
+// price it already has.
+function parseSubscriptionPrice(value: unknown): number | null {
   if (typeof value !== "string") {
     return null;
   }
-  const match = /^\$(\d+(?:\.\d{1,2})?)$/.exec(value.trim());
-  if (!match) {
-    return null;
-  }
-  const parsed = Number(match[1]);
-  return Number.isFinite(parsed) ? parsed : null;
+  const text = value.trim();
+  return text.toLowerCase() === "free" ? 0 : parseOfapiPpvAmountUsd(text);
 }
 
 export interface OfapiSubscriptionEventData {
@@ -74,7 +75,9 @@ export interface OfapiSubscriptionEventData {
  * Maps a subscriptions.* payload; returns null when the subscriber identity is
  * missing. The subscriber is payload.user (full OF user object) — payload's
  * top-level user_id is NOT trusted (in other notification payloads it carries
- * the creator's id).
+ * the creator's id). The price comes only from replacePairs["{PRICE}"]:
+ * payload.user.subscribePrice is the price of the FAN's own creator page, not
+ * what he paid for ours.
  */
 export function parseOfapiSubscriptionPayload(
   payload: Record<string, unknown>,
@@ -86,7 +89,6 @@ export function parseOfapiSubscriptionPayload(
   }
 
   const replacePairs = asRecord(payload.replacePairs);
-  const subscribePrice = user.subscribePrice;
 
   return {
     fanId,
@@ -94,10 +96,7 @@ export function parseOfapiSubscriptionPayload(
     displayName: nonEmpty(user.name) ?? nonEmpty(user.displayName),
     occurredAt: parseOfapiTimestamp(payload.createdAt),
     expiredAt: parseOfapiTimestamp(payload.expiredAt),
-    priceDollars: parseDollarString(replacePairs?.["{PRICE}"]) ??
-      (typeof subscribePrice === "number" && Number.isFinite(subscribePrice) && subscribePrice > 0
-        ? subscribePrice
-        : null),
+    priceDollars: parseSubscriptionPrice(replacePairs?.["{PRICE}"]),
     lastSeenAt: parseOfapiTimestamp(user.lastSeen),
   };
 }

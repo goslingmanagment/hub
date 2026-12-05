@@ -140,6 +140,7 @@ function subscriptionEvent(
  * separator, a bare number, drifted markup) is `null` — an honest unknown
  * beats a plausible-looking guess on a money field. `amountText` stays beside
  * it verbatim. Integer cents first, so "$13.99" is 13.99 and not a float sum.
+ * The subscription projection reads `{PRICE}` with it too.
  */
 export function parseOfapiPpvAmountUsd(value: unknown): number | null {
   if (typeof value !== "string") {
