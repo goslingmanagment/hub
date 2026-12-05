@@ -2009,14 +2009,22 @@ const clientUtcDaySchema = businessDate;
 /**
  * The fan's OnlyFans registration day (`onlyfans-registration-v1`). `exact`: the day OnlyFans itself told Hub
  * (`joinDate`). `estimate`: computed from the account's number, OnlyFans numbering accounts in the order they are
- * made, between the nearest accounts whose day Hub knows: `on` is the likeliest day, and the account was surely made
- * not earlier than `notEarlier` (null: no known account below it) and not later than `notLater`. Never stored.
+ * made, between the nearest accounts whose day Hub knows (or by their recent pace just above the newest of them): `on`
+ * is the likeliest day, and the account was surely made not earlier than `notEarlier` and not later than `notLater`.
+ * `upper_bound`: no likely day can be told (above the newest known account once its day is over three weeks old, or
+ * below the oldest one), only the bounds: not earlier than `notEarlier` (null: no known account below it), not later
+ * than `notLater`. Never stored.
  */
 export const clientAccountRegistrationSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("exact"), on: clientUtcDaySchema }),
   z.object({
     kind: z.literal("estimate"),
     on: clientUtcDaySchema,
+    notEarlier: clientUtcDaySchema.nullable(),
+    notLater: clientUtcDaySchema,
+  }),
+  z.object({
+    kind: z.literal("upper_bound"),
     notEarlier: clientUtcDaySchema.nullable(),
     notLater: clientUtcDaySchema,
   }),

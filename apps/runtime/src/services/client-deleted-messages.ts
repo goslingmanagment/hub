@@ -173,13 +173,24 @@ async function registrationOn(app: AppContext, page: ClientBootstrapPageRow): Pr
   }
 }
 
-/** The fan's registration for the header; null for a test login. */
+/**
+ * The fan's registration for the header, when the page's flag is on; undefined when it is off (the answer leaves it
+ * out). Null for a test login, and when the read fails: the registration never fails the chat's length beside it.
+ */
 async function readRegistration(
   app: AppContext,
   principal: HumanAuthPrincipal,
-  input: { pageId: number; fanRef: string },
-): Promise<ClientAccountRegistration | null> {
-  return realmOf(principal) === "test" ? null : readOnlyfansRegistration(app, input);
+  page: ClientBootstrapPageRow,
+  fanRef: string,
+): Promise<ClientAccountRegistration | null | undefined> {
+  if (!await registrationOn(app, page)) return undefined;
+  if (realmOf(principal) === "test") return null;
+  try {
+    return await readOnlyfansRegistration(app, { pageId: page.id, fanRef });
+  } catch (error) {
+    app.logger.warn({ pageId: page.id, err: error }, "registration read failed; the answer says null");
+    return null;
+  }
 }
 
 export async function readClientDeletedMessages(
@@ -194,7 +205,6 @@ export async function readClientDeletedMessages(
   const { conversationRef } = input;
   // A Fansly chat by its thread, an OnlyFans chat by the archive; another platform's never.
   const readOpenChat = fansly ? readChat : page.platform === "onlyfans" ? readOnlyFansChat : null;
-  const withRegistration = conversationRef !== undefined && await registrationOn(app, page);
   const [{ total, rows }, chat, registration] = await Promise.all([
     fansly
       ? listClientDeletedMessages(app.db, { pageId: page.id, fanRef: input.fanRef, limit: CLIENT_DELETED_MESSAGES_MAX })
@@ -202,7 +212,7 @@ export async function readClientDeletedMessages(
     readOpenChat !== null && conversationRef !== undefined
       ? readOpenChat(app.db, { pageId: page.id, conversationRef, fanRef: input.fanRef }, principal.user.id)
       : null,
-    withRegistration ? readRegistration(app, principal, { pageId: page.id, fanRef: input.fanRef }) : null,
+    conversationRef !== undefined ? readRegistration(app, principal, page, input.fanRef) : undefined,
   ]);
   return {
     pageLabel: page.label,
@@ -217,7 +227,7 @@ export async function readClientDeletedMessages(
       deletedAt: row.deletedAt.toISOString(),
     })),
     ...(conversationRef === undefined ? {} : { chat }),
-    ...(withRegistration ? { registration } : {}),
+    ...(registration === undefined ? {} : { registration }),
     serverNow: new Date().toISOString(),
   };
 }

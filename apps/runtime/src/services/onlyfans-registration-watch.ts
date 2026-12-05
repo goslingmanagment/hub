@@ -1,10 +1,10 @@
 import { ONLYFANS_REGISTRATION_MATTER_KINDS } from "@agency_hub_core/contracts";
-import type { MatterOpenInput } from "@agency_hub_core/db";
+import { listOnlyfansRegistrationAnchors, type MatterOpenInput } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
 import { reconcileKindMatters } from "./matters.ts";
 import {
-  buildOnlyfansCalibrationFromDb,
+  buildOnlyfansCalibration,
   ONLYFANS_REGISTRATION_STALE_DAYS,
   utcDayString,
   type OnlyfansCalibration,
@@ -18,7 +18,8 @@ import { ensureQueueCreated, type QueueCreationClient } from "./sync-queue.ts";
  *   few of them; exact days are told all the same);
  * - `registration.of_stale`: no known day newer than three weeks (above the newest known number the estimate only
  *   says «not later than»). Not while Hub knows no day at all: there is nothing to go stale.
- * Each closes itself once its cause is gone. Nothing is sent.
+ * Each closes itself once its cause is gone. Nothing is sent. A matter of no fan holds counts only: never a fan's
+ * number or day (an erasure would not reach it).
  */
 
 export const ONLYFANS_REGISTRATION_WATCH_QUEUE = "onlyfans.registration-watch";
@@ -42,7 +43,6 @@ export function onlyfansRegistrationFindings(calibration: OnlyfansCalibration, n
         inversions: calibration.inversions,
         severeInversions: calibration.severeInversions,
         estimateOff: calibration.quarantined,
-        samples: calibration.inversionSamples,
       },
     });
   }
@@ -65,7 +65,8 @@ export async function runOnlyfansRegistrationWatch(
   app: Pick<AppContext, "db" | "logger">,
   now: Date = new Date(),
 ): Promise<{ opened: number; closed: number; anchors: number; inversions: number; quarantined: boolean }> {
-  const calibration = await buildOnlyfansCalibrationFromDb(app.db, now);
+  // The known days alone: the order and the newest day need no envelope.
+  const calibration = buildOnlyfansCalibration({ anchors: await listOnlyfansRegistrationAnchors(app.db), activity: [], now });
   const tally = await reconcileKindMatters(app, {
     kinds: ONLYFANS_REGISTRATION_MATTER_KINDS,
     inputs: onlyfansRegistrationFindings(calibration, now),

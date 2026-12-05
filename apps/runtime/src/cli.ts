@@ -1329,23 +1329,41 @@ export function buildProgram() {
     });
 
   // «Регистрация» on OnlyFans: the registration days OnlyFans already told, from the archive onto the fans Hub holds
-  // none for. A dry-run by default; counts only (services/onlyfans-registration-backfill.ts).
+  // none for (services/onlyfans-registration-backfill.ts). The database alone: no application bootstrap (no provider
+  // preflight, no accounting writes). A dry-run by default, its sessions read-only in the database itself; every
+  // statement capped at 30 s; counts only, and a failure prints its step and SQLSTATE, never the database's message.
   program
     .command("onlyfans:registration-backfill")
     .description("Fill fans' OnlyFans registration day (joinDate) from the archive; dry-run by default")
     .option("--apply", "write the days (default: a read-only count)")
     .option("--chunk <n>", "rows one read takes", parsePositiveInt, 200)
     .action(async (options) => {
-      const app = await createAppContext();
+      const apply = options.apply === true;
+      const config = loadConfig();
+      const pool = createPool(config.databaseUrl, {
+        applicationName: "onlyfans-registration-backfill",
+        readOnly: !apply,
+        timeouts: {
+          connectionTimeoutMillis: 10_000,
+          statementTimeoutMs: 30_000,
+          lockTimeoutMs: 5_000,
+          idleInTransactionSessionTimeoutMs: 60_000,
+        },
+      });
+      const app = { db: createDb(pool) };
       try {
         const { formatOnlyfansRegistrationBackfill, runOnlyfansRegistrationBackfill } = await import(
           "./services/onlyfans-registration-backfill.ts"
         );
-        const summary = await runOnlyfansRegistrationBackfill(app, { apply: options.apply === true, chunk: options.chunk as number });
+        const summary = await runOnlyfansRegistrationBackfill(app, { apply, chunk: options.chunk as number });
         console.log(formatOnlyfansRegistrationBackfill(summary));
-        if (summary.refused !== null) process.exitCode = 1;
+        if (summary.refused) process.exitCode = 1;
+      } catch (error) {
+        const { formatOnlyfansRegistrationBackfillError } = await import("./services/onlyfans-registration-backfill.ts");
+        console.error(formatOnlyfansRegistrationBackfillError(error));
+        process.exitCode = 1;
       } finally {
-        await app.close();
+        await pool.end();
       }
     });
 
