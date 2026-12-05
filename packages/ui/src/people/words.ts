@@ -6,7 +6,7 @@
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import type { PersonStatus } from "../components/Person.js";
 import { formatDay, formatPercent, formatTimeOfDay, formatWeekdayDay } from "../format.js";
-import { addDays, moscowDayOf } from "../moscow.js";
+import { addDays, isMoscowDay, moscowDayOf, weekdayIndex, type MoscowDay } from "../moscow.js";
 import { ruPlural } from "../plural.js";
 import type { ResolvedPeriod } from "../period.js";
 
@@ -154,25 +154,118 @@ export const WEEKDAY_ORDER = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] a
 export type Weekday = (typeof WEEKDAY_ORDER)[number];
 export const WEEKDAY_WORD: Readonly<Record<Weekday, string>> = { mon: "пн", tue: "вт", wed: "ср", thu: "чт", fri: "пт", sat: "сб", sun: "вс" };
 
+const weekdayAt = (index: number): Weekday => WEEKDAY_ORDER[((index % 7) + 7) % 7]!;
+
+/**
+ * The given days in runs of the week, Monday first. `acrossSunday`: a run that holds Monday begins where it begins
+ * before it («сб, вс, пн» is one run, first; not «пн» … «сб, вс»).
+ */
+function weekdayRuns(days: readonly string[], acrossSunday: boolean): Weekday[][] {
+  const set = new Set(days);
+  let first = 0;
+  while (acrossSunday && first > -6 && set.has(weekdayAt(first)) && set.has(weekdayAt(first - 1))) first -= 1;
+  const runs: Weekday[][] = [];
+  for (let step = 0; step < 7; step += 1) {
+    const day = weekdayAt(first + step);
+    if (!set.has(day)) continue;
+    const run = runs.at(-1);
+    if (run && step > 0 && run.at(-1) === weekdayAt(first + step - 1)) run.push(day);
+    else runs.push([day]);
+  }
+  return runs;
+}
+
+/** Runs in words: three days or more «first<through>last», fewer one by one. */
+function runsWords(runs: readonly Weekday[][], word: (day: Weekday) => string, through: string): string {
+  return runs.map((run) => (run.length >= 3 ? `${word(run[0]!)}${through}${word(run.at(-1)!)}` : run.map(word).join(", "))).join(", ");
+}
+
+const dayWord = (day: Weekday): string => WEEKDAY_WORD[day];
+
+/** «пт→сб»: the night that ends on the morning of `day`. */
+function nightOfWeekday(day: Weekday): string {
+  return `${WEEKDAY_WORD[weekdayAt(WEEKDAY_ORDER.indexOf(day) - 1)]}→${WEEKDAY_WORD[day]}`;
+}
+
 /** «пн–пт», «пн, ср, пт», «пн–ср, сб»; every day — «каждый день»; none given — "". */
 export function weekdaysWords(days: readonly string[] | null | undefined): string {
   if (!days || days.length === 0) return "";
   const set = new Set(days);
   if (WEEKDAY_ORDER.every((day) => set.has(day))) return "каждый день";
-  const runs: Weekday[][] = [];
-  for (const day of WEEKDAY_ORDER) {
-    if (!set.has(day)) continue;
-    const run = runs.at(-1);
-    const previous = WEEKDAY_ORDER[WEEKDAY_ORDER.indexOf(day) - 1];
-    if (run && previous !== undefined && run.at(-1) === previous) run.push(day);
-    else runs.push([day]);
-  }
-  return runs.map((run) => (run.length >= 3 ? `${WEEKDAY_WORD[run[0]!]}–${WEEKDAY_WORD[run.at(-1)!]}` : run.map((day) => WEEKDAY_WORD[day]).join(", "))).join(", ");
+  return runsWords(weekdayRuns(days, false), dayWord, "–");
 }
 
-/** A slot as the list and the card say it: «08:00–16:00», with its days «пн–пт» when they are set. */
+const NBSP = "\u00a0";
+
+/** Before this minute of the Moscow day a slot begins in the night: on the morning of the calendar day it is set on. */
+const NIGHT_START_BEFORE = 6 * 60;
+
+/**
+ * A start «HH:MM» before 06:00: a night slot. Its day of the week is the calendar day it BEGINS
+ * (`apps/runtime/src/services/schedule-slots.ts`), so «сб» at 00:00–08:00 is the night from Friday into Saturday.
+ */
+export function isNightStart(start: string): boolean {
+  const match = /^(\d{2}):(\d{2})$/.exec(start);
+  return match !== null && Number(match[1]) * 60 + Number(match[2]) < NIGHT_START_BEFORE;
+}
+
+/** «пт→сб»: the night of a slot begun before 06:00 on the Moscow day `day` (a Saturday). */
+export function nightWords(day: MoscowDay): string {
+  return nightOfWeekday(weekdayAt(weekdayIndex(day)));
+}
+
+/**
+ * A slot as the list and the card say it: «08:00–16:00», with its days «пн–пт» when they are set. A night slot (begun
+ * before 06:00) on some days, not every day, names its nights too, so its days are not read as evenings:
+ * «вт–сб · ночи пн→вт … пт→сб», «сб · ночь пт→сб», «вт, чт · ночи пн→вт, ср→чт»; its days run on across Sunday
+ * («сб–пн · ночи пт→сб … вс→пн»). Every other slot's words are those of `weekdaysWords`.
+ */
 export function slotWords(slot: { start: string; end: string; weekdays: readonly string[] | null }): { hours: string; days: string } {
-  return { hours: `${slot.start}–${slot.end}`, days: weekdaysWords(slot.weekdays) };
+  const hours = `${slot.start}–${slot.end}`;
+  const days = weekdaysWords(slot.weekdays);
+  if (slot.weekdays === null || days === "" || days === "каждый день" || !isNightStart(slot.start)) return { hours, days };
+  const runs = weekdayRuns(slot.weekdays, true);
+  const count = runs.reduce((sum, run) => sum + run.length, 0);
+  // No-break spaces in «ночи пн→вт … пт→сб»: a narrow line wraps it whole, never after «ночи» or at «…».
+  return { hours, days: `${runsWords(runs, dayWord, "–")} · ${count === 1 ? "ночь" : "ночи"}${NBSP}${runsWords(runs, nightOfWeekday, `${NBSP}…${NBSP}`)}` };
+}
+
+/**
+ * The Moscow days a slot begins on next, `count` of them at most: from the later of `from` (the day it holds from;
+ * none or not a day — today) and `today`, on its days of the week (none set — every day). Pure.
+ */
+export function slotNextDays(weekdays: readonly string[] | null, from: string | null | undefined, today: MoscowDay, count: number): MoscowDay[] {
+  const set = weekdays !== null && weekdays.length > 0 ? new Set(weekdays) : null;
+  const first = from && isMoscowDay(from) && from > today ? from : today;
+  const out: MoscowDay[] = [];
+  for (let step = 0; out.length < count && step < count * 7; step += 1) {
+    const day = addDays(first, step);
+    if (set === null || set.has(weekdayAt(weekdayIndex(day)))) out.push(day);
+  }
+  return out;
+}
+
+/**
+ * A night slot's next runs by their dates, for the form that sets it: «Ближайшие смены: ночь пн→вт (8 дек.
+ * 00:00–08:00), вт→ср (9 дек.), ср→чт (10 дек.)». null — not a night slot, or it never runs.
+ */
+export function nightSlotPreview(
+  slot: { start: string; end: string; weekdays: readonly string[] | null },
+  from: string | null | undefined,
+  today: MoscowDay,
+  count = 3,
+): string | null {
+  if (!isNightStart(slot.start)) return null;
+  const [first, ...rest] = slotNextDays(slot.weekdays, from, today, count);
+  if (first === undefined) return null;
+  const head = `${rest.length > 0 ? "Ближайшие смены" : "Ближайшая смена"}: ночь ${nightWords(first)} (${formatDay(first)} ${slot.start}–${slot.end})`;
+  return head + rest.map((day) => `, ${nightWords(day)} (${formatDay(day)})`).join("");
+}
+
+/** A swap begun before 06:00 on the Moscow day `date`: «Это ночь сб→вс, 6 дек. 00:00–08:00 МСК»; null — not such a swap. */
+export function nightSwapWords(date: string, start: string, end: string): string | null {
+  if (!isMoscowDay(date) || !isNightStart(start)) return null;
+  return `Это ночь ${nightWords(date)}, ${formatDay(date)} ${start}–${end} МСК`;
 }
 
 const LATIN: Readonly<Record<string, string>> = {

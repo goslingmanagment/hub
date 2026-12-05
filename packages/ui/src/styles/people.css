@@ -622,6 +622,12 @@
     gap: 8px 16px;
   }
 
+  .registry-slot__night {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
   .registry-terms-form {
     display: flex;
     flex-direction: column;
