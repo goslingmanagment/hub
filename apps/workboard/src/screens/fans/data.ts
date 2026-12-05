@@ -221,7 +221,7 @@ export function useSpenders(params: {
 export function useSpenderDetail(
   platform: string,
   platformUserId: string,
-  params: { scope: string; pageLabel?: string; period?: string },
+  params: { scope: string; pageLabel?: string; platform?: string; period?: string },
 ) {
   return useQuery({
     queryKey: ["spenderDetail", platform, platformUserId, params],

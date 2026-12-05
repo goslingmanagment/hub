@@ -63,6 +63,7 @@ import { shiftReportNoteRouteSchemas } from "./routes-shift-report-notes.ts";
 import { erasureRouteSchemas } from "./routes-erasures.ts";
 import { saleDecisionRouteSchemas } from "./routes-sale-decisions.ts";
 import { saleHomesRouteSchemas } from "./routes-sale-homes.ts";
+import { chargebackRiskSummarySchema } from "./payment-reversals.ts";
 import { paymentReversalRouteSchemas } from "./routes-payment-reversals.ts";
 import { potsRouteSchemas } from "./routes-pots.ts";
 // One sign-in across the names Hub serves: the one-time code between names (ecosystem plan §3.2).
@@ -1144,6 +1145,12 @@ export const pageFanDetailResponseSchema = z.object({
   platformTotalSpendMills: mills,
   page: fanPageContextSchema,
   flags: z.array(fanFlagSchema),
+  /**
+   * The person took money back before (0454, payment-reversals.ts `chargebackRiskSummarySchema`): a session reads the
+   * pages it reaches, a device token every live page; never an amount or another page's name. Null — nothing to warn
+   * of; absent from an older hub.
+   */
+  chargebackRisk: chargebackRiskSummarySchema.nullable().optional(),
 });
 
 export const crossPageFanDetailResponseSchema = z.object({
@@ -1366,6 +1373,12 @@ export const spenderDetailResponseSchema = z.object({
   metrics: spenderMetricsSchema,
   typeBreakdown: z.array(spenderTypeBreakdownItemSchema),
   pages: z.array(spenderPageBreakdownSchema),
+  /**
+   * The person took money back before (0454): «Был чарджбэк» / «Был возврат» above the fan's money. A session reads
+   * the pages it reaches, a device token (ChatGoose) every live page; never an amount or another page's name. Null —
+   * nothing to warn of; absent from an older hub.
+   */
+  chargebackRisk: chargebackRiskSummarySchema.nullable().optional(),
 });
 
 export const spenderSeriesBucketSchema = z.object({

@@ -1,4 +1,6 @@
 import { Link } from "react-router";
+import { usePageFanDetail, useSpenderDetail } from "@/screens/fans/data";
+import { ChargebackRiskBadge } from "@/screens/fans/parts/ChargebackRiskBadge";
 import { ChatPreviewPanel } from "@/screens/fans/parts/ChatPreviewPanel";
 import { SpenderTrendPanel } from "@/screens/fans/parts/SpenderTrendPanel";
 import { TransactionsPreviewPanel } from "@/screens/fans/parts/TransactionsPreviewPanel";
@@ -46,9 +48,14 @@ export function FanPanel({ kind, fan, period, owner, onClose }: {
   onClose: () => void;
 }) {
   const where = fan.pageLabel ? ` · ${fan.pageLabel}` : "";
+  // «Был чарджбэк» / «Был возврат» (0454): the page's card answers it on a page's row, the platform's money on «Все страницы».
+  const onPage = usePageFanDetail(fan.pageLabel ?? "", fan.pageLabel === null ? "" : fan.platformUserId);
+  const onPlatform = useSpenderDetail(fan.platform, fan.pageLabel === null ? fan.platformUserId : "", { scope: "agency", platform: fan.platform, period: "lifetime" });
+  const risk = fan.pageLabel === null ? onPlatform.data?.chargebackRisk : onPage.data?.chargebackRisk;
   return (
     <Drawer title={fan.name} onClose={onClose}>
       <p className="drawer-what">{PANEL_WHAT[kind]}{where}</p>
+      {risk && <p className="drawer-risk"><ChargebackRiskBadge risk={risk} /></p>}
       {kind === "chat" && (fan.pageLabel && fan.conversationId
         ? <ChatPreviewPanel pageLabel={fan.pageLabel} platformConversationId={fan.conversationId} platform={fan.platform} owner={owner} />
         : <div className="empty"><p className="empty-title">Переписки с этим фаном в Hub нет</p></div>)}

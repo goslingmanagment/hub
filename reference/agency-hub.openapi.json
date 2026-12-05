@@ -241790,6 +241790,52 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "chargebackRisk": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "count": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "onThisPageCount": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "onOtherPages": {
+                              "type": "boolean"
+                            },
+                            "lastAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "chargeback",
+                                "refund"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "count",
+                            "onThisPageCount",
+                            "onOtherPages",
+                            "lastAt",
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -279910,6 +279956,52 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "chargebackRisk": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "count": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "onThisPageCount": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "onOtherPages": {
+                              "type": "boolean"
+                            },
+                            "lastAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "chargeback",
+                                "refund"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "count",
+                            "onThisPageCount",
+                            "onOtherPages",
+                            "lastAt",
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -489294,6 +489386,52 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "chargebackRisk": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "count": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "onThisPageCount": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "onOtherPages": {
+                              "type": "boolean"
+                            },
+                            "lastAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "chargeback",
+                                "refund"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "count",
+                            "onThisPageCount",
+                            "onOtherPages",
+                            "lastAt",
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [

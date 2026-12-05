@@ -695,3 +695,58 @@ export async function acknowledgePaymentReversal(
     returning ${COLUMNS}`);
   return updated ?? getPaymentReversal(db, input.id);
 }
+
+// ── a fan's risk on the chat screens («Был чарджбэк» / «Был возврат») ───────────
+
+export interface PersonChargebackRiskRow {
+  /** The fan asked about (the person is this fan and every account joined to it, `fan_links.decision = 'same'`). */
+  fanId: number;
+  count: number;
+  onThisPageCount: number;
+  lastAt: Date | null;
+  anyChargeback: boolean;
+}
+
+/**
+ * For each asked fan, the person's chargebacks and refunds that took or would have taken money: the events tied to a
+ * sale (`linked`), a sale bounced in the hold (`sale_not_counted`) and the ones the platform did not tie to a sale
+ * (`unlinked`), history included; never `merged`, `voided` or `unresolved`. Live pages only, and of `allowedPageIds`
+ * when given (null: every live page). A fan with none is absent from the answer.
+ */
+export async function listPersonChargebackRisks(
+  db: Database,
+  input: { fanIds: readonly number[]; pageId: number | null; allowedPageIds: readonly number[] | null },
+): Promise<PersonChargebackRiskRow[]> {
+  if (input.fanIds.length === 0) return [];
+  if (input.allowedPageIds !== null && input.allowedPageIds.length === 0) return [];
+  const allowed = input.allowedPageIds === null
+    ? sql``
+    : sql`and r.platform_account_id = any(${sql.param(input.allowedPageIds.map(String))}::bigint[])`;
+  const result = await db.execute<{ root: string; n: number; here: number; last_at: Date | string | null; chargeback: boolean }>(sql`
+    with recursive person(root, fan_id, depth) as (
+      select asked, asked, 0 from unnest(${sql.param(input.fanIds.map(String))}::bigint[]) as asked
+      union
+      select p.root, case when l.fan_id = p.fan_id then l.other_fan_id else l.fan_id end, p.depth + 1
+      from fan_links l
+      join person p on l.decision = 'same' and (l.fan_id = p.fan_id or l.other_fan_id = p.fan_id)
+      where p.depth < 20
+    ),
+    members as (select distinct root, fan_id from person)
+    select m.root::text as root, count(*)::int as n,
+      count(*) filter (where r.platform_account_id = ${input.pageId})::int as here,
+      max(coalesce(r.reversed_at, r.first_seen_at)) as last_at,
+      bool_or(r.kind = 'chargeback') as chargeback
+    from members m
+    join payment_reversals r on r.fan_id = m.fan_id
+    where r.state in ('linked', 'sale_not_counted', 'unlinked')
+      and ${livePageSql(sql`r.platform_account_id`)}
+      ${allowed}
+    group by m.root`);
+  return result.rows.map((row) => ({
+    fanId: Number(row.root),
+    count: Number(row.n),
+    onThisPageCount: Number(row.here),
+    lastAt: at(row.last_at),
+    anyChargeback: row.chargeback === true,
+  }));
+}

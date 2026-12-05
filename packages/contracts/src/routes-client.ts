@@ -28,6 +28,7 @@ import {
 } from "@agency_hub_core/shared";
 import { z } from "zod";
 
+import { chargebackRiskSummarySchema } from "./payment-reversals.ts";
 import { businessDate, errorResponseSchema, intId, isoTimestamp, mills } from "./primitives.ts";
 import { shiftReportPulseSchema } from "./shift-report-board.ts";
 
@@ -3083,6 +3084,12 @@ export const clientFanMarksResponseSchema = z.object({
   /** His account as the asked page knows it (fan-account-state-v1); null: the page never answered about him, or he
    *  is not linked to it. Absent from a hub before it. */
   accountState: clientFanAccountStateSchema.nullable().optional(),
+  /**
+   * The person took money back before (0454), on OnlyFans and Fansly alike: across every live page of the agency, no
+   * other page named and no sum (the chat's warning). Null — nothing to warn of, or a test login; absent from an older
+   * hub.
+   */
+  chargebackRisk: chargebackRiskSummarySchema.nullable().optional(),
 });
 
 // ── Other pages of fans a client lists itself (clientOtherPages) ─────────────

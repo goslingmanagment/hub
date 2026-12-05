@@ -19,6 +19,7 @@ import { buildFansRoute, isSafeInAppPath, resolveFanProfileBackTarget } from "@a
 import { listOffset } from "@agency_hub_core/ui/fanLinks";
 import { PLATFORM_DISPLAY_NAME, resolveExternalLink, type ExternalLinkPlatform } from "@agency_hub_core/ui/console/platformUrls";
 import { GoneMark } from "./FanCell.js";
+import { ChargebackRiskBadge } from "./parts/ChargebackRiskBadge.js";
 import { fanName, tierOf } from "./fanWords.js";
 import { FanChat, FanDossier, FanMemory, FanOperations, FanOtherPages } from "./fan-card/FanBlocks.js";
 import { FanMoneyBreakdown, FanMoneyTiles, useFanMoney } from "./fan-card/FanMoney.js";
@@ -140,6 +141,7 @@ export function FanCardPage() {
             <span>{PLATFORM_WORD[fan.platform]}</span>
             {name.handle && <span>@{name.handle}</span>}
             {fan.createdAtExternal && <span>на площадке с {formatDate(fan.createdAtExternal, { includeYear: true })}</span>}
+            {detail.data.chargebackRisk && <ChargebackRiskBadge risk={detail.data.chargebackRisk} />}
           </span>
         }
         actions={

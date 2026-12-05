@@ -6,7 +6,7 @@ import { sql } from "../packages/db/node_modules/drizzle-orm/index.js";
 
 import { routeSchemas } from "@agency_hub_core/contracts";
 import {
-  createFanslyPage, createModel, createOnlyFansPage, insertPersonLogin, insertPersonRow, insertPot, insertPotDistribution, setPotsSwitch, type Database,
+  createFanslyPage, createModel, createOnlyFansPage, insertPaymentReversal, insertPersonLogin, insertPersonRow, insertPot, insertPotDistribution, setPotsSwitch, type Database,
 } from "@agency_hub_core/db";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
@@ -17,6 +17,7 @@ import { SANDBOX_MODEL, seedSandbox } from "../apps/runtime/src/services/sandbox
 import { refreshSaleHomes } from "../apps/runtime/src/services/sale-homes.ts";
 import { syncShiftRowsSince } from "../apps/runtime/src/services/shift-rows.ts";
 import { runCustomOrderChecks } from "../apps/runtime/src/services/custom-orders/checks.ts";
+import { reconcilePaymentReversalMatters } from "../apps/runtime/src/services/payment-reversal-matters.ts";
 import { issueChatterDeviceToken, issueDeviceTokenForUserId } from "./helpers/device-credentials.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
@@ -697,6 +698,40 @@ describe("the wall of the test realm", () => {
 
   // «Общак» on «Сегодня» (`accountPots`): a person's share keeps to its realm by the pot's model, whatever code a line
   // names: a live pot's line of a test person's code and a test pot's line of a live one reach nobody across the wall.
+  it("a test page's chargeback of a real fan warns nobody live and waits for no live owner; a live one is read", async (context) => {
+    if (!server || !testDb) return context.skip();
+    const app = createTestAppContext(testDb);
+    await seedSandbox(app, { scenarios: [], env: SANDBOX_PASSWORDS, standIn: [live.pageLabel, "live-of"] });
+    const db = app.db as Database;
+    const [fan] = (await testDb.pool.query("select id from fans where platform_user_id = '100000000000000001'")).rows as Array<{ id: string }>;
+    const [standIn] = (await testDb.pool.query(`select id from pages where label = 'test-${live.pageLabel}'`)).rows as Array<{ id: string }>;
+    const event = (pageId: number, ref: string) => insertPaymentReversal(db, {
+      pageId, platform: "fansly", kind: "refund", eventKey: `wall:${ref}`, providerEventRef: ref, state: "linked", matchTier: "fansly_tx",
+      isHistorical: false, fanId: Number(fan!.id), originalRowId: null, reversalRowId: null, grossMills: 90_000n, netMills: 72_000n,
+      saleAt: new Date(Date.now() - 3 * DAY_MS), reversedAt: new Date(Date.now() - DAY_MS), reversedAtBasis: "platform",
+      firstSeenAt: new Date(Date.now() - DAY_MS), source: "fansly", proofObservationId: null, resolveReason: null, nextResolveAt: null,
+      telegramState: "suppressed_test_realm", telegramNextAttemptAt: null, metadata: {},
+    });
+    const ownerCookie = await login("dima", OWNER_PASSWORD);
+    const chatter = callers.find((caller) => caller.name === "chatter")!;
+    const fanCard = async () => (await server!.inject({ method: "GET", url: `/api/v1/pages/${live.pageLabel}/fans/100000000000000001`, headers: { cookie: ownerCookie } })).json<{ chargebackRisk?: unknown }>();
+    const money = async () => (await server!.inject({
+      method: "GET", url: `/api/v2/spenders/fansly/100000000000000001?scope=page&pageLabel=${live.pageLabel}&period=lifetime`, headers: chatter.headers,
+    })).json<{ chargebackRisk?: unknown }>();
+
+    const test = await event(Number(standIn!.id), "wall-test-refund");
+    await reconcilePaymentReversalMatters(app);
+    expect((await testDb.pool.query("select count(*)::int as n from matters where reason_key = $1", [`chargeback.review:${test.id}`])).rows[0]).toEqual({ n: 0 });
+    expect((await fanCard()).chargebackRisk).toBeNull();
+    expect((await money()).chargebackRisk).toBeNull();
+
+    // The same on a live page: the owner's card and the chatter's money name it, no sum, no page.
+    const liveEvent = await event(live.pageId, "wall-live-refund");
+    expect((await fanCard()).chargebackRisk).toMatchObject({ count: 1, onThisPageCount: 1, onOtherPages: false, kind: "refund" });
+    expect((await money()).chargebackRisk).toMatchObject({ count: 1, onThisPageCount: 1, onOtherPages: false, kind: "refund" });
+    await testDb.pool.query("delete from payment_reversals where id = any($1::bigint[])", [[test.id, liveEvent.id]]);
+  }, 300_000);
+
   // Last of the file: it switches the pots on.
   it("a person's own share of the pots keeps to its realm, both ways", async (context) => {
     if (!server || !testDb) return context.skip();

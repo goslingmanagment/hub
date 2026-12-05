@@ -80,6 +80,8 @@
   /* The panel on the right. */
   .drawer-what { margin-bottom: 16px; font-size: 14px; line-height: 20px; color: var(--color-text-secondary); }
   .drawer-breakdown { margin-bottom: 16px; font-size: 14px; line-height: 20px; color: var(--color-text-primary); }
+  /* «Был чарджбэк» on the fan's panel (0454): its own line above the panel's content. */
+  .drawer-risk { margin-bottom: 16px; }
   .drawer-foot { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--color-border-light); font-size: 15px; }
   .drawer .table-wrap .card-footer { border-top: 1px solid var(--color-border-light); }
   .fan-trend { display: flex; flex-direction: column; gap: 16px; }
@@ -112,6 +114,9 @@
   .fan-back { align-self: flex-start; font-size: 14px; line-height: 20px; }
   .fan-head-line { display: inline-flex; flex-wrap: wrap; gap: 0 4px; }
   .fan-head-line > * + *::before { content: "·"; margin-right: 4px; color: var(--color-text-muted); }
+  /* «Был чарджбэк» beside the fan's facts (0454): a mark of its own, no separator dot inside its fill. */
+  .fan-head-line > .badge { margin-left: 4px; }
+  .fan-head-line > .badge::before { content: none; }
   .fan-head-line .fan-link { font-weight: 400; text-decoration: underline; text-decoration-color: var(--color-border-strong); text-underline-offset: 3px; }
   .fan-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; font-size: 15px; line-height: 22px; color: var(--color-text-primary); }
   .fan-facts { gap: 4px 0; }
