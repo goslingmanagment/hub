@@ -21,7 +21,12 @@ import {
 
 import type { AppContext } from "../bootstrap.ts";
 import { asRecord } from "./ofapi-payloads.ts";
-import { OFAPI_ACCOUNT_HEALTH_EVENT_TYPES, ofapiAccountLifecycleTime } from "./ofapi-lifecycle-contract.ts";
+import {
+  OFAPI_ACCOUNT_HEALTH_EVENT_TYPES,
+  OFAPI_AUTH_ACTION_REQUIRED_STATUSES,
+  ofapiAccountLifecycleTime,
+  ofapiAuthStatusNeedsAction,
+} from "./ofapi-lifecycle-contract.ts";
 import { loadEffectiveConfig } from "./effective-config.ts";
 import { sweepOfapiJournalProjection } from "./ofapi-journal-projection.ts";
 import {
@@ -34,16 +39,7 @@ import { runOfapiLinkStatsSeriesMonitor } from "./ofapi-link-stats-monitor.ts";
 
 export const OFAPI_ACCOUNT_EVENT_PREFIX = "accounts.";
 
-// accounts.* event suffixes that mean the operator must act. session_expired is
-// deliberately not here: OFAPI fires it after recovering the session silently
-// (still authenticated) — it alerts for visibility but is not an action state.
-export const OFAPI_AUTH_ACTION_REQUIRED_STATUSES = new Set([
-  "authentication_failed",
-  "disconnected",
-  "account_not_found",
-  "otp_code_required",
-  "face_otp_required",
-]);
+export { OFAPI_AUTH_ACTION_REQUIRED_STATUSES, ofapiAuthStatusNeedsAction };
 
 const OFAPI_AUTH_ALERT_STATUSES = new Set([
   "session_expired",
@@ -57,10 +53,6 @@ const DEFAULT_WEBHOOK_SILENCE_THRESHOLD_MINUTES = 720;
 
 export function isOfapiAccountEventType(eventType: string) {
   return (OFAPI_ACCOUNT_HEALTH_EVENT_TYPES as readonly string[]).includes(eventType);
-}
-
-export function ofapiAuthStatusNeedsAction(status: string | null | undefined) {
-  return typeof status === "string" && OFAPI_AUTH_ACTION_REQUIRED_STATUSES.has(status);
 }
 
 interface OfapiAccountEventRow {

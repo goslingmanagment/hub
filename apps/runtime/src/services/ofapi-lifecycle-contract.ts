@@ -15,11 +15,36 @@ export const OFAPI_ASYNC_LIFECYCLE_EVENT_TYPES = [
 
 export const OFAPI_OPTIONAL_WEBHOOK_GROUPS = {
   subscription_expiry: ["subscriptions.expired"],
-  account_lifecycle: ["accounts.disconnected"],
+  // Retired: `accounts.disconnected` is in the base set (OFAPI_WEBHOOK_EVENTS) since
+  // the page's lost login must always page. The key stays so a saved policy
+  // that names it still reads, saves and applies to the same events.
+  account_lifecycle: [] as const,
   media_uploads: ["media_uploads.completed", "media_uploads.failed"],
   data_exports: OFAPI_ASYNC_LIFECYCLE_EVENT_TYPES.filter(event => event.startsWith("data_exports.")),
   engagement: ["posts.liked"],
 } as const;
+
+/** Groups whose events moved into the base set. Hidden from the owner's
+ * choice; a policy keeps naming them, so an older image that still reads the
+ * group as optional subscribes to the same events after a rollback. */
+export const OFAPI_RETIRED_WEBHOOK_GROUPS: ReadonlySet<string> = new Set(["account_lifecycle"]);
+
+// accounts.* event suffixes that mean the operator must act. session_expired is
+// deliberately not here: OFAPI fires it after recovering the session silently
+// (still authenticated) — it alerts for visibility but is not an action state.
+// Here, not in ofapi-account-health.ts, so the alerting modules can read it
+// without importing the projection (and through it the incident writers).
+export const OFAPI_AUTH_ACTION_REQUIRED_STATUSES: ReadonlySet<string> = new Set([
+  "authentication_failed",
+  "disconnected",
+  "account_not_found",
+  "otp_code_required",
+  "face_otp_required",
+]);
+
+export function ofapiAuthStatusNeedsAction(status: string | null | undefined) {
+  return typeof status === "string" && OFAPI_AUTH_ACTION_REQUIRED_STATUSES.has(status);
+}
 
 export function lifecycleTimestamp(value: unknown): Date | null {
   if (typeof value !== "string" || !value.trim()) return null;

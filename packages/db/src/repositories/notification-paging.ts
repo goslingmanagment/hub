@@ -116,6 +116,73 @@ export async function listNotificationPagingCandidates(
   }));
 }
 
+/** Locks the incident row in the caller's transaction and reads its cause: the opening page says what the latch
+ *  holds now, never what it held when the sweep listed it (a later event of it waits for this lock). */
+export async function lockNotificationIncidentForPaging(
+  db: Database,
+  notificationIncidentId: number,
+): Promise<{ errorSummary: string | null } | null> {
+  const result = await db.execute<{ errorSummary: string | null }>(sql`
+    select ${notificationIncidents.errorSummary} as "errorSummary"
+    from ${notificationIncidents}
+    where ${notificationIncidents.id} = ${notificationIncidentId}
+    for update
+  `);
+  const row = result.rows[0];
+  return row === undefined ? null : { errorSummary: row.errorSummary ?? null };
+}
+
+/** An open `ofapi_auth` incident of a live, active page with an OFAPI account: what its reminder needs. */
+export interface OpenOfapiAuthIncident {
+  incidentId: number;
+  pageId: number;
+  pageLabel: string;
+  /** The page's current `accounts.*` state (`pages.ofapi_auth_status`). */
+  authStatus: string | null;
+  openedAt: Date;
+  /** `metadata.actionRequiredAt` / `metadata.escalatedAt` as stored: ISO text or null, read by the policy. */
+  actionRequiredAt: string | null;
+  escalatedAt: string | null;
+  /** When the sweep paged its opening (null: not yet). */
+  pagedAt: Date | null;
+}
+
+export async function listOpenOfapiAuthIncidents(db: Database): Promise<OpenOfapiAuthIncident[]> {
+  const result = await db.execute<{
+    incident_id: number | string;
+    page_id: number | string;
+    page_label: string;
+    auth_status: string | null;
+    opened_at: Date | string;
+    action_required_at: string | null;
+    escalated_at: string | null;
+    paged_at: Date | string | null;
+  }>(sql`
+    select i.id as incident_id, p.id as page_id, p.label as page_label,
+           p.ofapi_auth_status as auth_status, i.opened_at,
+           i.metadata->>'actionRequiredAt' as action_required_at,
+           i.metadata->>'escalatedAt' as escalated_at,
+           pg.paged_at
+    from notification_incidents i
+    join pages p on p.id = i.platform_account_id
+    left join notification_incident_paging pg on pg.notification_incident_id = i.id
+    where i.kind = 'ofapi_auth' and i.status = 'open'
+      and ${livePageSql(sql`p.id`)} and p.status = 'active'
+      and p.ofapi_account_id is not null
+    order by i.opened_at asc, p.id asc
+  `);
+  return result.rows.map((row) => ({
+    incidentId: Number(row.incident_id),
+    pageId: Number(row.page_id),
+    pageLabel: row.page_label,
+    authStatus: row.auth_status ?? null,
+    openedAt: toDate(row.opened_at),
+    actionRequiredAt: row.action_required_at ?? null,
+    escalatedAt: row.escalated_at ?? null,
+    pagedAt: row.paged_at === null ? null : toDate(row.paged_at),
+  }));
+}
+
 export async function upsertNotificationIncidentPaging(
   db: Database,
   input: {

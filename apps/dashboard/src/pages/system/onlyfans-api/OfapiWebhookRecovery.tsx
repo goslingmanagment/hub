@@ -149,6 +149,10 @@ export function OfapiWebhookRecovery({ blocked }: { blocked: string | null }) {
   const unavailable = busy || query.isError || readbackRequired !== null || off;
   const canPrepareNew = webhookCanPrepareNewAction(reviewedReadback, query.data.policy, newActionAcknowledged, busy || query.isError || query.isFetching);
   const applied = new Set(saved.appliedGroups);
+  // The server offers only the groups the owner chooses; a retired one (its
+  // events are base now) stays in the saved policy, unnamed here.
+  const choosable = new Set(saved.groups.map(group => group.id));
+  const namedGroups = (ids: readonly string[]) => ids.filter(id => choosable.has(id)).map(id => labels[id] ?? id).join(", ");
   const catalogObservedAt = query.data.catalog?.observedAt ?? null;
   const applyEvents = () => void run(async () => {
     const result = await ofapiWebhookRecoveryActions.apply({ body: { expectedVersion: saved.version } });
@@ -182,6 +186,7 @@ export function OfapiWebhookRecovery({ blocked }: { blocked: string | null }) {
 
     <section className="sys-stack-16" aria-label="Дополнительные события">
       <p className="text-text-secondary sys-measure">Базовый поток сохраняется. Дополнительные события включайте по одному: сохраните выбор и примените его у OnlyFans API.</p>
+      <p className="cell-second">Отключения аккаунта (<span className="sys-code">accounts.disconnected</span>): в базовом наборе.</p>
       <div className="sys-two-checks">
         {saved.groups.map(group => <label key={group.id} className="sys-check">
           <input type="checkbox" className="accent-accent" checked={groups.includes(group.id)} disabled={busy || off} onChange={event => setDraft(current => editWebhookSelection(current, saved, { desiredGroups: event.target.checked ? [...groups, group.id] : groups.filter(id => id !== group.id) }))} />
@@ -196,7 +201,7 @@ export function OfapiWebhookRecovery({ blocked }: { blocked: string | null }) {
       {dirty && <div className="notice" role="status">
         <div className="min-w-0 space-y-2">
           <p>{draftChanged ? `На сервере уже версия ${saved.version}; ваш выбор сделан по версии ${draft.version}. Сравните актуальный набор ниже перед новым выбором.` : "Выбор не сохранён. Применение у OnlyFans API станет доступно после сохранения."}</p>
-          {draftChanged && <p>Сохранено сейчас: {saved.desiredGroups.map(group => labels[group] ?? group).join(", ") || "без дополнительных групп"}; история доставок {saved.historyEnabled ? "включена" : "выключена"}.</p>}
+          {draftChanged && <p>Сохранено сейчас: {namedGroups(saved.desiredGroups) || "без дополнительных групп"}; история доставок {saved.historyEnabled ? "включена" : "выключена"}.</p>}
           <button type="button" className={button} disabled={busy} onClick={() => setDraft(null)}>Сбросить к сохранённому выбору</button>
         </div>
       </div>}
@@ -287,7 +292,7 @@ export function OfapiWebhookRecovery({ blocked }: { blocked: string | null }) {
       title="Применить события у OnlyFans API?"
       message="Hub изменит подписку на события и включит выбранные группы."
       facts={[
-        { label: "Что именно", value: saved.desiredGroups.map(group => labels[group] ?? group).join(", ") || "только базовый поток" },
+        { label: "Что именно", value: namedGroups(saved.desiredGroups) || "только базовый поток" },
         { label: "Сколько стоит", value: "это платный поток, расход зависит от числа событий, точной оценки нет; ориентир 0,01 кредита за событие" },
         { label: "Отменить", value: "можно, снимите группы и примените снова" },
       ]}

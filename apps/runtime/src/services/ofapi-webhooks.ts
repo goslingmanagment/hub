@@ -59,6 +59,9 @@ export const OFAPI_WEBHOOK_EVENTS = [
   "users.offline",
   "accounts.connected",
   "accounts.reconnected",
+  // A lost OnlyFans login must reach the owner on every install: once the
+  // optional `account_lifecycle` group, now base (that group is retired).
+  "accounts.disconnected",
   "accounts.session_expired",
   "accounts.authentication_failed",
   "accounts.otp_code_required",
@@ -67,9 +70,11 @@ export const OFAPI_WEBHOOK_EVENTS = [
   "chat_queue.finished",
 ] as const;
 
-/** Optional billed subscriptions are requested only by an explicit collection-policy apply. */
+/** Optional billed subscriptions are requested only by an explicit collection-policy apply.
+ * A group this image does not know (a newer image's, read after a rollback) adds nothing. */
 export function buildOfapiWebhookEventSet(groups: readonly (keyof typeof OFAPI_OPTIONAL_WEBHOOK_GROUPS)[] = []) {
-  return [...new Set<string>([...OFAPI_WEBHOOK_EVENTS, ...groups.flatMap(group => [...OFAPI_OPTIONAL_WEBHOOK_GROUPS[group]])])];
+  const optional: Readonly<Record<string, readonly string[] | undefined>> = OFAPI_OPTIONAL_WEBHOOK_GROUPS;
+  return [...new Set<string>([...OFAPI_WEBHOOK_EVENTS, ...groups.flatMap(group => [...(optional[group] ?? [])])])];
 }
 
 const SIGNATURE_HEX_PATTERN = /^[0-9a-f]{64}$/i;

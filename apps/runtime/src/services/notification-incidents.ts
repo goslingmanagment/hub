@@ -7,12 +7,15 @@ import {
   recoverAndResolveNotificationIncident,
   recoverAndResolveNotificationIncidents,
   type NotificationIncidentKind,
+  type OnExistingOpenNotificationIncident,
+  type OpenNotificationIncidentState,
   type SyncStream,
 } from "@agency_hub_core/db";
 import { sanitizeError, type Platform, type SanitizeErrorOptions } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { notificationLanguage, said, type NotificationLanguage } from "./notification-ru.ts";
+import { ofapiAuthStatusNeedsAction } from "./ofapi-lifecycle-contract.ts";
 
 const STREAM_FAILURE_THRESHOLD = 3;
 const INCIDENT_ERROR_OPTIONS = {
@@ -723,6 +726,11 @@ async function openIncidentAndNotify(
     errorCode?: string | null;
     errorSummary?: string | null;
     occurredAt?: Date;
+    /** Written beside the page fields when the event opens or reopens the incident. */
+    metadata?: Record<string, unknown>;
+    /** For an event of an incident already open: the fields it writes beside the page fields, from what the row
+     *  holds (in the latch's transaction). Without it the event's own `metadata` replaces the stored one. */
+    onExistingOpen?: OnExistingOpenNotificationIncident;
     /** `policy` (default): the latch alone; the paging sweep decides whether
      * and when it pages. `critical_outbox`: the AI critical pair, whose
      * outbox row commits inside the latch transition. */
@@ -742,6 +750,11 @@ async function openIncidentAndNotify(
         errorSummary: input.errorSummary ?? null,
       }, await notificationLanguage(app))
       : null;
+    const pageMetadata = {
+      pageLabel: input.pageLabel,
+      platform: input.platform,
+      stream: input.stream ?? null,
+    };
     await openNotificationIncidentWithRecoveryGuard(app.db, {
       incidentKey: incidentKey(input),
       kind: input.kind,
@@ -752,11 +765,10 @@ async function openIncidentAndNotify(
         input.errorSummary || "Unknown error",
         INCIDENT_ERROR_OPTIONS,
       ).message,
-      metadata: {
-        pageLabel: input.pageLabel,
-        platform: input.platform,
-        stream: input.stream ?? null,
-      },
+      metadata: { ...pageMetadata, ...input.metadata },
+      ...(input.onExistingOpen === undefined
+        ? {}
+        : { onExistingOpen: (existing, at) => ({ ...pageMetadata, ...input.onExistingOpen!(existing, at) }) }),
       occurredAt,
       ...(outboxMessage
         ? {
@@ -1146,7 +1158,28 @@ export async function resolveLegacyStreamIncidentsOfEnginePage(
   }
 }
 
-/** Debounced alert for OFAPI accounts.* auth states (Phase 3). */
+/** The `ofapi_auth` clocks an event of an incident already open writes. `actionRequiredAt`: since when the page
+ *  needs a hand (the event that made it so; kept while it does, so a repeat never restarts the two hours).
+ *  `escalatedAt`: when a state that heals by itself (`session_expired`) turned into one that needs a hand, at the
+ *  lock; the paging sweep reminds at once of an escalation its page did not cover. A state that heals by itself
+ *  carries neither. Pure. */
+export function ofapiAuthExistingOpenMetadata(
+  existing: OpenNotificationIncidentState,
+  input: { authStatus: string; occurredAt: Date; at: Date },
+): Record<string, unknown> {
+  if (!ofapiAuthStatusNeedsAction(input.authStatus)) return {};
+  if (!ofapiAuthStatusNeedsAction(existing.errorCode)) {
+    return { actionRequiredAt: input.occurredAt.toISOString(), escalatedAt: input.at.toISOString() };
+  }
+  const { actionRequiredAt, escalatedAt } = existing.metadata;
+  return {
+    ...(typeof actionRequiredAt === "string" ? { actionRequiredAt } : {}),
+    ...(typeof escalatedAt === "string" ? { escalatedAt } : {}),
+  };
+}
+
+/** Debounced alert for OFAPI accounts.* auth states (Phase 3). The latch alone: the paging sweep pages it, reminds
+ *  of it every two hours while it needs a hand, and at once when it escalates (`remindOfOfapiAuth`). */
 export async function notifyOfapiAuthIncident(
   app: Pick<AppContext, "config" | "db" | "logger">,
   input: {
@@ -1157,6 +1190,7 @@ export async function notifyOfapiAuthIncident(
     occurredAt?: Date;
   },
 ) {
+  const occurredAt = input.occurredAt ?? new Date();
   await openIncidentAndNotify(app, {
     kind: "ofapi_auth",
     platformAccountId: input.platformAccountId,
@@ -1164,7 +1198,10 @@ export async function notifyOfapiAuthIncident(
     platform: input.platform,
     errorCode: input.authStatus,
     errorSummary: `OFAPI reported accounts.${input.authStatus}`,
-    ...(input.occurredAt === undefined ? {} : { occurredAt: input.occurredAt }),
+    occurredAt,
+    // A new episode that needs a hand is lost since its event; one that heals by itself has no clock yet.
+    metadata: ofapiAuthStatusNeedsAction(input.authStatus) ? { actionRequiredAt: occurredAt.toISOString() } : {},
+    onExistingOpen: (existing, at) => ofapiAuthExistingOpenMetadata(existing, { authStatus: input.authStatus, occurredAt, at }),
   });
 }
 
