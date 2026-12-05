@@ -13,6 +13,7 @@ export const PAGE_LABEL_KEYS: readonly { key: string; name: string }[] = [
   { key: "voiceNotesPageAllowlist", name: "Голосовые сообщения" },
   { key: "fanFactsPages", name: "Факты из чата" },
   { key: "fanslyVaultHeadWalkPages", name: CONFIG_COPY_RU.fanslyVaultHeadWalkPages?.title ?? "Сейф: обход от начала альбома" },
+  { key: "ofapiReversalPages", name: CONFIG_COPY_RU.ofapiReversalPages?.title ?? "Чарджбэки OnlyFans" },
   { key: "aiMediaDescribePagePolicies", name: "Описание картинок" },
   { key: "crossSpendersLists", name: CONFIG_COPY_RU.crossSpendersLists?.title ?? "Спендеры других страниц" },
   { key: "chatExtensionHostBindings", name: CONFIG_COPY_RU.chatExtensionHostBindings?.title ?? "Привязка аккаунтов расширения" },

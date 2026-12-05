@@ -183,7 +183,7 @@ const ORDER_SELECT = sql`
         select 1 from transactions r
         where r.platform_account_id = t.platform_account_id
           and r.transaction_id in (t.transaction_id || ':reversal', t.transaction_id || ':chargeback')
-          and r.inactive_reason is distinct from 'missing_from_sync_window')) as reversed
+          and r.inactive_reason is distinct from 'missing_from_sync_window' and r.inactive_reason is distinct from 'voided_reversal')) as reversed
     from custom_order_payments cp left join transactions t on t.id = cp.transaction_id
     where cp.order_id = o.id) pay on true
   left join lateral (
@@ -213,7 +213,7 @@ const GIVEN_STANDS = sql`(o.state = 'given' and o.hold_reason is null and (o.iss
     join transactions st on st.id = sp.transaction_id
     join transactions sr on sr.platform_account_id = st.platform_account_id
       and sr.transaction_id in (st.transaction_id || ':reversal', st.transaction_id || ':chargeback')
-    where sp.order_id = o.id and sr.inactive_reason is distinct from 'missing_from_sync_window'))))`;
+    where sp.order_id = o.id and sr.inactive_reason is distinct from 'missing_from_sync_window' and sr.inactive_reason is distinct from 'voided_reversal'))))`;
 
 /** Which realm's orders a board reads (0414): a test viewer's are the test pages' alone, a live one's every other order. */
 export type CustomOrderRealmRow = "live" | "test";
@@ -944,7 +944,7 @@ export async function listCustomSaleFacts(
         select 1 from transactions r
         where r.platform_account_id = t.platform_account_id
           and r.transaction_id in (t.transaction_id || ':reversal', t.transaction_id || ':chargeback')
-          and r.inactive_reason is distinct from 'missing_from_sync_window') as reversed,
+          and r.inactive_reason is distinct from 'missing_from_sync_window' and r.inactive_reason is distinct from 'voided_reversal') as reversed,
       exists (
         select 1 from custom_order_rejections x
         where x.order_id = ${input.orderId} and x.kind = 'payment' and x.ref = t.id::text) as rejected

@@ -159,9 +159,14 @@ export async function enqueueNotificationDeliveryOutbox(
 }
 
 /** When the owner was last reminded of what waits for him: the newest `reminder` row, whatever became of it. */
-export async function getLastNotificationReminderAt(db: Database): Promise<Date | null> {
+/** When the last reminder of incidents of this kind was queued (each kind's reminders count apart: a ChatSpace tab's
+ *  never holds back a Fansly login's). */
+export async function getLastNotificationReminderAt(db: Database, input: { incidentKind: string }): Promise<Date | null> {
   const result = await db.execute<{ at: Date | string | null }>(sql`
-    select max(transition_at) as at from notification_delivery_outbox where transition = 'reminder'
+    select max(o.transition_at) as at
+    from notification_delivery_outbox o
+    join notification_incidents i on i.id = o.notification_incident_id
+    where o.transition = 'reminder' and i.kind::text = ${input.incidentKind}
   `);
   const at = result.rows[0]?.at ?? null;
   return at === null ? null : new Date(at);

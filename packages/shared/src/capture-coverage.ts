@@ -19,6 +19,9 @@ export const CAPTURE_COVERAGE_PLANES = Object.freeze({
   creatorStatsAudience: "creator_stats_audience",
   /** Fansly creator statistics of 2026-10, media plane (`creator-stats.media*`). */
   creatorStatsMedia: "creator_stats_media",
+  /** Chargebacks and refunds (0454): scope `ofapi_chargebacks` (a complete OFAPI walk), `chatspace_ledger_deep` (the
+   * ChatSpace ledger's deep pass), `fansly_stats_refunds` (Fansly's refunds statistics). */
+  refunds: "refunds",
 } as const);
 
 export type CaptureCoveragePlane =
