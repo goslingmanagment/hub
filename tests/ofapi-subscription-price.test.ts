@@ -59,6 +59,14 @@ describe("parseOfapiSubscriptionPayload price", () => {
     expect(priceOf(null, 4.99)).toBeNull();
     expect(priceOf("$9999999999999999999999.00", 4.99)).toBeNull();
   });
+
+  it("carries the notification's subType, so an award is told from a subscription", () => {
+    expect(parseOfapiSubscriptionPayload(subscriptionPayload("customer_award_for_model_top", undefined, 5))?.subType)
+      .toBe("customer_award_for_model_top");
+    expect(parseOfapiSubscriptionPayload(subscriptionPayload("new_subscriber", "$4.99", 5))?.subType)
+      .toBe("new_subscriber");
+    expect(parseOfapiSubscriptionPayload(subscriptionPayload("", "$4.99", 5))?.subType).toBeNull();
+  });
 });
 
 describe("parseOfapiActiveFan price", () => {
@@ -77,8 +85,22 @@ describe("parseOfapiActiveFan price", () => {
     expect(activeFan({ subscribePrice: 7 })?.priceDollars).toBe(7);
   });
 
-  it("never takes a creator-fan's own page price for ours", () => {
-    expect(activeFan(null)?.priceDollars).toBe(0);
-    expect(activeFan({ status: "Active", subscribeAt: "2026-11-01T00:00:00+00:00" })?.priceDollars).toBe(0);
+  it("never takes a creator-fan's own page price for ours: no price of ours is unknown, not 0", () => {
+    expect(activeFan(null)?.priceDollars).toBeNull();
+    expect(activeFan({ status: "Active", subscribeAt: "2026-11-01T00:00:00+00:00" })?.priceDollars).toBeNull();
+  });
+
+  it("a free relationship is a known 0", () => {
+    expect(activeFan({ price: 0, regularPrice: 0 })).toMatchObject({ priceDollars: 0, regularPriceDollars: 0 });
+  });
+
+  it("a negative, infinite or non-numeric price is unknown", () => {
+    for (const bad of [-1, Number.NaN, Number.POSITIVE_INFINITY, "4.99", null]) {
+      expect(activeFan({ price: bad, regularPrice: bad })).toMatchObject({ priceDollars: null, regularPriceDollars: null });
+    }
+  });
+
+  it("without regularPrice the renew price is unknown, never the trial or promo price", () => {
+    expect(activeFan({ price: 3 })).toMatchObject({ priceDollars: 3, regularPriceDollars: null });
   });
 });

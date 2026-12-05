@@ -22,8 +22,10 @@ import {
   startSyncRun,
   upsertFanPages,
   upsertFans,
+  upsertArchivedPageSubscriptions,
   upsertOfapiWebhookConfig,
   upsertPageSubscription,
+  upsertPageSubscriptions,
 } from "@agency_hub_core/db";
 import { encryptJson } from "@agency_hub_core/shared";
 
@@ -78,6 +80,8 @@ function activeFanItem(input: {
   ownPagePrice?: number;
   /** false: subscribedOnData carries no price at all. */
   withPrice?: boolean;
+  /** The renew price; null: subscribedOnData carries none. Default: the price. */
+  regularPrice?: number | null;
   subscribeAt?: string;
   expiredAt?: string;
   status?: string;
@@ -92,7 +96,10 @@ function activeFanItem(input: {
     subscribePrice: input.ownPagePrice ?? 0,
     lastSeen: input.lastSeen ?? "2026-06-11T10:00:00+00:00",
     subscribedOnData: {
-      ...(input.withPrice === false ? {} : { price, regularPrice: price }),
+      ...(input.withPrice === false ? {} : {
+        price,
+        ...(input.regularPrice === null ? {} : { regularPrice: input.regularPrice ?? price }),
+      }),
       subscribeAt: input.subscribeAt ?? "2026-05-01T00:00:00+00:00",
       expiredAt: input.expiredAt ?? "2026-07-01T00:00:00+00:00",
       renewedAt: null,
@@ -474,6 +481,131 @@ describe("OFAPI audience sweep", () => {
     const credit = await getOfapiCreditState(appContext.db);
     expect(credit.spentToday).toBe(2);
     expect(credit.lastBalance).toBe(20_000);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("an unknown price keeps the stored one, a free one is a known 0, a new row starts at 0", async (context) => {
+    if (!testDb) {
+      context.skip();
+      return;
+    }
+
+    const page = await seedMappedPage("price-of");
+    const fans = await upsertFans(appContext.db, ["201", "202", "204"].map((platformUserId) => ({
+      platform: "onlyfans" as const,
+      platformUserId,
+    })));
+    for (const fan of fans) {
+      await upsertPageSubscription(appContext.db, {
+        platformSubscriptionId: fan.platformUserId,
+        platformAccountId: page.id,
+        fanId: fan.id,
+        rawStatus: 0,
+        canonicalStatus: "active",
+        priceMills: 9_990n,
+        renewPriceMills: 14_990n,
+        lastSeenGeneration: 0,
+      });
+    }
+
+    const { client } = fakeAudienceClient(new Map([
+      [0, fansPage([
+        // No price of ours at all (a creator-fan's own page price is not ours).
+        activeFanItem({ id: 201, ownPagePrice: 25, withPrice: false }),
+        // Free now, renew price not given.
+        activeFanItem({ id: 202, price: 0, regularPrice: null }),
+        // A new fan without a price.
+        activeFanItem({ id: 203, withPrice: false }),
+        // Both known.
+        activeFanItem({ id: 204, price: 3, regularPrice: 14.99 }),
+      ], false)],
+    ]));
+    appContext = { ...appContext, ofapi: client };
+
+    const result = await executeOfapiAudienceChunk(appContext, await buildChunkInput(page));
+    expect(result.stats).toMatchObject({ fullSweepCompleted: true, processedFans: 4 });
+
+    const prices = async (platformSubscriptionId: string) => {
+      const row = await findPageSubscription(appContext.db, { platformAccountId: page.id, platformSubscriptionId });
+      return { priceMills: row?.priceMills, renewPriceMills: row?.renewPriceMills, isCurrent: row?.isCurrent };
+    };
+    expect(await prices("201")).toEqual({ priceMills: 9_990n, renewPriceMills: 14_990n, isCurrent: true });
+    expect(await prices("202")).toEqual({ priceMills: 0n, renewPriceMills: 14_990n, isCurrent: true });
+    expect(await prices("203")).toEqual({ priceMills: 0n, renewPriceMills: 0n, isCurrent: true });
+    expect(await prices("204")).toEqual({ priceMills: 3_000n, renewPriceMills: 14_990n, isCurrent: true });
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("a batch writes only each subscription's known prices, current and archived, all or nothing", async (context) => {
+    if (!testDb) {
+      context.skip();
+      return;
+    }
+
+    const page = await seedMappedPage("price-of");
+    const fanRows = await upsertFans(appContext.db, ["a", "b", "c", "d", "e", "f", "g", "h"].map((ref) => ({
+      platform: "onlyfans" as const,
+      platformUserId: `fan-${ref}`,
+    })));
+    const fanId = new Map(fanRows.map((fan) => [fan.platformUserId.slice(4), fan.id] as const));
+    const input = (ref: string, priceMills: bigint | null, renewPriceMills: bigint | null) => ({
+      platformSubscriptionId: `sub-${ref}`,
+      platformAccountId: page.id,
+      fanId: fanId.get(ref)!,
+      rawStatus: 0,
+      canonicalStatus: "active",
+      priceMills,
+      renewPriceMills,
+      lastSeenGeneration: 1,
+    });
+    const read = async (ref: string) => {
+      const row = await findPageSubscription(appContext.db, { platformAccountId: page.id, platformSubscriptionId: `sub-${ref}` });
+      return row && {
+        priceMills: row.priceMills,
+        renewPriceMills: row.renewPriceMills,
+        isCurrent: row.isCurrent,
+        lastSeenAt: row.lastSeenAt,
+      };
+    };
+
+    for (const ref of ["a", "b", "c", "d", "g"]) {
+      await upsertPageSubscription(appContext.db, input(ref, 9_990n, 14_990n));
+    }
+    await upsertPageSubscription(appContext.db, { ...input("f", 9_990n, 14_990n), canonicalStatus: "expired", isCurrent: false });
+
+    // A failing row in the last bucket undoes the whole batch.
+    await expect(upsertPageSubscriptions(appContext.db, [
+      input("a", 1_000n, 2_000n),
+      { ...input("h", null, null), fanId: 2_000_000_000 },
+    ])).rejects.toThrow();
+    expect(await read("a")).toMatchObject({ priceMills: 9_990n, renewPriceMills: 14_990n });
+    expect(await read("h")).toBeNull();
+
+    // All four buckets, and a duplicate whose known prices merge.
+    await upsertPageSubscriptions(appContext.db, [
+      input("a", 1_000n, 2_000n),
+      input("b", 1_000n, null),
+      input("c", null, 2_000n),
+      input("d", null, null),
+      input("e", 5_000n, null),
+      input("e", null, 6_000n),
+    ]);
+    expect(await read("a")).toMatchObject({ priceMills: 1_000n, renewPriceMills: 2_000n, isCurrent: true });
+    expect(await read("b")).toMatchObject({ priceMills: 1_000n, renewPriceMills: 14_990n, isCurrent: true });
+    expect(await read("c")).toMatchObject({ priceMills: 9_990n, renewPriceMills: 2_000n, isCurrent: true });
+    expect(await read("d")).toMatchObject({ priceMills: 9_990n, renewPriceMills: 14_990n, isCurrent: true });
+    expect(await read("e")).toMatchObject({ priceMills: 5_000n, renewPriceMills: 6_000n, isCurrent: true });
+
+    // The archive: an unknown price and the retirement stamp stay, a current
+    // row is never touched, a new archived row starts at 0.
+    const archivedBefore = await read("f");
+    const currentBefore = await read("g");
+    await upsertArchivedPageSubscriptions(appContext.db, [
+      { ...input("f", null, null), canonicalStatus: "expired" },
+      { ...input("g", 1_000n, 2_000n), canonicalStatus: "expired" },
+      { ...input("h", null, 7_000n), canonicalStatus: "expired" },
+    ]);
+    expect(await read("f")).toEqual(archivedBefore);
+    expect(await read("g")).toEqual(currentBefore);
+    expect(await read("h")).toMatchObject({ priceMills: 0n, renewPriceMills: 7_000n, isCurrent: false });
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("seeds a post-reset sweep above the persisted subscription generation", async (context) => {

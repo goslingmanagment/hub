@@ -1027,6 +1027,22 @@ export async function refreshFanPageFollowerState(db: Database, platformAccountI
   `);
 }
 
+/** (price known, renew price known), in the order the buckets are written. */
+const PRICE_KNOWLEDGE_BUCKETS = [
+  [true, true],
+  [true, false],
+  [false, true],
+  [false, false],
+] as const;
+
+/** The price columns an upsert may overwrite: only the ones it knows. */
+function knownPriceUpdateSet(priceKnown: boolean, renewKnown: boolean) {
+  return {
+    ...(priceKnown ? { priceMills: sql`excluded.price_mills` } : {}),
+    ...(renewKnown ? { renewPriceMills: sql`excluded.renew_price_mills` } : {}),
+  };
+}
+
 export async function upsertPageSubscription(
   db: Database,
   input: UpsertPageSubscriptionInput,
@@ -1042,8 +1058,6 @@ export async function upsertPageSubscription(
     planId: input.planId ?? null,
     rawStatus: input.rawStatus,
     canonicalStatus: input.canonicalStatus,
-    priceMills: input.priceMills,
-    renewPriceMills: input.renewPriceMills,
     autoRenew: input.autoRenew ?? null,
     autoRenewOffDetectedAt: input.autoRenewOffDetectedAt ?? (
       input.autoRenew === false ? lastSeenAt : null
@@ -1064,6 +1078,9 @@ export async function upsertPageSubscription(
     .values({
       platformSubscriptionId: input.platformSubscriptionId,
       ...patch,
+      // The columns are NOT NULL: an unknown price is 0 on a new row only.
+      priceMills: input.priceMills ?? 0n,
+      renewPriceMills: input.renewPriceMills ?? 0n,
     })
     .onConflictDoUpdate({
       target: [pageSubscriptions.platformAccountId, pageSubscriptions.platformSubscriptionId],
@@ -1071,6 +1088,7 @@ export async function upsertPageSubscription(
         or ${pageSubscriptions.sourceUpdatedAt} <= ${input.lifecycleEvidenceAt})` } : {}),
       set: {
         ...patch,
+        ...knownPriceUpdateSet(input.priceMills !== null, input.renewPriceMills !== null),
         autoRenewOffDetectedAt: sql`
           case
             when excluded.auto_renew is false then
@@ -1099,8 +1117,10 @@ export interface UpsertPageSubscriptionInput {
   planId?: string | null;
   rawStatus: number;
   canonicalStatus: string;
-  priceMills: bigint;
-  renewPriceMills: bigint;
+  /** Null: not known. A new row stores 0, an existing row keeps its price; an explicit 0n (free) overwrites. */
+  priceMills: bigint | null;
+  /** Null: not known. A new row stores 0, an existing row keeps its renew price. */
+  renewPriceMills: bigint | null;
   autoRenew?: boolean | null;
   autoRenewOffDetectedAt?: Date | null;
   billingCycleDays?: number | null;
@@ -1134,13 +1154,19 @@ async function writePageSubscriptions(
     return;
   }
 
+  // The last input wins, but an unknown price never forgets one an earlier
+  // input of the same subscription knew.
   const deduped = dedupeByKey(
     inputs,
     (input) => `${input.platformAccountId}:${input.platformSubscriptionId}`,
-    (_current, next) => next,
+    (current, next) => ({
+      ...next,
+      priceMills: next.priceMills ?? current.priceMills,
+      renewPriceMills: next.renewPriceMills ?? current.renewPriceMills,
+    }),
   );
   const lastSeenAt = new Date();
-  const rows = deduped.map((input) => ({
+  const rowOf = (input: UpsertPageSubscriptionInput) => ({
     platformSubscriptionId: input.platformSubscriptionId,
     platformAccountId: input.platformAccountId,
     fanId: input.fanId,
@@ -1151,8 +1177,9 @@ async function writePageSubscriptions(
     planId: input.planId ?? null,
     rawStatus: input.rawStatus,
     canonicalStatus: input.canonicalStatus,
-    priceMills: input.priceMills,
-    renewPriceMills: input.renewPriceMills,
+    // The columns are NOT NULL: an unknown price is 0 on a new row only.
+    priceMills: input.priceMills ?? 0n,
+    renewPriceMills: input.renewPriceMills ?? 0n,
     autoRenew: input.autoRenew ?? null,
     autoRenewOffDetectedAt: input.autoRenewOffDetectedAt ?? (
       input.autoRenew === false ? lastSeenAt : null
@@ -1166,7 +1193,7 @@ async function writePageSubscriptions(
     isCurrent,
     lastSeenGeneration: input.lastSeenGeneration ?? null,
     lastSeenAt,
-  }));
+  });
   const updateSet = {
     platformAccountId: sql`excluded.platform_account_id`,
     fanId: sql`excluded.fan_id`,
@@ -1177,8 +1204,6 @@ async function writePageSubscriptions(
     planId: sql`excluded.plan_id`,
     rawStatus: sql`excluded.raw_status`,
     canonicalStatus: sql`excluded.canonical_status`,
-    priceMills: sql`excluded.price_mills`,
-    renewPriceMills: sql`excluded.renew_price_mills`,
     autoRenew: sql`excluded.auto_renew`,
     autoRenewOffDetectedAt: sql`
       case
@@ -1202,32 +1227,59 @@ async function writePageSubscriptions(
     lastSeenAt,
   };
 
-  if (isCurrent) {
-    await db
-      .insert(pageSubscriptions)
-      .values(rows)
-      .onConflictDoUpdate({
-        target: [pageSubscriptions.platformAccountId, pageSubscriptions.platformSubscriptionId],
-        set: updateSet,
-      });
-  } else {
-    await db
-      .insert(pageSubscriptions)
-      .values(rows)
-      .onConflictDoUpdate({
-        target: [pageSubscriptions.platformAccountId, pageSubscriptions.platformSubscriptionId],
-        set: {
-          ...updateSet,
-          // last_seen_at is the historical retirement stamp once a row is
-          // inactive. A later archive refresh may improve metadata, but must
-          // not move that factual boundary to the backfill date.
-          lastSeenAt: pageSubscriptions.lastSeenAt,
-        },
-        // History backfill is archive-only: a stale status=5 row must never
-        // turn a concurrently active subscription off.
-        setWhere: eq(pageSubscriptions.isCurrent, false),
-      });
+  // One statement per combination of known prices: an unknown price is left
+  // out of its update so the stored one stays. At most four, in a fixed order.
+  const buckets = PRICE_KNOWLEDGE_BUCKETS
+    .map(([priceKnown, renewKnown]) => ({
+      priceKnown,
+      renewKnown,
+      rows: deduped
+        .filter((input) => (input.priceMills !== null) === priceKnown && (input.renewPriceMills !== null) === renewKnown)
+        .map(rowOf),
+    }))
+    .filter((bucket) => bucket.rows.length > 0);
+
+  const writeBucket = async (dbTx: Database, bucket: (typeof buckets)[number]) => {
+    const set = { ...updateSet, ...knownPriceUpdateSet(bucket.priceKnown, bucket.renewKnown) };
+    if (isCurrent) {
+      await dbTx
+        .insert(pageSubscriptions)
+        .values(bucket.rows)
+        .onConflictDoUpdate({
+          target: [pageSubscriptions.platformAccountId, pageSubscriptions.platformSubscriptionId],
+          set,
+        });
+    } else {
+      await dbTx
+        .insert(pageSubscriptions)
+        .values(bucket.rows)
+        .onConflictDoUpdate({
+          target: [pageSubscriptions.platformAccountId, pageSubscriptions.platformSubscriptionId],
+          set: {
+            ...set,
+            // last_seen_at is the historical retirement stamp once a row is
+            // inactive. A later archive refresh may improve metadata, but must
+            // not move that factual boundary to the backfill date.
+            lastSeenAt: pageSubscriptions.lastSeenAt,
+          },
+          // History backfill is archive-only: a stale status=5 row must never
+          // turn a concurrently active subscription off.
+          setWhere: eq(pageSubscriptions.isCurrent, false),
+        });
+    }
+  };
+
+  const [only] = buckets;
+  if (buckets.length === 1 && only) {
+    await writeBucket(db, only);
+    return;
   }
+  // Several statements land together or not at all (a savepoint inside the caller's transaction).
+  await db.transaction(async (tx) => {
+    for (const bucket of buckets) {
+      await writeBucket(tx as unknown as Database, bucket);
+    }
+  });
 }
 
 export async function upsertPageSubscriptions(

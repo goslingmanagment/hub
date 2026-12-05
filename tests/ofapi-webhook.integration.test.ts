@@ -8,12 +8,17 @@ import {
   createModel,
   createOnlyFansPage,
   claimOfapiWebhookRaw,
+  findPageById,
+  findPageSubscription,
   getOfapiWebhookConfig,
   getOfapiWebhookEventById,
   listPendingOfapiWebhookEventIds,
   ofapiWebhookEvents,
   setPageOfapiAccountId,
+  upsertFanPages,
+  upsertFans,
   upsertOfapiWebhookConfig,
+  upsertPageSubscription,
 } from "@agency_hub_core/db";
 import { decryptJsonWithKeyVersion, encryptJson } from "@agency_hub_core/shared";
 
@@ -600,6 +605,122 @@ describe("OFAPI event processing", () => {
     // One fanout sequence per frame, allocated in settle order.
     expect(new Set(fanoutSeqs).size).toBe(families.length);
     expect(fanoutSeqs).toEqual([...fanoutSeqs].sort((a, b) => a - b));
+  });
+});
+
+describe("OFAPI subscription projection", () => {
+  const account = "acct_01000000000000000000000000000000";
+  // The fixture's subscriber.
+  const fanRef = "1000032";
+
+  async function deliverSubscription(input: { notificationId: string; createdAt: string; subType: string; price?: string }) {
+    const envelope = JSON.parse(await fixtureBody("subscriptions_new.json")) as Record<string, unknown>;
+    envelope.account_id = account;
+    const payload = envelope.payload as Record<string, unknown>;
+    const { "{PRICE}": _fixturePrice, ...pairs } = payload.replacePairs as Record<string, unknown>;
+    payload.id = input.notificationId;
+    payload.createdAt = input.createdAt;
+    payload.subType = input.subType;
+    payload.replacePairs = input.price === undefined ? pairs : { ...pairs, "{PRICE}": input.price };
+    const response = await postWebhook({ body: JSON.stringify(envelope) });
+    expect(response.statusCode).toBe(200);
+    const { rows } = await testDb!.pool.query<{ id: number }>("select max(id)::int as id from ofapi_webhook_events");
+    await processOfapiWebhookEvent(appContext, rows[0]!.id);
+    const [journal] = (await testDb!.pool.query<{ projection_status: string; projection_error: string | null }>(
+      "select projection_status, projection_error from ofapi_webhook_events where id = $1",
+      [rows[0]!.id],
+    )).rows;
+    return journal!;
+  }
+
+  async function seedSubscription(pageId: number, input: { isCurrent: boolean; priceMills: bigint; renewPriceMills: bigint }) {
+    const [fan] = await upsertFans(appContext.db, [{ platform: "onlyfans", platformUserId: fanRef }]);
+    const at = new Date("2026-06-01T00:00:00Z");
+    await upsertPageSubscription(appContext.db, {
+      platformSubscriptionId: fanRef,
+      platformAccountId: pageId,
+      fanId: fan!.id,
+      rawStatus: 0,
+      canonicalStatus: input.isCurrent ? "active" : "expired",
+      isCurrent: input.isCurrent,
+      priceMills: input.priceMills,
+      renewPriceMills: input.renewPriceMills,
+      sourceCreatedAt: at,
+      sourceUpdatedAt: at,
+      endsAt: input.isCurrent ? null : at,
+      lastSeenGeneration: 0,
+    });
+    await upsertFanPages(appContext.db, [{ fanId: fan!.id, platformAccountId: pageId, isSubscriber: input.isCurrent }]);
+  }
+
+  const prices = async (pageId: number) => {
+    const row = await findPageSubscription(appContext.db, { platformAccountId: pageId, platformSubscriptionId: fanRef });
+    return row && { priceMills: row.priceMills, renewPriceMills: row.renewPriceMills, isCurrent: row.isCurrent };
+  };
+
+  it("a new subscriber's price is the notification's; the renew price waits for the sweep", async (context) => {
+    if (!testDb || !server) {
+      context.skip();
+      return;
+    }
+
+    await seedWebhookConfig();
+    const page = await seedOnlyFansPage({ label: "price-of", ofapiAccountId: account });
+    expect(await deliverSubscription({
+      notificationId: "2000201",
+      createdAt: "2026-06-10T18:40:00+00:00",
+      subType: "new_subscriber",
+      price: "$3.00",
+    })).toMatchObject({ projection_status: "projected" });
+    expect(await prices(page.id)).toEqual({ priceMills: 3_000n, renewPriceMills: 0n, isCurrent: true });
+  });
+
+  it("a promo price over a known subscription keeps its renew price", async (context) => {
+    if (!testDb || !server) {
+      context.skip();
+      return;
+    }
+
+    await seedWebhookConfig();
+    const page = await seedOnlyFansPage({ label: "price-of", ofapiAccountId: account });
+    await seedSubscription(page.id, { isCurrent: true, priceMills: 9_990n, renewPriceMills: 14_990n });
+    expect(await deliverSubscription({
+      notificationId: "2000202",
+      createdAt: "2026-06-10T18:40:00+00:00",
+      subType: "returning_subscriber",
+      price: "$3.00",
+    })).toMatchObject({ projection_status: "projected" });
+    expect(await prices(page.id)).toEqual({ priceMills: 3_000n, renewPriceMills: 14_990n, isCurrent: true });
+  });
+
+  it("skips a top-fan award: no fan, subscription or subscriber count changes", async (context) => {
+    if (!testDb || !server) {
+      context.skip();
+      return;
+    }
+
+    await seedWebhookConfig();
+    const page = await seedOnlyFansPage({ label: "price-of", ofapiAccountId: account });
+    await seedSubscription(page.id, { isCurrent: false, priceMills: 9_990n, renewPriceMills: 14_990n });
+    const snapshot = async () => (await testDb!.pool.query(
+      `select
+         (select jsonb_agg(to_jsonb(f) order by f.id) from fans f) as fans,
+         (select jsonb_agg(to_jsonb(pf) order by pf.fan_id) from page_fans pf) as page_fans,
+         (select jsonb_agg(to_jsonb(ps) order by ps.id) from page_subscriptions ps) as page_subscriptions`,
+    )).rows[0];
+    const before = await snapshot();
+    const countBefore = (await findPageById(appContext.db, page.id))?.page.subscriberCount;
+
+    const journal = await deliverSubscription({
+      notificationId: "2000203",
+      createdAt: "2026-06-10T18:40:00+00:00",
+      subType: "customer_award_for_model_top",
+    });
+    expect(journal.projection_status).toBe("skipped");
+    expect(journal.projection_error).toContain("customer_award_for_model_top");
+    expect(await snapshot()).toEqual(before);
+    expect((await findPageById(appContext.db, page.id))?.page.subscriberCount).toBe(countBefore);
+    expect(await prices(page.id)).toEqual({ priceMills: 9_990n, renewPriceMills: 14_990n, isCurrent: false });
   });
 });
 
