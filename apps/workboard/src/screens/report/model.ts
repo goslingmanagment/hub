@@ -4,6 +4,7 @@ import {
   personNameForms,
   type PersonNameForms,
   type ShiftReportBoard,
+  type ShiftReportCollectionStop,
   type ShiftReportLineBody,
   type ShiftReportOwner,
   type ShiftReportPhase,
@@ -11,6 +12,7 @@ import {
 } from "@agency_hub_core/contracts";
 import { millsRoundedTo, millsToNumber } from "@agency_hub_core/shared";
 import { formatDay, formatMills, formatSignedMills, formatTimeOfDay, unbreakable } from "@agency_hub_core/ui/format";
+import { moscowDayOf, moscowToday } from "@agency_hub_core/ui/moscow";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 
 /**
@@ -113,6 +115,13 @@ export function otherShiftWords(one: OtherShift): string {
   if (one.phase === "confirm") return `Смена ${when} ждёт вашего «Подтверждаю»`;
   const sales = one.count === 0 ? "продаж в ней нет" : `${salesCount(one.count)}, ${usd(one.mills)}. В этот отчёт ${one.count === 1 ? "она не входит" : "они не входят"}`;
   return `Не сдана ваша смена ${when}: ${sales}`;
+}
+
+/** «Сбор по lora-1 стоит с 18:06: нужен вход владельца»; since another day, with its date. */
+export function collectionStopWords(stop: ShiftReportCollectionStop): string {
+  const since = moscowDayOf(stop.since) === moscowToday() ? clock(stop.since) : moment(stop.since);
+  if (stop.reason === "other") return `Сбор по ${stop.pageLabel} остановлен с ${since}`;
+  return `Сбор по ${stop.pageLabel} стоит с ${since}: ${stop.reason === "login" ? "нужен вход владельца" : "Fansly не отвечает"}`;
 }
 
 export type StepState = "done" | "now" | "next";

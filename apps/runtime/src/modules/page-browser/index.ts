@@ -16,7 +16,9 @@ import {
 import {
   endSyncPageManualLogin,
   findOnboardingProfile,
+  findPageBrowserByPage,
   findPageByLabel,
+  getPagePublishingSettings,
   getSyncPageManualLogin,
   getSyncPageTransport,
   listUnboundPageBrowsers,
@@ -394,10 +396,12 @@ export function registerPageBrowserRoutes(server: ApiServer, ctx: ApiModuleConte
   }, async (request): Promise<PageBrowserLoginResponse> => {
     const page = await pageOf(request.params.pageLabel);
     const target = pageTarget(page);
-    const [transport, login, browser] = await Promise.all([
+    const [transport, login, browser, profile, publishing] = await Promise.all([
       getSyncPageTransport(appContext.db, page.pageId),
       getSyncPageManualLogin(appContext.db, page.pageId),
       browserOf(target),
+      findPageBrowserByPage(appContext.db, page.pageId),
+      getPagePublishingSettings(appContext.db, page.pageId),
     ]);
     if (transport === null || login === null) throw new AppError(`The page ${page.label} has no engine row`, 404, "sync_page_not_found");
     const ready = !("problem" in browser);
@@ -410,6 +414,8 @@ export function registerPageBrowserRoutes(server: ApiServer, ctx: ApiModuleConte
       browser: { ready, problem: ready ? null : browser.problem, reachable: step === null ? null : !step.unreachable },
       screen: step?.screen ?? null,
       refused: step?.refused ?? null,
+      confirmed: profile?.step === "ready" && profile.haltReason === null,
+      publishing: { enabled: publishing.enabled, autostopReason: publishing.autostopReason },
       screenUrl: screenUrl(target),
     };
   });

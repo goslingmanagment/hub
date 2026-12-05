@@ -6,6 +6,7 @@
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 
 import { daysAgo, demoError, hoursAgo, iso, type DemoHandlers, type DemoReply } from "../core.ts";
+import { DEMO_PAGES, type DemoPage } from "../world.ts";
 import { resolvePage } from "./page-world.ts";
 
 function isReply(value: unknown): value is DemoReply {
@@ -99,20 +100,54 @@ function summaryOf(profile: DemoProfile, now: Date): Summary {
   };
 }
 
+// --- Publishing after a login ---
+// nova-1 waits for its login; ivy-1 was logged in a few minutes ago, and its publishing is still off: the login screen
+// offers to turn it on. What the owner pressed is kept until the demo server restarts.
+
+type PublishingSettings = KernelOperationResponse<"adminPublicationSettingsUpdate">;
+const turnedOn = new Set<string>();
+
+function publishingOf(page: DemoPage, now: Date): PublishingSettings {
+  const lost = (page.label === "nova-1" || page.label === "ivy-1") && !turnedOn.has(page.label);
+  return {
+    pageLabel: page.label,
+    platform: page.platform,
+    enabled: !lost,
+    autostopReason: lost ? "browser_login_lost" : null,
+    autostoppedAt: lost ? iso(hoursAgo(now, 5)) : null,
+    paidPriceMinMills: 5_000,
+    paidPriceMaxMills: 50_000,
+    repostThresholdDays: 30,
+    dailyLimit: 6,
+    updatedAt: iso(daysAgo(now, 12)),
+  };
+}
+
 export const pageBrowserHandlers: DemoHandlers = {
+  adminPublicationSettingsList: (request) => ({ globalEnabled: true, pages: DEMO_PAGES.map((page) => publishingOf(page, request.now)) }),
+  adminPublicationSettingsUpdate: (request) => {
+    const page = resolvePage(request);
+    if (isReply(page)) return page;
+    if ((request.body as { enabled?: unknown } | null)?.enabled === true) turnedOn.add(page.label);
+    return publishingOf(page, request.now);
+  },
+
   pageBrowserLoginGet: (request) => {
     const page = resolvePage(request);
     if (isReply(page)) return page;
     const bound = page.platform === "fansly";
+    const { enabled, autostopReason } = publishingOf(page, request.now);
     return {
       page: { label: page.label, pageId: page.id },
       transport: "browser" as const,
-      login: { state: "off" as const, changedAt: bound ? iso(daysAgo(request.now, 9, 14)) : null },
+      login: { state: "off" as const, changedAt: !bound ? null : page.label === "ivy-1" ? iso(hoursAgo(request.now, 0.1)) : iso(daysAgo(request.now, 9, 14)) },
       browser: bound
         ? { ready: true, problem: null, reachable: true }
         : { ready: false, problem: "no browser profile is bound to the page", reachable: null },
       screen: null,
       refused: null,
+      confirmed: bound && page.label !== "nova-1",
+      publishing: { enabled, autostopReason },
       screenUrl: `/api/v1/page-browser/pages/${encodeURIComponent(page.label)}/screen/`,
     };
   },

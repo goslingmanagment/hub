@@ -51,6 +51,7 @@ import {
 import { mapFanslyTransactionType } from "@agency_hub_core/fansly";
 import { moscowDayOfMs } from "@agency_hub_core/shared";
 
+import { collectionStopsOf } from "./collection-stops.ts";
 import { reportSums } from "./sale-claim-rules.ts";
 import { draftFacts, draftLines, heldSalesOf, modelsOfPages, offPlatformOfRows, ruleWordsOfLine, type PageCatalog, type Subject } from "./shift-report-draft.ts";
 import { SALE_RULE, isTeamHiddenSaleHome, splitShares } from "./sale-rule.ts";
@@ -1041,6 +1042,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
     })),
     arriving: own && !preview && openShift === null ? await arrivingOf(db, subject.userIds) : null,
     openShiftId: openShift?.id ?? null,
+    collectionStops: await collectionStopsOf(db, shiftLabels.flatMap((label) => catalog.idOf.get(label) ?? []), subject.shift.state === "going" ? now : subject.shift.endedAt, now),
     dayPaid,
     previous: previousComment === null ? null : {
       user: { userId: previousComment.userId, name: previousNames.get(previousComment.userId) ?? `#${previousComment.userId}`, forms: personNameForms(previousNames.get(previousComment.userId) ?? `#${previousComment.userId}`) },

@@ -21,14 +21,14 @@ function useKernel(): KernelClient {
 
 export const reportKey = (shiftId: number) => ["report", shiftId] as const;
 
-/** How often the board looks again: the check every second or three, a running shift every minute. */
+/** How often the board looks again: the check every second or three, a running shift every minute, and a closed one while a page's collection stands. */
 function pollOf(report: ShiftReportResponse | undefined): number | false {
   const board = report?.board;
   if (!board) return false;
   if (board.phase === "checking") return import.meta.env.DEV ? 1_000 : 3_000;
   // Counted by Hub's check while Gengar was silent: his reading comes later.
   if (board.phase === "counted" && board.candidate?.gengar.state === "silent") return import.meta.env.DEV ? 3_000 : 30_000;
-  return report.shift.ongoing ? 60_000 : false;
+  return report.shift.ongoing || (board.collectionStops ?? []).length > 0 ? 60_000 : false;
 }
 
 export function useReport(shiftId: number, seed?: ShiftReportResponse) {

@@ -481,6 +481,17 @@ export const shiftReportCandidateSchema = z.object({
   signatureDeclined: z.boolean().optional(),
 });
 
+/**
+ * A page of the shift Hub receives nothing from now: its browser waits for the owner's login (`login`), Fansly does not
+ * answer it (`fansly`), anything else (`other`). The owner's own reasons are never said here.
+ */
+export const shiftReportCollectionStopSchema = z.object({
+  pageLabel: z.string(),
+  since: isoTimestamp,
+  reason: z.enum(["login", "fansly", "other"]),
+});
+export type ShiftReportCollectionStop = z.infer<typeof shiftReportCollectionStopSchema>;
+
 export const shiftReportBoardSchema = z.object({
   phase: shiftReportPhaseEnum,
   /** «Черновик», «Проверка», «Подтвердите», «Учтён», «Правка». */
@@ -555,6 +566,8 @@ export const shiftReportBoardSchema = z.object({
    * текущую смену» and «Не вижу свою продажу» lead there. Null or absent — none (the person has no open shift).
    */
   openShiftId: intId.nullable().optional(),
+  /** «Сбор по lora-1 стоит с 18:06: нужен вход владельца»: their sales come by themselves once collection is back. Empty or absent: none. */
+  collectionStops: z.array(shiftReportCollectionStopSchema).optional(),
   /** The report's day was paid when its newest version was made (Hub's own record): its rows only take «Оспорить у владельца». */
   dayPaid: z.boolean().optional(),
   /**
