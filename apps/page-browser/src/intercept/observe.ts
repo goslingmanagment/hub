@@ -80,8 +80,26 @@ export const WS_UPGRADE_ROUTE = "ws.upgrade";
 const SOCKETS_KEPT = 64;
 /** Routes with a 429 end kept at most; the oldest end is forgotten first. */
 const ROUTE_HOLDS_KEPT = 256;
+/** The site's read of its own account: its check of the login as it starts. */
+const ACCOUNT_PATH = "/api/v1/account/me";
 
 const NO_SESSION = "0".repeat(64);
+
+/** How the site's read of its account ended: its answer's status, or (none
+ *  came) the network's error. */
+export interface AccountRead {
+  status: number | null;
+  error: string | null;
+}
+
+/** Fansly's outage that ended the read — a 5xx, the network's error — or
+ *  null: the site's session is Fansly's to judge (a 401), or nothing is
+ *  known of it. */
+export function outageOf(read: AccountRead | null): string | null {
+  if (read === null) return null;
+  if (read.status !== null) return read.status >= 500 ? `HTTP ${read.status}` : null;
+  return read.error;
+}
 
 export interface SiteObserverDeps {
   cdp: Pick<CdpPort, "on" | "send">;
@@ -109,6 +127,8 @@ export interface SiteObserverDeps {
   journal: (line: RequestLine) => void;
   /** The login desk's word of the site's reads (status only). */
   readEnded?: (end: { route: string; status: number | null; sent: boolean; session: string | null }) => void;
+  /** The site's read of its account ended, sent or not. */
+  accountRead?: (read: AccountRead) => void;
   log: (event: string, fields?: Record<string, unknown>) => void;
 }
 
@@ -536,16 +556,30 @@ export class SiteObserver {
     if (r === undefined) return;
     this.#requests.delete(r.id);
     this.#ended(r, null, typeof p.encodedDataLength === "number" ? p.encodedDataLength : null);
+    this.#accountRead(r, null);
     if (r.preflight || !r.platformData || r.status === null) return;
     await this.#keepBody(r, event.sessionId ?? r.sessionId);
   }
 
   #onFailed(event: CdpEvent): void {
-    const p = event.params as { requestId?: string; errorText?: string; canceled?: boolean };
+    const p = event.params as { requestId?: string; errorText?: string; canceled?: boolean; corsErrorStatus?: unknown };
     const r = typeof p.requestId === "string" ? this.#requests.get(p.requestId) : undefined;
     if (r === undefined) return;
     this.#requests.delete(r.id);
-    this.#ended(r, p.canceled ? "canceled" : (p.errorText ?? "failed"));
+    const error = p.canceled ? "canceled" : (p.errorText ?? "failed");
+    this.#ended(r, error);
+    // Cancelled (a navigation) or stopped by Chrome's CORS check is no error
+    // of the network's: an answer's status says what happened, if one came.
+    this.#accountRead(r, p.canceled || p.corsErrorStatus !== undefined ? null : error);
+  }
+
+  /** The end of the site's read of its account, or of its preflight that did
+   *  not pass: the read never left then. */
+  #accountRead(r: Observed, error: string | null): void {
+    if (r.url.pathname !== ACCOUNT_PATH || (r.method !== "GET" && !r.preflight)) return;
+    const passed = r.preflight && r.status !== null && r.status < 300;
+    if (passed || (r.status === null && error === null)) return;
+    this.#deps.accountRead?.({ status: r.status, error });
   }
 
   /** Followed no further: it ends as a failed load would — what Chrome showed

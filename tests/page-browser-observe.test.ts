@@ -6,7 +6,9 @@ import type { GroupItem } from "../apps/page-browser/src/buffer/buffer.ts";
 import {
   OBSERVED_KEPT,
   OBSERVED_RESEND_MS,
+  outageOf,
   SiteObserver,
+  type AccountRead,
 } from "../apps/page-browser/src/intercept/observe.ts";
 import type { RequestLine } from "../apps/page-browser/src/logs/journal.ts";
 import type { OperatorToEngine } from "../apps/page-browser/src/rpc/protocol.ts";
@@ -35,6 +37,7 @@ function world(options: { hub?: Set<string>; up?: boolean; probes?: Map<string, 
   const journal: RequestLine[] = [];
   const written: Buffer[] = [];
   const reads: Array<{ route: string; status: number | null; sent: boolean; session: string | null }> = [];
+  const accountReads: AccountRead[] = [];
   const link = { up: options.up ?? true, accepts: Infinity, confirms: options.confirms ?? false };
   const logs: Array<{ event: string; fields?: Record<string, unknown> }> = [];
   let fingerprint: string | null = null;
@@ -69,9 +72,10 @@ function world(options: { hub?: Set<string>; up?: boolean; probes?: Map<string, 
     },
     journal: (line) => journal.push(line),
     readEnded: (end) => reads.push(end),
+    accountRead: (read) => accountReads.push(read),
     log: (event, fields) => logs.push({ event, ...(fields === undefined ? {} : { fields }) }),
   });
-  return { cdp, observer, sent, notes, groups, journal, reads, link, logs };
+  return { cdp, observer, sent, notes, groups, journal, reads, accountReads, link, logs };
 }
 
 function left(w: ReturnType<typeof world>, id: string, path = "/api/v1/account/me") {
@@ -295,6 +299,26 @@ describe("the site's own API traffic, observed (variant Б)", () => {
     w.link.accepts = Infinity;
     w.observer.resend(monoMs() + OBSERVED_RESEND_MS + 1);
     expect(w.sent.slice(3).map((m) => "deliverySeq" in m ? m.deliverySeq : null)).toEqual([3, 4, 5]);
+  });
+
+  it("tells how the site's read of its account ended, sent or not: an outage is a 5xx or the network's error, of its preflight too", () => {
+    const w = world();
+    const end = (id: string, method: string, status: number | null, failed?: Record<string, unknown>) => {
+      request(w, id, "/api/v1/account/me?ngsw-bypass=true", method);
+      if (status !== null) w.cdp.emit("Network.responseReceived", { requestId: id, response: { status } }, "S1");
+      w.cdp.emit(failed ? "Network.loadingFailed" : "Network.loadingFinished", { requestId: id, ...failed }, "S1");
+      return w.accountReads.splice(0).map(outageOf);
+    };
+    expect(end("answered", "GET", 502)).toEqual(["HTTP 502"]);
+    expect(end("no-answer", "GET", null, { errorText: "net::ERR_TIMED_OUT" })).toEqual(["net::ERR_TIMED_OUT"]);
+    for (const status of [200, 401, 403, 429]) expect(end(`s${status}`, "GET", status)).toEqual([null]);
+    // A preflight that passed says nothing; one that did not, for the read
+    // that then never left.
+    expect(end("passed", "OPTIONS", 204)).toEqual([]);
+    expect(end("refused", "OPTIONS", 502)).toEqual(["HTTP 502"]);
+    expect(end("unsent", "GET", null, { errorText: "net::ERR_FAILED", corsErrorStatus: { corsError: "PreflightInvalidStatus" } })).toEqual([]);
+    // A navigation's cancel is no outage.
+    expect(end("left-behind", "GET", null, { errorText: "net::ERR_ABORTED", canceled: true })).toEqual([]);
   });
 });
 

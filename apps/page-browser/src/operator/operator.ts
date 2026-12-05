@@ -170,7 +170,7 @@ import { HubRequests, isChallenge, type HubTimings, type PageQuiet } from "../hu
 import { sessionFingerprint } from "../hub-requests/session.ts";
 import { LoginDesk, type LoginGuard, type LoginOutcome, type LoginTimings } from "../login/desk.ts";
 import { SiteRequests, type SiteTimings } from "../intercept/site.ts";
-import { OBSERVED_ACK_MINOR, SITE_STALE_IN_FLIGHT_MS, SiteObserver } from "../intercept/observe.ts";
+import { OBSERVED_ACK_MINOR, outageOf, SITE_STALE_IN_FLIGHT_MS, SiteObserver, type AccountRead } from "../intercept/observe.ts";
 import { BlockedRequests } from "../intercept/blocked.ts";
 import { publishCaptureBuilt } from "../capture/mode.ts";
 import { PublishCapture } from "../capture/publish.ts";
@@ -305,6 +305,9 @@ const SITE_STORAGE_EVENTS = ["DOMStorage.domStorageItemAdded", "DOMStorage.domSt
 // artifacts/fansly-app-bundle-2026-10-08/analysis/main.2e6b96097a4bb73b.pretty.js:35051 (helper :863).
 const SITE_ACTIVE_SESSION_KEY = "session_active_session";
 const SITE_ACTIVE_SESSION_CLEAR_INFO_KEY = "session_active_session_clear_info";
+/** The site clears its session in several storage events, and Chrome may tell
+ *  of them before the answer that made it: judged this long after the first. */
+const SESSION_LOSS_SETTLE_MS = 300;
 /** An identity answer is read for its account id up to this size. */
 const IDENTITY_BODY_MAX = 1024 * 1024;
 /** A discarded work tab's blank document comes within this, or the
@@ -454,8 +457,18 @@ export class Operator {
   /** An identity read sent before this instant (CLOCK_MONOTONIC ms) names
    *  nothing: what it confirmed was before the last change of the mode — a
    *  person may have been in the page since (Astra's review of PR 15,
-   *  item 6). */
+   *  item 6) — or before the site's session was put back (#onSessionLost). */
   #identityFloorMono = Number.NEGATIVE_INFINITY;
+  /** The last session the site's storage held, as the site stored it: in this
+   *  process's memory alone, for an outage that makes the site clear it. */
+  #savedSession: string | null = null;
+  /** How the site's read of its account last ended in the work tab's document. */
+  #accountRead: AccountRead | null = null;
+  /** The site cleared its session, and that is being dealt with
+   *  (#onSessionLost): its other events are of the same loss. */
+  #sessionLost = false;
+  /** How many times the session was put back since it was last confirmed. */
+  #sessionRestores = 0;
   /** A profile no page has yet (page 0: its onboarding, Project Browser PR
    *  16): its identity read names whatever account the browser is logged
    *  into — so it confirms only the session that exists after the person's
@@ -895,6 +908,11 @@ export class Operator {
       buffer: this.buffer,
       journal: (line) => this.journals.request(line),
       readEnded: (end) => this.login.readEnded(end),
+      accountRead: (read) => {
+        this.#accountRead = read;
+        // Fansly ended the session: never put back.
+        if (read.status === 401) this.#savedSession = null;
+      },
       log: makeLog("observe"),
     });
     this.publishCapture = capture
@@ -1508,6 +1526,7 @@ export class Operator {
       void this.#reloadSite(this.#run, failed);
       return;
     }
+    this.#sessionRestores = 0;
     this.page.advance("session_confirmed", "the engine's identity read named the expected account");
     // Fansly signed the browser out; the owner logged in; the expected
     // account is confirmed now: that halt is over.
@@ -1651,7 +1670,7 @@ export class Operator {
     try {
       if (this.#mode === "manual_login") return;
       if (this.#identityFloorMono > Number.NEGATIVE_INFINITY && (answer.gateSentMono === null || answer.gateSentMono < this.#identityFloorMono)) {
-        this.#log("session.identity_stale", { why: "sent before the mode last changed" });
+        this.#log("session.identity_stale", { why: "sent before the mode last changed or the session was put back" });
         return;
       }
       if (answer.status !== 200 || answer.bytes > IDENTITY_BODY_MAX) return;
@@ -1661,6 +1680,7 @@ export class Operator {
       if (typeof id !== "string" || id === "") return;
       this.#identity = { accountId: id, fingerprint: answer.fingerprint };
       const expected = this.#settings?.expectedAccountId ?? null;
+      if (id !== expected) this.#savedSession = null;
       this.#log(id === expected ? "session.confirmed" : "session.other_account", { matches: id === expected });
       this.#confirmSession();
       this.#sendState();
@@ -1811,8 +1831,7 @@ export class Operator {
       this.#log("exit_ip.unknown_too_long", { failures, why, unknownForMs: Math.round(now - sinceMono) });
       return false;
     }
-    const ladder = this.#params.restartBackoffMs.length > 0 ? this.#params.restartBackoffMs : RESTART_BACKOFF_MS;
-    const retryMs = Math.min(restartDelayMs(failures, ladder), left);
+    const retryMs = Math.min(this.#backoffMs(failures), left);
     this.#log("exit_ip.unknown", { failures, why, retryMs });
     this.#scheduleIpCheck(retryMs);
     if (was !== null) return true;
@@ -1820,6 +1839,11 @@ export class Operator {
     this.#alarm("exit_ip_unknown", { why: maskIps(why), hubHeld: true, retryInMs: retryMs });
     this.#sendState();
     return true;
+  }
+
+  /** The wait before the next try after `failures` in a row. */
+  #backoffMs(failures: number): number {
+    return restartDelayMs(failures, this.#params.restartBackoffMs.length > 0 ? this.#params.restartBackoffMs : RESTART_BACKOFF_MS);
   }
 
   /** A line of the states journal that is no transition (the page's step
@@ -2052,11 +2076,8 @@ export class Operator {
   /** The work tab's localStorage of the site changed (plan-b §4.1.6). The
    *  site signing itself out — its `session_active_session` cleared, a
    *  `session_active_session_clear_info` written, its storage cleared — while the
-   *  automation runs it is the owner's to log in again: the page halts
-   *  `login_required`, which the owner's login clears once the expected
-   *  account is confirmed. Values are only compared with "null" or the empty
-   *  string and never kept. In the manual login a person
-   *  signs in and out: nothing is decided then. */
+   *  automation runs it is judged once its events are in (#onSessionLost). In
+   *  the manual login a person signs in and out: nothing is decided then. */
   #onSiteStorage(event: string, message: CdpEvent): void {
     const tab = this.control.workTab;
     if (tab === null || message.sessionId !== tab.sessionId) return;
@@ -2068,13 +2089,65 @@ export class Operator {
     const sessionGone = p.key === SITE_ACTIVE_SESSION_KEY && (event === "DOMStorage.domStorageItemRemoved" || p.newValue === "null" || p.newValue === "");
     const clearInfo = p.key === SITE_ACTIVE_SESSION_CLEAR_INFO_KEY && (event === "DOMStorage.domStorageItemAdded" || event === "DOMStorage.domStorageItemUpdated");
     // The socket's authorization follows the site's live session (plan-b
-    // §4.1.9), in whatever mode: only its size is kept.
+    // §4.1.9), in whatever mode.
     if (!message.replayed && (cleared || p.key === SITE_ACTIVE_SESSION_KEY)) this.#storedSession(cleared || event === "DOMStorage.domStorageItemRemoved" ? null : (p.newValue ?? null));
     if (!cleared && !sessionGone && !clearInfo) return;
     const what = cleared ? "the site's storage was cleared" : sessionGone ? `its ${SITE_ACTIVE_SESSION_KEY} was cleared` : `it wrote ${SITE_ACTIVE_SESSION_CLEAR_INFO_KEY}`;
     this.#log("site.login_lost", { what, mode: this.#mode, step: this.page.step });
     if (this.#mode !== "automation" || this.page.halted || this.#stopped || !atLeast(this.page.step, "exit_open")) return;
-    void this.#halt("login_required", `Fansly signed the browser out: ${what}`, "stop");
+    if (!this.#sessionLost) void this.#onSessionLost(what);
+  }
+
+  /** The site cleared its session while the automation runs it. Its check of
+   *  the login (its read of the account) having met an outage of Fansly's,
+   *  the session is alive there: it is put back, the site's document goes,
+   *  and the site loads again after 10 s, 30 s, 2 min, then every 5 min until
+   *  the engine's identity read confirms the account — at once for a person
+   *  whose manual login begins meanwhile. Anything else, and any loss of a
+   *  profile no page has yet (page 0), is the owner's to log in again: the
+   *  page halts `login_required`, which his login clears once the expected
+   *  account is confirmed. */
+  async #onSessionLost(what: string): Promise<void> {
+    const run = this.#run;
+    const over = () => run !== this.#run || this.#stopped || this.page.halted;
+    this.#sessionLost = true;
+    try {
+      await sleep(SESSION_LOSS_SETTLE_MS);
+      if (over() || this.#mode !== "automation") return;
+      const read = this.#accountRead;
+      const outage = this.#settings?.pageId === 0 ? null : outageOf(read);
+      const saved = this.#savedSession;
+      const restored = outage !== null && saved !== null && (await this.#putSessionBack(saved));
+      if (over() || this.#mode !== "automation") return;
+      const attempt = this.#sessionRestores + 1;
+      this.#log("site.session_restore", { restored, attempt, saved: saved !== null, status: read?.status ?? null, error: read?.error ?? null });
+      if (!restored) {
+        void this.#halt("login_required", `Fansly signed the browser out: ${what}`, "stop");
+        return;
+      }
+      this.#sessionRestores = attempt;
+      const retryMs = this.#backoffMs(attempt);
+      if (!(await this.#blankTab(`the site cleared its session in an outage of Fansly's (${outage}): it is put back, the site loads again in ${retryMs / 1000} s`))) return;
+      // What confirmed the session was before the outage: it is read anew.
+      this.#identity = null;
+      this.#identityFloorMono = monoMs();
+      const closed = () => over() || !this.egress.exitOpen;
+      await this.#waitUntil(() => closed() || this.#mode !== "automation", retryMs);
+      // An exit that closed meanwhile loads the site as it opens.
+      if (closed() || this.page.step !== "exit_open") return;
+    } finally {
+      this.#sessionLost = false;
+    }
+    await this.#loadSite(run);
+  }
+
+  /** The session the site cleared, back in its storage as it was — while its
+   *  document is there: Chrome writes the storage of a frame it has. True:
+   *  the storage holds it. */
+  async #putSessionBack(value: string): Promise<boolean> {
+    const why = "the session is put back";
+    await this.#siteStorage("DOMStorage.setDOMStorageItem", { key: SITE_ACTIVE_SESSION_KEY, value }, why);
+    return (await this.#storedItem(why)) === value;
   }
 
   /** The work tab's new document of the site (its main frame committed):
@@ -2085,37 +2158,54 @@ export class Operator {
     const tab = this.control.workTab;
     const frame = (message.params as { frame?: { parentId?: string; url?: string } }).frame;
     if (tab === null || message.sessionId !== tab.sessionId || frame === undefined || frame.parentId !== undefined) return;
+    this.#accountRead = null;
     if (URL.canParse(frame.url ?? "") && new URL(frame.url!).origin === SITE_ORIGIN) void this.#readStoredSession("the work tab's document of the site committed");
   }
 
   /** The site's `session_active_session` as its storage has it now: the
-   *  socket gate's authorization size. Read in memory, never kept, logged or
-   *  written. A read that fails, or finds no such key, leaves what the
+   *  socket gate's authorization size. Kept in memory alone (#savedSession),
+   *  never logged or written. A read that fails, or finds no such key, leaves what the
    *  storage's events (or the site's requests) said. */
   async #readStoredSession(why: string): Promise<void> {
     const tab = this.control.workTab;
-    if (tab === null || !this.cdp.cdpUp) return;
-    let entries: unknown = null;
-    // By its origin; a Chrome that takes only the storage key, by that.
+    const found = await this.#storedItem(why);
+    if (found === undefined || this.control.workTab !== tab) return;
+    if (found !== null) this.#storedSession(found);
+    this.#log("site.session_read", { why, found: found !== null, authorization: this.hub.session.socketAuthorizationBytes() !== null });
+  }
+
+  /** The value of `session_active_session` in the site's storage; null: no
+   *  such key; undefined: not read. */
+  async #storedItem(why: string): Promise<string | null | undefined> {
+    const read = await this.#siteStorage<{ entries?: unknown }>("DOMStorage.getDOMStorageItems", {}, why);
+    if (!Array.isArray(read?.entries)) return undefined;
+    const found = read.entries.find((entry): entry is [string, string] => Array.isArray(entry) && entry[0] === SITE_ACTIVE_SESSION_KEY && typeof entry[1] === "string");
+    return found?.[1] ?? null;
+  }
+
+  /** A command on the site's localStorage in the work tab: by its origin; a
+   *  Chrome that takes only the storage key, by that. Null: not done. */
+  async #siteStorage<T>(method: string, params: Record<string, unknown>, why: string): Promise<T | null> {
+    const tab = this.control.workTab;
+    if (tab === null || !this.cdp.cdpUp) return null;
     for (const storageId of [{ securityOrigin: SITE_ORIGIN, isLocalStorage: true }, { storageKey: `${SITE_ORIGIN}/`, isLocalStorage: true }]) {
       try {
-        ({ entries } = await this.cdp.send<{ entries?: unknown }>("DOMStorage.getDOMStorageItems", { storageId }, tab.sessionId, 2_000));
-        break;
+        return await this.cdp.send<T>(method, { storageId, ...params }, tab.sessionId, 2_000);
       } catch (error) {
         this.#log("site.session_unread", { why, by: "securityOrigin" in storageId ? "origin" : "storage_key", error: errorMessage(error) });
-        if (!(error instanceof CdpError)) return;
+        if (!(error instanceof CdpError)) return null;
       }
     }
-    if (this.control.workTab !== tab || !Array.isArray(entries)) return;
-    const found = entries.find((entry): entry is [string, string] => Array.isArray(entry) && entry[0] === SITE_ACTIVE_SESSION_KEY && typeof entry[1] === "string");
-    if (found !== undefined) this.#storedSession(found[1]);
-    this.#log("site.session_read", { why, found: found !== undefined, authorization: this.hub.session.socketAuthorizationBytes() !== null });
+    return null;
   }
 
   /** The site's live session as its storage showed it (`value` the stored
-   *  JSON, null: none): what the socket gate holds is decided again. */
+   *  JSON, null: none): what the socket gate holds is decided again. One that
+   *  signs in is kept for an outage; one a person signed out of is not. */
   #storedSession(value: string | null): void {
     this.hub.session.noteStoredSession(value);
+    if (this.hub.session.socketAuthorizationBytes() !== null) this.#savedSession = value;
+    else if (this.#mode === "manual_login") this.#savedSession = null;
     this.egress.socketRulesChanged();
   }
 
@@ -2449,6 +2539,7 @@ export class Operator {
       return { ok: true, detail: "the manual login: already" };
     }
     this.#setMode("manual_login", generation, "the engine's setMode");
+    this.#savedSession = null;
     if (this.#held !== null && this.#held.reason === LOGIN_DECIDES) this.#loginForHalt = this.#held.id;
     this.login.begin();
     // Hub's requests that wait for their check are refused (#siteNotReady
@@ -2540,20 +2631,25 @@ export class Operator {
 
   /** The work tab's document goes, failed closed: a press of the login form
    *  was not let go on its button (login/desk.ts) and dies with its
-   *  document. The tab is taken to a blank document at once — no network,
-   *  nothing of the old document left; what of the site was in flight is cut
-   *  with it, which stops the page as a reload's would (#reloadForMode) — and
-   *  a page that is up loads the site anew after it. A blank document that
-   *  does not come (CDP lost, no answer, no work tab known): the page's
-   *  Chrome goes (#fail), and the press with it. Never throws. */
+   *  document. A page that is up loads the site anew after it. Never throws. */
   async #discardDocument(why: string): Promise<void> {
     this.#log("login.document_discarded", { why });
-    const tab = this.control.workTab;
     const run = this.#run;
     const up = !this.page.halted && this.egress.exitOpen && atLeast(this.page.step, "site_loaded");
+    if ((await this.#blankTab(why)) && up && run === this.#run) await this.#loadSite(run);
+  }
+
+  /** The work tab is taken to a blank document at once — no network, nothing
+   *  of the old document left; what of the site was in flight is cut with it,
+   *  which stops the page as a reload's would (#reloadForMode). A blank
+   *  document that does not come (CDP lost, no answer, no work tab known):
+   *  the page's Chrome goes (#fail), and the old document with it — false.
+   *  Never throws. */
+  async #blankTab(why: string): Promise<boolean> {
+    const tab = this.control.workTab;
     try {
       if (tab === null) throw new Error("no work tab known");
-      if (up) {
+      if (!this.page.halted && this.egress.exitOpen && atLeast(this.page.step, "site_loaded")) {
         this.site.reloading(tab.mainFrameId ?? null);
         this.page.back("exit_open", why);
       }
@@ -2561,11 +2657,11 @@ export class Operator {
       if (typeof reply.errorText === "string" && reply.errorText !== "") throw new Error(reply.errorText);
       const blank = await this.#waitUntil(() => this.control.workTab === tab && tab.url.startsWith("about:blank"), DISCARD_WAIT_MS);
       if (!blank) throw new Error(`no blank document within ${DISCARD_WAIT_MS} ms`);
+      return true;
     } catch (error) {
       await this.#fail("cdp_lost", `${why}; its document could not be discarded (${errorMessage(error)}): the browser goes with it`).catch(() => undefined);
-      return;
+      return false;
     }
-    if (up && run === this.#run) await this.#loadSite(run);
   }
 
   /** A call of the login form (spec §6.1 `login.*`): taken only in the

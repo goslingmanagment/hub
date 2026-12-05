@@ -1050,6 +1050,116 @@ describe("Hub requests through the page (PR 9; plan §4.2)", () => {
   });
 });
 
+describe("the site dropping its own session (04.12: Fansly's outage)", () => {
+  const ME = "/api/v1/account/me";
+  const KEY = "session_active_session";
+  const TOKEN = "fansly-token-KePt0123456789xyzabc";
+  const CLIENT_ID = "720167541418230031";
+  const FINGERPRINT = sessionFingerprint(TOKEN, CLIENT_ID);
+  const STORED = JSON.stringify({ id: "720167541418230032", token: TOKEN });
+
+  /** The site in the work tab: its storage, and its check of the login as it
+   *  loads — cleared by any end but a 200. */
+  async function siteOf(s: SetUp) {
+    let stored = STORED;
+    let reads = 0;
+    s.chrome.handlers.set("DOMStorage.getDOMStorageItems", () => ({ entries: [[KEY, stored]] }));
+    s.chrome.handlers.set("DOMStorage.setDOMStorageItem", (command) => {
+      stored = String(command.params.value);
+      return {};
+    });
+    const event = (method: string, params: Record<string, unknown>) => s.chrome.event(method, params, s.operator.control.workTab!.sessionId);
+    const write = (key: string, newValue: string) => event("DOMStorage.domStorageItemUpdated", { storageId: { securityOrigin: "https://fansly.com", isLocalStorage: true }, key, newValue });
+    s.engine.onMessage = (message) => {
+      if (message.type === "check") s.engine.send({ type: "checkResult", ownerGeneration: 1, attemptId: message.attemptId, admit: true, deadlineMono: monoMs() + 15_000 });
+    };
+    s.model.hubBody = Buffer.from(JSON.stringify({ success: true, response: { account: { id: "123456789" } } }));
+    const server = await tlsLikeServer();
+    cleanups.push(server.close);
+    s.socks.routes.set("apiv3.fansly.com:443", server.port);
+    return {
+      stored: () => stored,
+      /** Its read of the account, answered `status`. */
+      read(status: number): void {
+        const requestId = `SITE-${++reads}`;
+        const url = `https://apiv3.fansly.com${ME}?ngsw-bypass=true`;
+        const headers = { authorization: TOKEN, "fansly-client-id": CLIENT_ID, "fansly-client-check": fanslyClientCheck(ME, CLIENT_ID), "fansly-client-ts": String(fanslyClientTs(Date.now(), CLIENT_ID)) };
+        event("Network.requestWillBeSent", { requestId, type: "XHR", request: { url, method: "GET", headers } });
+        event("Network.requestWillBeSentExtraInfo", { requestId, headers });
+        event("Network.responseReceived", { requestId, response: { status, headers: {} } });
+        event("Network.loadingFinished", { requestId, encodedDataLength: 100 });
+      },
+      signOut(): void {
+        stored = "null";
+        write(KEY, "null");
+        write("session_active_session_clear_info", '{"type":2}');
+      },
+      /** The engine's read of the account, through the page. */
+      identityRead(attemptId: number): Promise<Record<string, unknown>> {
+        const now = monoMs();
+        s.engine.send({ type: "send", ownerGeneration: 1, attemptId, route: "account.me", credentialsGeneration: "c".repeat(64), sessionFingerprint: FINGERPRINT, method: "GET", url: `https://apiv3.fansly.com${ME}?ngsw-bypass=true`, headers: {}, kind: "api", maxBodyBytes: 32 * 1024 * 1024, sendDeadlineMono: now + 15_000, requestDeadlineMono: now + 20_000 });
+        return s.engine.waitFor("result", (message) => message.attemptId === attemptId, 15_000);
+      },
+    };
+  }
+  const SITE = "https://fansly.com/";
+
+  it("in an outage (502): put back, the tab blank, the site loaded again, ready only by a new identity read", async () => {
+    const s = await setUp({ params: { restartBackoffMs: [500] } });
+    const site = await siteOf(s);
+    await started(s);
+    site.read(200);
+    await s.engine.waitFor("state", (state) => state.sessionFingerprint === FINGERPRINT);
+    await site.identityRead(9301);
+    await until(() => s.operator.page.step === "ready", 5000, "the page ready");
+    site.read(502);
+    site.signOut();
+    await until(() => s.operator.page.step === "exit_open", 5000, "the tab blank");
+    expect(site.stored()).toBe(STORED);
+    expect(await site.identityRead(9302)).toMatchObject({ outcome: { kind: "transport_error", sent: false } });
+    await until(() => s.operator.page.step === "site_loaded", 5000, "the site loaded again");
+    expect(s.model.navigations.slice(-3)).toEqual([SITE, "about:blank", SITE]);
+    site.read(200);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(s.operator.page.step).toBe("site_loaded");
+    await site.identityRead(9303);
+    await until(() => s.operator.page.step === "ready", 5000, "the page ready again");
+    expect(s.operator.heldHalt).toBeNull();
+    // One loss, one decision; the session in no line.
+    expect(s.lines.filter((line) => line.includes("site.session_restore"))).toHaveLength(1);
+    await s.operator.journals.flushed();
+    const journals = readdirSync(s.logDir).map((name) => readFileSync(join(s.logDir, name), "utf8")).join("\n");
+    expect(`${s.lines.join("\n")}${journals}`).not.toContain(TOKEN);
+  });
+
+  it("by Fansly's word (401), after a 502 too: halted for the owner, nothing put back", async () => {
+    const s = await setUp();
+    const site = await siteOf(s);
+    await started(s);
+    site.read(502);
+    site.read(401);
+    site.signOut();
+    await until(() => s.operator.heldHalt !== null, 5000, "the halt");
+    expect(s.operator.heldHalt).toMatchObject({ reason: "login_required" });
+    expect(s.chrome.sent("DOMStorage.setDOMStorageItem")).toEqual([]);
+  });
+
+  it("the manual login while the tab is blank: the site is loaded at once, and not again", async () => {
+    const s = await setUp({ params: { restartBackoffMs: [3000] } });
+    const site = await siteOf(s);
+    await started(s);
+    site.read(502);
+    site.signOut();
+    await until(() => s.operator.page.step === "exit_open", 5000, "the tab blank");
+    const commandId = `c-${++commandN}`;
+    s.engine.send({ type: "command", ownerGeneration: 1, commandId, notAfterMono: monoMs() + 10_000, command: { kind: "setMode", mode: "manual_login" } });
+    await until(() => s.operator.page.step === "site_loaded", 2000, "the site for the person");
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    expect(s.model.navigations).toEqual([SITE, "about:blank", SITE]);
+    expect(s.operator.page.snapshot).toMatchObject({ step: "site_loaded", halted: false });
+  });
+});
+
 describe("the site's socket (PR 10; plan §4.3, §4.4; mandatory condition №3; variant Б, plan-b §4.1.9)", () => {
   const URL_WS = "wss://wsv3.fansly.com/?v=3";
   const SITE_TOKEN = "MTA4NDU4OTk3MjEyNjE2NzA0MDoxOjI6MjZhNjU0M2Q0YWZmYzQyOWNiZWE0OWRmYjFmNmI4";
