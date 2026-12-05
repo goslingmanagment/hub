@@ -46,21 +46,33 @@ select id, paging_policy, transition, state, attempt_count, max_attempts
   from notification_delivery_outbox where state in ('pending', 'leased');
 -- No undelivered opening without its summary (expect 0).
 select count(*) from notification_delivery_outbox
- where created_at > :d and paging_policy = 'sync_failure' and transition <> 'resolved'
+ where created_at > :d and paging_policy = 'sync_failure' and transition in ('opened', 'reopened')
    and state = 'exhausted' and reported_in_outbox_id is null
    and last_error not like 'Not delivered: manually resolved%';
 -- No sync_failure row exhausted by its counter (expect 0; else an outage outlasted 49 h).
 select count(*) from notification_delivery_outbox
- where exhausted_at > :d and paging_policy = 'sync_failure' and last_error not like 'Not delivered:%';
+ where exhausted_at > :d and paging_policy = 'sync_failure' and transition <> 'reminder' and last_error not like 'Not delivered:%';
 -- The stop on the first failure: at most 2 failed sends a minute (worker + api fallback).
 select date_trunc('minute', created_at), count(*) from telegram_delivery_attempts
- where created_at > :d and kind in ('incident_opened', 'incident_resolved') and status in ('failed', 'skipped')
+ where created_at > :d and kind in ('incident_opened', 'incident_resolved', 'incident_reminder') and status in ('failed', 'skipped')
  group by 1 having count(*) > 2;
 -- The summaries and the openings each one reports (delivered, length ≤ 3 500).
 select s.id, s.state, length(s.message_text), count(r.id) from notification_delivery_outbox s
   join notification_delivery_outbox r on r.reported_in_outbox_id = s.id
  where s.created_at > :d group by 1, 2, 3;
 ```
+
+## A page waits for the owner's login
+
+A page's lost login (`browser:login_required`) alerts once, at once. Then:
+
+- **Reminder.** Every 2 hours, around the clock, one message about every page whose browser is still halted for the
+  login, until he logs in. It is judged by `page_browsers.halt_reason`, so a login form opened and left does not silence
+  it; a page he paused or whose browser he stopped is left out. It is an outbox row with the transition `reminder` and
+  5 attempts: one that does not go out in minutes is dropped.
+- **Withheld.** While the login is lost, and for 30 minutes after the login form closes, the page's alerts that only
+  follow from it are not sent (`LOGIN_CONSEQUENCE_ALERTS`, `notification-paging-policy.ts`). The incidents and episodes
+  are recorded as always; what is still open after that goes out by the normal rules.
 
 ## proxy_missing incidents (W3.1)
 
