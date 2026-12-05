@@ -154,7 +154,9 @@ export const CLIENT_FEATURE_REQUIREMENTS: Readonly<Record<ClientFeatureFlagName,
   // notes by the extension (2026-10-28).
   notes: { onlyfans: NOTHING, fansly: NOTHING },
   vault: { fansly: NOTHING },
-  registration: { fansly: NOTHING },
+  // «Регистрация»: Fansly's is the extension's own; on OnlyFans the hub answers it in `clientDeletedMessages` (the
+  // day OnlyFans told, or the estimate from the account's number, services/onlyfans-registration.ts).
+  registration: { fansly: NOTHING, onlyfans: { capabilities: ["onlyfans-registration-v1"] } },
   // «Онлайн» on OnlyFans: the page's one bounded probe of who of its known spenders is online, lent to one tab of the
   // team at a time (`clientOnlineProbe`). The owner's alone: it adds one OnlyMonster read a page every five minutes.
   onlineProbe: { onlyfans: { capabilities: ["online-v1"] } },

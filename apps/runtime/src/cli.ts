@@ -1328,6 +1328,27 @@ export function buildProgram() {
       }
     });
 
+  // «Регистрация» on OnlyFans: the registration days OnlyFans already told, from the archive onto the fans Hub holds
+  // none for. A dry-run by default; counts only (services/onlyfans-registration-backfill.ts).
+  program
+    .command("onlyfans:registration-backfill")
+    .description("Fill fans' OnlyFans registration day (joinDate) from the archive; dry-run by default")
+    .option("--apply", "write the days (default: a read-only count)")
+    .option("--chunk <n>", "rows one read takes", parsePositiveInt, 200)
+    .action(async (options) => {
+      const app = await createAppContext();
+      try {
+        const { formatOnlyfansRegistrationBackfill, runOnlyfansRegistrationBackfill } = await import(
+          "./services/onlyfans-registration-backfill.ts"
+        );
+        const summary = await runOnlyfansRegistrationBackfill(app, { apply: options.apply === true, chunk: options.chunk as number });
+        console.log(formatOnlyfansRegistrationBackfill(summary));
+        if (summary.refused !== null) process.exitCode = 1;
+      } finally {
+        await app.close();
+      }
+    });
+
   // Model questionnaires from the agency site (POST /api/v1/model-applications).
   // Sensitive personal data: read on the server, never copied anywhere else.
   program

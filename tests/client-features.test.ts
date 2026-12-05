@@ -38,8 +38,11 @@ const FANSLY_PAGE: ClientFeaturePage = { label: "lora-fansly", platform: "fansly
 const UNBOUND_OF_PAGE: ClientFeaturePage = { label: "nova-of", platform: "onlyfans", platformAccountId: null, standsInForLabel: null };
 /** A Fansly page whose platform account id is known (every Fansly page on prod has one). */
 const BOUND_FANSLY_PAGE: ClientFeaturePage = { label: "lora-1", platform: "fansly", platformAccountId: "123456789012345678", standsInForLabel: null };
-/** Fansly's own flags (R20 HF-12, HF-2): its AI generations' and the extension's own panels there. `voice`, `notes` and `notesFill` are on both. */
-const FANSLY_ONLY_FLAGS: readonly string[] = ["drafts", "vault", "registration"];
+/**
+ * Fansly's own flags (R20 HF-12, HF-2): its AI generations' and the extension's own vault there. `voice`, `notes`,
+ * `notesFill` and `registration` (the hub's answer on OnlyFans, `onlyfans-registration-v1`) are on both.
+ */
+const FANSLY_ONLY_FLAGS: readonly string[] = ["drafts", "vault"];
 /**
  * What Fansly does not have (R20 HF-2): sending from the preview, ChatSpace's
  * navigation and socket tap, and «Онлайн»'s probe of OnlyMonster. Every other

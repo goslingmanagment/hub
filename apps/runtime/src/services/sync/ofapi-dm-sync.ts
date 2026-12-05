@@ -7,6 +7,7 @@ import {
   assertOwnedPageSyncLease,
   getCheckpoint,
   listPageDmConversationsByPlatformConversationIds,
+  readOnlyfansJoinDays,
   upsertCheckpoint,
   upsertCheckpointProgress,
   upsertFanPages,
@@ -22,6 +23,7 @@ import { normalizeDmMessageText } from "@agency_hub_core/shared";
 import type { AppContext } from "../../bootstrap.ts";
 import { loadEffectiveConfig } from "../effective-config.ts";
 import { asRecord, idToString } from "../ofapi-payloads.ts";
+import { joinDateOfOfapiUser, noteOnlyfansJoinDates } from "../onlyfans-registration.ts";
 import {
   BUDGET_BLOCK_RETRY_DELAY_MS,
   createOfapiRestGuard,
@@ -167,6 +169,8 @@ interface OfapiChatSummary {
   fanId: string;
   username: string | null;
   displayName: string | null;
+  /** OnlyFans' registration day of the fan's account, from the fan object itself (`fan.joinDate`); null without one. */
+  joinDate: Date | null;
   unreadCount: number;
   lastMessage: {
     messageId: string;
@@ -212,11 +216,13 @@ export function parseOfapiChatSummary(item: Record<string, unknown>): OfapiChatS
     };
   }
 
+  const joined = joinDateOfOfapiUser(fan);
   return {
     fanId,
     username: nonEmpty(fan.username),
     // OnlyFans user objects carry the display name in "name".
     displayName: nonEmpty(fan.name) ?? nonEmpty(fan.displayName),
+    joinDate: joined !== null && joined.platformUserId === fanId ? joined.day : null,
     unreadCount: typeof unread === "number" && Number.isFinite(unread)
       ? Math.max(0, Math.trunc(unread))
       : 0,
@@ -325,12 +331,14 @@ export async function executeOfapiDmConversationsChunk(
     return { page, summaries };
   };
 
+  // The registration days the chats told, and what Hub held of them before the write: logged after the commit.
+  type JoinDates = { told: Map<string, Date>; stored: Map<string, Date | null> };
   const applyChatSummaries = async (
     dbTx: Database,
     summaries: OfapiChatSummary[],
-  ) => {
+  ): Promise<JoinDates | null> => {
     if (summaries.length === 0) {
-      return;
+      return null;
     }
 
     // B11: lock the conversation rows for the whole read-compute-upsert cycle
@@ -344,11 +352,17 @@ export async function executeOfapiDmConversationsChunk(
       forUpdate: true,
     });
 
+    const told = new Map(summaries.flatMap((summary) => (
+      summary.joinDate === null ? [] : [[summary.fanId, summary.joinDate] as const]
+    )));
+    const stored = await readOnlyfansJoinDays(dbTx, [...told.keys()]);
     const fanRows = await upsertFans(dbTx, summaries.map((summary) => ({
       platform: "onlyfans" as const,
       platformUserId: summary.fanId,
       ...(summary.username !== null ? { username: summary.username } : {}),
       ...(summary.displayName !== null ? { displayName: summary.displayName } : {}),
+      // Only a day the fan object told: never null over a stored one, never an estimate.
+      ...(summary.joinDate !== null ? { createdAtExternal: summary.joinDate } : {}),
     })));
     await upsertFanPages(dbTx, fanRows.map((fan) => ({
       fanId: fan.id,
@@ -420,6 +434,10 @@ export async function executeOfapiDmConversationsChunk(
       });
       processedConversations += 1;
     }
+    return { told, stored };
+  };
+  const noteJoinDates = async (joinDates: JoinDates | null) => {
+    if (joinDates !== null) await noteOnlyfansJoinDates(app, { source: "dm_conversations", ...joinDates });
   };
 
   let result: OfapiStreamChunkResult | null = null;
@@ -455,8 +473,9 @@ export async function executeOfapiDmConversationsChunk(
           pageCount: state.pageCount + 1,
         };
 
+      let joinDates: JoinDates | null = null;
       const written = await withOwnedPageSyncTransaction(app.db, async (dbTx) => {
-        await applyChatSummaries(dbTx, summaries);
+        joinDates = await applyChatSummaries(dbTx, summaries);
         return bootstrapComplete
           ? upsertCheckpoint(dbTx, {
             platformAccountId: input.pageContext.page.id,
@@ -471,6 +490,7 @@ export async function executeOfapiDmConversationsChunk(
           });
       });
       state = nextState;
+      await noteJoinDates(joinDates);
       await input.telemetry.recordCheckpointAdvanced("dm_conversations", summarizeCheckpoint(written));
 
       if (bootstrapComplete) {
@@ -513,8 +533,9 @@ export async function executeOfapiDmConversationsChunk(
         ...state,
         lastReconcileAt: new Date().toISOString(),
       };
+      let joinDates: JoinDates | null = null;
       const written = await withOwnedPageSyncTransaction(app.db, async (dbTx) => {
-        await applyChatSummaries(dbTx, summaries);
+        joinDates = await applyChatSummaries(dbTx, summaries);
         return upsertCheckpoint(dbTx, {
           platformAccountId: input.pageContext.page.id,
           stream: "dm_conversations",
@@ -522,6 +543,7 @@ export async function executeOfapiDmConversationsChunk(
           lastSuccessfulRunId: input.syncRunId,
         });
       });
+      await noteJoinDates(joinDates);
       await input.telemetry.recordCheckpointAdvanced("dm_conversations", summarizeCheckpoint(written));
       result = {
         satisfied: true,
