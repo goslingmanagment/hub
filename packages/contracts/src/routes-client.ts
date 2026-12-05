@@ -92,10 +92,12 @@ const positive = z.number().int().positive();
  * Known names: documentation and the client's narrowing. On the wire they are open strings.
  *
  * Where each flag exists is the hub's (chat-extension R20 HF-2): a page of a
- * platform without the flag reads `platform_unsupported`. `drafts`, `vault`
- * and `registration` exist on Fansly only: the narrow token's Reply, Fix, Hi
- * and Ping on a Fansly page (R20 HF-12), and the extension's own vault and
- * «Регистрация». On OnlyFans those generations need no flag of their own.
+ * platform without the flag reads `platform_unsupported`. `drafts` and `vault`
+ * exist on Fansly only: the narrow token's Reply, Fix, Hi and Ping on a Fansly
+ * page (R20 HF-12), and the extension's own vault. On OnlyFans those
+ * generations need no flag of their own. `registration` exists on both: the
+ * extension's own «Регистрация» on Fansly, the hub's answer in
+ * `clientDeletedMessages` on OnlyFans (`onlyfans-registration-v1`).
  * `voice` (the voice script and the voice-note routes, `voice-notes-v1`,
  * HF-4б), `notes` and `notesFill` (the fan's notes and their fill; on
  * OnlyFans since 2026-10-28) exist on both. `previewSend`,
@@ -210,6 +212,9 @@ export const CLIENT_HUB_CAPABILITY_NAMES = [
   "web-link-v1",
   // Workboard's «Кастомы» in the extension's frame (`/workboard/frame/customs`): the launcher's row is drawn only then.
   "customs-frame-v1",
+  // «Регистрация» on OnlyFans: `clientDeletedMessages` with `conversationRef` answers `registration`, the fan's
+  // OnlyFans registration day (exact, or estimated from the account's number), on a page whose flag is on.
+  "onlyfans-registration-v1",
 ] as const;
 /**
  * Append-only. `client_outdated` (the caller's `x-client-version` is below the
@@ -1997,6 +2002,25 @@ export const clientChatLengthSchema = z.object({
   approximate: z.boolean().optional(),
 });
 
+/** A calendar day by UTC, `YYYY-MM-DD`: OnlyFans keeps an account's registration as a day, not a moment. */
+const clientUtcDaySchema = businessDate;
+
+/**
+ * The fan's OnlyFans registration day (`onlyfans-registration-v1`). `exact`: the day OnlyFans itself told Hub
+ * (`joinDate`). `estimate`: computed from the account's number, OnlyFans numbering accounts in the order they are
+ * made, between the nearest accounts whose day Hub knows: `on` is the likeliest day, and the account was surely made
+ * not earlier than `notEarlier` (null: no known account below it) and not later than `notLater`. Never stored.
+ */
+export const clientAccountRegistrationSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("exact"), on: clientUtcDaySchema }),
+  z.object({
+    kind: z.literal("estimate"),
+    on: clientUtcDaySchema,
+    notEarlier: clientUtcDaySchema.nullable(),
+    notLater: clientUtcDaySchema,
+  }),
+]);
+
 export const clientDeletedMessagesResponseSchema = z.object({
   pageLabel: z.string(),
   fanRef: clientFanRefSchema,
@@ -2022,6 +2046,12 @@ export const clientDeletedMessagesResponseSchema = z.object({
    * page: no message of that fan's chat).
    */
   chat: clientChatLengthSchema.nullable().optional(),
+  /**
+   * Only on an OnlyFans page whose `registration` flag is on, when the request named `conversationRef`: the fan's
+   * OnlyFans registration day; null when Hub cannot tell it (not an OnlyFans account number, or the estimate is off).
+   * Absent everywhere else.
+   */
+  registration: clientAccountRegistrationSchema.nullable().optional(),
   serverNow: isoTimestamp,
 });
 
@@ -4020,7 +4050,9 @@ export const clientRouteSchemas = {
       + "the fan's account id on Fansly. With `conversationRef` (the open chat's group id) the answer also carries "
       + "`chat`: how many messages that chat ever had (both sides, deleted ones included) and when its first was "
       + "sent, both null until Hub holds the chat from its first message; null for a group that is not this fan's "
-      + "chat with the page.",
+      + "chat with the page. On an OnlyFans page whose `registration` flag is on, the same request also answers "
+      + "`registration`: the fan's OnlyFans registration day, exact or estimated from the account's number (a fan "
+      + "Hub has no row of included; nothing is written).",
     params: clientPageFanParamsSchema,
     querystring: clientDeletedMessagesQuerySchema,
     response: {
@@ -4879,6 +4911,7 @@ export type ClientMessageAuthorsResponse = z.infer<typeof clientMessageAuthorsRe
 export type ClientDeletedMessagesResponse = z.infer<typeof clientDeletedMessagesResponseSchema>;
 export type ClientDeletedMessagesQuery = z.infer<typeof clientDeletedMessagesQuerySchema>;
 export type ClientChatLength = z.infer<typeof clientChatLengthSchema>;
+export type ClientAccountRegistration = z.infer<typeof clientAccountRegistrationSchema>;
 export type ClientChatAuthors = z.infer<typeof clientChatAuthorsSchema>;
 export type ClientFanslyProxiesResponse = z.infer<typeof clientFanslyProxiesResponseSchema>;
 export type ClientNoteAttributionWho = z.infer<typeof clientNoteAttributionWhoSchema>;

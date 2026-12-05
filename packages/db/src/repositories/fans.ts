@@ -127,8 +127,14 @@ export async function upsertFans(db: Database, items: UpsertFanInput[], options?
     if (template.displayName !== undefined) {
       updateSet.displayName = sql`excluded.display_name`;
     }
+    // A writer that saw no date never takes a stored one away. On OnlyFans the day OnlyFans first told stands: a
+    // later answer that differs does not replace it (the writers log it, services/onlyfans-registration.ts); on Fansly
+    // a new value replaces the old one as before.
+    const nextCreatedAtExternal = sql`case when ${fans.platform} = 'onlyfans'
+      then coalesce(${fans.createdAtExternal}, excluded.created_at_external)
+      else coalesce(excluded.created_at_external, ${fans.createdAtExternal}) end`;
     if (template.createdAtExternal !== undefined) {
-      updateSet.createdAtExternal = sql`excluded.created_at_external`;
+      updateSet.createdAtExternal = nextCreatedAtExternal;
     }
     if (template.metadata !== undefined) {
       updateSet.metadata = sql`excluded.metadata`;
@@ -141,7 +147,7 @@ export async function upsertFans(db: Database, items: UpsertFanInput[], options?
       changed.push(sql`${fans.displayName} is distinct from excluded.display_name`);
     }
     if (template.createdAtExternal !== undefined) {
-      changed.push(sql`${fans.createdAtExternal} is distinct from excluded.created_at_external`);
+      changed.push(sql`${fans.createdAtExternal} is distinct from (${nextCreatedAtExternal})`);
     }
     if (template.metadata !== undefined) {
       changed.push(sql`${fans.metadata} is distinct from excluded.metadata`);

@@ -50,8 +50,9 @@ export function ofapiAccountBelongsToPageSql(input: {
  * refuse rather than pick a side; a tombstone must never hide the conflict (PLAN AUDIT 04). Historical
  * attribution and replay callers use this; live consumers go through findActiveOfapiPageForLiveConsumer. */
 export async function findHistoricalPageByOfapiAccountId(db: Database, accountId: string) {
-  const result = await db.execute<{ id: number; label: string; platform: "onlyfans"; status: string }>(sql`
-    select p.id, p.label, p.platform, p.status from pages p
+  // `platformAccountId`: the page's own OnlyFans account id (`external_page_id`), to tell the model from its fans.
+  const result = await db.execute<{ id: number; label: string; platform: "onlyfans"; status: string; platformAccountId: string | null }>(sql`
+    select p.id, p.label, p.platform, p.status, p.external_page_id as "platformAccountId" from pages p
     where p.platform = 'onlyfans' and ${ofapiAccountBelongsToPageSql({
       accountId,
       pageId: sql`p.id`,

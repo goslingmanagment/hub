@@ -78,6 +78,7 @@ const HUB_SCHEDULE_TITLES: Readonly<Record<string, string>> = {
   "ofapi.media.sweep": "OnlyFans API: загрузки медиа",
   "ofapi.pending.reconcile": "OnlyFans API: зависшие операции",
   "ofapi.typed-export.sweep": "OnlyFans API: выгрузки",
+  "onlyfans.registration-watch": "Регистрация на OnlyFans: порядок и свежесть дат",
   "ops.metrics.sample": "Замеры работы Hub",
   "people-messages.sweep": "Сообщения людям: отправка с сервера",
   "people.start": "Ввод новичков: дела владельцу",

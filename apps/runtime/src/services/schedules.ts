@@ -27,6 +27,7 @@ import { ensureShiftNumbersQueue, ensureShiftNumbersSchedule } from "./shift-num
 import { ensureSystemStateQueue, ensureSystemStateSchedule } from "./system-state-tick.ts";
 import { ensurePeopleStartQueue, ensurePeopleStartSchedule } from "./people/start-tick.ts";
 import { ensureTeamQuestionsQueue, ensureTeamQuestionsSchedule } from "./team-questions-tick.ts";
+import { ensureOnlyfansRegistrationWatchQueue, ensureOnlyfansRegistrationWatchSchedule } from "./onlyfans-registration-watch.ts";
 import { ensurePeopleMessagesQueue, ensurePeopleMessagesSchedule } from "./people-messages/index.ts";
 import { ensureObservationsPartitionQueue, ensureObservationsPartitionSchedule } from "./observations-partitions.ts";
 import { ensureMattersMirrorQueue, ensureMattersMirrorSchedule } from "./matters-mirror.ts";
@@ -134,6 +135,7 @@ export async function ensureAllQueues(
   await ensurePeopleStartQueue(boss, createdQueues);
   await ensureTeamQuestionsQueue(boss, createdQueues);
   await ensurePeopleMessagesQueue(boss, createdQueues);
+  await ensureOnlyfansRegistrationWatchQueue(boss, createdQueues);
 }
 
 export async function registerAllSchedules(
@@ -202,5 +204,6 @@ export async function registerAllSchedules(
     ensurePeopleStartSchedule(boss),
     ensureTeamQuestionsSchedule(boss),
     ensurePeopleMessagesSchedule(boss),
+    ensureOnlyfansRegistrationWatchSchedule(boss),
   ]);
 }
