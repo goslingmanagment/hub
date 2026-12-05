@@ -171,8 +171,9 @@ function parseOfapiTimestamp(value: unknown): Date | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
-function asFiniteNumber(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
+// A price is a finite, non-negative number of dollars; anything else is unknown.
+function asNonNegativeFiniteNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
 // The only subscription status string the OFAPI spec documents; anything else
@@ -183,7 +184,8 @@ export interface OfapiActiveFan {
   fanId: string;
   username: string | null;
   displayName: string | null;
-  priceDollars: number;
+  /** Null: the item carries no price; the stored one stays. 0 is a known free price. */
+  priceDollars: number | null;
   regularPriceDollars: number | null;
   subscribeAt: Date | null;
   renewedAt: Date | null;
@@ -208,10 +210,9 @@ export function parseOfapiActiveFan(item: Record<string, unknown>): OfapiActiveF
 
   const subscribedOn = asRecord(item.subscribedOnData);
   // Only the relationship's own price: item.subscribePrice is the price of the
-  // fan's OWN creator page, not what he pays for ours.
-  const priceDollars = asFiniteNumber(subscribedOn?.price) ??
-    asFiniteNumber(subscribedOn?.subscribePrice) ??
-    0;
+  // fan's OWN creator page, not what he pays for ours. No price is unknown, not 0.
+  const priceDollars = asNonNegativeFiniteNumber(subscribedOn?.price) ??
+    asNonNegativeFiniteNumber(subscribedOn?.subscribePrice);
   const status = nonEmpty(subscribedOn?.status);
 
   return {
@@ -219,7 +220,7 @@ export function parseOfapiActiveFan(item: Record<string, unknown>): OfapiActiveF
     username: nonEmpty(item.username),
     displayName: nonEmpty(item.name) ?? nonEmpty(item.displayName),
     priceDollars,
-    regularPriceDollars: asFiniteNumber(subscribedOn?.regularPrice),
+    regularPriceDollars: asNonNegativeFiniteNumber(subscribedOn?.regularPrice),
     subscribeAt: parseOfapiTimestamp(subscribedOn?.subscribeAt),
     renewedAt: parseOfapiTimestamp(subscribedOn?.renewedAt),
     expiredAt: parseOfapiTimestamp(subscribedOn?.expiredAt),
@@ -358,7 +359,6 @@ export async function executeOfapiAudienceChunk(
         continue;
       }
 
-      const priceMills = dollarsToMills(fan.priceDollars);
       subscriptionInputs.push({
         // OnlyFans has one subscription relationship per fan-page pair and no
         // exposed subscription id — the fan id is the stable identity.
@@ -368,10 +368,12 @@ export async function executeOfapiAudienceChunk(
         // OnlyFans exposes no numeric raw status; canonical status carries it.
         rawStatus: 0,
         canonicalStatus: "active",
-        priceMills,
+        // An unknown price (null) keeps the stored one; a trial or promo price
+        // is never copied into the renew price.
+        priceMills: fan.priceDollars !== null ? dollarsToMills(fan.priceDollars) : null,
         renewPriceMills: fan.regularPriceDollars !== null
           ? dollarsToMills(fan.regularPriceDollars)
-          : priceMills,
+          : null,
         autoRenew: fan.autoRenew,
         // expiredAt is when the current period ends: the renewal date while
         // auto-renew is on, the end date once "Set to Expire" (verify-live).

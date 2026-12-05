@@ -8,9 +8,13 @@
 // sweep last wrote and only ever advance forward. `subscriptions.expired`
 // carries the subscriber's `joinDate` (OnlyFans' registration day): written
 // onto the fan when Hub holds none, bound to `payload.user` alone and never to
-// the page's own account (services/onlyfans-registration.ts).
+// the page's own account (services/onlyfans-registration.ts). A notification
+// whose subType is not a subscription (CLIENT_AUDIENCE_NEW_IGNORED_SUB_TYPES:
+// the top-fan award) is skipped. An unknown price is written as null, which
+// keeps the stored price (fans.ts upsertPageSubscription).
 
 import {
+  CLIENT_AUDIENCE_NEW_IGNORED_SUB_TYPES,
   findActiveOfapiPageForLiveConsumer,
   findPageSubscription,
   readOnlyfansJoinDays,
@@ -76,6 +80,8 @@ export interface OfapiSubscriptionEventData {
   expiredAt: Date | null;
   /** The subscriber's OnlyFans registration day, from `payload.user` itself; null without one. */
   joinDate: Date | null;
+  /** OnlyFans' notification subType (`new_subscriber`, `customer_award_for_model_top`, …); null without one. */
+  subType: string | null;
 }
 
 /**
@@ -107,7 +113,13 @@ export function parseOfapiSubscriptionPayload(
     priceDollars: parseSubscriptionPrice(replacePairs?.["{PRICE}"]),
     lastSeenAt: parseOfapiTimestamp(user.lastSeen),
     joinDate: joined !== null && joined.platformUserId === fanId ? joined.day : null,
+    subType: nonEmpty(payload.subType),
   };
+}
+
+/** Notifications OnlyFans files under `subscribed` that are not a subscription (an award to a top fan). */
+function isIgnoredSubscriptionSubType(subType: string | null): boolean {
+  return subType !== null && (CLIENT_AUDIENCE_NEW_IGNORED_SUB_TYPES as readonly string[]).includes(subType);
 }
 
 type OfapiSubscriptionProjectionOutcome =
@@ -156,6 +168,10 @@ async function projectOfapiSubscriptionEvent(
   if (!parsed) {
     return { status: "skipped", reason: "Subscription payload is missing the subscriber identity" };
   }
+  // An award is not a subscription: it touches no fan, subscription or subscriber count.
+  if (isIgnoredSubscriptionSubType(parsed.subType)) {
+    return { status: "skipped", reason: `Ignored subscription subType "${parsed.subType}"` };
+  }
 
   const expired = row.eventType === "subscriptions.expired";
   if (expired && !parsed.expiredAt) {
@@ -198,9 +214,6 @@ async function projectOfapiSubscriptionEvent(
         (!existing.isCurrent && existing.lastSeenAt > occurredAt && existing.canonicalStatus !== "expired") ||
         (expired && existing.sourceUpdatedAt?.getTime() === occurredAt.getTime() && existing.isCurrent))) return;
 
-    const priceMills = !expired && parsed.priceDollars !== null
-      ? dollarsToMills(parsed.priceDollars)
-      : existing?.priceMills ?? 0n;
     const sourceCreatedAt = existing?.sourceCreatedAt ?? occurredAt;
     // Forward-only: an out-of-order older event never regresses the timestamp.
     const sourceUpdatedAt = existing?.sourceUpdatedAt && existing.sourceUpdatedAt > occurredAt
@@ -215,8 +228,11 @@ async function projectOfapiSubscriptionEvent(
       canonicalStatus: expired ? "expired" : "active",
       isCurrent: !expired,
       lifecycleEvidenceAt: occurredAt,
-      priceMills,
-      renewPriceMills: existing?.renewPriceMills ?? priceMills,
+      // The price of THIS subscription when the notification names it; null keeps
+      // the stored one (an expiry names none). The renew price is the sweep's
+      // (regularPrice): never this event's trial or promo price.
+      priceMills: !expired && parsed.priceDollars !== null ? dollarsToMills(parsed.priceDollars) : null,
+      renewPriceMills: null,
       autoRenew: existing?.autoRenew ?? null,
       billingCycleDays: existing?.billingCycleDays ?? null,
       durationDays: existing?.durationDays ?? null,

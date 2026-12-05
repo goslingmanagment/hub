@@ -206,6 +206,33 @@ describe("the OnlyFans feed route", () => {
     expect(archived).toEqual({ price_mills: "25000", media: 1 });
   });
 
+  it("keeps a fan's known subscription prices when a later read gives none, and takes a free one as 0", async () => {
+    const fanRef = "700000201";
+    const fan = (over: Record<string, unknown> = {}) => ({
+      kind: "fan", fanRef, observedAt: now(),
+      username: "u700000201", name: "Sam", displayName: null, subscribedOn: true, subscribedOnExpiredNow: false,
+      subscribeAt: null, expiredAt: null, renewedAt: null, subscriptionStatus: null, subscribePrice: null, regularPrice: null, spend: null,
+      ...over,
+    });
+    const prices = async () => (await query<{ price: string; renew: string }>(
+      `select price_mills::text as price, renew_price_mills::text as renew
+       from page_subscriptions where platform_account_id = $1 and platform_subscription_id = $2`,
+      [pageId, fanRef],
+    ))[0];
+
+    // A new subscription without prices starts at 0 (the columns are NOT NULL).
+    expect(await ok([fan()])).toMatchObject({ taken: 1 });
+    expect(await prices()).toEqual({ price: "0", renew: "0" });
+    expect(await ok([fan({ subscribePrice: 9.99, regularPrice: 14.99 })])).toMatchObject({ taken: 1 });
+    expect(await prices()).toEqual({ price: "9990", renew: "14990" });
+    // A later read that names no price keeps both.
+    expect(await ok([fan({ subscriptionStatus: "Active" })])).toMatchObject({ taken: 1 });
+    expect(await prices()).toEqual({ price: "9990", renew: "14990" });
+    // A free price is known: 0; the renew price it does not name stays.
+    expect(await ok([fan({ subscribePrice: 0 })])).toMatchObject({ taken: 1 });
+    expect(await prices()).toEqual({ price: "0", renew: "14990" });
+  });
+
   it("lends the page's poll to one tab at a time, the always-on tab first, and reads back to what the feed brought", async () => {
     const poll = (token: string) => server!.inject({
       method: "POST",

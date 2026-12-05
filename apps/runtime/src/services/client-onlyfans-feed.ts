@@ -292,6 +292,11 @@ async function fanRowId(db: Database, pageId: number, fanRef: string, facts: Cli
   return fan.id;
 }
 
+/** A price the page gave, in mills; null when it gave none (or none readable): not known, never 0. */
+function knownPriceMills(dollars: number | null): bigint | null {
+  return dollars !== null && Number.isFinite(dollars) && dollars >= 0 ? dollarsToMills(dollars) : null;
+}
+
 /** A fan as the page's fan read gave it: names, the subscription, the platform's own lifetime sums. */
 async function writeFanFacts(db: Database, pageId: number, record: Extract<ClientOnlyfansFeedRecord, { kind: "fan" }>): Promise<void> {
   const fanId = await fanRowId(db, pageId, record.fanRef, record);
@@ -300,7 +305,6 @@ async function writeFanFacts(db: Database, pageId: number, record: Extract<Clien
   const known = record.subscribedOn !== null;
   if (known) {
     const active = record.subscribedOn === true && record.subscribedOnExpiredNow !== true;
-    const priceMills = dollarsToMills(record.subscribePrice ?? 0);
     const subscription = {
       // OnlyFans has one subscription per fan and page, with no id of its own: the fan id is it.
       platformSubscriptionId: record.fanRef,
@@ -308,8 +312,9 @@ async function writeFanFacts(db: Database, pageId: number, record: Extract<Clien
       fanId,
       rawStatus: 0,
       canonicalStatus: active ? "active" : "expired",
-      priceMills,
-      renewPriceMills: record.regularPrice !== null ? dollarsToMills(record.regularPrice) : priceMills,
+      // An unknown price (null) keeps the stored one; a trial or promo price is never the renew price.
+      priceMills: knownPriceMills(record.subscribePrice),
+      renewPriceMills: knownPriceMills(record.regularPrice),
       // «Set to Expire»: auto-renew is off.
       autoRenew: record.subscriptionStatus === null ? null : record.subscriptionStatus !== "Set to Expire",
       renewDate: date(record.expiredAt),
