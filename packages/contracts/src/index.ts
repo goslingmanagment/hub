@@ -35,6 +35,7 @@ export * from "./outreach.ts";
 export * from "./own-shift-rows.ts";
 // The owner's agent door (`act:owner`, `/api/v1/owner-agent/call`), spread by routes.ts.
 export * from "./owner-agent.ts";
+export * from "./payment-reversals.ts";
 export * from "./people-message-kinds.ts";
 export * from "./people-messages.ts";
 export * from "./people-paths.ts";
@@ -94,6 +95,7 @@ export * from "./routes-ops-live.ts";
 export * from "./routes-outreach.ts";
 // The owner's login of a page's server browser (Project Browser PR 15).
 export * from "./routes-page-browser.ts";
+export * from "./routes-payment-reversals.ts";
 // Система → «Сообщения людям»: the server's sender of messages to people, off twice (package S), spread by routes.ts.
 export * from "./routes-people-messages.ts";
 // The people registry (team list, the owner's card and writes, the agent feed and proposals), spread by routes.ts.

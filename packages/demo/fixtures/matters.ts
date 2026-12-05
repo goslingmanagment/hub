@@ -122,6 +122,28 @@ function standing(request: DemoRequest): Seed[] {
     },
     { kind: "page.login_needed", key: "page.login_needed:nova-1", title: "Нужен вход в Fansly: nova-1", pages: ["nova-1"], link: "/settings/pages/nova-1/login", agoMs: 3 * HOUR },
     { kind: "incident.open", key: "incident.open:901", title: "Сбой: Сбор сообщений mia-2 стоит 2 часа", pages: ["mia-2"], evidence: { openedAt: isoAt(now - 2 * HOUR) }, link: "/system/failures?page=all", agoMs: 2 * HOUR },
+    // The always-on ChatSpace tab signed out of OnlyMonster (matters-mirror.ts): the line leads to its screen.
+    {
+      kind: "incident.open", key: "incident.open:902", title: "Серверная вкладка ChatSpace разлогинена в OnlyMonster",
+      evidence: { incidentKind: "chatspace_tab", incidentKey: "chatspace_tab:global:signed_out", openedAt: isoAt(now - 5 * HOUR) },
+      link: "/api/v1/chatspace-browser/screen", agoMs: 5 * HOUR,
+    },
+    // A chargeback to review and a custom whose payment was taken back (0454): the owner's, money.
+    {
+      kind: "chargeback.review", key: "chargeback.review:3101", title: "Проверьте чарджбэк $64.99: mia-of", pages: ["mia-of"], money: true,
+      object: { type: "payment_reversal", id: "3101" },
+      evidence: {
+        eventId: 3101, kind: "chargeback", platform: "onlyfans", state: "linked", grossMills: 64_990, netMills: 51_992,
+        reversedAt: isoAt(now - 7 * HOUR), reversedAtBasis: "platform", since: isoAt(now - 7 * HOUR),
+      },
+      link: null, agoMs: 7 * HOUR,
+    },
+    {
+      kind: "custom.paid_conflict", key: "custom.paid_conflict:K-118", title: "Кастом K-118: оплату забрали (чарджбэк или возврат), решите, что с заказом: mia-vip-of",
+      pages: ["mia-vip-of"], money: true, object: { type: "custom_order", id: "118" },
+      evidence: { code: "K-118", state: "given", paidGrossMills: 120_000, paidNetMills: 96_000, payments: 1 },
+      link: "/workboard/customs/K-118", agoMs: 11 * HOUR,
+    },
     // ContentOps' findings (its hub-orders/matters.ts): a custom's copy outside the customs folder, a custom in the plan.
     {
       kind: "contentops.custom_copy", key: "contentops.custom_copy:demo-case-1", title: "Копия кастома CUS-217 лежит вне папки кастомов: Фото/2026-11/IMG_0412.jpg",
@@ -300,4 +322,13 @@ function mattersWaiting(request: DemoRequest): WaitingAnswer {
   };
 }
 
-export const mattersHandlers: DemoHandlers = { mattersList, mattersWaiting };
+/** «Проверено» on a chargeback: the demo answers as Hub would, the line stays (the demo writes nothing). */
+function paymentReversalAck(request: DemoRequest): KernelOperationResponse<"paymentReversalAck"> {
+  const id = Number(request.params.id);
+  return {
+    event: { id, state: "linked", acknowledgedAt: request.now.toISOString() },
+    matter: { key: `chargeback.review:${id}`, transition: "closed" },
+  };
+}
+
+export const mattersHandlers: DemoHandlers = { mattersList, mattersWaiting, paymentReversalAck };

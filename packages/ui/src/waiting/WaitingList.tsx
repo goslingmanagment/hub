@@ -72,6 +72,8 @@ export interface WaitingContext {
   answerClaim?: (claimId: number) => ReactNode;
   /** A line's title as the link to what it is about (quiet: the title's own ink, a line under it). */
   titleLink?: (link: string, children: ReactNode) => ReactNode;
+  /** «Проверено» on a chargeback or a refund to review (its event's number): Hub's, the owner's own step. */
+  ackChargeback?: (eventId: number) => ReactNode;
 }
 type Context = WaitingContext;
 
@@ -92,6 +94,14 @@ function fanWords(fan: KnownFan | undefined, fanRef: string | null, fallback: st
   if (fanRef === null) return fallback;
   return fanText({ name: fan?.name ?? fallback, username: fan?.username ?? null, fanRef });
 }
+
+/** What a chargeback did to the page's money, as its review line says it (0454 `payment_reversals.state`). */
+const REVERSAL_STATE_WORDS: Readonly<Record<string, string>> = {
+  linked: "вычтено из выручки",
+  sale_not_counted: "продажа не была засчитана",
+  unresolved: "продажа не найдена, не вычтено",
+  unlinked: "площадка не раскрыла продажу, не вычтено",
+};
 
 /** One line of a matter: the kinds the list knows get their words; any other shows its own title and link. */
 function lineOf(matter: Matter, context: Context): Line {
@@ -235,6 +245,32 @@ function lineOf(matter: Matter, context: Context): Line {
     case "extension.critical": {
       const total = number(evidence.total);
       return { ...base, about: total === null ? [] : [`${total} за 7 дней`] };
+    }
+    case "incident.open": {
+      // The always-on ChatSpace tab signed out of OnlyMonster: the one move is to sign in again on its screen.
+      if (text(evidence.incidentKey) !== "chatspace_tab:global:signed_out" || !matter.link) return base;
+      return { ...base, about: ["пока вкладка не войдёт, лента OnlyFans идёт только из открытых вкладок чаттеров"], action: context.link(matter.link, "Войти на экране вкладки") };
+    }
+    case "chargeback.review": {
+      // A chargeback or a refund that took money back: what it was, then «Проверено» (the owner's own step) and the fan.
+      const eventId = number(evidence.eventId);
+      const net = number(evidence.netMills);
+      const reversedAt = text(evidence.reversedAt);
+      const custom = text(evidence.customCode);
+      const fan = matter.link ? context.link(matter.link, "Фан") : null;
+      const ack = eventId === null || context.ackChargeback === undefined ? null : context.ackChargeback(eventId);
+      return {
+        ...base,
+        about: [
+          ...pages,
+          net === null ? null : `на руки ${formatMills(net)}`,
+          reversedAt === null ? null : `возврат ${formatDay(reversedAt)}`,
+          REVERSAL_STATE_WORDS[text(evidence.state) ?? ""] ?? null,
+          custom === null ? null : `кастом ${custom}`,
+          `событие #${eventId ?? "?"}`,
+        ].filter((part): part is string => part !== null),
+        action: ack === null ? fan : <span className="wt-answer">{fan}{ack}</span>,
+      };
     }
     case "people.login_unlinked": {
       const namesake = evidence.namesake as { name?: unknown; state?: unknown; leftOn?: unknown } | null | undefined;

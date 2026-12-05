@@ -470,6 +470,7 @@ export const kernelOperations = {
   pageSubscribers: { method: "GET", path: "/api/v1/pages/:pageLabel/subscribers" },
   pageSyncBlocks: { method: "GET", path: "/api/v1/pages/:pageLabel/sync/blocks" },
   pages: { method: "GET", path: "/api/v1/pages" },
+  paymentReversalAck: { method: "POST", path: "/api/v1/payment-reversals/:id/ack" },
   peopleMessagePress: { method: "POST", path: "/api/v1/system/people-messages/press" },
   peopleMessageRecipient: { method: "GET", path: "/api/v1/system/people-messages/recipient" },
   peopleMessageSwitch: { method: "POST", path: "/api/v1/system/people-messages/kinds/:kind" },

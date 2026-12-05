@@ -63,6 +63,7 @@ import { shiftReportNoteRouteSchemas } from "./routes-shift-report-notes.ts";
 import { erasureRouteSchemas } from "./routes-erasures.ts";
 import { saleDecisionRouteSchemas } from "./routes-sale-decisions.ts";
 import { saleHomesRouteSchemas } from "./routes-sale-homes.ts";
+import { paymentReversalRouteSchemas } from "./routes-payment-reversals.ts";
 import { potsRouteSchemas } from "./routes-pots.ts";
 // One sign-in across the names Hub serves: the one-time code between names (ecosystem plan §3.2).
 import { signinRouteSchemas } from "./routes-signin.ts";
@@ -8154,7 +8155,8 @@ export type RouteSchemas = typeof baseRouteSchemas
   & typeof potsRouteSchemas
   & typeof workboardTodayRouteSchemas
   & typeof personDoorRouteSchemas
-  & typeof ownerAgentRouteSchemas;
+  & typeof ownerAgentRouteSchemas
+  & typeof paymentReversalRouteSchemas;
 export const routeSchemas: RouteSchemas = {
   ...baseRouteSchemas,
   ...ofapiActionRouteSchemas,
@@ -8189,6 +8191,7 @@ export const routeSchemas: RouteSchemas = {
   ...workboardTodayRouteSchemas,
   ...personDoorRouteSchemas,
   ...ownerAgentRouteSchemas,
+  ...paymentReversalRouteSchemas,
 };
 export type AdminUser = z.infer<typeof adminUserSchema>;
 export type AssignedPage = z.infer<typeof assignedPageSchema>;

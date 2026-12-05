@@ -26,6 +26,7 @@ import {
   isSaleClaimMatterKind,
   isPotMatterKind,
   isTeamQuestionMatterKind,
+  isReversalMatterKind,
   type AgentMatterCloseBody,
   type AgentMatterCommentBody,
   type AgentMatterCommentResponse,
@@ -518,11 +519,12 @@ export interface AgentMatterScope {
 /** Opens (or updates, or reopens) an agent's matter by its key. */
 export async function agentOpenMatter(app: MattersApp, scope: AgentMatterScope, body: AgentMatterOpenBody, now: Date = new Date()): Promise<AgentMatterResponse> {
   // The kinds Hub's server keeps — the mirrors', the system state's, the checks' of package K, the custom checks'
-  // of package I, the shift report's of package F, a newcomer's way of package J, the claims' of package G and a
-  // question's to whoever decides — are never an agent's.
+  // of package I, the shift report's of package F, a newcomer's way of package J, the claims' of package G, a
+  // question's to whoever decides and a chargeback's review (0454) — are never an agent's.
   if (isMatterMirrorKind(body.kind) || isMatterServerKind(body.kind) || isMatterCheckKind(body.kind) || isCustomOrderCheckKind(body.kind)
     || isShiftReportMatterKind(body.kind) || isMatterPersonStartKind(body.kind) || isReportPostMatterKind(body.kind)
-    || isSaleClaimMatterKind(body.kind) || isPotMatterKind(body.kind) || isTeamQuestionMatterKind(body.kind)) {
+    || isSaleClaimMatterKind(body.kind) || isPotMatterKind(body.kind) || isTeamQuestionMatterKind(body.kind)
+    || isReversalMatterKind(body.kind)) {
     throw notAgents(body.key);
   }
   const owner: MatterOwner = "user" in body.owner ? { userId: (await personOf(app, body.owner.user)).userId } : { role: body.owner.role };
@@ -596,6 +598,7 @@ export function matterClosedWhere(matter: Pick<MatterRow, "kind" | "source">): s
   if (isSaleClaimMatterKind(kind)) return "the sale's own step: sale.dispute, sale.decide, sale.close, decision.link, or Workboard";
   if (isTeamQuestionMatterKind(kind)) return "the question's own step: swap.approve, swap.revoke, or Workboard";
   if (isCustomOrderCheckKind(kind)) return "the order's or the finding's own step: custom.step, customFinding.answer";
+  if (isReversalMatterKind(kind)) return "the reversal's own step: chargeback.ack, or «Проверено» in «Ждут вас»";
   if (matter.source === "agent" && !isMatterMirrorKind(kind) && !isMatterServerKind(kind) && !isMatterCheckKind(kind)
     && !isShiftReportMatterKind(kind) && !isMatterPersonStartKind(kind) && !isReportPostMatterKind(kind)) return null;
   if (matter.source === "ledger") return "the ledger: it closes when the ledger's cause is gone";

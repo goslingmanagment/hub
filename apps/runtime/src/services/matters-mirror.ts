@@ -192,10 +192,16 @@ export function isOfapiOffIncident(item: { kind: string; platform: string | null
   return item.incidentKey.includes(":ofapi_");
 }
 
+/** The always-on ChatSpace tab signed out of OnlyMonster (chatspace-tab-watch.ts): the owner signs in on its screen. */
+export const CHATSPACE_SIGNED_OUT_INCIDENT_KEY = "chatspace_tab:global:signed_out";
+/** The tab's screen (the KasmVNC view of apps/chatspace-browser), the owner's, served by the API on the console's name. */
+export const CHATSPACE_SCREEN_PATH = "/api/v1/chatspace-browser/screen";
+
 /**
  * The open failures that wait for a person: not the OnlyFans API's while its
  * key is off, not a page's blocked login, which is a matter of its own
- * (`page.login_needed`).
+ * (`page.login_needed`). The ChatSpace tab signed out says so plainly and leads
+ * straight to the tab's screen.
  */
 export function failureItems(
   incidents: ReadonlyArray<{ id: number; incidentKey: string; kind: string; pageLabel: string | null; platform: string | null; openedAt: Date | string }>,
@@ -207,7 +213,9 @@ export function failureItems(
     .map((incident) => ({
       key: `incident.open:${incident.id}`,
       // The console's words for the kind («Система → Сбои»), its code only for a kind the dictionary does not know.
-      title: `${incidentKindWord(incident.kind) ?? `Сбой: ${incident.kind}`}${incident.pageLabel === null ? "" : ` · ${incident.pageLabel}`}`,
+      title: incident.incidentKey === CHATSPACE_SIGNED_OUT_INCIDENT_KEY
+        ? "Серверная вкладка ChatSpace разлогинена в OnlyMonster"
+        : `${incidentKindWord(incident.kind) ?? `Сбой: ${incident.kind}`}${incident.pageLabel === null ? "" : ` · ${incident.pageLabel}`}`,
       object: { type: "notification_incident", id: String(incident.id) },
       pageLabels: incident.pageLabel === null ? [] : [incident.pageLabel],
       money: false,
@@ -215,7 +223,7 @@ export function failureItems(
         incidentId: incident.id, incidentKind: incident.kind, incidentKey: incident.incidentKey, platform: incident.platform,
         openedAt: new Date(incident.openedAt).toISOString(),
       },
-      link: "/system/failures?page=all",
+      link: incident.incidentKey === CHATSPACE_SIGNED_OUT_INCIDENT_KEY ? CHATSPACE_SCREEN_PATH : "/system/failures?page=all",
       // «Не вышел» stays the owner's: only he closes that latch (modules/ops, an owner's route). The content manager
       // sees the post itself in ContentOps' «Публикации → Не вышли» (round 2, N10).
     }));

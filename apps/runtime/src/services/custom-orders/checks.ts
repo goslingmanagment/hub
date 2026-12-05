@@ -55,6 +55,10 @@ import { customsFactsOn } from "./switch.ts";
  *                            sales: a matter whose sale still has neither an order nor a word stays open — and one
  *                            closed as cause_gone whose sale is there after all, still such a sale, opens again
  *   custom.card_without_order a Telegram card no order has (the reader of the models' groups reports it) → the lead
+ *   custom.paid_conflict     a sale that paid the order was taken back (a chargeback or a refund, 0454) and the owner said
+ *                            nothing of the payment → the owner, whatever the amount, open orders and given ones alike
+ *                            (never a test page's: the owner's role is the live agency's). It closes when the order is
+ *                            settled (cancelled, the sale unpaid, the owner's word on the payment) or the reversal is voided
  *
  * A chatter gets an unrecorded sale's matter only with the right «записывает кастомы в системе» (records_customs, off by
  * default): the obligation is a background check, never a blocker, and it starts per person; until then the lead gets
@@ -109,6 +113,8 @@ interface Finding {
   object: { type: string; id: string } | null;
   pageIds: number[];
   owner: MatterOwner;
+  /** The evidence carries money: the matter is the owner's alone. Absent — none. */
+  money?: boolean;
   evidence: Record<string, unknown>;
   link: string;
 }
@@ -256,6 +262,39 @@ export function orderFindings(input: {
   return out;
 }
 
+/** The states an order's taken-back payment is the owner's matter in: open, and given (not closed, not cancelled). */
+export const PAID_CONFLICT_STATES: readonly CustomOrderRow["state"][] = [
+  "recorded", "paid", "checked", "at_model", "partly", "shot", "revision", "refused", "given",
+];
+
+/**
+ * A custom's payment taken back with no word of the owner's, pure: one matter per order, the owner's, money (the paid
+ * sum is in its evidence). A test page's order opens none: the owner's role waits on the live agency alone.
+ */
+export function paidConflictFindings(input: { orders: readonly CustomOrderRow[]; testPageIds?: ReadonlySet<number> }): Finding[] {
+  const out: Finding[] = [];
+  const seen = new Set<number>();
+  for (const order of input.orders) {
+    if (seen.has(order.id)) continue;
+    seen.add(order.id);
+    if (!PAID_CONFLICT_STATES.includes(order.state)) continue;
+    if (!order.paymentReversed || order.paidWord !== null) continue;
+    if (order.pageId !== null && input.testPageIds?.has(order.pageId) === true) continue;
+    const code = customOrderCode(order.id);
+    out.push({
+      key: `custom.paid_conflict:${code}`,
+      title: `Кастом ${code}: оплату забрали (чарджбэк или возврат), решите, что с заказом: ${pageOf(order)}`,
+      object: orderObject(order),
+      pageIds: order.pageId === null ? [] : [order.pageId],
+      owner: { role: "owner" },
+      money: true,
+      evidence: { code, state: order.state, paidGrossMills: order.paidGrossMills, paidNetMills: order.paidNetMills, payments: order.payments },
+      link: orderLink(order),
+    });
+  }
+  return out;
+}
+
 /** A sale that looks like a custom and has no order a day later, pure: one matter per sale. */
 export function unrecordedFindings(input: { sales: readonly CustomLookalikeRow[]; recorders: ReadonlySet<number>; lead: LeadOf }): Finding[] {
   const leadOf = leadFn(input.lead);
@@ -283,7 +322,7 @@ async function reconcile(app: Pick<AppContext, "db" | "logger">, kind: CustomOrd
     kinds: [kind],
     inputs: findings.map((finding): MatterOpenInput => ({
       key: finding.key, kind, source: "server", title: finding.title.slice(0, 300), object: finding.object, pageIds: finding.pageIds,
-      owner: finding.owner, money: false, evidence: finding.evidence, link: finding.link,
+      owner: finding.owner, money: finding.money ?? false, evidence: finding.evidence, link: finding.link,
     })),
     keep,
     closeAs: "server",
@@ -400,6 +439,13 @@ export async function runCustomOrderChecks(app: Pick<AppContext, "db" | "logger"
   );
   const findings = orderFindings({ orders, now, lead, phaseLead, giverOf: giverOfOrder, testPageIds: tests, factsOn, moveOf });
   for (const kind of Object.keys(findings) as Array<keyof typeof findings>) add(await reconcile(app, kind, findings[kind], now));
+  // A payment taken back: the open orders and, read apart (they are no open order for any other check), the given ones.
+  try {
+    const given = await listCustomOrdersInStates(app.db, ["given"]);
+    add(await reconcile(app, "custom.paid_conflict", paidConflictFindings({ orders: [...orders, ...given], testPageIds: tests }), now));
+  } catch (error) {
+    app.logger.error({ err: error }, "custom checks: the taken-back payments could not be read");
+  }
 
   // A custom with no order: findings (one home) with the switch on; the two kinds of matter before them with it off.
   if (factsOn) {

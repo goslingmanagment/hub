@@ -149,6 +149,19 @@ describe("a post's matters wait for the content manager of its page (products pl
   });
 });
 
+describe("the ChatSpace tab signed out of OnlyMonster", () => {
+  it("says so in plain words and leads straight to the tab's screen; its other latches stay «Сбои»", () => {
+    const base = { kind: "chatspace_tab", pageLabel: null, platform: null, openedAt: new Date("2026-12-03T10:00:00Z") };
+    const [signedOut, silent] = failureItems([
+      { ...base, id: 167, incidentKey: "chatspace_tab:global:signed_out" },
+      { ...base, id: 168, incidentKey: "chatspace_tab:global:silent" },
+    ], { loginPages: new Set(), ofapiOff: true });
+    expect(signedOut).toMatchObject({ title: "Серверная вкладка ChatSpace разлогинена в OnlyMonster", link: "/api/v1/chatspace-browser/screen" });
+    expect(signedOut?.evidence.incidentKey).toBe("chatspace_tab:global:signed_out");
+    expect(silent).toMatchObject({ title: "Вкладка ChatSpace на сервере", link: "/system/failures?page=all" });
+  });
+});
+
 describe("the teams' gaps of the people registry", () => {
   // The database takes a reason key only as «kind:…» (matters_reason_key_check): a bare kind was refused on every
   // pass, so the matter never opened.

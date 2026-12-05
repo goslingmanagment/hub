@@ -59,7 +59,9 @@ export const WAITING_GROUPS: readonly WaitingGroup[] = [
 
 const INFO: ReadonlySet<string> = new Set(MATTER_INFO_KINDS);
 const SYSTEM_KINDS: ReadonlySet<string> = new Set(["page.login_needed", "incident.open", "extension.critical", "history.request"]);
-const LEDGER_KINDS: ReadonlySet<string> = new Set(["ledger.check", "ledger.sheet_column", "ledger.off_platform"]);
+// With the ledger's checks: a chargeback or a refund to review (matters.ts REVERSAL_MATTER_KINDS; named here, not
+// imported: matters.ts reads this file's lists as it loads).
+const LEDGER_KINDS: ReadonlySet<string> = new Set(["ledger.check", "ledger.sheet_column", "ledger.off_platform", "chargeback.review"]);
 const REPORT_KINDS: ReadonlySet<string> = new Set(["ledger.report_post", "ledger.paid_day_changed", "report.post_fix", "off_platform.pending"]);
 
 /** The group of a matter's kind. */
@@ -107,16 +109,20 @@ export function waitsInContentops(kind: string): boolean {
 /**
  * The tone of what waits, beside its group (the one place): `bad` — something is broken (an open failure, a critical
  * failure of the extension, a page that needs sign-in, a routine that failed or went silent, a stale copy or a silent
- * reporter, a red check of the ledger); `warn` — the outcome is not known (a publication's, a held send's; and a group
- * whose source did not answer: «не проверено»); `null` — it only waits.
+ * reporter, a red check of the ledger, a custom's payment taken back); `warn` — the outcome is not known (a
+ * publication's, a held send's, a chargeback's to review; and a group whose source did not answer: «не проверено»);
+ * `null` — it only waits.
  */
 export const WAITING_TONES = ["bad", "warn"] as const;
 export type WaitingTone = (typeof WAITING_TONES)[number];
 
 const BAD_KINDS: ReadonlySet<string> = new Set([
   "incident.open", "extension.critical", "page.login_needed", "routine.failed", "routine.silent", "copy.stale", "reporter.silent", "ledger.check",
+  // A custom's payment taken back with no word of the owner's: the order stands on money that is gone.
+  "custom.paid_conflict",
 ]);
-const WARN_KINDS: ReadonlySet<string> = new Set(["publication.unknown", "send.held"]);
+// A chargeback or a refund to review: what it means for the money is not known until the owner looks.
+const WARN_KINDS: ReadonlySet<string> = new Set(["publication.unknown", "send.held", "chargeback.review"]);
 
 /** The tone of a matter's kind. */
 export function waitingToneOf(kind: string): WaitingTone | null {

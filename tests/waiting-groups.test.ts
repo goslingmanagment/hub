@@ -9,12 +9,15 @@ import {
   MATTER_SERVER_KINDS,
   POT_MATTER_KINDS,
   REPORT_POST_MATTER_KINDS,
+  REVERSAL_MATTER_KINDS,
   SALE_CLAIM_MATTER_KINDS,
   SHIFT_REPORT_MATTER_KINDS,
   TEAM_QUESTION_MATTER_KINDS,
   WAITING_GROUPS,
   waitingGroupOf,
+  waitingProductOf,
   waitingSinceOf,
+  waitingToneOf,
 } from "@agency_hub_core/contracts";
 
 import { buildWaitingGroups, type MatterKindState } from "../apps/runtime/src/services/matters.ts";
@@ -34,6 +37,7 @@ const PACKAGE_KINDS: Readonly<Record<string, readonly string[]>> = {
   "claims (G)": SALE_CLAIM_MATTER_KINDS,
   "pots (H11)": POT_MATTER_KINDS,
   "questions (W)": TEAM_QUESTION_MATTER_KINDS,
+  "reversals (0454)": REVERSAL_MATTER_KINDS,
 };
 
 describe("«Ждут вас»: one table of groups", () => {
@@ -46,6 +50,13 @@ describe("«Ждут вас»: one table of groups", () => {
     expect(waitingGroupOf("contentops.custom_copy")).toBe("content");
     expect(waitingGroupOf("content.week_approve")).toBe("content");
     expect(WAITING_GROUPS.map((group) => group.id)).toContain(waitingGroupOf("an.agent_kind"));
+  });
+
+  it("puts a chargeback to review with the ledger's checks in Hub, a custom's payment taken back in «Кастомы»", () => {
+    expect(REVERSAL_MATTER_KINDS.map((kind) => [waitingGroupOf(kind), waitingProductOf(kind), waitingToneOf(kind)]))
+      .toEqual([["ledger", "hub", "warn"]]);
+    expect([waitingGroupOf("custom.paid_conflict"), waitingProductOf("custom.paid_conflict"), waitingToneOf("custom.paid_conflict")])
+      .toEqual(["customs", "workboard", "bad"]);
   });
 
   it("counts the Home's chips as the list does: one per matter, the custom orders in «Кастомы», nothing for what informs", () => {
