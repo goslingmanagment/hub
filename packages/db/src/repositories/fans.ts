@@ -50,6 +50,12 @@ function groupByKey<T>(items: T[], keyFor: (item: T) => string) {
   return grouped;
 }
 
+/** Two dates of one fan in a batch, as the upsert merges a date into a row: none never takes one away; on OnlyFans
+ *  the first one told stands, on Fansly the later one wins. */
+function mergedCreatedAtExternal(platform: UpsertFanInput["platform"], current: Date | null | undefined, next: Date | null) {
+  return platform === "onlyfans" ? current ?? next : next ?? current ?? null;
+}
+
 function mergeUpsertFanInput(current: UpsertFanInput, next: UpsertFanInput): UpsertFanInput {
   return {
     ...current,
@@ -57,7 +63,9 @@ function mergeUpsertFanInput(current: UpsertFanInput, next: UpsertFanInput): Ups
     platformUserId: next.platformUserId,
     ...(next.username === undefined ? {} : { username: next.username }),
     ...(next.displayName === undefined ? {} : { displayName: next.displayName }),
-    ...(next.createdAtExternal === undefined ? {} : { createdAtExternal: next.createdAtExternal }),
+    ...(next.createdAtExternal === undefined
+      ? {}
+      : { createdAtExternal: mergedCreatedAtExternal(next.platform, current.createdAtExternal, next.createdAtExternal) }),
     ...(next.metadata === undefined ? {} : { metadata: next.metadata }),
     ...(next.deletedDetectedAt === undefined ? {} : { deletedDetectedAt: next.deletedDetectedAt }),
   };
@@ -127,8 +135,14 @@ export async function upsertFans(db: Database, items: UpsertFanInput[], options?
     if (template.displayName !== undefined) {
       updateSet.displayName = sql`excluded.display_name`;
     }
+    // A writer that saw no date never takes a stored one away. On OnlyFans the day OnlyFans first told stands: a
+    // later answer that differs does not replace it (the writers log it, services/onlyfans-registration.ts); on Fansly
+    // a new value replaces the old one as before.
+    const nextCreatedAtExternal = sql`case when ${fans.platform} = 'onlyfans'
+      then coalesce(${fans.createdAtExternal}, excluded.created_at_external)
+      else coalesce(excluded.created_at_external, ${fans.createdAtExternal}) end`;
     if (template.createdAtExternal !== undefined) {
-      updateSet.createdAtExternal = sql`excluded.created_at_external`;
+      updateSet.createdAtExternal = nextCreatedAtExternal;
     }
     if (template.metadata !== undefined) {
       updateSet.metadata = sql`excluded.metadata`;
@@ -141,7 +155,7 @@ export async function upsertFans(db: Database, items: UpsertFanInput[], options?
       changed.push(sql`${fans.displayName} is distinct from excluded.display_name`);
     }
     if (template.createdAtExternal !== undefined) {
-      changed.push(sql`${fans.createdAtExternal} is distinct from excluded.created_at_external`);
+      changed.push(sql`${fans.createdAtExternal} is distinct from (${nextCreatedAtExternal})`);
     }
     if (template.metadata !== undefined) {
       changed.push(sql`${fans.metadata} is distinct from excluded.metadata`);

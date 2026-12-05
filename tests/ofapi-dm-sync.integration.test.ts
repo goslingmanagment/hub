@@ -13,6 +13,7 @@ import {
   setPageOfapiAccountId,
   startSyncRun,
   upsertCheckpoint,
+  upsertFans,
   upsertPageDmConversation,
 } from "@agency_hub_core/db";
 
@@ -61,6 +62,7 @@ function chatItem(input: {
   username?: string;
   name?: string;
   unread?: number;
+  joinDate?: string;
   lastMessage?: {
     id: string;
     text?: string;
@@ -86,6 +88,7 @@ function chatItem(input: {
       name: input.name ?? `Fan ${input.fanId}`,
       username: input.username ?? `fan${input.fanId}`,
       displayName: "",
+      ...(input.joinDate === undefined ? {} : { joinDate: input.joinDate }),
     },
   };
 }
@@ -263,6 +266,40 @@ describe("OFAPI DM conversations sync", () => {
     const credit = await getOfapiCreditState(appContext.db);
     expect(credit.spentToday).toBe(2);
     expect(credit.lastBalance).toBe(20_000);
+  });
+
+  it("stores the fan's own registration day, and never takes a stored one away or replaces it", async (context) => {
+    if (!testDb) {
+      context.skip();
+      return;
+    }
+
+    const page = await seedMappedPage();
+    // The page's own account shows up in its chats list too: never its day.
+    await testDb.pool.query(`update pages set external_page_id = '1000008' where id = $1`, [page.id]);
+    await upsertFans(appContext.db, [{ platform: "onlyfans", platformUserId: FAN_B, createdAtExternal: new Date("2019-04-05T00:00:00Z") }]);
+    const { client } = fakeOfapiClient({
+      chats: new Map([[0, listPage([
+        chatItem({ fanId: FAN_A, joinDate: "2024-01-02T00:00:00+00:00", lastMessage: { id: "1000300", createdAt: "2026-06-11T10:00:00+00:00" } }),
+        chatItem({ fanId: FAN_B, joinDate: "2019-04-06T00:00:00+00:00", lastMessage: null }),
+        chatItem({ fanId: "1000007", joinDate: "not a date", lastMessage: null }),
+        chatItem({ fanId: "1000008", joinDate: "2021-01-01T00:00:00+00:00", lastMessage: null }),
+      ], false)]]),
+    });
+    appContext = { ...appContext, ofapi: client };
+
+    await executeOfapiDmConversationsChunk(appContext, await buildChunkInput(page, "dm_conversations"));
+
+    const days = await testDb.pool.query<{ platform_user_id: string; day: string | null }>(
+      `select platform_user_id, to_char(created_at_external at time zone 'UTC', 'YYYY-MM-DD') as day
+       from fans where platform = 'onlyfans' order by platform_user_id`,
+    );
+    expect(days.rows).toEqual([
+      { platform_user_id: FAN_A, day: "2024-01-02" },
+      { platform_user_id: FAN_B, day: "2019-04-05" },
+      { platform_user_id: "1000007", day: null },
+      { platform_user_id: "1000008", day: null },
+    ]);
   });
 
   it("skips reconcile until due, then corrects unread/head drift without regressing newer heads", async (context) => {

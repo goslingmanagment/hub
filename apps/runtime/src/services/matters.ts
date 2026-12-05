@@ -26,6 +26,7 @@ import {
   isSaleClaimMatterKind,
   isPotMatterKind,
   isTeamQuestionMatterKind,
+  isOnlyfansRegistrationMatterKind,
   type AgentMatterCloseBody,
   type AgentMatterCommentBody,
   type AgentMatterCommentResponse,
@@ -522,7 +523,8 @@ export async function agentOpenMatter(app: MattersApp, scope: AgentMatterScope, 
   // question's to whoever decides — are never an agent's.
   if (isMatterMirrorKind(body.kind) || isMatterServerKind(body.kind) || isMatterCheckKind(body.kind) || isCustomOrderCheckKind(body.kind)
     || isShiftReportMatterKind(body.kind) || isMatterPersonStartKind(body.kind) || isReportPostMatterKind(body.kind)
-    || isSaleClaimMatterKind(body.kind) || isPotMatterKind(body.kind) || isTeamQuestionMatterKind(body.kind)) {
+    || isSaleClaimMatterKind(body.kind) || isPotMatterKind(body.kind) || isTeamQuestionMatterKind(body.kind)
+    || isOnlyfansRegistrationMatterKind(body.kind)) {
     throw notAgents(body.key);
   }
   const owner: MatterOwner = "user" in body.owner ? { userId: (await personOf(app, body.owner.user)).userId } : { role: body.owner.role };
@@ -597,7 +599,8 @@ export function matterClosedWhere(matter: Pick<MatterRow, "kind" | "source">): s
   if (isTeamQuestionMatterKind(kind)) return "the question's own step: swap.approve, swap.revoke, or Workboard";
   if (isCustomOrderCheckKind(kind)) return "the order's or the finding's own step: custom.step, customFinding.answer";
   if (matter.source === "agent" && !isMatterMirrorKind(kind) && !isMatterServerKind(kind) && !isMatterCheckKind(kind)
-    && !isShiftReportMatterKind(kind) && !isMatterPersonStartKind(kind) && !isReportPostMatterKind(kind)) return null;
+    && !isShiftReportMatterKind(kind) && !isMatterPersonStartKind(kind) && !isReportPostMatterKind(kind)
+    && !isOnlyfansRegistrationMatterKind(kind)) return null;
   if (matter.source === "ledger") return "the ledger: it closes when the ledger's cause is gone";
   if (matter.source === "contentops") return "ContentOps: it closes when its cause there is gone";
   if (matter.source === "person") return "the person's own step";

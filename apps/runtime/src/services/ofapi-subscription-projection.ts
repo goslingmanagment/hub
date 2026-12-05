@@ -5,11 +5,15 @@
 // the DM projection: never blocks or fails the settle/fanout
 // path, idempotent, bookkeeping on the journal row, sweep retries failures.
 // The webhook payload carries no renew/expiry dates — those stay whatever the
-// sweep last wrote and only ever advance forward.
+// sweep last wrote and only ever advance forward. `subscriptions.expired`
+// carries the subscriber's `joinDate` (OnlyFans' registration day): written
+// onto the fan when Hub holds none, bound to `payload.user` alone and never to
+// the page's own account (services/onlyfans-registration.ts).
 
 import {
   findActiveOfapiPageForLiveConsumer,
   findPageSubscription,
+  readOnlyfansJoinDays,
   refreshPageSubscriberCount,
   upsertFanPageExternalPresences,
   upsertFanPages,
@@ -33,6 +37,7 @@ import {
   ofapiWebhookEnvelopeSchema,
   parseOfapiTimestamp,
 } from "./ofapi-payloads.ts";
+import { joinDateOfOfapiUser, noteOnlyfansJoinDates } from "./onlyfans-registration.ts";
 
 export const OFAPI_SUBSCRIPTION_PROJECTION_EVENT_TYPES = [
   "subscriptions.new",
@@ -69,6 +74,8 @@ export interface OfapiSubscriptionEventData {
   priceDollars: number | null;
   lastSeenAt: Date | null;
   expiredAt: Date | null;
+  /** The subscriber's OnlyFans registration day, from `payload.user` itself; null without one. */
+  joinDate: Date | null;
 }
 
 /**
@@ -89,6 +96,7 @@ export function parseOfapiSubscriptionPayload(
   }
 
   const replacePairs = asRecord(payload.replacePairs);
+  const joined = joinDateOfOfapiUser(user);
 
   return {
     fanId,
@@ -98,6 +106,7 @@ export function parseOfapiSubscriptionPayload(
     expiredAt: parseOfapiTimestamp(payload.expiredAt),
     priceDollars: parseSubscriptionPrice(replacePairs?.["{PRICE}"]),
     lastSeenAt: parseOfapiTimestamp(user.lastSeen),
+    joinDate: joined !== null && joined.platformUserId === fanId ? joined.day : null,
   };
 }
 
@@ -153,13 +162,19 @@ async function projectOfapiSubscriptionEvent(
     return { status: "skipped", reason: "Expiry requires the provider expiredAt period boundary" };
   }
   const occurredAt = (expired ? parsed.expiredAt : parsed.occurredAt) ?? row.receivedAt;
+  // The subscriber's day, never the page's own account's (its id is the page's platform account id).
+  const joinDate = expired && parsed.joinDate !== null && parsed.fanId !== page.platformAccountId ? parsed.joinDate : null;
+  const told = new Map(joinDate === null ? [] : [[parsed.fanId, joinDate] as const]);
+  let stored = new Map<string, Date | null>();
 
   await app.db.transaction(async (tx) => {
+    stored = await readOnlyfansJoinDays(tx, [...told.keys()]);
     const [fan] = await upsertFans(tx, [{
       platform: "onlyfans" as const,
       platformUserId: parsed.fanId,
       ...(parsed.username !== null ? { username: parsed.username } : {}),
       ...(parsed.displayName !== null ? { displayName: parsed.displayName } : {}),
+      ...(joinDate !== null ? { createdAtExternal: joinDate } : {}),
     }]);
     if (!fan) {
       throw new Error("Fan upsert returned no row");
@@ -234,6 +249,7 @@ async function projectOfapiSubscriptionEvent(
       }]);
     }
   });
+  await noteOnlyfansJoinDates(app, { source: "subscriptions_expired", told, stored });
 
   return { status: "projected" };
 }

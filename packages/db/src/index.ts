@@ -245,6 +245,8 @@ export * from "./repositories/ofapi.ts";
 // chat-extension «Онлайн»: who came online, why to write now, and the window's rows (0321).
 export * from "./repositories/online.ts";
 export * from "./repositories/onlyfans-feed.ts";
+// OnlyFans' registration day of a fan (joinDate) and the estimate's rows (services/onlyfans-registration.ts).
+export * from "./repositories/onlyfans-registration.ts";
 // OnlyFans unlocks paired with their purchases, one to one (the shift report, «Продажи»).
 export * from "./repositories/onlyfans-unlocks.ts";
 export * from "./repositories/onlyfans-vault-album-runs.ts";

@@ -1,6 +1,7 @@
 import {
   CLIENT_CHAT_LENGTH_CHATTERS_MAX,
   CLIENT_DELETED_MESSAGES_MAX,
+  type ClientAccountRegistration,
   type ClientChatAuthors,
   type ClientChatLength,
   type ClientDeletedMessagesResponse,
@@ -11,6 +12,7 @@ import {
   readClientChatAuthors,
   readClientChatLength,
   readClientOnlyFansChat,
+  type ClientBootstrapPageRow,
   type ClientChatAuthorsRow,
   type ClientChatLengthRow,
   type ClientOnlyFansChatRow,
@@ -19,7 +21,9 @@ import {
 
 import type { AppContext } from "../bootstrap.ts";
 import { requireApiKeyUser, type HumanAuthPrincipal } from "./auth.ts";
-import { requireClientGrantedPage } from "./client-switches.ts";
+import { clientFeatureRefusal, loadClientSwitches, requireClientGrantedPage } from "./client-switches.ts";
+import { readOnlyfansRegistration } from "./onlyfans-registration.ts";
+import { realmOf } from "./sandbox/realm.ts";
 
 /**
  * The fan's deleted messages of a page (`clientDeletedMessages`, capability
@@ -59,6 +63,13 @@ import { requireClientGrantedPage } from "./client-switches.ts";
  * earliest of them; the page's side is the archive's too, so the fan and the
  * unattributed come out by the same arithmetic. Nothing in the archive and no
  * reported send: `chat` null (`onlyFansChatLengthOf`).
+ *
+ * THE FAN'S REGISTRATION. On an OnlyFans page whose `registration` flag is on,
+ * the same read with `conversationRef` answers the fan's OnlyFans registration
+ * day (owner, 2026-12-05: «Регистрация» as on Fansly, revealed at a click, so
+ * read with the chat): exact, or estimated from the account's number, for a
+ * fan Hub has no row of too (services/onlyfans-registration.ts). A test login
+ * is told nothing (the curve is the live agency's). Elsewhere it is absent.
  */
 export const DELETED_MESSAGES_FEATURE = "deleted-messages-v1";
 
@@ -147,6 +158,41 @@ async function readOnlyFansChat(
   return onlyFansChatLengthOf(input.conversationRef, row, callerUserId);
 }
 
+/**
+ * Whether this read answers the fan's registration: an OnlyFans page with its `registration` flag on (the same
+ * evaluation as the bootstrap's). A failed read of the switches is false: the registration is an addition, never a
+ * reason to fail the chat's header.
+ */
+async function registrationOn(app: AppContext, page: ClientBootstrapPageRow): Promise<boolean> {
+  if (page.platform !== "onlyfans") return false;
+  try {
+    return clientFeatureRefusal(await loadClientSwitches(app), page, "registration") === null;
+  } catch (error) {
+    app.logger.warn({ pageId: page.id, err: error }, "registration flag read failed; the answer leaves it out");
+    return false;
+  }
+}
+
+/**
+ * The fan's registration for the header, when the page's flag is on; undefined when it is off (the answer leaves it
+ * out). Null for a test login, and when the read fails: the registration never fails the chat's length beside it.
+ */
+async function readRegistration(
+  app: AppContext,
+  principal: HumanAuthPrincipal,
+  page: ClientBootstrapPageRow,
+  fanRef: string,
+): Promise<ClientAccountRegistration | null | undefined> {
+  if (!await registrationOn(app, page)) return undefined;
+  if (realmOf(principal) === "test") return null;
+  try {
+    return await readOnlyfansRegistration(app, { pageId: page.id, fanRef });
+  } catch (error) {
+    app.logger.warn({ pageId: page.id, err: error }, "registration read failed; the answer says null");
+    return null;
+  }
+}
+
 export async function readClientDeletedMessages(
   app: AppContext,
   principal: HumanAuthPrincipal,
@@ -159,13 +205,14 @@ export async function readClientDeletedMessages(
   const { conversationRef } = input;
   // A Fansly chat by its thread, an OnlyFans chat by the archive; another platform's never.
   const readOpenChat = fansly ? readChat : page.platform === "onlyfans" ? readOnlyFansChat : null;
-  const [{ total, rows }, chat] = await Promise.all([
+  const [{ total, rows }, chat, registration] = await Promise.all([
     fansly
       ? listClientDeletedMessages(app.db, { pageId: page.id, fanRef: input.fanRef, limit: CLIENT_DELETED_MESSAGES_MAX })
       : { total: 0, rows: [] },
     readOpenChat !== null && conversationRef !== undefined
       ? readOpenChat(app.db, { pageId: page.id, conversationRef, fanRef: input.fanRef }, principal.user.id)
       : null,
+    conversationRef !== undefined ? readRegistration(app, principal, page, input.fanRef) : undefined,
   ]);
   return {
     pageLabel: page.label,
@@ -180,6 +227,7 @@ export async function readClientDeletedMessages(
       deletedAt: row.deletedAt.toISOString(),
     })),
     ...(conversationRef === undefined ? {} : { chat }),
+    ...(registration === undefined ? {} : { registration }),
     serverNow: new Date().toISOString(),
   };
 }
