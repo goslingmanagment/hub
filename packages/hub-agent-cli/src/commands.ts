@@ -3474,7 +3474,12 @@ const PEOPLE_COMMANDS: HubCommand[] = [
       slot: { kind: "string", describe: "The new shift slot by Moscow time, <start>-<end>: 15:00-23:00, 23:00-07:00 (past midnight), 16:00-24:00; or none — no slot on this line from --slot-from" },
       "slot-from": { kind: "string", describe: "The first day of the new arrangement, ГГГГ-ММ-ДД (Moscow): the slot holding then ends the day before. Needed once the person has a slot" },
       "slot-page": { kind: "string", describe: "One page's own line, by its label; left out — the person's line for every page" },
-      "slot-days": { kind: "list", describe: `The days the slot holds (repeatable or comma-separated): ${PERSON_WEEKDAYS.join(", ")}; a night slot is dated by its evening` },
+      "slot-days": {
+        kind: "list",
+        describe: `The days the slot holds (repeatable or comma-separated): ${PERSON_WEEKDAYS.join(", ")}; each is the Moscow calendar day the`
+          + " slot STARTS: 18:00-02:00 on fri runs fri 18:00 to sat 02:00, 00:00-08:00 on sat runs sat 00:00-08:00 (the night"
+          + " from Friday into Saturday)",
+      },
       state: { kind: "string", describe: `The person's state: ${PERSON_STATES.join(" | ")}` },
       "left-on": { kind: "string", describe: "The day the person left, ГГГГ-ММ-ДД: with --state left, or to correct the day of one who left" },
       "telegram-handle": { kind: "string", describe: "The person's Telegram handle, with or without @" },

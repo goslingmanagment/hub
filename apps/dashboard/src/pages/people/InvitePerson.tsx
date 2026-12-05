@@ -232,7 +232,7 @@ export function InvitePerson({ people, create, onClose, onCreated, onAdded }: {
 
         <div className="ui-field">
           <span className="ui-field__label">График</span>
-          <SlotFields idPrefix="invite-slot" value={slot} onChange={setSlot} disabled={pending} />
+          <SlotFields idPrefix="invite-slot" value={slot} onChange={setSlot} disabled={pending} from={from} />
           {!slotEmpty(slot) && (
             <label className="registry-slot__time registry-form__from">
               <span className="ui-field__label">С даты</span>

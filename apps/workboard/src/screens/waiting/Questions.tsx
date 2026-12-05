@@ -4,6 +4,7 @@ import { TEAM_QUESTION_KINDS, TEAM_QUESTION_KIND_WORDS, isChatTeamRole, type Tea
 import { Button, ErrorState, Field, Modal, PageLabel, Select, Skeleton, TextInput, toast } from "@agency_hub_core/ui";
 import { formatDateTime, formatWeekdayDay } from "@agency_hub_core/ui/format";
 import { addDays, moscowToday } from "@agency_hub_core/ui/moscow";
+import { nightSwapWords } from "@agency_hub_core/ui/people/words";
 import { kernel } from "@/shared/hub";
 import { PasswordWayIn } from "@/shared/PasswordWayIn";
 import { useMe } from "@/shared/useMe";
@@ -112,6 +113,8 @@ export function AskModal({ onClose, start, onAsked }: { onClose: () => void; sta
   const kinds = fanStart !== null ? FAN_KINDS : TEAM_QUESTION_KINDS.filter((one) => one !== "schedule" || (leadsTeam && !isOwner));
   const swap = kind === "swap";
   const swapReady = date > moscowToday() && TIME.test(from) && TIME.test(to) && cover !== "" && swapPages.length > 0;
+  // A swap begun before 06:00 is the night INTO its day: said by both weekdays, so nobody asks for the wrong night.
+  const swapNight = swap && TIME.test(from) && TIME.test(to) ? nightSwapWords(date, from, to) : null;
   const words = text.trim() || (swap && swapReady ? swapLine({ date, start: from, end: to, pages: swapPages, cover: coverName, absent: start?.swap?.absentName }) : "");
   const ask = useMutation({
     meta: { suppressGlobalError: true },
@@ -186,6 +189,7 @@ export function AskModal({ onClose, start, onAsked }: { onClose: () => void; sta
                 {(control) => <TextInput {...control} value={to} onChange={(event) => setTo(event.target.value)} placeholder="02:00" maxLength={5} />}
               </Field>
             </div>
+            {swapNight && <p className="wt-ask__lead">{swapNight}</p>}
             <Field label="Кто выйдет" hint="Человек той же команды">
               {(control) => (
                 <Select {...control} value={cover} onChange={(event) => setCover(event.target.value)}>

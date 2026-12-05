@@ -354,7 +354,7 @@ function ScheduleModal({ person, slots, onClose }: { person: RegistryPerson; slo
         </div>
         {holding && <p className="access-text">Сейчас: {slotWords(holding).hours}{slotWords(holding).days ? `, ${slotWords(holding).days}` : ""} ({slotDates(holding, moscowToday())}).</p>}
         <Switch label="С этой даты без графика" checked={off} onChange={setOff} />
-        {!off && <SlotFields idPrefix="schedule-slot" value={draft} onChange={setDraft} disabled={update.isPending} />}
+        {!off && <SlotFields idPrefix="schedule-slot" value={draft} onChange={setDraft} disabled={update.isPending} from={from} />}
         {tried && local !== null && <p className="ui-field__error" role="alert">{local}</p>}
         {problem && <Notice tone="danger" role="alert">{problem}</Notice>}
       </div>

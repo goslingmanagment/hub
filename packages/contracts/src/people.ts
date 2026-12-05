@@ -96,7 +96,10 @@ export const personScheduleSlotSchema = z.object({
   start: z.string(),
   /** `endMinute` as `HH:MM`. */
   end: z.string(),
-  /** The days it holds; null — not set. A night slot is dated by the evening it begins. */
+  /**
+   * The days it holds, each the Moscow calendar day the slot STARTS; null — not set. 18:00–02:00 on `fri` runs
+   * fri 18:00 → sat 02:00; 00:00–08:00 on `sat` runs sat 00:00–08:00, the night from Friday into Saturday.
+   */
   weekdays: z.array(personWeekdayEnum).nullable(),
   /** The first day (Moscow); null — not known. */
   validFrom: businessDate.nullable(),

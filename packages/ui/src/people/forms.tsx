@@ -3,8 +3,9 @@ import { IconButton } from "../components/Button.js";
 import { Checkbox, TextInput } from "../components/Field.js";
 import { platformWord } from "../components/PageLabel.js";
 import { ruPlural } from "../plural.js";
+import { moscowToday } from "../moscow.js";
 import { pagesByModel, type AdminPage } from "./registry.js";
-import { WEEKDAY_ORDER, WEEKDAY_WORD, type Weekday } from "./words.js";
+import { WEEKDAY_ORDER, WEEKDAY_WORD, isNightStart, nightSlotPreview, type Weekday } from "./words.js";
 
 /**
  * The pieces of the registry's forms («Пригласить», the card's changes): the
@@ -120,14 +121,24 @@ export function slotBody(draft: SlotDraft): { start: string; end: string; weekda
   return { start: draft.start, end: draft.end, weekdays: draft.weekdays.length === 0 ? null : WEEKDAY_ORDER.filter((day) => draft.weekdays.includes(day)) };
 }
 
-/** Start and end by Moscow time, then the days of the week. */
-export function SlotFields({ value, onChange, disabled = false, idPrefix }: {
+/** Under a night slot's days: which box a night is ticked by (the day it begins, `isNightStart`). */
+const NIGHT_DAYS_HINT = "Дни считаются по календарной дате начала: ночь с пт на сб отмечайте галочкой сб.";
+
+/**
+ * Start and end by Moscow time, then the days of the week. A slot begun before 06:00 says under its days how a night is
+ * ticked and its next nights by date (from `from`, the day it holds from, or today), as the boxes and the hours change.
+ */
+export function SlotFields({ value, onChange, disabled = false, idPrefix, from }: {
   value: SlotDraft;
   onChange: (next: SlotDraft) => void;
   disabled?: boolean;
   idPrefix: string;
+  /** The day the slot holds from (`YYYY-MM-DD`); none — today. */
+  from?: string | null;
 }) {
   const days = new Set(value.weekdays);
+  const night = TIME.test(value.start) && isNightStart(value.start);
+  const preview = night && slotProblem(value) === null ? nightSlotPreview(slotBody(value), from, moscowToday()) : null;
   return (
     <div className="registry-slot">
       <div className="registry-slot__hours">
@@ -152,6 +163,12 @@ export function SlotFields({ value, onChange, disabled = false, idPrefix }: {
           />
         ))}
       </div>
+      {night && (
+        <div className="registry-slot__night">
+          <p className="ui-field__hint">{NIGHT_DAYS_HINT}</p>
+          {preview && <p className="ui-field__hint">{preview}</p>}
+        </div>
+      )}
     </div>
   );
 }
