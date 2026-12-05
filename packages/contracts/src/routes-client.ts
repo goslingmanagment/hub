@@ -2252,7 +2252,19 @@ export const clientOnlyfansPollBodySchema = z.object({
    * when it was read back to the hub's cursor with no refusal. «Новые» on a page fed by ChatSpace vouch for their
    * list by it. A report lends nothing.
    */
-  passed: z.object({ subscribers: z.boolean(), ledger: z.boolean() }).strict().optional(),
+  passed: z.object({
+    subscribers: z.boolean(),
+    ledger: z.boolean(),
+    /**
+     * The ledger's deep pass (0454, stage 2), when this pass was one (the answer named `deep`): the oldest sale time
+     * the pass read back to — the depth it proves — and how many ledger pages it read. Null — it saw no row. An
+     * extension that does not say it leaves the depth unknown.
+     */
+    deep: z.object({
+      ledgerOldestAt: isoTimestamp.nullable(),
+      ledgerPages: z.number().int().min(0).max(1000),
+    }).strict().optional(),
+  }).strict().optional(),
 }).strict();
 
 export const clientOnlyfansPollResponseSchema = z.object({
@@ -2270,6 +2282,16 @@ export const clientOnlyfansPollResponseSchema = z.object({
   }),
   /** Pages of each list one poll reads back at most. */
   maxPages: z.number().int().min(1),
+  /**
+   * This grant is the ledger's deep pass (0454): the ledger is read from its newest row (its cursor withheld) back to
+   * the first sale older than `ledgerStopBeforeAt`, at most `ledgerMaxPages` pages; the subscribers keep `maxPages`
+   * only for an extension that reads this (an older one reads both lists to `maxPages`). The report of the pass says
+   * how deep it went (`passed.deep`). Absent — an ordinary poll.
+   */
+  deep: z.object({
+    ledgerStopBeforeAt: isoTimestamp,
+    ledgerMaxPages: z.number().int().min(1),
+  }).optional(),
   serverNow: isoTimestamp,
 });
 

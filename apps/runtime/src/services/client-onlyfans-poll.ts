@@ -53,6 +53,11 @@ const AWAITED_WINDOW_MS = 30 * 60_000;
  * newest row, deep enough for the page's sales of the last DEEP_LEDGER_LOOKBACK_DAYS — a chargeback lands on a row
  * the cursor passed long ago. Only once OFAPI walked the page's chargebacks whole (its receipt): history is OFAPI's.
  * The pass's own pace is ChatSpace's (2 s a page): 25 pages of each list stay inside the grant's two minutes.
+ *
+ * Stage 2 (the answer's `deep`, the report's `passed.deep`): the holder stops the ledger at the first sale older than
+ * `ledgerStopBeforeAt` and reports the oldest sale time it read, which becomes the pass's proven depth
+ * (`deep_ledger_floor_at`, and the `chatspace_ledger_deep` receipt's window). An extension that does not say leaves
+ * the depth as it was (stage 1).
  */
 export const DEEP_LEDGER_EVERY_MS = 6 * 60 * 60_000;
 const DEEP_LEDGER_LOOKBACK_DAYS = 45;
@@ -64,6 +69,22 @@ const LEDGER_PAGE_ROWS = 20;
 /** How many ledger pages the deep pass reads for this many sales in its window. Pure. */
 export function deepLedgerMaxPages(salesInWindow: number): number {
   return Math.min(DEEP_LEDGER_MAX_PAGES, Math.max(DEEP_LEDGER_MIN_PAGES, Math.ceil(salesInWindow / LEDGER_PAGE_ROWS) + 3));
+}
+
+/**
+ * The depth a holder's report proves (stage 2): the oldest sale time it read back to; null — not said, no row read, or
+ * a time after the report itself (no depth). Pure.
+ */
+export function deepPassFloor(passed: NonNullable<ClientOnlyfansPollBody["passed"]>, now: Date): Date | null {
+  const oldest = passed.deep?.ledgerOldestAt;
+  if (oldest === undefined || oldest === null) return null;
+  const at = new Date(oldest);
+  return at.getTime() > now.getTime() ? null : at;
+}
+
+/** Back to when the deep pass reads the ledger: its look-back, never before reversals were live money. Pure. */
+export function deepLedgerStopBefore(now: Date): Date {
+  return new Date(Math.max(now.getTime() - DEEP_LEDGER_LOOKBACK_DAYS * 86_400_000, REVERSALS_LIVE_FROM.getTime()));
 }
 
 export async function applyClientOnlyfansPoll(
@@ -84,20 +105,37 @@ export async function applyClientOnlyfansPoll(
     // The holder's report of its pass: «Новые» vouch for the page's list by it. Taken only from the holder of a recent
     // grant; it lends nothing, and the answer says when the next poll may be lent.
     await recordOnlyfansFeedPollPass(app.db, { pageId: page.id, userId: principal.user.id, now, holdMs: SERVER_HOLD_MS, passed });
-    if (passed.ledger && await recordOnlyfansFeedDeepPass(app.db, { pageId: page.id, userId: principal.user.id, now, holdMs: SERVER_HOLD_MS })) {
-      // Fresh as of now; how deep it went the old extension cannot say: the floor stays unknown (null) until it does.
-      await upsertCaptureCoverage(app.db, {
-        pageId: page.id,
-        platform: "onlyfans",
-        plane: CAPTURE_COVERAGE_PLANES.refunds,
-        scopeRef: REFUNDS_COVERAGE_SCOPES.chatspaceLedgerDeep,
-        status: "sampled",
-        acquisitionMode: "forward_only",
-        proof: "none",
-        oldestCapturedAt: null,
-        newestCapturedAt: now,
-        reasonCode: "depth_unknown",
-      });
+    const floorAt = deepPassFloor(passed, now);
+    if (passed.ledger && await recordOnlyfansFeedDeepPass(app.db, { pageId: page.id, userId: principal.user.id, now, holdMs: SERVER_HOLD_MS, floorAt })) {
+      await upsertCaptureCoverage(app.db, floorAt === null
+        // Fresh as of now; how deep it went an extension that does not say (stage 1) cannot tell: the floor stays as it was.
+        ? {
+          pageId: page.id,
+          platform: "onlyfans",
+          plane: CAPTURE_COVERAGE_PLANES.refunds,
+          scopeRef: REFUNDS_COVERAGE_SCOPES.chatspaceLedgerDeep,
+          status: "sampled",
+          acquisitionMode: "forward_only",
+          proof: "none",
+          oldestCapturedAt: null,
+          newestCapturedAt: now,
+          reasonCode: "depth_unknown",
+        }
+        // Stage 2: the pass read the ledger from now back to this sale time. The window is this pass's own (a rolling
+        // depth, never the union with an older pass's).
+        : {
+          pageId: page.id,
+          platform: "onlyfans",
+          plane: CAPTURE_COVERAGE_PLANES.refunds,
+          scopeRef: REFUNDS_COVERAGE_SCOPES.chatspaceLedgerDeep,
+          status: "window_captured",
+          acquisitionMode: "forward_only",
+          proof: "none",
+          oldestCapturedAt: floorAt,
+          newestCapturedAt: now,
+          replaceWindowBounds: true,
+          reasonCode: "deep_pass",
+        });
     }
   }
   // The board «Отчёт» asks a waiting page's statement at once (the extension's `report.statement`): one read a hand-in.
@@ -114,11 +152,9 @@ export async function applyClientOnlyfansPoll(
     awaitedSince,
     deepEveryMs: deepAllowed ? DEEP_LEDGER_EVERY_MS : null,
   }));
+  const stopBefore = deepLedgerStopBefore(now);
   const maxPages = lease.deep
-    ? deepLedgerMaxPages(await countActivePageSalesSince(app.db, {
-      pageId: page.id,
-      since: new Date(Math.max(now.getTime() - DEEP_LEDGER_LOOKBACK_DAYS * 86_400_000, REVERSALS_LIVE_FROM.getTime())),
-    }))
+    ? deepLedgerMaxPages(await countActivePageSalesSince(app.db, { pageId: page.id, since: stopBefore }))
     : CLIENT_ONLYFANS_POLL_MAX_PAGES;
   return {
     pageLabel: page.label,
@@ -126,7 +162,10 @@ export async function applyClientOnlyfansPoll(
     holder: lease.holder,
     nextAt: lease.nextAt.toISOString(),
     cursors: lease.cursors,
+    // An extension that does not read `deep` reads both lists to `maxPages` (stage 1); one that does stops the ledger
+    // at `ledgerStopBeforeAt` and reports how deep it went.
     maxPages,
+    ...(lease.deep ? { deep: { ledgerStopBeforeAt: stopBefore.toISOString(), ledgerMaxPages: maxPages } } : {}),
     serverNow: now.toISOString(),
   };
 }

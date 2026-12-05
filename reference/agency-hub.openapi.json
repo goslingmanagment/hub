@@ -246201,6 +246201,27 @@
                       },
                       "ledger": {
                         "type": "boolean"
+                      },
+                      "deep": {
+                        "type": "object",
+                        "properties": {
+                          "ledgerOldestAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "ledgerPages": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 1000
+                          }
+                        },
+                        "required": [
+                          "ledgerOldestAt",
+                          "ledgerPages"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
@@ -246301,6 +246322,24 @@
                       "type": "integer",
                       "minimum": 1,
                       "maximum": 9007199254740991
+                    },
+                    "deep": {
+                      "type": "object",
+                      "properties": {
+                        "ledgerStopBeforeAt": {
+                          "type": "string"
+                        },
+                        "ledgerMaxPages": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "ledgerStopBeforeAt",
+                        "ledgerMaxPages"
+                      ],
+                      "additionalProperties": false
                     },
                     "serverNow": {
                       "type": "string"
