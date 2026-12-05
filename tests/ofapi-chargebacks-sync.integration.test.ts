@@ -12,6 +12,7 @@ import {
   listStalePendingOfapiTransactions,
   retireStalePendingTransactionsById,
   setPageOfapiAccountId,
+  upsertCaptureCoverage,
   upsertTransaction,
 } from "@agency_hub_core/db";
 import { upsertTransactionWithNegationGuards } from "../apps/runtime/src/services/money-negation-guards.ts";
@@ -38,6 +39,8 @@ import { createTestAppContext } from "./helpers/runtime.ts";
 
 let testDb: StartedTestDatabase | null = null;
 let appContext: AppContext;
+/** The pages switched on for the reconcile (`ofapiReversalPages`, 0454). */
+let reversalPages: string[] = [];
 
 beforeAll(async () => {
   testDb = await startIntegrationTestDatabase();
@@ -59,9 +62,27 @@ beforeEach(async (context) => {
   await resetIntegrationDatabase(testDb.pool);
   appContext = createTestAppContext(testDb, {
   });
+  reversalPages = [];
 });
 
-async function seedOfapiPage(label: string, ofapiAccountId: string) {
+/** A fresh context keeps the pages switched on. */
+function switchedOn(context: AppContext): AppContext {
+  return { ...context, config: { ...context.config, ofapiReversalPages: reversalPages.join(",") } };
+}
+
+/** The page's chargebacks were walked whole before: the reconcile reads the trailing window. */
+async function seedChargebacksReceipt(pageId: number) {
+  await upsertCaptureCoverage(appContext.db, {
+    pageId, platform: "onlyfans", plane: "refunds", scopeRef: "ofapi_chargebacks",
+    status: "provider_exhausted", acquisitionMode: "retroactive", proof: "none",
+  });
+}
+
+async function seedOfapiPage(label: string, ofapiAccountId: string, options: { reversals?: boolean } = {}) {
+  if (options.reversals !== false) {
+    reversalPages = [...reversalPages, label];
+    appContext = { ...appContext, config: { ...appContext.config, ofapiReversalPages: reversalPages.join(",") } };
+  }
   const model = await createModel(appContext.db, {
     slug: `model-${label}`,
     name: `Model ${label}`,
@@ -147,23 +168,26 @@ describe("OFAPI chargebacks reconcile", () => {
       return;
     }
 
-    // Two pages the owner gave to the ChatSpace feed: on one an earlier OFAPI
-    // run raised the writer latch, on the other a different writer did.
+    // Two pages the owner gave to a writer OFAPI may not write beside: on one
+    // an earlier OFAPI run raised the writer latch, on the other a different
+    // writer did. A ChatSpace page not switched on for reversals is skipped too.
     const raisedByOfapi = await seedOfapiPage("cb-a-of", "acct_cb_a");
     const raisedByOther = await seedOfapiPage("cb-b-of", "acct_cb_b");
     const authDead = await seedOfapiPage("cb-c-of", "acct_cb_c");
+    const switchedOff = await seedOfapiPage("cb-d-of", "acct_cb_d", { reversals: false });
     await testDb.pool.query(
-      "update pages set transactions_writer = 'chatspace' where id = any($1::bigint[])",
+      "update pages set transactions_writer = 'onlymonster' where id = any($1::bigint[])",
       [[raisedByOfapi.id, raisedByOther.id]],
     );
+    await testDb.pool.query("update pages set transactions_writer = 'chatspace' where id = $1", [switchedOff.id]);
     await testDb.pool.query("update pages set ofapi_auth_status = 'account_not_found' where id = $1", [authDead.id]);
     await notifyWrongTransactionsWriterIncident(appContext, {
       platformAccountId: raisedByOfapi.id, pageLabel: "cb-a-of", platform: "onlyfans",
-      attemptedWriter: "ofapi", assignedWriter: "chatspace",
+      attemptedWriter: "ofapi", assignedWriter: "onlymonster",
     });
     await notifyWrongTransactionsWriterIncident(appContext, {
       platformAccountId: raisedByOther.id, pageLabel: "cb-b-of", platform: "onlyfans",
-      attemptedWriter: "onlymonster", assignedWriter: "chatspace",
+      attemptedWriter: "chatspace", assignedWriter: "onlymonster",
     });
 
     const calls: ChargebacksCall[] = [];
@@ -172,9 +196,10 @@ describe("OFAPI chargebacks reconcile", () => {
 
     expect(calls).toEqual([]);
     expect(result.pages.map((page) => [page.pageLabel, page.status, page.reason])).toEqual([
-      ["cb-a-of", "skipped", "writer_chatspace"],
-      ["cb-b-of", "skipped", "writer_chatspace"],
+      ["cb-a-of", "skipped", "writer_onlymonster"],
+      ["cb-b-of", "skipped", "writer_onlymonster"],
       ["cb-c-of", "skipped", "page_auth_dead"],
+      ["cb-d-of", "skipped", "reversals_off"],
     ]);
     const incidents = Object.fromEntries((await listNotificationIncidents(appContext.db))
       .map((incident) => [incident.incidentKey, incident.status]));
@@ -312,9 +337,9 @@ describe("OFAPI chargebacks reconcile", () => {
     // Day budget of 1 credit (the one shared budget): the guard admits the first request, then blocks
     // before the second — truncating the initial full-history walk.
     appContext = {
-      ...createTestAppContext(testDb, {
+      ...switchedOn(createTestAppContext(testDb, {
         ofapiMirrorGlobalDailyCreditBudget: 1,
-      }),
+      })),
       ofapi: pagedClient,
     };
     const truncated = await runOfapiChargebacksReconcile(appContext);
@@ -325,10 +350,11 @@ describe("OFAPI chargebacks reconcile", () => {
       rawRows: 100,
       writtenRows: 0,
     });
-    // Nothing landed — otherwise pageHasChargebackRows would flip this page
-    // into the trailing window with 1 of 101 rows forever missing history.
+    // Nothing landed and no receipt — otherwise the page would flip into the
+    // trailing window with 1 of 101 chargebacks forever missing history.
     const { rows: afterTruncation } = await testDb.pool.query<{ n: string }>(
-      "select count(*)::text as n from transactions where platform_account_id = $1",
+      `select ((select count(*) from payment_reversals where platform_account_id = $1)
+        + (select count(*) from capture_coverage where page_id = $1 and plane = 'refunds'))::text as n`,
       [page.id],
     );
     expect(afterTruncation).toEqual([{ n: "0" }]);
@@ -336,17 +362,18 @@ describe("OFAPI chargebacks reconcile", () => {
     // Next run with budget available: STILL a full-history walk, completes,
     // writes everything.
     appContext = {
-      ...createTestAppContext(testDb, {
+      ...switchedOn(createTestAppContext(testDb, {
         ofapiMirrorGlobalDailyCreditBudget: 200,
-      }),
+      })),
       ofapi: pagedClient,
     };
     const completed = await runOfapiChargebacksReconcile(appContext);
     expect(calls[1]?.startDate).toBeUndefined();
     expect(calls[2]?.offset).toBe(100);
     expect(completed.pages[0]).toMatchObject({ status: "written", writtenRows: 101 });
+    // The chargebacks name no sale the page holds: recorded as events, no money.
     const { rows: afterCompletion } = await testDb.pool.query<{ n: string }>(
-      "select count(*)::text as n from transactions where platform_account_id = $1",
+      "select count(*)::text as n from payment_reversals where platform_account_id = $1",
       [page.id],
     );
     expect(afterCompletion).toEqual([{ n: "101" }]);
@@ -401,7 +428,7 @@ describe("OFAPI chargebacks reconcile", () => {
       }),
     ]);
     const { rows: healthyRows } = await testDb.pool.query<{ n: number }>(
-      "select count(*)::int as n from transactions where platform_account_id = $1 and transaction_id = 'pay-healthy:chargeback'",
+      "select count(*)::int as n from payment_reversals where platform_account_id = $1 and event_key = 'of:pay-healthy'",
       [healthyPage.id],
     );
     expect(healthyRows).toEqual([{ n: 1 }]);
@@ -451,22 +478,10 @@ describe("OFAPI chargebacks reconcile", () => {
     }
 
     const page = await seedOfapiPage("cb-partial", "acct_cb_partial");
-    // Force trailing mode without spending a vendor call. The failed pass
-    // below conservatively leaves one backfill credit reserved.
-    await upsertTransaction(appContext.db, {
-      platformAccountId: page.id,
-      source: "ofapi:rest",
-      transactionId: "seed:chargeback",
-      rawType: "ofapi:chargeback",
-      canonicalType: "chargeback",
-      transactionState: "posted",
-      rawStatus: "undo",
-      grossAmountMills: -1_000n,
-      sourceDestinationAmountMills: -1_000n,
-      creatorNetAmountMills: -800n,
-      senderId: "555000",
-      occurredAt: new Date("2026-06-01T00:00:00.000Z"),
-    });
+    // Force trailing mode without spending a vendor call (the receipt of an
+    // earlier complete walk). The failed pass below conservatively leaves one
+    // backfill credit reserved.
+    await seedChargebacksReceipt(page.id);
 
     appContext = {
       ...appContext,
@@ -483,11 +498,11 @@ describe("OFAPI chargebacks reconcile", () => {
     const partialItems = Array.from({ length: 100 }, (_, index) =>
       chargebackItem(`partial-${index}`, String(700_000 + index)));
     appContext = {
-      ...createTestAppContext(testDb, {
+      ...switchedOn(createTestAppContext(testDb, {
         // One credit is already held by the failed attempt. Admit exactly one
         // page, then block before page two.
         ofapiMirrorGlobalDailyCreditBudget: 2,
-      }),
+      })),
       ofapi: {
         async listChargebacks(): Promise<OfapiListPage> {
           return chargebacksPage(partialItems, true);
@@ -504,10 +519,10 @@ describe("OFAPI chargebacks reconcile", () => {
       writtenRows: 100,
     });
     const { rows: transactionCount } = await testDb.pool.query<{ n: number }>(
-      "select count(*)::int as n from transactions where platform_account_id = $1",
+      "select count(*)::int as n from payment_reversals where platform_account_id = $1",
       [page.id],
     );
-    expect(transactionCount).toEqual([{ n: 101 }]);
+    expect(transactionCount).toEqual([{ n: 100 }]);
     expect((await listNotificationIncidents(appContext.db))[0]).toMatchObject({
       kind: "ofapi_chargebacks_reconcile_failed",
       status: "open",
@@ -536,21 +551,8 @@ describe("OFAPI chargebacks reconcile", () => {
     }
     const DAY_MS = 24 * 60 * 60 * 1000;
     const page = await seedOfapiPage("cb-real", "acct_real");
-    // A chargeback written before the outage puts the page in trailing mode.
-    await upsertTransaction(appContext.db, {
-      platformAccountId: page.id,
-      source: "ofapi:rest",
-      transactionId: "before-outage:chargeback",
-      rawType: "ofapi:chargeback",
-      canonicalType: "chargeback",
-      transactionState: "posted",
-      rawStatus: "undo",
-      grossAmountMills: -1_000n,
-      sourceDestinationAmountMills: -1_000n,
-      creatorNetAmountMills: -800n,
-      senderId: "555000",
-      occurredAt: new Date(Date.now() - 60 * DAY_MS),
-    });
+    // A complete walk before the outage puts the page in trailing mode.
+    await seedChargebacksReceipt(page.id);
 
     // The outage as production saw it: the client threw on the body, the page
     // failed, the global incident opened.
@@ -604,11 +606,12 @@ describe("OFAPI chargebacks reconcile", () => {
     expect(startDate.getTime()).toBeLessThan(missedAt.getTime());
     expect((await listNotificationIncidents(appContext.db))[0]?.status).toBe("resolved");
 
+    // 102 chargebacks of sales the page does not hold: 102 events, no money.
     const countRows = async () => (await testDb!.pool.query<{ n: number }>(
-      "select count(*)::int as n from transactions where platform_account_id = $1",
+      "select count(*)::int as n from payment_reversals where platform_account_id = $1",
       [page.id],
     )).rows[0]!.n;
-    expect(await countRows()).toBe(103);
+    expect(await countRows()).toBe(102);
 
     // Each page the vendor answered is journaled verbatim, with its request.
     // Captures are pointer-only: the body lives in the catalog.
@@ -635,7 +638,7 @@ describe("OFAPI chargebacks reconcile", () => {
     // The next day's run re-reads the same window and adds nothing.
     const again = await runOfapiChargebacksReconcile(appContext);
     expect(again.pages[0]).toMatchObject({ status: "written", apiPages: 2, writtenRows: 102 });
-    expect(await countRows()).toBe(103);
+    expect(await countRows()).toBe(102);
   });
 
   it("journals a page the client refuses, then fails the page as before and writes no money", async (context) => {
@@ -794,7 +797,16 @@ describe("OFAPI chargebacks reconcile", () => {
     return rows[0]!.net;
   }
 
-  it("guard 1 (B4): a chargeback with an active reversal twin writes INACTIVE — never double-negate", async (context) => {
+  async function events(pageId: number) {
+    const { rows } = await testDb!.pool.query<{ state: string; sources: string[]; reason: string | null; telegram: string }>(
+      `select state, sources, resolve_reason as reason, telegram_state as telegram
+       from payment_reversals where platform_account_id = $1 order by id`,
+      [pageId],
+    );
+    return rows;
+  }
+
+  it("guard 1 (B4): OFAPI joins the event an earlier reversal opened — one event, one negative row, never double-negate", async (context) => {
     if (!testDb) {
       context.skip();
       return;
@@ -813,19 +825,14 @@ describe("OFAPI chargebacks reconcile", () => {
     };
     await runOfapiChargebacksReconcile(appContext);
 
-    expect(await rowState(page.id, "pay-1:reversal")).toEqual({
-      is_active: true,
-      inactive_reason: null,
-    });
-    expect(await rowState(page.id, "pay-1:chargeback")).toEqual({
-      is_active: false,
-      inactive_reason: "superseded_duplicate_negation",
-    });
+    expect(await rowState(page.id, "pay-1:reversal")).toEqual({ is_active: true, inactive_reason: null });
+    expect(await rowState(page.id, "pay-1:chargeback")).toBeNull();
+    expect((await events(page.id)).map((event) => [event.state, [...event.sources].sort()])).toEqual([["linked", ["ofapi", "ofapi_legacy"]]]);
     // Net over ACTIVE rows = settled + one negation = 0.
     expect(await activeNetMills(page.id)).toBe("0");
   });
 
-  it("guard 1 symmetric: a reversal landing after an active chargeback is the suppressed twin", async (context) => {
+  it("guard 1 symmetric: a reversal landing after an active chargeback joins its event and never counts twice", async (context) => {
     if (!testDb) {
       context.skip();
       return;
@@ -840,23 +847,21 @@ describe("OFAPI chargebacks reconcile", () => {
       }),
     };
     await runOfapiChargebacksReconcile(appContext);
+    expect(await rowState(page.id, "pay-2:chargeback")).toEqual({ is_active: true, inactive_reason: null });
 
     const reversal = await reversalRow(page.id, "pay-2");
-    expect(reversal.suppressedAs).toBe("superseded_duplicate_negation");
-    expect(await rowState(page.id, "pay-2:reversal")).toEqual({
-      is_active: false,
-      inactive_reason: "superseded_duplicate_negation",
-    });
+    expect(reversal.alertDue).toBe(false);
+    expect((await rowState(page.id, "pay-2:reversal"))?.is_active ?? false).toBe(false);
+    expect(await events(page.id)).toHaveLength(1);
     expect(await activeNetMills(page.id)).toBe("0");
   });
 
-  it("guard 2 (A21): a negative with no settled original writes INACTIVE; a late original reactivates it (net 0)", async (context) => {
+  it("guard 2 (A21): a chargeback whose sale the page lacks is an unresolved event, no money; the next walk links it once the sale lands", async (context) => {
     if (!testDb) {
       context.skip();
       return;
     }
     const page = await seedOfapiPage("cb-orphan", "acct_orphan");
-    // Chargeback for a payment we never saw settle.
     appContext = {
       ...appContext,
       ofapi: chargebacksClient({
@@ -865,19 +870,17 @@ describe("OFAPI chargebacks reconcile", () => {
       }),
     };
     await runOfapiChargebacksReconcile(appContext);
-    expect(await rowState(page.id, "pay-3:chargeback")).toEqual({
-      is_active: false,
-      inactive_reason: "reversal_without_settled_original",
-    });
+    expect(await rowState(page.id, "pay-3:chargeback")).toBeNull();
+    // The first walk is the history: recorded quietly.
+    expect(await events(page.id)).toEqual([{ state: "unresolved", sources: ["ofapi"], reason: "no_sale_row", telegram: "suppressed_backfill" }]);
     expect(await activeNetMills(page.id)).toBe("0");
 
-    // The original settles late → the fixup reactivates the negation.
+    // The original settles late: nothing is reactivated by itself; the next walk finds the sale by its id.
     const original = await settledOriginal(page.id, "pay-3");
-    expect(original.reactivatedFrom).not.toBeNull();
-    expect(await rowState(page.id, "pay-3:chargeback")).toEqual({
-      is_active: true,
-      inactive_reason: null,
-    });
+    expect(original.reactivatedFrom).toBeNull();
+    await runOfapiChargebacksReconcile(appContext);
+    expect(await rowState(page.id, "pay-3:chargeback")).toEqual({ is_active: true, inactive_reason: null });
+    expect((await events(page.id)).map((event) => event.state)).toEqual(["linked"]);
     expect(await activeNetMills(page.id)).toBe("0");
   });
 
@@ -887,22 +890,16 @@ describe("OFAPI chargebacks reconcile", () => {
       return;
     }
     const page = await seedOfapiPage("cb-sticky", "acct_sticky");
-    appContext = {
-      ...appContext,
-      ofapi: chargebacksClient({
-        calls: [],
-        itemsByAccount: new Map([["acct_sticky", [chargebackItem("pay-4", "555001")]]]),
-      }),
-    };
-    await runOfapiChargebacksReconcile(appContext);
-    expect((await rowState(page.id, "pay-4:chargeback"))!.is_active).toBe(false);
+    // A legacy reversal whose original never settled: written inactive (Guard 2).
+    const orphan = await reversalRow(page.id, "pay-4");
+    expect(orphan.suppressedAs).toBe("reversal_without_settled_original");
 
     // Redelivery through the PLAIN upsert (the pre-guard writer shape) —
     // the conflict-set itself must preserve the suppression.
     await upsertTransaction(appContext.db, {
       platformAccountId: page.id,
       source: "ofapi:rest",
-      transactionId: "pay-4:chargeback",
+      transactionId: "pay-4:reversal",
       rawType: "ofapi:chargeback",
       canonicalType: "chargeback",
       transactionState: "posted",
@@ -911,12 +908,18 @@ describe("OFAPI chargebacks reconcile", () => {
       sourceDestinationAmountMills: -12_340n,
       creatorNetAmountMills: -9_870n,
       senderId: "555001",
-      occurredAt: new Date("2026-06-20T10:00:00.000Z"),
+      occurredAt: new Date("2026-06-21T10:00:00.000Z"),
     });
-    expect(await rowState(page.id, "pay-4:chargeback")).toEqual({
+    expect(await rowState(page.id, "pay-4:reversal")).toEqual({
       is_active: false,
       inactive_reason: "reversal_without_settled_original",
     });
+    // …and its money date stays the first one.
+    const { rows } = await testDb.pool.query<{ at: Date }>(
+      "select occurred_at as at from transactions where platform_account_id = $1 and transaction_id = 'pay-4:reversal'",
+      [page.id],
+    );
+    expect(rows[0]!.at.toISOString()).toBe("2026-06-20T10:00:00.000Z");
   });
 
   // ——— W7.4 (A47): pending settle-or-expire ———
