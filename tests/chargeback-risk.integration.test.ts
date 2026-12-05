@@ -9,7 +9,7 @@ import { createModel, createOnlyFansPage, insertPaymentReversal } from "@agency_
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
-import { assignPageToUser, createUserAccount } from "../apps/runtime/src/services/auth.ts";
+import { assignPageToUser, createUserAccount, setUserPassword } from "../apps/runtime/src/services/auth.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 
@@ -33,7 +33,9 @@ describe("a fan's chargeback risk on the screens", () => {
     if (!testDb) return;
     app = createTestAppContext(testDb);
     await createUserAccount(app, { username: "boss", role: "owner", password: "boss-password-for-tests" }, AUDIT);
-    await createUserAccount(app, { username: "anna", role: "chatter", password: "anna-password-for-tests" }, AUDIT);
+    await createUserAccount(app, { username: "anna", role: "chatter" }, AUDIT);
+    const annaId = Number((await q("select id from users where username = 'anna'")).rows[0].id);
+    await setUserPassword(app, { userId: annaId, password: "anna-password-for-tests" }, AUDIT);
     const model = await createModel(app.db, { slug: "demo", name: "Demo" });
     const own = (await createOnlyFansPage(app.db, { modelId: model!.id, label: "demo-of" }))!.id;
     const other = (await createOnlyFansPage(app.db, { modelId: model!.id, label: "demo-vip-of" }))!.id;

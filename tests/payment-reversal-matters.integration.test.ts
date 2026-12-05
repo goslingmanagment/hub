@@ -21,7 +21,7 @@ import {
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { issueOwnerAgentKey } from "../apps/runtime/src/services/agent-keys.ts";
-import { createUserAccount } from "../apps/runtime/src/services/auth.ts";
+import { createUserAccount, setUserPassword } from "../apps/runtime/src/services/auth.ts";
 import { runCustomOrderChecks } from "../apps/runtime/src/services/custom-orders/checks.ts";
 import { agentOpenMatter } from "../apps/runtime/src/services/matters.ts";
 import { reconcilePaymentReversalMatters } from "../apps/runtime/src/services/payment-reversal-matters.ts";
@@ -84,7 +84,8 @@ async function reversal(pageId: number, over: Partial<InsertPaymentReversalInput
 }
 
 async function order(pageId: number, state: string, saleRowId: number | null): Promise<number> {
-  const id = Number((await q("insert into custom_orders (page_id, fan_id, state, origin) values ($1, $2, $3, 'workboard') returning id", [pageId, fanId, state])).rows[0].id);
+  const givenAt = state === "given" || state === "closed" ? NOW : null;
+  const id = Number((await q("insert into custom_orders (page_id, fan_id, state, given_at, origin) values ($1, $2, $3, $4, 'workboard') returning id", [pageId, fanId, state, givenAt])).rows[0].id);
   if (saleRowId !== null) await q("insert into custom_order_payments (transaction_id, order_id) values ($1, $2)", [saleRowId, id]);
   return id;
 }
@@ -107,7 +108,8 @@ describe("the owner's matters of chargebacks and refunds", () => {
     if (!testDb) return;
     app = createTestAppContext(testDb);
     await createUserAccount(app, { username: "boss", role: "owner", password: "boss-password-for-tests" }, AUDIT);
-    await createUserAccount(app, { username: "anna", role: "chatter", password: "anna-password-for-tests" }, AUDIT);
+    await createUserAccount(app, { username: "anna", role: "chatter" }, AUDIT);
+    await setUserPassword(app, { userId: await fixtureUserId(app, "anna"), password: "anna-password-for-tests" }, AUDIT);
     boss = await fixtureUserId(app, "boss");
     const model = await createModel(app.db, { slug: "demo-model", name: "Demo Model" });
     livePage = (await createOnlyFansPage(app.db, { modelId: model!.id, label: "demo-of" }))!.id;
@@ -181,7 +183,7 @@ describe("the owner's matters of chargebacks and refunds", () => {
     expect((await review(event))?.state).toBe("open");
 
     // Given, no word: the order's matter again (a given order is read apart), the review gives way.
-    await q("update custom_orders set paid_word = null, state = 'given', state_at = $2 where id = $1", [orderId, NOW]);
+    await q("update custom_orders set paid_word = null, state = 'given', state_at = $2, given_at = $2 where id = $1", [orderId, NOW]);
     await runCustomOrderChecks(app, NOW);
     await reconcilePaymentReversalMatters(app, NOW);
     expect((await conflict(orderId))?.state).toBe("open");
