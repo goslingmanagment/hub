@@ -19,15 +19,20 @@
 // fans.deleted_detected_at is never touched (arena "vanished chat" D2, #509).
 //
 // Every answer is journaled (`ofapi_users_list`) before it is written, a body
-// the client refuses included. Spend rides the `audience` lane under the
-// shared day budget and the credit floor. A pass stops a page at its first
-// failure and the fleet at a budget block or its own cap; the next pass
-// resumes from what is due.
+// the client refuses included. A profile's `joinDate` (OnlyFans' registration
+// day, a deleted account's stub too) is written onto the fan's row when Hub
+// holds none: only a profile under its own id's key that was asked for, never
+// a new row, a username or the deleted mark (services/onlyfans-registration.ts).
+// Spend rides the `audience` lane under the shared day budget and the credit
+// floor. A pass stops a page at its first failure and the fleet at a budget
+// block or its own cap; the next pass resumes from what is due.
 
 import {
+  fillOnlyfansJoinDays,
   listOfapiMappedPages,
   listOnlyfansFansDueForAccountCheck,
   OfapiCollectionPolicyError,
+  readOnlyfansJoinDays,
   recordOnlyfansAccountCheck,
   type Database,
   type FanPageContactability,
@@ -38,6 +43,7 @@ import { resolveEgress } from "./egress/resolver.ts";
 import { ofapiAuthStatusNeedsAction } from "./ofapi-account-health.ts";
 import { asRecord, idToString } from "./ofapi-payloads.ts";
 import { OfapiApiError, type OfapiListPage, type OfapiRequestContext } from "./ofapi.ts";
+import { joinDatesFromUsersList, noteOnlyfansJoinDates } from "./onlyfans-registration.ts";
 import {
   CRON_SWEEP_WORK_OPTIONS,
   ensureQueueCreated,
@@ -184,14 +190,21 @@ async function checkPage(
       const profile = profiles.get(fan.platformUserId);
       return profile ? [{ fanId: fan.fanId, contactability: ofapiProfileContactability(profile) }] : [];
     });
-    await app.db.transaction(async (tx) => {
-      await recordOnlyfansAccountCheck(tx as unknown as Database, {
+    // The days bound by the answer's own keys (the client's items lose them): `rawBody` is the parsed body.
+    const told = joinDatesFromUsersList(page.rawBody ?? null, userIds);
+    const stored = await app.db.transaction(async (tx) => {
+      const db = tx as unknown as Database;
+      await recordOnlyfansAccountCheck(db, {
         platformAccountId: input.pageId,
         answeredAt,
         askedFanIds: batch.map((fan) => fan.fanId),
         answers,
       });
+      const before = await readOnlyfansJoinDays(db, [...told.keys()]);
+      await fillOnlyfansJoinDays(db, [...told].map(([platformUserId, day]) => ({ platformUserId, day })));
+      return before;
     });
+    await noteOnlyfansJoinDates(app, { source: "users_list", told, stored });
     for (const answer of answers) {
       result.answers[answer.contactability] = (result.answers[answer.contactability] ?? 0) + 1;
     }

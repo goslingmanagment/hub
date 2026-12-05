@@ -224,6 +224,9 @@ export const SERVED_CLIENT_CAPABILITIES: readonly ClientHubCapabilityName[] = [
   // (api/page-headers.ts) and the board's reads take the extension's token (routes-custom-orders.ts). The extension
   // draws the launcher's row «Кастомы» only for a hub that lists it, so either may be released first.
   "customs-frame-v1",
+  // «Регистрация» on OnlyFans: `registration` in `clientDeletedMessages` (services/onlyfans-registration.ts). With it
+  // the hub serves all of the `registration` feature on OnlyFans; the owner's switches decide from here on.
+  "onlyfans-registration-v1",
 ];
 
 /**
