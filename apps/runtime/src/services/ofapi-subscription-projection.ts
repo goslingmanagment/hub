@@ -22,6 +22,7 @@ import {
 } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
+import { parseOfapiPpvAmountUsd } from "./canonicalize/ofapi-webhook.ts";
 import {
   settleOfapiJournalProjection,
   sweepOfapiJournalProjection,
@@ -48,23 +49,16 @@ function nonEmpty(value: unknown): string | null {
 }
 
 // replacePairs["{PRICE}"] is the price of THIS subscription to our page: a
-// formatted string like "$4.99", or "free" for a free page and a free trial.
-// Anything else (absent, unreadable) is unknown: null, and the projection keeps
-// the price it already has.
+// formatted string like "$4.99" (read by the same strict dollar parser as a PPV
+// amount), or "free" for a free page and a free trial. Anything else (absent,
+// unreadable, out of range) is unknown: null, and the projection keeps the
+// price it already has.
 function parseSubscriptionPrice(value: unknown): number | null {
   if (typeof value !== "string") {
     return null;
   }
   const text = value.trim();
-  if (text.toLowerCase() === "free") {
-    return 0;
-  }
-  const match = /^\$(\d+(?:\.\d{1,2})?)$/.exec(text);
-  if (!match) {
-    return null;
-  }
-  const parsed = Number(match[1]);
-  return Number.isFinite(parsed) ? parsed : null;
+  return text.toLowerCase() === "free" ? 0 : parseOfapiPpvAmountUsd(text);
 }
 
 export interface OfapiSubscriptionEventData {

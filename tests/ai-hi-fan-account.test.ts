@@ -41,10 +41,10 @@ describe("the fan's identity with the page's account", () => {
   it("names a fan the hub holds no account of, rather than the fallback", () => {
     // Hi's opener draw reads `nameSource !== "fallback"` as a known name.
     expect(hi(null).nameSource).toBe("fallback");
-    const merged = hi(null, { username: "John__2002" });
+    const merged = hi(null, { username: "Mark__2026" });
     expect(merged.nameSource).toBe("username");
-    expect(merged.fanDisplayName).toBe("John__2002");
-    expect(merged.fanUsername).toBe("John__2002");
+    expect(merged.fanDisplayName).toBe("Mark__2026");
+    expect(merged.fanUsername).toBe("Mark__2026");
     expect(merged.fanCustomName).toBeUndefined();
   });
 

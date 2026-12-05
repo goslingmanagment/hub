@@ -207,9 +207,10 @@ export function parseOfapiActiveFan(item: Record<string, unknown>): OfapiActiveF
   }
 
   const subscribedOn = asRecord(item.subscribedOnData);
+  // Only the relationship's own price: item.subscribePrice is the price of the
+  // fan's OWN creator page, not what he pays for ours.
   const priceDollars = asFiniteNumber(subscribedOn?.price) ??
     asFiniteNumber(subscribedOn?.subscribePrice) ??
-    asFiniteNumber(item.subscribePrice) ??
     0;
   const status = nonEmpty(subscribedOn?.status);
 

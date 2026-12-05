@@ -74,21 +74,25 @@ function activeFanItem(input: {
   username?: string;
   name?: string;
   price?: number;
+  /** A creator-fan's OWN page price (item.subscribePrice): never the price of ours. */
+  ownPagePrice?: number;
+  /** false: subscribedOnData carries no price at all. */
+  withPrice?: boolean;
   subscribeAt?: string;
   expiredAt?: string;
   status?: string;
   lastSeen?: string;
 }): Record<string, unknown> {
+  const price = input.price ?? 4.99;
   return {
     id: input.id,
     username: input.username ?? `fan${input.id}`,
     name: input.name ?? `Fan ${input.id}`,
     displayName: "",
-    subscribePrice: input.price ?? 4.99,
+    subscribePrice: input.ownPagePrice ?? 0,
     lastSeen: input.lastSeen ?? "2026-06-11T10:00:00+00:00",
     subscribedOnData: {
-      price: input.price ?? 4.99,
-      regularPrice: input.price ?? 4.99,
+      ...(input.withPrice === false ? {} : { price, regularPrice: price }),
       subscribeAt: input.subscribeAt ?? "2026-05-01T00:00:00+00:00",
       expiredAt: input.expiredAt ?? "2026-07-01T00:00:00+00:00",
       renewedAt: null,
@@ -407,20 +411,24 @@ describe("OFAPI audience sweep", () => {
 
     const { client, listActiveFans } = fakeAudienceClient(new Map([
       [0, fansPage([
-        activeFanItem({ id: 101, price: 4.99, status: "Active" }),
+        activeFanItem({ id: 101, price: 4.99, ownPagePrice: 19.99, status: "Active" }),
         activeFanItem({ id: 102, price: 10, status: "Set to Expire" }),
       ], true)],
-      [20, fansPage([activeFanItem({ id: 103, price: 0 })], false)],
+      [20, fansPage([
+        activeFanItem({ id: 103, price: 0 }),
+        // A creator-fan whose relationship shows no price: his own page's price is not ours.
+        activeFanItem({ id: 104, ownPagePrice: 25, withPrice: false }),
+      ], false)],
     ]));
     appContext = { ...appContext, ofapi: client };
 
     const result = await executeOfapiAudienceChunk(appContext, await buildChunkInput(page));
     expect(result.satisfied).toBe(true);
-    expect(result.stats).toMatchObject({ fullSweepCompleted: true, processedFans: 3 });
+    expect(result.stats).toMatchObject({ fullSweepCompleted: true, processedFans: 4 });
     expect(listActiveFans).toHaveBeenCalledTimes(2);
 
     const subscriptions = await listSubscriptions(page.id);
-    expect(subscriptions).toHaveLength(4);
+    expect(subscriptions).toHaveLength(5);
     const byId = new Map(subscriptions.map((row) => [row.platform_subscription_id, row]));
     expect(byId.get("101")).toMatchObject({
       canonical_status: "active",
@@ -434,6 +442,7 @@ describe("OFAPI audience sweep", () => {
       auto_renew: false,
     });
     expect(byId.get("103")).toMatchObject({ is_current: true, price_mills: "0" });
+    expect(byId.get("104")).toMatchObject({ is_current: true, price_mills: "0" });
     // The stale subscription was expired by the generational sweep.
     expect(byId.get("999")).toMatchObject({ is_current: false });
 
@@ -453,7 +462,7 @@ describe("OFAPI audience sweep", () => {
     expect(fanPageById.get("101")?.is_subscriber).toBe(true);
     expect(fanPageById.get("101")?.external_presence_at).not.toBeNull();
     expect(fanPageById.get("999")?.is_subscriber).toBe(false);
-    expect((await findPageById(appContext.db, page!.id))?.page.subscriberCount).toBe(3);
+    expect((await findPageById(appContext.db, page!.id))?.page.subscriberCount).toBe(4);
 
     // Checkpoint records the completed sweep; credits were recorded per request.
     const checkpoint = await getCheckpoint(appContext.db, page.id, "subscribers");
@@ -734,4 +743,50 @@ describe("OFAPI live subscription projection", () => {
     expect(after?.isCurrent).toBe(true);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
+  it("a missing {PRICE} keeps the paid price; a free one zeroes it and keeps the renewal price", async (context) => {
+    if (!testDb) {
+      context.skip();
+      return;
+    }
+
+    const page = await seedMappedPage();
+    await seedWebhookConfigAndServer();
+    const [fan] = await upsertFans(appContext.db, [{ platform: "onlyfans", platformUserId: "1000032" }]);
+    const before = new Date("2026-06-01T00:00:00Z");
+    await upsertPageSubscription(appContext.db, {
+      platformSubscriptionId: "1000032",
+      platformAccountId: page.id,
+      fanId: fan!.id,
+      rawStatus: 0,
+      canonicalStatus: "active",
+      priceMills: 9_990n,
+      renewPriceMills: 14_990n,
+      sourceCreatedAt: before,
+      sourceUpdatedAt: before,
+      lastSeenGeneration: 0,
+    });
+
+    // The fixture's subscriber made a creator: his own page costs $25.
+    const event = (notificationId: string, createdAt: string, price?: string) => {
+      const envelope = loadFixtureEnvelope("subscriptions_new.json");
+      envelope.account_id = OFAPI_ACCOUNT;
+      const payload = envelope.payload as Record<string, unknown>;
+      const { "{PRICE}": _fixturePrice, ...pairs } = payload.replacePairs as Record<string, unknown>;
+      payload.id = notificationId;
+      payload.createdAt = createdAt;
+      payload.replacePairs = price === undefined ? pairs : { ...pairs, "{PRICE}": price };
+      (payload.user as Record<string, unknown>).subscribePrice = 25;
+      return envelope;
+    };
+    const read = () => findPageSubscription(appContext.db, {
+      platformAccountId: page.id,
+      platformSubscriptionId: "1000032",
+    });
+
+    await deliverAndProcess(event("2000101", "2026-06-10T18:40:00+00:00"));
+    expect(await read()).toMatchObject({ priceMills: 9_990n, renewPriceMills: 14_990n });
+
+    await deliverAndProcess(event("2000102", "2026-06-10T19:00:00+00:00", "free"));
+    expect(await read()).toMatchObject({ priceMills: 0n, renewPriceMills: 14_990n });
+  }, INTEGRATION_TEST_TIMEOUT_MS);
 });
