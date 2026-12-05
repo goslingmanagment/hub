@@ -275,12 +275,15 @@ describe("OFAPI DM conversations sync", () => {
     }
 
     const page = await seedMappedPage();
+    // The page's own account shows up in its chats list too: never its day.
+    await testDb.pool.query(`update pages set external_page_id = '1000008' where id = $1`, [page.id]);
     await upsertFans(appContext.db, [{ platform: "onlyfans", platformUserId: FAN_B, createdAtExternal: new Date("2019-04-05T00:00:00Z") }]);
     const { client } = fakeOfapiClient({
       chats: new Map([[0, listPage([
         chatItem({ fanId: FAN_A, joinDate: "2024-01-02T00:00:00+00:00", lastMessage: { id: "1000300", createdAt: "2026-06-11T10:00:00+00:00" } }),
         chatItem({ fanId: FAN_B, joinDate: "2019-04-06T00:00:00+00:00", lastMessage: null }),
         chatItem({ fanId: "1000007", joinDate: "not a date", lastMessage: null }),
+        chatItem({ fanId: "1000008", joinDate: "2021-01-01T00:00:00+00:00", lastMessage: null }),
       ], false)]]),
     });
     appContext = { ...appContext, ofapi: client };
@@ -295,6 +298,7 @@ describe("OFAPI DM conversations sync", () => {
       { platform_user_id: FAN_A, day: "2024-01-02" },
       { platform_user_id: FAN_B, day: "2019-04-05" },
       { platform_user_id: "1000007", day: null },
+      { platform_user_id: "1000008", day: null },
     ]);
   });
 

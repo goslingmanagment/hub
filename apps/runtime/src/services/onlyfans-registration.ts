@@ -20,11 +20,12 @@ import { asRecord, idToString } from "./ofapi-payloads.ts";
  * taken away). A one-off backfill reads the same answers from the archive (onlyfans-registration-backfill.ts).
  *
  * ESTIMATE. OnlyFans numbers accounts in the order they are made, so an account with no known day lies between its
- * nearest numbers with one: interpolated between them, never earlier than the lower one's day, never later than the
- * upper one's, than any later account's first sign in Hub (the envelope `U(id)`), than its own first sign on the page
- * and than today. Above the newest known number it follows the last 30 days' pace while the newest known day is at
- * most 21 days old, else it says «not later than». Computed per read, never stored. Measured on production
- * (2026-12-05): 99.9% within a day, and every truth inside its corridor.
+ * nearest numbers with one: interpolated between them (`estimate`), never earlier than the lower one's day, never later
+ * than the upper one's, than any later account's first sign in Hub (the envelope `U(id)`), than its own first sign on
+ * the page and than today. Above the newest known number it follows the last 30 days' pace while the newest known day
+ * is at most 21 days old; once older (or with no pace), and below the oldest known number, it gives the bounds alone
+ * (`upper_bound`): no day is made up. Computed per read, never stored. Measured on production (2026-12-05): 99.9%
+ * within a day, and every truth inside its corridor.
  *
  * PRIVACY. A page learns the stored day only of a fan linked to it; any other fan is estimated from its neighbours
  * alone, as if Hub knew nothing of it (another page's activity and exact day included).
@@ -34,20 +35,14 @@ import { asRecord, idToString } from "./ofapi-payloads.ts";
  */
 
 const DAY_MS = 86_400_000;
-/** The earliest registration day accepted from OnlyFans. */
+/** The earliest registration day accepted from OnlyFans; a sign of activity before it is broken data too. */
 const JOIN_DATE_FLOOR_DAY = Date.UTC(2016, 0, 1) / DAY_MS;
-/** The earliest account Hub knows (2016-09-02): a sign of activity before it is broken data. */
-const ACTIVITY_FLOOR_DAY = Date.UTC(2016, 8, 2) / DAY_MS;
-/** Stand-in and test accounts (999000000001+) are no OnlyFans accounts. */
-const SYNTHETIC_UID_FLOOR = 999_000_000_000;
-/** The newest known day this many days old or more: above it the estimate says «not later than». */
+/** The newest known day older than this many days: above it the estimate gives its bounds alone. */
 export const ONLYFANS_REGISTRATION_STALE_DAYS = 21;
 /** The pace above the newest known number: the last 30 days of known days. */
 const PACE_WINDOW_DAYS = 30;
 /** Known days out of order by one day at most, tolerated this many times; any more, or one by more, turn the estimate off. */
 export const ONLYFANS_REGISTRATION_INVERSIONS_TOLERATED = 3;
-/** How many inversions a calibration keeps as samples (the owner's matter). */
-const INVERSION_SAMPLES = 5;
 
 function dayOfMs(ms: number): number {
   return Math.floor(ms / DAY_MS);
@@ -62,9 +57,9 @@ export function utcDayString(day: number): string {
   return new Date(day * DAY_MS).toISOString().slice(0, 10);
 }
 
-/** An OnlyFans account number the registration may be told for: 1–10 digits, no leading zero, no stand-in id. */
+/** An OnlyFans account number the registration may be told for: 1–10 digits, no leading zero (stand-in ids have 12). */
 export function isOnlyfansRegistrationUid(value: string): boolean {
-  return /^[1-9]\d{0,9}$/.test(value) && Number(value) < SYNTHETIC_UID_FLOOR;
+  return /^[1-9]\d{0,9}$/.test(value);
 }
 
 const JOIN_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(Z|[+-]\d{2}(?::?\d{2})?)?)?$/;
@@ -86,8 +81,8 @@ export function parseOnlyfansJoinDate(value: unknown, now: Date = new Date()): D
     if (Number(hours) > 23 || Number(minutes) > 59 || Number(seconds ?? 0) > 59) return null;
     // No zone is UTC, as OnlyFans writes its days; an offset moves the moment to its UTC day.
     const offset = zone === undefined || zone === "Z" ? null : /^([+-])(\d{2}):?(\d{2})?$/.exec(zone);
+    if (offset !== null && (Number(offset[2]) > 14 || Number(offset[3] ?? 0) > 59)) return null;
     const offsetMinutes = offset === null ? 0 : (offset[1] === "-" ? -1 : 1) * (Number(offset[2]) * 60 + Number(offset[3] ?? 0));
-    if (Math.abs(offsetMinutes) > 14 * 60) return null;
     instant += ((Number(hours) * 60 + Number(minutes) - offsetMinutes) * 60 + Number(seconds ?? 0)) * 1000;
   }
   const utcDay = dayOfMs(instant);
@@ -126,13 +121,6 @@ export function joinDatesFromUsersList(
 
 // ── The calibration: the known days by number, and the envelope ─────────────
 
-export interface OnlyfansRegistrationInversion {
-  lowerUid: string;
-  lowerOn: string;
-  upperUid: string;
-  upperOn: string;
-}
-
 export interface OnlyfansCalibration {
   /** Known days by account number, ascending numbers. */
   anchorUids: readonly number[];
@@ -140,10 +128,9 @@ export interface OnlyfansCalibration {
   /** Signs of activity by account number, ascending, and the least day from each one on (`U`). */
   envelopeUids: readonly number[];
   envelopeMin: readonly number[];
-  /** Neighbouring known days out of order, and those out of order by more than a day. */
+  /** Known days below the latest day of a smaller number, and those below it by more than a day. Counts only. */
   inversions: number;
   severeInversions: number;
-  inversionSamples: readonly OnlyfansRegistrationInversion[];
   /** The estimate is off: the known days do not grow with the numbers. */
   quarantined: boolean;
   /** The newest known day; null with none. */
@@ -174,29 +161,23 @@ function firstAtLeast(values: readonly number[], value: number): number {
   return low;
 }
 
-/** Inversions of neighbouring known days, ascending numbers: how many, how many by more than a day, a few samples. */
-export function onlyfansAnchorInversions(uids: readonly number[], days: readonly number[]): {
-  inversions: number;
-  severe: number;
-  samples: OnlyfansRegistrationInversion[];
-} {
+/**
+ * Known days out of order, ascending numbers: a day before the latest day of any smaller number is an inversion (a
+ * cascade of one-day steps down counts at each step, and by its whole depth), severe when more than a day before it.
+ */
+export function onlyfansAnchorInversions(days: readonly number[]): { inversions: number; severe: number } {
   let inversions = 0;
   let severe = 0;
-  const samples: OnlyfansRegistrationInversion[] = [];
-  for (let index = 1; index < uids.length; index += 1) {
-    const lower = days[index - 1]!;
-    const upper = days[index]!;
-    if (upper >= lower) continue;
-    inversions += 1;
-    if (lower - upper > 1) severe += 1;
-    if (samples.length < INVERSION_SAMPLES) {
-      samples.push({
-        lowerUid: String(uids[index - 1]), lowerOn: utcDayString(lower),
-        upperUid: String(uids[index]), upperOn: utcDayString(upper),
-      });
+  let latest = Number.NEGATIVE_INFINITY;
+  for (const day of days) {
+    if (day < latest) {
+      inversions += 1;
+      if (latest - day > 1) severe += 1;
+    } else {
+      latest = day;
     }
   }
-  return { inversions, severe, samples };
+  return { inversions, severe };
 }
 
 /** Whether these inversions turn the estimate off. */
@@ -206,8 +187,8 @@ export function onlyfansInversionsQuarantine(inversions: number, severe: number)
 
 /**
  * The calibration from the known days and the signs of activity. A sign is dropped as broken data when it is before
- * 2016-09-02, after tomorrow, or more than a day before the known day of the nearest number at or below its own: one
- * bad row must not pull the envelope down. Pure.
+ * 2016, after tomorrow, or more than a day before the known day of the nearest number at or below its own: one bad row
+ * must not pull the envelope down. Pure.
  */
 export function buildOnlyfansCalibration(input: {
   anchors: Iterable<{ platformUserId: string; createdAtExternal: Date }>;
@@ -222,7 +203,9 @@ export function buildOnlyfansCalibration(input: {
   }
   const anchorUids = [...anchors.keys()].sort((left, right) => left - right);
   const anchorDays = anchorUids.map((uid) => anchors.get(uid)!);
-  const { inversions, severe, samples } = onlyfansAnchorInversions(anchorUids, anchorDays);
+  const { inversions, severe } = onlyfansAnchorInversions(anchorDays);
+  let newestDay: number | null = null;
+  for (const day of anchorDays) if (newestDay === null || day > newestDay) newestDay = day;
 
   const today = dayOf(input.now);
   const signs: Array<[number, number]> = [];
@@ -230,7 +213,7 @@ export function buildOnlyfansCalibration(input: {
     if (!isOnlyfansRegistrationUid(sign.platformUserId)) continue;
     const uid = Number(sign.platformUserId);
     const day = dayOf(sign.earliestAt);
-    if (!Number.isFinite(day) || day < ACTIVITY_FLOOR_DAY || day > today + 1) continue;
+    if (!Number.isFinite(day) || day < JOIN_DATE_FLOOR_DAY || day > today + 1) continue;
     const below = firstAbove(anchorUids, uid) - 1;
     if (below >= 0 && day < anchorDays[below]! - 1) continue;
     signs.push([uid, day]);
@@ -249,9 +232,8 @@ export function buildOnlyfansCalibration(input: {
     envelopeMin,
     inversions,
     severeInversions: severe,
-    inversionSamples: samples,
     quarantined: onlyfansInversionsQuarantine(inversions, severe),
-    newestDay: anchorDays.length === 0 ? null : Math.max(...anchorDays),
+    newestDay,
   };
 }
 
@@ -283,9 +265,9 @@ export interface OnlyfansRegistrationInput {
 }
 
 /**
- * The fan's OnlyFans registration, exact or estimated (see the file's head); null for a number that is no OnlyFans
- * account's, with no calibration or an estimate turned off (and no exact day to tell), or when its bounds contradict
- * each other by more than a day. Pure.
+ * The fan's OnlyFans registration: exact, estimated, or its bounds alone (see the file's head); null for a number that
+ * is no OnlyFans account's, with no calibration or an estimate turned off (and no exact day to tell), or when its
+ * bounds contradict each other by more than a day. Pure.
  */
 export function onlyfansRegistrationOf(input: OnlyfansRegistrationInput): ClientAccountRegistration | null {
   if (!isOnlyfansRegistrationUid(input.platformUserId)) return null;
@@ -309,7 +291,7 @@ export function onlyfansRegistrationOf(input: OnlyfansRegistrationInput): Client
   const envelopeIndex = firstAbove(calibration.envelopeUids, uid);
   const envelope = envelopeIndex < calibration.envelopeUids.length ? calibration.envelopeMin[envelopeIndex]! : null;
   let own = input.pageActivityAt === null ? null : dayOf(input.pageActivityAt);
-  if (own !== null && (own < ACTIVITY_FLOOR_DAY || own > today + 1 || (leftDay !== null && own < leftDay - 1))) own = null;
+  if (own !== null && (own < JOIN_DATE_FLOOR_DAY || own > today + 1 || (leftDay !== null && own < leftDay - 1))) own = null;
 
   const notEarlier = leftDay;
   let notLater = Math.min(...[today, envelope, own, rightDay].filter((day): day is number => day !== null));
@@ -317,17 +299,22 @@ export function onlyfansRegistrationOf(input: OnlyfansRegistrationInput): Client
     if (notLater < notEarlier - 1) return null;
     notLater = notEarlier;
   }
+  const bounds = (): ClientAccountRegistration => ({
+    kind: "upper_bound",
+    notEarlier: notEarlier === null ? null : utcDayString(notEarlier),
+    notLater: utcDayString(notLater),
+  });
 
   let on: number;
   if (hasLeft && hasRight) {
     const leftUid = uids[left]!;
-    const span = uids[right]! - leftUid;
-    on = Math.round(leftDay! + (uid - leftUid) * (rightDay! - leftDay!) / span);
+    on = Math.round(leftDay! + (uid - leftUid) * (rightDay! - leftDay!) / (uids[right]! - leftUid));
   } else if (hasLeft) {
     const pace = today - leftDay! > ONLYFANS_REGISTRATION_STALE_DAYS ? null : paceAt(calibration, left);
-    on = pace === null ? notLater : Math.round(leftDay! + (uid - uids[left]!) / pace);
+    if (pace === null) return bounds();
+    on = Math.round(leftDay! + (uid - uids[left]!) / pace);
   } else {
-    on = notLater;
+    return bounds();
   }
   on = Math.min(notLater, notEarlier === null ? on : Math.max(notEarlier, on));
   return {
@@ -354,7 +341,7 @@ interface CalibrationCache {
 /** One cache per database handle: a process holds one, each test's app its own. */
 const caches = new WeakMap<object, CalibrationCache>();
 
-/** The calibration from the database as it is now (the watch builds it fresh every pass). */
+/** The calibration from the database as it is now. */
 export async function buildOnlyfansCalibrationFromDb(db: Database, now: Date = new Date()): Promise<OnlyfansCalibration> {
   const [anchors, activity] = await Promise.all([
     listOnlyfansRegistrationAnchors(db),
@@ -363,24 +350,13 @@ export async function buildOnlyfansCalibrationFromDb(db: Database, now: Date = n
   return buildOnlyfansCalibration({ anchors, activity, now });
 }
 
-/** The calibration this process holds, rebuilt when older than 20 minutes; null while none could be built. */
-export async function loadOnlyfansCalibration(app: Pick<AppContext, "db" | "logger">): Promise<OnlyfansCalibration | null> {
-  const nowMs = Date.now();
-  let cache = caches.get(app.db);
-  if (cache === undefined) {
-    cache = { calibration: null, builtAtMs: 0, failedAtMs: null, pending: null };
-    caches.set(app.db, cache);
-  }
-  if (cache.calibration !== null && nowMs - cache.builtAtMs < CALIBRATION_TTL_MS) return cache.calibration;
-  if (cache.pending !== null) return cache.pending;
-  if (cache.failedAtMs !== null && nowMs - cache.failedAtMs < CALIBRATION_RETRY_MS) return cache.calibration;
-  const held = cache;
-  held.pending = (async () => {
+function rebuild(app: Pick<AppContext, "db" | "logger">, cache: CalibrationCache): Promise<OnlyfansCalibration | null> {
+  cache.pending ??= (async () => {
     try {
-      const calibration = await buildOnlyfansCalibrationFromDb(app.db, new Date(nowMs));
-      held.calibration = calibration;
-      held.builtAtMs = Date.now();
-      held.failedAtMs = null;
+      const calibration = await buildOnlyfansCalibrationFromDb(app.db, new Date());
+      cache.calibration = calibration;
+      cache.builtAtMs = Date.now();
+      cache.failedAtMs = null;
       if (calibration.quarantined) {
         app.logger.warn({
           anchors: calibration.anchorUids.length,
@@ -390,14 +366,31 @@ export async function loadOnlyfansCalibration(app: Pick<AppContext, "db" | "logg
       }
       return calibration;
     } catch (error) {
-      held.failedAtMs = Date.now();
+      cache.failedAtMs = Date.now();
       app.logger.warn({ err: error }, "OnlyFans registration calibration failed; keeping the last one");
-      return held.calibration;
+      return cache.calibration;
     } finally {
-      held.pending = null;
+      cache.pending = null;
     }
   })();
-  return held.pending;
+  return cache.pending;
+}
+
+/**
+ * The calibration this process holds. The first one is waited for; after that a calibration older than 20 minutes is
+ * answered at once while a fresh one is built behind it (no header waits for a rebuild). Null while none could be built.
+ */
+export async function loadOnlyfansCalibration(app: Pick<AppContext, "db" | "logger">): Promise<OnlyfansCalibration | null> {
+  let cache = caches.get(app.db);
+  if (cache === undefined) {
+    cache = { calibration: null, builtAtMs: 0, failedAtMs: null, pending: null };
+    caches.set(app.db, cache);
+  }
+  const nowMs = Date.now();
+  const retryHeld = cache.failedAtMs !== null && nowMs - cache.failedAtMs < CALIBRATION_RETRY_MS;
+  if (cache.calibration === null) return retryHeld ? null : rebuild(app, cache);
+  if (nowMs - cache.builtAtMs >= CALIBRATION_TTL_MS && !retryHeld) void rebuild(app, cache);
+  return cache.calibration;
 }
 
 /**
@@ -456,7 +449,8 @@ export function classifyOnlyfansJoinDates(arrivals: Pick<OnlyfansJoinDateArrival
 /**
  * The writers' one log line of the days an answer told (never a fan's number or name): new, confirmed, differing
  * from a stored day (the stored one kept), and for each new one how far the estimate Hub would have given was
- * (`deltaDays`: the true day minus the estimate) and whether the truth was inside its corridor. Never throws.
+ * (`deltaDays`: the true day minus the estimate), how many got bounds alone, and how many truths fell outside the
+ * corridor. Never throws.
  */
 export async function noteOnlyfansJoinDates(
   app: Pick<AppContext, "db" | "logger">,
@@ -468,15 +462,17 @@ export async function noteOnlyfansJoinDates(
     const { fresh, same, differing } = classifyOnlyfansJoinDates(arrivals);
     const calibration = fresh.length > 0 ? await loadOnlyfansCalibration(app) : null;
     const deltaDays: number[] = [];
+    let boundsOnly = 0;
     let outsideCorridor = 0;
     for (const arrival of fresh) {
-      const estimate = onlyfansRegistrationOf({
+      const answer = onlyfansRegistrationOf({
         platformUserId: arrival.platformUserId, exactAt: null, pageFanKnown: false, pageActivityAt: null, calibration, now,
       });
-      if (estimate === null || estimate.kind !== "estimate") continue;
+      if (answer === null || answer.kind === "exact") continue;
       const truth = utcDayString(dayOf(arrival.day));
-      deltaDays.push(Math.round((Date.parse(truth) - Date.parse(estimate.on)) / DAY_MS));
-      if ((estimate.notEarlier !== null && truth < estimate.notEarlier) || truth > estimate.notLater) outsideCorridor += 1;
+      if (answer.kind === "estimate") deltaDays.push(Math.round((Date.parse(truth) - Date.parse(answer.on)) / DAY_MS));
+      else boundsOnly += 1;
+      if ((answer.notEarlier !== null && truth < answer.notEarlier) || truth > answer.notLater) outsideCorridor += 1;
     }
     const fields = {
       source: arrivals.source,
@@ -485,6 +481,7 @@ export async function noteOnlyfansJoinDates(
       same,
       differing,
       estimated: deltaDays.length,
+      boundsOnly,
       maxAbsDeltaDays: deltaDays.reduce((max, delta) => Math.max(max, Math.abs(delta)), 0),
       outsideCorridor,
       deltaDays: deltaDays.slice(0, 50),

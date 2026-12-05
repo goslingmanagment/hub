@@ -352,9 +352,13 @@ export async function executeOfapiDmConversationsChunk(
       forUpdate: true,
     });
 
-    const told = new Map(summaries.flatMap((summary) => (
-      summary.joinDate === null ? [] : [[summary.fanId, summary.joinDate] as const]
-    )));
+    // Never the page's own account's day (its id is the page's platform account id), as the other writers.
+    const ownAccount = input.pageContext.page.platformAccountId;
+    const joinDateOf = (summary: OfapiChatSummary) => summary.fanId === ownAccount ? null : summary.joinDate;
+    const told = new Map(summaries.flatMap((summary) => {
+      const day = joinDateOf(summary);
+      return day === null ? [] : [[summary.fanId, day] as const];
+    }));
     const stored = await readOnlyfansJoinDays(dbTx, [...told.keys()]);
     const fanRows = await upsertFans(dbTx, summaries.map((summary) => ({
       platform: "onlyfans" as const,
@@ -362,7 +366,7 @@ export async function executeOfapiDmConversationsChunk(
       ...(summary.username !== null ? { username: summary.username } : {}),
       ...(summary.displayName !== null ? { displayName: summary.displayName } : {}),
       // Only a day the fan object told: never null over a stored one, never an estimate.
-      ...(summary.joinDate !== null ? { createdAtExternal: summary.joinDate } : {}),
+      ...(joinDateOf(summary) !== null ? { createdAtExternal: joinDateOf(summary)! } : {}),
     })));
     await upsertFanPages(dbTx, fanRows.map((fan) => ({
       fanId: fan.id,

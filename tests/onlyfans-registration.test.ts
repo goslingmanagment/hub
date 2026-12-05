@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { parseOfapiSubscriptionPayload } from "../apps/runtime/src/services/ofapi-subscription-projection.ts";
 import {
+  atBackfillStage,
+  formatOnlyfansRegistrationBackfillError,
   joinDatesFromChatsItems,
   joinDatesFromGatewayCapture,
   joinDatesFromJournaledUsersList,
@@ -54,6 +56,7 @@ describe("joinDate as OnlyFans tells it", () => {
     expect(parseOnlyfansJoinDate("2026-12-06", NOW)).toEqual(d("2026-12-06"));
     for (const bad of [
       "2023-02-30T00:00:00+00:00", "2023-13-01", "2023-03-14T25:00:00Z", "2015-12-31T00:00:00+00:00", "2026-12-07",
+      "2023-03-14T10:00:00+01:99", "2023-03-14T10:00:00+15:00",
       "garbage", "", 1678752000, null, undefined, { date: "2023-03-14" },
     ]) {
       expect(parseOnlyfansJoinDate(bad, NOW), String(bad)).toBeNull();
@@ -62,7 +65,7 @@ describe("joinDate as OnlyFans tells it", () => {
 
   it("takes only OnlyFans account numbers", () => {
     expect(isOnlyfansRegistrationUid("518000002")).toBe(true);
-    expect(isOnlyfansRegistrationUid("6966")).toBe(true);
+    expect(isOnlyfansRegistrationUid("4200")).toBe(true);
     for (const bad of ["999000000001", "0123", "12345678901", "-5", "12a", "", "1e9"]) {
       expect(isOnlyfansRegistrationUid(bad), bad).toBe(false);
     }
@@ -141,23 +144,26 @@ describe("the estimate by the account's number", () => {
     }
   });
 
-  it("above the newest known number: the last 30 days' pace while fresh, «not later than» once stale", () => {
+  it("above the newest known number: the last 30 days' pace while fresh, the bounds alone once stale or without a pace", () => {
     // 1 000 numbers a day, the newest known day two days old.
     const fresh = calibrate(Array.from({ length: 40 }, (_, index) => anchor(100_000 + index * 1000, addDays("2026-10-25", index))));
     expect(estimate(139_000 + 1000, fresh)).toEqual({ kind: "estimate", on: "2026-12-04", notEarlier: "2026-12-03", notLater: "2026-12-05" });
     // The fan's own first sign on the page bounds it from above.
     expect(estimate(139_000 + 1600, fresh, { pageActivityAt: new Date("2026-12-04T09:00:00Z") }))
       .toEqual({ kind: "estimate", on: "2026-12-04", notEarlier: "2026-12-03", notLater: "2026-12-04" });
-    // The newest known day 34 days old: no pace, the upper bound itself.
+    // The newest known day 34 days old: no day is made up, the bounds alone.
     const stale = calibrate([anchor(100_000, "2026-10-01"), anchor(101_000, "2026-10-31"), anchor(102_000, "2026-11-01")]);
-    expect(estimate(150_000, stale)).toEqual({ kind: "estimate", on: "2026-12-05", notEarlier: "2026-11-01", notLater: "2026-12-05" });
+    expect(estimate(150_000, stale)).toEqual({ kind: "upper_bound", notEarlier: "2026-11-01", notLater: "2026-12-05" });
     expect(estimate(150_000, stale, { pageActivityAt: new Date("2026-11-20T08:00:00Z") }))
-      .toEqual({ kind: "estimate", on: "2026-11-20", notEarlier: "2026-11-01", notLater: "2026-11-20" });
+      .toEqual({ kind: "upper_bound", notEarlier: "2026-11-01", notLater: "2026-11-20" });
+    // One known day alone gives no pace.
+    expect(estimate(2000, calibrate([anchor(1000, "2026-12-03")])))
+      .toEqual({ kind: "upper_bound", notEarlier: "2026-12-03", notLater: "2026-12-05" });
   });
 
-  it("below the oldest known number: no lower bound, the oldest day as the upper one", () => {
+  it("below the oldest known number: the bounds alone, no lower one", () => {
     const old = calibrate([anchor(10_000, "2017-01-01"), anchor(20_000, "2017-02-01")]);
-    expect(estimate(5_000, old)).toEqual({ kind: "estimate", on: "2017-01-01", notEarlier: null, notLater: "2017-01-01" });
+    expect(estimate(5_000, old)).toEqual({ kind: "upper_bound", notEarlier: null, notLater: "2017-01-01" });
   });
 
   it("says nothing for a number no OnlyFans account has, without known days, or without a calibration", () => {
@@ -173,9 +179,9 @@ describe("the estimate by the account's number", () => {
     const anchors = [anchor(1000, "2026-10-01"), anchor(9000, "2026-10-30")];
     const clamped = calibrate(anchors, [sign(6000, "2026-10-10T08:00:00Z")]);
     expect(estimate(5000, clamped)).toEqual({ kind: "estimate", on: "2026-10-10", notEarlier: "2026-10-01", notLater: "2026-10-10" });
-    // Before 2016-09-02, more than a day before the known day below it, after tomorrow: broken data, dropped.
+    // Before 2016, more than a day before the known day below it, after tomorrow: broken data, dropped.
     const poisoned = calibrate(anchors, [
-      sign(6000, "2016-05-01T00:00:00Z"), sign(7000, "2026-09-01T00:00:00Z"), sign(8000, "2027-01-01T00:00:00Z"),
+      sign(6000, "2015-05-01T00:00:00Z"), sign(7000, "2026-09-01T00:00:00Z"), sign(8000, "2027-01-01T00:00:00Z"),
     ]);
     expect(poisoned.envelopeUids).toEqual([]);
     expect(estimate(5000, poisoned)).toEqual({ kind: "estimate", on: "2026-10-16", notEarlier: "2026-10-01", notLater: "2026-10-30" });
@@ -195,7 +201,9 @@ describe("the estimate by the account's number", () => {
   it("turns off when the known days do not grow with the numbers; the exact day is told all the same", () => {
     const severe = calibrate([anchor(1000, "2020-01-10"), anchor(2000, "2020-01-05"), anchor(3000, "2020-01-20")]);
     expect(severe).toMatchObject({ inversions: 1, severeInversions: 1, quarantined: true });
-    expect(severe.inversionSamples).toEqual([{ lowerUid: "1000", lowerOn: "2020-01-10", upperUid: "2000", upperOn: "2020-01-05" }]);
+    // A cascade of one-day steps down is measured against the latest day before it: two days deep is severe.
+    expect(calibrate([anchor(1000, "2020-01-10"), anchor(2000, "2020-01-09"), anchor(3000, "2020-01-08")]))
+      .toMatchObject({ inversions: 2, severeInversions: 1, quarantined: true });
     expect(estimate(1500, severe)).toBeNull();
     expect(estimate(1500, severe, { exactAt: d("2020-01-07"), pageFanKnown: true })).toEqual({ kind: "exact", on: "2020-01-07" });
     // Up to three inversions of one day are tolerated; a fourth turns it off.
@@ -233,9 +241,9 @@ describe("the estimate by the account's number", () => {
         platformUserId: String(uid), exactAt: null, pageFanKnown: false,
         pageActivityAt: firstSign.getTime() <= asOf.getTime() ? firstSign : null, calibration, now: asOf,
       });
-      expect(answer?.kind, String(uid)).toBe("estimate");
-      if (answer?.kind !== "estimate") continue;
-      worst = Math.max(worst, Math.abs(d(answer.on).getTime() - d(one.day).getTime()) / DAY_MS);
+      expect(answer, String(uid)).not.toBeNull();
+      if (answer === null || answer.kind === "exact") continue;
+      if (answer.kind === "estimate") worst = Math.max(worst, Math.abs(d(answer.on).getTime() - d(one.day).getTime()) / DAY_MS);
       expect((answer.notEarlier ?? "") <= one.day && one.day <= answer.notLater, `${uid} ${one.day} ${JSON.stringify(answer)}`).toBe(true);
     }
     expect(worst).toBeLessThanOrEqual(2);
@@ -255,9 +263,11 @@ describe("what the writers log, and the watch", () => {
 
   it("opens the owner's matters for days out of order and for none new in three weeks, and none without cause", () => {
     const severe = calibrate([anchor(1000, "2026-12-01"), anchor(2000, "2026-11-20")]);
-    expect(onlyfansRegistrationFindings(severe, NOW).map((one) => [one.key, one.owner, one.title])).toEqual([[
+    expect(onlyfansRegistrationFindings(severe, NOW).map((one) => [one.key, one.owner, one.title, one.object, one.evidence])).toEqual([[
       "registration.of_order:onlyfans", { role: "owner" },
       "Оценка даты регистрации OnlyFans выключена: известные даты идут не по порядку номеров (1)",
+      // A matter of no fan: counts only, never a fan's number or day (an erasure would not reach it).
+      null, { anchors: 2, inversions: 1, severeInversions: 1, estimateOff: true },
     ]]);
     const stale = calibrate([anchor(1000, "2026-10-01"), anchor(2000, "2026-11-10")]);
     expect(onlyfansRegistrationFindings(stale, NOW)).toMatchObject([{
@@ -302,12 +312,26 @@ describe("the backfill's readers of the archive", () => {
       .toEqual([{ platformUserId: "12", day: d("2024-01-02") }]);
     expect(joinDatesFromGatewayCapture(capture("/acct_abc/users/12", { data: { id: 12, username: "fanname", joinDate } }), NOW))
       .toEqual([{ platformUserId: "12", day: d("2024-01-02") }]);
-    // Another profile than the one asked for, the page's own account, a body that is no JSON, a refusal.
+    // Another profile than the one asked for, the page's own account, a refusal: nothing.
     expect(joinDatesFromGatewayCapture(capture("/acct_abc/users/someone", { data: { id: 12, username: "fanname", joinDate } }), NOW)).toEqual([]);
     expect(joinDatesFromGatewayCapture(capture("/acct_abc/me", { id: 13, joinDate }), NOW)).toEqual([]);
-    expect(joinDatesFromGatewayCapture(capture("/acct_abc/chats", "<html>nope</html>"), NOW)).toEqual([]);
     expect(joinDatesFromGatewayCapture(capture("/acct_abc/chats", { data: [{ fan: { id: 7, joinDate } }] }, 404), NOW)).toEqual([]);
-    expect(joinDatesFromGatewayCapture({ request: {}, response: { status: 200, body: "{}" } }, NOW)).toEqual([]);
+    // A body that is no JSON, a path that cannot be decoded, no path: unreadable (counted), never a crash.
+    expect(joinDatesFromGatewayCapture(capture("/acct_abc/chats", "<html>nope</html>"), NOW)).toBeNull();
+    expect(joinDatesFromGatewayCapture(capture("/acct_abc/users/%E0%A4%A", { data: { id: 12, joinDate } }), NOW)).toBeNull();
+    expect(joinDatesFromGatewayCapture({ request: {}, response: { status: 200, body: "{}" } }, NOW)).toBeNull();
+  });
+
+  it("names only the step and the database's code of a failure, never the query's values", async () => {
+    const failure = Object.assign(new Error("Failed query: update fans ... params: 300000001,2020-01-01T00:00:00.000Z"), {
+      cause: Object.assign(new Error("canceling statement due to statement timeout"), { code: "57014" }),
+    });
+    const caught = await atBackfillStage("sync_raw_payloads", () => Promise.reject(failure)).catch((error: unknown) => error);
+    const printed = formatOnlyfansRegistrationBackfillError(caught);
+    expect(printed).toContain("sync_raw_payloads");
+    expect(printed).toContain("57014");
+    expect(printed).not.toMatch(/300000001|2020-01-01|params|update fans/);
+    expect(formatOnlyfansRegistrationBackfillError(failure)).not.toMatch(/300000001|2020-01-01|params/);
   });
 
   it("keeps one day per account and drops an account told two days", () => {

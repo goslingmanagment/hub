@@ -80,6 +80,8 @@ export type CreatePoolOptions = {
   /** `pg_stat_activity.application_name` of every session. Absent: none is sent
    *  (one in the connection string still wins over this one). */
   applicationName?: string;
+  /** Every session starts read-only (`default_transaction_read_only = on`): a write fails in the database itself. */
+  readOnly?: boolean;
 };
 
 /** The server-side timeouts a pooled session runs with, as Postgres reports
@@ -138,6 +140,7 @@ export function createPool(connectionString: string, options: CreatePoolOptions 
   const pool = new Pool({
     connectionString,
     ...(options.applicationName === undefined ? {} : { application_name: options.applicationName }),
+    ...(options.readOnly === true ? { options: "-c default_transaction_read_only=on" } : {}),
     ...(timeouts === undefined ? {} : {
       connectionTimeoutMillis: timeouts.connectionTimeoutMillis,
       statement_timeout: timeouts.statementTimeoutMs,

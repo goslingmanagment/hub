@@ -50,6 +50,12 @@ function groupByKey<T>(items: T[], keyFor: (item: T) => string) {
   return grouped;
 }
 
+/** Two dates of one fan in a batch, as the upsert merges a date into a row: none never takes one away; on OnlyFans
+ *  the first one told stands, on Fansly the later one wins. */
+function mergedCreatedAtExternal(platform: UpsertFanInput["platform"], current: Date | null | undefined, next: Date | null) {
+  return platform === "onlyfans" ? current ?? next : next ?? current ?? null;
+}
+
 function mergeUpsertFanInput(current: UpsertFanInput, next: UpsertFanInput): UpsertFanInput {
   return {
     ...current,
@@ -57,7 +63,9 @@ function mergeUpsertFanInput(current: UpsertFanInput, next: UpsertFanInput): Ups
     platformUserId: next.platformUserId,
     ...(next.username === undefined ? {} : { username: next.username }),
     ...(next.displayName === undefined ? {} : { displayName: next.displayName }),
-    ...(next.createdAtExternal === undefined ? {} : { createdAtExternal: next.createdAtExternal }),
+    ...(next.createdAtExternal === undefined
+      ? {}
+      : { createdAtExternal: mergedCreatedAtExternal(next.platform, current.createdAtExternal, next.createdAtExternal) }),
     ...(next.metadata === undefined ? {} : { metadata: next.metadata }),
     ...(next.deletedDetectedAt === undefined ? {} : { deletedDetectedAt: next.deletedDetectedAt }),
   };
