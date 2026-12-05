@@ -249,7 +249,7 @@ function lineOf(matter: Matter, context: Context): Line {
     case "incident.open": {
       // The always-on ChatSpace tab signed out of OnlyMonster: the one move is to sign in again on its screen.
       if (text(evidence.incidentKey) !== "chatspace_tab:global:signed_out" || !matter.link) return base;
-      return { ...base, about: ["пока вкладка не войдёт, лента OnlyFans идёт только из открытых вкладок чаттеров"], action: context.link(matter.link, "Войти на экране вкладки") };
+      return { ...base, about: ["пока вкладка не войдёт, лента OnlyFans идёт только из открытых вкладок чаттеров"], action: context.link(matter.link, "Войти на экране") };
     }
     case "chargeback.review": {
       // A chargeback or a refund that took money back: what it was, then «Проверено» (the owner's own step) and the fan.
@@ -264,7 +264,7 @@ function lineOf(matter: Matter, context: Context): Line {
         about: [
           ...pages,
           net === null ? null : `на руки ${formatMills(net)}`,
-          reversedAt === null ? null : `возврат ${formatDay(reversedAt)}`,
+          reversedAt === null ? null : `${text(evidence.kind) === "refund" ? "возврат" : "чарджбэк"} ${formatDay(reversedAt)}`,
           REVERSAL_STATE_WORDS[text(evidence.state) ?? ""] ?? null,
           custom === null ? null : `кастом ${custom}`,
           `событие #${eventId ?? "?"}`,
