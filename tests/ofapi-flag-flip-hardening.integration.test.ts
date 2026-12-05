@@ -612,7 +612,8 @@ describe("ofapi flag-flip hardening (audit session 4)", () => {
           account_id: ACCOUNT_ID,
           payload: {
             createdAt: "2026-06-13T10:00:00Z",
-            user: { id: 801, username: "fan_801", name: "Fan 801", subscribePrice: 4.99 },
+            replacePairs: { "{PRICE}": "$4.99" },
+            user: { id: 801, username: "fan_801", name: "Fan 801" },
           },
         },
         projectionStatus: "pending",
@@ -666,7 +667,8 @@ describe("ofapi flag-flip hardening (audit session 4)", () => {
           account_id: ACCOUNT_ID,
           payload: {
             createdAt: "2026-06-13T10:00:00Z",
-            user: { id: 801, username: "fan_801", name: "Fan 801", subscribePrice: 4.99 },
+            replacePairs: { "{PRICE}": "$4.99" },
+            user: { id: 801, username: "fan_801", name: "Fan 801" },
           },
         },
         projectionStatus: "pending",
