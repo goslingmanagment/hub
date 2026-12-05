@@ -9,20 +9,52 @@ import { kernel } from "./sdk.js";
 // state and the screen it shows, the owner's steps, the live screenshot.
 
 const POLL_MS = 1_000;
+/** After the login closed, until Hub has confirmed the account. */
+const CONFIRM_POLL_MS = 5_000;
+
+/** Publishing Hub stopped because Fansly signed the browser out: the one stop a login answers. */
+export function stoppedByLostLogin(publishing: PageBrowserLoginResponse["publishing"]): boolean {
+  return !publishing.enabled && publishing.autostopReason === "browser_login_lost";
+}
 
 export function pageBrowserLoginKey(pageLabel: string) {
   return ["pageBrowser", "login", pageLabel] as const;
 }
 
-/** The login's state; read every second while the login is open. */
+/** The login's state; read every second while the login is open, and after it until publishing it stopped can be turned on. */
 export function usePageBrowserLogin(pageLabel: string) {
   return useQuery({
     queryKey: pageBrowserLoginKey(pageLabel),
     queryFn: () => kernel.pageBrowserLoginGet({ params: { pageLabel } }),
     enabled: !!pageLabel,
     meta: { suppressGlobalError: true },
-    refetchInterval: (query: { state: { data: PageBrowserLoginResponse | undefined } }) =>
-      (query.state.data?.login.state ?? "off") === "off" ? false : POLL_MS,
+    refetchInterval: (query: { state: { data: PageBrowserLoginResponse | undefined } }) => {
+      const data = query.state.data;
+      if (data === undefined) return false;
+      if (data.login.state !== "off") return POLL_MS;
+      return !data.confirmed && stoppedByLostLogin(data.publishing) ? CONFIRM_POLL_MS : false;
+    },
+  });
+}
+
+/**
+ * Turns the page's publishing on after a login. The write takes the whole set
+ * of settings, so they are read right before it and go back as they are;
+ * nothing is written when publishing stands for another reason by now
+ * (`other_reason`).
+ */
+export function useTurnPublishingOn(pageLabel: string) {
+  return useLoginMutation(pageLabel, async (_: void): Promise<"on" | "other_reason"> => {
+    const { pages } = await kernel.adminPublicationSettingsList();
+    const now = pages.find((page) => page.pageLabel === pageLabel);
+    if (now?.enabled) return "on";
+    if (now === undefined || !stoppedByLostLogin(now)) return "other_reason";
+    const { paidPriceMinMills, paidPriceMaxMills, repostThresholdDays, dailyLimit } = now;
+    await kernel.adminPublicationSettingsUpdate({
+      params: { pageLabel },
+      body: { enabled: true, paidPriceMinMills, paidPriceMaxMills, repostThresholdDays, dailyLimit },
+    });
+    return "on";
   });
 }
 

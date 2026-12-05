@@ -59,6 +59,8 @@ export const DEMO_BOARD_SHIFTS = {
   arriving: 9_120_020,
   /** A draft with a sale Oleg moved to Lev: «пришла от Олега», «Не моя» sends it back. */
   moveIn: 9_120_021,
+  /** Mia-2's browser waits for the owner's login: Hub receives none of its sales now. */
+  collectionStopped: 9_120_022,
 } as const;
 export type DemoBoardScenario = keyof typeof DEMO_BOARD_SHIFTS;
 type Scenario = DemoBoardScenario;
@@ -316,6 +318,8 @@ interface State {
   dayPaid: boolean;
   arriving: { count: number; mills: number } | null;
   openShiftId: number | null;
+  /** Since when Mia-2's collection stands (real time). */
+  collectionStoppedMs: number | null;
 }
 
 function fresh(): State {
@@ -326,6 +330,7 @@ function fresh(): State {
     wasMills: null, counted: false, countedAt: null, countedMills: 0, countedAtMs: null, gWait: false, snapshot: null, comment: "", modelComments: {}, offPlatform: [],
     hubFinds: false, found: false, post: { copiedAt: null, seen: false, changedSinceCopy: false, late: false }, postCopies: {}, preview: false, copiedAtMs: null, split: false,
     played: new Map(), disputed: new Set(), appealed: new Set(), dayPaid: false, arriving: null, openShiftId: DEMO_BOARD_SHIFTS.draft,
+    collectionStoppedMs: null,
   };
 }
 
@@ -630,6 +635,7 @@ function boardOf(state: State, own: boolean, nowMs: number): ShiftReportBoard {
     previous: own ? { user: person(OLEG), comment: PREVIOUS.comment, at: at(12, PREVIOUS.at) } : null,
     arriving: own ? state.arriving : null,
     openShiftId: own ? state.openShiftId : null,
+    collectionStops: state.collectionStoppedMs === null ? [] : [{ pageLabel: "Mia-2", since: new Date(state.collectionStoppedMs).toISOString(), reason: "login" }],
     dayPaid: state.counted && state.dayPaid,
     post: own && state.counted
       ? {
@@ -832,6 +838,7 @@ const SCENARIOS: Record<Scenario, (nowMs: number) => State> = {
   // Mia's comment written, Nova's not yet: a field per model, each named.
   twoModels: () => ({ ...fresh(), pages: ["m2", "m3", "nf", "nv"], modelComments: { mia: "Dario ждёт кастом к пятнице" } }),
   splitDay: () => ({ ...fresh(), split: true }),
+  collectionStopped: (nowMs) => ({ ...fresh(), collectionStoppedMs: nowMs - 94 * 60_000 }),
 };
 
 /** Every scenario's board as it stands, per fresh copy (`hub-demo-board`): kept until the demo server restarts. */

@@ -1,14 +1,16 @@
 import { useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 import { ExternalLink } from "lucide-react";
-import type { PageBrowserLoginResponse } from "@agency_hub_core/contracts";
+import { autostopReasonWords, type PageBrowserLoginResponse } from "@agency_hub_core/contracts";
 
 import {
   pageBrowserScreenshotUrl,
+  stoppedByLostLogin,
   useFinishPageBrowserLogin,
   usePageBrowserLogin,
   usePageBrowserLoginStep,
   useStartPageBrowserLogin,
+  useTurnPublishingOn,
 } from "@/api/queries";
 import { KernelApiError } from "@/api/sdk";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
@@ -36,6 +38,39 @@ export function LoginProblem({ problem }: { problem: PageBrowserErrorView | stri
       <p>{view.text}</p>
       {view.detail && <Disclosure label="Подробнее"><p>{view.detail}</p></Disclosure>}
     </div>
+  );
+}
+
+/**
+ * After a login: publishing Hub stopped stays off until the owner turns it on. The button is only for the stop the lost
+ * login made, and only once Hub confirmed the account (before that it would stop publishing again); any other reason is
+ * said, and looked at where it belongs.
+ */
+function PublishingAfterLogin({ data, pageLabel }: { data: PageBrowserLoginResponse; pageLabel: string }) {
+  const turnOn = useTurnPublishingOn(pageLabel);
+  const refused = turnOn.data === "other_reason";
+  const { enabled, autostopReason } = data.publishing;
+  if (enabled) {
+    return turnOn.data === "on"
+      ? <div className="notice notice-success" role="status"><div className="notice-body">Публикации включены</div></div>
+      : null;
+  }
+  if (!data.confirmed || (autostopReason === null && !refused)) return null;
+  return (
+    <Card title="Публикации выключены">
+      <div className="login-form">
+        {refused && <LoginProblem problem="Не включили: публикации остановлены уже по другой причине." />}
+        {stoppedByLostLogin(data.publishing) ? (
+          <>
+            <p className="login-text">Hub выключил их, когда Fansly вышел из аккаунта. Вход вернулся, их можно включить.</p>
+            <button type="button" className="btn btn-primary login-wide" disabled={turnOn.isPending} onClick={() => turnOn.mutate()}>
+              {turnOn.isPending ? <><Spinner /> Включаем…</> : "Включить публикации"}
+            </button>
+            <LoginProblem problem={turnOn.isError ? pageBrowserErrorView(turnOn.error) : null} />
+          </>
+        ) : autostopReason !== null && <p className="login-text">{autostopReasonWords(autostopReason)}.</p>}
+      </div>
+    </Card>
   );
 }
 
@@ -120,6 +155,7 @@ function Body({ data, view, pageLabel }: { data: PageBrowserLoginResponse; view:
   const open = view.kind !== "closed" && view.kind !== "closing";
   return (
     <div className="login-side">
+      <PublishingAfterLogin data={data} pageLabel={pageLabel} />
       <Card title="Вход в Fansly" aside={<Chip view={view} />}>
         {main}
         <LoginProblem problem={problem} />

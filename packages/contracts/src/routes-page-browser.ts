@@ -65,6 +65,16 @@ export const pageBrowserLoginResponseSchema = z.object({
   /** The screen now (null: the login is closed, or the browser said no). */
   screen: pageBrowserScreenSchema.nullable(),
   refused: pageBrowserLoginRefusalSchema.nullable(),
+  /** The login is over: the browser is `ready` (the account confirmed) and
+   *  holds no halt. */
+  confirmed: z.boolean(),
+  /** The page's publishing: on or off, and why Hub stopped it
+   *  (`browser_login_lost`: Fansly signed the browser out; a login does not
+   *  turn it on again). */
+  publishing: z.object({
+    enabled: z.boolean(),
+    autostopReason: z.string().nullable(),
+  }).strict(),
   /** Where the browser's own screen opens (a new tab). */
   screenUrl: z.string(),
 }).strict();

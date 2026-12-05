@@ -204879,6 +204879,34 @@
                                 }
                               ]
                             },
+                            "collectionStops": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "pageLabel": {
+                                    "type": "string"
+                                  },
+                                  "since": {
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                      "login",
+                                      "fansly",
+                                      "other"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "pageLabel",
+                                  "since",
+                                  "reason"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
                             "dayPaid": {
                               "type": "boolean"
                             },
@@ -210886,6 +210914,34 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "collectionStops": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "pageLabel": {
+                                    "type": "string"
+                                  },
+                                  "since": {
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                      "login",
+                                      "fansly",
+                                      "other"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "pageLabel",
+                                  "since",
+                                  "reason"
+                                ],
+                                "additionalProperties": false
+                              }
                             },
                             "dayPaid": {
                               "type": "boolean"
@@ -270752,6 +270808,28 @@
                         }
                       ]
                     },
+                    "confirmed": {
+                      "type": "boolean"
+                    },
+                    "publishing": {
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "autostopReason": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "enabled",
+                        "autostopReason"
+                      ],
+                      "additionalProperties": false
+                    },
                     "screenUrl": {
                       "type": "string"
                     }
@@ -270763,6 +270841,8 @@
                     "browser",
                     "screen",
                     "refused",
+                    "confirmed",
+                    "publishing",
                     "screenUrl"
                   ],
                   "additionalProperties": false
@@ -331686,6 +331766,34 @@
                                         }
                                       ]
                                     },
+                                    "collectionStops": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "pageLabel": {
+                                            "type": "string"
+                                          },
+                                          "since": {
+                                            "type": "string"
+                                          },
+                                          "reason": {
+                                            "type": "string",
+                                            "enum": [
+                                              "login",
+                                              "fansly",
+                                              "other"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "pageLabel",
+                                          "since",
+                                          "reason"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    },
                                     "dayPaid": {
                                       "type": "boolean"
                                     },
@@ -336721,6 +336829,34 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "collectionStops": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "pageLabel": {
+                                    "type": "string"
+                                  },
+                                  "since": {
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                      "login",
+                                      "fansly",
+                                      "other"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "pageLabel",
+                                  "since",
+                                  "reason"
+                                ],
+                                "additionalProperties": false
+                              }
                             },
                             "dayPaid": {
                               "type": "boolean"
@@ -341762,6 +341898,34 @@
                                 }
                               ]
                             },
+                            "collectionStops": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "pageLabel": {
+                                    "type": "string"
+                                  },
+                                  "since": {
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                      "login",
+                                      "fansly",
+                                      "other"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "pageLabel",
+                                  "since",
+                                  "reason"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
                             "dayPaid": {
                               "type": "boolean"
                             },
@@ -346683,6 +346847,34 @@
                                       "type": "null"
                                     }
                                   ]
+                                },
+                                "collectionStops": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "pageLabel": {
+                                        "type": "string"
+                                      },
+                                      "since": {
+                                        "type": "string"
+                                      },
+                                      "reason": {
+                                        "type": "string",
+                                        "enum": [
+                                          "login",
+                                          "fansly",
+                                          "other"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "pageLabel",
+                                      "since",
+                                      "reason"
+                                    ],
+                                    "additionalProperties": false
+                                  }
                                 },
                                 "dayPaid": {
                                   "type": "boolean"
@@ -351575,6 +351767,34 @@
                                 }
                               ]
                             },
+                            "collectionStops": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "pageLabel": {
+                                    "type": "string"
+                                  },
+                                  "since": {
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                      "login",
+                                      "fansly",
+                                      "other"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "pageLabel",
+                                  "since",
+                                  "reason"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
                             "dayPaid": {
                               "type": "boolean"
                             },
@@ -356496,6 +356716,34 @@
                                       "type": "null"
                                     }
                                   ]
+                                },
+                                "collectionStops": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "pageLabel": {
+                                        "type": "string"
+                                      },
+                                      "since": {
+                                        "type": "string"
+                                      },
+                                      "reason": {
+                                        "type": "string",
+                                        "enum": [
+                                          "login",
+                                          "fansly",
+                                          "other"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "pageLabel",
+                                      "since",
+                                      "reason"
+                                    ],
+                                    "additionalProperties": false
+                                  }
                                 },
                                 "dayPaid": {
                                   "type": "boolean"
@@ -361352,6 +361600,34 @@
                                 }
                               ]
                             },
+                            "collectionStops": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "pageLabel": {
+                                    "type": "string"
+                                  },
+                                  "since": {
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                      "login",
+                                      "fansly",
+                                      "other"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "pageLabel",
+                                  "since",
+                                  "reason"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
                             "dayPaid": {
                               "type": "boolean"
                             },
@@ -366273,6 +366549,34 @@
                                       "type": "null"
                                     }
                                   ]
+                                },
+                                "collectionStops": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "pageLabel": {
+                                        "type": "string"
+                                      },
+                                      "since": {
+                                        "type": "string"
+                                      },
+                                      "reason": {
+                                        "type": "string",
+                                        "enum": [
+                                          "login",
+                                          "fansly",
+                                          "other"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "pageLabel",
+                                      "since",
+                                      "reason"
+                                    ],
+                                    "additionalProperties": false
+                                  }
                                 },
                                 "dayPaid": {
                                   "type": "boolean"
@@ -371780,6 +372084,34 @@
                                     }
                                   ]
                                 },
+                                "collectionStops": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "pageLabel": {
+                                        "type": "string"
+                                      },
+                                      "since": {
+                                        "type": "string"
+                                      },
+                                      "reason": {
+                                        "type": "string",
+                                        "enum": [
+                                          "login",
+                                          "fansly",
+                                          "other"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "pageLabel",
+                                      "since",
+                                      "reason"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
                                 "dayPaid": {
                                   "type": "boolean"
                                 },
@@ -376675,6 +377007,34 @@
                                       "type": "null"
                                     }
                                   ]
+                                },
+                                "collectionStops": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "pageLabel": {
+                                        "type": "string"
+                                      },
+                                      "since": {
+                                        "type": "string"
+                                      },
+                                      "reason": {
+                                        "type": "string",
+                                        "enum": [
+                                          "login",
+                                          "fansly",
+                                          "other"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "pageLabel",
+                                      "since",
+                                      "reason"
+                                    ],
+                                    "additionalProperties": false
+                                  }
                                 },
                                 "dayPaid": {
                                   "type": "boolean"
@@ -381719,6 +382079,34 @@
                                 }
                               ]
                             },
+                            "collectionStops": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "pageLabel": {
+                                    "type": "string"
+                                  },
+                                  "since": {
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                      "login",
+                                      "fansly",
+                                      "other"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "pageLabel",
+                                  "since",
+                                  "reason"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
                             "dayPaid": {
                               "type": "boolean"
                             },
@@ -386640,6 +387028,34 @@
                                       "type": "null"
                                     }
                                   ]
+                                },
+                                "collectionStops": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "pageLabel": {
+                                        "type": "string"
+                                      },
+                                      "since": {
+                                        "type": "string"
+                                      },
+                                      "reason": {
+                                        "type": "string",
+                                        "enum": [
+                                          "login",
+                                          "fansly",
+                                          "other"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "pageLabel",
+                                      "since",
+                                      "reason"
+                                    ],
+                                    "additionalProperties": false
+                                  }
                                 },
                                 "dayPaid": {
                                   "type": "boolean"
@@ -391751,6 +392167,34 @@
                                     }
                                   ]
                                 },
+                                "collectionStops": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "pageLabel": {
+                                        "type": "string"
+                                      },
+                                      "since": {
+                                        "type": "string"
+                                      },
+                                      "reason": {
+                                        "type": "string",
+                                        "enum": [
+                                          "login",
+                                          "fansly",
+                                          "other"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "pageLabel",
+                                      "since",
+                                      "reason"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
                                 "dayPaid": {
                                   "type": "boolean"
                                 },
@@ -396662,6 +397106,34 @@
                                 }
                               ]
                             },
+                            "collectionStops": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "pageLabel": {
+                                    "type": "string"
+                                  },
+                                  "since": {
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                      "login",
+                                      "fansly",
+                                      "other"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "pageLabel",
+                                  "since",
+                                  "reason"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
                             "dayPaid": {
                               "type": "boolean"
                             },
@@ -401583,6 +402055,34 @@
                                       "type": "null"
                                     }
                                   ]
+                                },
+                                "collectionStops": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "pageLabel": {
+                                        "type": "string"
+                                      },
+                                      "since": {
+                                        "type": "string"
+                                      },
+                                      "reason": {
+                                        "type": "string",
+                                        "enum": [
+                                          "login",
+                                          "fansly",
+                                          "other"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "pageLabel",
+                                      "since",
+                                      "reason"
+                                    ],
+                                    "additionalProperties": false
+                                  }
                                 },
                                 "dayPaid": {
                                   "type": "boolean"
@@ -406449,6 +406949,34 @@
                                 }
                               ]
                             },
+                            "collectionStops": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "pageLabel": {
+                                    "type": "string"
+                                  },
+                                  "since": {
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                      "login",
+                                      "fansly",
+                                      "other"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "pageLabel",
+                                  "since",
+                                  "reason"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
                             "dayPaid": {
                               "type": "boolean"
                             },
@@ -411370,6 +411898,34 @@
                                       "type": "null"
                                     }
                                   ]
+                                },
+                                "collectionStops": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "pageLabel": {
+                                        "type": "string"
+                                      },
+                                      "since": {
+                                        "type": "string"
+                                      },
+                                      "reason": {
+                                        "type": "string",
+                                        "enum": [
+                                          "login",
+                                          "fansly",
+                                          "other"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "pageLabel",
+                                      "since",
+                                      "reason"
+                                    ],
+                                    "additionalProperties": false
+                                  }
                                 },
                                 "dayPaid": {
                                   "type": "boolean"
@@ -416844,6 +417400,34 @@
                                 }
                               ]
                             },
+                            "collectionStops": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "pageLabel": {
+                                    "type": "string"
+                                  },
+                                  "since": {
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                      "login",
+                                      "fansly",
+                                      "other"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "pageLabel",
+                                  "since",
+                                  "reason"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
                             "dayPaid": {
                               "type": "boolean"
                             },
@@ -421891,6 +422475,34 @@
                                 }
                               ]
                             },
+                            "collectionStops": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "pageLabel": {
+                                    "type": "string"
+                                  },
+                                  "since": {
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                      "login",
+                                      "fansly",
+                                      "other"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "pageLabel",
+                                  "since",
+                                  "reason"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
                             "dayPaid": {
                               "type": "boolean"
                             },
@@ -426894,6 +427506,34 @@
                                 }
                               ]
                             },
+                            "collectionStops": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "pageLabel": {
+                                    "type": "string"
+                                  },
+                                  "since": {
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                      "login",
+                                      "fansly",
+                                      "other"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "pageLabel",
+                                  "since",
+                                  "reason"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
                             "dayPaid": {
                               "type": "boolean"
                             },
@@ -431896,6 +432536,34 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "collectionStops": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "pageLabel": {
+                                    "type": "string"
+                                  },
+                                  "since": {
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                      "login",
+                                      "fansly",
+                                      "other"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "pageLabel",
+                                  "since",
+                                  "reason"
+                                ],
+                                "additionalProperties": false
+                              }
                             },
                             "dayPaid": {
                               "type": "boolean"
@@ -437120,6 +437788,34 @@
                                     }
                                   ]
                                 },
+                                "collectionStops": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "pageLabel": {
+                                        "type": "string"
+                                      },
+                                      "since": {
+                                        "type": "string"
+                                      },
+                                      "reason": {
+                                        "type": "string",
+                                        "enum": [
+                                          "login",
+                                          "fansly",
+                                          "other"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "pageLabel",
+                                      "since",
+                                      "reason"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
                                 "dayPaid": {
                                   "type": "boolean"
                                 },
@@ -441989,6 +442685,34 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "collectionStops": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "pageLabel": {
+                                    "type": "string"
+                                  },
+                                  "since": {
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                      "login",
+                                      "fansly",
+                                      "other"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "pageLabel",
+                                  "since",
+                                  "reason"
+                                ],
+                                "additionalProperties": false
+                              }
                             },
                             "dayPaid": {
                               "type": "boolean"
@@ -447003,6 +447727,34 @@
                                 }
                               ]
                             },
+                            "collectionStops": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "pageLabel": {
+                                    "type": "string"
+                                  },
+                                  "since": {
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                      "login",
+                                      "fansly",
+                                      "other"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "pageLabel",
+                                  "since",
+                                  "reason"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
                             "dayPaid": {
                               "type": "boolean"
                             },
@@ -451925,6 +452677,34 @@
                                     }
                                   ]
                                 },
+                                "collectionStops": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "pageLabel": {
+                                        "type": "string"
+                                      },
+                                      "since": {
+                                        "type": "string"
+                                      },
+                                      "reason": {
+                                        "type": "string",
+                                        "enum": [
+                                          "login",
+                                          "fansly",
+                                          "other"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "pageLabel",
+                                      "since",
+                                      "reason"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
                                 "dayPaid": {
                                   "type": "boolean"
                                 },
@@ -456799,6 +457579,34 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "collectionStops": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "pageLabel": {
+                                    "type": "string"
+                                  },
+                                  "since": {
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                      "login",
+                                      "fansly",
+                                      "other"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "pageLabel",
+                                  "since",
+                                  "reason"
+                                ],
+                                "additionalProperties": false
+                              }
                             },
                             "dayPaid": {
                               "type": "boolean"

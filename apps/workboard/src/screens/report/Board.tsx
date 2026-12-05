@@ -2,7 +2,7 @@ import type { ShiftReportResponse } from "@agency_hub_core/contracts";
 import { Header, LeaveLink } from "./Header";
 import { Ico } from "./icons";
 import { useBoardKeys } from "./keys";
-import { byModel, hasMenu, otherShiftWords, plural, said, salesCount, usd, type Board } from "./model";
+import { byModel, collectionStopWords, hasMenu, otherShiftWords, plural, said, salesCount, usd, type Board } from "./model";
 import { OwnerMenu } from "./OwnerMenu";
 import { PageCard } from "./PageCard";
 import { Panels } from "./Panels";
@@ -39,6 +39,7 @@ export function ReportBoard({ report, host, transport, light, find }: {
         <RailBar api={api} />
         <div className="wrap">
           <div className="list">
+            <CollectionStops api={api} />
             <Banners api={api} />
             <PageList api={api} />
           </div>
@@ -90,6 +91,21 @@ function PageList({ api }: { api: BoardApi }) {
         ...group.columns.map((column) => <PageCard api={api} column={column} key={column.pageLabel} />),
       ])}
     </>
+  );
+}
+
+/** Over the pages, on anyone's board: the shift's pages Hub receives nothing from now, so nobody takes a missing sale for a fault of the board. */
+function CollectionStops({ api }: { api: BoardApi }) {
+  const stops = api.board.collectionStops ?? [];
+  if (stops.length === 0) return null;
+  return (
+    <div className="banner">
+      <Ico name="clock" size={18} />
+      <div className="t">
+        {stops.map((stop) => <div key={stop.pageLabel}>{collectionStopWords(stop)}</div>)}
+        <div className="t-s">Продажи появятся сами, когда сбор вернётся</div>
+      </div>
+    </div>
   );
 }
 
