@@ -107212,8 +107212,8 @@
                       }
                     },
                     "planes": {
-                      "minItems": 88,
-                      "maxItems": 88,
+                      "minItems": 89,
+                      "maxItems": 89,
                       "type": "array",
                       "items": {
                         "type": "object",
@@ -107230,6 +107230,7 @@
                               "page_dm_threads",
                               "observations",
                               "sync_raw_payloads",
+                              "payment_reversals",
                               "fan_spend_lifetime",
                               "fan_badges",
                               "revenue_mix_daily",
@@ -107373,6 +107374,7 @@
                                   "notifications",
                                   "subscription_tiers",
                                   "payouts",
+                                  "chargebacks",
                                   "capture_coverage",
                                   "sync_streams",
                                   "creator_stats_views",
@@ -107418,7 +107420,6 @@
                                   "stories",
                                   "fan_lists",
                                   "livestreams",
-                                  "chargebacks",
                                   "blocks"
                                 ]
                               }
@@ -107814,8 +107815,8 @@
                       "type": "object",
                       "properties": {
                         "planes": {
-                          "minItems": 88,
-                          "maxItems": 88,
+                          "minItems": 89,
+                          "maxItems": 89,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -107834,6 +107835,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -107972,6 +107974,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -108151,6 +108154,7 @@
                                   "page_dm_threads",
                                   "observations",
                                   "sync_raw_payloads",
+                                  "payment_reversals",
                                   "fan_spend_lifetime",
                                   "fan_badges",
                                   "revenue_mix_daily",
@@ -108439,6 +108443,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -109442,8 +109447,8 @@
                             ]
                           },
                           "planes": {
-                            "minItems": 88,
-                            "maxItems": 88,
+                            "minItems": 89,
+                            "maxItems": 89,
                             "type": "array",
                             "items": {
                               "anyOf": [
@@ -109462,6 +109467,7 @@
                                         "page_dm_threads",
                                         "observations",
                                         "sync_raw_payloads",
+                                        "payment_reversals",
                                         "fan_spend_lifetime",
                                         "fan_badges",
                                         "revenue_mix_daily",
@@ -109600,6 +109606,7 @@
                                         "page_dm_threads",
                                         "observations",
                                         "sync_raw_payloads",
+                                        "payment_reversals",
                                         "fan_spend_lifetime",
                                         "fan_badges",
                                         "revenue_mix_daily",
@@ -109779,6 +109786,7 @@
                                     "page_dm_threads",
                                     "observations",
                                     "sync_raw_payloads",
+                                    "payment_reversals",
                                     "fan_spend_lifetime",
                                     "fan_badges",
                                     "revenue_mix_daily",
@@ -110542,8 +110550,8 @@
                       "type": "object",
                       "properties": {
                         "planes": {
-                          "minItems": 88,
-                          "maxItems": 88,
+                          "minItems": 89,
+                          "maxItems": 89,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -110562,6 +110570,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -110700,6 +110709,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -110879,6 +110889,7 @@
                                   "page_dm_threads",
                                   "observations",
                                   "sync_raw_payloads",
+                                  "payment_reversals",
                                   "fan_spend_lifetime",
                                   "fan_badges",
                                   "revenue_mix_daily",
@@ -111167,6 +111178,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -123661,8 +123673,8 @@
                       "type": "object",
                       "properties": {
                         "planes": {
-                          "minItems": 88,
-                          "maxItems": 88,
+                          "minItems": 89,
+                          "maxItems": 89,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -123681,6 +123693,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -123819,6 +123832,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -123998,6 +124012,7 @@
                                   "page_dm_threads",
                                   "observations",
                                   "sync_raw_payloads",
+                                  "payment_reversals",
                                   "fan_spend_lifetime",
                                   "fan_badges",
                                   "revenue_mix_daily",
@@ -124286,6 +124301,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -125777,8 +125793,8 @@
                       "type": "object",
                       "properties": {
                         "planes": {
-                          "minItems": 88,
-                          "maxItems": 88,
+                          "minItems": 89,
+                          "maxItems": 89,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -125797,6 +125813,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -125935,6 +125952,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -126114,6 +126132,7 @@
                                   "page_dm_threads",
                                   "observations",
                                   "sync_raw_payloads",
+                                  "payment_reversals",
                                   "fan_spend_lifetime",
                                   "fan_badges",
                                   "revenue_mix_daily",
@@ -126402,6 +126421,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -127659,8 +127679,8 @@
                       "type": "object",
                       "properties": {
                         "planes": {
-                          "minItems": 88,
-                          "maxItems": 88,
+                          "minItems": 89,
+                          "maxItems": 89,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -127679,6 +127699,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -127817,6 +127838,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -127996,6 +128018,7 @@
                                   "page_dm_threads",
                                   "observations",
                                   "sync_raw_payloads",
+                                  "payment_reversals",
                                   "fan_spend_lifetime",
                                   "fan_badges",
                                   "revenue_mix_daily",
@@ -128284,6 +128307,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -129567,8 +129591,8 @@
                       "type": "object",
                       "properties": {
                         "planes": {
-                          "minItems": 88,
-                          "maxItems": 88,
+                          "minItems": 89,
+                          "maxItems": 89,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -129587,6 +129611,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -129725,6 +129750,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -129904,6 +129930,7 @@
                                   "page_dm_threads",
                                   "observations",
                                   "sync_raw_payloads",
+                                  "payment_reversals",
                                   "fan_spend_lifetime",
                                   "fan_badges",
                                   "revenue_mix_daily",
@@ -130192,6 +130219,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -131405,8 +131433,8 @@
                       "type": "object",
                       "properties": {
                         "planes": {
-                          "minItems": 88,
-                          "maxItems": 88,
+                          "minItems": 89,
+                          "maxItems": 89,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -131425,6 +131453,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -131563,6 +131592,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -131742,6 +131772,7 @@
                                   "page_dm_threads",
                                   "observations",
                                   "sync_raw_payloads",
+                                  "payment_reversals",
                                   "fan_spend_lifetime",
                                   "fan_badges",
                                   "revenue_mix_daily",
@@ -132030,6 +132061,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -133360,8 +133392,8 @@
                       "type": "object",
                       "properties": {
                         "planes": {
-                          "minItems": 88,
-                          "maxItems": 88,
+                          "minItems": 89,
+                          "maxItems": 89,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -133380,6 +133412,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -133518,6 +133551,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -133697,6 +133731,7 @@
                                   "page_dm_threads",
                                   "observations",
                                   "sync_raw_payloads",
+                                  "payment_reversals",
                                   "fan_spend_lifetime",
                                   "fan_badges",
                                   "revenue_mix_daily",
@@ -133985,6 +134020,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -138537,8 +138573,8 @@
                       "type": "object",
                       "properties": {
                         "planes": {
-                          "minItems": 88,
-                          "maxItems": 88,
+                          "minItems": 89,
+                          "maxItems": 89,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -138557,6 +138593,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -138695,6 +138732,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -138874,6 +138912,7 @@
                                   "page_dm_threads",
                                   "observations",
                                   "sync_raw_payloads",
+                                  "payment_reversals",
                                   "fan_spend_lifetime",
                                   "fan_badges",
                                   "revenue_mix_daily",
@@ -139162,6 +139201,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -140095,8 +140135,8 @@
                       "type": "object",
                       "properties": {
                         "planes": {
-                          "minItems": 88,
-                          "maxItems": 88,
+                          "minItems": 89,
+                          "maxItems": 89,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -140115,6 +140155,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -140253,6 +140294,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -140432,6 +140474,7 @@
                                   "page_dm_threads",
                                   "observations",
                                   "sync_raw_payloads",
+                                  "payment_reversals",
                                   "fan_spend_lifetime",
                                   "fan_badges",
                                   "revenue_mix_daily",
@@ -140720,6 +140763,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -141965,8 +142009,8 @@
                       "type": "object",
                       "properties": {
                         "planes": {
-                          "minItems": 88,
-                          "maxItems": 88,
+                          "minItems": 89,
+                          "maxItems": 89,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -141985,6 +142029,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -142123,6 +142168,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -142302,6 +142348,7 @@
                                   "page_dm_threads",
                                   "observations",
                                   "sync_raw_payloads",
+                                  "payment_reversals",
                                   "fan_spend_lifetime",
                                   "fan_badges",
                                   "revenue_mix_daily",
@@ -142590,6 +142637,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -143670,6 +143718,7 @@
                 "notifications",
                 "subscription_tiers",
                 "payouts",
+                "chargebacks",
                 "capture_coverage",
                 "sync_streams",
                 "creator_stats_views",
@@ -143766,6 +143815,7 @@
                         "notifications",
                         "subscription_tiers",
                         "payouts",
+                        "chargebacks",
                         "capture_coverage",
                         "sync_streams",
                         "creator_stats_views",
@@ -143879,6 +143929,7 @@
                               "notifications",
                               "subscription_tiers",
                               "payouts",
+                              "chargebacks",
                               "capture_coverage",
                               "sync_streams",
                               "creator_stats_views",
@@ -144576,8 +144627,8 @@
                       "type": "object",
                       "properties": {
                         "planes": {
-                          "minItems": 88,
-                          "maxItems": 88,
+                          "minItems": 89,
+                          "maxItems": 89,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -144596,6 +144647,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -144734,6 +144786,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -144913,6 +144966,7 @@
                                   "page_dm_threads",
                                   "observations",
                                   "sync_raw_payloads",
+                                  "payment_reversals",
                                   "fan_spend_lifetime",
                                   "fan_badges",
                                   "revenue_mix_daily",
@@ -145201,6 +145255,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -148696,8 +148751,8 @@
                       "type": "object",
                       "properties": {
                         "planes": {
-                          "minItems": 88,
-                          "maxItems": 88,
+                          "minItems": 89,
+                          "maxItems": 89,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -148716,6 +148771,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -148854,6 +148910,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -149033,6 +149090,7 @@
                                   "page_dm_threads",
                                   "observations",
                                   "sync_raw_payloads",
+                                  "payment_reversals",
                                   "fan_spend_lifetime",
                                   "fan_badges",
                                   "revenue_mix_daily",
@@ -149321,6 +149379,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -158975,8 +159034,8 @@
                       "type": "object",
                       "properties": {
                         "planes": {
-                          "minItems": 88,
-                          "maxItems": 88,
+                          "minItems": 89,
+                          "maxItems": 89,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -158995,6 +159054,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -159133,6 +159193,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -159312,6 +159373,7 @@
                                   "page_dm_threads",
                                   "observations",
                                   "sync_raw_payloads",
+                                  "payment_reversals",
                                   "fan_spend_lifetime",
                                   "fan_badges",
                                   "revenue_mix_daily",
@@ -159600,6 +159662,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -160594,8 +160657,8 @@
                       "type": "object",
                       "properties": {
                         "planes": {
-                          "minItems": 88,
-                          "maxItems": 88,
+                          "minItems": 89,
+                          "maxItems": 89,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -160614,6 +160677,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -160752,6 +160816,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -160931,6 +160996,7 @@
                                   "page_dm_threads",
                                   "observations",
                                   "sync_raw_payloads",
+                                  "payment_reversals",
                                   "fan_spend_lifetime",
                                   "fan_badges",
                                   "revenue_mix_daily",
@@ -161219,6 +161285,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -162699,8 +162766,8 @@
                       "type": "object",
                       "properties": {
                         "planes": {
-                          "minItems": 88,
-                          "maxItems": 88,
+                          "minItems": 89,
+                          "maxItems": 89,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -162719,6 +162786,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -162857,6 +162925,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -163036,6 +163105,7 @@
                                   "page_dm_threads",
                                   "observations",
                                   "sync_raw_payloads",
+                                  "payment_reversals",
                                   "fan_spend_lifetime",
                                   "fan_badges",
                                   "revenue_mix_daily",
@@ -163324,6 +163394,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -164913,6 +164984,7 @@
                               "page_dm_threads",
                               "observations",
                               "sync_raw_payloads",
+                              "payment_reversals",
                               "fan_spend_lifetime",
                               "fan_badges",
                               "revenue_mix_daily",
@@ -165552,8 +165624,8 @@
                       "type": "object",
                       "properties": {
                         "planes": {
-                          "minItems": 88,
-                          "maxItems": 88,
+                          "minItems": 89,
+                          "maxItems": 89,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -165572,6 +165644,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -165710,6 +165783,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -165889,6 +165963,7 @@
                                   "page_dm_threads",
                                   "observations",
                                   "sync_raw_payloads",
+                                  "payment_reversals",
                                   "fan_spend_lifetime",
                                   "fan_badges",
                                   "revenue_mix_daily",
@@ -166177,6 +166252,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -171949,6 +172025,155 @@
                                 ],
                                 "additionalProperties": false
                               }
+                            },
+                            "reversals": {
+                              "type": "object",
+                              "properties": {
+                                "count": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "lastAt": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "items": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "eventId": {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "pageLabel": {
+                                        "type": "string"
+                                      },
+                                      "platform": {
+                                        "type": "string",
+                                        "enum": [
+                                          "fansly",
+                                          "onlyfans",
+                                          "telegram"
+                                        ]
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "chargeback",
+                                          "refund"
+                                        ]
+                                      },
+                                      "state": {
+                                        "type": "string",
+                                        "enum": [
+                                          "linked",
+                                          "sale_not_counted",
+                                          "unresolved",
+                                          "unlinked",
+                                          "merged",
+                                          "voided"
+                                        ]
+                                      },
+                                      "isHistorical": {
+                                        "type": "boolean"
+                                      },
+                                      "grossMills": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "netMills": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "saleAt": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "reversedAt": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "reversedAtBasis": {
+                                        "type": "string",
+                                        "enum": [
+                                          "platform",
+                                          "day_bucket",
+                                          "first_seen"
+                                        ]
+                                      },
+                                      "firstSeenAt": {
+                                        "type": "string",
+                                        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$"
+                                      }
+                                    },
+                                    "required": [
+                                      "eventId",
+                                      "pageLabel",
+                                      "platform",
+                                      "kind",
+                                      "state",
+                                      "isHistorical",
+                                      "grossMills",
+                                      "netMills",
+                                      "saleAt",
+                                      "reversedAt",
+                                      "reversedAtBasis",
+                                      "firstSeenAt"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "capped": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "count",
+                                "lastAt",
+                                "items",
+                                "capped"
+                              ],
+                              "additionalProperties": false
                             }
                           },
                           "required": [
@@ -173088,8 +173313,8 @@
                       "type": "object",
                       "properties": {
                         "planes": {
-                          "minItems": 88,
-                          "maxItems": 88,
+                          "minItems": 89,
+                          "maxItems": 89,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -173108,6 +173333,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -173246,6 +173472,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -173425,6 +173652,7 @@
                                   "page_dm_threads",
                                   "observations",
                                   "sync_raw_payloads",
+                                  "payment_reversals",
                                   "fan_spend_lifetime",
                                   "fan_badges",
                                   "revenue_mix_daily",
@@ -173713,6 +173941,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -175576,8 +175805,8 @@
                       "type": "object",
                       "properties": {
                         "planes": {
-                          "minItems": 88,
-                          "maxItems": 88,
+                          "minItems": 89,
+                          "maxItems": 89,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -175596,6 +175825,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -175734,6 +175964,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -175913,6 +176144,7 @@
                                   "page_dm_threads",
                                   "observations",
                                   "sync_raw_payloads",
+                                  "payment_reversals",
                                   "fan_spend_lifetime",
                                   "fan_badges",
                                   "revenue_mix_daily",
@@ -176201,6 +176433,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -185732,8 +185965,8 @@
                       "type": "object",
                       "properties": {
                         "planes": {
-                          "minItems": 88,
-                          "maxItems": 88,
+                          "minItems": 89,
+                          "maxItems": 89,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -185752,6 +185985,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -185890,6 +186124,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -186069,6 +186304,7 @@
                                   "page_dm_threads",
                                   "observations",
                                   "sync_raw_payloads",
+                                  "payment_reversals",
                                   "fan_spend_lifetime",
                                   "fan_badges",
                                   "revenue_mix_daily",
@@ -186357,6 +186593,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -196472,8 +196709,8 @@
                       "type": "object",
                       "properties": {
                         "planes": {
-                          "minItems": 88,
-                          "maxItems": 88,
+                          "minItems": 89,
+                          "maxItems": 89,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -196492,6 +196729,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -196630,6 +196868,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -196809,6 +197048,7 @@
                                   "page_dm_threads",
                                   "observations",
                                   "sync_raw_payloads",
+                                  "payment_reversals",
                                   "fan_spend_lifetime",
                                   "fan_badges",
                                   "revenue_mix_daily",
@@ -197097,6 +197337,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -212886,8 +213127,8 @@
                       "type": "object",
                       "properties": {
                         "planes": {
-                          "minItems": 88,
-                          "maxItems": 88,
+                          "minItems": 89,
+                          "maxItems": 89,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -212906,6 +213147,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -213044,6 +213286,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -213223,6 +213466,7 @@
                                   "page_dm_threads",
                                   "observations",
                                   "sync_raw_payloads",
+                                  "payment_reversals",
                                   "fan_spend_lifetime",
                                   "fan_badges",
                                   "revenue_mix_daily",
@@ -213511,6 +213755,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -220808,8 +221053,8 @@
                       "type": "object",
                       "properties": {
                         "planes": {
-                          "minItems": 88,
-                          "maxItems": 88,
+                          "minItems": 89,
+                          "maxItems": 89,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -220828,6 +221073,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -220966,6 +221212,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",
@@ -221145,6 +221392,7 @@
                                   "page_dm_threads",
                                   "observations",
                                   "sync_raw_payloads",
+                                  "payment_reversals",
                                   "fan_spend_lifetime",
                                   "fan_badges",
                                   "revenue_mix_daily",
@@ -221433,6 +221681,7 @@
                                       "page_dm_threads",
                                       "observations",
                                       "sync_raw_payloads",
+                                      "payment_reversals",
                                       "fan_spend_lifetime",
                                       "fan_badges",
                                       "revenue_mix_daily",

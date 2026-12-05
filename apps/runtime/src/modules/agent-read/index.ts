@@ -430,6 +430,8 @@ export {
 } from "./runtime.ts";
 export { staticNotFound, toSafeNumber, toSafeNumberOr } from "./errors.ts";
 export { normalizeResolveInput } from "./handlers-core.ts";
+/** `refundState` from the refunds receipts and the reversal events (0454): never a false `observed_empty`. */
+export { pageRefundState, refundCoverageOf, scopeRefundState } from "./refund-state.ts";
 export {
   AGENT_HYDRATION_REQUEST_TTL_MS,
   applyHydrationDecision,

@@ -1029,6 +1029,33 @@ export const agentPersonResponseSchema = z.object({
       netMills: mills,
       transactionCount: z.number().int().nonnegative(),
     }).strict()),
+    /**
+     * The fan's chargebacks and refunds on the visible pages (0454,
+     * `payment_reversals`), newest first: facts beside the ledger, never folded
+     * into `lifetime` (a counted reversal is already a negative row there).
+     * Absent from an older server; an empty `items` with `count` 0 says the
+     * store holds none, and `refundState` (claimed) says whether that proves
+     * there were none.
+     */
+    reversals: z.object({
+      count: z.number().int().nonnegative(),
+      lastAt: agentIsoTimestamp.nullable(),
+      items: z.array(z.object({
+        eventId: z.number().int().positive(),
+        pageLabel: z.string(),
+        platform: platformEnum,
+        kind: z.enum(["chargeback", "refund"]),
+        state: z.enum(["linked", "sale_not_counted", "unresolved", "unlinked", "merged", "voided"]),
+        isHistorical: z.boolean(),
+        grossMills: mills.nullable(),
+        netMills: mills.nullable(),
+        saleAt: agentIsoTimestamp.nullable(),
+        reversedAt: agentIsoTimestamp.nullable(),
+        reversedAtBasis: z.enum(["platform", "day_bucket", "first_seen"]),
+        firstSeenAt: agentIsoTimestamp,
+      }).strict()),
+      capped: z.boolean(),
+    }).strict().optional(),
   }).strict().nullable(),
   /**
    * Individually captured Fansly tips with exact donor-to-post attribution.

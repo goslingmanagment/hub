@@ -83,9 +83,11 @@ export const AGENT_PLATFORM_CAPABILITIES: Readonly<Record<Platform, {
     capturesMessagePrice: "not_captured",
     // `message.ppv_unlocked` canonicalizes and projects into nothing.
     capturesPurchaseState: "captured_unparsed",
-    // FEAT-004: no Fansly refund/chargeback lane exists — a refunded
-    // transaction keeps its `posted` row forever, so "no refunds in the
-    // store" can never support "no refunds happened".
+    // FEAT-004: no Fansly refunds lane writes `payment_reversals` yet (its
+    // statistics' receipt is what would cover a page) — a refunded transaction
+    // keeps its `posted` row, so "no refunds in the store" can never support
+    // "no refunds happened". An operation that reads the store says so per
+    // page (refund-state.ts); this is the answer of one that does not.
     capturesRefunds: "not_captured",
     capturesPostMonetization: "present",
     capturesPostTips: "present",
@@ -98,9 +100,11 @@ export const AGENT_PLATFORM_CAPABILITIES: Readonly<Record<Platform, {
     capturesMediaMetadata: "present",
     capturesMessagePrice: "present",
     capturesPurchaseState: "present",
-    // OF chargebacks ARE captured (`ofapi-chargebacks-sync`, migration 0107)
-    // but live in their own table that no agent-readable projection carries.
-    capturesRefunds: "captured_unparsed",
+    // OF chargebacks ARE captured into `payment_reversals` (0454): the
+    // `chargebacks` dataset and a person's money read it and decide
+    // `refundState` from the page's coverage receipts (refund-state.ts). An
+    // operation that does not read that store cannot know.
+    capturesRefunds: "unknown",
     capturesPostMonetization: "not_captured",
     capturesPostTips: "not_captured",
     capturesTipTransactionContexts: "not_captured",
@@ -254,12 +258,12 @@ function fieldStateFor(
       : { state: "present", remedy: { kind: "none", reason: "no_remedy_exists" } };
   }
   if (field === "refundState") {
-    // Neither remedy is a replay: on Fansly nothing was ever captured to
-    // replay (FEAT-004), and on OF the capture sits in a store this plane
-    // cannot read until someone builds the projection.
+    // Before any row is read: on Fansly no lane captures refunds yet
+    // (FEAT-004); on OF the answer lives in `payment_reversals`, which only
+    // the operations that read it decide (refund-state.ts overrides this).
     return capabilities.capturesRefunds === "not_captured"
       ? { state: "not_captured", remedy: { kind: "none", reason: "capture_lane_unimplemented" } }
-      : { state: "captured_unparsed", remedy: { kind: "none", reason: "projection_missing" } };
+      : { state: "unknown", remedy: { kind: "none", reason: "no_remedy_exists" } };
   }
   // A field whose class has no authoritative store cannot be observed at all.
   return agentClaimFieldClass(field) === undefined

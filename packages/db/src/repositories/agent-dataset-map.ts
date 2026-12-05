@@ -297,6 +297,43 @@ const TRANSACTIONS = `
   left join fans f on f.id = tr.fan_id
 `;
 
+/**
+ * Chargebacks and refunds as facts (0454): one row per platform event. The
+ * window runs on the platform's date of the reversal, else on when Hub first
+ * saw it. The sale and the reversal's own money row are named by their
+ * transaction ids, never changed here.
+ */
+const CHARGEBACKS = `
+  select r.platform_account_id as k_page_id,
+         p.platform::text       as k_platform,
+         r.id::text             as k_key,
+         coalesce(r.reversed_at, r.first_seen_at) as k_occurred_at,
+         f.platform_user_id     as k_fan,
+         r.id                   as f_event_id,
+         p.label                as f_page_label,
+         r.platform             as f_platform,
+         r.kind                 as f_kind,
+         r.state                as f_state,
+         r.match_tier           as f_match_tier,
+         r.is_historical        as f_is_historical,
+         f.platform_user_id     as f_fan_ref,
+         r.gross_mills          as f_gross_mills,
+         r.net_mills            as f_net_mills,
+         r.currency             as f_currency,
+         r.sale_at              as f_sale_at,
+         r.reversed_at          as f_reversed_at,
+         r.reversed_at_basis    as f_reversed_at_basis,
+         r.first_seen_at        as f_first_seen_at,
+         ot.transaction_id      as f_original_transaction_ref,
+         rt.transaction_id      as f_reversal_transaction_ref,
+         r.sources              as f_sources
+  from payment_reversals r
+  join pages p on p.id = r.platform_account_id
+  left join fans f on f.id = r.fan_id
+  left join transactions ot on ot.id = r.original_transaction_row_id
+  left join transactions rt on rt.id = r.reversal_transaction_row_id
+`;
+
 const TIP_TRANSACTIONS = `
   select tr.platform_account_id as k_page_id,
          p.platform::text       as k_platform,
@@ -2253,6 +2290,18 @@ export const AGENT_DATASET_SQL:Readonly<Record<string, AgentDatasetSqlMapping>> 
     readPlanes: ["transactions", "fans"],
     captureFloorPlane: "transactions",
     eligibilityColumn: "k_eligible",
+  },
+  chargebacks: {
+    source: CHARGEBACKS,
+    fields: fieldsOf([
+      "eventId", "pageLabel", "platform", "kind", "state", "matchTier", "isHistorical", "fanRef", "grossMills", "netMills",
+      "currency", "saleAt", "reversedAt", "reversedAtBasis", "firstSeenAt", "originalTransactionRef", "reversalTransactionRef",
+      "sources",
+    ]),
+    // The sale's and the reversal's own ids are read from `transactions` only to name them: no money of the
+    // ledger is served here. No capture floor: the oldest event is no record's beginning — whether a window had
+    // none is `refundState`, decided from the refunds coverage receipts.
+    readPlanes: ["payment_reversals", "fans", "transactions"],
   },
   tip_transactions: {
     source: TIP_TRANSACTIONS,
