@@ -225,10 +225,8 @@ export function evaluateBrowserAlerts(facts: BrowserAlertFacts): SyncBrowserAler
   // The halt the operator holds for the owner's decision (Hub's mirror of
   // it), whatever its step says now: until his start clears it.
   if (browser.haltReason !== null) {
-    const kind = STOP_KIND[browser.haltReason] ?? "browser_down";
-    if (!(kind === "login_required" && browser.mode === "manual_login")) {
-      add({ kind, detail: browser.haltReason, since: browser.haltAt, seenAt: now, context: { latched: true } });
-    }
+    // The lost login's too while the login form is open: a form left without a login brought nothing back.
+    add({ kind: STOP_KIND[browser.haltReason] ?? "browser_down", detail: browser.haltReason, since: browser.haltAt, seenAt: now, context: { latched: true } });
   }
 
   // What the operator's state says.

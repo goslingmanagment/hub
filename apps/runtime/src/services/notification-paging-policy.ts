@@ -2,6 +2,7 @@ import type {
   NotificationIncidentKind,
   NotificationIncidentStatus,
   NotificationPagingMode,
+  PageBrowserLogin,
 } from "@agency_hub_core/db";
 
 // The paging policy that sits between an incident latch and the
@@ -213,6 +214,68 @@ export function notificationPagingPolicyFor(
     return { openHoldMs: 6 * HOUR_MS, recoveryHoldMs: 24 * HOUR_MS, flap: null };
   }
   return NOTIFICATION_PAGING_POLICY_BY_KIND[kind];
+}
+
+/** While a page waits for the owner's login, one message about every such page goes out this often. */
+export const LOGIN_REMINDER_EVERY_MS = 2 * HOUR_MS;
+/** What the lost login broke closes by itself within minutes of the login: its alerts wait this long after it. */
+const LOGIN_SETTLE_MS = 30 * MINUTE_MS;
+
+/** What a page's lost login breaks by itself (`kind:subKey`): the page's data late, its live path down, its work
+ *  stuck, the page and its publishing stopped. The login's own alert and reminders say it all. */
+export const LOGIN_CONSEQUENCE_ALERTS: readonly string[] = [
+  "fansly_sync_engine:freshness",
+  "fansly_sync_engine:live_degraded",
+  "fansly_sync_engine:stuck",
+  "fansly_sync_engine:page_stopped",
+  "publishing_stopped:fansly",
+];
+
+/** Since when the page's browser stands for the owner's login (null: it does not): its halt, held until the account is
+ *  confirmed. An incident can be closed by hand. */
+function loginLostAt(page: PageBrowserLogin): Date | null {
+  return page.haltReason === "login_required" ? page.haltAt : null;
+}
+
+/** The owner stopped the browser or paused the page himself. The pause an open login form puts on it is not his. */
+function ownerStoodItDown(page: PageBrowserLogin): boolean {
+  return page.ownerStopAt !== null || page.stopReason === "owner_stop" || (page.pausedAll && !page.manualLoginPaused);
+}
+
+export interface LoginReminderPage {
+  pageId: number;
+  pageLabel: string;
+  lostAt: Date;
+}
+
+/** The pages to remind the owner of now; none: nothing waits for his login, or the two hours have not passed. */
+export function decideLoginReminder(
+  input: { pages: readonly PageBrowserLogin[]; lastReminderAt: Date | null },
+  now: Date,
+): LoginReminderPage[] {
+  const waiting = input.pages.flatMap((page) => {
+    const lostAt = loginLostAt(page);
+    return lostAt === null || ownerStoodItDown(page) ? [] : [{ pageId: page.pageId, pageLabel: page.pageLabel, lostAt }];
+  });
+  const since = Math.max(
+    input.lastReminderAt?.getTime() ?? 0,
+    Math.min(...waiting.map((page) => page.lostAt.getTime())),
+  );
+  return now.getTime() - since >= LOGIN_REMINDER_EVERY_MS ? waiting : [];
+}
+
+/** Whether an alert is only the page's lost login talking: while the login is lost and LOGIN_SETTLE_MS after it is
+ *  back. The live path's reasons that wait for a fix (a halted buffer) are trouble of their own. */
+export function isLoginConsequence(
+  alert: { kind: NotificationIncidentKind; subKey: string | null; errorSummary: string | null },
+  page: PageBrowserLogin | undefined,
+  now: Date,
+): boolean {
+  if (page === undefined || alert.subKey === null) return false;
+  if (!LOGIN_CONSEQUENCE_ALERTS.includes(`${alert.kind}:${alert.subKey}`)) return false;
+  if (!syncEngineHoldApplies(alert.subKey, alert.errorSummary)) return false;
+  return loginLostAt(page) !== null
+    || (page.loginClosedAt !== null && now.getTime() - page.loginClosedAt.getTime() < LOGIN_SETTLE_MS);
 }
 
 export interface NotificationPagingObservation {

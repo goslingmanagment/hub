@@ -525,7 +525,7 @@ export const notificationDeliveryOutbox = pgTable(
     notificationIncidentId: bigint("notification_incident_id", { mode: "number" })
       .references(() => notificationIncidents.id, { onDelete: "restrict" })
       .notNull(),
-    transition: text("transition").$type<"opened" | "reopened" | "resolved">().notNull(),
+    transition: text("transition").$type<"opened" | "reopened" | "resolved" | "reminder">().notNull(),
     transitionAt: timestamp("transition_at", { withTimezone: true }).notNull(),
     channel: text("channel").$type<"telegram">().notNull(),
     pagingPolicy: text("paging_policy").$type<"sync_failure" | "ai_critical">().notNull(),
@@ -551,7 +551,7 @@ export const notificationDeliveryOutbox = pgTable(
   },
   (table) => ({
     transitionCheck: check("notification_delivery_outbox_transition_check", sql`
-      ${table.transition} in ('opened', 'reopened', 'resolved')
+      ${table.transition} in ('opened', 'reopened', 'resolved', 'reminder')
     `),
     channelCheck: check("notification_delivery_outbox_channel_check", sql`
       ${table.channel} in ('telegram')

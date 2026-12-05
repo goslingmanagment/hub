@@ -227,6 +227,7 @@ export async function listNotificationIncidentsWithPages(
         select ${notificationDeliveryOutbox.state}
         from ${notificationDeliveryOutbox}
         where ${notificationDeliveryOutbox.notificationIncidentId} = ${notificationIncidents.id}
+          and ${notificationDeliveryOutbox.transition} <> 'reminder'
         order by ${notificationDeliveryOutbox.createdAt} desc,
                  ${notificationDeliveryOutbox.id} desc
         limit 1
@@ -235,6 +236,7 @@ export async function listNotificationIncidentsWithPages(
         select ${notificationDeliveryOutbox.attemptCount}
         from ${notificationDeliveryOutbox}
         where ${notificationDeliveryOutbox.notificationIncidentId} = ${notificationIncidents.id}
+          and ${notificationDeliveryOutbox.transition} <> 'reminder'
         order by ${notificationDeliveryOutbox.createdAt} desc,
                  ${notificationDeliveryOutbox.id} desc
         limit 1
@@ -243,6 +245,7 @@ export async function listNotificationIncidentsWithPages(
         select ${notificationDeliveryOutbox.lastError}
         from ${notificationDeliveryOutbox}
         where ${notificationDeliveryOutbox.notificationIncidentId} = ${notificationIncidents.id}
+          and ${notificationDeliveryOutbox.transition} <> 'reminder'
         order by ${notificationDeliveryOutbox.createdAt} desc,
                  ${notificationDeliveryOutbox.id} desc
         limit 1
@@ -251,6 +254,7 @@ export async function listNotificationIncidentsWithPages(
         select ${notificationDeliveryOutbox.suppressionReason}
         from ${notificationDeliveryOutbox}
         where ${notificationDeliveryOutbox.notificationIncidentId} = ${notificationIncidents.id}
+          and ${notificationDeliveryOutbox.transition} <> 'reminder'
         order by ${notificationDeliveryOutbox.createdAt} desc,
                  ${notificationDeliveryOutbox.id} desc
         limit 1

@@ -1,8 +1,11 @@
 import {
   ALERT_DELIVERY_MAX_ATTEMPTS,
   enqueueNotificationDeliveryOutbox,
+  getLastNotificationReminderAt,
+  getNotificationIncidentByKey,
   hasManualIncidentResolveSince,
   listNotificationPagingCandidates,
+  listPageBrowserLogins,
   markNotificationIncidentCyclesPaged,
   recordNotificationIncidentCycle,
   settleNotificationIncidentCycle,
@@ -12,10 +15,11 @@ import {
   upsertNotificationIncidentPaging,
   type Database,
   type NotificationPagingCandidate,
+  type PageBrowserLogin,
   type SyncStream,
 } from "@agency_hub_core/db";
 import type { PgBoss, Queue } from "pg-boss";
-import { formatDateTime, formatTimeOfDay, moscowDayOf, MOSCOW_LABEL } from "@agency_hub_core/look";
+import { formatDateTime, formatDateTimeMsk, formatTimeOfDay, moscowDayOf, MOSCOW_LABEL } from "@agency_hub_core/look";
 
 import type { AppContext } from "../bootstrap.ts";
 import { NOTIFICATION_DELIVERY_OUTBOX_QUEUE } from "./notification-delivery-outbox.ts";
@@ -24,16 +28,22 @@ import {
   openMessageForIncident,
   parseIncidentSubKey,
   resolveMessageForIncident,
+  syncEngineBrowserSubKey,
+  syncEngineIncidentKey,
 } from "./notification-incidents.ts";
 import {
   NOTIFICATION_PAGING_EXCLUDED_KINDS,
+  decideLoginReminder,
   decideNotificationPaging,
   formatDurationShort,
+  isLoginConsequence,
   notificationPagingPolicyFor,
+  type LoginReminderPage,
   type NotificationPagingDecision,
   type NotificationPagingPolicy,
 } from "./notification-paging-policy.ts";
 import { durationRu, notificationLanguage, timesRu, type NotificationLanguage } from "./notification-ru.ts";
+import { ofapiUploadLinkOrigin } from "./ofapi-upload-links.ts";
 import {
   CRON_SWEEP_WORK_OPTIONS,
   ensureQueueCreated,
@@ -101,6 +111,8 @@ export interface NotificationPagingSweepResult {
   missedReported: number;
   /** Recoveries left to the next sweep: the opening was being sent. */
   deferred: number;
+  /** Pages this pass reminded the owner of: their browsers wait for his login. */
+  reminded: number;
   failed: number;
 }
 
@@ -244,9 +256,62 @@ export function renderMissedAlertsLine(input: {
   return `• ${label} · ${input.pagedMode === "flapping" ? "flapped " : ""}${span}`;
 }
 
+/** The pages waiting for the owner's login, each with the link to its login screen. */
+export function renderLoginReminder(input: {
+  pages: readonly LoginReminderPage[];
+  consoleOrigin: string;
+  now: Date;
+  language?: NotificationLanguage;
+}): string {
+  const ru = input.language === "ru";
+  return [
+    ru ? "🚨 Всё ещё нужен вход в Fansly, сбор стоит:" : "🚨 Fansly login still needed, sync is stopped:",
+    ...input.pages.map((page) => {
+      const waited = input.now.getTime() - page.lostAt.getTime();
+      const since = ru
+        ? `с ${formatDateTimeMsk(page.lostAt)} (${durationRu(waited)})`
+        : `since ${formatUtcMinute(page.lostAt, true)} UTC (${formatDurationShort(waited)})`;
+      return `• ${page.pageLabel} · ${since}\n${input.consoleOrigin}/settings/pages/${encodeURIComponent(page.pageLabel)}/login`;
+    }),
+  ].join("\n");
+}
+
+/** Reminds the owner of the pages that wait for his login, when it is time. The outbox row is the only state: the next
+ *  reminder is counted from it. Its few attempts last minutes: one that cannot go out is dropped for the next. */
+async function remindOfLogins(app: SweepApp, logins: readonly PageBrowserLogin[], now: Date): Promise<number> {
+  const pages = decideLoginReminder({ pages: logins, lastReminderAt: await getLastNotificationReminderAt(app.db) }, now);
+  if (pages.length === 0) return 0;
+  const subKey = syncEngineBrowserSubKey("login_required");
+  let incidentId: number | null = null;
+  for (const page of pages) {
+    incidentId ??= (await getNotificationIncidentByKey(app.db, syncEngineIncidentKey({ subKey, pageId: page.pageId })))?.id ?? null;
+  }
+  if (incidentId === null) {
+    throw new Error(`No login incident of ${pages.map((page) => page.pageLabel).join(", ")} to attach the reminder to`);
+  }
+  await enqueueNotificationDeliveryOutbox(app.db, {
+    notificationIncidentId: incidentId,
+    transition: "reminder",
+    transitionAt: now,
+    request: {
+      channel: "telegram",
+      messageText: renderLoginReminder({
+        pages,
+        consoleOrigin: ofapiUploadLinkOrigin(app.config ?? {}),
+        now,
+        language: await notificationLanguage(app),
+      }),
+      pagingPolicy: "sync_failure",
+    },
+    now,
+  });
+  return pages.length;
+}
+
 async function evaluateCandidate(
   app: SweepApp,
   candidate: NotificationPagingCandidate,
+  login: PageBrowserLogin | undefined,
   now: Date,
   result: NotificationPagingSweepResult,
   language: NotificationLanguage = "en",
@@ -300,7 +365,7 @@ async function evaluateCandidate(
       since: paging.pagedAt,
     })
     : false;
-  const decision = decideNotificationPaging({
+  const decided = decideNotificationPaging({
     status: candidate.status,
     openedAt: candidate.openedAt,
     resolvedAt: candidate.resolvedAt,
@@ -316,6 +381,10 @@ async function evaluateCandidate(
     earliestUnpagedEpisodeInWindowAt: window.earliestUnpagedOpenedAt,
     manuallyResolvedSincePage,
   }, policy, now);
+  // Only the page is withheld: the episode is recorded, and a page already standing keeps its recovery.
+  const withheld = decided.action === "page"
+    && isLoginConsequence({ kind: candidate.kind, subKey: subKeyOf(candidate), errorSummary: candidate.errorSummary }, login, now);
+  const decision: NotificationPagingDecision = withheld ? { action: "none" } : decided;
 
   // 3. Apply. The outbox row and the paging state commit together: a page
   //    that was enqueued is a page the state knows about, and vice versa.
@@ -486,6 +555,7 @@ export async function runNotificationPagingSweep(
     silentlyResolved: 0,
     missedReported: 0,
     deferred: 0,
+    reminded: 0,
     failed: 0,
   };
   const candidates = await listNotificationPagingCandidates(app.db, {
@@ -493,11 +563,14 @@ export async function runNotificationPagingSweep(
     excludeKinds: NOTIFICATION_PAGING_EXCLUDED_KINDS,
   });
   result.examined = candidates.length;
+  const logins = await listPageBrowserLogins(app.db);
+  const loginOfPage = new Map(logins.map((login) => [login.pageId, login]));
   // One language for the whole pass, read before any transaction (a failed read sends English).
   const language = candidates.length > 0 ? await notificationLanguage(app) : "en";
   for (const candidate of candidates) {
     try {
-      await evaluateCandidate(app, candidate, now, result, language);
+      const login = candidate.platformAccountId === null ? undefined : loginOfPage.get(candidate.platformAccountId);
+      await evaluateCandidate(app, candidate, login, now, result, language);
     } catch (error) {
       result.failed += 1;
       app.logger.warn({
@@ -505,6 +578,12 @@ export async function runNotificationPagingSweep(
         err: error,
       }, "Notification paging evaluation failed; continuing with the next incident");
     }
+  }
+  try {
+    result.reminded = await remindOfLogins(app, logins, now);
+  } catch (error) {
+    result.failed += 1;
+    app.logger.warn({ err: error }, "Login reminder failed; the next sweep tries again");
   }
   return result;
 }
@@ -571,7 +650,7 @@ export function startNotificationPagingSweepWorker(
       // The api watchdog's fallback holds this minute's pass.
       return;
     }
-    if (result.paged > 0 || result.resolved > 0 || result.missedReported > 0) {
+    if (result.paged > 0 || result.resolved > 0 || result.missedReported > 0 || result.reminded > 0) {
       // Both sweeps fire on the same minute and the delivery pass is usually
       // done before this one has enqueued: without a nudge every page waited
       // for the next minute. The delivery queue is `exclusive` (at most one
@@ -585,7 +664,7 @@ export function startNotificationPagingSweepWorker(
     }
     if (
       result.paged > 0 || result.resolved > 0 || result.missedReported > 0
-      || result.deferred > 0 || result.failed > 0
+      || result.deferred > 0 || result.reminded > 0 || result.failed > 0
     ) {
       app.logger.info(result, "Notification paging sweep complete");
     }

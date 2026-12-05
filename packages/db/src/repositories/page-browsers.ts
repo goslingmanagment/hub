@@ -3,6 +3,7 @@ import { isIP } from "node:net";
 import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
+import { livePageSql } from "./realm.ts";
 
 // Project Browser (plan §3.1, §3.4, §4.11; 0275): one row per browser
 // profile — its container on pb-control, the page it serves (null until it
@@ -875,6 +876,46 @@ export async function listPageBrowsersOfPages(db: Database, input: { pageIds?: r
       },
     };
   });
+}
+
+/** A live page's browser as its owner's login stands: what the owner's alerts judge (the runtime's
+ *  notification-paging-policy.ts). */
+export interface PageBrowserLogin {
+  pageId: number;
+  pageLabel: string;
+  haltReason: string | null;
+  haltAt: Date | null;
+  stopReason: string | null;
+  ownerStopAt: Date | null;
+  /** The page's whole pause, and whether the login's form put it there (0279). */
+  pausedAll: boolean;
+  manualLoginPaused: boolean;
+  /** When the owner's login of the browser last closed (null: never, or its form is open). */
+  loginClosedAt: Date | null;
+}
+
+/** Every page of the live agency whose browser's alerts go to the owner (sandbox/realm.ts; `pagesOwnerAlerts`). */
+export async function listPageBrowserLogins(db: Database): Promise<PageBrowserLogin[]> {
+  const result = await db.execute<Omit<PageBrowserLogin, "pageId" | "haltAt" | "ownerStopAt" | "loginClosedAt"> & {
+    pageId: string; haltAt: Date | string | null; ownerStopAt: Date | string | null; loginClosedAt: Date | string | null;
+  }>(sql`
+    select b.page_id::text as "pageId", p.label as "pageLabel", b.halt_reason as "haltReason", b.halt_at as "haltAt",
+           b.stop_reason as "stopReason", b.owner_stop_at as "ownerStopAt", sp.paused_all as "pausedAll",
+           sp.manual_login_paused as "manualLoginPaused",
+           case when sp.manual_login = 'off' then sp.manual_login_changed_at end as "loginClosedAt"
+      from page_browsers b
+      join sync_pages sp on sp.page_id = b.page_id and sp.mode in ('handover', 'live')
+      join pages p on p.id = b.page_id and p.status = 'active'
+     where ${livePageSql(sql`b.page_id`)}
+     order by p.label
+  `);
+  return result.rows.map((row) => ({
+    ...row,
+    pageId: Number(row.pageId),
+    haltAt: dateOf(row.haltAt),
+    ownerStopAt: dateOf(row.ownerStopAt),
+    loginClosedAt: dateOf(row.loginClosedAt),
+  }));
 }
 
 /** What a page's browser may be told, read fresh by the page's owner right

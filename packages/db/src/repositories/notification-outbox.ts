@@ -11,7 +11,8 @@ import {
 } from "../schema.ts";
 
 export type NotificationDeliveryOutboxRow = typeof notificationDeliveryOutbox.$inferSelect;
-export type NotificationDeliveryTransition = "opened" | "reopened" | "resolved";
+/** `reminder`: the incident still waits for the owner. It opens and resolves nothing, so it is never counted as either. */
+export type NotificationDeliveryTransition = "opened" | "reopened" | "resolved" | "reminder";
 export type NotificationDeliveryChannel = "telegram";
 export type NotificationDeliveryOutboxState =
   | "pending"
@@ -157,6 +158,15 @@ export async function enqueueNotificationDeliveryOutbox(
   return existing;
 }
 
+/** When the owner was last reminded of what waits for him: the newest `reminder` row, whatever became of it. */
+export async function getLastNotificationReminderAt(db: Database): Promise<Date | null> {
+  const result = await db.execute<{ at: Date | string | null }>(sql`
+    select max(transition_at) as at from notification_delivery_outbox where transition = 'reminder'
+  `);
+  const at = result.rows[0]?.at ?? null;
+  return at === null ? null : new Date(at);
+}
+
 export async function getNotificationDeliveryOutboxByIncident(
   db: Database,
   notificationIncidentId: number,
@@ -183,6 +193,8 @@ export async function getNotificationDeliveryOutboxByIncident(
  * Ordering is by `transition_at` — the incident transition time that already
  * identifies the row in the idempotency key — not by insertion time. Terminal
  * states (`delivered`, `suppressed`, `exhausted`) never block a successor.
+ * A `reminder` stands outside the fence: it neither holds back its incident's
+ * recovery nor waits behind its opening (an outage would pile them up).
  * Known consequence, deliberately left to a separate owner decision: when an
  * `opened` row ends `exhausted` or `suppressed`, its `resolved` successor is
  * released and pages on its own.
@@ -211,16 +223,17 @@ export async function leaseNotificationDeliveryOutbox(
           and ${notificationDeliveryOutbox.leaseExpiresAt} <= ${now}
         )
       )
-      and not exists (
+      and (${notificationDeliveryOutbox.transition} = 'reminder' or not exists (
         select 1
         from ${notificationDeliveryOutbox} predecessor
         where predecessor.notification_incident_id
                 = ${notificationDeliveryOutbox.notificationIncidentId}
           and predecessor.channel = ${notificationDeliveryOutbox.channel}
+          and predecessor.transition <> 'reminder'
           and predecessor.state in ('pending', 'leased')
           and (predecessor.transition_at, predecessor.id)
                 < (${notificationDeliveryOutbox.transitionAt}, ${notificationDeliveryOutbox.id})
-      )
+      ))
       order by ${notificationDeliveryOutbox.transitionAt} asc,
                ${notificationDeliveryOutbox.id} asc
       for update skip locked
@@ -332,7 +345,9 @@ export async function settleNotificationDeliveryOutboxAttempt(
     const lastError = delivery.status === "sent" ? null : delivery.error;
 
     await tx.insert(telegramDeliveryAttempts).values({
-      kind: locked.transition === "resolved" ? "incident_resolved" : "incident_opened",
+      kind: locked.transition === "resolved"
+        ? "incident_resolved"
+        : locked.transition === "reminder" ? "incident_reminder" : "incident_opened",
       status: delivery.status,
       notificationIncidentId: Number(locked.notificationIncidentId),
       messageId: delivery.status === "sent" ? delivery.messageId : null,
@@ -465,7 +480,7 @@ export async function settleUndeliveredPage(
     select id, state
       from ${notificationDeliveryOutbox}
      where notification_incident_id = ${input.incidentId}
-       and transition <> 'resolved'
+       and transition in ('opened', 'reopened')
        and created_at >= ${input.pagedAt}
        and reported_in_outbox_id is null
      order by id
@@ -584,7 +599,7 @@ export async function summarizeNotificationPageDelivery(
            count(*) filter (where state in ('pending', 'leased')) as queued
       from ${notificationDeliveryOutbox}
      where paging_policy = 'sync_failure'
-       and transition <> 'resolved'
+       and transition in ('opened', 'reopened')
        and state <> 'suppressed'
        and created_at >= ${input.since}
   `);

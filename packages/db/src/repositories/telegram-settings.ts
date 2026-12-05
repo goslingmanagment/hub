@@ -12,6 +12,7 @@ export type TelegramDeliveryKind =
   | "daily_report_manual"
   | "incident_opened"
   | "incident_resolved"
+  | "incident_reminder"
   | "incident_manually_resolved"
   | "alert_digest_scheduled"
   | "model_application"
