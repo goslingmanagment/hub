@@ -396,6 +396,39 @@ describe("the OnlyFans feed route", () => {
     expect(reversal).toEqual({ is_active: true, inactive_reason: null, gross: "-30000" });
   });
 
+  it("tells the owner once when a charged-back sale is listed done again (a won dispute), past the journal's dedup", async () => {
+    await testDb!.pool.query("delete from onlyfans_feed_money_claims where platform_account_id = $1", [pageId]);
+    await testDb!.pool.query("delete from payment_reversals where platform_account_id = $1", [pageId]);
+    await testDb!.pool.query("delete from transactions where platform_account_id = $1", [pageId]);
+    await setWriter("chatspace");
+    const id = "d4e5f6a7b8c9d0e1f2a3b4c5d6e7f809";
+    const occurredAt = new Date(Date.now() - 3_600_000);
+    await ofapiPending(id, occurredAt);
+    const done = purchaseLedger(id, occurredAt, "done");
+    expect(await ok([done])).toMatchObject({ taken: 1 });
+    expect(await ok([purchaseLedger(id, occurredAt, "undo")])).toMatchObject({ taken: 1 });
+    const [event] = await query<{ id: string; state: string; telegram_state: string }>(
+      "select id::text, state, telegram_state from payment_reversals where platform_account_id = $1", [pageId],
+    );
+    expect(event).toMatchObject({ state: "linked", telegram_state: "pending" });
+    await testDb!.pool.query("update payment_reversals set telegram_state = 'sent' where id = $1", [event!.id]);
+
+    // OnlyFans lists it paid again: the same `done` the journal already holds — a duplicate, yet the event marks it.
+    expect(await ok([{ ...done, observedAt: now() }])).toMatchObject({ duplicates: 1 });
+    const [restored] = await query<{ telegram_state: string; alert: string | null; reversal_active: boolean }>(
+      `select r.telegram_state, r.metadata ->> 'alert' as alert,
+              (select t.is_active from transactions t where t.id = r.reversal_transaction_row_id) as reversal_active
+       from payment_reversals r where r.id = $1`,
+      [event!.id],
+    );
+    // The money stays taken back until the owner voids it; the alert is owed once more.
+    expect(restored).toEqual({ telegram_state: "pending", alert: "restored", reversal_active: true });
+    // Said again: nothing new.
+    await testDb!.pool.query("update payment_reversals set telegram_state = 'sent' where id = $1", [event!.id]);
+    expect(await ok([{ ...done, observedAt: now() }])).toMatchObject({ duplicates: 1 });
+    expect((await query<{ telegram_state: string }>("select telegram_state from payment_reversals where id = $1", [event!.id]))[0]!.telegram_state).toBe("sent");
+  });
+
   it("settles from the journal a done the ledger read before it could settle, through the daily reconcile", async () => {
     await testDb!.pool.query("delete from onlyfans_feed_money_claims where platform_account_id = $1", [pageId]);
     await testDb!.pool.query("delete from transactions where platform_account_id = $1", [pageId]);

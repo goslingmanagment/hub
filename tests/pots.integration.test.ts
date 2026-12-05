@@ -778,6 +778,31 @@ describe("Workboard pots (0443, H11)", () => {
       .not.toContain(`${POT_SALE_LEFT_KIND}:${posted.distribution.id}`);
   });
 
+  it("keeps a charged-back sale's pot share: the reversal is a row of its own, not a sale that left the pot", async (context) => {
+    if (!testDb) return context.skip();
+    const f = await fixturePot("charged-back");
+    const day = "2026-12-09";
+    const sale = await f.sale(day);
+    await f.refresh(day);
+    const [posted] = await f.distributions();
+    expect(posted?.reversedAt).toBeNull();
+    // The platform takes the sale back: a negative row beside it, the sale itself unchanged.
+    await testDb.pool.query(
+      `insert into transactions (platform_account_id, transaction_id, raw_type, canonical_type, transaction_state, raw_status,
+         gross_amount_mills, source_destination_amount_mills, creator_net_amount_mills, occurred_at, source)
+       select platform_account_id, transaction_id || ':reversal', 'refund', 'refund', 'posted', 'ok', -17, -17, -17, occurred_at + interval '1 day', 'fansly:refunds'
+       from transactions where id = $1`,
+      [sale],
+    );
+    await f.refresh(day);
+    await f.refresh("2026-12-10");
+    expect((await f.distributions()).map((d) => d.reversedAt)).toEqual([null]);
+    // A sale that did leave the pot is still auto-reversed.
+    await testDb.pool.query("update sale_homes set home = 'nobody', pot = null where transaction_id = $1", [sale]);
+    await app.db.transaction((tx) => reconcilePotsOfDay(tx as unknown as AppContext["db"], day, f.now));
+    expect((await f.distributions())[0]?.reversedAt).not.toBeNull();
+  });
+
   it("uses the sale day's roster and state for auto-posts and solo suggestions", async (context) => {
     if (!testDb) return context.skip();
     const f = await fixturePot("roster", { pageWorkers: true });

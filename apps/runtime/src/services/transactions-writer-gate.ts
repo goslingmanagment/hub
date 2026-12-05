@@ -63,3 +63,51 @@ export async function assertPageTransactionsWriter(
     assignedWriter,
   });
 }
+
+/**
+ * The one exception to the single writer (0454): OFAPI's chargebacks reconcile may write a page's REVERSALS — only
+ * negative rows, only of a sale the page already counts, only through the reversal writer — beside the page's own
+ * writer, when that writer is one of these.
+ */
+export const REVERSAL_CONTRIBUTORS: Readonly<Record<"ofapi", readonly TransactionsWriter[]>> = Object.freeze({
+  ofapi: Object.freeze(["ofapi", "chatspace"] as const),
+});
+
+/** The page labels of a CSV switch (`ofapiReversalPages`), exact and trimmed. Pure. */
+export function reversalPageLabels(csv: string | null | undefined): Set<string> {
+  return new Set((csv ?? "").split(",").map((label) => label.trim()).filter((label) => label.length > 0));
+}
+
+/**
+ * Whether a reversal contributor may write the page's reversals now. A writer outside REVERSAL_CONTRIBUTORS stands
+ * the contributor down (no incident: the page is someone else's); an unassigned page is a defect — it opens the
+ * writer incident and THROWS, as the gate above; a page not switched on (`enabledLabels`) is skipped.
+ */
+export async function assertPageReversalContributor(
+  app: Pick<AppContext, "config" | "db" | "logger">,
+  input: { platformAccountId: number; attemptedWriter: "ofapi"; enabledLabels: ReadonlySet<string> | null },
+): Promise<{ allowed: true; writer: TransactionsWriter } | { allowed: false; reason: string }> {
+  const page = await getPageTransactionsWriterInfo(app.db, input.platformAccountId);
+  const assignedWriter = page?.transactionsWriter ?? null;
+  if (page === null || assignedWriter === null) {
+    await notifyWrongTransactionsWriterIncident(app, {
+      platformAccountId: input.platformAccountId,
+      pageLabel: page?.label ?? null,
+      platform: page?.platform ?? null,
+      attemptedWriter: input.attemptedWriter,
+      assignedWriter,
+    });
+    throw new WrongTransactionsWriterError({
+      platformAccountId: input.platformAccountId,
+      attemptedWriter: input.attemptedWriter,
+      assignedWriter,
+    });
+  }
+  if (!(REVERSAL_CONTRIBUTORS[input.attemptedWriter] as readonly string[]).includes(assignedWriter)) {
+    return { allowed: false, reason: `writer_${assignedWriter}` };
+  }
+  if (input.enabledLabels !== null && !input.enabledLabels.has(page.label)) {
+    return { allowed: false, reason: "reversals_off" };
+  }
+  return { allowed: true, writer: assignedWriter as TransactionsWriter };
+}

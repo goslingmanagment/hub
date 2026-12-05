@@ -4,12 +4,24 @@ import {
   type ClientOnlyfansPollBody,
   type ClientOnlyfansPollResponse,
 } from "@agency_hub_core/contracts";
-import { pageStatementAwaitedSince, readOnlyfansFeedPoll, recordOnlyfansFeedPollPass, takeOnlyfansFeedPoll, type Database } from "@agency_hub_core/db";
+import {
+  countActivePageSalesSince,
+  hasRefundsCoverageReceipt,
+  pageStatementAwaitedSince,
+  readOnlyfansFeedPoll,
+  recordOnlyfansFeedDeepPass,
+  recordOnlyfansFeedPollPass,
+  takeOnlyfansFeedPoll,
+  upsertCaptureCoverage,
+  type Database,
+} from "@agency_hub_core/db";
+import { CAPTURE_COVERAGE_PLANES } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { requireApiKeyUser, type HumanAuthPrincipal } from "./auth.ts";
 import { requireBoundAccount } from "./client-onlyfans-feed.ts";
 import { requireClientFeatureOnLabel, type ClientFeatureRequest } from "./client-switches.ts";
+import { REFUNDS_COVERAGE_SCOPES, REVERSALS_LIVE_FROM } from "./payment-reversals.ts";
 
 /**
  * The page's poll of ChatSpace for the OnlyFans feed (`clientOnlyfansPoll`,
@@ -36,6 +48,24 @@ export const SERVER_HOLD_MS = 15 * 60_000;
 /** A hand-in this recent that waits for the page's statement is lent its read out of turn (the check waits 10 minutes). */
 const AWAITED_WINDOW_MS = 30 * 60_000;
 
+/**
+ * The ledger's deep pass (0454, stage 1): every DEEP_LEDGER_EVERY_MS the holder reads the ledger again from its
+ * newest row, deep enough for the page's sales of the last DEEP_LEDGER_LOOKBACK_DAYS — a chargeback lands on a row
+ * the cursor passed long ago. Only once OFAPI walked the page's chargebacks whole (its receipt): history is OFAPI's.
+ * The pass's own pace is ChatSpace's (2 s a page): 25 pages of each list stay inside the grant's two minutes.
+ */
+export const DEEP_LEDGER_EVERY_MS = 6 * 60 * 60_000;
+const DEEP_LEDGER_LOOKBACK_DAYS = 45;
+const DEEP_LEDGER_MIN_PAGES = 5;
+const DEEP_LEDGER_MAX_PAGES = 25;
+/** The ledger's rows per page. */
+const LEDGER_PAGE_ROWS = 20;
+
+/** How many ledger pages the deep pass reads for this many sales in its window. Pure. */
+export function deepLedgerMaxPages(salesInWindow: number): number {
+  return Math.min(DEEP_LEDGER_MAX_PAGES, Math.max(DEEP_LEDGER_MIN_PAGES, Math.ceil(salesInWindow / LEDGER_PAGE_ROWS) + 3));
+}
+
 export async function applyClientOnlyfansPoll(
   app: AppContext,
   request: ClientFeatureRequest,
@@ -54,9 +84,26 @@ export async function applyClientOnlyfansPoll(
     // The holder's report of its pass: «Новые» vouch for the page's list by it. Taken only from the holder of a recent
     // grant; it lends nothing, and the answer says when the next poll may be lent.
     await recordOnlyfansFeedPollPass(app.db, { pageId: page.id, userId: principal.user.id, now, holdMs: SERVER_HOLD_MS, passed });
+    if (passed.ledger && await recordOnlyfansFeedDeepPass(app.db, { pageId: page.id, userId: principal.user.id, now, holdMs: SERVER_HOLD_MS })) {
+      // Fresh as of now; how deep it went the old extension cannot say: the floor stays unknown (null) until it does.
+      await upsertCaptureCoverage(app.db, {
+        pageId: page.id,
+        platform: "onlyfans",
+        plane: CAPTURE_COVERAGE_PLANES.refunds,
+        scopeRef: REFUNDS_COVERAGE_SCOPES.chatspaceLedgerDeep,
+        status: "sampled",
+        acquisitionMode: "forward_only",
+        proof: "none",
+        oldestCapturedAt: null,
+        newestCapturedAt: now,
+        reasonCode: "depth_unknown",
+      });
+    }
   }
   // The board «Отчёт» asks a waiting page's statement at once (the extension's `report.statement`): one read a hand-in.
   const awaitedSince = passed !== undefined ? null : await pageStatementAwaitedSince(app.db, { pageLabel: page.label, since: new Date(now.getTime() - AWAITED_WINDOW_MS) });
+  const deepAllowed = passed === undefined && awaitedSince === null
+    && await hasRefundsCoverageReceipt(app.db, { pageId: page.id, platform: "onlyfans", scopeRef: REFUNDS_COVERAGE_SCOPES.ofapiChargebacks });
   const lease = await app.db.transaction(async (tx) => passed !== undefined ? readOnlyfansFeedPoll(tx as unknown as Database, page.id, now) : takeOnlyfansFeedPoll(tx as unknown as Database, {
     pageId: page.id,
     userId: principal.user.id,
@@ -65,14 +112,21 @@ export async function applyClientOnlyfansPoll(
     everyMs: CLIENT_ONLYFANS_POLL_EVERY_SECONDS * 1000,
     serverHoldMs: SERVER_HOLD_MS,
     awaitedSince,
+    deepEveryMs: deepAllowed ? DEEP_LEDGER_EVERY_MS : null,
   }));
+  const maxPages = lease.deep
+    ? deepLedgerMaxPages(await countActivePageSalesSince(app.db, {
+      pageId: page.id,
+      since: new Date(Math.max(now.getTime() - DEEP_LEDGER_LOOKBACK_DAYS * 86_400_000, REVERSALS_LIVE_FROM.getTime())),
+    }))
+    : CLIENT_ONLYFANS_POLL_MAX_PAGES;
   return {
     pageLabel: page.label,
     granted: lease.granted,
     holder: lease.holder,
     nextAt: lease.nextAt.toISOString(),
     cursors: lease.cursors,
-    maxPages: CLIENT_ONLYFANS_POLL_MAX_PAGES,
+    maxPages,
     serverNow: now.toISOString(),
   };
 }

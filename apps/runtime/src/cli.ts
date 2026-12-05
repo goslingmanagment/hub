@@ -91,6 +91,7 @@ import { registerSyncChainCommands } from "./sync/cli/chain.ts";
 import { registerSaleRuleCommands } from "./services/sale-rule-cli.ts";
 import { registerShiftNumbersCommands } from "./services/shift-numbers-cli.ts";
 import { registerSaleClaimCommands } from "./services/sale-claims-cli.ts";
+import { registerPaymentReversalCommands } from "./services/payment-reversals-cli.ts";
 import { registerPotsCommands } from "./services/pots-cli.ts";
 import { registerSyncChatsCommands } from "./sync/cli/chats.ts";
 import { registerSyncCheckCommands } from "./sync/cli/checks.ts";
@@ -4239,6 +4240,8 @@ export function buildProgram() {
   registerSaleClaimCommands(program);
   // Workboard pots: the cutover switch `pots:from` (pots-cli.ts).
   registerPotsCommands(program);
+  // Chargebacks and refunds: `reversals backfill`, `reversals void` (payment-reversals-cli.ts).
+  registerPaymentReversalCommands(program);
   // The test team: its seed and its (owner's word only) removal (sandbox/cli.ts).
   registerSandboxCommands(program);
 

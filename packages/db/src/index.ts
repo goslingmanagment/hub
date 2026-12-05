@@ -260,6 +260,8 @@ export * from "./repositories/page-browser-onboarding.ts";
 export * from "./repositories/page-browsers.ts";
 export * from "./repositories/page-dm.ts";
 export * from "./repositories/page-payouts.ts";
+// Chargebacks and refunds as facts (0454): one row per platform event, and the owner's Telegram outbox on it.
+export * from "./repositories/payment-reversals.ts";
 export * from "./repositories/people-messages.ts";
 // The people registry (0384–0386): people, their logins, keys, working pages, schedule, rights, pay terms, proposals.
 export * from "./repositories/people.ts";

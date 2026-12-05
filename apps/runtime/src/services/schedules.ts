@@ -33,6 +33,7 @@ import { ensureMattersMirrorQueue, ensureMattersMirrorSchedule } from "./matters
 import { ensureCustomChecksQueue, ensureCustomChecksSchedule } from "./custom-orders/checks.ts";
 import { ensureCapturePayloadParityQueue, ensureCapturePayloadParitySchedule } from "./capture-payload-parity.ts";
 import { ensureOfapiChargebacksQueue, ensureOfapiChargebacksSchedule } from "./ofapi-chargebacks-sync.ts";
+import { ensurePaymentReversalAlertsQueue, ensurePaymentReversalAlertsSchedule } from "./payment-reversal-alerts.ts";
 import { ensureOfapiFanAccountCheckQueue, ensureOfapiFanAccountCheckSchedule } from "./ofapi-fan-account-check.ts";
 import { ensureOfapiLinkStatsQueue, ensureOfapiLinkStatsSchedule } from "./ofapi-link-stats-sync.ts";
 import { ensureOfapiPendingReconcileQueue, ensureOfapiPendingReconcileSchedule } from "./ofapi-pending-reconcile.ts";
@@ -117,6 +118,7 @@ export async function ensureAllQueues(
   await ensureOpsMetricsQueue(boss, createdQueues);
   await ensureNotificationDeliveryOutboxQueue(boss, createdQueues);
   await ensureNotificationPagingSweepQueue(boss, createdQueues);
+  await ensurePaymentReversalAlertsQueue(boss, createdQueues);
   await ensureAgentHydrationQueue(boss, createdQueues);
   await ensurePublicationFilesRetentionQueue(boss, createdQueues);
   await ensureChatHistoryTopUpQueue(boss, createdQueues);
@@ -185,6 +187,7 @@ export async function registerAllSchedules(
     ensureOpsMetricsSchedule(boss),
     ensureNotificationDeliveryOutboxSchedule(boss),
     ensureNotificationPagingSweepSchedule(boss),
+    ensurePaymentReversalAlertsSchedule(boss),
     ensureAgentHydrationSchedule(boss),
     ensurePublicationFilesRetentionSchedule(boss),
     ensureChatHistoryTopUpSchedule(boss),

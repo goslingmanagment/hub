@@ -436,6 +436,24 @@ export const OPERATIONAL_STATE_TABLES: readonly {
       + "the whole first-sight backfill set.",
   },
   {
+    table: "payment_reversals",
+    stateClass: "operational_state",
+    writer: "services/payment-reversals.ts (recordReversal), services/payment-reversal-alerts.ts",
+    justification:
+      "0454: one row per chargeback or refund a platform reported, with the lanes that saw it, the platform's own date, "
+      + "the match and the owner's Telegram outbox (sent, suppressed, attempts). No event carries it: a rebuild that "
+      + "truncated it would forget which reversals were matched and send every alert again.",
+  },
+  {
+    table: "fansly_refund_buckets",
+    stateClass: "operational_state",
+    writer: "Fansly's refunds lane (0454)",
+    justification:
+      "0454: what Fansly's statistics said was refunded per day and product, against what the hub matched, with the "
+      + "resolver's attempts and next try. Statistics carry no event; truncating it would re-run every resolution "
+      + "against the platform's request budget.",
+  },
+  {
     table: "subject_refresh_state",
     stateClass: "operational_state",
     writer: "services/projections/fansly-engagement.ts",

@@ -191,20 +191,45 @@ export async function listOnlyfansFeedLedgerSettlementObservations(
 /**
  * The ledger's own figures replace the socket's estimate on the row the socket
  * wrote for the same purchase: its net and its status. Only a `chatspace:ws`
- * row is ever touched here.
+ * row is ever touched here. A reversal of that sale already written (OFAPI may
+ * have counted it against the estimate) and its event follow in the same
+ * statement, so the pair still nets to zero (0454). The sale's time and the
+ * earliest reversal time it moved, for the caller's rollups.
  */
 export async function refineOnlyfansFeedWsTransaction(
   db: Database,
   input: { rowId: number; creatorNetAmountMills: bigint; rawStatus: string; sourceObservationId: number | null },
-): Promise<void> {
-  await db.execute(sql`
-    update transactions set
-      creator_net_amount_mills = ${input.creatorNetAmountMills},
-      raw_status = ${input.rawStatus},
-      source_updated_at = now(),
-      source_observation_id = coalesce(source_observation_id, ${input.sourceObservationId})
-    where id = ${input.rowId} and source = 'chatspace:ws'
+): Promise<{ saleAt: Date | null; reversalFrom: Date | null }> {
+  const result = await db.execute<{ sale_at: Date | string | null; reversal_from: Date | string | null }>(sql`
+    with ws as (
+      update transactions set
+        creator_net_amount_mills = ${input.creatorNetAmountMills},
+        raw_status = ${input.rawStatus},
+        source_updated_at = now(),
+        source_observation_id = coalesce(source_observation_id, ${input.sourceObservationId})
+      where id = ${input.rowId} and source = 'chatspace:ws'
+      returning id, platform_account_id, transaction_id, occurred_at
+    ), reversal as (
+      update transactions r set creator_net_amount_mills = ${-input.creatorNetAmountMills}, source_updated_at = now()
+      from ws
+      where r.platform_account_id = ws.platform_account_id
+        and r.transaction_id in (ws.transaction_id || ':reversal', ws.transaction_id || ':chargeback')
+        and r.is_active
+        and r.creator_net_amount_mills is distinct from ${-input.creatorNetAmountMills}
+      returning r.occurred_at
+    ), event as (
+      update payment_reversals e set net_mills = ${input.creatorNetAmountMills}, updated_at = now()
+      from ws
+      where e.platform_account_id = ws.platform_account_id and e.original_transaction_row_id = ws.id
+        and e.state not in ('merged', 'voided') and e.net_mills is distinct from ${input.creatorNetAmountMills}
+      returning e.id
+    )
+    select (select occurred_at from ws) as sale_at, (select min(occurred_at) from reversal) as reversal_from,
+      (select count(*) from event) as events
   `);
+  const row = result.rows[0];
+  const at = (value: Date | string | null | undefined) => (value === null || value === undefined ? null : new Date(value));
+  return { saleAt: at(row?.sale_at), reversalFrom: at(row?.reversal_from) };
 }
 
 /** The fan's lifetime sums by type as OnlyFans counts them; an older reading never replaces a newer one. */
@@ -242,14 +267,6 @@ export async function setPageDmConversationUnreadCount(
     returning id
   `);
   return result.rows.length > 0;
-}
-
-/** The transaction id of a row of the page, or null. */
-export async function getOnlyfansFeedTransactionId(db: Database, rowId: number): Promise<string | null> {
-  const result = await db.execute<{ transaction_id: string }>(sql`
-    select transaction_id from transactions where id = ${rowId}
-  `);
-  return result.rows[0]?.transaction_id ?? null;
 }
 
 /**
@@ -295,6 +312,8 @@ export interface OnlyfansFeedPollLease {
   holder: "server" | "tab" | null;
   nextAt: Date;
   cursors: { subscribers: string | null; ledger: string | null };
+  /** This grant is the ledger's deep pass (0454): read from the newest, the ledger's cursor withheld. */
+  deep: boolean;
 }
 
 /**
@@ -314,7 +333,15 @@ const IN_FLIGHT_MS = 2 * 60_000;
 
 export async function takeOnlyfansFeedPoll(
   db: Database,
-  input: { pageId: number; userId: number; server: boolean; now: Date; everyMs: number; serverHoldMs: number; awaitedSince?: Date | null },
+  input: {
+    pageId: number; userId: number; server: boolean; now: Date; everyMs: number; serverHoldMs: number; awaitedSince?: Date | null;
+    /**
+     * The ledger's deep pass (0454): a grant this long after the last deep one reads the ledger from its newest row
+     * again (the cursor withheld, the subscribers' kept), so a sale charged back after the cursor passed it is seen.
+     * Never a hand-in's out-of-turn read (it must be quick). Absent: never.
+     */
+    deepEveryMs?: number | null;
+  },
 ): Promise<OnlyfansFeedPollLease> {
   await db.execute(sql`
     insert into onlyfans_feed_poll_leases (platform_account_id, next_at) values (${input.pageId}, ${input.now})
@@ -323,9 +350,10 @@ export async function takeOnlyfansFeedPoll(
   const [row] = (await db.execute<{
     user_id: string | null; server: boolean; next_at: Date | string; server_seen_at: Date | string | null;
     granted_at: Date | string | null; ledger_passed_at: Date | string | null; failed_at: Date | string | null;
-    subscribers_cursor: string | null; ledger_cursor: string | null;
+    subscribers_cursor: string | null; ledger_cursor: string | null; deep_ledger_granted_at: Date | string | null;
   }>(sql`
-    select user_id::text, server, next_at, server_seen_at, granted_at, ledger_passed_at, failed_at, subscribers_cursor, ledger_cursor
+    select user_id::text, server, next_at, server_seen_at, granted_at, ledger_passed_at, failed_at, subscribers_cursor, ledger_cursor,
+      deep_ledger_granted_at
     from onlyfans_feed_poll_leases where platform_account_id = ${input.pageId} for update
   `)).rows;
   const nextAt = new Date(row!.next_at);
@@ -345,17 +373,47 @@ export async function takeOnlyfansFeedPoll(
     if (input.server) {
       await db.execute(sql`update onlyfans_feed_poll_leases set server_seen_at = ${input.now}, updated_at = now() where platform_account_id = ${input.pageId}`);
     }
-    return { granted: false, holder: row!.user_id === null ? null : row!.server ? "server" : "tab", nextAt, cursors };
+    return { granted: false, holder: row!.user_id === null ? null : row!.server ? "server" : "tab", nextAt, cursors, deep: false };
   }
+  const lastDeep = at(row!.deep_ledger_granted_at);
+  const deep = input.deepEveryMs !== undefined && input.deepEveryMs !== null && awaited === null
+    && (lastDeep === null || input.now.getTime() - lastDeep >= input.deepEveryMs);
   const next = new Date(input.now.getTime() + input.everyMs);
   await db.execute(sql`
     update onlyfans_feed_poll_leases set
       user_id = ${input.userId}, server = ${input.server}, granted_at = ${grantAt}, next_at = ${next},
       server_seen_at = case when ${input.server} then ${input.now} else server_seen_at end,
+      deep_ledger_granted_at = case when ${deep} then ${grantAt} else deep_ledger_granted_at end,
       updated_at = now()
     where platform_account_id = ${input.pageId}
   `);
-  return { granted: true, holder: input.server ? "server" : "tab", nextAt: next, cursors };
+  return {
+    granted: true,
+    holder: input.server ? "server" : "tab",
+    nextAt: next,
+    // The deep pass reads the ledger from its newest row; the subscribers' cursor stays (one page of them).
+    cursors: deep ? { subscribers: cursors.subscribers, ledger: null } : cursors,
+    deep,
+  };
+}
+
+/**
+ * The holder of the page's deep grant read the ledger through (0454): `deep_ledger_passed_at` moves. Taken only from
+ * the holder of the deep grant, within `holdMs` of it; false — not that grant's report.
+ */
+export async function recordOnlyfansFeedDeepPass(
+  db: Database,
+  input: { pageId: number; userId: number; now: Date; holdMs: number },
+): Promise<boolean> {
+  const result = await db.execute(sql`
+    update onlyfans_feed_poll_leases set deep_ledger_passed_at = ${input.now}, updated_at = now()
+    where platform_account_id = ${input.pageId}
+      and user_id = ${input.userId}
+      and granted_at is not null and granted_at = deep_ledger_granted_at
+      and granted_at >= ${new Date(input.now.getTime() - input.holdMs)}
+    returning platform_account_id
+  `);
+  return result.rows.length > 0;
 }
 
 /** The newest item of a list the feed brought moves forward, by the item's own time; an older one changes nothing. */
@@ -440,11 +498,12 @@ export async function readOnlyfansFeedPoll(db: Database, pageId: number, now: Da
   }>(sql`
     select user_id::text, server, next_at, subscribers_cursor, ledger_cursor from onlyfans_feed_poll_leases where platform_account_id = ${pageId}
   `)).rows;
-  if (row === undefined) return { granted: false, holder: null, nextAt: now, cursors: { subscribers: null, ledger: null } };
+  if (row === undefined) return { granted: false, holder: null, nextAt: now, cursors: { subscribers: null, ledger: null }, deep: false };
   return {
     granted: false,
     holder: row.user_id === null ? null : row.server ? "server" : "tab",
     nextAt: new Date(row.next_at),
     cursors: { subscribers: row.subscribers_cursor, ledger: row.ledger_cursor },
+    deep: false,
   };
 }

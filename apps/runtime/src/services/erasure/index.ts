@@ -998,7 +998,7 @@ async function execCount(tx: Db["db"], query: SQL): Promise<number> {
 
 /** Non-cascade FKs to fans need a curated stance; an unmapped one means a
  * new table joined the fan graph without an erasure decision — fail loudly. */
-const FAN_FK_CURATED = new Set(["transactions", "page_dm_threads", "page_fan_identities", "fan_earnings_stats", "fan_links", "custom_orders", "custom_findings"]);
+const FAN_FK_CURATED = new Set(["transactions", "page_dm_threads", "page_fan_identities", "fan_earnings_stats", "fan_links", "custom_orders", "custom_findings", "payment_reversals"]);
 
 /** How the fan-scope plan reaches a fan-ref column's row. */
 export type FanRefErasureReach =
@@ -2196,6 +2196,15 @@ async function fanHotTargets(app: Db, scope: ResolvedScope, _lineage: LedgerLine
       where ${customFindingPred}`),
   });
 
+  // Chargebacks and refunds (0454): the event stays (the money it took back is the page's), the fan goes.
+  targets.push({
+    plane: "hot",
+    target: "payment_reversals",
+    action: "anonymize",
+    rows: await countOf(app, sql`select count(*)::text as n from payment_reversals where fan_id = ${fanId}`),
+    run: (tx) => execCount(tx, sql`update payment_reversals set fan_id = null, updated_at = now() where fan_id = ${fanId}`),
+  });
+
   // Transactions: the money moved — anonymize, never delete (fan scope; `txnPred` above).
   // The chatters' notes on the fan's sales (0311) are free text about him:
   // cleared before the transactions lose the fan; the marks stay (the money).
@@ -2653,6 +2662,10 @@ async function pageHotTargets(app: Db, scope: ResolvedScope): Promise<WorkTarget
     ["page_fans", "platform_account_id"],
     ["daily_followers", "platform_account_id"],
     ["daily_subscribers", "platform_account_id"],
+    // Chargebacks and refunds (0454): the page's events name its transactions; Fansly's refund buckets. RESTRICT FK on
+    // pages, before the transactions.
+    ["payment_reversals", "platform_account_id"],
+    ["fansly_refund_buckets", "page_id"],
     // The OnlyFans feed's sightings of a purchase (0341) name the page's
     // transactions: before them. RESTRICT FK on pages.
     ["onlyfans_feed_money_claims", "platform_account_id"],

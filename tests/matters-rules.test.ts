@@ -71,6 +71,7 @@ describe("the matters mirror keeps the screens' rules", () => {
     const incidents = [
       { kind: "ofapi_auth", platform: null, incidentKey: "ofapi_auth:global" },
       { kind: "ofapi_platform_notice", platform: "onlyfans", incidentKey: "ofapi_platform_notice:8" },
+      { kind: "ofapi_chargebacks_reconcile_failed", platform: null, incidentKey: "ofapi_chargebacks_reconcile_failed:global" },
       { kind: "read_gateway_capture", platform: "onlyfans", incidentKey: "read_gateway_capture:9:collection_stale" },
       { kind: "chatspace_tab", platform: "onlyfans", incidentKey: "chatspace_tab:9:silent" },
       { kind: "golden_signal_lag", platform: null, incidentKey: "golden_signal_lag:global:ofapi_delivery_history_age" },
@@ -80,6 +81,8 @@ describe("the matters mirror keeps the screens' rules", () => {
     for (const incident of incidents) {
       expect(isOfapiOffIncident(incident), incident.incidentKey).toBe(isOfapiOffFailure(incident as never));
     }
+    // The chargebacks reconcile still runs on the API's key: its failure waits for a person on both screens.
+    expect(isOfapiOffIncident(incidents[2])).toBe(false);
   });
 
   it("asks the ledger about the posts and changed days of the last 31 Moscow days, today included", () => {

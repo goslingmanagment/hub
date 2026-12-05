@@ -31,6 +31,8 @@ export type TransactionSource =
   | "ofapi:webhook"
   | "ofapi:rest"
   | "fansly:rest"
+  // 0454: Fansly's refunds lane (a refund matched to its sale), on Fansly pages only.
+  | "fansly:refunds"
   | "harvest"
   // 0341: the OnlyFans feed from the chat extension on ChatSpace — a purchase
   // or a tip the page's socket announced, a row of the page's sales ledger.
@@ -82,8 +84,12 @@ export interface UpsertTransactionInput {
  * `missing_from_sync_window` deliberately stays out: a re-appearing row IS
  * its designed reactivation path. */
 const STICKY_INACTIVE_REASONS_SQL = sql.raw(
-  "('superseded_duplicate_negation'::transaction_inactive_reason, 'reversal_without_settled_original'::transaction_inactive_reason)",
+  "('superseded_duplicate_negation'::transaction_inactive_reason, 'reversal_without_settled_original'::transaction_inactive_reason,"
+  + " 'voided_reversal'::transaction_inactive_reason)",
 );
+
+/** A reversal's own row (`<sale>:reversal` / `<sale>:chargeback`): its money date is set once, at its first write. */
+export const REVERSAL_TRANSACTION_ID_PATTERN = ":(reversal|chargeback)$";
 
 export async function upsertTransaction(db: Database, input: UpsertTransactionInput) {
   const insertValues = {
@@ -133,6 +139,13 @@ export async function upsertTransaction(db: Database, input: UpsertTransactionIn
       when ${transactions.inactiveReason} in ${STICKY_INACTIVE_REASONS_SQL}
         then ${transactions.inactivatedAt}
       else excluded.inactivated_at
+    end`,
+    // 0454: a reversal's money date never moves once written — a later sighting (another lane, a re-run with the
+    // platform's own date) would move the money between closed months; the event's date lives in payment_reversals.
+    occurredAt: sql<Date>`case
+      when ${transactions.transactionId} ~ ${REVERSAL_TRANSACTION_ID_PATTERN}
+        then ${transactions.occurredAt}
+      else excluded.occurred_at
     end`,
     fanId: sql<number | null>`coalesce(excluded.fan_id, ${transactions.fanId})`,
     platformFeeMills: sql<bigint | null>`coalesce(excluded.platform_fee_mills, ${transactions.platformFeeMills})`,
@@ -191,45 +204,27 @@ export async function getTransactionByTransactionId(
   return row ?? null;
 }
 
-/** W7.3 (A21 fixup — the ONLY reactivation path for guard-suppressed rows):
- * a settled positive original just landed; reactivate AT MOST ONE suppressed
- * orphan negative under its id (earliest-created wins — the canonical twin),
- * and re-mark any remaining suppressed sibling as a duplicate negation (its
- * truthful state now that an original AND an active negative both exist).
- * Returns the earliest reactivated occurred_at for rollup dirtying. */
-export async function reactivateSuppressedNegations(
+/** W7.3 (A21) → 0454: the negatives under a sale's id the orphan guard wrote inactive, oldest first — what a settled
+ * original that just landed may bring back. Reactivating one is the reversal writer's alone
+ * (apps/runtime services/payment-reversals.ts `settleSuppressedNegations` → `recordReversal`), never a blind update:
+ * a pre-cutoff orphan stays off. */
+export async function listSuppressedOrphanNegations(
   db: Database,
   input: { platformAccountId: number; baseTransactionId: string },
-): Promise<{ reactivatedFrom: Date | null }> {
-  const negativeIds = [
-    `${input.baseTransactionId}:reversal`,
-    `${input.baseTransactionId}:chargeback`,
-  ];
-  const suppressed = await db.select({
+): Promise<Array<{ id: number; transactionId: string; occurredAt: Date; source: string }>> {
+  return db.select({
     id: transactions.id,
+    transactionId: transactions.transactionId,
     occurredAt: transactions.occurredAt,
+    source: transactions.source,
   }).from(transactions)
     .where(and(
       eq(transactions.platformAccountId, input.platformAccountId),
-      inArray(transactions.transactionId, negativeIds),
+      inArray(transactions.transactionId, [`${input.baseTransactionId}:reversal`, `${input.baseTransactionId}:chargeback`]),
       eq(transactions.isActive, false),
       eq(transactions.inactiveReason, "reversal_without_settled_original"),
     ))
     .orderBy(transactions.id);
-  if (suppressed.length === 0) {
-    return { reactivatedFrom: null };
-  }
-
-  const [canonical, ...rest] = suppressed;
-  await db.update(transactions)
-    .set({ isActive: true, inactiveReason: null, inactivatedAt: null })
-    .where(eq(transactions.id, canonical!.id));
-  if (rest.length > 0) {
-    await db.update(transactions)
-      .set({ inactiveReason: "superseded_duplicate_negation" })
-      .where(inArray(transactions.id, rest.map((row) => row.id)));
-  }
-  return { reactivatedFrom: canonical!.occurredAt };
 }
 
 /** W7.4 (A47): stale ACTIVE PENDING OFAPI rows — candidates for the

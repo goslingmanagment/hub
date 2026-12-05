@@ -169,6 +169,8 @@ const envSchema = z.object({
   OFAPI_WEBHOOK_SILENCE_THRESHOLD_MINUTES: z.coerce.number().int().positive().default(720),
   OFAPI_BURN_ALERT_CREDITS_PER_HOUR: z.coerce.number().int().min(0).default(300),
   OFAPI_CREDIT_MICRO_USD_PRICE: z.coerce.number().int().min(0).default(0),
+  // Payment reversals (0454): the OnlyFans pages whose chargebacks the OFAPI reconcile writes; empty = none.
+  OFAPI_REVERSAL_PAGES: z.string().default(""),
   OFAPI_FAN_IDENTITIES_FINISHED_LINK_INTERVAL_HOURS: z.coerce.number().int().min(0).max(720).default(0),
   OFAPI_AUDIENCE_SWEEP_INTERVAL_MINUTES: z.coerce.number().int().positive().default(1440),
   OFAPI_EXPORT_ARTIFACT_DIR: z.string().min(1)
@@ -548,6 +550,9 @@ export interface AppConfig {
   ofapiWebhookSilenceThresholdMinutes?: number;
   ofapiBurnAlertCreditsPerHour?: number;
   ofapiCreditMicroUsdPrice?: number;
+  /** CSV of OnlyFans page labels whose chargebacks the OFAPI reconcile writes beside the page's own writer (0454).
+   *  FAILS CLOSED: empty = no page. */
+  ofapiReversalPages?: string;
   /** A finished trial link's subscriber list is re-read at most once in this
    *  many hours by the fan sweep; 0 = every sweep (traffic plan PR 10). */
   ofapiFanIdentitiesFinishedLinkIntervalHours?: number;
@@ -958,6 +963,7 @@ export function loadConfig(
     ofapiWebhookSilenceThresholdMinutes: parsed.OFAPI_WEBHOOK_SILENCE_THRESHOLD_MINUTES,
     ofapiBurnAlertCreditsPerHour: parsed.OFAPI_BURN_ALERT_CREDITS_PER_HOUR,
     ofapiCreditMicroUsdPrice: parsed.OFAPI_CREDIT_MICRO_USD_PRICE,
+    ofapiReversalPages: parsed.OFAPI_REVERSAL_PAGES,
     ofapiFanIdentitiesFinishedLinkIntervalHours: parsed.OFAPI_FAN_IDENTITIES_FINISHED_LINK_INTERVAL_HOURS,
     ofapiAudienceSweepIntervalMinutes: parsed.OFAPI_AUDIENCE_SWEEP_INTERVAL_MINUTES,
     ofapiExportArtifactDir: parsed.OFAPI_EXPORT_ARTIFACT_DIR,

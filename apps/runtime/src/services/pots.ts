@@ -1386,7 +1386,9 @@ export async function reconcilePotsOfDay(
     if (!part.isTest) checkedLiveDistIds.add(part.distributionId);
     if (!left) continue;
 
-    if (currentHome !== undefined && part.autoPosted && currentHome.canonicalType !== "chargeback") {
+    // A chargeback never leaves a pot this way: its own row (`<sale>:chargeback`) has no sale home, and the sale it
+    // takes back keeps its home and its pot share (owner, 2026-11-17, decision #150; payment-reversals.ts).
+    if (currentHome !== undefined && part.autoPosted) {
       if (!reversedDistIds.has(part.distributionId)) {
         const ok = await reversePotDistributionRow(tx, {
           distributionId: part.distributionId,

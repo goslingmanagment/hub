@@ -209,6 +209,8 @@ export const transactionInactiveReasonEnum = pgEnum("transaction_inactive_reason
   // two are STICKY — only the explicit late-original fixup may clear them.
   "superseded_duplicate_negation",
   "reversal_without_settled_original",
+  // 0454: a reversal the platform gave back (a won dispute) or the owner voided (`reversals void`); sticky too.
+  "voided_reversal",
 ]);
 export const notificationIncidentKindEnum = pgEnum("notification_incident_kind", [
   "auth_blocked",
@@ -1536,7 +1538,7 @@ export const transactions = pgTable(
     ),
     sourceIdx: index("transactions_source_idx").on(table.source),
     sourceCheck: check("transactions_source_check", sql`
-      ${table.source} in ('onlymonster', 'ofapi:webhook', 'ofapi:rest', 'fansly:rest', 'harvest', 'chatspace:ws', 'chatspace:ledger', 'sandbox')
+      ${table.source} in ('onlymonster', 'ofapi:webhook', 'ofapi:rest', 'fansly:rest', 'fansly:refunds', 'harvest', 'chatspace:ws', 'chatspace:ledger', 'sandbox')
     `),
     pendingBoundaryIdx: index("transactions_pending_boundary_idx").on(
       table.platformAccountId,
