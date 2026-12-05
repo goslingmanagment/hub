@@ -16,6 +16,8 @@ export * from "./repositories/agent-read-audit.ts";
 // never queried — the first review round found four handlers doing exactly that.
 export type { PlaneReadWitness } from "./repositories/agent-read-witness.ts";
 export * from "./repositories/agent-read.ts";
+// Chargebacks and refunds for the Agent Read Plane (0454): a fan's events, the facts of `refundState`.
+export * from "./repositories/agent-refunds.ts";
 // Agent reports: named markdown pages an agent key publishes (0390, package O).
 export * from "./repositories/agent-reports.ts";
 export * from "./repositories/agent-transcript.ts";

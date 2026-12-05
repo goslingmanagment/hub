@@ -533,6 +533,24 @@ function seriesBuckets(fromDay: string, toDay: string, granularity: Granularity)
 
 const SUBSCRIBERS_LIMIT_FALLBACK = 50;
 
+/**
+ * «Был чарджбэк» / «Был возврат» (0454) for a few invented fans: one in thirteen by its number, a chargeback on
+ * OnlyFans, a refund on Fansly; some of them on another page too. Never a sum, never another page's name.
+ */
+export function demoChargebackRisk(page: DemoPage, fanRef: string, now: Date): KernelOperationResponse<"pageFanDetail">["chargebackRisk"] {
+  const hash = hashString(`risk:${fanRef}`);
+  if (hash % 13 !== 0) return null;
+  const count = 1 + (hash % 3);
+  const here = hash % 2 === 0 ? count : count - 1;
+  return {
+    count,
+    onThisPageCount: here,
+    onOtherPages: count > here,
+    lastAt: iso(daysAgo(now, 3 + (hash % 40), 14)),
+    kind: page.platform === "onlyfans" ? "chargeback" : "refund",
+  };
+}
+
 export const pageFanHandlers: DemoHandlers = {
   pageSubscribers: (request) => {
     const page = resolvePage(request);
@@ -902,6 +920,7 @@ export const pageFanHandlers: DemoHandlers = {
       },
       typeBreakdown: typeBreakdown(inside),
       pages,
+      chargebackRisk: demoChargebackRisk(page, item.fan.platformUserId, request.now),
     };
   },
 
@@ -1070,6 +1089,7 @@ export const pageFanHandlers: DemoHandlers = {
           : [],
       },
       flags: fanFlags(page, item, request.now),
+      chargebackRisk: demoChargebackRisk(page, item.fan.platformUserId, request.now),
     };
   },
 

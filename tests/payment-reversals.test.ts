@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import type { ReversalSaleRow } from "@agency_hub_core/db";
 
-import { deepLedgerMaxPages } from "../apps/runtime/src/services/client-onlyfans-poll.ts";
+import { clientOnlyfansPollBodySchema, clientOnlyfansPollResponseSchema } from "@agency_hub_core/contracts";
+
+import { deepLedgerMaxPages, deepLedgerStopBefore, deepPassFloor } from "../apps/runtime/src/services/client-onlyfans-poll.ts";
 import { feedChargebackCandidates } from "../apps/runtime/src/services/client-onlyfans-feed-money.ts";
 import { decideChatspaceTabReminder } from "../apps/runtime/src/services/notification-paging-policy.ts";
 import { normalizeChargeback, ofapiPaymentKind } from "../apps/runtime/src/services/ofapi-chargebacks-sync.ts";
@@ -144,6 +146,32 @@ describe("the switches, the reminders and the deep pass", () => {
 
   it("sizes the deep pass by the window's sales, 5 to 25 pages", () => {
     expect([0, 20, 80, 240, 10_000].map(deepLedgerMaxPages)).toEqual([5, 5, 7, 15, 25]);
+  });
+
+  it("reads the deep pass back 45 days, never before reversals were live money", () => {
+    expect(deepLedgerStopBefore(new Date("2026-12-05T12:00:00Z")).toISOString()).toBe(REVERSALS_LIVE_FROM.toISOString());
+    expect(deepLedgerStopBefore(new Date("2027-02-14T12:00:00Z")).toISOString()).toBe("2026-12-31T12:00:00.000Z");
+  });
+
+  it("takes a stage-2 report's depth, and an old extension's report without one (stage 1)", () => {
+    const now = new Date("2026-12-05T12:00:00Z");
+    const old = { hostAccountRef: "onlymonster:900001", creatorRef: "100200300", passed: { subscribers: true, ledger: true } };
+    expect(clientOnlyfansPollBodySchema.parse(old).passed).toEqual({ subscribers: true, ledger: true });
+    expect(deepPassFloor(old.passed, now)).toBeNull();
+    const deep = { ...old, passed: { ...old.passed, deep: { ledgerOldestAt: "2026-11-02T08:00:00.000Z", ledgerPages: 6 } } };
+    expect(deepPassFloor(clientOnlyfansPollBodySchema.parse(deep).passed!, now)?.toISOString()).toBe("2026-11-02T08:00:00.000Z");
+    // No row read, or a depth after the report itself: no depth.
+    expect(deepPassFloor({ ...old.passed, deep: { ledgerOldestAt: null, ledgerPages: 0 } }, now)).toBeNull();
+    expect(deepPassFloor({ ...old.passed, deep: { ledgerOldestAt: "2026-12-06T00:00:00.000Z", ledgerPages: 1 } }, now)).toBeNull();
+    // The body stays strict: an unknown field of the depth is refused.
+    expect(clientOnlyfansPollBodySchema.safeParse({ ...old, passed: { ...old.passed, deep: { ledgerOldestAt: null, ledgerPages: 0, extra: 1 } } }).success).toBe(false);
+  });
+
+  it("answers an old extension as before: `deep` is optional", () => {
+    const base = { pageLabel: "page-of", granted: true, holder: "server", nextAt: "2026-12-05T12:10:00.000Z", cursors: { subscribers: null, ledger: null }, maxPages: 5, serverNow: "2026-12-05T12:00:00.000Z" };
+    expect(clientOnlyfansPollResponseSchema.parse(base).deep).toBeUndefined();
+    expect(clientOnlyfansPollResponseSchema.parse({ ...base, deep: { ledgerStopBeforeAt: "2026-10-31T21:00:00.000Z", ledgerMaxPages: 12 } }).deep)
+      .toEqual({ ledgerStopBeforeAt: "2026-10-31T21:00:00.000Z", ledgerMaxPages: 12 });
   });
 
   it("totals a backfill's pages", () => {

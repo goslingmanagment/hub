@@ -49,6 +49,7 @@ import {
   personRoleEnum,
   personStateEnum,
 } from "./people.ts";
+import { paymentReversalAckResponseSchema } from "./payment-reversals.ts";
 import { personStartSchema } from "./person-start.ts";
 import { businessDate, errorResponseSchema, intId, isoDateTime, isoTimestamp, mills } from "./primitives.ts";
 import { learnPageApproveResponseSchema, learnPageResponseSchema, learnPagesResponseSchema } from "./routes-learn.ts";
@@ -530,6 +531,13 @@ const potReverseArgs = z.object({
 
 const none = z.object({}).strict();
 
+// ── Чарджбэки и возвраты (0454) ──────────────────────────────────────────────
+
+const chargebackAckArgs = z.object({
+  /** The event's number (`payment_reversals.id`, the alert's «Событие #…», the matter's `chargeback.review:<id>`). */
+  eventId: id,
+}).strict();
+
 // ── The table ────────────────────────────────────────────────────────────────
 
 export const OWNER_AGENT_OPERATION_SCHEMAS = {
@@ -572,6 +580,8 @@ export const OWNER_AGENT_OPERATION_SCHEMAS = {
   "pot.post": { args: potDistributionArgs, result: potDistributionPostResponseSchema, writes: true },
   "pot.reverse": { args: potReverseArgs, result: potDistributionReverseResponseSchema, writes: true },
   "pot.close": { args: potCodeArgs, result: potMutateResponseSchema, writes: true },
+  // Chargebacks and refunds (0454): the owner's «Проверено».
+  "chargeback.ack": { args: chargebackAckArgs, result: paymentReversalAckResponseSchema, writes: true },
 } as const satisfies Record<string, { args: z.ZodType; result: z.ZodType; writes: boolean }>;
 
 export type OwnerAgentOperation = keyof typeof OWNER_AGENT_OPERATION_SCHEMAS;

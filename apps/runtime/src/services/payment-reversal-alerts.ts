@@ -20,6 +20,7 @@ import {
   type QueueCreationClient,
   type SyncQueueLifecycleClient,
 } from "./sync-queue.ts";
+import { reconcilePaymentReversalMatters } from "./payment-reversal-matters.ts";
 import { sendTelegramMessage, type TelegramSendResult } from "./telegram.ts";
 
 /**
@@ -34,6 +35,9 @@ import { sendTelegramMessage, type TelegramSendResult } from "./telegram.ts";
  * - A send that fails is tried again after 1, 2, 4, 8, then every 15 minutes, for 48 hours from the event; then it
  *   is `failed`. A timed-out send is never repeated within the call (its outcome is unknown).
  * - `waiting_enrich` (Fansly): due once its wait is over, sent as it stands then.
+ *
+ * The same pass then keeps the owner's review matters (`chargeback.review`, payment-reversal-matters.ts) in step with
+ * the events.
  */
 
 export const PAYMENT_REVERSAL_ALERTS_QUEUE = "payments.reversal-alerts.sweep";
@@ -252,6 +256,13 @@ export function startPaymentReversalAlertsWorker(app: AlertsApp, boss: Pick<PgBo
     const result = await runPaymentReversalAlerts(app);
     if (result.leased > 0) {
       app.logger[result.stoppedOnFailure ? "warn" : "info"](result, "Payment reversal alerts pass complete");
+    }
+    // The owner's review in «Ждут вас» follows the events on the same wake (a writer's commit) and every minute.
+    try {
+      const matters = await reconcilePaymentReversalMatters(app);
+      if (matters.opened + matters.closed > 0) app.logger.info(matters, "Payment reversal review matters reconciled");
+    } catch (error) {
+      app.logger.error({ err: error }, "Payment reversal review matters could not be reconciled");
     }
   });
 }

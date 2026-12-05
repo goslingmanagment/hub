@@ -18,6 +18,7 @@ import {
   getPageSubscribersReport,
   getPageSummary,
 } from "../../services/reporting.ts";
+import { chargebackRiskForFanRef } from "../../services/chargeback-risk.ts";
 import { readPageFanCard } from "../../services/fan-card.ts";
 import { readPageFanWorkedWith } from "../../services/fan-worked-with.ts";
 import { searchVisibleFans } from "../../services/spenders.ts";
@@ -87,7 +88,7 @@ export function registerAudienceRoutes(server: ApiServer, ctx: ApiModuleContext)
     if (!canAccessPage(principal, page.id)) {
       throw new ForbiddenError("Page access denied");
     }
-    return getPageFanDetailReport(
+    const report = await getPageFanDetailReport(
       appContext,
       request.params.pageLabel,
       request.params.platformUserId,
@@ -96,6 +97,11 @@ export function registerAudienceRoutes(server: ApiServer, ctx: ApiModuleContext)
       // owner-role device token read cross-page money off a page-scoped route.
       platformRollupScopeFor(principal, [page.id]),
     );
+    // «Был чарджбэк» / «Был возврат» (0454): a person's reader only; a session reads the pages it reaches.
+    const chargebackRisk = principal.kind === undefined
+      ? await chargebackRiskForFanRef(appContext, principal, { platform: page.platform, fanRef: request.params.platformUserId, pageId: page.id })
+      : null;
+    return { ...report, chargebackRisk };
   });
 
   server.get("/api/v1/fans/:platform/:platformUserId", {

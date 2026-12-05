@@ -331,9 +331,48 @@ describe("clientFanMarks", () => {
 
     // OnlyFans: nothing to mark. A page the caller does not work: refused.
     expect(await marks("lora-of", "9001")).toEqual({
-      pageLabel: "lora-of", fanRef: "9001", lists: [], blocklist: [], listsReadAt: null, blocklistReadAt: null, accountState: null,
+      pageLabel: "lora-of", fanRef: "9001", lists: [], blocklist: [], listsReadAt: null, blocklistReadAt: null, accountState: null, chargebackRisk: null,
     });
     expect((await read("ari-1", "9001")).statusCode).toBe(403);
     expect((await read("lora-1", "9001", "has space")).statusCode).toBe(200);
+  });
+
+  it("warns of the person's chargebacks and refunds on every live page, OnlyFans and Fansly alike, no page named, no sum", async (context) => {
+    if (!testDb || !server) return context.skip();
+    const fanOf = async (platform: string, ref: string) => Number((await q<{ id: string }>(
+      "select id from fans where platform = $1 and platform_user_id = $2", [platform, ref])).rows[0]!.id);
+    const ofFan = Number((await q<{ id: string }>("insert into fans (platform, platform_user_id, username, first_seen_at) values ('onlyfans', '7001', 'of_guy', now()) returning id")).rows[0]!.id);
+    const fanslyFan = await fanOf("fansly", "9001");
+    const loraOf = Number((await q<{ id: string }>("select id from pages where label = 'lora-of'")).rows[0]!.id);
+    let seq = 0;
+    const reversal = (pageId: number, fanId: number, platform: string, kind: "chargeback" | "refund", state: string, historical = false) => {
+      seq += 1;
+      return q(`insert into payment_reversals (platform_account_id, platform, kind, event_key, state, is_historical, fan_id, gross_mills, net_mills,
+                  reversed_at, reversed_at_basis, telegram_state)
+                values ($1, $2, $3, $4, $5, $6, $7, 50000, 40000, $8, 'platform', 'sent')`,
+      [pageId, platform, kind, `marks:${seq}`, state, historical, fanId, new Date(Date.UTC(2026, 10, 10 + seq))]);
+    };
+
+    // Nothing yet: nothing to warn of.
+    expect((await marks("lora-of", "7001")).chargebackRisk).toBeNull();
+    // A chargeback on the asked OnlyFans page, a hold bounce of history too; a merged, a voided, an unresolved one are none.
+    await reversal(loraOf, ofFan, "onlyfans", "chargeback", "linked");
+    await reversal(loraOf, ofFan, "onlyfans", "chargeback", "sale_not_counted", true);
+    for (const state of ["merged", "voided", "unresolved"]) await reversal(loraOf, ofFan, "onlyfans", "chargeback", state);
+    expect((await marks("lora-of", "7001")).chargebackRisk).toEqual({
+      count: 2, onThisPageCount: 2, onOtherPages: false, lastAt: "2026-11-12T00:00:00.000Z", kind: "chargeback",
+    });
+
+    // A Fansly refund on a page the caller does not work: the Fansly header warns of it, naming no page.
+    await reversal(ari, fanslyFan, "fansly", "refund", "linked");
+    const fansly = await marks("lora-1", "9001");
+    expect(fansly.chargebackRisk).toEqual({ count: 1, onThisPageCount: 0, onOtherPages: true, lastAt: expect.any(String), kind: "refund" });
+
+    // The two accounts are one person: each chat warns of both, a chargeback over a refund.
+    await q(`insert into fan_links (fan_id, other_fan_id, decision, reason_kind, decided_by_user_id)
+             select $1, $2, 'same', 'same_username', id from users where username = 'vanya'`,
+      [Math.min(ofFan, fanslyFan), Math.max(ofFan, fanslyFan)]);
+    expect((await marks("lora-1", "9001")).chargebackRisk).toMatchObject({ count: 3, onThisPageCount: 0, onOtherPages: true, kind: "chargeback" });
+    expect((await marks("lora-of", "7001")).chargebackRisk).toMatchObject({ count: 3, onThisPageCount: 2, onOtherPages: true, kind: "chargeback" });
   });
 });

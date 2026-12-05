@@ -63,6 +63,7 @@ import {
   requireHumanPrincipal,
   type AuthPrincipal,
 } from "./auth.ts";
+import { chargebackRiskScopeOf, getPersonChargebackRisk } from "./chargeback-risk.ts";
 import { BadRequestError, ForbiddenError, NotFoundError } from "./errors.ts";
 import { pageScopeFor, platformRollupScopeFor } from "./page-scope.ts";
 
@@ -976,6 +977,14 @@ export async function getSpenderDetail(
     fanIds: [fan.fanId],
     pageIds: scope.visiblePlatformPageIds,
   });
+  // «Был чарджбэк» / «Был возврат» (0454): a session reads the pages it reaches, a device token every live page.
+  const chargebackRisk = principal.kind === undefined
+    ? await getPersonChargebackRisk(app.db, {
+      fanId: fan.fanId,
+      pageId: scope.pageIds.length === 1 ? scope.pageIds[0]! : null,
+      ...chargebackRiskScopeOf(principal),
+    })
+    : null;
 
   return {
     scope: scope.responseScope,
@@ -986,6 +995,7 @@ export async function getSpenderDetail(
       lifetime: serializeLifetimeMetrics(scopeLifetimeRow, platformLifetimeRow),
       comparison,
     },
+    chargebackRisk,
     typeBreakdown,
     pages: pageMemberships.map((row) => ({
       pageId: row.pageId,

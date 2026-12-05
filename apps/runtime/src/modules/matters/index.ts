@@ -10,6 +10,8 @@ import {
   readMattersWaiting,
   type AgentMatterScope,
 } from "../../services/matters.ts";
+import { requireOwner } from "../../services/auth.ts";
+import { acknowledgePaymentReversalAs } from "../../services/payment-reversal-matters.ts";
 import { surfaceDueSaleDisputes } from "../../services/sale-claims.ts";
 import { beginAgentRequest, settleAgentRequest as settled, writeAgentAudit } from "../agent-read/index.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
@@ -18,8 +20,9 @@ import type { ApiModuleContext, ApiServer } from "../context.ts";
  * Дела (ecosystem plan, package D): a person's matters by session
  * (`/api/v1/matters`, the owner's every one), «Ждут вас» and «Решения» from
  * matters (`/api/v1/matters/waiting`), the extension's count
- * (`/api/v1/client/matters`), and an agent key's writes by reason key
- * (`/api/v1/agent/matters…`, write:matters). The routes' auth blocks decide
+ * (`/api/v1/client/matters`), an agent key's writes by reason key
+ * (`/api/v1/agent/matters…`, write:matters), and the owner's «Проверено» on a
+ * chargeback or a refund (`/api/v1/payment-reversals/:id/ack`). The routes' auth blocks decide
  * who calls; the services decide what each reads. Nothing here talks to a
  * platform.
  */
@@ -49,6 +52,17 @@ export function registerMatterRoutes(server: ApiServer, ctx: ApiModuleContext) {
   server.get("/api/v1/client/matters", { schema: routeSchemas.clientMatters }, async (request) => {
     const principal = await requirePrincipal(request);
     return readClientMatters(appContext, principal);
+  });
+
+  // «Проверено» on a chargeback or a refund (0454): the event's own step, which resolves its `chargeback.review`.
+  server.post("/api/v1/payment-reversals/:id/ack", { schema: routeSchemas.paymentReversalAck }, async (request) => {
+    const principal = await requirePrincipal(request);
+    requireOwner(principal);
+    return acknowledgePaymentReversalAs(appContext, principal, {
+      id: request.params.id,
+      byUserId: principal.user.id,
+      actor: { door: "workboard", userId: principal.user.id },
+    });
   });
 
   // --- Agent keys (write:matters) -------------------------------------------

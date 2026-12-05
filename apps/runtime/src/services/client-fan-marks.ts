@@ -23,6 +23,7 @@ import {
 import type { AppContext } from "../bootstrap.ts";
 import { fanListLabel, isMarkList } from "../sync/fansly/lib/fan-lists-rules.ts";
 import { canAccessPage, requireApiKeyUser, type HumanAuthPrincipal } from "./auth.ts";
+import { getPersonChargebackRisk } from "./chargeback-risk.ts";
 import { requireClientGrantedPage } from "./client-switches.ts";
 import { blocklistHandleKey } from "./fansly-blocklist/handles.ts";
 import { realmOf } from "./sandbox/realm.ts";
@@ -42,6 +43,9 @@ import { realmOf } from "./sandbox/realm.ts";
  *   for a page the caller does not work.
  * - `accountState`: his account as the asked page knows it (`fanAccountState`,
  *   0374), on OnlyFans too.
+ * - `chargebackRisk`: whether the person took money back before (0454), on
+ *   OnlyFans too, across every live page — no page named, no sum
+ *   (chargeback-risk.ts); null for a test login.
  *
  * Not only a fan of the asked page: a fan the sync has not linked yet is the
  * one a warning matters for most, and neither answer holds a message or a note
@@ -111,12 +115,17 @@ export async function readClientFanMarks(
   const accountState = fan === null
     ? null
     : (await readFanPageAccountStates(app.db, { pageId: page.id, fanIds: [fan.id] })).get(fan.id) ?? null;
-  const empty: ClientFanMarksResponse = {
-    pageLabel: page.label, fanRef: input.fanRef, lists: [], blocklist: [], listsReadAt: null, blocklistReadAt: null, accountState,
-  };
   // A test login reads nothing of a real fan (sandbox/realm.ts): on a stand-in (0435) the fan is one of the live pages',
-  // and their lists, posts and money are the live realm's.
-  if (page.platform !== "fansly" || realmOf(principal) === "test") return empty;
+  // and their lists, posts, money and chargebacks are the live realm's.
+  const test = realmOf(principal) === "test";
+  // «Был чарджбэк» / «Был возврат» (0454), on both platforms: the person across every live page, no page named, no sum.
+  const chargebackRisk = test || fan === null
+    ? null
+    : await getPersonChargebackRisk(app.db, { fanId: fan.id, pageId: page.id, realm: "live", allowedPageIds: null });
+  const empty: ClientFanMarksResponse = {
+    pageLabel: page.label, fanRef: input.fanRef, lists: [], blocklist: [], listsReadAt: null, blocklistReadAt: null, accountState, chargebackRisk,
+  };
+  if (page.platform !== "fansly" || test) return empty;
 
   const memberships = fan === null ? [] : await listFanListMemberships(app.db, fan.id);
   const keys = [input.query.username, fan?.username ?? undefined].flatMap((name) => {

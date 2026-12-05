@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { clientOnlyfansFeedResponseSchema, errorResponseSchema, type ClientOnlyfansFeedResponse } from "@agency_hub_core/contracts";
-import { createModel, createOnlyFansPage, listStalePendingOfapiTransactions, takeOnlyfansFeedPoll, upsertFans } from "@agency_hub_core/db";
+import { createModel, createOnlyFansPage, listStalePendingOfapiTransactions, takeOnlyfansFeedPoll, upsertCaptureCoverage, upsertFans } from "@agency_hub_core/db";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
@@ -268,6 +268,58 @@ describe("the OnlyFans feed route", () => {
     const later = new Date(Date.now() + 5_000);
     expect((await take(later)).granted).toBe(true);
     expect((await take(later)).granted).toBe(false);
+  });
+
+  it("names the ledger's deep pass in the answer and takes its depth from the report; an old report leaves the depth unknown", async () => {
+    type PollAnswer = { granted: boolean; maxPages: number; cursors: { ledger: string | null }; deep?: { ledgerStopBeforeAt: string; ledgerMaxPages: number } };
+    const poll = (passed?: Record<string, unknown>) => server!.inject({
+      method: "POST",
+      url: "/api/v1/client/pages/lora-of/onlyfans-feed/poll",
+      headers: { authorization: `Bearer ${serverToken}`, "x-client-version": EXTENSION_VERSION },
+      payload: { hostAccountRef: HOST, creatorRef: CREATOR, ...(passed === undefined ? {} : { passed }) },
+    }).then((response) => {
+      expect(response.statusCode, response.body).toBe(200);
+      return response.json<PollAnswer>();
+    });
+    const lease = async () => (await query<{ floor: Date | null; passed: Date | null }>(
+      "select deep_ledger_floor_at as floor, deep_ledger_passed_at as passed from onlyfans_feed_poll_leases where platform_account_id = $1", [pageId],
+    ))[0]!;
+    const receipt = async () => (await query<{ status: string; oldest: Date | null; newest: Date | null }>(
+      `select status, oldest_captured_at as oldest, newest_captured_at as newest from capture_coverage
+        where page_id = $1 and plane = 'refunds' and scope_ref = 'chatspace_ledger_deep'`, [pageId],
+    ))[0];
+    const dueDeep = () => testDb!.pool.query(
+      `update onlyfans_feed_poll_leases set next_at = now() - interval '1 second', deep_ledger_granted_at = null, server_seen_at = now()
+        where platform_account_id = $1`, [pageId],
+    );
+    // OFAPI walked the page's chargebacks whole: the deep pass may be lent.
+    await upsertCaptureCoverage(app.db, {
+      pageId, platform: "onlyfans", plane: "refunds", scopeRef: "ofapi_chargebacks", status: "provider_exhausted", acquisitionMode: "retroactive", proof: "none",
+    });
+
+    await dueDeep();
+    const first = await poll();
+    expect(first).toMatchObject({ granted: true, cursors: { ledger: null } });
+    expect(first.deep).toEqual({ ledgerStopBeforeAt: expect.any(String), ledgerMaxPages: first.maxPages });
+    expect(Date.parse(first.deep!.ledgerStopBeforeAt)).toBeLessThan(Date.now());
+    // An extension of stage 1 reports without the depth: the pass is fresh, its depth stays unknown.
+    await poll({ subscribers: true, ledger: true });
+    expect((await lease()).floor).toBeNull();
+    expect(await receipt()).toMatchObject({ status: "sampled", oldest: null });
+
+    // Stage 2: the report says how deep it read; that is the pass's floor and the receipt's window.
+    await dueDeep();
+    expect((await poll()).deep).toBeDefined();
+    const floor = new Date(Date.now() - 20 * 86_400_000);
+    await poll({ subscribers: true, ledger: true, deep: { ledgerOldestAt: floor.toISOString(), ledgerPages: 4 } });
+    expect((await lease()).floor?.toISOString()).toBe(floor.toISOString());
+    const proven = await receipt();
+    expect(proven).toMatchObject({ status: "window_captured" });
+    expect(proven!.oldest?.toISOString()).toBe(floor.toISOString());
+
+    // An ordinary poll names no deep pass.
+    await testDb!.pool.query("update onlyfans_feed_poll_leases set next_at = now() - interval '1 second' where platform_account_id = $1", [pageId]);
+    expect((await poll()).deep).toBeUndefined();
   });
 
   it("refuses a report whose account is not the page's", async () => {

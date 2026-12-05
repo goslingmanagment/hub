@@ -37,6 +37,7 @@ import { actOnCustomOrderAs, customOrderAs, type CustomActor } from "./custom-or
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnauthorizedError } from "./errors.ts";
 import { approveLearnPage, readLearnPage, readLearnPages } from "./learn-pages.ts";
 import { closeMatterAsOwner, commentMatterAsOwner, readMattersList } from "./matters.ts";
+import { acknowledgePaymentReversalAs } from "./payment-reversal-matters.ts";
 import { readPersonForOwner, updatePerson } from "./people/index.ts";
 import {
   closePot,
@@ -804,6 +805,16 @@ export const OWNER_AGENT_OPERATIONS: { [K in OwnerAgentOperation]: OwnerAgentRow
       const pot = await livePotByCode(app.db, args.code);
       return closePot(app, owner, pot.id, now, operator);
     },
+  },
+
+  // ── Чарджбэки и возвраты (0454) ──
+  "chargeback.ack": {
+    console: "paymentReversalAck",
+    summary: "«Проверено» on a chargeback or a refund by its event number: the event says who and when, its «Ждут вас»"
+      + " matter (chargeback.review) is resolved, the review's pass never opens it again.",
+    run: (app, owner, operator, args, now) => acknowledgePaymentReversalAs(app, owner, {
+      id: args.eventId, byUserId: operator.onBehalfOfUserId, actor: actorOf(operator), now,
+    }),
   },
 };
 

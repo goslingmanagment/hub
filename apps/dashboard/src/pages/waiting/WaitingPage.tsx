@@ -1,10 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { ErrorState, Skeleton } from "@agency_hub_core/ui";
+import { toast } from "sonner";
+import { Button, ErrorState, Skeleton } from "@agency_hub_core/ui";
 import { groupOfAnchor } from "@agency_hub_core/ui/waiting/kinds";
 import { WaitingList, waitingSummary, type WaitingContext, type WaitingListProps } from "@agency_hub_core/ui/waiting/WaitingList";
-import { kernel } from "@/api/sdk";
+import { kernel, KernelApiError } from "@/api/sdk";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { usePageFilter } from "@/components/layout/usePageFilter";
 
@@ -19,6 +20,14 @@ const WORKBOARD_WAITING = "/workboard/waiting";
  */
 function hubLink(link: string, children: ReactNode): ReactNode {
   return <a href={link} className="wt-go">{children}</a>;
+}
+
+/** Why «Проверено» did not go through, in the console's words. */
+function ackRefusal(error: unknown): string {
+  const status = error instanceof KernelApiError ? error.status : null;
+  if (status === 404) return "Такого возврата нет: обновите страницу";
+  if (status === null || status >= 500) return "Hub не ответил: неизвестно, сохранилось ли.";
+  return "Не получилось. Hub вернул ошибку.";
 }
 
 /**
@@ -47,6 +56,13 @@ export function WaitingPage() {
     enabled: has("send.held"),
     refetchInterval: MINUTE,
   });
+  const queryClient = useQueryClient();
+  // «Проверено» on a chargeback to review: the event's own step, its matter resolved by the server in the same write.
+  const ack = useMutation({
+    mutationFn: (id: number) => kernel.paymentReversalAck({ params: { id } }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["matters"] }),
+    onError: (error) => toast.error(ackRefusal(error)),
+  });
   const toWorkboard = (param: string, value: string, group: string) => {
     window.location.assign(`${WORKBOARD_WAITING}?${new URLSearchParams({ [param]: value }).toString()}#${group}`);
   };
@@ -57,6 +73,11 @@ export function WaitingPage() {
     openSend: (id) => toWorkboard("send", id, "held"),
     open: (param, value) => toWorkboard(param, value, param === "offPlatform" ? "reports" : "questions"),
     link: hubLink,
+    ackChargeback: (id) => (
+      <Button size="sm" variant="secondary" disabled={ack.isPending} onClick={() => ack.mutate(id)}>
+        {ack.isPending && ack.variables === id ? "Отмечаем…" : "Проверено"}
+      </Button>
+    ),
   };
   const now = list.data ? Date.parse(list.data.serverNow) : Date.now();
   const props: WaitingListProps = {

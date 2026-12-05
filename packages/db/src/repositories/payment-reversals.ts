@@ -1,7 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
-import { testPageSql } from "./realm.ts";
+import { livePageSql, testPageSql } from "./realm.ts";
 import { settledTransactionStateText } from "./transaction-settled-state.ts";
 
 /**
@@ -597,4 +597,156 @@ export async function settlePaymentReversalAlert(
     where id = ${input.id} and telegram_state = 'leased' and telegram_lease_token = ${input.leaseToken}
     returning id`);
   return result.rows.length > 0;
+}
+
+// ── the owner's review («Ждут вас», chargeback.review) ─────────────────────────
+
+/** A live event the owner has not acknowledged, as the review's pass reads it: with its page, its fan and the custom order its sale paid. */
+export interface ChargebackReviewCandidateRow {
+  id: number;
+  pageId: number;
+  pageLabel: string;
+  platform: string;
+  kind: PaymentReversalKind;
+  state: PaymentReversalState;
+  resolveReason: string | null;
+  grossMills: bigint | null;
+  netMills: bigint | null;
+  saleAt: Date | null;
+  reversedAt: Date | null;
+  reversedAtBasis: PaymentReversalDateBasis;
+  firstSeenAt: Date;
+  fanRef: string | null;
+  /** The custom order the reversed sale paid (custom_order_payments); null — none. */
+  customOrderId: number | null;
+  customOrderState: string | null;
+  /**
+   * The order's own matter stands for this money (checks.ts `custom.paid_conflict`, the board's rule): an order not
+   * closed or cancelled, no word of the owner's on its payment, a sale of it taken back.
+   */
+  customPaidConflict: boolean;
+}
+
+/**
+ * Every live event (a live page's, not history, not merged or voided) the owner has not acknowledged yet, oldest
+ * first. Test pages never: the owner's review is the live agency's.
+ */
+export async function listChargebackReviewCandidates(db: Database): Promise<ChargebackReviewCandidateRow[]> {
+  const result = await db.execute<{
+    id: string; page_id: string; page_label: string; platform: string; kind: PaymentReversalKind; state: PaymentReversalState;
+    resolve_reason: string | null; gross_mills: string | null; net_mills: string | null; sale_at: Date | string | null;
+    reversed_at: Date | string | null; reversed_at_basis: PaymentReversalDateBasis; first_seen_at: Date | string; fan_ref: string | null;
+    order_id: string | null; order_state: string | null; paid_conflict: boolean | null;
+  }>(sql`
+    select r.id::text as id, r.platform_account_id::text as page_id, p.label as page_label, r.platform, r.kind, r.state,
+      r.resolve_reason, r.gross_mills::text as gross_mills, r.net_mills::text as net_mills, r.sale_at, r.reversed_at,
+      r.reversed_at_basis, r.first_seen_at, f.platform_user_id as fan_ref,
+      co.id::text as order_id, co.state::text as order_state,
+      (co.id is not null and co.state not in ('closed', 'cancelled') and co.paid_word is null and exists (
+        select 1 from custom_order_payments sp
+        join transactions st on st.id = sp.transaction_id
+        join transactions sr on sr.platform_account_id = st.platform_account_id
+          and sr.transaction_id in (st.transaction_id || ':reversal', st.transaction_id || ':chargeback')
+        where sp.order_id = co.id and sr.inactive_reason is distinct from 'missing_from_sync_window'
+          and sr.inactive_reason is distinct from 'voided_reversal')) as paid_conflict
+    from payment_reversals r
+    join pages p on p.id = r.platform_account_id
+    left join fans f on f.id = r.fan_id
+    left join lateral (
+      select o.id, o.state, o.paid_word from custom_order_payments cp join custom_orders o on o.id = cp.order_id
+      where r.original_transaction_row_id is not null and cp.transaction_id = r.original_transaction_row_id
+      order by o.id limit 1) co on true
+    where not r.is_historical and r.acknowledged_at is null
+      and r.state in ('linked', 'unresolved', 'unlinked', 'sale_not_counted')
+      and ${livePageSql(sql`r.platform_account_id`)}
+    order by r.first_seen_at, r.id`);
+  return result.rows.map((row) => ({
+    id: Number(row.id),
+    pageId: Number(row.page_id),
+    pageLabel: row.page_label,
+    platform: row.platform,
+    kind: row.kind,
+    state: row.state,
+    resolveReason: row.resolve_reason,
+    grossMills: big(row.gross_mills),
+    netMills: big(row.net_mills),
+    saleAt: at(row.sale_at),
+    reversedAt: at(row.reversed_at),
+    reversedAtBasis: row.reversed_at_basis,
+    firstSeenAt: new Date(row.first_seen_at),
+    fanRef: row.fan_ref,
+    customOrderId: num(row.order_id),
+    customOrderState: row.order_state,
+    customPaidConflict: row.paid_conflict === true,
+  }));
+}
+
+/**
+ * The owner looked at the event («Проверено»): the first acknowledgement stays (who and when); a later one changes
+ * nothing. The row as it is now, or null — no such event.
+ */
+export async function acknowledgePaymentReversal(
+  db: Database,
+  input: { id: number; userId: number | null; at: Date },
+): Promise<PaymentReversalRow | null> {
+  const updated = await one(db, sql`
+    update payment_reversals set acknowledged_at = ${input.at}, acknowledged_by_user_id = ${input.userId}, updated_at = now()
+    where id = ${input.id} and acknowledged_at is null
+    returning ${COLUMNS}`);
+  return updated ?? getPaymentReversal(db, input.id);
+}
+
+// ── a fan's risk on the chat screens («Был чарджбэк» / «Был возврат») ───────────
+
+export interface PersonChargebackRiskRow {
+  /** The fan asked about (the person is this fan and every account joined to it, `fan_links.decision = 'same'`). */
+  fanId: number;
+  count: number;
+  onThisPageCount: number;
+  lastAt: Date | null;
+  anyChargeback: boolean;
+}
+
+/**
+ * For each asked fan, the person's chargebacks and refunds that took or would have taken money: the events tied to a
+ * sale (`linked`), a sale bounced in the hold (`sale_not_counted`) and the ones the platform did not tie to a sale
+ * (`unlinked`), history included; never `merged`, `voided` or `unresolved`. Live pages only, and of `allowedPageIds`
+ * when given (null: every live page). A fan with none is absent from the answer.
+ */
+export async function listPersonChargebackRisks(
+  db: Database,
+  input: { fanIds: readonly number[]; pageId: number | null; allowedPageIds: readonly number[] | null },
+): Promise<PersonChargebackRiskRow[]> {
+  if (input.fanIds.length === 0) return [];
+  if (input.allowedPageIds !== null && input.allowedPageIds.length === 0) return [];
+  const allowed = input.allowedPageIds === null
+    ? sql``
+    : sql`and r.platform_account_id = any(${sql.param(input.allowedPageIds.map(String))}::bigint[])`;
+  const result = await db.execute<{ root: string; n: number; here: number; last_at: Date | string | null; chargeback: boolean }>(sql`
+    with recursive person(root, fan_id, depth) as (
+      select asked, asked, 0 from unnest(${sql.param(input.fanIds.map(String))}::bigint[]) as asked
+      union
+      select p.root, case when l.fan_id = p.fan_id then l.other_fan_id else l.fan_id end, p.depth + 1
+      from fan_links l
+      join person p on l.decision = 'same' and (l.fan_id = p.fan_id or l.other_fan_id = p.fan_id)
+      where p.depth < 20
+    ),
+    members as (select distinct root, fan_id from person)
+    select m.root::text as root, count(*)::int as n,
+      count(*) filter (where r.platform_account_id = ${input.pageId})::int as here,
+      max(coalesce(r.reversed_at, r.first_seen_at)) as last_at,
+      bool_or(r.kind = 'chargeback') as chargeback
+    from members m
+    join payment_reversals r on r.fan_id = m.fan_id
+    where r.state in ('linked', 'sale_not_counted', 'unlinked')
+      and ${livePageSql(sql`r.platform_account_id`)}
+      ${allowed}
+    group by m.root`);
+  return result.rows.map((row) => ({
+    fanId: Number(row.root),
+    count: Number(row.n),
+    onThisPageCount: Number(row.here),
+    lastAt: at(row.last_at),
+    anyChargeback: row.chargeback === true,
+  }));
 }

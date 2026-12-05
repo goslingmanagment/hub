@@ -28,8 +28,10 @@ import {
   loadAgentPersonIdentityExtras,
   loadAgentPersonMoney,
   loadAgentPersonPostTips,
+  loadAgentPersonReversals,
   loadAgentPersonSubscriptions,
   readAgentPostTipParseDebt,
+  readAgentRefundFacts,
   resolveAgentFanCandidates,
 } from "@agency_hub_core/db";
 import type { Platform } from "@agency_hub_core/shared";
@@ -46,6 +48,7 @@ import {
   postTipParseDebtGaps,
   postTipViewFieldStates,
 } from "./post-tip-view.ts";
+import { scopeRefundState } from "./refund-state.ts";
 import {
   AGENT_COUNT_PROBE_MAX,
   AGENT_PLATFORM_CAPABILITIES,
@@ -82,6 +85,8 @@ import {
 
 const EMPTY_GAPS = [] as const;
 const AGENT_PERSON_POST_TIP_LIMIT = 200;
+/** A person's chargebacks and refunds served at most (0454); `count` says how many there are. */
+const AGENT_PERSON_REVERSAL_LIMIT = 50;
 
 /** Runtime catalog facts that are deliberately not part of the dataset wire
  * vocabulary. Posts are queryable on both platform implementations, but their
@@ -193,6 +198,9 @@ const AGENT_DATASET_CATALOG_OVERRIDES: Partial<Record<AgentDataset, {
   campaigns: { platforms: ["onlyfans"], captureState: "unknown" },
   campaign_money_daily: { platforms: ["onlyfans"], captureState: "unknown" },
   capture_coverage: { platforms: ["fansly"], captureState: "unknown" },
+  // Both platforms write `payment_reversals`, each lane per page: a page's
+  // coverage is `refundState`'s to say, never the catalog's.
+  chargebacks: { platforms: ["onlyfans", "fansly"], captureState: "unknown" },
 };
 
 type MoneyByType = NonNullable<AgentPersonResponse["money"]>["byType"][number];
@@ -294,7 +302,6 @@ export async function handleAgentCapabilities(
           fan_earnings: "captured_unparsed",
           stories: "captured_unparsed",
           fan_lists: "captured_unparsed",
-          chargebacks: "captured_unparsed",
           livestreams: "not_captured",
           blocks: "not_captured",
         };
@@ -657,6 +664,15 @@ export async function handleAgentPerson(
           parserVersion: POSTS_CANONICALIZER_VERSION,
         }), "agent_person_post_tip_parse_debt")
       : { topLevel: false, rejectedItems: false };
+    // Chargebacks and refunds (0454): the fan's events, and the facts `refundState` is decided from over the window the
+    // refunds lanes cover, up to now. Money: only with `read:money`.
+    const now = new Date();
+    const refunds = mayReadMoney && fanId !== null
+      ? await withAgentTimeout(scope.db, AGENT_TIMEOUT_MS.short, async (tx) => ({
+        events: await loadAgentPersonReversals(tx, { pageIds, fanId, limit: AGENT_PERSON_REVERSAL_LIMIT }),
+        facts: await readAgentRefundFacts(tx, { pageIds, fanId, from: null, to: now }),
+      }), "agent_person_reversals")
+      : null;
 
     const witnesses = [
       ...identity.witnesses,
@@ -666,6 +682,8 @@ export async function handleAgentPerson(
       ...(subscriptions?.witnesses ?? []),
       ...(crm?.witnesses ?? []),
       ...(threads?.witnesses ?? []),
+      ...(refunds?.events.witnesses ?? []),
+      ...(refunds?.facts.witnesses ?? []),
     ];
     const operationPlanes = operationPlanesFor(
       [
@@ -673,6 +691,7 @@ export async function handleAgentPerson(
         ...MONEY_PLANES,
         "creator_post_tips",
         "page_subscriptions",
+        "payment_reversals",
         ...CRM_PLANES,
         "page_dm_threads",
       ],
@@ -690,10 +709,14 @@ export async function handleAgentPerson(
       platforms,
       ungrantedFields,
     });
+    const refundDecision = refunds !== null && (claimFields ?? []).includes("refundState")
+      ? scopeRefundState(refunds.facts.pages, { from: null, to: now }, now)
+      : null;
+    if (refundDecision !== null) scopeFieldStates.refundState = refundDecision.fieldState;
 
     const overrides: Record<string, { state: "not_read"; reason: "capability_not_granted" }> = {};
     if (!mayReadMoney) {
-      for (const plane of [...MONEY_PLANES, "creator_post_tips", "page_subscriptions"]) {
+      for (const plane of [...MONEY_PLANES, "creator_post_tips", "page_subscriptions", "payment_reversals"]) {
         overrides[plane] = { state: "not_read", reason: "capability_not_granted" };
       }
     }
@@ -714,7 +737,7 @@ export async function handleAgentPerson(
       cursorCapable: false,
       frozenSnapshot: true,
       requestWindow: null,
-      gaps: postTipParseDebtGaps(postTipParseDebt),
+      gaps: [...postTipParseDebtGaps(postTipParseDebt), ...(refundDecision?.gaps ?? [])],
       scopeFieldStates,
       sourceErrors: [],
       // Mandatory even when `identity` is null: this is what makes 200-empty an
@@ -738,7 +761,8 @@ export async function handleAgentPerson(
       + (subscriptions?.rows.length ?? 0)
       + (crm?.data.notes.length ?? 0)
       + (crm?.data.summaries.length ?? 0)
-      + (threads?.rows.length ?? 0);
+      + (threads?.rows.length ?? 0)
+      + (refunds?.events.rows.length ?? 0);
     const rowsServed = (identity.row === null ? 0 : 1) + bundleRows;
 
     const response: AgentPersonResponse = {
@@ -837,6 +861,27 @@ export async function handleAgentPerson(
           netMills: toSafeNumberOr(row.netMills, 0),
           transactionCount: row.transactionCount,
         })),
+        ...(refunds === null ? {} : {
+          reversals: {
+            count: refunds.events.count,
+            lastAt: isoOrNull(refunds.events.lastAt),
+            items: refunds.events.rows.map((event) => ({
+              eventId: event.eventId,
+              pageLabel: event.pageLabel,
+              platform: event.platform as Platform,
+              kind: event.kind,
+              state: event.state,
+              isHistorical: event.isHistorical,
+              grossMills: toSafeNumber(event.grossMills),
+              netMills: toSafeNumber(event.netMills),
+              saleAt: isoOrNull(event.saleAt),
+              reversedAt: isoOrNull(event.reversedAt),
+              reversedAtBasis: event.reversedAtBasis,
+              firstSeenAt: iso(event.firstSeenAt),
+            })),
+            capped: refunds.events.count > refunds.events.rows.length,
+          },
+        }),
       },
       postTips: postTips === null ? null : {
         items: postTips.rows.slice(0, AGENT_PERSON_POST_TIP_LIMIT).map((tip) => ({

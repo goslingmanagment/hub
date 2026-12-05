@@ -398,15 +398,17 @@ export async function takeOnlyfansFeedPoll(
 }
 
 /**
- * The holder of the page's deep grant read the ledger through (0454): `deep_ledger_passed_at` moves. Taken only from
- * the holder of the deep grant, within `holdMs` of it; false — not that grant's report.
+ * The holder of the page's deep grant read the ledger through (0454): `deep_ledger_passed_at` moves, and — when the
+ * holder said how deep it read (stage 2, `floorAt`) — `deep_ledger_floor_at` is that depth; without it the floor stays
+ * as it was. Taken only from the holder of the deep grant, within `holdMs` of it; false — not that grant's report.
  */
 export async function recordOnlyfansFeedDeepPass(
   db: Database,
-  input: { pageId: number; userId: number; now: Date; holdMs: number },
+  input: { pageId: number; userId: number; now: Date; holdMs: number; floorAt?: Date | null },
 ): Promise<boolean> {
+  const floor = input.floorAt === undefined || input.floorAt === null ? sql`` : sql`, deep_ledger_floor_at = ${input.floorAt}`;
   const result = await db.execute(sql`
-    update onlyfans_feed_poll_leases set deep_ledger_passed_at = ${input.now}, updated_at = now()
+    update onlyfans_feed_poll_leases set deep_ledger_passed_at = ${input.now}${floor}, updated_at = now()
     where platform_account_id = ${input.pageId}
       and user_id = ${input.userId}
       and granted_at is not null and granted_at = deep_ledger_granted_at

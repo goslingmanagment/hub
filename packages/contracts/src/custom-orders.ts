@@ -34,6 +34,10 @@ export const CUSTOM_ORDER_CHECK_KINDS = [
   // model; a custom with no order (`custom_findings`) a day open, for the check's leader; the owner's line of those three
   // days open. `custom.unrecorded` and `custom.card_without_order` are retired into findings when the switch goes on.
   "custom.not_at_model_owner", "custom.finding", "custom.findings_owner",
+  // A sale that paid the order was taken back (a chargeback or a refund, 0454) and the owner has said nothing of the
+  // payment: the owner's, whatever the amount, while the board's rule says «конфликт оплаты» (custom-order-rules.ts),
+  // until the order is settled (cancelled, the sale unpaid, the owner's word) or the reversal is voided.
+  "custom.paid_conflict",
 ] as const;
 export type CustomOrderCheckKind = (typeof CUSTOM_ORDER_CHECK_KINDS)[number];
 const CHECK_KIND_SET: ReadonlySet<string> = new Set(CUSTOM_ORDER_CHECK_KINDS);

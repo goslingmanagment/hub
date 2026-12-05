@@ -24,6 +24,7 @@ import {
   readAgentPostSnapshotParseDebt,
   readAgentPostTipParseDebt,
   readAgentJournalFloor,
+  readAgentRefundFacts,
   readAgentObservationsHighWater,
   summarizeAgentTransactionDataset,
   type AgentDatasetFilter,
@@ -67,6 +68,7 @@ import {
   writeAgentAudit,
 } from "./runtime.ts";
 import { postSnapshotParseDebtGaps, postTipParseDebtGaps } from "./post-tip-view.ts";
+import { scopeRefundState } from "./refund-state.ts";
 
 /**
  * Operations #9a (observation envelopes), #9b (owner-only payload) and #10
@@ -683,6 +685,17 @@ export async function handleAgentDatasetQuery(
       platforms: [page.platform as Platform],
       dataset: params.dataset,
     });
+    // `refundState` where its store is read (0454): from the page's refunds receipts and its events in the window.
+    const planeReads = [...result.witnesses];
+    if (params.dataset === "chargebacks" && (claimFields ?? []).includes("refundState")) {
+      const window = { from: new Date(from), to: new Date(to) };
+      const refunds = await withAgentTimeout(scope.db, AGENT_TIMEOUT_MS.short, (tx) =>
+        readAgentRefundFacts(tx, { pageIds: [page.id], from: window.from, to: window.to }), "agent_refund_facts");
+      const decided = scopeRefundState(refunds.pages, window, new Date());
+      scopeFieldStates.refundState = decided.fieldState;
+      gaps.push(...decided.gaps);
+      planeReads.push(...refunds.witnesses);
+    }
 
     // WHETHER THE INVENTORY BEHIND THESE ROWS WAS EVER PROVEN COMPLETE. Keyed on
     // the DATASET NAME, never on the platform — a platform branch outside the
@@ -729,8 +742,8 @@ export async function handleAgentDatasetQuery(
       planeMode: scope.planeMode,
       claimFields,
       operationPlanes,
-      planeReads: result.witnesses,
-      planesNotRead: planesNotRead({ operationPlanes, witnesses: result.witnesses }),
+      planeReads,
+      planesNotRead: planesNotRead({ operationPlanes, witnesses: planeReads }),
       delivery: { snapshotExhausted, nextCursor },
       cursorConsumed,
       cursorCapable: true,
