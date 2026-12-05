@@ -116,6 +116,11 @@ export interface RecordReversalInput {
   proofObservationId?: number | null;
   /** Telegram waits this long for a lane that names the fan (Fansly); default: none. */
   enrichWaitMs?: number;
+  /**
+   * Recorded without an alert of its own: the owner already heard of it (the rest of a Fansly day's refunds left
+   * when they linked one of them to a sale). Not history: it counts and waits for review as any live event.
+   */
+  quiet?: boolean;
   metadata?: Record<string, unknown>;
 }
 
@@ -141,14 +146,16 @@ export function saleCounts(sale: ReversalSaleRow | null): boolean {
 }
 
 /**
- * The state an event takes now (pure): linked to a sale that counts — unless it is history the platform gave no date
- * for (then not money: `unresolved / missing_platform_date`); else what the caller says.
+ * The state an event takes now (pure): linked to a sale that counts — unless it is history whose date is only when
+ * Hub first saw it (`first_seen`: the money would land on a day the reversal never happened, so not money:
+ * `unresolved / missing_platform_date`); a platform's own date or its statistics' day (`day_bucket`) is a real date
+ * and may carry the money. Else what the caller says.
  */
 export function decideReversalState(input: Pick<RecordReversalInput,
   "original" | "notCountedState" | "resolveReason" | "isHistorical" | "reversedAtBasis" | "saleAt">):
   { state: PaymentReversalState; resolveReason: ReversalResolveReason | null } {
   const saleAt = input.saleAt ?? input.original?.occurredAt ?? null;
-  if (input.isHistorical && input.reversedAtBasis !== "platform" && saleAt !== null && saleAt < REVERSALS_LIVE_FROM) {
+  if (input.isHistorical && input.reversedAtBasis === "first_seen" && saleAt !== null && saleAt < REVERSALS_LIVE_FROM) {
     return { state: "unresolved", resolveReason: "missing_platform_date" };
   }
   if (saleCounts(input.original)) return { state: "linked", resolveReason: null };
@@ -310,7 +317,7 @@ export async function recordReversal(db: Database, input: RecordReversalInput): 
   const linked = decided.state === "linked" && reversalRowId !== null;
   const state: PaymentReversalState = decided.state === "linked" && !linked ? "sale_not_counted" : decided.state;
   const original = input.original;
-  const quiet = input.isHistorical;
+  const quiet = input.isHistorical || input.quiet === true;
   const enrichWait = input.enrichWaitMs ?? 0;
   const event = await insertPaymentReversal(db, {
     pageId: input.pageId,

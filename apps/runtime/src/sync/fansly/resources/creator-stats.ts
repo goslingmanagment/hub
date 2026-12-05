@@ -5,12 +5,14 @@ import {
   upsertCreatorStatsSubscriptions,
   upsertCreatorStatsSummary,
   upsertCreatorStatsViews,
+  withOfapiSpendTransactionPageLock,
   type CreatorStatsLineage,
   type Database,
 } from "@agency_hub_core/db";
 import { CAPTURE_COVERAGE_PLANES } from "@agency_hub_core/shared";
 
 import { parseFanslyMetadataAccountCreatedAt } from "../../../services/fansly.ts";
+import { reconcileFanslyStatsRefundsForPage, stampFanslyRefundsCoverage, type FanslyRefundsMode } from "../../../services/fansly-refunds.ts";
 import { ApplyQuarantine } from "../../engine/commit.ts";
 import type { ApplyInput, ApplyResult, RequestPlan, ResourceModule, StepPlan } from "../../engine/resource.ts";
 import { CREATOR_STATS_FAMILIES, CREATOR_STATS_MAX_SPAN_DAYS, CREATOR_STATS_REVENUE_FLOOR_MS, parseSeriesAnswer, parseSummaryAnswer, previousSpan, trailingDays, utcDayStart, type CreatorStatsFamily, type CreatorStatsGranularity, type CreatorStatsWindow, type SeriesAnswer, windowOf, sameWindow } from "../lib/creator-stats.ts";
@@ -169,6 +171,45 @@ async function claimWindow(
   });
 }
 
+/**
+ * Fansly's refunds lane rides the daily revenue answer just written (services/fansly-refunds.ts): the window's day
+ * buckets that name refunds are reconciled with their buckets and events, and the lane's receipt follows the read —
+ * no request of its own. Under the page's money lock, in a savepoint of the apply: a failure of the lane never loses
+ * the statistics (they stay written, the receipt does not move, the next read tries again).
+ */
+async function reconcileRefundsOfRevenueDays(
+  tx: Database,
+  input: ApplyInput,
+  served: CreatorStatsWindow,
+  mode: FanslyRefundsMode,
+): Promise<Record<string, number>> {
+  try {
+    const result = await withOfapiSpendTransactionPageLock(tx, input.pageId, async (locked) => {
+      const reconciled = await reconcileFanslyStatsRefundsForPage(locked, {
+        pageId: input.pageId,
+        from: new Date(served.afterMs),
+        mode,
+        now: input.now,
+      });
+      await stampFanslyRefundsCoverage(locked, {
+        pageId: input.pageId,
+        newestCapturedAt: input.observation.receivedAt,
+        proofObservationId: input.observation.id,
+      });
+      return reconciled;
+    });
+    // The sync process has no queue to wake the alerts pass: its minutely sweep sends a new live event's alert.
+    return {
+      ...(result.buckets.length > 0 ? { fansly_refund_buckets: result.buckets.length } : {}),
+      ...(result.created > 0 ? { fansly_refund_events_created: result.created } : {}),
+    };
+  } catch {
+    return { fansly_refunds_reconcile_failed: 1 };
+  }
+}
+
+const isRevenueDay = (ask: Ask) => ask.kind === "series" && ask.family === "revenue" && ask.granularity === "day";
+
 // ── account ──────────────────────────────────────────────────────────────────
 
 interface AccountCursor {
@@ -197,10 +238,14 @@ const accountModule: ResourceModule = {
     if (int(step.index) !== cursor.stepIndex || asked === null || ask === null) {
       throw new ApplyQuarantine("creator_stats_step_mismatch", { spec: input.request.spec, stepIndex: cursor.stepIndex });
     }
-    const { served, counters } = await writeAnswer(tx, input, ask, asked);
+    const written = await writeAnswer(tx, input, ask, asked);
+    const { served } = written;
     // Each summary length is its own steady window.
     const scope = ask.kind === "summary" ? `${scopeOf(ask)}:${Math.round((asked.beforeMs - asked.afterMs) / DAY_MS) + 1}d` : scopeOf(ask);
     await claimWindow(tx, input, `steady:${scope}`, served, true, served.afterMs > asked.afterMs ? "window_shortened" : null);
+    const counters = isRevenueDay(ask)
+      ? { ...written.counters, ...(await reconcileRefundsOfRevenueDays(tx, input, served, "live")) }
+      : written.counters;
     const next = cursor.stepIndex + 1;
     if (next < ACCOUNT_STEPS.length) {
       return { work: { satisfiesRevision: false, nextDueAt: input.now, cursor: { stepIndex: next } }, followups: [], counters };
@@ -285,9 +330,14 @@ const historyModule: ResourceModule = {
       || (cursor.window !== null && !sameWindow(cursor.window, asked))) {
       throw new ApplyQuarantine("creator_stats_step_mismatch", { spec: input.request.spec, phase: cursor.phase });
     }
-    const { served, counters } = await writeAnswer(tx, input, ask, asked);
+    const written = await writeAnswer(tx, input, ask, asked);
+    const { served } = written;
     const shortened = served.afterMs > asked.afterMs;
     await claimWindow(tx, input, `history:${scopeOf(ask)}`, served, false, shortened ? "window_shortened" : null);
+    // The history walk's refunds are history: recorded quietly.
+    const counters = isRevenueDay(ask)
+      ? { ...written.counters, ...(await reconcileRefundsOfRevenueDays(tx, input, served, "backfill")) }
+      : written.counters;
 
     // A walking phase goes on from the first day both asked and served (a
     // shortened span is continued from what the server served), to the floor.

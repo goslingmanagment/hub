@@ -66,7 +66,7 @@ const KIND_WORD: Record<string, string> = { chargeback: "Чарджбэк", refu
 const PLATFORM_WORD: Record<string, string> = { onlyfans: "OnlyFans", fansly: "Fansly" };
 const BASIS_WORD: Record<string, string> = {
   platform: "дата площадки",
-  day_bucket: "день по статистике площадки",
+  day_bucket: "день по статистике площадки, UTC",
   first_seen: "когда хаб его увидел",
 };
 const SALE_KIND_WORD: Record<string, string> = {
@@ -96,6 +96,55 @@ function statusLine(alert: Pick<LeasedPaymentReversalAlert, "state" | "resolveRe
     default:
       return alert.state;
   }
+}
+
+/** A statistics day (a UTC day, not a moment): «19.05.2026». Pure. */
+function utcDayWord(at: Date): string {
+  const iso = at.toISOString();
+  return `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
+}
+
+/** The most sales a hint names one by one, each with its own `reversals link` command. */
+const HINTS_SHOWN = 3;
+
+type CandidateHint = { transactionId: string; occurredAt: string; kind: string; fanUsername: string | null };
+
+function candidateHintsOf(metadata: Record<string, unknown>): CandidateHint[] {
+  const raw = metadata.candidateSales;
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((item): CandidateHint[] => {
+    if (typeof item !== "object" || item === null) return [];
+    const hint = item as Record<string, unknown>;
+    if (typeof hint.transactionId !== "string" || typeof hint.occurredAt !== "string" || Number.isNaN(Date.parse(hint.occurredAt))) return [];
+    return [{
+      transactionId: hint.transactionId,
+      occurredAt: hint.occurredAt,
+      kind: typeof hint.kind === "string" ? hint.kind : "",
+      fanUsername: typeof hint.fanUsername === "string" && hint.fanUsername !== "" ? hint.fanUsername : null,
+    }];
+  });
+}
+
+/**
+ * A Fansly refund Fansly tied to no sale: the page's sales of exactly its net (`metadata.candidateSales`, kept by the
+ * refunds lane) as hints, never as a match. One to three are named, each with the command that links it once the
+ * owner checked the fan in Fansly; more are only counted. Pure.
+ */
+export function candidateSaleLines(alert: Pick<LeasedPaymentReversalAlert, "id" | "state" | "metadata">): string[] {
+  if (alert.state !== "unlinked") return [];
+  const hints = candidateHintsOf(alert.metadata);
+  if (hints.length === 0) return [];
+  if (hints.length > HINTS_SHOWN) {
+    return [`Продаж с той же суммой на руки за 180 дней: ${hints.length}. Сверьте фана в Fansly, затем: reversals link --id ${alert.id} --sale <продажа> --reason "сверил в Fansly"`];
+  }
+  return [
+    hints.length === 1 ? "Похоже на продажу (та же сумма на руки, не наверняка):" : "Похоже на одну из продаж (та же сумма на руки, не наверняка):",
+    ...hints.map((hint) => {
+      const kind = SALE_KIND_WORD[hint.kind] ?? hint.kind;
+      return `• ${formatDateTimeMsk(hint.occurredAt)}${kind === "" ? "" : ` · ${kind}`}${hint.fanUsername === null ? "" : ` · @${hint.fanUsername}`}: `
+        + `reversals link --id ${alert.id} --sale ${hint.transactionId} --reason "сверил в Fansly"`;
+    }),
+  ];
 }
 
 /** The owner's message of one event (Russian, plain text). Pure. */
@@ -129,8 +178,9 @@ export function renderPaymentReversalAlert(
     `⚠️ ${KIND_WORD[alert.kind] ?? alert.kind} · ${alert.pageLabel} · ${platform}`,
     `Сумма: ${amounts}`,
     `Продажа: ${alert.saleAt === null ? "дата неизвестна" : formatDateTimeMsk(alert.saleAt)}${saleKind === null ? "" : ` · ${saleKind}`}`,
-    `${KIND_WORD[alert.kind] ?? "Возврат"}: ${formatDateTimeMsk(reversedAt)} (${BASIS_WORD[alert.reversedAtBasis] ?? alert.reversedAtBasis})`,
+    `${KIND_WORD[alert.kind] ?? "Возврат"}: ${alert.reversedAtBasis === "day_bucket" ? utcDayWord(reversedAt) : formatDateTimeMsk(reversedAt)} (${BASIS_WORD[alert.reversedAtBasis] ?? alert.reversedAtBasis})`,
     `Статус: ${statusLine(alert)}`,
+    ...candidateSaleLines(alert),
     ...(input.customOrderId === null ? [] : [`Кастом: K-${input.customOrderId} (оплата забрана)`]),
     ...(fanLink === null ? [] : [`Фан: ${fanLink}${alert.fanUsername ? ` (@${alert.fanUsername})` : ""}`]),
     `Событие #${alert.id}`,

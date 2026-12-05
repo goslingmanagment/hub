@@ -4240,7 +4240,7 @@ export function buildProgram() {
   registerSaleClaimCommands(program);
   // Workboard pots: the cutover switch `pots:from` (pots-cli.ts).
   registerPotsCommands(program);
-  // Chargebacks and refunds: `reversals backfill`, `reversals void` (payment-reversals-cli.ts).
+  // Chargebacks and refunds: `reversals backfill`, `reversals detect`, `reversals link`, `reversals void` (payment-reversals-cli.ts).
   registerPaymentReversalCommands(program);
   // The test team: its seed and its (owner's word only) removal (sandbox/cli.ts).
   registerSandboxCommands(program);
