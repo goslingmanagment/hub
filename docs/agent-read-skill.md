@@ -136,14 +136,36 @@ for the scope as a whole, computed before any row is fetched. A field can be
 observed, unobservable on this platform, or not captured. A null that is
 `unobservable` is not a null that means zero.
 
-One money trap deserves naming: **refunds**. Fansly has no refund/chargeback
-capture lane at all — a refunded transaction keeps its `posted` row forever —
-and the OnlyFans chargeback capture lives in a store this plane cannot read.
-So "no refund rows in the window" can NEVER support "no refund happened"; the
-strongest claim this system can back is "the hub holds no record of a refund".
-Declare the `refundState` claim field whenever a conclusion touches refunds:
-it comes back `not_captured` (Fansly) or `captured_unparsed` (OnlyFans) with a
-`field_state_insufficient` blocker, which is the system saying exactly that.
+One money trap deserves naming: **refunds**. A refunded sale keeps its
+`posted` row forever on both platforms, so the sales alone never say whether
+money went back. A chargeback or refund is a fact of its own: one row per
+platform event in the `chargebacks` dataset (`read:datasets` + `read:money`;
+`state`, `kind`, `grossMills`, `netMills`, `saleAt`, `reversedAt` with its
+`reversedAtBasis`, `fanRef`, `originalTransactionRef`). Only a `linked` event
+took money back (its negative row sits beside the sale); `sale_not_counted` is a
+sale the platform bounced before it ever counted. OnlyFans chargebacks come
+from OFAPI's walk and the ChatSpace ledger. Fansly names refunds only in its
+creator statistics — a day's count and net per product type, never the fan or
+the sale — so a Fansly refund arrives `unlinked`, dated its statistics day
+(`reversedAtBasis: day_bucket`), with no fan and no gross, and stays so until
+the owner ties it to a sale.
+
+Declare the `refundState` claim field whenever a conclusion touches refunds.
+It is decided from the refunds lanes' coverage receipts, page by page:
+
+- `present` — an event tied to a sale (or bounced in the hold) lies in the window;
+- `observed_empty` — the lanes covered the whole window and saw none: here, and
+  only here, "no refund happened" is backed;
+- `source_did_not_provide` — a refund the platform tied to no sale it disclosed
+  (a Fansly day's refund not linked yet): it happened, whose it was is unknown;
+- `captured_unparsed` — an event whose sale Hub is still looking for;
+- `unknown` — the lanes went stale before the window's end;
+- `not_captured` — no lane ever walked the page, or the window ends before the
+  oldest day it read.
+
+Anything but `present` and `observed_empty` comes back with a
+`field_state_insufficient` blocker. Without the claim field, "no refund rows in
+the window" supports only "the hub holds no record of a refund".
 
 ## What to do when blockers are not empty
 

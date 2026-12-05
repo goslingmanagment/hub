@@ -10,6 +10,7 @@ import {
   type Database,
 } from "@agency_hub_core/db";
 import {
+  isFanslyRefundTransactionType,
   isKnownFanslyTransactionType,
   type FanslyEarningsTransaction,
   type FanslyTransactionsPageContract,
@@ -264,14 +265,18 @@ async function writeTransactionsPage(
   tx: Database,
   input: ApplyInput,
   key: string,
-  items: readonly FanslyEarningsTransaction[],
+  served: readonly FanslyEarningsTransaction[],
 ): Promise<PageWrite> {
   const pageId = input.pageId;
   const writer = await writerIsFansly(tx, pageId);
   if (!writer.ok) {
     throw new WrongTransactionsWriterError({ platformAccountId: pageId, attemptedWriter: "fansly", assignedWriter: writer.assigned });
   }
-  const counters: Record<string, number> = { rows: items.length };
+  const counters: Record<string, number> = { rows: served.length };
+  // A refund's debit (6101) is never written as money: positive on the wire, it would count as an earning. It stays
+  // in the journal; the refund itself is the refunds lane's, from the creator statistics (services/fansly-refunds.ts).
+  const items = served.filter((item) => !isFanslyRefundTransactionType(item.type));
+  if (items.length < served.length) counters.refund_debit_not_written = served.length - items.length;
   const stored = await storedRawStatuses(tx, pageId, items.map((item) => item.transactionId));
   const knownUnchanged = items.some((item) => stored.get(item.transactionId) === String(item.status));
 

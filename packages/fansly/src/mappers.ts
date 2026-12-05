@@ -18,6 +18,18 @@ const KNOWN_FANSLY_TRANSACTION_TYPES = new Set([
   16013,
 ]);
 
+/**
+ * A refund's debit in the wallet (6101). Fansly names a refund in its creator statistics (the revenue series counts
+ * `refunds` per day and product), and a probe of a live page found no such debit in the wallet's listing; should one
+ * ever be listed, it is never money of its own: its amount is positive on the wire and would count as an earning.
+ * The refunds lane (apps/runtime services/fansly-refunds.ts) is where a refund becomes a fact.
+ */
+export const FANSLY_REFUND_TRANSACTION_TYPE = 6101;
+
+export function isFanslyRefundTransactionType(rawType: number) {
+  return rawType === FANSLY_REFUND_TRANSACTION_TYPE;
+}
+
 export function isKnownFanslyTransactionType(rawType: number) {
   return KNOWN_FANSLY_TRANSACTION_TYPES.has(rawType);
 }

@@ -134,6 +134,14 @@ the owner's machine (outside this repository); a change that moves a home or add
   to the fan's hands. Doors: the extension's fan panel, Workboard «Кастомы», agents (`hub custom …`); ContentOps
   reads orders and reports files, it never closes one. Its checks (`custom-orders/checks.ts`) are the one writer of
   what waits about an order; who leads customs is `customsLeadOwner` (`custom-orders/readers.ts`).
+- **Chargebacks and refunds**: one writer, `recordReversal` (`services/payment-reversals.ts`), under the page's money
+  lock: one row of `payment_reversals` per platform event (0454; the owner's Telegram outbox rides it,
+  `payment-reversal-alerts.ts`; «Ждут вас» `chargeback.review`, `payment-reversal-matters.ts`; the fan's badge,
+  `chargeback-risk.ts`). The money is a `<sale>:chargeback` / `<sale>:reversal` row beside the sale, the sale's figures
+  negated, written only when tied for sure to a sale that counts; the sale itself is never changed. Fansly names
+  refunds only in its creator statistics: `fansly_refund_buckets` from the daily revenue rows (never the monthly),
+  `unlinked` events with no money and local hints (`services/fansly-refunds.ts`, no request of its own); the owner ties
+  one to a sale with `cli.js reversals link`. History, voiding, detection: `reversals backfill|detect|void`.
 - **A pot**: Workboard pots (`services/pots.ts`, pure formulas/routing/participants `pots-rules.ts`, K2 feed
   `pots-feed.ts`, tables `pots_switch`, `pots`, `pot_distributions`, `pot_distribution_parts`,
   `pot_distribution_changes`, `pot_distribution_feed_held`, 0443). Hub holds only base in mills (never pay or rates):
