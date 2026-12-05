@@ -4,14 +4,18 @@ import { sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
 import { insertAuditEvent, isUniqueViolation } from "./auth.ts";
+import { readLatestFanSubscriptionEpoch } from "./client-audience-new.ts";
 import {
   CLIENT_PREVIEW_SEND_RATE,
   CLIENT_PREVIEW_SEND_RATE_WINDOW_MS,
   custodyViewState,
   decideClaimTransition,
   deriveClientClaimView,
+  splitAtSubscription,
   viewGroup,
+  viewOpenCustody,
   type ClientClaimGroup,
+  type ClientClaimPurpose,
   type ClientClaimRejectionCode,
   type ClientClaimRequest,
   type ClientClaimWrite,
@@ -64,10 +68,10 @@ export async function readDesktopFollowerOutreach(
 ): Promise<Map<string, DesktopFollowerOutreach>> {
   if (fanRefs.length === 0) return new Map();
   const result = await db.execute<{
-    conversation_id: string; id: string; state: string; platform_message_id: string | null; at: Date;
+    conversation_id: string; id: string; state: string; platform_message_id: string | null; at: Date; sent_at: Date;
   }>(sql`
     select distinct on (c.conversation_id) c.conversation_id, c.id, c.state, c.platform_message_id,
-      coalesce(c.attempt_finished_at, c.updated_at) as at
+      coalesce(c.attempt_finished_at, c.updated_at) as at, coalesce(c.attempt_started_at, c.created_at) as sent_at
     from ofapi_commands c
     where c.page_id = ${pageId} and c.conversation_id = any(${sql.param([...fanRefs])}::text[])
       and ${ofapiFollowerOutreachHoldSql("c")}
@@ -77,6 +81,7 @@ export async function readDesktopFollowerOutreach(
     state: row.state === "confirmed" ? "confirmed" : "held",
     at: new Date(row.at),
     messageRef: row.platform_message_id,
+    sentAt: new Date(row.sent_at),
   }]));
 }
 
@@ -157,14 +162,16 @@ function validate(request: ClientClaimRequest): void {
 
 const CUSTODY_COLUMNS = sql`attempt_id::text, page_id, fan_ref, user_id, instance_id::text, purpose, origin,
   generation_ref, variant, part_count, part_index, encode(request_hash, 'hex') as request_hash, state,
-  ticket_expires_at, platform_message_id, failure_reason, failure_http_status`;
+  ticket_expires_at, platform_message_id, failure_reason, failure_http_status, created_at,
+  subscription_event_ref::text as subscription_event_ref`;
 
 type CustodyDbRow = {
   attempt_id: string; page_id: bigint; fan_ref: string; user_id: bigint; instance_id: string;
   purpose: ClientCustodyRow["purpose"]; origin: ClientCustodyRow["origin"]; generation_ref: string;
   variant: number; part_count: number; part_index: number; request_hash: string; state: ClientCustodyRow["state"];
   ticket_expires_at: Date | null; platform_message_id: string | null;
-  failure_reason: ClientCustodyRow["failureReason"]; failure_http_status: number | null;
+  failure_reason: ClientCustodyRow["failureReason"]; failure_http_status: number | null; created_at: Date;
+  subscription_event_ref: string | null;
 };
 
 const custodyRow = (row: CustodyDbRow): ClientCustodyRow => ({
@@ -175,6 +182,8 @@ const custodyRow = (row: CustodyDbRow): ClientCustodyRow => ({
   ticketExpiresAt: row.ticket_expires_at === null ? null : new Date(row.ticket_expires_at),
   platformMessageId: row.platform_message_id, failureReason: row.failure_reason,
   failureHttpStatus: row.failure_http_status === null ? null : Number(row.failure_http_status),
+  createdAt: new Date(row.created_at),
+  subscriptionEventRef: row.subscription_event_ref === null ? null : BigInt(row.subscription_event_ref),
 });
 
 /**
@@ -241,6 +250,8 @@ interface SnapshotRefs {
   attemptId: string | null;
   platformMessageId: string | null;
   requestGroup: ClientClaimGroup | null;
+  /** A dispatch's or a registered send's purpose: a greeting is written with the fan's subscription. */
+  requestPurpose: ClientClaimPurpose | null;
   /** A dispatch's: whose sends to count, and the rate whose scope they are counted in. */
   rate: { userId: number; rate: ClientSendRate } | null;
   /** The status read: whose own last dispatched send to report while no send to the fan is open. */
@@ -255,8 +266,7 @@ async function loadSnapshot(db: Database, pageId: number, fanRef: string, refs: 
     .rows.map(leaseRow);
   const stored = (await db.execute<GreetingDbRow>(sql`
     select ${GREETING_COLUMNS} from client_greetings where page_id = ${pageId} and fan_ref = ${fanRef}`)).rows[0];
-  const greeting: ClientGreetingRow | null = stored ? greetingRow(stored) : null;
-  const desktop = (await readDesktopFollowerOutreach(db, pageId, [fanRef])).get(fanRef) ?? null;
+  const storedDesktop = (await readDesktopFollowerOutreach(db, pageId, [fanRef])).get(fanRef) ?? null;
   const custody = (await db.execute<CustodyDbRow>(sql`
     select ${CUSTODY_COLUMNS} from client_send_custody
     where (page_id = ${pageId} and fan_ref = ${fanRef} and state = 'dispatching')
@@ -267,17 +277,40 @@ async function loadSnapshot(db: Database, pageId: number, fanRef: string, refs: 
   const messageOwner = refs.platformMessageId === null ? null
     : custody.find((row) => row.pageId === pageId && row.platformMessageId === refs.platformMessageId) ?? null;
   const fanAttempt = attempt && attempt.pageId === pageId && attempt.fanRef === fanRef ? attempt : null;
-  const lastOwnDispatch = refs.lastDispatchUserId === null || openCustody !== null ? null
+  const storedLastOwn = refs.lastDispatchUserId === null || openCustody !== null ? null
     : (await db.execute<CustodyDbRow>(lastOwnDispatchQuery({ pageId, fanRef, userId: refs.lastDispatchUserId })))
       .rows.map(custodyRow)[0] ?? null;
-  const group = viewGroup({ requestGroup: refs.requestGroup, attempt: fanAttempt, greeting, openCustody, lastOwnDispatch });
-  // With them, in whatever state, the row of the greeting's first confirmed part: a native send
-  // that confirmed the greeting over a held preview send is recorded on that row's id alone.
+  // The fan's current subscription splits what is stored. Read only when something could be split
+  // or a greeting is written: a fan with nothing of a greeting is not asked about.
+  const needsSubscription = stored !== undefined || storedDesktop !== null || openCustody !== null || storedLastOwn !== null
+    || refs.requestPurpose === "greeting" || fanAttempt?.purpose === "greeting";
+  const subscription = needsSubscription ? await readLatestFanSubscriptionEpoch(db, { pageId, fanRef, now }) : null;
+  const subscriptionStartedAt = subscription?.startedAt ?? null;
+  const { greeting, staleGreeting, desktop, lastOwnDispatch } = splitAtSubscription(
+    { greeting: stored ? greetingRow(stored) : null, desktop: storedDesktop, lastOwnDispatch: storedLastOwn },
+    subscriptionStartedAt,
+  );
+  // A greeting of any subscription, kept or replaced, whose first message is the request's.
+  const messageGreeting = refs.platformMessageId === null ? null : (await db.execute<GreetingDbRow>(sql`
+    select ${GREETING_COLUMNS} from client_greetings
+    where page_id = ${pageId} and fan_ref = ${fanRef} and first_message_ref = ${refs.platformMessageId}
+    union all
+    select ${GREETING_COLUMNS} from client_greetings_superseded
+    where page_id = ${pageId} and fan_ref = ${fanRef} and first_message_ref = ${refs.platformMessageId}
+    limit 1`)).rows.map(greetingRow)[0] ?? null;
+  const group = viewGroup({
+    requestGroup: refs.requestGroup, attempt: fanAttempt, greeting,
+    openCustody: viewOpenCustody({ openCustody, now, subscriptionStartedAt }), lastOwnDispatch,
+  });
+  // With them, in whatever state, the rows of the greetings' first confirmed parts: a native send
+  // that confirmed a greeting over a held preview send is recorded on that row's id alone.
+  const firstAttemptIds = [greeting, staleGreeting, messageGreeting]
+    .flatMap((row) => (row?.firstAttemptId == null ? [] : [row.firstAttemptId]));
   const groupParts = group === null ? [] : (await db.execute<CustodyDbRow>(sql`
     select ${CUSTODY_COLUMNS} from client_send_custody
     where page_id = ${pageId} and fan_ref = ${fanRef} and generation_ref = ${group.generationRef}
       and variant = ${group.variant}
-      and (state in ('dispatching', 'sent', 'resolved_sent') or attempt_id = ${greeting?.firstAttemptId ?? null}::uuid)`))
+      and (state in ('dispatching', 'sent', 'resolved_sent') or attempt_id = any(${sql.param(firstAttemptIds)}::uuid[]))`))
     .rows.map(custodyRow);
   const recentPreviewSends = refs.rate === null ? 0 : Number((await db.execute<{ n: number }>(sql`
     select count(*)::int as n from client_send_custody c
@@ -287,7 +320,9 @@ async function loadSnapshot(db: Database, pageId: number, fanRef: string, refs: 
     pageId, fanRef, now,
     activeLease: leases.find((row) => row.pageId === pageId && row.fanRef === fanRef && row.state === "active") ?? null,
     requestedLease: leases.find((row) => row.leaseId === refs.leaseToken) ?? null,
-    greeting, desktop, openCustody, attempt, messageOwner, group, groupParts, recentPreviewSends, lastOwnDispatch,
+    subscriptionStartedAt, subscriptionEventRef: subscription?.eventId ?? null,
+    greeting, staleGreeting, messageGreeting, desktop, openCustody, attempt, messageOwner, group, groupParts,
+    recentPreviewSends, lastOwnDispatch,
   };
 }
 
@@ -297,6 +332,7 @@ function snapshotRefs(request: ClientClaimRequest): SnapshotRefs {
     attemptId: "attemptId" in request ? request.attemptId : null,
     platformMessageId: "platformMessageId" in request ? request.platformMessageId : null,
     requestGroup: "group" in request ? request.group : null,
+    requestPurpose: "purpose" in request ? request.purpose : null,
     rate: request.action === "dispatch" ? { userId: request.userId, rate: request.rate ?? CLIENT_PREVIEW_SEND_RATE } : null,
     lastDispatchUserId: null,
   };
@@ -344,11 +380,12 @@ async function applyWrites(
         await db.execute(sql`insert into client_send_custody
           (attempt_id, page_id, fan_ref, user_id, instance_id, purpose, origin, generation_ref, variant, part_count,
             part_index, text_revision, request_hash, lease_id, flag_revision, state, ticket_hash, ticket_expires_at,
-            created_at, updated_at)
+            subscription_event_ref, created_at, updated_at)
           values (${write.attemptId}::uuid, ${pageId}, ${fanRef}, ${userId}, ${write.instanceId}::uuid, ${write.purpose},
             'preview-send', ${write.group.generationRef}, ${write.group.variant}, ${write.group.partCount},
             ${write.partIndex}, ${write.textRevision}, decode(${write.requestHash}, 'hex'), ${write.leaseId}::uuid,
-            ${write.flagRevision}, 'dispatching', ${ticketHash}, ${write.ticketExpiresAt}, ${now}, ${now})`);
+            ${write.flagRevision}, 'dispatching', ${ticketHash}, ${write.ticketExpiresAt},
+            ${write.subscriptionEventRef?.toString() ?? null}::bigint, ${now}, ${now})`);
         break;
       }
       case "markSent":
@@ -372,10 +409,11 @@ async function applyWrites(
       case "insertNativeSend":
         await db.execute(sql`insert into client_send_custody
           (attempt_id, page_id, fan_ref, user_id, instance_id, purpose, origin, generation_ref, variant, part_count,
-            part_index, request_hash, state, platform_message_id, created_at, updated_at)
+            part_index, request_hash, state, platform_message_id, subscription_event_ref, created_at, updated_at)
           values (${write.attemptId}::uuid, ${pageId}, ${fanRef}, ${userId}, ${write.instanceId}::uuid, ${write.purpose},
             'native-register', ${write.group.generationRef}, ${write.group.variant}, ${write.group.partCount},
-            ${write.partIndex}, decode(${write.requestHash}, 'hex'), 'sent', ${write.platformMessageId}, ${now}, ${now})`);
+            ${write.partIndex}, decode(${write.requestHash}, 'hex'), 'sent', ${write.platformMessageId},
+            ${write.subscriptionEventRef?.toString() ?? null}::bigint, ${now}, ${now})`);
         break;
       case "resolve": {
         await exactlyOne(db, sql`update client_send_custody
@@ -393,15 +431,37 @@ async function applyWrites(
         });
         break;
       }
-      case "confirmGreeting":
-        await exactlyOne(db, sql`insert into client_greetings
+      case "confirmGreeting": {
+        if (write.supersedesConfirmedAt === undefined) {
+          await exactlyOne(db, sql`insert into client_greetings
+            (page_id, fan_ref, owner_user_id, generation_ref, variant, part_count, confirmed_at, first_message_ref,
+              first_attempt_id, source)
+            values (${pageId}, ${fanRef}, ${write.ownerUserId}, ${write.group.generationRef}, ${write.group.variant},
+              ${write.group.partCount}, ${write.confirmedAt ?? now}, ${write.messageRef}, ${write.attemptId}::uuid,
+              ${write.source})`,
+            "greeting confirmation");
+          break;
+        }
+        // The greeting of an earlier subscription: kept whole first, then its row is this one's
+        // (under the fan's lock; the row read is the row replaced, to the millisecond it was read).
+        const replaced = sql`page_id = ${pageId} and fan_ref = ${fanRef}
+          and date_trunc('milliseconds', confirmed_at) = ${write.supersedesConfirmedAt}`;
+        await db.execute(sql`insert into client_greetings_superseded
           (page_id, fan_ref, owner_user_id, generation_ref, variant, part_count, confirmed_at, first_message_ref,
-            first_attempt_id, source)
-          values (${pageId}, ${fanRef}, ${write.ownerUserId}, ${write.group.generationRef}, ${write.group.variant},
-            ${write.group.partCount}, ${write.confirmedAt ?? now}, ${write.messageRef}, ${write.attemptId}::uuid,
-            ${write.source})`,
-          "greeting confirmation");
+            first_attempt_id, source, superseded_at)
+          select page_id, fan_ref, owner_user_id, generation_ref, variant, part_count, confirmed_at, first_message_ref,
+            first_attempt_id, source, ${now}
+          from client_greetings where ${replaced}
+          on conflict (page_id, fan_ref, confirmed_at) do nothing`);
+        await exactlyOne(db, sql`update client_greetings
+          set owner_user_id = ${write.ownerUserId}, generation_ref = ${write.group.generationRef},
+            variant = ${write.group.variant}, part_count = ${write.group.partCount},
+            confirmed_at = ${write.confirmedAt ?? now}, first_message_ref = ${write.messageRef},
+            first_attempt_id = ${write.attemptId}::uuid, source = ${write.source}
+          where ${replaced}`,
+        "greeting replacement");
         break;
+      }
     }
   }
   return ticket;
@@ -581,8 +641,8 @@ export async function readClientFanClaimStatus(db: Database, input: {
   if (input.leaseToken !== null) assertShape(UUID.test(input.leaseToken), "leaseToken");
   const snapshot = await db.transaction(
     (transaction) => loadSnapshot(transaction as unknown as Database, input.pageId, input.fanRef, {
-      leaseToken: input.leaseToken, attemptId: null, platformMessageId: null, requestGroup: null, rate: null,
-      lastDispatchUserId: input.userId,
+      leaseToken: input.leaseToken, attemptId: null, platformMessageId: null, requestGroup: null, requestPurpose: null,
+      rate: null, lastDispatchUserId: input.userId,
     }),
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
@@ -599,26 +659,36 @@ export interface ClientFanClaimSummary {
   custody: ClientCustodyViewState | null;
 }
 
+/** One row of the "new subscribers" list: its subscription event, its fan, and when that subscription began. */
+export interface ClientFanClaimSummaryRow {
+  eventId: string;
+  fanRef: string;
+  subscribedAt: Date;
+}
+
 /**
- * The claim state of many fans of one page at once, for the "new subscribers"
- * list (H-7c): per fan, exactly what readClientFanClaimStatus answers a reader
- * that names no client install and no lease token, reduced to its states. The
- * same rows through the same view (deriveClientClaimView), so the list and the
- * status read cannot disagree: a desktop new-follower command that OnlyFans
- * confirmed reads as a confirmed greeting here too (critic 1), and the
- * reader's own live lease as `held` by `you-elsewhere`.
+ * The claim state of many rows of one page's "new subscribers" list at once
+ * (H-7c): per row, exactly what readClientFanClaimStatus answers a reader that
+ * names no client install and no lease token, reduced to its states, in the
+ * row's own subscription (its event and start, as the list dates it). The same
+ * rows through the same split (splitAtSubscription) and view
+ * (deriveClientClaimView), so the list and the status read cannot disagree: a
+ * desktop new-follower command that OnlyFans confirmed reads as a confirmed
+ * greeting here too (critic 1), and the reader's own live lease as `held` by
+ * `you-elsewhere`. A fan who came back has a row per subscription, and each
+ * reads its own greeting: keyed by the row's event, never by the fan.
  *
  * No lock and no write. The caller brings the snapshot: it runs this inside
- * the read-only transaction the rest of its read uses. Every fan asked for has
+ * the read-only transaction the rest of its read uses. Every row asked for has
  * an entry.
  */
 export async function readClientFanClaimSummaries(db: Database, input: {
   pageId: number;
-  fanRefs: readonly string[];
+  rows: readonly ClientFanClaimSummaryRow[];
   userId: number;
 }): Promise<Map<string, ClientFanClaimSummary>> {
-  const fanRefs = [...new Set(input.fanRefs)];
-  for (const fanRef of fanRefs) assertShape(OF_ID.test(fanRef), "fanRef");
+  for (const row of input.rows) assertShape(OF_ID.test(row.fanRef), "fanRef");
+  const fanRefs = [...new Set(input.rows.map((row) => row.fanRef))];
   if (fanRefs.length === 0) return new Map();
   const { pageId, userId } = input;
   const ofFans = sql`page_id = ${pageId} and fan_ref = any(${sql.param(fanRefs)}::text[])`;
@@ -645,23 +715,29 @@ export async function readClientFanClaimSummaries(db: Database, input: {
       order by created_at desc limit 1
     ) own`)).rows.map(custodyRow));
 
-  return new Map(fanRefs.map((fanRef) => {
+  return new Map(input.rows.map((row) => {
+    const { fanRef, subscribedAt } = row;
     const openCustody = open.get(fanRef) ?? null;
+    const split = splitAtSubscription({
+      greeting: greetings.get(fanRef) ?? null,
+      desktop: desktop.get(fanRef) ?? null,
+      lastOwnDispatch: openCustody === null ? lastOwn.get(fanRef) ?? null : null,
+    }, subscribedAt);
     const view = deriveClientClaimView({
       pageId, fanRef, now,
       activeLease: leases.get(fanRef) ?? null,
       requestedLease: null,
-      greeting: greetings.get(fanRef) ?? null,
-      desktop: desktop.get(fanRef) ?? null,
+      subscriptionStartedAt: subscribedAt,
+      subscriptionEventRef: BigInt(row.eventId),
+      ...split,
       openCustody,
       attempt: null,
       messageOwner: null,
       group: null,
       groupParts: [],
       recentPreviewSends: 0,
-      lastOwnDispatch: openCustody === null ? lastOwn.get(fanRef) ?? null : null,
     }, { userId, instanceId: null, leaseToken: null, attemptId: null });
-    return [fanRef, {
+    return [row.eventId, {
       greeting: view.greeting.state,
       lease: view.lease.state,
       heldBy: view.lease.heldBy,

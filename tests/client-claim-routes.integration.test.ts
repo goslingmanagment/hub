@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  clientAudienceNewResponseSchema,
   clientBootstrapResponseSchema,
   clientFanClaimResponseSchema,
   clientSendCustodyItemSchema,
@@ -11,6 +12,7 @@ import {
 } from "@agency_hub_core/contracts";
 import {
   CLIENT_GREETING_SEND_RATE,
+  appendDomainEvents,
   applyClientClaimAction,
   createFanslyPage,
   createModel,
@@ -685,6 +687,55 @@ describe("chat-extension claim and custody routes", () => {
     expect(ok(await post(nativeBody({ purpose: "preview-reply", group: manualGroup("typed in the composer"), partIndex: 0 }))).custody)
       .toMatchObject({ state: "sent" });
     expect((await custodyRows(fan)).map((row) => row.state)).toEqual(["sent", "sent", "sent"]);
+
+    await trap!.assertNoOutbound();
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("a fan who came back: a row per subscription in «Новые», each with its own greeting, and Hi is open again", async () => {
+    await switchOn();
+    const fan = nextFan();
+    // The page claimUrl names by default.
+    const label = claimUrl(fan).split("/")[5]!;
+    const page = pageIds[label]!;
+    const audienceNew = `/api/v1/client/pages/${label}/audience-new?windowHours=24`;
+    const subscribe = async (minutesAgo: number, subType: string) => {
+      const occurredAt = new Date(Date.now() - minutesAgo * 60_000);
+      const appended = await appendDomainEvents(app.db, page, [{
+        type: "subscription.started", occurredAt, fanIdentityRef: fan,
+        data: { subType, notificationId: `back-${fan}-${minutesAgo}` }, schemaVersion: 1, observationId: 1,
+        dedupKey: `sub:started:${fan}:${occurredAt.toISOString()}`,
+      }]);
+      return String(appended.events[0]!.eventId);
+    };
+    const first = await subscribe(180, "new_subscriber");
+    const greeted = await dispatchedGreeting(fan);
+    ok(await act(grishaToken, fan, sentBody(greeted.attemptId, String(++fanSeq))));
+    // All of that happened before the fan left and came back.
+    await query("update client_greetings set confirmed_at = confirmed_at - interval '2 hours' where page_id = $1 and fan_ref = $2", [page, fan]);
+    await query(
+      `update client_send_custody set created_at = created_at - interval '2 hours',
+         ticket_expires_at = ticket_expires_at - interval '2 hours' where page_id = $1 and fan_ref = $2`,
+      [page, fan],
+    );
+    await query("update client_fan_leases set expires_at = now() - interval '1 second' where page_id = $1 and fan_ref = $2", [page, fan]);
+    const second = await subscribe(30, "returning_subscriber");
+
+    const listed = await server!.inject({ method: "GET", url: audienceNew, headers: bearer(nikitaToken) });
+    expect(listed.statusCode, listed.body).toBe(200);
+    const rows = clientAudienceNewResponseSchema.parse(listed.json()).items.filter((item) => item.fanRef === fan);
+    expect(rows.map((row) => [row.eventRef, row.kind, row.claim.greeting])).toEqual([
+      [second, "returning", "none"],
+      [first, "new", "confirmed"],
+    ]);
+    // Hi is open on the fan they are now, for anyone: the greeting of then is no greeting now.
+    expect(ok(await status(nikitaToken, fan)).greeting.state).toBe("none");
+    const again = dispatchBody({ instanceId: I3 });
+    expect(ok(await act(nikitaToken, fan, again)).custody).toMatchObject({ state: "dispatching" });
+    ok(await act(nikitaToken, fan, sentBody(again["attemptId"] as string, String(++fanSeq), I3)));
+    const after = clientAudienceNewResponseSchema.parse((await server!.inject({
+      method: "GET", url: audienceNew, headers: bearer(nikitaToken),
+    })).json()).items.filter((item) => item.fanRef === fan);
+    expect(after.map((row) => row.claim.greeting)).toEqual(["confirmed", "confirmed"]);
 
     await trap!.assertNoOutbound();
   }, INTEGRATION_TEST_TIMEOUT_MS);

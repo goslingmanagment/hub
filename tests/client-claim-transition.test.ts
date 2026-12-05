@@ -10,10 +10,12 @@ import {
   decideClaimTransition,
   deriveClientClaimView,
   isAcceptedFailureEvidence,
+  splitAtSubscription,
   type ClientClaimGroup,
   type ClientClaimRequest,
   type ClientCustodyRow,
   type ClientFanClaimSnapshot,
+  type ClientGreetingRow,
   type ClientLeaseRow,
 } from "@agency_hub_core/db";
 
@@ -37,8 +39,9 @@ const A2 = "20000000-0000-4000-8000-000000000002";
 const GROUP: ClientClaimGroup = { generationRef: "gen-1", variant: 1, partCount: 3 };
 
 const snapshot = (over: Partial<ClientFanClaimSnapshot> = {}): ClientFanClaimSnapshot => ({
-  pageId: PAGE, fanRef: FAN, now: NOW, activeLease: null, requestedLease: null, greeting: null, desktop: null,
-  openCustody: null, attempt: null, messageOwner: null, group: null, groupParts: [], recentPreviewSends: 0, ...over,
+  pageId: PAGE, fanRef: FAN, now: NOW, activeLease: null, requestedLease: null, subscriptionStartedAt: null,
+  subscriptionEventRef: null, greeting: null, staleGreeting: null, desktop: null, openCustody: null, attempt: null,
+  messageOwner: null, group: null, groupParts: [], recentPreviewSends: 0, ...over,
 });
 const lease = (over: Partial<ClientLeaseRow> = {}): ClientLeaseRow => ({
   leaseId: L1, pageId: PAGE, fanRef: FAN, userId: ME, instanceId: I1, state: "active", expiresAt: later(60_000), ...over,
@@ -47,7 +50,7 @@ const custody = (over: Partial<ClientCustodyRow> = {}): ClientCustodyRow => ({
   attemptId: A1, pageId: PAGE, fanRef: FAN, userId: ME, instanceId: I1, purpose: "greeting", origin: "preview-send",
   generationRef: GROUP.generationRef, variant: GROUP.variant, partCount: GROUP.partCount, partIndex: 0,
   requestHash: "h1", state: "dispatching", ticketExpiresAt: later(5_000), platformMessageId: null,
-  failureReason: null, failureHttpStatus: null, ...over,
+  failureReason: null, failureHttpStatus: null, createdAt: later(-1_000), subscriptionEventRef: null, ...over,
 });
 const actor = { pageId: PAGE, fanRef: FAN, userId: ME };
 const dispatch = (over: Partial<Extract<ClientClaimRequest, { action: "dispatch" }>> = {}): ClientClaimRequest => ({
@@ -97,7 +100,7 @@ describe("lease: claim, renew, release", () => {
     for (const state of [
       snapshot({ greeting: greeted(OTHER) }),
       snapshot({ greeting: greeted(null) }),
-      snapshot({ desktop: { commandId: "c1", state: "confirmed", at: NOW, messageRef: "9001" } }),
+      snapshot({ desktop: { commandId: "c1", state: "confirmed", at: NOW, messageRef: "9001", sentAt: NOW } }),
       // Also for the holder of a lease taken before a colleague's native send confirmed the greeting.
       snapshot({ ...ownedLease, greeting: greeted(OTHER) }),
     ]) {
@@ -108,7 +111,7 @@ describe("lease: claim, renew, release", () => {
     // A desktop command that may have greeted gives no lease either: its outcome is unknown, and a
     // lease would only lead to a second greeting by hand. Not to the fan's own lease holder, and
     // not to the owner of a greeting the extension confirmed.
-    const mayHaveGreeted = { commandId: "c1", state: "held" as const, at: NOW, messageRef: null };
+    const mayHaveGreeted = { commandId: "c1", state: "held" as const, at: NOW, messageRef: null, sentAt: NOW };
     for (const state of [
       snapshot({ desktop: mayHaveGreeted }),
       snapshot({ ...ownedLease, desktop: mayHaveGreeted }),
@@ -220,12 +223,12 @@ describe("dispatch, in the plan's order", () => {
   });
 
   it("treats a desktop greeting the outbox confirmed as done and an unresolved one as held (critic 1)", () => {
-    const confirmed = snapshot({ ...ownedLease, desktop: { commandId: "c", state: "confirmed", at: later(-60_000), messageRef: "901" } });
+    const confirmed = snapshot({ ...ownedLease, desktop: { commandId: "c", state: "confirmed", at: later(-60_000), messageRef: "901", sentAt: NOW } });
     expect(decideClaimTransition(confirmed, dispatch())).toMatchObject({ outcome: "rejected", code: "greeting_done" });
     expect(deriveClientClaimView(confirmed, { userId: ME, instanceId: I1, leaseToken: L1, attemptId: null }).greeting).toEqual({
       state: "confirmed", at: later(-60_000), messageRef: "901", source: "desktop-outbox",
     });
-    const command = { commandId: A2, state: "held" as const, at: NOW, messageRef: null };
+    const command = { commandId: A2, state: "held" as const, at: NOW, messageRef: null, sentAt: NOW };
     const held = snapshot({ ...ownedLease, desktop: command });
     expect(decideClaimTransition(held, dispatch())).toMatchObject({ outcome: "rejected", code: "custody_held" });
     // It reads as a send nobody can vouch for, under the command's id: never as a free fan.
@@ -457,7 +460,7 @@ describe("registerNativeSend and resolve", () => {
     const held = custody({ ticketExpiresAt: later(-60_000) });
     expect(decideClaimTransition(snapshot({ openCustody: held, group: GROUP, groupParts: [held] }), register({ purpose: "preview-reply" })))
       .toEqual({ outcome: "rejected", code: "custody_held", writes: [] });
-    const desktop = { commandId: "c", state: "confirmed" as const, at: NOW, messageRef: "1" };
+    const desktop = { commandId: "c", state: "confirmed" as const, at: NOW, messageRef: "1", sentAt: NOW };
     expect(decideClaimTransition(snapshot({ desktop, openCustody: held, group: GROUP, groupParts: [held] }), register()))
       .toEqual({ outcome: "rejected", code: "custody_held", writes: [] });
   });
@@ -521,7 +524,7 @@ describe("registerNativeSend and resolve", () => {
   });
 
   it("does not record a second greeting over a desktop one", () => {
-    const desktop = { commandId: "c", state: "confirmed" as const, at: NOW, messageRef: "1" };
+    const desktop = { commandId: "c", state: "confirmed" as const, at: NOW, messageRef: "1", sentAt: NOW };
     expect(decideClaimTransition(snapshot({ desktop }), register()).writes.map((write) => write.op)).toEqual(["insertNativeSend"]);
   });
 
@@ -759,5 +762,216 @@ describe("the rate of a dispatch is its own (R20 HF-3)", () => {
       snapshot({ ...ownedLease, attempt, openCustody: attempt, recentPreviewSends: 99 }),
       dispatch({ rate: CLIENT_GREETING_SEND_RATE }),
     )).toEqual({ outcome: "applied", writes: [] });
+  });
+});
+
+describe("a fan who came back to an OnlyFans page is greeted again (owner, 2026-12-05)", () => {
+  // The fan subscribed, was greeted, left and subscribed again: the current subscription is the
+  // second one. Its event and start come from the list's own rows (readLatestFanSubscriptionEpoch).
+  const STARTED = later(-30 * 60_000);
+  const BEFORE = later(-3 * 86_400_000);
+  const OLD = 7_001n;
+  const NEW = 7_002n;
+  const MANUAL: ClientClaimGroup = { generationRef: `manual:${"c".repeat(64)}`, variant: 0, partCount: 1 };
+  const greetingOf = (over: Partial<ClientGreetingRow> = {}): ClientGreetingRow => ({
+    ownerUserId: OTHER, generationRef: GROUP.generationRef, variant: GROUP.variant, partCount: GROUP.partCount,
+    confirmedAt: BEFORE, firstMessageRef: "800", firstAttemptId: A1, source: "preview-send", ...over,
+  });
+  /** A snapshot as the repository builds it: the stored facts split at the current subscription. */
+  const returned = (stored: {
+    greeting?: ClientGreetingRow | null; lastOwnDispatch?: ClientCustodyRow | null;
+  } & Partial<ClientFanClaimSnapshot> = {}): ClientFanClaimSnapshot => {
+    const { greeting = null, lastOwnDispatch = null, desktop = null, ...over } = stored;
+    return snapshot({
+      subscriptionStartedAt: STARTED, subscriptionEventRef: NEW,
+      ...splitAtSubscription({ greeting, desktop, lastOwnDispatch }, STARTED),
+      ...over,
+    });
+  };
+  const manualRow = (over: Partial<ClientCustodyRow> = {}) => custody({
+    generationRef: MANUAL.generationRef, variant: 0, partCount: 1, state: "sent", platformMessageId: "800",
+    ticketExpiresAt: BEFORE, createdAt: BEFORE, subscriptionEventRef: OLD, ...over,
+  });
+
+  it("splits what is stored at the subscription's start, exactly: no second tolerance", () => {
+    const greeting = greetingOf();
+    const desktop = { commandId: "c1", state: "confirmed" as const, at: NOW, messageRef: "9001", sentAt: BEFORE };
+    const lastOwnDispatch = custody({ createdAt: BEFORE });
+    expect(splitAtSubscription({ greeting, desktop, lastOwnDispatch }, STARTED))
+      .toEqual({ greeting: null, staleGreeting: greeting, desktop: null, lastOwnDispatch: null });
+    // At the start itself it is the current subscription's (the start already allows for the
+    // notification's minute); a minute before, a greeting of the subscription before.
+    const atStart = greetingOf({ confirmedAt: STARTED });
+    expect(splitAtSubscription({ greeting: atStart, desktop: null, lastOwnDispatch: null }, STARTED))
+      .toMatchObject({ greeting: atStart, staleGreeting: null });
+    expect(splitAtSubscription({ greeting: greetingOf({ confirmedAt: new Date(STARTED.getTime() - 60_000) }), desktop: null, lastOwnDispatch: null }, STARTED))
+      .toMatchObject({ greeting: null });
+    // Without a current subscription (Fansly; no event in the window) nothing is split.
+    expect(splitAtSubscription({ greeting, desktop, lastOwnDispatch }, null))
+      .toEqual({ greeting, staleGreeting: null, desktop, lastOwnDispatch });
+  });
+
+  it("reads as not greeted, and anyone may greet: the dispatch carries the subscription", () => {
+    const state = returned({ greeting: greetingOf() });
+    expect(deriveClientClaimView(state, { userId: ME, instanceId: null, leaseToken: null, attemptId: null }).greeting)
+      .toEqual({ state: "none", at: null, messageRef: null, source: null });
+    expect(decideClaimTransition(state, { ...actor, action: "claim", leaseToken: L1, instanceId: I1 }).outcome).toBe("applied");
+    expect(decideClaimTransition(state, dispatch({ leaseToken: null, group: { ...GROUP, generationRef: "gen-2" } }))).toEqual({
+      outcome: "applied",
+      writes: [{
+        op: "insertDispatch", attemptId: A2, instanceId: I1, purpose: "greeting", group: { ...GROUP, generationRef: "gen-2" },
+        partIndex: 0, textRevision: 1, requestHash: "h2", leaseId: null, flagRevision: 7,
+        ticketExpiresAt: later(CLIENT_SEND_TICKET_TTL_MS), subscriptionEventRef: NEW,
+      }],
+    });
+    // A reply is no greeting: it carries none.
+    const reply = decideClaimTransition(state, dispatch({ purpose: "preview-reply", leaseToken: null })).writes[0];
+    expect(reply !== undefined && "subscriptionEventRef" in reply).toBe(false);
+  });
+
+  it("the new greeting replaces the old one: confirmed with the old one's time to keep it", () => {
+    const attempt = custody({ createdAt: later(-1_000), subscriptionEventRef: NEW });
+    const state = returned({ greeting: greetingOf(), attempt, openCustody: attempt });
+    expect(decideClaimTransition(state, {
+      ...actor, action: "sent", attemptId: A1, instanceId: I1, platformMessageId: "901",
+    }).writes).toEqual([
+      { op: "markSent", attemptId: A1, platformMessageId: "901" },
+      {
+        op: "confirmGreeting", source: "preview-send", ownerUserId: ME, attemptId: A1, messageRef: "901", group: GROUP,
+        supersedesConfirmedAt: BEFORE,
+      },
+    ]);
+  });
+
+  it("a desktop greeting or a send of the subscription before neither greets nor holds the fan", () => {
+    const desktopBefore = { commandId: "c1", state: "held" as const, at: NOW, messageRef: null, sentAt: BEFORE };
+    expect(decideClaimTransition(returned({ desktop: desktopBefore }), dispatch({ leaseToken: null })).outcome).toBe("applied");
+    // The viewer's own send to the fan they were is not "your last send" to the fan they are.
+    const old = custody({ state: "sent", platformMessageId: "800", createdAt: BEFORE, subscriptionEventRef: OLD });
+    const view = deriveClientClaimView(
+      returned({ lastOwnDispatch: old, group: null }), { userId: ME, instanceId: null, leaseToken: null, attemptId: null },
+    );
+    expect(view.custody).toBeNull();
+    // A send of then still past its ticket reads as nothing, but the next dispatch sets it aside.
+    const stuck = custody({ ticketExpiresAt: BEFORE, createdAt: BEFORE });
+    const held = returned({ openCustody: stuck });
+    expect(deriveClientClaimView(held, { userId: OTHER, instanceId: null, leaseToken: null, attemptId: null }).custody).toBeNull();
+    expect(decideClaimTransition(held, dispatch({ leaseToken: null })).writes.map((write) => write.op))
+      .toEqual(["markUnconfirmed", "insertDispatch"]);
+    // One inside its ticket still holds the fan, whenever it began.
+    const flying = returned({ openCustody: custody({ createdAt: BEFORE }) });
+    expect(decideClaimTransition(flying, dispatch({ leaseToken: null }))).toMatchObject({ code: "custody_held" });
+  });
+
+  it("the same phrase by hand is a new part in the new subscription, and still once in it", () => {
+    const send = dispatch({ leaseToken: null, group: MANUAL });
+    // Sent in the subscription before: with its subscription, or before rows carried one.
+    for (const before of [manualRow(), manualRow({ subscriptionEventRef: null })]) {
+      const state = returned({ group: MANUAL, groupParts: [before] });
+      expect(decideClaimTransition(state, send)).toMatchObject({
+        outcome: "applied", writes: [expect.objectContaining({ op: "insertDispatch", subscriptionEventRef: NEW })],
+      });
+    }
+    // Sent in this one: with its subscription, or (written before rows carried one) since it began.
+    for (const now of [
+      manualRow({ subscriptionEventRef: NEW, createdAt: later(-60_000) }),
+      manualRow({ subscriptionEventRef: null, createdAt: later(-60_000) }),
+    ]) {
+      expect(decideClaimTransition(returned({ group: MANUAL, groupParts: [now] }), send)).toMatchObject({ code: "part_already_sent" });
+    }
+    // An AI group is one generation: it never comes back, whatever the subscription.
+    const ai = custody({ state: "sent", platformMessageId: "800", createdAt: BEFORE, subscriptionEventRef: OLD });
+    expect(decideClaimTransition(returned({ group: GROUP, groupParts: [ai] }), dispatch({ leaseToken: null })))
+      .toMatchObject({ code: "part_already_sent" });
+    // The answer to the new dispatch shows the new subscription's parts, not the old one's.
+    const mine = custody({ attemptId: A2, generationRef: MANUAL.generationRef, variant: 0, partCount: 1, createdAt: NOW, subscriptionEventRef: NEW });
+    expect(deriveClientClaimView(
+      returned({ group: MANUAL, attempt: mine, openCustody: mine, groupParts: [manualRow(), mine] }),
+      { userId: ME, instanceId: I1, leaseToken: null, attemptId: A2 },
+    ).group).toMatchObject({ sentParts: [], heldParts: [] });
+  });
+
+  it("a registered native send of the phrase: a new part, with the subscription, and the held branch replaces the old greeting", () => {
+    const register: ClientClaimRequest = {
+      ...actor, action: "registerNativeSend", attemptId: A2, instanceId: I1, purpose: "greeting", group: MANUAL,
+      partIndex: 0, platformMessageId: "905", requestHash: "r1",
+    };
+    const stale = greetingOf({ generationRef: MANUAL.generationRef, variant: 0, partCount: 1 });
+    expect(decideClaimTransition(returned({ greeting: stale, group: MANUAL, groupParts: [manualRow()] }), register).writes).toEqual([
+      {
+        op: "insertNativeSend", attemptId: A2, instanceId: I1, purpose: "greeting", group: MANUAL, partIndex: 0,
+        platformMessageId: "905", requestHash: "r1", subscriptionEventRef: NEW,
+      },
+      {
+        op: "confirmGreeting", source: "native-register", ownerUserId: ME, attemptId: A2, messageRef: "905", group: MANUAL,
+        supersedesConfirmedAt: BEFORE,
+      },
+    ]);
+    // A preview send of it is held in this subscription: the proof confirms the greeting alone.
+    const held = manualRow({
+      attemptId: A1, state: "dispatching", platformMessageId: null, ticketExpiresAt: later(-1), createdAt: later(-60_000),
+      subscriptionEventRef: NEW, userId: OTHER,
+    });
+    expect(decideClaimTransition(returned({ greeting: stale, group: MANUAL, groupParts: [manualRow({ attemptId: "20000000-0000-4000-8000-000000000009" }), held], openCustody: held }), register).writes).toEqual([{
+      op: "confirmGreeting", source: "native-register", ownerUserId: ME, group: MANUAL, messageRef: "905", attemptId: A1,
+      supersedesConfirmedAt: BEFORE,
+    }]);
+  });
+
+  it("the message that proved the old greeting is no proof of the new one, wherever it is kept", () => {
+    const register: ClientClaimRequest = {
+      ...actor, action: "registerNativeSend", attemptId: A2, instanceId: I1, purpose: "greeting", group: MANUAL,
+      partIndex: 0, platformMessageId: "800", requestHash: "r1",
+    };
+    const first = manualRow({ attemptId: A1, state: "resolved_not_sent", platformMessageId: null });
+    const proof = greetingOf({
+      ownerUserId: ME, generationRef: MANUAL.generationRef, variant: 0, partCount: 1, firstMessageRef: "800",
+      firstAttemptId: A1, source: "native-register",
+    });
+    // The fan's row (stale), or a row a later greeting replaced (client_greetings_superseded): a repeat reads.
+    for (const state of [
+      returned({ greeting: proof, group: MANUAL, groupParts: [first] }),
+      returned({ messageGreeting: proof, group: MANUAL, groupParts: [first] }),
+    ]) {
+      expect(decideClaimTransition(state, register)).toEqual({ outcome: "applied", writes: [] });
+      expect(decideClaimTransition(state, { ...register, userId: OTHER })).toMatchObject({ code: "attempt_conflict" });
+    }
+  });
+
+  it("a late proof of a send of the subscription before closes it and greets nobody now", () => {
+    const old = custody({ ticketExpiresAt: BEFORE, createdAt: BEFORE, state: "unconfirmed", subscriptionEventRef: OLD });
+    const sent: ClientClaimRequest = { ...actor, action: "sent", attemptId: A1, instanceId: I1, platformMessageId: "901" };
+    const greeted = greetingOf({ confirmedAt: later(-60_000) });
+    // The fan has a greeting row (this subscription's, or the old one): only the custody closes.
+    for (const state of [returned({ greeting: greeted, attempt: old }), returned({ greeting: greetingOf(), attempt: old })]) {
+      expect(decideClaimTransition(state, sent).writes).toEqual([{ op: "markSent", attemptId: A1, platformMessageId: "901" }]);
+    }
+    // No row at all: recorded as the greeting it was, dated by its own time, so it stays stale.
+    expect(decideClaimTransition(returned({ attempt: old }), sent).writes).toEqual([
+      { op: "markSent", attemptId: A1, platformMessageId: "901" },
+      { op: "confirmGreeting", source: "preview-send", ownerUserId: ME, attemptId: A1, messageRef: "901", group: GROUP, confirmedAt: BEFORE },
+    ]);
+    // Hub's archive sweep names when it went out: that time decides.
+    const dispatchedNow = custody({ ticketExpiresAt: later(-1), createdAt: later(-1_000), state: "unconfirmed" });
+    expect(decideClaimTransition(returned({ greeting: greeted, attempt: dispatchedNow }), { ...sent, sentAt: BEFORE }).writes)
+      .toEqual([{ op: "markSent", attemptId: A1, platformMessageId: "901" }]);
+    // The manual resolve of it as sent: the same.
+    expect(decideClaimTransition(returned({ greeting: greeted, attempt: old }), {
+      ...actor, userId: OTHER, action: "resolve", attemptId: A1, outcome: "sent", platformMessageId: "901", note: "seen in the chat",
+    }).writes.map((write) => write.op)).toEqual(["resolve"]);
+  });
+
+  it("a set-aside send's late proof checks its part in its own subscription", () => {
+    const sent: ClientClaimRequest = { ...actor, action: "sent", attemptId: A1, instanceId: I1, platformMessageId: "901" };
+    const old = manualRow({ attemptId: A1, state: "unconfirmed", platformMessageId: null, subscriptionEventRef: OLD });
+    // The phrase went out again in the new subscription: not the old attempt's part.
+    const again = manualRow({ attemptId: A2, platformMessageId: "902", createdAt: later(-60_000), subscriptionEventRef: NEW });
+    const greeted = greetingOf({ confirmedAt: later(-60_000), generationRef: MANUAL.generationRef, variant: 0, partCount: 1 });
+    expect(decideClaimTransition(returned({ greeting: greeted, attempt: old, group: MANUAL, groupParts: [old, again] }), sent).writes)
+      .toEqual([{ op: "markSent", attemptId: A1, platformMessageId: "901" }]);
+    // In its own subscription it is: refused, as before.
+    const sameOld = manualRow({ attemptId: A2, platformMessageId: "902", subscriptionEventRef: OLD });
+    expect(decideClaimTransition(returned({ greeting: greeted, attempt: old, group: MANUAL, groupParts: [old, sameOld] }), sent))
+      .toMatchObject({ code: "attempt_conflict" });
   });
 });
