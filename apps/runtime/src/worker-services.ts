@@ -161,6 +161,7 @@ import { ensureAllQueues } from "./services/schedules.ts";
 import {
   startNotificationDeliveryOutboxWorker,
 } from "./services/notification-delivery-outbox.ts";
+import { registerPaymentReversalAlertsWaker, startPaymentReversalAlertsWorker } from "./services/payment-reversal-alerts.ts";
 import {
   startNotificationPagingSweepWorker,
 } from "./services/notification-paging-sweep.ts";
@@ -788,6 +789,8 @@ export async function startWorkerServices(
   await startGoldenSignalWorker(app, boss);
   await startNotificationDeliveryOutboxWorker(app, boss);
   await startNotificationPagingSweepWorker(app, boss);
+  await startPaymentReversalAlertsWorker(app, boss);
+  registerPaymentReversalAlertsWaker(boss);
 
   const releaseOfapiEventWorkerLock = await startOfapiEventWorker(app, boss);
   await startOfapiCreditWorker(app, boss);

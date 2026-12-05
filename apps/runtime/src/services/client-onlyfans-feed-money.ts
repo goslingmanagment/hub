@@ -1,7 +1,7 @@
 import {
   findOnlyfansFeedMoneyClaim,
   findOnlyfansFeedTransactionRow,
-  getOnlyfansFeedTransactionId,
+  getReversalSaleRow,
   insertOnlyfansFeedMoneyClaim,
   listOnlyfansFeedMoneyCandidates,
   enqueueSaleHomeRefreshForSales,
@@ -10,10 +10,12 @@ import {
   type Database,
   type OnlyfansFeedMoneyCandidate,
   type OnlyfansFeedMoneySighting,
+  type PaymentReversalMatchTier,
 } from "@agency_hub_core/db";
 import { millsFromDollars, type TransactionType } from "@agency_hub_core/shared";
 
 import { upsertTransactionWithNegationGuards } from "./money-negation-guards.ts";
+import { recordReversal, REVERSALS_LIVE_FROM, type ReversalResolveReason } from "./payment-reversals.ts";
 
 /**
  * The OnlyFans feed's money (services/client-onlyfans-feed.ts): a purchase or a
@@ -36,9 +38,15 @@ import { upsertTransactionWithNegationGuards } from "./money-negation-guards.ts"
  *   OnlyFans' own, as OFAPI wrote it) is that row.
  * - The ledger's figures refine a row the socket wrote (its net replaces the
  *   socket's 80 % estimate); a row of another writer is never changed.
- * - A ledger row with status `undo` is a chargeback: the purchase is counted
- *   and its reversal `<id>:reversal` written beside it, through the negation
- *   guards, as OFAPI's chargebacks are.
+ * - A ledger row with status `undo` is a chargeback, recorded by the one
+ *   reversal writer (services/payment-reversals.ts `recordReversal`): its
+ *   reversal `<id>:reversal` counts beside the purchase only when the purchase
+ *   counts, dated when the hub first saw the `undo`. An `undo` that names no
+ *   purchase the page holds never writes one (the event is recorded as not
+ *   counted), and one that two purchases could be is recorded as ambiguous,
+ *   never guessed.
+ * - No purchase dated before REVERSALS_LIVE_FROM is ever written here: that
+ *   month is OFAPI's, closed.
  * - A ledger row with status `done` (or `undo`) settles the purchase: the
  *   feed records it on its OWN claim (`settled_at`), and readers count a
  *   pending row of another writer it claims as posted
@@ -80,6 +88,8 @@ export interface FeedMoneySightingInput {
   rawType: string;
   rawStatus: string;
   observationId: number;
+  /** When the hub first saw this record (its journal receipt): a reversal's money date. */
+  seenAt: Date;
 }
 
 export type FeedMoneyOutcome = (
@@ -94,6 +104,8 @@ export type FeedMoneyOutcome = (
   reactivatedFrom: Date | null;
   /** The ledger settled a pending row this sighting claims: readers count it as posted from now on. */
   settled: boolean;
+  /** A new reversal event owes the owner an alert: wake the alerts worker once this commits. */
+  alertDue: boolean;
 };
 
 /** Whether a ledger reading of this status settles the purchase it lists: OnlyFans paid it (`done`) or took it back (`undo`). Pure. */
@@ -162,30 +174,22 @@ export function pickFeedMoneyClaim(
   return best;
 }
 
-async function writeReversal(
-  db: Database,
-  input: { pageId: number; purchaseTransactionId: string; sighting: FeedMoneySightingInput },
-): Promise<void> {
-  const { sighting } = input;
-  await upsertTransactionWithNegationGuards(db, {
-    platformAccountId: input.pageId,
-    source: "chatspace:ledger",
-    sourceObservationId: sighting.observationId,
-    fanId: sighting.fanId,
-    transactionId: `${input.purchaseTransactionId}:reversal`,
-    correlationAccountId: sighting.fanRef,
-    rawType: sighting.rawType,
-    canonicalType: "chargeback",
-    transactionState: "posted",
-    rawStatus: sighting.rawStatus,
-    grossAmountMills: -sighting.grossMills,
-    sourceDestinationAmountMills: -sighting.grossMills,
-    creatorNetAmountMills: -sighting.netMills,
-    senderId: sighting.fanRef,
-    occurredAt: sighting.occurredAt,
-    sourceUpdatedAt: sighting.occurredAt,
-  });
+/**
+ * The purchases a chargeback may be about (pure): every candidate of another writer with its gross, an agreeing kind,
+ * in the window — claimed or not. Two or more: ambiguous, never the nearest.
+ */
+export function feedChargebackCandidates(
+  sighting: Pick<FeedMoneySightingInput, "sighting" | "kind" | "occurredAt" | "grossMills">,
+  candidates: readonly OnlyfansFeedMoneyCandidate[],
+): OnlyfansFeedMoneyCandidate[] {
+  const own = sighting.sighting === "ws" ? "chatspace:ws" : "chatspace:ledger";
+  return candidates.filter((row) => row.source !== own
+    && row.grossAmountMills === sighting.grossMills
+    && kindsAgree(sighting.kind, row.canonicalType)
+    && Math.abs(row.occurredAt.getTime() - sighting.occurredAt.getTime()) <= ONLYFANS_FEED_MATCH_WINDOW_MS);
 }
+
+const NOTHING: Pick<FeedMoneyOutcome, "reactivatedFrom" | "settled" | "alertDue"> = { reactivatedFrom: null, settled: false, alertDue: false };
 
 /**
  * Applies one sighting to the page's transactions; the caller holds the page's
@@ -196,27 +200,72 @@ export async function applyFeedMoneySighting(
   pageId: number,
   sighting: FeedMoneySightingInput,
 ): Promise<FeedMoneyOutcome> {
-  if (sighting.grossMills <= 0n) return { status: "known", reactivatedFrom: null, settled: false };
-  const reverse = async (purchaseTransactionId: string | null): Promise<boolean> => {
-    if (!sighting.chargeback || purchaseTransactionId === null) return false;
-    await writeReversal(db, { pageId, purchaseTransactionId, sighting });
-    return true;
+  if (sighting.grossMills <= 0n) return { status: "known", ...NOTHING };
+  /** The chargeback, through the one reversal writer. Null sale: the `undo` names no purchase the page counts. */
+  const reverse = async (
+    saleRowId: number | null,
+    tier: PaymentReversalMatchTier,
+    notCounted: ReversalResolveReason,
+  ): Promise<{ reversed: boolean; dirtyFrom: Date | null; alertDue: boolean }> => {
+    if (!sighting.chargeback) return { reversed: false, dirtyFrom: null, alertDue: false };
+    const sale = saleRowId === null ? null : await getReversalSaleRow(db, { pageId, rowId: saleRowId });
+    const result = await recordReversal(db, {
+      pageId,
+      platform: "onlyfans",
+      kind: "chargeback",
+      lane: "chatspace",
+      // The ledger's id is OnlyFans' own payment id, as OFAPI names the payment it reverses.
+      eventKey: `of:${sighting.transactionId}`,
+      providerEventRef: sighting.transactionId,
+      original: sale,
+      matchTier: tier,
+      notCountedState: notCounted === "ambiguous_sale" ? "unresolved" : "sale_not_counted",
+      resolveReason: notCounted,
+      fanId: sighting.fanId,
+      grossMills: sighting.grossMills,
+      netMills: sighting.netMills,
+      saleAt: sale?.occurredAt ?? sighting.occurredAt,
+      reversedAt: sighting.seenAt,
+      reversedAtBasis: "first_seen",
+      firstSeenAt: sighting.seenAt,
+      isHistorical: false,
+      // A sale that did not count still learns it was taken back (a custom order it paid reads it).
+      writeSuppressedRowWhenNotCounted: sale !== null,
+      row: {
+        transactionId: sale === null ? null : `${sale.transactionId}:reversal`,
+        source: "chatspace:ledger",
+        rawType: sighting.rawType,
+        rawStatus: sighting.rawStatus,
+        canonicalType: "chargeback",
+        occurredAt: sighting.seenAt,
+        sourceObservationId: sighting.observationId,
+        correlationAccountId: sighting.fanRef,
+        senderId: sighting.fanRef,
+      },
+      proofObservationId: sighting.observationId,
+    });
+    return { reversed: result.event.state === "linked", dirtyFrom: result.dirtyFrom, alertDue: result.alertDue };
   };
-  // Before any reversal: the negation guards then find the original settled.
+  // Before any reversal: the reversal writer then finds the original settled.
   const settle = async (): Promise<{ settled: boolean; reactivatedFrom: Date | null }> => {
     if (!ledgerSettles(sighting)) return { settled: false, reactivatedFrom: null };
     const claim = await settleOnlyfansFeedMoneyClaim(db, { pageId, feedKey: sighting.feedKey, observationId: sighting.observationId });
     return claim?.countedAsPosted === true ? { settled: true, reactivatedFrom: claim.occurredAt } : { settled: false, reactivatedFrom: null };
   };
+  const earliest = (...dates: Array<Date | null>): Date | null =>
+    dates.reduce<Date | null>((min, date) => (date === null ? min : min === null || date < min ? date : min), null);
 
   // Seen before: its purchase is counted. A ledger row may since have been paid out or charged back.
   const claimed = await findOnlyfansFeedMoneyClaim(db, { pageId, feedKey: sighting.feedKey });
   if (claimed !== null) {
     const settled = await settle();
-    const reversed = await reverse(await getOnlyfansFeedTransactionId(db, claimed.transactionRowId));
-    return reversed || settled.settled
-      ? { status: "claimed", rowId: claimed.transactionRowId, reversed, ...settled }
-      : { status: "known", reactivatedFrom: null, settled: false };
+    const reversal = await reverse(claimed.transactionRowId, "ledger_claim", "sale_not_settled");
+    return reversal.reversed || reversal.alertDue || settled.settled
+      ? {
+        status: "claimed", rowId: claimed.transactionRowId, reversed: reversal.reversed,
+        settled: settled.settled, reactivatedFrom: earliest(settled.reactivatedFrom, reversal.dirtyFrom), alertDue: reversal.alertDue,
+      }
+      : { status: "known", ...NOTHING };
   }
   // The page holds this very id: OnlyMonster's id of a ledger row is OnlyFans' own, as OFAPI wrote it.
   const same = await findOnlyfansFeedTransactionRow(db, { pageId, transactionId: sighting.transactionId });
@@ -225,8 +274,11 @@ export async function applyFeedMoneySighting(
       pageId, feedKey: sighting.feedKey, sighting: sighting.sighting, transactionRowId: same.id, observationId: sighting.observationId,
     });
     const settled = await settle();
-    const reversed = await reverse(same.transactionId);
-    return { status: "claimed", rowId: same.id, reversed, ...settled };
+    const reversal = await reverse(same.id, "exact_id", same.isActive ? "sale_not_settled" : "sale_retired");
+    return {
+      status: "claimed", rowId: same.id, reversed: reversal.reversed, settled: settled.settled,
+      reactivatedFrom: earliest(settled.reactivatedFrom, reversal.dirtyFrom), alertDue: reversal.alertDue,
+    };
   }
 
   const candidates = sighting.fanRef === null
@@ -239,23 +291,42 @@ export async function applyFeedMoneySighting(
       from: new Date(sighting.occurredAt.getTime() - ONLYFANS_FEED_MATCH_WINDOW_MS),
       to: new Date(sighting.occurredAt.getTime() + ONLYFANS_FEED_MATCH_WINDOW_MS),
     });
+  if (sighting.chargeback && feedChargebackCandidates(sighting, candidates).length >= 2) {
+    // Two purchases could be the one taken back: recorded as ambiguous, nothing is claimed or written.
+    const reversal = await reverse(null, "none", "ambiguous_sale");
+    return { status: "known", ...NOTHING, alertDue: reversal.alertDue };
+  }
   const match = pickFeedMoneyClaim(sighting, candidates);
   if (match !== null && await insertOnlyfansFeedMoneyClaim(db, {
     pageId, feedKey: sighting.feedKey, sighting: sighting.sighting, transactionRowId: match.id, observationId: sighting.observationId,
   })) {
+    let refinedFrom: Date | null = null;
     if (sighting.sighting === "ledger" && match.source === "chatspace:ws") {
-      // The ledger's figures replace the socket's estimate on the row the socket wrote.
-      await refineOnlyfansFeedWsTransaction(db, {
+      // The ledger's figures replace the socket's estimate on the row the socket wrote; its reversal follows.
+      const refined = await refineOnlyfansFeedWsTransaction(db, {
         rowId: match.id,
         creatorNetAmountMills: sighting.netMills,
         rawStatus: sighting.rawStatus,
         sourceObservationId: sighting.observationId,
       });
+      refinedFrom = earliest(refined.saleAt, refined.reversalFrom);
       await enqueueSaleHomeRefreshForSales(db, [match.id]);
     }
     const settled = await settle();
-    const reversed = await reverse(match.transactionId);
-    return { status: "claimed", rowId: match.id, reversed, ...settled };
+    const reversal = await reverse(match.id, match.source === "chatspace:ws" ? "ws_window" : "ledger_claim", "sale_not_settled");
+    return {
+      status: "claimed", rowId: match.id, reversed: reversal.reversed, settled: settled.settled,
+      reactivatedFrom: earliest(settled.reactivatedFrom, reversal.dirtyFrom, refinedFrom), alertDue: reversal.alertDue,
+    };
+  }
+  if (sighting.chargeback) {
+    // An `undo` of a purchase the page does not hold: the event is recorded, no purchase is invented for it.
+    const reversal = await reverse(null, "none", "undo_without_sale");
+    return { status: "known", ...NOTHING, alertDue: reversal.alertDue };
+  }
+  if (sighting.occurredAt < REVERSALS_LIVE_FROM) {
+    // Before the cutoff the page's money was OFAPI's and its months are closed: nothing new is written there.
+    return { status: "known", ...NOTHING };
   }
 
   const guarded = await upsertTransactionWithNegationGuards(db, {
@@ -277,12 +348,11 @@ export async function applyFeedMoneySighting(
     sourceUpdatedAt: sighting.occurredAt,
   });
   const written = await findOnlyfansFeedTransactionRow(db, { pageId, transactionId: sighting.transactionId });
-  if (written === null) return { status: "known", reactivatedFrom: null, settled: false };
+  if (written === null) return { status: "known", ...NOTHING };
   await insertOnlyfansFeedMoneyClaim(db, {
     pageId, feedKey: sighting.feedKey, sighting: sighting.sighting, transactionRowId: written.id, observationId: sighting.observationId,
   });
   // Its own row is posted already: the claim keeps the ledger's reading all the same.
   await settle();
-  const reversed = await reverse(sighting.transactionId);
-  return { status: "written", rowId: written.id, reversed, reactivatedFrom: guarded.reactivatedFrom, settled: false };
+  return { status: "written", rowId: written.id, reversed: false, reactivatedFrom: guarded.reactivatedFrom, settled: false, alertDue: guarded.alertDue };
 }

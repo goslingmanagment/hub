@@ -25,6 +25,7 @@ import type { AppContext } from "../bootstrap.ts";
 import { NOTIFICATION_DELIVERY_OUTBOX_QUEUE } from "./notification-delivery-outbox.ts";
 import { subjectLabel } from "./notification-digest.ts";
 import {
+  incidentKey,
   openMessageForIncident,
   parseIncidentSubKey,
   resolveMessageForIncident,
@@ -32,12 +33,15 @@ import {
   syncEngineIncidentKey,
 } from "./notification-incidents.ts";
 import {
+  CHATSPACE_TAB_REMINDED_SUBKEYS,
   NOTIFICATION_PAGING_EXCLUDED_KINDS,
+  decideChatspaceTabReminder,
   decideLoginReminder,
   decideNotificationPaging,
   formatDurationShort,
   isLoginConsequence,
   notificationPagingPolicyFor,
+  type ChatspaceTabReminderLatch,
   type LoginReminderPage,
   type NotificationPagingDecision,
   type NotificationPagingPolicy,
@@ -279,7 +283,7 @@ export function renderLoginReminder(input: {
 /** Reminds the owner of the pages that wait for his login, when it is time. The outbox row is the only state: the next
  *  reminder is counted from it. Its few attempts last minutes: one that cannot go out is dropped for the next. */
 async function remindOfLogins(app: SweepApp, logins: readonly PageBrowserLogin[], now: Date): Promise<number> {
-  const pages = decideLoginReminder({ pages: logins, lastReminderAt: await getLastNotificationReminderAt(app.db) }, now);
+  const pages = decideLoginReminder({ pages: logins, lastReminderAt: await getLastNotificationReminderAt(app.db, { incidentKind: "fansly_sync_engine" }) }, now);
   if (pages.length === 0) return 0;
   const subKey = syncEngineBrowserSubKey("login_required");
   let incidentId: number | null = null;
@@ -306,6 +310,65 @@ async function remindOfLogins(app: SweepApp, logins: readonly PageBrowserLogin[]
     now,
   });
   return pages.length;
+}
+
+/** The ChatSpace tab's reminder, signed out or silent (0454). */
+export function renderChatspaceTabReminder(input: {
+  latches: readonly ChatspaceTabReminderLatch[];
+  consoleOrigin: string;
+  now: Date;
+  language?: NotificationLanguage;
+}): string {
+  const ru = input.language === "ru";
+  const lines = input.latches.map((latch) => {
+    const waited = input.now.getTime() - latch.openedAt.getTime();
+    const what = latch.subKey === "signed_out"
+      ? (ru ? "вкладка вне ChatSpace: вход в OnlyMonster потерян" : "the tab is off ChatSpace: OnlyMonster signed out")
+      : (ru ? "вкладка молчит: браузер, расширение или его вход в хаб упали" : "the tab is silent: the browser, the extension or its hub sign-in is down");
+    const since = ru
+      ? `с ${formatDateTimeMsk(latch.openedAt)} (${durationRu(waited)})`
+      : `since ${formatUtcMinute(latch.openedAt, true)} UTC (${formatDurationShort(waited)})`;
+    return `• ${what} · ${since}`;
+  });
+  return [
+    ru
+      ? "🚨 Серверная вкладка ChatSpace всё ещё не работает: продажи и чарджбэки OnlyFans не приходят"
+      : "🚨 The ChatSpace server tab is still down: OnlyFans sales and chargebacks are not coming in",
+    ...lines,
+    `${input.consoleOrigin}/api/v1/chatspace-browser/screen`,
+  ].join("\n");
+}
+
+/** Reminds the owner every four hours while the ChatSpace tab is signed out or silent. The outbox row is the only
+ *  state; it never touches the Fansly login's reminders (each kind counts its own). */
+async function remindOfChatspaceTab(app: SweepApp, now: Date): Promise<number> {
+  const open: ChatspaceTabReminderLatch[] = [];
+  for (const subKey of CHATSPACE_TAB_REMINDED_SUBKEYS) {
+    const incident = await getNotificationIncidentByKey(app.db, incidentKey({ kind: "chatspace_tab", platformAccountId: null, subKey }));
+    if (incident !== null && incident.status === "open") open.push({ incidentId: incident.id, subKey, openedAt: incident.openedAt });
+  }
+  const latches = decideChatspaceTabReminder({
+    open,
+    lastReminderAt: open.length === 0 ? null : await getLastNotificationReminderAt(app.db, { incidentKind: "chatspace_tab" }),
+  }, now);
+  if (latches.length === 0) return 0;
+  await enqueueNotificationDeliveryOutbox(app.db, {
+    notificationIncidentId: latches[0]!.incidentId,
+    transition: "reminder",
+    transitionAt: now,
+    request: {
+      channel: "telegram",
+      messageText: renderChatspaceTabReminder({
+        latches,
+        consoleOrigin: ofapiUploadLinkOrigin(app.config ?? {}),
+        now,
+        language: await notificationLanguage(app),
+      }),
+      pagingPolicy: "sync_failure",
+    },
+    now,
+  });
+  return latches.length;
 }
 
 async function evaluateCandidate(
@@ -584,6 +647,12 @@ export async function runNotificationPagingSweep(
   } catch (error) {
     result.failed += 1;
     app.logger.warn({ err: error }, "Login reminder failed; the next sweep tries again");
+  }
+  try {
+    result.reminded += await remindOfChatspaceTab(app, now);
+  } catch (error) {
+    result.failed += 1;
+    app.logger.warn({ err: error }, "ChatSpace tab reminder failed; the next sweep tries again");
   }
   return result;
 }

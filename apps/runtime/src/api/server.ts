@@ -114,6 +114,7 @@ import { CHATTER_SITE_ORIGIN, clientTokenAllowlistApplies } from "@agency_hub_co
 import { clientTokenRouteRefusal } from "../services/client-token-profile.ts";
 import { recordClientVersionObservation } from "../services/client-versions.ts";
 import { ensureOfapiQueues } from "../services/ofapi-events.ts";
+import { ensurePaymentReversalAlertsQueue, registerPaymentReversalAlertsWaker } from "../services/payment-reversal-alerts.ts";
 
 declare module "fastify" {
   interface FastifyContextConfig {
@@ -645,10 +646,14 @@ export async function buildApiServer(appContext: AppContext) {
     await boss.start();
     await ensureSyncQueues(boss, createdQueues);
     await ensureOfapiQueues(boss, createdQueues);
+    // Writers here (the ChatSpace feed) wake the worker's reversal alerts at once.
+    await ensurePaymentReversalAlertsQueue(boss, createdQueues);
+    registerPaymentReversalAlertsWaker(boss);
     // S7: LAST, after every queue this role creates exists — updateQueue on a
     // queue that has not been created yet matches zero rows.
     await reconcileQueueRetention(boss);
     server.addHook("onClose", async () => {
+      registerPaymentReversalAlertsWaker(null);
       await boss!.stop();
     });
   }

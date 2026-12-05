@@ -184,6 +184,9 @@ export function loginItems(labels: readonly string[]): MirrorItem[] {
 /** A failure of the OnlyFans API while its key is off: nothing to repair (apps/dashboard/src/lib/failures.ts isOfapiOffFailure). */
 export function isOfapiOffIncident(item: { kind: string; platform: string | null; incidentKey: string }): boolean {
   if (item.kind === "ofapi_platform_notice") return false;
+  // The chargebacks reconcile runs on the OnlyFans API's own key, beside the ChatSpace writer (0454): its failure is
+  // a chargeback the owner may not hear of, not a leftover of the switched-off lanes.
+  if (item.kind === "ofapi_chargebacks_reconcile_failed") return false;
   if (item.kind.startsWith("ofapi_")) return true;
   if (item.platform === "onlyfans" && item.kind !== "chatspace_tab") return true;
   return item.incidentKey.includes(":ofapi_");

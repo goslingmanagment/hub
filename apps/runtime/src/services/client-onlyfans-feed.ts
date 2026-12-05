@@ -12,6 +12,7 @@ import {
 } from "@agency_hub_core/contracts";
 import {
   advanceOnlyfansFeedPollCursor,
+  findLivePaymentReversalOfLedgerRef,
   findPageSummaryByLabel,
   getPageTransactionsWriterInfo,
   insertObservation,
@@ -19,6 +20,7 @@ import {
   listOnlyfansFeedMoneyObservations,
   listOnlyfansFeedUnsettledPendings,
   markPageDmMessagePurchased,
+  markPaymentReversalRestored,
   rebuildRevenueRollups,
   rebuildSpenderProjections,
   setOnlyfansFeedTransactionsWriter,
@@ -56,6 +58,7 @@ import {
   truncatePreview,
   type OfapiProjectedDmMessage,
 } from "./ofapi-dm-projection.ts";
+import { wakePaymentReversalAlerts } from "./payment-reversal-alerts.ts";
 import { assertPageTransactionsWriter } from "./transactions-writer-gate.ts";
 
 /**
@@ -178,8 +181,16 @@ export function onlyfansFeedProjectedMessage(record: ClientOnlyfansFeedMessage, 
   };
 }
 
-/** A money record as a sighting of its purchase, or null when it carries no amount the hub counts. Pure. */
-export function onlyfansFeedSighting(record: ClientOnlyfansFeedRecord, observationId: number, fanId: number | null): FeedMoneySightingInput | null {
+/**
+ * A money record as a sighting of its purchase, or null when it carries no amount the hub counts. `seenAt`: when the
+ * hub first got the record (its journal receipt; default its own observation time). Pure.
+ */
+export function onlyfansFeedSighting(
+  record: ClientOnlyfansFeedRecord,
+  observationId: number,
+  fanId: number | null,
+  seenAt: Date = new Date(record.observedAt),
+): FeedMoneySightingInput | null {
   switch (record.kind) {
     case "ppv": {
       const gross = feedDollarsToMills(record.priceGross);
@@ -199,6 +210,7 @@ export function onlyfansFeedSighting(record: ClientOnlyfansFeedRecord, observati
         rawType: `chatspace:ppv:${record.contentType}`,
         rawStatus: "purchased",
         observationId,
+        seenAt,
       };
     }
     case "tip": {
@@ -218,6 +230,7 @@ export function onlyfansFeedSighting(record: ClientOnlyfansFeedRecord, observati
         rawType: "chatspace:tip",
         rawStatus: "received",
         observationId,
+        seenAt,
       };
     }
     case "ledger": {
@@ -238,6 +251,7 @@ export function onlyfansFeedSighting(record: ClientOnlyfansFeedRecord, observati
         rawType: `chatspace:ledger:${ledgerKindOf(record.description)}`,
         rawStatus: record.status ?? "",
         observationId,
+        seenAt,
       };
     }
     default:
@@ -368,6 +382,19 @@ export async function requireBoundAccount(app: AppContext, page: ClientBootstrap
   throw new ClientFeatureDisabledError(ONLYFANS_FEED_FEATURE, "binding_mismatch");
 }
 
+/**
+ * A ledger record `done` of a sale whose chargeback the hub recorded, seen after it: OnlyFans gave the money back (a
+ * won dispute). The event keeps the sign and the owner is told once; voiding the reversal is the owner's
+ * (`reversals void`). Checked before the journal, whose fingerprint drops a `done` it saw before the `undo`.
+ */
+async function noteRestoredSale(db: Database, pageId: number, record: ClientOnlyfansFeedRecord): Promise<boolean> {
+  if (record.kind !== "ledger" || record.status !== "done") return false;
+  const event = await findLivePaymentReversalOfLedgerRef(db, { pageId, ledgerRef: record.transactionRef });
+  const observedAt = new Date(record.observedAt);
+  if (event === null || Number.isNaN(observedAt.getTime()) || observedAt <= event.firstSeenAt) return false;
+  return markPaymentReversalRestored(db, { id: event.id, at: new Date(), observationId: null });
+}
+
 interface JournalInput {
   producer: string;
   page: ClientBootstrapPageRow;
@@ -420,24 +447,29 @@ export async function applyClientOnlyfansFeed(
     if (money && writer === "chatspace" && inRange) {
       // Money commits with its journal entry and the rollups, under the page's one money lock.
       const outcome = await withOfapiSpendTransactionPageLock(app.db, page.id, async (db) => {
+        // Before the journal's dedup: a `done` of a charged-back sale (a won dispute) repeats a fingerprint seen before.
+        const restored = await noteRestoredSale(db, page.id, record);
         const journaled = await journal(db, { producer, page, body: input.body, record, userId });
-        if (!journaled.inserted) return "duplicate" as const;
+        if (!journaled.inserted) return { status: "duplicate" as const, alertDue: restored };
         await assertPageTransactionsWriter(app, { platformAccountId: page.id, attemptedWriter: "chatspace" });
         await writeRecord(db, page, input.body.creatorRef, record, journaled.receivedAt);
         const fanRef = fanRefOf(record);
         const fanId = fanRef === null ? null : await fanRowId(db, page.id, fanRef, null);
-        const sighting = onlyfansFeedSighting(record, journaled.observationId, fanId);
+        const sighting = onlyfansFeedSighting(record, journaled.observationId, fanId, journaled.receivedAt);
+        let alertDue = restored;
         if (sighting !== null) {
           const applied = await applyFeedMoneySighting(db, page.id, sighting);
+          alertDue ||= applied.alertDue;
           if (applied.status !== "known") {
             const from = applied.reactivatedFrom !== null && applied.reactivatedFrom < sighting.occurredAt ? applied.reactivatedFrom : sighting.occurredAt;
             await rebuildSpenderProjections(db, page.id, from);
             await rebuildRevenueRollups(db, page.id, from);
           }
         }
-        return "taken" as const;
+        return { status: "taken" as const, alertDue };
       });
-      counts[outcome === "duplicate" ? "duplicates" : "taken"] += 1;
+      if (outcome.alertDue) wakePaymentReversalAlerts(app);
+      counts[outcome.status === "duplicate" ? "duplicates" : "taken"] += 1;
       continue;
     }
     const outcome = await app.db.transaction(async (tx) => {
@@ -481,6 +513,7 @@ async function applyJournaledMoney(
   rows: ReadonlyArray<{ id: number; receivedAt: Date; payload: unknown }>,
 ): Promise<JournaledMoneyCounts> {
   const counts: JournaledMoneyCounts = { written: 0, claimed: 0, known: 0, settled: 0 };
+  let alertDue = false;
   await withOfapiSpendTransactionPageLock(app.db, pageId, async (db) => {
     await assertPageTransactionsWriter(app, { platformAccountId: pageId, attemptedWriter: "chatspace" });
     let dirtyFrom = null as Date | null;
@@ -491,9 +524,10 @@ async function applyJournaledMoney(
       if (!onlyfansFeedObservedInRange(new Date(record.observedAt), row.receivedAt)) continue;
       const fanRef = fanRefOf(record);
       const fanId = fanRef === null ? null : await fanRowId(db, pageId, fanRef, null);
-      const sighting = onlyfansFeedSighting(record, row.id, fanId);
+      const sighting = onlyfansFeedSighting(record, row.id, fanId, row.receivedAt);
       if (sighting === null) continue;
       const applied = await applyFeedMoneySighting(db, pageId, sighting);
+      if (applied.alertDue) alertDue = true;
       counts[applied.status] += 1;
       if (applied.settled) counts.settled += 1;
       if (applied.status === "known") continue;
@@ -505,6 +539,7 @@ async function applyJournaledMoney(
       await rebuildRevenueRollups(db, pageId, dirtyFrom);
     }
   });
+  if (alertDue) wakePaymentReversalAlerts(app);
   return counts;
 }
 

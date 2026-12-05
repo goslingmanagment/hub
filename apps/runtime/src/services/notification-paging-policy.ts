@@ -264,6 +264,31 @@ export function decideLoginReminder(
   return now.getTime() - since >= LOGIN_REMINDER_EVERY_MS ? waiting : [];
 }
 
+/** While the always-on ChatSpace tab is signed out or silent, the owner is reminded this often (0454): the OnlyFans
+ *  feed — sales, chargebacks — rides on that tab. */
+export const CHATSPACE_TAB_REMINDER_EVERY_MS = 4 * HOUR_MS;
+/** The tab's latches that remind (global ones: the tab as a whole). */
+export const CHATSPACE_TAB_REMINDED_SUBKEYS = ["signed_out", "silent"] as const;
+
+export interface ChatspaceTabReminderLatch {
+  incidentId: number;
+  subKey: (typeof CHATSPACE_TAB_REMINDED_SUBKEYS)[number];
+  openedAt: Date;
+}
+
+/** The open latches to remind of now; none: nothing open, or four hours have not passed since it opened or the last reminder. Pure. */
+export function decideChatspaceTabReminder(
+  input: { open: readonly ChatspaceTabReminderLatch[]; lastReminderAt: Date | null },
+  now: Date,
+): ChatspaceTabReminderLatch[] {
+  if (input.open.length === 0) return [];
+  const since = Math.max(
+    input.lastReminderAt?.getTime() ?? 0,
+    Math.min(...input.open.map((latch) => latch.openedAt.getTime())),
+  );
+  return now.getTime() - since >= CHATSPACE_TAB_REMINDER_EVERY_MS ? [...input.open] : [];
+}
+
 /** Whether an alert is only the page's lost login talking: while the login is lost and LOGIN_SETTLE_MS after it is
  *  back. The live path's reasons that wait for a fix (a halted buffer) are trouble of their own. */
 export function isLoginConsequence(
