@@ -80,6 +80,7 @@ describe("page erasure schema inventory (R2)", () => {
     expect(children).toContain("follower_outreach_attempts");
     expect(children).toContain("client_send_custody");
     expect(children).toContain("client_greetings");
+    expect(children).toContain("client_greetings_superseded");
     expect(children).toContain("client_fan_leases");
 
     for (const [table, reason] of exclusions) {

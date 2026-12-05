@@ -159,7 +159,9 @@ type OutcomeDbRow = {
 /**
  * Every greeting a chatter sent that Hi started from one of the persona's
  * openers: the opener of the variant sent (client_greetings.variant, 0 for a
- * one-message Hi), by what the fan was. The answers are the fan's messages in
+ * one-message Hi), by what the fan was. A fan who came back was greeted once
+ * per subscription: the greetings a later one replaced
+ * (client_greetings_superseded, 0455) count as well. The answers are the fan's messages in
  * the generation's conversation (message_archive); the money is any active
  * transaction of the fan on that page. The payers and their money count a fan
  * once, at the first greeting this persona sent them, on that greeting's page.
@@ -172,12 +174,18 @@ export async function listAiPersonaOpenerOutcomes(
   const moneyBy = new Date(input.now.getTime() - 14 * 86_400_000).toISOString();
   const result = await db.execute<OutcomeDbRow>(sql`
     with drawn as (
-      select cg.page_id, cg.fan_ref, cg.confirmed_at, cg.first_message_ref, p.platform,
+      select cg.page_id, cg.fan_ref, cg.confirmed_at, cg.first_message_ref, cg.first_attempt_id, p.platform,
              c.conversation_ref, c.completion,
              (c.params->'contextManifest'->'greetingOpeners'->'ids'->>(coalesce(cg.variant, 0)::int))::bigint as opener_id,
              c.params->'contextManifest'->'greetingOpeners'->>'fan' as fan,
              jsonb_array_length(c.params->'contextManifest'->'greetingOpeners'->'ids') as variants
-      from client_greetings cg
+      from (
+        select page_id, fan_ref, confirmed_at, first_message_ref, first_attempt_id, generation_ref, variant
+        from client_greetings
+        union all
+        select page_id, fan_ref, confirmed_at, first_message_ref, first_attempt_id, generation_ref, variant
+        from client_greetings_superseded
+      ) cg
       join ai_generation_content c on c.generation_ref = cg.generation_ref
       join pages p on p.id = cg.page_id
       where c.feature = 'hi-greeting'
@@ -190,7 +198,9 @@ export async function listAiPersonaOpenerOutcomes(
              first_fan.at is not null as replied,
              again.at is not null as talked,
              paid.at is not null as paid,
-             row_number() over (partition by d.platform, d.fan_ref order by d.confirmed_at, d.page_id) = 1 as first_greeting,
+             row_number() over (
+               partition by d.platform, d.fan_ref order by d.confirmed_at, d.page_id, d.first_attempt_id nulls last
+             ) = 1 as first_greeting,
              coalesce(paid.gross_mills, 0) as gross_mills
       from drawn d
       left join lateral (

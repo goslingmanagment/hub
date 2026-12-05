@@ -7,11 +7,13 @@ import {
   type ClientAudienceNewRefusalReason,
   type ClientAudienceNewResponse,
   type ClientAudienceNewStatusSource,
-  type ClientAudienceNewSubscribedAtSource,
   type ClientAudienceNewSubscriptionStatus,
   type ClientCoverageLevel,
 } from "@agency_hub_core/contracts";
 import {
+  audienceSubscribedAt,
+  CLIENT_AUDIENCE_SUBSCRIBE_AT_TOLERANCE_MS,
+  CLIENT_FAN_SUBSCRIPTION_EPOCH_WINDOW_HOURS,
   classifyClientAudienceNewEvent,
   countClientAudienceNewUnlisted,
   countClientAudiencePendingNotifications,
@@ -85,15 +87,14 @@ export const CLIENT_AUDIENCE_NEW_CURSOR_DOMAIN = "agency-hub:client-audience-new
  * first page again.
  */
 export const CLIENT_AUDIENCE_NEW_CURSOR_TTL_MS = 60 * 60_000;
-/**
- * How far a stored subscription start may lie from a notification's time and
- * still be the same subscription. OnlyFans stamps the notification to the
- * minute and the subscription to the second, so the two differ by up to a
- * minute. A start older than the notification by more than this belongs to an
- * earlier subscription of the fan: it is never the row's date, and it makes
- * the row a return.
- */
-export const CLIENT_AUDIENCE_SUBSCRIBE_AT_TOLERANCE_MS = 5 * 60_000;
+// The tolerance and the row's date live with the claim rules, which split a fan's greetings at the
+// same date (packages/db client-audience-new.ts).
+export { audienceSubscribedAt, CLIENT_AUDIENCE_SUBSCRIBE_AT_TOLERANCE_MS };
+
+// The claim rules find a fan's current subscription over the list's longest window, so a row the
+// list can show is one they split at the same date. Both are literals: either one changing alone
+// fails to compile here.
+CLIENT_FAN_SUBSCRIPTION_EPOCH_WINDOW_HOURS satisfies typeof CLIENT_AUDIENCE_NEW_MAX_WINDOW_HOURS;
 /**
  * The webhook kinds the list's rows are canonicalized from (`subscriptions.new`
  * → `subscription.started`, `subscriptions.renewed` → `subscription.renewed`).
@@ -200,27 +201,6 @@ export function audienceKind(
   const subscribedBefore = start !== null
     && occurredAt.getTime() - start.getTime() > CLIENT_AUDIENCE_SUBSCRIBE_AT_TOLERANCE_MS;
   return { kind: listed.kind === "new" && subscribedBefore ? "returning" : listed.kind, trial: listed.trial };
-}
-
-/**
- * When the fan subscribed. The notification's time, unless a subscriber sweep
- * has read the subscription's own start and that start names the same
- * subscription as the notification: within the tolerance of it. The stored
- * start of a fan who came back is the start of an earlier subscription until a
- * sweep reads the new one, and never passes this check.
- */
-export function audienceSubscribedAt(
-  occurredAt: Date,
-  subscription: Pick<ClientAudienceNewSubscription, "lastSeenGeneration" | "sourceCreatedAt"> | null,
-): { at: Date; source: ClientAudienceNewSubscribedAtSource } {
-  const start = subscription?.sourceCreatedAt ?? null;
-  // Only a sweep sets the generation, and a notification never replaces a start a sweep wrote.
-  const swept = subscription !== null && subscription.lastSeenGeneration !== null;
-  if (swept && start !== null
-    && Math.abs(start.getTime() - occurredAt.getTime()) <= CLIENT_AUDIENCE_SUBSCRIBE_AT_TOLERANCE_MS) {
-    return { at: start, source: "subscribeAt" };
-  }
-  return { at: occurredAt, source: "notification" };
 }
 
 /**
@@ -508,7 +488,18 @@ export async function getClientAudienceNew(
     const events = await listClientAudienceNewEvents(tx, { ...window, before: walk.before, limit: query.limit });
     const fanRefs = events.rows.map((row) => row.fanRef);
     const fans = await readClientAudienceNewFans(tx, { pageId: page.id, fanRefs });
-    const claims = await readClientFanClaimSummaries(tx, { pageId: page.id, fanRefs, userId: principal.user.id });
+    // Each row in its own subscription: a fan who came back has a row per subscription, and a
+    // greeting of the one before neither hides nor greets the next.
+    const subscribedAt = new Map(events.rows.map((event) => [
+      event.eventId, audienceSubscribedAt(event.occurredAt, fans.get(event.fanRef)?.subscription ?? null),
+    ]));
+    const claims = await readClientFanClaimSummaries(tx, {
+      pageId: page.id,
+      rows: events.rows.map((event) => ({
+        eventId: event.eventId, fanRef: event.fanRef, subscribedAt: subscribedAt.get(event.eventId)!.at,
+      })),
+      userId: principal.user.id,
+    });
     const fanIds = [...fans.values()].flatMap((fan) => (fan.fanId === null ? [] : [fan.fanId]));
     const otherPages = await readOtherPages(tx, { pageId: page.id, fanIds });
 
@@ -551,13 +542,13 @@ export async function getClientAudienceNew(
     const items = events.rows.flatMap((event): ClientAudienceNewItem[] => {
       const listed = classifyClientAudienceNewEvent(event.type, event.subType);
       const fan = fans.get(event.fanRef);
-      const claim = claims.get(event.fanRef);
-      // The reader lists only classified events and answers every fan it was asked for.
-      if (listed === null || fan === undefined || claim === undefined) {
+      const claim = claims.get(event.eventId);
+      const subscribed = subscribedAt.get(event.eventId);
+      // The reader lists only classified events and answers every row it was asked for.
+      if (listed === null || fan === undefined || claim === undefined || subscribed === undefined) {
         return [];
       }
       const kind = audienceKind(listed, event.occurredAt, fan.subscription);
-      const subscribed = audienceSubscribedAt(event.occurredAt, fan.subscription);
       return [{
         eventRef: event.eventId,
         fanRef: event.fanRef,

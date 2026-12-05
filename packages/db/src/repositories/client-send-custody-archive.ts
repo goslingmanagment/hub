@@ -214,6 +214,11 @@ export async function readHeldSendArchiveEvidence(db: Database, attemptId: strin
         select 1 from client_greetings g
         where g.page_id = a.page_id and g.fan_ref = a.fan_ref and g.first_message_ref = a.platform_message_id
           and g.first_attempt_id is distinct from ${row.attempt_id}::uuid
+      ) or exists (
+        -- A greeting that a later subscription replaced (0455) still proves its own send.
+        select 1 from client_greetings_superseded g
+        where g.page_id = a.page_id and g.fan_ref = a.fan_ref and g.first_message_ref = a.platform_message_id
+          and g.first_attempt_id is distinct from ${row.attempt_id}::uuid
       )) as bound_elsewhere,
       m.id as archive_id, m.is_sent_by_me as archive_sent_by_me, m.deleted_at is not null as archive_deleted,
       m.conversation_ref as archive_conversation_ref, m.occurred_at as archive_occurred_at

@@ -194,6 +194,88 @@ export interface ClientAudienceNewFan {
 const dateOrNull = (value: Date | null): Date | null => (value === null ? null : new Date(value));
 
 /**
+ * How far a stored subscription start may lie from a notification's time and
+ * still be the same subscription. OnlyFans stamps the notification to the
+ * minute and the subscription to the second, so the two differ by up to a
+ * minute. A start older than the notification by more than this belongs to an
+ * earlier subscription of the fan: it is never the row's date, and it makes
+ * the row a return.
+ */
+export const CLIENT_AUDIENCE_SUBSCRIBE_AT_TOLERANCE_MS = 5 * 60_000;
+
+/**
+ * When the fan subscribed. The notification's time, unless a subscriber sweep
+ * has read the subscription's own start and that start names the same
+ * subscription as the notification: within the tolerance of it. The stored
+ * start of a fan who came back is the start of an earlier subscription until a
+ * sweep reads the new one, and never passes this check.
+ */
+export function audienceSubscribedAt(
+  occurredAt: Date,
+  subscription: Pick<ClientAudienceNewSubscription, "lastSeenGeneration" | "sourceCreatedAt"> | null,
+): { at: Date; source: "subscribeAt" | "notification" } {
+  const start = subscription?.sourceCreatedAt ?? null;
+  // Only a sweep sets the generation, and a notification never replaces a start a sweep wrote.
+  const swept = subscription !== null && subscription.lastSeenGeneration !== null;
+  if (swept && start !== null
+    && Math.abs(start.getTime() - occurredAt.getTime()) <= CLIENT_AUDIENCE_SUBSCRIBE_AT_TOLERANCE_MS) {
+    return { at: start, source: "subscribeAt" };
+  }
+  return { at: occurredAt, source: "notification" };
+}
+
+/** The window of the newest-subscription read: the list's longest window (`CLIENT_AUDIENCE_NEW_MAX_WINDOW_HOURS`). */
+export const CLIENT_FAN_SUBSCRIPTION_EPOCH_WINDOW_HOURS = 720;
+
+/** The fan's current subscription on a page: its event (`domain_events.id`) and when it began. */
+export interface ClientFanSubscriptionEpoch {
+  eventId: bigint;
+  startedAt: Date;
+}
+
+/**
+ * The fan's newest subscription on an OnlyFans page: the newest event that is
+ * a row of the "new subscribers" list (LISTED_SQL, not superseded) in the
+ * list's longest window up to `now`, dated as the list dates that row
+ * (audienceSubscribedAt). A greeting, a desktop greeting or a send made before
+ * it belongs to an earlier subscription (client-claim.ts). Null on any other
+ * platform (Fansly finds its new followers itself) and for a fan with no such
+ * event in the window: then the fan has one subscription as far as the claim
+ * rules know.
+ */
+export async function readLatestFanSubscriptionEpoch(
+  db: Database,
+  input: { pageId: number; fanRef: string; now: Date },
+): Promise<ClientFanSubscriptionEpoch | null> {
+  const from = new Date(input.now.getTime() - CLIENT_FAN_SUBSCRIPTION_EPOCH_WINDOW_HOURS * 3_600_000);
+  const row = (await db.execute<{
+    id: string; occurred_at: Date; last_seen_generation: string | null; source_created_at: Date | null;
+    has_subscription: boolean;
+  }>(sql`
+    select e.id::text as id, e.occurred_at, s.id is not null as has_subscription,
+      s.last_seen_generation::text as last_seen_generation, s.source_created_at
+    from pages p
+    cross join lateral (
+      select e.id, e.occurred_at from domain_events e
+      where e.account_id = p.id
+        and e.type in (${sql.join(EVENT_TYPES.map((type) => sql`${type}`), sql`, `)})
+        and e.fan_identity_ref = ${input.fanRef}
+        and e.occurred_at >= ${from} and e.occurred_at <= ${input.now}
+        and ${LISTED_SQL} and ${domainEventNotSupersededSql("e")}
+      order by e.occurred_at desc, e.id desc
+      limit 1
+    ) e
+    left join page_subscriptions s on s.platform_account_id = p.id and s.platform_subscription_id = ${input.fanRef}
+    where p.id = ${input.pageId} and p.platform = 'onlyfans'`)).rows[0];
+  if (!row) return null;
+  const subscription = row.has_subscription ? {
+    lastSeenGeneration: row.last_seen_generation === null ? null : Number(row.last_seen_generation),
+    sourceCreatedAt: dateOrNull(row.source_created_at),
+  } : null;
+  return { eventId: BigInt(row.id), startedAt: audienceSubscribedAt(new Date(row.occurred_at), subscription).at };
+}
+
+/**
  * The fans of one page, by OnlyFans id: the fan record, the page's fan record,
  * the subscription, the chat and the newest send by hand. On OnlyFans the
  * subscription's id and the chat's id are the fan's id. Every fan asked for has an entry, however little

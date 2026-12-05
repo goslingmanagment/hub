@@ -70,7 +70,11 @@ export interface ClientSendCustodyListRow {
   createdAt: Date;
   updatedAt: Date;
   ticketExpiresAt: Date | null;
-  /** The fan's confirmed first greeting, as the claim status read answers it; null when there is none. */
+  /**
+   * The fan's confirmed greeting: the one this attempt's part confirmed, of any subscription (a fan
+   * who came back has one per subscription, 0455), else the fan's latest; the desktop's when the
+   * client confirmed none. Null when there is none.
+   */
   greeting: { at: Date; source: ClientGreetingSource; firstPartIsThisAttempt: boolean } | null;
   resolution: {
     outcome: "sent" | "not_sent";
@@ -128,7 +132,18 @@ function listQuery(input: ClientSendCustodyListInput, now: Date): SQL {
     join pages p on p.id = c.page_id
     join users u on u.id = c.user_id
     left join users r on r.id = c.resolved_by_user_id
-    left join client_greetings g on g.page_id = c.page_id and g.fan_ref = c.fan_ref
+    -- The greeting this send confirmed, of any subscription (0455), else the fan's current one.
+    left join lateral (
+      select confirmed_at, source, first_attempt_id from (
+        select confirmed_at, source, first_attempt_id from client_greetings
+        where page_id = c.page_id and fan_ref = c.fan_ref
+        union all
+        select confirmed_at, source, first_attempt_id from client_greetings_superseded
+        where page_id = c.page_id and fan_ref = c.fan_ref
+      ) fan_greetings
+      order by (first_attempt_id is not distinct from c.attempt_id) desc, confirmed_at desc
+      limit 1
+    ) g on true
     where ${listPredicate(input, now)}
     order by ${order} limit ${input.limit} offset ${input.offset}`;
 }
