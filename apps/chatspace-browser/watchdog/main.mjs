@@ -9,7 +9,10 @@
 //   minutes after it is first seen, so Firefox has written its caches;
 // - a content process crashed (a new dump in the profile's minidumps/): the
 //   tab shows Firefox's «tab crashed» page and its socket is gone;
-// - the container's memory stayed above 90 % of its limit for two looks.
+// - the container's memory stayed above 90 % of its limit for two looks;
+// - OnlyMonster's sign-in dropped the tab onto its panel (`onlymonster.ai/panel/*`)
+//   instead of returning to ChatSpace, and it stayed there for a minute (with no
+//   live ChatSpace, auth or ChatGoose settings tab open).
 //
 // At most one restart per 10 min and six a day; past that it only logs, and
 // the hub's watch of the tab's reports pages the owner. Once after each start
@@ -24,7 +27,10 @@ import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { setInterval } from "node:timers";
 
+import { decodeMozLz4, isOnlyMonsterPanelUrl, isStuckOnOnlyMonsterPanel, sessionTabUrls } from "./session.mjs";
+
 const PROFILE = "/data/profile";
+const RECOVERY = `${PROFILE}/sessionstore-backups/recovery.jsonlz4`;
 const EXTENSION_ID = "chat-extension@gosling.agency";
 const STATE = "/run/csb/watchdog.json";
 const START_VERSION = "/run/csb/firefox-start-version";
@@ -34,10 +40,12 @@ const SETTLE_S = 90;
 const RESTART_GAP_MS = 10 * 60_000;
 const RESTARTS_PER_DAY = 6;
 const MEMORY_SHARE = 0.9;
-/** extensions.json is a few hundred KB at most; a larger one is not read. */
+/** extensions.json and recovery.jsonlz4 are a few hundred KB at most; larger ones are not read. */
 const MAX_JSON_BYTES = 8 * 1024 * 1024;
 /** An update is left this long to settle (Firefox writes its caches) before the restart. */
 const UPDATE_SETTLE_MS = 2 * 60_000;
+/** A tab left on OnlyMonster's panel after sign-in waits this long before returning to ChatSpace. */
+const PANEL_SETTLE_MS = 60_000;
 /** After a start, once the extension has registered its socket tap: the Accounts Overview is loaded again, once. */
 const RELOAD_AFTER_START_S = 90;
 /** The window title of ChatSpace's Accounts Overview: the only page the watchdog ever reloads. */
@@ -54,6 +62,8 @@ const state = {
 let newestDumpMs;
 /** The extension version this watchdog first found different from the start version, and when. */
 let pendingUpdate = null;
+/** When this watchdog first saw the tab sitting on OnlyMonster's panel instead of ChatSpace. */
+let pendingPanelSince = null;
 /** The start of Firefox (s, the host clock) whose Overview was already looked at for the one reload. */
 let reloadedStart = null;
 let highMemoryLooks = 0;
@@ -187,6 +197,19 @@ function reloadOverviewOnce(upFor) {
   }
 }
 
+/** The URLs of open tabs in this Firefox's recovery.jsonlz4 (only if written since Firefox started); null — unreadable or stale. */
+function sessionTabUrlsOf(firefoxStartedAtMs) {
+  try {
+    const info = statSync(RECOVERY);
+    if (info.size > MAX_JSON_BYTES || info.mtimeMs < firefoxStartedAtMs) return null;
+    const raw = decodeMozLz4(readFileSync(RECOVERY), MAX_JSON_BYTES);
+    if (raw === null) return null;
+    return sessionTabUrls(JSON.parse(raw.toString("utf8")));
+  } catch {
+    return null;
+  }
+}
+
 function look() {
   state.lastLookAt = new Date().toISOString();
   const upFor = firefoxUpFor();
@@ -195,9 +218,15 @@ function look() {
   const memory = memoryOf();
   state.memory = memory;
   // Firefox down or still starting: its files say nothing new yet.
-  if (upFor === null) return;
+  if (upFor === null) {
+    pendingPanelSince = null;
+    return;
+  }
   reloadOverviewOnce(upFor);
-  if (upFor < SETTLE_S) return;
+  if (upFor < SETTLE_S) {
+    pendingPanelSince = null;
+    return;
+  }
 
   const dump = newestDump();
   if (newestDumpMs === undefined) newestDumpMs = dump;
@@ -209,6 +238,7 @@ function look() {
     const why = started === "" ? `the extension ${extension.version} installed under the open tab` : `the extension updated ${started} → ${extension.version}`;
     if (Date.now() - pendingUpdate.since >= UPDATE_SETTLE_MS && restart(why)) {
       pendingUpdate = null;
+      pendingPanelSince = null;
       newestDumpMs = dump;
       return;
     }
@@ -217,6 +247,7 @@ function look() {
   }
   if (dump > newestDumpMs) {
     if (restart("a content process crashed (a new dump in minidumps/)")) {
+      pendingPanelSince = null;
       newestDumpMs = dump;
       return;
     }
@@ -225,9 +256,24 @@ function look() {
     highMemoryLooks += 1;
     if (highMemoryLooks >= 2 && restart(`memory ${Math.round(memory.usedBytes / 1048576)} MiB of ${Math.round(memory.limitBytes / 1048576)} MiB`)) {
       highMemoryLooks = 0;
+      pendingPanelSince = null;
+      return;
     }
   } else {
     highMemoryLooks = 0;
+  }
+  const tabUrls = sessionTabUrlsOf(Date.now() - upFor * 1000);
+  const onPanel = tabUrls !== null && tabUrls.some(isOnlyMonsterPanelUrl)
+    && isStuckOnOnlyMonsterPanel({ tabUrls, title: windowTitle() });
+  if (onPanel) {
+    pendingPanelSince ??= Date.now();
+    if (Date.now() - pendingPanelSince >= PANEL_SETTLE_MS
+      && restart("OnlyMonster sign-in landed on the panel instead of ChatSpace")) {
+      pendingPanelSince = null;
+      return;
+    }
+  } else {
+    pendingPanelSince = null;
   }
 }
 
