@@ -221,7 +221,7 @@ describe("«чья продажа» and the shift report, the final review's sec
       });
       expect(created.statusCode, created.body).toBe(200);
     }
-    await q("update person_rights set granted_at = now() - interval '30 days'");
+    await q("update person_rights set granted_at = '2026-11-01T00:00:00Z'");
     anna = await fixtureUserId(app, "anna");
     bella = await fixtureUserId(app, "bella");
     // bella's work on mia-1: every minute of the five hours before now, a message every three minutes.
