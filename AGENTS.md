@@ -223,6 +223,8 @@ the owner's machine (outside this repository); a change that moves a home or add
   refuses a lower one once a higher one is applied.
 - Copies of the data: none since 2026-11-17 (the owner turned the Mac's copies off and they were deleted), so a
   destructive change or a lost server disk has no rollback; turning them back on: `docs/runbooks/business-backup.md`.
+  The Mac's push to agency-de (`/var/backups/agency-mac`) was retired on 2026-12-08: what lives only on the Mac has no
+  copy either. The live PostgreSQL settings and their exact rollback: `docs/runbooks/postgres-settings.md`.
   Each deploy answers 502 to chatters' extensions for 2–3 seconds: batch merged work into one deploy rather than
   deploying every PR.
 
