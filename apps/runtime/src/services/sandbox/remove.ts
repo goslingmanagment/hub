@@ -52,7 +52,12 @@ const UNKEYED: ReadonlyArray<{ table: string; column: string; of: "pages" | "use
 ];
 
 /** The kinds of `object_events` (0382, no foreign key) and the table of their object: a test object's history goes with it. */
-const OBJECT_EVENT_TABLES: Readonly<Record<string, string>> = { matter: "matters", custom_order: "custom_orders", shift_report: "shift_handins" };
+const OBJECT_EVENT_TABLES: Readonly<Record<string, string>> = {
+  matter: "matters",
+  custom_order: "custom_orders",
+  shift_report: "shift_handins",
+  payment_reversal: "payment_reversals",
+};
 
 /** Taken at the end, by hand: `person_logins` is what marks a login as test while the passes run. */
 const LAST = new Set(["person_logins"]);

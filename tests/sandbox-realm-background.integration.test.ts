@@ -28,8 +28,10 @@ import { recordCustomOrder } from "../apps/runtime/src/services/custom-orders/in
 import { runMatterChecks } from "../apps/runtime/src/services/matter-checks.ts";
 import { notifyWrongTransactionsWriterIncident } from "../apps/runtime/src/services/notification-incidents.ts";
 import { runNotificationPagingSweep } from "../apps/runtime/src/services/notification-paging-sweep.ts";
+import { reconcilePaymentReversalMatters } from "../apps/runtime/src/services/payment-reversal-matters.ts";
 import { runPeopleMessages } from "../apps/runtime/src/services/people-messages/index.ts";
 import { runPeopleStartTick } from "../apps/runtime/src/services/people/start-tick.ts";
+import { reconcileReversalDeductions } from "../apps/runtime/src/services/reversal-deductions.ts";
 import { runSaleClaims } from "../apps/runtime/src/services/sale-claims.ts";
 import { refreshSaleHomes } from "../apps/runtime/src/services/sale-homes.ts";
 import { seedSandbox } from "../apps/runtime/src/services/sandbox/seed.ts";
@@ -133,6 +135,8 @@ async function runPasses(testDb: StartedTestDatabase, between?: (at: number) => 
     await runSaleClaims(app, now);
     await runPeopleStartTick(app, now);
     await runCustomOrderChecks(app, now);
+    await reconcileReversalDeductions(app, { now, pingLedger: false });
+    await reconcilePaymentReversalMatters(app, now);
     await runMatterChecks(app, { now, fetchImpl: ledgerAway });
   }
 }

@@ -222,6 +222,8 @@ function summarizePot(pot: DemoPotRecord): PotSummary {
     eligibleBaseMills,
     postedBaseMills,
     balanceMills,
+    chargedMills: 0,
+    outstandingChargeMills: 0,
     eligibleCount: potSales.length,
     distributionsCount: activeDists.length,
     createdAt: pot.createdAt,
@@ -301,6 +303,7 @@ function accountPots(request: DemoRequest): KernelOperationResponse<"accountPots
       lastSplit: lines.at(-1)?.split ?? null,
       lastFormula: lines.length > 0 ? "equal" as const : null,
       pendingMills: share.pendingMills,
+      chargeOutstandingMills: 0,
       participantToday: true,
     };
   });
@@ -373,11 +376,15 @@ export const potsHandlers: DemoHandlers = {
             netMills: s.netMills,
             distributedElsewhereMills: Math.max(0, all - here),
             distributedHereMills: here,
+            absorbedElsewhereMills: 0,
+            absorbedHereMills: 0,
             remainingBaseMills: Math.max(0, s.netMills - all),
+            chargebackHeld: false,
             reason: s.reason,
           };
         }),
       distributions: demoDistributions.filter((d) => d.potId === pot.id).sort((a, b) => b.id - a.id),
+      charges: [],
       serverNow: now.toISOString(),
     };
   },

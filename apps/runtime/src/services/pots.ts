@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import type {
   LegacyLedgerPot,
+  PotChargeItem,
   PotCreateBody,
   PotDetailResponse,
   PotDistributionItem,
@@ -14,10 +15,12 @@ import type {
   PotUpdateBody,
 } from "@agency_hub_core/contracts";
 import {
+  cancelReversalDeductions,
   clearPotAutoPostHold,
   closeMatter,
   closePotRow,
   countActivePotDistributions,
+  enqueueSaleHomeRefreshDays,
   enqueueSaleHomeRefreshForPages,
   findPotByCode,
   findPotById,
@@ -26,8 +29,12 @@ import {
   holdPotAutoPost,
   insertPot,
   insertPotDistribution,
+  listActivePotChargeAbsorptions,
+  listActivePotChargeAbsorptionsForDay,
   listActivePotPartsForDay,
+  listActivePotPartsForTransactions,
   listHandinNames,
+  listLinkedReversalEvents,
   listMatterPageLabels,
   listOpenMattersOfKinds,
   listPersonRows,
@@ -37,13 +44,17 @@ import {
   listPotDistributions,
   listPotSaleHomesSince,
   listPots,
+  listReversalDeductions,
   listSaleHomesForPotCheck,
   lockWorkboardPots,
   losesPostedPotCoverage,
   openMatter,
   readPotsSwitch,
+  releasePotChargeAbsorptions,
   reversePotDistributionRow,
   setPotsSwitch,
+  sumActiveAbsorbedByDeductions,
+  sumActiveAbsorbedByTransactions,
   sumActiveDistributedByTransactions,
   sumActiveDistributedByTransactionsInPot,
   summarizeActiveDistributionsByPot,
@@ -74,6 +85,9 @@ import {
 import { POT_OBSHAK } from "./sale-rule.ts";
 import { realmOf, requireSameRealm } from "./sandbox/realm.ts";
 import { loadParticipantContext, type ParticipantLookupContext } from "./page-workers.ts";
+import { outstandingPotDeduction, remainingPotSaleBase } from "./reversal-deduction-rules.ts";
+import { absorbPotChargesWithin } from "./reversal-deductions.ts";
+import { listPendingPotChargebackTransactionIds } from "./reversal-deductions-read.ts";
 import { dayWords } from "./shift-handin-rules.ts";
 
 /**
@@ -386,10 +400,20 @@ function validatePotConfig(input: {
   }
 }
 
+interface PotStatsEntry {
+  eligibleBaseMills: number;
+  postedBaseMills: number;
+  balanceMills: number;
+  chargedMills: number;
+  outstandingChargeMills: number;
+  eligibleCount: number;
+  distributionsCount: number;
+}
+
 function toPotSummary(
   pot: PotRow,
   labelOf: ReadonlyMap<number, string>,
-  stats: { eligibleBaseMills: number; postedBaseMills: number; balanceMills: number; eligibleCount: number; distributionsCount: number },
+  stats: PotStatsEntry,
 ): PotSummary {
   return {
     id: pot.id,
@@ -411,6 +435,8 @@ function toPotSummary(
     eligibleBaseMills: stats.eligibleBaseMills,
     postedBaseMills: stats.postedBaseMills,
     balanceMills: stats.balanceMills,
+    chargedMills: stats.chargedMills,
+    outstandingChargeMills: stats.outstandingChargeMills,
     eligibleCount: stats.eligibleCount,
     distributionsCount: stats.distributionsCount,
     createdAt: pot.createdAt.toISOString(),
@@ -445,8 +471,14 @@ async function toDistributionWires(db: Database, rows: readonly PotDistributionR
 interface RealmPotSnapshot {
   potsFrom: string | null;
   pots: PotRow[];
-  statsByPot: Map<number, { eligibleBaseMills: number; postedBaseMills: number; balanceMills: number; eligibleCount: number; distributionsCount: number }>;
-  routedSalesByPot: Map<number, Array<{ sale: PotSaleHomeRow; distributedAll: number; remaining: number }>>;
+  statsByPot: Map<number, PotStatsEntry>;
+  routedSalesByPot: Map<number, Array<{
+    sale: PotSaleHomeRow;
+    distributedAll: number;
+    absorbedAll: number;
+    remaining: number;
+    chargebackHeld: boolean;
+  }>>;
   unrouted: PotUnroutedSale[];
 }
 
@@ -454,58 +486,95 @@ async function computeRealmPotSnapshot(db: Database, realm: "live" | "test"): Pr
   const { potsFrom } = await readPotsSwitch(db);
   const pots = await listPots(db, realm);
   const specs = routingSpecsOf(pots);
-  const distSummaries = await summarizeActiveDistributionsByPot(db, pots.map((p) => p.id));
+  const potIds = pots.map((p) => p.id);
+  const [distSummaries, activePotDeductions] = await Promise.all([
+    summarizeActiveDistributionsByPot(db, potIds),
+    listReversalDeductions(db, { potIds, targets: ["pot"], states: ["active"] }),
+  ]);
+  const absorbedByDed = await sumActiveAbsorbedByDeductions(db, activePotDeductions.map((d) => d.id));
 
-  const statsByPot = new Map<number, { eligibleBaseMills: number; postedBaseMills: number; balanceMills: number; eligibleCount: number; distributionsCount: number }>();
-  const routedSalesByPot = new Map<number, Array<{ sale: PotSaleHomeRow; distributedAll: number; remaining: number }>>();
+  const statsByPot = new Map<number, PotStatsEntry>();
+  const routedSalesByPot = new Map<number, Array<{
+    sale: PotSaleHomeRow;
+    distributedAll: number;
+    absorbedAll: number;
+    remaining: number;
+    chargebackHeld: boolean;
+  }>>();
+  const potStateById = new Map(pots.map((pot) => [pot.id, pot.state]));
+
   for (const pot of pots) {
     const dist = distSummaries.get(pot.id) ?? { postedBaseMills: 0, distributionsCount: 0 };
     statsByPot.set(pot.id, {
       eligibleBaseMills: dist.postedBaseMills,
       postedBaseMills: dist.postedBaseMills,
       balanceMills: 0,
+      chargedMills: 0,
+      outstandingChargeMills: 0,
       eligibleCount: 0,
       distributionsCount: dist.distributionsCount,
     });
     routedSalesByPot.set(pot.id, []);
   }
 
-  const unrouted: PotUnroutedSale[] = [];
-  if (potsFrom === null) {
-    return { potsFrom, pots, statsByPot, routedSalesByPot, unrouted };
+  for (const ded of activePotDeductions) {
+    if (ded.potId === null) continue;
+    const stats = statsByPot.get(ded.potId);
+    const state = potStateById.get(ded.potId);
+    if (stats === undefined || state === undefined) continue;
+    stats.chargedMills += ded.baseMills;
+    stats.outstandingChargeMills += outstandingPotDeduction(state, ded.baseMills, absorbedByDed.get(ded.id) ?? 0);
   }
 
-  const sales = await listPotSaleHomesSince(db, { sinceDay: potsFrom, realm });
-  const distributedAll = await sumActiveDistributedByTransactions(db, sales.map((sale) => sale.transactionId));
+  const unrouted: PotUnroutedSale[] = [];
+  if (potsFrom !== null) {
+    const sales = await listPotSaleHomesSince(db, { sinceDay: potsFrom, realm });
+    const saleTxIds = sales.map((sale) => sale.transactionId);
+    const [distributedAll, absorbedAll, pendingHeld] = await Promise.all([
+      sumActiveDistributedByTransactions(db, saleTxIds),
+      sumActiveAbsorbedByTransactions(db, saleTxIds),
+      listPendingPotChargebackTransactionIds(db, realm, saleTxIds),
+    ]);
 
-  for (const sale of sales) {
-    const dist = distributedAll.get(sale.transactionId) ?? 0;
-    const remaining = Math.max(0, sale.netMills - dist);
-    const routed = routePotOfSale(sale, specs, potsFrom);
-    if (routed.status === "routed") {
-      routedSalesByPot.get(routed.potId)!.push({ sale, distributedAll: dist, remaining });
-      const stats = statsByPot.get(routed.potId)!;
-      stats.balanceMills += remaining;
-      stats.eligibleBaseMills = stats.postedBaseMills + stats.balanceMills;
-      if (remaining > 0) stats.eligibleCount += 1;
-    } else if (routed.status === "unrouted" && remaining > 0) {
-      unrouted.push({
-        transactionId: sale.transactionId,
-        pageId: sale.pageId,
-        pageLabel: sale.pageLabel,
-        modelSlug: sale.modelSlug,
-        kind: sale.canonicalType,
-        occurredAt: sale.occurredAt.toISOString(),
-        day: sale.day,
-        netMills: sale.netMills,
-        remainingBaseMills: remaining,
-        reason: sale.reason,
-        pot: sale.pot,
-        why: routed.why,
-        matchingPotCodes: routed.matchingPotCodes,
-      });
+    for (const sale of sales) {
+      const dist = distributedAll.get(sale.transactionId) ?? 0;
+      const abs = absorbedAll.get(sale.transactionId) ?? 0;
+      const remaining = remainingPotSaleBase(sale.netMills, dist, abs);
+      const chargebackHeld = pendingHeld.has(sale.transactionId);
+      const routed = routePotOfSale(sale, specs, potsFrom);
+      if (routed.status === "routed") {
+        routedSalesByPot.get(routed.potId)!.push({ sale, distributedAll: dist, absorbedAll: abs, remaining, chargebackHeld });
+        const stats = statsByPot.get(routed.potId)!;
+        if (!chargebackHeld) {
+          stats.balanceMills += remaining;
+          if (remaining > 0) stats.eligibleCount += 1;
+        }
+      } else if (routed.status === "unrouted" && remaining > 0) {
+        unrouted.push({
+          transactionId: sale.transactionId,
+          pageId: sale.pageId,
+          pageLabel: sale.pageLabel,
+          modelSlug: sale.modelSlug,
+          kind: sale.canonicalType,
+          occurredAt: sale.occurredAt.toISOString(),
+          day: sale.day,
+          netMills: sale.netMills,
+          remainingBaseMills: remaining,
+          reason: sale.reason,
+          pot: sale.pot,
+          why: routed.why,
+          matchingPotCodes: routed.matchingPotCodes,
+        });
+      }
     }
   }
+
+  for (const stats of statsByPot.values()) {
+    const rawRemaining = stats.balanceMills;
+    stats.balanceMills = rawRemaining - stats.outstandingChargeMills;
+    stats.eligibleBaseMills = stats.postedBaseMills + rawRemaining;
+  }
+
   return { potsFrom, pots, statsByPot, routedSalesByPot, unrouted };
 }
 
@@ -520,20 +589,35 @@ export interface PendingPotSale {
 /**
  * The realm's base the pots will still post by themselves, sale by sale, from the same snapshot as the owner's
  * «Общаки»: a sale routed to an open auto-post pot with remaining base > 0, not held against auto-post (an owner's
- * reversal leaves it to a post by hand, as does a pot without auto-post: no promise to a person there). For a person's
- * own expected share (`accountPots`, pots-mine.ts). The realm's pots come with it; nothing of the owner's summary.
+ * reversal leaves it to a post by hand, as does a pot without auto-post: no promise to a person there), and not held
+ * by a pending chargeback or unpaid pot debt. For a person's own expected share (`accountPots`, pots-mine.ts).
  */
-export async function listPendingPotSales(db: Database, realm: "live" | "test"): Promise<{ potsFrom: string | null; pots: PotRow[]; pending: PendingPotSale[] }> {
+export async function listPendingPotSales(db: Database, realm: "live" | "test"): Promise<{
+  potsFrom: string | null;
+  pots: PotRow[];
+  pending: PendingPotSale[];
+  outstandingChargeByPot: Map<number, number>;
+}> {
   const snapshot = await computeRealmPotSnapshot(db, realm);
+  const outstandingChargeByPot = new Map<number, number>();
   const candidates: PendingPotSale[] = [];
   for (const pot of snapshot.pots) {
-    if (pot.state !== "open" || !pot.autoPost) continue;
+    const outstanding = snapshot.statsByPot.get(pot.id)?.outstandingChargeMills ?? 0;
+    if (outstanding > 0) outstandingChargeByPot.set(pot.id, outstanding);
+    if (pot.state !== "open" || !pot.autoPost || outstanding > 0) continue;
     for (const entry of snapshot.routedSalesByPot.get(pot.id) ?? []) {
-      if (entry.remaining > 0) candidates.push({ pot, transactionId: entry.sale.transactionId, day: entry.sale.day, remainingMills: entry.remaining });
+      if (entry.remaining > 0 && !entry.chargebackHeld) {
+        candidates.push({ pot, transactionId: entry.sale.transactionId, day: entry.sale.day, remainingMills: entry.remaining });
+      }
     }
   }
   const held = await listPotAutoPostHeldTransactionIds(db, candidates.map((sale) => sale.transactionId));
-  return { potsFrom: snapshot.potsFrom, pots: snapshot.pots, pending: candidates.filter((sale) => !held.has(sale.transactionId)) };
+  return {
+    potsFrom: snapshot.potsFrom,
+    pots: snapshot.pots,
+    pending: candidates.filter((sale) => !held.has(sale.transactionId)),
+    outstandingChargeByPot,
+  };
 }
 
 /** Keeps the single aggregate `pot.unrouted:open` health matter in sync for the live realm (no per-sale matters). */
@@ -612,22 +696,35 @@ export async function readPotDetail(
   requireSameRealm(principal, pot.isTest, () => new NotFoundError("Общак не найден"));
 
   const realm = pot.isTest ? "test" : "live";
-  const [snapshot, pages, distributions, participantCtx] = await Promise.all([
+  const [snapshot, pages, distributions, participantCtx, potDeductions, activeAbsorptionsHere] = await Promise.all([
     computeRealmPotSnapshot(app.db, realm),
     listMatterPageLabels(app.db),
     listPotDistributions(app.db, pot.id),
     loadParticipantContext(app.db, realm, participantDay),
+    listReversalDeductions(app.db, { potIds: [pot.id], targets: ["pot"] }),
+    listActivePotChargeAbsorptions(app.db, { potIds: [pot.id] }),
   ]);
 
   const routedEntries = snapshot.routedSalesByPot.get(pot.id) ?? [];
-  const distributedHere = await sumActiveDistributedByTransactionsInPot(
-    app.db,
-    pot.id,
-    routedEntries.map((entry) => entry.sale.transactionId),
-  );
+  const [distributedHere, absorbedByDed, reversalEvents] = await Promise.all([
+    sumActiveDistributedByTransactionsInPot(app.db, pot.id, routedEntries.map((entry) => entry.sale.transactionId)),
+    sumActiveAbsorbedByDeductions(app.db, potDeductions.map((d) => d.id)),
+    potDeductions.length === 0
+      ? Promise.resolve([])
+      : listLinkedReversalEvents(app.db, { realm, eventIds: [...new Set(potDeductions.map((d) => d.reversalId))] }),
+  ]);
+
+  const absorbedHereByTx = new Map<number, number>();
+  for (const row of activeAbsorptionsHere) {
+    absorbedHereByTx.set(row.donorTransactionId, (absorbedHereByTx.get(row.donorTransactionId) ?? 0) + row.baseMills);
+  }
+  const fanByReversal = new Map(reversalEvents.map((ev) => [ev.id, ev.fanName ?? ev.fanUsername ?? null]));
+
   const sales: PotEligibleSale[] = routedEntries.map((entry) => {
     const here = distributedHere.get(entry.sale.transactionId) ?? 0;
     const elsewhere = Math.max(0, entry.distributedAll - here);
+    const absHere = absorbedHereByTx.get(entry.sale.transactionId) ?? 0;
+    const absElsewhere = Math.max(0, entry.absorbedAll - absHere);
     return {
       transactionId: entry.sale.transactionId,
       pageId: entry.sale.pageId,
@@ -638,8 +735,29 @@ export async function readPotDetail(
       netMills: entry.sale.netMills,
       distributedElsewhereMills: elsewhere,
       distributedHereMills: here,
+      absorbedElsewhereMills: absElsewhere,
+      absorbedHereMills: absHere,
       remainingBaseMills: entry.remaining,
+      chargebackHeld: entry.chargebackHeld,
       reason: entry.sale.reason,
+    };
+  });
+
+  const charges: PotChargeItem[] = potDeductions.map((ded) => {
+    const absorbed = ded.state === "active" ? absorbedByDed.get(ded.id) ?? 0 : 0;
+    const outstanding = ded.state === "active" ? outstandingPotDeduction(pot.state, ded.baseMills, absorbed) : 0;
+    return {
+      deductionId: ded.id,
+      reversalId: ded.reversalId,
+      transactionId: ded.transactionId,
+      pageLabel: pages.labelOf.get(ded.pageId) ?? `#${ded.pageId}`,
+      fanName: fanByReversal.get(ded.reversalId) ?? null,
+      countedBaseMills: ded.countedBaseMills,
+      baseMills: ded.baseMills,
+      absorbedMills: absorbed,
+      outstandingMills: outstanding,
+      state: ded.state,
+      decidedAt: ded.decidedAt.toISOString(),
     };
   });
 
@@ -659,6 +777,7 @@ export async function readPotDetail(
     activeParticipants,
     sales,
     distributions: await toDistributionWires(app.db, distributions),
+    charges,
     serverNow: now.toISOString(),
   };
 }
@@ -826,6 +945,8 @@ export async function closePot(
   const closed = await app.db.transaction(async (raw) => {
     const tx = raw as unknown as Database;
     await lockWorkboardPots(tx);
+    // Absorb any free base against active pot chargebacks before closing (uncovered tail becomes agency loss on close).
+    await absorbPotChargesWithin(tx, { potIds: [potId], realm, now });
     if (!(await closePotRow(tx, potId, now))) {
       throw new ConflictError("Общак уже закрыт", { reason: "already_closed" });
     }
@@ -951,6 +1072,17 @@ async function prepareDistributionParts(
   }
   const specs = routingSpecsOf(input.realmPots);
 
+  const realm = input.pot.isTest ? "test" : "live";
+  const activePotDeds = await listReversalDeductions(db, { potIds: [input.pot.id], targets: ["pot"], states: ["active"] });
+  const absorbedByDed = activePotDeds.length === 0 ? new Map<number, number>() : await sumActiveAbsorbedByDeductions(db, activePotDeds.map((d) => d.id));
+  const outstandingDebt = activePotDeds.reduce(
+    (sum, d) => sum + outstandingPotDeduction(input.pot.state, d.baseMills, absorbedByDed.get(d.id) ?? 0),
+    0,
+  );
+  if (outstandingDebt > 0) {
+    return { ok: false, reason: "empty_balance", message: "У общака есть непогашенный долг по чарджбэкам: свободный остаток сначала погасит его" };
+  }
+
   if (input.requestedParts !== undefined) {
     if (input.requestedParts.length === 0) {
       return { ok: false, reason: "empty_parts", message: "Выберите хотя бы одну продажу" };
@@ -967,14 +1099,23 @@ async function prepareDistributionParts(
     }
 
     const txIds = input.requestedParts.map((p) => p.transactionId);
-    const [homes, distributedAll] = await Promise.all([
+    const [homes, distributedAll, absorbedAll, pendingHeld] = await Promise.all([
       listSaleHomesForPotCheck(db, txIds),
       sumActiveDistributedByTransactions(db, txIds),
+      sumActiveAbsorbedByTransactions(db, txIds),
+      listPendingPotChargebackTransactionIds(db, realm, txIds),
     ]);
 
     const parts: Array<{ transactionId: number; pageId: number; pageLabel: string; baseMills: number }> = [];
     let baseMills = 0;
     for (const req of input.requestedParts) {
+      if (pendingHeld.has(req.transactionId)) {
+        return {
+          ok: false,
+          reason: "chargeback_pending",
+          message: `По продаже ${req.transactionId} ждёт решения чарджбэк: сначала примите решение в «Чарджбэках»`,
+        };
+      }
       const home = homes.get(req.transactionId);
       if (home === undefined || home.isTest !== input.pot.isTest) {
         return { ok: false, reason: "sale_not_in_pot", message: `Продажа ${req.transactionId} не найдена в этом общаке` };
@@ -983,8 +1124,11 @@ async function prepareDistributionParts(
       if (routed.status !== "routed" || routed.potId !== input.pot.id) {
         return { ok: false, reason: "sale_not_in_pot", message: `Продажа ${req.transactionId} сейчас не относится к общаку «${input.pot.code}»` };
       }
-      const already = distributedAll.get(req.transactionId) ?? 0;
-      const remaining = home.netMills - already;
+      const remaining = remainingPotSaleBase(
+        home.netMills,
+        distributedAll.get(req.transactionId) ?? 0,
+        absorbedAll.get(req.transactionId) ?? 0,
+      );
       if (remaining < req.baseMills) {
         return {
           ok: false,
@@ -998,20 +1142,30 @@ async function prepareDistributionParts(
     return { ok: true, parts, baseMills, earliestSaleDay: [...homes.values()].map((home) => home.day).sort()[0]! };
   }
 
-  // Default: all currently eligible sales routed to this pot with remaining base > 0.
+  // Default: all currently eligible non-held sales routed to this pot with remaining base > 0.
   const sales = await listPotSaleHomesSince(db, {
     sinceDay: input.potsFrom,
-    realm: input.pot.isTest ? "test" : "live",
+    realm,
     pageIds: input.pot.pageIds,
   });
-  const distributedAll = await sumActiveDistributedByTransactions(db, sales.map((s) => s.transactionId));
+  const saleTxIds = sales.map((s) => s.transactionId);
+  const [distributedAll, absorbedAll, pendingHeld] = await Promise.all([
+    sumActiveDistributedByTransactions(db, saleTxIds),
+    sumActiveAbsorbedByTransactions(db, saleTxIds),
+    listPendingPotChargebackTransactionIds(db, realm, saleTxIds),
+  ]);
   const parts: Array<{ transactionId: number; pageId: number; pageLabel: string; baseMills: number }> = [];
   let baseMills = 0;
   let earliestSaleDay = "";
   for (const sale of sales) {
+    if (pendingHeld.has(sale.transactionId)) continue;
     const routed = routePotOfSale(sale, specs, input.potsFrom);
     if (routed.status !== "routed" || routed.potId !== input.pot.id) continue;
-    const remaining = sale.netMills - (distributedAll.get(sale.transactionId) ?? 0);
+    const remaining = remainingPotSaleBase(
+      sale.netMills,
+      distributedAll.get(sale.transactionId) ?? 0,
+      absorbedAll.get(sale.transactionId) ?? 0,
+    );
     if (remaining <= 0) continue;
     if (!earliestSaleDay) earliestSaleDay = sale.day;
     parts.push({ transactionId: sale.transactionId, pageId: sale.pageId, pageLabel: sale.pageLabel, baseMills: remaining });
@@ -1186,6 +1340,9 @@ export async function postPotDistribution(
       throw new ConflictError(`День раздачи ${day} раньше даты включения общаков ${potsFrom}`, { reason: "before_pots_from" });
     }
 
+    // Absorb any outstanding pot chargeback debt before preparing manual distribution parts.
+    await absorbPotChargesWithin(tx, { potIds: [pot.id], realm, now });
+
     const realmPots = await listPots(tx, realm);
     const prepared = await prepareDistributionParts(tx, { pot, realmPots, potsFrom, requestedParts: body.parts });
     if (!prepared.ok) {
@@ -1248,11 +1405,16 @@ export async function postPotDistribution(
 async function syncExcessBaseMatters(tx: Database, checkedHomes: ReadonlyMap<number, PotSaleHomeRow>, now: Date) {
   if (!checkedHomes.size) return 0;
   let mattersTouched = 0;
-  const open = new Set((await listOpenMattersOfKinds(tx, ["pot.excess_base"])).map((matter) => matter.key));
-  const totals = await sumActiveDistributedByTransactions(tx, [...checkedHomes.keys()]);
+  const txIds = [...checkedHomes.keys()];
+  const [openMatters, distTotals, absTotals] = await Promise.all([
+    listOpenMattersOfKinds(tx, ["pot.excess_base"]),
+    sumActiveDistributedByTransactions(tx, txIds),
+    sumActiveAbsorbedByTransactions(tx, txIds),
+  ]);
+  const open = new Set(openMatters.map((matter) => matter.key));
   for (const sale of checkedHomes.values()) {
     if (sale.isTest) continue;
-    const distributed = totals.get(sale.transactionId) ?? 0;
+    const distributed = (distTotals.get(sale.transactionId) ?? 0) + (absTotals.get(sale.transactionId) ?? 0);
     const key = `pot.excess_base:${sale.transactionId}`;
     if (distributed > sale.netMills) {
       const opened = await openMatter(tx, {
@@ -1386,8 +1548,8 @@ export async function reconcilePotsOfDay(
     if (!part.isTest) checkedLiveDistIds.add(part.distributionId);
     if (!left) continue;
 
-    // A chargeback never leaves a pot this way: its own row (`<sale>:chargeback`) has no sale home, and the sale it
-    // takes back keeps its home and its pot share (owner, 2026-11-17, decision #150; payment-reversals.ts).
+    // A chargeback never auto-reverses a past pot distribution: its negative row (`<sale>:chargeback`) has no sale home,
+    // and manual clawbacks deduct from future pot distributions via `reversal_deductions` + `pot_charge_absorptions` (0456).
     if (currentHome !== undefined && part.autoPosted) {
       if (!reversedDistIds.has(part.distributionId)) {
         const ok = await reversePotDistributionRow(tx, {
@@ -1436,14 +1598,66 @@ export async function reconcilePotsOfDay(
 
   mattersTouched += await syncExcessBaseMatters(tx, checkedHomes, now);
 
+  // 1b. Reconcile pot chargeback absorptions and pot deductions when a donor or reversed sale leaves its pot.
+  const activeDayAbsorptions = await listActivePotChargeAbsorptionsForDay(tx, day);
+  if (activeDayAbsorptions.length > 0) {
+    const donorHomes = await listSaleHomesForPotCheck(tx, activeDayAbsorptions.map((a) => a.donorTransactionId));
+    const leftAbsIds = activeDayAbsorptions
+      .filter((abs) => hasSaleLeftPot(abs.potCode, donorHomes.get(abs.donorTransactionId), potsFrom))
+      .map((abs) => abs.id);
+    if (leftAbsIds.length > 0) {
+      await releasePotChargeAbsorptions(tx, { ids: leftAbsIds, reason: "donor_left_pot", at: now });
+    }
+  }
+
+  const allActivePotDeds = await listReversalDeductions(tx, { targets: ["pot"], states: ["active"] });
+  if (allActivePotDeds.length > 0) {
+    const dedTxIds = [...new Set(allActivePotDeds.map((d) => d.transactionId))];
+    const [dedHomes, activePartsOfDeds] = await Promise.all([
+      listSaleHomesForPotCheck(tx, dedTxIds),
+      listActivePotPartsForTransactions(tx, dedTxIds),
+    ]);
+    const activePartKeys = new Set(activePartsOfDeds.map((part) => `${part.transactionId}:${part.potId}`));
+    const potByIdAll = new Map(allPots.map((p) => [p.id, p]));
+    const cancelIds: number[] = [];
+    for (const ded of allActivePotDeds) {
+      if (ded.potId === null) continue;
+      const pot = potByIdAll.get(ded.potId);
+      if (pot === undefined) continue;
+      // Only cancel when the reversed sale has NEITHER a current home in this pot NOR active distributed parts in it.
+      if (activePartKeys.has(`${ded.transactionId}:${ded.potId}`)) continue;
+      const home = dedHomes.get(ded.transactionId);
+      if (!hasSaleLeftPot(pot.code, home, potsFrom)) continue;
+      cancelIds.push(ded.id);
+    }
+    if (cancelIds.length > 0) {
+      await cancelReversalDeductions(tx, { ids: cancelIds, reason: "sale_left_pot", at: now });
+      const released = await releasePotChargeAbsorptions(tx, { deductionIds: cancelIds, reason: "sale_left_pot", at: now });
+      const otherDays = released.donorSaleDays.filter((d) => d !== day);
+      if (otherDays.length > 0) await enqueueSaleHomeRefreshDays(tx, otherDays);
+    }
+  }
+
+  // 1c. Absorb outstanding pot chargeback debt from free sales BEFORE auto-posting.
+  const openLivePotIds = potsByRealm.live.filter((p) => p.state === "open").map((p) => p.id);
+  const openTestPotIds = potsByRealm.test.filter((p) => p.state === "open").map((p) => p.id);
+  if (openLivePotIds.length > 0) await absorbPotChargesWithin(tx, { potIds: openLivePotIds, realm: "live", now });
+  if (openTestPotIds.length > 0) await absorbPotChargesWithin(tx, { potIds: openTestPotIds, realm: "test", now });
+
   // 2. Auto-post remaining base for sales on `day` routed to open `auto_post = true` pots.
   const dayPotSales = await listPotSaleHomesSince(tx, { sinceDay: day, day, realm: "both" });
-  const distributedNow = await sumActiveDistributedByTransactions(tx, dayPotSales.map((s) => s.transactionId));
+  const daySaleTxIds = dayPotSales.map((s) => s.transactionId);
+  const [distributedNow, absorbedNow, livePendingHeld, testPendingHeld] = await Promise.all([
+    sumActiveDistributedByTransactions(tx, daySaleTxIds),
+    sumActiveAbsorbedByTransactions(tx, daySaleTxIds),
+    listPendingPotChargebackTransactionIds(tx, "live", daySaleTxIds),
+    listPendingPotChargebackTransactionIds(tx, "test", daySaleTxIds),
+  ]);
   const participantCtxCache = new Map<"live" | "test", ParticipantLookupContext>();
   const potById = new Map(allPots.map((p) => [p.id, p]));
   const wantNoParticipants = new Set<string>();
 
-  const heldTransactions = new Set<number>();
+  const heldTransactions = new Set<number>([...livePendingHeld, ...testPendingHeld]);
   const holds = await listPotAutoPostHolds(tx, day);
   const heldHomes = await listSaleHomesForPotCheck(tx, holds.map((hold) => hold.transactionId));
   async function participantsOf(pot: PotRow) {
@@ -1475,7 +1689,8 @@ export async function reconcilePotsOfDay(
     if (pot === undefined || pot.state !== "open" || !pot.autoPost) continue;
 
     const already = distributedNow.get(sale.transactionId) ?? 0;
-    const remaining = sale.netMills - already;
+    const absorbed = absorbedNow.get(sale.transactionId) ?? 0;
+    const remaining = remainingPotSaleBase(sale.netMills, already, absorbed);
     if (remaining <= 0) continue;
 
     const participants = await participantsOf(pot);

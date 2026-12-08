@@ -25,6 +25,9 @@ import {
   type TransactionSource,
 } from "@agency_hub_core/db";
 
+import type { AppContext } from "../bootstrap.ts";
+import { reconcileReversalDeductions, reconcileReversalDeductionsTx } from "./reversal-deductions.ts";
+
 /**
  * The one writer of chargebacks and refunds (0454, `recordReversal`).
  *
@@ -399,17 +402,19 @@ export async function settleSuppressedNegations(
 }
 
 /**
- * The owner's `reversals void`: the event was wrong or the platform gave the money back (a won dispute). Its
- * negative row stops counting (`voided_reversal`, sticky) and the rollups are rebuilt; the sale stands as it was.
+ * The owner's `reversals void`: the event was wrong or the platform gave the money back (a won dispute).
+ * TX1 (under `withOfapiSpendTransactionPageLock`): turns off the negative row (`voided_reversal`, sticky) and rebuilds rollups.
+ * TX2 (separate tx under `lockSaleSettlements -> lockWorkboardPots`): cancels any active `reversal_deductions`, releases
+ * `pot_charge_absorptions`, and enqueues freed donor days. A minutely sweep (`reconcileReversalDeductions`) recovers TX2 if needed.
  */
 export async function voidPaymentReversal(
-  app: { db: Database },
+  app: { db: Database; config?: AppContext["config"]; logger?: AppContext["logger"] },
   input: { id: number; reason: string; now?: Date },
 ): Promise<{ event: PaymentReversalRow; deactivatedFrom: Date | null } | null> {
   const found = await getPaymentReversal(app.db, input.id);
   if (found === null) return null;
-  return withOfapiSpendTransactionPageLock(app.db, found.platformAccountId, async (db) => {
-    const now = input.now ?? new Date();
+  const now = input.now ?? new Date();
+  const result = await withOfapiSpendTransactionPageLock(app.db, found.platformAccountId, async (db) => {
     const voided = await setPaymentReversalVoided(db, { id: input.id, reason: input.reason, at: now });
     if (voided === null) {
       const current = await getPaymentReversal(db, input.id);
@@ -422,4 +427,14 @@ export async function voidPaymentReversal(
     }
     return { event: voided, deactivatedFrom: from };
   });
+  if (result !== null && result.event.state === "voided") {
+    if (app.config !== undefined && app.logger !== undefined) {
+      await reconcileReversalDeductions({ db: app.db, config: app.config, logger: app.logger }, { now }).catch((error: unknown) => {
+        app.logger?.error({ err: error, eventId: input.id }, "payment reversals void: TX2 deduction cleanup failed (sweep will retry)");
+      });
+    } else {
+      await reconcileReversalDeductionsTx(app.db, now);
+    }
+  }
+  return result;
 }

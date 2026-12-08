@@ -51,6 +51,7 @@ import {
   updatePotService,
   validatePotDecisionTarget,
 } from "./pots.ts";
+import { decideReversalsAs } from "./reversal-deductions.ts";
 import {
   answerPotOfferWithin,
   applySaleDecision,
@@ -807,7 +808,7 @@ export const OWNER_AGENT_OPERATIONS: { [K in OwnerAgentOperation]: OwnerAgentRow
     },
   },
 
-  // ── Чарджбэки и возвраты (0454) ──
+  // ── Чарджбэки и возвраты (0454, 0456) ──
   "chargeback.ack": {
     console: "paymentReversalAck",
     summary: "«Проверено» on a chargeback or a refund by its event number: the event says who and when, its «Ждут вас»"
@@ -815,6 +816,19 @@ export const OWNER_AGENT_OPERATIONS: { [K in OwnerAgentOperation]: OwnerAgentRow
     run: (app, owner, operator, args, now) => acknowledgePaymentReversalAs(app, owner, {
       id: args.eventId, byUserId: operator.onBehalfOfUserId, actor: actorOf(operator), now,
     }),
+  },
+  "chargeback.decide": {
+    console: "reversalDeductionsDecide",
+    summary: "Record or change owner chargeback deduction decisions (deduct or agency) for in-scope reversals. Database only; never calls Ledger.",
+    run: async (app, owner, operator, args, now) => {
+      const { ledgerSynced: _ledgerSynced, ...rest } = await decideReversalsAs(app, owner, args, {
+        actor: actorOf(operator),
+        operator,
+        now,
+        pingLedger: false,
+      });
+      return rest;
+    },
   },
 };
 

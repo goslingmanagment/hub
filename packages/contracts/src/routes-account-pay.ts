@@ -8,7 +8,7 @@
  */
 import { z } from "zod";
 
-import { businessDate, errorResponseSchema, isoTimestamp, mills } from "./primitives.ts";
+import { businessDate, errorResponseSchema, intId, isoTimestamp, mills } from "./primitives.ts";
 import { ledgerDayStateEnum } from "./routes-team-ledger.ts";
 
 /** The widest window: the ledger's 62 days of one read, less the day before the window it also reads (for a night). */
@@ -19,6 +19,18 @@ export const accountPayQuerySchema = z.object({
   from: businessDate,
   to: businessDate,
 });
+
+export const accountPayDeductionSchema = z.object({
+  eventId: intId,
+  kind: z.enum(["deduct", "restore"]),
+  date: businessDate,
+  reportDate: businessDate,
+  fanName: z.string().nullable(),
+  amountMills: mills,
+  waivedMills: mills.default(0),
+  state: z.enum(["open", "settled", "returned"]),
+});
+export type AccountPayDeduction = z.infer<typeof accountPayDeductionSchema>;
 
 export const accountPaySchema = z.object({
   /** The window's `days` added up as they are shown (each day to the ledger's cent): never a cent apart from its rows. */
@@ -43,6 +55,8 @@ export const accountPaySchema = z.object({
     paidMills: mills,
     unpaidMills: mills,
   })),
+  /** Chargeback deductions and post-payout restores on the caller's pay (no rates, base revenue, or document numbers). */
+  deductions: z.array(accountPayDeductionSchema).default([]),
   /** From this day on the days are accrued from the posted shift reports; null — not switched. */
   reportsFrom: businessDate.nullable(),
   /** The ledger did not rebuild the debts for 2 hours: the sums may lag. */

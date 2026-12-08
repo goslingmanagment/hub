@@ -24,6 +24,18 @@ const ledger = {
   ],
   adjustments: [],
   payouts: [{ date: "2026-11-09", document: 1, amountMicros: 5_005_000 }, { date: "2026-11-12", document: 2, amountMicros: 5_015_000 }],
+  deductions: [{
+    eventId: 77,
+    kind: "deduct" as const,
+    date: "2026-11-12",
+    reportDate: "2026-11-10",
+    pageLabel: "mia-1",
+    fanName: "TestFan",
+    amountMicros: -5_000_000,
+    waivedMicros: 0,
+    state: "open" as const,
+    settledBy: [42],
+  }],
   checks: { stale: false, lastRebuildAt: "2026-11-12T09:30:00Z" },
 };
 
@@ -35,5 +47,18 @@ describe("«Мои деньги»: totals of the rows shown", () => {
     expect(pay.accruedMills).toBe(20_020);
     // Each payout to its cent, then added: $5.00 + $5.02.
     expect(pay.paidMills).toBe(10_020);
+    // Deductions keep date/reportDate/fanName/amount/state and strip pageLabel + document numbers.
+    expect(pay.deductions).toEqual([{
+      eventId: 77,
+      kind: "deduct",
+      date: "2026-11-12",
+      reportDate: "2026-11-10",
+      fanName: "TestFan",
+      amountMills: -5_000,
+      waivedMills: 0,
+      state: "open",
+    }]);
+    expect("pageLabel" in pay.deductions[0]!).toBe(false);
+    expect("settledBy" in pay.deductions[0]!).toBe(false);
   });
 });

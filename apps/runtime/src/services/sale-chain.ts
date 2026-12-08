@@ -35,6 +35,7 @@ import { hubModelNameOf, type HubModel } from "./ledger-month.ts";
 import { realmOf, requireSalesOfRealm } from "./sandbox/realm.ts";
 import { readTeamLedgerPayoutPerson } from "./ledger-person-pay.ts";
 import { readTeamLedgerReports } from "./ledger-team-reports.ts";
+import { loadSaleReversalStatuses } from "./reversal-deductions-read.ts";
 import { SALE_HOME_REASON_TEXT, SALE_RULE, isTeamHiddenSaleHome, type SaleHomeReason } from "./sale-rule.ts";
 import { dayWords, shiftWords } from "./shift-handin-rules.ts";
 
@@ -673,6 +674,15 @@ export async function readSaleChain(
     note = "продажа не ваша по правилу: отчёты и деньги других людей вам не видны";
   }
 
+  const viewerPersonId = viewer.kind === "chatter"
+    ? (await listHandinPeopleOfUsers(db, [viewer.userId])).get(viewer.userId)?.personId ?? null
+    : null;
+  const reversalStatuses = await loadSaleReversalStatuses(db, {
+    transactionIds: [sale.transactionId],
+    realm: testRealm ? "test" : "live",
+    viewerPersonId,
+  });
+
   return {
     sale: {
       transactionId: sale.transactionId,
@@ -682,6 +692,7 @@ export async function readSaleChain(
       occurredAt: sale.occurredAt.toISOString(),
       netMills: sale.netMills,
       fan: sale.fan,
+      reversal: reversalStatuses.get(sale.transactionId) ?? null,
     },
     home,
     people: out,

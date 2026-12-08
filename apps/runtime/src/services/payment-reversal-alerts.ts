@@ -21,6 +21,7 @@ import {
   type SyncQueueLifecycleClient,
 } from "./sync-queue.ts";
 import { reconcilePaymentReversalMatters } from "./payment-reversal-matters.ts";
+import { reconcileReversalDeductions } from "./reversal-deductions.ts";
 import { sendTelegramMessage, type TelegramSendResult } from "./telegram.ts";
 
 /**
@@ -306,6 +307,13 @@ export function startPaymentReversalAlertsWorker(app: AlertsApp, boss: Pick<PgBo
     const result = await runPaymentReversalAlerts(app);
     if (result.leased > 0) {
       app.logger[result.stoppedOnFailure ? "warn" : "info"](result, "Payment reversal alerts pass complete");
+    }
+    // Cancel stale deductions after void/merge if TX2 was interrupted between TX1 and TX2.
+    try {
+      const cleaned = await reconcileReversalDeductions(app);
+      if (cleaned.cancelled > 0) app.logger.info(cleaned, "Reversal deductions reconciled after void/merge");
+    } catch (error) {
+      app.logger.error({ err: error }, "Reversal deductions could not be reconciled");
     }
     // The owner's review in «Ждут вас» follows the events on the same wake (a writer's commit) and every minute.
     try {

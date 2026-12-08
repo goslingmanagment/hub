@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ChargebackReviewCandidateRow, CustomOrderRow } from "@agency_hub_core/db";
 
 import { paidConflictFindings } from "../apps/runtime/src/services/custom-orders/checks.ts";
-import { chargebackReviewFindings, chargebackReviewWanted } from "../apps/runtime/src/services/payment-reversal-matters.ts";
+import { chargebackDecisionFindings, chargebackReviewFindings, chargebackReviewWanted } from "../apps/runtime/src/services/payment-reversal-matters.ts";
 
 // 0454, the owner's matters of chargebacks and refunds: a custom's payment taken back is the order's own matter
 // (`custom.paid_conflict`); any other event waits for the owner's look (`chargeback.review`) from $50.00 gross, or
@@ -42,20 +42,54 @@ describe("chargeback.review: which events wait for the owner's look", () => {
     expect(chargebackReviewWanted(event({ grossMills: 90_000n, customOrderId: 12, customOrderState: "given", customPaidConflict: true }))).toBe(false);
   });
 
-  it("opens the owner's money matter under the event's key, its fan's card as the link", () => {
+  it("opens the owner's money matter under the event's key, linking to Workboard Chargebacks without fanRef PII", () => {
     const [matter] = chargebackReviewFindings([event({ grossMills: 60_000n, netMills: 48_000n })]);
     expect(matter).toMatchObject({
       key: "chargeback.review:41", kind: "chargeback.review", source: "server", owner: { role: "owner" }, money: true, pageIds: [7],
-      object: { type: "payment_reversal", id: "41" }, link: "/workboard/fans/page-of/onlyfans/700100",
+      object: { type: "payment_reversal", id: "41" }, link: "/workboard/waiting#chargebacks",
     });
     expect(matter!.title).toBe("Проверьте чарджбэк $60.00: page-of");
-    expect(matter!.evidence).toMatchObject({ eventId: 41, grossMills: 60_000, netMills: 48_000, state: "linked", since: "2026-12-03T10:05:00.000Z" });
+    expect(matter!.evidence).toMatchObject({ eventId: 41, needsDecision: false, grossMills: 60_000, netMills: 48_000, state: "linked", since: "2026-12-03T10:05:00.000Z" });
+    expect("fanRef" in matter!.evidence).toBe(false);
     const [refund] = chargebackReviewFindings([event({ kind: "refund", platform: "fansly", grossMills: null, netMills: 40_000n, fanRef: null, state: "unlinked" })]);
     expect(refund!.title).toBe("Проверьте возврат $40.00 на руки: page-of");
-    expect(refund!.link).toBeNull();
+    expect(refund!.link).toBe("/workboard/waiting#chargebacks");
     const [custom] = chargebackReviewFindings([event({ grossMills: 5_000n, customOrderId: 12, customOrderState: "closed" })]);
     expect(custom!.title).toBe("Проверьте чарджбэк по закрытому кастому K-12 ($5.00): page-of");
-    expect(custom!.evidence).toMatchObject({ customCode: "K-12", customState: "closed" });
+    expect(custom!.evidence).toMatchObject({ customCode: "K-12", customState: "closed", needsDecision: false });
+  });
+
+  it("opens needsDecision matters for in-scope pending events regardless of $50 threshold or isHistorical", () => {
+    const [matter] = chargebackDecisionFindings([{
+      event: {
+        id: 55, pageId: 7, pageLabel: "page-of", modelSlug: "mia", modelName: "Mia", platform: "fansly", kind: "refund",
+        state: "linked", isHistorical: true, transactionId: 9001, saleTransactionRef: "t9001", saleKind: "message_purchase",
+        saleOccurredAt: new Date("2026-12-02T10:00:00Z"), saleGrossMills: 15_000, saleNetMills: 12_000,
+        grossMills: 15_000n, netMills: 12_000n, reversedAt: new Date("2026-12-03T10:00:00Z"), reversedAtBasis: "day_bucket",
+        firstSeenAt: new Date("2026-12-03T12:00:00Z"), acknowledgedAt: null, fanId: 1, fanRef: "999", fanName: "Demo", fanUsername: "demo",
+        customOrderId: null, customOrderState: null,
+      },
+      targets: [{
+        target: "person", personId: 1, personCode: "alex", personName: "Alex", personDeparted: false,
+        reportDate: "2026-12-02", shiftId: 10, shiftComment: null, countedBaseMills: 12_000, departedShareMills: 0, maxBaseMills: 12_000,
+      }],
+      allDeductions: [],
+      activeDeductions: [],
+      pending: true,
+      pendingTargets: [{
+        target: "person", personId: 1, personCode: "alex", personName: "Alex", personDeparted: false,
+        reportDate: "2026-12-02", shiftId: 10, shiftComment: null, countedBaseMills: 12_000, departedShareMills: 0, maxBaseMills: 12_000,
+      }],
+      inScope: true,
+      absorbedByDeduction: new Map(),
+    }]);
+    expect(matter).toMatchObject({
+      key: "chargeback.review:55",
+      kind: "chargeback.review",
+      link: "/workboard/waiting#chargebacks",
+      evidence: { eventId: 55, transactionId: 9001, needsDecision: true, targetsCount: 1 },
+    });
+    expect("fanRef" in matter!.evidence).toBe(false);
   });
 });
 

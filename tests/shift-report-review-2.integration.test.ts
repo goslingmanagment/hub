@@ -133,7 +133,7 @@ describe("the shift report, review round 2b", () => {
       });
       expect(created.statusCode, created.body).toBe(200);
     }
-    await testDb.pool.query("update person_rights set granted_at = now() - interval '30 days'");
+    await testDb.pool.query("update person_rights set granted_at = '2026-11-01T00:00:00Z'");
     anna = await fixtureUserId(app, "anna");
     bella = await fixtureUserId(app, "bella");
     const now = Date.now();

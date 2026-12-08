@@ -49,6 +49,8 @@ export * from "./products.ts";
 export * from "./publication-files.ts";
 export * from "./publication-words.ts";
 export * from "./publications.ts";
+// Chargeback and refund clawback decisions (0456): owner queue, decision write, Ledger snapshot.
+export * from "./reversal-deductions.ts";
 // «Мои деньги»: the chatter's own pay behind the person's switch (`GET /api/v1/account/pay`), spread by routes.ts.
 export * from "./routes-account-pay.ts";
 // The chatter's own shift reports from the agency ledger (`GET /api/v1/account/reports`), spread by routes.ts.

@@ -72,6 +72,8 @@ export const potSummarySchema = z.object({
   eligibleBaseMills: mills,
   postedBaseMills: mills,
   balanceMills: mills,
+  chargedMills: mills.default(0),
+  outstandingChargeMills: mills.default(0),
   eligibleCount: z.number().int().nonnegative(),
   distributionsCount: z.number().int().nonnegative(),
   createdAt: isoTimestamp,
@@ -136,8 +138,25 @@ export const potEligibleSaleSchema = z.object({
   netMills: mills,
   distributedElsewhereMills: mills,
   distributedHereMills: mills,
+  absorbedElsewhereMills: mills.default(0),
+  absorbedHereMills: mills.default(0),
   remainingBaseMills: mills,
+  chargebackHeld: z.boolean().default(false),
   reason: z.string(),
+});
+
+export const potChargeItemSchema = z.object({
+  deductionId: intId,
+  reversalId: intId,
+  transactionId: intId,
+  pageLabel: z.string(),
+  fanName: z.string().nullable(),
+  countedBaseMills: mills,
+  baseMills: mills,
+  absorbedMills: mills,
+  outstandingMills: mills,
+  state: z.enum(["active", "cancelled"]),
+  decidedAt: isoTimestamp,
 });
 
 // ── Owner Workboard endpoints ────────────────────────────────────────────────
@@ -177,6 +196,7 @@ export const potDetailResponseSchema = z.object({
   activeParticipants: z.array(z.string()),
   sales: z.array(potEligibleSaleSchema),
   distributions: z.array(potDistributionItemSchema),
+  charges: z.array(potChargeItemSchema).default([]),
   serverNow: isoTimestamp,
 });
 
@@ -329,6 +349,8 @@ export const accountPotSchema = z.object({
   lastFormula: z.enum(POT_FORMULA_KINDS).nullable(),
   /** The caller's expected line of the pot's base not distributed yet (any day since `potsFrom`). */
   pendingMills: mills,
+  /** Unpaid chargeback debt remaining on this open pot in base mills (0 when none or closed); never names a fan or colleague. */
+  chargeOutstandingMills: mills.default(0),
   /** The caller is among the pot's participants today (Moscow). */
   participantToday: z.boolean(),
 });
@@ -360,6 +382,7 @@ export type PotSummary = z.infer<typeof potSummarySchema>;
 export type PotUnroutedSale = z.infer<typeof potUnroutedSaleSchema>;
 export type LegacyLedgerPot = z.infer<typeof legacyLedgerPotSchema>;
 export type PotDistributionItem = z.infer<typeof potDistributionItemSchema>;
+export type PotChargeItem = z.infer<typeof potChargeItemSchema>;
 export type PotEligibleSale = z.infer<typeof potEligibleSaleSchema>;
 export type PotsListResponse = z.infer<typeof potsListResponseSchema>;
 export type PotDetailResponse = z.infer<typeof potDetailResponseSchema>;
