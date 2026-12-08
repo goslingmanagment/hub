@@ -175,6 +175,8 @@ async function checkCapturePayloadDanglingRefs(
   return census;
 }
 
+let lastLoggedHotZstdFallbacks = 0;
+
 export async function runCapturePayloadParityCheck(
   app: Pick<AppContext, "config" | "db" | "logger">,
   options?: { now?: Date; danglingScanLimit?: number },
@@ -197,9 +199,17 @@ export async function runCapturePayloadParityCheck(
   // judged on before any row may rely on it alone, and inside the generic
   // `serveFellBack` they would read as ordinary inline fallbacks.
   const readCounters = getCaptureCasReadCounters();
-  if (readCounters.serveFellBackHotZstd > 0) {
+  const hotZstdFallbackDelta = readCounters.serveFellBackHotZstd >= lastLoggedHotZstdFallbacks
+    ? readCounters.serveFellBackHotZstd - lastLoggedHotZstdFallbacks
+    : readCounters.serveFellBackHotZstd;
+  lastLoggedHotZstdFallbacks = readCounters.serveFellBackHotZstd;
+  if (hotZstdFallbackDelta > 0) {
     app.logger.warn(
-      { serveFellBackHotZstd: readCounters.serveFellBackHotZstd, servedHotZstd: readCounters.servedHotZstd },
+      {
+        serveFellBackHotZstdDelta: hotZstdFallbackDelta,
+        serveFellBackHotZstd: readCounters.serveFellBackHotZstd,
+        servedHotZstd: readCounters.servedHotZstd,
+      },
       "Capture payload reads could not use a hot_zstd body",
     );
   }

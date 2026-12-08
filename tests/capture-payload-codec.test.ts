@@ -22,6 +22,12 @@ import {
   toPostgresJsonbKeyOrder,
   unpackCaptureJsonZstd,
 } from "../packages/db/src/capture-payload-zstd.ts";
+import type { Database } from "../packages/db/src/client.ts";
+import {
+  CapturePayloadErasureIncompleteError,
+  capturePayloadErasureSubject,
+  scanCapturePayloadObjectsForErasureSubject,
+} from "../packages/db/src/repositories/capture-payload-erasure.ts";
 
 function canonicalText(value: unknown): string {
   return canonicalizeCaptureJson(value).toString("utf8");
@@ -374,5 +380,109 @@ describe("hot_zstd codec — jsonb key order", () => {
     // … and the read answers in jsonb's.
     expect(Object.keys(await readCaptureJsonZstd(frame, expected) as object))
       .toEqual(["zz", "Я", "list", "😀"]);
+  });
+
+  it("refuses corrupt catalog metadata claiming logicalBytes above the 8 MiB ceiling", async () => {
+    const { frame, expected } = await packed(largeBody());
+    await expect(
+      unpackCaptureJsonZstd(frame, { ...expected, logicalBytes: CAPTURE_JSON_ZSTD_MAX_LOGICAL_BYTES + 1 }),
+    ).rejects.toThrow(CaptureJsonZstdCorruptError);
+    await expect(
+      unpackCaptureJsonZstd(frame, { ...expected, logicalBytes: 0 }),
+    ).rejects.toThrow(CaptureJsonZstdCorruptError);
+  });
+});
+
+describe("hot_zstd erasure — sanitized SQL errors and final-page cap", () => {
+  it("never leaks decompressed body text when the VALUES match query fails", async () => {
+    const sentinel = "BYSTANDER_PRIVATE_TEXT_99887766";
+    const body = { ...largeBody(), note: sentinel };
+    const { frame, expected } = await packed(body);
+    let call = 0;
+    const fakeTx = {
+      execute: async () => {
+        call += 1;
+        if (call === 1) return { rows: [] }; // set_config log_min_duration_statement
+        if (call === 2) return { rows: [] }; // Pass 1: capture_json_hot_bodies
+        if (call === 3) {
+          return {
+            rows: [{
+              bucket_month: "2026-12-01",
+              object_id: "42",
+              platform_account_id: "1",
+              access_class: "ordinary_capture",
+              erasure_domain: "fan_subject",
+              representation: "canonical_json",
+              logical_bytes: String(expected.logicalBytes),
+              content_sha256: expected.contentSha256.toString("hex"),
+              codec_version: expected.codecVersion,
+            }],
+          };
+        }
+        if (call === 4) {
+          return { rows: [{ bucket_month: "2026-12-01", object_id: "42", body: frame }] };
+        }
+        const err = Object.assign(
+          new Error(`Failed query: select ... params: 2026-12-01,42,${JSON.stringify(body)}`),
+          { cause: { code: "57014" } },
+        );
+        throw err;
+      },
+    };
+    const fakeDb = {
+      transaction: async <T,>(fn: (tx: typeof fakeTx) => Promise<T>) => fn(fakeTx),
+    } as unknown as Database;
+
+    let caught: unknown;
+    try {
+      await scanCapturePayloadObjectsForErasureSubject(fakeDb, {
+        platformAccountIds: [1],
+        includeUnmappedAccounts: false,
+        erasureDomains: ["fan_subject"],
+        subject: capturePayloadErasureSubject("fan_target_1"),
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(CapturePayloadErasureIncompleteError);
+    const msg = caught instanceof Error ? caught.message : String(caught);
+    expect(msg).toContain("SQLSTATE 57014");
+    expect(msg).not.toContain(sentinel);
+    expect((caught as { cause?: unknown }).cause).toBeUndefined();
+  });
+
+  it("refuses an unbounded plan when a final partial page crosses maxObjects", async () => {
+    let call = 0;
+    const makeRow = (id: number) => ({
+      bucket_month: "2026-12-01",
+      object_id: String(id),
+      platform_account_id: "1",
+      access_class: "ordinary_capture",
+      erasure_domain: "fan_subject",
+      representation: "canonical_json",
+      logical_bytes: "12",
+      content_sha256: "0".repeat(64),
+    });
+    const fakeTx = {
+      execute: async () => {
+        call += 1;
+        if (call === 1) return { rows: [] };
+        return { rows: [makeRow(1), makeRow(2), makeRow(3)] };
+      },
+    };
+    const fakeDb = {
+      transaction: async <T,>(fn: (tx: typeof fakeTx) => Promise<T>) => fn(fakeTx),
+    } as unknown as Database;
+
+    await expect(
+      scanCapturePayloadObjectsForErasureSubject(fakeDb, {
+        platformAccountIds: [1],
+        includeUnmappedAccounts: false,
+        erasureDomains: ["fan_subject"],
+        subject: capturePayloadErasureSubject("fan_target_1"),
+        pageSize: 10,
+        maxObjects: 2,
+      }),
+    ).rejects.toThrow(/exceeded 2 objects/);
   });
 });

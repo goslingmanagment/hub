@@ -42,6 +42,7 @@ import {
   digestCapturePayload,
 } from "../capture-payload-codec.ts";
 import {
+  CaptureJsonZstdCorruptError,
   type CaptureJsonZstdRefusal,
   packCaptureJsonZstd,
   readCaptureJsonZstd,
@@ -947,8 +948,11 @@ async function envelopeBodyRead(row: EnvelopeCatalogRow): Promise<EnvelopeCaptur
       contentSha256: row.content_sha256 ?? Buffer.alloc(0),
     });
     return { status: "loaded", json, tier: "hot_zstd" };
-  } catch {
-    return { status: "body_corrupt", tier: "hot_zstd" };
+  } catch (error) {
+    if (error instanceof CaptureJsonZstdCorruptError) {
+      return { status: "body_corrupt", tier: "hot_zstd" };
+    }
+    throw error;
   }
 }
 
@@ -974,7 +978,7 @@ export async function readEnvelopeCapturePayload(
   db: Database,
   input: { envelope: CapturePayloadEnvelopeKind; ref: CapturePayloadRef },
 ): Promise<EnvelopeCapturePayloadRead> {
-  const rows = await db.execute<EnvelopeCatalogRow & { has_bytes: boolean }>(sql`
+  const rows = await db.execute<EnvelopeCatalogRow>(sql`
     select o.representation,
            o.codec_version,
            o.logical_bytes::text as logical_bytes,
@@ -983,16 +987,13 @@ export async function readEnvelopeCapturePayload(
            (jb.object_id is not null) as has_json,
            jb.body as json_body,
            (zb.object_id is not null) as has_zstd,
-           zb.body as zstd_body,
-           (bb.object_id is not null) as has_bytes
+           zb.body as zstd_body
     from capture_payload_objects o
     left join capture_json_hot_bodies jb
       on jb.bucket_month = o.bucket_month and jb.object_id = o.object_id
     left join capture_json_zstd_bodies zb
       on zb.bucket_month = o.bucket_month and zb.object_id = o.object_id
      and jb.object_id is null
-    left join capture_byte_hot_bodies bb
-      on bb.bucket_month = o.bucket_month and bb.object_id = o.object_id
     left join capture_payload_locations l
       on l.bucket_month = o.bucket_month and l.object_id = o.object_id
     where o.bucket_month = ${input.ref.bucketMonth}::date

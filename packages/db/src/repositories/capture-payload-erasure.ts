@@ -372,6 +372,9 @@ async function scanJsonHotBodies(
     for (const row of page.rows) {
       found.push(erasureMatchOf(row));
     }
+    if (found.length > maxObjects) {
+      refuseUnboundedPlan(maxObjects);
+    }
     const last: ErasureScanRow | undefined = page.rows.at(-1);
     if (last === undefined || page.rows.length < pageSize) {
       break;
@@ -436,6 +439,9 @@ async function scanJsonZstdBodies(
     }
     examined += page.rows.length;
 
+    if (alreadyFound + found.length > maxObjects) {
+      refuseUnboundedPlan(maxObjects);
+    }
     const last: ErasureScanRow | undefined = page.rows.at(-1);
     if (last === undefined || page.rows.length < pageSize) {
       break;
@@ -489,6 +495,20 @@ async function scanJsonZstdBodies(
   return found;
 }
 
+const SQLSTATE_PATTERN = /^[0-9A-Z]{5}$/;
+
+function safeSqlState(error: unknown): string | null {
+  if (typeof error !== "object" || error === null) return null;
+  const direct = (error as { code?: unknown }).code;
+  if (typeof direct === "string" && SQLSTATE_PATTERN.test(direct)) return direct;
+  const cause = (error as { cause?: unknown }).cause;
+  if (typeof cause === "object" && cause !== null) {
+    const nested = (cause as { code?: unknown }).code;
+    if (typeof nested === "string" && SQLSTATE_PATTERN.test(nested)) return nested;
+  }
+  return null;
+}
+
 /** One bounded batch of Pass 2: fetch, prove, match under the one predicate. */
 async function matchZstdBatch(
   db: Database,
@@ -531,11 +551,22 @@ async function matchZstdBatch(
     unpacked.push(sql`(${row.bucket_month}::date, ${row.object_id}::bigint, ${canonical.toString("utf8")}::jsonb)`);
   }
 
-  const matched = await db.execute<{ bucket_month: string; object_id: string }>(sql`
-    select to_char(v.bucket_month, 'YYYY-MM-DD') as bucket_month, v.object_id::text as object_id
-    from (values ${sql.join(unpacked, sql`, `)}) as v(bucket_month, object_id, body)
-    where ${capturePayloadBodyMatchSql(sql`v.body`, subject)}
-  `);
+  let matched: { rows: { bucket_month: string; object_id: string }[] };
+  try {
+    matched = await db.execute<{ bucket_month: string; object_id: string }>(sql`
+      select to_char(v.bucket_month, 'YYYY-MM-DD') as bucket_month, v.object_id::text as object_id
+      from (values ${sql.join(unpacked, sql`, `)}) as v(bucket_month, object_id, body)
+      where ${capturePayloadBodyMatchSql(sql`v.body`, subject)}
+    `);
+  } catch (error) {
+    // Never propagate Drizzle's query error verbatim: it formats the bound VALUES
+    // parameters (up to 32 MiB of decompressed capture bodies) into error.message.
+    const sqlState = safeSqlState(error);
+    throw new CapturePayloadErasureIncompleteError(
+      `hot_zstd erasure match query failed for a batch of ${batch.length} object(s)`
+      + `${sqlState !== null ? ` (SQLSTATE ${sqlState})` : ""} — refusing to plan`,
+    );
+  }
   const hits = new Set(matched.rows.map((row) => `${row.bucket_month}:${row.object_id}`));
   return batch
     .filter((row) => hits.has(`${row.bucket_month}:${row.object_id}`))

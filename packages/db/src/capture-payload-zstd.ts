@@ -135,12 +135,21 @@ export async function unpackCaptureJsonZstd(
       `hot_zstd body under canonical codec v${expected.codecVersion}; only v${CAPTURE_JSON_CODEC_VERSION} is known`,
     );
   }
+  if (
+    !Number.isSafeInteger(expected.logicalBytes)
+    || expected.logicalBytes < 1
+    || expected.logicalBytes > CAPTURE_JSON_ZSTD_MAX_LOGICAL_BYTES
+  ) {
+    throw new CaptureJsonZstdCorruptError(
+      `hot_zstd object logicalBytes ${expected.logicalBytes} is outside 1..${CAPTURE_JSON_ZSTD_MAX_LOGICAL_BYTES}`,
+    );
+  }
   if (frame.length < 4 || frame.readUInt32LE(0) !== ZSTD_FRAME_MAGIC) {
     throw new CaptureJsonZstdCorruptError("hot_zstd body is not a zstd frame");
   }
   let canonical: Buffer;
   try {
-    canonical = await decompress(frame, { maxOutputLength: Math.max(1, expected.logicalBytes) });
+    canonical = await decompress(frame, { maxOutputLength: expected.logicalBytes });
   } catch (error) {
     throw new CaptureJsonZstdCorruptError(
       `hot_zstd frame does not decompress: ${error instanceof Error ? error.message : String(error)}`,
