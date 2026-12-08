@@ -247,8 +247,25 @@ const counters: CaptureCasReadCounters = {
   serveFellBackHotZstd: 0,
 };
 
+let lastDrainedHotZstdFallbacks = 0;
+
 export function getCaptureCasReadCounters(): CaptureCasReadCounters {
   return { ...counters };
+}
+
+/** Non-zero `hot_zstd` fallback delta since the previous flush, for durable cross-process reporting
+ *  into `ops_metric_samples` (`runtime-heartbeat.ts`). Returns 0 at rest so idle processes write nothing. */
+export function drainCaptureCasHotZstdFallbackDelta(): number {
+  const delta = counters.serveFellBackHotZstd - lastDrainedHotZstdFallbacks;
+  if (delta <= 0) return 0;
+  lastDrainedHotZstdFallbacks = counters.serveFellBackHotZstd;
+  return delta;
+}
+
+/** Return an unpersisted delta after a failed `ops_metric_samples` write so the next heartbeat retries. */
+export function restoreCaptureCasHotZstdFallbackDelta(delta: number): void {
+  if (delta <= 0) return;
+  lastDrainedHotZstdFallbacks = Math.max(0, lastDrainedHotZstdFallbacks - delta);
 }
 
 /** Test seam: reset the counters between cases. */
@@ -259,6 +276,7 @@ export function resetCaptureCasReadForTests(): void {
   counters.nullInlineUnresolved = 0;
   counters.servedHotZstd = 0;
   counters.serveFellBackHotZstd = 0;
+  lastDrainedHotZstdFallbacks = 0;
 }
 
 /** One envelope's inline body and the catalog reference it carries (null for
@@ -325,6 +343,24 @@ function countHotZstd(stored: CatalogRead): void {
  *  harmlessly so: for such a row the catalog copy IS `null` as well. */
 function inlineAbsent(inline: unknown): boolean {
   return inline === null || inline === undefined;
+}
+
+/**
+ * Direct catalog read for `capture:verify-engine-cas`: runs the exact same
+ * `loadCatalogBody` path as {@link resolveCapturePayload} with NO inline
+ * fallback and NO mutation of process-global read counters, so verification
+ * never races with concurrent readers in `worker` and never masks `read_error`,
+ * `object_missing`, or `representation_mismatch` behind an inline copy.
+ */
+export async function probeCapturePayloadCatalog(
+  app: Pick<AppContext, "db">,
+  read: {
+    envelope: CapturePayloadEnvelopeKind;
+    envelopeId: number;
+    ref: CapturePayloadRef;
+  },
+): Promise<CatalogRead> {
+  return loadCatalogBody(app.db, { ...read, inline: null });
 }
 
 /**

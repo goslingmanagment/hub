@@ -73,6 +73,11 @@ import {
   type FanslyPageHoldOperation,
 } from "@agency_hub_core/shared";
 
+import {
+  type CaptureEngineCasWrite,
+  noteCaptureEngineCasCommitted,
+  prepareCaptureEngineCas,
+} from "../../services/capture-engine-cas.ts";
 import { isCapturePayloadUnavailable, resolveCapturePayloadRow } from "../../services/payload-reader.ts";
 import { WrongTransactionsWriterError } from "../../services/transactions-writer-gate.ts";
 import { fanslyCdnTokenStripApplies, stripFanslySignedCdnTokens } from "../fansly/lib/cdn-tokens.ts";
@@ -1170,9 +1175,24 @@ export async function capture(
       : { kind: `${journaled}:failed`, payload: failedBody(outcome) };
   }
 
+  // Disk plan phase 3: the compressed catalog copy of a successful capture of an allowlisted kind
+  // (services/capture-engine-cas.ts), made HERE — before the capture transaction and outside the page's
+  // lock, never holding it across the zstd frame or the catalog upsert. Null (the mode off for this page,
+  // another kind, a refusal, any catalog failure): the insert below is exactly the one before the writer.
+  // The insert proves the object alive under FOR KEY SHARE before it stamps the reference. The payload
+  // hash stays the hash of the object journaled, wherever its bytes go.
+  const engineCas: CaptureEngineCasWrite | null = observationPayload !== null && journaled !== null
+      && read?.kind === "accepted" && observationPayload.kind === journaled
+    ? await prepareCaptureEngineCas(d.db, {
+      pageId: d.pageId,
+      kind: observationPayload.kind,
+      payload: observationPayload.payload,
+    }, { settings: d.settings, logger: d.logger, metrics: d.metrics })
+    : null;
   const committed = await inTx(d.db, async (tx) => {
     await lockOwnedPage(tx, { pageId: d.pageId, generation: d.generation, lock: "no_key_update" });
     let observation: { id: number; receivedAt: Date } | null = null;
+    let engineCasInsert: { inserted: boolean; payloadRefVanished: boolean } | null = null;
     if (observationPayload !== null) {
       const inserted = await insertObservation(tx, {
         source: "pull",
@@ -1184,7 +1204,11 @@ export async function capture(
         payload: observationPayload.payload,
         payloadHash: createHash("sha256").update(JSON.stringify(observationPayload.payload ?? null)).digest(),
         idempotencyKey: `fansly-sync:${d.pageId}:attempt:${admission.attemptId}`,
+        ...(engineCas === null
+          ? {}
+          : { payloadRef: engineCas.ref, omitInlinePayload: engineCas.omitInlinePayload }),
       });
+      if (engineCas !== null) engineCasInsert = inserted;
       observation = { id: inserted.observationId, receivedAt: inserted.receivedAt };
     }
     const captured = await captureAttempt(tx, {
@@ -1206,7 +1230,7 @@ export async function capture(
       observation,
       applyState: classified.errorClass === "ok" ? "captured" : "none",
     });
-    if (!captured.captured) return { decision: null, paceGapMs: null };
+    if (!captured.captured) return { decision: null, paceGapMs: null, engineCasInsert };
 
     const page = await getSyncPage(tx, d.pageId);
     if (page === null) throw new OwnershipLostError(d.pageId, d.generation, null);
@@ -1303,9 +1327,12 @@ export async function capture(
       await inSavepoint(tx, d, "chat_unavailable", admission, (savepoint) =>
         onChatUnavailable(savepoint, { pageId: d.pageId, threadId }));
     }
-    return { decision, paceGapMs: captured.paceGapMs };
+    return { decision, paceGapMs: captured.paceGapMs, engineCasInsert };
   });
 
+  if (engineCas !== null && committed.engineCasInsert !== null) {
+    noteCaptureEngineCasCommitted(engineCas, committed.engineCasInsert, d.metrics);
+  }
   if (committed.decision === null) return { applyNow: false, inMemory: null };
   const routeHold = committed.decision.routeHold;
   if (routeHold.action === "set") {

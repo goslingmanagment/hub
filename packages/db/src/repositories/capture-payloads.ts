@@ -44,6 +44,7 @@ import {
 import {
   CaptureJsonZstdCorruptError,
   type CaptureJsonZstdRefusal,
+  CaptureJsonZstdRefusedError,
   packCaptureJsonZstd,
   readCaptureJsonZstd,
   unpackCaptureJsonZstd,
@@ -271,6 +272,15 @@ export type PutPayloadObjectContent =
      * result says why. Omitted: `hot`, as every writer before 0458.
      */
     storageTier?: CapturePayloadHotTier;
+    /**
+     * What a `hot_zstd` request does when the codec refuses the body. `store_jsonb` (the default): the
+     * body goes to jsonb (`hot`) and `zstdRefusal` says why. `refuse`: NOTHING is written and
+     * `CaptureJsonZstdRefusedError` is thrown before the first statement — for a writer whose envelope
+     * keeps its inline body anyway (the Sync Engine), where a jsonb catalog copy would only be a second
+     * jsonb copy of the same body. A body that packs may still dedup onto an existing `hot` object: that
+     * writes no body at all.
+     */
+    onZstdRefusal?: "store_jsonb" | "refuse";
   }
   | { representation: "exact_bytes"; canonicalBytes: Buffer };
 
@@ -362,6 +372,8 @@ export async function putPayloadObject(
     if (packed.status === "packed") {
       prepared.storageTier = "hot_zstd";
       prepared.zstdFrame = packed.frame;
+    } else if (input.onZstdRefusal === "refuse") {
+      throw new CaptureJsonZstdRefusedError(packed.reason);
     } else {
       prepared.zstdRefusal = packed.reason;
     }

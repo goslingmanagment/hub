@@ -40,6 +40,10 @@ export * from "./repositories/ai-usage.ts";
 export * from "./repositories/auth-handoff.ts";
 export * from "./repositories/auth.ts";
 export * from "./repositories/canonicalize-sweep.ts";
+// Disk plan phase 3 — the nightly proof of the Sync Engine's `hot_zstd` copies. Barrel-safe on the parity
+// verifier's terms: it reads frames to prove them, and what crosses this boundary is a verdict, a reference
+// and the envelope's OWN inline body, never a catalog body.
+export * from "./repositories/capture-engine-cas-verify.ts";
 // G5 slice 3b — the catalog plane of the erasure module. Barrel-safe on the
 // SAME terms as the parity verifier and for the same reason: every function
 // here takes a scope or a reference list and returns METADATA (which objects

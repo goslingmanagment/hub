@@ -13,6 +13,10 @@ import { buildRunningSnapshot } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { loadEffectiveConfig } from "./effective-config.ts";
+import {
+  drainCaptureCasHotZstdFallbackDelta,
+  restoreCaptureCasHotZstdFallbackDelta,
+} from "./payload-reader.ts";
 
 /** Every role a Hub deployment runs: each beats under its name. */
 export const RUNTIME_ROLES = ["api", "worker", "scheduler", "sync"] as const;
@@ -143,6 +147,24 @@ export function startRuntimeHeartbeat(
   // The memory gauge write runs beside the beats, one at a time: a slow or
   // hung insert must never hold back the next beat and its health file.
   let memoryWrite: Promise<void> | null = null;
+  let hotZstdFallbackWrite: Promise<void> | null = null;
+
+  const flushHotZstdFallbacks = (): Promise<void> => {
+    if (hotZstdFallbackWrite) return hotZstdFallbackWrite;
+    const delta = drainCaptureCasHotZstdFallbackDelta();
+    if (delta <= 0) return Promise.resolve();
+    const metric = `counter_capture_read_hot_zstd_fallback{role=${role}}`;
+    const write = insertOpsMetricSamples(app.db, [{ metric, quantile: "p95", valueMs: delta }])
+      .catch((error: unknown) => {
+        restoreCaptureCasHotZstdFallbackDelta(delta);
+        app.logger.warn({ err: error, role, delta }, "hot_zstd fallback counter write failed");
+      })
+      .finally(() => {
+        if (hotZstdFallbackWrite === write) hotZstdFallbackWrite = null;
+      });
+    hotZstdFallbackWrite = write;
+    return write;
+  };
 
   const sampleMemory = () => {
     const nowMs = Date.now();
@@ -189,6 +211,7 @@ export function startRuntimeHeartbeat(
       // After liveness is recorded, and not awaited: a failed or slow gauge
       // write never costs a beat.
       sampleMemory();
+      void flushHotZstdFallbacks();
     } catch (error) {
       app.logger.warn({ err: error, role }, "runtime heartbeat upsert failed");
     }
@@ -228,6 +251,10 @@ export function startRuntimeHeartbeat(
           );
           return;
         }
+      }
+      const fallbackFlushTimeoutMs = remainingStopMs(deadlineMs);
+      if (fallbackFlushTimeoutMs > 0) {
+        await waitForShutdownStep(flushHotZstdFallbacks(), fallbackFlushTimeoutMs);
       }
       const removeTimeoutMs = remainingStopMs(deadlineMs);
       const removed = removeTimeoutMs > 0

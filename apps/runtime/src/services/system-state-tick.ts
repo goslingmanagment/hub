@@ -52,6 +52,7 @@ const HUB_SCHEDULE_TITLES: Readonly<Record<string, string>> = {
   "ai.media.describe.sweep": "Описание медиа ИИ",
   "ai.provider-reports.sync": "Отчёты Anthropic о тратах",
   "canonicalize.sweep": "Разбор наблюдений в события",
+  "capture.engine-cas.verify": "Сверка сжатых копий сбора Fansly",
   "capture.payload.parity.verify": "Проверка каталога захвата",
   "chat-memory.fan-facts": "Факты о фанах (ИИ)",
   "chat-memory.history.top-up": "Догрузка истории активных чатов",

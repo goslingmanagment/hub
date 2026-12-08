@@ -210,6 +210,14 @@ function parseUserId(value: string): number {
   return parsed;
 }
 
+function parseStrictPositiveInt(value: string): number {
+  const parsed = Number(value);
+  if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(parsed)) {
+    throw new Error(`Expected a positive integer, received "${value}"`);
+  }
+  return parsed;
+}
+
 function parsePositiveInt(value: string) {
   const parsed = Number.parseInt(value, 10);
   if (!Number.isInteger(parsed) || parsed <= 0) {
@@ -1037,6 +1045,96 @@ export function buildProgram() {
         );
         for (const refusal of result.refusals) {
           console.log(`  REFUSED: ${refusal}`);
+        }
+        if (result.verdict !== "ok") {
+          process.exitCode = 1;
+        }
+      } finally {
+        await app.close();
+      }
+    });
+
+  program
+    .command("capture:verify-engine-cas")
+    .description(
+      "Disk plan phase 3: prove every Sync Engine capture with a hot_zstd catalog copy in a window — the raw "
+        + "frame against its object and the inline body, and the payload seam's read. Read-only unless "
+        + "--auto-disable; exit 1 on any mismatch, corrupt or missing body, or seam fallback",
+    )
+    .option("--hours <n>", "window: this many hours before --until", parseStrictPositiveInt, 24)
+    .option("--since <iso>", "window start (overrides --hours)")
+    .option("--until <iso>", "window end (default now)")
+    .option("--page-id <n>", "only this page (platform_accounts id)", parseStrictPositiveInt)
+    .option("--batch <n>", "rows per keyset page (1..200)", parseStrictPositiveInt, 50)
+    .option("--auto-disable", "on any failure set captureEngineCasMode to off (audited) and open incident")
+    .option("--json", "print the whole report as JSON only")
+    .action(async (options: {
+      hours: number;
+      since?: string;
+      until?: string;
+      pageId?: number;
+      batch: number;
+      autoDisable?: boolean;
+      json?: boolean;
+    }) => {
+      const {
+        CAPTURE_ENGINE_CAS_VERIFY_MAX_BATCH,
+        captureEngineCasVerifyFailures,
+        captureEngineCasVerifyWindow,
+        runCaptureEngineCasVerify,
+      } = await import("./services/capture-engine-cas-verify.ts");
+      if (options.batch > CAPTURE_ENGINE_CAS_VERIFY_MAX_BATCH) {
+        throw new Error(`--batch must be at most ${CAPTURE_ENGINE_CAS_VERIFY_MAX_BATCH}, received ${options.batch}`);
+      }
+      const window = captureEngineCasVerifyWindow({ hours: options.hours, since: options.since, until: options.until });
+      const app = await createAppContext();
+      try {
+        const result = await runCaptureEngineCasVerify(app, {
+          ...window,
+          pageId: options.pageId ?? null,
+          batch: options.batch,
+          autoDisable: options.autoDisable === true,
+          notifyIncident: options.autoDisable === true,
+        });
+        if (options.json) {
+          console.log(JSON.stringify(result, null, 2));
+        } else {
+          const o = result.overall;
+          const w = result.writerMetrics;
+          console.log(`window ${result.window.from} .. ${result.window.to}${result.pageId === null ? "" : `, page ${result.pageId}`}`);
+          console.log(
+            `in scope ${o.totalInScope}: inline-only ${o.inlineOnly}, hot jsonb ${o.hotJson}, hot_zstd matched `
+              + `${o.hotZstdMatched}, pointer-only proved ${o.pointerOnlyProved}; mismatch ${o.hotZstdMismatch}, `
+              + `corrupt ${o.hotZstdCorrupt}, missing ${o.hotZstdMissing}, seam fallbacks ${o.serveFellBackHotZstd}`,
+          );
+          const refusedReasons = Object.entries(w.refusedBy).map(([k, v]) => `${k}=${v}`).join(", ");
+          const roleFallbacks = Object.entries(result.processFallbacksByRole).map(([k, v]) => `${k}=${v}`).join(", ");
+          console.log(
+            `writer metrics: stored_zstd ${w.storedZstd}, deduped_hot ${w.dedupedHot}, refused ${w.refusedInline}`
+              + `${refusedReasons ? ` (${refusedReasons})` : ""}, failed ${w.failedInline}, ref_vanished ${w.refVanished}`
+              + `${roleFallbacks ? `; cross-process fallbacks: ${roleFallbacks}` : ""}`,
+          );
+          for (const [pageId, counts] of Object.entries(result.perPage)) {
+            const failures = captureEngineCasVerifyFailures(counts);
+            console.log(
+              `  page ${pageId}: ${counts.totalInScope} rows, ${counts.hotZstdMatched + counts.pointerOnlyProved} proved, `
+                + `${counts.inlineOnly} inline-only${failures > 0 ? `, ${failures} failed` : ""}`,
+            );
+          }
+          for (const [kind, counts] of Object.entries(result.perKind)) {
+            if (counts.totalInScope === 0) continue;
+            const failures = captureEngineCasVerifyFailures(counts);
+            console.log(
+              `  kind ${kind}: ${counts.totalInScope} rows, ${counts.hotZstdMatched + counts.pointerOnlyProved} proved, `
+                + `${counts.inlineOnly} inline-only${failures > 0 ? `, ${failures} failed` : ""}`,
+            );
+          }
+          for (const sample of result.samples) {
+            console.log(`  ${sample.problem}: observation ${sample.observationId} (${sample.kind}, page ${sample.pageId})`
+              + `${sample.detail === null ? "" : ` — ${sample.detail}`}`);
+          }
+          console.log(`\nVERDICT ${result.verdict.toUpperCase()} (mode ${result.modeBefore ?? "unknown"}`
+            + `${result.autoDisabled ? ", now set to off" : ""})`);
         }
         if (result.verdict !== "ok") {
           process.exitCode = 1;
