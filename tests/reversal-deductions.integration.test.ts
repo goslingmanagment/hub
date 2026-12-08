@@ -277,12 +277,18 @@ describe("manual chargeback/refund clawbacks (0456)", () => {
     expect("fanName" in snap1.json().pending[0]).toBe(false);
     expect(snap1.json().heldPages).toEqual([]);
 
-    // Matching If-None-Match returns 304.
-    const snap304 = await server.inject({
-      method: "GET", url: "/api/v1/agent/reversal-deductions",
-      headers: { authorization: `Bearer ${ledgerKey}`, "if-none-match": etag1 },
-    });
-    expect(snap304.statusCode).toBe(304);
+    // Matching If-None-Match (strong or nginx-weakened W/) returns RFC-compliant 304 with no body/Content-Length.
+    for (const candidate of [etag1, `W/${etag1}`]) {
+      const snap304 = await server.inject({
+        method: "GET", url: "/api/v1/agent/reversal-deductions",
+        headers: { authorization: `Bearer ${ledgerKey}`, "if-none-match": candidate },
+      });
+      expect(snap304.statusCode).toBe(304);
+      expect(snap304.body).toBe("");
+      expect(snap304.headers["content-length"]).toBeUndefined();
+      expect(snap304.headers["content-type"]).toBeUndefined();
+      expect(snap304.headers.etag).toBe(etag1);
+    }
 
     // Partial key reports mia-1 in heldPages and omits its rows.
     const snapPartial = await server.inject({ method: "GET", url: "/api/v1/agent/reversal-deductions", headers: { authorization: `Bearer ${partialKey}` } });
