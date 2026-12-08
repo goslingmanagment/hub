@@ -41,6 +41,13 @@ import {
   capturePayloadCodecVersionFor,
   digestCapturePayload,
 } from "../capture-payload-codec.ts";
+import {
+  CaptureJsonZstdCorruptError,
+  type CaptureJsonZstdRefusal,
+  packCaptureJsonZstd,
+  readCaptureJsonZstd,
+  unpackCaptureJsonZstd,
+} from "../capture-payload-zstd.ts";
 import type { Database } from "../client.ts";
 
 /**
@@ -78,8 +85,21 @@ export const CAPTURE_PAYLOAD_ERASURE_DOMAINS = [
 ] as const;
 export type CapturePayloadErasureDomain = (typeof CAPTURE_PAYLOAD_ERASURE_DOMAINS)[number];
 
-export const CAPTURE_PAYLOAD_STORAGE_TIERS = ["hot", "cold"] as const;
+/**
+ * Where a body physically is, as `capture_payload_locations.storage_tier` says.
+ *
+ * - `hot` — jsonb in `capture_json_hot_bodies` (or octets in
+ *   `capture_byte_hot_bodies`).
+ * - `cold` — an S6 cold segment; the locator pair says which row.
+ * - `hot_zstd` (0458) — one zstd frame of the canonical bytes in
+ *   `capture_json_zstd_bodies` (capture-payload-zstd.ts). The same object, the
+ *   same identity and digest as a `hot` one; only the body's form differs.
+ */
+export const CAPTURE_PAYLOAD_STORAGE_TIERS = ["hot", "cold", "hot_zstd"] as const;
 export type CapturePayloadStorageTier = (typeof CAPTURE_PAYLOAD_STORAGE_TIERS)[number];
+
+/** The two tiers a writer can put a canonical JSON body in. */
+export type CapturePayloadHotTier = "hot" | "hot_zstd";
 
 /**
  * The capture lane a payload arrived through. This — not the body, not the
@@ -158,15 +178,27 @@ export function capturePayloadBucketMonth(captureInstant: Date): string {
 }
 
 /**
- * The four partitioned relations of the catalog, and the order they must be
+ * The five partitioned relations of the catalog, and the order they must be
  * created in (bodies and locations carry an FK to the identity table).
  */
 const CAPTURE_CATALOG_PARTITIONED_TABLES = [
   "capture_payload_objects",
   "capture_json_hot_bodies",
+  "capture_json_zstd_bodies",
   "capture_byte_hot_bodies",
   "capture_payload_locations",
 ] as const;
+
+/**
+ * The body tables: a row is inserted once and never updated, so a month of
+ * them is frozen by its first ordinary vacuum (0457). NOT the identity and
+ * location tables — a location row changes when a body changes tier.
+ */
+const APPEND_ONLY_CATALOG_TABLES: ReadonlySet<string> = new Set([
+  "capture_json_hot_bodies",
+  "capture_json_zstd_bodies",
+  "capture_byte_hot_bodies",
+]);
 
 /**
  * Pre-create every catalog partition for one `YYYY-MM-01` bucket month.
@@ -216,9 +248,12 @@ export async function ensureCapturePayloadCatalogPartitions(
   const created: string[] = [];
   for (const table of CAPTURE_CATALOG_PARTITIONED_TABLES) {
     const name = `${table}_${suffix}`;
+    const options = APPEND_ONLY_CATALOG_TABLES.has(table)
+      ? "with (autovacuum_freeze_min_age = 0, toast.autovacuum_freeze_min_age = 0)"
+      : "";
     await db.execute(sql.raw(`
       create table if not exists "${name}" partition of "${table}"
-      for values from ('${bucketMonth}') to ('${to}')
+      for values from ('${bucketMonth}') to ('${to}') ${options}
     `));
     created.push(name);
   }
@@ -226,7 +261,17 @@ export async function ensureCapturePayloadCatalogPartitions(
 }
 
 export type PutPayloadObjectContent =
-  | { representation: "canonical_json"; json: unknown }
+  | {
+    representation: "canonical_json";
+    json: unknown;
+    /**
+     * `hot_zstd` asks for the body as a zstd frame (0458). The frame is made
+     * and proved before anything is written; a body the codec refuses
+     * (capture-payload-zstd.ts) is stored as jsonb (`hot`) instead, and the
+     * result says why. Omitted: `hot`, as every writer before 0458.
+     */
+    storageTier?: CapturePayloadHotTier;
+  }
   | { representation: "exact_bytes"; canonicalBytes: Buffer };
 
 export type PutPayloadObjectInput = PutPayloadObjectContent & {
@@ -253,6 +298,16 @@ export interface PutPayloadObjectResult extends CapturePayloadRef {
   logicalBytes: number;
   /** false = this content was already stored in this month and scope. */
   created: boolean;
+  /**
+   * The tier the object's body is in after this call. A new object: the tier
+   * written. A deduped one: the tier its body was found in — and a `hot`
+   * writer that matched a `hot_zstd` object made the object `hot` (see
+   * `bodyMatches`). `exact_bytes` objects are always `hot`.
+   */
+  storageTier: CapturePayloadHotTier;
+  /** Why a requested `hot_zstd` body went to jsonb; null when none was asked
+   *  for or it was packed. */
+  zstdRefusal: CaptureJsonZstdRefusal | null;
 }
 
 export interface CapturePayloadObjectRow extends CapturePayloadRef {
@@ -269,6 +324,8 @@ export interface CapturePayloadObjectRow extends CapturePayloadRef {
   storageTier: CapturePayloadStorageTier | null;
 }
 
+/** A canonical JSON body from either tier is the value a jsonb read returns
+ *  (`hot_zstd` bodies are proved and rebuilt in jsonb key order). */
 export type CapturePayloadBody =
   | { representation: "canonical_json"; json: unknown }
   | { representation: "exact_bytes"; bytes: Buffer };
@@ -298,6 +355,17 @@ export async function putPayloadObject(
   input: PutPayloadObjectInput,
 ): Promise<PutPayloadObjectResult> {
   const prepared = prepareCapturePayload(input);
+  if (input.representation === "canonical_json" && input.storageTier === "hot_zstd") {
+    // Compressed and proved BEFORE the transaction: the frame costs CPU time,
+    // not database time, and a refusal is simply a jsonb write.
+    const packed = await packCaptureJsonZstd({ json: input.json, canonicalBytes: prepared.canonicalBytes });
+    if (packed.status === "packed") {
+      prepared.storageTier = "hot_zstd";
+      prepared.zstdFrame = packed.frame;
+    } else {
+      prepared.zstdRefusal = packed.reason;
+    }
+  }
 
   const transaction = (
     db as Database & {
@@ -326,6 +394,10 @@ interface PreparedCapturePayload {
   logicalBytes: number;
   contentType: string | null;
   firstSeenAt: Date;
+  /** `hot_zstd` only with a proved frame in `zstdFrame`. */
+  storageTier: CapturePayloadHotTier;
+  zstdFrame: Buffer | null;
+  zstdRefusal: CaptureJsonZstdRefusal | null;
 }
 
 /** §7 steps 1–2: fix the instant and the scope, then canonicalize and digest. */
@@ -354,6 +426,9 @@ function prepareCapturePayload(input: PutPayloadObjectInput): PreparedCapturePay
     logicalBytes: canonicalBytes.length,
     contentType: input.contentType ?? null,
     firstSeenAt: input.captureInstant,
+    storageTier: "hot",
+    zstdFrame: null,
+    zstdRefusal: null,
   };
 }
 
@@ -365,8 +440,9 @@ async function settlePayloadObject(
     const candidates = await listIdentityCandidates(db, prepared);
 
     for (const candidate of candidates) {
-      if (await bodyMatches(db, prepared, candidate.objectId)) {
-        return result(prepared, candidate.objectId, candidate.collisionOrdinal, false);
+      const matched = await bodyMatches(db, prepared, candidate.objectId);
+      if (matched !== null) {
+        return result(prepared, candidate.objectId, candidate.collisionOrdinal, false, matched);
       }
     }
 
@@ -402,7 +478,7 @@ async function settlePayloadObject(
 
     await insertBody(db, prepared, objectId);
     await insertLocation(db, prepared, objectId);
-    return result(prepared, objectId, nextOrdinal, true);
+    return result(prepared, objectId, nextOrdinal, true, prepared.storageTier);
   }
 
   throw new Error(
@@ -416,6 +492,7 @@ function result(
   objectId: number,
   collisionOrdinal: number,
   created: boolean,
+  storageTier: CapturePayloadHotTier,
 ): PutPayloadObjectResult {
   return {
     bucketMonth: prepared.bucketMonth,
@@ -428,6 +505,8 @@ function result(
     collisionOrdinal,
     logicalBytes: prepared.logicalBytes,
     created,
+    storageTier,
+    zstdRefusal: prepared.zstdRefusal,
   };
 }
 
@@ -471,26 +550,94 @@ async function listIdentityCandidates(
  * Full-content equality, never hash equality. A missing body row is NOT a
  * match: without the body we cannot prove equality, and the safe direction is
  * always "allocate a new ordinal", never "assume it was the same".
+ *
+ * Answers the tier the matching body is in, or null for no match.
+ *
+ * A `hot_zstd` body is compared by its decompressed canonical bytes. A frame
+ * that cannot be proved (not zstd, corrupt, a wrong length or digest) is no
+ * match either, for the same reason as a missing body: the writer allocates
+ * the next ordinal with a body of its own, and that ordinal is the durable
+ * record the parity job's collision census pages about.
+ *
+ * THE NATIVE PIN. A `hot` writer that matches an object whose only body is a
+ * `hot_zstd` frame makes the object `hot` in its own transaction: it inserts
+ * the proved bytes as jsonb and moves the location to `hot`. A native writer's
+ * envelope may be read by SQL that digs into `capture_json_hot_bodies` itself
+ * (the OFAPI readers, 0191's earnings audit), and every reference such a writer
+ * stamps must keep a jsonb body behind it. The frame stays — this is the write
+ * path and deletes nothing; the erasure module removes both bodies with their
+ * object — and every reader prefers the jsonb row. The object row is locked
+ * FOR KEY SHARE first, exactly as an envelope writer locks it
+ * (`lockCapturePayloadRefAlive`): an erasure that locked it first has deleted
+ * it by the time this lock is granted, and then this is not a match.
  */
 async function bodyMatches(
   db: Database,
   prepared: PreparedCapturePayload,
   objectId: number,
-): Promise<boolean> {
-  const stored = await loadBodyRow(db, prepared.representation, {
-    bucketMonth: prepared.bucketMonth,
-    objectId,
-  });
+): Promise<CapturePayloadHotTier | null> {
+  const ref = { bucketMonth: prepared.bucketMonth, objectId };
+  if (prepared.representation === "exact_bytes") {
+    const stored = await loadByteBodyRow(db, ref);
+    return stored !== null && Buffer.compare(stored, prepared.canonicalBytes) === 0 ? "hot" : null;
+  }
+
+  const stored = await loadJsonBodyRow(db, ref);
   if (stored === null) {
-    return false;
+    return null;
   }
-  if (stored.representation === "exact_bytes") {
-    return Buffer.compare(stored.bytes, prepared.canonicalBytes) === 0;
+  if (stored.tier === "hot") {
+    // Re-canonicalize what Postgres gave back and compare the full octets: jsonb
+    // does not preserve key order or insignificant whitespace, so only the codec
+    // can decide equality.
+    return Buffer.compare(canonicalizeCaptureJson(stored.json), prepared.canonicalBytes) === 0
+      ? "hot"
+      : null;
   }
-  // Re-canonicalize what Postgres gave back and compare the full octets: jsonb
-  // does not preserve key order or insignificant whitespace, so only the codec
-  // can decide equality.
-  return Buffer.compare(canonicalizeCaptureJson(stored.json), prepared.canonicalBytes) === 0;
+
+  let canonical: Buffer;
+  try {
+    canonical = await unpackCaptureJsonZstd(stored.frame, {
+      codecVersion: prepared.codecVersion,
+      logicalBytes: prepared.logicalBytes,
+      contentSha256: prepared.contentSha256,
+    });
+  } catch {
+    return null;
+  }
+  if (Buffer.compare(canonical, prepared.canonicalBytes) !== 0) {
+    return null;
+  }
+  if (prepared.storageTier === "hot_zstd") {
+    return "hot_zstd";
+  }
+  if (!(await lockCapturePayloadRefAlive(db, ref))) {
+    return null;
+  }
+  await materializeHotJsonBody(db, ref, canonical);
+  return "hot";
+}
+
+/** The native pin of `bodyMatches`: a proved `hot_zstd` object becomes `hot`.
+ *  Idempotent — a concurrent writer that pinned it first leaves both
+ *  statements with nothing to do. */
+async function materializeHotJsonBody(
+  db: Database,
+  ref: CapturePayloadRef,
+  canonical: Buffer,
+): Promise<void> {
+  await db.execute(sql`
+    insert into capture_json_hot_bodies (bucket_month, object_id, body)
+    values (${ref.bucketMonth}::date, ${ref.objectId}, ${canonical.toString("utf8")}::jsonb)
+    on conflict (bucket_month, object_id) do nothing
+  `);
+  await db.execute(sql`
+    update capture_payload_locations
+    set storage_tier = 'hot'
+    where bucket_month = ${ref.bucketMonth}::date
+      and object_id = ${ref.objectId}
+      and storage_tier = 'hot_zstd'
+  `);
 }
 
 async function insertObject(
@@ -539,6 +686,13 @@ async function insertBody(
     `);
     return;
   }
+  if (prepared.storageTier === "hot_zstd" && prepared.zstdFrame !== null) {
+    await db.execute(sql`
+      insert into capture_json_zstd_bodies (bucket_month, object_id, body)
+      values (${prepared.bucketMonth}::date, ${objectId}, ${prepared.zstdFrame})
+    `);
+    return;
+  }
   await db.execute(sql`
     insert into capture_json_hot_bodies (bucket_month, object_id, body)
     values (${prepared.bucketMonth}::date, ${objectId}, ${prepared.canonicalBytes.toString("utf8")}::jsonb)
@@ -552,7 +706,7 @@ async function insertLocation(
 ): Promise<void> {
   await db.execute(sql`
     insert into capture_payload_locations (bucket_month, object_id, storage_tier)
-    values (${prepared.bucketMonth}::date, ${objectId}, 'hot')
+    values (${prepared.bucketMonth}::date, ${objectId}, ${prepared.storageTier})
   `);
 }
 
@@ -684,7 +838,20 @@ export async function loadPayloadBody(
   if (object === null) {
     return null;
   }
-  return loadBodyRow(db, object.representation, ref);
+  if (object.representation === "exact_bytes") {
+    const bytes = await loadByteBodyRow(db, ref);
+    return bytes === null ? null : { representation: "exact_bytes", bytes };
+  }
+  const stored = await loadJsonBodyRow(db, ref);
+  if (stored === null) {
+    return null;
+  }
+  if (stored.tier === "hot") {
+    return { representation: "canonical_json", json: stored.json };
+  }
+  // A frame that cannot be proved against this object throws: it is not an
+  // absent body, and null would say it is.
+  return { representation: "canonical_json", json: await readCaptureJsonZstd(stored.frame, object) };
 }
 
 /**
@@ -730,13 +897,64 @@ const ENVELOPE_REPRESENTATION: Record<CapturePayloadEnvelopeKind, CapturePayload
 };
 
 export type EnvelopeCapturePayloadRead =
-  | { status: "loaded"; json: unknown }
+  /** `tier`: the body table it was read from. A `hot_zstd` body arrives
+   *  proved against the object and in jsonb key order. */
+  | { status: "loaded"; json: unknown; tier: CapturePayloadHotTier }
   /** The reference points at a catalog row that does not exist. */
   | { status: "object_missing" }
-  /** The catalog row exists but its body row does not. */
-  | { status: "body_missing" }
+  /** The catalog row exists but its body row does not. `tier`: what the
+   *  object's location row names (null without one). */
+  | { status: "body_missing"; tier: CapturePayloadStorageTier | null }
+  /** A `hot_zstd` frame that cannot be proved to be the object's body: not a
+   *  zstd frame, a frame zstd rejects, an unknown codec version, a wrong length
+   *  or sha256. Unreadable, never a value. */
+  | { status: "body_corrupt"; tier: "hot_zstd" }
   /** The object's representation is not the one this envelope class stores. */
   | { status: "representation_mismatch"; representation: CapturePayloadRepresentation };
+
+/** One catalog row as both envelope readers select it. A `json_body` / a
+ *  `zstd_body` is null when the batch defers it. */
+type EnvelopeCatalogRow = {
+  representation: string | null;
+  codec_version: number | string | null;
+  logical_bytes: string | null;
+  content_sha256: Buffer | null;
+  location_tier: string | null;
+  has_json: boolean;
+  json_body: unknown;
+  has_zstd?: boolean;
+  zstd_body?: Buffer | null;
+};
+
+/** The jsonb body when there is one, else the proved `hot_zstd` frame, else
+ *  `body_missing`. The frame is decoded here, inside packages/db, and a frame
+ *  that does not prove out is `body_corrupt` for its row alone. */
+async function envelopeBodyRead(row: EnvelopeCatalogRow): Promise<EnvelopeCapturePayloadRead> {
+  // Presence is the joined key, never the body being SQL NULL: a stored jsonb
+  // body may legitimately BE the JSON value `null`.
+  if (row.has_json) {
+    return { status: "loaded", json: row.json_body, tier: "hot" };
+  }
+  if (row.has_zstd !== true || row.zstd_body == null) {
+    return {
+      status: "body_missing",
+      tier: row.location_tier == null ? null : (row.location_tier as CapturePayloadStorageTier),
+    };
+  }
+  try {
+    const json = await readCaptureJsonZstd(row.zstd_body, {
+      codecVersion: Number(row.codec_version),
+      logicalBytes: Number(row.logical_bytes),
+      contentSha256: row.content_sha256 ?? Buffer.alloc(0),
+    });
+    return { status: "loaded", json, tier: "hot_zstd" };
+  } catch (error) {
+    if (error instanceof CaptureJsonZstdCorruptError) {
+      return { status: "body_corrupt", tier: "hot_zstd" };
+    }
+    throw error;
+  }
+}
 
 /**
  * The catalog body an ENVELOPE points at — the one body read the runtime seam
@@ -750,33 +968,34 @@ export type EnvelopeCapturePayloadRead =
  * nothing — you must also be able to say which envelope carried it, and the
  * only way a caller gets one honestly is by having read that envelope's row.
  *
- * ONE round trip, not the two `loadPayloadBody` takes. The identity row and
- * both hot body tables are joined in a single statement because this runs per
- * envelope on read paths that resolve row by row; halving the round trips is
- * the difference between a bounded cost and a visible one. Body PRESENCE is
- * decided by the joined key, never by the body being SQL NULL — a stored jsonb
- * body may legitimately BE the JSON value `null`, and reading that as "missing"
- * would turn a faithfully stored fact into a phantom parity failure.
+ * ONE round trip, not the two `loadPayloadBody` takes. The identity row, its
+ * location and the body tables are joined in a single statement because this
+ * runs per envelope on read paths that resolve row by row; halving the round
+ * trips is the difference between a bounded cost and a visible one. The
+ * `hot_zstd` frame is fetched only for an object with no jsonb body.
  */
 export async function readEnvelopeCapturePayload(
   db: Database,
   input: { envelope: CapturePayloadEnvelopeKind; ref: CapturePayloadRef },
 ): Promise<EnvelopeCapturePayloadRead> {
-  const rows = await db.execute<{
-    representation: string;
-    has_json: boolean;
-    json_body: unknown;
-    has_bytes: boolean;
-  }>(sql`
+  const rows = await db.execute<EnvelopeCatalogRow>(sql`
     select o.representation,
+           o.codec_version,
+           o.logical_bytes::text as logical_bytes,
+           o.content_sha256,
+           l.storage_tier as location_tier,
            (jb.object_id is not null) as has_json,
            jb.body as json_body,
-           (bb.object_id is not null) as has_bytes
+           (zb.object_id is not null) as has_zstd,
+           zb.body as zstd_body
     from capture_payload_objects o
     left join capture_json_hot_bodies jb
       on jb.bucket_month = o.bucket_month and jb.object_id = o.object_id
-    left join capture_byte_hot_bodies bb
-      on bb.bucket_month = o.bucket_month and bb.object_id = o.object_id
+    left join capture_json_zstd_bodies zb
+      on zb.bucket_month = o.bucket_month and zb.object_id = o.object_id
+     and jb.object_id is null
+    left join capture_payload_locations l
+      on l.bucket_month = o.bucket_month and l.object_id = o.object_id
     where o.bucket_month = ${input.ref.bucketMonth}::date
       and o.object_id = ${input.ref.objectId}
   `);
@@ -789,10 +1008,7 @@ export async function readEnvelopeCapturePayload(
   if (representation !== ENVELOPE_REPRESENTATION[input.envelope]) {
     return { status: "representation_mismatch", representation };
   }
-  if (!row.has_json) {
-    return { status: "body_missing" };
-  }
-  return { status: "loaded", json: row.json_body };
+  return envelopeBodyRead(row);
 }
 
 export type EnvelopeCapturePayloadBatchRead = EnvelopeCapturePayloadRead
@@ -804,7 +1020,10 @@ export type EnvelopeCapturePayloadBatchRead = EnvelopeCapturePayloadRead
  * most eight references read off an authorized page. Each result corresponds
  * to its input position (including duplicate refs). Large bodies are deferred
  * to the single reader: at most eight 512 KiB logical JSON bodies are returned
- * together. This is a fresh lookup, not a cache or a liveness promise. */
+ * together, from either body table. Each row is decided on its own: a
+ * `hot_zstd` frame that does not prove out is `body_corrupt` for that row and
+ * never fails the others. This is a fresh lookup, not a cache or a liveness
+ * promise. */
 export async function readEnvelopeCapturePayloadBatch(
   db: Database,
   input: { envelope: CapturePayloadEnvelopeKind; refs: readonly CapturePayloadRef[] },
@@ -814,60 +1033,86 @@ export async function readEnvelopeCapturePayloadBatch(
   const values = sql.join(input.refs.map((ref, position) => sql`(
     ${position}::integer, ${ref.bucketMonth}::date, ${ref.objectId}::bigint
   )`), sql`, `);
-  const result = await db.execute<{
-    representation: string | null;
-    has_json: boolean;
-    json_body: unknown;
-    deferred: boolean;
-  }>(sql`
-    select body.representation, body.has_json, body.json_body, body.deferred
+  const result = await db.execute<EnvelopeCatalogRow & { deferred: boolean }>(sql`
+    select body.representation, body.codec_version, body.logical_bytes, body.content_sha256,
+           body.location_tier, body.has_json, body.json_body, body.has_zstd, body.zstd_body,
+           body.deferred
     from (values ${values}) requested(position, bucket_month, object_id)
     left join lateral (
-      select o.representation, (jb.object_id is not null) as has_json,
+      select o.representation, o.codec_version, o.logical_bytes::text as logical_bytes,
+             o.content_sha256, l.storage_tier as location_tier,
+             (jb.object_id is not null) as has_json,
              case when o.logical_bytes <= 524288 then jb.body else null end as json_body,
+             (zb.object_id is not null) as has_zstd,
+             case when o.logical_bytes <= 524288 then zb.body else null end as zstd_body,
              (o.logical_bytes > 524288) as deferred
       from capture_payload_objects o
       left join capture_json_hot_bodies jb
         on jb.bucket_month = o.bucket_month and jb.object_id = o.object_id
+      left join capture_json_zstd_bodies zb
+        on zb.bucket_month = o.bucket_month and zb.object_id = o.object_id
+       and jb.object_id is null
+      left join capture_payload_locations l
+        on l.bucket_month = o.bucket_month and l.object_id = o.object_id
       where o.bucket_month = requested.bucket_month and o.object_id = requested.object_id
       limit 1
     ) body on true
     order by requested.position
   `);
   if (result.rows.length !== input.refs.length) throw new Error("Capture payload batch lost an envelope result");
-  return result.rows.map(row => {
+  return Promise.all(result.rows.map(async (row): Promise<EnvelopeCapturePayloadBatchRead> => {
     if (row.representation === null) return { status: "object_missing" };
     const representation = row.representation as CapturePayloadRepresentation;
     if (representation !== ENVELOPE_REPRESENTATION[input.envelope]) {
       return { status: "representation_mismatch", representation };
     }
     // Presence is the joined key, not JSON null or the deferred projection.
-    if (!row.has_json) return { status: "body_missing" };
+    if (!row.has_json && row.has_zstd !== true) return envelopeBodyRead(row);
     if (row.deferred) return { status: "deferred" };
-    return { status: "loaded", json: row.json_body };
-  });
+    return envelopeBodyRead(row);
+  }));
 }
 
-async function loadBodyRow(
-  db: Database,
-  representation: CapturePayloadRepresentation,
-  ref: CapturePayloadRef,
-): Promise<CapturePayloadBody | null> {
-  if (representation === "exact_bytes") {
-    const rows = await db.execute<{ body: Buffer }>(sql`
-      select b.body
-      from capture_byte_hot_bodies b
-      where b.bucket_month = ${ref.bucketMonth}::date and b.object_id = ${ref.objectId}
-    `);
-    const row = rows.rows[0];
-    return row === undefined ? null : { representation: "exact_bytes", bytes: row.body };
-  }
+/** One stored JSON body: the jsonb row when there is one, else the frame. */
+type StoredJsonBody =
+  | { tier: "hot"; json: unknown }
+  | { tier: "hot_zstd"; frame: Buffer };
 
-  const rows = await db.execute<{ body: unknown }>(sql`
-    select b.body
+async function loadJsonBodyRow(
+  db: Database,
+  ref: CapturePayloadRef,
+): Promise<StoredJsonBody | null> {
+  const rows = await db.execute<{ tier: CapturePayloadHotTier; json_body: unknown; frame: Buffer | null }>(sql`
+    select 'hot' as tier, b.body as json_body, null::bytea as frame
     from capture_json_hot_bodies b
     where b.bucket_month = ${ref.bucketMonth}::date and b.object_id = ${ref.objectId}
+    union all
+    select 'hot_zstd', null::jsonb, z.body
+    from capture_json_zstd_bodies z
+    where z.bucket_month = ${ref.bucketMonth}::date and z.object_id = ${ref.objectId}
+      and not exists (
+        select 1 from capture_json_hot_bodies b
+        where b.bucket_month = z.bucket_month and b.object_id = z.object_id
+      )
   `);
   const row = rows.rows[0];
-  return row === undefined ? null : { representation: "canonical_json", json: row.body };
+  if (row === undefined) {
+    return null;
+  }
+  if (row.tier === "hot") {
+    return { tier: "hot", json: row.json_body };
+  }
+  return row.frame === null ? null : { tier: "hot_zstd", frame: row.frame };
+}
+
+async function loadByteBodyRow(
+  db: Database,
+  ref: CapturePayloadRef,
+): Promise<Buffer | null> {
+  const rows = await db.execute<{ body: Buffer }>(sql`
+    select b.body
+    from capture_byte_hot_bodies b
+    where b.bucket_month = ${ref.bucketMonth}::date and b.object_id = ${ref.objectId}
+  `);
+  return rows.rows[0]?.body ?? null;
 }

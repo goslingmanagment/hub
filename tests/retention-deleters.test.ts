@@ -296,7 +296,7 @@ describe("retention deleter enumeration (Stage 28)", () => {
   // The file-level allowlist above says WHO may delete. For the one deleter
   // that destroys a captured body, that is not enough — WHAT it deletes and
   // WHAT it must prove first are the whole licence, so both are pinned here.
-  it("the capture-body deleter touches only the catalog trio, and only with zero references proved", () => {
+  it("the capture-body deleter touches only the catalog's own tables, and only with zero references proved", () => {
     const source = readFileSync(
       join(__dirname, "..", "packages/db/src/repositories/capture-payload-erasure.ts"),
       "utf8",
@@ -306,6 +306,7 @@ describe("retention deleter enumeration (Stage 28)", () => {
     expect(deleted).toEqual([
       "capture_byte_hot_bodies",
       "capture_json_hot_bodies",
+      "capture_json_zstd_bodies",
       "capture_payload_locations",
       "capture_payload_objects",
     ]);

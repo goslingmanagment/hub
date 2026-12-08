@@ -7,6 +7,7 @@ import { decryptJsonWithKeyVersion, fanslyWsCaptureContainsSubject, PEOPLE_MESSA
 
 import {
   type CapturePayloadErasureSubject,
+  capturePayloadBodyMatchSql,
   capturePayloadErasureSubject,
   refreshHistoryRequestCompletion,
   type Database,
@@ -436,27 +437,20 @@ function observationPagePredSql(scope: ResolvedScope): SQL {
 // not a field — it matches the WHOLE body as text to find a subject, so there
 // is nothing to project into a column.
 //
-// G5 slice 3b answered the catalog half of it. The literals below now come from
-// `capturePayloadErasureSubject`, the SAME function the catalog scan
-// (repositories/capture-payload-erasure.ts) builds its predicate from, so the
-// two planes cannot disagree about what "this body contains the subject" means.
-// The inline arm stays here because the inline column is still the authority;
-// the arm that reads catalog bodies lives in `collectFanLineage` below, where a
-// catalog match is translated back into the envelopes that reference it.
+// G5 slice 3b answered the catalog half of it. The predicate below is
+// `capturePayloadBodyMatchSql`, the SAME SQL the catalog scan
+// (repositories/capture-payload-erasure.ts) applies to its jsonb bodies and to
+// its `hot_zstd` bodies turned back into jsonb, so no two planes can disagree
+// about what "this body contains the subject" means. The inline arm stays here
+// because the inline column is still the authority; the arm that reads catalog
+// bodies lives in `collectFanLineage` below, where a catalog match is
+// translated back into the envelopes that reference it.
 function payloadMatchPredSql(
   fanRef: string,
   payloadColumn: SQL = sql.raw("payload"),
   wsRefs: readonly string[] = [fanRef],
 ): SQL {
-  const subject = capturePayloadErasureSubject(fanRef);
-  const quoted = sql`(${payloadColumn}::text like ${subject.quotedLike}
-    or (${payloadColumn}->>'codec'='fansly.ws.frame.v1'
-      and exists(select 1 from jsonb_array_elements_text(${JSON.stringify(wsRefs)}::jsonb) as ref(value)
-        where fansly_ws_json_contains(${payloadColumn}->'frame',ref.value))))`;
-  if (subject.numericBoundaryRegex !== null) {
-    return sql`(${quoted} or ${payloadColumn}::text ~ ${subject.numericBoundaryRegex})`;
-  }
-  return quoted;
+  return capturePayloadBodyMatchSql(payloadColumn, { ...capturePayloadErasureSubject(fanRef), wsRefs });
 }
 
 /** A fan ref anywhere in a text-rendered column of request parameters: a
@@ -1198,7 +1192,7 @@ export const FAN_TEXT_ERASURE_TABLES = [
   "custom_orders",
   "custom_findings",
   "custom_order_rejections",
-  // Chargeback/refund clawbacks (0456): no free-text notes (optional notes go only to `object_events`).
+  // Chargeback/refund clawbacks (0457): no free-text notes (optional notes go only to `object_events`).
   "reversal_deductions",
   "pot_charge_absorptions",
 ] as const;
@@ -1327,7 +1321,7 @@ export const FAN_TEXT_ERASURE_COLUMNS: readonly FanTextErasureColumn[] = [
   // Undo remembered (0436): which sale or message a person took off an order.
   { column: "custom_order_rejections.kind", stance: "no_words", why: ENUM },
   { column: "custom_order_rejections.ref", stance: "no_words", why: "the sale's id or the platform message's id" },
-  // Chargeback/refund clawbacks (0456): enum columns only, zero fan words (notes live in `object_events`).
+  // Chargeback/refund clawbacks (0457): enum columns only, zero fan words (notes live in `object_events`).
   { column: "reversal_deductions.target", stance: "no_words", why: ENUM },
   { column: "reversal_deductions.state", stance: "no_words", why: ENUM },
   { column: "reversal_deductions.cancelled_reason", stance: "no_words", why: ENUM },
@@ -2310,7 +2304,7 @@ export const PAGE_ERASURE_TABLE_EXCLUSIONS: readonly PageErasureTableExclusion[]
   },
   {
     table: "reversal_deductions",
-    reason: "Immutable owner chargeback/refund clawback decisions (0456): stores only numeric reversal/transaction/page/person/pot ids, enums and base mills, never fan data or notes; accounting history survives with the pages catalog row.",
+    reason: "Immutable owner chargeback/refund clawback decisions (0457): stores only numeric reversal/transaction/page/person/pot ids, enums and base mills, never fan data or notes; accounting history survives with the pages catalog row.",
   },
 ];
 

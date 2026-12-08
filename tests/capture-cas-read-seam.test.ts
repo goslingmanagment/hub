@@ -14,6 +14,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
+  CAPTURE_JSON_CODEC_VERSION,
+  canonicalizeCaptureJson,
+  digestCapturePayload,
+} from "../packages/db/src/capture-payload-codec.ts";
+import { packCaptureJsonZstd } from "../packages/db/src/capture-payload-zstd.ts";
+import {
   getCaptureCasReadCounters,
   type CapturePayloadUnavailableError,
   isCapturePayloadUnavailable,
@@ -114,6 +120,8 @@ describe("capture CAS read seam — no reference", () => {
       serveFellBack: 0,
       servedNullInline: 0,
       nullInlineUnresolved: 0,
+      servedHotZstd: 0,
+      serveFellBackHotZstd: 0,
     });
   });
 });
@@ -290,5 +298,126 @@ describe("capture CAS read seam — a row with no inline body", () => {
       servedNullInline: 0,
       nullInlineUnresolved: 0,
     });
+  });
+});
+
+/** The row readEnvelopeCapturePayload selects for an object whose only body
+ *  is a hot_zstd frame (0458). */
+async function zstdCatalogRow(value: unknown, corrupt = false) {
+  const canonicalBytes = canonicalizeCaptureJson(value);
+  const packed = await packCaptureJsonZstd({ json: value, canonicalBytes });
+  if (packed.status !== "packed") {
+    throw new Error(`fixture did not pack: ${packed.reason}`);
+  }
+  const frame = Buffer.from(packed.frame);
+  if (corrupt) {
+    frame[frame.length - 6]! ^= 0x55;
+  }
+  return {
+    rows: [{
+      representation: "canonical_json",
+      codec_version: CAPTURE_JSON_CODEC_VERSION,
+      logical_bytes: String(canonicalBytes.length),
+      content_sha256: digestCapturePayload({
+        representation: "canonical_json",
+        codecVersion: CAPTURE_JSON_CODEC_VERSION,
+        canonicalBytes,
+      }),
+      location_tier: "hot_zstd",
+      has_json: false,
+      json_body: null,
+      has_zstd: true,
+      zstd_body: frame,
+      has_bytes: false,
+    }],
+  };
+}
+
+const LARGE = {
+  "😀": "emoji",
+  "Я": "cyrillic",
+  list: Array.from({ length: 150 }, (_, index) => ({ id: String(index), text: "the same words" })),
+};
+
+describe("capture CAS read seam — a hot_zstd body", () => {
+  it("serves a pointer-only row from its frame, in jsonb key order", async () => {
+    const stub = stubApp([await zstdCatalogRow(LARGE)]);
+
+    const result = await resolveCapturePayload(stub.app, {
+      envelope: "observation",
+      envelopeId: 11,
+      inline: null,
+      ref: REF,
+    });
+
+    expect(result).toEqual(LARGE);
+    expect(Object.keys(result as object)).toEqual(["Я", "list", "😀"]);
+    expect(getCaptureCasReadCounters()).toMatchObject({
+      servedNullInline: 1,
+      servedHotZstd: 1,
+      serveFellBackHotZstd: 0,
+      nullInlineUnresolved: 0,
+    });
+  });
+
+  it("a dual-copy row with a frame that does not prove out falls back to inline, counted as hot_zstd", async () => {
+    const stub = stubApp([await zstdCatalogRow(LARGE, true)]);
+
+    const result = await resolveCapturePayload(stub.app, {
+      envelope: "observation",
+      envelopeId: 11,
+      inline: INLINE,
+      ref: REF,
+    });
+
+    expect(result).toBe(INLINE);
+    expect(getCaptureCasReadCounters()).toMatchObject({
+      served: 0,
+      serveFellBack: 1,
+      servedHotZstd: 0,
+      serveFellBackHotZstd: 1,
+    });
+  });
+
+  it("a pointer-only row with a frame that does not prove out raises body_corrupt", async () => {
+    const stub = stubApp([await zstdCatalogRow(LARGE, true)]);
+
+    const error = await resolveCapturePayload(stub.app, {
+      envelope: "observation",
+      envelopeId: 11,
+      inline: null,
+      ref: REF,
+    }).catch((caught: unknown) => caught);
+
+    expect(isCapturePayloadUnavailable(error)).toBe(true);
+    expect((error as CapturePayloadUnavailableError).detail.reason).toBe("body_corrupt");
+    expect(getCaptureCasReadCounters()).toMatchObject({
+      nullInlineUnresolved: 1,
+      serveFellBackHotZstd: 1,
+    });
+  });
+
+  it("counts a hot_zstd location with no body at all as a hot_zstd failure", async () => {
+    const stub = stubApp([{
+      rows: [{
+        representation: "canonical_json",
+        location_tier: "hot_zstd",
+        has_json: false,
+        json_body: null,
+        has_zstd: false,
+        zstd_body: null,
+        has_bytes: false,
+      }],
+    }]);
+
+    const error = await resolveCapturePayload(stub.app, {
+      envelope: "observation",
+      envelopeId: 11,
+      inline: null,
+      ref: REF,
+    }).catch((caught: unknown) => caught);
+
+    expect((error as CapturePayloadUnavailableError).detail.reason).toBe("body_missing");
+    expect(getCaptureCasReadCounters().serveFellBackHotZstd).toBe(1);
   });
 });

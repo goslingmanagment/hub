@@ -11,6 +11,7 @@ import {
   createOnlyFansPage,
   ERASURE_EXECUTION_PROTOCOL,
   insertErasureLog,
+  putPayloadObject,
   upsertMessageMediaOffer,
   upsertPlatformNotification,
   upsertPostComment,
@@ -1054,6 +1055,63 @@ describe("erasure drill (Stage 28 Task 4)", () => {
     expect(result.executedCounts["hot:egress_endpoints:delete"], "egress_endpoints target").toBe(1);
     expect(await count(`page_credentials where platform_account_id = ${page.id}`)).toBe(0);
     expect(await count(`egress_endpoints where platform_account_id = ${page.id}`)).toBe(0);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("page-scope erasure removes the page's hot_zstd bodies with their objects (0458)", async (context) => {
+    if (!testDb) {
+      context.skip();
+      return;
+    }
+
+    // A page erasure reads no body: every catalog object of the page goes once
+    // no envelope needs it, and a compressed object takes its frame with it.
+    const model = await createModel(testDb.db, { slug: "erasure-zstd", name: "Erasure Zstd" });
+    const page = model
+      ? await createOnlyFansPage(testDb.db, { modelId: model.id, label: "erasure-zstd-page" })
+      : undefined;
+    if (!page) {
+      throw new Error("Failed to seed hot_zstd erasure page");
+    }
+    const operator = await one<{ id: string }>(
+      `insert into users (username, role) values ('erasure-zstd-owner', 'owner') returning id::text as id`,
+    );
+    const body = {
+      list: Array.from({ length: 80 }, (_, index) => ({
+        id: String(5_000_000 + index),
+        fromUser: { id: FAN_A },
+        text: "compressed page capture, the same words again",
+      })),
+    };
+    const stored = await putPayloadObject(testDb.db, {
+      representation: "canonical_json",
+      json: body,
+      captureInstant: new Date("2026-08-20T12:00:00.000Z"),
+      lane: "platform_capture",
+      platformAccountId: page.id,
+      storageTier: "hot_zstd",
+    });
+    expect(stored.storageTier).toBe("hot_zstd");
+    await testDb.pool.query(
+      `insert into observations (source, producer, platform, account_id, kind, payload,
+                                 payload_hash, idempotency_key, observed_at, received_at,
+                                 parse_version, payload_bucket_month, payload_object_id)
+       values ('webhook', 'ofapi:webhook', 'onlyfans', $1, 'dm.messages', null,
+               sha256('erasure-zstd'::bytea), 'erasure-zstd', now(), now(), 1, $2::date, $3)`,
+      [page.id, stored.bucketMonth, stored.objectId],
+    );
+    const where = `bucket_month = '${stored.bucketMonth}'::date and object_id = ${stored.objectId}`;
+    expect(await count(`capture_json_zstd_bodies where ${where}`)).toBe(1);
+
+    const result = await executeErasure(
+      appStub(),
+      { scopeType: "page", pageLabel: "erasure-zstd-page" },
+      { initiatedBy: Number(operator.id) },
+    );
+    expect(result.executedCounts["catalog:capture_payload_objects:delete"]).toBe(1);
+    expect(await count(`observations where account_id = ${page.id}`)).toBe(0);
+    expect(await count(`capture_json_zstd_bodies where ${where}`)).toBe(0);
+    expect(await count(`capture_payload_locations where ${where}`)).toBe(0);
+    expect(await count(`capture_payload_objects where ${where}`)).toBe(0);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("page-scope erasure purges the page's voice notes (audio + metadata) and voice profile (0109)", async (context) => {

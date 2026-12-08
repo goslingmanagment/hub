@@ -39,6 +39,13 @@
 // its own, and 0123's note — "a body may die only when the last surviving
 // envelope reference is gone" — becomes executable here.
 //
+// TWO BODY FORMS, ONE ANSWER (0458). An object's body is a jsonb row, a
+// `hot_zstd` frame, or (after a native writer pinned a compressed object) both.
+// The scan matches either form under the one predicate, inside one snapshot,
+// and refuses to plan when it cannot read a frame; the deleter removes BOTH
+// body rows of an object nothing references before its catalog row. A shared
+// body is still never rewritten, in either form.
+//
 // ORDERING. The sweep runs in the SAME erasure run as the inline deletes, after
 // the delete transaction commits and after the lake rewrite, so one erasure
 // decision covers every plane from the operator's view and the reference counts
@@ -87,8 +94,8 @@ export interface CapturePayloadCatalogWork {
 
 export interface CapturePayloadCatalogSweepOutcome {
   examined: number;
-  /** Objects whose last envelope reference was gone — body, location and
-   *  catalog row deleted. */
+  /** Objects whose last envelope reference was gone — every body row (jsonb,
+   *  `hot_zstd`, bytes), the location and the catalog row deleted. */
   deleted: CapturePayloadErasureDeletion[];
   /** Objects a surviving envelope still references: a bystander's fact, kept
    *  and reported exactly like a shared observation. */
@@ -154,6 +161,10 @@ export async function buildCapturePayloadCatalogWork(
     );
   }
 
+  // Both body forms, one REPEATABLE READ READ ONLY snapshot. A `hot_zstd`
+  // frame the scan cannot prove throws `CapturePayloadErasureIncompleteError`
+  // here, before anything is deleted: an erasure planned from a scan that may
+  // have missed a body would under-erase without saying so.
   return {
     scope,
     matches: await scanCapturePayloadObjectsForErasureSubject(app.db, {

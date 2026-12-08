@@ -31,8 +31,9 @@ excluded=(
   public.observations
   # Dedup keys of that journal (1.2 GB): meaningless without the journal.
   public.observation_keys
-  # Raw capture bodies, content-addressed (19.7 GB JSON; byte bodies empty today) ...
+  # Raw capture bodies, content-addressed (19.7 GB JSON; zstd and byte bodies empty today) ...
   public.capture_json_hot_bodies
+  public.capture_json_zstd_bodies
   public.capture_byte_hot_bodies
   # ... and their identity catalog and locations (0.7 GB): pointers into the bodies above.
   public.capture_payload_objects
