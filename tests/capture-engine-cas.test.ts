@@ -89,7 +89,7 @@ describe("the kind list", () => {
 // names must be one of the reviewed hits below, each with why it is not a body read of that kind.
 
 const ROOTS = ["apps/runtime/src", "packages/db/src"];
-const BODY_SQL = /\b[a-z]{1,8}\.payload\b(?![_A-Za-z])\s*(?:->|#>|::|,|\s+as\b|\s+from\b|\s+is\b|$)|\bpayload\s*(?:->>?|#>>?)|capture_json_hot_bodies/m;
+const BODY_SQL = /\b[a-z]{1,8}\.payload\b(?![_A-Za-z])\s*(?:->|#>|::|,|\s+as\b|\s+from\b|\s+is\b|$)|\bpayload\s*(?:->>?|#>>?)|\bselect\b[\s\S]{0,160}\bpayload\b(?![_A-Za-z])[\s\S]{0,160}\bfrom\s+observations\b|capture_json_hot_bodies/im;
 
 const REVIEWED: Record<string, Record<string, { why: string; holds?: RegExp }>> = {
   "apps/runtime/src/services/fansly-page-profile-backfill.ts": {
@@ -118,8 +118,56 @@ function withoutComments(text: string): string {
   return text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
 }
 
+/** Extract `sql\`...\`` bodies with balanced `${ ... }` nesting so nested `sql\`...\`` fragments do not
+ *  truncate the enclosing query. */
 function sqlOf(text: string): string {
-  return [...text.matchAll(/sql`([\s\S]*?)`/g), ...text.matchAll(/sql\.raw\(([\s\S]*?)\)/g)].map((m) => m[1]).join("\n");
+  const chunks: string[] = [];
+  let i = 0;
+  while (i < text.length) {
+    const idx = text.indexOf("sql`", i);
+    if (idx < 0) break;
+    let pos = idx + 4;
+    let body = "";
+    const scanTemplate = () => {
+      while (pos < text.length) {
+        const ch = text[pos]!;
+        if (ch === "\\") {
+          body += text.slice(pos, pos + 2);
+          pos += 2;
+          continue;
+        }
+        if (ch === "`") {
+          pos += 1;
+          return;
+        }
+        if (ch === "$" && text[pos + 1] === "{") {
+          pos += 2;
+          body += " ";
+          let depth = 1;
+          while (pos < text.length && depth > 0) {
+            const c = text[pos]!;
+            if (c === "\\") { pos += 2; continue; }
+            if (c === "`") {
+              pos += 1;
+              scanTemplate();
+              continue;
+            }
+            if (c === "{") depth += 1;
+            else if (c === "}") depth -= 1;
+            pos += 1;
+          }
+          continue;
+        }
+        body += ch;
+        pos += 1;
+      }
+    };
+    scanTemplate();
+    chunks.push(body);
+    i = pos;
+  }
+  for (const m of text.matchAll(/sql\.raw\(([\s\S]*?)\)/g)) chunks.push(m[1]!);
+  return chunks.join("\n");
 }
 
 describe("no kind of the list is read by SQL from a journal body", () => {
@@ -178,20 +226,21 @@ describe("the live settings", () => {
   it("refuse an env value the writer cannot read", () => {
     const base = { DATABASE_URL: "postgres://localhost/x", APP_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64") };
     expect(() => loadConfig({ ...base, CAPTURE_ENGINE_CAS_MODE: "on" }, { loadDotEnv: false })).toThrow();
-    expect(() => loadConfig({ ...base, CAPTURE_ENGINE_CAS_PAGES: "lora-1" }, { loadDotEnv: false })).toThrow();
+    expect(() => loadConfig({ ...base, CAPTURE_ENGINE_CAS_PAGES: "dev-page-1" }, { loadDotEnv: false })).toThrow();
     expect(loadConfig({ ...base, CAPTURE_ENGINE_CAS_MODE: "dual", CAPTURE_ENGINE_CAS_PAGES: "*" }, { loadDotEnv: false }))
       .toMatchObject({ captureEngineCasMode: "dual", captureEngineCasPages: "*" });
   });
 
-  it("validate overrides: the three modes, * or page ids", () => {
+  it("validate overrides: the three modes, * or page ids, and empty string", () => {
     for (const mode of ["off", "dual", "pointer_only"]) {
       expect(validateConfigOverride("captureEngineCasMode", mode)).toEqual({ ok: true, value: mode });
     }
     expect(validateConfigOverride("captureEngineCasMode", "on").ok).toBe(false);
     expect(validateConfigOverride("captureEngineCasMode", true).ok).toBe(false);
     expect(validateConfigOverride("captureEngineCasPages", "*")).toEqual({ ok: true, value: "*" });
+    expect(validateConfigOverride("captureEngineCasPages", "")).toEqual({ ok: true, value: "" });
     expect(validateConfigOverride("captureEngineCasPages", " 12, 17 ")).toEqual({ ok: true, value: "12, 17" });
-    for (const bad of ["lora-1", "12,lora-1", "0", "-3", "1.5", "*,12", "12,,17"]) {
+    for (const bad of ["dev-page-1", "12,dev-page-1", "0", "-3", "1.5", "*,12", "12,,17", "9007199254740993"]) {
       expect(validateConfigOverride("captureEngineCasPages", bad).ok, bad).toBe(false);
     }
   });
@@ -216,7 +265,11 @@ function stubSettings(values: Partial<AppConfig>, options: { fail?: boolean } = 
       if (options.fail === true) throw new Error("the database is gone");
       return values[key] as never;
     },
-    read: async () => values as AppConfig,
+    read: async () => {
+      reads.push("read");
+      if (options.fail === true) throw new Error("the database is gone");
+      return { ...values } as AppConfig;
+    },
   };
   return { settings, reads };
 }
@@ -233,13 +286,34 @@ describe("the mode a page's capture gets", () => {
     expect(await captureEngineCasModeFor(nothing.settings, 5)).toBe("off");
   });
 
-  it("off reads the mode once per interval, never the pages, however many captures", async () => {
+  it("reads one atomic snapshot per interval, however many captures", async () => {
     const off = stubSettings({ captureEngineCasMode: "off", captureEngineCasPages: "*" });
     const t0 = 1_000_000;
     for (let i = 0; i < 50; i += 1) await captureEngineCasModeFor(off.settings, 1, t0 + i);
-    expect(off.reads).toEqual(["captureEngineCasMode"]);
+    expect(off.reads).toEqual(["read"]);
     await captureEngineCasModeFor(off.settings, 1, t0 + CAPTURE_ENGINE_CAS_SETTINGS_REFRESH_MS);
-    expect(off.reads).toEqual(["captureEngineCasMode", "captureEngineCasMode"]);
+    expect(off.reads).toEqual(["read", "read"]);
+  });
+
+  it("reads mode and pages atomically so a (pointer_only, 7) -> (dual, *) flip never yields pointer_only for page 17", async () => {
+    let state: Partial<AppConfig> = { captureEngineCasMode: "pointer_only", captureEngineCasPages: "7" };
+    let fieldCalled = false;
+    const settings: SettingsSource = {
+      field: async () => {
+        fieldCalled = true;
+        throw new Error("must not call settings.field separately");
+      },
+      read: async () => {
+        const snap = { ...state };
+        state = { captureEngineCasMode: "dual", captureEngineCasPages: "*" };
+        return snap as AppConfig;
+      },
+    };
+    const t0 = 2_000_000;
+    expect(await captureEngineCasModeFor(settings, 17, t0)).toBe("off");
+    expect(await captureEngineCasModeFor(settings, 7, t0)).toBe("pointer_only");
+    expect(await captureEngineCasModeFor(settings, 17, t0 + CAPTURE_ENGINE_CAS_SETTINGS_REFRESH_MS)).toBe("dual");
+    expect(fieldCalled).toBe(false);
   });
 
   it("is off for the interval when the settings cannot be read", async () => {
@@ -309,7 +383,7 @@ describe("prepareCaptureEngineCas", () => {
   it("dual: asks for hot_zstd or nothing, for the page's ordinary capture lane, and keeps the inline body", async () => {
     const put = vi.fn(async (_db: Database, _input: PutPayloadObjectInput) => stored());
     const write = await prepareCaptureEngineCas(NO_DB, { pageId: 7, kind: "posts", payload: bigBody() }, { settings: on("dual").settings, put });
-    expect(write).toEqual({ ref: { bucketMonth: "2026-12-01", objectId: 42 }, omitInlinePayload: false, mode: "dual" });
+    expect(write).toEqual({ ref: { bucketMonth: "2026-12-01", objectId: 42 }, omitInlinePayload: false });
     expect(put).toHaveBeenCalledTimes(1);
     expect(put.mock.calls[0]![1]).toMatchObject({
       representation: "canonical_json",
@@ -328,11 +402,11 @@ describe("prepareCaptureEngineCas", () => {
   });
 
   it("refuses U+0000 and unpaired surrogates before any catalog statement", async () => {
-    const put = vi.fn();
+    // Uses the real `putPayloadObject` against `NO_DB`: any SQL statement would throw and count as a failure,
+    // not a `postgres_unstorable` refusal.
     for (const payload of [bigBody({ note: "a\u0000b" }), bigBody({ ["k\uD800"]: 1 }), bigBody({ note: "x\uDC00" })]) {
-      expect(await prepareCaptureEngineCas(NO_DB, { pageId: 7, kind: "posts", payload }, { settings: on("dual").settings, put })).toBeNull();
+      expect(await prepareCaptureEngineCas(NO_DB, { pageId: 7, kind: "posts", payload }, { settings: on("dual").settings })).toBeNull();
     }
-    expect(put).not.toHaveBeenCalled();
     expect(getCaptureEngineCasCounters()).toMatchObject({
       engineCasRefusedInline: 3,
       engineCasRefusedBy: { postgres_unstorable: 3 },
@@ -390,11 +464,11 @@ describe("prepareCaptureEngineCas", () => {
   });
 
   it("counts what the insert did with the reference", () => {
-    const write = { ref: { bucketMonth: "2026-12-01", objectId: 1 }, omitInlinePayload: true, mode: "pointer_only" as const };
+    const write = { ref: { bucketMonth: "2026-12-01", objectId: 1 }, omitInlinePayload: true };
     noteCaptureEngineCasCommitted(write, { inserted: true, payloadRefVanished: false });
     noteCaptureEngineCasCommitted(write, { inserted: true, payloadRefVanished: true });
     noteCaptureEngineCasCommitted(write, { inserted: false, payloadRefVanished: false });
-    noteCaptureEngineCasCommitted({ ...write, omitInlinePayload: false, mode: "dual" }, { inserted: true, payloadRefVanished: false });
+    noteCaptureEngineCasCommitted({ ...write, omitInlinePayload: false }, { inserted: true, payloadRefVanished: false });
     expect(getCaptureEngineCasCounters()).toMatchObject({ engineCasPointerOnly: 1, engineCasRefVanished: 1 });
   });
 });

@@ -22,10 +22,12 @@
 // already written stay readable. Without it the run writes nothing.
 
 import {
-  type CapturePayloadRef,
+  type CaptureEngineCasOpsMetricsSummary,
   type CaptureEngineCasRowVerdict,
   type CaptureEngineCasVerifyCursor,
+  type CapturePayloadRef,
   countCaptureEngineCasInlineOnly,
+  sumCaptureEngineCasOpsMetrics,
   verifyCaptureEngineCasPage,
 } from "@agency_hub_core/db";
 
@@ -34,15 +36,41 @@ import { CAPTURE_ENGINE_CAS_KINDS } from "./capture-engine-cas.ts";
 import { loadEffectiveConfigField } from "./effective-config.ts";
 import { applyLiveConfigPatches } from "./live-config.ts";
 import {
-  getCaptureCasReadCounters,
-  isCapturePayloadUnavailable,
-  resolveCapturePayload,
-} from "./payload-reader.ts";
+  notifyOfapiGlobalIncident,
+  resolveOfapiGlobalIncident,
+} from "./notification-incidents.ts";
+import { probeCapturePayloadCatalog } from "./payload-reader.ts";
+import { ensureQueueCreated, type QueueCreationClient } from "./sync-queue.ts";
+
+export const CAPTURE_ENGINE_CAS_VERIFY_QUEUE = "capture.engine-cas.verify";
+export const CAPTURE_ENGINE_CAS_VERIFY_SUBKEY = "engine_cas_verify";
 
 export const CAPTURE_ENGINE_CAS_VERIFY_DEFAULT_HOURS = 24;
-export const CAPTURE_ENGINE_CAS_VERIFY_DEFAULT_BATCH = 100;
+export const CAPTURE_ENGINE_CAS_VERIFY_DEFAULT_BATCH = 50;
+export const CAPTURE_ENGINE_CAS_VERIFY_MAX_BATCH = 200;
+/** Nightly window lag behind `now` so in-flight captures whose `received_at` fell just before `to` are
+ *  committed before the window closes. */
+export const CAPTURE_ENGINE_CAS_VERIFY_WINDOW_SETTLE_MS = 5 * 60_000;
 /** Failed rows the report names, at most. */
 export const CAPTURE_ENGINE_CAS_VERIFY_SAMPLE_LIMIT = 20;
+
+export async function ensureCaptureEngineCasVerifyQueue(
+  boss: QueueCreationClient,
+  createdQueues?: Set<string>,
+) {
+  await ensureQueueCreated(boss, CAPTURE_ENGINE_CAS_VERIFY_QUEUE, {
+    policy: "exclusive",
+    expireInSeconds: 1800,
+  }, createdQueues);
+}
+
+export async function ensureCaptureEngineCasVerifySchedule(boss: QueueCreationClient) {
+  if (!boss.schedule) {
+    return;
+  }
+  // Nightly at 01:15 UTC (04:15 MSK) — clear of the 02:00/02:30 cleanups and 03:10 partition job.
+  await boss.schedule(CAPTURE_ENGINE_CAS_VERIFY_QUEUE, "15 1 * * *", null, { tz: "UTC" });
+}
 
 export interface CaptureEngineCasVerifyCounts {
   totalInScope: number;
@@ -74,6 +102,11 @@ export interface CaptureEngineCasVerifyResult {
   overall: CaptureEngineCasVerifyCounts;
   perPage: Record<string, CaptureEngineCasVerifyCounts>;
   perKind: Record<string, CaptureEngineCasVerifyCounts>;
+  /** Durable writer metrics from `ops_metric_samples` over the window (separates codec refusals and
+   *  catalog failures from `inlineOnly`). */
+  writerMetrics: CaptureEngineCasOpsMetricsSummary["writer"];
+  /** Cross-process `hot_zstd` seam fallbacks persisted by `api` / `worker` / `sync` over the window. */
+  processFallbacksByRole: Record<string, number>;
   samples: CaptureEngineCasVerifySample[];
   /** The mode the run found, and whether it set it to off. */
   modeBefore: string | null;
@@ -85,6 +118,8 @@ export interface CaptureEngineCasVerifyOptions {
   to: Date;
   pageId?: number | null;
   autoDisable?: boolean;
+  /** Open/resolve the `capture_payload_parity:global:engine_cas_verify` incident for «Система → Состояние». */
+  notifyIncident?: boolean;
   batch?: number;
 }
 
@@ -134,32 +169,40 @@ export function captureEngineCasVerifyWindow(input: {
   return { from, to };
 }
 
-/** Read the row through the payload seam the readers use, and whether it served the inline value without
- *  falling back. Only rows whose frame proved out get here. */
+/** Read the row directly through the payload seam's catalog reader with NO inline fallback and NO reliance
+ *  on process-global counters: catches `read_error`, `object_missing`, `body_missing`, `body_corrupt`,
+ *  and `representation_mismatch` deterministically per row. */
 async function serveThroughSeam(
   app: Ctx,
   row: { id: number; ref: CapturePayloadRef; hasInline: boolean; inline: unknown },
 ): Promise<{ problem: "serve_fell_back" | "serve_mismatch" | null; detail: string | null }> {
-  const before = getCaptureCasReadCounters().serveFellBackHotZstd;
-  let served: unknown;
-  try {
-    served = await resolveCapturePayload(app, {
-      envelope: "observation",
-      envelopeId: row.id,
-      inline: row.hasInline ? row.inline : null,
-      ref: row.ref,
-    });
-  } catch (error) {
-    if (isCapturePayloadUnavailable(error)) return { problem: "serve_fell_back", detail: error.message };
-    throw error;
+  const probe = await probeCapturePayloadCatalog(app, {
+    envelope: "observation",
+    envelopeId: row.id,
+    ref: row.ref,
+  });
+  if (!probe.ok) {
+    return { problem: "serve_fell_back", detail: `seam catalog read failed (${probe.reason})` };
   }
-  if (getCaptureCasReadCounters().serveFellBackHotZstd !== before) {
-    return { problem: "serve_fell_back", detail: "the seam fell back to the inline body" };
-  }
-  if (row.hasInline && JSON.stringify(served) !== JSON.stringify(row.inline)) {
+  if (row.hasInline && JSON.stringify(probe.json) !== JSON.stringify(row.inline)) {
     return { problem: "serve_mismatch", detail: "the seam served another value than the inline body" };
   }
   return { problem: null, detail: null };
+}
+
+function summarizeFailure(
+  overall: CaptureEngineCasVerifyCounts,
+  processFallbacksByRole: Record<string, number>,
+  window: { from: Date; to: Date },
+): string {
+  const roles = Object.entries(processFallbacksByRole)
+    .filter(([, n]) => n > 0)
+    .map(([role, n]) => `${role}=${n}`)
+    .join(", ");
+  return `${overall.hotZstdMismatch} mismatch, ${overall.hotZstdCorrupt} corrupt, `
+    + `${overall.hotZstdMissing} missing, ${overall.serveFellBackHotZstd} seam fallback(s)`
+    + `${roles.length > 0 ? ` (cross-process: ${roles})` : ""} in `
+    + `${window.from.toISOString()} .. ${window.to.toISOString()}`;
 }
 
 export async function runCaptureEngineCasVerify(
@@ -167,7 +210,8 @@ export async function runCaptureEngineCasVerify(
   options: CaptureEngineCasVerifyOptions,
 ): Promise<CaptureEngineCasVerifyResult> {
   const kinds = [...CAPTURE_ENGINE_CAS_KINDS];
-  const batch = options.batch ?? CAPTURE_ENGINE_CAS_VERIFY_DEFAULT_BATCH;
+  const requestedBatch = options.batch ?? CAPTURE_ENGINE_CAS_VERIFY_DEFAULT_BATCH;
+  const batch = Math.max(1, Math.min(CAPTURE_ENGINE_CAS_VERIFY_MAX_BATCH, Math.trunc(requestedBatch)));
   const overall = emptyCounts();
   const perPage: Record<string, CaptureEngineCasVerifyCounts> = {};
   const perKind: Record<string, CaptureEngineCasVerifyCounts> = {};
@@ -180,6 +224,35 @@ export async function runCaptureEngineCasVerify(
   };
   const pageKeyOf = (pageId: number | null) => (pageId === null ? "unmapped" : String(pageId));
   const scope = { from: options.from, to: options.to, pageId: options.pageId ?? null };
+
+  const modeBefore = await loadEffectiveConfigField(app.db, app.config, "captureEngineCasMode").catch(() => null);
+  let autoDisabled = false;
+  let disablePromise: Promise<void> | null = null;
+  // Disable immediately on the FIRST confirmed failure so a transient DB error on a later kind cannot
+  // leave `captureEngineCasMode` turned on after corruption/fallback has already been proved.
+  const ensureAutoDisabled = async (reason: string): Promise<void> => {
+    if (options.autoDisable !== true || modeBefore === "off" || autoDisabled) return;
+    if (disablePromise === null) {
+      disablePromise = applyLiveConfigPatches(app, {
+        patches: [{ key: "captureEngineCasMode", value: "off" }],
+        note: `capture:verify-engine-cas --auto-disable: ${reason}`,
+        actor: { userId: null, audit: { source: "cli", actorUserId: null } },
+      }).then(() => {
+        autoDisabled = true;
+        app.logger.error({ reason }, "capture:verify-engine-cas failed: captureEngineCasMode set to off");
+      });
+    }
+    await disablePromise;
+  };
+
+  // Durable writer metrics & cross-process `hot_zstd` read fallbacks (`api`/`worker`/`sync`) over the window.
+  const opsMetrics = await sumCaptureEngineCasOpsMetrics(app.db, { from: options.from, to: options.to });
+  if (opsMetrics.processFallbacksTotal > 0) {
+    overall.serveFellBackHotZstd += opsMetrics.processFallbacksTotal;
+    await ensureAutoDisabled(
+      `cross-process hot_zstd fallback (${summarizeFailure(overall, opsMetrics.processFallbacksByRole, options)})`,
+    );
+  }
 
   /** One page of referenced rows into the counts: the raw verdict, then the seam's read of the proved ones. */
   const tally = async (rows: Awaited<ReturnType<typeof verifyCaptureEngineCasPage>>["rows"]): Promise<void> => {
@@ -201,17 +274,22 @@ export async function runCaptureEngineCasVerify(
           if (samples.length < CAPTURE_ENGINE_CAS_VERIFY_SAMPLE_LIMIT) {
             samples.push({ ...base, problem: "serve_fell_back", detail: seam.detail });
           }
-        } else if (seam.problem === "serve_mismatch") {
+          await ensureAutoDisabled(`observation ${row.id} (${row.kind}): ${seam.detail ?? "serve_fell_back"}`);
+          // Never also count a seam-failed row as matched/proved.
+          continue;
+        }
+        if (seam.problem === "serve_mismatch") {
           verdict = "hot_zstd_mismatch";
           if (samples.length < CAPTURE_ENGINE_CAS_VERIFY_SAMPLE_LIMIT) {
             samples.push({ ...base, problem: "serve_mismatch", detail: seam.detail });
           }
+          await ensureAutoDisabled(`observation ${row.id} (${row.kind}): ${seam.detail ?? "serve_mismatch"}`);
         }
-      } else if (
-        (verdict === "hot_zstd_mismatch" || verdict === "hot_zstd_corrupt" || verdict === "hot_zstd_missing")
-        && samples.length < CAPTURE_ENGINE_CAS_VERIFY_SAMPLE_LIMIT
-      ) {
-        samples.push({ ...base, problem: verdict, detail: row.detail });
+      } else if (verdict === "hot_zstd_mismatch" || verdict === "hot_zstd_corrupt" || verdict === "hot_zstd_missing") {
+        if (samples.length < CAPTURE_ENGINE_CAS_VERIFY_SAMPLE_LIMIT) {
+          samples.push({ ...base, problem: verdict, detail: row.detail });
+        }
+        await ensureAutoDisabled(`observation ${row.id} (${row.kind}): ${verdict}${row.detail ? ` — ${row.detail}` : ""}`);
       }
       bump(VERDICT_FIELD[verdict], pageKey, row.kind);
     }
@@ -235,20 +313,28 @@ export async function runCaptureEngineCasVerify(
   }
 
   const failed = captureEngineCasVerifyFailures(overall) > 0;
-  const modeBefore = await loadEffectiveConfigField(app.db, app.config, "captureEngineCasMode").catch(() => null);
-  let autoDisabled = false;
-  if (failed && options.autoDisable === true && modeBefore !== "off") {
-    await applyLiveConfigPatches(app, {
-      patches: [{ key: "captureEngineCasMode", value: "off" }],
-      note: `capture:verify-engine-cas --auto-disable: ${overall.hotZstdMismatch} mismatch, `
-        + `${overall.hotZstdCorrupt} corrupt, ${overall.hotZstdMissing} missing, `
-        + `${overall.serveFellBackHotZstd} seam fallback(s) in ${options.from.toISOString()} .. `
-        + `${options.to.toISOString()}`,
-      actor: { userId: null, audit: { source: "cli", actorUserId: null } },
-    });
-    autoDisabled = true;
-    app.logger.error({ overall, samples: samples.slice(0, 5) },
-      "capture:verify-engine-cas failed: captureEngineCasMode set to off");
+  if (failed) {
+    await ensureAutoDisabled(summarizeFailure(overall, opsMetrics.processFallbacksByRole, options));
+  }
+
+  if (options.notifyIncident === true) {
+    const now = new Date();
+    if (failed) {
+      const summary = summarizeFailure(overall, opsMetrics.processFallbacksByRole, options);
+      await notifyOfapiGlobalIncident(app, {
+        kind: "capture_payload_parity",
+        subKey: CAPTURE_ENGINE_CAS_VERIFY_SUBKEY,
+        errorSummary: `Sync Engine hot_zstd verification failed: ${summary}`
+          + `${autoDisabled ? "; captureEngineCasMode was automatically switched to off" : ""}`,
+        occurredAt: now,
+      });
+    } else if (modeBefore === "off" || overall.hotZstdMatched + overall.pointerOnlyProved > 0) {
+      await resolveOfapiGlobalIncident(app, {
+        kind: "capture_payload_parity",
+        subKey: CAPTURE_ENGINE_CAS_VERIFY_SUBKEY,
+        recoveredAt: now,
+      });
+    }
   }
 
   return {
@@ -259,8 +345,45 @@ export async function runCaptureEngineCasVerify(
     overall,
     perPage,
     perKind,
+    writerMetrics: opsMetrics.writer,
+    processFallbacksByRole: opsMetrics.processFallbacksByRole,
     samples,
     modeBefore: modeBefore ?? null,
     autoDisabled,
   };
+}
+
+/**
+ * Nightly worker entrypoint (`capture.engine-cas.verify`): proves the previous 24 hours ending 5 minutes
+ * before `now` (so late commits are visible), auto-disables `captureEngineCasMode` on any failure,
+ * opens/resolves the `capture_payload_parity:global:engine_cas_verify` incident in «Система → Состояние»,
+ * and throws on failure so the pg-boss routine records the failure too.
+ */
+export async function runScheduledCaptureEngineCasVerify(
+  app: Ctx,
+  options?: { now?: Date },
+): Promise<CaptureEngineCasVerifyResult> {
+  const now = options?.now ?? new Date();
+  const to = new Date(now.getTime() - CAPTURE_ENGINE_CAS_VERIFY_WINDOW_SETTLE_MS);
+  const from = new Date(to.getTime() - CAPTURE_ENGINE_CAS_VERIFY_DEFAULT_HOURS * 3_600_000);
+  const result = await runCaptureEngineCasVerify(app, {
+    from,
+    to,
+    autoDisable: true,
+    notifyIncident: true,
+  });
+  app.logger.info({
+    verdict: result.verdict,
+    modeBefore: result.modeBefore,
+    autoDisabled: result.autoDisabled,
+    overall: result.overall,
+    writerMetrics: result.writerMetrics,
+    processFallbacksByRole: result.processFallbacksByRole,
+  }, "Sync Engine hot_zstd nightly verification complete");
+  if (result.verdict !== "ok") {
+    throw new Error(
+      `capture:verify-engine-cas failed: ${summarizeFailure(result.overall, result.processFallbacksByRole, { from, to })}`,
+    );
+  }
+  return result;
 }

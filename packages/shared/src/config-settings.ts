@@ -74,7 +74,7 @@ export function validateConfigOverride(
       // VOICE_NOTES_PAGE_ALLOWLIST is z.string().trim()). Validate/compare the
       // trimmed value and store that.
       const trimmed = value.trim();
-      if (trimmed.length === 0) {
+      if (trimmed.length === 0 && descriptor.allowEmpty !== true) {
         return { ok: false, error: `${key} must be a non-empty string` };
       }
       if (descriptor.enumValues && !descriptor.enumValues.includes(trimmed)) {

@@ -187,6 +187,7 @@ const LINES: Readonly<Record<string, string>> = {
   "🚨 AI provider billing needs attention": "🚨 ИИ: оплата поставщика требует внимания",
   "🚨 AI provider generation failed": "🚨 ИИ: поставщик не смог ответить",
   "🚨 Capture payload copy disagrees with the inline fact": "🚨 Сохранённые данные: копия расходится с записью",
+  "🚨 Sync Engine compressed capture verification failed": "🚨 Сверка сжатых копий сбора Fansly не прошла",
 
   // ── Every other kind: resolved ──
   "Auth failed": "Сбой входа",
@@ -233,6 +234,8 @@ const LINES: Readonly<Record<string, string>> = {
     "Все ссылки сохранённых данных снова ведут к записям каталога в проверенном окне; оповещения о расхождении копий и о совпадениях sha256 не затронуты",
   "Capture payload copies match the inline facts again; the sha256 collision latch is unaffected":
     "Копии сохранённых данных снова совпадают с записями; оповещение о совпадениях sha256 не затронуто",
+  "Sync Engine compressed capture verification passed cleanly; other capture payload parity latches are unaffected":
+    "Ночная сверка сжатых копий сбора Fansly прошла чисто; остальные оповещения о сохранённых данных не затронуты",
 };
 
 /** Lines with a name or a number in them: the English shape → the Russian. */

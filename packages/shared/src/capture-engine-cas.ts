@@ -40,13 +40,14 @@ export function parseCaptureEngineCasPages(text: string): Parse<CaptureEngineCas
   const pageIds = new Set<number>();
   for (const part of trimmed.split(",")) {
     const entry = part.trim();
-    if (!PAGE_ID.test(entry)) {
+    const id = Number(entry);
+    if (!PAGE_ID.test(entry) || !Number.isSafeInteger(id)) {
       return {
         ok: false,
         error: `"${entry}" is not a page id: write "*" for every page or page ids separated by commas (12,17)`,
       };
     }
-    pageIds.add(Number(entry));
+    pageIds.add(id);
   }
   return { ok: true, value: { all: false, pageIds } };
 }

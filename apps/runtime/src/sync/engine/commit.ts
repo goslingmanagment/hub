@@ -1189,12 +1189,10 @@ export async function capture(
       payload: observationPayload.payload,
     }, { settings: d.settings, logger: d.logger, metrics: d.metrics })
     : null;
-  // What the insert did with the reference, read after the commit (a holder: the closure writes it).
-  const engineCasInsert: { result: { inserted: boolean; payloadRefVanished: boolean } | null } = { result: null };
-
   const committed = await inTx(d.db, async (tx) => {
     await lockOwnedPage(tx, { pageId: d.pageId, generation: d.generation, lock: "no_key_update" });
     let observation: { id: number; receivedAt: Date } | null = null;
+    let engineCasInsert: { inserted: boolean; payloadRefVanished: boolean } | null = null;
     if (observationPayload !== null) {
       const inserted = await insertObservation(tx, {
         source: "pull",
@@ -1210,7 +1208,7 @@ export async function capture(
           ? {}
           : { payloadRef: engineCas.ref, omitInlinePayload: engineCas.omitInlinePayload }),
       });
-      if (engineCas !== null) engineCasInsert.result = inserted;
+      if (engineCas !== null) engineCasInsert = inserted;
       observation = { id: inserted.observationId, receivedAt: inserted.receivedAt };
     }
     const captured = await captureAttempt(tx, {
@@ -1232,7 +1230,7 @@ export async function capture(
       observation,
       applyState: classified.errorClass === "ok" ? "captured" : "none",
     });
-    if (!captured.captured) return { decision: null, paceGapMs: null };
+    if (!captured.captured) return { decision: null, paceGapMs: null, engineCasInsert };
 
     const page = await getSyncPage(tx, d.pageId);
     if (page === null) throw new OwnershipLostError(d.pageId, d.generation, null);
@@ -1329,11 +1327,11 @@ export async function capture(
       await inSavepoint(tx, d, "chat_unavailable", admission, (savepoint) =>
         onChatUnavailable(savepoint, { pageId: d.pageId, threadId }));
     }
-    return { decision, paceGapMs: captured.paceGapMs };
+    return { decision, paceGapMs: captured.paceGapMs, engineCasInsert };
   });
 
-  if (engineCas !== null && engineCasInsert.result !== null) {
-    noteCaptureEngineCasCommitted(engineCas, engineCasInsert.result, d.metrics);
+  if (engineCas !== null && committed.engineCasInsert !== null) {
+    noteCaptureEngineCasCommitted(engineCas, committed.engineCasInsert, d.metrics);
   }
   if (committed.decision === null) return { applyNow: false, inMemory: null };
   const routeHold = committed.decision.routeHold;

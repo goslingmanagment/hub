@@ -12,6 +12,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
   getConfigOverride,
+  insertOpsMetricSamples,
   setConfigOverride,
   upsertDemand,
   type Database,
@@ -23,8 +24,12 @@ import {
   prepareCaptureEngineCas,
   resetCaptureEngineCasForTests,
 } from "../apps/runtime/src/services/capture-engine-cas.ts";
-import { runCaptureEngineCasVerify } from "../apps/runtime/src/services/capture-engine-cas-verify.ts";
 import {
+  CAPTURE_ENGINE_CAS_VERIFY_SUBKEY,
+  runCaptureEngineCasVerify,
+} from "../apps/runtime/src/services/capture-engine-cas-verify.ts";
+import {
+  drainCaptureCasHotZstdFallbackDelta,
   getCaptureCasReadCounters,
   loadObservationPayload,
   resetCaptureCasReadForTests,
@@ -314,5 +319,59 @@ describe("the Sync Engine's compressed catalog copy", () => {
     resetCaptureEngineCasForTests();
     const after = await captureOnce(pageId, TIPGOALS, goals("after"), "account_tip_goals");
     expect(after).toMatchObject({ inline_null: false, object_id: null });
+  });
+
+  it("catches cross-process hot_zstd fallbacks persisted in ops_metric_samples and opens/resolves the incident", async (context) => {
+    if (!testDb) return context.skip();
+    const { pageId } = await seedSyncPage({ db: db(), pool: testDb.pool }, { mode: "live", guard: "fansly_sync_engine" });
+    await setSetting("captureEngineCasMode", "dual");
+    await setSetting("captureEngineCasPages", "*");
+    const dual = await captureOnce(pageId, TIPGOALS, goals("cross-proc"), "account_tip_goals");
+    expect(dual.tier).toBe("hot_zstd");
+
+    // Simulate another container (`sync`) persisting a hot_zstd fallback sample into ops_metric_samples.
+    const sampleAt = new Date();
+    await insertOpsMetricSamples(db(), [{
+      metric: "counter_capture_read_hot_zstd_fallback{role=sync}",
+      quantile: "p95",
+      valueMs: 2,
+      sampledAt: sampleAt,
+    }]);
+    expect(drainCaptureCasHotZstdFallbackDelta()).toBe(0);
+
+    const failed = await runCaptureEngineCasVerify(appContext(), {
+      from: new Date(sampleAt.getTime() - 60_000),
+      to: new Date(sampleAt.getTime() + 60_000),
+      autoDisable: true,
+      notifyIncident: true,
+    });
+    expect(failed).toMatchObject({
+      verdict: "failed",
+      autoDisabled: true,
+      processFallbacksByRole: { sync: 2 },
+    });
+    expect(failed.overall.serveFellBackHotZstd).toBe(2);
+    expect((await getConfigOverride(db(), "captureEngineCasMode"))?.value).toBe("off");
+    const openIncidents = await countRows(
+      testDb.pool,
+      "select count(*)::int as n from notification_incidents where incident_key = $1 and status = 'open'",
+      [`capture_payload_parity:global:${CAPTURE_ENGINE_CAS_VERIFY_SUBKEY}`],
+    );
+    expect(openIncidents).toBe(1);
+
+    // A later clean window resolves the incident.
+    const clean = await runCaptureEngineCasVerify(appContext(), {
+      from: new Date(sampleAt.getTime() + 60_000),
+      to: new Date(sampleAt.getTime() + 120_000),
+      autoDisable: true,
+      notifyIncident: true,
+    });
+    expect(clean.verdict).toBe("ok");
+    const remainingOpen = await countRows(
+      testDb.pool,
+      "select count(*)::int as n from notification_incidents where incident_key = $1 and status = 'open'",
+      [`capture_payload_parity:global:${CAPTURE_ENGINE_CAS_VERIFY_SUBKEY}`],
+    );
+    expect(remainingOpen).toBe(0);
   });
 });

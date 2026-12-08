@@ -65,6 +65,10 @@ import {
   runObservationsPartitionCheck,
 } from "./services/observations-partitions.ts";
 import {
+  CAPTURE_ENGINE_CAS_VERIFY_QUEUE,
+  runScheduledCaptureEngineCasVerify,
+} from "./services/capture-engine-cas-verify.ts";
+import {
   CAPTURE_PAYLOAD_PARITY_QUEUE,
   runCapturePayloadParityCheck,
 } from "./services/capture-payload-parity.ts";
@@ -547,6 +551,12 @@ export async function startWorkerServices(
   // (and skips entirely when the canary is off), so nothing is logged here.
   await boss.work(CAPTURE_PAYLOAD_PARITY_QUEUE, CRON_SWEEP_WORK_OPTIONS, async () => {
     await runCapturePayloadParityCheck(app);
+  });
+
+  // Disk plan phase 3: nightly 100 % verification of Sync Engine `hot_zstd` copies, with auto-disable
+  // and `capture_payload_parity:global:engine_cas_verify` incident on any mismatch/corrupt/fallback.
+  await boss.work(CAPTURE_ENGINE_CAS_VERIFY_QUEUE, CRON_SWEEP_WORK_OPTIONS, async () => {
+    await runScheduledCaptureEngineCasVerify(app);
   });
 
   await boss.work(CANONICALIZE_SWEEP_QUEUE, CRON_SWEEP_WORK_OPTIONS, async () => {

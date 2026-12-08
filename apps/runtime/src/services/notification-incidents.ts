@@ -369,6 +369,9 @@ function openTitleForIncident(
   if (input.kind === "capture_payload_parity" && input.subKey === "dangling_reference") {
     return "🚨 Capture payload reference points at nothing";
   }
+  if (input.kind === "capture_payload_parity" && input.subKey === "engine_cas_verify") {
+    return "🚨 Sync Engine compressed capture verification failed";
+  }
   // AI media describer (docs/runbooks/ai-media-describe.md): two global
   // latches under the AI kind (a new kind is a contract change), each with
   // its own title so the owner reads what actually stopped.
@@ -682,6 +685,10 @@ function resolveDetailForIncident(
       if (input.subKey === "dangling_reference") {
         return "Capture payload references all resolve again (none point at a missing catalog row) "
           + "in the measured window; the parity and sha256 collision latches are unaffected";
+      }
+      if (input.subKey === "engine_cas_verify") {
+        return "Sync Engine compressed capture verification passed cleanly; "
+          + "other capture payload parity latches are unaffected";
       }
       return "Capture payload copies match the inline facts again; "
         + "the sha256 collision latch is unaffected";

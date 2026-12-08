@@ -181,12 +181,8 @@ export async function unpackCaptureJsonZstd(
   return canonical;
 }
 
-/** A `hot_zstd` body as the value a jsonb read of the same content returns. */
-export async function readCaptureJsonZstd(
-  frame: Buffer,
-  expected: CaptureJsonZstdExpected,
-): Promise<unknown> {
-  const canonical = await unpackCaptureJsonZstd(frame, expected);
+/** Parse already-verified canonical bytes into the JS value a jsonb read returns. */
+export function parseCaptureJsonZstdCanonical(canonical: Buffer): unknown {
   let parsed: unknown;
   try {
     parsed = JSON.parse(canonical.toString("utf8"));
@@ -196,6 +192,15 @@ export async function readCaptureJsonZstd(
     );
   }
   return toPostgresJsonbKeyOrder(parsed);
+}
+
+/** A `hot_zstd` body as the value a jsonb read of the same content returns. */
+export async function readCaptureJsonZstd(
+  frame: Buffer,
+  expected: CaptureJsonZstdExpected,
+): Promise<unknown> {
+  const canonical = await unpackCaptureJsonZstd(frame, expected);
+  return parseCaptureJsonZstdCanonical(canonical);
 }
 
 interface JsonbKey {

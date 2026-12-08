@@ -44,7 +44,6 @@ import {
   type CaptureEngineCasPageScope,
   captureEngineCasPageInScope,
   captureEngineCasPageScopeOf,
-  countPostgresUnstorableDeep,
   isCaptureEngineCasMode,
 } from "@agency_hub_core/shared";
 
@@ -171,17 +170,34 @@ const NO_PAGE: CaptureEngineCasPageScope = { all: false, pageIds: new Set() };
 const snapshots = new WeakMap<SettingsSource, Promise<SettingsSnapshot>>();
 let snapshotEpoch = 0;
 
-async function loadSnapshot(settings: SettingsSource, now: number): Promise<SettingsSnapshot> {
+async function loadSnapshot(
+  settings: SettingsSource,
+  now: number,
+  logger?: { warn(obj: object, msg?: string): void },
+): Promise<SettingsSnapshot> {
+  // Capture the test-reset epoch BEFORE awaiting so a reset mid-flight invalidates this reading.
+  const epoch = snapshotEpoch;
   try {
-    const mode = await settings.field("captureEngineCasMode");
+    // One `settings.read()` reads every `config_settings` row in a SINGLE MVCC snapshot, so an atomic
+    // PATCH flipping `(pointer_only, "7") -> (dual, "*")` can never mix old `mode` with new `pages`.
+    const effective = await settings.read();
+    const mode = effective.captureEngineCasMode;
     if (!isCaptureEngineCasMode(mode) || mode === "off") {
-      return { mode: "off", scope: NO_PAGE, loadedAt: now, epoch: snapshotEpoch };
+      return { mode: "off", scope: NO_PAGE, loadedAt: now, epoch };
     }
-    const pages = await settings.field("captureEngineCasPages");
-    return { mode, scope: captureEngineCasPageScopeOf(pages), loadedAt: now, epoch: snapshotEpoch };
-  } catch {
+    return {
+      mode,
+      scope: captureEngineCasPageScopeOf(effective.captureEngineCasPages),
+      loadedAt: now,
+      epoch,
+    };
+  } catch (error) {
     // A setting that cannot be read is off until the next reading: the capture never waits on it.
-    return { mode: "off", scope: NO_PAGE, loadedAt: now, epoch: snapshotEpoch };
+    logger?.warn(
+      { err: error instanceof Error ? error.name : String(error) },
+      "Sync Engine capture: could not read captureEngineCas settings; defaulting to off for this interval",
+    );
+    return { mode: "off", scope: NO_PAGE, loadedAt: now, epoch };
   }
 }
 
@@ -190,12 +206,13 @@ export async function captureEngineCasModeFor(
   settings: SettingsSource | undefined,
   pageId: number,
   now: number = Date.now(),
+  logger?: { warn(obj: object, msg?: string): void },
 ): Promise<CaptureEngineCasMode> {
   if (settings === undefined) return "off";
   // One reading in flight per settings source: the page actors of a process share it.
   let pending = snapshots.get(settings);
   if (pending === undefined) {
-    pending = loadSnapshot(settings, now);
+    pending = loadSnapshot(settings, now, logger);
     snapshots.set(settings, pending);
   }
   let snapshot = await pending;
@@ -208,7 +225,7 @@ export async function captureEngineCasModeFor(
   if (stale) {
     const current = snapshots.get(settings);
     if (current === pending) {
-      pending = loadSnapshot(settings, now);
+      pending = loadSnapshot(settings, now, logger);
       snapshots.set(settings, pending);
     } else if (current !== undefined) {
       pending = current;
@@ -239,7 +256,6 @@ export interface CaptureEngineCasWrite {
   /** `pointer_only`: the insert is asked to leave the inline column NULL (it still writes the body when
    *  the object turns out to be gone under its lock). */
   omitInlinePayload: boolean;
-  mode: Exclude<CaptureEngineCasMode, "off">;
 }
 
 export interface PrepareCaptureEngineCasInput {
@@ -280,15 +296,15 @@ export async function prepareCaptureEngineCas(
 ): Promise<CaptureEngineCasWrite | null> {
   // A kind outside the list costs one set lookup: no settings read, no allocation.
   if (!isCaptureEngineCasKind(input.kind)) return null;
-  const mode = await captureEngineCasModeFor(deps.settings, input.pageId);
+  const mode = await captureEngineCasModeFor(deps.settings, input.pageId, Date.now(), deps.logger);
   if (mode === "off") return null;
 
   counters.engineCasAttempted += 1;
-  // FIRST, before any catalog statement: text jsonb cannot hold never meets a `::jsonb` cast here.
-  const unstorable = countPostgresUnstorableDeep(input.payload);
-  if (unstorable.nul + unstorable.loneSurrogates > 0) return refuse("postgres_unstorable", deps.metrics);
 
   try {
+    // `putPayloadObject` with `onZstdRefusal: "refuse"` runs `packCaptureJsonZstd` BEFORE opening any
+    // transaction or running any SQL: size bounds (<4 KiB / >8 MiB), U+0000 / lone surrogates, savings
+    // (<15 %), and round-trip verification all refuse with `CaptureJsonZstdRefusedError` before DB I/O.
     const stored = await (deps.put ?? putPayloadObject)(db, {
       representation: "canonical_json",
       json: input.payload,
@@ -309,7 +325,6 @@ export async function prepareCaptureEngineCas(
     return {
       ref: { bucketMonth: stored.bucketMonth, objectId: stored.objectId },
       omitInlinePayload: mode === "pointer_only",
-      mode,
     };
   } catch (error) {
     if (error instanceof CaptureJsonZstdRefusedError || isNamed(error, "CaptureJsonZstdRefusedError")) {

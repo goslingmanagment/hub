@@ -16,7 +16,6 @@ import {
 
 import type { AppContext } from "../bootstrap.ts";
 import { getCaptureCasDualWriteCounters } from "./capture-cas-dual-write.ts";
-import { getCaptureEngineCasCounters } from "./capture-engine-cas.ts";
 import {
   notifyOfapiGlobalIncident,
   resolveOfapiGlobalIncident,
@@ -221,9 +220,6 @@ export async function runCapturePayloadParityCheck(
     danglingRefsScanLimit: danglingRefs.scanLimit,
     serveFellBackHotZstd: readCounters.serveFellBackHotZstd,
     writeCounters: getCaptureCasDualWriteCounters(),
-    // Disk plan phase 3: the Sync Engine's `hot_zstd` writer in THIS process (the `sync` process also
-    // counts it durably as `counter_sync_capture_engine_cas` in ops_metric_samples).
-    engineCasCounters: getCaptureEngineCasCounters(),
     readCounters,
   }, "Capture payload parity check complete");
 

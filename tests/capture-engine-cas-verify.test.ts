@@ -22,6 +22,8 @@ import {
 const live = vi.hoisted(() => ({
   patches: [] as unknown[],
   mode: "dual" as string,
+  openedIncidents: [] as unknown[],
+  resolvedIncidents: [] as unknown[],
 }));
 
 vi.mock("../apps/runtime/src/services/live-config.ts", () => ({
@@ -33,15 +35,32 @@ vi.mock("../apps/runtime/src/services/live-config.ts", () => ({
 vi.mock("../apps/runtime/src/services/effective-config.ts", () => ({
   loadEffectiveConfigField: async () => live.mode,
 }));
+vi.mock("../apps/runtime/src/services/notification-incidents.ts", () => ({
+  notifyOfapiGlobalIncident: async (_app: unknown, input: unknown) => {
+    live.openedIncidents.push(input);
+  },
+  resolveOfapiGlobalIncident: async (_app: unknown, input: unknown) => {
+    live.resolvedIncidents.push(input);
+  },
+}));
 
-const { runCaptureEngineCasVerify, captureEngineCasVerifyWindow } = await import(
-  "../apps/runtime/src/services/capture-engine-cas-verify.ts"
-);
-const { resetCaptureCasReadForTests } = await import("../apps/runtime/src/services/payload-reader.ts");
+const {
+  CAPTURE_ENGINE_CAS_VERIFY_SUBKEY,
+  captureEngineCasVerifyWindow,
+  runCaptureEngineCasVerify,
+  runScheduledCaptureEngineCasVerify,
+} = await import("../apps/runtime/src/services/capture-engine-cas-verify.ts");
+const {
+  drainCaptureCasHotZstdFallbackDelta,
+  resetCaptureCasReadForTests,
+  restoreCaptureCasHotZstdFallbackDelta,
+} = await import("../apps/runtime/src/services/payload-reader.ts");
 
 beforeEach(() => {
   live.patches = [];
   live.mode = "dual";
+  live.openedIncidents = [];
+  live.resolvedIncidents = [];
   resetCaptureCasReadForTests();
 });
 
@@ -75,6 +94,7 @@ async function row(input: {
   noRef?: boolean;
   hasObject?: boolean;
   hasJson?: boolean;
+  jsonBody?: unknown;
   frame?: Buffer | null;
   storedJson?: unknown;
   pageId?: number;
@@ -82,6 +102,7 @@ async function row(input: {
 }) {
   const id = nextId++;
   const catalog = await catalogOf(input.storedJson ?? BODY);
+  const hasJson = input.hasJson ?? false;
   return {
     id: String(id),
     received_at: new Date(Date.UTC(2026, 11, 9, 0, 0, id)),
@@ -97,19 +118,27 @@ async function row(input: {
     codec_version: CAPTURE_JSON_CODEC_VERSION,
     logical_bytes: String(catalog.logicalBytes),
     content_sha256: catalog.sha,
-    has_json: input.hasJson ?? false,
-    zstd_body: input.frame === undefined ? catalog.frame : input.frame,
+    has_json: hasJson,
+    json_body: hasJson ? asJsonb(input.jsonBody ?? input.storedJson ?? BODY) : null,
+    zstd_body: input.frame === undefined ? (hasJson ? null : catalog.frame) : input.frame,
   };
 }
 
-/** A handle that plays the database for the verifier: the inline-only count over the rows with no
- *  reference, each kind's referenced rows once (then nothing), and the seam's catalog read of the row
- *  whose object id it names. */
-function stubDb(rows: Array<Awaited<ReturnType<typeof row>>>): Database {
+interface StubDbOptions {
+  opsMetrics?: Array<{ metric: string; total: string }>;
+  seamOverride?: (objectId: string) => unknown;
+  failOnKind?: string;
+}
+
+/** A handle that plays the database for the verifier. */
+function stubDb(rows: Array<Awaited<ReturnType<typeof row>>>, options: StubDbOptions = {}): Database {
   const served = new Set<string>();
   return {
     execute: async (query: unknown) => {
       const text = JSON.stringify(query);
+      if (text.includes("ops_metric_samples")) {
+        return { rows: options.opsMetrics ?? [] };
+      }
       if (text.includes("payload_object_id is null")) {
         const groups = new Map<string, { page_id: string; kind: string; rows: number }>();
         for (const candidate of rows.filter((r) => r.object_id === null)) {
@@ -121,6 +150,9 @@ function stubDb(rows: Array<Awaited<ReturnType<typeof row>>>): Database {
         return { rows: [...groups.values()].map((group) => ({ ...group, rows: String(group.rows) })) };
       }
       if (text.includes("fansly-sync:%")) {
+        if (options.failOnKind && text.includes(JSON.stringify(options.failOnKind))) {
+          throw new Error(`simulated DB error on kind ${options.failOnKind}`);
+        }
         const kind = [...new Set(rows.map((r) => r.kind))].find((k) => text.includes(JSON.stringify(k)));
         if (kind === undefined || served.has(kind)) return { rows: [] };
         served.add(kind);
@@ -128,6 +160,10 @@ function stubDb(rows: Array<Awaited<ReturnType<typeof row>>>): Database {
       }
       // readEnvelopeCapturePayload (the payload seam): the object of the row whose object id it names.
       const target = rows.find((candidate) => candidate.object_id !== null && text.includes(`${candidate.object_id}`));
+      if (target !== undefined && options.seamOverride) {
+        const overridden = options.seamOverride(target.object_id!);
+        if (overridden !== undefined) return overridden;
+      }
       if (target === undefined || !target.has_object) return { rows: [] };
       return {
         rows: [{
@@ -135,9 +171,9 @@ function stubDb(rows: Array<Awaited<ReturnType<typeof row>>>): Database {
           codec_version: target.codec_version,
           logical_bytes: target.logical_bytes,
           content_sha256: target.content_sha256,
-          location_tier: "hot_zstd",
-          has_json: false,
-          json_body: null,
+          location_tier: target.has_json ? "hot" : "hot_zstd",
+          has_json: target.has_json,
+          json_body: target.json_body,
           has_zstd: target.zstd_body !== null,
           zstd_body: target.zstd_body,
         }],
@@ -179,6 +215,16 @@ describe("the database half: each row from its raw frame", () => {
     expect(JSON.stringify(page.rows)).not.toContain("zstd_body");
   });
 
+  it("never masks a corrupt zstd frame behind a materialized hot jsonb row, and checks hot_json parity", async () => {
+    const tampered = await catalogOf(BODY);
+    const flipped = Buffer.from(tampered.frame);
+    flipped.writeUInt8(flipped.readUInt8(flipped.length - 1) ^ 0xff, flipped.length - 1);
+    const corruptBesideJson = await row({ hasJson: true, frame: flipped });
+    const mismatchHotJson = await row({ hasJson: true, frame: null, jsonBody: { ...BODY, success: false } });
+    const page = await verifyCaptureEngineCasPage(stubDb([corruptBesideJson, mismatchHotJson]), PAGE_INPUT);
+    expect(page.rows.map((r) => r.verdict)).toEqual(["hot_zstd_corrupt", "hot_zstd_mismatch"]);
+  });
+
   it("names a frame that holds another body under the right digest as corrupt, never matched", async () => {
     const other = await catalogOf({ ...BODY, success: false });
     const bad = await row({});
@@ -203,15 +249,90 @@ function appOf(db: Database) {
 describe("the run", () => {
   it("passes a clean window and writes nothing, even with autoDisable", async () => {
     const rows = [await row({}), await row({ pointerOnly: true }), await row({ noRef: true, pageId: 9, kind: "account_me" })];
-    const result = await runCaptureEngineCasVerify(appOf(stubDb(rows)), { ...WINDOW, autoDisable: true });
+    const result = await runCaptureEngineCasVerify(appOf(stubDb(rows, {
+      opsMetrics: [
+        { metric: "counter_sync_capture_engine_cas{outcome=stored_zstd}", total: "2" },
+        { metric: "counter_sync_capture_engine_cas{outcome=refused,reason=too_small}", total: "5" },
+      ],
+    })), { ...WINDOW, autoDisable: true });
     expect(result.verdict).toBe("ok");
     expect(result.overall).toMatchObject({
       totalInScope: 3, hotZstdMatched: 1, pointerOnlyProved: 1, inlineOnly: 1, serveFellBackHotZstd: 0,
+    });
+    expect(result.writerMetrics).toMatchObject({
+      storedZstd: 2, refusedInline: 5, refusedBy: { too_small: 5 },
     });
     expect(result.perPage["7"]).toMatchObject({ totalInScope: 2, hotZstdMatched: 1 });
     expect(result.perKind.account_me).toMatchObject({ totalInScope: 1, inlineOnly: 1 });
     expect(result.autoDisabled).toBe(false);
     expect(live.patches).toEqual([]);
+  });
+
+  it("catches seam read_error and object_missing without silent inline fallback and never double-counts matched", async () => {
+    const dual = await row({});
+    const pointer = await row({ pointerOnly: true });
+    const db = stubDb([dual, pointer], {
+      seamOverride: (objectId) => {
+        if (objectId === dual.object_id) throw new Error("transient PG error during seam read");
+        if (objectId === pointer.object_id) return { rows: [] };
+        return undefined;
+      },
+    });
+    const result = await runCaptureEngineCasVerify(appOf(db), { ...WINDOW, autoDisable: true });
+    expect(result.verdict).toBe("failed");
+    expect(result.overall).toMatchObject({
+      totalInScope: 2,
+      hotZstdMatched: 0,
+      pointerOnlyProved: 0,
+      serveFellBackHotZstd: 2,
+    });
+    expect(result.samples.map((s) => s.problem)).toEqual(["serve_fell_back", "serve_fell_back"]);
+    expect(result.autoDisabled).toBe(true);
+  });
+
+  it("fails and auto-disables when cross-process ops_metric_samples record hot_zstd fallbacks", async () => {
+    const result = await runCaptureEngineCasVerify(appOf(stubDb([await row({})], {
+      opsMetrics: [
+        { metric: "counter_capture_read_hot_zstd_fallback{role=sync}", total: "2" },
+        { metric: "counter_capture_read_hot_zstd_fallback{role=worker}", total: "1" },
+      ],
+    })), { ...WINDOW, autoDisable: true });
+    expect(result.verdict).toBe("failed");
+    expect(result.overall.serveFellBackHotZstd).toBe(3);
+    expect(result.processFallbacksByRole).toEqual({ sync: 2, worker: 1 });
+    expect(result.autoDisabled).toBe(true);
+    expect(live.patches).toHaveLength(1);
+  });
+
+  it("auto-disables immediately on the first confirmed failure even if a later kind throws", async () => {
+    const bad = await row({ kind: "earnings_transactions", frame: null });
+    const db = stubDb([bad], { failOnKind: "posts" });
+    await expect(runCaptureEngineCasVerify(appOf(db), { ...WINDOW, autoDisable: true }))
+      .rejects.toThrow(/simulated DB error on kind posts/);
+    expect(live.patches).toHaveLength(1);
+    expect(live.patches[0]).toMatchObject({
+      patches: [{ key: "captureEngineCasMode", value: "off" }],
+    });
+  });
+
+  it("scheduled nightly runner opens incident and throws on failure, and resolves on clean run", async () => {
+    const bad = await row({ frame: null });
+    await expect(runScheduledCaptureEngineCasVerify(appOf(stubDb([bad]))))
+      .rejects.toThrow(/capture:verify-engine-cas failed/);
+    expect(live.patches).toHaveLength(1);
+    expect(live.openedIncidents).toHaveLength(1);
+    expect(live.openedIncidents[0]).toMatchObject({
+      kind: "capture_payload_parity",
+      subKey: CAPTURE_ENGINE_CAS_VERIFY_SUBKEY,
+    });
+
+    const clean = await runScheduledCaptureEngineCasVerify(appOf(stubDb([await row({})])));
+    expect(clean.verdict).toBe("ok");
+    expect(live.resolvedIncidents).toHaveLength(1);
+    expect(live.resolvedIncidents[0]).toMatchObject({
+      kind: "capture_payload_parity",
+      subKey: CAPTURE_ENGINE_CAS_VERIFY_SUBKEY,
+    });
   });
 
   it("fails on a corrupt frame and writes nothing without autoDisable", async () => {
@@ -232,7 +353,7 @@ describe("the run", () => {
     expect(live.patches).toHaveLength(1);
     expect(live.patches[0]).toMatchObject({
       patches: [{ key: "captureEngineCasMode", value: "off" }],
-      note: expect.stringContaining("1 mismatch"),
+      note: expect.stringContaining("hot_zstd_mismatch"),
     });
   });
 
@@ -241,6 +362,12 @@ describe("the run", () => {
     const result = await runCaptureEngineCasVerify(appOf(stubDb([await row({ frame: null })])), { ...WINDOW, autoDisable: true });
     expect(result).toMatchObject({ verdict: "failed", autoDisabled: false });
     expect(live.patches).toEqual([]);
+  });
+
+  it("drains and restores hot_zstd fallback deltas idempotently", () => {
+    expect(drainCaptureCasHotZstdFallbackDelta()).toBe(0);
+    restoreCaptureCasHotZstdFallbackDelta(0);
+    expect(drainCaptureCasHotZstdFallbackDelta()).toBe(0);
   });
 
   it("reads its window from hours or an explicit span", () => {
