@@ -134,7 +134,10 @@ export class EventStream {
     this.#markRetryMs = options.markRetryMs ?? STREAM_MARK_RETRY_MS;
     this.#link = options.link ?? null;
     this.#highWater = options.highWaterBytes ?? STREAM_HIGH_WATER;
-    buffer.setSendsAtOnce(() => this.#sendsAtOnce());
+    // Real EventBuffer exposes setSendsAtOnce; lightweight test stubs (e.g. FakeOperator) may omit it.
+    if (typeof buffer.setSendsAtOnce === "function") {
+      buffer.setSendsAtOnce(() => this.#sendsAtOnce());
+    }
   }
 
   /** Whether a batch committed now goes out at once: the stream runs, no
