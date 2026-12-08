@@ -119,7 +119,9 @@ export function registerMatterRoutes(server: ApiServer, ctx: ApiModuleContext) {
           verbatimText: false,
           requestSummary: { returned: 0 },
         });
-        return reply.code(304).send(null);
+        // Fastify serializes send(null) on 304 into Content-Length: 4 ("null") without a body,
+        // breaking strict HTTP/2 clients. Passing undefined omits both Content-Length and Content-Type.
+        return reply.code(304).send(undefined as never);
       }
       delivered = result.body.deductions.length + result.body.pending.length;
       await writeAgentAudit(db, {
