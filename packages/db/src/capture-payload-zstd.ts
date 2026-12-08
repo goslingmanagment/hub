@@ -78,6 +78,16 @@ export class CaptureJsonZstdCorruptError extends Error {
   override readonly name = "CaptureJsonZstdCorruptError";
 }
 
+/** A writer that asked for `hot_zstd` or nothing (`onZstdRefusal: "refuse"`, capture-payloads.ts) and whose
+ *  body the codec refused: thrown before any statement, so nothing of the object was written. */
+export class CaptureJsonZstdRefusedError extends Error {
+  override readonly name = "CaptureJsonZstdRefusedError";
+
+  constructor(readonly reason: CaptureJsonZstdRefusal) {
+    super(`hot_zstd refused the body (${reason}); nothing was written`);
+  }
+}
+
 export async function packCaptureJsonZstd(input: CaptureJsonZstdPackInput): Promise<CaptureJsonZstdPack> {
   const canonical = input.canonicalBytes;
   if (canonical.length < CAPTURE_JSON_ZSTD_MIN_LOGICAL_BYTES) {

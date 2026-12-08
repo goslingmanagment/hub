@@ -1,6 +1,11 @@
 import { config as loadDotEnv } from "dotenv";
 import { z } from "zod";
 
+import {
+  CAPTURE_ENGINE_CAS_MODES,
+  type CaptureEngineCasMode,
+  parseCaptureEngineCasPages,
+} from "./capture-engine-cas.ts";
 import { parseCatalogBatchEpochs } from "./catalog-batch-epochs.ts";
 import { FANSLY_PAUSE_MAX_MS, FANSLY_PAUSE_MIN_MS } from "./fansly-pause.ts";
 import { PUBLICATION_FILE_MAX_MB_DEFAULT, PUBLICATION_FILES_MAX_TOTAL_GB_DEFAULT } from "./publication-files.ts";
@@ -131,6 +136,12 @@ const envSchema = z.object({
     return parsed.ok && parsed.value.length === 0;
   }, {
     message: "CATALOG_BATCH_EPOCHS env must stay []; live epochs live only in config_settings",
+  }),
+  // The Sync Engine's compressed catalog writer (capture-engine-cas.ts): its mode (off — inline only, as before)
+  // and the page ids it may touch ("" — none, "*" — every page).
+  CAPTURE_ENGINE_CAS_MODE: z.enum(CAPTURE_ENGINE_CAS_MODES).default("off"),
+  CAPTURE_ENGINE_CAS_PAGES: z.string().default("").refine((value) => parseCaptureEngineCasPages(value).ok, {
+    message: "CAPTURE_ENGINE_CAS_PAGES must be \"*\" or page ids separated by commas",
   }),
   // Gengar's minutes on a dispute of two board chatters before the decider sees it (0 — the decider at once).
   SALE_ARBITER_MINUTES: z.coerce.number().int().min(0).max(1440).default(0),
@@ -515,6 +526,10 @@ export interface AppConfig {
   customTierOverrides?: string;
   /** CATALOG_BATCH_EPOCHS (live): the receipt-time epochs of catalog batch events, JSON (catalog-batch-epochs.ts). */
   catalogBatchEpochs?: string;
+  /** CAPTURE_ENGINE_CAS_MODE (live): the Sync Engine's compressed catalog writer, off — inline only (capture-engine-cas.ts). */
+  captureEngineCasMode?: CaptureEngineCasMode;
+  /** CAPTURE_ENGINE_CAS_PAGES (live): "*" or the page ids that writer may touch; "" — none. */
+  captureEngineCasPages?: string;
   /** SALE_ARBITER_MINUTES (live): how long a board dispute waits for Gengar's decision before the decider sees it; 0 — at once. */
   saleArbiterMinutes?: number;
   serviceEgressProxyUrl: string | null;
@@ -947,6 +962,8 @@ export function loadConfig(
     customsFacts: parsed.CUSTOMS_FACTS,
     customTierOverrides: parsed.CUSTOM_TIER_OVERRIDES,
     catalogBatchEpochs: parsed.CATALOG_BATCH_EPOCHS,
+    captureEngineCasMode: parsed.CAPTURE_ENGINE_CAS_MODE,
+    captureEngineCasPages: parsed.CAPTURE_ENGINE_CAS_PAGES,
     saleArbiterMinutes: parsed.SALE_ARBITER_MINUTES,
     serviceEgressProxyUrl: serviceEgressProxy.url,
     serviceEgressProxyUsername: serviceEgressProxy.username,

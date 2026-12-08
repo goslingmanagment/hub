@@ -17,6 +17,7 @@ import type { ConfigStringFormat } from "./config-registry.ts";
 import { parseAiAccountCredits } from "./ai-account-credits.ts";
 import { parseAiFeatureEfforts, parseAiFeatureModels, parseAiFeatureWindows } from "./ai-feature-settings.ts";
 import { parseCrossSpendersLists } from "./cross-spenders-lists.ts";
+import { parseCaptureEngineCasPages } from "./capture-engine-cas.ts";
 import { parseCatalogBatchEpochs } from "./catalog-batch-epochs.ts";
 import { parseCustomTierOverrides } from "./custom-tier-overrides.ts";
 import { parsePeopleMessageChats, parsePeopleMessageKinds } from "./people-messages.ts";
@@ -245,6 +246,8 @@ function parseConfigStringFormat(format: ConfigStringFormat, value: string): Cha
       return parseCustomTierOverrides(value);
     case "catalog-batch-epochs":
       return parseCatalogBatchEpochs(value);
+    case "capture-engine-cas-pages":
+      return parseCaptureEngineCasPages(value);
     default: {
       // A new format without a parser fails closed, and fails the build first.
       const unhandled: never = format;

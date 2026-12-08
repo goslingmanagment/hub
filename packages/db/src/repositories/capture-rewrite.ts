@@ -59,6 +59,7 @@ import {
   CapturePayloadCodecError,
   canonicalizeCaptureJson,
 } from "../capture-payload-codec.ts";
+import { CaptureJsonZstdCorruptError } from "../capture-payload-zstd.ts";
 import {
   deriveObservationQueryableFields,
   deriveRawPayloadTipsSlice,
@@ -559,7 +560,10 @@ export type CaptureRewriteSampleReason =
   | "body_missing"
   | "representation_mismatch"
   | "inline_uncanonicalizable"
-  | "content_mismatch";
+  | "content_mismatch"
+  /** A `hot_zstd` frame that does not prove out against its object: this row's mismatch, never the
+   *  whole sample's abort. */
+  | "body_corrupt";
 
 export interface CaptureRewriteSampleMismatch {
   id: number;
@@ -716,7 +720,15 @@ async function compareSampledRow(
     storedDigest: null,
   };
 
-  const stored = await loadPayloadBody(db, ref);
+  let stored: Awaited<ReturnType<typeof loadPayloadBody>>;
+  try {
+    stored = await loadPayloadBody(db, ref);
+  } catch (error) {
+    if (!(error instanceof CaptureJsonZstdCorruptError)) {
+      throw error;
+    }
+    return { ...base, reason: "body_corrupt" };
+  }
   if (stored === null) {
     return { ...base, reason: "object_missing" };
   }

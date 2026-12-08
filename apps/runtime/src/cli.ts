@@ -1047,6 +1047,69 @@ export function buildProgram() {
     });
 
   program
+    .command("capture:verify-engine-cas")
+    .description(
+      "Disk plan phase 3: prove every Sync Engine capture with a hot_zstd catalog copy in a window — the raw "
+        + "frame against its object and the inline body, and the payload seam's read. Read-only unless "
+        + "--auto-disable; exit 1 on any mismatch, corrupt or missing body, or seam fallback",
+    )
+    .option("--hours <n>", "window: this many hours before --until", parsePositiveInt, 24)
+    .option("--since <iso>", "window start (overrides --hours)")
+    .option("--until <iso>", "window end (default now)")
+    .option("--page-id <n>", "only this page (platform_accounts id)", parsePositiveInt)
+    .option("--batch <n>", "rows per keyset page", parsePositiveInt, 100)
+    .option("--auto-disable", "on any failure set captureEngineCasMode to off (audited)")
+    .option("--json", "print the whole report as JSON only")
+    .action(async (options: {
+      hours: number;
+      since?: string;
+      until?: string;
+      pageId?: number;
+      batch: number;
+      autoDisable?: boolean;
+      json?: boolean;
+    }) => {
+      const { captureEngineCasVerifyWindow, runCaptureEngineCasVerify } = await import(
+        "./services/capture-engine-cas-verify.ts"
+      );
+      const window = captureEngineCasVerifyWindow({ hours: options.hours, since: options.since, until: options.until });
+      const app = await createAppContext();
+      try {
+        const result = await runCaptureEngineCasVerify(app, {
+          ...window,
+          pageId: options.pageId ?? null,
+          batch: options.batch,
+          autoDisable: options.autoDisable === true,
+        });
+        if (options.json) {
+          console.log(JSON.stringify(result, null, 2));
+        } else {
+          const o = result.overall;
+          console.log(`window ${result.window.from} .. ${result.window.to}${result.pageId === null ? "" : `, page ${result.pageId}`}`);
+          console.log(
+            `in scope ${o.totalInScope}: inline-only ${o.inlineOnly}, hot jsonb ${o.hotJson}, hot_zstd matched `
+              + `${o.hotZstdMatched}, pointer-only proved ${o.pointerOnlyProved}; mismatch ${o.hotZstdMismatch}, `
+              + `corrupt ${o.hotZstdCorrupt}, missing ${o.hotZstdMissing}, seam fallbacks ${o.serveFellBackHotZstd}`,
+          );
+          for (const [pageId, counts] of Object.entries(result.perPage)) {
+            console.log(`  page ${pageId}: ${counts.totalInScope} rows, ${counts.hotZstdMatched + counts.pointerOnlyProved} proved`);
+          }
+          for (const sample of result.samples) {
+            console.log(`  ${sample.problem}: observation ${sample.observationId} (${sample.kind}, page ${sample.pageId})`
+              + `${sample.detail === null ? "" : ` — ${sample.detail}`}`);
+          }
+          console.log(`\nVERDICT ${result.verdict.toUpperCase()} (mode ${result.modeBefore ?? "unknown"}`
+            + `${result.autoDisabled ? ", now set to off" : ""})`);
+        }
+        if (result.verdict !== "ok") {
+          process.exitCode = 1;
+        }
+      } finally {
+        await app.close();
+      }
+    });
+
+  program
     .command("capture:reclaim")
     .description(
       "G5 3c-2: return the space. observations: --phase shadow then --phase swap. "
