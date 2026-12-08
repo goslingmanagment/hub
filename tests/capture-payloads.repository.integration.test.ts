@@ -441,7 +441,7 @@ async function countRows(db: StartedTestDatabase, sqlText: string, params: unkno
   return Number(rows.rows[0]?.n ?? "0");
 }
 
-describe("capture payload objects — the hot_zstd tier (0457)", () => {
+describe("capture payload objects — the hot_zstd tier (0458)", () => {
   it("stores a frame and reads back exactly what a jsonb body of the same content reads", async (context) => {
     if (!testDb) {
       context.skip();
@@ -610,7 +610,7 @@ describe("capture payload objects — the hot_zstd tier (0457)", () => {
       "capture_payload_locations_storage_tier_check",
     ]);
 
-    // 0457's first month is the catalog's first month.
+    // 0458's first month is the catalog's first month.
     expect(await countRows(testDb,
       "select count(*)::text as n from pg_class where relname = 'capture_json_zstd_bodies_2026_08'")).toBe(1);
 

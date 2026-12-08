@@ -1192,7 +1192,7 @@ export const FAN_TEXT_ERASURE_TABLES = [
   "custom_orders",
   "custom_findings",
   "custom_order_rejections",
-  // Chargeback/refund clawbacks (0456): no free-text notes (optional notes go only to `object_events`).
+  // Chargeback/refund clawbacks (0457): no free-text notes (optional notes go only to `object_events`).
   "reversal_deductions",
   "pot_charge_absorptions",
 ] as const;
@@ -1321,7 +1321,7 @@ export const FAN_TEXT_ERASURE_COLUMNS: readonly FanTextErasureColumn[] = [
   // Undo remembered (0436): which sale or message a person took off an order.
   { column: "custom_order_rejections.kind", stance: "no_words", why: ENUM },
   { column: "custom_order_rejections.ref", stance: "no_words", why: "the sale's id or the platform message's id" },
-  // Chargeback/refund clawbacks (0456): enum columns only, zero fan words (notes live in `object_events`).
+  // Chargeback/refund clawbacks (0457): enum columns only, zero fan words (notes live in `object_events`).
   { column: "reversal_deductions.target", stance: "no_words", why: ENUM },
   { column: "reversal_deductions.state", stance: "no_words", why: ENUM },
   { column: "reversal_deductions.cancelled_reason", stance: "no_words", why: ENUM },
@@ -2304,7 +2304,7 @@ export const PAGE_ERASURE_TABLE_EXCLUSIONS: readonly PageErasureTableExclusion[]
   },
   {
     table: "reversal_deductions",
-    reason: "Immutable owner chargeback/refund clawback decisions (0456): stores only numeric reversal/transaction/page/person/pot ids, enums and base mills, never fan data or notes; accounting history survives with the pages catalog row.",
+    reason: "Immutable owner chargeback/refund clawback decisions (0457): stores only numeric reversal/transaction/page/person/pot ids, enums and base mills, never fan data or notes; accounting history survives with the pages catalog row.",
   },
 ];
 

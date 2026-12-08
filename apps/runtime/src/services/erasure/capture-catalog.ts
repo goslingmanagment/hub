@@ -39,7 +39,7 @@
 // its own, and 0123's note — "a body may die only when the last surviving
 // envelope reference is gone" — becomes executable here.
 //
-// TWO BODY FORMS, ONE ANSWER (0457). An object's body is a jsonb row, a
+// TWO BODY FORMS, ONE ANSWER (0458). An object's body is a jsonb row, a
 // `hot_zstd` frame, or (after a native writer pinned a compressed object) both.
 // The scan matches either form under the one predicate, inside one snapshot,
 // and refuses to plan when it cannot read a frame; the deleter removes BOTH

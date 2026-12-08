@@ -253,7 +253,7 @@ function hasHotJsonBody(): SQL {
  *
  * TWO PASSES, ONE SNAPSHOT. Pass 1 matches the jsonb bodies
  * (`capture_json_hot_bodies`) in SQL. Pass 2 reaches the `hot_zstd` bodies
- * (0457) that have no jsonb twin: their frames are decompressed here, in
+ * (0458) that have no jsonb twin: their frames are decompressed here, in
  * bounded batches (`CAPTURE_PAYLOAD_ERASURE_ZSTD_BATCH_*`), proved against
  * their objects' sha256, and handed back to Postgres as
  * `VALUES (bucket_month, object_id, canonical::jsonb)` under THE SAME

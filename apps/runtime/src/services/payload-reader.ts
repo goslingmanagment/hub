@@ -41,7 +41,7 @@
 //     instead of answering `null`, which is the word it reserves for "no body
 //     was captured" (#223). These reads count as `servedNullInline`.
 //
-// A CATALOG BODY HAS TWO FORMS (0457) and readers cannot tell them apart: the
+// A CATALOG BODY HAS TWO FORMS (0458) and readers cannot tell them apart: the
 // jsonb row (`hot`) or a zstd frame of the canonical bytes (`hot_zstd`). The
 // repository proves a frame against its object (codec version, length,
 // sha256) and rebuilds it in jsonb key order before it reaches this seam, so

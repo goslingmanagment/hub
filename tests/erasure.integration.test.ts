@@ -1057,7 +1057,7 @@ describe("erasure drill (Stage 28 Task 4)", () => {
     expect(await count(`egress_endpoints where platform_account_id = ${page.id}`)).toBe(0);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("page-scope erasure removes the page's hot_zstd bodies with their objects (0457)", async (context) => {
+  it("page-scope erasure removes the page's hot_zstd bodies with their objects (0458)", async (context) => {
     if (!testDb) {
       context.skip();
       return;

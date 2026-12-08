@@ -934,7 +934,7 @@ export async function ensureDomainEventPartitions(
     }
     const next = addMonths(year, month, 1);
     const name = partitionName(year, month);
-    // Append-only: the first ordinary vacuum freezes a page (0456).
+    // Append-only: the first ordinary vacuum freezes a page (0457).
     await db.execute(sql.raw(`
       create table if not exists "${name}" partition of "domain_events"
       for values from ('${monthStart(year, month)}') to ('${monthStart(next.year, next.month)}')

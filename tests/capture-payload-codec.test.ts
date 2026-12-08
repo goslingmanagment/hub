@@ -183,7 +183,7 @@ describe("capture payload digest", () => {
 });
 
 // ---------------------------------------------------------------------------
-// The hot_zstd body codec (0457)
+// The hot_zstd body codec (0458)
 // ---------------------------------------------------------------------------
 
 /** A repetitive capture-like body well above the 4 KiB floor. */

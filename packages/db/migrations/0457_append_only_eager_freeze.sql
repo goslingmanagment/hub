@@ -1,5 +1,5 @@
 -- agency-hub:rollback-compatible — reloptions only; the old image ignores them
--- 0456_append_only_eager_freeze.sql
+-- 0457_append_only_eager_freeze.sql
 --
 -- Append-only tables freeze their pages at the first vacuum after the write,
 -- not in an anti-wraparound wave months later.

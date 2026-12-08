@@ -194,7 +194,7 @@ export async function runCapturePayloadParityCheck(
   // the ONLY place the read counters surface, because the read path
   // deliberately owns no alarm of its own.
   //
-  // `hot_zstd` reads that could not use their frame (0457) get their own field
+  // `hot_zstd` reads that could not use their frame (0458) get their own field
   // and their own warning line: they are the number the compressed tier is
   // judged on before any row may rely on it alone, and inside the generic
   // `serveFellBack` they would read as ordinary inline fallbacks.

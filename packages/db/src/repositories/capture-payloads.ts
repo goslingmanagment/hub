@@ -91,7 +91,7 @@ export type CapturePayloadErasureDomain = (typeof CAPTURE_PAYLOAD_ERASURE_DOMAIN
  * - `hot` — jsonb in `capture_json_hot_bodies` (or octets in
  *   `capture_byte_hot_bodies`).
  * - `cold` — an S6 cold segment; the locator pair says which row.
- * - `hot_zstd` (0457) — one zstd frame of the canonical bytes in
+ * - `hot_zstd` (0458) — one zstd frame of the canonical bytes in
  *   `capture_json_zstd_bodies` (capture-payload-zstd.ts). The same object, the
  *   same identity and digest as a `hot` one; only the body's form differs.
  */
@@ -191,7 +191,7 @@ const CAPTURE_CATALOG_PARTITIONED_TABLES = [
 
 /**
  * The body tables: a row is inserted once and never updated, so a month of
- * them is frozen by its first ordinary vacuum (0456). NOT the identity and
+ * them is frozen by its first ordinary vacuum (0457). NOT the identity and
  * location tables — a location row changes when a body changes tier.
  */
 const APPEND_ONLY_CATALOG_TABLES: ReadonlySet<string> = new Set([
@@ -265,10 +265,10 @@ export type PutPayloadObjectContent =
     representation: "canonical_json";
     json: unknown;
     /**
-     * `hot_zstd` asks for the body as a zstd frame (0457). The frame is made
+     * `hot_zstd` asks for the body as a zstd frame (0458). The frame is made
      * and proved before anything is written; a body the codec refuses
      * (capture-payload-zstd.ts) is stored as jsonb (`hot`) instead, and the
-     * result says why. Omitted: `hot`, as every writer before 0457.
+     * result says why. Omitted: `hot`, as every writer before 0458.
      */
     storageTier?: CapturePayloadHotTier;
   }

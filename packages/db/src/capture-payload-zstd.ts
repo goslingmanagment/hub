@@ -1,4 +1,4 @@
-// The `hot_zstd` body codec of the capture catalog (migration 0457).
+// The `hot_zstd` body codec of the capture catalog (migration 0458).
 //
 // A `hot_zstd` object is an ordinary canonical_json object (codec v1, the same
 // identity, digest and logical_bytes as its jsonb twin would have) whose body

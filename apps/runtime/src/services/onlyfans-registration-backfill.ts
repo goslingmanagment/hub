@@ -278,7 +278,7 @@ async function readRawPayloads(
   while (cursor < high) {
     const spanEnd = Math.min(high, cursor + ID_SPAN);
     // The jsonb body only, on purpose: OFAPI kinds are never written as
-    // `hot_zstd` (0457) — the compressed tier's writer takes an explicit list of
+    // `hot_zstd` (0458) — the compressed tier's writer takes an explicit list of
     // Fansly pull kinds — and a native writer that dedups onto a compressed
     // object gives it a jsonb body (capture-payloads.ts, bodyMatches). A kind
     // read here must never join that writer's list.

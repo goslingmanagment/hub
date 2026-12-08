@@ -1,5 +1,5 @@
 -- agency-hub:rollback-compatible — additive partitioned table capture_json_zstd_bodies and widened storage_tier CHECK; old image neither writes nor reads hot_zstd
--- 0457_capture_json_zstd_bodies.sql
+-- 0458_capture_json_zstd_bodies.sql
 --
 -- A third body table for the content-addressed capture catalog (0123): the
 -- canonical JSON body (capture-payload-codec.ts, v1) compressed with zstd, for
@@ -35,7 +35,7 @@
 -- PARTITIONS as 0123: monthly ranges from 2026-08 through the month the daily
 -- partition job (ensureCapturePayloadCatalogPartitions, which now knows this
 -- table) has already reached for the other catalog tables, and the 2031+
--- catch-all. Monthly leaves carry 0456's eager-freeze options: a body row is
+-- catch-all. Monthly leaves carry 0457's eager-freeze options: a body row is
 -- never updated.
 --
 -- No down-path: a body written here is a captured fact.
@@ -68,12 +68,12 @@ CREATE TABLE "capture_json_zstd_bodies_2027_03" PARTITION OF "capture_json_zstd_
 CREATE TABLE "capture_json_zstd_bodies_future" PARTITION OF "capture_json_zstd_bodies" FOR VALUES FROM ('2031-01-01') TO (MAXVALUE);
 
 ALTER TABLE "capture_payload_locations"
-  ADD CONSTRAINT "capture_payload_locations_storage_tier_check_0457"
+  ADD CONSTRAINT "capture_payload_locations_storage_tier_check_0458"
   CHECK ("storage_tier" IN ('hot', 'cold', 'hot_zstd'))
   NOT VALID;
 
 ALTER TABLE "capture_payload_locations"
-  ADD CONSTRAINT "capture_payload_locations_locator_check_0457"
+  ADD CONSTRAINT "capture_payload_locations_locator_check_0458"
   CHECK (
     ("storage_tier" IN ('hot', 'hot_zstd')
       AND "segment_id" IS NULL AND "row_locator" IS NULL)
@@ -86,8 +86,8 @@ ALTER TABLE "capture_payload_locations" DROP CONSTRAINT "capture_payload_locatio
 ALTER TABLE "capture_payload_locations" DROP CONSTRAINT "capture_payload_locations_locator_check";
 
 ALTER TABLE "capture_payload_locations"
-  RENAME CONSTRAINT "capture_payload_locations_storage_tier_check_0457"
+  RENAME CONSTRAINT "capture_payload_locations_storage_tier_check_0458"
   TO "capture_payload_locations_storage_tier_check";
 ALTER TABLE "capture_payload_locations"
-  RENAME CONSTRAINT "capture_payload_locations_locator_check_0457"
+  RENAME CONSTRAINT "capture_payload_locations_locator_check_0458"
   TO "capture_payload_locations_locator_check";

@@ -84,7 +84,7 @@ async function storeObject(
   });
 }
 
-/** A fan body above the 4 KiB floor, so the codec packs it (0457). */
+/** A fan body above the 4 KiB floor, so the codec packs it (0458). */
 function largeFanBody(fanRef: string, note: string) {
   return {
     messages: Array.from({ length: 60 }, (_, index) => ({
@@ -458,7 +458,7 @@ describe("erasure reaches the capture payload catalog (G5 slice 3b)", () => {
   }, INTEGRATION_TEST_TIMEOUT_MS);
 });
 
-describe("erasure reaches hot_zstd catalog bodies (0457)", () => {
+describe("erasure reaches hot_zstd catalog bodies (0458)", () => {
   it("matches a compressed body under the one predicate and deletes every body form of the object", async (context) => {
     if (!testDb) {
       context.skip();

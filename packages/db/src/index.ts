@@ -1,5 +1,5 @@
 export * from "./capture-payload-codec.ts";
-// The `hot_zstd` body codec (0457): pure compression and proof of a frame
+// The `hot_zstd` body codec (0458): pure compression and proof of a frame
 // against its object. It takes bytes, never an address, so it reads no body.
 export * from "./capture-payload-zstd.ts";
 // G5 slice 3a: pure derivations for the typed queryable columns. No database
@@ -291,7 +291,7 @@ export * from "./repositories/publications.ts";
 // The test realm (0414): the database half of the wall (apps/runtime/src/services/sandbox/realm.ts).
 export * from "./repositories/realm.ts";
 export * from "./repositories/reporting.ts";
-// Chargeback/refund clawback decisions and Workboard pot debt absorptions (0456).
+// Chargeback/refund clawback decisions and Workboard pot debt absorptions (0457).
 export * from "./repositories/reversal-deductions.ts";
 export * from "./repositories/runtime-instances.ts";
 // The sale's chain of money (package T): a sale by its platform reference, a person's shift holding it.

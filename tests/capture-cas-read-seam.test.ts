@@ -302,7 +302,7 @@ describe("capture CAS read seam — a row with no inline body", () => {
 });
 
 /** The row readEnvelopeCapturePayload selects for an object whose only body
- *  is a hot_zstd frame (0457). */
+ *  is a hot_zstd frame (0458). */
 async function zstdCatalogRow(value: unknown, corrupt = false) {
   const canonicalBytes = canonicalizeCaptureJson(value);
   const packed = await packCaptureJsonZstd({ json: value, canonicalBytes });

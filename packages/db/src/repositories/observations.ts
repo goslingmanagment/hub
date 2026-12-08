@@ -407,7 +407,7 @@ export async function ensureObservationPartitions(
     }
     const next = addMonths(year, month, 1);
     const name = partitionName(year, month);
-    // Append-only: the first ordinary vacuum freezes a page (0456), so the
+    // Append-only: the first ordinary vacuum freezes a page (0457), so the
     // month never waits for an anti-wraparound wave.
     await db.execute(sql.raw(`
       create table if not exists "${name}" partition of "observations"

@@ -235,7 +235,7 @@ export async function measureBackfillCopy(
       select picks.g as rank,
              pg_column_size(row_of.body_value) as inline_bytes,
              -- Native jsonb backfill writes capture_json_hot_bodies only; keep
-             -- hot_zstd frames (0457) out of the native copy-ratio estimate so
+             -- hot_zstd frames (0458) out of the native copy-ratio estimate so
              -- compressed rows do not understate native backfill disk needs.
              (
                select pg_column_size(b.body)
