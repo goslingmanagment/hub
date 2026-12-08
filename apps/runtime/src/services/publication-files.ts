@@ -521,8 +521,9 @@ export function tallyHeldByUnfinished(
   held: PublicationFilesHeldByUnfinished,
   file: Pick<PublicationFileRecord, "storedAt" | "byteSize">,
   uses: readonly PublicationFileUseRecord[],
+  retainUntil: Date | null = publicationFileRetainUntil({ storedAt: file.storedAt, uses }),
 ): void {
-  if (publicationFileRetainUntil({ storedAt: file.storedAt, uses }) !== null) return;
+  if (retainUntil !== null) return;
   held.files += 1;
   held.bytes += file.byteSize ?? 0;
   const statuses = new Set<PublicationStatus>();
@@ -611,8 +612,9 @@ async function retainBatch(
   summary.checked += candidates.length;
   for (const candidate of candidates) {
     const candidateUses = uses.get(candidate.id) ?? [];
-    tallyHeldByUnfinished(summary.heldByUnfinished, candidate, candidateUses);
-    if (!isPublicationFileDue({ storedAt: candidate.storedAt, uses: candidateUses }, now)) continue;
+    const retainUntil = publicationFileRetainUntil({ storedAt: candidate.storedAt, uses: candidateUses });
+    tallyHeldByUnfinished(summary.heldByUnfinished, candidate, candidateUses, retainUntil);
+    if (retainUntil === null || retainUntil > now) continue;
     try {
       const freed = await app.db.transaction(async (rawTx) => {
         const tx = rawTx as unknown as Database;

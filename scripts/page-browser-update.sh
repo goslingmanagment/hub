@@ -2648,11 +2648,12 @@ prune_all() {
     terminal "$(value STEP "$file")" && continue
     keep+="$(value FROM_IMAGE "$file") $(value TO_IMAGE "$file") "
   done
-  # Tags pinned by hand, such as a candidate no page runs yet: one a line in
-  # $PB_BASE/keep-images, blank lines and # comments ignored.
+  # Tags pinned by hand, such as a candidate no page runs yet: one full
+  # `hub-page-browser:<tag>` per line in $PB_BASE/keep-images; blank lines and # comments ignored.
   if [[ -f "$PB_BASE/keep-images" ]]; then
     local pinned _rest
     while read -r pinned _rest || [[ -n "${pinned:-}" ]]; do
+      pinned="${pinned%$'\r'}"
       [[ -n "$pinned" && "$pinned" != \#* ]] || continue
       keep+="$pinned "
     done <"$PB_BASE/keep-images"

@@ -1325,11 +1325,12 @@ export class EventBuffer {
     // The alarms as soon as a batch crosses a threshold, not at the next check.
     this.#raiseAlarms(this.#level());
     const deleted = committed.deletedEvents > 0 || committed.deletedOutcomes > 0;
+    // A long acknowledged backlog: schedule the next step BEFORE `#maintain()`
+    // so `#writerBusy()` sees the pending delete tail and defers reclaim by `RECLAIM_BUSY_MS`.
+    if (this.#firstSeq !== null && this.#firstSeq <= this.#ackedUpTo) this.#schedule();
     // The space of what was deleted goes back to the disk, step by step,
     // once it is worth one (`#reclaimDue`).
     if (deleted && this.#reclaimDue(store)) this.#maintain();
-    // A long acknowledged backlog: the next step soon.
-    if (this.#firstSeq !== null && this.#firstSeq <= this.#ackedUpTo) this.#schedule();
     // Room made by the engine's acks is seen at once, not at the next check.
     if (this.#full !== null && deleted) queueMicrotask(() => this.check());
     return true;

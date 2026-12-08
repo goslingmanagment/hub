@@ -141,7 +141,13 @@ prune_images() {
   local current previous latest ref
   current="\$(value CSB_IMAGE)"
   previous="\$(value CSB_PREVIOUS_IMAGE)"
-  latest="\$(cat \$BASE/build/LATEST 2>/dev/null || true)"
+  latest=""
+  if [[ -e "\$BASE/build/LATEST" ]]; then
+    if ! latest="\$(cat "\$BASE/build/LATEST" 2>/dev/null)"; then
+      echo "skipping old image prune: \$BASE/build/LATEST could not be read" >&2
+      return 0
+    fi
+  fi
   [[ -n "\$current" ]] || return 0
   while IFS= read -r ref; do
     [[ -n "\$ref" && "\$ref" != *'<none>'* ]] || continue

@@ -133,8 +133,9 @@ export class BodyWriter {
     try {
       renameSync(this.#partPath, join(this.#dir, this.bodyId));
       fdatasyncSync(fd);
-      closeSync(fd);
+      const toClose = fd;
       fd = null;
+      closeSync(toClose);
       syncDir(this.#dir);
     } catch (error) {
       this.#error = errorMessage(error);

@@ -641,7 +641,13 @@ export async function runDbDiskUsageCheck(
   );
   const runway = estimateRunway(series, checkedAt);
   const databaseRate7d = computeRate7d(
-    cleanGaugeSeries(await loadGaugeHistory(app, "disk_pg_database_bytes", checkedAt), checkedAt),
+    cleanGaugeSeries(
+      [
+        ...(await loadGaugeHistory(app, "disk_pg_database_bytes", checkedAt)),
+        ...(databaseBytes !== null ? [{ valueMs: databaseBytes, sampledAt: checkedAt }] : []),
+      ],
+      checkedAt,
+    ),
     checkedAt,
   );
   const capacityContext = [

@@ -71,7 +71,7 @@ describe("publication files: what unfinished publications hold", () => {
     publicationId,
     status,
     statusChangedAt: at(days),
-    pageLabel: "lilly-1",
+    pageLabel: "dev-page-1",
     publishAt: at(days + 1),
   });
   const empty = (): PublicationFilesHeldByUnfinished => ({ files: 0, bytes: 0, oldestStatusChangedAt: null, byStatus: {} });
