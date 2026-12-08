@@ -15,6 +15,7 @@
 import { z } from "zod";
 
 import { intId, isoTimestamp, mills } from "./primitives.ts";
+import { saleReversalStatusSchema } from "./reversal-deductions.ts";
 
 export const SHIFT_REPORT_PHASES = ["draft", "checking", "confirm", "counted", "fixing"] as const;
 export const shiftReportPhaseEnum = z.enum(SHIFT_REPORT_PHASES);
@@ -395,6 +396,8 @@ export const shiftReportRowSchema = z.object({
    * `until`; `decider` — the decider has it (`appeal`: an appeal of Gengar's decision). Null or absent — none open.
    */
   dispute: z.object({ at: z.enum(["gengar", "decider"]), until: isoTimestamp.nullable(), appeal: z.boolean() }).nullable().optional(),
+  /** Linked chargeback/refund badge on this sale (shift sum stays intact). */
+  reversal: saleReversalStatusSchema.nullable().optional(),
 });
 export type ShiftReportRow = z.infer<typeof shiftReportRowSchema>;
 

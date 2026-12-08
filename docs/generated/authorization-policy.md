@@ -27,7 +27,7 @@ for at password sign-in (`client: "chat-extension"`): it reaches only the
 96 routes marked "yes", and every route marked "no" refuses it with 403.
 A full device token is not affected.
 
-## Routes (596)
+## Routes (600)
 
 | Method | Path | Route key | Kind | Roles | Page scope | chat-extension token |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -284,6 +284,7 @@ A full device token is not affected.
 | GET | `/api/v1/agent/reports` | `agentReportList` | `agentKey` | — | — | no |
 | PUT | `/api/v1/agent/reports/:slug` | `agentReportPut` | `agentKey` | — | — | no |
 | POST | `/api/v1/agent/resolve` | `agentResolve` | `agentKey` | — | — | no |
+| GET | `/api/v1/agent/reversal-deductions` | `agentReversalDeductions` | `agentKey` | — | — | no |
 | POST | `/api/v1/agent/sale-appeals` | `agentSaleAppeal` | `agentKey` | — | — | no |
 | GET | `/api/v1/agent/sale-claims` | `agentSaleClaims` | `agentKey` | — | — | no |
 | POST | `/api/v1/agent/sale-claims/answer` | `agentSaleClaimAnswer` | `agentKey` | — | — | no |
@@ -538,6 +539,9 @@ A full device token is not affected.
 | GET | `/api/v1/public/vault-upload-files/:token` | `publicVaultUploadFile` | `public` | — | — | — |
 | GET | `/api/v1/reports` | `reportsList` | `session` | — | — | no |
 | GET | `/api/v1/reports/:slug` | `reportGet` | `session` | — | — | no |
+| GET | `/api/v1/reversal-deductions` | `reversalDeductionsQueue` | `owner-session` | — | — | no |
+| POST | `/api/v1/reversal-deductions/decide` | `reversalDeductionsDecide` | `owner-session` | — | — | no |
+| POST | `/api/v1/reversal-deductions/quote` | `reversalDeductionsQuote` | `owner-session` | — | — | no |
 | POST | `/api/v1/sale-claims/:claimId/answer` | `saleClaimAnswer` | `any` | — | — | yes |
 | POST | `/api/v1/sale-decisions/:decisionId/deliveries/:userId/land` | `saleDeliveryLand` | `owner-session` | — | — | no |
 | POST | `/api/v1/sale-decisions/:decisionId/link` | `saleDecisionLink` | `owner-session` | — | — | no |

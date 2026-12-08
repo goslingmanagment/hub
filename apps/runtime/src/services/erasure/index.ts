@@ -1198,6 +1198,9 @@ export const FAN_TEXT_ERASURE_TABLES = [
   "custom_orders",
   "custom_findings",
   "custom_order_rejections",
+  // Chargeback/refund clawbacks (0456): no free-text notes (optional notes go only to `object_events`).
+  "reversal_deductions",
+  "pot_charge_absorptions",
 ] as const;
 
 const ENUM = "an enum the table's CHECK holds to its list";
@@ -1324,11 +1327,16 @@ export const FAN_TEXT_ERASURE_COLUMNS: readonly FanTextErasureColumn[] = [
   // Undo remembered (0436): which sale or message a person took off an order.
   { column: "custom_order_rejections.kind", stance: "no_words", why: ENUM },
   { column: "custom_order_rejections.ref", stance: "no_words", why: "the sale's id or the platform message's id" },
+  // Chargeback/refund clawbacks (0456): enum columns only, zero fan words (notes live in `object_events`).
+  { column: "reversal_deductions.target", stance: "no_words", why: ENUM },
+  { column: "reversal_deductions.state", stance: "no_words", why: ENUM },
+  { column: "reversal_deductions.cancelled_reason", stance: "no_words", why: ENUM },
+  { column: "pot_charge_absorptions.released_reason", stance: "no_words", why: ENUM },
 ];
 
 /** The words Hub's writers put in a matter's evidence and in an object event's changes: a person's note (a claim's
- *  evidence, a matter's closing), a comment's text, a ledger question. The rest there is ids, sums, states and times. */
-const WORK_TEXT_KEYS = ["note", "text", "question"] as const;
+ *  evidence, a matter's closing), a comment's text, a ledger question, or a legacy fanRef. The rest there is ids, sums, states and times. */
+const WORK_TEXT_KEYS = ["note", "text", "question", "fanRef"] as const;
 /** What a ledger record carried over (sale-claims-import.ts) says of its fan: his ref and name, its note, its answer. */
 const LEDGER_FAN_KEYS = ["fanRef", "fanName", "note", "answer"] as const;
 /** The words a matter about an erased fan says instead of him. */
@@ -1973,6 +1981,7 @@ async function fanHotTargets(app: Db, scope: ResolvedScope, _lineage: LedgerLine
     or (object_type = 'sale_owner_decision' and object_id in (select id::text from sale_owner_decisions where ${ofFanSalePred}))
     or (object_type = 'custom_order' and object_id in (select id::text from custom_orders where ${customOrderPred}))
     or (object_type = 'custom_finding' and object_id in (select id::text from custom_findings where ${customFindingOfFanPred}))
+    or (object_type = 'payment_reversal' and object_id in (select id::text from payment_reversals where fan_id = ${fanId} or original_transaction_row_id in (select id from transactions where ${txnPred})))
     or (object_type = 'fan' and object_id in (${String(fanId)}, ${ref})))`;
   const workTextKeys = textArray(WORK_TEXT_KEYS);
 
@@ -1998,7 +2007,9 @@ async function fanHotTargets(app: Db, scope: ResolvedScope, _lineage: LedgerLine
     then left(left(title, strpos(title, ':') - 1), 280) || ${`: ${MATTER_FAN_ERASED}`}
     else ${MATTER_ERASED_TITLE} end`;
   const fanMatterPred = sql`${fanObjectPred} and (title is distinct from (${neutralTitle})
-    or evidence ?| ${workTextKeys} or (source <> 'server' and (evidence <> '{}'::jsonb or link is not null)))`;
+    or evidence ?| ${workTextKeys}
+    or (source = 'server' and coalesce(link, '') like '/workboard/fans/%')
+    or (source <> 'server' and (evidence <> '{}'::jsonb or link is not null)))`;
   targets.push({
     plane: "hot",
     target: "matters",
@@ -2008,7 +2019,7 @@ async function fanHotTargets(app: Db, scope: ResolvedScope, _lineage: LedgerLine
       update matters
       set title = ${neutralTitle},
           evidence = case when source = 'server' then evidence - ${workTextKeys} else '{}'::jsonb end,
-          link = case when source = 'server' then link else null end,
+          link = case when source = 'server' and coalesce(link, '') not like '/workboard/fans/%' then link else null end,
           updated_at = now()
       where ${fanMatterPred}`),
   });
@@ -2296,6 +2307,10 @@ export const PAGE_ERASURE_TABLE_EXCLUSIONS: readonly PageErasureTableExclusion[]
   {
     table: "pot_distribution_parts",
     reason: "Immutable posted Workboard pot distribution parts (0443): stores only numeric distribution/transaction/page ids and base mills, never fan data; accounting history survives with the pages catalog row.",
+  },
+  {
+    table: "reversal_deductions",
+    reason: "Immutable owner chargeback/refund clawback decisions (0456): stores only numeric reversal/transaction/page/person/pot ids, enums and base mills, never fan data or notes; accounting history survives with the pages catalog row.",
   },
 ];
 

@@ -52,6 +52,7 @@ import { mapFanslyTransactionType } from "@agency_hub_core/fansly";
 import { moscowDayOfMs } from "@agency_hub_core/shared";
 
 import { collectionStopsOf } from "./collection-stops.ts";
+import { loadSaleReversalStatuses } from "./reversal-deductions-read.ts";
 import { reportSums } from "./sale-claim-rules.ts";
 import { draftFacts, draftLines, heldSalesOf, modelsOfPages, offPlatformOfRows, ruleWordsOfLine, type PageCatalog, type Subject } from "./shift-report-draft.ts";
 import { SALE_RULE, isTeamHiddenSaleHome, splitShares } from "./sale-rule.ts";
@@ -345,6 +346,18 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
     },
   };
   const testShift = await isTestUser(db, subject.shift.userId);
+  const boardSaleIds = [
+    ...new Set([
+      ...base.map((line) => line.transactionId!),
+      ...late.map((line) => line.transactionId!),
+      ...before.map((sale) => sale.transactionId),
+    ]),
+  ];
+  const reversalStatuses = await loadSaleReversalStatuses(db, {
+    transactionIds: boardSaleIds,
+    realm: testShift ? "test" : "live",
+    viewerPersonId: own ? subject.person?.personId ?? null : null,
+  });
   const teamFacts = await teamFactsFor({ db });
   const testOwner = testShift ? await findTestOwnerLogin(db) : null;
   const sidePersonIds = personsOfLogins(teamFacts, [subject.shift.userId]);
@@ -782,6 +795,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       decider: rowDecider,
       ...(game === undefined ? {} : { game }),
       dispute: ours ? disputeWireOf(id) : null,
+      reversal: reversalStatuses.get(id) ?? null,
     };
   };
 
@@ -931,6 +945,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       editable: false,
       canNote: false,
       attention: false,
+      reversal: reversalStatuses.get(sale.transactionId) ?? null,
     };
   };
 

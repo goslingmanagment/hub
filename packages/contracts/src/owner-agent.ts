@@ -50,6 +50,10 @@ import {
   personStateEnum,
 } from "./people.ts";
 import { paymentReversalAckResponseSchema } from "./payment-reversals.ts";
+import {
+  reversalDeductionsDecideBodySchema,
+  reversalDeductionsDecideResponseSchema,
+} from "./reversal-deductions.ts";
 import { personStartSchema } from "./person-start.ts";
 import { businessDate, errorResponseSchema, intId, isoDateTime, isoTimestamp, mills } from "./primitives.ts";
 import { learnPageApproveResponseSchema, learnPageResponseSchema, learnPagesResponseSchema } from "./routes-learn.ts";
@@ -580,8 +584,13 @@ export const OWNER_AGENT_OPERATION_SCHEMAS = {
   "pot.post": { args: potDistributionArgs, result: potDistributionPostResponseSchema, writes: true },
   "pot.reverse": { args: potReverseArgs, result: potDistributionReverseResponseSchema, writes: true },
   "pot.close": { args: potCodeArgs, result: potMutateResponseSchema, writes: true },
-  // Chargebacks and refunds (0454): the owner's «Проверено».
+  // Chargebacks and refunds (0454, 0456): the owner's «Проверено» and clawback decisions.
   "chargeback.ack": { args: chargebackAckArgs, result: paymentReversalAckResponseSchema, writes: true },
+  "chargeback.decide": {
+    args: reversalDeductionsDecideBodySchema,
+    result: reversalDeductionsDecideResponseSchema.omit({ ledgerSynced: true }),
+    writes: true,
+  },
 } as const satisfies Record<string, { args: z.ZodType; result: z.ZodType; writes: boolean }>;
 
 export type OwnerAgentOperation = keyof typeof OWNER_AGENT_OPERATION_SCHEMAS;

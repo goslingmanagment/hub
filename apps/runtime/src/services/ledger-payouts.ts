@@ -1,12 +1,18 @@
 import { z } from "zod";
 
-import { TEAM_LEDGER_PAYOUTS_MAX_DAYS, type TeamLedgerPayoutPrepareResponse, type TeamLedgerPayoutsResponse } from "@agency_hub_core/contracts";
-import { listUsers } from "@agency_hub_core/db";
+import {
+  TEAM_LEDGER_PAYOUTS_MAX_DAYS,
+  type ReversalDeductionQuote,
+  type TeamLedgerPayoutPrepareResponse,
+  type TeamLedgerPayoutsResponse,
+} from "@agency_hub_core/contracts";
+import { listUsers, readLiveReversalDeductionsRev } from "@agency_hub_core/db";
 import { microUsdFromDbInt, microUsdToMills, millsToNumber } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { BadRequestError, NotFoundError, ServiceUnavailableError } from "./errors.ts";
 import { payoutSaleBlockers } from "./payout-sale-blockers.ts";
+import { listPendingChargebacksForPerson, toReversalDeductionEventWire } from "./reversal-deductions-read.ts";
 
 /**
  * Workboard «Выплаты» from the agency ledger (ledger release 2, H2): Hub's
@@ -74,6 +80,7 @@ const ledgerPayoutsSchema = z.object({
     accruedMicros: micros,
     paidMicros: micros,
     balanceMicros: micros,
+    openDeductionsMicros: micros.optional(),
     toPayMicros: micros.nullable(),
     oldestUnpaidDate: z.string().nullable(),
     unpaidDays: list(z.object({
@@ -271,6 +278,7 @@ export async function readLedgerPayouts(
       accruedMills: payMillsOf(person.accruedMicros),
       paidMills: payMillsOf(person.paidMicros),
       balanceMills: payMillsOf(person.balanceMicros),
+      openDeductionsMills: payMillsOf(person.openDeductionsMicros ?? 0),
       toPayMills: person.toPayMicros === null ? null : payMillsOf(person.toPayMicros),
       oldestUnpaidDate: person.oldestUnpaidDate,
       unpaidDays: person.unpaidDays.map((day) => ({ date: day.date, kind: day.kind, model: day.model ?? null, unpaidMills: payMillsOf(day.unpaidMicros) })),
@@ -301,7 +309,127 @@ const ledgerPrepareSchema = z.object({
   suggestion: z.object({ transferMicros: micros, aboveTableMicros: micros, note: z.string() }).nullable(),
   message: z.string().optional(),
   placeholder: z.string().optional(),
+  chargebacks: z.object({ rev: z.number().int().nonnegative() }).nullish(),
 });
+
+const ledgerClawbackQuoteSchema = z.object({
+  items: list(z.object({
+    transactionId: z.number().int().positive(),
+    person: z.string(),
+    reportDate: z.string().regex(BUSINESS_DAY),
+    modelSlug: z.string(),
+    baseMills: z.number().int().nonnegative(),
+    bookedBaseMicros: micros,
+    rate: z.number(),
+    tabModel: z.string(),
+    wantMicros: micros,
+    dayPaid: z.boolean(),
+    paidByDocs: list(z.number().int()),
+    departed: z.boolean(),
+    balanceMicros: micros,
+    capMicros: micros.nullable(),
+  })),
+});
+
+export interface ClawbackQuoteQueryItem {
+  transactionId: number;
+  person: string;
+  reportDate: string;
+  modelSlug: string;
+  baseMills: number;
+}
+
+/**
+ * Best-effort read-only preview of candidate person chargeback deductions from Ledger (`GET /v1/payouts/clawback-quote`).
+ * Returns `{ available: false, items: [] }` whenever Ledger is unconfigured, offline, or does not serve the route yet.
+ */
+export async function readLedgerClawbackQuote(
+  app: LedgerReadApp,
+  items: readonly ClawbackQuoteQueryItem[],
+  options: { fetchImpl?: typeof fetch } = {},
+): Promise<{
+  available: boolean;
+  items: Array<ClawbackQuoteQueryItem & { quote: ReversalDeductionQuote }>;
+}> {
+  if (items.length === 0) return { available: true, items: [] };
+  if (app.config.ledgerPayoutsKey == null && options.fetchImpl === undefined) {
+    return { available: false, items: [] };
+  }
+  const out: Array<ClawbackQuoteQueryItem & { quote: ReversalDeductionQuote }> = [];
+  try {
+    for (let offset = 0; offset < items.length; offset += 50) {
+      const chunk = items.slice(offset, offset + 50);
+      const rawItems = chunk.map((one) => `${one.transactionId}|${one.person}|${one.reportDate}|${one.modelSlug}|${one.baseMills}`);
+      const body = await ledgerGet(app, "/v1/payouts/clawback-quote", { item: rawItems }, {
+        client: "workboard-clawbacks",
+        absentOn: [404],
+        ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+      });
+      if (body === undefined) return { available: false, items: [] };
+      const parsed = ledgerChecked(
+        app.logger,
+        ledgerClawbackQuoteSchema,
+        body,
+        "/v1/payouts/clawback-quote",
+        "ledger clawback quote: unexpected answer",
+      );
+      for (const item of parsed.items) {
+        out.push({
+          transactionId: item.transactionId,
+          person: item.person,
+          reportDate: item.reportDate,
+          modelSlug: item.modelSlug,
+          baseMills: item.baseMills,
+          quote: {
+            bookedBaseMills: millsOf(item.bookedBaseMicros),
+            rate: item.rate,
+            tabModel: item.tabModel,
+            wantMills: payMillsOf(item.wantMicros),
+            dayPaid: item.dayPaid,
+            paidByDocs: item.paidByDocs,
+            departed: item.departed,
+            balanceMills: payMillsOf(item.balanceMicros),
+            capMills: item.capMicros === null ? null : payMillsOf(item.capMicros),
+          },
+        });
+      }
+    }
+    return { available: true, items: out };
+  } catch (error) {
+    app.logger?.warn({ err: error }, "ledger clawback quote: unavailable");
+    return { available: false, items: [] };
+  }
+}
+
+/**
+ * Best-effort trigger for Ledger to pull Hub's clawback snapshot immediately after an owner decision commits
+ * (`POST /v1/hub/clawbacks/sync`, ~20 ms locally). Never throws; the 1-min Ledger job covers failures.
+ */
+export async function pingLedgerClawbacksSync(
+  app: LedgerReadApp,
+  options: { fetchImpl?: typeof fetch } = {},
+): Promise<boolean> {
+  const key = app.config.ledgerPayoutsKey ?? null;
+  if (key === null && options.fetchImpl === undefined) return false;
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const url = new URL("/v1/hub/clawbacks/sync", app.config.ledgerUrl ?? "https://ledger.gosling-agency.ru");
+  try {
+    const response = await fetchImpl(url, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${key ?? ""}`,
+        accept: "application/json",
+        "user-agent": "agency-hub/workboard-clawbacks",
+      },
+      signal: AbortSignal.timeout(5_000),
+    });
+    await response.body?.cancel().catch(() => undefined);
+    return response.ok;
+  } catch (error) {
+    app.logger?.warn({ err: error }, "ledger clawbacks sync ping failed; minutely job will sync");
+    return false;
+  }
+}
 
 /**
  * One person's payout brief from the ledger (L5 `payout prepare`), joined with Hub's canonical selector of open sale
@@ -321,14 +449,41 @@ export async function readLedgerPayoutPrepare(
   const brief = ledgerChecked(app.logger, ledgerPrepareSchema, body, "/v1/payouts/prepare", "ledger payout prepare: unexpected answer");
   const now = options.now ?? new Date();
   const readSaleBlockers = options.readSaleBlockers ?? payoutSaleBlockers;
-  const saleBlockers = await readSaleBlockers(app, {
-    person: query.person,
-    fallbackName: brief.name,
-    from: null,
-    to: null,
-    pageScope: "owner",
-    realm: "live",
-  }, now);
+  const [saleBlockers, pendingChargebacks, hubRev] = await Promise.all([
+    readSaleBlockers(app, {
+      person: query.person,
+      fallbackName: brief.name,
+      from: null,
+      to: null,
+      pageScope: "owner",
+      realm: "live",
+    }, now),
+    listPendingChargebacksForPerson(app.db, { personRef: query.person, realm: "live", pageScope: "owner" }),
+    readLiveReversalDeductionsRev(app.db),
+  ]);
+
+  const quoteRequests: ClawbackQuoteQueryItem[] = [];
+  for (const evaluated of pendingChargebacks) {
+    for (const target of evaluated.targets) {
+      if (target.target !== "person") continue;
+      quoteRequests.push({
+        transactionId: evaluated.event.transactionId,
+        person: target.personCode,
+        reportDate: target.reportDate,
+        modelSlug: evaluated.event.modelSlug,
+        baseMills: target.maxBaseMills,
+      });
+    }
+  }
+  const quoted = quoteRequests.length > 0
+    ? await readLedgerClawbackQuote(app, quoteRequests, options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl })
+    : { available: true, items: [] };
+  const quoteByKey = new Map(quoted.items.map((item) => [`${item.transactionId}|${item.person}|${item.reportDate}`, item.quote]));
+  const chargebackBlockers = pendingChargebacks.map((evaluated) => toReversalDeductionEventWire(
+    evaluated,
+    (key) => quoteByKey.get(`${key.transactionId}|${key.personCode}|${key.reportDate}`) ?? null,
+  ));
+
   return {
     slug: brief.slug,
     name: brief.name,
@@ -363,6 +518,11 @@ export async function readLedgerPayoutPrepare(
       sourceLink: item.sourceLink,
     })),
     saleQuestionsCoverage: saleBlockers.coverage,
+    chargebackBlockers,
+    chargebacks: {
+      ledgerRev: brief.chargebacks?.rev ?? 0,
+      hubRev,
+    },
     suggestion: brief.suggestion === null ? null : {
       transferMills: payMillsOf(brief.suggestion.transferMicros),
       aboveTableMills: payMillsOf(brief.suggestion.aboveTableMicros),

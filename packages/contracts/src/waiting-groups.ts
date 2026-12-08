@@ -8,7 +8,7 @@
 import { MATTER_INFO_KINDS } from "./matter-checks.ts";
 
 export const WAITING_GROUP_IDS = [
-  "questions", "asks", "reports", "customs", "newcomers", "held", "publications", "content", "people", "traffic", "ledger", "system", "other",
+  "questions", "asks", "reports", "chargebacks", "customs", "newcomers", "held", "publications", "content", "people", "traffic", "ledger", "system", "other",
   "info",
 ] as const;
 export type WaitingGroupId = (typeof WAITING_GROUP_IDS)[number];
@@ -41,6 +41,7 @@ export const WAITING_GROUPS: readonly WaitingGroup[] = [
   // A chatter's question to whoever decides (products plan §4.6): the decider's to answer, the asker's answer back.
   { id: "asks", title: "Вопросы", product: "workboard" },
   { id: "reports", title: "Отчёты смен", product: "workboard" },
+  { id: "chargebacks", title: "Чарджбэки", product: "workboard" },
   { id: "customs", title: "Кастомы", product: "workboard" },
   // A newcomer standing on one step of «Начало» two days: the team lead's (products package W), watched in «Команда».
   { id: "newcomers", title: "Новички", product: "workboard" },
@@ -63,9 +64,7 @@ const SYSTEM_KINDS: ReadonlySet<string> = new Set([
   // «Регистрация» on OnlyFans: the known days out of order, or none new for three weeks (onlyfans-registration-watch.ts).
   "registration.of_order", "registration.of_stale",
 ]);
-// With the ledger's checks: a chargeback or a refund to review (matters.ts REVERSAL_MATTER_KINDS; named here, not
-// imported: matters.ts reads this file's lists as it loads).
-const LEDGER_KINDS: ReadonlySet<string> = new Set(["ledger.check", "ledger.sheet_column", "ledger.off_platform", "chargeback.review"]);
+const LEDGER_KINDS: ReadonlySet<string> = new Set(["ledger.check", "ledger.sheet_column", "ledger.off_platform"]);
 const REPORT_KINDS: ReadonlySet<string> = new Set(["ledger.report_post", "ledger.paid_day_changed", "report.post_fix", "off_platform.pending"]);
 
 /** The group of a matter's kind. */
@@ -77,6 +76,8 @@ export function waitingGroupOf(kind: string): WaitingGroupId {
   if (kind.startsWith("question.")) return "asks";
   // The shift's report: the ledger's posts and paid days, the author's post to fix, «мимо площадки», the hand-in (F).
   if (REPORT_KINDS.has(kind) || kind.startsWith("shift.report")) return "reports";
+  // Chargebacks and refunds to decide or review (0454, 0456; matters.ts REVERSAL_MATTER_KINDS).
+  if (kind === "chargeback.review") return "chargebacks";
   // A custom order's every kind (custom-orders.ts CUSTOM_ORDER_CHECK_KINDS), the findings of a custom with no order
   // (`custom.finding`, the owner's `custom.findings_owner`) and the owner's line of paid cards not at the model
   // (`custom.not_at_model_owner`) included: they are decided on Workboard «Кастомы»; only the shooting's are ContentOps'.

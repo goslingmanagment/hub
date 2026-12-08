@@ -10,6 +10,7 @@
 import { z } from "zod";
 
 import { businessDate, errorResponseSchema, intId, isoTimestamp, mills } from "./primitives.ts";
+import { reversalDeductionEventSchema } from "./reversal-deductions.ts";
 import { accountReportSchema } from "./routes-account-reports.ts";
 
 /** The ledger's widest window of one read (ledger MaxPayoutDays). */
@@ -46,6 +47,8 @@ export const teamLedgerPayoutPersonSchema = z.object({
   paidMills: mills,
   /** What the agency owes the person now: plus — owes, minus — paid ahead. */
   balanceMills: mills,
+  /** Net open chargeback deductions/restores on this person's balance (negative for open deductions). */
+  openDeductionsMills: mills.default(0),
   /** «К выплате» of the person's payout tabs now; null — not known. */
   toPayMills: mills.nullable(),
   /** The oldest day still unpaid now; null — nothing owed. */
@@ -161,6 +164,19 @@ export const teamLedgerPayoutPersonResponseSchema = z.object({
   adjustments: z.array(z.object({ date: businessDate, amountMills: mills, memo: z.string(), document: z.number().int().nullable() })),
   /** The payouts dated in the window. */
   payouts: z.array(z.object({ date: businessDate, document: z.number().int().nonnegative(), amountMills: mills })),
+  /** Chargeback deductions and post-payout restores on this person's debt (no rates or base revenue). */
+  deductions: z.array(z.object({
+    eventId: intId,
+    kind: z.enum(["deduct", "restore"]),
+    date: businessDate,
+    reportDate: businessDate,
+    pageLabel: z.string(),
+    fanName: z.string(),
+    amountMills: mills,
+    waivedMills: mills.default(0),
+    state: z.enum(["open", "settled", "returned"]),
+    settledBy: z.array(z.number().int()),
+  })).default([]),
   /** The debts are rebuilt every hour; stale — not for 2 hours. */
   checks: z.object({ stale: z.boolean(), lastRebuildAt: isoTimestamp.nullable() }),
   serverNow: isoTimestamp,
@@ -243,6 +259,13 @@ export const teamLedgerPayoutPrepareResponseSchema = z.object({
   saleQuestions: z.array(teamLedgerPayoutSaleBlockerSchema).default([]),
   /** Whether Hub had full coverage of the person when selecting `saleQuestions`. */
   saleQuestionsCoverage: teamLedgerPayoutSaleBlockersCoverageSchema.default({ state: "complete", reasons: [] }),
+  /** Pending in-scope chargebacks for this person (live from Hub, shown even at zero balance) for inline decision in PayoutBrief. */
+  chargebackBlockers: z.array(reversalDeductionEventSchema).default([]),
+  /** Sync revision comparison between Ledger snapshot and Hub decisions; copying is locked while `ledgerRev < hubRev`. */
+  chargebacks: z.object({
+    ledgerRev: z.number().int().nonnegative(),
+    hubRev: z.number().int().nonnegative(),
+  }).default({ ledgerRev: 0, hubRev: 0 }),
   /** The transfer the owner usually makes (rounded to a dollar), what goes above the table, and a note. */
   suggestion: z.object({ transferMills: mills, aboveTableMills: mills, note: z.string() }).nullable(),
   /** The chatter's message; `placeholder` stands where the transferred amount goes after the transfer. */

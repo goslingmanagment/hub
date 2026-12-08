@@ -10,6 +10,7 @@ import { peopleHandlers } from "./people.ts";
 import { personStartHandlers } from "./person-start.ts";
 import { potsHandlers } from "./pots.ts";
 import { publishOfHandlers } from "./publish-of.ts";
+import { reversalDeductionsHandlers } from "./reversal-deductions.ts";
 import { settingsHandlers } from "./settings.ts";
 import { saleChainHandlers } from "./sale-chain.ts";
 import { saleClaimHandlers } from "./sale-claims.ts";
@@ -48,7 +49,7 @@ const AREAS: Readonly<Record<string, DemoHandlers>> = {
   // The people registry: the team's list, the owner's card with pay terms, and its writes (people.ts).
   people: peopleHandlers,
   // «Ждут вас» from matters (packages D and K); `hub-demo-scenario=matters-0|matters-6|matters-40` (matters.ts).
-  matters: mattersHandlers,
+  matters: { ...mattersHandlers, ...reversalDeductionsHandlers },
   // Вопросы тому, кто решает (products plan §4.6).
   asks: askHandlers,
   // «Обучение» (products plan §2.3): the agent's pages and the owner's approval.

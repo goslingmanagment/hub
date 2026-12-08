@@ -15,6 +15,7 @@
 import { z } from "zod";
 
 import { businessDate, errorResponseSchema, intId, isoTimestamp, mills } from "./primitives.ts";
+import { saleReversalStatusSchema } from "./reversal-deductions.ts";
 
 /** A sale by Hub's id, or by its page and the platform's transaction id (the console's rows name it so). */
 export const saleChainQuerySchema = z.object({
@@ -50,6 +51,8 @@ export const saleChainResponseSchema = z.object({
     occurredAt: isoTimestamp,
     netMills: mills,
     fan: z.object({ fanRef: z.string().nullable(), name: z.string().nullable(), username: z.string().nullable() }),
+    /** Linked chargeback/refund badge for this sale, if any (never changes the shift sum). */
+    reversal: saleReversalStatusSchema.nullable().optional(),
   }),
   /** «Чья»: the home and why, the owner's decision or the agreement above the rule, an open claim or dispute. */
   home: saleChainLinkSchema.extend({

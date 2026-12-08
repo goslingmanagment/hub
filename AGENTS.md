@@ -136,12 +136,21 @@ the owner's machine (outside this repository); a change that moves a home or add
   what waits about an order; who leads customs is `customsLeadOwner` (`custom-orders/readers.ts`).
 - **Chargebacks and refunds**: one writer, `recordReversal` (`services/payment-reversals.ts`), under the page's money
   lock: one row of `payment_reversals` per platform event (0454; the owner's Telegram outbox rides it,
-  `payment-reversal-alerts.ts`; «Ждут вас» `chargeback.review`, `payment-reversal-matters.ts`; the fan's badge,
+  `payment-reversal-alerts.ts`; «Ждут вас → Чарджбэки» `chargeback.review`, `payment-reversal-matters.ts`; the fan's badge,
   `chargeback-risk.ts`). The money is a `<sale>:chargeback` / `<sale>:reversal` row beside the sale, the sale's figures
   negated, written only when tied for sure to a sale that counts; the sale itself is never changed. Fansly names
   refunds only in its creator statistics: `fansly_refund_buckets` from the daily revenue rows (never the monthly),
   `unlinked` events with no money and local hints (`services/fansly-refunds.ts`, no request of its own); the owner ties
   one to a sale with `cli.js reversals link`. History, voiding, detection: `reversals backfill|detect|void`.
+  Manual clawback decisions from chatters' pay and Workboard pots (0456): `reversal_deductions` (base mills only,
+  optional note in `object_events` alone) and `pot_charge_absorptions` (`services/reversal-deduction-rules.ts`,
+  `services/reversal-deductions-read.ts`, `services/reversal-deductions.ts`; owner-agent op `chargeback.decide`).
+  Cutoff `REVERSAL_DEDUCTIONS_FROM = "2026-11-18"` (pots `>= max(2026-11-18, pots_from)`); `pendingOf` is the single
+  selector driving `chargeback.review` (`needsDecision: true`), `PayoutBrief` blockers, pot holds, and Ledger's full
+  snapshot (`GET /api/v1/agent/reversal-deductions`, `read:money`, `ETag`/304, `pending` without `fanName`).
+  Lock order: `lockSaleSettlements -> [lockWorkboardPots] -> payment_reversals FOR UPDATE` (never under page money lock
+  and never across Ledger HTTP); `voidPaymentReversal` cleans up deductions/absorptions in TX2 and the minutely sweep
+  `reconcileReversalDeductions` recovers any missed cleanup.
 - **A pot**: Workboard pots (`services/pots.ts`, pure formulas/routing/participants `pots-rules.ts`, K2 feed
   `pots-feed.ts`, tables `pots_switch`, `pots`, `pot_distributions`, `pot_distribution_parts`,
   `pot_distribution_changes`, `pot_distribution_feed_held`, 0443). Hub holds only base in mills (never pay or rates):

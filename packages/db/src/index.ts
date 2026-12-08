@@ -287,6 +287,8 @@ export * from "./repositories/publications.ts";
 // The test realm (0414): the database half of the wall (apps/runtime/src/services/sandbox/realm.ts).
 export * from "./repositories/realm.ts";
 export * from "./repositories/reporting.ts";
+// Chargeback/refund clawback decisions and Workboard pot debt absorptions (0456).
+export * from "./repositories/reversal-deductions.ts";
 export * from "./repositories/runtime-instances.ts";
 // The sale's chain of money (package T): a sale by its platform reference, a person's shift holding it.
 export * from "./repositories/sale-chain.ts";

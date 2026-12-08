@@ -12,7 +12,14 @@ import {
 } from "../../services/matters.ts";
 import { requireOwner } from "../../services/auth.ts";
 import { acknowledgePaymentReversalAs } from "../../services/payment-reversal-matters.ts";
+import {
+  decideReversalsAs,
+  quoteReversalDeductions,
+  readAgentReversalDeductionsSnapshot,
+  readReversalDeductionsQueue,
+} from "../../services/reversal-deductions.ts";
 import { surfaceDueSaleDisputes } from "../../services/sale-claims.ts";
+import { realmOf } from "../../services/sandbox/realm.ts";
 import { beginAgentRequest, settleAgentRequest as settled, writeAgentAudit } from "../agent-read/index.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
@@ -63,6 +70,74 @@ export function registerMatterRoutes(server: ApiServer, ctx: ApiModuleContext) {
       byUserId: principal.user.id,
       actor: { door: "workboard", userId: principal.user.id },
     });
+  });
+
+  // Chargeback/refund clawbacks (0456): Workboard owner queue, read-only Ledger pay preview, and decision write.
+  server.get("/api/v1/reversal-deductions", { schema: routeSchemas.reversalDeductionsQueue }, async (request) => {
+    const principal = await requirePrincipal(request);
+    requireOwner(principal);
+    return readReversalDeductionsQueue(appContext, principal, request.query);
+  });
+
+  server.post("/api/v1/reversal-deductions/quote", { schema: routeSchemas.reversalDeductionsQuote }, async (request) => {
+    const principal = await requirePrincipal(request);
+    requireOwner(principal);
+    return quoteReversalDeductions(appContext, principal, request.body);
+  });
+
+  server.post("/api/v1/reversal-deductions/decide", { schema: routeSchemas.reversalDeductionsDecide }, async (request) => {
+    const principal = await requirePrincipal(request);
+    requireOwner(principal);
+    return decideReversalsAs(appContext, principal, request.body, {
+      actor: { door: "workboard", userId: principal.user.id },
+    });
+  });
+
+  // Ledger snapshot of live person/agency chargeback deduction decisions & pending targets (`read:money`, ETag/304).
+  server.get("/api/v1/agent/reversal-deductions", { schema: routeSchemas.agentReversalDeductions }, async (request, reply) => {
+    const principal = await requireAgentKeyPrincipal(request);
+    const scope = await beginAgentRequest(appContext, principal, {
+      operation: "agentReversalDeductions",
+      requiredCapabilities: ["read:money"],
+    });
+    const pageIds = principal.pageIds;
+    let delivered = 0;
+    try {
+      const rawIfNoneMatch = request.headers["if-none-match"];
+      const ifNoneMatch = Array.isArray(rawIfNoneMatch) ? rawIfNoneMatch[0] : rawIfNoneMatch;
+      const result = await readAgentReversalDeductionsSnapshot(appContext, {
+        pageIds,
+        realm: realmOf(principal),
+        ifNoneMatch,
+      });
+      reply.header("etag", result.etag);
+      if (result.notModified) {
+        await writeAgentAudit(db, {
+          agentKeyId: principal.agentKeyId,
+          operation: "agentReversalDeductions",
+          pageIds,
+          verbatimText: false,
+          requestSummary: { notModified: true },
+        });
+        return reply.code(304).send(null);
+      }
+      delivered = result.body.deductions.length + result.body.pending.length;
+      await writeAgentAudit(db, {
+        agentKeyId: principal.agentKeyId,
+        operation: "agentReversalDeductions",
+        pageIds,
+        verbatimText: false,
+        requestSummary: {
+          rev: result.body.rev,
+          deductions: result.body.deductions.length,
+          pending: result.body.pending.length,
+          heldPages: result.body.heldPages.length,
+        },
+      });
+      return result.body;
+    } finally {
+      await scope.finish(delivered);
+    }
   });
 
   // --- Agent keys (write:matters) -------------------------------------------

@@ -13,10 +13,15 @@ import {
 import { formatUsdFromMills } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
-import { NotFoundError } from "./errors.ts";
+import { ConflictError, NotFoundError } from "./errors.ts";
 import type { AuthPrincipal } from "./auth.ts";
 import { reconcileKindMatters } from "./matters.ts";
-import { requireSameRealm } from "./sandbox/realm.ts";
+import {
+  evaluateReversalEvents,
+  isReversalInScopeForDeduction,
+  type EvaluatedReversalEvent,
+} from "./reversal-deductions-read.ts";
+import { realmOf, requireSameRealm } from "./sandbox/realm.ts";
 
 /**
  * The owner's review of a chargeback or a refund (0454, `chargeback.review`), its one writer this pass: a live event
@@ -60,7 +65,50 @@ function amountWords(row: Pick<ChargebackReviewCandidateRow, "grossMills" | "net
   return "сумма не указана";
 }
 
-/** The matters of the events that wait for the owner's look. Pure. */
+/** The matters of in-scope events waiting for an owner clawback decision (`needsDecision: true`). Pure. */
+export function chargebackDecisionFindings(items: readonly EvaluatedReversalEvent[]): MatterOpenInput[] {
+  return items.filter((item) => item.pending).map((item) => {
+    const row = item.event;
+    const what = KIND_WORD[row.kind] ?? row.kind;
+    const custom = row.customOrderId === null ? null : customOrderCode(row.customOrderId);
+    const gross = row.grossMills ?? BigInt(row.saleGrossMills);
+    const net = row.netMills ?? BigInt(row.saleNetMills);
+    const amount = formatUsdFromMills(gross > 0n ? gross : net);
+    const title = custom !== null && row.customOrderState === "closed"
+      ? `Решите вычет по ${what === "чарджбэк" ? "чарджбэку" : "возврату"} (закрытый кастом ${custom}, ${amount}): ${row.pageLabel}`
+      : `Решите вычет по ${what === "чарджбэк" ? "чарджбэку" : "возврату"} ${amount}: ${row.pageLabel}`;
+    return {
+      key: chargebackReviewKey(row.id),
+      kind: "chargeback.review",
+      source: "server",
+      title: title.slice(0, 300),
+      object: { type: "payment_reversal", id: String(row.id) },
+      pageIds: [row.pageId],
+      owner: { role: "owner" },
+      money: true,
+      evidence: {
+        eventId: row.id,
+        transactionId: row.transactionId,
+        kind: row.kind,
+        platform: row.platform,
+        state: row.state,
+        needsDecision: true,
+        targetsCount: item.pendingTargets.length,
+        grossMills: Number(gross),
+        netMills: Number(net),
+        saleAt: row.saleOccurredAt.toISOString(),
+        reversedAt: (row.reversedAt ?? row.firstSeenAt).toISOString(),
+        reversedAtBasis: row.reversedAtBasis,
+        since: row.firstSeenAt.toISOString(),
+        ...(custom === null ? {} : { customCode: custom, customState: row.customOrderState }),
+      },
+      // Never embed fanRef in matter link (fan erasure invariant); open the Workboard Chargebacks group.
+      link: "/workboard/waiting#chargebacks",
+    };
+  });
+}
+
+/** The matters of out-of-scope events that wait for the owner's look (`needsDecision: false`). Pure. */
 export function chargebackReviewFindings(rows: readonly ChargebackReviewCandidateRow[]): MatterOpenInput[] {
   return rows.filter(chargebackReviewWanted).map((row) => {
     const what = KIND_WORD[row.kind] ?? row.kind;
@@ -82,6 +130,7 @@ export function chargebackReviewFindings(rows: readonly ChargebackReviewCandidat
         kind: row.kind,
         platform: row.platform,
         state: row.state,
+        needsDecision: false,
         resolveReason: row.resolveReason,
         grossMills: row.grossMills === null ? null : Number(row.grossMills),
         netMills: row.netMills === null ? null : Number(row.netMills),
@@ -91,24 +140,28 @@ export function chargebackReviewFindings(rows: readonly ChargebackReviewCandidat
         // Since the hub learned of it (waiting-groups.ts `waitingSinceOf`).
         since: row.firstSeenAt.toISOString(),
         ...(custom === null ? {} : { customCode: custom, customState: row.customOrderState }),
-        ...(row.fanRef === null ? {} : { fanRef: row.fanRef }),
       },
-      link: row.fanRef === null
-        ? null
-        : `/workboard/fans/${encodeURIComponent(row.pageLabel)}/${row.platform}/${encodeURIComponent(row.fanRef)}`,
+      // Never embed fanRef in matter link (fan erasure invariant); open the Workboard Chargebacks group.
+      link: "/workboard/waiting#chargebacks",
     };
   });
 }
 
-/** One pass: the open `chargeback.review` matters become what the live events say (the whole set, every page). */
+/** One pass: the open `chargeback.review` matters become what in-scope decisions + out-of-scope review events say. */
 export async function reconcilePaymentReversalMatters(
   app: Pick<AppContext, "db" | "logger">,
   now: Date = new Date(),
 ): Promise<{ opened: number; closed: number }> {
-  const inputs = chargebackReviewFindings(await listChargebackReviewCandidates(app.db));
+  const [evaluated, reviewCandidates] = await Promise.all([
+    evaluateReversalEvents(app.db, { realm: "live", includeComments: false }),
+    listChargebackReviewCandidates(app.db),
+  ]);
+  const inScopeIds = new Set(evaluated.filter((item) => item.inScope).map((item) => item.event.id));
+  const decisionInputs = chargebackDecisionFindings(evaluated);
+  const reviewInputs = chargebackReviewFindings(reviewCandidates.filter((row) => !inScopeIds.has(row.id)));
   return reconcileKindMatters(app, {
     kinds: REVERSAL_MATTER_KINDS,
-    inputs,
+    inputs: [...decisionInputs, ...reviewInputs],
     closeAs: "server",
     onOpenError: (error, key) => app.logger.error({ err: error, key }, "payment reversals: a review matter could not be opened"),
     onCloseError: (error, key) => app.logger.error({ err: error, key }, "payment reversals: a review matter could not be closed"),
@@ -116,8 +169,9 @@ export async function reconcilePaymentReversalMatters(
 }
 
 /**
- * The owner's «Проверено» on an event: who and when on the event, and its matter resolved, in one transaction. An
- * event of the other realm answers as one that does not exist.
+ * The owner's «Проверено» on an out-of-scope event: who and when on the event, and its matter resolved, in one transaction.
+ * Refuses in-scope events with `409 needs_decision` (those must be decided via «Вычесть» / «На агентство»).
+ * An event of the other realm answers as one that does not exist.
  */
 export async function acknowledgePaymentReversalAs(
   app: { db: Database },
@@ -128,6 +182,12 @@ export async function acknowledgePaymentReversalAs(
   const found = await getPaymentReversal(app.db, input.id);
   if (found === null) throw notFound();
   requireSameRealm(principal, await isTestPage(app.db, found.platformAccountId), notFound);
+  const scope = await isReversalInScopeForDeduction(app.db, found.id, realmOf(principal));
+  if (scope.inScope) {
+    throw new ConflictError("Возврат относится к расчётам с 18.11: примите решение «Вычесть» или «На агентство»", {
+      reason: "needs_decision",
+    });
+  }
   const now = input.now ?? new Date();
   const key = chargebackReviewKey(found.id);
   return app.db.transaction(async (tx) => {

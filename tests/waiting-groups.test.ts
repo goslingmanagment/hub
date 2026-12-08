@@ -54,9 +54,9 @@ describe("«Ждут вас»: one table of groups", () => {
     expect(WAITING_GROUPS.map((group) => group.id)).toContain(waitingGroupOf("an.agent_kind"));
   });
 
-  it("puts a chargeback to review with the ledger's checks in Hub, a custom's payment taken back in «Кастомы»", () => {
+  it("puts chargebacks to decide or review in Workboard «Чарджбэки», a custom's payment taken back in «Кастомы»", () => {
     expect(REVERSAL_MATTER_KINDS.map((kind) => [waitingGroupOf(kind), waitingProductOf(kind), waitingToneOf(kind)]))
-      .toEqual([["ledger", "hub", "warn"]]);
+      .toEqual([["chargebacks", "workboard", "warn"]]);
     expect([waitingGroupOf("custom.paid_conflict"), waitingProductOf("custom.paid_conflict"), waitingToneOf("custom.paid_conflict")])
       .toEqual(["customs", "workboard", "bad"]);
   });
