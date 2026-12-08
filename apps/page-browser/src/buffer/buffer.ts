@@ -31,12 +31,23 @@
 //   4. and the page may start again (`onRoom`).
 //
 // The space acknowledged records leave is given back to the disk in bounded
-// steps (store.ts `reclaim`) once it is worth a megabyte, or at once while
-// the buffer is full: below that SQLite reuses the free pages for the next
-// records, and a step costs three fsyncs and a truncation of the WAL — after
-// every acknowledgement that was half of all the operator wrote (prod,
-// 2026-11-10). A commit that failed (a full disk) is tried again with a
-// growing pause, so an acknowledgement is never lost to one failed deletion.
+// steps (store.ts `reclaim`) once it is worth 16 MiB, or at once while the
+// buffer is full: below that SQLite reuses the free pages for the next
+// records, and each step costs fsyncs — after every acknowledgement that was
+// half of all the operator wrote (prod, 2026-11-10). Its checkpoint truncates
+// the WAL only while the buffer is full, and a writer with a commit due
+// spaces the steps out. A commit that failed (a full disk) is tried again
+// with a growing pause, so an acknowledgement is never lost to one failed
+// deletion.
+//
+// Fewer commits, each still synced in full (PRAGMA synchronous = FULL):
+//   - an acknowledgement with little behind it, while nothing else is to be
+//     written and the buffer is under half full, waits up to 5 s for a commit
+//     to ride on (the next batch, a flush, `ready`, `close`) before it takes
+//     one of its own — never postponed by the acknowledgements after it;
+//   - while the stream sends at once whatever is committed (stream.ts: a
+//     subscription taken, its window open), a batch raises the sent mark in
+//     its own commit, and the send needs no write of its own.
 //
 // A buffer that cannot be opened — locked by another process, a failing
 // disk, a corrupt file, a format newer than this operator — does not take
@@ -181,6 +192,8 @@ export interface BufferOptions {
   reclaimEveryMs?: number;
   /** Free pages worth giving back while the buffer is not full. */
   reclaimMinPages?: number;
+  /** Tests: the longest an acknowledgement's deletion waits for a commit. */
+  ackDelayMs?: number;
   /** The buffer stopped taking writes: the page must stop (spec §5, 2). */
   onFull?: (reason: FullReason, alarm: BufferAlarm, detail: string) => void;
   /** Room again, the gap written: the page may start again (spec §5, 4). */
@@ -226,10 +239,17 @@ const RETRY_MS: readonly number[] = [100, 200, 500, 1000, 2000, 5000];
 /** 1024 pages of 4 KiB: a few milliseconds of the event loop per step. */
 const RECLAIM_PAGES = 1024;
 const RECLAIM_EVERY_MS = 10;
-/** 256 pages of 4 KiB, 1 MiB: fewer free pages stay in the file for the next
- *  records. Giving them back means a checkpoint and a truncated WAL — three
- *  fsyncs, each a commit of the disk's own journal. */
-const RECLAIM_MIN_PAGES = 256;
+/** 4096 pages of 4 KiB, 16 MiB: fewer free pages stay in the file for the
+ *  next records. Giving them back means commits and a checkpoint — fsyncs,
+ *  each a commit of the disk's own journal. */
+const RECLAIM_MIN_PAGES = 4096;
+/** The pause between steps of giving space back while the writer has a
+ *  commit due: a step a second, not one per 10 ms between its batches. */
+const RECLAIM_BUSY_MS = 1000;
+/** The longest an acknowledgement's deletion waits for a commit to ride on. */
+const ACK_DELETE_MAX_DELAY_MS = 5000;
+/** Above this share of a cap, deletions are not put off. */
+const ACK_DELETE_LAZY_BELOW_PERCENT = 50;
 /** Hub attempts are forgotten a day after their outcome's resultAck, and a
  *  week after they came whatever they are; looked at every 10 minutes. */
 const ATTEMPT_ACKED_KEEP_MS = 24 * 3600_000;
@@ -347,6 +367,7 @@ export class EventBuffer {
   readonly #reclaimPages: number;
   readonly #reclaimEveryMs: number;
   readonly #reclaimMinPages: number;
+  readonly #ackDelayMs: number;
   readonly #onFull: NonNullable<BufferOptions["onFull"]>;
   readonly #onRoom: NonNullable<BufferOptions["onRoom"]>;
   readonly #onAlarm: NonNullable<BufferOptions["onAlarm"]>;
@@ -383,6 +404,11 @@ export class EventBuffer {
   #reclaimFailures = 0;
   /** Commits since the WAL was last truncated. */
   #walDirty = false;
+  /** An acknowledgement's deletion waiting for a commit to ride on. */
+  #ackTimer: NodeJS.Timeout | null = null;
+  /** The stream says whether what is committed now is sent at once
+   *  (stream.ts); null: no stream. */
+  #sendsAtOnce: (() => boolean) | null = null;
   /** Stored, unacknowledged bytes and counts (the file may be larger). */
   #bytes = 0;
   /** Bytes of bodies that still grow (not sealed, not gone). */
@@ -418,6 +444,7 @@ export class EventBuffer {
     this.#reclaimPages = options.reclaimPages ?? RECLAIM_PAGES;
     this.#reclaimEveryMs = options.reclaimEveryMs ?? RECLAIM_EVERY_MS;
     this.#reclaimMinPages = Math.max(1, Math.floor(options.reclaimMinPages ?? RECLAIM_MIN_PAGES));
+    this.#ackDelayMs = Math.max(0, options.ackDelayMs ?? ACK_DELETE_MAX_DELAY_MS);
     this.#onFull = options.onFull ?? (() => undefined);
     this.#onRoom = options.onRoom ?? (() => undefined);
     this.#onAlarm = options.onAlarm ?? (() => undefined);
@@ -490,6 +517,14 @@ export class EventBuffer {
       this.#storageFailed(error, "write");
       return false;
     }
+  }
+
+  /** The stream's word on whether a batch committed now is sent at once —
+   *  a subscription taken, the stream running, its window open (stream.ts).
+   *  While it says so, a commit of new events raises the sent mark over
+   *  them in the same transaction. */
+  setSendsAtOnce(probe: (() => boolean) | null): void {
+    this.#sendsAtOnce = probe;
   }
 
   /** The wall time of the last event given; null before the first. */
@@ -903,7 +938,33 @@ export class EventBuffer {
   acknowledge(uptoSeq: number): void {
     if (this.#store === null || uptoSeq <= this.#ackedUpTo) return;
     this.#ackedUpTo = Math.min(uptoSeq, this.#store.lastSeq);
-    this.#schedule();
+    this.#scheduleDeletes();
+  }
+
+  /** An acknowledgement's deletion: with the next commit when one is due or
+   *  the buffer needs the room; otherwise within `ACK_DELETE_MAX_DELAY_MS`,
+   *  whatever is acknowledged meanwhile (the first one sets the time). */
+  #scheduleDeletes(): void {
+    if (this.#closed) return;
+    if (!this.#deletesMayWait()) {
+      this.#schedule();
+      return;
+    }
+    if (this.#ackTimer) return;
+    this.#ackTimer = setTimeout(() => {
+      this.#ackTimer = null;
+      this.#flush();
+    }, this.#ackDelayMs);
+    this.#ackTimer.unref();
+  }
+
+  /** Nothing else to write, the buffer under half full, and less than one
+   *  commit's chunk acknowledged. */
+  #deletesMayWait(): boolean {
+    if (this.#pending.length > 0 || this.#timer !== null || this.#immediate) return false;
+    if (this.#full !== null) return false;
+    if (this.#firstSeq !== null && this.#ackedUpTo - this.#firstSeq + 1 >= DELETE_CHUNK) return false;
+    return this.#level().percent < ACK_DELETE_LAZY_BELOW_PERCENT;
   }
 
   /** The engine wrote this attempt's outcome (resultAck): it goes with the
@@ -939,7 +1000,8 @@ export class EventBuffer {
     if (this.#closed) return;
     for (const timer of [this.#checkTimer, this.#openTimer, this.#reclaimTimer]) if (timer) clearInterval(timer);
     if (this.#retryTimer) clearTimeout(this.#retryTimer);
-    this.#checkTimer = this.#openTimer = this.#reclaimTimer = this.#retryTimer = null;
+    if (this.#ackTimer) clearTimeout(this.#ackTimer);
+    this.#checkTimer = this.#openTimer = this.#reclaimTimer = this.#retryTimer = this.#ackTimer = null;
     this.#flush();
     this.#closed = true;
     if (this.#timer) clearTimeout(this.#timer);
@@ -1019,6 +1081,12 @@ export class EventBuffer {
     if (this.#full !== null) return;
     this.#full = reason;
     this.#fullDetail = detail;
+    // Deletions put off wait no more: the room is needed now.
+    if (this.#ackTimer) {
+      clearTimeout(this.#ackTimer);
+      this.#ackTimer = null;
+      this.#schedule();
+    }
     const alarm = this.#alarmOf(100, by);
     this.#fullAlarm = alarm;
     this.#log("full", { reason, detail, ...alarm });
@@ -1066,17 +1134,28 @@ export class EventBuffer {
    *  whether or not anything is deleted meanwhile. */
   #maintain(): void {
     if (this.#closed || this.#store === null || this.#reclaimTimer) return;
-    this.#reclaimTimer = setTimeout(() => this.#reclaimStep(), this.#reclaimFailures === 0 ? this.#reclaimEveryMs : pause(this.#retryMs, this.#reclaimFailures - 1));
+    let delay = this.#reclaimEveryMs;
+    if (this.#reclaimFailures > 0) delay = pause(this.#retryMs, this.#reclaimFailures - 1);
+    else if (this.#full === null && this.#writerBusy()) delay = Math.max(delay, RECLAIM_BUSY_MS);
+    this.#reclaimTimer = setTimeout(() => this.#reclaimStep(), delay);
     this.#reclaimTimer.unref();
+  }
+
+  /** A commit is due: records wait for their batch. */
+  #writerBusy(): boolean {
+    return this.#pending.length > 0 || this.#timer !== null || this.#immediate;
   }
 
   #reclaimStep(): void {
     this.#reclaimTimer = null;
     const store = this.#store;
     if (this.#closed || store === null) return;
+    // The WAL to nothing only while the buffer is full: otherwise it is
+    // written again in place, one fsync less a step.
+    const truncate = this.#full !== null;
     let left: number;
     try {
-      left = store.reclaim(this.#reclaimPages);
+      left = store.reclaim(this.#reclaimPages, truncate);
     } catch (error) {
       // A disk too full for even this: tried again after a growing pause.
       this.#reclaimFailures += 1;
@@ -1085,7 +1164,7 @@ export class EventBuffer {
       return;
     }
     this.#reclaimFailures = 0;
-    this.#walDirty = false;
+    if (truncate) this.#walDirty = false;
     if (left > 0) this.#maintain();
     // The disk may have room now.
     if (this.#full !== null) this.check();
@@ -1133,6 +1212,9 @@ export class EventBuffer {
   #flush(): boolean {
     if (this.#timer) clearTimeout(this.#timer);
     this.#timer = null;
+    // Deletions put off ride on this commit.
+    if (this.#ackTimer) clearTimeout(this.#ackTimer);
+    this.#ackTimer = null;
     const store = this.#store;
     if (this.#closed || store === null) return false;
     const items = this.#pending;
@@ -1190,9 +1272,12 @@ export class EventBuffer {
       previousWall = item.atWall;
     }
 
+    // The stream sends these events once they are committed: the sent mark
+    // goes over them in the same commit, not in a commit of its own.
+    const sentMaxTo = events.length > 0 && this.#sendsAtOnceNow() ? seq : undefined;
     let committed;
     try {
-      committed = store.commit({ events, outcomes, marks, connections, siteRequests, deleteEventsUpTo: deleteTo, deleteOutcomes, purgeAttempts: purge });
+      committed = store.commit({ events, outcomes, marks, connections, siteRequests, deleteEventsUpTo: deleteTo, deleteOutcomes, purgeAttempts: purge, ...(sentMaxTo === undefined ? {} : { sentMaxTo }) });
     } catch (error) {
       for (const attemptId of deleteOutcomes) this.#outcomeAcks.add(attemptId);
       if (purge !== null) this.#purgeDue = true;
@@ -1248,6 +1333,16 @@ export class EventBuffer {
     // Room made by the engine's acks is seen at once, not at the next check.
     if (this.#full !== null && deleted) queueMicrotask(() => this.check());
     return true;
+  }
+
+  /** The stream's probe; a throw of it is a no. */
+  #sendsAtOnceNow(): boolean {
+    try {
+      return this.#sendsAtOnce?.() === true;
+    } catch (error) {
+      this.#log("handler.failed", { what: "sendsAtOnce", error: errorMessage(error) });
+      return false;
+    }
   }
 
   /** The operator's handlers run inside the writer: a throw of theirs must

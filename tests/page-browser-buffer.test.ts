@@ -4,11 +4,11 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { EventBuffer, type BufferAlarm, type BufferOptions, type BufferRefusal, type BufferUnavailable, type CommittedOutcome, type Durable } from "../apps/page-browser/src/buffer/buffer.ts";
 import { BufferVersionError, MIGRATIONS, type Migration } from "../apps/page-browser/src/buffer/schema.ts";
-import { DB_FILE } from "../apps/page-browser/src/buffer/store.ts";
+import { BufferStore, DB_FILE } from "../apps/page-browser/src/buffer/store.ts";
 import { EventStream } from "../apps/page-browser/src/buffer/stream.ts";
 import { type EventsRefused } from "../apps/page-browser/src/rpc/protocol.ts";
 import { hubResult, quiet, tempDir, wsFrame } from "./helpers/page-browser-fakes.ts";
@@ -392,6 +392,193 @@ describe("the sent mark (schema v4)", () => {
   });
 });
 
+// Fewer commits, each still synced in full (disk plan B1, 2026-12): the mark
+// raised in the commit of a batch the stream sends at once, and deletions of
+// acknowledged events that wait for a commit to ride on.
+describe("fewer commits (schema v5, synchronous FULL)", () => {
+  /** Counts the buffer's own writes of the sent mark. */
+  function countRaises(buffer: EventBuffer): () => number {
+    let raises = 0;
+    const raise = buffer.raiseSentMax.bind(buffer);
+    buffer.raiseSentMax = () => {
+      raises += 1;
+      return raise();
+    };
+    return () => raises;
+  }
+
+  it("keeps the format at schema v5", async () => {
+    const root = dir();
+    const buffer = open(root);
+    await seqOf(buffer.append(wsFrame(1)));
+    await buffer.close();
+    const db = new DatabaseSync(join(root, "store", DB_FILE));
+    expect(db.prepare("SELECT max(version) AS version FROM schema_version").get()).toMatchObject({ version: 5 });
+    db.close();
+    expect(MIGRATIONS.at(-1)!.version).toBe(5);
+  });
+
+  it("a running stream with room: the batch's commit raises the mark itself, one commit for both, and it survives a reopen", async () => {
+    const root = dir();
+    const { buffer, stream, seqs } = streamed(root, {}, { inFlightBatches: 2 });
+    const raises = countRaises(buffer);
+    expect(stream.subscribe(subscribe(buffer.id, 0))).toBeNull();
+    const commits = buffer.stats().commits;
+    for (let n = 1; n <= 3; n++) buffer.append(wsFrame(n));
+    await buffer.flush();
+    expect(seqs()).toEqual([1, 2, 3]);
+    expect(buffer.sentMax).toBe(3);
+    expect(raises()).toBe(0);
+    expect(buffer.stats().commits - commits).toBe(1);
+    const reopened = await reopen(buffer, root);
+    expect(reopened.sentMax).toBe(3);
+  });
+
+  it("after a reset, nothing committed raises the mark: a subscription past it is refused, the next send raises it itself", async () => {
+    const { buffer, stream, seqs, sent } = streamed(dir(), {}, { inFlightBatches: 2 });
+    const raises = countRaises(buffer);
+    stream.subscribe(subscribe(buffer.id, 0));
+    for (let n = 1; n <= 3; n++) buffer.append(wsFrame(n));
+    await buffer.flush();
+    expect(buffer.sentMax).toBe(3);
+    stream.reset();
+    sent.length = 0;
+    for (let n = 4; n <= 5; n++) buffer.append(wsFrame(n));
+    await buffer.flush();
+    expect(buffer.sentMax).toBe(3);
+    expect(stream.subscribe(subscribe(buffer.id, 5))).toMatchObject({ reason: "ahead", givenSeq: 5 });
+    expect(stream.subscribe(subscribe(buffer.id, 3))).toBeNull();
+    expect(seqs()).toEqual([4, 5]);
+    expect(raises()).toBe(1);
+    expect(buffer.sentMax).toBe(5);
+  });
+
+  it("a stream whose send failed is not running: the next commit leaves the mark alone", async () => {
+    const root = dir();
+    let up = true;
+    const buffer = open(root, { onCommitted: () => events.pump() });
+    const events = new EventStream(buffer, () => up, { log: quiet });
+    events.subscribe(subscribe(buffer.id, 0));
+    await seqOf(buffer.append(wsFrame(1)));
+    expect(buffer.sentMax).toBe(1);
+    up = false;
+    await seqOf(buffer.append(wsFrame(2)));
+    // The send of 2 failed: the stream reset itself.
+    expect(events.subscribed).toBe(false);
+    up = true;
+    await seqOf(buffer.append(wsFrame(3)));
+    expect(buffer.sentMax).toBe(2);
+  });
+
+  it("a full window: the commit leaves the mark alone, and the send it waits for raises it", async () => {
+    const { buffer, stream, seqs } = streamed(dir(), {}, { maxEvents: 2, inFlightBatches: 1 });
+    const raises = countRaises(buffer);
+    stream.subscribe(subscribe(buffer.id, 0));
+    buffer.append(wsFrame(1));
+    buffer.append(wsFrame(2));
+    await buffer.flush();
+    expect(seqs()).toEqual([1, 2]);
+    expect(buffer.sentMax).toBe(2);
+    buffer.append(wsFrame(3));
+    buffer.append(wsFrame(4));
+    await buffer.flush();
+    expect(buffer.sentMax).toBe(2);
+    expect(seqs()).toEqual([1, 2]);
+    expect(stream.ack(ack(buffer.id, 2))).toBeNull();
+    expect(seqs()).toEqual([1, 2, 3, 4]);
+    expect(raises()).toBe(1);
+    expect(buffer.sentMax).toBe(4);
+  });
+
+  it("an acknowledgement with little behind it waits up to 5 s for a commit of its own, never put off by the next one", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const buffer = open(dir());
+      for (let n = 1; n <= 6; n++) buffer.append(wsFrame(n));
+      await buffer.flush();
+      const commits = buffer.stats().commits;
+      buffer.acknowledge(2);
+      vi.advanceTimersByTime(2500);
+      expect(buffer.stats()).toMatchObject({ commits, events: 6 });
+      buffer.acknowledge(4);
+      vi.advanceTimersByTime(2499);
+      expect(buffer.stats()).toMatchObject({ commits, events: 6 });
+      vi.advanceTimersByTime(1);
+      expect(buffer.stats()).toMatchObject({ commits: commits + 1, events: 2 });
+      expect(all(buffer).map((event) => event.seq)).toEqual([5, 6]);
+      await buffer.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a flush, ready, the next write and close carry a deletion put off", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const root = dir();
+      let buffer = open(root);
+      for (let n = 1; n <= 8; n++) buffer.append(wsFrame(n));
+      await buffer.flush();
+      buffer.acknowledge(2);
+      await buffer.flush();
+      expect(all(buffer)[0]!.seq).toBe(3);
+      buffer.acknowledge(3);
+      expect((await buffer.ready()).ok).toBe(true);
+      expect(all(buffer)[0]!.seq).toBe(4);
+      buffer.acknowledge(4);
+      const commits = buffer.stats().commits;
+      const appended = buffer.append(wsFrame(9));
+      vi.advanceTimersByTime(5);
+      await written(appended);
+      expect(buffer.stats().commits).toBe(commits + 1);
+      expect(all(buffer)[0]!.seq).toBe(5);
+      buffer.acknowledge(6);
+      buffer = await reopen(buffer, root);
+      expect(all(buffer).map((event) => event.seq)).toEqual([7, 8, 9]);
+      await buffer.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a buffer half full deletes at once", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const buffer = open(dir(), { caps: { bytes: 10_000, ageMs: 3_600_000, alarmPercents: [50, 80] } });
+      for (let n = 1; n <= 6; n++) buffer.append(wsFrame(n, 900));
+      await buffer.flush();
+      expect(buffer.stats().bytes).toBeGreaterThan(5_000);
+      buffer.acknowledge(1);
+      vi.advanceTimersByTime(5);
+      expect(all(buffer)[0]!.seq).toBe(2);
+      await buffer.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("seals a body under its name, synced, with no part file left; one nothing names goes at the next open", async () => {
+    const root = dir();
+    const buffer = open(root);
+    const writer = buffer.beginBody()!;
+    const data = Buffer.alloc(70_000, 3);
+    expect(writer.write(data.subarray(0, 30_000))).toBe(true);
+    expect(writer.write(data.subarray(30_000))).toBe(true);
+    const sealed = writer.seal()!;
+    expect(sealed).toMatchObject({ bodyId: writer.bodyId, bytes: 70_000 });
+    expect(readdirSync(join(root, "store", "bodies"))).toEqual([sealed.bodyId]);
+    expect(readFileSync(join(root, "store", "bodies", sealed.bodyId)).equals(data)).toBe(true);
+    expect(writer.seal()).toBeNull();
+    // Not whole: never sealed, its part goes.
+    const broken = buffer.beginBody()!;
+    broken.write(Buffer.from("half"));
+    broken.abandon();
+    expect(readdirSync(join(root, "store", "bodies"))).toEqual([sealed.bodyId]);
+    await reopen(buffer, root);
+    expect(readdirSync(join(root, "store", "bodies"))).toEqual([]);
+  });
+});
+
 describe("the caps (spec §5; plan §4.14)", () => {
   /** Fills with ~1 KB frames until refused; returns how many went in. */
   async function fill(buffer: EventBuffer, upTo = 1000): Promise<{ count: number; refusal: BufferRefusal | null }> {
@@ -438,32 +625,50 @@ describe("the caps (spec §5; plan §4.14)", () => {
 });
 
 describe("giving space back", () => {
-  it("keeps a few freed pages for the next records, and gives a backlog's megabytes back to the disk", async () => {
+  it("keeps freed pages under 16 MiB for the next records, gives a backlog's megabytes back, and leaves the WAL in place", async () => {
     const root = dir();
     const buffer = open(root, { reclaimEveryMs: 1 });
-    buffer.start();
     const file = join(root, "store", DB_FILE);
     const sizes = () => ({ db: statSync(file).size, wal: statSync(`${file}-wal`).size });
     const settled = () => new Promise((resolve) => setTimeout(resolve, 60));
-    await settled();
-    // One record and its ack: no checkpoint, no truncated WAL — the pages it
-    // left are the next record's.
-    buffer.acknowledge(await seqOf(buffer.append(wsFrame(1, 6000))));
+    const backlog = async (from: number, count: number) => {
+      let appended = buffer.append(wsFrame(from, 6000));
+      for (let n = from + 1; n < from + count; n++) appended = buffer.append(wsFrame(n, 6000));
+      return seqOf(appended);
+    };
+    // A few megabytes acknowledged (~1400 pages): kept for the next records.
+    buffer.acknowledge(await backlog(1, 700));
     await buffer.flush();
+    const kept = sizes();
     await settled();
-    expect(sizes().wal).toBeGreaterThan(0);
-    // A backlog of megabytes, acknowledged: the file is small again.
-    let appended = buffer.append(wsFrame(2, 6000));
-    for (let n = 3; n <= 700; n++) appended = buffer.append(wsFrame(n, 6000));
-    const last = await seqOf(appended);
-    const grown = sizes();
-    expect(grown.db + grown.wal).toBeGreaterThan(4_000_000);
-    buffer.acknowledge(last);
+    expect(sizes()).toEqual(kept);
+    expect(kept.db).toBeGreaterThan(4_000_000);
+    // Past 16 MiB of free pages: the file is small again, the WAL is written
+    // again in place (no truncation while the buffer has room).
+    buffer.acknowledge(await backlog(701, 3000));
     await buffer.flush();
     for (let n = 0; n < 100 && sizes().db > 200_000; n++) await settled();
     expect(sizes().db).toBeLessThan(200_000);
-    expect(sizes().wal).toBe(0);
+    expect(sizes().wal).toBeGreaterThan(0);
     expect(buffer.stats()).toMatchObject({ events: 0, bytes: 0 });
+  });
+
+  it("truncates the WAL only when told to (a full buffer); PASSIVE shrinks the file and keeps the WAL", () => {
+    const root = dir();
+    const store = new BufferStore({ dir: join(root, "store"), idFile: join(root, "buffer-id"), operatorVersion: "test", now: () => 1_791_800_000_000 });
+    cleanups.push(() => store.close());
+    const file = join(root, "store", DB_FILE);
+    const json = (seq: number) => JSON.stringify({ seq, kind: "ws.in", frame: "x".repeat(6000) });
+    store.commit({ events: Array.from({ length: 1500 }, (_, n) => ({ seq: n + 1, atWall: 1, kind: "ws.in", json: json(n + 1), bytes: 6000 })), outcomes: [], deleteEventsUpTo: null, deleteOutcomes: [] });
+    store.commit({ events: [], outcomes: [], deleteEventsUpTo: 1500, deleteOutcomes: [] });
+    expect(store.freePages()).toBeGreaterThan(1000);
+    let left = store.freePages();
+    while (left > 0) left = store.reclaim(1024, false);
+    expect(statSync(file).size).toBeLessThan(200_000);
+    expect(statSync(`${file}-wal`).size).toBeGreaterThan(0);
+    store.reclaim(1, true);
+    expect(statSync(`${file}-wal`).size).toBe(0);
+    expect(store.integrity()).toBe("ok");
   });
 });
 

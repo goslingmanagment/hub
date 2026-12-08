@@ -13,8 +13,11 @@
 // - auto_vacuum=INCREMENTAL: acknowledged rows are deleted in chunks and
 //   their pages given back a little at a time (plan §4.4, step 4) by
 //   `reclaim`, which the buffer runs in bounded steps for as long as free
-//   pages remain — and truncates the WAL after each, so the disk gets the
-//   space back, not only SQLite.
+//   pages remain, each followed by a checkpoint, so the disk gets the space
+//   back, not only SQLite. The checkpoint is PASSIVE: the database file
+//   shrinks and the WAL is written again from its start, in place. Only a
+//   full buffer has it truncated to nothing (TRUNCATE: one more fsync, and
+//   the disk may need exactly those bytes).
 // - journal_size_limit: the WAL file shrinks back after a checkpoint.
 // - wal_autocheckpoint (SQLite's own default, said aloud): between the
 //   steps of `reclaim` the WAL is checkpointed by SQLite every 1000 pages
@@ -141,6 +144,11 @@ export interface Commit {
   /** Forget attempts acknowledged before `ackedBefore`, and any without an
    *  outcome from before `before` (wall clock). */
   purgeAttempts?: { ackedBefore: number; before: number } | null;
+  /** Raise the sent mark (schema v4) to this number in this same
+   *  transaction — never above the last number stored, never down: the
+   *  stream sends what this commit stores at once (stream.ts), and its send
+   *  then needs no write of its own (`raiseSentMax`). */
+  sentMaxTo?: number;
 }
 
 export interface Committed {
@@ -457,10 +465,20 @@ export class BufferStore {
         this.#setMeta.run(String(lastSeq), "last_seq");
         this.#setMeta.run(lastWall === null ? "" : String(lastWall), "last_wall");
       }
+      let sentMax = this.#sentMax;
+      if (batch.sentMaxTo !== undefined) {
+        const target = Math.min(Math.floor(batch.sentMaxTo), lastSeq);
+        if (target > sentMax) {
+          this.#setMeta.run(String(target), "sent_max");
+          sentMax = target;
+        }
+      }
       db.exec("COMMIT");
+      // In memory only once it is durable.
       this.#lastSeq = lastSeq;
       this.#lastWall = lastWall;
       this.#lastOutcomeSeq = lastOutcomeSeq;
+      this.#sentMax = sentMax;
       return result;
     } catch (error) {
       try {
@@ -575,12 +593,13 @@ export class BufferStore {
   }
 
   /** One bounded step of giving space back: up to `pages` free pages out of
-   *  the file (their own commit), then the WAL checkpointed and truncated —
-   *  in WAL mode the file only shrinks at a checkpoint. Returns the free
-   *  pages left. */
-  reclaim(pages: number): number {
+   *  the file (their own commit), then the WAL checkpointed — in WAL mode the
+   *  file only shrinks at a checkpoint. PASSIVE writes the WAL again from its
+   *  start; `truncate` (a full buffer) also cuts it to nothing. Returns the
+   *  free pages left. */
+  reclaim(pages: number, truncate: boolean): number {
     this.#db.exec(`PRAGMA incremental_vacuum(${Math.max(1, Math.floor(pages))})`);
-    this.#db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").all();
+    this.#db.prepare(`PRAGMA wal_checkpoint(${truncate ? "TRUNCATE" : "PASSIVE"})`).all();
     return this.freePages();
   }
 

@@ -17,6 +17,7 @@
   "BrowserAddPersonEnabled": false,
   "SyncDisabled": true,
   "BackgroundModeEnabled": false,
+  "DiskCacheSize": 536870912,
   "TranslateEnabled": false,
   "DefaultNotificationsSetting": 2,
   "DownloadRestrictions": 3,
