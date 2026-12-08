@@ -6,11 +6,13 @@
 #                                                                  → ~/Backups/agency-hub
 #   contentops  ru.gosling-agency.contentops-backup  05:45 Moscow  pull-contentops-backup.sh, keep-copies.sh
 #                                                                  → ~/Backups/contentops
-#   mac-push    ru.gosling-agency.mac-backup-push    06:05 Moscow  push-mac-backups.sh → ~/Backups/agency-mac
-# With no job named, all three. Re-running it replaces the copied scripts and the agents. --uninstall
-# removes the agents named (all three by default) and their copied scripts; the copies of the data
-# and the logs stay.
-#   bash scripts/backup/install-backup-launchd.sh [--uninstall] [hub|contentops|mac-push ...]
+# With no job named, both. Re-running it replaces the copied scripts and the agents. --uninstall
+# removes the agents named (by default both, and the retired mac-push) and their copied scripts; the
+# copies of the data and the logs stay.
+#   bash scripts/backup/install-backup-launchd.sh [hub|contentops ...]
+#   bash scripts/backup/install-backup-launchd.sh --uninstall [hub|contentops|mac-push ...]
+# mac-push (ru.gosling-agency.mac-backup-push, push-mac-backups.sh: the Mac's snapshots to agency-de)
+# was retired on 2026-12-08 and its script removed; it is known here only to be uninstalled.
 set -Eeuo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 domain="gui/$(id -u)"
@@ -26,7 +28,7 @@ job() {
       label=ru.gosling-agency.contentops-backup dest=${CONTENTOPS_BACKUP_DIR:-$HOME/Backups/contentops}
       dest_var=CONTENTOPS_BACKUP_DIR run=pull-contentops-backup.sh files=(pull-contentops-backup.sh keep-copies.sh)
       utc_hour=2 utc_minute=45 moscow=05:45 ;;
-    mac-push)
+    mac-push) # retired 2026-12-08: uninstall only
       label=ru.gosling-agency.mac-backup-push dest=${MAC_BACKUP_DIR:-$HOME/Backups/agency-mac} dest_var=MAC_BACKUP_DIR
       run=push-mac-backups.sh files=(push-mac-backups.sh)
       utc_hour=3 utc_minute=5 moscow=06:05 ;;
@@ -39,10 +41,13 @@ for arg in "$@"; do
   case $arg in
     --uninstall) uninstall=1 ;;
     hub | contentops | mac-push) names+=("$arg") ;;
-    *) printf 'usage: %s [--uninstall] [hub|contentops|mac-push ...]\n' "$0" >&2; exit 2 ;;
+    *) printf 'usage: %s [hub|contentops ...] | --uninstall [hub|contentops|mac-push ...]\n' "$0" >&2; exit 2 ;;
   esac
 done
-[[ ${#names[@]} -gt 0 ]] || names=(hub contentops mac-push)
+if [[ ${#names[@]} -eq 0 ]]; then
+  names=(hub contentops)
+  [[ -z $uninstall ]] || names+=(mac-push)
+fi
 
 if [[ -n $uninstall ]]; then
   for name in "${names[@]}"; do
@@ -54,6 +59,12 @@ if [[ -n $uninstall ]]; then
   done
   exit 0
 fi
+
+for name in "${names[@]}"; do
+  [[ $name != mac-push ]] && continue
+  printf 'mac-push is retired (2026-12-08): the Mac no longer pushes copies to agency-de; only --uninstall mac-push\n' >&2
+  exit 2
+done
 
 # launchd fires calendar jobs in the Mac's local time: Moscow (UTC+3, no DST) is fixed in UTC and
 # moved into the current local offset. A zone with DST shifts it by an hour until the next install.

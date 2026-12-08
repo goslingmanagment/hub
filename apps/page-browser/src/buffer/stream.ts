@@ -23,6 +23,13 @@
 //   have committed what was sent. A file restored from before keeps its old
 //   mark, so however far its numbers grow, an old position never
 //   acknowledges — deletes — its new events (PR 13, Astra's review).
+// - While the stream runs — a subscription taken, its sends going through —
+//   and its window has room, a batch the buffer commits is sent at once: the
+//   buffer then raises the mark over it in the same commit (buffer.ts
+//   `setSendsAtOnce`), and the send needs no write of its own. Otherwise the
+//   mark is raised right before the send, as above. Running is known in
+//   memory only: false at the start, after a reset and after a send that
+//   failed.
 // - A mark that could not be written is tried again by the stream itself,
 //   after a growing pause (`markRetryMs`, the last one repeats; logged) —
 //   also while the buffer is full: a full buffer takes no new event and has
@@ -107,6 +114,8 @@ export class EventStream {
   #maxEvents: number;
   #maxBytes: number;
   #sub: Subscription | null = null;
+  /** A subscription taken and its sends going through (memory only). */
+  #streaming = false;
   #pumping = false;
   readonly #markRetryMs: readonly number[];
   /** Writes of the sent mark that failed in a row. */
@@ -125,6 +134,18 @@ export class EventStream {
     this.#markRetryMs = options.markRetryMs ?? STREAM_MARK_RETRY_MS;
     this.#link = options.link ?? null;
     this.#highWater = options.highWaterBytes ?? STREAM_HIGH_WATER;
+    // Real EventBuffer exposes setSendsAtOnce; lightweight test stubs (e.g. FakeOperator) may omit it.
+    if (typeof buffer.setSendsAtOnce === "function") {
+      buffer.setSendsAtOnce(() => this.#sendsAtOnce());
+    }
+  }
+
+  /** Whether a batch committed now goes out at once: the stream runs, no
+   *  batch with bodies is on its way, no unwritten mark waits, and the
+   *  window has room. */
+  #sendsAtOnce(): boolean {
+    const sub = this.#sub;
+    return this.#streaming && sub !== null && !this.#pumping && this.#markTimer === null && sub.inFlight.length < this.#inFlightBatches;
   }
 
   /** The engine's batch size (plan §4.14), within sane bounds. */
@@ -148,6 +169,7 @@ export class EventStream {
   reset(): void {
     if (this.#sub) this.#log("stream.ended", { sentSeq: this.#sub.sentSeq, ackedSeq: this.#sub.ackedSeq });
     this.#sub = null;
+    this.#streaming = false;
     // The next subscription pumps by itself.
     if (this.#markTimer) clearTimeout(this.#markTimer);
     this.#markTimer = null;
@@ -168,6 +190,7 @@ export class EventStream {
     }
     this.#buffer.acknowledge(message.afterSeq);
     this.#sub = { sentSeq: message.afterSeq, ackedSeq: message.afterSeq, inFlight: [] };
+    this.#streaming = true;
     this.#log("stream.subscribed", { afterSeq: message.afterSeq, lastSeq: this.#buffer.lastSeq });
     this.pump();
     return null;
@@ -220,7 +243,7 @@ export class EventStream {
           });
           return;
         }
-        if (!this.#send(`${envelope}${events.map((event) => event.json).join(",")}]}`)) {
+        if (!this.#sendJson(`${envelope}${events.map((event) => event.json).join(",")}]}`)) {
           this.reset();
           return;
         }
@@ -255,12 +278,23 @@ export class EventStream {
       out.push(sent === "sent" ? event.json : notWhole(event.json));
     }
     if (!(await room(epoch))) return;
-    if (!this.#send(`${envelope}${out.join(",")}]}`)) {
+    if (!this.#sendJson(`${envelope}${out.join(",")}]}`)) {
       this.reset();
       return;
     }
     sub.sentSeq = events.at(-1)!.seq;
     sub.inFlight.push(sub.sentSeq);
+  }
+
+  /** One message to the engine; a send that fails or throws ends running. */
+  #sendJson(json: string): boolean {
+    let sent = false;
+    try {
+      sent = this.#send(json);
+    } finally {
+      if (!sent) this.#streaming = false;
+    }
+    return sent;
   }
 
   /** The sent mark could not be written: pump again after a pause, once. */

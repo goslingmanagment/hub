@@ -4,10 +4,13 @@
 //
 // - A body is written as it arrives, chunk by chunk, to `<id>.part`: the
 //   operator's memory does not grow with it. Only a body proven whole is
-//   kept (stage 1, amendment 34): `seal` syncs the file, renames it to `<id>`
-//   and syncs the directory — the outcome that names it is committed only
-//   after that. A body that is not whole is never sealed: its part file
-//   goes.
+//   kept (stage 1, amendment 34): `seal` renames it to `<id>`, syncs the
+//   file's data and then the directory — the outcome that names it is
+//   committed only after that. The rename goes first so that the file's
+//   sync commits it in the same journal commit of the disk; the directory's
+//   sync after it then finds nothing left to write. A crash before the sync
+//   leaves an `<id>` no stored record names: the next open's sweep removes
+//   it. A body that is not whole is never sealed: its part file goes.
 // - A body is sent in parts of up to 1 MiB through one open descriptor
 //   (`open`) for the whole transmission: a resultAck that deletes the file
 //   meanwhile (an earlier delivery's) does not tear the body — the
@@ -32,7 +35,7 @@
 // and the writes keep their order without a queue.
 
 import { createHash, randomUUID, type Hash } from "node:crypto";
-import { closeSync, fstatSync, fsyncSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
+import { closeSync, fdatasyncSync, fstatSync, fsyncSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
 import { join } from "node:path";
 
 import { errorMessage } from "../shared/util.ts";
@@ -120,7 +123,7 @@ export class BodyWriter {
     if (this.#done) return null;
     this.#done = true;
     this.#release();
-    const fd = this.#fd;
+    let fd = this.#fd;
     this.#fd = null;
     if (fd === null || this.#error !== null) {
       if (fd !== null) closeQuietly(fd);
@@ -128,13 +131,15 @@ export class BodyWriter {
       return null;
     }
     try {
-      fsyncSync(fd);
-      closeSync(fd);
       renameSync(this.#partPath, join(this.#dir, this.bodyId));
+      fdatasyncSync(fd);
+      const toClose = fd;
+      fd = null;
+      closeSync(toClose);
       syncDir(this.#dir);
     } catch (error) {
       this.#error = errorMessage(error);
-      closeQuietly(fd);
+      if (fd !== null) closeQuietly(fd);
       rmSync(this.#partPath, { force: true });
       rmSync(join(this.#dir, this.bodyId), { force: true });
       return null;

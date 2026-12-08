@@ -2648,6 +2648,16 @@ prune_all() {
     terminal "$(value STEP "$file")" && continue
     keep+="$(value FROM_IMAGE "$file") $(value TO_IMAGE "$file") "
   done
+  # Tags pinned by hand, such as a candidate no page runs yet: one full
+  # `hub-page-browser:<tag>` per line in $PB_BASE/keep-images; blank lines and # comments ignored.
+  if [[ -f "$PB_BASE/keep-images" ]]; then
+    local pinned _rest
+    while read -r pinned _rest || [[ -n "${pinned:-}" ]]; do
+      pinned="${pinned%$'\r'}"
+      [[ -n "$pinned" && "$pinned" != \#* ]] || continue
+      keep+="$pinned "
+    done <"$PB_BASE/keep-images"
+  fi
   local kept_versions=" " kept_revisions=" " tags
   if ! tags="$(release_images)"; then
     log "warning: the images cannot be listed: none is pruned"
@@ -2693,15 +2703,21 @@ prune_all() {
   for dir in "$SNAP_DIR"/*/; do
     [[ -d "$dir" ]] && prune_snapshots "$(basename "$dir")"
   done
-  # The daily Chrome build leaves its BuildKit cache behind, and nothing else
-  # on this host prunes it (Hub's deploy does the same for its own builds,
-  # scripts/deploy-production.sh). The cache, never an image: a kept image's
-  # layers are not cache entries. Same age as the deploy's; a failure is
-  # logged and never stops the prune.
-  if docker builder prune --force --filter until=168h >/dev/null 2>&1; then
-    journal build_cache_pruned "until=168h"
+  # The daily Chrome build leaves its BuildKit cache behind (Hub's deploy
+  # prunes the same way after its own builds, scripts/deploy-production.sh).
+  # The cache, never an image: a kept image's layers are not cache entries.
+  # Two sweeps: every unused entry older than a week, then whatever stays
+  # above 8 GB however young it is. A failure is logged and never stops the
+  # prune.
+  if docker builder prune --all --force --filter until=168h >/dev/null 2>&1; then
+    journal build_cache_pruned "all until=168h"
   else
-    log "warning: the build cache could not be pruned"
+    log "warning: [gc] builder age prune failed; continuing"
+  fi
+  if docker builder prune --all --force --max-used-space 8GB --reserved-space 2GB >/dev/null 2>&1; then
+    journal build_cache_pruned "all max-used-space=8GB reserved-space=2GB"
+  else
+    log "warning: [gc] builder cap prune failed; continuing"
   fi
   return 0
 }

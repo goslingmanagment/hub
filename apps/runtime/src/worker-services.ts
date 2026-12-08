@@ -7,7 +7,9 @@ import { ofapiCollectionHandlers } from "./services/ofapi-collection-handlers.ts
 import { OFAPI_TYPED_EXPORT_SWEEP_QUEUE, runOfapiTypedExportSweep } from "./services/ofapi-typed-export-worker.ts";
 import {
   PUBLICATION_FILES_RETENTION_QUEUE,
+  retentionLogDue,
   runPublicationFileRetention,
+  type PublicationFileRetentionLog,
 } from "./services/publication-files.ts";
 import {
   closeOrphanedSyncRuns,
@@ -423,9 +425,14 @@ export async function startWorkerServices(
     app.logger.info({ orgs: results }, "Anthropic reports sync complete");
   });
 
+  // Also a line when what unfinished publications keep on disk changed, and
+  // once a day: drafts and unknown outcomes hold their files however old.
+  let publicationFilesRetentionLog: PublicationFileRetentionLog | null = null;
   await boss.work(PUBLICATION_FILES_RETENTION_QUEUE, CRON_SWEEP_WORK_OPTIONS, async () => {
     const summary = await runPublicationFileRetention(app);
-    if (summary.deleted > 0 || summary.incomingRemoved > 0 || summary.failed > 0) {
+    const { log, next } = retentionLogDue(summary, publicationFilesRetentionLog, new Date());
+    if (log) {
+      publicationFilesRetentionLog = next;
       app.logger.info(summary, "Publication files retention pass complete");
     }
   });

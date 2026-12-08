@@ -48,9 +48,15 @@ user_pref("geo.enabled", false);
 user_pref("browser.translations.automaticallyPopup", false);
 user_pref("browser.newtabpage.enabled", false);
 
-// One tab of one site: fewer content processes, a smaller disk cache.
+// One tab of one site: fewer content processes, a smaller disk cache. The
+// capacity holds only with smart sizing off (on, Firefox sizes the cache itself
+// from the free disk, up to 1 GiB).
 user_pref("dom.ipc.processCount", 2);
 user_pref("browser.cache.disk.capacity", 262144);
+user_pref("browser.cache.disk.smart_size.enabled", false);
+// The session saved every 5 minutes instead of every 15 seconds: one tab of one
+// site, restored to its start page anyway, and each save rewrites the file.
+user_pref("browser.sessionstore.interval", 300000);
 
 // ChatSpace in Russian, as the team reads it.
 user_pref("intl.accept_languages", "ru-RU, ru, en-US, en");

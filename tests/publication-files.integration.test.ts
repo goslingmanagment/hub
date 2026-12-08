@@ -200,6 +200,8 @@ describe("publication files: retention (spec §7)", () => {
     // The draft keeps its file however old; the unused upload goes.
     let summary = await runPublicationFileRetention(appContext);
     expect(summary).toMatchObject({ deleted: 1, failed: 0 });
+    expect(summary.heldByUnfinished).toMatchObject({ files: 1, bytes: JPEG.length, byStatus: { draft: 1 } });
+    expect(summary.heldByUnfinished.oldestStatusChangedAt).toBeInstanceOf(Date);
     await expect(openPublicationFile(appContext, used)).resolves.toMatchObject({ byteSize: JPEG.length });
     await expect(openPublicationFile(appContext, unused)).rejects.toThrow(/deleted/);
     await expect(stat(path.join(root, String(lillyModelId), sha(OTHER_JPEG)))).rejects.toThrow();
@@ -216,6 +218,7 @@ describe("publication files: retention (spec §7)", () => {
     await sql("update publications set status_changed_at = now() - interval '8 days' where id = $1", [publicationId]);
     summary = await runPublicationFileRetention(appContext);
     expect(summary.deleted).toBe(1);
+    expect(summary.heldByUnfinished).toEqual({ files: 0, bytes: 0, oldestStatusChangedAt: null, byStatus: {} });
 
     // A draft cannot take a deleted file; the same bytes again bring it back under its id.
     const refused = await draftWith(used);

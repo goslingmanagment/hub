@@ -28,104 +28,234 @@ const DISK_USAGE_CHECK_PATH = "/";
 const DEFAULT_DISK_USAGE_ALERT_PERCENT = 80;
 
 // G1.5 days-to-full. The 80% gauge only fires once the disk is nearly gone;
-// the slope of `disk_free_bytes` says WHEN it will be gone, which is the number
-// that decides whether a purge can wait for a maintenance window. No config
-// knobs: these are containment thresholds, not tuning surface.
+// the rate at which `disk_free_bytes` falls says WHEN it will be gone, which is
+// the number that decides whether a purge can wait for a maintenance window.
+// No config knobs: these are containment thresholds, not tuning surface.
 const RUNWAY_WARNING_DAYS = 30;
 const RUNWAY_CRITICAL_DAYS = 7;
-/** Below this arc an hourly gauge series is noise — one restart-sized blip
- * dominates the fit and invents a slope. Under it, runway is UNKNOWN (never a
- * breach, never a resolve). */
-const RUNWAY_MIN_SPAN_MS = 6 * 60 * 60 * 1000;
-/** The fit window that drives the latches; the 7d pull is a secondary readout
- * printed alongside it (a slow trend that a 24h dip would otherwise hide). */
-const RUNWAY_FIT_WINDOW_MS = 24 * 60 * 60 * 1000;
-const RUNWAY_HISTORY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const MS_PER_DAY = 24 * HOUR_MS;
 const BYTES_PER_GIB = 1024 ** 3;
+/** Eight days, not seven: the seventh daily window of the 7d rate starts at
+ * now − 7d and needs a sample within the boundary tolerance on both sides. */
+const RUNWAY_HISTORY_WINDOW_MS = 8 * MS_PER_DAY;
+/** The 24h rate: the median of the rates between neighbouring hourly samples.
+ * A single step (a dump written, a cleanup) is one interval of ~24 and moves a
+ * median not at all, where a least-squares line through it was pulled to a
+ * false «full in 5 days» (2026-12-05: one −15.45 GiB step). */
+const RATE_24H_WINDOW_MS = MS_PER_DAY;
+const RATE_24H_MIN_INTERVAL_MS = HOUR_MS / 2;
+const RATE_24H_MAX_INTERVAL_MS = 2 * HOUR_MS;
+const RATE_24H_MIN_INTERVALS = 6;
+const RATE_24H_MIN_SPAN_MS = 6 * HOUR_MS;
+/** The 7d rate: the median of the net change of 7 whole days counted back from
+ * now. It sees what happens once a day (a nightly job that keeps 2 GiB), which
+ * the hourly median misses, and one day's step or cleanup moves it not at all. */
+const RATE_7D_DAYS = 7;
+const RATE_7D_MIN_WINDOWS = 4;
+const RATE_7D_BOUNDARY_TOLERANCE_MS = 1.5 * HOUR_MS;
+/** The free bytes divided by the rate: the median of the newest readings, so
+ * one odd reading moves neither way. */
+const RUNWAY_FREE_SAMPLES = 3;
+/** The largest single change of the last day, printed beside the rates
+ * (`largestJump`). */
+const JUMP_MIN_BYTES = 2 * BYTES_PER_GIB;
+const JUMP_MAX_SPAN_MS = 3 * HOUR_MS;
+/** Half of the 0.01 GiB the alert prints. */
+const JUMP_STEP_FLOOR_BYTES = 0.005 * BYTES_PER_GIB;
 
 export interface RunwaySample {
   valueMs: number;
   sampledAt: Date;
 }
 
-export interface RunwayEstimate {
-  /** Days until free bytes reach zero at the fitted rate. */
-  days: number;
-  /** Fitted slope of free bytes, always negative here (a shrinking disk). */
-  bytesPerDay: number;
+export interface SeriesPoint {
+  /** Epoch milliseconds. */
+  t: number;
+  y: number;
 }
 
-function validRunwaySamples(samples: readonly RunwaySample[]) {
-  return samples.filter((sample) =>
-    Number.isFinite(sample.valueMs) && Number.isFinite(sample.sampledAt.getTime())
-  );
-}
-
-/** Whether the series covers enough time for a slope to mean anything. The
- * caller needs this SEPARATELY from computeRunwayDays: a null estimate means
- * either "no history" (skip the latches entirely) or "not shrinking" (resolve
- * them) — only the span tells the two apart. */
-export function hasRunwayHistory(samples: readonly RunwaySample[]): boolean {
-  const valid = validRunwaySamples(samples);
-  if (valid.length < 2) {
-    return false;
+/** A gauge series fit to measure: no NaN, negative or future reading, oldest
+ * first, and one reading per UTC hour (the last one of it). */
+export function cleanGaugeSeries(samples: readonly RunwaySample[], now: Date): SeriesPoint[] {
+  const nowMs = now.getTime();
+  const valid = samples
+    .map((sample) => ({ t: sample.sampledAt.getTime(), y: sample.valueMs }))
+    .filter((point) =>
+      Number.isFinite(point.t) && Number.isFinite(point.y) && point.y >= 0 && point.t <= nowMs
+    );
+  // Stable: of two readings at the same instant the later in the input wins.
+  valid.sort((a, b) => a.t - b.t);
+  const byHour = new Map<number, SeriesPoint>();
+  for (const point of valid) {
+    byHour.set(Math.floor(point.t / HOUR_MS), point);
   }
-  let earliest = Number.POSITIVE_INFINITY;
-  let latest = Number.NEGATIVE_INFINITY;
-  for (const sample of valid) {
-    const time = sample.sampledAt.getTime();
-    earliest = Math.min(earliest, time);
-    latest = Math.max(latest, time);
-  }
-  return latest - earliest >= RUNWAY_MIN_SPAN_MS;
+  return [...byHour.values()];
 }
 
-/**
- * Least-squares fit of free bytes over time; days until the fitted line hits
- * zero, measured from `now` (never Date.now() — the check passes its own
- * clock so a replayed history is deterministic).
- *
- * null means "no runway to report": too short a span, a degenerate fit, or a
- * non-negative slope (a disk that is flat or growing free space has no
- * days-to-full). Time is carried in DAYS so the products stay small — bytes
- * are ~1e11 and a ms-scaled x would push the sums toward the float-precision
- * cliff.
- */
-export function computeRunwayDays(
-  samples: readonly RunwaySample[],
-  now: Date,
-): RunwayEstimate | null {
-  if (!hasRunwayHistory(samples)) {
+export function medianOf(values: readonly number[]): number | null {
+  if (values.length === 0) {
     return null;
   }
-  const nowMs = now.getTime();
-  const points = validRunwaySamples(samples).map((sample) => ({
-    x: (sample.sampledAt.getTime() - nowMs) / MS_PER_DAY,
-    y: sample.valueMs,
-  }));
-  const count = points.length;
-  const meanX = points.reduce((sum, point) => sum + point.x, 0) / count;
-  const meanY = points.reduce((sum, point) => sum + point.y, 0) / count;
-  let covariance = 0;
-  let varianceX = 0;
-  for (const point of points) {
-    const dx = point.x - meanX;
-    covariance += dx * (point.y - meanY);
-    varianceX += dx * dx;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
+}
+
+/** Bytes a day, the median of the neighbouring hourly rates of the last 24 h;
+ * null when fewer than 6 such intervals or less than 6 h are covered. */
+export function computeRate24h(series: readonly SeriesPoint[], now: Date): number | null {
+  const from = now.getTime() - RATE_24H_WINDOW_MS;
+  const points = series.filter((point) => point.t >= from && point.t <= now.getTime());
+  const rates: number[] = [];
+  let first = Number.POSITIVE_INFINITY;
+  let last = Number.NEGATIVE_INFINITY;
+  for (let i = 0; i + 1 < points.length; i += 1) {
+    const a = points[i]!;
+    const b = points[i + 1]!;
+    const dt = b.t - a.t;
+    if (dt < RATE_24H_MIN_INTERVAL_MS || dt > RATE_24H_MAX_INTERVAL_MS) {
+      continue;
+    }
+    rates.push(((b.y - a.y) / dt) * MS_PER_DAY);
+    first = Math.min(first, a.t);
+    last = Math.max(last, b.t);
   }
-  if (varianceX <= 0) {
-    return null; // every sample landed on the same instant
+  if (rates.length < RATE_24H_MIN_INTERVALS || last - first < RATE_24H_MIN_SPAN_MS) {
+    return null;
   }
-  const bytesPerDay = covariance / varianceX;
-  if (!Number.isFinite(bytesPerDay) || bytesPerDay >= 0) {
-    return null; // disk not shrinking
+  return medianOf(rates);
+}
+
+function nearestPoint(series: readonly SeriesPoint[], at: number): SeriesPoint | null {
+  let best: SeriesPoint | null = null;
+  for (const point of series) {
+    const distance = Math.abs(point.t - at);
+    if (distance > RATE_7D_BOUNDARY_TOLERANCE_MS) {
+      continue;
+    }
+    if (best === null || distance < Math.abs(best.t - at)) {
+      best = point;
+    }
   }
-  // Fitted free bytes at x = 0, i.e. at `now` — steadier than the last raw
-  // reading, which a single checkpoint burst can spike.
-  const freeBytesAtNow = meanY - bytesPerDay * meanX;
-  const days = Math.max(0, freeBytesAtNow / -bytesPerDay);
-  return Number.isFinite(days) ? { days, bytesPerDay } : null;
+  return best;
+}
+
+/** Bytes a day, the median of the net change of the 7 days
+ * [now − (k+1)·24h, now − k·24h]; a day counts when both of its ends have a
+ * reading within ±1.5 h. null when fewer than 4 days count. */
+export function computeRate7d(series: readonly SeriesPoint[], now: Date): number | null {
+  const rates: number[] = [];
+  for (let k = 0; k < RATE_7D_DAYS; k += 1) {
+    const end = nearestPoint(series, now.getTime() - k * MS_PER_DAY);
+    const start = nearestPoint(series, now.getTime() - (k + 1) * MS_PER_DAY);
+    if (!end || !start || end.t <= start.t) {
+      continue;
+    }
+    rates.push(((end.y - start.y) / (end.t - start.t)) * MS_PER_DAY);
+  }
+  return rates.length >= RATE_7D_MIN_WINDOWS ? medianOf(rates) : null;
+}
+
+export interface GaugeJump {
+  /** The change beyond the trend, bytes (negative: free space lost). */
+  bytes: number;
+  from: Date;
+  to: Date;
+}
+
+/** The largest change of the last 24 h beyond the trend (|Δ| ≥ 2 GiB): each
+ * hourly step (readings ≤ 2 h apart) less what the trend (bytes a day) moves
+ * in it; neighbouring steps of one direction coalesce while they span ≤ 3 h.
+ * A step whose excess prints as 0.00 GiB (under 5 MiB) neither starts nor
+ * extends a jump, so the background trickle does not stretch it. */
+export function largestJump(
+  series: readonly SeriesPoint[],
+  now: Date,
+  trendBytesPerDay: number | null,
+): GaugeJump | null {
+  const from = now.getTime() - RATE_24H_WINDOW_MS;
+  const points = series.filter((point) => point.t >= from && point.t <= now.getTime());
+  const trendPerMs = (trendBytesPerDay ?? 0) / MS_PER_DAY;
+  const steps: Array<{ from: number; to: number; dy: number }> = [];
+  for (let i = 0; i + 1 < points.length; i += 1) {
+    const a = points[i]!;
+    const b = points[i + 1]!;
+    if (b.t - a.t > RATE_24H_MAX_INTERVAL_MS) {
+      continue;
+    }
+    const excess = b.y - a.y - trendPerMs * (b.t - a.t);
+    steps.push({ from: a.t, to: b.t, dy: Math.abs(excess) < JUMP_STEP_FLOOR_BYTES ? 0 : excess });
+  }
+  let best: GaugeJump | null = null;
+  for (let i = 0; i < steps.length; i += 1) {
+    const sign = Math.sign(steps[i]!.dy);
+    if (sign === 0) {
+      continue;
+    }
+    let sum = 0;
+    for (let j = i; j < steps.length; j += 1) {
+      const step = steps[j]!;
+      if (j > i && step.from !== steps[j - 1]!.to) break;
+      if (Math.sign(step.dy) !== sign) break;
+      if (step.to - steps[i]!.from > JUMP_MAX_SPAN_MS) break;
+      sum += step.dy;
+      if (Math.abs(sum) >= JUMP_MIN_BYTES && (best === null || Math.abs(sum) > Math.abs(best.bytes))) {
+        best = { bytes: sum, from: new Date(steps[i]!.from), to: new Date(step.to) };
+      }
+    }
+  }
+  return best;
+}
+
+export interface RunwayEstimate {
+  /** Median of the newest readings: the numerator of the runway. */
+  freeBytes: number | null;
+  /** Bytes a day by the 24h median (negative: shrinking); null: not enough data. */
+  rate24hBytesPerDay: number | null;
+  /** Bytes a day by the 7d median; null: not enough data. */
+  rate7dBytesPerDay: number | null;
+  /** The worst (smallest) runway of the measured rates that shrink; null when
+   * none is measured or none shrinks. */
+  days: number | null;
+}
+
+/** Both rates over one free-bytes series, and the runway the worse of them
+ * gives. Pure: `now` is the check's own clock, so a replayed history is
+ * deterministic. */
+export function estimateRunway(series: readonly SeriesPoint[], now: Date): RunwayEstimate {
+  const freeBytes = medianOf(series.slice(-RUNWAY_FREE_SAMPLES).map((point) => point.y));
+  const rate24hBytesPerDay = computeRate24h(series, now);
+  const rate7dBytesPerDay = computeRate7d(series, now);
+  let days: number | null = null;
+  if (freeBytes !== null) {
+    for (const rate of [rate24hBytesPerDay, rate7dBytesPerDay]) {
+      if (rate === null || !(rate < 0)) continue;
+      const candidate = freeBytes / -rate;
+      if (Number.isFinite(candidate) && (days === null || candidate < days)) {
+        days = candidate;
+      }
+    }
+  }
+  return { freeBytes, rate24hBytesPerDay, rate7dBytesPerDay, days };
+}
+
+/** What one runway latch does on this check. A runway under the threshold by
+ * either rate opens it; it is resolved only when BOTH rates are measured and
+ * neither says under: missing or insufficient data never clears an open latch
+ * (a restarted worker with a gap in its series must not silently clear a
+ * critical). */
+export function runwayLatchAction(
+  runway: RunwayEstimate,
+  thresholdDays: number,
+): "notify" | "resolve" | "keep" {
+  if (runway.days !== null && runway.days < thresholdDays) {
+    return "notify";
+  }
+  if (runway.rate24hBytesPerDay !== null && runway.rate7dBytesPerDay !== null) {
+    return "resolve";
+  }
+  return "keep";
 }
 
 export function resolveDiskUsageAlertPercent(
@@ -317,82 +447,101 @@ async function recordDailyStorageCensus(
 
 /** Best-effort: a history read that fails leaves runway UNKNOWN (empty series
  * ⇒ no latch is opened and none is resolved), never breaks the disk alert. */
-async function loadDiskFreeHistory(
+async function loadGaugeHistory(
   app: Pick<AppContext, "db" | "logger">,
+  metric: "disk_free_bytes" | "disk_pg_database_bytes",
   checkedAt: Date,
 ): Promise<RunwaySample[]> {
   try {
     return await listOpsMetricSamplesSince(app.db, {
-      metric: "disk_free_bytes",
+      metric,
       quantile: "p50",
       since: new Date(checkedAt.getTime() - RUNWAY_HISTORY_WINDOW_MS),
     });
   } catch (error) {
-    app.logger.warn({ err: error }, "Disk usage check failed to read capacity history; runway unknown");
+    app.logger.warn({ err: error, metric }, "Disk usage check failed to read capacity history; runway unknown");
     return [];
   }
 }
 
-function formatGibPerDay(bytesPerDay: number) {
-  return (bytesPerDay / BYTES_PER_GIB).toFixed(2);
+/** GiB with its sign, two decimals: «+0.58», «-15.45». */
+function formatSignedGib(bytes: number) {
+  const gib = bytes / BYTES_PER_GIB;
+  return `${gib > 0 ? "+" : ""}${gib.toFixed(2)}`;
 }
 
-function describeRunway(input: {
-  hasHistory: boolean;
-  runway: RunwayEstimate | null;
-  runway7d: RunwayEstimate | null;
-}) {
-  if (!input.hasHistory) {
-    return "runway insufficient history";
+function formatUtcMinute(at: Date) {
+  return `${at.toISOString().slice(0, 16).replace("T", " ")}Z`;
+}
+
+/** The trend in words, for every alert of this check: both rates, the runway
+ * they give, the database's own 7d rate and the largest change of the day. */
+function describeTrend(input: {
+  runway: RunwayEstimate;
+  databaseRate7d: number | null;
+  jump: GaugeJump | null;
+}): string[] {
+  const { runway } = input;
+  const rate = (value: number | null) =>
+    value === null ? "insufficient history" : `${formatSignedGib(value)} GiB/day`;
+  const parts = [`rate 24h median ${rate(runway.rate24hBytesPerDay)}, 7d median ${rate(runway.rate7dBytesPerDay)}`];
+  if (runway.days !== null) {
+    parts.push(`runway ~${runway.days.toFixed(1)} days`);
+  } else if (runway.rate24hBytesPerDay === null && runway.rate7dBytesPerDay === null) {
+    parts.push("runway insufficient history");
+  } else {
+    parts.push("runway n/a (free space flat or growing)");
   }
-  if (!input.runway) {
-    return "runway n/a (24h slope flat or free space growing)";
+  if (input.databaseRate7d !== null) {
+    parts.push(`Postgres 7d median ${formatSignedGib(input.databaseRate7d)} GiB/day`);
   }
-  const secondary = input.runway7d ? `; 7d ~${input.runway7d.days.toFixed(1)} days` : "";
-  return `runway ~${input.runway.days.toFixed(1)} days`
-    + ` (24h slope ${formatGibPerDay(input.runway.bytesPerDay)} GiB/day${secondary})`;
+  if (input.jump) {
+    const hours = (input.jump.to.getTime() - input.jump.from.getTime()) / HOUR_MS;
+    parts.push(
+      `largest 24h jump ${formatSignedGib(input.jump.bytes)} GiB`
+      + ` at ${formatUtcMinute(input.jump.from)} over ${Number(hours.toFixed(1))}h`,
+    );
+  }
+  return parts;
 }
 
 /**
  * One runway threshold = one latch of its own (`db_disk_usage:global:<subKey>`).
  * The plain `db_disk_usage` latch cannot carry these: it is already open at 88%
  * and the incident layer returns 'existing' without re-paging, so runway text
- * appended to that alert reaches nobody.
- *
- * Symmetry: this is called ONLY when the series has enough span, so `runway ===
- * null` here means "measured, and the disk is not shrinking" — which resolves.
- * An open runway_critical therefore clears once the slope flattens instead of
- * standing open forever. Callers skip this entirely on unknown history.
+ * appended to that alert reaches nobody. What each check does to a latch:
+ * `runwayLatchAction`.
  */
 async function driveRunwayLatch(
   app: Pick<AppContext, "config" | "db" | "logger">,
   input: {
     subKey: "runway_warning" | "runway_critical";
     thresholdDays: number;
-    runway: RunwayEstimate | null;
+    runway: RunwayEstimate;
     context: readonly string[];
     checkedAt: Date;
   },
 ) {
-  if (input.runway && input.runway.days < input.thresholdDays) {
+  const action = runwayLatchAction(input.runway, input.thresholdDays);
+  if (action === "notify") {
     await notifyOfapiGlobalIncident(app, {
       kind: "db_disk_usage",
       subKey: input.subKey,
       errorSummary: [
-        `Disk fills in ~${input.runway.days.toFixed(1)} days`
-        + ` (threshold ${input.thresholdDays} days,`
-        + ` 24h slope ${formatGibPerDay(input.runway.bytesPerDay)} GiB/day)`,
+        `Disk fills in ~${input.runway.days!.toFixed(1)} days (threshold ${input.thresholdDays} days)`,
         ...input.context,
       ].join("; "),
       occurredAt: input.checkedAt,
     });
     return;
   }
-  await resolveOfapiGlobalIncident(app, {
-    kind: "db_disk_usage",
-    subKey: input.subKey,
-    recoveredAt: input.checkedAt,
-  });
+  if (action === "resolve") {
+    await resolveOfapiGlobalIncident(app, {
+      kind: "db_disk_usage",
+      subKey: input.subKey,
+      recoveredAt: input.checkedAt,
+    });
+  }
 }
 
 export async function runDbDiskUsageCheck(
@@ -439,6 +588,8 @@ export async function runDbDiskUsageCheck(
       // No reading this pass ⇒ no runway and no latch traffic: the runway
       // latches are driven only from a measured series (see below).
       runwayDays: null,
+      rate24hBytesPerDay: null,
+      rate7dBytesPerDay: null,
       error: errorSummary,
     };
   }
@@ -479,27 +630,45 @@ export async function runDbDiskUsageCheck(
     await persistDatabaseSizeGauge(app, { checkedAt, databaseBytes });
   }
 
-  // G1.5: the gauges this check just wrote plus the last 7 days of them.
-  const history = await loadDiskFreeHistory(app, checkedAt);
-  const fitWindow = history.filter((sample) =>
-    sample.sampledAt.getTime() >= checkedAt.getTime() - RUNWAY_FIT_WINDOW_MS
+  // G1.5: the gauges this check just wrote plus the last 8 days of them. This
+  // pass's own reading joins the series even when its insert failed.
+  const series = cleanGaugeSeries(
+    [
+      ...(await loadGaugeHistory(app, "disk_free_bytes", checkedAt)),
+      { valueMs: usage.availableBytes, sampledAt: checkedAt },
+    ],
+    checkedAt,
   );
-  const hasHistory = hasRunwayHistory(fitWindow);
-  const runway = computeRunwayDays(fitWindow, checkedAt);
+  const runway = estimateRunway(series, checkedAt);
+  const databaseRate7d = computeRate7d(
+    cleanGaugeSeries(
+      [
+        ...(await loadGaugeHistory(app, "disk_pg_database_bytes", checkedAt)),
+        ...(databaseBytes !== null ? [{ valueMs: databaseBytes, sampledAt: checkedAt }] : []),
+      ],
+      checkedAt,
+    ),
+    checkedAt,
+  );
   const capacityContext = [
     `free ${formatGib(usage.availableBytes)} GiB of ${formatGib(usage.totalBytes)} GiB`,
     ...(databaseBytes !== null ? [`Postgres ${formatGib(databaseBytes)} GiB`] : []),
+    ...describeTrend({
+      runway,
+      databaseRate7d,
+      jump: largestJump(series, checkedAt, runway.rate24hBytesPerDay),
+    }),
   ];
 
+  // The absolute threshold stands on its own: whatever the runway says.
   if (usage.breached) {
     await notifyOfapiGlobalIncident(app, {
       kind: "db_disk_usage",
       errorSummary: [
         `Disk ${usage.usedPercent.toFixed(1)}% used (threshold ${thresholdPercent}%)`,
-        ...capacityContext,
         // Context only: this latch is already open at this point on most
         // passes, so nothing here pages by itself — the subKey latches below do.
-        describeRunway({ hasHistory, runway, runway7d: computeRunwayDays(history, checkedAt) }),
+        ...capacityContext,
       ].join("; "),
       occurredAt: checkedAt,
     });
@@ -510,29 +679,24 @@ export async function runDbDiskUsageCheck(
     });
   }
 
-  // Unknown runway is not a state: with too little history neither latch is
-  // touched, so a measurement that opened one is never resolved by ignorance
-  // (a restarted worker with a pruned series must not silently clear a
-  // critical). Warning and critical are independent latches, which costs
-  // exactly ONE extra page when a warning escalates to critical (both end up
-  // open) — deliberate: a single latch cannot re-page on severity without
-  // dropping the latch that keeps it from paging hourly.
-  if (hasHistory) {
-    await driveRunwayLatch(app, {
-      subKey: "runway_warning",
-      thresholdDays: RUNWAY_WARNING_DAYS,
-      runway,
-      context: capacityContext,
-      checkedAt,
-    });
-    await driveRunwayLatch(app, {
-      subKey: "runway_critical",
-      thresholdDays: RUNWAY_CRITICAL_DAYS,
-      runway,
-      context: capacityContext,
-      checkedAt,
-    });
-  }
+  // Warning and critical are independent latches, which costs exactly ONE
+  // extra page when a warning escalates to critical (both end up open) —
+  // deliberate: a single latch cannot re-page on severity without dropping the
+  // latch that keeps it from paging hourly.
+  await driveRunwayLatch(app, {
+    subKey: "runway_warning",
+    thresholdDays: RUNWAY_WARNING_DAYS,
+    runway,
+    context: capacityContext,
+    checkedAt,
+  });
+  await driveRunwayLatch(app, {
+    subKey: "runway_critical",
+    thresholdDays: RUNWAY_CRITICAL_DAYS,
+    runway,
+    context: capacityContext,
+    checkedAt,
+  });
 
   // Last, after every alert: the census is context, never on the alert's path.
   await recordDailyStorageCensus(app, checkedAt);
@@ -543,7 +707,9 @@ export async function runDbDiskUsageCheck(
     checkedAt,
     thresholdPercent,
     databaseBytes,
-    runwayDays: runway?.days ?? null,
+    runwayDays: runway.days,
+    rate24hBytesPerDay: runway.rate24hBytesPerDay,
+    rate7dBytesPerDay: runway.rate7dBytesPerDay,
     error: null,
   };
 }

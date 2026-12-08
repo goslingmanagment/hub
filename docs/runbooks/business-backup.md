@@ -6,9 +6,7 @@
 |---|---|---|---|---|---|
 | Hub business data | agency-de, `agency-hub-postgres-1` (PostgreSQL 16) | Mac `~/Backups/agency-hub/<UTC>/` | **off since 2026-11-17** (owner), the copies deleted; when on: daily 05:20 Moscow, `ru.gosling-agency.hub-backup` | `scripts/backup/restore-drill.sh`; for real: [below](#restoring-for-real) | raw capture and event stream (schema only, a full copy needs bought space), pg-boss backlog; the copy is on the Mac only |
 | ContentOps database | VM `contentops-vm` on the owner's PC, compose `db` service (`contentops-db-1`, PostgreSQL 18.6) | Mac `~/Backups/contentops/<UTC>/contentops.dump` + `manifest.json` | **off since 2026-11-17** (owner), the copies deleted; when on: daily 05:45 Moscow, `ru.gosling-agency.contentops-backup` | `scripts/backup/restore-drill-contentops.sh`; for real: [ContentOps](#contentops-database) | the media: 275 GB of blobs and 86 GB of derived files (needs bought space); the copy is on the Mac only |
-| Gengar's workspace | Mac `~/.openclaw/workspace-chat` | agency-de `/var/backups/agency-mac/<UTC>/openclaw-workspace-chat/` | daily 06:05 Moscow, `ru.gosling-agency.mac-backup-push` | `rsync -a` the snapshot back ([below](#what-lives-only-on-the-mac)) | the excluded files (list below); OpenClaw's config and sessions outside the workspace |
-| Bobr's workspace | Mac `~/.openclaw/workspace` | agency-de `/var/backups/agency-mac/<UTC>/openclaw-workspace/` | same run | same | same |
-| traffic-control | Mac `~/code/3-traffic/traffic-control/data/`: `control.sqlite` and its own daily `backups/` | agency-de `/var/backups/agency-mac/<UTC>/traffic-control/data/` | same run | copy `control.sqlite` back while traffic-control is not running | — |
+| Gengar's and Bobr's workspaces, traffic-control | Mac `~/.openclaw/workspace-chat`, `~/.openclaw/workspace`, `~/code/3-traffic/traffic-control/data/` | none: the push to agency-de (`/var/backups/agency-mac`) was **retired on 2026-12-08**, its snapshots deleted | — | nothing to restore from ([below](#what-lives-only-on-the-mac)) | everything: they live only on the Mac |
 | ledger, TaskIndex | agency-de | Mac `~/Backups/ledger/`, `~/Backups/taskindex/` | only before and after each release (their repos' `deploy/release.sh`); their scheduled copies (every 6 h, daily 04:30) are **off since 2026-11-17** (owner), the copies deleted | their repos' `deploy/` | between releases only Litestream, on the same server volume; they keep the last 120 / 30 copies |
 
 On 2026-11-17 the owner turned off the hub's and ContentOps' pulls and the scheduled copies of
@@ -16,7 +14,8 @@ ledger and TaskIndex, and the copies on the Mac were deleted. So the hub's produ
 no copy anywhere: a destructive change or a lost agency-de disk has no rollback. ContentOps'
 database has no copy either. ledger and TaskIndex keep only Litestream on the same server volume,
 plus the copies their `deploy/release.sh` takes before and after each release. The push of what
-lives only on the Mac still runs. The scripts stay:
+lives only on the Mac to agency-de was retired on 2026-12-08 ([below](#what-lives-only-on-the-mac)).
+The pull scripts stay:
 `bash scripts/backup/install-backup-launchd.sh hub contentops` turns the two pulls back on
 ([below](#install-update-remove)); for ledger's and TaskIndex's, see their repos' `deploy/README.md`.
 
@@ -25,9 +24,8 @@ When the pulls are on, how many copies the Mac keeps is the owner's call: the ne
 2026-11-17 when the hub's copies had reached 22 GB in six days. With one hub copy, damage noticed
 after the next night's copy cannot be rolled back from the Mac. A pull removes the older ones, oldest first
 (`scripts/backup/keep-copies.sh`), only after its own copy has passed its checks and has its dated
-name, so a failed run removes nothing. Nothing deletes a snapshot on agency-de. Each run also
-refuses below a free-space floor: 30 GB on the Mac for the two pulls, 20 GB on agency-de's `/var`
-for the push.
+name, so a failed run removes nothing. Each run also refuses below a free-space floor: 30 GB on
+the Mac for the two pulls.
 
 ## Hub business data
 
@@ -186,49 +184,53 @@ A failed report never fails the copy.
 
 ## What lives only on the Mac
 
-`scripts/backup/push-mac-backups.sh` (Mac) pushes a daily snapshot to agency-de,
-`/var/backups/agency-mac/<UTC>/`, with `openclaw-workspace-chat/` (Gengar), `openclaw-workspace/`
-(Bobr) and `traffic-control/data/`. Unchanged files are hard links into the newest snapshot
-(`rsync -a --link-dest`), so a day costs only what changed. The first snapshot is about 1 GB.
+Gengar's workspace (`~/.openclaw/workspace-chat`), Bobr's (`~/.openclaw/workspace`) and
+traffic-control's `data/` (`control.sqlite` and its own daily `backups/`) have no copy off the Mac.
 
-- traffic-control: `control.sqlite` goes through sqlite3's online backup into a temp dir first
-  (never a raw copy of a live database), must pass `pragma quick_check`, and arrives with the same
-  sha256; its own daily copies `data/backups/` go as they are.
-- Left out of the workspaces (patterns in the script): `node_modules`, virtualenvs and interpreter
-  caches (re-created from lockfiles); `.openclaw-cli-images/` (OpenClaw's image cache for the CLI,
-  swept by its own TTL); `media/outbound/` (copies of files the agent sent); the root `tmp/` and
-  `.tmp/` (the agents' scratch; Bobr's is 130 MB of throwaway scans); `reports/*/toolchain/`
-  (downloaded tool binaries, 200 MB); git's `tmp_pack_*` leftovers; `.DS_Store`. Memory, skills,
-  `MEMORY.md`/`AGENTS.md`/`SOUL.md`, `work/`, automations, received media, the workspace's git and
-  the archive of old worktrees all stay.
-- On agency-de it writes only under `/var/backups/agency-mac` (created mode 700) and refuses below
-  20 GB free (`MAC_BACKUP_MIN_FREE_GB`). A snapshot gets its dated name only when the required
-  files (both workspaces' `MEMORY.md`, `AGENTS.md`, Gengar's `SOUL.md`, `control.sqlite`) are in it.
-  A failed run leaves its `.incoming-<UTC>/` there (nothing on the server is deleted by it); the
-  JSON line counts them as `incompleteLeftovers`, with `newBytes` (today's cost), `snapshots`,
-  `snapshotsBytes` and `freeGb`.
-- Restoring: `rsync -a root@152.53.191.242:/var/backups/agency-mac/<UTC>/openclaw-workspace-chat/ <dir>/`
-  (stop the OpenClaw gateway before writing into a live workspace); `control.sqlite` is copied back
-  while traffic-control is not running. Not covered: OpenClaw's config, sessions and logs outside
-  the two workspaces (`~/.openclaw/openclaw.json`, `agents/`, …), and anything else on the Mac.
+Until 2026-12-08 `scripts/backup/push-mac-backups.sh` (launchd `ru.gosling-agency.mac-backup-push`,
+06:05 Moscow) pushed a daily snapshot of them to agency-de, `/var/backups/agency-mac/<UTC>/`. On
+2026-12-08 the push was retired to give agency-de's disk back (about 25 GiB of snapshots): the agent
+was uninstalled, `/var/backups/agency-mac` deleted on the server, the script removed from the repo.
+Before the deletion a manifest of every snapshot's files (path, kind, size, hard-link identity, the
+snapshots each version was in, and whether the Mac still had it the same) was written on the Mac to
+`~/Library/Application Support/gosling/manifests/agency-mac-<date>.jsonl.gz`. It is a list, not a
+copy: it says what was there, nothing can be restored from it. Keep it there, never under
+`~/Backups/<name>/<date>/`: the system-state reporter (`scripts/system-state/generate-config.py`,
+`copies()`) takes every dated directory there for a copy and would open a red alert for it.
+
+A Mac where the agent is still installed: `bash scripts/backup/install-backup-launchd.sh --uninstall mac-push`
+(first drop `mac.launchd.mac-backup-push` from `~/.config/agency/system-state.json` and send one
+report, `python3 scripts/system-state/report.py`, so the routine is retired rather than reported as
+missing). The script's last version is in git history (`git log -- scripts/backup/push-mac-backups.sh`).
+
+## agency-de's disk: the last lever
+
+The root filesystem (`/dev/vda3`, ext4) keeps its default 4% (about 12.9 GiB) reserved for root. The
+reserve is not given away in normal times. If the space a non-root process sees (`df`'s «Avail»,
+`stat -f -c %a /` blocks) falls below 30–40 GiB and nothing else can be freed at once, lowering the
+reserve to 1% returns about 9.6 GiB immediately, with no restart:
 
 ```bash
-bash scripts/backup/push-mac-backups.sh             # one snapshot now (one at a time)
+ssh root@152.53.191.242 'tune2fs -l /dev/vda3 | grep -i "reserved block count"; tune2fs -m 1 /dev/vda3; df -h /'
 ```
+
+A manual change on production: only on the owner's word. It buys days, not a fix: find what grows (`Система → Состояние`, the database disk alert) the same
+day. Back to the default once there is room again: `tune2fs -m 4 /dev/vda3`.
 
 ## Install, update, remove
 
 ```bash
-bash scripts/backup/install-backup-launchd.sh                        # all three agents
-bash scripts/backup/install-backup-launchd.sh contentops mac-push    # only those
+bash scripts/backup/install-backup-launchd.sh                        # both agents
+bash scripts/backup/install-backup-launchd.sh contentops             # only that one
 bash scripts/backup/install-backup-launchd.sh --uninstall [<job>...] # removes the agents and the copied scripts, keeps copies and logs
+bash scripts/backup/install-backup-launchd.sh --uninstall mac-push   # the retired push (2026-12-08), where it is still installed
 ```
 
 | Job | Agent | Moscow | Runs the copy in |
 |---|---|---|---|
 | `hub` | `ru.gosling-agency.hub-backup` | 05:20 | `~/Backups/agency-hub` (`pull-backup.sh`, `business-dump.sh`, `unfinished-inputs.sql`) |
 | `contentops` | `ru.gosling-agency.contentops-backup` | 05:45 | `~/Backups/contentops` (`pull-contentops-backup.sh`) |
-| `mac-push` | `ru.gosling-agency.mac-backup-push` | 06:05 | `~/Backups/agency-mac` (`push-mac-backups.sh`) |
+| `mac-push` | `ru.gosling-agency.mac-backup-push` | retired 2026-12-08: `--uninstall` only | `~/Backups/agency-mac` |
 
 Launchd runs the copies, so re-run the installer for a job after changing its scripts. It converts
 the Moscow times into the Mac's local time at install. Logs: `<directory>/logs/<script>.log|.err`.
