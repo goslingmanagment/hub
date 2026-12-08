@@ -1,7 +1,8 @@
 import { useLocation, useNavigate } from "react-router";
 import { useEffect, useRef } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Button, ErrorState, Skeleton } from "@agency_hub_core/ui";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button, ErrorState, Skeleton, toast } from "@agency_hub_core/ui";
+import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { groupOfAnchor } from "@agency_hub_core/ui/waiting/kinds";
 import { WaitingList, waitingSummary, type WaitingContext, type WaitingListProps } from "@agency_hub_core/ui/waiting/WaitingList";
 import { waitingQuery } from "@agency_hub_core/ui/place";
@@ -14,6 +15,7 @@ import { usePageFilter } from "@/shared/usePageFilter";
 import { usePages } from "@/shared/usePages";
 import { useSearchParam } from "@/shared/useSearchParam";
 import { ResolveSendModal } from "../decisions/HeldSends";
+import { ChargebackDecisionList } from "./ChargebackDecisionCard";
 import { DisputeModal, NobodyModal, OffPlatformModal, UnlinkedModal } from "./Disputes";
 import { lineLink, titleLink } from "./links";
 import { ClaimAnswer } from "./MyMatters";
@@ -30,12 +32,13 @@ import { useFanNames, type FanRefOnPage, type HeldSend } from "../decisions/data
 const MINUTE = 60_000;
 
 export function WaitingScreen() {
-  const { isOwner } = useMe();
+  const { isOwner, fullOwner } = useMe();
   const { page, setPage } = usePageFilter();
   const [search, setParam, setParams] = useSearchParam();
   const location = useLocation();
   const navigate = useNavigate();
   const pages = usePages();
+  const queryClient = useQueryClient();
   const list = useQuery({ ...mattersListQuery, refetchInterval: MINUTE });
   // «Ждут вас» by its groups, the menu's own read (one answer for the badge and the list): the custom orders, a count
   // without matters, are a line here too.
@@ -48,9 +51,24 @@ export function WaitingScreen() {
   const asking = search.get("ask") !== null;
   const myQuestions = useMyOpenQuestions();
 
-  // What a line needs beyond its matter: the question's words, the held send itself.
+  // What a line needs beyond its matter: the question's words, the held send itself, and pending chargeback queue.
   const questions = useQuery({ ...saleQuestionsQuery, enabled: isOwner && has("ledger.sale_question"), refetchInterval: 5 * MINUTE });
   const held = useQuery({ ...heldSendsQuery({ limit: 100, offset: 0 }), enabled: has("send.held") || attemptId !== null, refetchInterval: MINUTE });
+  const hasChargebacks = fullOwner && has("chargeback.review");
+  const chargebacks = useQuery({
+    queryKey: ["reversal-deductions", "pending"] as const,
+    queryFn: () => kernel.reversalDeductionsQueue({ query: { state: "pending" } }),
+    enabled: hasChargebacks,
+    refetchInterval: MINUTE,
+  });
+  const ackChargeback = useMutation({
+    mutationFn: (id: number) => kernel.paymentReversalAck({ params: { id } }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["matters"] }),
+    onError: (error) => {
+      const status = hubErrorStatus(error);
+      toast.error(status === 409 ? "По этому чарджбэку нужно выбрать «Вычесть» или «На агентство»." : "Не удалось отметить возврат.");
+    },
+  });
   const fans: FanRefOnPage[] = [
     ...(questions.data?.owner ?? []).flatMap((question) => (question.fanRef === null || question.pageLabel === "" ? [] : [{ pageLabel: question.pageLabel, fanRef: question.fanRef }])),
     ...(held.data?.items ?? []),
@@ -66,6 +84,32 @@ export function WaitingScreen() {
     link: lineLink,
     answerClaim: (claimId) => <ClaimAnswer claimId={claimId} />,
     titleLink,
+    ...(fullOwner ? {
+      ackChargeback: (id: number) => (
+        <Button size="sm" variant="secondary" disabled={ackChargeback.isPending} onClick={() => ackChargeback.mutate(id)}>
+          {ackChargeback.isPending && ackChargeback.variables === id ? "Отмечаем…" : "Проверено"}
+        </Button>
+      ),
+      renderChargebackDecisions: (decisionMatters) => {
+        if (chargebacks.isLoading) {
+          return (
+            <div className="cb-list">
+              <Skeleton width="100%" height={96} radius={8} />
+            </div>
+          );
+        }
+        const wantedIds = new Set(
+          decisionMatters
+            .map((m) => (typeof m.evidence.eventId === "number" ? m.evidence.eventId : null))
+            .filter((id): id is number => id !== null),
+        );
+        const visibleEvents = (chargebacks.data?.events ?? []).filter(
+          (ev) => (page === null || ev.pageLabel === page) && (wantedIds.size === 0 || wantedIds.has(ev.reversalId)),
+        );
+        if (visibleEvents.length === 0) return null;
+        return <ChargebackDecisionList events={visibleEvents} />;
+      },
+    } : {}),
   };
   // Package G's windows, by the address (a matter's link lands on its window).
   const disputeParam = Number(search.get("dispute"));

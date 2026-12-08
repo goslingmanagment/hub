@@ -52,6 +52,7 @@ export function MoneyBlock({ read, accruedLabel = "Начислено за пе�
   const pay = read.pay;
   if (pay === null) return null;
   const ahead = pay.balanceMills < 0;
+  const hasOpenDeduction = pay.deductions.some((one) => one.state === "open" && one.amountMills < 0);
   const items: FactItem[] = [
     {
       label: accruedLabel,
@@ -63,7 +64,9 @@ export function MoneyBlock({ read, accruedLabel = "Начислено за пе�
       label: "К выплате",
       strong: true,
       value: <Money mills={ahead ? 0 : pay.balanceMills} strong />,
-      meta: ahead ? `выплачено вперёд ${formatMills(-pay.balanceMills)}` : pay.oldestUnpaidDate ? `ждёт с ${formatDay(pay.oldestUnpaidDate)}` : "всё выплачено",
+      meta: ahead
+        ? `${hasOpenDeduction ? "перенесётся на следующую выплату" : "выплачено вперёд"} ${formatMills(-pay.balanceMills)}`
+        : pay.oldestUnpaidDate ? `ждёт с ${formatDay(pay.oldestUnpaidDate)}` : "всё выплачено",
       hint: "Всё начисленное и ещё не выплаченное на сегодня, за любые дни, не только за этот период.",
     },
     {

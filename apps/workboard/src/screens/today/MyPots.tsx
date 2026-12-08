@@ -1,5 +1,6 @@
 import { Facts, Money, Skeleton, type FactItem } from "@agency_hub_core/ui";
 import { formatMills } from "@agency_hub_core/ui/format";
+import { millsFromInteger, millsToNumber, sumMills } from "@agency_hub_core/shared";
 import type { AccountPot } from "@agency_hub_core/contracts";
 import { useTodayPots } from "./data";
 // The sheet's look (`mym`) is «Мои деньги»'s own.
@@ -65,10 +66,18 @@ export function MyPotsBlock({ window }: { window: { from: string; to: string } }
       ),
     });
   }
+  const totalOutstandingChargeMills = millsToNumber(
+    sumMills(answer.pots.map((pot) => millsFromInteger(pot.chargeOutstandingMills))),
+  );
   return (
     <section className="mym" aria-label="Общак">
       <span className="mym__title">Общак</span>
       <Facts items={items} layout="stacked" columns={3} label="Общак" className="mym__facts" />
+      {totalOutstandingChargeMills > 0 && (
+        <span className="mym__note">
+          В общаке есть непогашенный чарджбэк на {formatMills(totalOutstandingChargeMills)} базы — следующие поступления сначала закроют его.
+        </span>
+      )}
     </section>
   );
 }

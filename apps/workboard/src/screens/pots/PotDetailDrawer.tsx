@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
+  PotChargeItem,
   PotDistributionItem,
   PotDistributionPreviewResponse,
   PotEligibleSale,
@@ -31,7 +32,7 @@ import {
   toast,
   type Column,
 } from "@agency_hub_core/ui";
-import { formatDateTime, formatDay } from "@agency_hub_core/ui/format";
+import { formatDateTime, formatDay, formatMills } from "@agency_hub_core/ui/format";
 import { moscowToday } from "@agency_hub_core/ui/moscow";
 import { kernel } from "@/shared/hub";
 import { useSearchParam } from "@/shared/useSearchParam";
@@ -43,6 +44,18 @@ const FORMULA_LABEL: Readonly<Record<PotFormula["kind"], string>> = {
   weights: "По весам",
   manual: "Вручную",
 };
+
+function potChargeStatus(
+  charge: PotChargeItem,
+  potState: PotSummary["state"],
+): { label: string; tone: "warning" | "success" | "neutral" } {
+  if (charge.state === "cancelled") return { label: "Отменён", tone: "neutral" };
+  if (charge.outstandingMills > 0) return { label: "Активен", tone: "warning" };
+  if (potState === "closed" && charge.absorbedMills < charge.baseMills) {
+    return { label: "Закрыт с общаком", tone: "neutral" };
+  }
+  return { label: "Погашен", tone: "success" };
+}
 
 interface PotDetailDrawerProps {
   pot: PotSummary;
@@ -90,7 +103,7 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
   };
 
   const remainingSales = useMemo(
-    () => (detail?.sales ?? []).filter((s) => s.remainingBaseMills > 0),
+    () => (detail?.sales ?? []).filter((s) => s.remainingBaseMills > 0 && !s.chargebackHeld),
     [detail?.sales],
   );
   const selectedParts = useMemo(
@@ -214,8 +227,8 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
       cell: (sale) => (
         <Checkbox
           aria-label={`Выбрать продажу ${sale.transactionId}`}
-          disabled={sale.remainingBaseMills <= 0 || currentPot.state !== "open"}
-          checked={sale.remainingBaseMills > 0 && !excludedTxIds.has(sale.transactionId)}
+          disabled={sale.remainingBaseMills <= 0 || sale.chargebackHeld || currentPot.state !== "open"}
+          checked={sale.remainingBaseMills > 0 && !sale.chargebackHeld && !excludedTxIds.has(sale.transactionId)}
           onChange={(checked) => {
             setPreview(null);
             setExcludedTxIds((prev) => {
@@ -254,7 +267,16 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
       numeric: true,
       cell: (sale) => (
         <span>
-          <Money mills={millsFromInteger(sale.remainingBaseMills)} strong={sale.remainingBaseMills > 0} muted={sale.remainingBaseMills === 0} />
+          <Money mills={millsFromInteger(sale.remainingBaseMills)} strong={sale.remainingBaseMills > 0 && !sale.chargebackHeld} muted={sale.remainingBaseMills === 0 || sale.chargebackHeld} />
+          {sale.chargebackHeld && (
+            <span className="pots-sub pots-negative">ждёт решения по чарджбэку</span>
+          )}
+          {sale.absorbedHereMills > 0 && (
+            <span className="pots-sub">погашено долга: <Money mills={millsFromInteger(sale.absorbedHereMills)} /></span>
+          )}
+          {sale.absorbedElsewhereMills > 0 && (
+            <span className="pots-sub">в долг другого общака: <Money mills={millsFromInteger(sale.absorbedElsewhereMills)} /></span>
+          )}
           {sale.distributedElsewhereMills > 0 && (
             <span className="pots-sub">в другом: <Money mills={millsFromInteger(sale.distributedElsewhereMills)} /></span>
           )}
@@ -295,7 +317,22 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
                 label: "Формула",
                 value: `${FORMULA_LABEL[currentPot.formula.kind]}${currentPot.autoPost ? " · автопроведение" : ""}`,
               },
-              { label: "Баланс в базе", value: <Money mills={millsFromInteger(currentPot.balanceMills)} strong /> },
+              {
+                label: "Баланс в базе",
+                value: (
+                  <span className={currentPot.balanceMills < 0 ? "pots-negative" : undefined}>
+                    <Money mills={millsFromInteger(currentPot.balanceMills)} strong />
+                  </span>
+                ),
+              },
+              ...(currentPot.outstandingChargeMills > 0 || currentPot.chargedMills > 0 ? [{
+                label: "Долг чарджбэков",
+                value: (
+                  <span className={currentPot.outstandingChargeMills > 0 ? "pots-negative" : undefined}>
+                    <Money mills={millsFromInteger(currentPot.outstandingChargeMills)} strong={currentPot.outstandingChargeMills > 0} />
+                  </span>
+                ),
+              }] : []),
               { label: "Проведено", value: <Money mills={millsFromInteger(currentPot.postedBaseMills)} /> },
             ]}
           />
@@ -456,6 +493,77 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
                 </section>
               )}
 
+              {detail.charges.length > 0 && (
+                <section className="pots-block">
+                  <h3 className="pots-block__title">Долги общака ({detail.charges.length})</h3>
+                  <Table<PotChargeItem>
+                    label={`Долги общака ${currentPot.name}`}
+                    rows={detail.charges}
+                    rowKey={(charge) => String(charge.deductionId)}
+                    dense
+                    stickyHeader={false}
+                    fit={false}
+                    columns={[
+                      {
+                        key: "when",
+                        header: "Дата",
+                        nowrap: true,
+                        cell: (charge) => (
+                          <span>
+                            {formatDay(charge.decidedAt)}
+                            <span className="pots-sub">{charge.pageLabel}</span>
+                          </span>
+                        ),
+                      },
+                      {
+                        key: "fan",
+                        header: "Фан",
+                        grow: true,
+                        cell: (charge) => charge.fanName ?? "Фан",
+                      },
+                      {
+                        key: "base",
+                        header: "База",
+                        numeric: true,
+                        nowrap: true,
+                        cell: (charge) => (
+                          <ChainMoney saleId={charge.transactionId}>
+                            <Money mills={millsFromInteger(charge.baseMills)} />
+                          </ChainMoney>
+                        ),
+                      },
+                      {
+                        key: "absorbed",
+                        header: "Погашено",
+                        numeric: true,
+                        nowrap: true,
+                        cell: (charge) => <Money mills={millsFromInteger(charge.absorbedMills)} muted={charge.absorbedMills === 0} />,
+                      },
+                      {
+                        key: "outstanding",
+                        header: "Остаток",
+                        numeric: true,
+                        nowrap: true,
+                        cell: (charge) => (
+                          <span className={charge.outstandingMills > 0 ? "pots-negative" : undefined}>
+                            <Money mills={millsFromInteger(charge.outstandingMills)} strong={charge.outstandingMills > 0} muted={charge.outstandingMills === 0} />
+                          </span>
+                        ),
+                      },
+                      {
+                        key: "status",
+                        header: "Статус",
+                        nowrap: true,
+                        cell: (charge) => {
+                          const meta = potChargeStatus(charge, currentPot.state);
+                          return <Badge tone={meta.tone}>{meta.label}</Badge>;
+                        },
+                      },
+                    ]}
+                  />
+                </section>
+              )}
+
               <section className="pots-block">
                 <h3 className="pots-block__title">Проведённые раздачи ({detail.distributions.length})</h3>
                 {detail.distributions.length === 0 ? (
@@ -531,7 +639,11 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
       {closeConfirm && (
         <Confirm
           title={`Закрыть общак «${currentPot.name}»?`}
-          message="Новые продажи и раздачи в этот общак приниматься не будут. Проведённые ранее раздачи сохранятся."
+          message={
+            currentPot.outstandingChargeMills > 0
+              ? `Непогашенный чарджбэк ${formatMills(currentPot.outstandingChargeMills)} останется на агентстве. Новые продажи и раздачи в этот общак приниматься не будут. Проведённые ранее раздачи сохранятся.`
+              : "Новые продажи и раздачи в этот общак приниматься не будут. Проведённые ранее раздачи сохранятся."
+          }
           confirmLabel="Закрыть общак"
           pendingLabel="Закрываем…"
           isPending={closeMutation.isPending}

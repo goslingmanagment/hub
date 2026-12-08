@@ -28,6 +28,10 @@
     line-height: var(--ui-lh-14);
   }
 
+  .pots-negative {
+    color: var(--ui-bad-text, var(--ui-warn-text));
+  }
+
   .pots-badges {
     display: inline-flex;
     flex-wrap: wrap;

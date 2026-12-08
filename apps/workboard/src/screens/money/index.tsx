@@ -1,6 +1,7 @@
 import { Navigate, useLocation } from "react-router";
 import { EmptyState, Hint, Money, Section, Table, type Column } from "@agency_hub_core/ui";
-import { formatDay } from "@agency_hub_core/ui/format";
+import { formatDay, formatSignedMills } from "@agency_hub_core/ui/format";
+import type { AccountPay } from "@agency_hub_core/contracts";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { useMe } from "@/shared/useMe";
 import { usePeriod } from "@/shared/usePeriod";
@@ -20,6 +21,21 @@ export function MoneyHome() {
 }
 
 const STATE_WORDS: Readonly<Record<MoneyDay["state"], string>> = { paid: "оплачено", to_pay: "к выплате", none: "не начислено" };
+
+type OwnDeduction = AccountPay["deductions"][number];
+
+const DEDUCTION_STATE_WORDS: Readonly<Record<OwnDeduction["state"], string>> = {
+  open: "открыт",
+  settled: "учтён в выплате",
+  returned: "возвращён",
+};
+
+const DEDUCTION_COLUMNS: Column<OwnDeduction>[] = [
+  { key: "reportDate", header: "День смены", nowrap: true, cell: (one) => formatDay(one.reportDate) },
+  { key: "fan", header: "Фан", grow: true, cell: (one) => one.fanName ?? "Фан" },
+  { key: "amount", header: "Сумма", numeric: true, nowrap: true, cell: (one) => formatSignedMills(one.amountMills) },
+  { key: "state", header: "Статус", nowrap: true, cell: (one) => DEDUCTION_STATE_WORDS[one.state] },
+];
 
 const DAY_COLUMNS: Column<MoneyDay>[] = [
   { key: "date", header: "День", cell: (day) => formatDay(day.date), grow: true },
@@ -41,6 +57,7 @@ export function MineScreen() {
   if (isOwner) return <Navigate to={{ pathname: "/money/debts", search: location.search }} replace />;
   const off = read.off;
   const days = (read.pay?.days ?? []).filter((day) => day.date >= period.from && day.date <= period.to && day.amountMills !== 0).sort((a, b) => b.date.localeCompare(a.date));
+  const deductions = [...(read.pay?.deductions ?? [])].sort((a, b) => b.reportDate.localeCompare(a.reportDate) || b.eventId - a.eventId);
   return (
     <>
       <ScreenHeader title="Деньги" period={!off} meta={null} />
@@ -52,6 +69,16 @@ export function MineScreen() {
         ) : (
           <>
             <MoneyBlock read={read} />
+            {read.pay !== null && deductions.length > 0 && (
+              <Section title={<Hint content="Вычеты и возвраты вычетов по чарджбэкам. Суммы исходных смен при этом не меняются.">Вычеты</Hint>}>
+                <Table
+                  label="Вычеты по чарджбэкам"
+                  columns={DEDUCTION_COLUMNS}
+                  rows={deductions}
+                  rowKey={(one) => `${one.eventId}-${one.kind}-${one.date}-${one.amountMills}`}
+                />
+              </Section>
+            )}
             {read.pay !== null && (
               <Section title={<Hint content="Начисления за дни смен этого периода, по отчёту дня.">По дням</Hint>}>
                 <Table

@@ -1,4 +1,5 @@
 import type {
+  ReversalDeductionEvent,
   TeamLedgerPayoutPrepareResponse,
   TeamLedgerPayoutSaleBlocker,
   TeamLedgerPayoutSaleBlockersCoverage,
@@ -6,9 +7,9 @@ import type {
 import { millsToDollarsNumber } from "@agency_hub_core/shared";
 
 /**
- * Pure presentation model for `PayoutBrief.tsx` («Выплата» + «Открытые вопросы по его продажам»).
- * Crucially, ledger flags (blockers and quiet notes) AND Hub's open sale questions are kept visible
- * even when `nothing !== null || amountMills <= 0`.
+ * Pure presentation model for `PayoutBrief.tsx` («Выплата» + «Чарджбэки» + «Открытые вопросы по его продажам»).
+ * Crucially, ledger flags (blockers and quiet notes), Hub's live chargeback blockers, AND Hub's open sale
+ * questions are kept visible even when `nothing !== null || amountMills <= 0`.
  */
 
 type Flag = TeamLedgerPayoutPrepareResponse["flags"][number];
@@ -56,6 +57,10 @@ export interface PayoutBriefModel {
   nothingText: string | null;
   blockers: Flag[];
   notes: Flag[];
+  chargebackBlockers: ReversalDeductionEvent[];
+  chargebackSyncPending: boolean;
+  showChargebacksBlock: boolean;
+  copyLocked: boolean;
   saleQuestions: TeamLedgerPayoutSaleBlocker[];
   coverageNote: string | null;
   showSaleQuestionsBlock: boolean;
@@ -65,19 +70,29 @@ export interface PayoutBriefModel {
 
 export function buildPayoutBriefModel(brief: TeamLedgerPayoutPrepareResponse): PayoutBriefModel {
   const isZero = brief.nothing !== null || brief.amountMills <= 0;
-  const blockers = brief.flags.filter((flag) => flag.blocker);
+  const chargebackBlockers = brief.chargebackBlockers ?? [];
+  const chargebackSyncPending = brief.chargebacks !== undefined
+    && brief.chargebacks.ledgerRev < brief.chargebacks.hubRev;
+  // Deduplicate Ledger's generic `hub_chargeback` blocker flag when live interactive Hub cards (or the sync guard) cover it.
+  const dedupeChargebackFlag = chargebackBlockers.length > 0 || chargebackSyncPending;
+  const blockers = brief.flags.filter((flag) => flag.blocker && (!dedupeChargebackFlag || flag.kind !== "hub_chargeback"));
   const notes = brief.flags.filter((flag) => !flag.blocker);
   const saleQuestions = brief.saleQuestions ?? [];
   const coverageNote = saleQuestionsCoverageNote(brief.saleQuestionsCoverage);
+  const showChargebacksBlock = chargebackBlockers.length > 0 || chargebackSyncPending;
   return {
     isZero,
     nothingText: isZero ? (brief.nothing ?? "Платить нечего.") : null,
     blockers,
     notes,
+    chargebackBlockers,
+    chargebackSyncPending,
+    showChargebacksBlock,
+    copyLocked: chargebackSyncPending,
     saleQuestions,
     coverageNote,
     showSaleQuestionsBlock: saleQuestions.length > 0 || coverageNote !== null,
-    hasBlockers: blockers.length > 0 || saleQuestions.length > 0,
+    hasBlockers: blockers.length > 0 || saleQuestions.length > 0 || showChargebacksBlock,
     message: isZero ? null : messageOf(brief),
   };
 }

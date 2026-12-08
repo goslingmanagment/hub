@@ -5,6 +5,7 @@ import { Money } from "./Money.js";
 import { Skeleton } from "./Skeleton.js";
 import { useAnchoredPosition, useDismiss } from "./popover.js";
 import { formatDateTime } from "../format.js";
+import { saleReversalBadge } from "../reversals.js";
 
 /**
  * Цепочка продажи (ecosystem package T): from one sale, where its money is — «Продажа → Чья → Смена → Отчёт →
@@ -60,10 +61,17 @@ export function SaleChain({ chain, renderLink = anchor }: { chain: SaleChainResp
     link: null,
     amountMills: sale.netMills,
   };
+  const reversalBadge = sale.reversal ? saleReversalBadge(sale.reversal) : null;
   return (
     <div className="ui-chain">
       <ol className="ui-chain__steps">
-        <Step name="Продажа" link={saleLink} render={renderLink} />
+        <Step name="Продажа" link={saleLink} render={renderLink}>
+          {reversalBadge !== null && (
+            <span className={cx("ui-chain__more", reversalBadge.tone !== "neutral" && "ui-chain__more--open")}>
+              {reversalBadge.text}
+            </span>
+          )}
+        </Step>
         <Step name="Чья" link={home} render={renderLink}>
           {home.above !== null && <span className="ui-chain__more">{home.above}</span>}
           {home.dispute !== null && <span className="ui-chain__more ui-chain__more--open">{home.dispute}</span>}

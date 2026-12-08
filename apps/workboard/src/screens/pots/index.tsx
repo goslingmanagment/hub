@@ -197,7 +197,12 @@ export function PotsScreen() {
       numeric: true,
       cell: (pot) => (
         <span>
-          <Money mills={millsFromInteger(pot.balanceMills)} strong={pot.balanceMills > 0} muted={pot.balanceMills === 0} />
+          <span className={pot.balanceMills < 0 ? "pots-negative" : undefined}>
+            <Money mills={millsFromInteger(pot.balanceMills)} strong={pot.balanceMills !== 0} muted={pot.balanceMills === 0} />
+          </span>
+          {pot.outstandingChargeMills > 0 && (
+            <span className="pots-sub pots-negative">долг чарджбэков <Money mills={millsFromInteger(pot.outstandingChargeMills)} /></span>
+          )}
           <span className="pots-sub">проведено <Money mills={millsFromInteger(pot.postedBaseMills)} /></span>
         </span>
       ),

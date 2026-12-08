@@ -33,6 +33,7 @@ export { DELTA_SMALL_BASE_COUNT, DELTA_SMALL_BASE_MILLS, Delta, deltaText, readD
 export { Disclosure } from "./components/Disclosure.js";
 export { Drawer, SidePanel, type DrawerProps, type PanelSize, type SidePanelProps } from "./components/Drawer.js";
 export { SaleChain, SaleChainTrigger, type ChainLinkRenderer } from "./components/SaleChain.js";
+export { saleReversalBadge, type SaleReversalBadge } from "./reversals.js";
 export { Duration } from "./components/Duration.js";
 export { Facts, type FactItem } from "./components/Facts.js";
 export { Checkbox, Field, Select, Switch, Textarea, TextInput } from "./components/Field.js";

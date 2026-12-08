@@ -72,8 +72,10 @@ export interface WaitingContext {
   answerClaim?: (claimId: number) => ReactNode;
   /** A line's title as the link to what it is about (quiet: the title's own ink, a line under it). */
   titleLink?: (link: string, children: ReactNode) => ReactNode;
-  /** «Проверено» on a chargeback or a refund to review (its event's number): Hub's, the owner's own step. */
+  /** «Проверено» on a chargeback or a refund to review (its event's number): the owner's own step for out-of-scope events. */
   ackChargeback?: (eventId: number) => ReactNode;
+  /** Optional inline decision cards rendered above review-only rows inside the «Чарджбэки» group (Workboard). */
+  renderChargebackDecisions?: (matters: readonly Matter[]) => ReactNode;
 }
 type Context = WaitingContext;
 
@@ -252,12 +254,28 @@ function lineOf(matter: Matter, context: Context): Line {
       return { ...base, about: ["пока вкладка не войдёт, лента OnlyFans идёт только из открытых вкладок чаттеров"], action: context.link(matter.link, "Войти на экране") };
     }
     case "chargeback.review": {
-      // A chargeback or a refund that took money back: what it was, then «Проверено» (the owner's own step) and the fan.
+      // A chargeback or a refund that took money back: in-scope events wait for an owner clawback decision in Workboard;
+      // out-of-scope review events keep «Проверено» (the owner's own step) and their link.
       const eventId = number(evidence.eventId);
       const net = number(evidence.netMills);
       const reversedAt = text(evidence.reversedAt);
       const custom = text(evidence.customCode);
-      const fan = matter.link ? context.link(matter.link, "Фан") : null;
+      const needsDecision = evidence.needsDecision === true;
+      if (needsDecision) {
+        return {
+          ...base,
+          about: [
+            ...pages,
+            net === null ? null : `на руки ${formatMills(net)}`,
+            reversedAt === null ? null : `${text(evidence.kind) === "refund" ? "возврат" : "чарджбэк"} ${formatDay(reversedAt)}`,
+            "ждёт решения по вычету",
+            custom === null ? null : `кастом ${custom}`,
+            `событие #${eventId ?? "?"}`,
+          ].filter((part): part is string => part !== null),
+          action: matter.link ? context.link(matter.link, "Решить") : null,
+        };
+      }
+      const fan = matter.link && !matter.link.includes("#chargebacks") ? context.link(matter.link, "Фан") : null;
       const ack = eventId === null || context.ackChargeback === undefined ? null : context.ackChargeback(eventId);
       return {
         ...base,
@@ -375,9 +393,26 @@ const TONE_WORDS: Readonly<Record<WaitingTone, { tone: "danger" | "warning"; lab
   warn: { tone: "warning", label: "Исход неизвестен или не проверено" },
 };
 
-function Group({ id, title, lines, now, tone = null }: { id: WaitingGroupId; title: string; lines: readonly Line[]; now: number; tone?: WaitingTone | null }) {
+function Group({
+  id,
+  title,
+  lines,
+  now,
+  tone = null,
+  customChargebacks = null,
+}: {
+  id: WaitingGroupId;
+  title: string;
+  lines: readonly Line[];
+  now: number;
+  tone?: WaitingTone | null;
+  customChargebacks?: ReactNode;
+}) {
   const [all, setAll] = useState(false);
-  const shown = all ? lines : lines.slice(0, GROUP_SHOWN);
+  const visibleLines = customChargebacks !== null
+    ? lines.filter((line) => line.matter?.kind !== "chargeback.review" || line.matter.evidence.needsDecision !== true)
+    : lines;
+  const shown = all ? visibleLines : visibleLines.slice(0, GROUP_SHOWN);
   return (
     <section className="wt-group" id={id} aria-labelledby={`wt-${id}`}>
       <h2 className="wt-group__title" id={`wt-${id}`}>
@@ -385,12 +420,15 @@ function Group({ id, title, lines, now, tone = null }: { id: WaitingGroupId; tit
         {title}
         <span className="wt-group__count">{lines.reduce((sum, line) => sum + (line.weight ?? 1), 0)}</span>
       </h2>
-      <ul className="wt-lines">
-        {shown.map((line) => <LineRow key={line.key} line={line} now={now} />)}
-      </ul>
-      {shown.length < lines.length && (
+      {customChargebacks}
+      {shown.length > 0 && (
+        <ul className="wt-lines">
+          {shown.map((line) => <LineRow key={line.key} line={line} now={now} />)}
+        </ul>
+      )}
+      {shown.length < visibleLines.length && (
         <button type="button" className="wt-link wt-more" onClick={() => setAll(true)}>
-          показать ещё {lines.length - shown.length}
+          показать ещё {visibleLines.length - shown.length}
         </button>
       )}
     </section>
@@ -499,7 +537,27 @@ export function WaitingList(props: WaitingListProps) {
   ]);
   const sheet = (groups: typeof waiting) => (
     <div className="wt-sheet">
-      {groups.map((group) => <Group key={group.id} id={group.id} title={group.title} lines={group.lines} now={now} tone={toneOf(group)} />)}
+      {groups.map((group) => {
+        const decisionMatters = group.id === "chargebacks" && props.context.renderChargebackDecisions !== undefined
+          ? group.lines
+            .map((line) => line.matter)
+            .filter((matter): matter is Matter => matter !== null && matter.kind === "chargeback.review" && matter.evidence.needsDecision === true)
+          : [];
+        const customChargebacks = decisionMatters.length > 0
+          ? props.context.renderChargebackDecisions?.(decisionMatters) ?? null
+          : null;
+        return (
+          <Group
+            key={group.id}
+            id={group.id}
+            title={group.title}
+            lines={group.lines}
+            now={now}
+            tone={toneOf(group)}
+            customChargebacks={customChargebacks}
+          />
+        );
+      })}
     </div>
   );
   return (

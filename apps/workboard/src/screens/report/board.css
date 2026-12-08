@@ -298,6 +298,10 @@
 .rb .gc-a{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;font-size:13px;line-height:20px;color:var(--l2)}
 .rb .gc.is-no{box-shadow:inset 3px 0 0 var(--line)}
 .rb .gc.is-no .gc-who{color:var(--l2)}
+.rb .rev-tag{font-weight:500}
+.rb .rev-tag.is-warning{color:var(--yellow)}
+.rb .rev-tag.is-danger{color:var(--red,var(--yellow))}
+.rb .rev-tag.is-neutral{color:var(--l2)}
 
 /* the sales before the shift: the card's last row */
 .rb .bf{position:relative;display:grid;grid-template-columns:20px minmax(0,1fr);column-gap:24px;align-items:center;width:100%;padding:10px 12px;border-radius:12px;color:var(--l2);text-align:left}

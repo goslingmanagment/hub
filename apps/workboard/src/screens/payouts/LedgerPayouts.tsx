@@ -87,17 +87,25 @@ function Unentered({ row }: { row: LedgerRow }) {
 
 function OwedCell({ row, checks }: { row: LedgerRow; checks: LedgerView["checks"] }) {
   if (row.owedMills === 0n) {
-    return row.unenteredDays > 0 || row.pendingChanges.length > 0
-      ? <span><span className="text-ink-3">—</span><Unentered row={row} /><PendingNote row={row} /></span>
+    return row.unenteredDays > 0 || row.pendingChanges.length > 0 || row.openDeductionsMills !== 0n
+      ? (
+        <span>
+          <span className="text-ink-3">—</span>
+          {row.openDeductionsMills !== 0n && <span className="payouts-sub payouts-minus">вычеты {formatSignedMills(row.openDeductionsMills)}</span>}
+          <Unentered row={row} />
+          <PendingNote row={row} />
+        </span>
+      )
       : <span className="text-ink-3">—</span>;
   }
   return (
     <span>
       <Money mills={row.owedMills} strong={row.owedMills > 0n} muted={row.owedMills < 0n} />
+      {row.openDeductionsMills !== 0n && <span className="payouts-sub payouts-minus">вычеты {formatSignedMills(row.openDeductionsMills)}</span>}
       <Unentered row={row} />
       <PendingNote row={row} />
-      {/* A minus: paid ahead of the accruals, the agency owes nothing. */}
-      {row.owedMills < 0n && <span className="payouts-sub">выплачено вперёд</span>}
+      {/* A minus: paid ahead of the accruals (or negative from an open clawback), the agency owes nothing. */}
+      {row.owedMills < 0n && <span className="payouts-sub">{row.openDeductionsMills < 0n ? "минус по вычетам" : "выплачено вперёд"}</span>}
       {row.sheetDiffMills !== null && <SheetNote row={row} checks={checks} />}
     </span>
   );
@@ -262,6 +270,13 @@ export function LedgerPayouts({ view, selected, onOpen }: { view: LedgerView; se
 type OwedDay = TeamLedgerPayoutPerson["unpaidDays"][number];
 type PendingChange = TeamLedgerPayoutPerson["pendingChanges"][number];
 type Adjustment = TeamLedgerPayoutPersonResponse["adjustments"][number];
+type OwnerDeduction = TeamLedgerPayoutPersonResponse["deductions"][number];
+
+const DEDUCTION_STATE_WORD: Readonly<Record<OwnerDeduction["state"], string>> = {
+  open: "открыт",
+  settled: "учтён в выплате",
+  returned: "возвращён",
+};
 
 /** A day of the period in the panel: by date and model, its amount, where it came from and its state by the payouts. */
 interface PanelDay {
@@ -326,6 +341,7 @@ export function LedgerPersonDrawer({ row, view, period, onClose }: { row: Ledger
   const pay = usePayoutPerson(person.slug, period);
   const days = panelDays(person, pay.data);
   const adjustments: readonly Adjustment[] = pay.data?.adjustments ?? [];
+  const deductions: readonly OwnerDeduction[] = pay.data?.deductions ?? [];
   const lastPayout = pay.data?.lastPayout ?? null;
   const reports = useLedgerReports(period, days.length > 0);
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
@@ -346,6 +362,22 @@ export function LedgerPersonDrawer({ row, view, period, onClose }: { row: Ledger
   const adjustmentColumns: Column<Adjustment>[] = [
     { key: "day", header: "День", nowrap: true, cell: (one) => formatWeekdayDay(one.date) },
     { key: "why", header: "За что", grow: true, cell: (one) => (one.memo.trim() === "" ? <span className="text-ink-3">без пояснения</span> : one.memo) },
+    { key: "sum", header: "Сумма", numeric: true, nowrap: true, cell: (one) => <span className={one.amountMills < 0 ? "payouts-minus" : undefined}>{formatSignedMills(one.amountMills)}</span> },
+  ];
+  const deductionColumns: Column<OwnerDeduction>[] = [
+    { key: "day", header: "Смена", nowrap: true, cell: (one) => formatDay(one.reportDate) },
+    { key: "fan", header: "Фан", grow: true, cell: (one) => (
+      <span>
+        {one.fanName || "Фан"}
+        {one.pageLabel !== "" && <span className="payouts-sub">{one.pageLabel}</span>}
+      </span>
+    ) },
+    { key: "state", header: "Статус", nowrap: true, cell: (one) => (
+      <span>
+        {DEDUCTION_STATE_WORD[one.state]}
+        {one.settledBy.length > 0 && <span className="payouts-sub">{one.settledBy.map((doc) => `#${doc}`).join(", ")}</span>}
+      </span>
+    ) },
     { key: "sum", header: "Сумма", numeric: true, nowrap: true, cell: (one) => <span className={one.amountMills < 0 ? "payouts-minus" : undefined}>{formatSignedMills(one.amountMills)}</span> },
   ];
   const pendingColumns: Column<PendingChange>[] = [
@@ -390,6 +422,7 @@ export function LedgerPersonDrawer({ row, view, period, onClose }: { row: Ledger
               hint: `«К выплате» вкладок человека в таблицах выплат. Таблицы ${sheets ?? "ещё не прочитаны"}.`,
             }] : []),
             ...(row.unenteredDays > 0 ? [{ label: "Не занесено", value: <>≈ <Money mills={row.unenteredMills} /></>, meta: `${row.unenteredDays} дн.`, hint: UNENTERED_HINT }] : []),
+            ...(row.openDeductionsMills !== 0n ? [{ label: "Открытые вычеты", value: formatSignedMills(row.openDeductionsMills) }] : []),
             { label: "Начислено", value: <Money mills={row.accruedMills} /> },
             { label: "Выплачено", value: <Money mills={row.paidMills} /> },
           ]}
@@ -402,6 +435,13 @@ export function LedgerPersonDrawer({ row, view, period, onClose }: { row: Ledger
             <h3 className="payouts-block__title">Изменились выплаченные дни</h3>
             <p className="payouts-note">Отчёт поменялся после выплаты. Ledger сам выплаченный день не меняет: поправка войдёт в следующую выплату после вашего «да».</p>
             <Table label={`Изменились выплаченные дни ${person.name}`} columns={pendingColumns} rows={row.pendingChanges} rowKey={(change) => String(change.id)} dense stickyHeader={false} fit={false} />
+          </section>
+        )}
+
+        {deductions.length > 0 && (
+          <section className="payouts-block">
+            <h3 className="payouts-block__title">Вычеты по чарджбэкам</h3>
+            <Table label={`Вычеты ${person.name}`} columns={deductionColumns} rows={deductions} rowKey={(one) => `${one.eventId}-${one.kind}-${one.date}-${one.amountMills}`} dense stickyHeader={false} fit={false} />
           </section>
         )}
 

@@ -1,3 +1,4 @@
+import { saleReversalBadge } from "@agency_hub_core/ui";
 import { Ico } from "./icons";
 import { RowUnder } from "./RowUnder";
 import {
@@ -32,6 +33,7 @@ export function SaleRow({ api, row }: { api: BoardApi; row: Row }) {
   const findable = host === "frame" && (row.transactionId !== null || api.findsNull);
   const findTitle = fansly ? `Показать на Fansly, номер ${row.platformRef ?? ""}` : "Показать в выписке ChatSpace";
   const reason = reasonOf(board, row);
+  const reversal = row.reversal ? saleReversalBadge(row.reversal) : null;
   const amount = amountOf(row);
   const noteShown = noteOf(row) !== null;
   const cls = ["row"];
@@ -53,7 +55,7 @@ export function SaleRow({ api, row }: { api: BoardApi; row: Row }) {
         : <button type="button" className="tm is-find" title={findTitle} onClick={() => api.find(row)}>{time}</button>}
       <div className="ds">
         <div className="l1" title={rowTitleOf(row)}>{row.siteWords} <b>{fanOf(row)}</b></div>
-        {(row.refLabel !== null || reason !== null) && (
+        {(row.refLabel !== null || reason !== null || reversal !== null) && (
           <div className="l2">
             {row.refLabel !== null && (findable
               ? <button type="button" className="ref" title={findTitle} onClick={() => api.find(row)}>{row.refLabel}</button>
@@ -61,6 +63,9 @@ export function SaleRow({ api, row }: { api: BoardApi; row: Row }) {
             {reason !== null && (
               // No break before the reason's first word: line 2 flows as text, never leaving a «·» alone at a line's end.
               <span className={`why${reason.tone === "plain" ? "" : ` is-${reason.tone}`}`}>{row.refLabel !== null ? " · " : ""}{reason.text}</span>
+            )}
+            {reversal !== null && (
+              <span className={`rev-tag is-${reversal.tone}`}>{row.refLabel !== null || reason !== null ? " · " : ""}{reversal.text}</span>
             )}
           </div>
         )}
