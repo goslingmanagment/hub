@@ -4,6 +4,7 @@ import type { Database } from "@agency_hub_core/db";
 import {
   catalogBatchEpochCovers,
   catalogBatchEpochsTransitionError,
+  loadConfig,
   parseCatalogBatchEpochs,
   type CatalogBatchEpoch,
   type CatalogBatchEpochValue,
@@ -20,8 +21,10 @@ import {
   MEDIA_FILES_BATCH_EVENT,
 } from "../apps/runtime/src/services/canonicalize/catalog-batches.ts";
 import { CANONICALIZER_FAMILIES } from "../apps/runtime/src/services/canonicalize/index.ts";
+import { buildOnlyFansPostDrafts } from "../apps/runtime/src/services/canonicalize/onlyfans-post-media.ts";
 import type { CanonicalEventDraft, CanonicalizableObservation } from "../apps/runtime/src/services/canonicalize/types.ts";
 import { buildCanonicalDrafts } from "../apps/runtime/src/services/canonicalize-drafts.ts";
+import { assertClearableConfigKey, validateLiveConfigPatches } from "../apps/runtime/src/services/live-config.ts";
 import {
   canonicalizeObservationInTransaction,
   DriverOnlyCanonicalizationError,
@@ -113,7 +116,83 @@ describe("catalog batches: the epochs", () => {
       `[{"from":"2026-12-02T00:00:00Z","to":"2026-12-01T00:00:00Z"}]`,
       `[{"from":"2026-12-01T00:00:00Z"},{"from":"2026-12-03T00:00:00Z"}]`,
       `[{"from":"2026-12-01T00:00:00Z","to":"2026-12-05T00:00:00Z"},{"from":"2026-12-04T00:00:00Z"}]`,
+      `[{"from":"2027-02-31T12:00:00Z"}]`,
+      `[{"from":"2026-02-29T00:00:00Z"}]`,
+      `[{"from":"2026-12-01T25:00:00Z"}]`,
     ]) expect(parseCatalogBatchEpochs(bad).ok, bad).toBe(false);
+  });
+
+  it("allows correcting or removing purely future epochs (>= now + 10m) while freezing started/imminent ones", () => {
+    const now = new Date("2026-12-20T10:00:00.000Z");
+    const iso = (minutes: number) => new Date(now.getTime() + minutes * 60_000).toISOString();
+    const typoFuture: CatalogBatchEpochValue[] = [{ from: "2072-01-01T00:00:00.000Z", to: null }];
+    // Purely future epoch can be removed or replaced by an earlier future epoch >= now + 10m.
+    expect(catalogBatchEpochsTransitionError(typoFuture, [], now)).toBeNull();
+    expect(catalogBatchEpochsTransitionError(typoFuture, [{ from: iso(15), to: null }], now)).toBeNull();
+    expect(catalogBatchEpochsTransitionError(typoFuture, [{ from: iso(5), to: null }], now)).toMatch(/new epoch/);
+    // An epoch starting within 10 minutes (< now + 10m) is already frozen.
+    const imminent: CatalogBatchEpochValue[] = [{ from: iso(9), to: null }];
+    expect(catalogBatchEpochsTransitionError(imminent, [], now)).toMatch(/never removed/);
+  });
+
+  it("refuses non-empty CATALOG_BATCH_EPOCHS in env and wires clear/transition guards in live-config", () => {
+    expect(() => loadConfig({
+      DATABASE_URL: "postgres://user:pass@localhost:5432/test",
+      CATALOG_BATCH_EPOCHS: `[{"from":"2026-12-20T09:00:00Z"}]`,
+    })).toThrow(/CATALOG_BATCH_EPOCHS/);
+    expect(() => assertClearableConfigKey("catalogBatchEpochs")).toThrow(/never cleared/);
+    const now = new Date("2026-12-20T10:00:00.000Z");
+    const [patch] = validateLiveConfigPatches(
+      [{ key: "catalogBatchEpochs", value: `[{"from":"2026-12-20T10:20:00Z"}]` }],
+      now,
+    );
+    expect(patch && "validateTransition" in patch).toBe(true);
+    if (patch && "validateTransition" in patch) {
+      expect(patch.validateTransition?.(null)).toBeNull();
+      expect(patch.validateTransition?.(`[{"from":"2026-12-01T00:00:00.000Z","to":null}]`)).toMatch(/from never changes/);
+    }
+  });
+
+  it("batches live OF post drafts identically to the canonicalize driver inside an active epoch", () => {
+    const ofFamily = CANONICALIZER_FAMILIES.find((family) => family.lane === "ofapi-posts")!;
+    const item = {
+      id: "9001",
+      postedAt: "2026-12-20T09:50:00Z",
+      text: "hello",
+      media: [
+        { id: "m-1", type: "photo", files: { full: { width: 100, height: 100 } } },
+        { id: "m-2", type: "video", duration: 12, files: { full: { width: 100, height: 100 } } },
+      ],
+    };
+    const obs: CanonicalizableObservation = {
+      id: 77,
+      accountId: PAGE,
+      platform: "onlyfans",
+      source: "ofapi_capture",
+      producer: "ofapi-capture",
+      kind: "ofapi.posts_page.v1",
+      receivedAt: AT,
+      observedAt: null,
+      payload: {
+        response: {
+          status: 200,
+          bodyEncoding: "utf8",
+          body: JSON.stringify({ data: { list: [item], hasMore: false } }),
+        },
+      },
+    };
+    const liveBatched = batchCatalogDrafts(obs, buildOnlyFansPostDrafts(obs, [item]), OPEN);
+    const driverOutcome = buildCanonicalDrafts(ofFamily, obs, {
+      nativeAccountRefByAccountId: new Map(),
+      acceptedPostRefs: new Set(["9001"]),
+      catalogBatchEpochs: OPEN,
+      now: AT,
+    });
+    expect(driverOutcome.kind).toBe("accepted");
+    const driverBatched = driverOutcome.kind === "accepted" ? driverOutcome.drafts : [];
+    const batchOf = (list: readonly CanonicalEventDraft[]) => list.filter((d) => d.type === MEDIA_FILES_BATCH_EVENT);
+    expect(batchOf(liveBatched)).toHaveLength(1);
+    expect(batchOf(liveBatched).map((d) => d.dedupKey)).toEqual(batchOf(driverBatched).map((d) => d.dedupKey));
   });
 
   it("writes only the future: a new epoch or a closing end at least 10 minutes ahead, the past never changes", () => {
@@ -286,7 +365,22 @@ describe("catalog batches: the reader", () => {
       corrupt((data) => { data.itemSchemaVersion = 2; }),
       corrupt((data) => { data.contentHash = "0".repeat(64); }),
       corrupt((data) => { items(data).reverse(); }),
+      corrupt((data) => { items(data)[1]!.mediaRef = "   "; }),
     ]) expect(broken).toThrow(CatalogBatchMalformedError);
     expect(() => catalogBatchItems("vault.album_observed", batch().data)).toThrow(CatalogBatchMalformedError);
+
+    // Media batch domain validation: invalid sourceKind or firstOrigin on item 1 must throw before item 0 is applied.
+    const mediaBatch = drafts(vaultMedia(1, AT, rowsOf(2)), OPEN).find((d) => d.type === MEDIA_FILES_BATCH_EVENT)!;
+    for (const mutate of [
+      (item: Record<string, unknown>) => { item.sourceKind = "not_a_real_source_kind"; },
+      (item: Record<string, unknown>) => { item.firstOrigin = "dm"; },
+      (item: Record<string, unknown>) => { item.mediaRef = "   "; },
+    ]) {
+      const data = structuredClone(mediaBatch.data);
+      const list = items(data);
+      mutate(list[1]!);
+      data.contentHash = catalogBatchContentHash(list.map((entry) => entry.contentHash as string));
+      expect(() => catalogBatchItems(MEDIA_FILES_BATCH_EVENT, data)).toThrow(CatalogBatchMalformedError);
+    }
   });
 });

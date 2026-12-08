@@ -125,9 +125,12 @@ const envSchema = z.object({
   CUSTOMS_FACTS: booleanSchema.default(false),
   CUSTOM_TIER_OVERRIDES: z.string().default("[]"),
   // The receipt-time epochs in which catalog rows are journaled as batch events (catalog-batch-epochs.ts; [] —
-  // none). Refused at boot when it does not parse: reading a broken value as [] would mint duplicates.
-  CATALOG_BATCH_EPOCHS: z.string().default("[]").refine((value) => parseCatalogBatchEpochs(value).ok, {
-    message: "CATALOG_BATCH_EPOCHS must be a JSON list of epochs, e.g. [{\"from\": \"2026-12-20T09:00:00Z\"}]",
+  // none). Live epochs belong solely in config_settings so the first live write never splits from env.
+  CATALOG_BATCH_EPOCHS: z.string().default("[]").refine((value) => {
+    const parsed = parseCatalogBatchEpochs(value);
+    return parsed.ok && parsed.value.length === 0;
+  }, {
+    message: "CATALOG_BATCH_EPOCHS env must stay []; live epochs live only in config_settings",
   }),
   // Gengar's minutes on a dispute of two board chatters before the decider sees it (0 — the decider at once).
   SALE_ARBITER_MINUTES: z.coerce.number().int().min(0).max(1440).default(0),

@@ -54,7 +54,7 @@ import {
 import { sql } from "drizzle-orm";
 
 import type { AppContext } from "../../bootstrap.ts";
-import { catalogBatchItems, MEDIA_FILES_BATCH_EVENT } from "../canonicalize/catalog-batches.ts";
+import { catalogBatchItems, MEDIA_FILES_BATCH_EVENT, RAW_MEDIA_SOURCE_KINDS } from "../canonicalize/catalog-batches.ts";
 import { asInt, asRecordArray, asText, eventData, isoDate, millsOrNull, stringArray } from "./event-fields.ts";
 
 export const MEDIA_PLANE_PROJECTION = "media_plane";
@@ -70,11 +70,6 @@ const MEDIA_PLANE_EVENT_TYPES = new Set([
   "media.order_observed",
   "media.offer_location_observed",
   "message.attachments_observed",
-]);
-
-const RAW_MEDIA_SOURCE_KINDS: ReadonlySet<string> = new Set([
-  "vault_albums", "uservault_albums", "vault_media", "account_media_batch", "posts", "ofapi.posts_page.v1",
-  "ofapi.media_upload_response.v1", "ofapi.collection_read_response.v1", "media_uploads.completed",
 ]);
 
 interface ProjectionLineage {

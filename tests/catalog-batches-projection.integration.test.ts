@@ -34,6 +34,7 @@ import {
   MEDIA_FILES_BATCH_EVENT,
 } from "../apps/runtime/src/services/canonicalize/catalog-batches.ts";
 import { FANSLY_CATALOG_CANONICALIZER_VERSION } from "../apps/runtime/src/services/canonicalize/fansly-catalog.ts";
+import { CANONICALIZER_FAMILIES } from "../apps/runtime/src/services/canonicalize/index.ts";
 import {
   FANSLY_CATALOG_PROJECTION,
   rebuildFanslyCatalogProjection,
@@ -229,10 +230,16 @@ describe("catalog batch events — the projections", () => {
       `select count(*)::int as n from domain_event_keys where account_id = $1`, [batches]))[0]!.n);
     const keysBefore = await keys();
 
-    // A version replay — or a rollback image, which reads the same setting — re-mints the same keys.
-    const replay = await canonicalize(batches, OPEN, FANSLY_CATALOG_CANONICALIZER_VERSION + 1);
+    // A real family.version bump (new checkpoint key) under the same epochs re-mints the exact same dedup keys.
+    const catalogFamily = CANONICALIZER_FAMILIES.find((family) => family.lane === "catalog")!;
+    const bumped = { ...catalogFamily, version: FANSLY_CATALOG_CANONICALIZER_VERSION + 1 };
+    const replay = await runCanonicalization(appStub(), {
+      families: [bumped],
+      accountId: batches,
+      catalogBatchEpochs: OPEN,
+    });
     expect(replay.appended).toBe(0);
-    // Under other epochs the drafts differ, but the observation's checkpoint is claimed: nothing is appended.
+    // Re-running under the same version with other epochs hits the observation's claimed checkpoint: nothing appended.
     const other = await canonicalize(batches, [], FANSLY_CATALOG_CANONICALIZER_VERSION + 2);
     expect(other.appended).toBe(0);
     expect(await keys()).toBe(keysBefore);

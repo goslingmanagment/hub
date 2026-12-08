@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import {
   advanceCanonicalizeSweepCursor,
   getCanonicalizeSweepCursor,
+  getConfigOverride,
   appendDomainEvents,
   appendMixedDomainEvents,
   appendProjectionOnlyDomainEvents,
@@ -32,10 +33,14 @@ import {
   type ReplayObservationRow,
   tryAcquireDmArchiveWriterFenceLock,
 } from "@agency_hub_core/db";
-import { catalogBatchEpochsOf, type CatalogBatchEpoch } from "@agency_hub_core/shared";
+import {
+  CATALOG_BATCH_EPOCH_LEAD_MS,
+  catalogBatchEpochsOf,
+  type CatalogBatchEpoch,
+  type CatalogBatchEpochValue,
+} from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
-import { loadEffectiveConfigField } from "./effective-config.ts";
 import { createCapturePayloadRowResolver, isCapturePayloadUnavailable, resolveCapturePayloadRow } from "./payload-reader.ts";
 import {
   CANONICALIZER_FAMILIES,
@@ -420,7 +425,7 @@ async function runFamily(
     nativeAccountRefByAccountId: ReadonlyMap<number, string | null>;
     accountIdByNativeRef: ReadonlyMap<string, number>;
     diagnostics?: { record: (code: string) => void };
-    catalogBatchEpochs: readonly CatalogBatchEpoch[];
+    resolveCatalogBatchEpochs: (receivedAt: Date) => Promise<readonly CatalogBatchEpoch[]>;
   },
   partitionGate: PartitionGate,
   /** Epoch ms after which this family must take no NEW page; null = no budget. */
@@ -618,8 +623,12 @@ async function runFamily(
           }
           acceptedPostRefs = new Set(await listObservedPostRefsForCapture(app.db, row.accountId, row.id));
         }
+        const catalogBatchEpochs = await runContext.resolveCatalogBatchEpochs(row.receivedAt);
         const { drafts, quarantine } = buildCanonicalDrafts(family, observation, {
-          ...runContext, ...(acceptedPostRefs === undefined ? {} : { acceptedPostRefs }), now,
+          ...runContext,
+          catalogBatchEpochs,
+          ...(acceptedPostRefs === undefined ? {} : { acceptedPostRefs }),
+          now,
         }, shape);
         // Capture-first rows (webhook) carry only the vendor account ref;
         // resolve it against the page map before the unmapped check.
@@ -851,14 +860,24 @@ async function reportOfapiBindingConflicts(
   }
 }
 
-/** The live `catalogBatchEpochs` (one row read). Every production caller passes the app with its config; an app
- *  without one (a test's) canonicalizes under no epoch. A setting that cannot be read throws: the run fails and
- *  the next one retries, rather than minting singles where the other runs mint batches. */
-async function liveCatalogBatchEpochs(
-  app: Pick<AppContext, "db"> & Partial<Pick<AppContext, "config">>,
-): Promise<readonly CatalogBatchEpoch[]> {
-  if (app.config === undefined) return [];
-  return catalogBatchEpochsOf(await loadEffectiveConfigField(app.db, app.config, "catalogBatchEpochs"));
+const CATALOG_BATCH_EPOCHS_REFRESH_MS = 60_000;
+
+/**
+ * Read `catalogBatchEpochs` directly from `config_settings` (never through
+ * `effective-config.ts`, which skips invalid overrides): a corrupt stored row
+ * THROWS fail-closed rather than silently minting singles inside an epoch.
+ */
+export async function readLiveCatalogBatchEpochs(
+  db: AppContext["db"],
+): Promise<{ epochs: readonly CatalogBatchEpochValue[]; loadedAt: number }> {
+  const override = await getConfigOverride(db, "catalogBatchEpochs");
+  if (override === null) {
+    return { epochs: [], loadedAt: Date.now() };
+  }
+  if (typeof override.value !== "string") {
+    throw new Error("catalogBatchEpochs override is not a JSON string");
+  }
+  return { epochs: catalogBatchEpochsOf(override.value), loadedAt: Date.now() };
 }
 
 export async function runCanonicalization(
@@ -926,13 +945,27 @@ export async function runCanonicalization(
   }
   // Contract: a dry run writes NOTHING — no incident open, no incident resolve, no Telegram.
   if (options.dryRun !== true) await reportOfapiBindingConflicts(app, totals.bindingConflicts);
+  let epochsSnapshot: { epochs: readonly CatalogBatchEpochValue[]; loadedAt: number } | null = null;
+  const resolveCatalogBatchEpochs = async (receivedAt: Date): Promise<readonly CatalogBatchEpoch[]> => {
+    if (options.catalogBatchEpochs !== undefined) return options.catalogBatchEpochs;
+    if (app.config === undefined) return [];
+    const nowMs = Date.now();
+    if (
+      epochsSnapshot === null
+      || nowMs - epochsSnapshot.loadedAt >= CATALOG_BATCH_EPOCHS_REFRESH_MS
+      || receivedAt.getTime() >= epochsSnapshot.loadedAt + CATALOG_BATCH_EPOCH_LEAD_MS
+    ) {
+      epochsSnapshot = await readLiveCatalogBatchEpochs(app.db);
+    }
+    return epochsSnapshot.epochs;
+  };
   const runContext = {
     nativeAccountRefByAccountId: new Map(
       pages.map((page) => [page.id, page.nativeAccountRef] as const),
     ),
     accountIdByNativeRef,
     ...(options.diagnostics !== undefined ? { diagnostics: options.diagnostics } : {}),
-    catalogBatchEpochs: options.catalogBatchEpochs ?? await liveCatalogBatchEpochs(app),
+    resolveCatalogBatchEpochs,
   };
   const families = options.families ?? CANONICALIZER_FAMILIES;
   // Only the cursor-driven minutely sweep rotates. CLI and replay runs keep

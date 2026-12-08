@@ -34,7 +34,7 @@ export const CATALOG_BATCH_EPOCHS_MAX = 64;
 const EXAMPLE = `[{"from": "2026-12-20T09:00:00Z"}]`;
 const FIELDS = new Set(["from", "to"]);
 /** An instant with an explicit zone: the setting is never read in the server's local time. */
-const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/;
+const ISO_INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(Z|([+-])(\d{2}):(\d{2}))$/;
 
 type Parse<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -43,7 +43,29 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function instant(value: unknown): string | null {
-  if (typeof value !== "string" || !ISO_INSTANT.test(value)) return null;
+  if (typeof value !== "string") return null;
+  const match = ISO_INSTANT.exec(value);
+  if (match === null) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = match[6] === undefined ? 0 : Number(match[6]);
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) return null;
+  const calendarCheck = new Date(Date.UTC(year, month - 1, day));
+  if (
+    calendarCheck.getUTCFullYear() !== year
+    || calendarCheck.getUTCMonth() !== month - 1
+    || calendarCheck.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  if (match[7] !== "Z") {
+    const offsetHour = Number(match[9]);
+    const offsetMinute = Number(match[10]);
+    if (offsetHour > 23 || offsetMinute > 59) return null;
+  }
   const ms = Date.parse(value);
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 }
@@ -121,8 +143,14 @@ export function catalogBatchEpochsTransitionError(
 ): string | null {
   const earliest = now.getTime() + CATALOG_BATCH_EPOCH_LEAD_MS;
   const lead = `at least ${CATALOG_BATCH_EPOCH_LEAD_MS / 60_000} minutes from now`;
-  if (next.length < previous.length) return "an epoch already written is never removed";
-  for (const [index, before] of previous.entries()) {
+  // Every epoch that has already started or begins within LEAD is immutable:
+  // a process could already be canonicalizing observations inside it. Purely
+  // future epochs (from >= now + LEAD) have touched no observation yet and may
+  // still be corrected or removed (e.g. a typo in the year).
+  const firstFuture = previous.findIndex((epoch) => Date.parse(epoch.from) >= earliest);
+  const frozen = firstFuture === -1 ? previous : previous.slice(0, firstFuture);
+  if (next.length < frozen.length) return "an epoch already written is never removed";
+  for (const [index, before] of frozen.entries()) {
     const after = next[index]!;
     if (after.from !== before.from) return `epoch ${index + 1}: from never changes once written`;
     if (after.to === before.to) continue;
@@ -131,8 +159,8 @@ export function catalogBatchEpochsTransitionError(
       return `epoch ${index + 1}: an open epoch closes only at an end ${lead}`;
     }
   }
-  for (const [index, added] of next.slice(previous.length).entries()) {
-    if (Date.parse(added.from) < earliest) return `epoch ${previous.length + index + 1}: a new epoch starts ${lead}`;
+  for (const [index, added] of next.slice(frozen.length).entries()) {
+    if (Date.parse(added.from) < earliest) return `epoch ${frozen.length + index + 1}: a new epoch starts ${lead}`;
   }
   return null;
 }

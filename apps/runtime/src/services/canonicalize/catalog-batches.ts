@@ -42,34 +42,71 @@ export const CATALOG_BATCH_MAX_ITEMS = 128;
 export const CATALOG_BATCH_MAX_BYTES = 256 * 1024;
 const BATCH_SCHEMA_VERSION = 1;
 
+export const RAW_MEDIA_SOURCE_KINDS: ReadonlySet<string> = new Set([
+  "vault_albums", "uservault_albums", "vault_media", "account_media_batch", "posts", "ofapi.posts_page.v1",
+  "ofapi.media_upload_response.v1", "ofapi.collection_read_response.v1", "media_uploads.completed",
+]);
+
 interface BatchSpec {
   itemType: string;
-  /** The single event's schema version — an item of any other version stays a single. */
+  /** The single event's emitted schema version — an item of any other version stays a single. */
   itemSchemaVersion: number;
+  /** Schema versions the reader accepts in stored batches (widened on version bumps so old batches stay readable). */
+  readableItemSchemaVersions: ReadonlySet<number>;
   batchType: string;
   keyPrefix: string;
+  /** Upper-bound UTF-8 byte length of the empty batch envelope. */
+  envelopeBytes: number;
   /** The identity of the projection head the item feeds; null when the item lacks it. */
   identity: (data: Record<string, unknown>) => string | null;
+  /** Domain-required fields checked on every item BEFORE applying item 0; null when valid. */
+  validateItem: (data: Record<string, unknown>) => string | null;
 }
 
 function text(value: unknown): string | null {
-  return typeof value === "string" && value.length > 0 ? value : null;
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
 }
 
+function computeEnvelopeBytes(itemType: string, itemSchemaVersion: number): number {
+  return utf8Bytes({
+    itemType,
+    itemSchemaVersion,
+    count: CATALOG_BATCH_MAX_ITEMS,
+    contentHash: "0".repeat(64),
+    items: [],
+  });
+}
+
+// Note: MAX_ITEMS, MAX_BYTES, identity and SPECS determine batch dedup keys;
+// changing any of them for a live epoch requires a new keyPrefix version (v2).
 const SPECS: readonly BatchSpec[] = [
   {
     itemType: "media.file_observed",
     itemSchemaVersion: 1,
+    readableItemSchemaVersions: new Set([1]),
     batchType: MEDIA_FILES_BATCH_EVENT,
     keyPrefix: "rawmediabatch:v1",
+    envelopeBytes: computeEnvelopeBytes("media.file_observed", 1),
     // creator_raw_media (page_id, media_ref)
     identity: (data) => text(data.mediaRef),
+    validateItem: (data) => {
+      if (text(data.mediaRef) === null) return "missing mediaRef";
+      const firstOrigin = text(data.firstOrigin);
+      if (firstOrigin !== "vault" && firstOrigin !== "post") return "invalid firstOrigin";
+      const sourceKind = text(data.sourceKind);
+      if (sourceKind === null || !RAW_MEDIA_SOURCE_KINDS.has(sourceKind)) return "invalid sourceKind";
+      return null;
+    },
   },
   {
     itemType: "vault.album_membership_observed",
     itemSchemaVersion: 3,
+    readableItemSchemaVersions: new Set([3]),
     batchType: ALBUM_MEMBERSHIP_BATCH_EVENT,
     keyPrefix: "albummembatch:v1",
+    envelopeBytes: computeEnvelopeBytes("vault.album_membership_observed", 3),
     // creator_vault_album_members (page_id, vault_kind, album_ref, media_ref)
     identity: (data) => {
       const albumRef = text(data.albumRef);
@@ -78,6 +115,12 @@ const SPECS: readonly BatchSpec[] = [
         return null;
       }
       return JSON.stringify([data.vaultKind, albumRef, mediaRef]);
+    },
+    validateItem: (data) => {
+      if (data.vaultKind !== "creator" && data.vaultKind !== "user") return "invalid vaultKind";
+      if (text(data.albumRef) === null) return "missing albumRef";
+      if (text(data.mediaRef) === null) return "missing mediaRef";
+      return null;
     },
   },
 ];
@@ -99,17 +142,6 @@ export function catalogBatchContentHash(itemHashes: readonly string[]): string {
 
 function utf8Bytes(value: unknown): number {
   return Buffer.byteLength(JSON.stringify(value), "utf8");
-}
-
-/** The bytes of a batch's data with no items, counted with the widest `count`: an upper bound. */
-function envelopeBytes(spec: BatchSpec): number {
-  return utf8Bytes({
-    itemType: spec.itemType,
-    itemSchemaVersion: spec.itemSchemaVersion,
-    count: CATALOG_BATCH_MAX_ITEMS,
-    contentHash: "0".repeat(64),
-    items: [],
-  });
 }
 
 function batchDraft(
@@ -142,7 +174,8 @@ function batchable(spec: BatchSpec, observation: CanonicalizableObservation, dra
     && draft.fanIdentityRef == null && draft.conversationRef == null && draft.messageRef == null
     && draft.transactionRef == null && draft.postRef == null
     && isHash(draft.data.contentHash)
-    && spec.identity(draft.data) !== null;
+    && spec.identity(draft.data) !== null
+    && spec.validateItem(draft.data) === null;
 }
 
 type Placement =
@@ -156,7 +189,7 @@ function planSpec(
   drafts: readonly CanonicalEventDraft[],
   placements: Placement[],
 ): void {
-  const envelope = envelopeBytes(spec);
+  const envelope = spec.envelopeBytes;
   const minted = new Set<string>();
   let chunk: Array<{ index: number; draft: CanonicalEventDraft }> = [];
   let chunkIdentities = new Set<string>();
@@ -181,9 +214,13 @@ function planSpec(
       continue;
     }
     minted.add(draft.dedupKey);
-    const itemBytes = utf8Bytes(draft.data);
-    if (!batchable(spec, observation, draft) || envelope + itemBytes > CATALOG_BATCH_MAX_BYTES) {
+    if (!batchable(spec, observation, draft)) {
       // Stays the legacy single, in its place: whatever came before it is flushed first.
+      flush();
+      continue;
+    }
+    const itemBytes = utf8Bytes(draft.data);
+    if (envelope + itemBytes > CATALOG_BATCH_MAX_BYTES) {
       flush();
       continue;
     }
@@ -244,7 +281,9 @@ export function catalogBatchItems(eventType: string, data: Record<string, unknow
   };
   if (spec === undefined) return fail("not a catalog batch type");
   if (data.itemType !== spec.itemType) fail(`itemType is not ${spec.itemType}`);
-  if (data.itemSchemaVersion !== spec.itemSchemaVersion) fail(`itemSchemaVersion is not ${spec.itemSchemaVersion}`);
+  if (typeof data.itemSchemaVersion !== "number" || !spec.readableItemSchemaVersions.has(data.itemSchemaVersion)) {
+    fail(`itemSchemaVersion ${String(data.itemSchemaVersion)} is not readable for ${spec.itemType}`);
+  }
   const items = data.items;
   if (!Array.isArray(items) || items.length === 0 || items.length > CATALOG_BATCH_MAX_ITEMS) {
     return fail(`items is not a list of 1 to ${CATALOG_BATCH_MAX_ITEMS}`);
@@ -255,6 +294,8 @@ export function catalogBatchItems(eventType: string, data: Record<string, unknow
   for (const [index, item] of items.entries()) {
     if (!isRecord(item)) return fail(`item ${index} is not an object`);
     if (!isHash(item.contentHash)) fail(`item ${index} has no 64-hex contentHash`);
+    const itemProblem = spec.validateItem(item);
+    if (itemProblem !== null) fail(`item ${index} ${itemProblem}`);
     const identity = spec.identity(item);
     if (identity === null) return fail(`item ${index} lacks its identity`);
     if (identities.has(identity)) fail(`item ${index} repeats an identity of the batch`);
