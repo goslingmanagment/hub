@@ -191,13 +191,26 @@ export async function runCapturePayloadParityCheck(
   // slice 2 read-side counters beside this pass's censuses. This line is also
   // the ONLY place the read counters surface, because the read path
   // deliberately owns no alarm of its own.
+  //
+  // `hot_zstd` reads that could not use their frame (0457) get their own field
+  // and their own warning line: they are the number the compressed tier is
+  // judged on before any row may rely on it alone, and inside the generic
+  // `serveFellBack` they would read as ordinary inline fallbacks.
+  const readCounters = getCaptureCasReadCounters();
+  if (readCounters.serveFellBackHotZstd > 0) {
+    app.logger.warn(
+      { serveFellBackHotZstd: readCounters.serveFellBackHotZstd, servedHotZstd: readCounters.servedHotZstd },
+      "Capture payload reads could not use a hot_zstd body",
+    );
+  }
   app.logger.info({
     collisions,
     danglingRefs: danglingRefs.dangling,
     danglingRefsScanned: danglingRefs.referenced,
     danglingRefsScanLimit: danglingRefs.scanLimit,
+    serveFellBackHotZstd: readCounters.serveFellBackHotZstd,
     writeCounters: getCaptureCasDualWriteCounters(),
-    readCounters: getCaptureCasReadCounters(),
+    readCounters,
   }, "Capture payload parity check complete");
 
   return { collisions, danglingRefs, checkedAt };

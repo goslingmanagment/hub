@@ -277,6 +277,11 @@ async function readRawPayloads(
   let cursor = Number(bounds.rows[0]?.low ?? 1) - 1;
   while (cursor < high) {
     const spanEnd = Math.min(high, cursor + ID_SPAN);
+    // The jsonb body only, on purpose: OFAPI kinds are never written as
+    // `hot_zstd` (0457) — the compressed tier's writer takes an explicit list of
+    // Fansly pull kinds — and a native writer that dedups onto a compressed
+    // object gives it a jsonb body (capture-payloads.ts, bodyMatches). A kind
+    // read here must never join that writer's list.
     const result: { rows: Array<BodyRow & { endpoint: string }> } = await db.execute<BodyRow & { endpoint: string }>(sql`
       select r.id, r.endpoint, x.body is null as missing, ${journaledProjection(sql`x.body`, sql`r.endpoint`)} as body
       from sync_raw_payloads r
@@ -319,6 +324,8 @@ async function readObservations(
     let afterId = 0;
     for (;;) {
       const cursor: SQL = afterAt === null ? sql`true` : sql`(o.received_at, o.id) > (${afterAt}::timestamptz, ${afterId})`;
+      // jsonb bodies only — see the note in the raw-payload reader above: no
+      // OFAPI kind may ever be written as `hot_zstd`.
       const result: { rows: Array<BodyRow & { received_at: string }> } = await db.execute<BodyRow & { received_at: string }>(sql`
         select o.id, o.received_at::text as received_at, x.payload is null as missing, ${body} as body
         from observations o

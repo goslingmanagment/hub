@@ -124,6 +124,7 @@ copy_block() { # <table> <select over the CTE refs>
   copy_block capture_payload_objects "select c.* from capture_payload_objects c join ($cas) k using (bucket_month, object_id)"
   copy_block capture_payload_locations "select c.* from capture_payload_locations c join ($cas) k using (bucket_month, object_id)"
   copy_block capture_json_hot_bodies "select c.* from capture_json_hot_bodies c join ($cas) k using (bucket_month, object_id)"
+  copy_block capture_json_zstd_bodies "select c.* from capture_json_zstd_bodies c join ($cas) k using (bucket_month, object_id)"
   copy_block capture_byte_hot_bodies "select c.* from capture_byte_hot_bodies c join ($cas) k using (bucket_month, object_id)"
   copy_block observations "select o.* from observations o join ($obs) k using (id, received_at)"
   # Their dedup keys, so a frame captured again after a restore is not journaled twice.

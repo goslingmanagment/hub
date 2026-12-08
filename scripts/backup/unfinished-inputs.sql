@@ -20,6 +20,8 @@ select r.*,
                  and ((o.payload_object_id is null and o.payload is not null)
                       or exists (select 1 from capture_json_hot_bodies b
                                   where b.bucket_month = o.payload_bucket_month and b.object_id = o.payload_object_id)
+                      or exists (select 1 from capture_json_zstd_bodies b
+                                  where b.bucket_month = o.payload_bucket_month and b.object_id = o.payload_object_id)
                       or exists (select 1 from capture_byte_hot_bodies b
                                   where b.bucket_month = o.payload_bucket_month and b.object_id = o.payload_object_id)))
             else exists (
@@ -27,6 +29,8 @@ select r.*,
                where p.id = r.raw_payload_id
                  and ((p.payload_object_id is null and p.response_payload is not null)
                       or exists (select 1 from capture_json_hot_bodies b
+                                  where b.bucket_month = p.payload_bucket_month and b.object_id = p.payload_object_id)
+                      or exists (select 1 from capture_json_zstd_bodies b
                                   where b.bucket_month = p.payload_bucket_month and b.object_id = p.payload_object_id)
                       or exists (select 1 from capture_byte_hot_bodies b
                                   where b.bucket_month = p.payload_bucket_month and b.object_id = p.payload_object_id)))

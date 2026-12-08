@@ -41,6 +41,17 @@
 //     instead of answering `null`, which is the word it reserves for "no body
 //     was captured" (#223). These reads count as `servedNullInline`.
 //
+// A CATALOG BODY HAS TWO FORMS (0457) and readers cannot tell them apart: the
+// jsonb row (`hot`) or a zstd frame of the canonical bytes (`hot_zstd`). The
+// repository proves a frame against its object (codec version, length,
+// sha256) and rebuilds it in jsonb key order before it reaches this seam, so
+// both answer the same value — down to `JSON.stringify`. A frame that does not
+// prove out is `body_corrupt` for that envelope alone: a dual-copy row falls
+// back to inline, a pointer-only row raises, like any other unreadable body.
+// Reads of `hot_zstd` objects are counted apart (`servedHotZstd`,
+// `serveFellBackHotZstd`) because the writer that will make them is judged on
+// exactly that number.
+//
 // THE READ PATH NEVER OWNS THE INCIDENT LATCH. The hourly verifier
 // (services/capture-payload-parity.ts) stays the sole authority over the
 // `capture_payload_parity` alarm; the read counters ride its telemetry line.
@@ -199,6 +210,8 @@ export type CaptureCasReadMismatchReason =
   | "object_missing"
   | "body_missing"
   | "representation_mismatch"
+  /** A `hot_zstd` frame that does not prove out against its object. */
+  | "body_corrupt"
   /** The catalog read itself threw (connection loss, anything unforeseen). */
   | "read_error";
 
@@ -214,6 +227,15 @@ export interface CaptureCasReadCounters {
    *  gets a `CapturePayloadUnavailableError`, never a null that reads as an
    *  absent fact. */
   nullInlineUnresolved: number;
+  /** Of `served` + `servedNullInline`: answered from a `hot_zstd` frame. */
+  servedHotZstd: number;
+  /** Reads of a `hot_zstd` object whose body could not be used (a frame that
+   *  did not prove out, or no body where the location says `hot_zstd`):
+   *  dual-copy rows that fell back to inline AND pointer-only rows that
+   *  raised. Already counted in `serveFellBack` / `nullInlineUnresolved`; kept
+   *  apart because it must stay 0 before the compressed tier carries any row
+   *  alone. */
+  serveFellBackHotZstd: number;
 }
 
 const counters: CaptureCasReadCounters = {
@@ -221,6 +243,8 @@ const counters: CaptureCasReadCounters = {
   serveFellBack: 0,
   servedNullInline: 0,
   nullInlineUnresolved: 0,
+  servedHotZstd: 0,
+  serveFellBackHotZstd: 0,
 };
 
 export function getCaptureCasReadCounters(): CaptureCasReadCounters {
@@ -233,6 +257,8 @@ export function resetCaptureCasReadForTests(): void {
   counters.serveFellBack = 0;
   counters.servedNullInline = 0;
   counters.nullInlineUnresolved = 0;
+  counters.servedHotZstd = 0;
+  counters.serveFellBackHotZstd = 0;
 }
 
 /** One envelope's inline body and the catalog reference it carries (null for
@@ -248,16 +274,19 @@ export interface CapturePayloadEnvelopeRead {
 
 type SeamContext = Pick<AppContext, "db" | "logger">;
 
+/** `hotZstd`: the read concerned a `hot_zstd` object (served from its frame,
+ *  or its frame / body could not be used). */
 type CatalogRead =
-  | { ok: true; json: unknown }
-  | { ok: false; reason: CaptureCasReadMismatchReason };
+  | { ok: true; json: unknown; hotZstd: boolean }
+  | { ok: false; reason: CaptureCasReadMismatchReason; hotZstd: boolean };
 
 function catalogReadResult(result: EnvelopeCapturePayloadRead): CatalogRead {
   switch (result.status) {
-    case "loaded": return { ok: true, json: result.json };
-    case "object_missing": return { ok: false, reason: "object_missing" };
-    case "body_missing": return { ok: false, reason: "body_missing" };
-    default: return { ok: false, reason: "representation_mismatch" };
+    case "loaded": return { ok: true, json: result.json, hotZstd: result.tier === "hot_zstd" };
+    case "object_missing": return { ok: false, reason: "object_missing", hotZstd: false };
+    case "body_missing": return { ok: false, reason: "body_missing", hotZstd: result.tier === "hot_zstd" };
+    case "body_corrupt": return { ok: false, reason: "body_corrupt", hotZstd: true };
+    default: return { ok: false, reason: "representation_mismatch", hotZstd: false };
   }
 }
 
@@ -274,7 +303,18 @@ async function loadCatalogBody(
     });
     return catalogReadResult(result);
   } catch {
-    return { ok: false, reason: "read_error" };
+    return { ok: false, reason: "read_error", hotZstd: false };
+  }
+}
+
+function countHotZstd(stored: CatalogRead): void {
+  if (!stored.hotZstd) {
+    return;
+  }
+  if (stored.ok) {
+    counters.servedHotZstd += 1;
+  } else {
+    counters.serveFellBackHotZstd += 1;
   }
 }
 
@@ -300,7 +340,9 @@ function inlineAbsent(inline: unknown): boolean {
  * is a DIFFERENT object than the inline one. It is not a different VALUE: both
  * sides are stored as `jsonb`, which normalizes key order identically on both,
  * so even `JSON.stringify` over the two agrees (the rejournal path, which
- * re-hashes what it reads, depends on exactly that).
+ * re-hashes what it reads, depends on exactly that). A `hot_zstd` answer keeps
+ * the same promise: the repository rebuilds it in jsonb's key order
+ * (`toPostgresJsonbKeyOrder`).
  */
 export async function resolveCapturePayload(
   app: SeamContext,
@@ -324,6 +366,7 @@ async function resolveCapturePayloadRead(
   // A pointer-only row: the catalog holds its only copy.
   if (inlineAbsent(read.inline)) {
     const stored = pointerRead ?? await loadCatalogBody(app.db, resolvable);
+    countHotZstd(stored);
     if (stored.ok) {
       counters.servedNullInline += 1;
       return stored.json;
@@ -350,6 +393,7 @@ async function resolveCapturePayloadRead(
 
   // A dual-copy row: the catalog body, falling open to the inline one.
   const stored = await loadCatalogBody(app.db, resolvable);
+  countHotZstd(stored);
   if (stored.ok) {
     counters.served += 1;
     return stored.json;

@@ -1,4 +1,7 @@
 export * from "./capture-payload-codec.ts";
+// The `hot_zstd` body codec (0457): pure compression and proof of a frame
+// against its object. It takes bytes, never an address, so it reads no body.
+export * from "./capture-payload-zstd.ts";
 // G5 slice 3a: pure derivations for the typed queryable columns. No database
 // access, no body reads — safe on the barrel, and exported so the historical
 // rewrite slice populates the same columns from the same functions.
@@ -87,6 +90,7 @@ export type {
   CapturePayloadBody,
   CapturePayloadEnvelopeKind,
   CapturePayloadErasureDomain,
+  CapturePayloadHotTier,
   CapturePayloadLane,
   CapturePayloadObjectRow,
   CapturePayloadRef,

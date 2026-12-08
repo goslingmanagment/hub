@@ -234,11 +234,16 @@ export async function measureBackfillCopy(
     ), sample as (
       select picks.g as rank,
              pg_column_size(row_of.body_value) as inline_bytes,
-             (
+             -- The jsonb body, else the object's hot_zstd frame (0457).
+             coalesce((
                select pg_column_size(b.body)
                from capture_json_hot_bodies b
                where b.bucket_month = row_of.bucket_month and b.object_id = row_of.object_id
-             ) as stored_bytes
+             ), (
+               select pg_column_size(z.body)
+               from capture_json_zstd_bodies z
+               where z.bucket_month = row_of.bucket_month and z.object_id = row_of.object_id
+             )) as stored_bytes
       from picks
       cross join lateral (
         select ${body} as body_value,

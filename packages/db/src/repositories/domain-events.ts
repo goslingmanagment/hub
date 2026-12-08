@@ -934,9 +934,11 @@ export async function ensureDomainEventPartitions(
     }
     const next = addMonths(year, month, 1);
     const name = partitionName(year, month);
+    // Append-only: the first ordinary vacuum freezes a page (0456).
     await db.execute(sql.raw(`
       create table if not exists "${name}" partition of "domain_events"
       for values from ('${monthStart(year, month)}') to ('${monthStart(next.year, next.month)}')
+      with (autovacuum_freeze_min_age = 0, toast.autovacuum_freeze_min_age = 0)
     `));
     await switchPartitionBrinAutosummarizeOn(db, name);
     ensured.push(name);

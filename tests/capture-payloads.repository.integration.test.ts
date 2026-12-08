@@ -2,8 +2,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 import {
   canonicalizeCaptureJson,
+  ensureCapturePayloadCatalogPartitions,
   getPayloadObject,
   putPayloadObject,
+  readEnvelopeCapturePayload,
+  readEnvelopeCapturePayloadBatch,
 } from "@agency_hub_core/db";
 import type { CapturePayloadLane } from "@agency_hub_core/db";
 
@@ -414,5 +417,221 @@ describe("capture payload objects — transaction composition and partitions", (
       representation: "canonical_json",
       json: { a: 1 },
     });
+  });
+});
+
+/** A pull-response-like body above the 4 KiB floor, with keys whose jsonb
+ *  order differs from the codec's (multi-byte UTF-8, an own "__proto__"). */
+function largeJson(note = "same") {
+  return JSON.parse(JSON.stringify({
+    "😀": "emoji key",
+    "Яблоко": "cyrillic key",
+    "zz": note,
+    list: Array.from({ length: 160 }, (_, index) => ({
+      id: String(9_000_000 + index),
+      username: `fan_${index % 9}`,
+      text: `${note} words again`,
+      "ёж": index % 3,
+    })),
+  }).replace("{", '{"__proto__":{"kept":"as data"},')) as unknown;
+}
+
+async function countRows(db: StartedTestDatabase, sqlText: string, params: unknown[] = []) {
+  const rows = await db.pool.query<{ n: string }>(sqlText, params);
+  return Number(rows.rows[0]?.n ?? "0");
+}
+
+describe("capture payload objects — the hot_zstd tier (0457)", () => {
+  it("stores a frame and reads back exactly what a jsonb body of the same content reads", async (context) => {
+    if (!testDb) {
+      context.skip();
+      return;
+    }
+
+    const body = largeJson();
+    // Two scopes, so the same content is two objects: one compressed, one jsonb.
+    const zstd = await putPayloadObject(testDb.db, { ...jsonPut({ json: body }), storageTier: "hot_zstd" });
+    const jsonb = await putPayloadObject(testDb.db, jsonPut({ json: body, platformAccountId: 77 }));
+
+    expect(zstd).toMatchObject({ created: true, storageTier: "hot_zstd", zstdRefusal: null });
+    expect(jsonb).toMatchObject({ created: true, storageTier: "hot", zstdRefusal: null });
+    // Same identity material: the tier is where the body is, not what it is.
+    expect(zstd.contentSha256.equals(jsonb.contentSha256)).toBe(true);
+    expect(zstd.logicalBytes).toBe(jsonb.logicalBytes);
+    expect((await getPayloadObject(testDb.db, zstd))?.storageTier).toBe("hot_zstd");
+
+    const where = "where bucket_month = $1::date and object_id = $2";
+    expect(await countRows(testDb, `select count(*)::text as n from capture_json_zstd_bodies ${where}`,
+      [zstd.bucketMonth, zstd.objectId])).toBe(1);
+    expect(await countRows(testDb, `select count(*)::text as n from capture_json_hot_bodies ${where}`,
+      [zstd.bucketMonth, zstd.objectId])).toBe(0);
+    // The frame is smaller than the canonical bytes.
+    expect(await countRows(testDb,
+      `select octet_length(body)::text as n from capture_json_zstd_bodies ${where}`,
+      [zstd.bucketMonth, zstd.objectId])).toBeLessThan(zstd.logicalBytes * 0.85);
+
+    const zstdRead = await readEnvelopeCapturePayload(testDb.db, { envelope: "observation", ref: zstd });
+    const jsonbRead = await readEnvelopeCapturePayload(testDb.db, { envelope: "observation", ref: jsonb });
+    expect(zstdRead).toMatchObject({ status: "loaded", tier: "hot_zstd" });
+    expect(jsonbRead).toMatchObject({ status: "loaded", tier: "hot" });
+    if (zstdRead.status !== "loaded" || jsonbRead.status !== "loaded") throw new Error("unreachable");
+    // The rejournal path re-hashes what it reads: the two must serialize alike.
+    expect(JSON.stringify(zstdRead.json)).toBe(JSON.stringify(jsonbRead.json));
+    expect(Object.hasOwn(zstdRead.json as object, "__proto__")).toBe(true);
+    expect(Object.getPrototypeOf(zstdRead.json)).toBe(Object.prototype);
+
+    expect(await loadPayloadBody(testDb.db, zstd)).toEqual({ representation: "canonical_json", json: jsonbRead.json });
+  });
+
+  it("dedups a compressed writer onto the same object, and a native writer pins it to jsonb", async (context) => {
+    if (!testDb) {
+      context.skip();
+      return;
+    }
+
+    const body = largeJson("pinned");
+    const first = await putPayloadObject(testDb.db, { ...jsonPut({ json: body }), storageTier: "hot_zstd" });
+    const again = await putPayloadObject(testDb.db, { ...jsonPut({ json: body }), storageTier: "hot_zstd" });
+    expect(again).toMatchObject({ created: false, objectId: first.objectId, storageTier: "hot_zstd" });
+
+    // The native writer (no tier asked) matches the frame by its canonical
+    // bytes and must leave a jsonb body behind its reference.
+    const native = await putPayloadObject(testDb.db, jsonPut({ json: body }));
+    expect(native).toMatchObject({ created: false, objectId: first.objectId, storageTier: "hot" });
+    expect(await countObjects(testDb)).toBe(1);
+
+    const where = "where bucket_month = $1::date and object_id = $2";
+    const key = [first.bucketMonth, first.objectId];
+    expect(await countRows(testDb, `select count(*)::text as n from capture_json_hot_bodies ${where}`, key)).toBe(1);
+    // The frame stays: the write path deletes nothing.
+    expect(await countRows(testDb, `select count(*)::text as n from capture_json_zstd_bodies ${where}`, key)).toBe(1);
+    expect((await getPayloadObject(testDb.db, first))?.storageTier).toBe("hot");
+
+    const read = await readEnvelopeCapturePayload(testDb.db, { envelope: "observation", ref: first });
+    expect(read).toMatchObject({ status: "loaded", tier: "hot" });
+
+    // Pinning is idempotent, and a later compressed writer dedups onto jsonb.
+    expect(await putPayloadObject(testDb.db, jsonPut({ json: body }))).toMatchObject({ storageTier: "hot" });
+    expect(await putPayloadObject(testDb.db, { ...jsonPut({ json: body }), storageTier: "hot_zstd" }))
+      .toMatchObject({ created: false, storageTier: "hot" });
+    expect(await countRows(testDb, `select count(*)::text as n from capture_json_hot_bodies ${where}`, key)).toBe(1);
+  });
+
+  it("stores a body the codec refuses as jsonb, and says why", async (context) => {
+    if (!testDb) {
+      context.skip();
+      return;
+    }
+
+    const small = await putPayloadObject(testDb.db, { ...jsonPut({ json: { a: 1 } }), storageTier: "hot_zstd" });
+    expect(small).toMatchObject({ created: true, storageTier: "hot", zstdRefusal: "too_small" });
+    expect((await getPayloadObject(testDb.db, small))?.storageTier).toBe("hot");
+    expect(await countRows(testDb, "select count(*)::text as n from capture_json_zstd_bodies")).toBe(0);
+  });
+
+  it("a frame that does not prove out is no match: the writer takes the next ordinal", async (context) => {
+    if (!testDb) {
+      context.skip();
+      return;
+    }
+
+    const body = largeJson("damaged");
+    const first = await putPayloadObject(testDb.db, { ...jsonPut({ json: body }), storageTier: "hot_zstd" });
+    await testDb.pool.query(
+      `update capture_json_zstd_bodies set body = overlay(body placing '\\x00ff00ff'::bytea from 20)
+       where bucket_month = $1::date and object_id = $2`,
+      [first.bucketMonth, first.objectId],
+    );
+
+    const native = await putPayloadObject(testDb.db, jsonPut({ json: body }));
+    expect(native).toMatchObject({ created: true, collisionOrdinal: 1, storageTier: "hot" });
+    expect(native.objectId).not.toBe(first.objectId);
+    await expect(loadPayloadBody(testDb.db, first)).rejects.toThrow(/hot_zstd/);
+    expect(await readEnvelopeCapturePayload(testDb.db, { envelope: "observation", ref: first }))
+      .toEqual({ status: "body_corrupt", tier: "hot_zstd" });
+  });
+
+  it("decides each row of a batch alone: a damaged frame is body_corrupt for its row only", async (context) => {
+    if (!testDb) {
+      context.skip();
+      return;
+    }
+
+    const good = await putPayloadObject(testDb.db, { ...jsonPut({ json: largeJson("good") }), storageTier: "hot_zstd" });
+    const bad = await putPayloadObject(testDb.db, { ...jsonPut({ json: largeJson("bad") }), storageTier: "hot_zstd" });
+    const plain = await putPayloadObject(testDb.db, jsonPut({ json: { plain: true } }));
+    await testDb.pool.query(
+      `update capture_json_zstd_bodies set body = overlay(body placing '\\x00ff00ff'::bytea from 20)
+       where bucket_month = $1::date and object_id = $2`,
+      [bad.bucketMonth, bad.objectId],
+    );
+    const missing = { bucketMonth: plain.bucketMonth, objectId: plain.objectId + 1000 };
+
+    const results = await readEnvelopeCapturePayloadBatch(testDb.db, {
+      envelope: "observation",
+      refs: [good, bad, plain, missing, good],
+    });
+    expect(results.map((result) => result.status))
+      .toEqual(["loaded", "body_corrupt", "loaded", "object_missing", "loaded"]);
+    expect(results[0]).toMatchObject({ tier: "hot_zstd" });
+    expect(results[2]).toEqual({ status: "loaded", json: { plain: true }, tier: "hot" });
+    const single = await readEnvelopeCapturePayload(testDb.db, { envelope: "observation", ref: good });
+    expect(results[0]).toEqual(single);
+    expect(results[4]).toEqual(single);
+  });
+
+  it("widens the tier CHECKs under their old names and creates the compressed months", async (context) => {
+    if (!testDb) {
+      context.skip();
+      return;
+    }
+
+    const put = await putPayloadObject(testDb.db, jsonPut({ json: { a: 1 } }));
+    const where = "where bucket_month = $1::date and object_id = $2";
+    const key = [put.bucketMonth, put.objectId];
+
+    // hot_zstd is hot: no locators.
+    await testDb.pool.query(`update capture_payload_locations set storage_tier = 'hot_zstd' ${where}`, key);
+    await expect(testDb.pool.query(
+      `update capture_payload_locations set segment_id = 7, row_locator = 9 ${where}`,
+      key,
+    )).rejects.toThrow(/capture_payload_locations_locator_check/);
+    await expect(testDb.pool.query(
+      `update capture_payload_locations set storage_tier = 'lukewarm' ${where}`,
+      key,
+    )).rejects.toThrow(/capture_payload_locations_(storage_tier|locator)_check/);
+
+    const constraints = await testDb.pool.query<{ conname: string }>(
+      `select conname from pg_constraint
+       where conrelid = 'capture_payload_locations'::regclass and contype = 'c' order by conname`,
+    );
+    expect(constraints.rows.map((row) => row.conname)).toEqual([
+      "capture_payload_locations_locator_check",
+      "capture_payload_locations_storage_tier_check",
+    ]);
+
+    // 0457's first month is the catalog's first month.
+    expect(await countRows(testDb,
+      "select count(*)::text as n from pg_class where relname = 'capture_json_zstd_bodies_2026_08'")).toBe(1);
+
+    // The partition job creates the compressed month with the other four, and
+    // only the append-only body tables get the eager-freeze options.
+    const created = await ensureCapturePayloadCatalogPartitions(testDb.db, "2028-04-01");
+    expect(created).toContain("capture_json_zstd_bodies_2028_04");
+    const options = await testDb.pool.query<{ relname: string; reloptions: string[] | null; storage: string }>(
+      `select c.relname, c.reloptions,
+              coalesce((select a.attstorage::text from pg_attribute a
+                         where a.attrelid = c.oid and a.attname = 'body'), '-') as storage
+       from pg_class c where c.relname = any($1::text[]) order by c.relname`,
+      [created],
+    );
+    const byName = new Map(options.rows.map((row) => [row.relname, row]));
+    for (const table of ["capture_json_hot_bodies", "capture_json_zstd_bodies", "capture_byte_hot_bodies"]) {
+      expect(byName.get(`${table}_2028_04`)?.reloptions).toEqual(["autovacuum_freeze_min_age=0"]);
+    }
+    for (const table of ["capture_payload_objects", "capture_payload_locations"]) {
+      expect(byName.get(`${table}_2028_04`)?.reloptions ?? null).toBeNull();
+    }
+    expect(byName.get("capture_json_zstd_bodies_2028_04")?.storage).toBe("e");
   });
 });

@@ -7,6 +7,7 @@ import { decryptJsonWithKeyVersion, fanslyWsCaptureContainsSubject, PEOPLE_MESSA
 
 import {
   type CapturePayloadErasureSubject,
+  capturePayloadBodyMatchSql,
   capturePayloadErasureSubject,
   refreshHistoryRequestCompletion,
   type Database,
@@ -436,27 +437,20 @@ function observationPagePredSql(scope: ResolvedScope): SQL {
 // not a field — it matches the WHOLE body as text to find a subject, so there
 // is nothing to project into a column.
 //
-// G5 slice 3b answered the catalog half of it. The literals below now come from
-// `capturePayloadErasureSubject`, the SAME function the catalog scan
-// (repositories/capture-payload-erasure.ts) builds its predicate from, so the
-// two planes cannot disagree about what "this body contains the subject" means.
-// The inline arm stays here because the inline column is still the authority;
-// the arm that reads catalog bodies lives in `collectFanLineage` below, where a
-// catalog match is translated back into the envelopes that reference it.
+// G5 slice 3b answered the catalog half of it. The predicate below is
+// `capturePayloadBodyMatchSql`, the SAME SQL the catalog scan
+// (repositories/capture-payload-erasure.ts) applies to its jsonb bodies and to
+// its `hot_zstd` bodies turned back into jsonb, so no two planes can disagree
+// about what "this body contains the subject" means. The inline arm stays here
+// because the inline column is still the authority; the arm that reads catalog
+// bodies lives in `collectFanLineage` below, where a catalog match is
+// translated back into the envelopes that reference it.
 function payloadMatchPredSql(
   fanRef: string,
   payloadColumn: SQL = sql.raw("payload"),
   wsRefs: readonly string[] = [fanRef],
 ): SQL {
-  const subject = capturePayloadErasureSubject(fanRef);
-  const quoted = sql`(${payloadColumn}::text like ${subject.quotedLike}
-    or (${payloadColumn}->>'codec'='fansly.ws.frame.v1'
-      and exists(select 1 from jsonb_array_elements_text(${JSON.stringify(wsRefs)}::jsonb) as ref(value)
-        where fansly_ws_json_contains(${payloadColumn}->'frame',ref.value))))`;
-  if (subject.numericBoundaryRegex !== null) {
-    return sql`(${quoted} or ${payloadColumn}::text ~ ${subject.numericBoundaryRegex})`;
-  }
-  return quoted;
+  return capturePayloadBodyMatchSql(payloadColumn, { ...capturePayloadErasureSubject(fanRef), wsRefs });
 }
 
 /** A fan ref anywhere in a text-rendered column of request parameters: a
