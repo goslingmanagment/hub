@@ -32,8 +32,10 @@ import {
   type ReplayObservationRow,
   tryAcquireDmArchiveWriterFenceLock,
 } from "@agency_hub_core/db";
+import { catalogBatchEpochsOf, type CatalogBatchEpoch } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
+import { loadEffectiveConfigField } from "./effective-config.ts";
 import { createCapturePayloadRowResolver, isCapturePayloadUnavailable, resolveCapturePayloadRow } from "./payload-reader.ts";
 import {
   CANONICALIZER_FAMILIES,
@@ -249,6 +251,12 @@ export interface CanonicalizationRunOptions {
   /** Counts-only parser diagnostics sink, handed to every canonicalizer. */
   diagnostics?: { record: (code: string) => void };
   /**
+   * The catalog batch epochs to canonicalize under (tests). Default: the live
+   * `catalogBatchEpochs`, read once per run — the same setting every process
+   * and every image reads, so one observation always yields the same events.
+   */
+  catalogBatchEpochs?: readonly CatalogBatchEpoch[];
+  /**
    * Wall-clock budget for the WHOLE run (defect 2026-08-22). Default: none —
    * the CLI drains and the replay paths are bounded by their page counts and
    * must not stop halfway through a narrowed replay. The minutely sweep passes
@@ -412,6 +420,7 @@ async function runFamily(
     nativeAccountRefByAccountId: ReadonlyMap<number, string | null>;
     accountIdByNativeRef: ReadonlyMap<string, number>;
     diagnostics?: { record: (code: string) => void };
+    catalogBatchEpochs: readonly CatalogBatchEpoch[];
   },
   partitionGate: PartitionGate,
   /** Epoch ms after which this family must take no NEW page; null = no budget. */
@@ -842,6 +851,16 @@ async function reportOfapiBindingConflicts(
   }
 }
 
+/** The live `catalogBatchEpochs` (one row read). Every production caller passes the app with its config; an app
+ *  without one (a test's) canonicalizes under no epoch. A setting that cannot be read throws: the run fails and
+ *  the next one retries, rather than minting singles where the other runs mint batches. */
+async function liveCatalogBatchEpochs(
+  app: Pick<AppContext, "db"> & Partial<Pick<AppContext, "config">>,
+): Promise<readonly CatalogBatchEpoch[]> {
+  if (app.config === undefined) return [];
+  return catalogBatchEpochsOf(await loadEffectiveConfigField(app.db, app.config, "catalogBatchEpochs"));
+}
+
 export async function runCanonicalization(
   app: Pick<AppContext, "db" | "logger"> & Partial<Pick<AppContext, "config">>,
   options: CanonicalizationRunOptions = {},
@@ -913,6 +932,7 @@ export async function runCanonicalization(
     ),
     accountIdByNativeRef,
     ...(options.diagnostics !== undefined ? { diagnostics: options.diagnostics } : {}),
+    catalogBatchEpochs: options.catalogBatchEpochs ?? await liveCatalogBatchEpochs(app),
   };
   const families = options.families ?? CANONICALIZER_FAMILIES;
   // Only the cursor-driven minutely sweep rotates. CLI and replay runs keep

@@ -54,6 +54,7 @@ import {
 import { sql } from "drizzle-orm";
 
 import type { AppContext } from "../../bootstrap.ts";
+import { catalogBatchItems, MEDIA_FILES_BATCH_EVENT } from "../canonicalize/catalog-batches.ts";
 import { asInt, asRecordArray, asText, eventData, isoDate, millsOrNull, stringArray } from "./event-fields.ts";
 
 export const MEDIA_PLANE_PROJECTION = "media_plane";
@@ -63,10 +64,58 @@ const EVENT_PAGE_SIZE = 500;
 const MEDIA_PLANE_EVENT_TYPES = new Set([
   "media.observed",
   "media.file_observed",
+  // The same rows as `media.file_observed`, packed per observation inside a
+  // `catalogBatchEpochs` epoch (canonicalize/catalog-batches.ts).
+  MEDIA_FILES_BATCH_EVENT,
   "media.order_observed",
   "media.offer_location_observed",
   "message.attachments_observed",
 ]);
+
+const RAW_MEDIA_SOURCE_KINDS: ReadonlySet<string> = new Set([
+  "vault_albums", "uservault_albums", "vault_media", "account_media_batch", "posts", "ofapi.posts_page.v1",
+  "ofapi.media_upload_response.v1", "ofapi.collection_read_response.v1", "media_uploads.completed",
+]);
+
+interface ProjectionLineage {
+  sourceEventId: number;
+  sourceObservationId: number;
+  sourceAccountSeq: number;
+  observedAt: Date;
+  contentHash: string;
+}
+
+/** One raw file → creator_raw_media: the reducer of `media.file_observed`, and of every item of a
+ *  `media.files_batch_observed` (with the batch's lineage and the item's own hash). */
+async function projectRawMediaFile(
+  db: AppContext["db"],
+  pageId: number,
+  platform: MediaPlanePlatform,
+  data: Record<string, unknown>,
+  lineage: ProjectionLineage,
+): Promise<boolean> {
+  const mediaRef = asText(data.mediaRef);
+  const sourceKind = asText(data.sourceKind);
+  const firstOrigin = asText(data.firstOrigin);
+  if (mediaRef === null || (firstOrigin !== "vault" && firstOrigin !== "post")
+    || sourceKind === null || !RAW_MEDIA_SOURCE_KINDS.has(sourceKind)) return false;
+  const result = await upsertCreatorRawMedia(db, {
+    pageId, platform, mediaRef,
+    ownerAccountRef: asText(data.ownerAccountRef),
+    filename: typeof data.filename === "string" ? data.filename : null,
+    mediaType: asInt(data.mediaType), providerType: asText(data.providerType), mimeType: asText(data.mimeType),
+    durationMs: asInt(data.durationMs),
+    originalWidth: asInt(data.originalWidth), originalHeight: asInt(data.originalHeight),
+    width: asInt(data.width), height: asInt(data.height),
+    frameRateMilli: asInt(data.frameRateMilli),
+    byteSize: asInt(data.byteSize),
+    createdAtPlatform: isoDate(data.createdAtPlatform),
+    updatedAtPlatform: isoDate(data.updatedAtPlatform),
+    sourceKind, firstOrigin,
+    ...lineage,
+  });
+  return result.applied;
+}
 
 export interface MediaPlaneProjectionResult extends Record<string, unknown> {
   accounts: number;
@@ -140,42 +189,34 @@ export async function runMediaPlaneProjection(
           continue;
         }
         const data = eventData(event.data);
-        const lineage = {
+        const source = {
           sourceEventId: event.id,
           sourceObservationId: event.observationId,
           sourceAccountSeq: event.accountSeq,
           // Receipt-time events: occurredAt IS the observation instant, which
           // is exactly the freshness ordering these heads need.
           observedAt: event.occurredAt,
-          contentHash: asText(data.contentHash) ?? "",
         };
+
+        // BEFORE the hash guard below, which would skip it: a batch is every
+        // item's single, applied in order with the batch's lineage. A malformed
+        // batch THROWS, so the watermark stays below it instead of passing it.
+        if (event.type === MEDIA_FILES_BATCH_EVENT) {
+          for (const item of catalogBatchItems(event.type, data)) {
+            if (await projectRawMediaFile(app.db, accountId, mediaPlatform, item, {
+              ...source, contentHash: item.contentHash,
+            })) totals.rawMedia += 1;
+          }
+          continue;
+        }
+
+        const lineage = { ...source, contentHash: asText(data.contentHash) ?? "" };
         if (lineage.contentHash.length !== 64) {
           continue;
         }
 
         if (event.type === "media.file_observed") {
-          const mediaRef = asText(data.mediaRef);
-          const sourceKind = asText(data.sourceKind);
-          const firstOrigin = asText(data.firstOrigin);
-          if (mediaRef === null || (firstOrigin !== "vault" && firstOrigin !== "post")
-            || sourceKind === null || !["vault_albums", "uservault_albums", "vault_media",
-              "account_media_batch", "posts", "ofapi.posts_page.v1", "ofapi.media_upload_response.v1", "ofapi.collection_read_response.v1", "media_uploads.completed"].includes(sourceKind)) continue;
-          const result = await upsertCreatorRawMedia(app.db, {
-            pageId: accountId, platform: mediaPlatform, mediaRef,
-            ownerAccountRef: asText(data.ownerAccountRef),
-            filename: typeof data.filename === "string" ? data.filename : null,
-            mediaType: asInt(data.mediaType), providerType: asText(data.providerType), mimeType: asText(data.mimeType),
-            durationMs: asInt(data.durationMs),
-            originalWidth: asInt(data.originalWidth), originalHeight: asInt(data.originalHeight),
-            width: asInt(data.width), height: asInt(data.height),
-            frameRateMilli: asInt(data.frameRateMilli),
-            byteSize: asInt(data.byteSize),
-            createdAtPlatform: isoDate(data.createdAtPlatform),
-            updatedAtPlatform: isoDate(data.updatedAtPlatform),
-            sourceKind, firstOrigin,
-            ...lineage,
-          });
-          if (result.applied) totals.rawMedia += 1;
+          if (await projectRawMediaFile(app.db, accountId, mediaPlatform, data, lineage)) totals.rawMedia += 1;
           continue;
         }
 

@@ -1,6 +1,7 @@
 import { config as loadDotEnv } from "dotenv";
 import { z } from "zod";
 
+import { parseCatalogBatchEpochs } from "./catalog-batch-epochs.ts";
 import { FANSLY_PAUSE_MAX_MS, FANSLY_PAUSE_MIN_MS } from "./fansly-pause.ts";
 import { PUBLICATION_FILE_MAX_MB_DEFAULT, PUBLICATION_FILES_MAX_TOTAL_GB_DEFAULT } from "./publication-files.ts";
 import { assertProxyTargetAllowed } from "./proxy.ts";
@@ -123,6 +124,11 @@ const envSchema = z.object({
   // correction (custom-tier-overrides.ts, [] — none).
   CUSTOMS_FACTS: booleanSchema.default(false),
   CUSTOM_TIER_OVERRIDES: z.string().default("[]"),
+  // The receipt-time epochs in which catalog rows are journaled as batch events (catalog-batch-epochs.ts; [] —
+  // none). Refused at boot when it does not parse: reading a broken value as [] would mint duplicates.
+  CATALOG_BATCH_EPOCHS: z.string().default("[]").refine((value) => parseCatalogBatchEpochs(value).ok, {
+    message: "CATALOG_BATCH_EPOCHS must be a JSON list of epochs, e.g. [{\"from\": \"2026-12-20T09:00:00Z\"}]",
+  }),
   // Gengar's minutes on a dispute of two board chatters before the decider sees it (0 — the decider at once).
   SALE_ARBITER_MINUTES: z.coerce.number().int().min(0).max(1440).default(0),
   SERVICE_EGRESS_PROXY_URL: optionalTrimmedStringSchema,
@@ -504,6 +510,8 @@ export interface AppConfig {
   customsFacts?: boolean;
   /** CUSTOM_TIER_OVERRIDES (live): which tiers include a custom where the wording match is wrong, JSON (custom-tier-overrides.ts). */
   customTierOverrides?: string;
+  /** CATALOG_BATCH_EPOCHS (live): the receipt-time epochs of catalog batch events, JSON (catalog-batch-epochs.ts). */
+  catalogBatchEpochs?: string;
   /** SALE_ARBITER_MINUTES (live): how long a board dispute waits for Gengar's decision before the decider sees it; 0 — at once. */
   saleArbiterMinutes?: number;
   serviceEgressProxyUrl: string | null;
@@ -935,6 +943,7 @@ export function loadConfig(
     peopleMessageChats: parsed.PEOPLE_MESSAGE_CHATS,
     customsFacts: parsed.CUSTOMS_FACTS,
     customTierOverrides: parsed.CUSTOM_TIER_OVERRIDES,
+    catalogBatchEpochs: parsed.CATALOG_BATCH_EPOCHS,
     saleArbiterMinutes: parsed.SALE_ARBITER_MINUTES,
     serviceEgressProxyUrl: serviceEgressProxy.url,
     serviceEgressProxyUsername: serviceEgressProxy.username,

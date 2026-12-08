@@ -104,6 +104,10 @@ export const PROJECTION_ONLY_DOMAIN_EVENT_TYPES: ReadonlySet<string> = new Set([
   "message.attachments_observed",
   "media.observed",
   "media.file_observed",
+  // The same raw-file rows packed per observation inside a `catalogBatchEpochs`
+  // epoch (apps/runtime/src/services/canonicalize/catalog-batches.ts): material,
+  // never news, like every item it carries.
+  "media.files_batch_observed",
   "media.order_observed",
   // WP-F1, the statistics core. Analytics telemetry: traffic buckets, top-N
   // rankings, tag counters, the revenue mix, promo-link snapshots and the
@@ -149,6 +153,9 @@ export const PROJECTION_ONLY_DOMAIN_EVENT_TYPES: ReadonlySet<string> = new Set([
   // decision as well.
   "vault.album_observed",
   "vault.album_membership_observed",
+  // Its batch, minted the same way and for the same reason as
+  // `media.files_batch_observed` above.
+  "vault.album_membership_batch_observed",
   "vault.album_walk_completed",
   "subscription.tier_observed",
   "subscription.tier_plan_observed",

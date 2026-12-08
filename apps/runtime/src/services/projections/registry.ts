@@ -212,6 +212,7 @@ export const PROJECTION_REGISTRY: readonly ProjectionDefinition[] = [
     eventTypes: [
       "media.observed",
       "media.file_observed",
+      "media.files_batch_observed",
       "media.order_observed",
       "media.offer_location_observed",
       "message.attachments_observed",
@@ -319,6 +320,7 @@ export const PROJECTION_REGISTRY: readonly ProjectionDefinition[] = [
     eventTypes: [
       "vault.album_observed",
       "vault.album_membership_observed",
+      "vault.album_membership_batch_observed",
       "vault.album_walk_completed",
       "subscription.tier_observed",
       "subscription.tier_plan_observed",
