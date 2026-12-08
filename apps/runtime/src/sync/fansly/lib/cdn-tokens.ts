@@ -52,6 +52,10 @@ import { isRecord } from "./values.ts";
  * Every kind here carried signed URLs in production captures (2026-09-22..29),
  * except the two catalog batch kinds, which have not run in production yet and
  * serve the same account-media records as `vault_media`.
+ * `creator_stats_media` and `creator_stats_media_top` (2026-12): the creator
+ * statistics' media records carry the same signed `locations[]`, about 30 MiB a
+ * day of bodies that never collapse; their readers keep ids and counters only
+ * (fansly-creator-stats-media.ts), nothing downloads from these URLs.
  * Widening it is a deliberate edit with a written reason, like [A20]'s list.
  */
 export const FANSLY_CDN_TOKENS_STRIPPED_KINDS = [
@@ -71,6 +75,8 @@ export const FANSLY_CDN_TOKENS_STRIPPED_KINDS = [
   "uservault_albums",
   "account_media_batch",
   "account_media_bundle_batch",
+  "creator_stats_media",
+  "creator_stats_media_top",
 ] as const;
 
 /**

@@ -296,6 +296,8 @@ describe("the strip allowlist", () => {
       "account_lookup",
       "account_me",
       "vault_media",
+      "creator_stats_media",
+      "creator_stats_media_top",
     ]));
   });
 });
@@ -337,6 +339,21 @@ describe("persistRawPayload applies the strip", () => {
     reset();
     await persistRawPayload({} as never, row("earnings_transactions", body("B", 1790000060)), { platform: "fansly" });
     expect(captured.observations[0]!.payloadHash.equals(observation!.payloadHash)).toBe(true);
+  });
+
+  it("collapses re-reads of the creator statistics' media to one body", async () => {
+    for (const kind of ["creator_stats_media", "creator_stats_media_top"]) {
+      const hashes: Buffer[] = [];
+      for (const [tag, expires] of [["A", 1790000000], ["B", 1790000060]] as const) {
+        reset();
+        await persistRawPayload({} as never, row(kind, body(tag, expires)), { platform: "fansly" });
+        expect(captured.raws[0]!.mapperVersion, kind).toBe(`fansly-phase1-v5${FANSLY_CDN_TOKENS_STRIPPED_MAPPER_SUFFIX}`);
+        expect(JSON.stringify(captured.observations[0]!.payload), kind).not.toMatch(/Signature|Key-Pair-Id|Policy|Expires/);
+        expect(JSON.stringify(captured.observations[0]!.payload), kind).toContain(STRIPPED_POLICY_URL);
+        hashes.push(captured.observations[0]!.payloadHash);
+      }
+      expect(hashes[0]!.equals(hashes[1]!), kind).toBe(true);
+    }
   });
 
   it("strips a separate observation envelope as well", async () => {
