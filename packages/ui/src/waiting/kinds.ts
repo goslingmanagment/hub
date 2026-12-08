@@ -38,6 +38,7 @@ const UNCHECKED_WORD: Readonly<Record<string, string>> = {
   "ledger.sheet_column": "проверки ledger",
   "ledger.off_platform": "проверки ledger",
   "traffic.link_unbound": "ссылки без источника",
+  "chargeback.review": "чарджбэки и возвраты",
 };
 
 export function uncheckedWords(kinds: readonly string[]): string[] {

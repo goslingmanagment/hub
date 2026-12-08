@@ -7,6 +7,7 @@ import { formatDay } from "@agency_hub_core/look/format";
 import { isDemoReply, type DemoHandlers, type DemoRequest } from "../core.ts";
 import { DEMO_USERS } from "../world.ts";
 import { demoAskMatters } from "./asks.ts";
+import { demoPendingReversalEvents } from "./reversal-deductions.ts";
 import { demoClaimMatters } from "./sale-claims.ts";
 import { teamQuestionsHandlers } from "./team-questions.ts";
 import { demoLinkUnboundSeeds } from "./traffic-link-fans.ts";
@@ -128,13 +129,36 @@ function standing(request: DemoRequest): Seed[] {
       evidence: { incidentKind: "chatspace_tab", incidentKey: "chatspace_tab:global:signed_out", openedAt: isoAt(now - 5 * HOUR) },
       link: "/api/v1/chatspace-browser/screen", agoMs: 5 * HOUR,
     },
-    // A chargeback to review and a custom whose payment was taken back (0454): the owner's, money.
+    // In-scope chargebacks/refunds waiting for an owner clawback decision (0456), synced live with demo queue.
+    ...demoPendingReversalEvents().map((ev): Seed => ({
+      kind: "chargeback.review",
+      key: `chargeback.review:${ev.reversalId}`,
+      title: `${ev.kind === "refund" ? "Возврат" : "Чарджбэк"} $${(ev.saleNetMills / 1000).toFixed(2)}: ${ev.pageLabel}`,
+      pages: [ev.pageLabel],
+      money: true,
+      object: { type: "payment_reversal", id: String(ev.reversalId) },
+      evidence: {
+        eventId: ev.reversalId,
+        kind: ev.kind,
+        platform: ev.platform,
+        state: "linked",
+        grossMills: ev.saleGrossMills,
+        netMills: ev.saleNetMills,
+        reversedAt: ev.reversedAt,
+        reversedAtBasis: "platform",
+        since: ev.firstSeenAt,
+        needsDecision: true,
+      },
+      link: "/workboard/waiting#chargebacks",
+      agoMs: Math.max(HOUR, now - Date.parse(ev.firstSeenAt)),
+    })),
+    // Out-of-scope chargeback to review («Проверено» only, no clawback decision) and a custom whose payment was taken back (0454).
     {
       kind: "chargeback.review", key: "chargeback.review:3101", title: "Проверьте чарджбэк $64.99: mia-of", pages: ["mia-of"], money: true,
       object: { type: "payment_reversal", id: "3101" },
       evidence: {
-        eventId: 3101, kind: "chargeback", platform: "onlyfans", state: "linked", grossMills: 64_990, netMills: 51_992,
-        reversedAt: isoAt(now - 7 * HOUR), reversedAtBasis: "platform", since: isoAt(now - 7 * HOUR),
+        eventId: 3101, kind: "chargeback", platform: "onlyfans", state: "unlinked", grossMills: 64_990, netMills: 51_992,
+        reversedAt: isoAt(now - 7 * HOUR), reversedAtBasis: "platform", since: isoAt(now - 7 * HOUR), needsDecision: false,
       },
       link: null, agoMs: 7 * HOUR,
     },

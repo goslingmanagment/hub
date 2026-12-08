@@ -199,7 +199,10 @@ function summarizePot(pot: DemoPotRecord): PotSummary {
   const distAll = activeDistributedByTx();
   const potSales = demoPotSales.filter((s) => s.potCode === pot.code);
   const eligibleBaseMills = potSales.reduce((sum, s) => sum + s.netMills, 0);
-  const balanceMills = potSales.reduce((sum, s) => sum + Math.max(0, s.netMills - (distAll.get(s.transactionId) ?? 0)), 0);
+  const chargedMills = pot.code === "page-mia-1" ? 15_000 : 0;
+  const outstandingChargeMills = pot.code === "page-mia-1" && pot.state === "open" ? 15_000 : 0;
+  const freeSalesMills = potSales.reduce((sum, s) => sum + Math.max(0, s.netMills - (distAll.get(s.transactionId) ?? 0)), 0);
+  const balanceMills = freeSalesMills - outstandingChargeMills;
   const activeDists = demoDistributions.filter((d) => d.potId === pot.id && d.reversedAt === null);
   const postedBaseMills = activeDists.reduce((sum, d) => sum + d.baseMills, 0);
   return {
@@ -222,8 +225,8 @@ function summarizePot(pot: DemoPotRecord): PotSummary {
     eligibleBaseMills,
     postedBaseMills,
     balanceMills,
-    chargedMills: 0,
-    outstandingChargeMills: 0,
+    chargedMills,
+    outstandingChargeMills,
     eligibleCount: potSales.length,
     distributionsCount: activeDists.length,
     createdAt: pot.createdAt,
@@ -384,7 +387,21 @@ export const potsHandlers: DemoHandlers = {
           };
         }),
       distributions: demoDistributions.filter((d) => d.potId === pot.id).sort((a, b) => b.id - a.id),
-      charges: [],
+      charges: pot.code === "page-mia-1"
+        ? [{
+          deductionId: 701,
+          reversalId: 890,
+          transactionId: 910_001,
+          pageLabel: "mia-1",
+          fanName: "DemoPotFan",
+          countedBaseMills: 15_000,
+          baseMills: 15_000,
+          absorbedMills: 0,
+          outstandingMills: pot.state === "open" ? 15_000 : 0,
+          state: "active" as const,
+          decidedAt: "2026-12-03T10:00:00.000Z",
+        }]
+        : [],
       serverNow: now.toISOString(),
     };
   },

@@ -246,6 +246,14 @@
     line-height: var(--ui-lh-14);
   }
 
+  .payouts-sync {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+  }
+
   .payouts-questions {
     display: flex;
     flex-direction: column;

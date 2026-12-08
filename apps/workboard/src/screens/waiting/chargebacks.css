@@ -1,0 +1,215 @@
+/* Owner chargeback/refund decision cards (Workboard «Ждут вас → Чарджбэки» & PayoutBrief). Tokens only. */
+@layer components {
+  .cb-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 8px 16px 14px;
+  }
+
+  .cb-list--compact {
+    padding: 0;
+  }
+
+  .cb-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px;
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius);
+    background: var(--ui-surface);
+  }
+
+  .cb-card--compact {
+    padding: 12px 14px;
+  }
+
+  .cb-card__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px 16px;
+  }
+
+  .cb-card__title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    min-width: 0;
+  }
+
+  .cb-card__meta {
+    color: var(--ui-text-2);
+    font-size: var(--ui-fs-13);
+    line-height: var(--ui-lh-13);
+  }
+
+  .cb-card__money {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .cb-card__money-sub {
+    color: var(--ui-text-2);
+    font-size: var(--ui-fs-13);
+    line-height: var(--ui-lh-13);
+  }
+
+  .cb-card__hint {
+    margin: 0;
+    color: var(--ui-warn-text);
+    font-size: var(--ui-fs-13);
+    line-height: var(--ui-lh-13);
+  }
+
+  .cb-card__comment {
+    margin: 0;
+    color: var(--ui-text-2);
+    font-size: var(--ui-fs-13);
+    line-height: var(--ui-lh-13);
+  }
+
+  .cb-card__single {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 12px;
+    color: var(--ui-text-2);
+    font-size: var(--ui-fs-13);
+    line-height: var(--ui-lh-13);
+  }
+
+  .cb-card__details {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .cb-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    align-self: flex-start;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ui-text-2);
+    font: inherit;
+    font-size: var(--ui-fs-13);
+    cursor: pointer;
+  }
+
+  .cb-toggle:hover {
+    color: var(--ui-text);
+  }
+
+  .cb-sales {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: var(--ui-radius-sm);
+    background: var(--ui-hover-soft);
+    list-style: none;
+    font-size: var(--ui-fs-13);
+    line-height: var(--ui-lh-13);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cb-sale {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .cb-sale__sub {
+    color: var(--ui-text-3);
+  }
+
+  .cb-card__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .cb-partial {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--ui-line-soft);
+  }
+
+  .cb-partial__rows {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .cb-partial__row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .cb-partial__who {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+    font-size: var(--ui-fs-14);
+  }
+
+  .cb-partial__meta {
+    color: var(--ui-text-2);
+    font-size: var(--ui-fs-13);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cb-partial__controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .cb-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .cb-partial__input {
+    width: 112px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cb-partial__err {
+    color: var(--ui-bad-text, var(--ui-warn-text));
+    font-size: var(--ui-fs-13);
+  }
+
+  .cb-partial__footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+  }
+
+  .cb-partial__summary {
+    color: var(--ui-text-2);
+    font-size: var(--ui-fs-13);
+    font-variant-numeric: tabular-nums;
+  }
+}

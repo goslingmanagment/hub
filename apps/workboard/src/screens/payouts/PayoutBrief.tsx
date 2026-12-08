@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Link } from "react-router";
-import { Copy } from "lucide-react";
+import { Copy, RotateCw } from "lucide-react";
 import type {
+  ReversalDeductionEvent,
   TeamLedgerPayoutPersonResponse,
   TeamLedgerPayoutPrepareResponse,
   TeamLedgerPayoutSaleBlocker,
@@ -10,6 +11,7 @@ import { moscowToday } from "@agency_hub_core/ui/moscow";
 import { Button, Money, Notice, Skeleton, Table, Tooltip, type Column } from "@agency_hub_core/ui";
 import { formatDay, formatDayRange } from "@agency_hub_core/ui/format";
 import { useOwnerCard } from "@/screens/team/registry";
+import { ChargebackDecisionList } from "@/screens/waiting/ChargebackDecisionCard";
 import { PeopleMessageSend } from "@/shared/peopleMessages";
 import { buildPayoutBriefModel, saleQuestionMatchHint, workboardPath } from "./briefModel";
 import { copyText } from "./copy";
@@ -17,10 +19,11 @@ import { usePayoutPrepare } from "./ledger";
 
 /**
  * «Выплата» in a person's panel: the payout calculation the ledger gives (L5 `payout prepare`) — its lines, each a
- * week of a tab with its formula, a remainder of a day, the old debt or a manual posting with its reason; the total to
- * pay; what to look at before paying (ledger's flags AND Hub's open sale questions/disputes, shown even when the
- * person's balance is zero); and the person's message ready to copy with the suggested transfer in place of the
- * ledger's placeholder. Nothing is recorded or sent from here: the owner transfers, then sends the text himself.
+ * week of a tab with its formula, a remainder of a day, a chargeback clawback/restore line, the old debt or a manual
+ * posting with its reason; the total to pay; what to look at before paying (ledger's flags, Hub's live chargeback
+ * blockers with inline owner decisions, AND Hub's open sale questions/disputes, shown even when the person's balance
+ * is zero); and the person's message ready to copy with the suggested transfer in place of the ledger's placeholder.
+ * Nothing is recorded or sent from here: the owner transfers, then sends the text himself.
  */
 
 type Line = TeamLedgerPayoutPrepareResponse["lines"][number];
@@ -28,7 +31,14 @@ type Flag = TeamLedgerPayoutPrepareResponse["flags"][number];
 type Adjustment = TeamLedgerPayoutPersonResponse["adjustments"][number];
 
 /** What a line is about, in one word: the tab's model, else the kind. */
-const KIND_WORD: Record<string, string> = { opening: "старый долг", other: "поправка", unsplit: "прочее", rounding: "округление" };
+const KIND_WORD: Record<string, string> = {
+  opening: "старый долг",
+  other: "поправка",
+  unsplit: "прочее",
+  rounding: "округление",
+  deduction: "вычет",
+  restore: "возврат вычета",
+};
 
 /** The memo of a manual posting: the adjustment of the line's day with its sum (to the cent). */
 function memoOf(line: Line, adjustments: readonly Adjustment[]): string | null {
@@ -53,6 +63,40 @@ function PayoutFlags({ blockers, notes }: { blockers: readonly Flag[]; notes: re
         </ul>
       )}
     </>
+  );
+}
+
+function PayoutChargebacks({
+  blockers,
+  syncPending,
+  refreshing,
+  onRefresh,
+  onDecided,
+}: {
+  blockers: readonly ReversalDeductionEvent[];
+  syncPending: boolean;
+  refreshing: boolean;
+  onRefresh: () => void;
+  onDecided: () => void;
+}) {
+  if (blockers.length === 0 && !syncPending) return null;
+  return (
+    <section className="payouts-block">
+      <h3 className="payouts-block__title">Чарджбэки перед выплатой</h3>
+      {syncPending && (
+        <Notice tone="warning" title="Синхронизация вычета с учётом…">
+          <div className="payouts-sync">
+            <span>Решение уже сохранено в Hub, ждём пересчёта суммы в ledger (обычно 1–2 секунды). Копирование сообщения временно заблокировано.</span>
+            <Button size="sm" variant="ghost" icon={RotateCw} loading={refreshing} onClick={onRefresh}>
+              Обновить
+            </Button>
+          </div>
+        </Notice>
+      )}
+      {blockers.length > 0 && (
+        <ChargebackDecisionList events={blockers} compact onDecided={onDecided} />
+      )}
+    </section>
   );
 }
 
@@ -110,25 +154,26 @@ export function PayoutBrief({ slug, name, adjustments, fallback }: {
   fallback?: ReactNode;
 }) {
   const prepare = usePayoutPrepare(slug);
+  const brief = prepare.data;
+  const syncPending = brief?.chargebacks !== undefined && brief.chargebacks.ledgerRev < brief.chargebacks.hubRev;
+
+  // Brief bounded auto-refresh only when a fresh decision is still propagating to Ledger.
+  useEffect(() => {
+    if (!syncPending) return;
+    let attempts = 0;
+    const timer = window.setInterval(() => {
+      attempts += 1;
+      void prepare.refetch();
+      if (attempts >= 6) window.clearInterval(timer);
+    }, 2_500);
+    return () => window.clearInterval(timer);
+  }, [syncPending, prepare.refetch]);
+
   if (prepare.isLoading) return <Skeleton width="100%" height={120} radius={8} />;
   // No payout tab in the ledger (404) or the ledger did not answer: the panel's numbers above still stand.
-  if (prepare.isError || prepare.data === undefined) return <>{fallback ?? null}</>;
-  const brief = prepare.data;
+  if (prepare.isError || brief === undefined) return <>{fallback ?? null}</>;
+
   const model = buildPayoutBriefModel(brief);
-  if (model.isZero) {
-    return (
-      <>
-        <section className="payouts-block">
-          <h3 className="payouts-block__title">Выплата</h3>
-          <p className="payouts-note">{model.nothingText}</p>
-          <PayoutFlags blockers={model.blockers} notes={model.notes} />
-        </section>
-        {model.showSaleQuestionsBlock && (
-          <PayoutSaleQuestions questions={model.saleQuestions} coverageNote={model.coverageNote} />
-        )}
-      </>
-    );
-  }
   const columns: Column<Line>[] = [
     { key: "what", header: "Что", nowrap: true, cell: (line) => line.model ?? KIND_WORD[line.kind] ?? line.kind, footer: <span className="payouts-total">К выплате</span> },
     {
@@ -142,6 +187,38 @@ export function PayoutBrief({ slug, name, adjustments, fallback }: {
     },
     { key: "sum", header: "Сумма", numeric: true, nowrap: true, cell: (line) => <Money mills={line.shownMills} />, footer: <Money mills={brief.amountMills} strong /> },
   ];
+
+  const handleDecided = () => {
+    void prepare.refetch();
+  };
+
+  if (model.isZero) {
+    return (
+      <>
+        <section className="payouts-block">
+          <h3 className="payouts-block__title">Выплата</h3>
+          <p className="payouts-note">{model.nothingText}</p>
+          {brief.lines.length > 0 && (
+            <Table label={`Расчёт выплаты ${name}`} columns={columns} rows={brief.lines} rowKey={(line) => `${line.kind}-${line.model ?? ""}-${line.from ?? ""}-${line.text}`} dense stickyHeader={false} fit={false} />
+          )}
+          <PayoutFlags blockers={model.blockers} notes={model.notes} />
+        </section>
+        {model.showChargebacksBlock && (
+          <PayoutChargebacks
+            blockers={model.chargebackBlockers}
+            syncPending={model.chargebackSyncPending}
+            refreshing={prepare.isFetching}
+            onRefresh={() => void prepare.refetch()}
+            onDecided={handleDecided}
+          />
+        )}
+        {model.showSaleQuestionsBlock && (
+          <PayoutSaleQuestions questions={model.saleQuestions} coverageNote={model.coverageNote} />
+        )}
+      </>
+    );
+  }
+
   return (
     <>
       <section className="payouts-block">
@@ -162,21 +239,40 @@ export function PayoutBrief({ slug, name, adjustments, fallback }: {
         </div>
         <PayoutTo slug={slug} />
         <PayoutFlags blockers={model.blockers} notes={model.notes} />
+        {model.showChargebacksBlock && (
+          <PayoutChargebacks
+            blockers={model.chargebackBlockers}
+            syncPending={model.chargebackSyncPending}
+            refreshing={prepare.isFetching}
+            onRefresh={() => void prepare.refetch()}
+            onDecided={handleDecided}
+          />
+        )}
         {model.message !== null && (
           <>
             <pre className="payouts-message">{model.message}</pre>
             <div className="payouts-message__actions">
-              <Tooltip content={model.hasBlockers ? "Есть что разобрать до выплаты; текст после перевода, с фактической суммой" : "Текст человеку после перевода: сумма предложенная, поправьте, если перевели другую"} align="start">
+              <Tooltip
+                content={
+                  model.copyLocked
+                    ? "Синхронизация вычета с учётом… подождите пару секунд"
+                    : model.hasBlockers
+                      ? "Есть что разобрать до выплаты; текст после перевода, с фактической суммой"
+                      : "Текст человеку после перевода: сумма предложенная, поправьте, если перевели другую"
+                }
+                align="start"
+              >
                 <Button
                   variant={model.hasBlockers ? "secondary" : "primary"}
                   icon={Copy}
+                  disabled={model.copyLocked}
                   onClick={() => void copyText(model.message!, `Скопировано: сообщение ${name}`)}
                 >
-                  Скопировать
+                  {model.copyLocked ? "Синхронизация…" : "Скопировать"}
                 </Button>
               </Tooltip>
               {/* Сообщения людям: only while the owner turned the payout text on and the bot is set. */}
-              <PeopleMessageSend kind="payout.text" who={{ person: slug }} text={model.message} />
+              {!model.copyLocked && <PeopleMessageSend kind="payout.text" who={{ person: slug }} text={model.message} />}
             </div>
           </>
         )}

@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type SyntheticEvent } from "react";
-import { useDismiss, useFocusScope } from "@agency_hub_core/ui";
+import { saleReversalBadge, useDismiss, useFocusScope } from "@agency_hub_core/ui";
 import { useFloating } from "./floating";
 import { Ico, type IconName } from "./icons";
 import { fanOf, usd, type Row } from "./model";
@@ -87,11 +87,18 @@ export function SaleCard({ api, row }: { api: BoardApi; row: Row }) {
   };
   if (game === undefined) return null;
   const shares = game.shares.filter((share) => share.percent > 0);
+  const reversal = row.reversal ? saleReversalBadge(row.reversal) : null;
   const head = `card-${row.key}`;
   const paid = rowPaid;
   return (
     <div className="menu" ref={ref} role="dialog" aria-labelledby={head} tabIndex={-1} onKeyDown={onKeyDown} onPointerOver={follow} onFocus={follow}>
       <div className="mn-h" id={head}><b>Чья продажа</b> · {fanOf(row)}, {usd(row.netMills)}</div>
+      {reversal !== null && (
+        <div className={`mn-q is-${reversal.tone === "neutral" ? "calm" : "wait"}`}>
+          <div className="q-h">{reversal.text}</div>
+          <div className="q-t">Сумма смены не меняется; вычет по чарджбэку идёт отдельной строкой в выплате.</div>
+        </div>
+      )}
       {shares.length > 1 && <ShareBar shares={shares} />}
       {shares.length > 0 && <Holders shares={shares} />}
       {game.disputed && (

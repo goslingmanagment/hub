@@ -43,6 +43,8 @@ export interface LedgerRow {
   strip: StripDay[];
   /** Paid days whose report changed since: each waits for the owner's word. */
   pendingChanges: TeamLedgerPayoutPerson["pendingChanges"];
+  /** Open (unsettled) chargeback deductions net in mills (negative when deductions exceed restores). */
+  openDeductionsMills: Mills;
 }
 
 export interface LedgerView {
@@ -96,10 +98,11 @@ export function buildLedger(data: TeamLedgerPayoutsResponse, today: string = mos
         state: day > today ? "future" : !accrued.has(day) ? "none" : owed.has(day) ? "owed" : "paid",
       })),
       pendingChanges: person.pendingChanges,
+      openDeductionsMills: millsFromInteger(person.openDeductionsMills),
     };
   })
     // A person with nothing in the period and nothing owed is not on the screen.
-    .filter((row) => row.owedMills !== 0n || row.accruedMills !== 0n || row.paidMills !== 0n || row.unenteredDays > 0 || row.pendingChanges.length > 0)
+    .filter((row) => row.owedMills !== 0n || row.accruedMills !== 0n || row.paidMills !== 0n || row.unenteredDays > 0 || row.pendingChanges.length > 0 || row.openDeductionsMills !== 0n)
     .sort((left, right) => (left.owedMills === right.owedMills ? left.person.name.localeCompare(right.person.name) : left.owedMills > right.owedMills ? -1 : 1));
 
   const owing = rows.filter((row) => row.owedMills > 0n);

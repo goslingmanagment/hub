@@ -3,6 +3,7 @@ import { millsFromCents, millsPercentOf, millsToNumber, millsToWholeCents } from
 
 import { demoError, intBetween, queryString, rng, type DemoHandlers, type DemoRequest } from "../core.ts";
 import { DEMO_CHATTERS, DEMO_USERS } from "../world.ts";
+import { demoPendingReversalEvents, demoReversalRev } from "./reversal-deductions.ts";
 import { demoReportPay } from "./team-reports.ts";
 import { DAY, addDays, mskDay } from "./team-world.ts";
 
@@ -330,8 +331,10 @@ function teamLedgerPayoutPrepare(request: DemoRequest): KernelOperationResponse<
   const saleQuestionsCoverage: KernelOperationResponse<"teamLedgerPayoutPrepare">["saleQuestionsCoverage"] = slug === "vika"
     ? { state: "partial", reasons: ["person_not_in_hub"] }
     : { state: "complete", reasons: [] };
+  const chargebackBlockers = demoPendingReversalEvents(slug);
+  const cbRev = demoReversalRev();
   if (person.balanceMills <= 0) {
-    // Even at zero balance, ledger flags and Hub's open sale questions are kept and shown on the panel.
+    // Even at zero balance, ledger flags, Hub's chargeback blockers, and Hub's open sale questions are kept and shown on the panel.
     const zeroFlags = slug === "lena.r"
       ? [{ kind: "hub_decision", blocker: true, text: "решение Hub №14: ожидаемая доля не попала в отчёт" }]
       : [];
@@ -345,11 +348,11 @@ function teamLedgerPayoutPrepare(request: DemoRequest): KernelOperationResponse<
       period: null,
       lines: [],
       flags: zeroFlags,
-      blockers: zeroFlags.filter((flag) => flag.blocker).length,
+      blockers: zeroFlags.filter((flag) => flag.blocker).length + chargebackBlockers.length,
       saleQuestions: demoSaleQuestions,
       saleQuestionsCoverage,
-      chargebackBlockers: [],
-      chargebacks: { ledgerRev: 0, hubRev: 0 },
+      chargebackBlockers,
+      chargebacks: { ledgerRev: cbRev, hubRev: cbRev },
       suggestion: null,
       message: null,
       placeholder: null,
@@ -396,11 +399,11 @@ function teamLedgerPayoutPrepare(request: DemoRequest): KernelOperationResponse<
     period: { from, to: today },
     lines,
     flags,
-    blockers: flags.filter((flag) => flag.blocker).length,
+    blockers: flags.filter((flag) => flag.blocker).length + chargebackBlockers.length,
     saleQuestions: demoSaleQuestions,
     saleQuestionsCoverage,
-    chargebackBlockers: [],
-    chargebacks: { ledgerRev: 0, hubRev: 0 },
+    chargebackBlockers,
+    chargebacks: { ledgerRev: cbRev, hubRev: cbRev },
     suggestion: { transferMills: transfer, aboveTableMills: transfer - person.balanceMills, note: transfer === person.balanceMills ? "сумма ровная" : `до доллара вверх на ${dollars(transfer - person.balanceMills)}: в журнал отдельной строкой {сверх таблицы}` },
     message,
     placeholder: "{перевод}",
