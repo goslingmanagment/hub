@@ -10,7 +10,16 @@ import {
   type PublicationFileUse,
 } from "@agency_hub_core/shared";
 
-import { cleanPublicationFileName, publicationFilePath } from "../apps/runtime/src/services/publication-files.ts";
+import type { PublicationFileUseRecord } from "@agency_hub_core/db";
+
+import {
+  cleanPublicationFileName,
+  publicationFilePath,
+  retentionLogDue,
+  tallyHeldByUnfinished,
+  type PublicationFileRetentionSummary,
+  type PublicationFilesHeldByUnfinished,
+} from "../apps/runtime/src/services/publication-files.ts";
 
 // Files of publications (docs/plans/2026-10-23-wall-posts, spec §7, plan PR 3):
 // when Hub may delete a file's bytes, what a new upload may be, and the limits.
@@ -53,6 +62,68 @@ describe("publication files: retention (spec §7)", () => {
   it("a new upload of the same bytes starts the 7 days again", () => {
     const uses = [use("published", 3)];
     expect(publicationFileRetainUntil({ storedAt: at(30), uses })).toEqual(at(37));
+  });
+});
+
+describe("publication files: what unfinished publications hold", () => {
+  const fileUse = (fileId: number, publicationId: number, status: PublicationFileUse["status"], days: number): PublicationFileUseRecord => ({
+    fileId,
+    publicationId,
+    status,
+    statusChangedAt: at(days),
+    pageLabel: "lilly-1",
+    publishAt: at(days + 1),
+  });
+  const empty = (): PublicationFilesHeldByUnfinished => ({ files: 0, bytes: 0, oldestStatusChangedAt: null, byStatus: {} });
+
+  it("counts each held file and its bytes once, however many publications and statuses hold it", () => {
+    const held = empty();
+    // File 1: two drafts and an unknown outcome. File 2: a draft and a published post.
+    tallyHeldByUnfinished(held, { storedAt: UPLOADED, byteSize: 1000 }, [
+      fileUse(1, 10, "draft", 5),
+      fileUse(1, 11, "draft", 3),
+      fileUse(1, 12, "unknown", 8),
+    ]);
+    tallyHeldByUnfinished(held, { storedAt: UPLOADED, byteSize: 500 }, [
+      fileUse(2, 13, "published", 1),
+      fileUse(2, 14, "draft", 9),
+    ]);
+    // File 3: finished only; file 4: no publication; file 5: held, its size unknown.
+    tallyHeldByUnfinished(held, { storedAt: UPLOADED, byteSize: 7000 }, [fileUse(3, 15, "cancelled", 2)]);
+    tallyHeldByUnfinished(held, { storedAt: UPLOADED, byteSize: 9000 }, []);
+    tallyHeldByUnfinished(held, { storedAt: UPLOADED, byteSize: null }, [fileUse(5, 16, "approved", 4)]);
+    expect(held).toEqual({
+      files: 3,
+      bytes: 1500,
+      // The published post of file 2 finished earlier, but only unfinished ones say how long files wait.
+      oldestStatusChangedAt: at(3),
+      byStatus: { draft: 2, unknown: 1, approved: 1 },
+    });
+  });
+
+  it("logs a pass that did something, a change of what is held, and once a day otherwise", () => {
+    const now = new Date("2026-12-08T10:23:00Z");
+    const pass = (overrides: Partial<PublicationFileRetentionSummary> = {}): PublicationFileRetentionSummary => ({
+      checked: 4,
+      deleted: 0,
+      freedBytes: 0,
+      incomingRemoved: 0,
+      failed: 0,
+      heldByUnfinished: { files: 2, bytes: 1500, oldestStatusChangedAt: at(3), byStatus: { draft: 2 } },
+      ...overrides,
+    });
+    const first = retentionLogDue(pass(), null, now);
+    expect(first.log).toBe(true);
+    const hourLater = new Date(now.getTime() + 60 * 60 * 1000);
+    expect(retentionLogDue(pass(), first.next, hourLater)).toEqual({ log: false, next: first.next });
+    expect(retentionLogDue(pass({ deleted: 1, freedBytes: 10 }), first.next, hourLater).log).toBe(true);
+    expect(retentionLogDue(pass({ failed: 1 }), first.next, hourLater).log).toBe(true);
+    const changed = pass({ heldByUnfinished: { files: 2, bytes: 1500, oldestStatusChangedAt: at(3), byStatus: { draft: 1, unknown: 1 } } });
+    const afterChange = retentionLogDue(changed, first.next, hourLater);
+    expect(afterChange.log).toBe(true);
+    expect(afterChange.next.loggedAt).toBe(hourLater.getTime());
+    expect(retentionLogDue(pass(), first.next, new Date(now.getTime() + DAY - 1)).log).toBe(false);
+    expect(retentionLogDue(pass(), first.next, new Date(now.getTime() + DAY)).log).toBe(true);
   });
 });
 

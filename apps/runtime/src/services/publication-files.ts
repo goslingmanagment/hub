@@ -37,8 +37,10 @@ import {
   publicationFileLimitBytes,
   publicationFileRetainUntil,
   publicationFileUploadRefusal,
+  PUBLICATION_FINISHED_STATUSES,
   type AppConfig,
   type PublicationFileMimeType,
+  type PublicationStatus,
 } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
@@ -488,12 +490,81 @@ export async function readPublicationFileBytes(
 // Retention (spec §7)
 // ---------------------------------------------------------------------------
 
+/** Files on disk that an unfinished publication keeps (a draft, an approved
+ * one, one on its way, scheduled, or one whose outcome is unknown): retention
+ * cannot touch them however old, so they are only shown, never acted on. */
+export interface PublicationFilesHeldByUnfinished {
+  /** Each file once, however many publications or statuses hold it. */
+  files: number;
+  bytes: number;
+  /** When the longest-waiting of the publications holding them reached its status. */
+  oldestStatusChangedAt: Date | null;
+  /** Files per unfinished status: a file held by two statuses counts once under each. */
+  byStatus: Partial<Record<PublicationStatus, number>>;
+}
+
 export interface PublicationFileRetentionSummary {
   checked: number;
   deleted: number;
   freedBytes: number;
   incomingRemoved: number;
   failed: number;
+  heldByUnfinished: PublicationFilesHeldByUnfinished;
+}
+
+const FINISHED_STATUSES: ReadonlySet<PublicationStatus> = new Set(PUBLICATION_FINISHED_STATUSES);
+
+/** Adds one file on disk to the tally if an unfinished publication holds it
+ * (the shared retention rule: no retain-until while any use is unfinished).
+ * Called once per file: the pass pages through files by their id. */
+export function tallyHeldByUnfinished(
+  held: PublicationFilesHeldByUnfinished,
+  file: Pick<PublicationFileRecord, "storedAt" | "byteSize">,
+  uses: readonly PublicationFileUseRecord[],
+): void {
+  if (publicationFileRetainUntil({ storedAt: file.storedAt, uses }) !== null) return;
+  held.files += 1;
+  held.bytes += file.byteSize ?? 0;
+  const statuses = new Set<PublicationStatus>();
+  for (const use of uses) {
+    if (FINISHED_STATUSES.has(use.status)) continue;
+    statuses.add(use.status);
+    if (held.oldestStatusChangedAt === null || use.statusChangedAt < held.oldestStatusChangedAt) {
+      held.oldestStatusChangedAt = use.statusChangedAt;
+    }
+  }
+  for (const status of statuses) {
+    held.byStatus[status] = (held.byStatus[status] ?? 0) + 1;
+  }
+}
+
+export interface PublicationFileRetentionLog {
+  /** What the unfinished hold was at the last line. */
+  heldKey: string;
+  loggedAt: number;
+}
+
+const RETENTION_LOG_EVERY_MS = 24 * 60 * 60 * 1000;
+
+/** Whether a pass is worth a log line: it deleted, cleared or failed
+ * something, what unfinished publications hold changed, or a day passed since
+ * the last line (the first pass of a worker always logs). The state to keep
+ * when it logs. */
+export function retentionLogDue(
+  summary: PublicationFileRetentionSummary,
+  last: PublicationFileRetentionLog | null,
+  now: Date,
+): { log: boolean; next: PublicationFileRetentionLog } {
+  const held = summary.heldByUnfinished;
+  const heldKey = JSON.stringify([
+    held.files,
+    held.bytes,
+    held.oldestStatusChangedAt?.toISOString() ?? null,
+    Object.entries(held.byStatus).sort(([a], [b]) => a.localeCompare(b)),
+  ]);
+  const log = summary.deleted > 0 || summary.incomingRemoved > 0 || summary.failed > 0
+    || last === null || last.heldKey !== heldKey || now.getTime() - last.loggedAt >= RETENTION_LOG_EVERY_MS;
+  return { log, next: log ? { heldKey, loggedAt: now.getTime() } : last! };
 }
 
 /**
@@ -506,7 +577,14 @@ export async function runPublicationFileRetention(
   now: Date = new Date(),
 ): Promise<PublicationFileRetentionSummary> {
   const root = publicationFilesRoot(app.config);
-  const summary: PublicationFileRetentionSummary = { checked: 0, deleted: 0, freedBytes: 0, incomingRemoved: 0, failed: 0 };
+  const summary: PublicationFileRetentionSummary = {
+    checked: 0,
+    deleted: 0,
+    freedBytes: 0,
+    incomingRemoved: 0,
+    failed: 0,
+    heldByUnfinished: { files: 0, bytes: 0, oldestStatusChangedAt: null, byStatus: {} },
+  };
   // Page by page: files a draft or an open outcome holds never stop the pass
   // from reaching the due ones behind them.
   let after: { storedAt: Date; id: number } | null = null;
@@ -532,7 +610,9 @@ async function retainBatch(
   const uses = usesByFile(await listPublicationFileUses(app.db, candidates.map((file) => file.id)));
   summary.checked += candidates.length;
   for (const candidate of candidates) {
-    if (!isPublicationFileDue({ storedAt: candidate.storedAt, uses: uses.get(candidate.id) ?? [] }, now)) continue;
+    const candidateUses = uses.get(candidate.id) ?? [];
+    tallyHeldByUnfinished(summary.heldByUnfinished, candidate, candidateUses);
+    if (!isPublicationFileDue({ storedAt: candidate.storedAt, uses: candidateUses }, now)) continue;
     try {
       const freed = await app.db.transaction(async (rawTx) => {
         const tx = rawTx as unknown as Database;
