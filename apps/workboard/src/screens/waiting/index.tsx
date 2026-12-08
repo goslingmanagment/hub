@@ -1,6 +1,7 @@
 import { useLocation, useNavigate } from "react-router";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { Button, ErrorState, Skeleton, toast } from "@agency_hub_core/ui";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { groupOfAnchor } from "@agency_hub_core/ui/waiting/kinds";
@@ -30,6 +31,38 @@ import { useFanNames, type FanRefOnPage, type HeldSend } from "../decisions/data
  */
 
 const MINUTE = 60_000;
+
+/**
+ * «Решённые» chargebacks, off until opened: the same cards as the pending ones, each with its decision's badge, so a
+ * wrong click is changed here (Hub re-decides in place) rather than only by an agent.
+ */
+function DecidedChargebacks({ page }: { page: string | null }) {
+  const [open, setOpen] = useState(false);
+  const decided = useQuery({
+    queryKey: ["reversal-deductions", "decided"] as const,
+    queryFn: () => kernel.reversalDeductionsQueue({ query: { state: "decided" } }),
+    enabled: open,
+    refetchInterval: open ? MINUTE : false,
+  });
+  const events = (decided.data?.events ?? []).filter((ev) => page === null || ev.pageLabel === page);
+  return (
+    <section className="cb-decided" aria-label="Решённые чарджбэки">
+      <button type="button" className="cb-toggle" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
+        {open ? <ChevronDown size={15} aria-hidden /> : <ChevronRight size={15} aria-hidden />}
+        Решённые чарджбэки
+      </button>
+      {open && (decided.isLoading ? (
+        <div className="cb-list"><Skeleton width="100%" height={96} radius={8} /></div>
+      ) : decided.isError && !decided.data ? (
+        <ErrorState onRetry={() => void decided.refetch()} retrying={decided.isFetching} />
+      ) : events.length === 0 ? (
+        <p className="cb-decided__none">{page === null ? "Решённых чарджбэков нет" : `На ${page} решённых чарджбэков нет`}</p>
+      ) : (
+        <ChargebackDecisionList events={events} />
+      ))}
+    </section>
+  );
+}
 
 export function WaitingScreen() {
   const { isOwner, fullOwner } = useMe();
@@ -186,6 +219,7 @@ export function WaitingScreen() {
           <>
             <MyOpenQuestions questions={myQuestions} onOpen={(id) => setParam("question", String(id))} />
             <WaitingList {...listProps} />
+            {fullOwner && <DecidedChargebacks page={page} />}
           </>
         )}
       </div>

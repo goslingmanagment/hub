@@ -44,6 +44,8 @@ export interface ChargebackGroup {
   /** Sum of live Ledger `wantMills` across person targets when all person targets have quotes; null otherwise. */
   totalWantMills: number | null;
   hasPersonTargets: boolean;
+  /** A person target has no Ledger quote: whether its day is paid is not known (the paid-day hint cannot show). */
+  quoteMissing: boolean;
   hasPotTargets: boolean;
   /** Unique target display names (chatter names and pot names). */
   targetLabels: string[];
@@ -131,6 +133,7 @@ export function groupChargebackEvents(events: readonly ReversalDeductionEvent[])
     let anyPersonDeparted = false;
     let departedCapMills: number | null = null;
     let allPersonQuoted = true;
+    let allPersonWantAtMax = true;
     const wantParts: number[] = [];
     const potDepartedParts: number[] = [];
 
@@ -149,7 +152,12 @@ export function groupChargebackEvents(events: readonly ReversalDeductionEvent[])
             anyPersonDeparted = true;
           }
           if (target.quote) {
-            wantParts.push(target.quote.wantMills);
+            // «Вычесть» takes the whole base: a quote of a decided event at another base says nothing of its amount.
+            if (serverQuotedBaseMills(event, target) === target.maxBaseMills) {
+              wantParts.push(target.quote.wantMills);
+            } else {
+              allPersonWantAtMax = false;
+            }
             if (target.quote.dayPaid) {
               anyDayPaid = true;
               for (const doc of target.quote.paidByDocs) paidDocs.add(doc);
@@ -171,7 +179,7 @@ export function groupChargebackEvents(events: readonly ReversalDeductionEvent[])
       }
     }
 
-    const totalWantMills = hasPersonTargets && allPersonQuoted && wantParts.length > 0
+    const totalWantMills = hasPersonTargets && allPersonQuoted && allPersonWantAtMax && wantParts.length > 0
       ? sumIntMills(wantParts)
       : null;
 
@@ -190,6 +198,7 @@ export function groupChargebackEvents(events: readonly ReversalDeductionEvent[])
       totalMaxBaseMills: sumIntMills(targets.map((entry) => entry.target.maxBaseMills)),
       totalWantMills,
       hasPersonTargets,
+      quoteMissing: hasPersonTargets && !allPersonQuoted,
       hasPotTargets,
       targetLabels: [...targetLabels],
       anyDayPaid,
@@ -300,8 +309,9 @@ export function halfBaseMills(maxBaseMills: number): number {
   return millsToNumber(millsPercentOf(maxBaseMills, 50));
 }
 
+/** Dollars for an input: cents, or a third digit when the mills have one (never rounded above the base). */
 export function formatDollarInput(mills: number): string {
-  return millsToDollarsNumber(mills).toFixed(2);
+  return mills % 10 === 0 ? millsToDollarsNumber(mills).toFixed(2) : millsToDollarsNumber(mills).toFixed(3);
 }
 
 /** Parses a user-entered dollar string into integer mills within `[0, maxBaseMills]`. */
@@ -327,11 +337,30 @@ export function quoteLookupKey(transactionId: number, personCode: string, report
   return `${transactionId}|${personCode}|${reportDate}`;
 }
 
+/** A live quote's key: the target and the base it was counted for (a quote of another base is not this one's). */
+export function liveQuoteKey(transactionId: number, personCode: string, reportDate: string, baseMills: number): string {
+  return `${quoteLookupKey(transactionId, personCode, reportDate)}|${baseMills}`;
+}
+
+/** The base Hub's queue quoted a target at: a decided event's active base, else the whole base. */
+export function serverQuotedBaseMills(
+  event: Pick<ReversalDeductionEvent, "pending">,
+  target: Pick<ReversalDeductionTargetItem, "activeBaseMills" | "maxBaseMills">,
+): number {
+  return !event.pending && target.activeBaseMills !== null ? target.activeBaseMills : target.maxBaseMills;
+}
+
+/**
+ * The quote of a person target for the chosen base: the live one counted for exactly that base, else the queue's own
+ * when it was counted for the same base; null — not counted yet (never a stale amount of another base).
+ */
 export function effectiveTargetQuote(
   entry: ChargebackTargetEntry,
   liveQuotes: ReadonlyMap<string, ReversalDeductionQuote>,
+  chosenBaseMills: number,
 ): ReversalDeductionQuote | null {
   if (entry.target.target !== "person" || !entry.target.personCode || !entry.target.reportDate) return null;
-  return liveQuotes.get(quoteLookupKey(entry.event.transactionId, entry.target.personCode, entry.target.reportDate))
-    ?? entry.target.quote;
+  const live = liveQuotes.get(liveQuoteKey(entry.event.transactionId, entry.target.personCode, entry.target.reportDate, chosenBaseMills));
+  if (live !== undefined) return live;
+  return chosenBaseMills === serverQuotedBaseMills(entry.event, entry.target) ? entry.target.quote : null;
 }

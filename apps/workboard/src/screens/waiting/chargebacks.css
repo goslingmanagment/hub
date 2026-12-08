@@ -212,4 +212,22 @@
     font-size: var(--ui-fs-13);
     font-variant-numeric: tabular-nums;
   }
+
+  /* «Решённые» under the list of «Ждут вас»: closed until opened. */
+  .cb-decided {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 16px;
+  }
+
+  .cb-decided > .cb-list {
+    padding: 0;
+  }
+
+  .cb-decided__none {
+    margin: 0;
+    color: var(--ui-text-2);
+    font-size: var(--ui-fs-13);
+  }
 }
