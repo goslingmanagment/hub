@@ -23,16 +23,18 @@ import {
   formatDollarInput,
   groupChargebackEvents,
   halfBaseMills,
+  liveQuoteKey,
   parseDollarInputToMills,
-  quoteLookupKey,
   reversalTargetLabel,
+  serverQuotedBaseMills,
   type ChargebackGroup,
+  type ChargebackTargetEntry,
 } from "./chargebackModel";
 import "./chargebacks.css";
 
 /**
- * Reusable owner decision card for pending chargebacks/refunds:
- * rendered in Workboard «Ждут вас → Чарджбэки» and inline inside `PayoutBrief`.
+ * Reusable owner decision card for chargebacks/refunds: pending ones in Workboard «Ждут вас → Чарджбэки» and inline
+ * inside `PayoutBrief`; decided ones under «Решённые» there (the badge says the decision, the buttons change it).
  * Supports one-click batch deduct/agency, paid-day warning (with «На агентство» emphasized),
  * departed chatter / pot cap hints, shift report comment, and inline partial editor with live Ledger quotes.
  * No Telegram controls and no «Не согласен» button (owner decision).
@@ -53,6 +55,13 @@ function decideErrorWords(error: unknown): string {
   if (status === null || status >= 500) return "Hub не ответил: проверьте, сохранилось ли решение.";
   return error instanceof Error ? error.message : "Не удалось сохранить решение.";
 }
+
+/** What the editor starts from: the decision standing now (a decided event's base), else the whole base. */
+function initialBaseMills(entry: ChargebackTargetEntry): number {
+  return Math.min(entry.target.maxBaseMills, serverQuotedBaseMills(entry.event, entry.target));
+}
+
+const MODE_WORDS: Readonly<Record<"deduct" | "agency", string>> = { deduct: "Вычет", agency: "На агентство" };
 
 function percentWords(rate: number): string {
   const pct = rate * 100;
@@ -93,18 +102,20 @@ export function ChargebackDecisionCard({
   const [partialOpen, setPartialOpen] = useState(false);
   const [note, setNote] = useState("");
   const [inputs, setInputs] = useState<Record<string, string>>(() =>
-    Object.fromEntries(group.targets.map((entry) => [entry.key, formatDollarInput(entry.target.maxBaseMills)])),
+    Object.fromEntries(group.targets.map((entry) => [entry.key, formatDollarInput(initialBaseMills(entry))])),
   );
   const [liveQuotes, setLiveQuotes] = useState<Map<string, ReversalDeductionQuote>>(() => new Map());
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteFailed, setQuoteFailed] = useState(false);
+  // The request the live quotes last answered: until the current one is answered its amount is «считаем».
+  const [answeredKey, setAnsweredKey] = useState<string | null>(null);
 
   // Keep input map synchronized when group targets refresh.
   useEffect(() => {
     setInputs((prev) => {
       const next: Record<string, string> = {};
       for (const entry of group.targets) {
-        next[entry.key] = prev[entry.key] ?? formatDollarInput(entry.target.maxBaseMills);
+        next[entry.key] = prev[entry.key] ?? formatDollarInput(initialBaseMills(entry));
       }
       return next;
     });
@@ -114,7 +125,7 @@ export function ChargebackDecisionCard({
     const values: Record<string, number> = {};
     const errors: Record<string, string> = {};
     for (const entry of group.targets) {
-      const raw = inputs[entry.key] ?? formatDollarInput(entry.target.maxBaseMills);
+      const raw = inputs[entry.key] ?? formatDollarInput(initialBaseMills(entry));
       const parsed = parseDollarInputToMills(raw, entry.target.maxBaseMills);
       if (parsed.error !== null || parsed.mills === null) {
         errors[entry.key] = parsed.error ?? "Некорректная сумма";
@@ -146,11 +157,15 @@ export function ChargebackDecisionCard({
             setQuoteFailed(true);
             return;
           }
-          const map = new Map<string, ReversalDeductionQuote>();
-          for (const item of res.items) {
-            map.set(quoteLookupKey(item.transactionId, item.person, item.reportDate), item.quote);
-          }
-          setLiveQuotes(map);
+          // Each quote under the base it was counted for: a quote of another base never stands for the chosen one.
+          setLiveQuotes((prev) => {
+            const map = new Map(prev);
+            for (const item of res.items) {
+              map.set(liveQuoteKey(item.transactionId, item.person, item.reportDate, item.baseMills), item.quote);
+            }
+            return map;
+          });
+          setAnsweredKey(quotePayloadKey);
         },
         () => {
           if (!active) return;
@@ -172,6 +187,7 @@ export function ChargebackDecisionCard({
       void queryClient.invalidateQueries({ queryKey: ["matters"] });
       void queryClient.invalidateQueries({ queryKey: ["payouts"] });
       void queryClient.invalidateQueries({ queryKey: ["pots"] });
+      void queryClient.invalidateQueries({ queryKey: ["pot"] });
       setPartialOpen(false);
       setNote("");
       onDecided?.(res);
@@ -199,7 +215,7 @@ export function ChargebackDecisionCard({
       if (entry.target.target !== "person") continue;
       const chosenBase = parsedInputs.values[entry.key] ?? 0;
       if (chosenBase === 0) continue;
-      const q = effectiveTargetQuote(entry, liveQuotes);
+      const q = effectiveTargetQuote(entry, liveQuotes, chosenBase);
       if (q === null) return null;
       parts.push(millsFromInteger(q.wantMills));
     }
@@ -220,6 +236,15 @@ export function ChargebackDecisionCard({
   })();
 
   const busy = decideMutation.isPending;
+  const quoteWaiting = quoteLoading
+    || (partialOpen && parsedInputs.valid && quotePayload.length > 0 && !quoteFailed && answeredKey !== quotePayloadKey);
+  const decidedModes = [...new Set(
+    group.events.flatMap((ev) => (ev.pending || ev.mode === "pending" ? [] : [ev.mode])),
+  )];
+  const decidedAt = group.events.reduce<string | null>(
+    (latest, ev) => (ev.decidedAt !== null && (latest === null || ev.decidedAt > latest) ? ev.decidedAt : latest),
+    null,
+  );
 
   return (
     <article className={compact ? "cb-card cb-card--compact" : "cb-card"}>
@@ -227,6 +252,11 @@ export function ChargebackDecisionCard({
         <div className="cb-card__title">
           <strong>{group.fanLabel}</strong>
           {count > 1 && <Badge tone="warning">×{count}</Badge>}
+          {decidedModes.map((mode) => (
+            <Badge key={mode} tone="info" {...(decidedAt === null ? {} : { title: `Решено ${formatDateTime(decidedAt)}` })}>
+              {MODE_WORDS[mode]}
+            </Badge>
+          ))}
           <span className="cb-card__meta">
             {kindWord} · {group.pageLabel}
             {group.reportDate && <> · смена {formatDay(group.reportDate)}</>}
@@ -252,6 +282,10 @@ export function ChargebackDecisionCard({
         }>
           Обычно такие чарджбэки берём на агентство, но можно и вычесть — вычет перенесётся на следующую выплату.
         </Notice>
+      )}
+
+      {!group.anyDayPaid && group.quoteMissing && (
+        <Notice tone="warning" title="Учёт не ответил: не видно, выплачен ли день — проверьте перед «Вычесть»" />
       )}
 
       {(group.anyPersonDeparted || group.totalPotDepartedShareMills > 0) && (
@@ -344,9 +378,10 @@ export function ChargebackDecisionCard({
           </>
         ) : (
           <>
+            {/* Without the ledger's answer neither is the default: whether the day is paid is not known. */}
             <Button
               size="sm"
-              variant="primary"
+              variant={group.quoteMissing ? "secondary" : "primary"}
               disabled={busy}
               onClick={() => decideMutation.mutate(buildFullDeductDecision(group, note))}
             >
@@ -377,10 +412,10 @@ export function ChargebackDecisionCard({
           <div className="cb-partial__rows">
             {group.targets.map((entry) => {
               const { event, target } = entry;
-              const raw = inputs[entry.key] ?? formatDollarInput(target.maxBaseMills);
+              const raw = inputs[entry.key] ?? formatDollarInput(initialBaseMills(entry));
               const err = parsedInputs.errors[entry.key];
-              const q = effectiveTargetQuote(entry, liveQuotes);
               const chosenMills = parsedInputs.values[entry.key] ?? 0;
+              const q = effectiveTargetQuote(entry, liveQuotes, chosenMills);
               return (
                 <div key={entry.key} className="cb-partial__row">
                   <div className="cb-partial__who">
@@ -452,11 +487,13 @@ export function ChargebackDecisionCard({
               ) : (
                 <>
                   База: <Money mills={millsFromInteger(partialTotalBaseMills)} strong />
-                  {quoteLoading && " · считаем вычет…"}
-                  {!quoteLoading && partialTotalWantMills !== null && (
+                  {partialTotalWantMills !== null ? (
                     <> · вычет из ЗП: −<Money mills={millsFromInteger(partialTotalWantMills)} strong /></>
-                  )}
-                  {!quoteLoading && quoteFailed && " · учёт не ответил, сумма уточнится при синке"}
+                  ) : quoteWaiting ? (
+                    " · считаем вычет…"
+                  ) : group.hasPersonTargets ? (
+                    " · учёт не ответил, сумма уточнится при синке"
+                  ) : null}
                 </>
               )}
             </span>

@@ -21,6 +21,7 @@ import {
   listPotSaleHomesSince,
   listPots,
   listReversalDeductions,
+  listSaleHomesForPotCheck,
   lockPaymentReversalsByIds,
   lockSaleSettlements,
   lockWorkboardPots,
@@ -32,6 +33,7 @@ import {
   sumActiveDistributedByTransactions,
   type Database,
   type MatterActor,
+  type PotRow,
   type ReversalDeductionRow,
 } from "@agency_hub_core/db";
 
@@ -321,14 +323,11 @@ function buildDesiredRows(
   item: ReversalDeductionsDecideBody["decisions"][number],
   targets: readonly DeductionTarget[],
   saleNetMills: number,
+  hasActive: boolean,
 ): DesiredRow[] {
-  if (targets.length === 0) {
-    throw new ConflictError(`Возврат #${item.reversalId} вне охвата вычетов (продажа не входит в отчёты с 18.11 или общаки Workboard)`, {
-      reason: "not_in_scope",
-    });
-  }
-
-  if (item.mode === "agency") {
+  // «На агентство» stays possible while a decision is active even when its targets are gone (the report line was
+  // removed): the owner can always take an earlier deduction back onto the agency.
+  if (item.mode === "agency" && (targets.length > 0 || hasActive)) {
     return [{
       target: "agency",
       personId: null,
@@ -337,6 +336,12 @@ function buildDesiredRows(
       countedBaseMills: 0,
       baseMills: 0,
     }];
+  }
+
+  if (targets.length === 0) {
+    throw new ConflictError(`Возврат #${item.reversalId} вне охвата вычетов (продажа не входит в отчёты с 18.11 или общаки Workboard)`, {
+      reason: "not_in_scope",
+    });
   }
 
   const eligible = targets.filter((t) => t.maxBaseMills > 0);
@@ -447,7 +452,7 @@ function buildDesiredRows(
 
 /**
  * Records or updates owner clawback decisions for a batch of reversal events.
- * Lock order: `lockSaleSettlements` -> (if pots touched) `lockWorkboardPots` -> `payment_reversals FOR UPDATE`.
+ * Lock order: `lockSaleSettlements` -> `lockWorkboardPots` -> `payment_reversals FOR UPDATE`.
  * Never holds any DB lock across Ledger HTTP calls.
  */
 export async function decideReversalsAs(
@@ -472,17 +477,10 @@ export async function decideReversalsAs(
 
   const txResult = await app.db.transaction(async (raw) => {
     const tx = raw as unknown as Database;
+    // Always both locks, strictly settlements -> pots -> payment_reversals: a sale's home may turn into a pot between
+    // any unlocked look and the decision, so whether pots are touched is only known under the pots' lock.
     await lockSaleSettlements(tx);
-
-    // Inspect existing pot involvement before taking pot lock (strictly settlements -> pots -> payment_reversals).
-    const preExisting = await listReversalDeductions(tx, { reversalIds: eventIds, states: ["active"] });
-    const preEval = await evaluateReversalEvents(tx, { realm, eventIds, includeComments: false });
-    const touchesPots = preExisting.some((d) => d.target === "pot")
-      || preEval.some((ev) => ev.targets.some((t) => t.target === "pot"))
-      || body.decisions.some((d) => d.targets?.some((t) => t.target === "pot"));
-    if (touchesPots) {
-      await lockWorkboardPots(tx);
-    }
+    await lockWorkboardPots(tx);
 
     const lockedRows = await lockPaymentReversalsByIds(tx, eventIds);
     const lockedById = new Map(lockedRows.map((row) => [row.id, row]));
@@ -503,13 +501,46 @@ export async function decideReversalsAs(
     let changed = false;
     const touchedPotIds = new Set<number>();
     const releasedDonorDays = new Set<string>();
+    const decidedPotSaleTxIds = new Set<number>();
+    let realmPots: PotRow[] | null = null;
 
     for (const item of body.decisions) {
       const evaluated = evaluatedById.get(item.reversalId);
       if (evaluated === undefined) throw new NotFoundError(`Возврат #${item.reversalId} не найден`);
 
-      const desired = buildDesiredRows(item, evaluated.targets, evaluated.event.saleNetMills);
-      const active = evaluated.activeDeductions;
+      let desired = buildDesiredRows(
+        item,
+        evaluated.targets,
+        evaluated.event.saleNetMills,
+        evaluated.activeDeductions.length > 0,
+      );
+      let active = evaluated.activeDeductions;
+
+      if (item.mode === "deduct") {
+        // A closed pot's debt stays as it was on a re-decision «Вычесть»: its row is neither re-written (the partial
+        // unique index allows one active row per pot) nor cancelled (that would release its absorptions and hand the
+        // donors' base out again). Only «На агентство», a void or a merge lets it go.
+        const closedPotIds = new Set<number>();
+        for (const target of evaluated.targets) {
+          if (target.target === "pot" && target.potState === "closed") closedPotIds.add(target.potId);
+        }
+        const untargetedPotIds = active
+          .filter((row) => row.target === "pot" && row.potId !== null)
+          .map((row) => row.potId!)
+          .filter((potId) => !evaluated.targets.some((t) => t.target === "pot" && t.potId === potId));
+        if (untargetedPotIds.length > 0) {
+          realmPots ??= await listPots(tx, realm);
+          for (const pot of realmPots) {
+            if (pot.state === "closed" && untargetedPotIds.includes(pot.id)) closedPotIds.add(pot.id);
+          }
+        }
+        if (closedPotIds.size > 0) {
+          const onClosedPot = (row: { target: string; potId: number | null }) =>
+            row.target === "pot" && row.potId !== null && closedPotIds.has(row.potId);
+          desired = desired.filter((row) => !onClosedPot(row));
+          active = active.filter((row) => !onClosedPot(row));
+        }
+      }
 
       const keptActiveIds = new Set<number>();
       const toInsert: DesiredRow[] = [];
@@ -530,6 +561,7 @@ export async function decideReversalsAs(
       }
 
       changed = true;
+      if (evaluated.targets.some((t) => t.target === "pot")) decidedPotSaleTxIds.add(evaluated.event.transactionId);
       if (toCancel.length > 0) {
         const cancelIds = toCancel.map((row) => row.id);
         await cancelReversalDeductions(tx, { ids: cancelIds, reason: "redecided", at: now });
@@ -582,6 +614,11 @@ export async function decideReversalsAs(
       });
     }
 
+    if (decidedPotSaleTxIds.size > 0) {
+      // The decided pot sale leaves its hold: its own day is refreshed so an auto-post pot posts it promptly.
+      const homes = await listSaleHomesForPotCheck(tx, [...decidedPotSaleTxIds]);
+      for (const home of homes.values()) releasedDonorDays.add(home.day);
+    }
     if (releasedDonorDays.size > 0) {
       await enqueueSaleHomeRefreshDays(tx, [...releasedDonorDays]);
     }
@@ -718,10 +755,14 @@ export async function readAgentReversalDeductionsSnapshot(
     return { notModified: false, etag, body: { ...emptyPayload, serverNow: now.toISOString() } };
   }
 
-  const [snapshotRows, evaluated] = await Promise.all([
-    listLiveSnapshotReversalDeductions(app.db),
-    evaluateReversalEvents(app.db, { realm: "live", includeComments: false }),
-  ]);
+  // One consistent read: rows and pending from the same snapshot, so a decision committed between them is never
+  // missing from both.
+  const { snapshotRows, evaluated } = await app.db.transaction(async (raw) => {
+    const tx = raw as unknown as Database;
+    const rows = await listLiveSnapshotReversalDeductions(tx);
+    const events = await evaluateReversalEvents(tx, { realm: "live", includeComments: false });
+    return { snapshotRows: rows, evaluated: events };
+  }, { isolationLevel: "repeatable read", accessMode: "read only" });
 
   const granted = new Set(input.pageIds);
   const heldSet = new Set<string>();
@@ -731,7 +772,8 @@ export async function readAgentReversalDeductionsSnapshot(
   for (const row of snapshotRows) {
     if (row.updatedRev > rev) rev = row.updatedRev;
     if (!granted.has(row.pageId)) {
-      heldSet.add(row.pageLabel);
+      // Only a live deduction from a person's pay holds a page: a cancelled row or «на агентство» moves no money.
+      if (row.state === "active" && row.target === "person") heldSet.add(row.pageLabel);
       continue;
     }
     deductions.push({

@@ -5,8 +5,11 @@ import {
   buildAgencyDecision,
   buildCustomDecision,
   buildFullDeductDecision,
+  effectiveTargetQuote,
+  formatDollarInput,
   groupChargebackEvents,
   halfBaseMills,
+  liveQuoteKey,
   parseDollarInputToMills,
   reversalTargetKey,
 } from "../apps/workboard/src/screens/waiting/chargebackModel.ts";
@@ -180,6 +183,42 @@ describe("chargeback UI decision model", () => {
     expect(parseDollarInputToMills("20.50", 40_000)).toEqual({ mills: 20_500, error: null });
     expect(parseDollarInputToMills("45.00", 40_000).error).toContain("40.00");
     expect(parseDollarInputToMills("abc", 40_000).error).not.toBeNull();
+  });
+
+  it("marks a group whose person target has no ledger quote, so «Вычесть» is not offered as the default", () => {
+    const quoted = makeEvent({ reversalId: 401, transactionId: 7101 });
+    const [withQuote] = groupChargebackEvents([quoted]);
+    expect(withQuote!.quoteMissing).toBe(false);
+
+    const unquoted = makeEvent({ reversalId: 402, transactionId: 7102 });
+    unquoted.targets = [{ ...unquoted.targets[0]!, quote: null }];
+    const [withoutQuote] = groupChargebackEvents([unquoted]);
+    expect(withoutQuote!.quoteMissing).toBe(true);
+    expect(withoutQuote!.anyDayPaid).toBe(false);
+    expect(withoutQuote!.totalWantMills).toBeNull();
+  });
+
+  it("gives a target's quote only for the base it was counted for", () => {
+    const ev = makeEvent({ reversalId: 501, transactionId: 7201 });
+    const [group] = groupChargebackEvents([ev]);
+    const entry = group!.targets[0]!;
+    const serverQuote = ev.targets[0]!.quote!;
+    const halfQuote = { ...serverQuote, wantMills: 5_000 };
+    const live = new Map([[liveQuoteKey(7201, "alex-k", "2026-12-05", 20_000), halfQuote]]);
+
+    // The queue's quote was counted for the whole base: it stands for the whole base only.
+    expect(effectiveTargetQuote(entry, new Map(), 40_000)).toBe(serverQuote);
+    expect(effectiveTargetQuote(entry, new Map(), 20_000)).toBeNull();
+    // A live quote answers exactly its own base, never another one.
+    expect(effectiveTargetQuote(entry, live, 20_000)).toBe(halfQuote);
+    expect(effectiveTargetQuote(entry, live, 30_000)).toBeNull();
+  });
+
+  it("puts a sub-cent base into the input without rounding it above the base", () => {
+    expect(formatDollarInput(40_000)).toBe("40.00");
+    expect(formatDollarInput(5_976)).toBe("5.976");
+    expect(parseDollarInputToMills(formatDollarInput(5_976), 5_976)).toEqual({ mills: 5_976, error: null });
+    expect(parseDollarInputToMills(formatDollarInput(halfBaseMills(5_976)), 5_976)).toEqual({ mills: halfBaseMills(5_976), error: null });
   });
 
   it("formats sale reversal badges cleanly for all three states", () => {

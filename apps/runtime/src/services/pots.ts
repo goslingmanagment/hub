@@ -1459,6 +1459,8 @@ export async function reversePotDistribution(
       at: now,
     });
     if (!ok) throw new ConflictError("Раздача уже сторнирована", { reason: "already_reversed" });
+    // The base the reversal frees first pays the pot's open chargeback debt, as a post does before it splits.
+    await absorbPotChargesWithin(tx, { potIds: [pot.id], realm: pot.isTest ? "test" : "live", now });
     // Always hold reversed sales against future auto-posts (even if the pot is currently manual and later switched
     // to autoPost, or if participants/routing later change); manual postPotDistribution remains allowed.
     const participantsByDay = new Map<string, string[]>();

@@ -271,8 +271,12 @@ export function PayoutBrief({ slug, name, adjustments, fallback }: {
                   {model.copyLocked ? "Синхронизация…" : "Скопировать"}
                 </Button>
               </Tooltip>
-              {/* Сообщения людям: only while the owner turned the payout text on and the bot is set. */}
-              {!model.copyLocked && <PeopleMessageSend kind="payout.text" who={{ person: slug }} text={model.message} />}
+              {/* Сообщения людям: only while the owner turned the payout text on and the bot is set. A text with a
+                  chargeback line names a fan: nothing about a fan goes into a personal message, so it is copied by
+                  hand only. */}
+              {!model.copyLocked && !brief.lines.some((line) => line.kind === "deduction" || line.kind === "restore") && (
+                <PeopleMessageSend kind="payout.text" who={{ person: slug }} text={model.message} />
+              )}
             </div>
           </>
         )}

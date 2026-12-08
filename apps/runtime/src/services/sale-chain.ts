@@ -674,8 +674,9 @@ export async function readSaleChain(
     note = "продажа не ваша по правилу: отчёты и деньги других людей вам не видны";
   }
 
+  // A chatter without a person sees no one's deduction (-1 matches nobody), never the owner's sum of every target.
   const viewerPersonId = viewer.kind === "chatter"
-    ? (await listHandinPeopleOfUsers(db, [viewer.userId])).get(viewer.userId)?.personId ?? null
+    ? (await listHandinPeopleOfUsers(db, [viewer.userId])).get(viewer.userId)?.personId ?? -1
     : null;
   const reversalStatuses = await loadSaleReversalStatuses(db, {
     transactionIds: [sale.transactionId],

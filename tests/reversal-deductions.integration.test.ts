@@ -4,7 +4,9 @@
 //  - voidPaymentReversal TX1/TX2 cleanup and pot_charge_absorptions release + donor day refresh enqueue;
 //  - owner-agent-door `chargeback.decide`;
 //  - Ledger snapshot `GET /api/v1/agent/reversal-deductions` (ETag/304, heldPages, pending without fanName, test-realm wall);
-//  - Workboard pot holds, negative balance, donor absorption, donor_left_pot, and closePot debt forgiveness.
+//  - Workboard pot holds, negative balance, donor absorption, donor_left_pot, and closePot debt forgiveness;
+//  - a re-decision «Вычесть» keeps a closed pot's debt, «На агентство» with the report line gone, and heldPages only
+//    for live person deductions.
 // Synthetic people, pages, fans, and round amounts only.
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -485,5 +487,130 @@ describe("manual chargeback/refund clawbacks (0456)", () => {
     expect(closed.pot.balanceMills).toBe(0);
     await reconcilePaymentReversalMatters(app, NOW);
     expect((await findMatterByKey(db, `chargeback.review:${rev3}`))?.state).toBe("closed");
+  });
+
+  it("keeps a closed pot's debt on a re-decision «Вычесть» and lets it go on «На агентство»", async (context) => {
+    if (!testDb || !server) return context.skip();
+
+    const db = app.db as Database;
+    await setPotsSwitch(db, { potsFrom: "2026-11-28", setBy: "test", at: NOW });
+    const page3Id = (await createOnlyFansPage(db, { modelId, label: "mia-3" }))!.id;
+    const pot = await insertPot(db, {
+      code: "page-mia-3",
+      name: "Общак mia-3",
+      modelId,
+      pageIds: [page3Id],
+      intakeReasons: ["post_tip"],
+      opensOn: "2026-11-28",
+      closesOn: null,
+      participantsMode: "listed",
+      participants: [{ personCode: "alex", fromDay: "2026-11-28", toDay: null }],
+      formula: { kind: "equal", params: {} },
+      autoPost: false,
+      createdByUserId: bossId,
+    }, NOW);
+
+    // One sale both in alex's report and in the pot: two targets, person and pot.
+    const occurredAt = new Date("2026-12-02T12:00:00+03:00");
+    const sale = await createSale(page3Id, 40_000n, 40_000n, occurredAt);
+    await q(
+      `insert into sale_homes (transaction_id, page_id, occurred_at, net_mills, home, reason, pot, shares, rule_version, computed_at)
+       values ($1, $2, $3, 40000, 'pot', 'post_tip', 'obshak', '[]'::jsonb, 'v1', now())`,
+      [sale, page3Id, occurredAt],
+    );
+    await createSubmittedReport({ reportDate: "2026-12-02", pageLabel: "mia-3", sales: [{ txId: sale, amountMills: 40_000, occurredAt }] });
+    const rev = await createLinkedReversal({ pageId: page3Id, txId: sale, gross: 40_000n, net: 40_000n });
+    const decide = (decision: Parameters<typeof decideReversalsAs>[2]["decisions"][number]) =>
+      decideReversalsAs(app, ownerPrincipal(), { decisions: [decision] }, { actor: { door: "workboard", userId: bossId }, now: NOW, pingLedger: false });
+    const absorptionsOf = async (deductionId: number) => (await q(
+      "select released_at, released_reason from pot_charge_absorptions where deduction_id = $1 order by id",
+      [deductionId],
+    )).rows as Array<{ released_at: Date | null; released_reason: string | null }>;
+
+    await decide({
+      reversalId: rev,
+      mode: "deduct",
+      targets: [
+        { target: "person", personCode: "alex", baseMills: 20_000 },
+        { target: "pot", potCode: "page-mia-3", baseMills: 20_000 },
+      ],
+    });
+    const potRow = (await listReversalDeductions(db, { reversalIds: [rev], states: ["active"] })).find((row) => row.target === "pot")!;
+    expect(potRow).toMatchObject({ potId: pot.id, baseMills: 20_000 });
+    expect((await absorptionsOf(potRow.id)).length).toBeGreaterThan(0);
+
+    await closePot(app, ownerPrincipal(), pot.id, NOW);
+
+    // «Вычесть» again with another base for alex: the closed pot's row and its absorptions stay as they were.
+    const redecided = await decide({ reversalId: rev, mode: "deduct", targets: [{ target: "person", personCode: "alex", baseMills: 10_000 }] });
+    expect(redecided.changed).toBe(true);
+    const afterDeduct = await listReversalDeductions(db, { reversalIds: [rev], states: ["active"] });
+    expect(afterDeduct.find((row) => row.target === "pot")).toMatchObject({ id: potRow.id, state: "active", baseMills: 20_000 });
+    expect(afterDeduct.find((row) => row.target === "person")).toMatchObject({ baseMills: 10_000 });
+    const keptAbsorptions = await absorptionsOf(potRow.id);
+    expect(keptAbsorptions.length).toBeGreaterThan(0);
+    expect(keptAbsorptions.every((row) => row.released_at === null)).toBe(true);
+
+    // «На агентство»: the agency takes the loss, the closed pot's debt goes with its absorptions.
+    await decide({ reversalId: rev, mode: "agency" });
+    const allRows = await listReversalDeductions(db, { reversalIds: [rev] });
+    expect(allRows.find((row) => row.id === potRow.id)).toMatchObject({ state: "cancelled", cancelledReason: "redecided" });
+    expect(allRows.filter((row) => row.state === "active").map((row) => row.target)).toEqual(["agency"]);
+    const releasedAbsorptions = await absorptionsOf(potRow.id);
+    expect(releasedAbsorptions.every((row) => row.released_reason === "superseded")).toBe(true);
+  });
+
+  it("takes a deduction onto the agency when its report line is gone, and holds pages only for live person deductions", async (context) => {
+    if (!testDb || !server) return context.skip();
+
+    const db = app.db as Database;
+    const page4Id = (await createOnlyFansPage(db, { modelId, label: "mia-4" }))!.id;
+    await insertPersonRow(db, {
+      code: "held-cb-agent", displayName: "Held CB Agent", kind: "agent", role: "agent", state: "working", leftOn: null,
+      telegramUserId: null, telegramHandle: null, reportTag: null, onboarding: [], note: null, importNotes: [], origin: "owner", createdByUserId: bossId,
+    });
+    // Every live page but mia-4.
+    const heldKey = (await issueAgentKey(app, {
+      name: "ledger-cb-held", agentCode: "held-cb-agent", capabilities: ["read:money"], pageLabels: ["mia-1", "mia-2", "mia-3"], expiresInDays: 30,
+    }, { source: "cli", actorUserId: bossId })).token;
+    const heldPages = async () => {
+      const res = await server!.inject({ method: "GET", url: "/api/v1/agent/reversal-deductions", headers: { authorization: `Bearer ${heldKey}` } });
+      expect(res.statusCode, res.body).toBe(200);
+      return res.json().heldPages as string[];
+    };
+    const decideHttp = (decision: Record<string, unknown>) => server!.inject({
+      method: "POST", url: "/api/v1/reversal-deductions/decide", headers: { cookie: ownerCookie }, payload: { decisions: [decision] },
+    });
+
+    const occurredAt = new Date("2026-12-04T12:00:00+03:00");
+    const sale = await createSale(page4Id, 30_000n, 30_000n, occurredAt);
+    const handinId = await createSubmittedReport({ reportDate: "2026-12-04", pageLabel: "mia-4", sales: [{ txId: sale, amountMills: 30_000, occurredAt }] });
+    const rev = await createLinkedReversal({ pageId: page4Id, txId: sale, gross: 30_000n, net: 30_000n });
+    expect(await heldPages()).toEqual(["mia-4"]);
+
+    const deducted = await decideHttp({ reversalId: rev, mode: "deduct" });
+    expect(deducted.statusCode, deducted.body).toBe(200);
+    expect(await heldPages()).toEqual(["mia-4"]);
+
+    // The report's next version no longer names the sale: the event has no targets.
+    await q(
+      `insert into shift_handin_versions (handin_id, version, door, actor_user_id, submitted_at, lines, pages, off_platform, comment, total_mills, rule_version)
+       values ($1, 2, 'workboard', $2, $3, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '', 0, 'v1')`,
+      [handinId, chatterId, NOW],
+    );
+    await q("update shift_handins set current_version = 2 where id = $1", [handinId]);
+    const deductAgain = await decideHttp({ reversalId: rev, mode: "deduct" });
+    expect(deductAgain.statusCode).toBe(409);
+    expect(deductAgain.json().reason).toBe("not_in_scope");
+
+    const agency = await decideHttp({ reversalId: rev, mode: "agency" });
+    expect(agency.statusCode, agency.body).toBe(200);
+    expect(agency.json().changed).toBe(true);
+    const rows = await listReversalDeductions(db, { reversalIds: [rev] });
+    expect(rows.find((row) => row.target === "person")).toMatchObject({ state: "cancelled", cancelledReason: "redecided" });
+    expect(rows.filter((row) => row.state === "active").map((row) => row.target)).toEqual(["agency"]);
+
+    // Only a cancelled person row and an agency row stand on mia-4: nothing there moves money, nothing is held.
+    expect(await heldPages()).toEqual([]);
   });
 });
