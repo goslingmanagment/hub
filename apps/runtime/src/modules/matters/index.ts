@@ -117,7 +117,7 @@ export function registerMatterRoutes(server: ApiServer, ctx: ApiModuleContext) {
           operation: "agentReversalDeductions",
           pageIds,
           verbatimText: false,
-          requestSummary: { notModified: true },
+          requestSummary: { returned: 0 },
         });
         return reply.code(304).send(null);
       }
@@ -127,12 +127,7 @@ export function registerMatterRoutes(server: ApiServer, ctx: ApiModuleContext) {
         operation: "agentReversalDeductions",
         pageIds,
         verbatimText: false,
-        requestSummary: {
-          rev: result.body.rev,
-          deductions: result.body.deductions.length,
-          pending: result.body.pending.length,
-          heldPages: result.body.heldPages.length,
-        },
+        requestSummary: { returned: delivered },
       });
       return result.body;
     } finally {

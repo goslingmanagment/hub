@@ -99,9 +99,15 @@ async function createSubmittedReport(input: {
   const startedAt = new Date(`${input.reportDate}T08:00:00+03:00`);
   const endedAt = new Date(`${input.reportDate}T16:00:00+03:00`);
   const shiftId = Number((await q(
-    `insert into shifts (user_id, page_ids, started_at, ended_at, report_date, state)
-     values ($1, $2::bigint[], $3, $4, $5::date, 'closed') returning id`,
-    [chatterId, [livePageId], startedAt, endedAt, input.reportDate],
+    `insert into shifts (user_id, state, started_at, ended_at, worked_minutes, messages, report_date, pages)
+     values ($1, 'closed', $2, $3, 480, 120, $4::date, $5::jsonb) returning id`,
+    [
+      chatterId,
+      startedAt,
+      endedAt,
+      input.reportDate,
+      JSON.stringify([{ pageLabel: input.pageLabel, activeMinutes: 480, messages: 120, salesFrom: startedAt.toISOString() }]),
+    ],
   )).rows[0].id);
   const handinId = Number((await q(
     `insert into shift_handins (shift_id, user_id, person_id, report_date, state, current_version, submitted_at, comment)
@@ -124,9 +130,9 @@ async function createSubmittedReport(input: {
   }));
   const total = input.sales.reduce((sum, s) => sum + s.amountMills, 0);
   await q(
-    `insert into shift_handin_versions (handin_id, version, door, submitted_by_user_id, submitted_at, lines, pages, off_platform, total_mills, rule_version)
-     values ($1, 1, 'workboard', $2, $3, $4::jsonb, $5::jsonb, '[]'::jsonb, $6, 'v1')`,
-    [handinId, chatterId, endedAt, JSON.stringify(lines), JSON.stringify([{ pageLabel: input.pageLabel, amountMills: total }]), total],
+    `insert into shift_handin_versions (handin_id, version, door, actor_user_id, submitted_at, lines, pages, off_platform, comment, total_mills, rule_version)
+     values ($1, 1, 'workboard', $2, $3, $4::jsonb, $5::jsonb, '[]'::jsonb, $6, $7, 'v1')`,
+    [handinId, chatterId, endedAt, JSON.stringify(lines), JSON.stringify([{ pageLabel: input.pageLabel, amountMills: total }]), `Смена #${shiftSeq}`, total],
   );
   return handinId;
 }
@@ -203,11 +209,19 @@ describe("manual chargeback/refund clawbacks (0456)", () => {
     const login = await server.inject({ method: "POST", url: "/api/v1/auth/login", payload: { username: "boss", password: "boss-password-for-tests" } });
     ownerCookie = String(Array.isArray(login.headers["set-cookie"]) ? login.headers["set-cookie"][0] : login.headers["set-cookie"]).split(";")[0]!;
     ownerKey = (await issueOwnerAgentKey(app, { name: "owner-desk-cb", ownerLogin: "boss", expiresInDays: 30 }, { source: "cli", actorUserId: bossId })).token;
+    await insertPersonRow(app.db, {
+      code: "ledger-cb-agent", displayName: "Ledger CB Agent", kind: "agent", role: "agent", state: "working", leftOn: null,
+      telegramUserId: null, telegramHandle: null, reportTag: null, onboarding: [], note: null, importNotes: [], origin: "owner", createdByUserId: bossId,
+    });
+    await insertPersonRow(app.db, {
+      code: "partial-cb-agent", displayName: "Partial CB Agent", kind: "agent", role: "agent", state: "working", leftOn: null,
+      telegramUserId: null, telegramHandle: null, reportTag: null, onboarding: [], note: null, importNotes: [], origin: "owner", createdByUserId: bossId,
+    });
     ledgerKey = (await issueAgentKey(app, {
-      name: "ledger-cb-full", capabilities: ["read:money"], pageLabels: ["mia-1", "mia-2"], expiresInDays: 30,
+      name: "ledger-cb-full", agentCode: "ledger-cb-agent", capabilities: ["read:money"], pageLabels: ["mia-1", "mia-2"], expiresInDays: 30,
     }, { source: "cli", actorUserId: bossId })).token;
     partialKey = (await issueAgentKey(app, {
-      name: "ledger-cb-partial", capabilities: ["read:money"], pageLabels: ["mia-2"], expiresInDays: 30,
+      name: "ledger-cb-partial", agentCode: "partial-cb-agent", capabilities: ["read:money"], pageLabels: ["mia-2"], expiresInDays: 30,
     }, { source: "cli", actorUserId: bossId })).token;
   }, 180_000);
 
@@ -452,9 +466,12 @@ describe("manual chargeback/refund clawbacks (0456)", () => {
 
     // 3. Closing pot with remaining negative balance zeroes outstanding without reopening matter.
     const rev3 = await createLinkedReversal({ pageId: livePage2Id, txId: s3, gross: 37_500n, net: 30_000n });
+    await reconcilePaymentReversalMatters(app, NOW);
+    expect((await findMatterByKey(db, `chargeback.review:${rev3}`))?.state).toBe("open");
     await decideReversalsAs(app, ownerPrincipal(), { decisions: [{ reversalId: rev3, mode: "deduct" }] }, {
       actor: { door: "workboard", userId: bossId }, now: NOW, pingLedger: false,
     });
+    expect((await findMatterByKey(db, `chargeback.review:${rev3}`))?.state).toBe("closed");
     expect((await readPotDetail(app, ownerPrincipal(), pot.id, NOW)).pot.balanceMills).toBe(-30_000);
     const closed = await closePot(app, ownerPrincipal(), pot.id, NOW);
     expect(closed.pot.state).toBe("closed");

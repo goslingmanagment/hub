@@ -176,6 +176,8 @@ describe("readLedgerPayoutPrepare", () => {
     coverage: { state: "complete" as const, reasons: [] },
     serverNow: "2026-11-09T10:00:01.000Z",
   });
+  const emptyChargebacks = async () => [];
+  const zeroRev = async () => 0;
 
   it("passes one person's brief on in mills, the message untouched, with Hub's open sale questions", async () => {
     const seen: { url?: string; auth?: string | undefined } = {};
@@ -188,11 +190,17 @@ describe("readLedgerPayoutPrepare", () => {
       message: "закинул зп, {перевод} usdt\nитого 45.67 → {перевод}", placeholder: "{перевод}",
       checks: { stale: false, lastSheetsCollectAt: null, lastRebuildAt: null },
     };
-    const result = await readLedgerPayoutPrepare(app(), { person: "alex" }, { fetchImpl: fetchReturning(200, brief, seen), readSaleBlockers: emptyBlockers });
+    const result = await readLedgerPayoutPrepare(app(), { person: "alex" }, {
+      fetchImpl: fetchReturning(200, brief, seen),
+      readSaleBlockers: emptyBlockers,
+      readChargebackBlockers: emptyChargebacks,
+      readChargebackRev: zeroRev,
+    });
     expect(seen.url).toBe("https://ledger.test/v1/payouts/prepare?person=alex");
     expect(result).toMatchObject({
       amountMills: 45_670, nothing: null, lines: [{ kind: "week", model: "Mia", shownMills: 45_670 }], blockers: 1,
       saleQuestions: [], saleQuestionsCoverage: { state: "complete", reasons: [] },
+      chargebackBlockers: [], chargebacks: { ledgerRev: 0, hubRev: 0 },
       suggestion: { transferMills: 46_000, aboveTableMills: 330 }, message: brief.message, placeholder: "{перевод}",
     });
   });
@@ -207,6 +215,8 @@ describe("readLedgerPayoutPrepare", () => {
     };
     const result = await readLedgerPayoutPrepare(app(), { person: "alex" }, {
       fetchImpl: fetchReturning(200, brief),
+      readChargebackBlockers: emptyChargebacks,
+      readChargebackRev: async () => 5,
       readSaleBlockers: async () => ({
         person: null,
         items: [{
@@ -234,10 +244,16 @@ describe("readLedgerPayoutPrepare", () => {
     expect(result.nothing).toBe("долга нет: платить нечего");
     expect(result.flags).toHaveLength(1);
     expect(result.saleQuestions).toEqual([expect.objectContaining({ id: 91, pageLabel: "mia-1", netMills: 32_000, match: "party" })]);
+    expect(result.chargebacks).toEqual({ ledgerRev: 0, hubRev: 5 });
   });
 
   it("is a 404 for a person without a tab and a 503 on a changed answer", async () => {
-    await expect(readLedgerPayoutPrepare(app(), { person: "nobody" }, { fetchImpl: fetchReturning(404, { error: "no" }), readSaleBlockers: emptyBlockers })).rejects.toMatchObject({ statusCode: 404 });
+    await expect(readLedgerPayoutPrepare(app(), { person: "nobody" }, {
+      fetchImpl: fetchReturning(404, { error: "no" }),
+      readSaleBlockers: emptyBlockers,
+      readChargebackBlockers: emptyChargebacks,
+      readChargebackRev: zeroRev,
+    })).rejects.toMatchObject({ statusCode: 404 });
     await expect(readLedgerPayoutPrepare(app(), { person: "alex" }, { fetchImpl: fetchReturning(200, { slug: "alex" }), readSaleBlockers: emptyBlockers })).rejects.toMatchObject({ statusCode: 503 });
   });
 });

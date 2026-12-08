@@ -12,7 +12,11 @@ import { microUsdFromDbInt, microUsdToMills, millsToNumber } from "@agency_hub_c
 import type { AppContext } from "../bootstrap.ts";
 import { BadRequestError, NotFoundError, ServiceUnavailableError } from "./errors.ts";
 import { payoutSaleBlockers } from "./payout-sale-blockers.ts";
-import { listPendingChargebacksForPerson, toReversalDeductionEventWire } from "./reversal-deductions-read.ts";
+import {
+  listPendingChargebacksForPerson,
+  toReversalDeductionEventWire,
+  type EvaluatedReversalEvent,
+} from "./reversal-deductions-read.ts";
 
 /**
  * Workboard «Выплаты» from the agency ledger (ledger release 2, H2): Hub's
@@ -443,12 +447,17 @@ export async function readLedgerPayoutPrepare(
     fetchImpl?: typeof fetch;
     now?: Date;
     readSaleBlockers?: typeof payoutSaleBlockers;
+    readChargebackBlockers?: (personRef: string) => Promise<EvaluatedReversalEvent[]>;
+    readChargebackRev?: () => Promise<number>;
   } = {},
 ): Promise<TeamLedgerPayoutPrepareResponse> {
   const body = await ledgerGet(app, "/v1/payouts/prepare", { person: query.person }, { ...options, notFound: NO_PAYOUT_TAB });
   const brief = ledgerChecked(app.logger, ledgerPrepareSchema, body, "/v1/payouts/prepare", "ledger payout prepare: unexpected answer");
   const now = options.now ?? new Date();
   const readSaleBlockers = options.readSaleBlockers ?? payoutSaleBlockers;
+  const readChargebackBlockers = options.readChargebackBlockers ?? ((personRef: string) =>
+    listPendingChargebacksForPerson(app.db, { personRef, realm: "live", pageScope: "owner" }));
+  const readChargebackRev = options.readChargebackRev ?? (() => readLiveReversalDeductionsRev(app.db));
   const [saleBlockers, pendingChargebacks, hubRev] = await Promise.all([
     readSaleBlockers(app, {
       person: query.person,
@@ -458,8 +467,8 @@ export async function readLedgerPayoutPrepare(
       pageScope: "owner",
       realm: "live",
     }, now),
-    listPendingChargebacksForPerson(app.db, { personRef: query.person, realm: "live", pageScope: "owner" }),
-    readLiveReversalDeductionsRev(app.db),
+    readChargebackBlockers(query.person),
+    readChargebackRev(),
   ]);
 
   const quoteRequests: ClawbackQuoteQueryItem[] = [];

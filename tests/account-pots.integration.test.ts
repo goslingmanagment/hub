@@ -136,7 +136,7 @@ describe("a person's own share of the pots (accountPots)", () => {
       mineMills: 12_001, distributions: 2, lastSplit: 1, lastFormula: "equal",
       // The unreconciled 2026-11-23 sale's 3_000 split as on its day (alex and kate), not as today (alex alone); the
       // reversed (held) 2026-11-22 sale is not to come.
-      pendingMills: 1_500, participantToday: true,
+      pendingMills: 1_500, chargeOutstandingMills: 0, participantToday: true,
     }]);
     // Nothing of kate: not her code, not her lines, not the manual pot she alone is in.
     expect(JSON.stringify(alex)).not.toContain("kate");
@@ -146,9 +146,9 @@ describe("a person's own share of the pots (accountPots)", () => {
     expect(kate).toMatchObject({ totalMills: 5_000, pendingMills: 1_500 });
     expect(kate.pots).toEqual([
       // Her period ended on 2026-11-23: a share of what she worked, not a participant today.
-      { code: "pot-mia-1", name: "Pot mia-1", pageLabels: ["mia-1"], mineMills: 5_000, distributions: 1, lastSplit: 2, lastFormula: "equal", pendingMills: 1_500, participantToday: false },
+      { code: "pot-mia-1", name: "Pot mia-1", pageLabels: ["mia-1"], mineMills: 5_000, distributions: 1, lastSplit: 2, lastFormula: "equal", pendingMills: 1_500, chargeOutstandingMills: 0, participantToday: false },
       // The pot without auto-post: a participant today, nothing promised before the owner posts.
-      { code: "pot-mia-2", name: "Pot mia-2", pageLabels: ["mia-2"], mineMills: 0, distributions: 0, lastSplit: null, lastFormula: null, pendingMills: 0, participantToday: true },
+      { code: "pot-mia-2", name: "Pot mia-2", pageLabels: ["mia-2"], mineMills: 0, distributions: 0, lastSplit: null, lastFormula: null, pendingMills: 0, chargeOutstandingMills: 0, participantToday: true },
     ]);
     expect(JSON.stringify(kate)).not.toContain("alex");
   }, INTEGRATION_TEST_TIMEOUT_MS);
