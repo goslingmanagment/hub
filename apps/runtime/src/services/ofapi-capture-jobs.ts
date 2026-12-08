@@ -30,6 +30,8 @@ import { OFAPI_MIRROR_BUDGET_DEFAULTS } from "@agency_hub_core/shared";
 import type { AppContext } from "../bootstrap.ts";
 import { resolveCapturePayloadRow } from "./payload-reader.ts";
 import { clampDraftOccurredAt } from "./canonicalize-drafts.ts";
+import { readLiveCatalogBatchEpochs } from "./canonicalize-driver.ts";
+import { batchCatalogDrafts } from "./canonicalize/catalog-batches.ts";
 import { buildOnlyFansPostDrafts, ONLYFANS_POSTS_CANONICALIZER_VERSION } from "./canonicalize/onlyfans-post-media.ts";
 import {
   capturePayloadResponse,
@@ -555,9 +557,15 @@ async function parseCapturedPostJob(
     // Rows after either kind of stop are stale for this bounded capture.
     // Appending `items` here would turn accounting-only boundary evidence into
     // fresh post observations and could regress a current projection head.
-    const drafts = buildOnlyFansPostDrafts({
-      ...observation, platform: "onlyfans", source: "ofapi_capture", observedAt: null,
-    }, page.acceptedItems).map(draft => clampDraftOccurredAt(draft, observation.receivedAt, materializedAt));
+    const canonicalObs = {
+      ...observation, platform: "onlyfans" as const, source: "ofapi_capture" as const, observedAt: null,
+    };
+    const { epochs } = await readLiveCatalogBatchEpochs(app.db);
+    const drafts = batchCatalogDrafts(
+      canonicalObs,
+      buildOnlyFansPostDrafts(canonicalObs, page.acceptedItems),
+      epochs,
+    ).map(draft => clampDraftOccurredAt(draft, observation.receivedAt, materializedAt));
     await appendProjectionOnlyDomainEvents(
       app.db,
       job.pageId,

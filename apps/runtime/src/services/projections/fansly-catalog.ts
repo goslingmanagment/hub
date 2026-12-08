@@ -84,6 +84,7 @@ import {
 import { sql } from "drizzle-orm";
 
 import type { AppContext } from "../../bootstrap.ts";
+import { ALBUM_MEMBERSHIP_BATCH_EVENT, catalogBatchItems } from "../canonicalize/catalog-batches.ts";
 import { asInt, asText, eventData, isoDate, millsOrNull, stringArray } from "./event-fields.ts";
 
 export const FANSLY_CATALOG_PROJECTION = "fansly_catalog";
@@ -93,6 +94,9 @@ const EVENT_PAGE_SIZE = 500;
 const FANSLY_CATALOG_EVENT_TYPES = new Set([
   "vault.album_observed",
   "vault.album_membership_observed",
+  // The same rows, packed per observation inside a `catalogBatchEpochs` epoch
+  // (canonicalize/catalog-batches.ts).
+  ALBUM_MEMBERSHIP_BATCH_EVENT,
   "vault.album_walk_completed",
   "subscription.tier_observed",
   "subscription.tier_plan_observed",
@@ -164,6 +168,47 @@ function utcBusinessDate(instant: Date): string {
   return instant.toISOString().slice(0, 10);
 }
 
+interface CatalogLineage {
+  sourceEventId: number;
+  sourceObservationId: number;
+  sourceAccountSeq: number;
+  observedAt: Date;
+  contentHash: string;
+}
+
+/** One album member → creator_vault_album_members, then the creator vault's scan check: the reducer of
+ *  `vault.album_membership_observed`, and of every item of a `vault.album_membership_batch_observed` (with the
+ *  batch's lineage and the item's own hash). Null when the row lacks its identity. */
+async function projectAlbumMembership(
+  db: AppContext["db"],
+  pageId: number,
+  platform: FanslyCatalogPlatform,
+  data: Record<string, unknown>,
+  lineage: CatalogLineage,
+): Promise<{ applied: boolean } | null> {
+  const albumRef = asText(data.albumRef);
+  const mediaRef = asText(data.mediaRef);
+  if (albumRef === null || mediaRef === null) return null;
+  const result = await upsertCreatorVaultAlbumMember(db, {
+    pageId,
+    platform,
+    albumRef,
+    mediaOfferRef: asText(data.mediaOfferRef),
+    memberRef: asText(data.memberRef),
+    customFilename: typeof data.customFilename === "string" ? data.customFilename : null,
+    mediaOfferType: asInt(data.mediaOfferType),
+    bundleRef: asText(data.bundleRef),
+    mediaRef,
+    mediaType: asInt(data.mediaType),
+    previewRef: asText(data.previewRef),
+    vaultKind: vaultKind(data.vaultKind),
+    createdAtPlatform: isoDate(data.createdAtPlatform),
+    ...lineage,
+  });
+  if (data.vaultKind === "creator") await reconcileVaultAlbumScan(db, pageId, albumRef, mediaRef);
+  return result;
+}
+
 export async function runFanslyCatalogProjection(
   app: Pick<AppContext, "db" | "logger">,
   input?: { accountId?: number | null },
@@ -220,15 +265,32 @@ export async function runFanslyCatalogProjection(
           continue;
         }
         const data = eventData(event.data);
-        const lineage = {
+        const source = {
           sourceEventId: event.id,
           sourceObservationId: event.observationId,
           sourceAccountSeq: event.accountSeq,
           // Receipt-time events: occurredAt IS the observation instant, which
           // is exactly the freshness ordering these heads need.
           observedAt: event.occurredAt,
-          contentHash: asText(data.contentHash) ?? "",
         };
+
+        // BEFORE the hash guard below, which would skip it: a batch is every
+        // item's single, applied in order with the batch's lineage. A malformed
+        // batch THROWS, so the watermark stays below it instead of passing it.
+        if (event.type === ALBUM_MEMBERSHIP_BATCH_EVENT) {
+          for (const item of catalogBatchItems(event.type, data)) {
+            const result = await projectAlbumMembership(app.db, accountId, catalogPlatform, item, {
+              ...source, contentHash: item.contentHash,
+            });
+            if (result?.applied === true) {
+              totals.albumMembers += 1;
+              totals.applied += 1;
+            }
+          }
+          continue;
+        }
+
+        const lineage = { ...source, contentHash: asText(data.contentHash) ?? "" };
         if (lineage.contentHash.length !== 64) {
           continue;
         }
@@ -264,30 +326,11 @@ export async function runFanslyCatalogProjection(
           }
 
           case "vault.album_membership_observed": {
-            const albumRef = asText(data.albumRef);
-            const mediaRef = asText(data.mediaRef);
-            if (albumRef === null || mediaRef === null) continue;
-            const result = await upsertCreatorVaultAlbumMember(app.db, {
-              pageId: accountId,
-              platform: catalogPlatform,
-              albumRef,
-              mediaOfferRef: asText(data.mediaOfferRef),
-              memberRef: asText(data.memberRef),
-              customFilename: typeof data.customFilename === "string" ? data.customFilename : null,
-              mediaOfferType: asInt(data.mediaOfferType),
-              bundleRef: asText(data.bundleRef),
-              mediaRef,
-              mediaType: asInt(data.mediaType),
-              previewRef: asText(data.previewRef),
-              vaultKind: vaultKind(data.vaultKind),
-              createdAtPlatform: isoDate(data.createdAtPlatform),
-              ...lineage,
-            });
-            if (result.applied) {
+            const result = await projectAlbumMembership(app.db, accountId, catalogPlatform, data, lineage);
+            if (result?.applied === true) {
               totals.albumMembers += 1;
               totals.applied += 1;
             }
-            if (data.vaultKind === "creator") await reconcileVaultAlbumScan(app.db, accountId, albumRef, mediaRef);
             continue;
           }
 

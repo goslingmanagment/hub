@@ -151,10 +151,15 @@ export type FanslyCatalogListingKind = typeof FANSLY_CATALOG_LISTING_KINDS[numbe
 /** The event types this family emits. Every one is registered in
  *  `PROJECTION_ONLY_DOMAIN_EVENT_TYPES` — one decision, never two.
  *  `media.observed` is deliberately absent: F0(b) minted that type and this
- *  family reuses its exact shape and dedup key with a different origin. */
+ *  family reuses its exact shape and dedup key with a different origin. So are
+ *  `media.file_observed` and its batch: the raw-file rows of the shared
+ *  builder (raw-media.ts) belong to the media plane. The membership batch is
+ *  minted from this family's rows by the drafts seam inside a
+ *  `catalogBatchEpochs` epoch (catalog-batches.ts). */
 export const FANSLY_CATALOG_EVENT_TYPES = [
   "vault.album_observed",
   "vault.album_membership_observed",
+  "vault.album_membership_batch_observed",
   "vault.album_walk_completed",
   "subscription.tier_observed",
   "subscription.tier_plan_observed",

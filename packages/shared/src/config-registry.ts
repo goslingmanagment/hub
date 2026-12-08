@@ -56,7 +56,8 @@ export type ConfigStringFormat =
   | "ai-account-credits"
   | "people-message-kinds"
   | "people-message-chats"
-  | "custom-tier-overrides";
+  | "custom-tier-overrides"
+  | "catalog-batch-epochs";
 
 /** How (and whether) an override for this key actually reaches the runtime. This is
  *  the authoritative wiring class, orthogonal to `editability` (the policy class):
@@ -147,6 +148,7 @@ export const CONFIG_DESCRIPTORS: readonly ConfigDescriptor[] = [
   // The ONLYFANS_PUBLIC_PROFILE_* flags (and their boot-crash OR-invariant)
   // were deleted in W8.2 (A30): the resolver module had zero
   // callers, so the flags could only ever crash boot, never enable anything.
+  { key: "catalogBatchEpochs", envName: "CATALOG_BATCH_EPOCHS", configField: "catalogBatchEpochs", kind: "string", subsystem: "Sync", label: "Catalog batch events: receipt-time epochs", default: "[]", editability: EDITABLE, runtimeApply: "live", comparable: true, format: "catalog-batch-epochs", note: "JSON list [{\"from\": ISO, \"to\"?: ISO|null}]: an observation received inside an epoch journals its vault and media file rows as batch events (up to 128 rows, 256 KiB each) instead of one event per row; the projections read both alike. Decided by the observation's receipt time, so a replay or a rollback mints the same events. Write rule: a new epoch starts at least 10 minutes ahead, an open one closes only at an end at least 10 minutes ahead, written epochs never change and the setting is never cleared. []: none, as before. Read at every canonicalization run." },
   { key: "syncHttpTraceFile", envName: "SYNC_HTTP_TRACE_FILE", configField: "syncHttpTraceFile", kind: "string", subsystem: "Sync", label: "Sync HTTP trace file", default: "(unset)", editability: NEVER, runtimeApply: "none", comparable: true, note: "Debug-only file path on the container." },
   { key: "syncHttpAttemptTraceStdout", envName: "SYNC_HTTP_ATTEMPT_TRACE_STDOUT", configField: "syncHttpAttemptTraceStdout", kind: "boolean", subsystem: "Sync", label: "Per-attempt HTTP trace on stdout", default: "false", editability: EDITABLE, runtimeApply: "none", comparable: true, costWarning: "Verbose per-attempt success traces were ~83% of worker log lines (~400 MB/day of container logs); leave off unless debugging.", note: "Off = only retries, failures, and attempts whose DB telemetry row was lost reach stdout. Read from boot config by the sync telemetry — applies after worker restart." },
   { key: "onlyFansDefaultDelayMs", envName: "ONLYFANS_DEFAULT_DELAY_MS", configField: "onlyFansDefaultDelayMs", kind: "number", subsystem: "Sync", label: "OnlyFans default delay (ms)", default: "1000", editability: EDITABLE, runtimeApply: "none", comparable: true, min: 1, note: "Captured by the OnlyFans adapter at boot — applies after restart." },

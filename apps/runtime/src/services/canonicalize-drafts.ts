@@ -13,6 +13,7 @@
 // family needs from the database (the accepted post refs of the OnlyFans post
 // family) is read by the caller after the shape gate and passed in.
 
+import { batchCatalogDrafts } from "./canonicalize/catalog-batches.ts";
 import type { CanonicalizerFamily } from "./canonicalize/index.ts";
 import type {
   CanonicalizableObservation,
@@ -123,9 +124,10 @@ export type CanonicalDraftsOutcome =
   | { kind: "rejected"; rejection: CanonicalParseRejection };
 
 /**
- * The drafts one observation yields: shape gate → drafts → occurred_at clamp,
- * plus the family's quarantine verdict for an empty accepted row. Pass the
- * verdict when the caller already gated the row (the driver reads the
+ * The drafts one observation yields: shape gate → drafts → catalog batches
+ * (only inside a `catalogBatchEpochs` epoch; catalog-batches.ts) → occurred_at
+ * clamp, plus the family's quarantine verdict for an empty accepted row. Pass
+ * the verdict when the caller already gated the row (the driver reads the
  * accepted post refs between the two); otherwise the gate runs here.
  */
 export function buildCanonicalDrafts(
@@ -150,7 +152,8 @@ export function buildCanonicalDrafts(
     return { kind: "rejected", rejection: verdict.rejection };
   }
   const { now, ...runContext } = context;
-  const drafts = (verdict.parsed?.events ?? family.canonicalize(observation, runContext))
+  const familyDrafts = verdict.parsed?.events ?? family.canonicalize(observation, runContext);
+  const drafts = batchCatalogDrafts(observation, familyDrafts, runContext.catalogBatchEpochs)
     .map((draft) => clampDraftOccurredAt(draft, observation.receivedAt, now));
   const quarantine = drafts.length === 0 ? family.quarantine?.(observation) ?? null : null;
   return { kind: "accepted", drafts, quarantine };

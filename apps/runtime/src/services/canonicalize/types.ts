@@ -7,6 +7,8 @@
 // quarantine (`quarantine`), which records why before the stamp. The body stays
 // journaled either way (capture now, parse later, replay on a version bump).
 
+import type { CatalogBatchEpoch } from "@agency_hub_core/shared";
+
 export interface CanonicalizableObservation {
   id: number;
   source: string;
@@ -47,6 +49,12 @@ export interface CanonicalizeRunContext {
    * content.
    */
   diagnostics?: { record: (code: string) => void };
+  /**
+   * The live `catalogBatchEpochs` this run read (catalog-batch-epochs.ts): an observation received inside one has
+   * its catalog rows packed into batch events by `buildCanonicalDrafts` (catalog-batches.ts). Absent or `[]`:
+   * the drafts pass through untouched.
+   */
+  catalogBatchEpochs?: readonly CatalogBatchEpoch[];
 }
 
 export type Canonicalizer = (

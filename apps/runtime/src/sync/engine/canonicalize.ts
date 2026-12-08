@@ -28,6 +28,7 @@ import {
   markObservationParsed,
   recordObservationQuarantine,
 } from "@agency_hub_core/db";
+import type { CatalogBatchEpoch } from "@agency_hub_core/shared";
 
 import type { CanonicalizerFamily } from "../../services/canonicalize/index.ts";
 import type {
@@ -36,12 +37,14 @@ import type {
   CanonicalParseRejection,
 } from "../../services/canonicalize/types.ts";
 import { buildCanonicalDrafts, gateCanonicalObservation } from "../../services/canonicalize-drafts.ts";
+import { CATALOG_BATCH_ITEM_TYPES } from "../../services/canonicalize/catalog-batches.ts";
 import { MESSAGE_EVENT_TYPES } from "../../services/projections/message-archive.ts";
 
 /** Two shapes only the driver appends: team-level export webhooks (one fact,
  * several accounts, each under its own fence) and the OFAPI post-like /
  * chat-queue material (fenced by its own material time). Neither is a Fansly
- * capture; refusing them keeps this helper one-account, one-append. */
+ * capture; refusing them keeps this helper one-account, one-append. Catalog
+ * rows join them when the caller names no `catalogBatchEpochs`. */
 const DRIVER_ONLY_EVENT_TYPES: ReadonlySet<string> = new Set([
   "ofapi.post_like_observed",
   "ofapi.chat_queue_observed",
@@ -63,6 +66,15 @@ export interface InTransactionCanonicalizeContext {
   now?: Date;
   /** Counts-only parser diagnostics, as the driver's. */
   diagnostics?: { record: (code: string) => void };
+  /**
+   * The live `catalogBatchEpochs`, as the driver reads them. Required for a
+   * family that mints catalog rows (`media.file_observed`,
+   * `vault.album_membership_observed`): without it such an observation is
+   * refused here and left to the driver, which always reads the setting — an
+   * inline run that minted singles where the driver mints batches would append
+   * both for one observation.
+   */
+  catalogBatchEpochs?: readonly CatalogBatchEpoch[];
   /**
    * Drops a draft before the append — the apply's erasure fence (design §5.4
    * step 1: material of a fenced fan or chat never reaches the ledger). The
@@ -153,9 +165,11 @@ export async function canonicalizeObservationInTransaction(
     nativeAccountRefByAccountId: context.nativeAccountRefByAccountId,
     ...(context.diagnostics === undefined ? {} : { diagnostics: context.diagnostics }),
     ...(acceptedPostRefs === undefined ? {} : { acceptedPostRefs }),
+    ...(context.catalogBatchEpochs === undefined ? {} : { catalogBatchEpochs: context.catalogBatchEpochs }),
     now: context.now ?? new Date(),
   }, shape);
-  const driverOnly = drafts.find((draft) => DRIVER_ONLY_EVENT_TYPES.has(draft.type));
+  const driverOnly = drafts.find((draft) => DRIVER_ONLY_EVENT_TYPES.has(draft.type)
+    || (context.catalogBatchEpochs === undefined && CATALOG_BATCH_ITEM_TYPES.has(draft.type)));
   if (driverOnly !== undefined) {
     throw new DriverOnlyCanonicalizationError(observation.id, driverOnly.type);
   }

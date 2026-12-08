@@ -19,6 +19,8 @@ import {
   type AtomicConfigPatch,
 } from "@agency_hub_core/db";
 import {
+  catalogBatchEpochsOf,
+  catalogBatchEpochsTransitionError,
   collectCostWarnings,
   getDescriptor,
   validateConfigOverride,
@@ -29,6 +31,8 @@ import type { AppContext } from "../bootstrap.ts";
 import { recordAudit, type AuditContext } from "./auth.ts";
 import { applyEffectiveOverrides, LIVE_CONFIG_KEYS } from "./effective-config.ts";
 import { BadRequestError } from "./errors.ts";
+
+const CATALOG_BATCH_EPOCHS_KEY = "catalogBatchEpochs";
 
 /** The editing path writes an override only for an editable key the runtime actually
  *  reads from the DB overlay: a `live` key applies on the next work cycle, a `boot` key
@@ -58,6 +62,26 @@ export function assertClearableConfigKey(key: string) {
   if (descriptor.editability !== "editable") {
     throw new BadRequestError(`Config key is not editable: ${key}`);
   }
+  if (key === CATALOG_BATCH_EPOCHS_KEY) {
+    // Reverting to the env value would rewrite which events past observations are owed.
+    throw new BadRequestError("catalogBatchEpochs is never cleared: close the open epoch with an end in the future instead");
+  }
+}
+
+/** The write rule of the catalog batch epochs (catalog-batch-epochs.ts), checked against the stored row under its
+ *  FOR-UPDATE lock. No row reads as `[]`: the env value stays `[]`, the epochs live in the overlay. */
+function catalogBatchEpochsTransition(next: ConfigOverrideValue, now: Date) {
+  return (current: ConfigOverrideValue | null): string | null => {
+    try {
+      return catalogBatchEpochsTransitionError(
+        catalogBatchEpochsOf(typeof current === "string" ? current : "[]"),
+        catalogBatchEpochsOf(String(next)),
+        now,
+      );
+    } catch (error) {
+      return error instanceof Error ? error.message : "catalogBatchEpochs does not parse";
+    }
+  };
 }
 
 export interface LiveConfigPatchInput {
@@ -71,7 +95,10 @@ export interface LiveConfigPatchInput {
  *  anything is written (BadRequestError carries the validator's message verbatim).
  *  Returns the patches the atomic writer persists: the validated value (CLAMPED for a
  *  clamp-mode key, so processes and UI agree). */
-export function validateLiveConfigPatches(patches: readonly LiveConfigPatchInput[]): AtomicConfigPatch[] {
+export function validateLiveConfigPatches(
+  patches: readonly LiveConfigPatchInput[],
+  now: Date = new Date(),
+): AtomicConfigPatch[] {
   // A key may appear at most once per patch — duplicates would double-audit / double-
   // bump the version (or self-conflict) inside the atomic apply.
   const keys = patches.map((patch) => patch.key);
@@ -88,6 +115,9 @@ export function validateLiveConfigPatches(patches: readonly LiveConfigPatchInput
       key: patch.key,
       value: validated.value,
       ...(patch.expectedVersion !== undefined ? { expectedVersion: patch.expectedVersion } : {}),
+      ...(patch.key === CATALOG_BATCH_EPOCHS_KEY
+        ? { validateTransition: catalogBatchEpochsTransition(validated.value, now) }
+        : {}),
     };
   });
 }
