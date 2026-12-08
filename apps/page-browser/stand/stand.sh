@@ -102,6 +102,9 @@ BUILDER_CONTAINER="buildx_buildkit_${BUILDER}0"
 
 stop_builder() {
   if docker ps -q --filter "name=^${BUILDER_CONTAINER}\$" | grep -q .; then
+    # Its cache down to 2 GB first, while it runs: a prune of a stopped
+    # builder starts it again, and guard_stop then finds it running.
+    docker buildx prune --builder "$BUILDER" --all --force --max-used-space 2GB >/dev/null 2>&1 || true
     docker stop -t 2 "$BUILDER_CONTAINER" >/dev/null 2>&1 || true
     log "the builder is stopped"
   fi

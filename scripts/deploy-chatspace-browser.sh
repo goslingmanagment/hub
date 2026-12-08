@@ -133,6 +133,27 @@ healthy() {
     return 1
   fi
 }
+# Old image tags away: every hub-chatspace-browser tag but the env file's
+# current and previous (and the newest build's, not run yet). Without -f: a
+# tag docker refuses (a stopped container holds it) stays, and nothing of it
+# fails the deploy.
+prune_images() {
+  local current previous latest ref
+  current="\$(value CSB_IMAGE)"
+  previous="\$(value CSB_PREVIOUS_IMAGE)"
+  latest="\$(cat \$BASE/build/LATEST 2>/dev/null || true)"
+  [[ -n "\$current" ]] || return 0
+  while IFS= read -r ref; do
+    [[ -n "\$ref" && "\$ref" != *'<none>'* ]] || continue
+    [[ "\$ref" == "\$current" || "\$ref" == "\$previous" || "\$ref" == "\$latest" ]] && continue
+    if docker rmi "\$ref" >/dev/null 2>&1; then
+      echo "removed the old image \$ref"
+    else
+      echo "the old image \$ref stays: docker refused to remove it" >&2
+    fi
+  done < <(docker images --format '{{.Repository}}:{{.Tag}}' hub-chatspace-browser 2>/dev/null || true)
+  return 0
+}
 # Writes the env file for an image: the feed's XPI now, the image replaced.
 write_env() {
   local image=\$1 previous=\$2 xpi
@@ -230,6 +251,7 @@ up() {
     write_env \"\$image\" \"\$previous\"
     compose up -d --force-recreate --remove-orphans
     healthy
+    prune_images || true
     echo \"chatspace-browser healthy on \$image, the extension from \$(value CSB_EXTENSION_URL | sed 's#.*/##')\""
 }
 

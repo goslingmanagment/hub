@@ -1958,8 +1958,11 @@ while IFS= read -r image_ref; do
 done < <(docker images --format '{{.Repository}}:{{.Tag}}' $(printf '%q' "$runtime_repo") 2>/dev/null || true)
 
 printf '[deploy] image GC removed %s superseded deploy image tag(s)\n' "\$removed" >&2
-docker builder prune --force --filter until=168h >/dev/null 2>&1 \
-  || printf '[deploy] builder cache prune failed; continuing\n' >&2
+# Two sweeps of the build cache, each a warning on failure: every unused entry
+# older than a week, then whatever stays above 8 GB however young it is (a day
+# of Chrome and Hub builds outgrew the age sweep alone).
+docker builder prune --all --force --filter until=168h >/dev/null 2>&1 || printf '[gc] builder age prune failed; continuing\n' >&2
+docker builder prune --all --force --max-used-space 8GB --reserved-space 2GB >/dev/null 2>&1 || printf '[gc] builder cap prune failed; continuing\n' >&2
 EOF
 )
 
