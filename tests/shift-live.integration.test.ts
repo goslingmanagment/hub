@@ -232,7 +232,7 @@ describe("the live numbers of a going shift", () => {
     const oldLogin = await fixtureUserId(app, "lv-chatter-old");
     const personId = Number((await q("select person_id from person_logins where user_id = $1", [users.chatter])).rows[0].person_id);
     await q("insert into person_logins (user_id, person_id) values ($1, $2)", [oldLogin, personId]);
-    await q("insert into user_page_assignments (user_id, page_id) values ($1, $2) on conflict do nothing", [oldLogin, pages.f]);
+    await q("insert into user_page_assignments (user_id, platform_account_id) values ($1, $2) on conflict do nothing", [oldLogin, pages.f]);
     await q("update users set disabled_at = now() where id = $1", [oldLogin]);
     // The Fansly page was taken from the active login; the person still works the OnlyFans page of the same model.
     const answer = await live(principalOf(users.chatter, "lv-chatter", [pages.o]));
@@ -363,5 +363,127 @@ describe("the live numbers of a going shift", () => {
     const liveBody = JSON.stringify(await live(chatter()));
     expect(liveBody).not.toContain("tst-1");
     expect(liveBody).not.toContain(`"${users.tester}:`);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("pairs OnlyFans unlocks one to one by native chat id even without fan_id or beyond 72 h", async (context) => {
+    if (!testDb) return context.skip();
+    const fanRef = "8100000011";
+    const threadId = Number((await q(
+      `insert into page_dm_threads (platform_account_id, fan_id, platform_conversation_id, partner_platform_user_id, partner_username, last_message_at)
+       values ($1, null, $2, $2, 'uof11', now()) returning id`,
+      [pages.o, fanRef],
+    )).rows[0].id);
+    // An old colleague PPV sent 73 hours before the shift, unlocked 20 minutes ago; chatter's own PPV sent 90 minutes ago.
+    const oldRef = await message(pages.o, fanRef, 73 * 60 + 150, "page", { price: 10_000, fanRef, platform: "onlyfans" });
+    await message(pages.o, fanRef, 90, "page", { by: users.chatter, price: 10_000, fanRef, platform: "onlyfans" });
+    await q(
+      `insert into page_dm_messages (conversation_id, platform_account_id, platform_message_id, sender_role, created_at, purchased_at)
+       values ($1, $2, $3, 'model', $4, $5)`,
+      [threadId, pages.o, oldRef, at(73 * 60 + 150), at(20)],
+    );
+    // Purchase 1 (sender_id only, fan_id null) buys the 73h-old PPV: personal unbought PPV stays in M1.
+    await q(
+      `insert into transactions (platform_account_id, fan_id, sender_id, transaction_id, raw_type, canonical_type, transaction_state, raw_status,
+         gross_amount_mills, source_destination_amount_mills, creator_net_amount_mills, occurred_at, source, currency, created_at)
+       values ($1, null, $2, $3, 'message_purchase', 'message_purchase'::transaction_type, 'posted', 'ok', 10000, 10000, 8000, $4, 'ofapi:webhook', 'USD', $4)`,
+      [pages.o, fanRef, `tx-${nextRef()}`, at(20)],
+    );
+    const first = (await live(chatter())).shifts[0]!;
+    expect(first.ppv.items!.some((item) => item.conversationRef === fanRef)).toBe(true);
+
+    // Purchase 2 two minutes later buys the chatter's PPV before its unlock is imported: one-to-one pairing leaves tx2
+    // unmatched (`messageRef: null`), so M1 clears the chatter's PPV instead of pairing both purchases to `oldRef`.
+    await q(
+      `insert into transactions (platform_account_id, fan_id, sender_id, transaction_id, raw_type, canonical_type, transaction_state, raw_status,
+         gross_amount_mills, source_destination_amount_mills, creator_net_amount_mills, occurred_at, source, currency, created_at)
+       values ($1, null, $2, $3, 'message_purchase', 'message_purchase'::transaction_type, 'posted', 'ok', 10000, 10000, 8000, $4, 'ofapi:webhook', 'USD', $4)`,
+      [pages.o, fanRef, `tx-${nextRef()}`, at(18)],
+    );
+    const events = (await listShiftPaidEvents(app.db, { pageIds: [pages.o], from: at(150), to: new Date(T0 + 1) }))
+      .filter((one) => one.conv === fanRef);
+    expect(events.map((one) => one.messageRef)).toEqual([oldRef, null]);
+    const second = (await live(chatter())).shifts[0]!;
+    expect(second.ppv.items!.some((item) => item.conversationRef === fanRef)).toBe(false);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("matches a Fansly offer through the fan's threads when fan_platform_user_id still holds the model's id", async (context) => {
+    if (!testDb) return context.skip();
+    const fanRef = "7410000000000000021";
+    const oldConv = "7400000000000000021";
+    const newConv = "7400000000000000022";
+    const fanId = await fan("fansly", pages.f, fanRef, newConv, "Live Fan two-threads");
+    await q(
+      `insert into page_dm_threads (platform_account_id, fan_id, platform_conversation_id, partner_platform_user_id, partner_username, is_visible, last_message_at)
+       values ($1, $2, $3, $4, 'uold21', false, $5)`,
+      [pages.f, fanId, oldConv, fanRef, at(200)],
+    );
+    const oldPpvRef = await message(pages.f, oldConv, 240, "page", { price: 15_000, fanRef });
+    // Chatter's own unbought personal PPV in the old thread where the offer lives.
+    await message(pages.f, oldConv, 95, "page", { by: users.chatter, price: 20_000, fanRef });
+    // Projection recorded the offer under the model's id (not the buyer's) before purchase.
+    await q(
+      `insert into message_media_offers (page_id, platform, message_ref, offer_ordinal, media_offer_ref, conversation_ref, fan_platform_user_id,
+         message_created_at, first_observed_at, last_observed_at, content_hash, source_event_id, source_observation_id, source_account_seq)
+       values ($1, 'fansly', $2, 0, 'offer-model-id-1', $3, 'model-self-id', $4, $4, $4, $5, 1, 1, 1)`,
+      [pages.f, oldPpvRef, oldConv, at(240), "f".repeat(64)],
+    );
+    await q(
+      `insert into transactions (platform_account_id, fan_id, correlation_id, transaction_id, raw_type, canonical_type, transaction_state, raw_status,
+         gross_amount_mills, source_destination_amount_mills, creator_net_amount_mills, occurred_at, source, currency, created_at)
+       values ($1, $2, 'offer-model-id-1', $3, 'message_purchase', 'message_purchase'::transaction_type, 'posted', 'ok', 15000, 15000, 12000, $4, 'fansly:rest', 'USD', $4)`,
+      [pages.f, fanId, `tx-${nextRef()}`, at(25)],
+    );
+    const events = (await listShiftPaidEvents(app.db, { pageIds: [pages.f], from: at(150), to: new Date(T0 + 1) }))
+      .filter((one) => one.conv === oldConv || one.conv === newConv);
+    expect(events.map((one) => [one.conv, one.messageRef])).toEqual([[oldConv, oldPpvRef]]);
+    // Before reply: old PPV's exact messageRef keeps the chatter's unbought personal PPV in M1, and M2 points to oldConv.
+    const beforeReply = (await live(chatter())).shifts[0]!;
+    expect(beforeReply.ppv.items!.some((item) => item.conversationRef === oldConv)).toBe(true);
+    expect(beforeReply.paid.items!.some((item) => item.conversationRef === oldConv)).toBe(true);
+    expect(beforeReply.paid.items!.some((item) => item.conversationRef === newConv)).toBe(false);
+    // After replying in oldConv: M2 clears (never leaks the fan via newConv).
+    await message(pages.f, oldConv, 20, "page", { by: users.chatter, fanRef });
+    const afterReply = (await live(chatter())).shifts[0]!;
+    expect(afterReply.paid.items!.some((item) => item.conversationRef === oldConv || item.conversationRef === newConv)).toBe(false);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("keeps a separate chat tip sent 1.2 s after a post tip matched by platform_tip_id", async (context) => {
+    if (!testDb) return context.skip();
+    const fanRef = "7410000000000000023";
+    const conv = "7400000000000000023";
+    const fanId = await fan("fansly", pages.f, fanRef, conv, "Live Fan double-tip");
+    const postAt = at(22);
+    const chatTipAt = new Date(postAt.getTime() + 1200);
+    await q(
+      `insert into creator_post_tips (account_id, platform, platform_post_id, platform_tip_id, tip_sender_platform_user_id, post_tip_amount_mills,
+         occurred_at, receiver_transaction_ref, first_observed_at, last_observed_at, content_hash, source_event_id, source_observation_id, source_account_seq)
+       values ($1, 'fansly', 'post-2', 'tip-exact-2', $2, 10000, $3, null, $3, $3, $4, 1, 1, 1)`,
+      [pages.f, fanRef, postAt, "a".repeat(64)],
+    );
+    await q(
+      `insert into transactions (platform_account_id, fan_id, correlation_id, transaction_id, raw_type, canonical_type, transaction_state, raw_status,
+         gross_amount_mills, source_destination_amount_mills, creator_net_amount_mills, occurred_at, source, currency, created_at)
+       values
+         ($1, $2, 'tip-exact-2', $3, 'tip', 'tip'::transaction_type, 'posted', 'ok', 10000, 10000, 8000, $4, 'fansly:rest', 'USD', $4),
+         ($1, $2, 'tip-chat-2', $5, 'tip', 'tip'::transaction_type, 'posted', 'ok', 10000, 10000, 8000, $6, 'fansly:rest', 'USD', $6)`,
+      [pages.f, fanId, `tx-${nextRef()}`, postAt, `tx-${nextRef()}`, chatTipAt],
+    );
+    const events = (await listShiftPaidEvents(app.db, { pageIds: [pages.f], from: at(150), to: new Date(T0 + 1) }))
+      .filter((one) => one.conv === conv);
+    expect(events).toHaveLength(1);
+    expect(events[0]!.occurredAt.getTime()).toBe(chatTipAt.getTime());
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("never pulls a colleague's waiting fan on a shared page into M3 when that fan pays", async (context) => {
+    if (!testDb) return context.skip();
+    // Both users.lonely and users.other work on pages.g, so pages.g is shared (not in either's allFans).
+    const fanRef = "7410000000000000024";
+    const conv = "7400000000000000024";
+    await fan("fansly", pages.g, fanRef, conv, "Shared Fan waiting");
+    await message(pages.g, conv, 50, "fan", { fanRef });
+    await payment(pages.g, fanRef, "tip", 20);
+    const lonely = (await live(principalOf(users.lonely, "lv-lonely", [pages.g]))).shifts[0]!;
+    expect(lonely.waiting.over).toBe(0);
+    expect(lonely.paid.count).toBe(0);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 });

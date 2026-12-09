@@ -226,7 +226,13 @@ async function liveShiftOf(app: Pick<AppContext, "db">, job: ShiftJob, openings:
   ]);
   const chats = shiftChatsOf({ rows, sends, userId: job.userId, username: job.username, openings, start, end });
   for (const chat of chats) keyOf(chat.pageId, chat.conv);
-  const data = shiftRuleDataOf(chats, labelOf, start, end, { pageWatches: watches, colleagueSpans: job.colleagueSpans });
+  // Extra paid chats on shared pages are loaded only so M2 sees archived colleague replies before the chatter's own
+  // send hits the archive; M1/M3/M5 keep the review's exact chat selection (allFans pages, or chats the chatter sent
+  // into in this shift).
+  const sendRefs = new Set(sends.map((send) => `${send.pageId}:${send.ref}`));
+  const reviewChats = chats.filter((chat) => paidShift.allFans.has(chat.pageId)
+    || chat.messages.some((message) => message.by === "me" && sendRefs.has(`${message.pageId}:${message.ref}`)));
+  const data = shiftRuleDataOf(reviewChats, labelOf, start, end, { pageWatches: watches, colleagueSpans: job.colleagueSpans });
   const waits = shiftReviewWaits(data);
   const counts = shiftReviewCounts(data, waits);
 

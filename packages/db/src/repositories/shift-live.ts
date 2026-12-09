@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
+import { pairUnlocksWithPurchases, type PurchaseCandidate, type UnlockCandidate } from "./onlyfans-unlocks.ts";
 import { notOwnAccountChatSql } from "./shift-sql.ts";
 
 // The reads of Workboard's five live numbers of a going shift (`accountShiftLive`, apps/runtime services/shift-live.ts)
@@ -45,15 +46,19 @@ export interface ShiftPaidEventRow {
   messageRef: string | null;
 }
 
+const UNLOCK_READ_MARGIN_MS = 10 * 60_000;
+
 /**
  * The fans' message purchases, chat tips and stream tips on these pages in [from, to): active, with money, a post's tip
- * (`creator_post_tips`) left out, each in the fan's chat on the page (for a Fansly purchase, its offer's thread first,
- * else the visible thread with the newest message; on OnlyFans the fan is the chat, by the fan's native id when the row
- * has no fan of Hub's). A chat with another page of ours is no fan's. Oldest first. No amount and no seller is read.
+ * (`creator_post_tips`) left out, each in the fan's chat on the page (for a Fansly purchase, its offer's thread first —
+ * matched by buyer id or any thread of the fan on the page because the projection files offers under the model's id
+ * before purchase — else the visible thread with the newest message; on OnlyFans the fan is the chat, by the fan's
+ * native id when the row has no fan of Hub's). A chat with another page of ours is no fan's. Oldest first. No amount
+ * and no seller is read out.
  *
- * A post's tip is told by its link when present, else (for tips alone, never a PPV purchase or a stream tip) by its
- * sender and its time within 2 s (`creator_post_tips_account_sender_occurred_idx`): Fansly names a chat's tip and a
- * post's alike (one raw type), and the post tip's link to its transaction is mostly empty.
+ * A post's tip is told by its `receiver_transaction_ref` or (for tips alone) its `platform_tip_id = t.correlation_id`,
+ * else by sender and time within 2 s when no exact tip id disagrees or already claimed that post tip. OnlyFans message
+ * purchases are paired one-to-one with unlocked messages via `pairUnlocksWithPurchases`.
  */
 export async function listShiftPaidEvents(
   db: Database,
@@ -63,45 +68,63 @@ export async function listShiftPaidEvents(
   const fromIso = input.from.toISOString();
   const toIso = input.to.toISOString();
   const result = await db.execute<{
-    page_id: string | number; platform: string; conv: string; type: string; occurred_at: Date | string; known_at: Date | string; message_ref: string | null;
+    id: string | number; page_id: string | number; platform: string; conv: string; type: string;
+    occurred_at: Date | string; known_at: Date | string; message_ref: string | null;
   }>(sql`
     with paid as (
-      select t.platform_account_id as page_id, p.platform, t.canonical_type::text as type, t.occurred_at, t.created_at,
-        coalesce(offer.conversation_ref, th.platform_conversation_id, case when p.platform = 'onlyfans' then coalesce(f.platform_user_id, t.sender_id) end) as conv,
+      select t.id, t.platform_account_id as page_id, p.platform, t.canonical_type::text as type, t.occurred_at, t.created_at,
+        coalesce(offer_media.conversation_ref, offer_bundle.conversation_ref, th.conv,
+          case when p.platform = 'onlyfans' then coalesce(f.platform_user_id, t.sender_id) end) as conv,
         coalesce(f.platform_user_id, t.sender_id) as fan_ref,
-        coalesce(offer.message_ref, of_msg.message_ref) as message_ref
+        coalesce(offer_media.message_ref, offer_bundle.message_ref) as message_ref
       from transactions t
       join pages p on p.id = t.platform_account_id
       left join fans f on f.id = t.fan_id
       left join lateral (
-        select h.id, h.platform_conversation_id from page_dm_threads h
-        where h.platform_account_id = t.platform_account_id and h.fan_id = t.fan_id
-        order by h.is_visible desc, h.last_message_at desc nulls last, h.platform_conversation_id desc
-        limit 1
+        select
+          (array_agg(h.platform_conversation_id order by h.is_visible desc, h.last_message_at desc nulls last, h.platform_conversation_id desc))[1] as conv,
+          coalesce(array_agg(h.platform_conversation_id), array[]::text[]) as refs
+        from (
+          select h.platform_conversation_id, h.is_visible, h.last_message_at
+          from page_dm_threads h
+          where t.fan_id is not null and h.platform_account_id = t.platform_account_id and h.fan_id = t.fan_id
+          union
+          select h.platform_conversation_id, h.is_visible, h.last_message_at
+          from page_dm_threads h
+          where coalesce(f.platform_user_id, t.sender_id) is not null
+            and h.platform_account_id = t.platform_account_id
+            and h.partner_platform_user_id = coalesce(f.platform_user_id, t.sender_id)
+        ) h
       ) th on true
       left join lateral (
         select mo.conversation_ref, mo.message_ref from message_media_offers mo
         where p.platform = 'fansly' and t.canonical_type = 'message_purchase' and t.correlation_id is not null
           and mo.page_id = t.platform_account_id
-          and (mo.media_offer_ref = t.correlation_id or mo.bundle_ref = t.correlation_id)
-          and mo.fan_platform_user_id = coalesce(f.platform_user_id, t.sender_id)
-          and (mo.message_created_at is null or mo.message_created_at <= t.occurred_at)
-        order by mo.message_created_at desc nulls last, mo.message_ref desc
+          and mo.media_offer_ref = t.correlation_id
+          and (
+            mo.fan_platform_user_id = coalesce(f.platform_user_id, t.sender_id)
+            or mo.conversation_ref = any(th.refs)
+          )
+          and coalesce(mo.message_created_at, t.occurred_at) <= t.occurred_at
+        order by coalesce(mo.fan_platform_user_id = coalesce(f.platform_user_id, t.sender_id), false) desc,
+          mo.message_created_at desc nulls last, mo.message_ref desc
         limit 1
-      ) offer on true
+      ) offer_media on true
       left join lateral (
-        select d.platform_message_id as message_ref from page_dm_messages d
-        where p.platform = 'onlyfans' and t.canonical_type = 'message_purchase' and th.id is not null
-          and d.platform_account_id = t.platform_account_id
-          and d.conversation_id = th.id
-          and d.created_at >= ${fromIso}::timestamptz - interval '72 hours'
-          and d.created_at <= t.occurred_at
-          and d.purchased_at is not null
-          and d.purchased_at >= ${fromIso}::timestamptz
-          and d.purchased_at between t.occurred_at - interval '15 minutes' and t.occurred_at + interval '15 minutes'
-        order by abs(extract(epoch from (d.purchased_at - t.occurred_at))), d.created_at desc
+        select mo.conversation_ref, mo.message_ref from message_media_offers mo
+        where p.platform = 'fansly' and t.canonical_type = 'message_purchase' and t.correlation_id is not null
+          and offer_media.message_ref is null
+          and mo.page_id = t.platform_account_id
+          and mo.bundle_ref = t.correlation_id
+          and (
+            mo.fan_platform_user_id = coalesce(f.platform_user_id, t.sender_id)
+            or mo.conversation_ref = any(th.refs)
+          )
+          and coalesce(mo.message_created_at, t.occurred_at) <= t.occurred_at
+        order by coalesce(mo.fan_platform_user_id = coalesce(f.platform_user_id, t.sender_id), false) desc,
+          mo.message_created_at desc nulls last, mo.message_ref desc
         limit 1
-      ) of_msg on true
+      ) offer_bundle on true
       where t.platform_account_id = any(${sql.param(input.pageIds.map(String))}::bigint[])
         and t.is_active and t.gross_amount_mills > 0
         and t.canonical_type in ('message_purchase', 'tip', 'stream_tip')
@@ -110,21 +133,45 @@ export async function listShiftPaidEvents(
           select 1 from creator_post_tips c
           where c.account_id = t.platform_account_id and c.receiver_transaction_ref = t.transaction_id)
         and not (
+          t.canonical_type = 'tip' and t.correlation_id is not null
+          and exists (
+            select 1 from creator_post_tips c
+            where c.account_id = t.platform_account_id and c.platform_tip_id = t.correlation_id))
+        and not (
           t.canonical_type = 'tip'
           and exists (
             select 1 from creator_post_tips c
             where c.account_id = t.platform_account_id
               and c.tip_sender_platform_user_id = coalesce(f.platform_user_id, t.sender_id)
               and c.receiver_transaction_ref is null
-              and c.occurred_at between t.occurred_at - interval '2 seconds' and t.occurred_at + interval '2 seconds'))
+              and (t.correlation_id is null or c.platform_tip_id is null)
+              and c.occurred_at between t.occurred_at - interval '2 seconds' and t.occurred_at + interval '2 seconds'
+              and not (
+                c.platform_tip_id is not null
+                and exists (
+                  select 1 from transactions t2
+                  where t2.platform_account_id = c.account_id
+                    and t2.canonical_type = 'tip' and t2.is_active
+                    and t2.correlation_id = c.platform_tip_id
+                    and t2.occurred_at between c.occurred_at - interval '2 seconds' and c.occurred_at + interval '2 seconds'))))
     )
-    select q.page_id, q.platform, q.conv, q.type, q.occurred_at,
+    select q.id, q.page_id, q.platform, q.conv, q.type, q.occurred_at,
       case when q.platform = 'onlyfans' then greatest(q.occurred_at, q.created_at) else q.occurred_at end as known_at,
       q.message_ref
     from paid q
     where q.conv is not null
       and ${notOwnAccountChatSql({ pageId: "q.page_id", platform: "q.platform", conv: "q.conv", fan: "q.fan_ref" })}
     order by q.occurred_at, q.page_id, q.conv`);
+
+  const ofChats = [...new Map(
+    result.rows
+      .filter((row) => row.platform === "onlyfans" && row.type === "message_purchase")
+      .map((row) => [`${Number(row.page_id)}:${row.conv}`, { pageId: Number(row.page_id), fanRef: row.conv }]),
+  ).values()];
+  const ofMessageRefByTxId = ofChats.length === 0
+    ? new Map<number, string>()
+    : await pairOnlyfansShiftPurchases(db, { chats: ofChats, from: input.from, to: input.to });
+
   return result.rows.map((row) => ({
     pageId: Number(row.page_id),
     platform: row.platform,
@@ -132,8 +179,83 @@ export async function listShiftPaidEvents(
     kind: row.type === "message_purchase" ? "ppv" : "tip",
     occurredAt: new Date(row.occurred_at),
     knownAt: new Date(row.known_at),
-    messageRef: row.message_ref,
+    messageRef: row.platform === "onlyfans" && row.type === "message_purchase"
+      ? (ofMessageRefByTxId.get(Number(row.id)) ?? null)
+      : row.message_ref,
   }));
+}
+
+/**
+ * One-to-one pairing of OnlyFans message purchases with unlocked messages (`pairUnlocksWithPurchases`) for the chats
+ * that had a purchase in `[from, to)`, by native chat id (`platform_conversation_id`) so transactions with only
+ * `sender_id` (no `fan_id`) and unlocks of messages older than 72 h pair identically to `onlyfans-unlocks.ts`.
+ */
+async function pairOnlyfansShiftPurchases(
+  db: Database,
+  input: { chats: ReadonlyArray<{ pageId: number; fanRef: string }>; from: Date; to: Date },
+): Promise<Map<number, string>> {
+  const chatKeys = new Set(input.chats.map((chat) => `${chat.pageId}:${chat.fanRef}`));
+  const ofPageIds = [...new Set(input.chats.map((chat) => chat.pageId))];
+  const pages = sql`${sql.param(input.chats.map((chat) => String(chat.pageId)))}::bigint[]`;
+  const fans = sql`${sql.param(input.chats.map((chat) => chat.fanRef))}::text[]`;
+  const marginFrom = sql`${new Date(input.from.getTime() - UNLOCK_READ_MARGIN_MS).toISOString()}::timestamptz`;
+  const marginTo = sql`${new Date(input.to.getTime() + UNLOCK_READ_MARGIN_MS).toISOString()}::timestamptz`;
+  const [unlocks, purchases] = await Promise.all([
+    db.execute<{ page_id: string | number; fan_ref: string; message_ref: string; at: Date | string; price_mills: string | number | null }>(sql`
+      select th.platform_account_id as page_id, th.platform_conversation_id as fan_ref,
+        d.platform_message_id as message_ref, d.purchased_at as at, ma.price_mills
+      from unnest(${pages}, ${fans}) as c(page_id, fan_ref)
+      join page_dm_threads th on th.platform_account_id = c.page_id and th.platform_conversation_id = c.fan_ref
+      join page_dm_messages d on d.conversation_id = th.id
+      left join message_archive ma on ma.account_id = th.platform_account_id and ma.platform = 'onlyfans' and ma.message_ref = d.platform_message_id
+      where d.purchased_at >= ${marginFrom} and d.purchased_at <= ${marginTo}`),
+    db.execute<{ page_id: string | number; fan_ref: string | null; id: string | number; at: Date | string; gross: string | number }>(sql`
+      select t.platform_account_id as page_id,
+        coalesce(th.platform_conversation_id, f.platform_user_id, t.sender_id) as fan_ref,
+        t.id, t.occurred_at as at, t.gross_amount_mills as gross
+      from transactions t
+      left join fans f on f.id = t.fan_id
+      left join lateral (
+        select h.platform_conversation_id from page_dm_threads h
+        where h.platform_account_id = t.platform_account_id and h.fan_id = t.fan_id
+        order by h.is_visible desc, h.last_message_at desc nulls last, h.platform_conversation_id desc
+        limit 1
+      ) th on t.fan_id is not null
+      where t.platform_account_id = any(${sql.param(ofPageIds.map(String))}::bigint[])
+        and t.canonical_type = 'message_purchase' and t.is_active and t.gross_amount_mills > 0
+        and t.occurred_at >= ${marginFrom} and t.occurred_at <= ${marginTo}`),
+  ]);
+  const byChat = new Map<string, { unlocks: UnlockCandidate[]; purchases: PurchaseCandidate[] }>();
+  const chatOf = (key: string) => {
+    const known = byChat.get(key) ?? { unlocks: [], purchases: [] };
+    byChat.set(key, known);
+    return known;
+  };
+  for (const row of unlocks.rows) {
+    chatOf(`${Number(row.page_id)}:${row.fan_ref}`).unlocks.push({
+      messageRef: row.message_ref,
+      at: new Date(row.at).getTime(),
+      priceMills: row.price_mills === null ? null : Number(row.price_mills),
+    });
+  }
+  for (const row of purchases.rows) {
+    if (row.fan_ref === null) continue;
+    const key = `${Number(row.page_id)}:${row.fan_ref}`;
+    if (!chatKeys.has(key)) continue;
+    chatOf(key).purchases.push({
+      transactionId: Number(row.id),
+      at: new Date(row.at).getTime(),
+      grossMills: Number(row.gross),
+      netMills: 0,
+    });
+  }
+  const matched = new Map<number, string>();
+  for (const chat of byChat.values()) {
+    for (const { unlock, purchase } of pairUnlocksWithPurchases(chat.unlocks, chat.purchases)) {
+      matched.set(purchase.transactionId, unlock.messageRef);
+    }
+  }
+  return matched;
 }
 
 /**
