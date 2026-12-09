@@ -194,8 +194,8 @@ describe("listPageAuthorshipDays", () => {
     })).filter((row) => row.sent);
     expect(rows).toHaveLength(5);
     for (const row of rows) expect(isAutomatedText(row.text, openings)).toBe(automatedTexts.includes(row.text));
-    expect(rows.filter((row) => isAutomatedText(row.text, openings)).map((row) => row.ref).sort()).toEqual(["9500000010", "9500000012"]);
-    // And the authorship read leaves the same two out.
+    expect(rows.filter((row) => isAutomatedText(row.text, openings)).map((row) => row.ref).sort()).toEqual(["9500000010", "9500000012", "9500000013"]);
+    // And the authorship read leaves the same three out.
     expect(await listPageAuthorshipDays(app.db, { from: at(0), to: at(120), pages: [page], burstMinFans: 5, automatedTexts }))
       .toMatchObject([{ personal: 2, authored: 0 }]);
   }, INTEGRATION_TEST_TIMEOUT_MS);

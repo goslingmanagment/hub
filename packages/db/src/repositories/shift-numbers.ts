@@ -131,13 +131,15 @@ export async function shiftInputsMark(
              u.platform = 'fansly' and exists (
                select 1 from media_orders o where o.page_id = u.page_id and o.message_ref = u.platform_message_id) as ordered,
              case when u.platform = 'fansly' then (
-               select count(*) from message_media_offers mo
+               select concat_ws(':', count(*), coalesce(sum(hashtext(row(t.id, extract(epoch from t.occurred_at), t.fan_id)::text)::bigint), 0))
+               from message_media_offers mo
                join transactions t on t.platform_account_id = mo.page_id and t.canonical_type = 'message_purchase' and t.is_active
                  and t.occurred_at >= ${from}
                  and t.correlation_id in (mo.media_offer_ref, mo.bundle_ref)
-               where mo.page_id = u.page_id and mo.message_ref = u.platform_message_id) else 0 end as purchases,
+               where mo.page_id = u.page_id and mo.message_ref = u.platform_message_id) else '0:0' end as purchases,
              case when u.platform = 'fansly' then (
-               select count(*) from message_media_offers mo
+               select coalesce(sum(hashtext(row(later.message_ref, later.conversation_ref, extract(epoch from later.occurred_at))::text)::bigint), 0)
+               from message_media_offers mo
                join message_media_offers lo on lo.page_id = mo.page_id
                  and (lo.media_offer_ref in (mo.media_offer_ref, mo.bundle_ref) or lo.bundle_ref in (mo.media_offer_ref, mo.bundle_ref))
                join message_archive later on later.account_id = lo.page_id and later.platform = 'fansly'
@@ -163,7 +165,7 @@ export async function shiftInputsMark(
            ) u
            offset 0
          ) b
-        where b.unlocked or b.ordered or b.purchases > 0),
+        where b.unlocked or b.ordered or b.purchases <> '0:0'),
       (select count(*) from transactions t
         where t.platform_account_id = any(${pages}) and t.is_active and t.occurred_at >= ${from} and t.occurred_at < ${to}),
       (select count(*) from ai_generation_content g
