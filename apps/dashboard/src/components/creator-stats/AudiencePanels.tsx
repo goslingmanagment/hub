@@ -1,9 +1,13 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router";
+import { Search } from "lucide-react";
 
 import { ChartTable } from "@/components/charts/ChartTable";
 import { ShareBar } from "@/components/charts/ShareBar";
 import { Pagination } from "@/components/shared/Pagination";
-import { formatCount, formatPercent } from "@/lib/format";
+import { Segmented } from "@/components/ui/Segmented";
+import { formatCount, formatMills, formatPercent } from "@/lib/format";
+import { buildPageSectionRoute } from "@/lib/navigation";
 
 import { DayChart } from "./DayChart.js";
 import { ChartBody, StatsCard, StatsEmpty } from "./StatsCard.js";
@@ -13,13 +17,20 @@ import {
   countryName,
   countryRows,
   heatGrid,
+  isBuiltInGroup,
   lengthLabel,
   mediaShownRows,
   peakOf,
   safeOffset,
+  shownTags,
   tagRows,
+  tagSortAvailable,
+  trackingGroupLabel,
+  trackingTotals,
   type Audience,
   type SourcePick,
+  type TagSort,
+  type TrackingGroupRow,
 } from "./audience-model.js";
 import {
   ALL_SOURCES_COLOR,
@@ -43,6 +54,90 @@ const windowNote = "Это окно Fansly: переключатель пери�
 /** The picked source's colour; «Все» has its own. */
 function pickColor(source: SourcePick): string {
   return source === "all" ? ALL_SOURCES_COLOR : sourceColor(source);
+}
+
+// ── tracking links ───────────────────────────────────────────────────────────
+
+/** Visits of a group: claims on Fansly's own links, clicks on the creator's (with their claims under them). */
+function LinkVisits({ row }: { row: TrackingGroupRow }) {
+  if (isBuiltInGroup(row.group)) return <>{row.claims === null ? "—" : formatCount(row.claims)}</>;
+  return (
+    <>
+      {row.clicks === null ? "—" : formatCount(row.clicks)}
+      {row.claims !== null && row.claims > 0 && <span className="stats-cell-sub">визитов {formatCount(row.claims)}</span>}
+    </>
+  );
+}
+
+function followRate(subscriptions: number | null, follows: number | null): string {
+  return subscriptions !== null && follows !== null && follows > 0
+    ? formatPercent((subscriptions / follows) * 100, { precise: true })
+    : "—";
+}
+
+/**
+ * «Ссылки»: what the page's tracking links brought over the period, by where they
+ * lead from. Fansly's own (For You, Suggestions, Search) count a visit as a claim,
+ * the creator's a click: the two never add up, so the total row has none.
+ */
+export function TrackingLinksPanel({ data, pageLabel, periodText }: { data: Audience; pageLabel: string; periodText: string }) {
+  const links = data.trackingLinks;
+  const groups = links?.groups ?? [];
+  const totals = trackingTotals(groups);
+  const count = (value: number | null) => (value === null ? "—" : formatCount(value));
+  return (
+    <StatsCard
+      wide
+      id="stats-links"
+      title="Ссылки: откуда фолловы и подписки"
+      description={`За ${periodText}, по дням Fansly (UTC). Доход до комиссии: после комиссии Fansly по ссылкам не отдаёт. Фильтр «Откуда пришли» на ссылки не действует.`}
+      measure={<Link className="link stats-card-link" to={buildPageSectionRoute(pageLabel, "promo")}>Все ссылки</Link>}
+    >
+      {links === null ? (
+        <StatsEmpty>У {pageLabel} трекинг-ссылок пока нет.</StatsEmpty>
+      ) : groups.length === 0 ? (
+        <StatsEmpty>За {periodText} по ссылкам {pageLabel} переходов и подписок пока нет.</StatsEmpty>
+      ) : (
+        <div className="table-wrap">
+          <table className="data-table stats-links-table">
+            <thead>
+              <tr>
+                <th scope="col">Источник</th>
+                {/* On a phone the units that never add up give their room to follows, subscriptions and money. */}
+                <th scope="col" className="num stats-col-wide">Визиты / клики</th>
+                <th scope="col" className="num">Фолловы</th>
+                <th scope="col" className="num">Подписки</th>
+                <th scope="col" className="num stats-col-wide">Подписки / фолловы</th>
+                <th scope="col" className="num">До комиссии</th>
+              </tr>
+            </thead>
+            <tbody>
+              {groups.map((row) => (
+                <tr key={row.group}>
+                  <td className={row.group === "unknown" ? "muted" : undefined}>{trackingGroupLabel(row)}</td>
+                  <td className="num stats-col-wide"><LinkVisits row={row} /></td>
+                  <td className="num">{count(row.follows)}</td>
+                  <td className="num">{count(row.subscriptions)}</td>
+                  <td className="num stats-col-wide">{followRate(row.subscriptions, row.follows)}</td>
+                  <td className="num">{row.grossMills === null ? "—" : formatMills(row.grossMills)}</td>
+                </tr>
+              ))}
+              {groups.length > 1 && (
+                <tr className="row-total">
+                  <td>Итого</td>
+                  <td className="num muted stats-col-wide">—</td>
+                  <td className="num">{count(totals.follows)}</td>
+                  <td className="num">{count(totals.subscriptions)}</td>
+                  <td className="num stats-col-wide">{followRate(totals.subscriptions, totals.follows)}</td>
+                  <td className="num">{totals.grossMills === null ? "—" : formatMills(totals.grossMills)}</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </StatsCard>
+  );
 }
 
 // ── countries ────────────────────────────────────────────────────────────────
@@ -173,19 +268,39 @@ function formatLift(points: number): string {
   return points > 0 ? `+${text}` : points < 0 ? `−${text}` : "0";
 }
 
-export function TagsPanel({ data, source, pageLabel, onPick }: {
+const TAG_SORTS: ReadonlyArray<{ value: TagSort; label: string }> = [
+  { value: "views", label: "Просмотры" },
+  { value: "completed", label: "До конца" },
+  { value: "lift", label: "К среднему" },
+  { value: "platform", label: "На Fansly" },
+];
+
+export function TagsPanel({ data, source, pageLabel, onPick, initialQuery = "", initialSort = "views" }: {
   data: Audience;
   source: SourcePick;
   pageLabel: string;
   onPick: (source: SourcePick) => void;
+  /** The search and the order it opens with (a test's way in; the page starts empty, by views). */
+  initialQuery?: string;
+  initialSort?: TagSort;
 }) {
   const [offset, setOffset] = useState(0);
+  const [query, setQuery] = useState(initialQuery);
+  const [picked, setSort] = useState<TagSort>(initialSort);
   const all = data.tags?.rows ?? [];
   const rows = useMemo(() => tagRows(data, source), [data, source]);
-  const max = rows.reduce((top, row) => Math.max(top, row.views ?? 0), 0);
+  // An order is offered only when some tag has its number («К среднему» exists for one source at a time).
+  const sorts = useMemo(() => TAG_SORTS.filter((entry) => tagSortAvailable(rows, entry.value)), [rows]);
+  const sort = sorts.some((entry) => entry.value === picked) ? picked : "views";
+  const shown = useMemo(() => shownTags(rows, sort, query), [rows, sort, query]);
+  // A phone keeps the order's column: «До конца» and «К среднему» give way to the number across Fansly when the tags
+  // are ordered by it, and «К среднему» to nothing when it says nothing.
+  const liftWide = sort === "platform" || !sorts.some((entry) => entry.value === "lift");
+  // The bars are of the rows found, not of the whole list: a search's best match fills its bar.
+  const max = shown.reduce((top, row) => Math.max(top, row.views ?? 0), 0);
   const span = data.tags ? formatStatsRange(data.tags.fromDay, data.tags.toDay) : null;
-  const start = safeOffset(offset, rows.length, TAGS_PAGE);
-  const page = rows.slice(start, start + TAGS_PAGE);
+  const start = safeOffset(offset, shown.length, TAGS_PAGE);
+  const page = shown.slice(start, start + TAGS_PAGE);
   const color = pickColor(source);
   const count = (value: number | null) => (value === null ? "—" : formatCount(value));
 
@@ -195,7 +310,18 @@ export function TagsPanel({ data, source, pageLabel, onPick }: {
       id="stats-tags"
       title="Теги"
       description={span ? `${sentence(`По каким тегам находили медиа, ${span}`)} ${windowNote}` : "По каким тегам находили медиа."}
-      footer={rows.length > TAGS_PAGE ? <Pagination offset={start} limit={TAGS_PAGE} total={rows.length} onPageChange={setOffset} /> : undefined}
+      measure={sorts.length > 1 ? (
+        <Segmented
+          label="Порядок"
+          value={sort}
+          onChange={(value) => {
+            setSort(value);
+            setOffset(0);
+          }}
+          options={sorts.map((entry) => ({ value: entry.value, label: entry.label }))}
+        />
+      ) : undefined}
+      footer={shown.length > TAGS_PAGE ? <Pagination offset={start} limit={TAGS_PAGE} total={shown.length} onPageChange={setOffset} /> : undefined}
     >
       {all.length === 0 ? (
         <StatsEmpty>На {pageLabel} тегов за это окно пока нет.</StatsEmpty>
@@ -204,36 +330,66 @@ export function TagsPanel({ data, source, pageLabel, onPick }: {
           По этому источнику Fansly тегов не отдаёт.
         </StatsEmpty>
       ) : (
-        <div className="table-wrap">
-          <table className="data-table stats-tags-table">
-            <thead>
-              <tr>
-                <th scope="col">Тег</th>
-                <th scope="col" className="stats-bar-col"><span className="sr-only">Доля полосой</span></th>
-                <th scope="col" className="num">Просмотры</th>
-                <th scope="col" className="num">До конца</th>
-                <th scope="col" className="num">К среднему</th>
-                <th scope="col" className="num stats-col-wide">На всём Fansly: просмотры</th>
-                <th scope="col" className="num stats-col-wide">На всём Fansly: посты</th>
-              </tr>
-            </thead>
-            <tbody>
-              {page.map((row) => (
-                <tr key={`${source}-${row.tag}`}>
-                  <td>{row.named ? `#${row.tag}` : <span className="muted">Без названия</span>}</td>
-                  <td className="stats-bar-col"><ShareBar value={row.views ?? 0} max={max} color={color} /></td>
-                  <td className="num">{count(row.views)}</td>
-                  <td className="num">{count(row.completedViews)}</td>
-                  <td className="num">
-                    {row.lift === null ? "—" : <span className={row.lift > 0 ? "delta-up" : row.lift < 0 ? "delta-down" : ""}>{formatLift(row.lift)}</span>}
-                  </td>
-                  <td className="num muted stats-col-wide">{row.named ? count(row.platformViewCount) : "—"}</td>
-                  <td className="num muted stats-col-wide">{row.named ? count(row.platformPostCount) : "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <>
+          <div className="stats-tags-search">
+            <label className="stats-search">
+              <span className="sr-only">Найти тег</span>
+              <Search size={16} aria-hidden="true" className="stats-search-icon" />
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setOffset(0);
+                }}
+                placeholder="Найти тег"
+                className="input stats-search-input"
+              />
+            </label>
+            {query.trim() !== "" && (
+              <span className="stats-search-found">
+                {shown.length === 0 ? "ничего не нашлось" : `${formatCount(shown.length)} из ${formatCount(rows.length)}`}
+              </span>
+            )}
+          </div>
+          {shown.length === 0 ? (
+            <StatsEmpty action={<button type="button" className="btn btn-sm" onClick={() => setQuery("")}>Сбросить поиск</button>}>
+              Тега «{query.trim()}» среди {formatCount(rows.length)} нет.
+            </StatsEmpty>
+          ) : (
+            <div className="table-wrap">
+              <table className="data-table stats-tags-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Тег</th>
+                    <th scope="col" className="stats-bar-col"><span className="sr-only">Доля полосой</span></th>
+                    <th scope="col" className="num">Просмотры</th>
+                    <th scope="col" className={sort === "platform" ? "num stats-col-wide" : "num"}>До конца</th>
+                    <th scope="col" className={liftWide ? "num stats-col-wide" : "num"}>К среднему</th>
+                    {/* The column the tags are ordered by stays on a phone too. */}
+                    <th scope="col" className={sort === "platform" ? "num" : "num stats-col-wide"}>На всём Fansly: просмотры</th>
+                    <th scope="col" className="num stats-col-wide">На всём Fansly: посты</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {page.map((row) => (
+                    <tr key={`${source}-${row.tag}`}>
+                      <td>{row.named ? `#${row.tag}` : <span className="muted">Без названия</span>}</td>
+                      <td className="stats-bar-col"><ShareBar value={row.views ?? 0} max={max} color={color} /></td>
+                      <td className="num">{count(row.views)}</td>
+                      <td className={sort === "platform" ? "num stats-col-wide" : "num"}>{count(row.completedViews)}</td>
+                      <td className={liftWide ? "num stats-col-wide" : "num"}>
+                        {row.lift === null ? "—" : <span className={row.lift > 0 ? "delta-up" : row.lift < 0 ? "delta-down" : ""}>{formatLift(row.lift)}</span>}
+                      </td>
+                      <td className={sort === "platform" ? "num muted" : "num muted stats-col-wide"}>{row.named ? count(row.platformViewCount) : "—"}</td>
+                      <td className="num muted stats-col-wide">{row.named ? count(row.platformPostCount) : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
       )}
     </StatsCard>
   );

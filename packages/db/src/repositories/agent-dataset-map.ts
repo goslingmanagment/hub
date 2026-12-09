@@ -761,7 +761,7 @@ const MEDIA_LABEL_SQL = `${codeCaseSql(
 )}`;
 
 /** `account_media` rows carry the 0/1 MEDIA codes; `account_profile` rows carry
- *  the 8-code profile structure. One table, two vocabularies — branching on the
+ *  the family/member profile structure. One table, two vocabularies — branching on the
  *  subject kind is what keeps a media row from being labelled `unknown:1`. */
 const TRAFFIC_LABEL_SQL = `case
            when t.subject_kind = 'account_profile' then (${PROFILE_LABEL_SQL})

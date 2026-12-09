@@ -2,8 +2,9 @@
 // page's account plane over a window of UTC days — the daily rows of every
 // series family, the levels, the engagement, the last hours, and the summary
 // totals of the window Fansly itself computed (uniques and paying fans are not
-// sums of days), and the refund buckets of its days. Nothing is summed across
-// products or sources here: the dashboard groups what it draws.
+// sums of days), the refund buckets of its days, the older profile stream's
+// split of source 1 and each tier's count before the window. Nothing is summed
+// across products or sources here: the dashboard groups what it draws.
 
 import { sql } from "drizzle-orm";
 
@@ -63,6 +64,15 @@ export interface CreatorStatsOverviewRows {
   hourlyRevenue: { hour: string; netMills: number | null; transactions: number | null; refunds: number | null;
     refundedNetMills: number | null }[];
   tiers: { tierId: string; name: string | null; color: string | null; position: number | null; active: boolean | null }[];
+  /** Each tier's newest subscriber count from before the window: the start a change over the window is counted from. */
+  tierLevelBaselines: { tierId: string; subscriberCount: number }[];
+  /**
+   * Profile visits of source 1 by the older profile stream, by its two codes: 10001 the
+   * timeline and moves inside Fansly, 10011 the direct landings from outside. Closed UTC
+   * days only, from the page's first 10011 day on (before it Fansly did not split them).
+   */
+  profileSplit: { day: string; timelineVisits: number | null; timelineUniques: number | null; landingVisits: number | null;
+    landingUniques: number | null }[];
   /** Hub's refund buckets of the window's days (the refunds lane, `fansly_refund_buckets`). */
   refunds: FanslyRefundBucketDay[];
   coverage: { scopeRef: string; oldestCapturedAt: string | null; newestCapturedAt: string | null; updatedAt: string }[];
@@ -223,7 +233,7 @@ export async function readCreatorStatsOverview(db: Database, input: CreatorStats
     }))),
   ]);
 
-  const [coverage, refunds] = await Promise.all([
+  const [coverage, refunds, profileSplit, tierLevelBaselines] = await Promise.all([
     rows(db, sql`
       select scope_ref, oldest_captured_at, newest_captured_at, updated_at
         from capture_coverage
@@ -236,10 +246,43 @@ export async function readCreatorStatsOverview(db: Database, input: CreatorStats
       updatedAt: instant(r.updated_at),
     }))),
     listFanslyRefundBucketsInWindow(db, { pageId, fromDay, toDay }),
+    rows(db, sql`
+      select (bucket_start at time zone 'UTC')::date::text as day,
+             max(views) filter (where source_code = '10001') as timeline_visits,
+             max(unique_viewers) filter (where source_code = '10001') as timeline_uniques,
+             max(views) filter (where source_code = '10011') as landing_visits,
+             max(unique_viewers) filter (where source_code = '10011') as landing_uniques
+        from stats_traffic_buckets
+       where page_id = ${pageId}
+         and subject_kind = 'account_profile'
+         and subject_ref = ''
+         and period_ms = 86400000
+         and source_code in ('10001', '10011')
+         and bucket_start >= (${fromDay}::date::timestamp at time zone 'UTC')
+         and bucket_start < least((${toDay}::date + 1)::timestamp at time zone 'UTC', (timezone('UTC', now())::date::timestamp at time zone 'UTC'))
+         and bucket_start >= (
+           select min(bucket_start)
+             from stats_traffic_buckets
+            where page_id = ${pageId} and subject_kind = 'account_profile' and subject_ref = ''
+              and period_ms = 86400000 and source_code = '10011'
+         )
+       group by 1
+       order by 1
+    `).then((found) => found.map((r) => ({
+      day: String(r.day), timelineVisits: num(r.timeline_visits), timelineUniques: num(r.timeline_uniques),
+      landingVisits: num(r.landing_visits), landingUniques: num(r.landing_uniques),
+    }))),
+    rows(db, sql`
+      select distinct on (tier_id) tier_id, subscriber_count
+        from fansly_creator_stats_tier_levels
+       where page_id = ${pageId} and day < ${fromDay}::date and subscriber_count is not null
+       order by tier_id, day desc
+    `).then((found) => found.map((r) => ({ tierId: String(r.tier_id), subscriberCount: Number(r.subscriber_count) }))),
   ]);
 
   return {
     ...summary,
     views, profile, follows, subscriptions, revenue, levels, tierLevels, engagement, hourlyViews, hourlyRevenue, tiers, refunds, coverage,
+    profileSplit, tierLevelBaselines,
   };
 }

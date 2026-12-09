@@ -211,3 +211,74 @@ export function safeOffset(offset: number, total: number, pageSize: number): num
   if (offset < total || total === 0) return total === 0 ? 0 : Math.max(0, offset);
   return Math.max(0, Math.floor((total - 1) / pageSize) * pageSize);
 }
+
+/** What the tags are ordered by, the most first: views, views to the end, the lift, views across all of Fansly. */
+export type TagSort = "views" | "completed" | "lift" | "platform";
+
+const TAG_SORT_VALUE: Readonly<Record<TagSort, (row: TagRow) => number | null>> = {
+  views: (row) => row.views,
+  completed: (row) => row.completedViews,
+  lift: (row) => row.lift,
+  // A tag without a name has no number across Fansly worth ranking by.
+  platform: (row) => (row.named ? row.platformViewCount : null),
+};
+
+/** Whether some tag has a number to order by: views always; the rest only when Fansly sent them. */
+export function tagSortAvailable(rows: readonly TagRow[], sort: TagSort): boolean {
+  return sort === "views" || rows.some((row) => TAG_SORT_VALUE[sort](row) !== null);
+}
+
+/**
+ * The tags a search keeps (a part of the name, any case, «#» optional; a tag
+ * without a name is never found by one), the most first by `sort`, the unknown
+ * ones last; equal ones by views, then by name.
+ */
+export function shownTags(rows: readonly TagRow[], sort: TagSort, query: string): TagRow[] {
+  const needle = query.trim().replace(/^#/, "").toLocaleLowerCase("ru");
+  const kept = needle === "" ? [...rows] : rows.filter((row) => row.named && row.tag.toLocaleLowerCase("ru").includes(needle));
+  const value = TAG_SORT_VALUE[sort];
+  return kept.sort((a, b) => {
+    const left = value(a);
+    const right = value(b);
+    if (left !== right) {
+      if (left === null) return 1;
+      if (right === null) return -1;
+      return right - left;
+    }
+    return (b.views ?? -1) - (a.views ?? -1) || a.tag.localeCompare(b.tag);
+  });
+}
+
+// ── tracking links ───────────────────────────────────────────────────────────
+
+export type TrackingGroupRow = NonNullable<Audience["trackingLinks"]>["groups"][number];
+
+/** A group's name; the creator's own links say how many there are. */
+export function trackingGroupLabel(row: Pick<TrackingGroupRow, "group" | "links">): string {
+  switch (row.group) {
+    case "fyp":
+      return "For You";
+    case "suggestions":
+      return "Рекомендации";
+    case "search":
+      return "Поиск";
+    case "fansly_other":
+      return "Другие ссылки Fansly";
+    case "own":
+      return `Свои ссылки (${row.links})`;
+    case "unknown":
+      return "Прочие ссылки";
+  }
+}
+
+/** Fansly counts a visit of its built-in links as a claim, of the creator's as a click. */
+export function isBuiltInGroup(group: TrackingGroupRow["group"]): boolean {
+  return group === "fyp" || group === "suggestions" || group === "search" || group === "fansly_other";
+}
+
+/** The groups' sums of what adds up across them: follows, subscriptions, money (visits and clicks do not). */
+export function trackingTotals(groups: readonly TrackingGroupRow[]): { follows: number | null; subscriptions: number | null; grossMills: number | null } {
+  const sum = (pick: (row: TrackingGroupRow) => number | null) =>
+    groups.every((row) => pick(row) === null) ? null : groups.reduce((acc, row) => acc + (pick(row) ?? 0), 0);
+  return { follows: sum((row) => row.follows), subscriptions: sum((row) => row.subscriptions), grossMills: sum((row) => row.grossMills) };
+}

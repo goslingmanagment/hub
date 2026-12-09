@@ -5400,6 +5400,14 @@ export const creatorStatsOverviewResponseSchema = z.object({
     tierId: z.string(), name: z.string().nullable(), color: z.string().nullable(), position: z.number().int().nullable(),
     active: z.boolean().nullable(),
   })),
+  /** Each tier's newest subscriber count from before the window: where a change over the window starts. */
+  tierLevelBaselines: z.array(z.object({ tierId: z.string(), subscriberCount: z.number().int() })),
+  /** Source 1's profile visits by the older profile stream's two codes, per closed UTC day from the page's first
+   *  10011 day: 10001 the timeline and moves inside Fansly, 10011 direct landings from outside (logged-in visitors). */
+  profileSplit: z.array(z.object({
+    day: z.string(), timelineVisits: creatorStatsCount, timelineUniques: creatorStatsCount, landingVisits: creatorStatsCount,
+    landingUniques: creatorStatsCount,
+  })),
   /** Hub's day buckets of Fansly's refunds in the window (`fansly_refund_buckets`): how many each day's
    *  statistics name, and how many of them Hub has tied to a sale. */
   refunds: z.array(z.object({
@@ -5534,6 +5542,21 @@ export const creatorStatsAudienceResponseSchema = z.object({
   mediaShown: z.array(z.object({ hour: isoTimestamp, source: z.number().int(), mediaShown: creatorStatsCount })),
   /** `day`: Fansly answers one reading a day (at 00:00 UTC); `hour`: a reading every hour. */
   mediaShownGranularity: z.enum(["day", "hour"]),
+  /** What the page's tracking links brought over the window's UTC days, by where they lead from; null: the page has
+   *  no tracking link. Built-in links count visits as `claims`, the creator's as `clicks`; money is before commission. */
+  trackingLinks: z.object({
+    fromDay: z.string(),
+    toDay: z.string(),
+    groups: z.array(z.object({
+      group: z.enum(["fyp", "suggestions", "search", "fansly_other", "own", "unknown"]),
+      links: z.number().int(),
+      clicks: creatorStatsCount,
+      claims: creatorStatsCount,
+      follows: creatorStatsCount,
+      subscriptions: creatorStatsCount,
+      grossMills: mills.nullable(),
+    })),
+  }).nullable(),
   coverage: z.array(creatorStatsCoverageSchema),
 });
 

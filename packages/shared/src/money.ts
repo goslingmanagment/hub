@@ -230,6 +230,14 @@ export function millsRoundedTo(value: MillsLike, unit: "cent" | "dollar"): Mills
   return roundDiv(millsFromInteger(value), step) * step;
 }
 
+/** An amount divided by a positive whole count (income per paying fan, average check), rounded half away from zero. */
+export function millsDividedBy(value: MillsLike, divisor: number): Mills {
+  if (!Number.isInteger(divisor) || divisor <= 0) {
+    throw new Error(`Invalid divisor "${divisor}"`);
+  }
+  return roundDiv(millsFromInteger(value), BigInt(divisor));
+}
+
 /**
  * What `credits` of a vendor cost at `centsPer1000` US cents a thousand (OnlyFansAPI's credits, shown
  * beside an album's price), rounded half away from zero to whole cents. Display only.

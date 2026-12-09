@@ -168,6 +168,7 @@ describe("money helpers", () => {
 // ─── Kernel Stage 27: the codec (source-named constructors, brands) ─────────
 
 import {
+  millsDividedBy,
   millsFromCents,
   millsFromDollars,
   millsFromInteger,
@@ -263,5 +264,15 @@ describe("money codec (Stage 27)", () => {
     for (const mills of [0n, 1n, 999n, 1000n, 4990n, 123_456n, -2500n]) {
       expect(millsToDollarsNumber(mills)).toBe(Number(mills) / 1000);
     }
+  });
+
+  it("divides mills by a positive whole count, rounding half away from zero", () => {
+    expect(millsDividedBy(90_000n, 6)).toBe(15_000n);
+    expect(millsDividedBy(29, 2)).toBe(15n);
+    expect(millsDividedBy(-29, 2)).toBe(-15n);
+    expect(millsDividedBy(0n, 4)).toBe(0n);
+    expect(() => millsDividedBy(1000n, 0)).toThrow(/Invalid divisor/);
+    expect(() => millsDividedBy(1000n, -2)).toThrow(/Invalid divisor/);
+    expect(() => millsDividedBy(1000n, 1.5)).toThrow(/Invalid divisor/);
   });
 });

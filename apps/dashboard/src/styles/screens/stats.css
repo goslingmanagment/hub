@@ -107,6 +107,46 @@
   .stats-type { display: inline-flex; align-items: flex-start; }
   .stats-type > .stats-swatch { flex: 0 0 auto; margin-top: 7px; }
 
+  /* A number's quiet second line inside its cell (a link's claims under its clicks). */
+  .stats-cell-sub {
+    display: block;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--color-text-muted);
+    white-space: nowrap;
+  }
+  /* A link in a card's corner, where a measure would be. */
+  .stats-card-link { display: inline-block; font-size: 14px; line-height: 20px; white-space: nowrap; }
+
+  /* ── Tiers: a switched-off tier is quiet, its numbers still read ─────── */
+  .stats-tier-name { white-space: nowrap; }
+  .stats-tier-off > td:first-child { color: var(--color-text-secondary); }
+
+  /* ── Tags: the search over the table ──────────────────────────────────── */
+  .stats-tags-search {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 0 24px 12px;
+  }
+  .stats-search { position: relative; display: block; flex: 0 1 280px; min-width: 0; }
+  .stats-search-icon {
+    position: absolute;
+    top: 50%;
+    left: 12px;
+    transform: translateY(-50%);
+    color: var(--color-text-muted);
+    pointer-events: none;
+  }
+  .stats-search .stats-search-input { padding-left: 36px; }
+  .stats-search-found {
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--color-text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
   /* A share of the largest value, inside a table cell. */
   .share-bar { height: 6px; width: 100%; border-radius: 2px; background: var(--color-hover); }
   .share-bar-fill { height: 6px; border-radius: 2px; }
@@ -175,12 +215,27 @@
     .stats-card .data-table td:first-child { padding-left: 16px; white-space: normal; }
     .stats-card .data-table th:last-child,
     .stats-card .data-table td:last-child { padding-right: 16px; }
+    /* Four numbers to a row on a phone: closer columns, and a long source name («Рекомендации») breaks with a hyphen
+       rather than push the money off the screen. */
+    .stats-card .stats-links-table th:not(:first-child):not(:last-child),
+    .stats-card .stats-links-table td:not(:first-child):not(:last-child),
+    .stats-card .stats-tags-table th:not(:first-child):not(:last-child),
+    .stats-card .stats-tags-table td:not(:first-child):not(:last-child) { padding-inline: 6px; }
+    .stats-card .stats-links-table th:first-child,
+    .stats-card .stats-links-table td:first-child { padding-right: 6px; hyphens: auto; overflow-wrap: anywhere; }
+    .stats-card .stats-links-table th:last-child,
+    .stats-card .stats-links-table td:last-child { padding-left: 6px; }
     /* A column the tiles above already say (or secondary desktop columns): on a phone it gives its room to the numbers. */
     .stats-card .data-table .stats-col-wide { display: none; }
     .stats-card .data-table th:nth-last-child(2):has(+ .stats-col-wide),
     .stats-card .data-table td:nth-last-child(2):has(+ .stats-col-wide),
     .stats-card .data-table th:nth-last-child(3):has(+ .stats-col-wide + .stats-col-wide),
-    .stats-card .data-table td:nth-last-child(3):has(+ .stats-col-wide + .stats-col-wide) { padding-right: 16px; }
+    .stats-card .data-table td:nth-last-child(3):has(+ .stats-col-wide + .stats-col-wide),
+    .stats-card .data-table th:nth-last-child(4):has(+ .stats-col-wide + .stats-col-wide + .stats-col-wide),
+    .stats-card .data-table td:nth-last-child(4):has(+ .stats-col-wide + .stats-col-wide + .stats-col-wide) { padding-right: 16px; }
+    .stats-tier-name { white-space: normal; }
+    .stats-tags-search { padding: 0 16px 12px; }
+    .stats-search { flex-basis: 100%; }
   }
 }
 

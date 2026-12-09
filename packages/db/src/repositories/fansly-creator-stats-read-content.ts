@@ -7,6 +7,7 @@
 import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
+import { readTrackingLinkGroups, type TrackingLinkGroups } from "./fansly-tracking-link-days.ts";
 import { testPageSql } from "./realm.ts";
 
 type Row = Record<string, unknown>;
@@ -293,6 +294,8 @@ export interface CreatorStatsAudienceRows {
   mediaShown: { hour: string; source: number; mediaShown: number | null }[];
   /** `day`: one reading a day (Fansly's answer at 00:00 UTC); `hour`: a reading every hour (then the last 72 hours only). */
   mediaShownGranularity: "day" | "hour";
+  /** What the page's tracking links brought over the window, by group; null: the page has none. */
+  trackingLinks: TrackingLinkGroups | null;
   coverage: { scopeRef: string; oldestCapturedAt: string | null; newestCapturedAt: string | null; updatedAt: string }[];
 }
 
@@ -481,7 +484,7 @@ export async function readCreatorStatsAudience(
     }))),
   ]);
 
-  const [shown, coverage] = await Promise.all([
+  const [shown, coverage, trackingLinks] = await Promise.all([
     readMediaShown(db, pageId, fromDay, toDay),
     rows(db, sql`
       select scope_ref, oldest_captured_at, newest_captured_at, updated_at
@@ -494,6 +497,7 @@ export async function readCreatorStatsAudience(
       newestCapturedAt: instant(r.newest_captured_at),
       updatedAt: instant(r.updated_at)!,
     }))),
+    readTrackingLinkGroups(db, { pageId, fromDay, toDay }),
   ]);
 
   const countryVisits = new Map<string, number>();
@@ -509,6 +513,7 @@ export async function readCreatorStatsAudience(
     activeHours: hoursWindow === null || cells === null ? null : { ...hoursWindow, cells },
     benchmarks: benchWindow === null || benchRows === null ? null : { ...benchWindow, rows: benchRows },
     ...shown,
+    trackingLinks,
     coverage,
   };
 }

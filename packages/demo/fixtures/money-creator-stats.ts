@@ -4,6 +4,7 @@
  * Overview, so Fansly's numbers and the hub's agree the way they do in use.
  */
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
+import { demoTrackingDays, demoTrackingLinks } from "./tracking-links.ts";
 import { between, demoError, hashString, hoursAgo, intBetween, isoDay, pick, queryNumber, queryString, rng, type DemoHandlers, type DemoReply, type DemoRequest } from "../core.ts";
 import type { DemoPage } from "../world.ts";
 import { DAY_MS, ledgerDay, ownerOnly, pageOr404, startOfDayMs, type LedgerTx, type LedgerType } from "./money-ledger.ts";
@@ -157,9 +158,13 @@ export function isReversalTx(tx: Pick<LedgerTx, "type">): boolean {
   return tx.type === "refund" || tx.type === "chargeback";
 }
 
-/** mia-2: six days ago Fansly named a refund Hub has not tied to any sale (no reversal row in Hub). */
-function unlinkedRefund(page: DemoPage, day: string, now: Date): { count: number; netMills: number } | null {
-  return page.label === "mia-2" && day === shiftDay(isoDay(now), -6) ? { count: 1, netMills: 23_992 } : null;
+/** mia-2: Fansly named refunds Hub has not tied to any sale (no reversal row in Hub): six days ago, and
+ *  yesterday at 14:00 UTC (inside «Последние 72 часа»). */
+function unlinkedRefund(page: DemoPage, day: string, now: Date): { count: number; netMills: number; hourUtc: number } | null {
+  if (page.label !== "mia-2") return null;
+  if (day === shiftDay(isoDay(now), -6)) return { count: 1, netMills: 23_992, hourUtc: 18 };
+  if (day === shiftDay(isoDay(now), -1)) return { count: 1, netMills: 7_992, hourUtc: 14 };
+  return null;
 }
 
 /** Fansly's refund product type: a day's refunds, a row of its own with no sale in it. */
@@ -244,7 +249,41 @@ function tiersOf(page: DemoPage) {
   }));
 }
 
+/** A tier's subscribers: shares adding up to more than the whole, as on the live pages (a fan may hold two tiers). */
+function tierCount(subscribers: number, tierId: string, tiers: ReadonlyArray<{ tierId: string }>): number {
+  const index = tiers.findIndex((tier) => tier.tierId === tierId);
+  return Math.round(subscribers * ([0.68, 0.28, 0.08][index] ?? 0));
+}
+
+/** How many closed days back Fansly's older profile stream splits source 1 (the 10011 code starts then). */
+const SPLIT_DAYS = 10;
+
+/**
+ * Source 1's visits split by the older stream: the timeline and moves inside Fansly
+ * (10001) and the direct landings from outside (10011), adding up to the day's visits.
+ * Four days back the older stream lags (its timeline 3 short): that day stays whole.
+ * Today is never served.
+ */
+function profileSplitOf(page: DemoPage, day: string, stats: DayStats, today: string): CreatorStatsOverview["profileSplit"][number] | null {
+  if (day >= today || day < shiftDay(today, -SPLIT_DAYS)) return null;
+  const whole = stats.profile.find((row) => row.source === 1)?.visits ?? 0;
+  const random = rng(`split:${page.label}:${day}`);
+  const landing = Math.round(whole * between(random, 0.12, 0.24));
+  const lag = day === shiftDay(today, -4) ? 3 : 0;
+  const timeline = Math.max(0, whole - landing - lag);
+  return {
+    day,
+    timelineVisits: timeline,
+    timelineUniques: Math.round(timeline * 0.8),
+    landingVisits: landing,
+    landingUniques: Math.round(landing * between(random, 0.55, 0.75)),
+  };
+}
+
 // --- the Overview tab ---
+
+type CreatorStatsOverview = KernelOperationResponse<"creatorStatsOverview">;
+type CreatorStatsAudience = KernelOperationResponse<"creatorStatsAudience">;
 
 function creatorStatsOverview(request: DemoRequest): KernelOperationResponse<"creatorStatsOverview"> | DemoReply {
   const page = ownerPage(request);
@@ -258,7 +297,7 @@ function creatorStatsOverview(request: DemoRequest): KernelOperationResponse<"cr
     totalsWindow: null,
     totals: [],
     views: [], profile: [], follows: [], subscriptions: [], revenue: [], levels: [], tierLevels: [], engagement: [],
-    hourlyViews: [], hourlyRevenue: [], tiers: [], refunds: [], coverage: [],
+    hourlyViews: [], hourlyRevenue: [], tiers: [], tierLevelBaselines: [], profileSplit: [], refunds: [], coverage: [],
   };
   if (page.platform !== "fansly") return empty;
 
@@ -314,15 +353,23 @@ function creatorStatsOverview(request: DemoRequest): KernelOperationResponse<"cr
     });
     const level = levelByDay.get(day)!;
     out.levels.push({ day, followerCount: level.followers, subscriberCount: level.subscribers });
-    tiers.forEach((tier, index) => {
-      out.tierLevels.push({ day, tierId: tier.tierId, subscriberCount: Math.round(level.subscribers * [0.66, 0.27, 0.07][index]!) });
+    tiers.forEach((tier) => {
+      out.tierLevels.push({ day, tierId: tier.tierId, subscriberCount: tierCount(level.subscribers, tier.tierId, tiers) });
     });
+    const split = profileSplitOf(page, day, stats, today);
+    if (split) out.profileSplit.push(split);
     const allViews = stats.views.reduce((sum, row) => sum + row.views, 0);
     out.engagement.push(
       { day, metric: "media_likes", source: 1, value: Math.round(allViews * between(random, 0.016, 0.024)) },
       { day, metric: "post_likes", source: 1, value: Math.round(allViews * between(random, 0.006, 0.01)) },
       { day, metric: "comments", source: 1, value: Math.round(allViews * between(random, 0.0008, 0.0016)) },
     );
+  }
+
+  // Each tier's last reading before the window: where «За период» starts when there is no summary.
+  const before = levelByDay.get(shiftDay(window.fromDay, -1));
+  if (before) {
+    out.tierLevelBaselines = tiers.map((tier) => ({ tierId: tier.tierId, subscriberCount: tierCount(before.subscribers, tier.tierId, tiers) }));
   }
 
   // The last 72 hours, as Fansly's hourly series.
@@ -345,12 +392,14 @@ function creatorStatsOverview(request: DemoRequest): KernelOperationResponse<"cr
     const txs = ledgerDay(page, isoDay(date), now).filter((tx) => tx.occurredMs >= hour && tx.occurredMs < hour + 3_600_000);
     const sales = txs.filter((tx) => !isReversalTx(tx));
     const back = txs.filter(isReversalTx);
+    const named = unlinkedRefund(page, isoDay(date), now);
+    const extra = named !== null && named.hourUtc === utcHour ? named : null;
     out.hourlyRevenue.push({
       hour: date.toISOString(),
       netMills: sales.reduce((sum, tx) => sum + tx.netMills, 0),
       transactions: sales.length,
-      refunds: back.length,
-      refundedNetMills: back.reduce((sum, tx) => sum - tx.netMills, 0),
+      refunds: back.length + (extra?.count ?? 0),
+      refundedNetMills: back.reduce((sum, tx) => sum - tx.netMills, 0) + (extra?.netMills ?? 0),
     });
   }
 
@@ -403,6 +452,11 @@ function creatorStatsOverview(request: DemoRequest): KernelOperationResponse<"cr
         previous: prevValue(sales(previous, previousDays) - refunded(previous, previousDays)),
       },
       { scope: "revenue", ref: "", metric: "payingFans", value: payers(current), previous: prevValue(payers(previous)) },
+      ...tiers.map((tier) => ({
+        scope: "subscriptions", ref: tier.tierId, metric: "subscriberCount",
+        value: endLevel ? tierCount(endLevel.subscribers, tier.tierId, tiers) : null,
+        previous: startLevel ? tierCount(startLevel.subscribers, tier.tierId, tiers) : null,
+      })),
       { scope: "revenue", ref: "", metric: "newPayingFans", value: Math.round(payers(current) * 0.27), previous: prevValue(Math.round(payers(previous) * 0.3)) },
     );
   }
@@ -427,6 +481,7 @@ function creatorStatsOverview(request: DemoRequest): KernelOperationResponse<"cr
       updatedAt: freshAt,
     })),
     { scopeRef: "steady:series:views:hour", oldestCapturedAt: hoursAgo(now, 72).toISOString(), newestCapturedAt: freshAt, updatedAt: freshAt },
+    { scopeRef: "steady:series:revenue:hour", oldestCapturedAt: hoursAgo(now, 72).toISOString(), newestCapturedAt: freshAt, updatedAt: freshAt },
     ...[7, 30, 90].map((length) => ({
       scopeRef: `steady:summary:${length}d`,
       oldestCapturedAt: `${isoDay(new Date(startOfDayMs(now) - (length - 1) * DAY_MS))}T00:00:00.000Z`,
@@ -550,7 +605,7 @@ function creatorStatsAudience(request: DemoRequest): KernelOperationResponse<"cr
   if (page.platform !== "fansly") {
     return {
       ...base, countries: [], countryVisits: [], countriesCoveredDays: 0, tags: null, activeHours: null, benchmarks: null,
-      mediaShown: [], mediaShownGranularity: "day", coverage: [],
+      mediaShown: [], mediaShownGranularity: "day", trackingLinks: null, coverage: [],
     };
   }
   const now = request.now;
@@ -653,12 +708,51 @@ function creatorStatsAudience(request: DemoRequest): KernelOperationResponse<"cr
     benchmarks: { fromDay: windowFrom, toDay: isoDay(now), rows: benchmarks },
     mediaShown,
     mediaShownGranularity: "day",
+    trackingLinks: trackingGroupsOf(page, now, window),
     coverage: [
       scope("steady:geo:0", read(2)), scope("steady:geo:1", read(2)), scope("steady:geo:4", read(2)),
       scope("steady:tags:1:0", read(2.5)), scope("steady:tags:1:1", read(2.5)),
       scope("steady:active_hours:0", read(11)), scope("steady:benchmarks:0", read(11)),
       scope("steady:media_shown", read(0.6)),
     ],
+  };
+}
+
+type TrackingGroupRow = NonNullable<CreatorStatsAudience["trackingLinks"]>["groups"][number];
+
+/** The demo links by group: Fansly's built-in by their internal id, the creator's own together. */
+function trackingGroupsOf(page: DemoPage, now: Date, window: Window): CreatorStatsAudience["trackingLinks"] {
+  const links = new Map(demoTrackingLinks(page).map((link) => [link.linkRef, link]));
+  const groupOf = (linkRef: string): TrackingGroupRow["group"] => {
+    const link = links.get(linkRef);
+    if (!link) return "unknown";
+    if (link.linkType !== 1) return "own";
+    return link.internalRef === "1" ? "fyp" : link.internalRef === "2" ? "suggestions" : link.internalRef === "3" ? "search" : "fansly_other";
+  };
+  const groups = new Map<TrackingGroupRow["group"], TrackingGroupRow & { refs: Set<string> }>();
+  const spanDays = Math.max(window.days, Math.round((startOfDayMs(now) - Date.parse(`${window.fromDay}T00:00:00.000Z`)) / DAY_MS) + 1);
+  for (const day of demoTrackingDays(page, now, spanDays)) {
+    if (day.day < window.fromDay || day.day > window.toDay) continue;
+    const group = groupOf(day.linkRef);
+    const sum = groups.get(group) ?? { group, links: 0, clicks: 0, claims: 0, follows: 0, subscriptions: 0, grossMills: 0, refs: new Set<string>() };
+    sum.refs.add(day.linkRef);
+    sum.clicks = (sum.clicks ?? 0) + day.clicks;
+    sum.claims = (sum.claims ?? 0) + day.claims;
+    sum.follows = (sum.follows ?? 0) + day.follows;
+    sum.subscriptions = (sum.subscriptions ?? 0) + day.subscriptions;
+    sum.grossMills = (sum.grossMills ?? 0) + day.grossMills;
+    groups.set(group, sum);
+  }
+  const order: TrackingGroupRow["group"][] = ["fyp", "suggestions", "search", "fansly_other", "own", "unknown"];
+  return {
+    fromDay: window.fromDay,
+    toDay: window.toDay,
+    groups: order.flatMap((group) => {
+      const sum = groups.get(group);
+      if (!sum) return [];
+      const { refs, ...row } = sum;
+      return [{ ...row, links: refs.size }];
+    }),
   };
 }
 

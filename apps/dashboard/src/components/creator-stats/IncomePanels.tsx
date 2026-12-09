@@ -28,6 +28,7 @@ import {
 } from "./creator-stats-money.js";
 import {
   OTHER_TYPE_COLOR,
+  barRows,
   coveredFrom,
   formatMonth,
   formatStatsDayYear,
@@ -177,11 +178,7 @@ export function RevenueByDayPanel({ stats, money, pageLabel, periodText }: {
           <div className="card-body">
             <StackedBarChart
               title=""
-              data={bars.rows.map((row) => {
-                const out: Record<string, string | number> = { bucketStart: row.bucketStart };
-                for (const [key, value] of Object.entries(row)) if (key !== "bucketStart" && typeof value === "number") out[key] = value;
-                return out;
-              })}
+              data={barRows(bars.rows)}
               xKey="bucketStart"
               series={legend}
               xTickFormatter={text.tick}

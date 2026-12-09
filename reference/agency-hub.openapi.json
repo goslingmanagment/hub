@@ -291484,6 +291484,94 @@
                         "additionalProperties": false
                       }
                     },
+                    "tierLevelBaselines": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "tierId": {
+                            "type": "string"
+                          },
+                          "subscriberCount": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "tierId",
+                          "subscriberCount"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "profileSplit": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "day": {
+                            "type": "string"
+                          },
+                          "timelineVisits": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "timelineUniques": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "landingVisits": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "landingUniques": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "day",
+                          "timelineVisits",
+                          "timelineUniques",
+                          "landingVisits",
+                          "landingUniques"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "refunds": {
                       "type": "array",
                       "items": {
@@ -291590,6 +291678,8 @@
                     "hourlyViews",
                     "hourlyRevenue",
                     "tiers",
+                    "tierLevelBaselines",
+                    "profileSplit",
                     "refunds",
                     "coverage"
                   ],
@@ -292303,6 +292393,124 @@
                         "hour"
                       ]
                     },
+                    "trackingLinks": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "fromDay": {
+                              "type": "string"
+                            },
+                            "toDay": {
+                              "type": "string"
+                            },
+                            "groups": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "group": {
+                                    "type": "string",
+                                    "enum": [
+                                      "fyp",
+                                      "suggestions",
+                                      "search",
+                                      "fansly_other",
+                                      "own",
+                                      "unknown"
+                                    ]
+                                  },
+                                  "links": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "clicks": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "claims": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "follows": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "subscriptions": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "grossMills": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "group",
+                                  "links",
+                                  "clicks",
+                                  "claims",
+                                  "follows",
+                                  "subscriptions",
+                                  "grossMills"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "fromDay",
+                            "toDay",
+                            "groups"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "coverage": {
                       "type": "array",
                       "items": {
@@ -292348,6 +292556,7 @@
                     "benchmarks",
                     "mediaShown",
                     "mediaShownGranularity",
+                    "trackingLinks",
                     "coverage"
                   ],
                   "additionalProperties": false
