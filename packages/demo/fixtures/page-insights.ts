@@ -302,11 +302,11 @@ function pollsOf(page: DemoPage, now: Date): Promo["polls"] {
 
 function automationsOf(page: DemoPage, now: Date): Promo["automations"] {
   return [
-    { automationRef: ref(page, "auto", 1), triggerType: 3, tierName: null, delaySeconds: 300, cooldownSeconds: 0, messageText: "hey you 🥰 thanks for the follow! subscribe to see everything, I reply to every message myself", attachmentCount: 1, missingSince: null },
-    { automationRef: ref(page, "auto", 2), triggerType: 15, tierName: "Bestie", delaySeconds: 60, cooldownSeconds: 0, messageText: "welcome babe!! 💕 tell me a little about you — what made you subscribe?", attachmentCount: 0, missingSince: null },
-    { automationRef: ref(page, "auto", 3), triggerType: 15010, tierName: null, delaySeconds: 3600, cooldownSeconds: 86_400 * 7, messageText: "you renewed 🥺 that means so much. a little gift for you 🎁", attachmentCount: 2, missingSince: null },
-    { automationRef: ref(page, "auto", 4), triggerType: 7001, tierName: null, delaySeconds: 0, cooldownSeconds: 3600, messageText: "omg thank you for the tip 😍", attachmentCount: 0, missingSince: null },
-    { automationRef: ref(page, "auto", 5), triggerType: 15002, tierName: null, delaySeconds: 120, cooldownSeconds: 0, messageText: "glad you came from my gift link!", attachmentCount: 0, missingSince: iso(daysAgo(now, 30)) },
+    { automationRef: ref(page, "auto", 1), triggerType: 3, tierName: null, delaySeconds: 300000, cooldownSeconds: 0, delayMs: 300000, cooldownMs: 0, messageText: "hey you 🥰 thanks for the follow! subscribe to see everything, I reply to every message myself", attachmentCount: 1, missingSince: null },
+    { automationRef: ref(page, "auto", 2), triggerType: 15, tierName: "Bestie", delaySeconds: 60000, cooldownSeconds: 0, delayMs: 60000, cooldownMs: 0, messageText: "welcome babe!! 💕 tell me a little about you — what made you subscribe?", attachmentCount: 0, missingSince: null },
+    { automationRef: ref(page, "auto", 3), triggerType: 15010, tierName: null, delaySeconds: 3_600_000, cooldownSeconds: 604_800_000, delayMs: 3_600_000, cooldownMs: 604_800_000, messageText: "you renewed 🥺 that means so much. a little gift for you 🎁", attachmentCount: 2, missingSince: null },
+    { automationRef: ref(page, "auto", 4), triggerType: 7001, tierName: null, delaySeconds: 0, cooldownSeconds: 3600000, delayMs: 0, cooldownMs: 3600000, messageText: "omg thank you for the tip 😍", attachmentCount: 0, missingSince: null },
+    { automationRef: ref(page, "auto", 5), triggerType: 15002, tierName: null, delaySeconds: 120000, cooldownSeconds: 0, delayMs: 120000, cooldownMs: 0, messageText: "glad you came from my gift link!", attachmentCount: 0, missingSince: iso(daysAgo(now, 30)) },
   ];
 }
 

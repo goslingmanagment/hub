@@ -49,8 +49,15 @@ function percent(part: number | null, whole: number | null): string | null {
   return `${Math.round((part / whole) * 100)} %`;
 }
 
-function delay(seconds: number | null): string {
-  if (seconds === null || seconds === 0) return "сразу";
+/** Fansly serves an automated message's delay and cooldown in milliseconds: `delayMs`, or the old field that holds the
+ *  same raw number under a seconds name (a row an older writer stored). */
+function millisOf(ms: number | null | undefined, raw: number | null): number | null {
+  return ms ?? raw;
+}
+
+function delay(ms: number | null): string {
+  if (ms === null || ms < 1000) return "сразу";
+  const seconds = Math.round(ms / 1000);
   if (seconds % 86_400 === 0) {
     const days = seconds / 86_400;
     return `${days} ${ruPlural(days, "день", "дня", "дней")}`;
@@ -100,8 +107,8 @@ function Automations({ query }: { query: ReturnType<typeof usePagePromo> }) {
                     <div>{item.triggerType === null ? "—" : TRIGGERS[item.triggerType] ?? "Другое событие"}</div>
                     {item.tierName && <div className="fan-cell-sub">уровень {item.tierName}</div>}
                   </td>
-                  <td>{delay(item.delaySeconds)}</td>
-                  <td>{item.cooldownSeconds ? delay(item.cooldownSeconds) : <span className="text-text-muted">—</span>}</td>
+                  <td>{delay(millisOf(item.delayMs, item.delaySeconds))}</td>
+                  <td>{millisOf(item.cooldownMs, item.cooldownSeconds) ? delay(millisOf(item.cooldownMs, item.cooldownSeconds)) : <span className="text-text-muted">—</span>}</td>
                   <td className="mass-auto-text">
                     <span className="whitespace-pre-wrap">{item.messageText ?? ""}</span>
                     {item.attachmentCount > 0 && <span className="badge mass-attach">вложений: {item.attachmentCount}</span>}

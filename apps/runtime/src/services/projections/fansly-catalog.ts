@@ -452,6 +452,9 @@ export async function runFanslyCatalogProjection(
               triggerMetadata: eventData(data.triggerMetadata),
               delaySeconds: asInt(data.delaySeconds),
               cooldownSeconds: asInt(data.cooldownSeconds),
+              // The canonical event names them seconds, but they are Fansly's raw milliseconds (0461).
+              delayMs: catalogPlatform === "fansly" ? asInt(data.delaySeconds) : null,
+              cooldownMs: catalogPlatform === "fansly" ? asInt(data.cooldownSeconds) : null,
               templateType: asInt(data.templateType),
               senderRef: asText(data.senderRef),
               // NULL, not "", when the template did not parse: an automation

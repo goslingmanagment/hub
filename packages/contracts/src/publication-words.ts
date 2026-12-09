@@ -424,6 +424,15 @@ export function findingWords(finding: FindingLike, media: readonly MediaLike[] =
       return "Расписание площадки прочитано не целиком (у OnlyFans дни больше 100 постов, лимит чтений) — повтор файла там мог не попасть в проверку";
     case "file_deleted":
       return `${file}: удалён с сервера через 7 дней после загрузки, загрузите его снова`;
+    case "forbidden_word": {
+      const found = typeof finding.detail.found === "string" && finding.detail.found !== "" ? finding.detail.found : null;
+      const term = typeof finding.detail.term === "string" && finding.detail.term !== "" ? finding.detail.term : null;
+      const words = found ?? term ?? "слово";
+      const why = found !== null && term !== null && found.toLowerCase().replace(/^#/, "") !== term ? ` (стоп-слово «${term}»)` : "";
+      return finding.severity === "blocking"
+        ? `В тексте «${words}»${why}: это слово модели под запретом — уберите его`
+        : `В тексте «${words}»${why}: модель просит так не писать`;
+    }
     default:
       return "Другое замечание";
   }
