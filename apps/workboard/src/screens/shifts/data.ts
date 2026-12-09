@@ -78,7 +78,7 @@ export interface JournalShift {
   ongoing: boolean;
   /** «пауза с 11:02»: going on in a break; null — at work now, or over. */
   pause: string | null;
-  /** The Moscow day holding most of the shift: the payout sheet's day, the grid's column (Hub's, = `when.payDay`). */
+  /** The shift's report day: the payout sheet's day, the grid's column (Hub's, = `when.payDay`). */
   date: MoscowDay;
   /** Its one label and duration (D12): «вс, 1–2 нояб. 21:00–05:49», «8 ч 21 мин», the pauses only for a hint. */
   when: ShiftWhen;

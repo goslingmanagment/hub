@@ -6,14 +6,14 @@ import { addDays, moscowDayOf, moscowToday } from "@agency_hub_core/ui/moscow";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { shiftDurationHint } from "@agency_hub_core/ui/shiftWhen";
 import { ShiftLink, shiftPath, useBackState } from "@/shared/links";
-import { UNANSWERED_NOW_LABEL } from "@/shared/metrics";
+import { EXTENSION_SENDS_HINT, UNANSWERED_NOW_LABEL } from "@/shared/metrics";
 import { usePeopleIndex } from "@/shared/people";
 import { useNowOnShift, type NowShift } from "./data.js";
 
 /**
  * «Сейчас на смене» (spec §4.1.2), independent of the period: one compact row
  * per running shift — who, where, since when, what it sold so far, how many
- * messages, how many fans wait now. The row opens the live review (the owner;
+ * sends from the extension (mailings and Hi too), how many fans wait now. The row opens the live review (the owner;
  * a team lead, who has no review, gets the person's card). Nobody on a shift:
  * one muted line with the last shift's end, which opens that shift.
  */
@@ -134,8 +134,13 @@ function NowRow({ shift }: { shift: NowShift }) {
         <span className="shifts-now__unit">продажи</span>
       </span>
       <span className="shifts-now__fact">
-        <Count value={shift.messages} />
-        <span className="shifts-now__unit">{ruPlural(shift.messages, "сообщение", "сообщения", "сообщений")}</span>
+        {/* The extension's attribution: every send, mailings and Hi too; «личные сообщения» are the shift's numbers. */}
+        <Tooltip content={EXTENSION_SENDS_HINT}>
+          <span className="shifts-now__sends">
+            <Count value={shift.messages} />
+            <span className="shifts-now__unit">{ruPlural(shift.messages, "отправка из расширения", "отправки из расширения", "отправок из расширения")}</span>
+          </span>
+        </Tooltip>
       </span>
       <span className="shifts-now__fact">
         {shift.waitingNow === undefined ? (

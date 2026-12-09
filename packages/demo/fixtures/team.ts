@@ -1,7 +1,8 @@
-import { averagePriceMills, averageShiftQuality, shiftQualityOf, type KernelOperationResponse } from "@agency_hub_core/contracts";
+import { averagePriceMills, averageShiftQuality, ownShiftsWindow, shiftQualityOf, type KernelOperationResponse } from "@agency_hub_core/contracts";
+import { moscowDayOf, shiftReportDay } from "@agency_hub_core/ui/moscow";
 import { averageQuality, type ShiftQuality } from "@agency_hub_core/ui/shiftReview";
 
-import { demoError, queryNumber, queryString, type DemoHandlers, type DemoRequest } from "../core.ts";
+import { demoError, isDemoReply, queryNumber, queryString, type DemoHandlers, type DemoReply, type DemoRequest } from "../core.ts";
 import { DEMO_CHATTERS, DEMO_DATA_PAGES, demoFans, demoPage, demoUserByRole } from "../world.ts";
 import { teamGreetings, teamWinBackApproaches, teamWinBackResults } from "./team-extra.ts";
 import { adminModelApplication, adminModelApplications } from "./team-applications.ts";
@@ -36,6 +37,40 @@ import {
 /** Demo answers of the «Команда» screens (see demo/core.ts); the team's life is simulated in team-world.ts. */
 
 const FORBIDDEN = () => demoError(403, "Forbidden", "Этот раздел — для владельца и тимлидов.");
+
+/**
+ * `accountShiftNumbers`' window, as Hub reads it (account-shift-numbers.ts): `days`/`until` — `accountShifts`' days cut at
+ * now, a shift by its report day; else `[from, to)`, a shift by its middle.
+ */
+function shiftNumbersWindow(request: DemoRequest): { from: number; to: number; holds: (shift: DemoShift) => boolean } | DemoReply {
+  const now = request.now.getTime();
+  const until = queryString(request, "until");
+  if (queryString(request, "days") !== undefined || until !== undefined) {
+    if (queryString(request, "from") !== undefined || queryString(request, "to") !== undefined) return demoError(400, "Bad Request", "Ask either `days`/`until` or `from`/`to`");
+    const days = daysParam(request, 7, 31);
+    if (days === null) return badDays(31);
+    if (until !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(until)) return demoError(400, "Bad Request", "querystring/until must be a date YYYY-MM-DD");
+    const window = ownShiftsWindow({ days, until, now });
+    const to = Math.min(now, window.endsAt);
+    const lastDay = moscowDayOf(to - 1);
+    return {
+      from: window.startsAt,
+      to,
+      holds: (shift) => {
+        const day = shiftReportDay(shift.startedAt, shift.endedAt);
+        return day >= window.from && day <= lastDay && shift.startedAt < to;
+      },
+    };
+  }
+  const toParsed = parseInstant(queryString(request, "to"));
+  const fromParsed = parseInstant(queryString(request, "from"));
+  if (toParsed === null || fromParsed === null) return demoError(400, "Bad Request", "from и to: время в формате RFC 3339.");
+  const to = toParsed ?? now;
+  const from = fromParsed ?? to - 7 * DAY;
+  if (from >= to || to - from > 31 * DAY) return demoError(400, "Bad Request", "Окно не больше 31 дня.");
+  const middleOfWork = (shift: DemoShift) => Math.floor((shift.startedAt + shift.endedAt - 1) / 2);
+  return { from, to, holds: (shift) => middleOfWork(shift) >= from && middleOfWork(shift) < to };
+}
 
 function daysParam(request: DemoRequest, fallback: number, max: number): number | null {
   const days = queryNumber(request, "days", fallback);
@@ -538,15 +573,11 @@ export const teamHandlers: DemoHandlers = {
   // «Мои смены»: the chatter's own numbers and the team's average beside them, as Hub answers (account-shift-numbers.ts).
   accountShiftNumbers: (request) => {
     const me = demoUserByRole(request.role);
-    const toParsed = parseInstant(queryString(request, "to"));
-    const fromParsed = parseInstant(queryString(request, "from"));
-    if (toParsed === null || fromParsed === null) return demoError(400, "Bad Request", "from и to — время в формате RFC 3339.");
-    const to = toParsed ?? request.now.getTime();
-    const from = fromParsed ?? to - 7 * DAY;
-    if (from >= to || to - from > 31 * DAY) return demoError(400, "Bad Request", "Окно — не больше 31 дня.");
+    const window = shiftNumbersWindow(request);
+    if (isDemoReply(window)) return window;
+    const { from, to } = window;
     const disputed = new Set(teamDisputes(request.now).filter((dispute) => dispute.resolution === null).map((dispute) => dispute.sale.ref));
-    const middleOfWork = (shift: DemoShift) => Math.floor((shift.startedAt + shift.endedAt - 1) / 2);
-    const inWindow = teamWorld(request.now).shifts.filter((shift) => middleOfWork(shift) >= from && middleOfWork(shift) < to);
+    const inWindow = teamWorld(request.now).shifts.filter(window.holds);
     const mine = inWindow.filter((shift) => shift.user.id === me.id).map((shift) => ({ shift, ...numbersOf(shift, disputed, request.now) }));
     const week = weekOf(mine.map(({ numbers, quality, prices }) => ({ numbers, confirmed: false, quality, prices })));
     const { shifts: _shifts, unconfirmedShifts: _unconfirmed, ...periodNumbers } = week;
@@ -560,7 +591,8 @@ export const teamHandlers: DemoHandlers = {
       period: {
         shifts: mine.length,
         workedMinutes: week.workedMinutes,
-        quality: averageShiftQuality(mine.map((one) => shiftQualityOf(one.numbers))),
+        // Of the closed shifts: the one going on still moves (Hub's account-shift-numbers.ts).
+        quality: averageShiftQuality(mine.filter((one) => !one.shift.ongoing).map((one) => shiftQualityOf(one.numbers))),
         numbers: periodNumbers,
       },
       team: team.length === 0 ? null : { ...averageShiftQuality(teamQuality), people: new Set(team.map((shift) => shift.user.id)).size },

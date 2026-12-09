@@ -1,0 +1,130 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { createFanslyPage, createModel, setSaleRuleSwitch } from "@agency_hub_core/db";
+import { shiftReportDay } from "@agency_hub_core/look";
+
+import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
+import { readAccountShiftNumbers } from "../apps/runtime/src/services/account-shift-numbers.ts";
+import { createUserAccount, type AuthPrincipal } from "../apps/runtime/src/services/auth.ts";
+import { readAccountChatterStats } from "../apps/runtime/src/services/chatter-stats.ts";
+import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
+import { createTestAppContext } from "./helpers/runtime.ts";
+import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
+import { fixtureUserId } from "./helpers/user-identity.ts";
+
+// A person's own numbers (`accountShiftNumbers`) asked by `days`/`until` count the very shifts `accountShifts` lists:
+// the same window, each shift by its report day (`shiftReportDay`: a night begun at 22:00 or later and mostly past
+// midnight is the next day's), so «Сегодня» and «Мои смены» never disagree on a night. The period's quality is of its
+// closed shifts alone: the shift going on still moves.
+
+vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
+
+let testDb: StartedTestDatabase | null = null;
+let app: AppContext;
+let pageId = 0;
+const users = { nights: 0, live: 0 };
+const DAY = 86_400_000;
+const MINUTE = 60_000;
+const started = new Date();
+/** The Moscow day `n` days back. */
+const dayBack = (n: number) => new Date(started.getTime() + 3 * 3_600_000 - n * DAY).toISOString().slice(0, 10);
+const at = (day: string, time: string) => new Date(`${day}T${time}:00+03:00`);
+const addDays = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
+let ref = 9_820_000_000;
+
+const q = (text: string, values: unknown[] = []) => testDb!.pool.query(text, values);
+
+/** A shift: a minute of activity each minute and a message every two minutes (enough time and messages for a shift). */
+async function shift(userId: number, from: Date, to: Date) {
+  await q(`insert into chatter_activity_minutes (user_id, page_id, minute, input)
+           select $1, $2, minute, true from generate_series($3::timestamptz, $4::timestamptz, interval '1 minute') minute`,
+  [userId, pageId, from, to]);
+  const base = ref + 1;
+  ref += 1_000;
+  await q(`insert into client_send_attributions (platform, page_id, platform_message_id, fan_ref, user_id, source, priced, with_media, observed_at, composed_with)
+           select 'fansly', $1, ($2::bigint + n)::text, '7820000099', $3, 'fansly-extension', false, false, $4::timestamptz + interval '2 minutes' * n, 'hand'
+           from generate_series(0, 299) n where $4::timestamptz + interval '2 minutes' * n < $5::timestamptz`,
+  [pageId, base, userId, from, to]);
+}
+
+function principalOf(userId: number, username: string, extra: Partial<AuthPrincipal> = {}): AuthPrincipal {
+  return {
+    authMethod: "session",
+    user: {
+      id: userId, username, role: "chatter", mustChangePassword: false,
+      assignedPages: [{ id: pageId, label: "numbers-a", platform: "fansly", modelSlug: "numbers", modelName: "Numbers" }],
+    },
+    assignedPageIds: [pageId],
+    ...extra,
+  } as AuthPrincipal;
+}
+
+describe("a person's own numbers by `days`/`until`", () => {
+  beforeAll(async () => {
+    testDb = await startIntegrationTestDatabase();
+    if (!testDb) return;
+    app = createTestAppContext(testDb);
+    const model = await createModel(app.db, { slug: "numbers", name: "Numbers" });
+    pageId = (await createFanslyPage(app.db, { modelId: model!.id, label: "numbers-a" }))!.id;
+    for (const [key, username] of [["nights", "numbers-nights"], ["live", "numbers-live"]] as const) {
+      await createUserAccount(app, { username, role: "chatter" }, { source: "cli" });
+      users[key] = await fixtureUserId(app, username);
+    }
+    // The screens count by the rule: a shift is listed by its report day.
+    await setSaleRuleSwitch(app.db, { screensFrom: dayBack(20), setBy: "test", at: started });
+  }, 120_000);
+
+  afterAll(async () => {
+    await testDb?.stop();
+  });
+
+  it("counts the shifts `accountShifts` lists: by report day, nights at 21:59 and 22:00 on their own sides", async (context) => {
+    if (!testDb) return context.skip();
+    // The window: three days, the last of them two days back.
+    const base = dayBack(5);
+    const first = addDays(base, 1);
+    const until = addDays(base, 3);
+    // 20:00 the evening before the window to 04:30: the evening's (its middle is in the window, its report day is not).
+    await shift(users.nights, at(base, "20:00"), at(first, "04:30"));
+    // 21:59 to 06:00: two hours and a minute before midnight, the evening's: the window's first day.
+    await shift(users.nights, at(first, "21:59"), at(addDays(base, 2), "06:00"));
+    await shift(users.nights, at(addDays(base, 2), "14:00"), at(addDays(base, 2), "18:00"));
+    // 22:00 on the window's last day to 06:00: the morning's, the day after the window.
+    await shift(users.nights, at(until, "22:00"), at(addDays(base, 4), "06:00"));
+    const me = principalOf(users.nights, "numbers-nights");
+
+    const numbers = await readAccountShiftNumbers(app, me, { days: 3, until });
+    const stats = await readAccountChatterStats(app, me, { days: 3, until });
+    const starts = (list: ReadonlyArray<{ startedAt: string }>) => list.map((one) => Date.parse(one.startedAt)).sort();
+    expect(numbers.shifts).toHaveLength(2);
+    expect(starts(numbers.shifts)).toEqual(starts(stats.shifts));
+    expect(numbers.shifts.map((one) => shiftReportDay(one.startedAt, one.endedAt)).sort()).toEqual([first, addDays(base, 2)]);
+    expect(numbers.period.shifts).toBe(2);
+    expect(numbers.from).toBe(at(first, "00:00").toISOString());
+    expect(numbers.to).toBe(at(addDays(base, 4), "00:00").toISOString());
+
+    // `from`/`to` keep the old window: the shifts whose middle falls in it, the evening's night too.
+    const legacy = await readAccountShiftNumbers(app, me, { from: at(first, "00:00").toISOString(), to: at(addDays(base, 4), "00:00").toISOString() });
+    expect(legacy.shifts.map((one) => shiftReportDay(one.startedAt, one.endedAt)).sort()).toEqual([base, first, addDays(base, 2)]);
+    // The two windows at once are refused.
+    await expect(readAccountShiftNumbers(app, me, { days: 3, from: at(first, "00:00").toISOString() })).rejects.toThrow(/days/);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("averages the period's quality over its closed shifts alone, and gives a narrow session the same", async (context) => {
+    if (!testDb) return context.skip();
+    await shift(users.live, at(dayBack(1), "10:00"), at(dayBack(1), "13:00"));
+    // Going on: the last minute a minute ago.
+    const minute = Math.floor(Date.now() / MINUTE) * MINUTE;
+    await shift(users.live, new Date(minute - 180 * MINUTE), new Date(minute - MINUTE));
+
+    const full = await readAccountShiftNumbers(app, principalOf(users.live, "numbers-live"), { days: 2 });
+    expect(full.shifts.map((one) => one.ongoing).sort()).toEqual([false, true]);
+    expect(full.period.shifts).toBe(2);
+    expect(full.period.quality.shifts).toBe(1);
+    expect(full.period.workedMinutes).toBe(full.shifts.reduce((sum, one) => sum + one.workedMinutes, 0));
+
+    const narrow = await readAccountShiftNumbers(app, principalOf(users.live, "numbers-live", { narrowDeviceTokenId: 1 }), { days: 2 });
+    expect(narrow.shifts.map((one) => one.startedAt)).toEqual(full.shifts.map((one) => one.startedAt));
+    expect(narrow.period.quality.shifts).toBe(1);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+});

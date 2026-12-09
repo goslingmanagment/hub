@@ -49,9 +49,9 @@ function Cells({ cells, className }: { cells: readonly Cell[]; className: string
   );
 }
 
-/** The period's line under the header's facts. */
+/** The period's line under the header's facts: of its closed shifts (Hub's), none while only a shift goes on. */
 export function PeriodQualityLine({ answer }: { answer: Answer }) {
-  if (answer.period.shifts === 0) return null;
+  if (answer.period.quality.shifts === 0) return null;
   return (
     <div className="mys-quality" title={PER_SHIFT_HINT}>
       <Cells cells={cellsOf(answer.period.quality, answer.team, true)} className="mys-quality__list" />

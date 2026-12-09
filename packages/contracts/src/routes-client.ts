@@ -3553,9 +3553,16 @@ export const periodQualitySchema = z.object({
 });
 
 export const accountShiftNumbersQuerySchema = z.object({
-  /** [from, to): the shifts whose middle falls in it; default the last 7 days, at most 31. */
+  /** [from, to): the shifts whose middle falls in it; default the last 7 days, at most 31. Not with `days`/`until`. */
   from: isoTimestamp.optional(),
   to: isoTimestamp.optional(),
+  /**
+   * Whole Moscow days back from `until` (default today), that day included, at most 31: the window and the shifts of
+   * `accountShifts` (contracts `ownShiftsWindow`, a shift by its report day), so «Сегодня» and «Мои смены» count the same
+   * shifts. Either of the two given (`days` 7 without it), `from`/`to` are refused.
+   */
+  days: z.coerce.number().int().min(1).max(CHATTER_NUMBERS_MAX_DAYS).optional(),
+  until: businessDate.optional(),
 });
 
 /**
@@ -3571,8 +3578,9 @@ export const accountShiftNumbersResponseSchema = z.object({
   period: z.object({
     shifts: count,
     workedMinutes: count,
+    /** Of the period's CLOSED shifts: a shift going on is not averaged in, its numbers still move (as the team's). */
     quality: periodQualitySchema,
-    /** The period's numbers together (`teamChatterNumbers`' week). */
+    /** The period's numbers together (`teamChatterNumbers`' week): every shift, the one going on too; a fan once. */
     numbers: chatterNumbersSchema,
   }),
   /** The team's average; null — the person is in no team, or no shift of it has stored numbers yet. */

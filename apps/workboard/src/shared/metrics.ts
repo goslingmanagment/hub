@@ -1,4 +1,5 @@
-import { formatPercent } from "@agency_hub_core/ui/format";
+import { formatCount, formatPercent } from "@agency_hub_core/ui/format";
+import { ruPlural } from "@agency_hub_core/ui/plural";
 import { waitText } from "@agency_hub_core/ui/shiftReview";
 
 /**
@@ -48,6 +49,17 @@ export const METRICS = {
       + "Приветствия Hi не в счёте; свой черновик, который ИИ перевёл или поправил, не «без правки».",
   },
 } as const satisfies Record<string, MetricWords>;
+
+/**
+ * A shift's sends the extension saw (Hub's `authoredMessages`, the extension's attribution): every send, a mailing and
+ * a Hi greeting too. Never «личных сообщений»: those are the shift's numbers (`messages`), without mailings.
+ */
+export function extensionSendsText(count: number): string {
+  return `${formatCount(count)} ${ruPlural(count, "отправка из расширения", "отправки из расширения", "отправок из расширения")}`;
+}
+
+/** What the extension's sends hold, for a hint beside them. */
+export const EXTENSION_SENDS_HINT = "Все отправки из расширения, вместе с рассылками и приветствиями Hi. Личные сообщения без рассылок: в числах смены.";
 
 /** The live label of «Без ответа к концу» while the shift goes on. */
 export const UNANSWERED_NOW_LABEL = "Ждут ответа сейчас";

@@ -4,7 +4,7 @@ import { ruPlural } from "@agency_hub_core/ui/plural";
 import { SaleKinds, TopFans } from "@/shared/SalesParts";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
-import { personSalesOf, usePersonRates, usePersonStats, type RateRow, type ReadState } from "./data.js";
+import { personSalesOf, usePersonNumbers, usePersonRates, usePersonStats, type RateRow, type ReadState } from "./data.js";
 import { capitalized, DELAY_WORDS, periodWords, PRICE_WORDS, shareOf, shareText } from "@agency_hub_core/ui/people/words";
 
 /**
@@ -24,6 +24,7 @@ export function SalesTab({ userId, userIds, name }: {
   const { page } = usePageFilter();
   const { query, days, stats, stranger } = usePersonStats(userId, period, today);
   const rates = usePersonRates(userIds ?? [userId], period, today, page);
+  const numbers = usePersonNumbers(userId, period);
 
   if (days === null) {
     return (
@@ -42,7 +43,7 @@ export function SalesTab({ userId, userIds, name }: {
     );
   }
 
-  const sales = personSalesOf(stats, period, page);
+  const sales = personSalesOf(stats, period, page, numbers);
   const sent = (rates.byPrice ?? []).reduce((sum, row) => sum + row.base, 0);
   const replied = (rates.byDelay ?? []).reduce((sum, row) => sum + row.base, 0);
   if (sales.totalNetMills === 0 && rates.byPrice !== null && rates.byDelay !== null && sent === 0 && replied === 0) {
@@ -66,7 +67,7 @@ export function SalesTab({ userId, userIds, name }: {
       <Card
         title="Лучшие фаны"
         description={sales.fans && sales.fans.written > 0
-          ? `В сменах ${formatCount(sales.fans.written)} ${ruPlural(sales.fans.written, "переписка", "переписки", "переписок")} с фанами${page ? " на всех страницах" : ""}, в ${formatCount(sales.fans.paid)} из них фан заплатил.`
+          ? `В сменах периода писали ${formatCount(sales.fans.written)} ${ruPlural(sales.fans.written, "фану", "фанам", "фанам")}, ${formatCount(sales.fans.paid)} из них заплатили. Каждый фан один раз, даже если ему писали в нескольких сменах.`
           : undefined}
       >
         <TopFans sales={sales} />
