@@ -92,7 +92,8 @@ export function useTickBudget(spacingPx = 72, max = 10) {
   const onResize = useCallback((next: number) => {
     setWidth((current) => (Math.abs(current - next) < 1 ? current : next));
   }, []);
-  return { budget: tickBudget(width, spacingPx, max), onResize };
+  /** `width`: the chart's current width (0 before the first measure). */
+  return { budget: tickBudget(width, spacingPx, max), onResize, width };
 }
 
 /** The legend, above the plot: a swatch shaped like the mark, then the name. */
