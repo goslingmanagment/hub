@@ -1,235 +1,175 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Link, useLocation } from "react-router";
-import { sumMills, type Mills } from "@agency_hub_core/shared";
+import { sumMills } from "@agency_hub_core/shared";
 
-import type { MoneyRevenueMixResponse, PageRevenueResponse, RevenueDailyResponse } from "@agency_hub_core/contracts";
+import type { MoneyRevenueMixResponse, RevenueDailyResponse } from "@agency_hub_core/contracts";
 import type { ChartSeries } from "@/components/charts/ChartKit";
 import { ChartTable } from "@/components/charts/ChartTable";
 import { usdAxisFormatter } from "@/components/charts/format";
 import { MoneyDelta } from "@/components/money/Delta";
+import { Pagination } from "@/components/shared/Pagination";
 import { StackedBarChart } from "@/components/shared/StackedBarChart";
 import { NoAnswerPanel } from "@/components/shared/StatusPanel";
-import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { formatCount, formatDateTime, formatMills, formatSignedMills } from "@/lib/format";
 import { buildRevenueTransactionsRoute } from "@/lib/overviewNavigation";
-import { ANTHROPIC_RECONCILIATION_STATUS } from "@/lib/statusWords";
 
-import { StatsCard, StatsEmpty } from "./StatsCard.js";
+import { safeOffset } from "./audience-model.js";
+import { modeText, periodBars, useWindowDays } from "./CreatorStatsPanels.js";
+import { CheckWord, RefundLine } from "./StatsCheck.js";
+import { Parts, StatsCard, StatsEmpty } from "./StatsCard.js";
 import {
-  IN_PROGRESS_NOTE,
+  OTHER_KEY,
+  REFUND_KEY,
+  revenueChart,
+  type CheckState,
+  type FanslyMoney,
+  type StatsCheckView,
+} from "./creator-stats-money.js";
+import {
   OTHER_TYPE_COLOR,
-  barRows,
   coveredFrom,
-  dayUnfinished,
   formatMonth,
-  formatStatsDay,
-  keysByTotal,
-  pivotDays,
+  formatStatsDayYear,
+  headline,
   revenueTypeColor,
   revenueTypeLabel,
+  seriesTotal,
   shiftDay,
-  windowDays,
   type CreatorStats,
   type DayPoint,
-  type Kpi,
 } from "./creator-stats-model.js";
 
 type Query<T> = { data: T | undefined; isPending: boolean; isError: boolean; refetch: () => unknown };
 
-const toNumber = (mills: Mills) => Number(mills);
-
-/** Fansly's money of the window by its own days: sums of whole mills, for showing only. */
-export function fanslyNetByDay(stats: CreatorStats): Map<string, Mills> {
-  const byDay = new Map<string, Array<number>>();
-  for (const row of stats.revenue) {
-    if (row.netMills === null) continue;
-    byDay.set(row.day, [...(byDay.get(row.day) ?? []), row.netMills]);
-  }
-  return new Map([...byDay.entries()].map(([day, values]) => [day, sumMills(values)]));
-}
-
-export function fanslyNet(stats: CreatorStats): Mills | null {
-  const values = stats.revenue.flatMap((row) => (row.netMills === null ? [] : [row.netMills]));
-  return values.length === 0 ? null : sumMills(values);
-}
-
-export type CheckState =
-  | { kind: "waiting" }
-  | { kind: "no-answer" }
-  | { kind: "same" }
-  | { kind: "counting" }
-  | { kind: "differs"; difference: Mills; days: Array<{ day: string; fansly: Mills; hub: Mills; difference: Mills }> | null };
-
-/**
- * Do Fansly and Hub's operations agree over the same days? Equal sums: «Сходится».
- * Unequal, and only today differs: «Досчитывается» (Fansly is read once an hour).
- * A closed day differs: «Расходится», with the days. The days are asked only when
- * the sums disagree; until they come the word waits.
- */
-export function checkState(stats: CreatorStats, hub: Query<PageRevenueResponse>, hubDays: Query<RevenueDailyResponse>, today: string): CheckState {
-  if (hub.data === undefined) return hub.isError ? { kind: "no-answer" } : { kind: "waiting" };
-  const fansly = fanslyNet(stats) ?? sumMills([]);
-  const hubTotal = sumMills([hub.data.totalNetMills]);
-  if (fansly === hubTotal) return { kind: "same" };
-  const difference = sumMills([fansly, -hubTotal]);
-  if (hubDays.data === undefined) return hubDays.isError ? { kind: "differs", difference, days: null } : { kind: "waiting" };
-  const fanslyDays = fanslyNetByDay(stats);
-  const hubByDay = new Map(hubDays.data.series.map((point) => [point.businessDate, sumMills([point.netAmountMills])]));
-  const days = [...new Set([...fanslyDays.keys(), ...hubByDay.keys()])]
-    .filter((day) => day >= stats.window.fromDay && day <= stats.window.toDay)
-    .map((day) => {
-      const fanslyDay = fanslyDays.get(day) ?? sumMills([]);
-      const hubDay = hubByDay.get(day) ?? sumMills([]);
-      return { day, fansly: fanslyDay, hub: hubDay, difference: sumMills([fanslyDay, -hubDay]) };
-    })
-    .filter((day) => day.difference !== 0n)
-    .sort((left, right) => right.day.localeCompare(left.day));
-  if (days.length > 0 && days.every((day) => day.day === today)) return { kind: "counting" };
-  return { kind: "differs", difference, days };
-}
+/** Refunds drawn down, muted: what came back, not a kind of sale. */
+const REFUND_COLOR = "var(--color-text-muted)";
 
 function hubRoute(pageLabel: string, from: string | null, to: string | null, backTo: string): string {
   return buildRevenueTransactionsRoute({ pageLabel, from, to, backTo });
 }
 
-/** The four tiles of «Доход Fansly». A tile whose query did not answer says so itself. */
-export function IncomeTiles({ stats, kpi, hub, check, pageLabel }: {
-  stats: CreatorStats;
-  /** Fansly's own total of the summary window, for the comparison. */
-  kpi: Kpi;
-  hub: Query<PageRevenueResponse>;
-  check: CheckState;
-  pageLabel: string;
-}) {
+/** «продажи $8,044.39 · возвраты −$31.99», each part whole on its line. */
+function SalesLine({ sales, refunds }: { sales: bigint | number; refunds: bigint | number }) {
+  return <Parts parts={[`продажи ${formatMills(sales)}`, `возвраты −${formatMills(refunds)}`]} />;
+}
+
+/**
+ * The four tiles of «Доход Fansly», and the refunds' line under them. Fansly's
+ * income is after refunds; the check is of sales. A tile whose query did not
+ * answer says so itself.
+ */
+export function IncomeTiles({ stats, view, pageLabel }: { stats: CreatorStats; view: StatsCheckView; pageLabel: string }) {
   const location = useLocation();
-  const net = fanslyNet(stats);
-  const sameWindow = stats.totalsWindow !== null
-    && stats.totalsWindow.fromDay === stats.window.fromDay && stats.totalsWindow.toDay === stats.window.toDay;
-  const delta = sameWindow && net !== null && kpi.previous !== null ? sumMills([net, -kpi.previous]) : null;
-  const pct = delta !== null && kpi.previous ? (toNumber(delta) / Math.abs(kpi.previous)) * 100 : null;
-  const grossValues = stats.revenue.flatMap((row) => (row.grossMills === null ? [] : [row.grossMills]));
-  const purchases = stats.revenue.reduce((sum, row) => sum + (row.transactions ?? 0), 0);
-  const refunds = stats.revenue.reduce((sum, row) => sum + (row.refunds ?? 0), 0);
+  const { money, hub, check, refunds, range } = view;
+  const previous = headline(stats).earnings?.previous ?? null;
+  const delta = money !== null && previous !== null && range?.clippedFrom === null ? sumMills([money.earnings, -previous]) : null;
+  const pct = delta !== null && previous ? (Number(delta) / Math.abs(previous)) * 100 : null;
   const window = hub.data?.platformWindows[0];
   const backTo = `${location.pathname}${location.search}`;
+  const reversals = hub.data?.reversals;
+  const hubRefunds = (reversals?.reversalCount ?? 0) > 0 || (money?.refundedNet ?? 0n) > 0n;
 
   return (
-    <div className="stat-grid stats-strip">
-      <div className="stat">
-        <p className="stat-label">Доход по данным Fansly</p>
-        <p className="stat-value">{net === null ? "—" : formatMills(net)}</p>
-        <p className="stat-meta"><MoneyDelta mills={delta} pct={pct} /></p>
-      </div>
-      {hub.data ? (
-        <Link className="stat" to={hubRoute(pageLabel, window?.from ?? null, window?.to ?? null, backTo)}>
-          <p className="stat-label">По операциям Hub</p>
-          <p className="stat-value">{formatMills(hub.data.totalNetMills)}</p>
-          <div className="stat-meta"><CheckWord check={check} /></div>
-        </Link>
-      ) : (
+    <div className="stats-money-block">
+      <div className="stat-grid stats-strip">
         <div className="stat">
-          <p className="stat-label">По операциям Hub</p>
-          {hub.isError ? (
-            <>
-              <p className="stat-value">—</p>
-              <p className="stat-meta">
-                Hub не ответил{" "}
-                <button type="button" className="link" onClick={() => void hub.refetch()}>Повторить</button>
-              </p>
-            </>
-          ) : (
-            <>
-              <p className="stat-value"><Skeleton width={140} className="stats-skeleton-value" /></p>
-              <p className="stat-meta"><Skeleton width={90} /></p>
-            </>
-          )}
+          <p className="stat-label">Доход по данным Fansly</p>
+          <p className="stat-value">{money === null ? "—" : formatMills(money.earnings)}</p>
+          <p className="stat-meta"><MoneyDelta mills={delta} pct={pct} /></p>
+          {money !== null && money.refundedNet > 0n && <p className="stat-meta stats-meta-quiet"><SalesLine sales={money.salesNet} refunds={money.refundedNet} /></p>}
         </div>
-      )}
-      <div className="stat">
-        <p className="stat-label">До комиссии</p>
-        <p className="stat-value">{grossValues.length === 0 ? "—" : formatMills(sumMills(grossValues))}</p>
-        <p className="stat-meta">по данным Fansly</p>
+        {hub.data ? (
+          <Link className="stat" to={hubRoute(pageLabel, window?.from ?? null, window?.to ?? null, backTo)}>
+            <p className="stat-label">По операциям Hub</p>
+            <p className="stat-value">{formatMills(hub.data.totalNetMills)}</p>
+            <div className="stat-meta"><CheckWord check={check} /></div>
+            {reversals && hubRefunds && (
+              <p className="stat-meta stats-meta-quiet"><SalesLine sales={reversals.salesNetMills} refunds={-reversals.reversalNetMills} /></p>
+            )}
+            {range?.clippedFrom && (
+              <p className="stat-meta stats-meta-quiet">
+                сверка с {formatStatsDayYear(range.clippedFrom)}: раньше Hub доход Fansly не собирал
+              </p>
+            )}
+          </Link>
+        ) : (
+          <div className="stat">
+            <p className="stat-label">По операциям Hub</p>
+            {hub.isError ? (
+              <>
+                <p className="stat-value">—</p>
+                <p className="stat-meta">
+                  Hub не ответил{" "}
+                  <button type="button" className="link" onClick={() => void hub.refetch()}>Повторить</button>
+                </p>
+              </>
+            ) : range === null ? (
+              <>
+                <p className="stat-value">—</p>
+                <div className="stat-meta"><CheckWord check={check} /></div>
+              </>
+            ) : (
+              <>
+                <p className="stat-value"><Skeleton width={140} className="stats-skeleton-value" /></p>
+                <p className="stat-meta"><Skeleton width={90} /></p>
+              </>
+            )}
+          </div>
+        )}
+        <div className="stat">
+          <p className="stat-label">До комиссии</p>
+          <p className="stat-value">{money?.salesGross == null ? "—" : formatMills(money.salesGross)}</p>
+          <p className="stat-meta stats-meta-quiet">{money !== null && money.refunds > 0 ? "продажи, до возвратов" : "по данным Fansly"}</p>
+        </div>
+        <div className="stat">
+          <p className="stat-label">Покупок</p>
+          <p className="stat-value">{money === null || money.rows === 0 ? "—" : formatCount(money.purchases)}</p>
+          <p className="stat-meta stats-meta-quiet">{money !== null && money.refunds > 0 ? `возвратов — ${formatCount(money.refunds)}` : "возвратов нет"}</p>
+        </div>
       </div>
-      <div className="stat">
-        <p className="stat-label">Покупок</p>
-        <p className="stat-value">{stats.revenue.length === 0 ? "—" : formatCount(purchases)}</p>
-        <p className="stat-meta">{refunds > 0 ? `возвратов — ${formatCount(refunds)}` : "возвратов нет"}</p>
-      </div>
+      {refunds !== null && <RefundLine refunds={refunds} pageLabel={pageLabel} />}
     </div>
   );
 }
 
-function CheckWord({ check }: { check: CheckState }) {
-  switch (check.kind) {
-    case "waiting":
-      return <Skeleton width={90} />;
-    case "no-answer":
-      return <>Hub не ответил</>;
-    case "same":
-      return <StatusBadge bare status={ANTHROPIC_RECONCILIATION_STATUS.ok} />;
-    case "counting":
-      return (
-        <>
-          <StatusBadge bare status={ANTHROPIC_RECONCILIATION_STATUS.open} />
-          <span className="stats-check-note">Сегодняшний день ещё идёт: Hub читает Fansly раз в час.</span>
-        </>
-      );
-    case "differs":
-      return (
-        <>
-          <StatusBadge status={ANTHROPIC_RECONCILIATION_STATUS.mismatch} />
-          <span className="stats-check-note">Разница {formatSignedMills(check.difference)}</span>
-        </>
-      );
-  }
-}
-
 // ── revenue by day ───────────────────────────────────────────────────────────
 
-const MAX_SERIES = 6;
-const OTHER_KEY = "__other";
+function seriesOf(key: string): ChartSeries {
+  if (key === OTHER_KEY) return { key, label: "Прочее", color: OTHER_TYPE_COLOR };
+  if (key === REFUND_KEY) return { key, label: "Возвраты", color: REFUND_COLOR };
+  return { key, label: revenueTypeLabel(key), color: revenueTypeColor(key) };
+}
 
-export function RevenueByDayPanel({ stats, pageLabel, periodText }: { stats: CreatorStats; pageLabel: string; periodText: string }) {
-  const days = windowDays(stats);
+export function RevenueByDayPanel({ stats, money, pageLabel, periodText }: {
+  stats: CreatorStats;
+  money: FanslyMoney | null;
+  pageLabel: string;
+  periodText: string;
+}) {
+  const days = useWindowDays(stats.window);
   const from = coveredFrom(stats, "series:revenue:day");
-  const { series, rows, table } = useMemo(() => {
-    const labels = keysByTotal(stats.revenue, (row) => row.productLabel, (row) => row.netMills);
-    // Six series at most: the five largest by name, the rest as «Прочее» (on the chart only).
-    const shownLabels = labels.length > MAX_SERIES ? labels.filter((label) => label !== "refund").slice(0, MAX_SERIES - 1) : labels;
-    const keep = new Set(shownLabels);
-    if (labels.length > MAX_SERIES && labels.includes("refund")) keep.add("refund");
-    const keyOf = (label: string) => (keep.has(label) ? label : OTHER_KEY);
-    const chartKeys = [...labels.filter((label) => keep.has(label)), ...(labels.some((label) => !keep.has(label)) ? [OTHER_KEY] : [])];
-    const chartSeries: ChartSeries[] = chartKeys.map((key) => ({
-      key,
-      label: key === OTHER_KEY ? "Прочее" : revenueTypeLabel(key),
-      color: key === OTHER_KEY ? OTHER_TYPE_COLOR : revenueTypeColor(key),
-    }));
-    const points = pivotDays(days, stats.revenue, (row) => keyOf(row.productLabel), (row) => row.netMills, chartKeys, from);
-    const totals = labels.map((label) => {
-      const of = stats.revenue.filter((row) => row.productLabel === label);
-      return {
-        label,
-        net: sumMills(of.flatMap((row) => (row.netMills === null ? [] : [row.netMills]))),
-        gross: sumMills(of.flatMap((row) => (row.grossMills === null ? [] : [row.grossMills]))),
-        transactions: of.reduce((sum, row) => sum + (row.transactions ?? 0), 0),
-        refunds: of.reduce((sum, row) => sum + (row.refunds ?? 0), 0),
-      };
-    }).sort((left, right) => (left.net === right.net ? 0 : left.net > right.net ? -1 : 1));
-    return { series: chartSeries, rows: points, table: totals };
-  }, [days, from, stats.revenue]);
-
-  const note = (row: Record<string, unknown>) => (dayUnfinished(row) ? IN_PROGRESS_NOTE : null);
-  const sum = {
-    transactions: table.reduce((acc, row) => acc + row.transactions, 0),
-    gross: sumMills(table.map((row) => row.gross)),
-    net: sumMills(table.map((row) => row.net)),
-    refunds: table.reduce((acc, row) => acc + row.refunds, 0),
-  };
+  const { series, bars, types } = useMemo(() => {
+    const chart = revenueChart(stats, days, from);
+    const chartSeries = chart.keys.map(seriesOf);
+    return { series: chartSeries, bars: periodBars(stats.window, chart.points, chart.keys), types: chart.types };
+  }, [days, from, stats]);
+  const text = modeText(bars.mode);
+  const legend = series.map((entry) => {
+    const total = seriesTotal(bars.rows, entry.key);
+    return { ...entry, total: total === null ? undefined : entry.key === REFUND_KEY ? `−${formatMills(-total)}` : formatMills(total) };
+  });
+  const refundedGross = money?.refundedGross ?? 0n;
+  const salesGross = money?.salesGross ?? null;
+  const withRefunds = money !== null && (money.refundedNet > 0n || money.refunds > 0);
 
   return (
-    <StatsCard wide id="stats-income-days" title="Доход по дням" description="После комиссии, по видам дохода Fansly.">
+    <StatsCard
+      wide
+      id="stats-income-days"
+      title={`Доход по ${bars.mode.kind === "week" ? "неделям" : "дням"}`}
+      description={withRefunds ? "После комиссии, по видам дохода Fansly. Возвраты — вниз." : "После комиссии, по видам дохода Fansly."}
+    >
       {stats.revenue.length === 0 ? (
         <StatsEmpty>На {pageLabel} за {periodText} Fansly дохода не прислал.</StatsEmpty>
       ) : (
@@ -237,16 +177,21 @@ export function RevenueByDayPanel({ stats, pageLabel, periodText }: { stats: Cre
           <div className="card-body">
             <StackedBarChart
               title=""
-              data={barRows(rows)}
+              data={bars.rows.map((row) => {
+                const out: Record<string, string | number> = { bucketStart: row.bucketStart };
+                for (const [key, value] of Object.entries(row)) if (key !== "bucketStart" && typeof value === "number") out[key] = value;
+                return out;
+              })}
               xKey="bucketStart"
-              series={series}
-              xTickFormatter={formatStatsDay}
+              series={legend}
+              xTickFormatter={text.tick}
+              tooltipLabelFormatter={text.label}
               valueFormatter={(value) => formatMills(value)}
               axisFormatter={usdAxisFormatter}
-              tickSpacing={{ spacing: 80, max: 7 }}
-              totalLabel="Всего"
-              note={note}
-              unfinished={dayUnfinished}
+              tickSpacing={text.spacing}
+              totalLabel="Итого"
+              note={text.note}
+              unfinished={text.unfinished}
               height={280}
             />
           </div>
@@ -258,43 +203,66 @@ export function RevenueByDayPanel({ stats, pageLabel, periodText }: { stats: Cre
                   <th scope="col" className="num">Покупок</th>
                   <th scope="col" className="num">До комиссии</th>
                   <th scope="col" className="num">После комиссии</th>
-                  <th scope="col" className="num">Возвратов</th>
+                  <th scope="col" className="num stats-col-wide">Возвратов</th>
                 </tr>
               </thead>
               <tbody>
-                {table.map((row) => (
+                {types.map((row) => (
                   <tr key={row.label}>
                     <td>
-                      <span className="stats-swatch" style={{ background: revenueTypeColor(row.label) }} aria-hidden="true" />
-                      {revenueTypeLabel(row.label)}
+                      <span className="stats-type">
+                        <span className="stats-swatch" style={{ background: revenueTypeColor(row.label) }} aria-hidden="true" />
+                        {revenueTypeLabel(row.label)}
+                      </span>
                     </td>
                     <td className="num">{formatCount(row.transactions)}</td>
-                    <td className="num muted">{formatMills(row.gross)}</td>
+                    <td className="num muted">{row.gross === null ? "—" : formatMills(row.gross)}</td>
                     <td className="num">{formatMills(row.net)}</td>
-                    <td className="num">{row.refunds > 0 ? formatCount(row.refunds) : "—"}</td>
+                    <td className="num muted stats-col-wide">—</td>
                   </tr>
                 ))}
-                <tr className="row-total">
-                  <td>Итого</td>
-                  <td className="num">{formatCount(sum.transactions)}</td>
-                  <td className="num">{formatMills(sum.gross)}</td>
-                  <td className="num">{formatMills(sum.net)}</td>
-                  <td className="num">{sum.refunds > 0 ? formatCount(sum.refunds) : "—"}</td>
-                </tr>
+                {withRefunds && money !== null && (
+                  <tr>
+                    <td>
+                      <span className="stats-type">
+                        <span className="stats-swatch" style={{ background: REFUND_COLOR }} aria-hidden="true" />
+                        Возвраты
+                      </span>
+                    </td>
+                    <td className="num muted">—</td>
+                    <td className="num muted">{refundedGross > 0n ? `−${formatMills(refundedGross)}` : "—"}</td>
+                    <td className="num">−{formatMills(money.refundedNet)}</td>
+                    <td className="num stats-col-wide">{formatCount(money.refunds)}</td>
+                  </tr>
+                )}
+                {money !== null && (
+                  <tr className="row-total">
+                    <td>Итого</td>
+                    <td className="num">{formatCount(money.purchases)}</td>
+                    <td className="num">{salesGross === null ? "—" : formatMills(sumMills([salesGross, -refundedGross]))}</td>
+                    <td className="num">{formatMills(money.earnings)}</td>
+                    <td className="num stats-col-wide">{money.refunds > 0 ? formatCount(money.refunds) : "—"}</td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
           <div className="card-body stats-table-after">
             <ChartTable
-              caption="Доход по дням"
-              rows={rows}
-              rowKey={(row: DayPoint) => row.bucketStart}
+              caption={`Доход по ${bars.mode.kind === "week" ? "неделям" : "дням"}`}
+              rows={bars.rows}
+              rowKey={(row) => row.bucketStart}
               columns={[
-                { key: "day", label: "День", value: (row) => formatStatsDay(row.bucketStart) },
-                ...series.map((entry) => ({ key: entry.key, label: entry.label, num: true, value: (row: DayPoint) => (typeof row[entry.key] === "number" ? formatMills(row[entry.key] as number) : "—") })),
+                { key: "day", label: text.column, value: (row) => text.label(row.bucketStart) },
+                ...series.map((entry) => ({
+                  key: entry.key,
+                  label: entry.label,
+                  num: true,
+                  value: (row: DayPoint) => (typeof row[entry.key] === "number" ? formatMills(row[entry.key] as number) : "—"),
+                })),
                 {
                   key: "total",
-                  label: "Всего",
+                  label: "Итого",
                   num: true,
                   value: (row) => {
                     const values = series.map((entry) => row[entry.key]).filter((value): value is number => typeof value === "number");
@@ -312,6 +280,8 @@ export function RevenueByDayPanel({ stats, pageLabel, periodText }: { stats: Cre
 
 // ── where it differs ────────────────────────────────────────────────────────
 
+const MISMATCH_PAGE = 20;
+
 export function MismatchPanel({ check, pageLabel, today, hubDays }: {
   check: Extract<CheckState, { kind: "differs" }>;
   pageLabel: string;
@@ -319,9 +289,19 @@ export function MismatchPanel({ check, pageLabel, today, hubDays }: {
   hubDays: Query<RevenueDailyResponse>;
 }) {
   const location = useLocation();
+  const [offset, setOffset] = useState(0);
   const backTo = `${location.pathname}${location.search}`;
+  const days = check.days ?? [];
+  const start = safeOffset(offset, days.length, MISMATCH_PAGE);
+  const page = days.slice(start, start + MISMATCH_PAGE);
   return (
-    <StatsCard wide id="stats-mismatch" title="Где расходится" description="Дни, где доход по данным Fansly и по операциям Hub не совпал. Новые сверху.">
+    <StatsCard
+      wide
+      id="stats-mismatch"
+      title="Где расходится"
+      description="Дни, где продажи по данным Fansly и по операциям Hub не совпали. Возвраты не в счёт. Новые сверху."
+      footer={days.length > MISMATCH_PAGE ? <Pagination offset={start} limit={MISMATCH_PAGE} total={days.length} onPageChange={setOffset} /> : undefined}
+    >
       {check.days === null ? (
         <div className="empty stats-empty">
           <p className="empty-text">Не удалось получить разбивку по дням.</p>
@@ -333,15 +313,15 @@ export function MismatchPanel({ check, pageLabel, today, hubDays }: {
             <thead>
               <tr>
                 <th scope="col">День</th>
-                <th scope="col" className="num">По данным Fansly</th>
-                <th scope="col" className="num">По операциям Hub</th>
+                <th scope="col" className="num">Продажи по Fansly</th>
+                <th scope="col" className="num">Продажи по Hub</th>
                 <th scope="col" className="num">Разница</th>
               </tr>
             </thead>
             <tbody>
-              {check.days.map((day) => (
+              {page.map((day) => (
                 <tr key={day.day}>
-                  <td>{formatStatsDay(day.day)}{day.day === today && <span className="muted"> · день идёт</span>}</td>
+                  <td>{formatStatsDayYear(day.day)}{day.day === today && <span className="muted"> · день идёт</span>}</td>
                   <td className="num">{formatMills(day.fansly)}</td>
                   <td className="num">
                     <Link
@@ -368,6 +348,14 @@ function moneyOrDash(value: number | null): string {
   return value === null ? "—" : formatMills(value);
 }
 
+/** The rolling row of Fansly's statements: «Последние 30 дней по Fansly (10 нояб. – 9 дек.)». */
+function rollupTitle(rollup: { windowStart: string | null; windowEnd: string | null }): string {
+  const day = (iso: string | null) => (iso === null ? null : formatStatsDayYear(iso.slice(0, 10)));
+  const from = day(rollup.windowStart);
+  const to = day(rollup.windowEnd);
+  return from && to ? `Последние 30 дней по Fansly (${from} – ${to})` : "Последние 30 дней по Fansly";
+}
+
 export function MonthsPanel({ months, pageLabel }: { months: Query<MoneyRevenueMixResponse>; pageLabel: string }) {
   const rows = months.data?.months ?? [];
   const real = rows.filter((month) => !month.rollup);
@@ -386,7 +374,7 @@ export function MonthsPanel({ months, pageLabel }: { months: Query<MoneyRevenueM
       measure={newest ? <span className="stats-card-note">Обновлено {formatDateTime(newest)}</span> : undefined}
       footer={rollup ? (
         <div className="card-footer stats-rollup">
-          <span>Сводный итог Fansly, не складывается с месяцами:</span>
+          <span>{rollupTitle(rollup)}, скользящий итог — не складывается с месяцами:</span>
           <span className="tabular-nums">
             до комиссии {moneyOrDash(rollup.totalGrossMills)}, после комиссии{" "}
             <span className="font-medium text-text-primary">{moneyOrDash(rollup.totalNetMills)}</span>

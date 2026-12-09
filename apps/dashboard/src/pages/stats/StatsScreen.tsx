@@ -10,93 +10,126 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { formatMomentAgo } from "@/lib/format";
 import { buildPageCollectionRoute } from "@/lib/navigation";
-import { formatStatsDay, formatStatsRange, previousWindow, sentence, type StatsWindow } from "@/components/creator-stats/creator-stats-model";
-
-/** Fansly is read every hour: older than three, and something is wrong with the collection. */
-const STALE_AFTER_MS = 3 * 3_600_000;
+import {
+  formatStatsDay,
+  formatStatsRange,
+  previousWindow,
+  sentence,
+  windowOpen,
+  type Freshness,
+  type StatsWindow,
+  type SummaryState,
+} from "@/components/creator-stats/creator-stats-model";
 
 export function CollectionLink({ pageLabel }: { pageLabel: string }) {
   return <Link className="btn btn-sm" to={buildPageCollectionRoute(pageLabel)}>Сбор данных страницы</Link>;
 }
 
+/** A note beside the dates ends without its dot: the header puts one sentence's end itself. */
+function quiet(note: string): string {
+  return note.trimEnd().replace(/\.$/, "");
+}
+
 /**
  * The dates of the window beside the header, and «Обновлено …», which reads the
  * tab's queries anew. `compare`: the tabs whose totals Fansly compares
- * (Главное, Доход Fansly) say what with; the others only the dates.
+ * (Главное, Доход Fansly) say whether they compare, by the summary's state. A
+ * window that ends today says so: its last day is still counting.
  */
-export function StatsHeader({ window, compare, totalsWindow, updatedAt, onRefresh, refreshing, extraNote }: {
+export function StatsHeader({ window, compare, summary, updatedAt, onRefresh, refreshing, extraNote, now = new Date() }: {
   window: StatsWindow;
   compare?: boolean;
-  totalsWindow?: { fromDay: string; toDay: string } | null | undefined;
+  /** How Fansly's summary stands to the window; undefined: not known yet. */
+  summary?: SummaryState | undefined;
   updatedAt: string | null;
   onRefresh: () => void;
   refreshing: boolean;
   /** A line that would be a third notice, said quietly here instead. */
   extraNote?: string | null | undefined;
+  now?: Date;
 }) {
-  const dates = formatStatsRange(window.fromDay, window.toDay);
-  let text: ReactNode = dates;
-  if (compare) {
-    if (window.days > 90) {
-      text = `${dates}, без сравнения`;
-    } else if (totalsWindow === null) {
-      text = <>{dates}, без сравнения <span className="page-window-note">· Сводки Fansly за этот период ещё нет: итоги — сумма по дням</span></>;
-    } else if (totalsWindow && (totalsWindow.fromDay !== window.fromDay || totalsWindow.toDay !== window.toDay)) {
-      text = <>{dates} <span className="page-window-note">· Итоги — за {formatStatsRange(totalsWindow.fromDay, totalsWindow.toDay)}: сводку за новые сутки Fansly ещё не отдал</span></>;
-    } else if (totalsWindow) {
+  const dates = formatStatsRange(window.fromDay, window.toDay, now);
+  let lead = dates;
+  const notes: string[] = [];
+  if (compare && summary !== undefined) {
+    if (summary === "exact") {
       const previous = previousWindow(window);
-      text = `${dates}, сравнение с ${formatStatsRange(previous.fromDay, previous.toDay)}`;
+      lead = `${dates}, сравнение с ${formatStatsRange(previous.fromDay, previous.toDay, now)}`;
+    } else {
+      lead = `${dates}, без сравнения`;
+      if (summary === "none") notes.push("Сводки Fansly за этот период ещё нет: итоги — сумма по дням");
+      if (summary === "lagging") notes.push("Сводка Fansly за новые сутки ещё не пришла: итоги — сумма по дням");
     }
   }
-  if (extraNote) text = <>{text} <span className="page-window-note">· {extraNote}</span></>;
+  if (windowOpen(window, now)) notes.push("сегодня (UTC) ещё идёт");
+  if (extraNote) notes.push(extraNote);
+  const text: ReactNode = notes.length === 0 ? lead : (
+    <>
+      {lead}
+      {notes.map((note) => <span key={note} className="page-window-note"> · {quiet(note)}</span>)}
+    </>
+  );
   // Nothing says when it was read: the same quiet button, only «Обновить».
   if (!updatedAt) {
-    text = (
-      <>
-        {text}
-        {typeof text === "string" && text.endsWith(".") ? " " : ". "}
-        <button type="button" className="page-fresh" disabled={refreshing} onClick={onRefresh}>
-          {refreshing ? "Обновляем…" : "Обновить"}
-          <RefreshCw size={14} aria-hidden="true" className={refreshing ? "animate-spin" : ""} />
-        </button>
-      </>
+    return (
+      <PageHeader
+        window={(
+          <>
+            {text}
+            {". "}
+            <button type="button" className="page-fresh" disabled={refreshing} onClick={onRefresh}>
+              {refreshing ? "Обновляем…" : "Обновить"}
+              <RefreshCw size={14} aria-hidden="true" className={refreshing ? "animate-spin" : ""} />
+            </button>
+          </>
+        )}
+      />
     );
   }
-  return <PageHeader window={text} fresh={updatedAt ? { at: updatedAt, onRefresh, refreshing } : undefined} />;
+  return <PageHeader window={text} fresh={{ at: updatedAt, onRefresh, refreshing }} />;
 }
 
 export interface StatsNoticeInput {
   pageLabel: string;
-  updatedAt: string | null;
+  /** The families read longer ago than their rhythm allows, and how many were read (`freshness`). */
+  freshness: Pick<Freshness, "stale" | "read">;
   /** The sentence of an incomplete tab, or null when the data are whole. */
   incomplete: string | null;
   substituted: boolean;
 }
 
-/** Whether the stale notice applies: the newest update is older than three hours. */
-export function isStale(updatedAt: string | null, now = Date.now()): boolean {
-  return updatedAt !== null && now - Date.parse(updatedAt) > STALE_AFTER_MS;
-}
-
 /** No more than two notices over the content, the frame's substitution counted:
  *  substitution, stale, incomplete. A third one goes quietly beside the dates. */
-export function incompleteGoesQuiet({ updatedAt, incomplete, substituted }: StatsNoticeInput): boolean {
-  return incomplete !== null && substituted && isStale(updatedAt);
+export function incompleteGoesQuiet({ freshness, incomplete, substituted }: StatsNoticeInput): boolean {
+  return incomplete !== null && substituted && freshness.stale.length > 0;
+}
+
+/**
+ * «Статистика nova-1 не обновлялась с 13:32, 9 ч назад.» when every family of the tab stalled;
+ * «Статистика mia-1 отстаёт: доход — последнее чтение 03:10, 9 ч назад.» when some did.
+ */
+export function staleText(pageLabel: string, freshness: Pick<Freshness, "stale" | "read">): string | null {
+  const { stale, read } = freshness;
+  if (stale.length === 0) return null;
+  const oldest = stale.reduce((min, entry) => (entry.updatedAt < min ? entry.updatedAt : min), stale[0]!.updatedAt);
+  const newest = stale.reduce((max, entry) => (entry.updatedAt > max ? entry.updatedAt : max), stale[0]!.updatedAt);
+  if (stale.length === read) return `Статистика ${pageLabel} не обновлялась с ${formatMomentAgo(newest)}.`;
+  return `Статистика ${pageLabel} отстаёт: ${stale.map((entry) => entry.label).join(", ")} — последнее чтение ${formatMomentAgo(oldest)}.`;
 }
 
 export function StatsNotices(input: StatsNoticeInput) {
-  const { pageLabel, updatedAt, incomplete } = input;
-  const stale = isStale(updatedAt);
-  const quiet = incompleteGoesQuiet(input);
-  if (!stale && (incomplete === null || quiet)) return null;
+  const { pageLabel, freshness, incomplete } = input;
+  const staleLine = staleText(pageLabel, freshness);
+  const quietIncomplete = incompleteGoesQuiet(input);
+  if (staleLine === null && (incomplete === null || quietIncomplete)) return null;
   return (
     <div className="stats-notices">
-      {stale && updatedAt && (
+      {staleLine && (
         <Notice tone="warning" role="status" action={<CollectionLink pageLabel={pageLabel} />}>
-          Статистика {pageLabel} не обновлялась с {formatMomentAgo(updatedAt)}.
+          {staleLine}
         </Notice>
       )}
-      {incomplete !== null && !quiet && (
+      {incomplete !== null && !quietIncomplete && (
         <Notice tone="warning" role="status" action={<CollectionLink pageLabel={pageLabel} />}>
           {incomplete}
         </Notice>

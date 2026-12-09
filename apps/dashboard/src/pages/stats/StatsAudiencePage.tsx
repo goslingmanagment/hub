@@ -2,7 +2,6 @@ import { useCallback } from "react";
 import { useSearchParams } from "react-router";
 
 import { useCreatorStatsAudience } from "@/api/creator-stats";
-import { useFanslyTagTotals } from "@/api/insights";
 import {
   ActiveHoursPanel,
   BenchmarksPanel,
@@ -12,7 +11,7 @@ import {
   audienceSources,
   type SourcePick,
 } from "@/components/creator-stats/AudiencePanels";
-import { expectedWindow, newestUpdate, sourceLabel } from "@/components/creator-stats/creator-stats-model";
+import { AUDIENCE_CADENCE, expectedWindow, freshness, sourceLabel } from "@/components/creator-stats/creator-stats-model";
 import { Segmented } from "@/components/ui/Segmented";
 import { PERIOD_LABELS } from "@/lib/period";
 
@@ -28,10 +27,9 @@ export function StatsAudiencePage() {
   const { pageLabel, days, periodKey, substituted } = useStatsPage();
   const [search, setSearch] = useSearchParams();
   const audience = useCreatorStatsAudience(pageLabel, days);
-  const totals = useFanslyTagTotals(pageLabel);
   const data = audience.data;
   const window = data?.window ?? expectedWindow(days);
-  const updatedAt = newestUpdate(totals.data?.coverage.filter((row) => row.plane === "creator_stats_audience") ?? []);
+  const reads = data ? freshness(data.coverage, AUDIENCE_CADENCE) : { updatedAt: null, stale: [], read: 0 };
   const periodText = PERIOD_LABELS[periodKey].toLowerCase();
   const source = sourceFrom(search.get("source"));
 
@@ -46,14 +44,11 @@ export function StatsAudiencePage() {
     <div className="stats-screen">
       <StatsHeader
         window={window}
-        updatedAt={updatedAt}
-        refreshing={audience.isFetching || totals.isFetching}
-        onRefresh={() => {
-          void audience.refetch();
-          void totals.refetch();
-        }}
+        updatedAt={reads.updatedAt}
+        refreshing={audience.isFetching}
+        onRefresh={() => void audience.refetch()}
       />
-      <StatsNotices pageLabel={pageLabel} updatedAt={updatedAt} incomplete={null} substituted={substituted} />
+      <StatsNotices pageLabel={pageLabel} freshness={reads} incomplete={null} substituted={substituted} />
       <QueryGate
         query={audience}
         pageLabel={pageLabel}
@@ -62,6 +57,8 @@ export function StatsAudiencePage() {
         {(data) => {
           const sources = audienceSources(data);
           const shown: SourcePick = source === "all" || sources.includes(source) ? source : "all";
+          // A list's place is the page's, period's and source's: another one starts at its first page.
+          const listKey = `${pageLabel}-${days}-${shown}`;
           return (
             <div className="stats-stack">
               {sources.length > 1 && (
@@ -77,9 +74,9 @@ export function StatsAudiencePage() {
                   </div>
                 </div>
               )}
-              <CountriesPanel key={`countries-${shown}`} data={data} source={shown} pageLabel={pageLabel} periodText={periodText} />
+              <CountriesPanel key={`countries-${listKey}`} data={data} source={shown} pageLabel={pageLabel} periodText={periodText} />
               <ActiveHoursPanel data={data} source={shown} pageLabel={pageLabel} />
-              <TagsPanel key={`tags-${shown}`} data={data} source={shown} totals={totals} pageLabel={pageLabel} onPick={pick} />
+              <TagsPanel key={`tags-${listKey}`} data={data} source={shown} pageLabel={pageLabel} onPick={pick} />
               <div className="stats-grid">
                 <BenchmarksPanel data={data} source={shown} pageLabel={pageLabel} />
                 <MediaShownPanel data={data} source={shown} pageLabel={pageLabel} />
@@ -89,13 +86,14 @@ export function StatsAudiencePage() {
         }}
       </QueryGate>
       <HowCounted>
-        <p>Страны — просмотры за выбранный период. Fansly отдаёт их окнами: если часть дней ещё не собрана, в описании написано, за сколько дней.</p>
-        <p>Теги и длина видео — окна Fansly в 30 дней, часы — в 90, графики по часам — 72 часа. Переключатель периода на них не влияет. Сейчас Fansly отдаёт теги только для For You.</p>
+        <p>Просмотры здесь — видео и фото вместе, как на «Главном».</p>
+        <p>Страны — просмотры за выбранный период. Fansly отдаёт их окнами: если часть дней ещё не собрана, в описании написано, за сколько дней. Визиты профиля у Fansly общие для страницы, а не для источника: они показаны только под «Все», каждое окно учтено один раз. «Страна не определена» — Fansly не смог определить страну.</p>
+        <p>Теги и длина видео — окна Fansly в 30 дней, часы — в 90. Переключатель периода на них не влияет. Сейчас Fansly отдаёт теги только для For You.</p>
         <p>«К среднему» — на сколько пунктов досмотр медиа с этим тегом выше среднего по странице. Считает Fansly, есть не всегда.</p>
-        <p>«На всём Fansly» — цифры тега по всей площадке, а не только этой страницы, на вчера. Большой тег с малым числом просмотров страницы и малый тег с большим — разные возможности. «Без названия» — Fansly не прислал имя тега, Hub его не выдумывает.</p>
+        <p>«На всём Fansly» — цифры тега по всей площадке, а не только этой страницы, за последний собранный день. Это число самого тега: по источникам оно не складывается. Большой тег с малым числом просмотров страницы и малый тег с большим — разные возможности. «Без названия» — Fansly не прислал имя тега, Hub его не выдумывает.</p>
+        <p>«Сколько разных медиа показывали» — Fansly отдаёт один замер в сутки (на 03:00 по Москве): точки по дням, без выдуманных нулей между ними.</p>
         <p>Все часы — по Москве. «До конца» — сколько просмотров дошло до конца видео.</p>
       </HowCounted>
     </div>
   );
 }
-

@@ -41,6 +41,33 @@
   .stats-check-note { display: block; margin-top: 2px; color: var(--color-text-secondary); }
   .stat .stats-check-note:first-child { margin-top: 0; }
   a.stat { color: inherit; }
+  /* A tile's second thought (sales · refunds, video · photo, why «—»): quieter than its delta. */
+  .stats-meta-quiet { color: var(--color-text-muted); }
+  .stats-part { white-space: nowrap; }
+  .stats-check-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+  .stats-check-line .stats-check-note { display: inline; margin-top: 0; }
+  .stats-strip-open { white-space: nowrap; }
+
+  /* ── Money: the tiles and, under them, the refunds' own line ─────────── */
+  .stats-money-block { display: grid; gap: 8px; min-width: 0; }
+  .stats-refund-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    padding: 10px 24px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: var(--color-card);
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--color-text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+  .stats-refund-lead { font-weight: 500; color: var(--color-text-primary); }
+  .stats-refund-state { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-left: auto; }
+  .stats-refund-state:empty { display: none; }
+  .stats-refund-link { font-size: 14px; line-height: 20px; }
 
   /* ── Cards ────────────────────────────────────────────────────────────── */
   .stats-card { display: flex; flex-direction: column; }
@@ -76,6 +103,9 @@
     border-radius: 2px;
     vertical-align: 0;
   }
+  /* A type's swatch stays beside its first line when the name wraps. */
+  .stats-type { display: inline-flex; align-items: flex-start; }
+  .stats-type > .stats-swatch { flex: 0 0 auto; margin-top: 7px; }
 
   /* A share of the largest value, inside a table cell. */
   .share-bar { height: 6px; width: 100%; border-radius: 2px; background: var(--color-hover); }
@@ -110,9 +140,43 @@
   .stats-heatmap thead th:first-child { width: 32px; }
   .stats-heatmap td { height: 24px; padding: 0; border-radius: 4px; background: var(--color-hover-alt); }
   .stats-heatmap td > span { display: block; height: 100%; border-radius: 4px; background: var(--color-chart-blue); }
+  .stats-heatmap thead th.stats-heatmap-corner { font-size: 12px; font-weight: 500; letter-spacing: 0.02em; }
+  .stats-heatmap-peak {
+    margin-top: 12px;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--color-text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
 
+  /* ── A phone (375–390 px): every number whole on the screen, every choice in sight ── */
   @media (max-width: 639px) {
     .stats-strip-action { margin-left: 0; width: 100%; }
+    /* The share bars are decoration; the numbers beside them are not. */
+    .stats-bar-col,
+    .stats-bar-col-sm { display: none; }
+    /* A delta breaks between its amount and its percent, never inside either. */
+    .stats-strip .delta { white-space: normal; }
+    .stats-strip .delta > span { white-space: nowrap; }
+    .stats-card-header { flex-wrap: wrap; }
+    .stats-card-measure { flex-basis: 100%; }
+    .stats-card-measure .segmented,
+    .stats-source-pick .segmented { flex-wrap: wrap; overflow-x: visible; }
+    .stats-refund-line { flex-direction: column; align-items: flex-start; padding: 12px 16px; }
+    .stats-refund-state { margin-left: 0; }
+    /* A card's table fits a phone: closer columns, a long name (a country, a tag) on two lines. */
+    .stats-card .data-table { font-size: 14px; }
+    .stats-card .data-table th,
+    .stats-card .data-table td { padding-inline: 8px; }
+    .stats-card .data-table th { white-space: normal; vertical-align: bottom; }
+    .stats-card .data-table th:first-child,
+    .stats-card .data-table td:first-child { padding-left: 16px; white-space: normal; }
+    .stats-card .data-table th:last-child,
+    .stats-card .data-table td:last-child { padding-right: 16px; }
+    /* A column the tiles above already say: on a phone it gives its room to the numbers. */
+    .stats-card .data-table .stats-col-wide { display: none; }
+    .stats-card .data-table th:nth-last-child(2):has(+ .stats-col-wide),
+    .stats-card .data-table td:nth-last-child(2):has(+ .stats-col-wide) { padding-right: 16px; }
   }
 }
 
