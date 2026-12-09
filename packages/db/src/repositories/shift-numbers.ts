@@ -113,32 +113,55 @@ export async function shiftInputsMark(
             where h.platform = p.platform and h.page_id = p.account_id and h.platform_message_id = p.message_ref and h.priced))
           and ${ppvBoughtSql({ pageId: "p.account_id", platform: "p.platform", ref: "p.message_ref", conv: "p.conversation_ref", at: "p.occurred_at" })}),
       -- The reported priced sends of the window the archive does not hold yet, by what says them bought: the tables of
-      -- ppvBoughtSql without the socket's chat and time (a superset); the purchases of the offer by their number.
-      (select concat_ws('.', count(*), coalesce(sum(hashtext(row(b.page_id, b.platform_message_id, b.unlocked, b.ordered, b.purchases)::text)::bigint), 0))
+      -- ppvBoughtSql without the socket's chat and time (a superset); the purchases of the offer, its archived sends and
+      -- the threads linked to its buyers move the mark too. Both "offset 0" barriers keep the archive anti-join ahead of
+      -- the per-row purchase lookups (so archived sends never scan transactions) and compute each lookup once.
+      (select concat_ws('.', count(*), coalesce(sum(hashtext(row(b.page_id, b.platform_message_id, b.unlocked, b.ordered, b.purchases, b.offers, b.buyers)::text)::bigint), 0))
          from (
-           select a.page_id, a.platform_message_id,
-             case a.platform
+           select u.page_id, u.platform_message_id,
+             case u.platform
                when 'fansly' then exists (
                  select 1 from message_media_offers mo
-                 where mo.page_id = a.page_id and mo.message_ref = a.platform_message_id and mo.purchase_state = 'purchased')
+                 where mo.page_id = u.page_id and mo.message_ref = u.platform_message_id and mo.purchase_state = 'purchased')
                when 'onlyfans' then exists (
                  select 1 from page_dm_messages d
-                 where d.platform_account_id = a.page_id and d.platform_message_id = a.platform_message_id and d.purchased_at is not null)
+                 where d.platform_account_id = u.page_id and d.platform_message_id = u.platform_message_id and d.purchased_at is not null)
                else false
              end as unlocked,
-             a.platform = 'fansly' and exists (
-               select 1 from media_orders o where o.page_id = a.page_id and o.message_ref = a.platform_message_id) as ordered,
-             case when a.platform = 'fansly' then (
+             u.platform = 'fansly' and exists (
+               select 1 from media_orders o where o.page_id = u.page_id and o.message_ref = u.platform_message_id) as ordered,
+             case when u.platform = 'fansly' then (
                select count(*) from message_media_offers mo
                join transactions t on t.platform_account_id = mo.page_id and t.canonical_type = 'message_purchase' and t.is_active
+                 and t.occurred_at >= ${from}
                  and t.correlation_id in (mo.media_offer_ref, mo.bundle_ref)
-               where mo.page_id = a.page_id and mo.message_ref = a.platform_message_id) else 0 end as purchases
-           from client_send_attributions a
-           where a.page_id = any(${pages}) and a.priced
-             and a.observed_at >= ${from} - interval '1 hour' and a.observed_at < ${to} + interval '1 hour'
-             and not exists (
-               select 1 from message_archive m
-               where m.account_id = a.page_id and m.platform = a.platform and m.message_ref = a.platform_message_id)
+               where mo.page_id = u.page_id and mo.message_ref = u.platform_message_id) else 0 end as purchases,
+             case when u.platform = 'fansly' then (
+               select count(*) from message_media_offers mo
+               join message_media_offers lo on lo.page_id = mo.page_id
+                 and (lo.media_offer_ref in (mo.media_offer_ref, mo.bundle_ref) or lo.bundle_ref in (mo.media_offer_ref, mo.bundle_ref))
+               join message_archive later on later.account_id = lo.page_id and later.platform = 'fansly'
+                 and later.message_ref = lo.message_ref and later.is_sent_by_me and later.occurred_at >= ${from}
+               where mo.page_id = u.page_id and mo.message_ref = u.platform_message_id) else 0 end as offers,
+             case when u.platform = 'fansly' then (
+               select coalesce(sum(hashtext(row(th.platform_conversation_id, th.fan_id)::text)::bigint), 0)
+               from message_media_offers mo
+               join transactions t on t.platform_account_id = mo.page_id and t.canonical_type = 'message_purchase' and t.is_active
+                 and t.occurred_at >= ${from}
+                 and t.correlation_id in (mo.media_offer_ref, mo.bundle_ref)
+               join page_dm_threads th on th.platform_account_id = mo.page_id and th.fan_id = t.fan_id
+               where mo.page_id = u.page_id and mo.message_ref = u.platform_message_id) else 0 end as buyers
+           from (
+             select a.page_id, a.platform, a.platform_message_id
+             from client_send_attributions a
+             where a.page_id = any(${pages}) and a.priced
+               and a.observed_at >= ${from} - interval '1 hour' and a.observed_at < ${to} + interval '1 hour'
+               and not exists (
+                 select 1 from message_archive m
+                 where m.account_id = a.page_id and m.platform = a.platform and m.message_ref = a.platform_message_id)
+             offset 0
+           ) u
+           offset 0
          ) b
         where b.unlocked or b.ordered or b.purchases > 0),
       (select count(*) from transactions t

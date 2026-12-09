@@ -86,12 +86,16 @@ export async function readAutomatedSentTexts(
 ): Promise<string[]> {
   if (input.pages !== "all" && input.pages.length === 0) return [];
   const realm = await realmOfPages(db, input.pages);
-  const openings = autoOpenings(await listAllAutomatedTexts(db, realm));
+  const templates = await listAllAutomatedTexts(db, realm);
+  const openings = autoOpenings(templates);
   if (openings.length === 0) return [];
+  // A non-ASCII letter in a raw template (like Turkish `İ`, which lowercases to ASCII `i` + combining dot) can produce
+  // an ASCII opening; keep the Unicode narrowing branch on whenever any template carries a non-ASCII letter or digit.
+  const unicodeTemplates = templates.some((text) => /[\p{L}\p{N}]/u.test(text.replace(/[A-Za-z0-9]/g, "")));
   const from = new Date(Math.floor(input.from.getTime() / DAY_MS) * DAY_MS);
   const to = new Date(Math.ceil(input.to.getTime() / DAY_MS) * DAY_MS);
   const pagesKey = input.pages === "all" ? "all" : [...new Set(input.pages)].sort((a, b) => a - b).join(",");
-  const key = [realm, pagesKey, from.toISOString(), to.toISOString(), openingsHashOf(openings)].join("|");
+  const key = [realm, pagesKey, from.toISOString(), to.toISOString(), openingsHashOf(openings), unicodeTemplates ? "u" : "a"].join("|");
   const now = Date.now();
   let kept = sentTextsCache.get(db);
   if (kept === undefined) {
@@ -102,7 +106,7 @@ export async function readAutomatedSentTexts(
   if (hit !== undefined && hit.until > now) return [...await hit.texts];
   for (const [one, entry] of kept) if (entry.until <= now) kept.delete(one);
   while (kept.size >= SENT_TEXTS_MAX) kept.delete(kept.keys().next().value!);
-  const texts = listAutomatedTextCandidates(db, { from, to, pages: input.pages, openings })
+  const texts = listAutomatedTextCandidates(db, { from, to, pages: input.pages, openings, unicodeTemplates })
     .then((candidates) => candidates.filter((text) => isAutomatedText(text, openings)));
   const entry: SentTextsEntry = { until: now + SENT_TEXTS_TTL_MS, texts };
   kept.set(key, entry);

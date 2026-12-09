@@ -173,7 +173,7 @@ export function rowOf(summary: ChatSummary, shift: ReviewShift, waits: readonly 
     }
     // Money before words without it: «чаевые $150.00, платное не куплено» — a cut card loses the words, not the sum.
     if (tipMills > 0) {
-      if (boughtMills > 0) parts.push(`чаевые ${formatMills(tipMills)}`);
+      if (allBoughtPriced && boughtMills > 0) parts.push(`чаевые ${formatMills(tipMills)}`);
       else parts.unshift(`чаевые ${formatMills(tipMills)}`);
     }
     if (boughtMills + tipMills === 0 && paidMills > 0) parts.push(`принёс в смену ${formatMills(paidMills)}`);

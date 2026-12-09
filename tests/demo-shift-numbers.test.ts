@@ -57,4 +57,23 @@ describe("demo shift numbers", () => {
     expect(shiftReviewNumbers(shift!, after).ppvBought).toBe(boughtOf(shift!, after));
     expect(shiftReviewNumbers(shift!, after).ppvBought).toBe(shiftReviewNumbers(shift!, before).ppvBought + 1);
   });
+
+  it("keeps card and review aligned when simulated day and dispute state move in the same process", () => {
+    const firstNow = new Date("2026-12-09T12:00:00.000Z");
+    const laterNow = new Date("2026-12-12T12:00:00.000Z");
+    const check = (now: Date) => {
+      const world = teamWorld(now);
+      const closed = world.shifts.filter((shift) => !shift.ongoing);
+      for (const shift of closed) {
+        const card = shiftReviewNumbers(shift, now.getTime());
+        const review = reviewOf(shift, now.getTime());
+        const counts = shiftReviewCounts(review, reviewWaits(review));
+        expect([now.toISOString(), shift.user.username, shift.startedAt, card.ppvSent, card.ppvBought]).toEqual([
+          now.toISOString(), shift.user.username, shift.startedAt, counts.ppvSent, counts.ppvBought,
+        ]);
+      }
+    };
+    check(firstNow);
+    check(laterNow);
+  });
 });

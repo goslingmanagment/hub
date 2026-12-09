@@ -75,16 +75,16 @@ function likeLiteral(text: string): string {
  */
 export async function listAutomatedTextCandidates(
   db: Database,
-  input: { from: Date; to: Date; pages: "all" | readonly number[]; openings: readonly string[] },
+  input: { from: Date; to: Date; pages: "all" | readonly number[]; openings: readonly string[]; unicodeTemplates?: boolean },
 ): Promise<string[]> {
   if (input.openings.length === 0 || (input.pages !== "all" && input.pages.length === 0)) return [];
   const pageIds = input.pages === "all" ? (await listLivePageIds(db)).map(String) : input.pages.map(String);
   if (pageIds.length === 0) return [];
   const asciiOpenings = input.openings.filter((opening) => /^[a-z0-9_' ]+$/.test(opening));
-  const unicode = asciiOpenings.length < input.openings.length;
-  const patterns = asciiOpenings.map((opening) => `${likeLiteral(opening)}%`);
+  const unicode = (input.unicodeTemplates ?? false) || asciiOpenings.length < input.openings.length;
+  const patterns = asciiOpenings.map((opening) => `${likeLiteral(opening.trimEnd())}%`);
   const words = [...new Set(asciiOpenings.map((opening) => {
-    const longest = opening.split(" ").reduce((best, word) => (word.length > best.length ? word : best), "");
+    const longest = opening.trimEnd().split(" ").reduce((best, word) => (word.length > best.length ? word : best), "");
     return `%${likeLiteral(longest)}%`;
   }))];
   const ascii = asciiOpenings.length === 0 ? sql`false` : sql`case when lower(c.text) like any(${sql.param(words)}::text[])

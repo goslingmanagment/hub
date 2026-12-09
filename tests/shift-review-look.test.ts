@@ -87,14 +87,16 @@ describe("shift review: a chat's paid messages", () => {
     expect(paid.sales).toEqual([]);
   });
 
-  it("says no sum of several when one bought has no price yet", () => {
+  it("says no sum of several when one bought has no price yet, putting tips first", () => {
+    const tip = { ...fan("09:15"), tipMills: 5_000 };
     const paid = paidOf([
       fan("09:10"),
+      tip,
       ppv("09:20", { pricedHint: true, priceMills: null, bought: true }),
       ppv("09:40", { priceMills: 25_000, bought: true }),
       ppv("10:00", { priceMills: 10_000, bought: false }),
     ]);
-    expect(plain(paid.text)).toBe("платные: куплено 2 из 3");
+    expect(plain(paid.text)).toBe("чаевые $5.00, платные: куплено 2 из 3");
   });
 
   it("opens a PPV of unknown price nobody bought", () => {

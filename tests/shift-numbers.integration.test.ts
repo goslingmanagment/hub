@@ -318,7 +318,7 @@ describe("stored shift numbers", () => {
       [ulla, late, minute(100), minute(279)]);
     await q(`insert into client_send_attributions (platform, page_id, platform_message_id, fan_ref, user_id, source, priced, with_media, observed_at, composed_with)
              select 'fansly', $1, (9981000000 + n)::text, '7980000001', $2, 'fansly-extension', false, false, $3::timestamptz + interval '1 minute' * n, 'hand'
-             from generate_series(0, 29) n`, [late, ulla, minute(100)]);
+             from generate_series(0, 59) n`, [late, ulla, minute(100)]);
     // The fan wrote; Ulla sent a PPV her extension reported priced. The archive has no row of it yet, the page's socket has.
     await ullaSaid("8898000001", "9980000001", true, 120, null);
     await byUlla("8898000001", "9980000002", 125, true);
@@ -371,6 +371,50 @@ describe("stored shift numbers", () => {
     expect(rows.find((row) => row.ref === "9980000032")).toMatchObject({ unarchived: false, priceMills: null, pricedHint: true, bought: true });
     // And the late order of the socket's copy reads the same.
     expect(rows.find((row) => row.ref === "9980000002")).toMatchObject({ unarchived: true, priceMills: null, pricedHint: true, bought: true });
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("moves the mark and rewrites a shift when a thread fan link or a later re-send changes an unarchived offer's purchase", async (context) => {
+    if (!testDb) return context.skip();
+    const fanId = Number((await q("insert into fans (platform, platform_user_id, username) values ('fansly', '7980000099', 'latefan') returning id")).rows[0].id);
+    await q(`insert into page_dm_threads (platform_account_id, platform_conversation_id, partner_platform_user_id) values ($1, '8898000099', '7980000099')`, [late]);
+    await ullaSaid("8898000099", "9980000091", true, 150, null);
+    await byUlla("8898000099", "9980000092", 155, true);
+    await q(`insert into dm_live_messages (page_id, platform_message_id, platform_conversation_id, sender_platform_user_id, is_sent_by_page,
+               created_at, content, attachments, message_type, decoder_version)
+             values ($1, '9980000092', '8898000099', '7980000009', true, $2, 'for you', '[{"id":"7990000099"}]'::jsonb, 1, 1)`,
+      [late, minute(155)]);
+    await q(`insert into message_media_offers (page_id, platform, message_ref, offer_ordinal, media_offer_ref, conversation_ref, fan_platform_user_id,
+               message_created_at, offer_type, mime_type, duration_ms, price_mills, purchase_state, first_observed_at, last_observed_at,
+               content_hash, source_event_id, source_observation_id, source_account_seq)
+             values ($1, 'fansly', '9980000092', 0, 'offer-unarchived-late', '8898000099', '7980000099', $2, 1, 'video/mp4', 1000, 15000, 'unknown',
+               now(), now(), repeat('c', 64), 1, 1, 1)`, [late, minute(155)]);
+    await upsertTransaction(app.db, {
+      platformAccountId: late, source: "fansly:rest", fanId, transactionId: "tx-unarchived-offer", rawType: "7001",
+      canonicalType: "message_purchase", transactionState: "posted", rawStatus: "ok",
+      grossAmountMills: 15_000n, sourceDestinationAmountMills: 15_000n, creatorNetAmountMills: 12_000n,
+      occurredAt: minute(420), correlationId: "offer-unarchived-late",
+    });
+    await refreshShiftNumbers(app, { from: window().from, now: new Date() });
+    const base = await ullaNumbers();
+    const markUnlinked = await lateMark();
+
+    // Thread fan link arrives later -> the unarchived offer now matches the purchase (not abandoned).
+    await q(`update page_dm_threads set fan_id = $2 where platform_account_id = $1 and platform_conversation_id = '8898000099'`, [late, fanId]);
+    const markLinked = await lateMark();
+    expect(markLinked).not.toBe(markUnlinked);
+    expect((await refreshShiftNumbers(app, { from: window().from, now: new Date() })).written).toBeGreaterThanOrEqual(1);
+    expect(await ullaNumbers()).toMatchObject({ ppvBought: base.ppvBought + 1, abandonedPpv: base.abandonedPpv - 1 });
+
+    // Archive later learns of a re-send of the same offer between the shift and the purchase -> no longer bought here.
+    await ullaSaid("8898000099", "9980000098", false, 380, 15_000);
+    await q(`insert into message_media_offers (page_id, platform, message_ref, offer_ordinal, media_offer_ref, conversation_ref, fan_platform_user_id,
+               message_created_at, offer_type, mime_type, duration_ms, price_mills, purchase_state, first_observed_at, last_observed_at,
+               content_hash, source_event_id, source_observation_id, source_account_seq)
+             values ($1, 'fansly', '9980000098', 0, 'offer-unarchived-late', '8898000099', '7980000099', $2, 1, 'video/mp4', 1000, 15000, 'unknown',
+               now(), now(), repeat('d', 64), 1, 1, 1)`, [late, minute(380)]);
+    expect(await lateMark()).not.toBe(markLinked);
+    expect((await refreshShiftNumbers(app, { from: window().from, now: new Date() })).written).toBeGreaterThanOrEqual(1);
+    expect(await ullaNumbers()).toMatchObject({ ppvBought: base.ppvBought, abandonedPpv: base.abandonedPpv });
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("moves the mark when a file id set right makes five personal PPVs a broadcast", async (context) => {

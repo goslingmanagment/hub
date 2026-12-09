@@ -158,7 +158,7 @@ describe("listPageAuthorshipDays", () => {
     if (!testDb) return context.skip();
     const model = await createModel(app.db, { slug: "bounds", name: "Bounds" });
     const page = (await createFanslyPage(app.db, { modelId: model!.id, label: "bounds-1" }))!.id;
-    for (const [index, text] of ["Hello friend", "Привет, котик!"].entries()) {
+    for (const [index, text] of ["Hello friend", "Привет, котик!", "İyi geceler"].entries()) {
       await testDb.pool.query(
         `insert into page_automated_messages (page_id, platform, automation_ref, trigger_type, message_text, first_observed_at, last_observed_at,
            content_hash, source_event_id, source_observation_id, source_account_seq)
@@ -172,6 +172,7 @@ describe("listPageAuthorshipDays", () => {
       // The words past the 2000th character: neither read sees them.
       late: `${"!".repeat(2001)}Hello friend`,
       cyrillic: "ПРИВЕТ, котик!",
+      turkish: "İyi geceler",
       other: "hello there",
     };
     for (const [index, text] of Object.values(texts).entries()) {
@@ -184,14 +185,14 @@ describe("listPageAuthorshipDays", () => {
       );
     }
     const automatedTexts = await readAutomatedSentTexts(app.db, { from: at(0), to: at(120), pages: [page] });
-    expect([...automatedTexts].sort()).toEqual([texts.apart, texts.cyrillic].sort());
-    // The review's page messages, decided by the same rule on the text it reads: the same two.
+    expect([...automatedTexts].sort()).toEqual([texts.apart, texts.cyrillic, texts.turkish].sort());
+    // The review's page messages, decided by the same rule on the text it reads: the same three.
     const openings = autoOpenings(await listAllAutomatedTexts(app.db, "live"));
     const rows = (await listShiftReviewMessages(app.db, {
       userId, pageIds: [page], workedPageIds: [page], from: at(0), to: at(120), horizonHours: 24, burstMinChats: 5,
       deletedUnseenSeconds: 60, broadcastOwnWords: 3, texts: "authorless",
     })).filter((row) => row.sent);
-    expect(rows).toHaveLength(4);
+    expect(rows).toHaveLength(5);
     for (const row of rows) expect(isAutomatedText(row.text, openings)).toBe(automatedTexts.includes(row.text));
     expect(rows.filter((row) => isAutomatedText(row.text, openings)).map((row) => row.ref).sort()).toEqual(["9500000010", "9500000012"]);
     // And the authorship read leaves the same two out.

@@ -709,9 +709,9 @@ export interface ReviewNumbers {
   abandonedPpv: number;
 }
 
-// A finished shift's review changes once more, when its late purchase comes (`latePurchaseCame`): its numbers are
-// counted once per dev-server life on each side of it.
-const numbersCache = new Map<string, ReviewNumbers>();
+// A finished shift's review depends on its world snapshot (`teamWorld`) and whether its late purchase came
+// (`latePurchaseCame`): keyed by the shift instance so another simulated day or dispute state never reuses stale counts.
+const numbersCache = new WeakMap<DemoShift, { early?: ReviewNumbers; late?: ReviewNumbers }>();
 
 /**
  * The shift's three quality numbers by the review's rules — what its «Разбор
@@ -719,8 +719,8 @@ const numbersCache = new Map<string, ReviewNumbers>();
  * carry, so the journal, the people and the review of one shift agree.
  */
 export function shiftReviewNumbers(shift: DemoShift, now: number): ReviewNumbers {
-  const key = `${shift.user.id}:${shift.startedAt}:${shift.endedAt}:${latePurchaseCame(shift, now) ? "late" : "early"}`;
-  const known = shift.ongoing ? undefined : numbersCache.get(key);
+  const side = latePurchaseCame(shift, now) ? "late" : "early";
+  const known = shift.ongoing ? undefined : numbersCache.get(shift)?.[side];
   if (known) return known;
   const review = reviewOf(shift, now);
   const mine = myMessages(review);
@@ -744,7 +744,11 @@ export function shiftReviewNumbers(shift: DemoShift, now: number): ReviewNumbers
     ppvBoughtPrices: counts.boughtPrices,
     abandonedPpv: totals.abandonedPpv,
   };
-  if (!shift.ongoing) numbersCache.set(key, numbers);
+  if (!shift.ongoing) {
+    const kept = numbersCache.get(shift) ?? {};
+    kept[side] = numbers;
+    numbersCache.set(shift, kept);
+  }
   return numbers;
 }
 
