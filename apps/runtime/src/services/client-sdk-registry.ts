@@ -655,6 +655,25 @@ export const CLIENT_SDK_REGISTRY: readonly ClientSdkRegistryRow[] = [
     "fixture": "tests/fixtures/client-sdks/ca8e271b602e"
   },
   {
+    "bundleSha256": "d3c4f6edfb515b442afe3debd69f489f2613ca94fd9e49ab099d120f248cee95",
+    "contractHash": "ac14a9a531fda7468839989775ab4689a22d0c9d2e51d17e748c37872c5ad210",
+    "sourceCommit": "dc011183ee38e7d2304eb6b0fe0b87f5e0466262",
+    "vendorDistSha256": "5327f5e6117c061e09b5249b45eca895fc050a3dc507f6276fafdf98d3212c3b",
+    "zodVersion": "4.6.5",
+    "status": "released",
+    "clients": [
+      {
+        "name": "chat-extension",
+        "versions": [
+          "3.33.0",
+          "3.33.1"
+        ]
+      }
+    ],
+    "operations": [],
+    "fixture": "tests/fixtures/client-sdks/d3c4f6edfb51"
+  },
+  {
     "bundleSha256": "d6537146f842f7e4ed87c6a1e9603758200f17ed79d461de20386fb248c9aba6",
     "contractHash": "0da81ea50d42f52968ea37da4b8350eeb9358562d21b28b38743ca94e9be1893",
     "sourceCommit": "4abdbbb4c53507615a4e6f4d2b77ee670b37f486",
