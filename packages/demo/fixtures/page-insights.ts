@@ -24,14 +24,13 @@ import {
 } from "../core.ts";
 import { demoNetSum, type DemoPage } from "../world.ts";
 import { resolvePage } from "./page-world.ts";
+import { demoTrackingDays, demoTrackingLinks, promoRef } from "./tracking-links.ts";
 
 function isReply(value: unknown): value is DemoReply {
   return typeof value === "object" && value !== null && (value as { demoReply?: unknown }).demoReply === true;
 }
 
-function ref(page: DemoPage, kind: string, index: number): string {
-  return `${7 + (hashString(`${kind}:${page.label}`) % 2)}${String(hashString(`${kind}:${page.label}:${index}`)).padStart(10, "3")}${String(index).padStart(6, "0")}`;
-}
+const ref = promoRef;
 
 // --- Profile ---
 
@@ -198,47 +197,35 @@ function tiersOf(page: DemoPage, now: Date): Promo["tiers"] {
   ];
 }
 
-const LINKS: { label: string; type: number; weight: number }[] = [
-  { label: "Fansly FYP", type: 1, weight: 1 },
-  { label: "Fansly Suggestions", type: 1, weight: 0.45 },
-  { label: "Fansly Search", type: 1, weight: 0.3 },
-  { label: "Reddit · r/gonewild", type: 0, weight: 0.8 },
-  { label: "X bio", type: 0, weight: 0.35 },
-  { label: "Instagram story", type: 0, weight: 0.2 },
-  { label: "TikTok link-in-bio", type: 0, weight: 0.25 },
-  { label: "Telegram promo (Oct)", type: 0, weight: 0.12 },
-];
-
 function trackingOf(page: DemoPage, now: Date): { links: Promo["trackingLinks"]; days: Promo["trackingDays"] } {
-  const scale = Math.max(0.15, (page.followers ?? 0) / 8000);
-  const days: Promo["trackingDays"] = [];
-  const links = LINKS.map((link, index): Promo["trackingLinks"][number] => {
-    const random = rng(`link:${page.label}:${index}`);
-    const linkRef = ref(page, "link", index);
-    const ageDays = link.type === 1 ? 400 : intBetween(random, 25, 300);
-    let last7 = { follows: 0, subscriptions: 0, grossMills: 0 };
-    let last30 = { follows: 0, subscriptions: 0, grossMills: 0 };
-    for (let day = 89; day >= 0; day -= 1) {
-      if (day > ageDays) continue;
-      const follows = Math.round(between(random, 0, 14) * link.weight * scale);
-      const subscriptions = random() < 0.4 ? Math.round(between(random, 0, 3) * link.weight * scale) : 0;
-      const grossMills = subscriptions * mills(pick(random, [9.99, 12.99, 24.99]));
-      if (follows + subscriptions > 0) days.push({ day: isoDay(daysAgo(now, day)), linkRef, follows, subscriptions, grossMills });
-      if (day < 7) last7 = { follows: last7.follows + follows, subscriptions: last7.subscriptions + subscriptions, grossMills: last7.grossMills + grossMills };
-      if (day < 30) last30 = { follows: last30.follows + follows, subscriptions: last30.subscriptions + subscriptions, grossMills: last30.grossMills + grossMills };
-    }
-    const totalFollows = Math.round(last30.follows * ageDays / 30 * between(random, 0.8, 1.2));
-    const totalSubs = Math.round(last30.subscriptions * ageDays / 30 * between(random, 0.8, 1.2));
-    const clicks = Math.round(totalFollows * between(random, 2.5, 6));
+  const days = demoTrackingDays(page, now, 90);
+  const links = demoTrackingLinks(page).map((link): Promo["trackingLinks"][number] => {
+    const random = rng(`link-total:${page.label}:${link.linkRef}`);
+    const own = days.filter((day) => day.linkRef === link.linkRef);
+    const since = (back: number) => {
+      const from = isoDay(daysAgo(now, back - 1));
+      const recent = own.filter((day) => day.day >= from);
+      return {
+        follows: recent.reduce((sum, day) => sum + day.follows, 0),
+        subscriptions: recent.reduce((sum, day) => sum + day.subscriptions, 0),
+        grossMills: recent.reduce((sum, day) => sum + day.grossMills, 0),
+      };
+    };
+    const last7 = since(7);
+    const last30 = since(30);
+    const totalFollows = Math.round(last30.follows * link.ageDays / 30 * between(random, 0.8, 1.2));
+    const totalSubs = Math.round(last30.subscriptions * link.ageDays / 30 * between(random, 0.8, 1.2));
+    const visits = Math.round(own.reduce((sum, day) => sum + day.clicks + day.claims, 0) * link.ageDays / 90);
+    const builtIn = link.linkType === 1;
     return {
-      linkRef,
+      linkRef: link.linkRef,
       label: link.label,
-      description: link.type === 1 ? "Встроенная ссылка Fansly" : null,
-      linkType: link.type,
+      description: builtIn ? "Встроенная ссылка Fansly" : null,
+      linkType: link.linkType,
       status: 1,
-      createdAt: iso(daysAgo(now, ageDays, 10)),
-      clicks: link.type === 1 ? null : clicks,
-      claims: link.type === 1 ? null : Math.round(clicks * between(random, 0.3, 0.6)),
+      createdAt: iso(daysAgo(now, link.ageDays, 10)),
+      clicks: builtIn ? 0 : visits,
+      claims: builtIn ? visits : Math.round(visits * between(random, 0.1, 0.3)),
       follows: totalFollows,
       subscriptions: totalSubs,
       grossMills: totalSubs * mills(between(random, 14, 30)),
@@ -249,8 +236,12 @@ function trackingOf(page: DemoPage, now: Date): { links: Promo["trackingLinks"];
       last30: { sinceDay: isoDay(daysAgo(now, 30)), clicks: null, claims: null, ...last30 },
     };
   });
-  days.sort((left, right) => left.day.localeCompare(right.day));
-  return { links, days };
+  return {
+    links,
+    days: days.flatMap((day) => (day.follows + day.subscriptions > 0
+      ? [{ day: day.day, linkRef: day.linkRef, follows: day.follows, subscriptions: day.subscriptions, grossMills: day.grossMills }]
+      : [])),
+  };
 }
 
 function monthsOf(page: DemoPage, now: Date): Promo["months"] {
