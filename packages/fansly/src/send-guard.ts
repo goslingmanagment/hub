@@ -111,7 +111,10 @@ export interface FanslySendGuard {
  *  the page's browser alone. `write_refused` — a write the page's browser
  *  would not let go (off its open paths, without its permission, not the
  *  request fingerprinted), or one the engine no longer admitted at the
- *  browser's check (wall posts PR 7). Nothing left in any of them. */
+ *  browser's check (wall posts PR 7). `memo_stale` — a management write
+ *  (page management, protocol minor 11) whose fresh read the page's browser no
+ *  longer holds, or never saw: read the page again and derive it anew. Nothing
+ *  left in any of them. */
 export type FanslySendRefusalReason =
   | "lease_inactive"
   | "lease_used"
@@ -123,7 +126,8 @@ export type FanslySendRefusalReason =
   | "generation_stale"
   | "transport_unavailable"
   | "write_not_sendable"
-  | "write_refused";
+  | "write_refused"
+  | "memo_stale";
 
 /** A dispatch the lease's send check refused. Nothing was written to the
  *  socket for it. */

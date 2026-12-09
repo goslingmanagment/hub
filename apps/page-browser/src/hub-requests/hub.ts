@@ -154,6 +154,8 @@ import type { Appended, AttemptRecord, AttemptStep, OutcomeBody } from "../buffe
 import type { ApiGate, GateEvent } from "../egress/gate.ts";
 import type { HostClass } from "../egress/hosts.ts";
 import { HUB_PART_PERMISSION, HUB_PART_ROUTE, hubPartTargetOf, hubPublishRowOf, UPLOAD_HOST, type HubPublishRow, type PublishPermission } from "../policy/operations.ts";
+import { checkManageWrite } from "../policy/manage-checks.ts";
+import { isMemoRoute, type MemoRoute, type ReadMemo } from "../policy/read-memo.ts";
 import { createHash, randomUUID } from "node:crypto";
 
 import { PARALLEL_PARTS, PART_MAX_BYTES, WRITE_BODY_MAX, type AlarmKind, type Check, type CheckResult, type Publishing, type PublishingStop, type PublishingStopReason, type ResponseSource, type Result, type Send, type Sent } from "../rpc/protocol.ts";
@@ -248,6 +250,14 @@ export interface HubDeps {
    *  Chrome's timing; null: not known) and its body, sealed in the buffer —
    *  read before this returns, it goes with the outcome's resultAck. */
   identityAnswer?: (answer: { fingerprint: string; status: number; bodyId: string; bytes: number; gateSentMono: number | null }) => void;
+  /** A whole answer of one of Hub's reads the Read Memo keeps (page management, minor 11): its route, its real URL,
+   *  its session, status, source and first bytes through the gate, its body sealed in the buffer. */
+  readAnswer?: (answer: { route: string; url: string; fingerprint: string; status: number; source: ResponseSource; bodyId: string; bytes: number; gateSentMono: number | null }) => void;
+  /** The operator's Read Memo of the page's fresh reads (page management): a management write is checked against
+   *  it at its send and again right before its request goes. Absent: no management write goes. */
+  memo?: ReadMemo;
+  /** The account the live session is confirmed as (null: not confirmed). */
+  confirmedAccountId?: () => string | null;
   /** The page's sends as the operator saw them (plan-b Б12): an operation's
    *  first request is released only after its admission's pause since the
    *  last of them, with none of the site's in flight. Absent: no wait. */
@@ -297,6 +307,8 @@ interface AttemptWrite {
   fingerprint: string;
   /** An upload part's bytes (PR 8): what Chrome is handed at the release. */
   part: Buffer | null;
+  /** A management write (minor 11): checked again against the Read Memo right before its request goes. */
+  manage: boolean;
 }
 
 interface Attempt {
@@ -434,7 +446,7 @@ export class HubRequests {
   #lastMediaSend: { mono: number; wall: number } | null = null;
   /** The permissions of Hub's writes the engine set (minor 8): off until it
    *  does, and at every hello. */
-  #publishing: Publishing = { create: false, withdraw: false };
+  #publishing: Publishing = { create: false, withdraw: false, manage: false };
   /** The operator's own stop of Hub's writes, held until the engine names
    *  it; null: none. */
   #stop: PublishingStop | null = null;
@@ -485,7 +497,7 @@ export class HubRequests {
    *  while the operator holds a stop of its own. */
   get publishing(): Publishing & { stop: PublishingStop | null } {
     const stopped = this.#stop !== null;
-    return { create: !stopped && this.#publishing.create, withdraw: !stopped && this.#publishing.withdraw, stop: this.#stop === null ? null : { ...this.#stop } };
+    return { create: !stopped && this.#publishing.create, withdraw: !stopped && this.#publishing.withdraw, manage: !stopped && this.#publishing.manage === true, stop: this.#stop === null ? null : { ...this.#stop } };
   }
 
   /** The engine's `setPublishing` (and every hello: both off, the stop
@@ -494,8 +506,10 @@ export class HubRequests {
    *  page's autostop — only that one is cleared. */
   setPublishing(next: Publishing & { clearStop?: string }): void {
     const before = this.#publishing;
-    this.#publishing = { create: next.create, withdraw: next.withdraw };
-    if (before.create !== next.create || before.withdraw !== next.withdraw) this.#log("publishing", { create: next.create, withdraw: next.withdraw });
+    // `manage` absent (an engine before minor 11): off.
+    const manage = next.manage === true;
+    this.#publishing = { create: next.create, withdraw: next.withdraw, manage };
+    if (before.create !== next.create || before.withdraw !== next.withdraw || before.manage !== manage) this.#log("publishing", { create: next.create, withdraw: next.withdraw, manage });
     if (next.clearStop !== undefined && this.#stop?.id === next.clearStop) {
       this.#log("publishing.stop_cleared", { id: this.#stop.id, reason: this.#stop.reason });
       this.#stop = null;
@@ -585,6 +599,11 @@ export class HubRequests {
       // A write: its own checks, before anything of it starts (PR 7).
       const checked = this.#writeOf(send, real);
       if (typeof checked === "string") return writeRefused(checked);
+      if ("memoStale" in checked) {
+        // A management write whose fresh read this operator does not hold (minor 11): read the page again.
+        this.#log("write.memo_stale", { attemptId: id, route: send.route, why: checked.memoStale });
+        return refuse({ kind: "aborted_before_send", refusal: "memo_stale" });
+      }
       write = checked;
       permission = checked.permission;
       if (checked.row?.host === UPLOAD_HOST) wanted = "upload";
@@ -981,6 +1000,18 @@ export class HubRequests {
     if (attempt.permission !== null && !this.#allowed(attempt.permission)) {
       return this.#refuseAt(attempt, request, { kind: "aborted_before_send", refusal: "write_refused" }, `no permission to ${attempt.permission} now`);
     }
+    // A management write's request itself (never its preflight): its body against the Read Memo once more, right
+    // before it goes — a read gone stale or used up meanwhile lets nothing go (minor 11). What it changes is taken
+    // out of the memo as it goes: the next write reads the page again.
+    let consumed: readonly MemoRoute[] = [];
+    if (role === "main" && attempt.write?.manage === true) {
+      const verdict = this.#manageVerdict(attempt.send.route, attempt.real, attempt.write.body, attempt.fingerprint, 0);
+      if (!verdict.ok) {
+        this.#log("write.manage_refused", { attemptId: attempt.id, route: attempt.send.route, refusal: verdict.refusal, why: verdict.why });
+        return this.#refuseAt(attempt, request, { kind: "aborted_before_send", refusal: verdict.refusal }, verdict.why);
+      }
+      consumed = verdict.invalidates;
+    }
     const hold = this.#deps.siteHold?.(attempt.send.route, attempt.receivedMono - SITE_HOLD_MARGIN_MS) ?? null;
     if (hold !== null) {
       const why = `the site's ${hold.status} on ${hold.route} holds the Hub request`;
@@ -1051,6 +1082,7 @@ export class HubRequests {
       attempt.releasedMono = now;
       if (attempt.quietFromMono !== null) this.#log("release.quiet", { attemptId: attempt.id, waitedMs: Math.round(now - attempt.quietFromMono), pauseMs: attempt.pauseMs });
     }
+    if (consumed.length > 0) this.#deps.memo?.invalidate(consumed);
     // An upload's part: Chrome is handed the part's own bytes with the real
     // address — what leaves is the fingerprinted part, whatever the page held.
     const postData = role === "main" && attempt.write?.part != null ? { postData: attempt.write.part.toString("base64") } : {};
@@ -1395,6 +1427,11 @@ export class HubRequests {
       const gate = [attempt.preflight?.firstBytesMono, attempt.main?.firstBytesMono].filter((mono): mono is number => typeof mono === "number");
       this.#deps.identityAnswer?.({ fingerprint: attempt.fingerprint, status: phys.status, bodyId: sealed.bodyId, bytes: sealed.bytes, gateSentMono: gate.length > 0 ? Math.min(...gate) : null });
     }
+    if (!how.empty && !how.preflight && !how.overflow && attempt.write === null && attempt.cls === "api" && isMemoRoute(attempt.send.route)) {
+      // A read the Read Memo keeps (page management): what Fansly answered, on this process's own clock.
+      const gate = [attempt.preflight?.firstBytesMono, attempt.main?.firstBytesMono].filter((mono): mono is number => typeof mono === "number");
+      this.#deps.readAnswer?.({ route: attempt.send.route, url: attempt.real.toString(), fingerprint: attempt.fingerprint, status: phys.status, source: this.#source(attempt), bodyId: sealed.bodyId, bytes: sealed.bytes, gateSentMono: gate.length > 0 ? Math.min(...gate) : null });
+    }
     const outcome: Outcome = {
       kind: "response",
       status: phys.status,
@@ -1514,8 +1551,15 @@ export class HubRequests {
   // ── helpers ────────────────────────────────────────────────────────────
 
   /** A permission of Hub's writes, as the operator would let one go now. */
-  #allowed(permission: "create" | "withdraw"): boolean {
-    return this.#stop === null && this.#publishing[permission];
+  #allowed(permission: PublishPermission): boolean {
+    return this.#stop === null && this.#publishing[permission] === true;
+  }
+
+  /** A management write's body against the Read Memo now (minor 11): absent a memo, nothing goes. */
+  #manageVerdict(route: string, url: URL, body: string, fingerprint: string, marginMs: number) {
+    const memo = this.#deps.memo;
+    if (memo === undefined) return { ok: false as const, refusal: "write_refused" as const, why: "this operator keeps no read memo" };
+    return checkManageWrite({ route, url, body, memo, sessionFingerprint: fingerprint, accountId: this.#deps.confirmedAccountId?.() ?? null, marginMs });
   }
 
   /** What an answer to a Hub request says of the page's publishing (spec
@@ -1534,7 +1578,7 @@ export class HubRequests {
    *  publishing paths of the route named, the permission of its row on, its
    *  body one frame at most, and the fingerprint of what it would be the
    *  one the engine sent. */
-  #writeOf(send: Send, real: URL): AttemptWrite | string {
+  #writeOf(send: Send, real: URL): AttemptWrite | { memoStale: string } | string {
     if (send.kind !== "api" || send.body === undefined || send.writeFingerprint === undefined) return "a write without its body or fingerprint";
     const row = hubPublishRowOf("POST", real.toString());
     if (row === null) return "not one of Hub's open publishing paths";
@@ -1544,7 +1588,13 @@ export class HubRequests {
     if (bytes > WRITE_BODY_MAX) return `a body of ${bytes} bytes, over ${WRITE_BODY_MAX}`;
     const fingerprint = writeFingerprint({ method: "POST", host: row.host === UPLOAD_HOST ? "upload" : "api", pathAndQuery: `${real.pathname}${real.search}`, body: send.body });
     if (fingerprint !== send.writeFingerprint) return "its method, address or body is not the one fingerprinted";
-    return { row, permission: row.permission, body: send.body, bytes, fingerprint, part: null };
+    if (row.permission === "manage") {
+      // A management write (minor 11): its body against what this operator itself read a moment ago, with the
+      // request's own limit of the read's term left — a read that would expire before the request ends goes again.
+      const verdict = this.#manageVerdict(row.route, real, send.body, send.sessionFingerprint, this.#timings.maxRequestMs);
+      if (!verdict.ok) return verdict.refusal === "memo_stale" ? { memoStale: verdict.why } : verdict.why;
+    }
+    return { row, permission: row.permission, body: send.body, bytes, fingerprint, part: null, manage: row.permission === "manage" };
   }
 
   /** An upload part's facts, or why it may not even start (PR 8): the
@@ -1563,7 +1613,7 @@ export class HubRequests {
     if (sha256 !== send.bodyRef.sha256) return "its bytes are not the ones its reference names";
     const fingerprint = partFingerprint({ host: real.hostname, path: real.pathname, partSha256: sha256 });
     if (fingerprint !== send.writeFingerprint) return "its host, path or bytes are not the ones fingerprinted";
-    return { row: null, permission: HUB_PART_PERMISSION, body: "", bytes: body.length, fingerprint, part: body };
+    return { row: null, permission: HUB_PART_PERMISSION, body: "", bytes: body.length, fingerprint, part: body, manage: false };
   }
 
   /** What Chrome holds of a write is not that write (null: it is, or a read):

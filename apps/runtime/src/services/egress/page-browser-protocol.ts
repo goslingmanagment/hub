@@ -105,7 +105,12 @@ export type {
 // many outside its pacer (its storage lane), each with no `pauseMs`. Said only
 // to an engine of minor 10; without it (an older operator) the engine sends a
 // part in its turn as before. An older Hub ignores the field.
-export const PROTOCOL = { major: 1, minor: 10 } as const;
+// Minor 11 (page management, docs/plans/2026-12-10-page-management): `helloResult.pageManage` — the operator takes
+// management writes (a third permission, `manage`, set by `setPublishing.manage`, said in `state.publishing.manage`)
+// and checks each against its own Read Memo of the page's fresh reads; a read missing or stale refuses one as
+// `memo_stale`. Said only to an engine of minor 11; the engine sends a management write only to an operator that said
+// `pageManage`, and `setPublishing.manage` only to one of minor 11 (an older one would refuse the unknown field).
+export const PROTOCOL = { major: 1, minor: 11 } as const;
 /** The operator takes writes from this minor (it says so at hello). */
 export const WRITES_MINOR = 8;
 /** The operator takes an upload's parts and its status read from this minor
@@ -114,6 +119,8 @@ export const UPLOADS_MINOR = 9;
 /** The operator takes a few parts at once beside the page's managed request
  *  from this minor (it says `uploads.parallelParts` at hello). */
 export const PARALLEL_PARTS_MINOR = 10;
+/** The operator takes management writes and `setPublishing.manage` from this minor (it says `pageManage` at hello). */
+export const PAGE_MANAGE_MINOR = 11;
 export const SUPPORTED_MAJORS: readonly number[] = [1];
 
 export const STEPS = [
@@ -153,7 +160,7 @@ export const STOP_REASONS = [
 
 /** `write_refused` (minor 8): a write the operator would not let go, or one
  *  the engine no longer admits at its check. Only of a write. */
-export const REFUSALS = ["lease_inactive", "lease_used", "send_deadline_passed", "pace", "takeover_floor", "generation_stale", "session_mismatch", "write_refused"] as const satisfies readonly Refusal[];
+export const REFUSALS = ["lease_inactive", "lease_used", "send_deadline_passed", "pace", "takeover_floor", "generation_stale", "session_mismatch", "write_refused", "memo_stale"] as const satisfies readonly Refusal[];
 
 /** Spec §8.2 — the parameters the engine hands the operator in its hello. */
 export const DEFAULT_PARAMS: OperatorParams = {
@@ -208,6 +215,7 @@ const SAME_AS_OPERATOR: [
   Same<typeof WRITES_MINOR, typeof Operator.WRITES_MINOR>,
   Same<typeof UPLOADS_MINOR, typeof Operator.UPLOADS_MINOR>,
   Same<typeof PARALLEL_PARTS_MINOR, typeof Operator.PARALLEL_PARTS_MINOR>,
+  Same<typeof PAGE_MANAGE_MINOR, typeof Operator.PAGE_MANAGE_MINOR>,
   Same<typeof BODY_PART_BYTES, typeof Operator.BODY_PART_BYTES>,
   Same<typeof SITE_OBSERVED_ACK_MAX, typeof Operator.SITE_OBSERVED_ACK_MAX>,
   Same<typeof TRANSITION_NOTE_MAX, typeof Operator.TRANSITION_NOTE_MAX>,
@@ -221,7 +229,7 @@ const SAME_AS_OPERATOR: [
   Same<(typeof EGRESS_HOST_CLASSES)[number], EgressHostClass>,
   Same<(typeof SOCKS_FAILURE_KINDS)[number], SocksFailureKind>,
   Same<(typeof SOCKS_STEPS)[number], SocksStep>,
-] = [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true];
+] = [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true];
 void SAME_AS_OPERATOR;
 
 // ── reading the operator's messages ─────────────────────────────────────────
@@ -359,7 +367,12 @@ const PUBLISHING_STOP_SET: ReadonlySet<string> = new Set(PUBLISHING_STOP_REASONS
 /** `state.publishing` (minor 8), its `stop` an addition. */
 function parsePublishing(value: unknown): NonNullable<State["publishing"]> {
   const publishing = record(value, "publishing");
-  const base = { create: bool(publishing.create, "publishing.create"), withdraw: bool(publishing.withdraw, "publishing.withdraw") };
+  const base = {
+    create: bool(publishing.create, "publishing.create"),
+    withdraw: bool(publishing.withdraw, "publishing.withdraw"),
+    // Minor 11: absent from an older operator — off.
+    ...(publishing.manage === undefined ? {} : { manage: bool(publishing.manage, "publishing.manage") }),
+  };
   if (publishing.stop === undefined) return base;
   if (publishing.stop === null) return { ...base, stop: null };
   const stop = record(publishing.stop, "publishing.stop");
@@ -471,6 +484,11 @@ function parseHalt(value: unknown): NonNullable<State["halt"]> {
   return { id: str(halt.id, "halt.id", 64), reason: oneOf<StopReason>(halt.reason, STOP_SET, "halt.reason"), atWall: num(halt.atWall, "halt.atWall") };
 }
 
+/** `helloResult.pageManage` (minor 11): the operator's read memo version and how long a read stands in it. */
+function parsePageManage(value: Record<string, unknown>): NonNullable<Extract<HelloResult, { ok: true }>["pageManage"]> {
+  return { memo: str(value.memo, "pageManage.memo", 64), ttlMs: int(value.ttlMs, "pageManage.ttlMs", 1) };
+}
+
 function parseUploads(uploads: Record<string, unknown>): NonNullable<Extract<HelloResult, { ok: true }>["uploads"]> {
   return {
     fingerprint: str(uploads.fingerprint, "uploads.fingerprint", 64),
@@ -491,6 +509,7 @@ function parseHelloResult(m: Record<string, unknown>): HelloResult {
       state: parseState(record(m.state, "state")),
       ...(m.writes === undefined ? {} : { writes: { fingerprint: str(record(m.writes, "writes").fingerprint, "writes.fingerprint", 64) } }),
       ...(m.uploads === undefined ? {} : { uploads: parseUploads(record(m.uploads, "uploads")) }),
+      ...(m.pageManage === undefined ? {} : { pageManage: parsePageManage(record(m.pageManage, "pageManage")) }),
     };
   }
   if (m.ok !== false) throw new Invalid("ok is not a boolean");

@@ -417,6 +417,7 @@ function closed(template: string, example: string, what: string, source: string,
 }
 
 const BUNDLE = "the site's public bundle (prototype, 2026-10-11)";
+const PAGE_MANAGE_SOURCE = "page management v1 (docs/plans/2026-12-10-page-management)";
 
 /** Closed one by one until the owner opens each (spec §2.5): in both modes,
  *  during manual access and without the operator. The list is the
@@ -456,6 +457,29 @@ export const CLOSED_ROWS: readonly ApiRow[] = [
   closed("/account/verifynsfw", "/account/verifynsfw", "the content filter's verification (a GET that changes state)", `${BUNDLE}; Astra's review 2 of the prototype`, [ANY_METHOD]),
   closed("/intercom/authorize", "/intercom/authorize", "the support widget's authorisation (a token for a third party)", `${BUNDLE}; Astra's review 2 of the prototype`, [ANY_METHOD]),
   closed("/zendesk/authorize", "/zendesk/authorize", "the support desk's authorisation (a token for a third party)", `${BUNDLE}; Astra's review 2 of the prototype`, [ANY_METHOD]),
+  // Page management (docs/plans/2026-12-10-page-management): the writes of a page's face Hub never sends in v1 —
+  // deletions, prices and promotions, the username, the avatar and the banner, socials, the content's own labels,
+  // media permissions, the page's privacy and geo-blocks. Closed by name, in both layers, beside Hub's own
+  // management rows (`HUB_MANAGE_ROWS`), so no later row can open one by accident.
+  closed("/wall/delete", "/wall/delete", "a wall deleted", PAGE_MANAGE_SOURCE),
+  closed("/wall/postdelete", "/wall/postdelete", "a post taken off a wall", PAGE_MANAGE_SOURCE),
+  closed("/subscriptions/tiers", "/subscriptions/tiers", "a tier created", PAGE_MANAGE_SOURCE),
+  closed("/subscriptions/tier/delete", "/subscriptions/tier/delete", "a tier deleted", PAGE_MANAGE_SOURCE),
+  closed("/subscriptions/promotions/**", "/subscriptions/promotions/create", "a tier's promotions", PAGE_MANAGE_SOURCE),
+  closed("/message/automated/{id}/delete", "/message/automated/123/delete", "an automated message deleted", PAGE_MANAGE_SOURCE),
+  closed("/contentdiscovery/content", "/contentdiscovery/content", "a content label of For You", PAGE_MANAGE_SOURCE),
+  closed("/contentdiscovery/content/delete", "/contentdiscovery/content/delete", "a content label of For You taken off", PAGE_MANAGE_SOURCE),
+  closed("/account/username", "/account/username", "the username", PAGE_MANAGE_SOURCE),
+  closed("/profile/picture", "/profile/picture", "the avatar or the banner", PAGE_MANAGE_SOURCE),
+  closed("/profile/socials", "/profile/socials", "the profile's socials", PAGE_MANAGE_SOURCE),
+  closed("/profile/social/remove", "/profile/social/remove", "a social taken off the profile", PAGE_MANAGE_SOURCE),
+  closed("/account/media/permissions", "/account/media/permissions", "who sees a media", PAGE_MANAGE_SOURCE),
+  closed("/account/media/bundle/permissions", "/account/media/bundle/permissions", "who sees a bundle", PAGE_MANAGE_SOURCE),
+  closed("/account/media/edit", "/account/media/edit", "a media edited", PAGE_MANAGE_SOURCE),
+  closed("/timeline/permissions", "/timeline/permissions", "who sees the timeline (a write)", PAGE_MANAGE_SOURCE),
+  closed("/groups/dmpermissionflags", "/groups/dmpermissionflags", "who may write to the page (a write)", PAGE_MANAGE_SOURCE),
+  closed("/account/ignore/location/**", "/account/ignore/location/delete", "the page's geo-blocks", PAGE_MANAGE_SOURCE),
+  closed("/media/cover", "/media/cover", "a media's cover", PAGE_MANAGE_SOURCE),
 ];
 
 /** The checks of a body the operator knows (policy/body-checks.ts). */
@@ -652,7 +676,7 @@ export function classifyCaptureHost(raw: string): HostClass {
  *  upload, make media, post, story, a vault album and its media, the page's
  *  user list Hub keeps; `withdraw` —
  *  take a scheduled post off the schedule, delete a published post from the wall. */
-export type PublishPermission = "create" | "withdraw";
+export type PublishPermission = "create" | "withdraw" | "manage";
 
 /** One of Hub's own publishing writes (spec §5, plan PR 7): a POST of a JSON
  *  body to its exact path on its host. The engine's route of the same name
@@ -686,6 +710,8 @@ export const HUB_WRITE_QUERY = "ngsw-bypass=true";
 
 /** An id in a publishing path: no escape, no dot, no slash. */
 export const HUB_WRITE_ID = /^[A-Za-z0-9_-]+$/;
+/** An id in a management path (page management): digits only, so `/subscriptions/tiers/order` is never a tier. */
+export const HUB_MANAGE_ID = /^[0-9]{1,30}$/;
 
 export const HUB_PUBLISH_ROWS: readonly HubPublishRow[] = [
   { host: UPLOAD_HOST, method: "POST", template: "/media/upload/create", route: "publish.upload_create", permission: "create", what: "an upload begun", example: "/media/upload/create" },
@@ -720,6 +746,29 @@ export const HUB_PUBLISH_ROWS: readonly HubPublishRow[] = [
   // Wall posts PR 8: the upload's processing, read until its media is parsed
   // (protocol minor 9).
   { host: UPLOAD_HOST, method: "GET", template: "/media/upload/{uploadId}", route: "publish.upload_status", permission: "create", what: "an upload's processing, read until its media is parsed", example: "/media/upload/123" },
+];
+
+/**
+ * Hub's own management writes of the page's face (page management, protocol minor 11; the contract
+ * docs/plans/2026-12-10-page-management/fansly-manage-contract.md): a POST of a JSON body to its exact path on the API,
+ * under the page's third permission, `manage`, from its placeholder only — as `HUB_PUBLISH_ROWS`. Beyond them, the
+ * operator lets one go only when its body passes its route's check against the operator's own Read Memo of the
+ * page's fresh reads (policy/manage-checks.ts). An id segment here is digits only (`HUB_MANAGE_ID`).
+ */
+export const HUB_MANAGE_ROWS: readonly HubPublishRow[] = [
+  { host: API_HOST, method: "POST", template: "/account/settings", route: "manage.display_name", permission: "manage", what: "the page's display name", example: "/account/settings" },
+  { host: API_HOST, method: "POST", template: "/profile", route: "manage.profile_bio", permission: "manage", what: "the page's bio", example: "/profile" },
+  { host: API_HOST, method: "POST", template: "/contentdiscovery/tags", route: "manage.tag_add", permission: "manage", what: "a profile tag added", example: "/contentdiscovery/tags" },
+  { host: API_HOST, method: "POST", template: "/contentdiscovery/tags/delete", route: "manage.tag_delete", permission: "manage", what: "a profile tag taken off", example: "/contentdiscovery/tags/delete" },
+  { host: API_HOST, method: "POST", template: "/message/automated", route: "manage.automated_create", permission: "manage", what: "an automated message created, off", example: "/message/automated" },
+  { host: API_HOST, method: "POST", template: "/message/automated/edit", route: "manage.automated_edit", permission: "manage", what: "an automated message edited", example: "/message/automated/edit" },
+  { host: API_HOST, method: "POST", template: "/subscriptions/tiers/order", route: "manage.tier_order", permission: "manage", what: "the tiers' order", example: "/subscriptions/tiers/order" },
+  { host: API_HOST, method: "POST", template: "/subscriptions/tiers/{tierId}", route: "manage.tier_edit", permission: "manage", what: "a tier's words and colour", example: "/subscriptions/tiers/123" },
+  { host: API_HOST, method: "POST", template: "/wall/create", route: "manage.wall_save", permission: "manage", what: "a wall created or edited", example: "/wall/create" },
+  { host: API_HOST, method: "POST", template: "/wall/editorder", route: "manage.wall_order", permission: "manage", what: "the walls' order", example: "/wall/editorder" },
+  { host: API_HOST, method: "POST", template: "/profile/pinned", route: "manage.pin_add", permission: "manage", what: "a post pinned on a wall", example: "/profile/pinned" },
+  { host: API_HOST, method: "POST", template: "/profile/pinned/update", route: "manage.pin_move", permission: "manage", what: "a pin moved up or down", example: "/profile/pinned/update" },
+  { host: API_HOST, method: "POST", template: "/profile/pinned/remove", route: "manage.pin_remove", permission: "manage", what: "a post unpinned", example: "/profile/pinned/remove" },
 ];
 
 /** The route of an upload's part (wall posts PR 8, protocol minor 9): a PUT
@@ -757,7 +806,8 @@ export function hubPartTargetOf(raw: string): URL | null {
   return url;
 }
 
-const COMPILED_HUB_PUBLISH = HUB_PUBLISH_ROWS.map((row) => ({ row, template: parseTemplate(row.template) }));
+const COMPILED_HUB_PUBLISH = HUB_PUBLISH_ROWS.map((row) => ({ row, template: parseTemplate(row.template), id: HUB_WRITE_ID }));
+const COMPILED_HUB_MANAGE = HUB_MANAGE_ROWS.map((row) => ({ row, template: parseTemplate(row.template), id: HUB_MANAGE_ID }));
 
 /** Hub's publishing row a request is, by its method and REAL URL: HTTPS, the
  *  row's host as it is, no port or user, the row's exact path (an id segment
@@ -775,9 +825,11 @@ export function hubPublishRowOf(method: string, raw: string): HubPublishRow | nu
   if (!url.pathname.startsWith(`${API_BASE}/`)) return null;
   const parts = url.pathname.slice(API_BASE.length).split("/").slice(1);
   if (parts.some((part) => part === "")) return null;
-  const match = COMPILED_HUB_PUBLISH.find((entry) => entry.row.method === method && entry.row.host === url.hostname && templateMatches(entry.template, parts)
-    && entry.template.segments.every((segment, i) => segment.kind !== "param" || HUB_WRITE_ID.test(parts[i]!)));
-  return match?.row ?? null;
+  // A literal row before a row with an id of the same length (`/subscriptions/tiers/order` before
+  // `/subscriptions/tiers/{tierId}`), and a management id is digits only: no path is two rows.
+  const matches = [...COMPILED_HUB_PUBLISH, ...COMPILED_HUB_MANAGE].filter((entry) => entry.row.method === method && entry.row.host === url.hostname && templateMatches(entry.template, parts)
+    && entry.template.segments.every((segment, i) => segment.kind !== "param" || entry.id.test(parts[i]!)));
+  return matches.find((entry) => entry.template.segments.every((segment) => segment.kind === "literal"))?.row ?? matches[0]?.row ?? null;
 }
 
 /** What the map closes beyond the rows: the general rules of spec §2.4 and

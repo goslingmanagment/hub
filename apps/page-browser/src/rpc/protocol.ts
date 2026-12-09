@@ -224,7 +224,20 @@ export type { Step, StopReason };
 // the parts' own, not the page's (egress/gate.ts `takePartSlot`), and waits
 // for no pause (the engine sends it without `pauseMs`). Said only to an
 // engine of minor 10; an older engine sends a part in its turn, as before.
-export const PROTOCOL = { major: 1, minor: 10 } as const;
+// Minor 11 (page management, docs/plans/2026-12-10-page-management): a third permission of Hub's writes, `manage` —
+// the page's face (its name and bio, tags, automated messages, tiers' words and order, walls, pins; the rows of
+// policy/operations.ts `HUB_MANAGE_ROWS`). The operator says at hello that it takes them (`helloResult.pageManage`:
+// the version of its read memo and how long a read stands in it), sets the permission from `setPublishing.manage`
+// (absent: off — an engine of minor 10 never names it, and its `create` and `withdraw` stand as before) and says it
+// in `state.publishing.manage` — all only to an engine of minor 11 (`PAGE_MANAGE_MINOR`); an engine sends a
+// management write only to an operator that said `pageManage`. Such a write goes only when its body passes its
+// route's check against the operator's own Read Memo (policy/read-memo.ts, policy/manage-checks.ts): the fresh
+// answers of Hub's reads of the page this very operator saw — a tier's prices and plans, a profile's avatar, a
+// rule's price — checked at `send` and again at the main request's pause (never at its preflight), then used up. A
+// read missing, too old or used up refuses it as `memo_stale` (a refusal only a management write can end with —
+// so only an engine of minor 11 ever meets it); a body that disagrees with the read, `write_refused`. A 401, 403,
+// 429 or a check stops the page's writes as before: all three permissions.
+export const PROTOCOL = { major: 1, minor: 11 } as const;
 /** The minor from which an engine knows minor 7's alarms and send block. */
 export const FAULTS_MINOR = 7;
 /** The minor from which an engine sends writes and `setPublishing`, and is
@@ -248,6 +261,13 @@ export const PARALLEL_PARTS_MINOR = 10;
 /** How many parts this operator takes at once (owner, 2026-11-03: 2–3, as the
  *  site's own upload — not to flood the page's proxy). */
 export const PARALLEL_PARTS = 3;
+/** The minor from which an engine sends management writes and `setPublishing.manage`, and is told `pageManage`,
+ *  `state.publishing.manage` and the refusal `memo_stale`. */
+export const PAGE_MANAGE_MINOR = 11;
+/** How long a read of the page stands in the operator's Read Memo, ms (plan §4.1: 5 minutes). */
+export const READ_MEMO_TTL_MS = 300_000;
+/** What this operator says of management writes at hello (minor 11): its read memo's version and term. */
+export const PAGE_MANAGE = { memo: "read-memo.v1", ttlMs: READ_MEMO_TTL_MS } as const;
 /** A write's body, at most (bytes of its UTF-8): one HTTP/2 DATA frame — the
  *  gate's limit for an API request's body (egress/gate.ts `MAX_BODY_BYTES`). */
 export const WRITE_BODY_MAX = 16 * 1024 - 9;
@@ -279,7 +299,7 @@ export type ResponseSource = "network" | "revalidated_304" | "service_worker" | 
 /** `write_refused` (minor 8): a write the operator would not let go — off
  *  its open paths, without its permission, not the request fingerprinted —
  *  or one the engine no longer admits at its check. Only of a write. */
-export type Refusal = "lease_inactive" | "lease_used" | "send_deadline_passed" | "pace" | "takeover_floor" | "generation_stale" | "session_mismatch" | "write_refused";
+export type Refusal = "lease_inactive" | "lease_used" | "send_deadline_passed" | "pace" | "takeover_floor" | "generation_stale" | "session_mismatch" | "write_refused" | "memo_stale";
 export interface Admit {
   admit: true;
   deadlineMono: MonoMs;
@@ -342,7 +362,7 @@ export interface Hello extends FromEngine {
  *  of this version. Absent: it takes none (an older one, or an engine before
  *  minor 8). */
 export type HelloResult = { type: "helloResult" } & (
-  | { ok: true; protocol: { major: number; minor: number }; bufferId: BufferId; state: State; writes?: { fingerprint: string }; uploads?: { fingerprint: string; maxPartBytes: number; parallelParts?: number } }
+  | { ok: true; protocol: { major: number; minor: number }; bufferId: BufferId; state: State; writes?: { fingerprint: string }; uploads?: { fingerprint: string; maxPartBytes: number; parallelParts?: number }; pageManage?: { memo: string; ttlMs: number } }
   | { ok: false; reason: "token" | "protocol_major" | "generation_stale"; supportedMajors: number[] }
 );
 /** The two permissions of Hub's writes (minor 8): `create` — upload, make
@@ -352,6 +372,8 @@ export type HelloResult = { type: "helloResult" } & (
 export interface Publishing {
   create: boolean;
   withdraw: boolean;
+  /** Minor 11: the page's face (`HUB_MANAGE_ROWS`). Absent: off (an engine or an operator before minor 11). */
+  manage?: boolean;
 }
 /** Why the operator stopped Hub's writes by itself (an addition to minor 8,
  *  wall posts PR 7 part 2; spec §8.3): `login_lost` — Fansly signed the
@@ -963,7 +985,8 @@ function parseCommand(m: Record<string, unknown>): Command {
   if (kind === "setPublishing") {
     if (typeof command.create !== "boolean" || typeof command.withdraw !== "boolean") throw new Invalid("setPublishing's create and withdraw are not booleans");
     const clearStop = command.clearStop === undefined ? undefined : str(command.clearStop, "command.clearStop", 64);
-    return { ...base, command: { kind: "setPublishing", create: command.create, withdraw: command.withdraw, ...(clearStop === undefined ? {} : { clearStop }) } };
+    if (command.manage !== undefined && typeof command.manage !== "boolean") throw new Invalid("setPublishing's manage is not a boolean");
+    return { ...base, command: { kind: "setPublishing", create: command.create, withdraw: command.withdraw, ...(command.manage === undefined ? {} : { manage: command.manage }), ...(clearStop === undefined ? {} : { clearStop }) } };
   }
   return { ...base, command: { kind: kind as CommandKind } };
 }
@@ -971,7 +994,7 @@ function parseCommand(m: Record<string, unknown>): Command {
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 /** An HTTP header name (RFC 9110 token). */
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-const REFUSALS = new Set<string>(["lease_inactive", "lease_used", "send_deadline_passed", "pace", "takeover_floor", "generation_stale", "session_mismatch", "write_refused"]);
+const REFUSALS = new Set<string>(["lease_inactive", "lease_used", "send_deadline_passed", "pace", "takeover_floor", "generation_stale", "session_mismatch", "write_refused", "memo_stale"]);
 /** A send names at most this many headers of its route. */
 const MAX_SEND_HEADERS = 64;
 

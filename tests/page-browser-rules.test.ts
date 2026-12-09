@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { FETCH_PATTERNS } from "../apps/page-browser/src/cdp/control.ts";
 import { PLACEHOLDER_SUFFIX } from "../apps/page-browser/src/hub-requests/page.ts";
-import { ANY_METHOD, API_BASE, API_HOST, CATALOGUE_ROWS, CHECKED_ROWS, checkedRowAt, CLOSED_ROWS, decide, GENERAL_CLOSURES, HUB_PUBLISH_ROWS, hubPartHost, hubPublishRowOf, LOGIN_ROWS, LOGIN_SCREEN_ROWS, PLAIN_ESCAPES, SECRET_READ_ROWS, TRACKER_ROWS, UPLOAD_HOST, type ApiRow, type MapDecision } from "../apps/page-browser/src/policy/operations.ts";
-import { buildFanslyWireUrl, FANSLY_PUBLISH_WIRE_SPECS, FANSLY_UPLOAD_WIRE_SPECS, fanslyWritePermission, isFanslyStorageHost } from "../packages/fansly/src/index.ts";
+import { ANY_METHOD, API_BASE, API_HOST, CATALOGUE_ROWS, CHECKED_ROWS, checkedRowAt, CLOSED_ROWS, decide, GENERAL_CLOSURES, HUB_MANAGE_ROWS, HUB_PUBLISH_ROWS, hubPartHost, hubPublishRowOf, LOGIN_ROWS, LOGIN_SCREEN_ROWS, PLAIN_ESCAPES, SECRET_READ_ROWS, TRACKER_ROWS, UPLOAD_HOST, type ApiRow, type MapDecision } from "../apps/page-browser/src/policy/operations.ts";
+import { buildFanslyWireUrl, FANSLY_MANAGE_WIRE_IDS, FANSLY_MANAGE_WIRE_SPECS, FANSLY_PUBLISH_WIRE_SPECS, FANSLY_UPLOAD_WIRE_SPECS, fanslyWritePermission, isFanslyStorageHost, type FanslyManageWireId } from "../packages/fansly/src/index.ts";
 import { buildRules, PRIORITY, REGEX_BUDGET, regexCost } from "../apps/page-browser/src/policy/rules.ts";
 import { dnrBlocks, dnrMatches, dnrRule, fetchPatternMatches, type DnrRequest } from "./helpers/page-browser-dnr.ts";
 
@@ -60,7 +60,7 @@ describe("the rules", () => {
     expect(level(300)).toHaveLength(LOGIN_ROWS.length);
     expect(level(275)).toHaveLength(CHECKED_ROWS.length);
     // Hub's rows, the upload API's preflights, a part under fansly.com.
-    expect(level(255)).toHaveLength(HUB_PUBLISH_ROWS.length + 2);
+    expect(level(255)).toHaveLength(HUB_PUBLISH_ROWS.length + HUB_MANAGE_ROWS.length + 2);
     expect(level(256)).toHaveLength(7);
     expect(level(150)).toHaveLength(TRACKER_ROWS.length);
   });
@@ -91,6 +91,55 @@ describe("the rules", () => {
     for (const row of LOGIN_ROWS) {
       expect(dnrBlocks(rules, { method: "POST", url: api(row.template) }), row.template).toBe(false);
       expect(dnrBlocks(rules, { method: "POST", url: placeholder(row.template) }), row.template).toBe(true);
+    }
+  });
+});
+
+describe("Hub's own management writes (page management, minor 11): open on its placeholder only, ids of digits", () => {
+  const params = { tierId: "123", postId: "1", wallId: "2" } as never;
+  const engineUrl = (route: FanslyManageWireId) => buildFanslyWireUrl(route, params, `https://${API_HOST}${API_BASE}`);
+  const onPlaceholder = (url: string) => {
+    const parsed = new URL(url);
+    parsed.hostname = `${parsed.hostname}${PLACEHOLDER_SUFFIX}`;
+    return parsed.toString();
+  };
+
+  it("are the engine's management routes, one set: host, method, path, route, the `manage` permission", () => {
+    const engine = FANSLY_MANAGE_WIRE_IDS.map((route) => {
+      const spec = FANSLY_MANAGE_WIRE_SPECS[route];
+      return { host: API_HOST, method: spec.method, template: spec.endpointTemplate.replace(/:([A-Za-z_]\w*)/g, "{$1}"), route, permission: fanslyWritePermission(route) };
+    });
+    const ours = HUB_MANAGE_ROWS.map(({ host, method, template, route, permission }) => ({ host, method, template, route, permission }));
+    expect(new Set(ours.map((row) => JSON.stringify(row)))).toEqual(new Set(engine.map((row) => JSON.stringify(row))));
+    for (const route of FANSLY_MANAGE_WIRE_IDS) expect(hubPublishRowOf("POST", engineUrl(route))?.route, route).toBe(route);
+  });
+
+  it("the tiers' order is never a tier, and a tier's id is digits only — in both layers", () => {
+    const order = `https://${API_HOST}${API_BASE}/subscriptions/tiers/order?ngsw-bypass=true`;
+    expect(hubPublishRowOf("POST", order)?.route).toBe("manage.tier_order");
+    expect(hubPublishRowOf("POST", `https://${API_HOST}${API_BASE}/subscriptions/tiers/123?ngsw-bypass=true`)?.route).toBe("manage.tier_edit");
+    for (const id of ["abc", "12a", "1_2", "-1"]) {
+      const url = `https://${API_HOST}${API_BASE}/subscriptions/tiers/${id}?ngsw-bypass=true`;
+      expect(hubPublishRowOf("POST", url), id).toBeNull();
+      expect(dnrRule(rules, { method: "POST", url: onPlaceholder(url) })?.action.type, id).not.toBe("allow");
+    }
+  });
+
+  it("the engine's request goes through the extension on its placeholder and stops in Fetch; the site's own on the real host stays closed", () => {
+    for (const route of FANSLY_MANAGE_WIRE_IDS) {
+      const real = engineUrl(route);
+      const url = onPlaceholder(real);
+      expect(dnrRule(rules, { method: "POST", url }), url).toMatchObject({ priority: PRIORITY.hubWrite, action: { type: "allow" } });
+      expect(fetchStops(url), url).toBe(true);
+      expect(dnrBlocks(rules, { method: "POST", url: real }), real).toBe(true);
+    }
+  });
+
+  it("never opens what v1 keeps closed: deletions, prices, the username, media permissions, geo-blocks", () => {
+    for (const path of ["/wall/delete", "/subscriptions/tiers", "/subscriptions/tier/delete", "/message/automated/123/delete", "/account/username", "/profile/picture", "/account/media/permissions", "/account/ignore/location/delete", "/wall/postedit", "/post/123/edit"]) {
+      const url = `https://${API_HOST}${API_BASE}${path}?ngsw-bypass=true`;
+      expect(hubPublishRowOf("POST", url), path).toBeNull();
+      expect(dnrBlocks(rules, { method: "POST", url: onPlaceholder(url) }), path).toBe(true);
     }
   });
 });
