@@ -397,13 +397,23 @@ export function registerFinanceRoutes(server: ApiServer, ctx: ApiModuleContext) 
         pageIds: pages.map((page) => page.id),
         period: resolvePeriodBounds(query.period as Period, now, custom, UTC_TIME_ZONE),
         groupByType: query.groupByType,
-      }) as Array<{ businessDate: string; canonicalType?: RevenueDailyCanonicalType; netAmountMills: bigint; transactionCount: number }>;
+      }) as Array<{
+        businessDate: string;
+        canonicalType?: RevenueDailyCanonicalType;
+        netAmountMills: bigint;
+        transactionCount: number;
+        reversalNetMills?: bigint;
+      }>;
       return {
         series: rows.map((row) => ({
           businessDate: row.businessDate,
           ...(row.canonicalType ? { canonicalType: row.canonicalType } : {}),
           netAmountMills: millsToNumber(row.netAmountMills),
           transactionCount: row.transactionCount,
+          // The day's sales, its reversal rows apart: Fansly's days are counted before refunds.
+          ...(row.reversalNetMills === undefined
+            ? {}
+            : { salesNetAmountMills: millsToNumber(BigInt(row.netAmountMills) - BigInt(row.reversalNetMills)) }),
         })),
       };
     }

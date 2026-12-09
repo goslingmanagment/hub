@@ -1663,8 +1663,8 @@ describe("api integration", () => {
     });
     expect(utcDailyResponse.statusCode).toBe(200);
     expect(utcDailyResponse.json().series).toEqual([
-      { businessDate: "2026-02-06", netAmountMills: 500, transactionCount: 1 },
-      { businessDate: "2026-02-07", netAmountMills: 6000, transactionCount: 3 },
+      { businessDate: "2026-02-06", netAmountMills: 500, transactionCount: 1, salesNetAmountMills: 500 },
+      { businessDate: "2026-02-07", netAmountMills: 6000, transactionCount: 3, salesNetAmountMills: 6000 },
     ]);
     const utcTotalResponse = await server.inject({
       method: "GET",
@@ -1677,7 +1677,41 @@ describe("api integration", () => {
       to: "2026-02-08T00:00:00.000Z",
       netEarningsMills: 6000,
       comparison: null,
+      reversals: { salesNetMills: 6000, reversalNetMills: 0, reversalCount: 0 },
     });
+
+    // A sale taken back the same UTC day: its reversal row beside it. The total counts it; the sales
+    // set beside Fansly's (which counts refunds apart) do not.
+    await testDb.pool.query(
+      `insert into transactions (platform_account_id, transaction_id, raw_type, canonical_type, transaction_state, raw_status,
+         gross_amount_mills, source_destination_amount_mills, creator_net_amount_mills, occurred_at, source, currency)
+       values ($1, 'utc-2059:reversal', 'reversal', 'chargeback', 'posted', 'ok', -2000, -2000, -1600, '2026-02-07T22:30:00.000Z', 'onlymonster', 'USD')`,
+      [onlyFansPage.id],
+    );
+    const reversedDaily = await server.inject({
+      method: "GET",
+      url: `/api/v1/pages/${onlyFansPage.label}/revenue/daily?period=custom&from=2026-02-07&to=2026-02-08&utcDays=true`,
+      headers: { cookie },
+    });
+    expect(reversedDaily.json().series).toEqual([
+      { businessDate: "2026-02-07", netAmountMills: 4400, transactionCount: 4, salesNetAmountMills: 6000 },
+    ]);
+    const reversedTotal = await server.inject({
+      method: "GET",
+      url: `/api/v1/pages/${onlyFansPage.label}/revenue?period=custom&from=2026-02-07&to=2026-02-08&utcDays=true`,
+      headers: { cookie },
+    });
+    expect(reversedTotal.json()).toMatchObject({
+      netEarningsMills: 4400,
+      reversals: { salesNetMills: 6000, reversalNetMills: -1600, reversalCount: 1 },
+    });
+    // Grouped by type, the days stay as they were: no sales split there.
+    const grouped = await server.inject({
+      method: "GET",
+      url: `/api/v1/pages/${onlyFansPage.label}/revenue/daily?period=custom&from=2026-02-07&to=2026-02-08&utcDays=true&groupByType=true`,
+      headers: { cookie },
+    });
+    expect(grouped.json().series.every((point: Record<string, unknown>) => !("salesNetAmountMills" in point))).toBe(true);
   });
 
   it("uses occurred_at instead of transactions.created_at in revenue and transaction reporting", async (context) => {
