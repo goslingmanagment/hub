@@ -14,11 +14,16 @@ import { capitalized, DELAY_WORDS, periodWords, PRICE_WORDS, shareOf, shareText 
  * comparison with everyone together, the same small-sample rule). Bars are
  * drawn to 100 %, so 14 % looks like 14 %.
  */
-export function SalesTab({ userId, name }: { userId: number; name: string }) {
+export function SalesTab({ userId, userIds, name }: {
+  userId: number;
+  /** Every login of the person (the statistics are the person's); absent — `userId` alone. */
+  userIds?: readonly number[];
+  name: string;
+}) {
   const { period, today } = usePeriod();
   const { page } = usePageFilter();
   const { query, days, stats, stranger } = usePersonStats(userId, period, today);
-  const rates = usePersonRates(userId, period, today, page);
+  const rates = usePersonRates(userIds ?? [userId], period, today, page);
 
   if (days === null) {
     return (

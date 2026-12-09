@@ -876,7 +876,11 @@ async function purchasesAfterShift(
  */
 async function salesAfterShift(
   app: AppContext,
-  input: { userId: number; start: number; end: number; bought: readonly ShiftSale[]; facts: ReadonlyMap<number, SaleFacts>; now: Date },
+  input: {
+    userId: number; start: number; end: number; bought: readonly ShiftSale[]; facts: ReadonlyMap<number, SaleFacts>; now: Date;
+    /** The shift's person's realm (sandbox/realm.ts): the shifts holding a test sale are the test team's. */
+    realm: "live" | "test";
+  },
 ): Promise<SettledSale[]> {
   const { userId, start, end, now } = input;
   const mine = input.bought.filter((sale) => {
@@ -887,7 +891,7 @@ async function salesAfterShift(
   if (mine.length === 0) return [];
   const times = mine.map((sale) => sale.occurredAt.getTime());
   const [people, lastWriters] = await Promise.all([
-    readPeopleWork(app.db, { from: new Date(Math.min(...times) - DAY_MS), to: new Date(Math.min(now.getTime(), Math.max(...times) + DAY_MS)), now, pages: "all" }),
+    readPeopleWork(app.db, { from: new Date(Math.min(...times) - DAY_MS), to: new Date(Math.min(now.getTime(), Math.max(...times) + DAY_MS)), now, pages: "all", realm: input.realm }),
     listSaleLastWriters(app.db, { hours: SALE_LAST_WRITER_HOURS, sales: lastWriterQuery(mine) }),
   ]);
   const shifts = piecesOf(people, "shift");
@@ -961,7 +965,7 @@ async function ruledReviewOf(app: AppContext, input: {
   for (const id of hidden) byId.delete(id);
   const [homes, logins] = await Promise.all([
     readScreenHomes(app.db, { sales: [...byId.values()], openFrom: openWindowFrom(now, input.person.work), now, live: rule.live }),
-    readPeopleLogins(app.db),
+    readPeopleLogins(app.db, input.realm),
   ]);
   if (input.hideNobody) for (const [id, home] of homes) if (isTeamHiddenSaleHome(home.kind)) hidden.add(id);
   // A share lands on the person's work by any of their logins: their other logins' work around the shift too.
@@ -1300,7 +1304,7 @@ export async function computeShiftReview(
   const factIds = [...new Set([...listed.map((one) => one.sale), ...beforeVisible.sales, ...bought, ...withoutShift.map((one) => one.sale)].map((sale) => sale.transactionId))];
   const facts = new Map((await listSaleFacts(app.db, { transactionIds: factIds })).map((fact) => [fact.transactionId, fact]));
   const beforeSales = salesBeforeShiftOf(query.userId, beforeVisible, facts);
-  const laterSales = await salesAfterShift(app, { userId: query.userId, start, end, bought, facts, now });
+  const laterSales = await salesAfterShift(app, { userId: query.userId, start, end, bought, facts, now, realm });
   const rowAsSettled = (one: SettledSale): TeamShiftReviewResponse["sales"][number] => {
     const fact = facts.get(one.sale.transactionId);
     const writers = fact?.writers ?? [];

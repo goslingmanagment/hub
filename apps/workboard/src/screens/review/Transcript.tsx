@@ -2,6 +2,7 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Fan, IconButton, Money, Tooltip, fanNameCollides } from "@agency_hub_core/ui";
 import { formatCount, formatDateTime, formatTimeOfDay } from "@agency_hub_core/ui/format";
+import { KIND_OF } from "@agency_hub_core/ui/people/words";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { SHIFT_REVIEW_WAIT_HORIZON_HOURS } from "@agency_hub_core/contracts";
 import { REPLY_NORM_SECONDS, deletedAfterSeconds, fanReturnOf, seen, waitText } from "@agency_hub_core/ui/shiftReview";
@@ -285,10 +286,14 @@ export function Transcript({ shift, transcript, row, colliding, position, onStep
 
   const about: ReactNode[] = [<span key="page" className="review-page-text">{chat.pageLabel}</span>];
   if (row.lifetimeNetMills !== null) about.push(row.lifetimeNetMills > 0 ? <span key="life">всего <Money mills={row.lifetimeNetMills} /></span> : <span key="life">не платил</span>);
-  if (row.shiftNetMills > 0) {
-    about.push(row.shiftWholeNetMills > row.shiftNetMills
-      ? <span key="shift">в смену доля <Money mills={row.shiftNetMills} /> из <Money mills={row.shiftWholeNetMills} /></span>
-      : <span key="shift">в смену <Money mills={row.shiftNetMills} /></span>);
+  if (row.shiftNetMills > 0) about.push(<span key="shift">в смену <Money mills={row.shiftNetMills} /></span>);
+  // A purchase shared with a colleague, each on its own: which one of the chat counts its share alone.
+  for (const split of row.splits) {
+    about.push(
+      <span key={`split-${split.saleRef}`}>
+        {KIND_OF[split.kind].one.toLowerCase()} в {formatTimeOfDay(split.at)}: доля <Money mills={split.shareMills} /> из <Money mills={split.netMills} />
+      </span>,
+    );
   }
   if (row.othersNetMills > 0) {
     about.push(

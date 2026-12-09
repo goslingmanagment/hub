@@ -137,7 +137,7 @@ describe("pagesWithAllFans", () => {
 });
 
 // A sale the owner split between two people showed whole in «Разбор смены»: the header took the share, the chats, the
-// origins and the split took the whole sale (6 of 6 Fansly splits in 30 days). The shift counts its share alone.
+// origins and the split took the whole sale. The shift counts its share alone, and the chat names which purchase is split.
 describe("shift review: a split sale counts its share", () => {
   type Sale = TeamShiftReviewResponse["sales"][number];
   const at = "2026-12-12T10:00:00.000Z";
@@ -169,9 +169,9 @@ describe("shift review: a split sale counts its share", () => {
 
   const sales = [
     row("half", 10_001, 5_001),
-    row("seventy", 30_000, 21_000, { origin: "colleague_ppv", ppvSender: "Nikita" }),
+    row("seventy", 30_000, 21_000, { origin: "colleague_ppv", ppvSender: "writer-a" }),
     row("whole", 12_000, undefined),
-    row("theirs", 50_000, undefined, { verdict: "theirs", holderName: "Sofia" }),
+    row("theirs", 50_000, undefined, { verdict: "theirs", holderName: "writer-b" }),
   ];
   const data: TeamShiftReviewResponse = {
     shift: {
@@ -192,12 +192,14 @@ describe("shift review: a split sale counts its share", () => {
     expect(salesSplit(data).netMills).toBe(data.shift.salesNetMills);
     const origins = salesByOrigin(data);
     expect(origins.own).toBe(5_001 + 12_000);
-    expect(origins.colleaguePpv).toEqual([{ name: "Nikita", netMills: 21_000 }]);
+    expect(origins.colleaguePpv).toEqual([{ name: "writer-a", netMills: 21_000 }]);
   });
 
-  it("says the chat's share and the sales whole, a colleague's sale apart", () => {
+  it("says the chat's share, each split purchase on its own, a colleague's sale apart", () => {
     const [summary] = summariesOf(data, []);
-    expect(summary).toMatchObject({ heldNetMills: 38_001, heldWholeNetMills: 52_001, others: [{ name: "Sofia", netMills: 50_000 }] });
+    expect(summary).toMatchObject({ heldNetMills: 38_001, heldWholeNetMills: 52_001, others: [{ name: "writer-b", netMills: 50_000 }] });
+    // A whole purchase and two shared ones in one chat: the shared ones are named, the whole one is not.
+    expect(summary!.splits.map((one) => [one.saleRef, one.shareMills, one.netMills])).toEqual([["half", 5_001, 10_001], ["seventy", 21_000, 30_000]]);
     expect(countedSaleMills(sales[0]!)).toBe(5_001);
     expect(countedSaleMills(sales[2]!)).toBe(12_000);
   });

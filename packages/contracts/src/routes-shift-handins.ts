@@ -361,6 +361,8 @@ export const shiftReportsListQuerySchema = z.object({
 
 export const shiftReportsListItemSchema = z.object({
   shiftId: intId,
+  /** The login whose shift it is (a person's list holds every login of theirs); absent from an older server. */
+  userId: intId.optional(),
   startedAt: isoTimestamp,
   endedAt: isoTimestamp,
   ongoing: z.boolean(),

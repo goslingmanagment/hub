@@ -1,7 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
-import { sendBeforeSale } from "./sale-homes.ts";
+import { sendBeforeSale } from "./sale-facts-cut.ts";
 
 // The activity of a chatter in the chat extension (0306, Chat Memory week 1):
 // raw SQL over chatter_activity_minutes and chatter_activity_instances. The
@@ -171,7 +171,8 @@ export async function listSaleLastWriters(
       from ${send.from}
       where ${send.where}
         and not ${isOwnerLogin(sql`a.user_id`)}
-      order by ${send.sentAt} desc
+      -- Two sends of one moment: the later the client saw, then the later id (a stable answer, read after read).
+      order by ${send.sentAt} desc, a.observed_at desc, a.platform_message_id desc
       limit 1
     ) w on true`);
   return new Map(result.rows.map((row) => [Number(row.transaction_id), Number(row.user_id)]));

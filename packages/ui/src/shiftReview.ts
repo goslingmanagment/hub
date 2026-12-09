@@ -663,6 +663,8 @@ export interface ChatSummary {
   heldNetMills: number;
   /** The same sales whole: above `heldNetMills` when a split sale counts its share alone. */
   heldWholeNetMills: number;
+  /** Of them, each split sale (its share below the whole), oldest first: which purchase of the chat is shared. */
+  splits: Array<{ saleRef: string; at: string; kind: Sale["kind"]; shareMills: number; netMills: number }>;
   /** The rest of the fan's money in the shift: a colleague's, by name, most first; `name` null — no shift's. */
   others: Array<{ name: string | null; netMills: number }>;
   /** The chatter's first text in the shift: what a first touch said. */
@@ -744,6 +746,9 @@ export function summariesOf(data: TeamShiftReviewResponse, allWaits: readonly Re
       bought: mine.filter((message) => message.bought === true).length,
       heldNetMills: sales.filter(counts).reduce((sum, sale) => sum + countedSaleMills(sale), 0),
       heldWholeNetMills: sales.filter(counts).reduce((sum, sale) => sum + sale.netMills, 0),
+      splits: sales.filter((sale) => counts(sale) && countedSaleMills(sale) < sale.netMills)
+        .map((sale) => ({ saleRef: sale.saleRef, at: sale.at, kind: sale.kind, shareMills: countedSaleMills(sale), netMills: sale.netMills }))
+        .sort((a, b) => Date.parse(a.at) - Date.parse(b.at)),
       others: [...others].map(([name, netMills]) => ({ name, netMills })).sort((a, b) => b.netMills - a.netMills),
       firstFanText: textOf(firstFan),
       lastFanText: lastFan === firstFan ? null : textOf(lastFan),

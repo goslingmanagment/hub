@@ -155,10 +155,19 @@ export function chatterStats(world: DemoChatterWorld, days: number, until?: stri
   }];
   const offShiftMills = sum(withoutShift, (sale) => sale.netMills);
 
+  // The fans and the biggest sale count the share with no shift too, as Hub's do (`periodMoneyOf`): it is the anchor's fan.
   const fans = new Map<string, { fanName: string | null; pageLabel: string; netMills: number; sales: number }>();
+  const fanOf = (key: string, fanName: string | null, pageLabel: string) => fans.get(key) ?? { fanName, pageLabel, netMills: 0, sales: 0 };
   for (const sale of sales) {
     const key = `${sale.pageLabel}:${sale.fan.platformUserId}`;
-    const entry = fans.get(key) ?? { fanName: sale.fanName ?? sale.fan.displayName, pageLabel: sale.pageLabel, netMills: 0, sales: 0 };
+    const entry = fanOf(key, sale.fanName ?? sale.fan.displayName, sale.pageLabel);
+    entry.netMills += sale.netMills;
+    entry.sales += 1;
+    fans.set(key, entry);
+  }
+  for (const sale of withoutShift) {
+    const key = `${sale.pageLabel}:${anchor!.fan.platformUserId}`;
+    const entry = fanOf(key, sale.fanName ?? anchor!.fan.displayName, sale.pageLabel);
     entry.netMills += sale.netMills;
     entry.sales += 1;
     fans.set(key, entry);
@@ -200,7 +209,8 @@ export function chatterStats(world: DemoChatterWorld, days: number, until?: stri
 
   const bestShift = [...shifts].sort((left, right) => sum(right.sales, (sale) => sale.netMills) - sum(left.sales, (sale) => sale.netMills))[0];
   const bestDay = [...daily].filter((day) => day.salesNetMills > 0).sort((left, right) => right.salesNetMills - left.salesNetMills)[0];
-  const biggest = [...sales].sort((left, right) => right.netMills - left.netMills)[0];
+  const biggest = [...sales.map((sale) => ({ at: iso(new Date(sale.at)), netMills: sale.netMills, kind: sale.kind, pageLabel: sale.pageLabel, fanName: sale.fanName })),
+    ...withoutShift.map(({ date: _date, ...sale }) => sale)].sort((left, right) => right.netMills - left.netMills)[0];
   const workedDays = new Set(world.shifts.filter((shift) => !shift.visit).map((shift) => shift.date));
   const streakDays = streakUpTo(workedDays, today);
 
@@ -227,6 +237,7 @@ export function chatterStats(world: DemoChatterWorld, days: number, until?: stri
     previous: previousKnown ? totalsOf(previousShifts) : null,
     daily,
     shifts: shifts.map((shift) => ({
+      userId: user.id,
       date: shift.date,
       startedAt: iso(new Date(shift.start)),
       endedAt: iso(new Date(shift.end)),
@@ -272,7 +283,7 @@ export function chatterStats(world: DemoChatterWorld, days: number, until?: stri
     records: {
       bestShift: bestShift ? { startedAt: iso(new Date(bestShift.start)), salesNetMills: sum(bestShift.sales, (sale) => sale.netMills) } : null,
       bestDay: bestDay ? { date: bestDay.date, salesNetMills: bestDay.salesNetMills } : null,
-      biggestSale: biggest ? { at: iso(new Date(biggest.at)), netMills: biggest.netMills, kind: biggest.kind, pageLabel: biggest.pageLabel, fanName: biggest.fanName } : null,
+      biggestSale: biggest ?? null,
       streakDays,
       longestStreakDays: Math.max(streakDays, longestRun(dayRange(previousFirst, today), workedDays)),
     },

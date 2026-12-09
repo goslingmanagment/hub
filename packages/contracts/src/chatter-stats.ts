@@ -101,8 +101,13 @@ export const chatterStatsSchema = z.object({
     shifts: count,
     workedMinutes: count,
   })),
-  /** The shifts of the window's days, the newest first. */
+  /** The shifts of the window's days, the newest first: of every login of the person. */
   shifts: z.array(z.object({
+    /**
+     * The login that worked the shift: its review (`/shifts/:userId/:startedAt`) and its report are that login's, and two
+     * logins' shifts of one start are two rows. Absent from an older server — `user.userId`'s.
+     */
+    userId: intId.optional(),
     /** The Moscow day holding most of the shift. */
     date: businessDate,
     startedAt: isoTimestamp,

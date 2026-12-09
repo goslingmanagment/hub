@@ -189,9 +189,11 @@ function Work({ person, tab }: { person: RegistryPerson; tab: "work" | "sales" }
       </Card>
     );
   }
+  // «Продажи» are the person's, every login together (the statistics join them): one login's switch there would show the
+  // same numbers under each name. «Работа» lists each login's own shifts.
   return (
     <>
-      {logins.length > 1 && (
+      {logins.length > 1 && tab === "work" && (
         <div className="registry-login-pick">
           <span className="access-hint">Числа входа</span>
           <Segmented
@@ -207,7 +209,7 @@ function Work({ person, tab }: { person: RegistryPerson; tab: "work" | "sales" }
           />
         </div>
       )}
-      <LoginWork key={login.userId} userId={login.userId} name={person.displayName} tab={tab} />
+      <LoginWork key={login.userId} userId={login.userId} userIds={logins.map((one) => one.userId)} name={person.displayName} tab={tab} />
     </>
   );
 }
@@ -215,7 +217,7 @@ function Work({ person, tab }: { person: RegistryPerson; tab: "work" | "sales" }
 const ROLE_OF: Readonly<Record<string, string>> = { owner: "вход владельца", team_lead: "тимлид", chatter: "чаттер" };
 const LOGIN_STATE: Readonly<Record<string, string>> = { invited: "ждёт регистрации", disabled: "отключён", deleted: "удалён" };
 
-function LoginWork({ userId, name, tab }: { userId: number; name: string; tab: "work" | "sales" }) {
+function LoginWork({ userId, userIds, name, tab }: { userId: number; userIds: readonly number[]; name: string; tab: "work" | "sales" }) {
   const { period, today } = usePeriod();
   const { page } = usePageFilter();
   const card = usePersonCard(userId, period, page, today);
@@ -223,7 +225,7 @@ function LoginWork({ userId, name, tab }: { userId: number; name: string; tab: "
     return <Card><EmptyState title="Период длиннее 31 дня">Hub считает смены не больше чем за 31 день. Выберите период короче.</EmptyState></Card>;
   }
   if (card.main === "failed") return <Card><ErrorState onRetry={card.refresh} /></Card>;
-  return tab === "sales" ? <SalesTab userId={userId} name={name} /> : <WorkTab card={card} userId={userId} />;
+  return tab === "sales" ? <SalesTab userId={userId} userIds={userIds} name={name} /> : <WorkTab card={card} userId={userId} />;
 }
 
 /**

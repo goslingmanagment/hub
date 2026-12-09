@@ -12,6 +12,7 @@ import {
 } from "@agency_hub_core/contracts";
 import {
   CLIENT_SEND_ATTRIBUTION_STORED_COMPOSED_WITH,
+  SALE_FACTS_FIX_FROM_ISO,
   findPageSummaryByLabel,
   insertObservation,
   isStandInPage,
@@ -109,6 +110,16 @@ export function sendAttributionObservedInRange(observedAt: Date, now: Date): boo
     && at >= now.getTime() - CLIENT_SEND_ATTRIBUTION_MAX_AGE_DAYS * 24 * 60 * 60_000;
 }
 
+/**
+ * The time a stored send carries: from the cut of the fixed sale facts (`SALE_FACTS_FIX_FROM`) never ahead of the hub's
+ * `now` (a clock that runs fast would move a send past the sale it came before); before it the client's own, as the old
+ * rule read it. The journal (`observations`) keeps the client's own clock either way. Pure.
+ */
+export function storedObservedAt(observedAt: Date, now: Date): Date {
+  if (now.getTime() < Date.parse(SALE_FACTS_FIX_FROM_ISO)) return observedAt;
+  return new Date(Math.min(observedAt.getTime(), now.getTime()));
+}
+
 export async function applyClientSendAttributions(
   app: AppContext,
   request: ClientFeatureRequest,
@@ -180,9 +191,7 @@ export async function applyClientSendAttributions(
         platformMessageId: fact.platformMessageId,
         fanRef: fact.fanRef,
         conversationRef: namesChat ? fact.conversationRef! : null,
-        // The journal keeps the client's own clock; the row never stands ahead of the hub's (a clock that runs fast
-        // would move a send past the sale it came before).
-        observedAt: new Date(Math.min(observedAt.getTime(), now.getTime())),
+        observedAt: storedObservedAt(observedAt, now),
         priced: fact.priced,
         withMedia: fact.withMedia,
         composedWith: storedComposedWith(fact.composedWith),

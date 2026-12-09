@@ -5,6 +5,7 @@ import { isOwnerLogin } from "./chatter-activity.ts";
 import { listOnlyfansUnlockMatches } from "./onlyfans-unlocks.ts";
 import { saleWallSql } from "./purchase-target.ts";
 import { livePageSql } from "./realm.ts";
+import { sendBeforeSale } from "./sale-facts-cut.ts";
 
 // The sales of a shift and their facts (Chat Memory week 4). The draft shift
 // report's own tables of 0311 and 0318 (`shift_reports`, `shift_report_lines`,
@@ -174,6 +175,9 @@ export async function listSaleFacts(
     to: new Date(Math.max(...ofTimes)),
   });
   const ofLinks = unlocks.filter((match) => input.transactionIds.includes(match.transactionId));
+  // Who wrote in the 48 hours before the sale, by the moment the rule reads its last writer by (`sendBeforeSale`): the
+  // writer the rule names is always among them.
+  const writes = sendBeforeSale(sql`interval '48 hours'`);
   const result = await db.execute<{
     id: string | number; ppv_user_id: string | number | null; ppv_username: string | null; ppv_message_ref: string | null;
     ppv_sent_at: Date | string | null; post_tip: boolean; campaign: boolean;
@@ -186,7 +190,7 @@ export async function listSaleFacts(
     ),
     sales as (
       select t.id, t.platform_account_id as page_id, p.platform, t.canonical_type::text as kind, t.correlation_id, t.raw_type,
-        t.occurred_at, t.gross_amount_mills as gross, f.platform_user_id as fan_ref, t.fan_id
+        t.occurred_at, t.occurred_at as at, t.gross_amount_mills as gross, f.platform_user_id as fan_ref, t.fan_id
       from transactions t
       join pages p on p.id = t.platform_account_id
       left join fans f on f.id = t.fan_id
@@ -241,16 +245,13 @@ export async function listSaleFacts(
       (
         select json_agg(json_build_object('user_id', w.user_id, 'username', w.username, 'messages', w.messages) order by w.messages desc)
         from (
-          select x.user_id, xu.username, count(*)::int as messages
-          from client_send_attributions x join users xu on xu.id = x.user_id
-          where x.page_id = s.page_id and x.fan_ref = s.fan_ref
-            and x.observed_at > s.occurred_at - interval '48 hours' and x.observed_at <= s.occurred_at
+          select a.user_id, xu.username, count(*)::int as messages
+          from ${writes.from} join users xu on xu.id = a.user_id
+          where ${writes.where}
           group by 1, 2
         ) w
       ) as writers,
-      (select count(*) from client_send_attributions x
-        where x.page_id = s.page_id and x.fan_ref = s.fan_ref
-          and x.observed_at > s.occurred_at - interval '48 hours' and x.observed_at <= s.occurred_at) as written,
+      (select count(*) from ${writes.from} where ${writes.where}) as written,
       (select count(*) from message_archive m, chats c
         where c.id = s.id and m.account_id = s.page_id and m.conversation_ref = any(c.refs)
           and m.is_sent_by_me and coalesce(m.message_type, 1) <> 2

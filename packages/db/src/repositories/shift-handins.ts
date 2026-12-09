@@ -1,8 +1,10 @@
 import { sql, type SQL } from "drizzle-orm";
 
+import { isOwnerLogin } from "./chatter-activity.ts";
 import { livePageSql, liveUserSql, testPageSql, testUserSql } from "./realm.ts";
 import { unbindPendingDeliveriesOfShifts, updateReportDeliveries } from "./sale-claims.ts";
-import { enqueueSaleHomeRefreshForHandin, sendBeforeSale } from "./sale-homes.ts";
+import { sendBeforeSale } from "./sale-facts-cut.ts";
+import { enqueueSaleHomeRefreshForHandin } from "./sale-homes.ts";
 import type { Database } from "../client.ts";
 
 // The shift report as an object of Hub (0400; ecosystem plan 2026-11-12,
@@ -979,7 +981,8 @@ export async function listHandinLastWrites(
   input: { sales: ReadonlyArray<{ transactionId: number; pageId: number; fanRef: string; at: Date }>; days: number },
 ): Promise<Map<number, { userId: number; at: Date }>> {
   if (input.sales.length === 0) return new Map();
-  // The same moment the rule reads the last writer by (`listSaleLastWriters`): the «почему» agrees with the rule.
+  // The same moment, the same tie-break and the owner passed over as the rule reads the last writer by
+  // (`listSaleLastWriters`): the «почему» agrees with the rule.
   const send = sendBeforeSale(sql`make_interval(days => ${input.days})`);
   const result = await db.execute<Row>(sql`
     select s.id as transaction_id, w.user_id, w.sent_at
@@ -992,7 +995,8 @@ export async function listHandinLastWrites(
     join lateral (
       select a.user_id, ${send.sentAt} as sent_at from ${send.from}
       where ${send.where}
-      order by ${send.sentAt} desc limit 1
+        and not ${isOwnerLogin(sql`a.user_id`)}
+      order by ${send.sentAt} desc, a.observed_at desc, a.platform_message_id desc limit 1
     ) w on true`);
   return new Map(result.rows.map((row) => [num(row.transaction_id), { userId: num(row.user_id), at: date(row.sent_at) }]));
 }

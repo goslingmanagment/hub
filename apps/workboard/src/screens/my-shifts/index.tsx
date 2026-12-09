@@ -22,7 +22,7 @@ import {
 import { formatDay, formatDayRange, formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { addDays, moscowDayOf } from "@agency_hub_core/ui/moscow";
 import { currentWeek, stepWeek, withPeriod } from "@agency_hub_core/ui/period";
-import { periodWords } from "@agency_hub_core/ui/people/words";
+import { capitalized, periodWords } from "@agency_hub_core/ui/people/words";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
 import { shiftDurationHint, shiftWhen } from "@agency_hub_core/ui/shiftWhen";
@@ -302,7 +302,7 @@ export function MyShiftsScreen() {
     body = <ErrorState onRetry={refresh} retrying={read.isFetching}>Смены не пришли. Это не значит, что их нет: экран их просто не получил.</ErrorState>;
   } else if (!rows || !data) {
     body = <><MyPeriodSkeleton /><FeedSkeleton /><MyPeriodSheetsSkeleton /></>;
-  } else if (rows.length === 0) {
+  } else if (rows.length === 0 && data.stats.totals.salesNetMills === 0) {
     const since = data.stats.activitySince ? moscowDayOf(data.stats.activitySince) : null;
     const beforeHub = since !== null && since > window.to;
     // Before Hub saw any of the chatter's work, an earlier week is as empty: back to this one instead.
@@ -321,11 +321,14 @@ export function MyShiftsScreen() {
     );
   } else {
     const userId = data.stats.user.userId;
+    // Money with no shift (the owner's decision on a day off) is the period's too: its numbers and days show without a shift.
+    const sold = data.stats.totals.shifts > 0 || data.stats.totals.salesNetMills > 0;
     body = (
       <>
-        {data.stats.totals.shifts > 0 && <MyPeriod stats={data.stats} numbers={numbers.data} numbersFailed={numbers.isError && !numbers.data} words={words} />}
+        {sold && <MyPeriod stats={data.stats} numbers={numbers.data} numbersFailed={numbers.isError && !numbers.data} words={words} />}
         <section className="mys-shifts" aria-label="Смены" data-refreshing={refreshing || undefined}>
           <h2 className="mys-shifts__title">Смены</h2>
+          {rows.length === 0 && <p className="ui-muted">{`${capitalized(words)} смен не было, продажи вне смены в числах выше и по дням ниже.`}</p>}
           <ol ref={feed} className="mys-feed">
             {rows.map((row) => (
               <ShiftCard
@@ -343,7 +346,7 @@ export function MyShiftsScreen() {
             ))}
           </ol>
         </section>
-        {data.stats.totals.shifts > 0 && <MyPeriodSheets stats={data.stats} today={today} words={words} />}
+        {sold && <MyPeriodSheets stats={data.stats} today={today} words={words} />}
       </>
     );
   }

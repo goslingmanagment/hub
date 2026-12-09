@@ -98,15 +98,17 @@ export async function listActivePeople(
 }
 
 /**
- * The pages a person (any of `userIds`, their logins) worked in [from, to) or had a share of a sale on (`sale_homes`),
- * of the realm named (realm.ts): their statistics count them whatever they are assigned now.
+ * The pages a person (any of `userIds`, their logins) worked in [from, to) or had a share of a sale on in
+ * [salesFrom, to) (`sale_homes`; absent — from `from`: a sale can land on a work of the window from further back, a
+ * PPV's wait), of the realm named (realm.ts): their statistics count them whatever they are assigned now.
  */
 export async function listPersonStatsPages(
   db: Database,
-  input: { userIds: readonly number[]; from: Date; to: Date; realm: "live" | "test" },
+  input: { userIds: readonly number[]; from: Date; salesFrom?: Date; to: Date; realm: "live" | "test" },
 ): Promise<Array<{ pageId: number; label: string; platform: string }>> {
   if (input.userIds.length === 0) return [];
   const from = input.from.toISOString();
+  const salesFrom = (input.salesFrom ?? input.from).toISOString();
   const to = input.to.toISOString();
   const realm = input.realm === "test" ? testPageSql(sql`p.id`) : livePageSql(sql`p.id`);
   const result = await db.execute<{ id: string | number; label: string; platform: string }>(sql`
@@ -117,7 +119,7 @@ export async function listPersonStatsPages(
         where m.user_id = any(${ids(input.userIds)}) and m.minute >= ${from}::timestamptz and m.minute < ${to}::timestamptz
         union
         select h.page_id from sale_homes h
-        where h.occurred_at >= ${from}::timestamptz and h.occurred_at < ${to}::timestamptz
+        where h.occurred_at >= ${salesFrom}::timestamptz and h.occurred_at < ${to}::timestamptz
           and exists (select 1 from jsonb_array_elements(h.shares) as s
             where (s ->> 'userId') ~ '^[0-9]{1,18}$' and (s ->> 'userId')::bigint = any(${ids(input.userIds)}))
       )

@@ -380,9 +380,11 @@ export function teamShiftMoneyOf(input: TeamShiftMoneyInput): {
 
   const totalsOf = (list: readonly Money[], extra: readonly WithoutShiftCredit[] = []): Totals => {
     const workedMinutes = list.reduce((sum, one) => sum + one.work.workedMinutes, 0);
-    const salesNetMills = list.reduce((sum, one) => sum + one.salesNetMills, 0) + netOf(extra.map((one) => one.sale));
+    const shiftsNetMills = list.reduce((sum, one) => sum + one.salesNetMills, 0);
+    const salesNetMills = shiftsNetMills + netOf(extra.map((one) => one.sale));
     const sales = list.reduce((sum, one) => sum + one.own.length, 0) + extra.length;
-    return { shifts: list.length, workedMinutes, salesNetMills, sales, perHourMills: perHour(salesNetMills, workedMinutes) };
+    // Per hour of the shifts: the shifts' sales alone (money with no shift had no hour), as a person's statistics read it.
+    return { shifts: list.length, workedMinutes, salesNetMills, sales, perHourMills: perHour(shiftsNetMills, workedMinutes) };
   };
   // The team counts a sale once, on the earliest shift that holds it; a ruled shift's share of a split is its own part.
   const teamOf = (list: readonly Money[]) => {
@@ -633,7 +635,8 @@ export async function teamShiftSalesRead(
     live: rule.live,
   });
   const ruleInput: RuledShiftsInput = {
-    rule, homes, sales: new Map(allSales.map((sale) => [sale.transactionId, sale])), visits, logins: await readPeopleLogins(db),
+    // Whose each login is, of both realms: the pages read are of one realm already.
+    rule, homes, sales: new Map(allSales.map((sale) => [sale.transactionId, sale])), visits, logins: await readPeopleLogins(db, "both"),
   };
   const { result, money, credits, withoutShift } = teamShiftMoneyOf({ days, now, until, shifts: held, lastWriters, firstActivity, rule: ruleInput });
   const outsideSales = outsideByRule({

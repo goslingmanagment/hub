@@ -265,9 +265,9 @@ export function countedLinesOf(reports: ReadonlyArray<Pick<CurrentReport, "userI
 
 /**
  * The one report of the share's person (by any of their logins) whose line counts the sale; null — none, or reports
- * of different shifts or days that both count it (then the share keeps its shift's day). Pure.
+ * of different shifts or days that both count it (then the share keeps its work's day). Pure.
  */
-function countedReportOf(lines: readonly CountedLine[] | undefined, logins: readonly number[]): CountedLine | null {
+export function countedReportOf(lines: readonly CountedLine[] | undefined, logins: readonly number[]): CountedLine | null {
   const own = (lines ?? []).filter((line) => logins.includes(line.userId));
   const distinct = new Map(own.map((line) => [`${line.shiftId}|${line.reportDate}`, line]));
   return distinct.size === 1 ? [...distinct.values()][0]! : null;
@@ -294,9 +294,11 @@ export function saleHomeRowOf(input: {
   /** The deliveries of the sale's active decision, by sale and recipient (`shareDeliveryKey`): a delivered share's day is theirs. */
   deliveries?: ReadonlyMap<string, ShareDelivery>;
   /**
-   * The report lines counting each sale (`countedLinesOf`): from `SALE_FACTS_FIX_FROM` a share held by a shift lands on
-   * the day of the one report of its person whose line counts the sale, whichever shift that report is of; none or
-   * several disagreeing — the shift's own day. Before that day the shift's handed-in date, as computed then.
+   * The report lines counting each sale (`countedLinesOf`): from `SALE_FACTS_FIX_FROM` a share its person's work holds
+   * (a shift, a look-in, or none: the sale's day) lands on the day of the one report of its person whose line counts the
+   * sale, whichever shift that report is of; none or several disagreeing — its work's own day. `shiftId` stays the shift
+   * that holds the share (a «долёт» into another shift's report is still that shift's sale: the draft of the report
+   * that took it keeps it «added»). Before that day the shift's handed-in date, as computed then.
    */
   counted?: ReadonlyMap<number, readonly CountedLine[]>;
   rule: SaleRuleConfig;
@@ -324,15 +326,15 @@ export function saleHomeRowOf(input: {
     let shiftId: number | null = null;
     let reportDate: string | null = null;
     let daySource: SaleHomeShareDaySource;
+    // From the cut, the one report of the person whose line counts the sale dates the share, whatever work holds it.
+    const counted = byCountedLine && landed.kind !== "unresolved" ? countedReportOf(countedLines, logins.loginsOf(share.userId)) : null;
 
     switch (landed.kind) {
       case "shift": {
         const row = findShiftRowForPiece(input.shiftRows, landed.piece);
         shiftId = row?.id ?? null;
-        const counted = byCountedLine ? countedReportOf(countedLines, logins.loginsOf(share.userId)) : null;
         const handedIn = byCountedLine || row === undefined ? undefined : handedInDates.get(row.id);
         if (counted !== null) {
-          shiftId = counted.shiftId;
           reportDate = counted.reportDate;
           daySource = "report";
         } else if (handedIn !== undefined) {
@@ -345,16 +347,14 @@ export function saleHomeRowOf(input: {
         break;
       }
       case "visit": {
-        reportDate = dayOfWork(landed.piece.work);
-        daySource = "visit";
+        reportDate = counted?.reportDate ?? dayOfWork(landed.piece.work);
+        daySource = counted === null ? "visit" : "report";
         break;
       }
       case "holding_shift": {
         const row = findShiftRowForPiece(input.shiftRows, landed.piece);
         shiftId = row?.id ?? null;
-        const counted = byCountedLine ? countedReportOf(countedLines, logins.loginsOf(share.userId)) : null;
         if (counted !== null) {
-          shiftId = counted.shiftId;
           reportDate = counted.reportDate;
           daySource = "report";
           break;
@@ -365,8 +365,8 @@ export function saleHomeRowOf(input: {
         break;
       }
       case "sale_day": {
-        reportDate = reportDateOfSale(occurredAt.getTime());
-        daySource = "sale_day";
+        reportDate = counted?.reportDate ?? reportDateOfSale(occurredAt.getTime());
+        daySource = counted === null ? "sale_day" : "report";
         break;
       }
       case "unresolved": {
@@ -519,7 +519,8 @@ export async function refreshSaleHomesForDay(
     const counted = countedLinesOf(reports);
     const pieces = workPiecesOf(answer.works);
     const shiftRows = await listShiftRows(tx, { from: new Date(Date.parse(answer.workFrom) - DAY_MS), to: new Date(Date.parse(answer.workTo) + DAY_MS) });
-    const handedInDates = await readHandedInReportDates(tx, shiftRows);
+    // From the cut a share's day is its counted line's (`counted`): the shifts' handed-in dates are not read.
+    const handedInDates = day >= SALE_FACTS_FIX_FROM ? new Map<number, string>() : await readHandedInReportDates(tx, shiftRows);
     // A delivered share's shift is read by the delivery itself (its shift's report date now), never by the sale day's
     // window of shift rows: a share that waits for next week's shift is still found.
     const deliveries = await readShareDeliveries(tx, answer.sales.map((sale) => Number(sale.transactionRef)).filter(Number.isSafeInteger));

@@ -1,6 +1,6 @@
 import { queryOptions, useQuery, type QueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
-import type { ShiftReviewChat, ShiftReviewMessage, TeamShiftReviewResponse } from "@agency_hub_core/contracts";
+import type { ChatterSaleKind, ShiftReviewChat, ShiftReviewMessage, TeamShiftReviewResponse } from "@agency_hub_core/contracts";
 import { shiftSettling } from "@agency_hub_core/ui/shiftLive";
 import { kernel } from "@/shared/hub";
 import {
@@ -80,8 +80,8 @@ export interface ReviewChatRow {
   lifetimeNetMills: number | null;
   /** The fan's sales in the shift that count for the chatter (`mine`, `both`), net: a split sale by its share. */
   shiftNetMills: number;
-  /** The same sales whole: above `shiftNetMills` when a split sale counts its share alone («доля $X из $Y»). */
-  shiftWholeNetMills: number;
+  /** Each split sale of them, oldest first: «доля $X из $Y» on that purchase. */
+  splits: ReadonlyArray<{ saleRef: string; at: string; kind: ChatterSaleKind; shareMills: number; netMills: number }>;
   /** The fan's sales in the shift a colleague's shift or no shift holds, net. */
   othersNetMills: number;
   kind: ChatKind;

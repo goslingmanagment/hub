@@ -199,23 +199,26 @@ function Week({ rows, totals, loading, failed }: {
 }
 
 /**
- * The person's own day. A leader with no shift of their own this week sees none of it (their «Ждут вас» is «Решить»)
- * but «Общак»: a pot's participants are its page's workers, shifts or not.
+ * The person's own day. A leader with no shift of their own this week and no money of the week with no shift sees none
+ * of it (their «Ждут вас» is «Решить») but «Общак»: a pot's participants are its page's workers, shifts or not. A read
+ * that failed is said, never taken for an empty week.
  */
 export function OwnToday({ leader }: { leader: boolean }) {
   const shifts = useTodayShifts();
   const today = useToday();
   const rows = shifts.data ? rowsOf(shifts.data.rows) : undefined;
   const works = (rows ?? []).some((row) => row.shift !== null);
+  const offShift = (shifts.data?.stats.totals.withoutShiftNetMills ?? 0) > 0;
+  const failed = shifts.isError && !shifts.data;
   const week = { from: addDays(moscowToday(), -(WEEK_DAYS - 1)), to: moscowToday() };
-  if (leader && !works) return <div className="today-grid"><div className="today-money"><MyPotsBlock window={week} /></div></div>;
+  if (leader && !works && !offShift && !failed) return <div className="today-grid"><div className="today-money"><MyPotsBlock window={week} /></div></div>;
   return (
     <div className="today-grid today-grid--own">
       {leader && <h2 className="today-part">Ваши смены</h2>}
       <FromLastShift today={today.data} />
-      <MyShift rows={rows} loading={shifts.isPending} failed={shifts.isError && !shifts.data} />
+      <MyShift rows={rows} loading={shifts.isPending} failed={failed} />
       {!leader && <div className="today-card today-card--waiting"><MyMatters /></div>}
-      <Week rows={rows} totals={shifts.data?.stats.totals} loading={shifts.isPending} failed={shifts.isError && !shifts.data} />
+      <Week rows={rows} totals={shifts.data?.stats.totals} loading={shifts.isPending} failed={failed} />
       <div className="today-money"><MyMoneyBlock window={week} accruedLabel={`Начислено за ${WEEK_DAYS} дней`} /></div>
       <div className="today-money"><MyPotsBlock window={week} /></div>
     </div>

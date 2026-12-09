@@ -64,7 +64,9 @@ function tilesOf(stats: ChatterStats, numbers: Numbers | undefined, numbersFaile
       label: "Лучшая продажа",
       value: biggestSale === null ? <span className="mys-tile-away">нет</span> : <Money mills={biggestSale.netMills} />,
       sub: biggestSale === null ? undefined : [KIND_SHORT[biggestSale.kind], biggestSale.fanName].filter(Boolean).join(", "),
-      hint: biggestSale === null ? "Самая крупная продажа в сменах периода." : `Самая крупная продажа в сменах периода: ${KIND_OF[biggestSale.kind].one.toLowerCase()}, ${formatWeekdayDay(biggestSale.at)}, ${biggestSale.pageLabel}.`,
+      hint: biggestSale === null
+        ? "Самая крупная продажа периода, в сменах и вне смены."
+        : `Самая крупная продажа периода, в сменах и вне смены: ${KIND_OF[biggestSale.kind].one.toLowerCase()}, ${formatWeekdayDay(biggestSale.at)}, ${biggestSale.pageLabel}.`,
     },
     {
       label: "Дней подряд",
@@ -190,7 +192,11 @@ export function MyPeriodSheets({ stats, today, words }: {
           <SaleKinds sales={kinds} />
         </Card>
         <Card title="Лучшие фаны">
-          <TopFans sales={{ topFans: stats.topFans, restFans: { count: 0, netMills: 0 } }} empty={`${capitalized(words)} никто не платил.`} />
+          <TopFans
+            sales={{ topFans: stats.topFans, restFans: { count: 0, netMills: 0 } }}
+            // Money with no fan to name: its pages are not yours any more (their fans are not shown), never «nobody paid».
+            empty={totals.salesNetMills > 0 ? "Продажи периода были на страницах, которых у вас сейчас нет: их фанов не показываем." : `${capitalized(words)} никто не платил.`}
+          />
         </Card>
       </div>
     </section>

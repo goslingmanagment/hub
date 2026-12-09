@@ -133,11 +133,16 @@ function changedFrom(report: Pick<AccountShiftReport, "source" | "totalMills" | 
   return millsToWholeCents(report.draftTotalMills) === millsToWholeCents(report.totalMills) ? null : report.draftTotalMills;
 }
 
+/** The key of a shift's row (`OwnShiftRow.key`): its login and its start; its start alone from an older server. Pure. */
+export function shiftRowKey(shift: Pick<StatsShift, "startedAt" | "userId">): string {
+  return shift.userId === undefined ? shift.startedAt : `${shift.userId}:${shift.startedAt}`;
+}
+
 /**
  * Hub's report row of a shift, when the person's switch is on and the shift began after it: the row of the same
  * shift that ran with it the longest. Null — the old way. Pure.
  */
-export function hubReportOf(shift: Pick<StatsShift, "startedAt" | "endedAt">, hub: ShiftReportsListResponse | null): HubShiftReport | null {
+export function hubReportOf(shift: Pick<StatsShift, "startedAt" | "endedAt" | "userId">, hub: ShiftReportsListResponse | null): HubShiftReport | null {
   if (hub === null || !hub.enabled || hub.enabledSince === null) return null;
   const since = Date.parse(hub.enabledSince);
   const from = Date.parse(shift.startedAt);
@@ -145,6 +150,8 @@ export function hubReportOf(shift: Pick<StatsShift, "startedAt" | "endedAt">, hu
   let best: { row: HubShiftReport; overlap: number } | null = null;
   for (const row of hub.shifts) {
     if (Date.parse(row.startedAt) < since) continue;
+    // Two logins of the person at once: a login's shift is matched with its own login's row alone.
+    if (shift.userId !== undefined && row.userId !== undefined && row.userId !== shift.userId) continue;
     const overlap = Math.min(to, Math.max(Date.parse(row.startedAt) + 1, Date.parse(row.endedAt))) - Math.max(from, Date.parse(row.startedAt));
     if (overlap > 0 && (best === null || overlap > best.overlap)) best = { row, overlap };
   }
@@ -216,7 +223,8 @@ export function pairShiftsWithReports(input: {
     const report = reportOfShift.get(index) ?? null;
     const hub = hubReportOf(shift, input.hub ?? null);
     const base: OwnShiftRow = {
-      key: shift.startedAt,
+      // A login's shift by its login and start: two logins' shifts of one start are two rows.
+      key: shiftRowKey(shift),
       shift,
       report,
       workedMinutes: shift.workedMinutes,

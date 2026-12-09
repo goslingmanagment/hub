@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { byKindOf, periodMoneyOf, settlePersonSale, settleSale, statsPagesOf, streaksOf } from "../apps/runtime/src/services/chatter-stats.ts";
+import { SALE_FACTS_FIX_FROM } from "@agency_hub_core/db";
+import { byKindOf, ownHolderOf, periodMoneyOf, settlePersonSale, settleSale, statsPagesOf, streaksOf, teamRowsOf } from "../apps/runtime/src/services/chatter-stats.ts";
+import { storedObservedAt } from "../apps/runtime/src/services/client-send-attributions.ts";
 
 // Whose a sale is when two shifts hold it: who last wrote to the fan; neither — both.
 describe("settleSale", () => {
@@ -128,5 +130,43 @@ describe("a person's two logins", () => {
     const worked = [page(1), page(2), page(4)];
     expect(statsPagesOf({ assigned, worked, access: [1] })).toEqual({ pages: [page(1), page(2), page(4)], detail: new Set([1]) });
     expect(statsPagesOf({ assigned, worked, scope: [1, 2] })).toEqual({ pages: [page(1), page(2)], detail: null });
+  });
+});
+
+// Two logins of one person on one page at once (the old count): each kept the sale, the person's money counted it twice.
+describe("ownHolderOf", () => {
+  const early = { userId: 2, startedAt: 1_000 };
+  const late = { userId: 1, startedAt: 2_000 };
+  it("gives a sale both of the person's shifts hold to the login that wrote last, else the earliest shift", () => {
+    expect(ownHolderOf([early, late], 1)).toBe(late);
+    expect(ownHolderOf([early, late], null)).toBe(early);
+    // Someone else wrote last: still the earliest, once.
+    expect(ownHolderOf([late, early], 99)).toBe(early);
+    // One start: the lower login.
+    expect(ownHolderOf([{ userId: 5, startedAt: 1_000 }, { userId: 3, startedAt: 1_000 }], null)).toEqual({ userId: 3, startedAt: 1_000 });
+  });
+});
+
+// A page taken from the reader brought the colleagues still working it into the team's comparisons.
+describe("teamRowsOf", () => {
+  const mine = new Set([1, 2]);
+  const rows = [
+    { userId: 1, pageId: 10 }, { userId: 2, pageId: 20 }, { userId: 7, pageId: 10 }, { userId: 7, pageId: 20 }, { userId: null, pageId: 10 },
+  ];
+  it("keeps the person's own everywhere and a colleague's only on a page the reader has", () => {
+    expect(teamRowsOf(rows, mine, (pageId) => pageId === 10)).toEqual([{ userId: 1, pageId: 10 }, { userId: 2, pageId: 20 }, { userId: 7, pageId: 10 }]);
+    expect(teamRowsOf(rows.filter((row) => row.userId === 7), new Set(), () => false)).toEqual([]);
+  });
+});
+
+// A client's clock running fast moved a send past the sale it came before: from the cut the row never stands ahead of the hub.
+describe("storedObservedAt", () => {
+  const cut = Date.parse(`${SALE_FACTS_FIX_FROM}T00:00:00+03:00`);
+  it("takes the hub's time for a send ahead of it from the cut, the client's own before it", () => {
+    const after = new Date(cut + 3_600_000);
+    expect(storedObservedAt(new Date(after.getTime() + 120_000), after)).toEqual(after);
+    expect(storedObservedAt(new Date(after.getTime() - 120_000), after)).toEqual(new Date(after.getTime() - 120_000));
+    const before = new Date(cut - 3_600_000);
+    expect(storedObservedAt(new Date(before.getTime() + 120_000), before)).toEqual(new Date(before.getTime() + 120_000));
   });
 });

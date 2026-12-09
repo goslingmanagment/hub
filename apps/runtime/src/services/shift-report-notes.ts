@@ -289,7 +289,8 @@ export async function readNoteFacts(
     teamShiftSalesRead(app.db, {
       days: days + REPORTS_AFTER_DAYS + REPORTS_BEFORE_DAYS, until: addDays(to, REPORTS_BEFORE_DAYS), now, pages, rule,
     }),
-    readPeopleLogins(app.db),
+    // Whose each login is, of both realms: the pages read are the reader's, of one realm.
+    readPeopleLogins(app.db, "both"),
   ]);
   const only = input.only?.(logins) ?? null;
   const money = read.money.filter((one) => one.current && one.ruled && (only === null || only.has(one.userId)));
