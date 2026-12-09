@@ -268152,6 +268152,11 @@
                               "payout_reversal",
                               "other"
                             ]
+                          },
+                          "salesNetAmountMills": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
                           }
                         },
                         "required": [
@@ -271041,6 +271046,11 @@
                               "payout_reversal",
                               "other"
                             ]
+                          },
+                          "salesNetAmountMills": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
                           }
                         },
                         "required": [
@@ -288597,6 +288607,32 @@
                         "lastFollowerSyncAt"
                       ],
                       "additionalProperties": false
+                    },
+                    "reversals": {
+                      "type": "object",
+                      "properties": {
+                        "salesNetMills": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "reversalNetMills": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "reversalCount": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "salesNetMills",
+                        "reversalNetMills",
+                        "reversalCount"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -288850,6 +288886,11 @@
                               "payout_reversal",
                               "other"
                             ]
+                          },
+                          "salesNetAmountMills": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
                           }
                         },
                         "required": [
@@ -290852,6 +290893,18 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "uniqueImageViewers": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -290863,7 +290916,8 @@
                           "completedViews",
                           "watchMs",
                           "watchPctSum",
-                          "imageViews"
+                          "imageViews",
+                          "uniqueImageViewers"
                         ],
                         "additionalProperties": false
                       }
@@ -291115,6 +291169,18 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "refundedGrossMills": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -291125,7 +291191,8 @@
                           "grossMills",
                           "netMills",
                           "refunds",
-                          "refundedNetMills"
+                          "refundedNetMills",
+                          "refundedGrossMills"
                         ],
                         "additionalProperties": false
                       }
@@ -291277,13 +291344,26 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "imageViews": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
                           "hour",
                           "source",
                           "views",
-                          "watchMs"
+                          "watchMs",
+                          "imageViews"
                         ],
                         "additionalProperties": false
                       }
@@ -291319,12 +291399,38 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "refunds": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "refundedNetMills": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
                           "hour",
                           "netMills",
-                          "transactions"
+                          "transactions",
+                          "refunds",
+                          "refundedNetMills"
                         ],
                         "additionalProperties": false
                       }
@@ -291374,6 +291480,62 @@
                           "color",
                           "position",
                           "active"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "refunds": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "day": {
+                            "type": "string"
+                          },
+                          "productType": {
+                            "type": "string"
+                          },
+                          "productLabel": {
+                            "type": "string"
+                          },
+                          "expectedRefunds": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "expectedNetMills": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "resolvedRefunds": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "resolvedNetMills": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "pending",
+                              "resolved",
+                              "unresolved"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "day",
+                          "productType",
+                          "productLabel",
+                          "expectedRefunds",
+                          "expectedNetMills",
+                          "resolvedRefunds",
+                          "resolvedNetMills",
+                          "status"
                         ],
                         "additionalProperties": false
                       }
@@ -291428,6 +291590,7 @@
                     "hourlyViews",
                     "hourlyRevenue",
                     "tiers",
+                    "refunds",
                     "coverage"
                   ],
                   "additionalProperties": false
@@ -291696,6 +291859,18 @@
                               }
                             ]
                           },
+                          "imageViews": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "watchMs": {
                             "anyOf": [
                               {
@@ -291725,7 +291900,29 @@
                           "country",
                           "source",
                           "views",
+                          "imageViews",
                           "watchMs",
+                          "profileVisits"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "countryVisits": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "country": {
+                            "type": "string"
+                          },
+                          "profileVisits": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "country",
                           "profileVisits"
                         ],
                         "additionalProperties": false
@@ -291772,6 +291969,18 @@
                                       }
                                     ]
                                   },
+                                  "imageViews": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
                                   "videoViews": {
                                     "anyOf": [
                                       {
@@ -291807,16 +292016,43 @@
                                       "boolean",
                                       "null"
                                     ]
+                                  },
+                                  "platformViewCount": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "platformPostCount": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   }
                                 },
                                 "required": [
                                   "tag",
                                   "source",
                                   "views",
+                                  "imageViews",
                                   "videoViews",
                                   "completedViews",
                                   "liftPoints",
-                                  "liftAvailable"
+                                  "liftAvailable",
+                                  "platformViewCount",
+                                  "platformPostCount"
                                 ],
                                 "additionalProperties": false
                               }
@@ -291876,13 +292112,26 @@
                                         "type": "null"
                                       }
                                     ]
+                                  },
+                                  "imageViews": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   }
                                 },
                                 "required": [
                                   "source",
                                   "weekday",
                                   "hour",
-                                  "views"
+                                  "views",
+                                  "imageViews"
                                 ],
                                 "additionalProperties": false
                               }
@@ -292046,17 +292295,60 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "mediaShownGranularity": {
+                      "type": "string",
+                      "enum": [
+                        "day",
+                        "hour"
+                      ]
+                    },
+                    "coverage": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "scopeRef": {
+                            "type": "string"
+                          },
+                          "oldestCapturedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "newestCapturedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "updatedAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "scopeRef",
+                          "oldestCapturedAt",
+                          "newestCapturedAt",
+                          "updatedAt"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
                     "page",
                     "window",
                     "countries",
+                    "countryVisits",
                     "countriesCoveredDays",
                     "tags",
                     "activeHours",
                     "benchmarks",
-                    "mediaShown"
+                    "mediaShown",
+                    "mediaShownGranularity",
+                    "coverage"
                   ],
                   "additionalProperties": false
                 }
