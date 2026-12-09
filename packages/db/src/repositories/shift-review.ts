@@ -95,6 +95,14 @@ export async function listShiftReviewMessages(
      * text. Absent — every text.
      */
     texts?: "all" | "authorless" | "mine";
+    /**
+     * A going shift's read (services/shift-live.ts): the fans' messages the page's socket saw that the archive does not
+     * hold yet (Fansly's `dm_live_messages`, incoming, not deleted, not refused by its check), as the archive's would be
+     * read. Off by default: a closed shift's numbers read the archive alone.
+     */
+    liveIncoming?: boolean;
+    /** Chats read whatever their messages (a paid fan whose own last message is older than the horizon). */
+    extraChats?: ReadonlyArray<{ pageId: number; conv: string }>;
   },
 ): Promise<ShiftReviewMessageRow[]> {
   if (input.pageIds.length === 0) return [];
@@ -108,6 +116,7 @@ export async function listShiftReviewMessages(
   const from = sql`${input.from.toISOString()}::timestamptz`;
   const to = sql`${input.to.toISOString()}::timestamptz`;
   const horizon = sql`${from} - make_interval(hours => ${input.horizonHours})`;
+  const extraChats = input.extraChats ?? [];
   const result = await db.execute<{
     page_id: string | number; platform: string; conv: string; ref: string; at: Date | string; sent: boolean; text: string | null;
     price_mills: string | number | null; tip_mills: string | number | null; media: string | number; fan_native_id: string | null;
@@ -155,6 +164,24 @@ export async function listShiftReviewMessages(
       where l.is_sent_by_page and l.platform_conversation_id is not null
         and l.created_at > ${horizon} and l.created_at < ${to}
         and ${notOwnAccountChatSql({ pageId: "a.page_id", platform: "a.platform", conv: "l.platform_conversation_id", fan: "a.fan_ref" })}
+      ${input.liveIncoming === true ? sql`
+      union all
+      -- A going shift: a fan's message the page's socket saw that the archive does not hold yet. The predicate is the
+      -- partial index's of 0460 (incoming, with a time); the archive's row, once there, wins by its primary key.
+      select l.page_id, lp.platform, l.platform_conversation_id as conv, l.platform_message_id as ref, l.created_at as at,
+        false as sent, l.message_type, l.content as text_plain, null::bigint as price_mills, false as is_tip, null::bigint as tip_amount_mills,
+        l.sender_platform_user_id as fan_native_id,
+        case when jsonb_typeof(l.attachments) = 'array' then jsonb_array_length(l.attachments) else 0 end as media,
+        true as unarchived, l.deleted_at, true as seen, '' as media_key, false as hi, false as priced_hint
+      from dm_live_messages l
+      join pages lp on lp.id = l.page_id and lp.platform = 'fansly'
+      where l.page_id = any(${pages}) and not l.is_sent_by_page and l.created_at is not null
+        and l.created_at > ${horizon} and l.created_at < ${to}
+        and l.deleted_at is null and l.confirm_outcome is distinct from 'not_found'
+        and l.platform_conversation_id is not null
+        and not exists (
+          select 1 from message_archive m where m.account_id = l.page_id and m.platform = lp.platform and m.message_ref = l.platform_message_id)
+        and ${notOwnAccountChatSql({ pageId: "l.page_id", platform: "lp.platform", conv: "l.platform_conversation_id", fan: "l.sender_platform_user_id" })}` : sql``}
     ),
     mine as materialized (
       select a.page_id, a.platform, a.platform_message_id as ref
@@ -181,6 +208,11 @@ export async function listShiftReviewMessages(
         where pm.at < w.w_from and pm.seen
         order by pm.page_id, pm.conv, pm.at desc, pm.ref desc
       ) last where not last.sent
+      ${extraChats.length === 0 ? sql`` : sql`
+      union
+      select x.page_id, x.conv
+      from unnest(${sql.param(extraChats.map((chat) => String(chat.pageId)))}::bigint[], ${sql.param(extraChats.map((chat) => chat.conv))}::text[])
+        as x(page_id, conv)`}
     ),
     shaped as materialized (
       select pm.*, md5(coalesce(pm.text_plain, '') || '|' || coalesce(pm.price_mills, 0)::text || '|' || pm.media::text) as shape

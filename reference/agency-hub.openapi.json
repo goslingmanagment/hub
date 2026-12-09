@@ -1413,6 +1413,485 @@
         }
       }
     },
+    "/api/v1/account/shift-live": {
+      "get": {
+        "summary": "The caller's own shift going on, live: five numbers of who waits for them now",
+        "tags": [
+          "client"
+        ],
+        "description": "Workboard «Моя смена» and the going card of «Мои смены», polled each minute while a shift goes on; read-only, database only, never cached for the person (`Cache-Control: private, no-store`). The session's person, every login of theirs, their realm and the pages they reach; a stand-in page reads no chat. No amount and no colleague's name; `items` (which fans) only for a full session, never a narrow one.",
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "serverNow": {
+                      "type": "string"
+                    },
+                    "shifts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string"
+                          },
+                          "startedAt": {
+                            "type": "string"
+                          },
+                          "pages": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "threshold": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "leftMinutes": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "leftMessages": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": [
+                                  "leftMinutes",
+                                  "leftMessages"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "ppv": {
+                            "type": "object",
+                            "properties": {
+                              "count": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "chats": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "oldestSeconds": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "fanActive": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "twoInRowChats": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "items": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "pageLabel": {
+                                      "type": "string"
+                                    },
+                                    "platform": {
+                                      "type": "string",
+                                      "enum": [
+                                        "fansly",
+                                        "onlyfans",
+                                        "telegram"
+                                      ]
+                                    },
+                                    "conversationRef": {
+                                      "type": "string"
+                                    },
+                                    "fanName": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "ppvs": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "oldestSeconds": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "fanWrote": {
+                                      "type": "boolean"
+                                    },
+                                    "fanOnline": {
+                                      "anyOf": [
+                                        {
+                                          "type": "boolean",
+                                          "enum": [
+                                            true
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "twoInRow": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "pageLabel",
+                                    "platform",
+                                    "conversationRef",
+                                    "fanName",
+                                    "ppvs",
+                                    "oldestSeconds",
+                                    "fanWrote",
+                                    "fanOnline",
+                                    "twoInRow"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": [
+                              "count",
+                              "chats",
+                              "oldestSeconds",
+                              "fanActive",
+                              "twoInRowChats"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "paid": {
+                            "type": "object",
+                            "properties": {
+                              "count": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "oldestSeconds": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "items": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "pageLabel": {
+                                      "type": "string"
+                                    },
+                                    "platform": {
+                                      "type": "string",
+                                      "enum": [
+                                        "fansly",
+                                        "onlyfans",
+                                        "telegram"
+                                      ]
+                                    },
+                                    "conversationRef": {
+                                      "type": "string"
+                                    },
+                                    "fanName": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "kind": {
+                                      "type": "string",
+                                      "enum": [
+                                        "ppv",
+                                        "tip"
+                                      ]
+                                    },
+                                    "waitingSeconds": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "pageLabel",
+                                    "platform",
+                                    "conversationRef",
+                                    "fanName",
+                                    "kind",
+                                    "waitingSeconds"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": [
+                              "count",
+                              "oldestSeconds"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "waiting": {
+                            "type": "object",
+                            "properties": {
+                              "over": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "oldestSeconds": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "cameBack": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "items": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "pageLabel": {
+                                      "type": "string"
+                                    },
+                                    "platform": {
+                                      "type": "string",
+                                      "enum": [
+                                        "fansly",
+                                        "onlyfans",
+                                        "telegram"
+                                      ]
+                                    },
+                                    "conversationRef": {
+                                      "type": "string"
+                                    },
+                                    "fanName": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "waitingSeconds": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "cameBack": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "pageLabel",
+                                    "platform",
+                                    "conversationRef",
+                                    "fanName",
+                                    "waitingSeconds",
+                                    "cameBack"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": [
+                              "over",
+                              "oldestSeconds",
+                              "cameBack"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "pace": {
+                            "type": "object",
+                            "properties": {
+                              "hourMedianSeconds": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "hourReplies": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "shiftMedianSeconds": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "shiftReplies": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "hourMedianSeconds",
+                              "hourReplies",
+                              "shiftMedianSeconds",
+                              "shiftReplies"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "stalePages": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "pageLabel": {
+                                  "type": "string"
+                                },
+                                "lagMinutes": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "pageLabel",
+                                "lagMinutes"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "startedAt",
+                          "pages",
+                          "threshold",
+                          "ppv",
+                          "paid",
+                          "waiting",
+                          "pace",
+                          "stalePages"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "serverNow",
+                    "shifts"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/account/shift-numbers": {
       "get": {
         "summary": "The caller's own shift numbers, with the team's average beside each quality number",

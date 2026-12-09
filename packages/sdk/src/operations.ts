@@ -8,6 +8,7 @@ export const kernelOperations = {
   accountPayoutDetailsSet: { method: "PUT", path: "/api/v1/account/payout-details" },
   accountPots: { method: "GET", path: "/api/v1/account/pots" },
   accountReports: { method: "GET", path: "/api/v1/account/reports" },
+  accountShiftLive: { method: "GET", path: "/api/v1/account/shift-live" },
   accountShiftNumbers: { method: "GET", path: "/api/v1/account/shift-numbers" },
   accountShifts: { method: "GET", path: "/api/v1/account/shifts" },
   accountStart: { method: "GET", path: "/api/v1/account/start" },

@@ -311,6 +311,8 @@ export * from "./repositories/sale-homes.ts";
 export * from "./repositories/shift-handin-check.ts";
 // The shift report as an object (0400): one per shift row, its draft edits, its versions, «мимо площадки».
 export * from "./repositories/shift-handins.ts";
+// Workboard's five live numbers of a going shift: the fans who paid, presence, names, a stopped intake (no amounts).
+export * from "./repositories/shift-live.ts";
 export * from "./repositories/shift-numbers.ts";
 export * from "./repositories/shift-report-board.ts";
 // Chat Memory week 4: the draft shift report (0311).

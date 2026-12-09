@@ -30,6 +30,8 @@ export const NARROW_WEB_SESSION_OPERATIONS = [
   "accountChatterStats",
   // «Мои смены»: the person's own shift numbers and the team's average (package N).
   "accountShiftNumbers",
+  // «Моя смена» live (PR-H5): the person's own shift going on, five numbers; a narrow session gets the counts, no fans.
+  "accountShiftLive",
   "accountReports",
   // «Ждут вас» of a chatter (products package W: a menu item of their own): a narrow session reads as a chatter (their
   // own, never money), the list and its groups' count.

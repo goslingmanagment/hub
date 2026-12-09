@@ -392,15 +392,40 @@ export async function teamShiftJobs(
   // Colleagues stay strictly within the shifts' own realm (0414 sandbox wall): never mix live and test people.
   const effectiveRealm: "live" | "test" = input.realm
     ?? (whole ? "live" : ((await listTestUserIds(app.db)).some((id) => people.has(id)) ? "test" : "live"));
+  return shiftJobsOf(app, {
+    found,
+    everyone: whole ? people : readPeopleWork(app.db, { ...around, pages: "all", realm: effectiveRealm }),
+    realm: effectiveRealm,
+    around,
+    now,
+  });
+}
 
-  // As the review reads a shift: colleagues' shifts (all pages in realm), schedule slots, pages, automated texts.
+/**
+ * The shifts found, each with what its numbers are read from, as the review reads a shift: colleagues' shifts (every
+ * page, of `everyone`: the shifts' own realm alone), schedule slots of `around`, pages, automated texts. `teamShiftJobs`'
+ * second half, and the live read's (shift-live.ts) over the shared recent read.
+ */
+export async function shiftJobsOf(
+  app: Pick<AppContext, "db">,
+  input: {
+    found: ReadonlyArray<{ userId: number; username: string; shift: ComputedWork }>;
+    /** Everyone's work of the realm around the shifts: their colleagues. */
+    everyone: ReadonlyMap<number, PersonWork> | Promise<ReadonlyMap<number, PersonWork>>;
+    realm: "live" | "test";
+    around: { from: Date; to: Date };
+    now: Date;
+  },
+): Promise<TeamShiftJobs> {
+  const { found, around, now } = input;
+  if (found.length === 0) return { jobs: [], openings: [] };
   const [others, slotMap, known, autoTexts] = await Promise.all([
-    whole ? Promise.resolve(null) : readPeopleWork(app.db, { ...around, pages: "all", realm: effectiveRealm }),
+    Promise.resolve(input.everyone),
     registrySlotOccurrences(app.db, { from: around.from, to: around.to }),
     listPagesByLabels(app.db, [...new Set(found.flatMap(({ shift }) => shiftPageLabels(shift)))]),
-    listAllAutomatedTexts(app.db, effectiveRealm),
+    listAllAutomatedTexts(app.db, input.realm),
   ]);
-  const shiftsOfAll = piecesOf(others ?? people, "shift");
+  const shiftsOfAll = piecesOf(others, "shift");
   const jobs = found.map(({ userId, username, shift }): ShiftJob => {
     const end = shift.ongoing ? now.getTime() : shift.endedAt;
     const pages = shiftPageLabels(shift).flatMap((label) => known.filter((page) => page.label === label));

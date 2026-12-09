@@ -21,6 +21,7 @@ import { refreshSaleHomes } from "../apps/runtime/src/services/sale-homes.ts";
 import { reportDateOfSale, reportDateOfShift, syncShiftRowsSince } from "../apps/runtime/src/services/shift-rows.ts";
 import { runCustomOrderChecks } from "../apps/runtime/src/services/custom-orders/checks.ts";
 import { reconcilePaymentReversalMatters } from "../apps/runtime/src/services/payment-reversal-matters.ts";
+import { clearRecentPeopleWorkCache } from "../apps/runtime/src/services/recent-work.ts";
 import { issueChatterDeviceToken, issueDeviceTokenForUserId } from "./helpers/device-credentials.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
@@ -871,6 +872,42 @@ describe("the wall of the test realm", () => {
     expect((await fanCard()).chargebackRisk).toMatchObject({ count: 1, onThisPageCount: 1, onOtherPages: false, kind: "refund" });
     expect((await money()).chargebackRisk).toMatchObject({ count: 1, onThisPageCount: 1, onOtherPages: false, kind: "refund" });
     await testDb.pool.query("delete from payment_reversals where id = any($1::bigint[])", [[test.id, liveEvent.id]]);
+  }, 300_000);
+
+  // Workboard «Сейчас» (`accountShiftLive`): a person's own shift going on, each realm's alone, never kept on the way.
+  it("the live numbers of a shift going on keep to their realm, both ways", async (context) => {
+    if (!server || !testDb) return context.skip();
+    await seedSandbox(createTestAppContext(testDb), { scenarios: [], env: SANDBOX_PASSWORDS });
+    const [tChat] = (await testDb.pool.query("select id from users where username = 't-chat-1'")).rows as Array<{ id: string }>;
+    const [testPage] = (await testDb.pool.query("select id from pages where label = 'test-1'")).rows as Array<{ id: string }>;
+    // An hour of work going on, a send every two minutes: the live chatter on the live page, the test one on a test page.
+    for (const [userId, pageId, base] of [[live.chatterUserId, live.pageId, 9_870_000_000], [Number(tChat!.id), Number(testPage!.id), 9_871_000_000]] as const) {
+      await testDb.pool.query(`insert into chatter_activity_minutes (user_id, page_id, minute, input)
+        select $1, $2, m, true from generate_series(date_trunc('minute', now()) - interval '60 minutes', date_trunc('minute', now()) - interval '1 minute', interval '1 minute') m
+        on conflict do nothing`, [userId, pageId]);
+      await testDb.pool.query(`insert into client_send_attributions (platform, page_id, platform_message_id, fan_ref, user_id, source, priced, with_media, observed_at, composed_with)
+        select 'fansly', $1, ($2::bigint + n)::text, '100000000000000099', $3, 'fansly-extension', false, false,
+          date_trunc('minute', now()) - interval '60 minutes' + interval '2 minutes' * n, 'hand'
+        from generate_series(0, 29) n on conflict do nothing`, [pageId, base, userId]);
+    }
+    clearRecentPeopleWorkCache();
+    const read = async (username: string, password: string) => {
+      const answer = await server!.inject({ method: "GET", url: "/api/v1/account/shift-live", headers: { cookie: await login(username, password) } });
+      expect(answer.statusCode, answer.body).toBe(200);
+      expect(answer.headers["cache-control"]).toBe("private, no-store");
+      return answer;
+    };
+    const liveAnswer = await read("anton", CHATTER_PASSWORD);
+    const liveShifts = (liveAnswer.json() as { shifts: Array<{ key: string; pages: string[] }> }).shifts;
+    expect(liveShifts.map((shift) => [shift.key.split(":")[0], shift.pages])).toEqual([[String(live.chatterUserId), [live.pageLabel]]]);
+    for (const word of ["test-1", `test-${live.pageLabel}`, SANDBOX_MODEL.name]) expect(liveAnswer.body).not.toContain(`"${word}"`);
+    const testAnswer = await read("t-chat-1", SANDBOX_PASSWORDS.SANDBOX_PASSWORD_T_CHAT_1);
+    const testShifts = (testAnswer.json() as { shifts: Array<{ key: string; pages: string[] }> }).shifts;
+    // The test chatter's shift: theirs alone, on test pages alone (the stand-ins the scenarios worked on too).
+    expect(testShifts.length).toBeGreaterThan(0);
+    expect(testShifts.every((shift) => shift.key.split(":")[0] === tChat!.id && shift.pages.every((page) => page.startsWith("test-")))).toBe(true);
+    expect(testShifts.some((shift) => shift.pages.includes("test-1"))).toBe(true);
+    expect(liveWords.filter((word) => testAnswer.body.includes(`"${word}"`))).toEqual([]);
   }, 300_000);
 
   // Last of the file: it switches the pots on.

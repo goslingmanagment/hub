@@ -1,0 +1,160 @@
+import { sql } from "drizzle-orm";
+
+import type { Database } from "../client.ts";
+import { notOwnAccountChatSql } from "./shift-sql.ts";
+
+// The reads of Workboard's five live numbers of a going shift (`accountShiftLive`, apps/runtime services/shift-live.ts)
+// beside the review's own reads (shift-review.ts): the fans who paid in the shift, whether a fan is online, the fans'
+// names, and the pages whose event stream stopped. Read-only, database only. No read here names an amount or who sold:
+// the live numbers say that a fan paid and waits, never for how much or whose the sale is.
+
+/** A page of a going shift: its platform, and whether it is a stand-in (0435) that reads no live chats. */
+export interface ShiftLivePageRow {
+  id: number;
+  label: string;
+  platform: string;
+  standIn: boolean;
+}
+
+export async function listShiftLivePages(db: Database, pageIds: readonly number[]): Promise<ShiftLivePageRow[]> {
+  if (pageIds.length === 0) return [];
+  const result = await db.execute<{ id: string | number; label: string; platform: string; stand_in: boolean }>(sql`
+    select p.id, p.label, p.platform, p.stands_in_for_page_id is not null as stand_in
+    from pages p
+    where p.id = any(${sql.param(pageIds.map(String))}::bigint[])
+    order by p.id`);
+  return result.rows.map((row) => ({ id: Number(row.id), label: row.label, platform: row.platform, standIn: row.stand_in === true }));
+}
+
+/** A fan's payment in a chat of the shift: what it was and when, never how much or whose. */
+export interface ShiftPaidEventRow {
+  pageId: number;
+  platform: string;
+  conv: string;
+  /** `ppv` — a message purchase; `tip` — a tip in the chat or a stream's. */
+  kind: "ppv" | "tip";
+  /** When the fan paid (the platform's time). */
+  occurredAt: Date;
+  /**
+   * When Hub could know it: OnlyFans' purchases come by a webhook that may be late (the later of the platform's time and
+   * the row's), Fansly's at the platform's time.
+   */
+  knownAt: Date;
+}
+
+/**
+ * The fans' message purchases, chat tips and stream tips on these pages in [from, to): active, with money, a post's tip
+ * (`creator_post_tips`) left out, each in the fan's chat on the page (the visible thread with the newest message; on
+ * OnlyFans the fan is the chat). A chat with another page of ours is no fan's. Oldest first. No amount and no seller is
+ * read.
+ */
+export async function listShiftPaidEvents(
+  db: Database,
+  input: { pageIds: readonly number[]; from: Date; to: Date },
+): Promise<ShiftPaidEventRow[]> {
+  if (input.pageIds.length === 0) return [];
+  const result = await db.execute<{
+    page_id: string | number; platform: string; conv: string; type: string; occurred_at: Date | string; known_at: Date | string;
+  }>(sql`
+    with paid as (
+      select t.platform_account_id as page_id, p.platform, t.canonical_type::text as type, t.occurred_at, t.created_at,
+        coalesce(th.platform_conversation_id, case when p.platform = 'onlyfans' then f.platform_user_id end) as conv,
+        f.platform_user_id as fan_ref
+      from transactions t
+      join pages p on p.id = t.platform_account_id
+      join fans f on f.id = t.fan_id
+      left join lateral (
+        select h.platform_conversation_id from page_dm_threads h
+        where h.platform_account_id = t.platform_account_id and h.fan_id = t.fan_id
+        order by h.is_visible desc, h.last_message_at desc nulls last, h.platform_conversation_id desc
+        limit 1
+      ) th on true
+      where t.platform_account_id = any(${sql.param(input.pageIds.map(String))}::bigint[])
+        and t.is_active and t.gross_amount_mills > 0
+        and t.canonical_type in ('message_purchase', 'tip', 'stream_tip')
+        and t.occurred_at >= ${input.from.toISOString()}::timestamptz and t.occurred_at < ${input.to.toISOString()}::timestamptz
+        and not exists (
+          select 1 from creator_post_tips c where c.account_id = t.platform_account_id and c.receiver_transaction_ref = t.transaction_id)
+    )
+    select q.page_id, q.platform, q.conv, q.type, q.occurred_at,
+      case when q.platform = 'onlyfans' then greatest(q.occurred_at, q.created_at) else q.occurred_at end as known_at
+    from paid q
+    where q.conv is not null
+      and ${notOwnAccountChatSql({ pageId: "q.page_id", platform: "q.platform", conv: "q.conv", fan: "q.fan_ref" })}
+    order by q.occurred_at, q.page_id, q.conv`);
+  return result.rows.map((row) => ({
+    pageId: Number(row.page_id),
+    platform: row.platform,
+    conv: row.conv,
+    kind: row.type === "message_purchase" ? "ppv" : "tip",
+    occurredAt: new Date(row.occurred_at),
+    knownAt: new Date(row.known_at),
+  }));
+}
+
+/** The chats' fans: their thread's, else (OnlyFans, the fan is the chat) the fan of that id. */
+const chatFanSql = (pageIds: readonly number[], convs: readonly string[]) => sql`
+  select w.page_id, w.conv, coalesce(t.fan_id, fo.id) as fan_id, t.partner_display_name, t.partner_username
+  from unnest(${sql.param(pageIds.map(String))}::bigint[], ${sql.param([...convs])}::text[]) as w(page_id, conv)
+  join pages p on p.id = w.page_id
+  left join lateral (
+    select h.fan_id, h.partner_display_name, h.partner_username from page_dm_threads h
+    where h.platform_account_id = w.page_id and h.platform_conversation_id = w.conv
+    order by h.fan_id is null, h.last_message_at desc nulls last
+    limit 1
+  ) t on true
+  left join fans fo on t.fan_id is null and fo.platform = p.platform and fo.platform_user_id = w.conv`;
+
+/**
+ * Of these chats, the ones whose fan Hub saw online since `since` (`page_fans.external_presence_at`, by the page's fan
+ * row: `page_fans_fan_account_uniq`). By `<page id>:<conversation ref>`.
+ */
+export async function listFanPresence(
+  db: Database,
+  input: { chats: ReadonlyArray<{ pageId: number; conv: string }>; since: Date },
+): Promise<Set<string>> {
+  if (input.chats.length === 0) return new Set();
+  const result = await db.execute<{ page_id: string | number; conv: string }>(sql`
+    with chat_fans as (${chatFanSql(input.chats.map((chat) => chat.pageId), input.chats.map((chat) => chat.conv))})
+    select c.page_id, c.conv
+    from chat_fans c
+    join page_fans pf on pf.fan_id = c.fan_id and pf.platform_account_id = c.page_id
+    where pf.external_presence_at >= ${input.since.toISOString()}::timestamptz`);
+  return new Set(result.rows.map((row) => `${row.page_id}:${row.conv}`));
+}
+
+/** The name of each chat's fan as a screen says it (the display name, else the username); a chat without one is left out. By `<page id>:<conversation ref>`. */
+export async function listLiveChatFans(
+  db: Database,
+  chats: ReadonlyArray<{ pageId: number; conv: string }>,
+): Promise<Map<string, string>> {
+  if (chats.length === 0) return new Map();
+  const result = await db.execute<{ page_id: string | number; conv: string; name: string | null }>(sql`
+    with chat_fans as (${chatFanSql(chats.map((chat) => chat.pageId), chats.map((chat) => chat.conv))})
+    select c.page_id, c.conv,
+      coalesce(nullif(f.display_name, ''), nullif(c.partner_display_name, ''), nullif(f.username, ''), nullif(c.partner_username, '')) as name
+    from chat_fans c
+    left join fans f on f.id = c.fan_id`);
+  return new Map(result.rows.flatMap((row) => (row.name === null ? [] : [[`${row.page_id}:${row.conv}`, row.name] as const])));
+}
+
+/** A page whose browser's event intake stopped: halted on a buffer it cannot take, or a loss not repaired yet. */
+export interface BrowserIntakeStopRow {
+  pageId: number;
+  pageLabel: string;
+  /** The earlier of the halt and the loss. */
+  since: Date;
+}
+
+export async function listBrowserIntakeStops(db: Database, pageIds: readonly number[]): Promise<BrowserIntakeStopRow[]> {
+  if (pageIds.length === 0) return [];
+  const result = await db.execute<{ page_id: string | number; label: string; since: Date | string }>(sql`
+    select b.page_id, p.label, min(least(b.events_halted_at, b.events_gap_since)) as since
+    from page_browsers b
+    join pages p on p.id = b.page_id
+    where b.page_id = any(${sql.param(pageIds.map(String))}::bigint[])
+      and (b.events_halted_at is not null or b.events_gap_since is not null)
+    group by b.page_id, p.label
+    order by b.page_id`);
+  return result.rows.map((row) => ({ pageId: Number(row.page_id), pageLabel: row.label, since: new Date(row.since) }));
+}

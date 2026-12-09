@@ -62,6 +62,7 @@ import { useBackState } from "@/shared/links";
 import { METRICS } from "@/shared/metrics";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { RoundTwoSection } from "./RoundTwo.js";
+import { LiveSpecimenSection } from "./LiveSpecimen.js";
 
 /**
  * The specimen of packages/ui: every component in the states a screen uses,
@@ -680,6 +681,8 @@ export function SpecimenScreen() {
             </Card>
           </Section>
         </div>
+
+        <LiveSpecimenSection />
 
         <Section
           title="Правило заголовков"
