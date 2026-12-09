@@ -5,13 +5,13 @@ Production's PostgreSQL (`agency-hub-postgres-1`, PostgreSQL 16) runs with a few
 write less to the disk: fewer checkpoints, so fewer full-page images in the WAL, and the WAL and new
 TOAST values compressed better. Each one takes effect on `SELECT pg_reload_conf()`: no restart.
 
-| Setting | Before | Live now (`2026-12-08`) | Planned (`2026-12-10`, +48 h) | Why |
-|---|---|---|---|---|
-| `checkpoint_timeout` | `30min` (`postgresql.auto.conf`) | `60min` | `60min` | half the timed checkpoints; every page touched after a checkpoint is written whole into the WAL once |
-| `max_wal_size` | default `1GB` | `2GB` | `2GB` | no checkpoint forced by WAL volume between the timed ones |
-| `min_wal_size` | default `80MB` | `1GB` | `1GB` | WAL segments recycled instead of created and removed |
-| `wal_compression` | `lz4` (`postgresql.auto.conf`) | `lz4` (unchanged yet) | `zstd` | smaller full-page images in the WAL, applied after 48 h checkpoint baseline |
-| `default_toast_compression` | default `pglz` | `pglz` (unchanged yet) | `lz4` | new TOAST values only; nothing stored is rewritten |
+| Setting | Before | Live now (`2026-12-09`) | Why |
+|---|---|---|---|
+| `checkpoint_timeout` | `30min` (`postgresql.auto.conf`) | `60min` | half the timed checkpoints; every page touched after a checkpoint is written whole into the WAL once |
+| `max_wal_size` | default `1GB` | `2GB` | no checkpoint forced by WAL volume between the timed ones |
+| `min_wal_size` | default `80MB` | `1GB` | WAL segments recycled instead of created and removed |
+| `wal_compression` | `lz4` (`postgresql.auto.conf`) | `zstd` | smaller full-page images in the WAL (applied `2026-12-09`) |
+| `default_toast_compression` | default `pglz` | `lz4` | new TOAST values only; nothing stored is rewritten (applied `2026-12-09`) |
 
 Not changed on purpose: `fsync`, `full_page_writes`, `synchronous_commit` (durability),
 `bgwriter_lru_*`, and `maintenance_work_mem` globally (set only in a manual `VACUUM`'s own session:
