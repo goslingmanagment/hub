@@ -26,9 +26,11 @@ const WEEK = { fromDay: "2026-06-14", toDay: "2026-06-20" };
 const HOURLY_FROM = new Date("2026-06-17T12:00:00.000Z");
 
 async function page(slug: string, options: { test?: boolean } = {}): Promise<number> {
-  const model = await createModel(db.db, { slug, name: slug });
-  if (options.test) await db.pool.query("update models set is_test = true where id = $1", [model.id]);
-  const created = await createFanslyPage(db.db, { modelId: model.id, label: `${slug}-1` });
+  // A model's realm is fixed at birth (0414): a test model is born test.
+  const modelId = options.test
+    ? Number((await db.pool.query<{ id: string }>("insert into models (slug, name, is_test) values ($1, $1, true) returning id", [slug])).rows[0]!.id)
+    : (await createModel(db.db, { slug, name: slug })).id;
+  const created = await createFanslyPage(db.db, { modelId, label: `${slug}-1` });
   if (!created) throw new Error("page seed failed");
   return created.id;
 }
@@ -101,7 +103,8 @@ describe("the audience read", () => {
     await db.pool.query(
       `insert into fansly_creator_stats_geo (page_id, source, after_day, before_day, country, views, image_views, profile_visits, observation_id, captured_at)
        values ($1, $2, $3, $3, $4, $5, $6, $7, 1, $8)`,
-      [pageId, source, day, country, views, views === null ? null : views * 3, visits, CAPTURED],
+      // For You shows only video; the feed about three photo views to a video one.
+      [pageId, source, day, country, views, views === null ? null : source === 0 ? 0 : views * 3, visits, CAPTURED],
     );
   }
 
