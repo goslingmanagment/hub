@@ -18,8 +18,11 @@ import { listLivePageIds, livePageSql } from "./realm.ts";
 // is nobody's personal message: the caller names those texts (`automatedTexts`, told by apps/runtime
 // automated-texts.ts `isAutomatedText` among `listAutomatedTextCandidates`), and they are left out.
 
-/** How much of a message's text the automated-text rule reads: far more than its 40-character opening. */
-export const AUTOMATED_TEXT_PREFIX_CHARS = 400;
+/**
+ * How much of a message's text the automated-text rule reads: far more than its 40-character opening, and exactly what
+ * «Разбор смены» reads of a page message (shift-review.ts `listShiftReviewMessages`), so both decide the same text.
+ */
+export const AUTOMATED_TEXT_PREFIX_CHARS = 2000;
 
 function aliasOf(alias: string): string {
   if (!/^[a-z_][a-z0-9_]*$/.test(alias)) throw new Error(`Invalid SQL alias: ${alias}`);
@@ -27,12 +30,12 @@ function aliasOf(alias: string): string {
 }
 
 /**
- * A message's text as the automated-text rule reads it, `alias` the archive's row: from its first letter, digit or
- * apostrophe (what the rule's words are made of: a welcome behind a row of «!!!» or emoji is still one), its first
- * AUTOMATED_TEXT_PREFIX_CHARS characters.
+ * A message's text as the automated-text rule reads it, `alias` the archive's row: its first AUTOMATED_TEXT_PREFIX_CHARS
+ * characters as they are. No regular expression of the database's locale cuts it: the rule's words are told by
+ * `isAutomatedText` alone, on this very text.
  */
 export function automatedTextPrefixSql(alias: string): SQL {
-  return sql.raw(`left(regexp_replace(${aliasOf(alias)}.text_plain, '^[^[:alnum:]_'']+', ''), ${AUTOMATED_TEXT_PREFIX_CHARS})`);
+  return sql.raw(`left(${aliasOf(alias)}.text_plain, ${AUTOMATED_TEXT_PREFIX_CHARS})`);
 }
 
 /** `alias`'s message is one of `texts` (as `automatedTextPrefixSql` reads them) and has no reported author. */
@@ -64,8 +67,11 @@ function likeLiteral(text: string): string {
  * the caller decides each by `isAutomatedText`, the one rule. Distinct. "all" is every live page, a deleted one too, as
  * `listReplyDelayCounts` reads them.
  *
- * Each opening's longest word is in the text as it is (lower-cased) whatever the punctuation between its words: a plain
- * substring test passes the few that may open so before the dearer test of the words.
+ * The narrowing passes every text the rule takes, whatever the database's locale (`COLLATE "C"` too). An opening of
+ * ASCII words: its longest word is in the text as it is (lower-cased) whatever the punctuation between its words, so a
+ * plain substring test passes the few that may open so before the dearer test of the words; the words are cut by ASCII
+ * alone (`[^a-z0-9_']`), which splits a word with any other letter in it where the rule keeps it whole: never fewer
+ * texts. An opening with any other letter (Cyrillic): every text with a character beyond ASCII goes to the rule.
  */
 export async function listAutomatedTextCandidates(
   db: Database,
@@ -74,11 +80,16 @@ export async function listAutomatedTextCandidates(
   if (input.openings.length === 0 || (input.pages !== "all" && input.pages.length === 0)) return [];
   const pageIds = input.pages === "all" ? (await listLivePageIds(db)).map(String) : input.pages.map(String);
   if (pageIds.length === 0) return [];
-  const patterns = input.openings.map((opening) => `${likeLiteral(opening)}%`);
-  const words = [...new Set(input.openings.map((opening) => {
+  const asciiOpenings = input.openings.filter((opening) => /^[a-z0-9_' ]+$/.test(opening));
+  const unicode = asciiOpenings.length < input.openings.length;
+  const patterns = asciiOpenings.map((opening) => `${likeLiteral(opening)}%`);
+  const words = [...new Set(asciiOpenings.map((opening) => {
     const longest = opening.split(" ").reduce((best, word) => (word.length > best.length ? word : best), "");
     return `%${likeLiteral(longest)}%`;
   }))];
+  const ascii = asciiOpenings.length === 0 ? sql`false` : sql`case when lower(c.text) like any(${sql.param(words)}::text[])
+      then btrim(regexp_replace(lower(c.text), '[^a-z0-9_'']+', ' ', 'g')) like any(${sql.param(patterns)}::text[])
+      else false end`;
   const result = await db.execute<{ text: string }>(sql`
     select distinct c.text
     from (
@@ -93,9 +104,7 @@ export async function listAutomatedTextCandidates(
       -- One prefix per row: "offset 0" keeps the planner from reckoning it in each test below.
       offset 0
     ) c
-    where case when lower(c.text) like any(${sql.param(words)}::text[])
-      then btrim(regexp_replace(lower(c.text), '[^[:alnum:]_'']+', ' ', 'g')) like any(${sql.param(patterns)}::text[])
-      else false end`);
+    where ${ascii}${unicode ? sql` or c.text ~ '[^\\x00-\\x7f]'` : sql``}`);
   return result.rows.map((row) => row.text);
 }
 

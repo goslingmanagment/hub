@@ -574,6 +574,14 @@ function chatOfSale(chats: readonly ShiftReviewChat[], pageLabel: string, fanRef
   return best;
 }
 
+/** A closed shift's unsold PPV is bought this long after its end (a later sale of a colleague's shift). */
+const LATE_PURCHASE_MS = 9 * 60 * MIN;
+
+/** The late purchase of a closed shift's PPV has come by `now`: the shift's review (and its numbers) changed then. */
+function latePurchaseCame(shift: DemoShift, now: number): boolean {
+  return !shift.ongoing && shift.endedAt + LATE_PURCHASE_MS < now;
+}
+
 /**
  * The shift's sales (team-world.ts) in its chats and in `sales`, as Hub settles them: each the chatter's own, but one PPV a
  * colleague sent before the shift and one tip under a wall post, which the shift holds all the same. Around them: a
@@ -652,9 +660,9 @@ function withMoney(review: Response, shift: DemoShift, now: number): Response {
   const unsold = review.chats.flatMap((chat) => chat.messages
     .filter((message) => message.mine !== null && message.priceMills !== null && message.bought !== true && !message.unarchived)
     .map((message) => ({ chat, message })))[0];
-  if (unsold && !shift.ongoing && end + 9 * 60 * MIN < now) {
+  if (unsold && latePurchaseCame(shift, now)) {
     unsold.message.bought = true;
-    review.laterSales.push(entry(unsold.chat, end + 9 * 60 * MIN, "ppv", millsToNumber(millsPercentOf(unsold.message.priceMills!, 80)), {
+    review.laterSales.push(entry(unsold.chat, end + LATE_PURCHASE_MS, "ppv", millsToNumber(millsPercentOf(unsold.message.priceMills!, 80)), {
       verdict: "theirs", holderName: "sofia", ppvSender: me, ppvSentAt: unsold.message.at, lastWriter: "sofia",
     }));
   }
@@ -695,10 +703,14 @@ export interface ReviewNumbers {
   ppvBought: number;
   ppvSentAveragePriceMills: number | null;
   ppvBoughtAveragePriceMills: number | null;
+  /** The known prices behind both averages, mills: a period's average is of these, not of the shifts' averages. */
+  ppvSentPrices: number[];
+  ppvBoughtPrices: number[];
   abandonedPpv: number;
 }
 
-// A finished shift's review never changes: its numbers are counted once per dev-server life.
+// A finished shift's review changes once more, when its late purchase comes (`latePurchaseCame`): its numbers are
+// counted once per dev-server life on each side of it.
 const numbersCache = new Map<string, ReviewNumbers>();
 
 /**
@@ -707,14 +719,15 @@ const numbersCache = new Map<string, ReviewNumbers>();
  * carry, so the journal, the people and the review of one shift agree.
  */
 export function shiftReviewNumbers(shift: DemoShift, now: number): ReviewNumbers {
-  const key = `${shift.user.id}:${shift.startedAt}:${shift.endedAt}`;
+  const key = `${shift.user.id}:${shift.startedAt}:${shift.endedAt}:${latePurchaseCame(shift, now) ? "late" : "early"}`;
   const known = shift.ongoing ? undefined : numbersCache.get(key);
   if (known) return known;
   const review = reviewOf(shift, now);
   const mine = myMessages(review);
   const waits = reviewWaits(review);
   const totals = totalsOf(review, mine, summariesOf(review, waits), waits);
-  const delays = shiftReviewCounts(review, waits).replyDelays;
+  const counts = shiftReviewCounts(review, waits);
+  const delays = counts.replyDelays;
   const numbers: ReviewNumbers = {
     quality: shiftQuality(totals),
     messages: totals.messages,
@@ -727,6 +740,8 @@ export function shiftReviewNumbers(shift: DemoShift, now: number): ReviewNumbers
     ppvBought: totals.ppvBought,
     ppvSentAveragePriceMills: totals.ppvSentAveragePriceMills,
     ppvBoughtAveragePriceMills: totals.ppvBoughtAveragePriceMills,
+    ppvSentPrices: counts.sentPrices,
+    ppvBoughtPrices: counts.boughtPrices,
     abandonedPpv: totals.abandonedPpv,
   };
   if (!shift.ongoing) numbersCache.set(key, numbers);

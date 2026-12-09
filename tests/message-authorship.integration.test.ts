@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { createFanslyPage, createModel, listFanAuthorshipShifts, listPageAuthorshipDays } from "@agency_hub_core/db";
+import { createFanslyPage, createModel, listAllAutomatedTexts, listFanAuthorshipShifts, listPageAuthorshipDays, listShiftReviewMessages } from "@agency_hub_core/db";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount } from "../apps/runtime/src/services/auth.ts";
-import { readAutomatedSentTexts } from "../apps/runtime/src/services/automated-texts.ts";
+import { autoOpenings, isAutomatedText, readAutomatedSentTexts } from "../apps/runtime/src/services/automated-texts.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
@@ -143,14 +143,60 @@ describe("listPageAuthorshipDays", () => {
     // The welcome's text in a Fansly mass message: a mailing, not a candidate.
     await archived("9400000005", 7, "Hello friend, welcome to my page!", 2);
     const automatedTexts = await readAutomatedSentTexts(app.db, { from: at(0), to: at(120), pages: [page] });
+    // Each as it is: the rule reads the text from its start, as «Разбор смены» does.
     expect([...automatedTexts].sort()).toEqual([
+      `${"!".repeat(401)}Hello friend, welcome to my page`,
       "100% OFF_TODAY \\ special deal for you!!",
-      "Hello friend, welcome to my page",
       "ПРИВЕТ, котик!!! Спасибо за подписку, загляни в меню 💋",
-    ]);
+    ].sort());
     // The authorship read takes the same texts: of the four personal messages, only the other one stays.
     expect(await listPageAuthorshipDays(app.db, { from: at(0), to: at(120), pages: [page], burstMinFans: 5, automatedTexts }))
       .toMatchObject([{ personal: 1, authored: 0 }]);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("decides a text as «Разбор смены» reads it: its first 2000 characters, whatever stands between the words or their letters", async (context) => {
+    if (!testDb) return context.skip();
+    const model = await createModel(app.db, { slug: "bounds", name: "Bounds" });
+    const page = (await createFanslyPage(app.db, { modelId: model!.id, label: "bounds-1" }))!.id;
+    for (const [index, text] of ["Hello friend", "Привет, котик!"].entries()) {
+      await testDb.pool.query(
+        `insert into page_automated_messages (page_id, platform, automation_ref, trigger_type, message_text, first_observed_at, last_observed_at,
+           content_hash, source_event_id, source_observation_id, source_account_seq)
+         values ($1, 'fansly', $2, 3, $3, $4, $4, $5, 1, 1, 1)`,
+        [page, `bounds-${index}`, text, at(0), String(index + 5).repeat(64)],
+      );
+    }
+    const texts = {
+      // A long run of punctuation between the words: the words open like the template.
+      apart: `Hello${"!".repeat(401)}friend`,
+      // The words past the 2000th character: neither read sees them.
+      late: `${"!".repeat(2001)}Hello friend`,
+      cyrillic: "ПРИВЕТ, котик!",
+      other: "hello there",
+    };
+    for (const [index, text] of Object.values(texts).entries()) {
+      // The fan wrote first: the chat is the shift's, and the review reads its page message.
+      await testDb.pool.query(
+        `insert into message_archive (account_id, platform, conversation_ref, message_ref, sender_role, is_sent_by_me, occurred_at, text_plain,
+           message_type, fan_native_id)
+         values ($1, 'fansly', $2, $3, 'fan', false, $4, 'hey', 1, $5), ($1, 'fansly', $2, $6, 'model', true, $7, $8, 1, null)`,
+        [page, `850000000${index}`, `950000000${index}`, at(10 + index), `750000000${index}`, `950000001${index}`, at(11 + index), text],
+      );
+    }
+    const automatedTexts = await readAutomatedSentTexts(app.db, { from: at(0), to: at(120), pages: [page] });
+    expect([...automatedTexts].sort()).toEqual([texts.apart, texts.cyrillic].sort());
+    // The review's page messages, decided by the same rule on the text it reads: the same two.
+    const openings = autoOpenings(await listAllAutomatedTexts(app.db, "live"));
+    const rows = (await listShiftReviewMessages(app.db, {
+      userId, pageIds: [page], workedPageIds: [page], from: at(0), to: at(120), horizonHours: 24, burstMinChats: 5,
+      deletedUnseenSeconds: 60, broadcastOwnWords: 3, texts: "authorless",
+    })).filter((row) => row.sent);
+    expect(rows).toHaveLength(4);
+    for (const row of rows) expect(isAutomatedText(row.text, openings)).toBe(automatedTexts.includes(row.text));
+    expect(rows.filter((row) => isAutomatedText(row.text, openings)).map((row) => row.ref).sort()).toEqual(["9500000010", "9500000012"]);
+    // And the authorship read leaves the same two out.
+    expect(await listPageAuthorshipDays(app.db, { from: at(0), to: at(120), pages: [page], burstMinFans: 5, automatedTexts }))
+      .toMatchObject([{ personal: 2, authored: 0 }]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("takes a Fansly PPV the extension reported free for priced by the archive's price", async (context) => {

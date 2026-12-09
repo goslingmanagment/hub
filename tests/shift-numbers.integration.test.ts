@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { createFanslyPage, createModel, shiftInputsMark, upsertTransaction } from "@agency_hub_core/db";
+import { createFanslyPage, createModel, listShiftReviewMessages, shiftInputsMark, upsertTransaction } from "@agency_hub_core/db";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount } from "../apps/runtime/src/services/auth.ts";
@@ -284,5 +284,118 @@ describe("stored shift numbers", () => {
     // The client's PPV flag moves from one message to the other: the same count of flags.
     await q("update client_send_attributions set priced = not priced where page_id = $1 and platform_message_id in ('9970000001', '9970000002')", [pageA]);
     expect(await mark()).not.toBe(swapped);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  // A late purchase: Ulla's shift (100–279) on its own page, a priced send the archive does not hold yet.
+  let ulla = 0;
+  let late = 0;
+  const lateMark = () => shiftInputsMark(app.db, {
+    userId: ulla, pageIds: [late], start: minute(100), end: minute(279), horizonHours: 24, aiLookbackMinutes: 30, deletedUnseenSeconds: 60,
+  });
+  const ullaNumbers = async () => ((await q("select numbers from shift_numbers where user_id = $1", [ulla])).rows[0] as {
+    numbers: { byPage: Record<string, { ppvSent: number; ppvBought: number; abandonedPpv: number; boughtPrices: number[] }> };
+  }).numbers.byPage[String(late)]!;
+  const ordered = (ref: string, offer: string, offset: number) => q(
+    `insert into media_orders (page_id, platform, media_offer_ref, buyer_platform_user_id, occurred_at, message_ref, first_observed_at,
+       last_observed_at, content_hash, source_event_id, source_observation_id, source_account_seq)
+     values ($1, 'fansly', $2, '7980000002', $3, $4, now(), now(), repeat('b', 64), 1, 1, 1)`, [late, offer, minute(offset), ref]);
+  const ullaSaid = (chat: string, ref: string, fromFan: boolean, offset: number, priceMills: number | null) => q(
+    `insert into message_archive (account_id, platform, conversation_ref, message_ref, sender_role, is_sent_by_me, occurred_at, text_plain,
+       media_metadata, message_type, fan_native_id, price_mills)
+     values ($1, 'fansly', $2, $3, $4, $5, $6, 'something for you', '[]'::jsonb, 1, $7, $8)`,
+    [late, chat, ref, fromFan ? "fan" : "model", !fromFan, minute(offset), fromFan ? "7980000002" : null, priceMills]);
+  const byUlla = (chat: string, ref: string, offset: number, priced: boolean) => q(
+    `insert into client_send_attributions (platform, page_id, platform_message_id, conversation_ref, fan_ref, user_id, source, priced, with_media, observed_at, composed_with)
+     values ('fansly', $1, $2, $3, '7980000002', $4, 'fansly-extension', $5, true, $6, 'hand')`, [late, ref, chat, ulla, priced, minute(offset)]);
+
+  it("rewrites a shift whose priced send, not in the archive yet, was bought late: bought, no longer abandoned", async (context) => {
+    if (!testDb) return context.skip();
+    await createUserAccount(app, { username: "ulla", role: "chatter" }, { source: "cli" });
+    ulla = await fixtureUserId(app, "ulla");
+    late = (await createFanslyPage(app.db, { modelId: (await createModel(app.db, { slug: "late", name: "late" }))!.id, label: "late-1" }))!.id;
+    await q(`insert into chatter_activity_minutes (user_id, page_id, minute, input)
+             select $1, $2, minute, true from generate_series($3::timestamptz, $4::timestamptz, interval '1 minute') minute`,
+      [ulla, late, minute(100), minute(279)]);
+    await q(`insert into client_send_attributions (platform, page_id, platform_message_id, fan_ref, user_id, source, priced, with_media, observed_at, composed_with)
+             select 'fansly', $1, (9981000000 + n)::text, '7980000001', $2, 'fansly-extension', false, false, $3::timestamptz + interval '1 minute' * n, 'hand'
+             from generate_series(0, 29) n`, [late, ulla, minute(100)]);
+    // The fan wrote; Ulla sent a PPV her extension reported priced. The archive has no row of it yet, the page's socket has.
+    await ullaSaid("8898000001", "9980000001", true, 120, null);
+    await byUlla("8898000001", "9980000002", 125, true);
+    await q(`insert into dm_live_messages (page_id, platform_message_id, platform_conversation_id, sender_platform_user_id, is_sent_by_page,
+               created_at, content, attachments, message_type, decoder_version)
+             values ($1, '9980000002', '8898000001', '7980000009', true, $2, 'something for you', '[{"id":"7990000001"}]'::jsonb, 1, 1)`,
+      [late, minute(125)]);
+    await refreshShiftNumbers(app, { from: window().from, now: new Date() });
+    expect(await ullaNumbers()).toMatchObject({ ppvSent: 1, ppvBought: 0, abandonedPpv: 1 });
+    const before = await lateMark();
+    expect(await lateMark()).toBe(before);
+
+    // Hours after the shift the fan bought it: an order names the message.
+    await ordered("9980000002", "6990000001", 400);
+    expect(await lateMark()).not.toBe(before);
+    expect((await refreshShiftNumbers(app, { from: window().from, now: new Date() })).written).toBeGreaterThanOrEqual(1);
+    expect(await ullaNumbers()).toMatchObject({ ppvSent: 1, ppvBought: 1, abandonedPpv: 0 });
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("moves the mark when the PPV bought is another one, at the same count", async (context) => {
+    if (!testDb) return context.skip();
+    // Two archived PPVs of Ulla's in two chats: $30 and $10. The fan of the first bought it.
+    await ullaSaid("8898000002", "9980000011", true, 130, null);
+    await ullaSaid("8898000002", "9980000012", false, 131, 30_000);
+    await byUlla("8898000002", "9980000012", 131, false);
+    await ullaSaid("8898000003", "9980000021", true, 135, null);
+    await ullaSaid("8898000003", "9980000022", false, 136, 10_000);
+    await byUlla("8898000003", "9980000022", 136, false);
+    await ordered("9980000012", "6990000002", 410);
+    await refreshShiftNumbers(app, { from: window().from, now: new Date() });
+    expect(await ullaNumbers()).toMatchObject({ ppvSent: 3, ppvBought: 2, boughtPrices: [30_000] });
+    const first = await lateMark();
+    // Not that one: the order was the other PPV's. As many bought, another one.
+    await q("update media_orders set message_ref = '9980000022' where page_id = $1 and message_ref = '9980000012'", [late]);
+    expect(await lateMark()).not.toBe(first);
+    expect((await refreshShiftNumbers(app, { from: window().from, now: new Date() })).written).toBeGreaterThanOrEqual(1);
+    expect(await ullaNumbers()).toMatchObject({ ppvSent: 3, ppvBought: 2, boughtPrices: [10_000] });
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("reads an archived send without a price, reported priced and ordered, as a bought PPV of unknown price", async (context) => {
+    if (!testDb) return context.skip();
+    await ullaSaid("8898000004", "9980000031", true, 140, null);
+    await ullaSaid("8898000004", "9980000032", false, 141, null);
+    await byUlla("8898000004", "9980000032", 141, true);
+    await ordered("9980000032", "6990000003", 420);
+    const rows = await listShiftReviewMessages(app.db, {
+      userId: ulla, pageIds: [late], workedPageIds: [late], from: minute(100), to: minute(280), horizonHours: 24, burstMinChats: 5,
+      deletedUnseenSeconds: 60, broadcastOwnWords: 3,
+    });
+    expect(rows.find((row) => row.ref === "9980000032")).toMatchObject({ unarchived: false, priceMills: null, pricedHint: true, bought: true });
+    // And the late order of the socket's copy reads the same.
+    expect(rows.find((row) => row.ref === "9980000002")).toMatchObject({ unarchived: true, priceMills: null, pricedHint: true, bought: true });
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("moves the mark when a file id set right makes five personal PPVs a broadcast", async (context) => {
+    if (!testDb) return context.skip();
+    const files = (await createFanslyPage(app.db, { modelId: (await createModel(app.db, { slug: "files", name: "files" }))!.id, label: "files-1" }))!.id;
+    // Five chats in an hour, one price, the texts with no word of their own; the fifth names another file.
+    for (let n = 0; n < 5; n += 1) {
+      await q(`insert into message_archive (account_id, platform, conversation_ref, message_ref, sender_role, is_sent_by_me, occurred_at, text_plain,
+                 media_metadata, message_type, fan_native_id, price_mills)
+               values ($1, 'fansly', $2, $3, 'fan', false, $4, 'hey', '[]'::jsonb, 1, $5, null),
+                      ($1, 'fansly', $2, $6, 'model', true, $7, $8, $9::jsonb, 1, null, 20000)`,
+        [files, `889900000${n}`, `999000000${n}`, minute(110 + n), `799000000${n}`, `999000001${n}`, minute(111 + n), `just for you ${n}`,
+          JSON.stringify([{ id: n < 4 ? "7991000001" : "7991000002" }])]);
+    }
+    const read = async () => (await listShiftReviewMessages(app.db, {
+      userId: nina, pageIds: [files], workedPageIds: [files], from: minute(100), to: minute(280), horizonHours: 24, burstMinChats: 5,
+      deletedUnseenSeconds: 60, broadcastOwnWords: 3,
+    })).filter((row) => row.sent).map((row) => row.mass);
+    const mark = () => shiftInputsMark(app.db, {
+      userId: nina, pageIds: [files], start: minute(100), end: minute(279), horizonHours: 24, aiLookbackMinutes: 30, deletedUnseenSeconds: 60,
+    });
+    expect(await read()).toEqual([false, false, false, false, false]);
+    const first = await mark();
+    await q(`update message_archive set media_metadata = '[{"id":"7991000001"}]'::jsonb where account_id = $1 and message_ref = '9990000014'`, [files]);
+    expect(await read()).toEqual([true, true, true, true, true]);
+    expect(await mark()).not.toBe(first);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 });

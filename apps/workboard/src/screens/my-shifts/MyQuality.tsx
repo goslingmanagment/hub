@@ -92,7 +92,7 @@ export function ShiftNumbersLine({ shift }: { shift: Pick<ShiftNumbers, "numbers
   if (numbers.abandonedPpv > 0) {
     items.push({
       key: "ppv-abandoned", label: "Брошенные PPV", value: formatCount(numbers.abandonedPpv),
-      hint: "Платные сообщения без покупки, отправленные больше чем за час до конца смены (или передачи страницы), после которых фану никто ничего не написал: ни вы, ни коллега.",
+      hint: "Платные сообщения без покупки, отправленные за час или раньше до конца смены (или передачи страницы), после которых фану никто ничего не написал: ни вы, ни коллега.",
     });
   }
   if (numbers.fansWritten > 0) {

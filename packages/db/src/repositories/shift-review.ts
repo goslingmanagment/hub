@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
+import { AUTOMATED_TEXT_PREFIX_CHARS } from "./message-authorship.ts";
 import { livePageSql, testPageSql } from "./realm.ts";
 import { broadcastCtesSql, hiGreetingSql, notOwnAccountChatSql, notOwnAccountMessageSql, ppvBoughtSql, seenMessageSql, sentMediaKeySql } from "./shift-sql.ts";
 
@@ -207,7 +208,8 @@ export async function listShiftReviewMessages(
     ${broadcastCtesSql("broadcast_msgs", { minChats: input.burstMinChats, ownWords: input.broadcastOwnWords })}
     select p.page_id, p.platform, p.conv, p.ref, p.at, p.sent,
       case when ${allTexts}::boolean or (p.sent and a.user_id is null) or (${mineTexts}::boolean and p.sent and a.user_id = ${input.userId})
-        then left(p.text_plain, 2000) end as text,
+        -- As much as the automated-text rule reads (message-authorship.ts): an automated message is told here by its text.
+        then left(p.text_plain, ${sql.raw(String(AUTOMATED_TEXT_PREFIX_CHARS))}) end as text,
       case when p.sent and p.price_mills > 0 then p.price_mills end as price_mills,
       case when not p.sent and p.is_tip and p.tip_amount_mills > 0 then p.tip_amount_mills end as tip_mills,
       p.media, p.fan_native_id,
