@@ -102,7 +102,8 @@ describe("the publishing routes", () => {
       // The page's user list Hub keeps (2026-10-28).
       "lists.create", "lists.add", "lists.remove",
     ];
-    expect([...FANSLY_VERIFIED_WRITE_ROUTES].sort()).toEqual([...verified, "publish.upload_part", "publish.upload_status"].sort());
+    // Page management's (captured live 2026-12-10): their own table, tests/fansly-manage-wire.test.ts.
+    expect([...FANSLY_VERIFIED_WRITE_ROUTES].sort()).toEqual([...verified, "publish.upload_part", "publish.upload_status", ...FANSLY_MANAGE_WIRE_IDS].sort());
     for (const id of WRITES) {
       expect(fanslyWireSpec(id).writeContract, id).toBe(verified.includes(id) ? "verified" : "unverified");
       expect(isFanslyWriteSendable(id), id).toBe(verified.includes(id));
