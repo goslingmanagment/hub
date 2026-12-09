@@ -582,15 +582,16 @@ export function usePersonCard(userId: number, period: ResolvedPeriod, page: stri
     aiSpendMicroUsd: spendState === "ready" ? (spend.data!.get(String(userId)) ?? null) : undefined,
   };
 
-  // The sales of each shift, from the statistics (matched by the start; a page filter keeps that page's).
-  const statsShifts = new Map((stats?.shifts ?? []).map((shift) => [shift.startedAt, shift]));
+  // The sales of each shift, from the statistics (matched by the login and the start: the statistics are the person's,
+  // every login of theirs; a page filter keeps that page's).
+  const statsShifts = new Map((stats?.shifts ?? []).map((shift) => [`${shift.userId ?? stats!.user.userId}:${shift.startedAt}`, shift]));
   const numbersByStart = new Map((counted?.shifts ?? []).filter((shift) => shift.userId === userId).map((shift) => [shift.startedAt, shift.numbers]));
   const salesRead: ReadState = statsRead.days === null ? "off" : stats ? "ready" : statsRead.query.isError ? "failed" : statsRead.query.isPending ? "loading" : "failed";
 
   const shifts: PersonShift[] = periodShifts
     .filter((shift) => shift.userId === userId)
     .map((shift) => {
-      const fromStats = statsShifts.get(shift.startedAt);
+      const fromStats = statsShifts.get(`${shift.userId}:${shift.startedAt}`);
       const block = numbersByStart.get(shift.startedAt);
       const saleList = salesRead === "ready"
         ? (fromStats?.sales ?? []).filter((sale) => page === null || sale.pageLabel === page)
@@ -664,7 +665,7 @@ export interface PersonSales {
   /** The period's sales by kind (exact: from the shifts' sales). */
   byKind: { kind: SaleKind; netMills: number }[];
   totalNetMills: number;
-  /** The fans who brought the most in the period's shifts, up to five. */
+  /** The fans who brought the most in the period (its shifts and its money with no shift), up to five. */
   topFans: { fanName: string | null; pageLabel: string; netMills: number; sales: number }[];
   /** The other paying fans (by name and page) and their money. */
   restFans: { count: number; netMills: number };
@@ -676,10 +677,14 @@ export interface PersonSales {
 
 const KIND_ORDER: readonly SaleKind[] = ["ppv", "tip", "subscription", "post"];
 
-/** The period's cut of a person's statistics. Pure. */
+/**
+ * The period's cut of a person's statistics: the sales of their shifts and their money with no shift (`withoutShift`,
+ * the owner's decision on a day off), by the day each counts on. Pure.
+ */
 export function personSalesOf(stats: Stats, period: ResolvedPeriod, page: string | null): PersonSales {
   const shifts = stats.shifts.filter((shift) => shift.date >= period.from && shift.date <= period.to);
-  const sales = shifts.flatMap((shift) => shift.sales).filter((sale) => page === null || sale.pageLabel === page);
+  const offShift = (stats.withoutShift ?? []).filter((sale) => sale.date >= period.from && sale.date <= period.to);
+  const sales = [...shifts.flatMap((shift) => shift.sales), ...offShift].filter((sale) => page === null || sale.pageLabel === page);
   const byKind = KIND_ORDER.map((kind) => ({ kind, netMills: millsToNumber(sumMills(sales.filter((sale) => sale.kind === kind).map((sale) => sale.netMills))) }));
   const totalNetMills = millsToNumber(sumMills(sales.map((sale) => sale.netMills)));
 
@@ -739,23 +744,32 @@ export interface PersonRates {
  * The person's prices and reply speeds as «Что продаёт» shows them in its
  * chatter panel (X1): the same reads and window, the same comparison —
  * everyone together on the pages on screen — and the same small sample.
- * The person's own numbers cover every page: Hub does not split a chatter by page.
+ * The person's own numbers cover every page: Hub does not split a chatter by page. `userIds` — every login of theirs:
+ * one person's numbers, whichever login sent.
  */
-export function usePersonRates(userId: number, period: ResolvedPeriod, today: string, page: string | null): PersonRates {
+export function usePersonRates(userIds: readonly number[], period: ResolvedPeriod, today: string, page: string | null): PersonRates {
   const window = readWindow(period, today, MAX_DAYS.sales);
   const ppv = useSalesPpv(window);
   const replies = useSalesReplies(window);
   const price = ppv.data ? priceView(ppv.data, page) : null;
   const speed = replies.data ? speedView(replies.data, page) : null;
-  const myPrice = price?.chatters.find((line) => line.userId === userId) ?? null;
-  const mySpeed = speed?.chatters.find((line) => line.userId === userId) ?? null;
+  const own = (line: { userId: number | null }) => line.userId !== null && userIds.includes(line.userId);
+  const myPrice = price?.chatters.filter(own) ?? [];
+  const mySpeed = speed?.chatters.filter(own) ?? [];
+  const total = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0);
   const byPrice = price === null ? null : price.all.byPrice.map((team) => {
-    const mine = myPrice?.byPrice.find((cell) => cell.bucket === team.bucket);
-    return { key: team.bucket, label: team.label, hits: mine?.bought ?? 0, base: mine?.sent ?? 0, teamHits: team.bought, teamBase: team.sent, netMills: mine?.netMills ?? 0 };
+    const mine = myPrice.flatMap((line) => line.byPrice.filter((cell) => cell.bucket === team.bucket));
+    return {
+      key: team.bucket, label: team.label, hits: total(mine.map((cell) => cell.bought)), base: total(mine.map((cell) => cell.sent)),
+      teamHits: team.bought, teamBase: team.sent, netMills: total(mine.map((cell) => cell.netMills)),
+    };
   });
   const byDelay = speed === null ? null : speed.all.byDelay.map((team) => {
-    const mine = mySpeed?.byDelay.find((cell) => cell.bucket === team.bucket);
-    return { key: team.bucket, label: team.label, hits: mine?.bought ?? 0, base: mine?.replies ?? 0, teamHits: team.bought, teamBase: team.replies, netMills: null };
+    const mine = mySpeed.flatMap((line) => line.byDelay.filter((cell) => cell.bucket === team.bucket));
+    return {
+      key: team.bucket, label: team.label, hits: total(mine.map((cell) => cell.bought)), base: total(mine.map((cell) => cell.replies)),
+      teamHits: team.bought, teamBase: team.replies, netMills: null,
+    };
   });
   return {
     window,

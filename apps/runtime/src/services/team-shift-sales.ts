@@ -196,6 +196,8 @@ export function shiftSalesWindow(input: { days: number; now: Date; until?: strin
     to,
     previousFrom: window.previous.startsAt,
     previousTo: to - days * DAY_MS,
+    /** The window goes on (cut at `now`): the one before is cut at the same point; else both are whole. */
+    sameTime: to < window.endsAt,
     dates: Array.from({ length: days }, (_, offset) => moscowDayOf(from + offset * DAY_MS)),
   };
 }
@@ -350,8 +352,11 @@ export function teamShiftMoneyOf(input: TeamShiftMoneyInput): {
     : ruledCredits({ shifts: input.shifts, ruled, settled, rule: ruleInput });
   // A share no work of its person counts: the login's own money of the sale's day, in its row, never a shift's.
   const withoutShift = ruleInput === undefined ? [] : withoutShiftCredits(byRule.homes, ruleInput);
-  const withoutShiftNow = withoutShift.filter((one) => currentDates.has(one.day) && one.sale.occurredAt.getTime() < window.to);
-  const withoutShiftBefore = withoutShift.filter((one) => previousDates.has(one.day) && one.sale.occurredAt.getTime() < previousTo);
+  // A share is its report day's (a night sale after midnight a report of the day before counts is that day's), and it
+  // counts once it happened; the window before, while this one goes on, only what happened by the same point.
+  const withoutShiftNow = withoutShift.filter((one) => currentDates.has(one.day) && one.sale.occurredAt.getTime() <= input.now.getTime());
+  const withoutShiftBefore = withoutShift.filter((one) => previousDates.has(one.day)
+    && one.sale.occurredAt.getTime() < (window.sameTime ? previousTo : input.now.getTime() + 1));
 
   const money: ShiftMoney[] = input.shifts
     .filter((shift) => isCurrent(shift) || isPrevious(shift))
@@ -380,9 +385,11 @@ export function teamShiftMoneyOf(input: TeamShiftMoneyInput): {
 
   const totalsOf = (list: readonly Money[], extra: readonly WithoutShiftCredit[] = []): Totals => {
     const workedMinutes = list.reduce((sum, one) => sum + one.work.workedMinutes, 0);
-    const salesNetMills = list.reduce((sum, one) => sum + one.salesNetMills, 0) + netOf(extra.map((one) => one.sale));
+    const shiftsNetMills = list.reduce((sum, one) => sum + one.salesNetMills, 0);
+    const salesNetMills = shiftsNetMills + netOf(extra.map((one) => one.sale));
     const sales = list.reduce((sum, one) => sum + one.own.length, 0) + extra.length;
-    return { shifts: list.length, workedMinutes, salesNetMills, sales, perHourMills: perHour(salesNetMills, workedMinutes) };
+    // Per hour of the shifts: the shifts' sales alone (money with no shift had no hour), as a person's statistics read it.
+    return { shifts: list.length, workedMinutes, salesNetMills, sales, perHourMills: perHour(shiftsNetMills, workedMinutes) };
   };
   // The team counts a sale once, on the earliest shift that holds it; a ruled shift's share of a split is its own part.
   const teamOf = (list: readonly Money[]) => {
@@ -633,7 +640,8 @@ export async function teamShiftSalesRead(
     live: rule.live,
   });
   const ruleInput: RuledShiftsInput = {
-    rule, homes, sales: new Map(allSales.map((sale) => [sale.transactionId, sale])), visits, logins: await readPeopleLogins(db),
+    // Whose each login is, of both realms: the pages read are of one realm already.
+    rule, homes, sales: new Map(allSales.map((sale) => [sale.transactionId, sale])), visits, logins: await readPeopleLogins(db, "both"),
   };
   const { result, money, credits, withoutShift } = teamShiftMoneyOf({ days, now, until, shifts: held, lastWriters, firstActivity, rule: ruleInput });
   const outsideSales = outsideByRule({

@@ -6,7 +6,9 @@ import { sql } from "../packages/db/node_modules/drizzle-orm/index.js";
 
 import { routeSchemas } from "@agency_hub_core/contracts";
 import {
-  createFanslyPage, createModel, createOnlyFansPage, insertPaymentReversal, insertPersonLogin, insertPersonRow, insertPot, insertPotDistribution, setPotsSwitch, type Database,
+  createFanslyPage, createModel, createOnlyFansPage, insertPaymentReversal, insertPersonLogin, insertPersonRow, insertPot, insertPotDistribution, insertSaleDecision,
+  listActivePeople, listPageAuthors, listPageAuthorshipDays, listPpvFacts, listReplyDelayCounts, listShiftSales, listTestPageIds, listTestUserIds,
+  setPotsSwitch, setSaleRuleSwitch, type Database,
 } from "@agency_hub_core/db";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
@@ -15,7 +17,7 @@ import { issueAgentKey } from "../apps/runtime/src/services/agent-keys.ts";
 import { SANDBOX_OWNER_OPERATIONS } from "../apps/runtime/src/services/sandbox/owner-operations.ts";
 import { SANDBOX_MODEL, seedSandbox } from "../apps/runtime/src/services/sandbox/seed.ts";
 import { refreshSaleHomes } from "../apps/runtime/src/services/sale-homes.ts";
-import { syncShiftRowsSince } from "../apps/runtime/src/services/shift-rows.ts";
+import { reportDateOfSale, reportDateOfShift, syncShiftRowsSince } from "../apps/runtime/src/services/shift-rows.ts";
 import { runCustomOrderChecks } from "../apps/runtime/src/services/custom-orders/checks.ts";
 import { reconcilePaymentReversalMatters } from "../apps/runtime/src/services/payment-reversal-matters.ts";
 import { issueChatterDeviceToken, issueDeviceTokenForUserId } from "./helpers/device-credentials.ts";
@@ -669,6 +671,98 @@ describe("the wall of the test realm", () => {
     expect(answered.statusCode, answered.body).toBe(200);
     expect(namesLive(answered.body)).toBe(false);
   }, 300_000);
+  // The reads of «every page» (owner and background): the live agency's pages, never the test team's. And the test
+  // owner's «Разбор смены» by the rule reads the test team's sales around a test shift: «every page» there is the test realm's.
+  it("keeps the test pages out of the six reads of every page, and in the test owner's review by the rule", async (context) => {
+    if (!server || !testDb) return context.skip();
+    const app = createTestAppContext(testDb);
+    const db = app.db as Database;
+    const now = new Date();
+    await seedSandbox(app, { scenarios: ["shift"], env: SANDBOX_PASSWORDS, now });
+    await syncShiftRowsSince(app.db, { from: new Date(now.getTime() - 3 * DAY_MS), now });
+    await refreshSaleHomes(app.db, { from: new Date(now.getTime() - 3 * DAY_MS), to: now, now });
+    const testPages = new Set(await listTestPageIds(db));
+    const testUsers = new Set(await listTestUserIds(db));
+    const from = new Date(now.getTime() - 2 * DAY_MS);
+    const window = { from, to: now };
+    const [chat1] = (await testDb.pool.query("select id from users where username = 't-chat-1'")).rows as Array<{ id: string }>;
+    // A fan of a test page writes a minute before t-chat-1's last message there: that message is a reply, so the
+    // replies' read has the test realm's own to keep out (and to find, named by its pages).
+    const [answered] = (await testDb.pool.query(
+      `select m.account_id, m.platform, m.conversation_ref, m.occurred_at from message_archive m
+         join client_send_attributions a on a.page_id = m.account_id and a.platform = m.platform and a.platform_message_id = m.message_ref
+        where a.user_id = $1 and m.account_id = any($2::bigint[]) and m.price_mills is null
+        order by m.occurred_at desc limit 1`,
+      [chat1!.id, [...testPages]],
+    )).rows as Array<{ account_id: string; platform: string; conversation_ref: string; occurred_at: Date }>;
+    await testDb.pool.query(
+      `insert into message_archive (account_id, platform, conversation_ref, message_ref, fan_native_id, sender_role, is_sent_by_me, occurred_at, text_plain)
+       values ($1, $2, $3, $4, $3, 'fan', false, $5::timestamptz - interval '1 minute', 'Тест: фан пишет')`,
+      [answered!.account_id, answered!.platform, answered!.conversation_ref, `8${now.getTime()}`, answered!.occurred_at],
+    );
+
+    const sales = await listShiftSales(db, { pageIds: "all", ...window });
+    expect(sales.filter((sale) => testPages.has(sale.pageId))).toEqual([]);
+    expect((await listShiftSales(db, { pageIds: [...testPages], ...window })).length).toBeGreaterThan(0);
+    expect((await listPpvFacts(db, { pages: "all", ...window, burstMinFans: 20 })).filter((row) => testPages.has(row.pageId))).toEqual([]);
+    expect((await listPpvFacts(db, { pages: [...testPages], ...window, burstMinFans: 20 })).length).toBeGreaterThan(0);
+    const replies = await listReplyDelayCounts(db, { pages: "all", ...window, burstMinFans: 20, delayBounds: [300, 900, 3_600, 21_600] });
+    expect(replies.filter((row) => testPages.has(row.pageId))).toEqual([]);
+    expect((await listReplyDelayCounts(db, { pages: [...testPages], ...window, burstMinFans: 20, delayBounds: [300, 900, 3_600, 21_600] })).length).toBeGreaterThan(0);
+    expect((await listActivePeople(db, { pages: "all", ...window })).filter((one) => testUsers.has(one.userId))).toEqual([]);
+    expect((await listActivePeople(db, { pages: [...testPages], ...window })).some((one) => testUsers.has(one.userId))).toBe(true);
+    expect((await listPageAuthorshipDays(db, { pages: "all", ...window, burstMinFans: 20 })).filter((row) => testPages.has(row.pageId))).toEqual([]);
+    expect((await listPageAuthorshipDays(db, { pages: [...testPages], ...window, burstMinFans: 20 })).length).toBeGreaterThan(0);
+    expect((await listPageAuthors(db, { pages: "all", ...window })).filter((row) => testPages.has(row.pageId))).toEqual([]);
+    expect((await listPageAuthors(db, { pages: [...testPages], ...window })).length).toBeGreaterThan(0);
+
+    // The rule on from three days back: t-chat-1's shift going on now is read by it.
+    await setSaleRuleSwitch(db, { screensFrom: dayOf(now.getTime() - 3 * DAY_MS), setBy: "test", at: now });
+    try {
+      if (tOwnerCookie === "") tOwnerCookie = await login("t-owner", SANDBOX_PASSWORDS.SANDBOX_PASSWORD_T_OWNER);
+      const at = new Date(now.getTime() - 60 * 60_000).toISOString();
+      type Review = {
+        ruleFrom?: string; shift: { startedAt: string; endedAt: string; salesNetMills: number }; sales: Array<{ pageLabel: string; verdict: string }>;
+        withoutShiftSales?: Array<{ pageLabel: string; netMills: number }>;
+      };
+      const read = async () => {
+        const review = await server!.inject({
+          method: "GET", url: `/api/v1/team/shift-review?userId=${chat1!.id}&at=${encodeURIComponent(at)}`, headers: { cookie: tOwnerCookie },
+        });
+        expect(review.statusCode, review.body).toBe(200);
+        expect(liveWords.filter((word) => review.body.includes(`"${word}"`))).toEqual([]);
+        return review.json() as Review;
+      };
+      const body = await read();
+      expect(body.ruleFrom).toBeDefined();
+      expect(body.shift.salesNetMills).toBeGreaterThan(0);
+      expect(body.sales.some((sale) => sale.verdict === "mine")).toBe(true);
+
+      // A test page the shift never worked: the owner gives its sale of the shift's day to t-chat-1, who had no work
+      // there. Only the read of the sales around the shift finds it — of the test pages, as the shift is the test realm's.
+      const [model] = (await testDb.pool.query("select id from models where slug = $1", [SANDBOX_MODEL.slug])).rows as Array<{ id: string }>;
+      const aside = (await createFanslyPage(db, { modelId: Number(model!.id), label: "test-aside" }))!.id;
+      const started = Date.parse(body.shift.startedAt);
+      const day = reportDateOfShift({ startedAt: started, endedAt: Date.parse(body.shift.endedAt) });
+      const saleAt = [started + 60_000, now.getTime() - 60_000].find((one) => reportDateOfSale(one) === day) ?? started + 60_000;
+      const fan = Number((await testDb.pool.query("insert into fans (platform, platform_user_id, username) values ('fansly', '9770001', 'aside-fan') returning id")).rows[0].id);
+      const sale = Number((await testDb.pool.query(
+        `insert into transactions (platform_account_id, fan_id, transaction_id, raw_type, canonical_type, transaction_state, raw_status,
+           gross_amount_mills, source_destination_amount_mills, creator_net_amount_mills, occurred_at, source)
+         values ($1, $2, 'aside-1', '7101', 'tip', 'pending', 'test', 17000, 17000, 17000, $3, 'fansly:rest') returning id`,
+        [aside, fan, new Date(saleAt)],
+      )).rows[0].id);
+      await insertSaleDecision(db, {
+        transactionId: sale, pageId: aside, kind: "split", shares: [{ userId: Number(chat1!.id), percent: 100 }], pot: null, outcome: "first",
+        ruleHome: "nobody", note: null, decidedByUserId: null, decidedAt: now, saidBy: null, source: "dispute", ledgerDecisionId: null, ledgerRef: null,
+      }, now);
+      const withAside = await read();
+      expect(withAside.withoutShiftSales ?? []).toContainEqual(expect.objectContaining({ pageLabel: "test-aside", netMills: 17_000 }));
+    } finally {
+      await setSaleRuleSwitch(db, { screensFrom: null, setBy: "test", at: new Date() });
+    }
+  }, 300_000);
+
   it("the customs board's header names whoever leads customs by the one rule, per model of the viewer's realm, both ways", async (context) => {
     if (!server || !testDb) return context.skip();
     await seedSandbox(createTestAppContext(testDb), { scenarios: [], env: SANDBOX_PASSWORDS });

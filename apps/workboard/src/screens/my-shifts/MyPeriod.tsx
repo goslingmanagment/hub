@@ -64,7 +64,9 @@ function tilesOf(stats: ChatterStats, numbers: Numbers | undefined, numbersFaile
       label: "Лучшая продажа",
       value: biggestSale === null ? <span className="mys-tile-away">нет</span> : <Money mills={biggestSale.netMills} />,
       sub: biggestSale === null ? undefined : [KIND_SHORT[biggestSale.kind], biggestSale.fanName].filter(Boolean).join(", "),
-      hint: biggestSale === null ? "Самая крупная продажа в сменах периода." : `Самая крупная продажа в сменах периода: ${KIND_OF[biggestSale.kind].one.toLowerCase()}, ${formatWeekdayDay(biggestSale.at)}, ${biggestSale.pageLabel}.`,
+      hint: biggestSale === null
+        ? "Самая крупная продажа периода, в сменах и вне смены."
+        : `Самая крупная продажа периода, в сменах и вне смены: ${KIND_OF[biggestSale.kind].one.toLowerCase()}, ${formatWeekdayDay(biggestSale.at)}, ${biggestSale.pageLabel}.`,
     },
     {
       label: "Дней подряд",
@@ -96,7 +98,10 @@ function DailyBars({ daily, today }: { daily: ChatterStats["daily"]; today: stri
           const future = day.date > today;
           const parts = KINDS.filter((kind) => day.byKind[kind.kind] > 0);
           const height = max > 0 ? (day.salesNetMills / max) * 100 : 0;
-          const words = `${formatWeekdayDay(day.date)}: ${future ? "ещё впереди" : day.shifts === 0 ? "смены не было" : `${formatMills(day.salesNetMills)}, ${day.shifts} ${ruPlural(day.shifts, "смена", "смены", "смен")}`}`;
+          // A day with no shift may still have money the rule gives with no shift: it is said, never hidden by «не было».
+          const offShift = day.shifts === 0 ? day.salesNetMills : day.withoutShiftNetMills ?? 0;
+          const noShift = offShift > 0 ? `смены не было, продажи вне смены ${formatMills(offShift)}` : "смены не было";
+          const words = `${formatWeekdayDay(day.date)}: ${future ? "ещё впереди" : day.shifts === 0 ? noShift : `${formatMills(day.salesNetMills)}, ${day.shifts} ${ruPlural(day.shifts, "смена", "смены", "смен")}`}`;
           return (
             <Tooltip
               key={day.date}
@@ -104,7 +109,11 @@ function DailyBars({ daily, today }: { daily: ChatterStats["daily"]; today: stri
               content={(
                 <span className="mys-days__hint">
                   <span className="mys-days__hint-head">{formatWeekdayDay(day.date)}{day.date === today ? ", сегодня" : ""}</span>
-                  {future ? <span>Ещё впереди</span> : day.shifts === 0 ? <span>Смены не было</span> : (
+                  {future ? <span>Ещё впереди</span> : day.shifts === 0 ? (
+                    offShift > 0
+                      ? <span>Смены не было. Продажи вне смены: <Money mills={offShift} strong /></span>
+                      : <span>Смены не было</span>
+                  ) : (
                     <>
                       <span className="mys-days__hint-row"><span>Продажи по правилу</span><Money mills={day.salesNetMills} strong /></span>
                       {parts.map((kind) => (
@@ -113,6 +122,7 @@ function DailyBars({ daily, today }: { daily: ChatterStats["daily"]; today: stri
                           <Money mills={day.byKind[kind.kind]} />
                         </span>
                       ))}
+                      {offShift > 0 && <span className="mys-days__hint-row"><span>Из них вне смены</span><Money mills={offShift} /></span>}
                       <span className="mys-days__hint-note">{day.shifts} {ruPlural(day.shifts, "смена", "смены", "смен")}, {formatDuration(day.workedMinutes)}</span>
                     </>
                   )}
@@ -182,7 +192,11 @@ export function MyPeriodSheets({ stats, today, words }: {
           <SaleKinds sales={kinds} />
         </Card>
         <Card title="Лучшие фаны">
-          <TopFans sales={{ topFans: stats.topFans, restFans: { count: 0, netMills: 0 } }} empty={`${capitalized(words)} никто не платил.`} />
+          <TopFans
+            sales={{ topFans: stats.topFans, restFans: { count: 0, netMills: 0 } }}
+            // Money with no fan to name (a page no longer yours, a sale with no fan): never «nobody paid».
+            empty={totals.salesNetMills > 0 ? "Нет доступных данных о фанах этих продаж." : `${capitalized(words)} никто не платил.`}
+          />
         </Card>
       </div>
     </section>

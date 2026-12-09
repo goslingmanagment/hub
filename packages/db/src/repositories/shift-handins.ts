@@ -1,7 +1,9 @@
 import { sql, type SQL } from "drizzle-orm";
 
+import { isOwnerLogin } from "./chatter-activity.ts";
 import { livePageSql, liveUserSql, testPageSql, testUserSql } from "./realm.ts";
 import { unbindPendingDeliveriesOfShifts, updateReportDeliveries } from "./sale-claims.ts";
+import { sendBeforeSale } from "./sale-facts-cut.ts";
 import { enqueueSaleHomeRefreshForHandin } from "./sale-homes.ts";
 import type { Database } from "../client.ts";
 
@@ -979,8 +981,11 @@ export async function listHandinLastWrites(
   input: { sales: ReadonlyArray<{ transactionId: number; pageId: number; fanRef: string; at: Date }>; days: number },
 ): Promise<Map<number, { userId: number; at: Date }>> {
   if (input.sales.length === 0) return new Map();
+  // The same moment, the same tie-break and the owner passed over as the rule reads the last writer by
+  // (`listSaleLastWriters`): the «почему» agrees with the rule.
+  const send = sendBeforeSale(sql`make_interval(days => ${input.days})`);
   const result = await db.execute<Row>(sql`
-    select s.id as transaction_id, w.user_id, w.observed_at
+    select s.id as transaction_id, w.user_id, w.sent_at
     from unnest(
       ${sql.param(input.sales.map((sale) => String(sale.transactionId)))}::bigint[],
       ${sql.param(input.sales.map((sale) => String(sale.pageId)))}::bigint[],
@@ -988,12 +993,12 @@ export async function listHandinLastWrites(
       ${sql.param(input.sales.map((sale) => sale.at.toISOString()))}::timestamptz[]
     ) as s(id, page_id, fan_ref, at)
     join lateral (
-      select a.user_id, a.observed_at from client_send_attributions a
-      where a.page_id = s.page_id and a.fan_ref = s.fan_ref
-        and a.observed_at <= s.at and a.observed_at > s.at - make_interval(days => ${input.days})
-      order by a.observed_at desc limit 1
+      select a.user_id, ${send.sentAt} as sent_at from ${send.from}
+      where ${send.where}
+        and not ${isOwnerLogin(sql`a.user_id`)}
+      order by ${send.sentAt} desc, a.observed_at desc, a.platform_message_id desc limit 1
     ) w on true`);
-  return new Map(result.rows.map((row) => [num(row.transaction_id), { userId: num(row.user_id), at: date(row.observed_at) }]));
+  return new Map(result.rows.map((row) => [num(row.transaction_id), { userId: num(row.user_id), at: date(row.sent_at) }]));
 }
 
 /**

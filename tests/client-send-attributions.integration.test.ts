@@ -5,7 +5,7 @@ import {
   errorResponseSchema,
   type ClientSendAttributionsResponse,
 } from "@agency_hub_core/contracts";
-import { createFanslyPage, createModel, createOnlyFansPage, insertAgentKey } from "@agency_hub_core/db";
+import { SALE_FACTS_FIX_FROM, createFanslyPage, createModel, createOnlyFansPage, insertAgentKey } from "@agency_hub_core/db";
 import { sha256Hex } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
@@ -402,6 +402,26 @@ describe("chat-extension send attribution route", () => {
     const other = fact();
     expectRefused(await report(bearer(grishaToken), [other, shaped]), 400, "bad_request");
     expect(await rowsOf([other.platformMessageId, shaped.platformMessageId])).toEqual([]);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("from the cut of the fixed sale facts, stores a fast clock's send at the hub's time and journals the client's own", async () => {
+    // A day of the cut or later, whatever today is: only the process's Date moves, the database's clock stays.
+    const at = Math.max(Date.now(), Date.parse(`${SALE_FACTS_FIX_FROM}T01:00:00+03:00`));
+    vi.useFakeTimers({ toFake: ["Date"], now: at });
+    try {
+      const fast = fact({ observedAt: new Date(at + 2 * 60_000).toISOString() });
+      expect(outcomes(ok(await report(bearer(grishaToken), [fast])))).toEqual(["recorded"]);
+      const [row] = await rowsOf([fast.platformMessageId]);
+      expect(new Date(row!.observed_at).getTime()).toBeLessThanOrEqual(Date.now());
+      const [journaled] = await query<{ observed_at: Date }>(
+        "select observed_at from observations where kind = 'client.send_attribution.v1' and payload->'fact'->>'platformMessageId' = $1",
+        [fast.platformMessageId],
+      );
+      expect(new Date(journaled!.observed_at).toISOString()).toBe(fast.observedAt);
+    } finally {
+      vi.useRealTimers();
+    }
+    await trap!.assertNoOutbound();
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("erases a fan's rows with the fan and a page's with the page, keeping the rest", async () => {

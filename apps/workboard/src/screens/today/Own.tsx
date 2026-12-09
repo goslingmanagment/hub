@@ -154,21 +154,39 @@ function FromLastShift({ today }: { today: Today | undefined }) {
   );
 }
 
-function Week({ rows, loading }: { rows: readonly MyShiftRow[] | undefined; loading: boolean }) {
+function Week({ rows, totals, loading, failed }: {
+  rows: readonly MyShiftRow[] | undefined;
+  /** Hub's totals of the week (`stats.totals`): with the money the rule gives with no shift. */
+  totals: { salesNetMills: number; withoutShiftNetMills?: number | undefined } | undefined;
+  loading: boolean;
+  failed: boolean;
+}) {
   const numbers = useTodayNumbers();
   const shifts = (rows ?? []).filter((row) => row.shift !== null);
   const worked = shifts.reduce((sum, row) => sum + (row.workedMinutes ?? 0), 0);
+  // Per hour is the shifts' sales over their hours; the total counts the money with no shift too.
   const rule = shifts.reduce((sum, row) => sum + (row.ruleMills ?? 0), 0);
+  const offShift = totals?.withoutShiftNetMills ?? 0;
+  const total = totals?.salesNetMills ?? rule + offShift;
+  const perHour = perHourMills(rule, worked);
   const items: FactItem[] = [
     { label: "Смен", value: String(shifts.length) },
     { label: "Часов", value: <Duration minutes={worked} /> },
-    { label: "Продажи по правилу", value: <Money mills={rule} />, hint: "Продажи ваших смен по правилу «чья продажа». Суммы отчётов в «Смены → Мои»." },
-    { label: "В час", value: perHourMills(rule, worked) === null ? <span className="ui-muted">пока нет</span> : <Money mills={perHourMills(rule, worked)!} />, hint: "Продажи по правилу за час работы, паузы не считаются." },
+    {
+      label: "Продажи по правилу",
+      value: offShift > 0
+        ? <span className="today-week__total"><Money mills={total} /><span className="ui-muted"> из них вне смены: <Money mills={offShift} /></span></span>
+        : <Money mills={total} />,
+      hint: "Продажи ваших смен по правилу «чья продажа» и ваши продажи вне смены по решению. Суммы отчётов в «Смены → Мои».",
+    },
+    { label: "В час", value: perHour === null ? <span className="ui-muted">пока нет</span> : <Money mills={perHour} />, hint: "Продажи смен по правилу за час работы, паузы не считаются. Продажи вне смены сюда не входят." },
   ];
   return (
     <section className="today-card today-card--wide today-week" aria-labelledby="today-week">
       <h2 className="today-card__title" id="today-week">Неделя<span className="today-card__sub"> · последние {WEEK_DAYS} дней</span></h2>
-      {loading ? <Skeleton height={56} radius={8} /> : shifts.length === 0 ? (
+      {loading ? <Skeleton height={56} radius={8} /> : failed ? (
+        <p className="ui-muted">Смены не пришли. Спросим Hub снова через минуту.</p>
+      ) : shifts.length === 0 && offShift === 0 ? (
         <p className="ui-muted">За неделю смен нет.</p>
       ) : (
         <>
@@ -181,23 +199,26 @@ function Week({ rows, loading }: { rows: readonly MyShiftRow[] | undefined; load
 }
 
 /**
- * The person's own day. A leader with no shift of their own this week sees none of it (their «Ждут вас» is «Решить»)
- * but «Общак»: a pot's participants are its page's workers, shifts or not.
+ * The person's own day. A leader with no shift of their own this week and no money of the week with no shift sees none
+ * of it (their «Ждут вас» is «Решить») but «Общак»: a pot's participants are its page's workers, shifts or not. A read
+ * that failed is said, never taken for an empty week.
  */
 export function OwnToday({ leader }: { leader: boolean }) {
   const shifts = useTodayShifts();
   const today = useToday();
   const rows = shifts.data ? rowsOf(shifts.data.rows) : undefined;
   const works = (rows ?? []).some((row) => row.shift !== null);
+  const offShift = (shifts.data?.stats.totals.withoutShiftNetMills ?? 0) > 0;
+  const failed = shifts.isError && !shifts.data;
   const week = { from: addDays(moscowToday(), -(WEEK_DAYS - 1)), to: moscowToday() };
-  if (leader && !works) return <div className="today-grid"><div className="today-money"><MyPotsBlock window={week} /></div></div>;
+  if (leader && !works && !offShift && !failed) return <div className="today-grid"><div className="today-money"><MyPotsBlock window={week} /></div></div>;
   return (
     <div className="today-grid today-grid--own">
       {leader && <h2 className="today-part">Ваши смены</h2>}
       <FromLastShift today={today.data} />
-      <MyShift rows={rows} loading={shifts.isPending} failed={shifts.isError && !shifts.data} />
+      <MyShift rows={rows} loading={shifts.isPending} failed={failed} />
       {!leader && <div className="today-card today-card--waiting"><MyMatters /></div>}
-      <Week rows={rows} loading={shifts.isPending} />
+      <Week rows={rows} totals={shifts.data?.stats.totals} loading={shifts.isPending} failed={failed} />
       <div className="today-money"><MyMoneyBlock window={week} accruedLabel={`Начислено за ${WEEK_DAYS} дней`} /></div>
       <div className="today-money"><MyPotsBlock window={week} /></div>
     </div>

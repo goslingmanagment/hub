@@ -179,7 +179,9 @@ function Work({ person, tab }: { person: RegistryPerson; tab: "work" | "sales" }
   const [search, setSearch] = useSearchParams();
   const logins = liveLogins(person);
   const asked = Number(search.get("login"));
-  const login = logins.find((one) => one.userId === asked) ?? defaultLogin(logins);
+  // «Продажи» are the person's, a deleted login's work too: a person whose every login is deleted still has them.
+  const pool = logins.length === 0 && tab === "sales" ? person.logins : logins;
+  const login = pool.find((one) => one.userId === asked) ?? defaultLogin(pool);
   if (!login) {
     return (
       <Card>
@@ -189,9 +191,11 @@ function Work({ person, tab }: { person: RegistryPerson; tab: "work" | "sales" }
       </Card>
     );
   }
+  // «Продажи» are the person's, every login together (the statistics join them, a deleted login's work too, as Hub reads
+  // it): one login's switch there would show the same numbers under each name. «Работа» lists each live login's own shifts.
   return (
     <>
-      {logins.length > 1 && (
+      {logins.length > 1 && tab === "work" && (
         <div className="registry-login-pick">
           <span className="access-hint">Числа входа</span>
           <Segmented
@@ -207,7 +211,7 @@ function Work({ person, tab }: { person: RegistryPerson; tab: "work" | "sales" }
           />
         </div>
       )}
-      <LoginWork key={login.userId} userId={login.userId} name={person.displayName} tab={tab} />
+      <LoginWork key={login.userId} userId={login.userId} userIds={person.logins.map((one) => one.userId)} name={person.displayName} tab={tab} />
     </>
   );
 }
@@ -215,7 +219,7 @@ function Work({ person, tab }: { person: RegistryPerson; tab: "work" | "sales" }
 const ROLE_OF: Readonly<Record<string, string>> = { owner: "вход владельца", team_lead: "тимлид", chatter: "чаттер" };
 const LOGIN_STATE: Readonly<Record<string, string>> = { invited: "ждёт регистрации", disabled: "отключён", deleted: "удалён" };
 
-function LoginWork({ userId, name, tab }: { userId: number; name: string; tab: "work" | "sales" }) {
+function LoginWork({ userId, userIds, name, tab }: { userId: number; userIds: readonly number[]; name: string; tab: "work" | "sales" }) {
   const { period, today } = usePeriod();
   const { page } = usePageFilter();
   const card = usePersonCard(userId, period, page, today);
@@ -223,7 +227,7 @@ function LoginWork({ userId, name, tab }: { userId: number; name: string; tab: "
     return <Card><EmptyState title="Период длиннее 31 дня">Hub считает смены не больше чем за 31 день. Выберите период короче.</EmptyState></Card>;
   }
   if (card.main === "failed") return <Card><ErrorState onRetry={card.refresh} /></Card>;
-  return tab === "sales" ? <SalesTab userId={userId} name={name} /> : <WorkTab card={card} userId={userId} />;
+  return tab === "sales" ? <SalesTab userId={userId} userIds={userIds} name={name} /> : <WorkTab card={card} userId={userId} />;
 }
 
 /**

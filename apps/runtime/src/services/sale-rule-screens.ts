@@ -1,10 +1,13 @@
 import {
-  listHandinSalesByIds, listLoginPeople, listOwnerLoginIds, listSaleDeliveries, listSaleHomes, readSaleRuleSwitch,
-  type Database, type SaleDeliveryState, type SaleHomeRow, type ShiftSale,
+  SALE_FACTS_FIX_FROM, listCurrentReportsOfSales, listHandinSalesByIds, listLoginPeople, listOwnerLoginIds, listSaleDeliveries, listSaleHomes,
+  listShiftRows, readSaleRuleSwitch,
+  type CurrentReport, type Database, type SaleDeliveryState, type SaleHomeRow, type SaleHomeShareDaySource, type ShiftSale,
 } from "@agency_hub_core/db";
 
 import { dayOfWork, moscowDayOf, workHoldsSale, type ComputedWork } from "./chatter-shifts.ts";
-import { computeSaleHomes, registrySlots } from "./sale-homes.ts";
+import {
+  computeSaleHomes, countedLinesOf, countedReportOf, registrySlots, saleHomeRowOf, workPiecesOf, type CountedLine,
+} from "./sale-homes.ts";
 import { SALE_HOME_KINDS, SALE_RULE, isTeamHiddenSaleHome, type SaleHomeKind } from "./sale-rule.ts";
 import { reportDateOfSale, reportDateOfShift } from "./shift-rows.ts";
 
@@ -114,27 +117,104 @@ export async function readShareDeliveries(db: Database, transactionIds: readonly
 }
 
 /**
- * The homes' shares a delivery moved to a day of its own (pending: its shift's or the sale's; applied by hand: its date),
- * each given its `day`; a share a report counted, that report's date (`counted`): counted in place, it keeps the work
- * that holds it, counted in a later report, it is that day's (review 2026-12, P1-10). In place.
+ * Where a share lands by the one report of its person whose line counts the sale (`countedReportOf`), as `sale_homes`
+ * dates it (`saleHomeRowOf`): `holdingShiftId` — the shift row that holds the share there (null — none: a look-in's, the
+ * sale's day). The holding shift's own report: `counted`, it stays on that shift (its report day), and another read than
+ * that shift's does not take it. Another shift's report («долёт»), or no shift holding it: `day`, the person's money of
+ * that report's day, in whichever read has the day — the holding shift's window counts none of it. Pure.
  */
-async function withDeliveredDays(db: Database, homes: Map<number, ScreenHome>): Promise<void> {
-  const deliveries = await readShareDeliveries(db, [...homes.keys()]);
-  if (deliveries.size === 0) return;
+export function countedShareOf<S extends { userId: number }>(share: S, line: Pick<CountedLine, "shiftId" | "reportDate">, holdingShiftId: number | null): S & { day?: string; counted?: string } {
+  return holdingShiftId !== null && line.shiftId === holdingShiftId ? { ...share, counted: line.reportDate } : { ...share, day: line.reportDate };
+}
+
+/** Where `sale_homes` holds a share: the shift row (null — none) and how its day was found (absent on a row before 0441). */
+export interface ShareHolding {
+  shiftId: number | null;
+  daySource?: SaleHomeShareDaySource | undefined;
+}
+
+/** A home's sale moment and, per share, the shift row `sale_homes` names holding it (stored, or computed now the same way). */
+interface HomeFacts {
+  occurredAt: number;
+  /** By share, as `homes` lists them; null — not read (a sale before the cut of the fixed facts). */
+  holding: readonly ShareHolding[] | null;
+}
+
+/**
+ * The day of one share of a home, as `sale_homes` dates it (`saleHomeRowOf`), the screens' side: a delivery of a decision
+ * first (`deliveredLanding`: a day of its own, `day`; counted in a report of a shift, `counted`); else, from
+ * `SALE_FACTS_FIX_FROM` (`lines` given), the one report of its person whose line counts the sale (`countedShareOf`, by
+ * the shift `hold` names). The share itself when nothing moves it. Pure.
+ */
+export function shareDayOf<S extends { userId: number }>(share: S, input: {
+  delivery: ShareDelivery | undefined;
+  /** The sale's report day (`reportDateOfSale`); "" — unknown. */
+  saleDay: string;
+  hold: ShareHolding | undefined;
+  /** The report lines counting the sale (`countedLinesOf`); undefined — none, or a sale before the cut. */
+  lines: readonly CountedLine[] | undefined;
+  logins: PeopleLogins;
+}): S | (S & { day?: string; counted?: string }) {
+  const landing = input.delivery === undefined ? null : deliveredLanding(input.delivery, input.saleDay);
+  if (landing !== null) {
+    if (landing.reportDate === "") return share;
+    return landing.daySource === "report" && landing.shiftId !== null ? { ...share, counted: landing.reportDate } : { ...share, day: landing.reportDate };
+  }
+  if (input.lines === undefined || input.hold === undefined || input.hold.daySource === "unresolved") return share;
+  const line = countedReportOf(input.lines, input.logins.loginsOf(share.userId));
+  return line === null ? share : countedShareOf(share, line, input.hold.shiftId);
+}
+
+/**
+ * The days of the homes' shares, in place, the same as `sale_homes` dates them. First a share a decision delivered: a
+ * day of its own (pending: its shift's or the sale's; applied by hand: its date), `day`; one a report counted, that
+ * report's date (`counted`): counted in place, it keeps the work that holds it, counted in a later report, it is that
+ * day's (review 2026-12, P1-10). Then, from `SALE_FACTS_FIX_FROM`, a share no delivery moved, by the report whose line
+ * counts it (`countedShareOf`). A sale before the cut keeps what it had, though a report of after it counts it too
+ * (its lines are read for the report's other sales, never for it). `known` — what a computation of the window already
+ * read: whose each login is, and the reports of the sales it covers (`coveredIds`); only the rest is read here.
+ */
+async function withShareDays(
+  db: Database,
+  homes: Map<number, ScreenHome>,
+  facts: ReadonlyMap<number, HomeFacts>,
+  known: { logins?: PeopleLogins; reports?: readonly CurrentReport[]; coveredIds?: ReadonlySet<number> } = {},
+): Promise<void> {
+  const ids = [...homes.keys()];
+  const deliveries = await readShareDeliveries(db, ids);
+  const fixed = new Set(ids.filter((id) => {
+    const one = facts.get(id);
+    return one !== undefined && one.holding !== null && moscowDayOf(one.occurredAt) >= SALE_FACTS_FIX_FROM;
+  }));
+  const covered = known.coveredIds ?? new Set<number>();
+  const unread = [...fixed].filter((id) => !covered.has(id));
+  // Each sale by the reports of one read: a sale the computation covered by its reports, the rest by the read here alone.
+  // The two reads are apart in time: a report handed in again between them is the computation's old version and the
+  // read's new one, and the old one's line must not date a sale the new one no longer counts (review 2026-12, round 3).
+  const counted = fixed.size === 0 ? new Map<number, CountedLine[]>() : countedLinesOf(known.reports ?? []);
+  for (const id of counted.keys()) if (!fixed.has(id) || !covered.has(id)) counted.delete(id);
+  if (unread.length > 0) {
+    const wanted = new Set(unread);
+    for (const [id, lines] of countedLinesOf(await listCurrentReportsOfSales(db, unread))) if (wanted.has(id)) counted.set(id, lines);
+  }
+  if (deliveries.size === 0 && counted.size === 0) return;
+  // Whose each login is, of both realms (the sales are already the reader's): a share's person's every login.
+  const logins = counted.size === 0 ? LOGINS_ALONE : known.logins ?? peopleLoginsOf(await listLoginPeople(db, "both"));
   const days = new Map<number, string>();
-  for (const id of homes.keys()) days.set(id, "");
-  const sales = await listHandinSalesByIds(db, [...homes.keys()]);
-  for (const sale of sales) days.set(sale.transactionId, reportDateOfSale(sale.occurredAt.getTime()));
+  for (const id of ids) {
+    const at = facts.get(id)?.occurredAt;
+    days.set(id, at === undefined ? "" : reportDateOfSale(at));
+  }
+  const unknown = ids.filter((id) => days.get(id) === "");
+  if (deliveries.size > 0 && unknown.length > 0) {
+    for (const sale of await listHandinSalesByIds(db, unknown)) days.set(sale.transactionId, reportDateOfSale(sale.occurredAt.getTime()));
+  }
   for (const [id, home] of homes) {
-    let changed = false;
-    const shares = home.shares.map((share) => {
-      const delivery = deliveries.get(shareDeliveryKey(id, share.userId));
-      const landing = delivery === undefined ? null : deliveredLanding(delivery, days.get(id) ?? "");
-      if (landing === null || landing.reportDate === "") return share;
-      changed = true;
-      return landing.daySource === "report" && landing.shiftId !== null ? { ...share, counted: landing.reportDate } : { ...share, day: landing.reportDate };
-    });
-    if (changed) homes.set(id, { ...home, shares });
+    const holding = facts.get(id)?.holding ?? null;
+    const shares = home.shares.map((share, index) => shareDayOf(share, {
+      delivery: deliveries.get(shareDeliveryKey(id, share.userId)), saleDay: days.get(id) ?? "", hold: holding?.[index], lines: counted.get(id), logins,
+    }));
+    if (shares.some((share, index) => share !== home.shares[index])) homes.set(id, { ...home, shares });
   }
 }
 
@@ -172,13 +252,18 @@ export function openWindowFrom(now: Date, works: Iterable<{ startedAt: number; o
   return from;
 }
 
-/** The homes of `sales`: stored, and computed now from where `salesToCompute` says (the whole of them on a live stand). */
+/**
+ * The homes of `sales` (theirs alone, whatever else the window has): stored, and computed now from where
+ * `salesToCompute` says (the whole of them on a live stand).
+ */
 export async function readScreenHomes(
   db: Database,
   input: { sales: ReadonlyArray<Pick<ShiftSale, "transactionId" | "occurredAt">>; openFrom: number; now: Date; live: boolean },
 ): Promise<Map<number, ScreenHome>> {
   const homes = new Map<number, ScreenHome>();
+  const facts = new Map<number, HomeFacts>();
   if (input.sales.length === 0) return homes;
+  const wanted = new Set(input.sales.map((sale) => sale.transactionId));
   const times = input.sales.map((sale) => sale.occurredAt.getTime());
   const first = Math.min(...times);
   const last = Math.max(...times);
@@ -186,26 +271,54 @@ export async function readScreenHomes(
     // A stored home that gives the owner a share is from before the owner's logins took none (2026-11-12): computed again.
     const owners = await listOwnerLoginIds(db);
     for (const row of await listSaleHomes(db, { from: new Date(first), to: new Date(last + 1) })) {
-      if (!row.shares.some((share) => owners.has(share.userId))) homes.set(row.transactionId, storedHome(row));
+      if (!wanted.has(row.transactionId) || row.shares.some((share) => owners.has(share.userId))) continue;
+      homes.set(row.transactionId, storedHome(row));
+      facts.set(row.transactionId, {
+        occurredAt: row.occurredAt.getTime(),
+        holding: row.shares.map((share) => ({ shiftId: share.shiftId, daySource: share.daySource })),
+      });
     }
   }
   const from = salesToCompute({ sales: input.sales, stored: homes, openFrom: input.openFrom, live: input.live });
   if (from === null) {
-    await withDeliveredDays(db, homes);
+    await withShareDays(db, homes, facts);
     return homes;
   }
   const to = new Date(Math.max(input.now.getTime(), last + 1));
   const computed = await computeSaleHomes(db, { from: new Date(from), to, now: input.now, slots: registrySlots(db) });
+  // The shift rows holding the shares of a sale from the cut of the fixed facts, as the hourly job names them
+  // (`saleHomeRowOf`): what tells a share counted in its own shift's report from a «долёт» into another's.
+  const fixedFrom = Date.parse(`${SALE_FACTS_FIX_FROM}T00:00:00+03:00`);
+  const fixed = (sale: { occurredAt: string }) => Date.parse(sale.occurredAt) >= fixedFrom;
+  const asked = (sale: { transactionRef: string }) => wanted.has(Number(sale.transactionRef));
+  const shiftRows = computed.answer.sales.some((sale) => asked(sale) && fixed(sale))
+    ? await listShiftRows(db, { from: new Date(Date.parse(computed.answer.workFrom) - DAY_MS), to: new Date(Date.parse(computed.answer.workTo) + DAY_MS) })
+    : null;
+  const pieces = shiftRows === null ? null : workPiecesOf(computed.answer.works);
   computed.answer.sales.forEach((sale, at) => {
+    if (!asked(sale)) return;
     const home = computed.homes[at]!;
-    homes.set(Number(sale.transactionRef), {
-      transactionId: Number(sale.transactionRef),
+    const id = Number(sale.transactionRef);
+    homes.set(id, {
+      transactionId: id,
       kind: home.kind,
       reason: home.reason,
       shares: home.shares.map((share) => ({ userId: share.userId, workRef: share.workRef, mills: share.mills })),
     });
+    const row = shiftRows === null || pieces === null || !fixed(sale) ? null : saleHomeRowOf({
+      sale, home, pageId: computed.pageIds.get(sale.pageLabel) ?? 0, pieces, logins: computed.logins, shiftRows, rule: SALE_RULE,
+    });
+    facts.set(id, {
+      occurredAt: Date.parse(sale.occurredAt),
+      holding: row === null ? null : row.shares.map((share) => ({ shiftId: share.shiftId, daySource: share.daySource })),
+    });
   });
-  await withDeliveredDays(db, homes);
+  // The computation read the reports of every sale of its window: only a stored home's sale outside it is read again.
+  await withShareDays(db, homes, facts, {
+    logins: computed.logins,
+    reports: computed.reports,
+    coveredIds: new Set(computed.answer.sales.map((sale) => Number(sale.transactionRef))),
+  });
   return homes;
 }
 
@@ -325,9 +438,12 @@ export function peopleLoginsOf(
 /** Each login a person of its own, names unknown: for a read with no registry at hand. */
 export const LOGINS_ALONE: PeopleLogins = peopleLoginsOf([]);
 
-/** Whose each login is: one read per request. */
-export async function readPeopleLogins(db: Database): Promise<PeopleLogins> {
-  return peopleLoginsOf(await listLoginPeople(db));
+/**
+ * Whose each login is: one read per request, of the reader's realm (sandbox/realm.ts; a test person's logins are the
+ * test realm's) — "both" for a read that serves either.
+ */
+export async function readPeopleLogins(db: Database, realm: "live" | "test" | "both" = "live"): Promise<PeopleLogins> {
+  return peopleLoginsOf(await listLoginPeople(db, realm));
 }
 
 /** A person's shift or look-in a share may land on, as the screen computed it. */

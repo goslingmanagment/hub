@@ -406,6 +406,11 @@ function counts(sale: Sale): boolean {
   return sale.verdict === "mine" || sale.verdict === "both";
 }
 
+/** What a sale counts for the shift: the person's share of a split sale (`shareMills`), else the whole sale. */
+export function countedSaleMills(sale: Pick<Sale, "netMills" | "shareMills">): number {
+  return sale.shareMills ?? sale.netMills;
+}
+
 export interface SalesSplit {
   /** The sales that count for the chatter: `salesNetMills`. */
   netMills: number;
@@ -417,7 +422,7 @@ export interface SalesSplit {
 
 export function salesSplit(data: TeamShiftReviewResponse): SalesSplit {
   const own = data.sales.filter(counts);
-  const sum = (list: readonly Sale[]) => list.reduce((total, sale) => total + sale.netMills, 0);
+  const sum = (list: readonly Sale[]) => list.reduce((total, sale) => total + countedSaleMills(sale), 0);
   return {
     netMills: sum(own),
     bothNetMills: sum(own.filter((sale) => sale.verdict === "both")),
@@ -449,14 +454,15 @@ export function salesByOrigin(data: TeamShiftReviewResponse): SalesByOrigin {
     else list.push({ name, netMills });
   };
   for (const sale of data.sales.filter(counts)) {
+    const netMills = countedSaleMills(sale);
     switch (sale.origin) {
-      case "own": out.own += sale.netMills; break;
-      case "colleague_ppv": add(out.colleaguePpv, sale.ppvSender ?? "коллега", sale.netMills); break;
-      case "no_author_ppv": out.noAuthorPpv += sale.netMills; break;
-      case "other_wrote": add(out.otherWrote, sale.lastWriter ?? "коллега", sale.netMills); break;
-      case "nobody_wrote_48h": out.nobodyWrote += sale.netMills; break;
-      case "post_tip": out.postTip += sale.netMills; break;
-      case "campaign": out.campaign += sale.netMills; break;
+      case "own": out.own += netMills; break;
+      case "colleague_ppv": add(out.colleaguePpv, sale.ppvSender ?? "коллега", netMills); break;
+      case "no_author_ppv": out.noAuthorPpv += netMills; break;
+      case "other_wrote": add(out.otherWrote, sale.lastWriter ?? "коллега", netMills); break;
+      case "nobody_wrote_48h": out.nobodyWrote += netMills; break;
+      case "post_tip": out.postTip += netMills; break;
+      case "campaign": out.campaign += netMills; break;
     }
   }
   out.colleaguePpv.sort((a, b) => b.netMills - a.netMills);
@@ -653,8 +659,12 @@ export interface ChatSummary {
   bought: number;
   firstFanText: string | null;
   lastFanText: string | null;
-  /** The fan's sales in the shift that count for the chatter (see the file's head). */
+  /** The fan's sales in the shift that count for the chatter (see the file's head): a split sale by its share. */
   heldNetMills: number;
+  /** The same sales whole: above `heldNetMills` when a split sale counts its share alone. */
+  heldWholeNetMills: number;
+  /** Of them, each split sale (its share below the whole), oldest first: which purchase of the chat is shared. */
+  splits: Array<{ saleRef: string; at: string; kind: Sale["kind"]; shareMills: number; netMills: number }>;
   /** The rest of the fan's money in the shift: a colleague's, by name, most first; `name` null — no shift's. */
   others: Array<{ name: string | null; netMills: number }>;
   /** The chatter's first text in the shift: what a first touch said. */
@@ -734,7 +744,11 @@ export function summariesOf(data: TeamShiftReviewResponse, allWaits: readonly Re
       marked: mine.filter((message) => message.mine!.marks.length > 0).length,
       ppv: mine.filter((message) => message.priceMills !== null).length,
       bought: mine.filter((message) => message.bought === true).length,
-      heldNetMills: sales.filter(counts).reduce((sum, sale) => sum + sale.netMills, 0),
+      heldNetMills: sales.filter(counts).reduce((sum, sale) => sum + countedSaleMills(sale), 0),
+      heldWholeNetMills: sales.filter(counts).reduce((sum, sale) => sum + sale.netMills, 0),
+      splits: sales.filter((sale) => counts(sale) && countedSaleMills(sale) < sale.netMills)
+        .map((sale) => ({ saleRef: sale.saleRef, at: sale.at, kind: sale.kind, shareMills: countedSaleMills(sale), netMills: sale.netMills }))
+        .sort((a, b) => Date.parse(a.at) - Date.parse(b.at)),
       others: [...others].map(([name, netMills]) => ({ name, netMills })).sort((a, b) => b.netMills - a.netMills),
       firstFanText: textOf(firstFan),
       lastFanText: lastFan === firstFan ? null : textOf(lastFan),

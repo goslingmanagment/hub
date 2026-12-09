@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 
+import type { TeamShiftReviewResponse } from "@agency_hub_core/contracts";
 import type { ShiftSale } from "@agency_hub_core/db";
+import { countedSaleMills, salesByOrigin, salesSplit, summariesOf } from "@agency_hub_core/ui/shiftReview";
+import { workRef } from "../apps/runtime/src/services/agent-team-sales.ts";
 import type { ComputedWork } from "../apps/runtime/src/services/chatter-shifts.ts";
-import { saleOriginOf } from "../apps/runtime/src/services/chatter-stats.ts";
-import { heldNetMills, pagesWithAllFans, settleShiftSales } from "../apps/runtime/src/services/shift-review.ts";
+import { oldSettlementOf, oldShiftCounts, saleOriginOf } from "../apps/runtime/src/services/chatter-stats.ts";
+import { peopleLoginsOf, ruledWork } from "../apps/runtime/src/services/sale-rule-screens.ts";
+import { splitShares } from "../apps/runtime/src/services/sale-rule.ts";
+import { heldNetMills, pagesWithAllFans, settleShiftSales, shareMillsOf } from "../apps/runtime/src/services/shift-review.ts";
 import { salesOfWork, teamShiftMoney } from "../apps/runtime/src/services/team-shift-sales.ts";
 
 // «Разбор смены»: whose each sale on the shift's pages is. The header must stay «Заработок»'s number; the chat
@@ -130,5 +135,136 @@ describe("pagesWithAllFans", () => {
 
   it("shows none for a look-in", () => {
     expect(pagesWithAllFans({ ...mine, kind: "visit" }, colleagues, start, end).size).toBe(0);
+  });
+});
+
+// A sale the owner split between two people showed whole in «Разбор смены»: the header took the share, the chats, the
+// origins and the split took the whole sale. The shift counts its share alone, and the chat names which purchase is split.
+describe("shift review: a split sale counts its share", () => {
+  type Sale = TeamShiftReviewResponse["sales"][number];
+  const at = "2026-12-12T10:00:00.000Z";
+  const row = (saleRef: string, netMills: number, shareMills: number | undefined, extra: Partial<Sale> = {}): Sale => ({
+    saleRef, at, pageLabel: "page-1", fanRef: "a", fanName: null, chatKey: "a", kind: "ppv", netMills,
+    ...(shareMills === undefined ? {} : { shareMills }),
+    verdict: "mine", holderName: null, ppvSender: null, ppvSentAt: null, lastWriter: null, writers: [], origin: "own", ...extra,
+  });
+  const sharesOf = (net: number, percents: readonly number[]) =>
+    splitShares(net, percents.map((percent, index) => ({ userId: ME + index, percent }))).map((share) => share.mills);
+
+  it("splits 50/50, 70/30 and an odd mill to the mill, the shares adding up to the sale", () => {
+    expect(sharesOf(40_000, [50, 50])).toEqual([20_000, 20_000]);
+    expect(sharesOf(10_001, [50, 50])).toEqual([5_001, 5_000]);
+    expect(sharesOf(30_000, [70, 30])).toEqual([21_000, 9_000]);
+    expect(sharesOf(9_999, [70, 30])).toEqual([6_999, 3_000]);
+  });
+
+  it("sums the person's shares of one sale on the shift, once a sale", () => {
+    const kept = [
+      { transactionId: 7, netMills: 5_001 },
+      { transactionId: 8, netMills: 21_000 },
+      // Two shares of one sale landing on the same shift (two logins of the person): one sale, its two parts.
+      { transactionId: 9, netMills: 3_000 },
+      { transactionId: 9, netMills: 1_999 },
+    ];
+    expect([...shareMillsOf(kept)]).toEqual([[7, 5_001], [8, 21_000], [9, 4_999]]);
+  });
+
+  const sales = [
+    row("half", 10_001, 5_001),
+    row("seventy", 30_000, 21_000, { origin: "colleague_ppv", ppvSender: "writer-a" }),
+    row("whole", 12_000, undefined),
+    row("theirs", 50_000, undefined, { verdict: "theirs", holderName: "writer-b" }),
+  ];
+  const data: TeamShiftReviewResponse = {
+    shift: {
+      userId: ME, username: "me", kind: "shift", startedAt: "2026-12-12T09:00:00.000Z", endedAt: "2026-12-12T17:00:00.000Z", ongoing: false,
+      workedMinutes: 480, pauses: [], lastInputAt: at, lastBeatAt: at, pages: [{ pageLabel: "page-1", platform: "fansly", messages: 3, worked: true }],
+      salesNetMills: 5_001 + 21_000 + 12_000,
+    },
+    previousAt: null, nextAt: null, activity: [],
+    chats: [{
+      key: "a", pageLabel: "page-1", platform: "fansly", conversationRef: "a", fanRef: "a", fanUsername: "a", fanDisplayName: null,
+      fanLifetimeNetMills: null, shiftNetMills: 0, earlierHidden: 0, messages: [],
+    }],
+    sales, beforeSales: [], laterSales: [], waits: [], colleagueSpans: [], follows: [], aiUse: [], unarchived: 0, deleted: 0,
+    serverNow: "2026-12-12T18:00:00.000Z",
+  };
+
+  it("adds the shares up to the header, by origin too", () => {
+    expect(salesSplit(data).netMills).toBe(data.shift.salesNetMills);
+    const origins = salesByOrigin(data);
+    expect(origins.own).toBe(5_001 + 12_000);
+    expect(origins.colleaguePpv).toEqual([{ name: "writer-a", netMills: 21_000 }]);
+  });
+
+  it("says the chat's share, each split purchase on its own, a colleague's sale apart", () => {
+    const [summary] = summariesOf(data, []);
+    expect(summary).toMatchObject({ heldNetMills: 38_001, heldWholeNetMills: 52_001, others: [{ name: "writer-b", netMills: 50_000 }] });
+    // A whole purchase and two shared ones in one chat: the shared ones are named, the whole one is not.
+    expect(summary!.splits.map((one) => [one.saleRef, one.shareMills, one.netMills])).toEqual([["half", 5_001, 10_001], ["seventy", 21_000, 30_000]]);
+    expect(countedSaleMills(sales[0]!)).toBe(5_001);
+    expect(countedSaleMills(sales[2]!)).toBe(12_000);
+  });
+});
+
+// On the switch's edge (review 2026-12, round 3): two logins of one person from the evening of the 10th — A 22:30–01:15
+// (the 10th's: the old count, the switch is the 11th) and B 22:15–03:15 (the 11th's: the rule) — both hold a purchase at
+// 00:30 the rule gave B. «Смены» and «Разбор смены» settle it by login: nobody wrote — A's old shift keeps it and B counts
+// none of it; B wrote last — B's. «Мои смены» took the person's earliest shift, B, and gave it to B while nobody wrote.
+describe("a sale two logins of one person hold across the switch: one answer on every screen", () => {
+  const A = 1;
+  const B = 2;
+  const rule = { from: "2026-12-11", live: false };
+  const shiftA = work("2026-12-10T22:30:00+03:00", "2026-12-11T01:15:00+03:00");
+  const shiftB = work("2026-12-10T22:15:00+03:00", "2026-12-11T03:15:00+03:00");
+  const bought = sale("2026-12-11T00:30:00+03:00", 10_001);
+  const logins = peopleLoginsOf([
+    { userId: A, username: "login-a", personId: 7, displayName: "Person" },
+    { userId: B, username: "login-b", personId: 7, displayName: "Person" },
+  ]);
+  const home = { transactionId: bought.transactionId, kind: "shift" as const, reason: "holder", shares: [{ userId: B, workRef: workRef(B, shiftB), mills: 10_001 }] };
+
+  /** «Смены»: each login's row. */
+  const teamOf = (lastWriters: ReadonlyMap<number, number>) => {
+    const money = teamShiftMoney({
+      days: 2, until: "2026-12-11", now: new Date("2026-12-12T12:00:00+03:00"), lastWriters,
+      shifts: [A, B].map((userId) => {
+        const one = userId === A ? shiftA : shiftB;
+        return { userId, username: `login-${userId}`, work: one, held: salesOfWork(one, [bought]) };
+      }),
+      firstActivity: new Map([[A, new Date("2026-01-01T00:00:00Z")], [B, new Date("2026-01-01T00:00:00Z")]]),
+      rule: { rule, homes: new Map([[bought.transactionId, home]]), sales: new Map([[bought.transactionId, bought]]), visits: [], logins },
+    });
+    return [A, B].map((userId) => money.chatters.find((one) => one.userId === userId)?.salesNetMills ?? 0);
+  };
+  /** «Разбор смены»: A's old shift as `settleShiftSales` settles it; B's ruled one keeps the rule's credit but what an old shift counts. */
+  const reviewOf = (lastWriters: ReadonlyMap<number, number>) => {
+    const settledA = settleShiftSales({
+      userId: A, kind: "shift", sales: [bought], held: new Set([bought.transactionId]), lastWriters,
+      colleagues: [{ userId: B, username: "login-b", work: shiftB }],
+    });
+    const holders = [{ userId: A, ruled: ruledWork(rule, shiftA) }, { userId: B, ruled: ruledWork(rule, shiftB) }];
+    return [heldNetMills(settledA), oldShiftCounts(holders, lastWriters.get(bought.transactionId) ?? null) ? 0 : 10_001];
+  };
+  /** «Мои смены»: the person's one decision (`oldSettlementOf` by person): the keeper's old row, else the rule's credit. */
+  const ownOf = (lastWriters: ReadonlyMap<number, number>) => {
+    const holders = [
+      { userId: A, ruled: ruledWork(rule, shiftA), startedAt: shiftA.startedAt, work: shiftA },
+      { userId: B, ruled: ruledWork(rule, shiftB), startedAt: shiftB.startedAt, work: shiftB },
+    ];
+    const settlement = oldSettlementOf(holders, lastWriters.get(bought.transactionId) ?? null, () => "self");
+    return [settlement.keeperOf(A)?.work === shiftA ? 10_001 : 0, settlement.oldCounts ? 0 : 10_001];
+  };
+
+  it("keeps it on A's old shift when nobody wrote, on B's when B wrote last", () => {
+    expect([ruledWork(rule, shiftA), ruledWork(rule, shiftB)]).toEqual([false, true]);
+    const nobody = new Map<number, number>();
+    expect(teamOf(nobody)).toEqual([10_001, 0]);
+    expect(reviewOf(nobody)).toEqual([10_001, 0]);
+    expect(ownOf(nobody)).toEqual([10_001, 0]);
+    const byB = new Map([[bought.transactionId, B]]);
+    expect(teamOf(byB)).toEqual([0, 10_001]);
+    expect(reviewOf(byB)).toEqual([0, 10_001]);
+    expect(ownOf(byB)).toEqual([0, 10_001]);
   });
 });

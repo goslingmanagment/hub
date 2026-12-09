@@ -718,6 +718,7 @@ function shiftListItemOf(shift: HandinShift, handin: HandinRow | null, version: 
     // The board's phase, read as the board reads it (shift-report-board-view.ts): «Мои смены» names the next step by it.
     phase: boardOn({ person, shift }) ? phaseOf(handin) : null,
     shiftId: shift.id,
+    userId: shift.userId,
     startedAt: shift.startedAt.toISOString(),
     endedAt: shift.endedAt.toISOString(),
     ongoing: shift.state === "going",

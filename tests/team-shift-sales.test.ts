@@ -218,6 +218,29 @@ describe("teamShiftMoney by the one rule", () => {
     expect(after).toEqual(teamShiftMoney(input));
   });
 
+  // A night shift of the 10th counted in its report a sale of 01:00 on the 11th that the second login's look-in held: the
+  // share is the second login's money of the 10th. Cut by the sale's moment it was in neither day (review 2026-12, round 2).
+  it("counts a night share after midnight in the day of the report that counted it, once", () => {
+    const rule: ScreensRule = { from: "2026-12-01", live: false };
+    const night = work("2026-12-10T17:00:00Z", "2026-12-11T00:00:00Z");
+    const late = sale("2026-12-10T22:00:00Z", 10_001);
+    const shifts = [held(1, night, [late])];
+    const homes: Array<[number, ScreenHome]> = [[late.transactionId, {
+      transactionId: late.transactionId, kind: "visit", reason: "holder", shares: [{ userId: 2, workRef: null, mills: 10_001, day: "2026-12-10" }],
+    }]];
+    const now = new Date("2026-12-13T09:00:00Z");
+    const ofDay = (until: string) => teamShiftMoney({ days: 1, now, until, shifts, lastWriters: new Map(), firstActivity: LONG_AGO, rule: ruleOf([late], homes, rule) });
+    const sumOf = (money: ReturnType<typeof ofDay>) => money.chatters.find((one) => one.userId === 2)?.salesNetMills ?? 0;
+    const tenth = ofDay("2026-12-10");
+    const eleventh = ofDay("2026-12-11");
+    expect(sumOf(tenth)).toBe(10_001);
+    expect(tenth.chatters.find((one) => one.userId === 2)!.daily).toEqual([expect.objectContaining({ date: "2026-12-10", salesNetMills: 10_001 })]);
+    expect(sumOf(eleventh)).toBe(0);
+    expect(sumOf(tenth) + sumOf(eleventh)).toBe(10_001);
+    // The 11th's comparison is the 10th whole: it has it.
+    expect(eleventh.chatters.find((one) => one.userId === 2)!.previous).toMatchObject({ salesNetMills: 10_001 });
+  });
+
   it("does not count again a sale an old shift counts, and dates a ruled shift by its report date", () => {
     // The evening before the switch holds a PPV bought at 22:00 whose sender's next shift is after it.
     const ppv = { ...sale("2026-11-03T19:00:00Z", 24_000), kind: "message_purchase" };

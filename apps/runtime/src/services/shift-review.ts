@@ -37,6 +37,7 @@ import {
   listShiftSales,
   listSaleFacts,
   listSaleLastWriters,
+  listTestPageIds,
   type ShiftReviewGenerationRow,
   type SaleFacts,
   type ShiftReviewMessageRow,
@@ -718,6 +719,8 @@ export interface SettledSale {
   holder: string | null;
   /** Who last wrote to the fan in SALE_LAST_WRITER_HOURS before it; null — nobody with an author. */
   lastWriter: number | null;
+  /** The person's share of it the rule lands on the shift (a split sale's part); absent — the whole sale. */
+  shareMills?: number;
 }
 
 /**
@@ -873,7 +876,11 @@ async function purchasesAfterShift(
  */
 async function salesAfterShift(
   app: AppContext,
-  input: { userId: number; start: number; end: number; bought: readonly ShiftSale[]; facts: ReadonlyMap<number, SaleFacts>; now: Date },
+  input: {
+    userId: number; start: number; end: number; bought: readonly ShiftSale[]; facts: ReadonlyMap<number, SaleFacts>; now: Date;
+    /** The shift's person's realm (sandbox/realm.ts): the shifts holding a test sale are the test team's. */
+    realm: "live" | "test";
+  },
 ): Promise<SettledSale[]> {
   const { userId, start, end, now } = input;
   const mine = input.bought.filter((sale) => {
@@ -884,7 +891,7 @@ async function salesAfterShift(
   if (mine.length === 0) return [];
   const times = mine.map((sale) => sale.occurredAt.getTime());
   const [people, lastWriters] = await Promise.all([
-    readPeopleWork(app.db, { from: new Date(Math.min(...times) - DAY_MS), to: new Date(Math.min(now.getTime(), Math.max(...times) + DAY_MS)), now, pages: "all" }),
+    readPeopleWork(app.db, { from: new Date(Math.min(...times) - DAY_MS), to: new Date(Math.min(now.getTime(), Math.max(...times) + DAY_MS)), now, pages: "all", realm: input.realm }),
     listSaleLastWriters(app.db, { hours: SALE_LAST_WRITER_HOURS, sales: lastWriterQuery(mine) }),
   ]);
   const shifts = piecesOf(people, "shift");
@@ -894,6 +901,16 @@ async function salesAfterShift(
     const holder = holders.find((one) => one.userId === lastWriter) ?? holders[0];
     return { sale, held: false, verdict: holder === undefined ? "none" : "theirs", holder: holder?.username ?? null, lastWriter };
   });
+}
+
+/**
+ * The person's part of each sale a ruled shift keeps, by sale: a credit's `netMills` is its share (`homeCredit`), and
+ * two shares of one sale on the shift add up. Pure.
+ */
+export function shareMillsOf(kept: ReadonlyArray<Pick<ShiftSale, "transactionId" | "netMills">>): Map<number, number> {
+  const out = new Map<number, number>();
+  for (const sale of kept) out.set(sale.transactionId, (out.get(sale.transactionId) ?? 0) + sale.netMills);
+  return out;
 }
 
 /** A ruled shift's sales by their homes (sale-rule-screens.ts). */
@@ -928,8 +945,10 @@ async function ruledReviewOf(app: AppContext, input: {
   listed: readonly SettledSale[];
   before: readonly ShiftSale[];
   bought: readonly ShiftSale[];
-  /** An agent key's pages: credits on those alone (as the old count reads only them); absent — every page. */
+  /** An agent key's pages: credits on those alone (as the old count reads only them); absent — every page of `realm`. */
   grantedPageIds?: readonly number[] | undefined;
+  /** The shift's person's realm (sandbox/realm.ts): «every page» of a test shift is the test pages. */
+  realm: "live" | "test";
   hideNobody?: boolean | undefined;
 }): Promise<RuledReview> {
   const { rule, userId, shift, now } = input;
@@ -938,7 +957,7 @@ async function ruledReviewOf(app: AppContext, input: {
   const day = shift.kind === "shift" ? reportDateOfShift(shift) : null;
   const dayEnd = day === null ? 0 : Math.min(now.getTime(), Date.parse(`${day}T00:00:00+03:00`) + DAY_MS);
   const around = await listShiftSales(app.db, {
-    pageIds: input.grantedPageIds ?? "all", from: new Date(shift.startedAt - RULED_SALES_LEAD_MS), to: new Date(Math.max(end + 1, dayEnd)),
+    pageIds: input.grantedPageIds ?? (input.realm === "test" ? await listTestPageIds(app.db) : "all"), from: new Date(shift.startedAt - RULED_SALES_LEAD_MS), to: new Date(Math.max(end + 1, dayEnd)),
   });
   const byId = new Map<number, ShiftSale>();
   for (const sale of [...around, ...input.listed.map((one) => one.sale), ...input.before, ...input.bought]) byId.set(sale.transactionId, sale);
@@ -946,7 +965,7 @@ async function ruledReviewOf(app: AppContext, input: {
   for (const id of hidden) byId.delete(id);
   const [homes, logins] = await Promise.all([
     readScreenHomes(app.db, { sales: [...byId.values()], openFrom: openWindowFrom(now, input.person.work), now, live: rule.live }),
-    readPeopleLogins(app.db),
+    readPeopleLogins(app.db, input.realm),
   ]);
   if (input.hideNobody) for (const [id, home] of homes) if (isTeamHiddenSaleHome(home.kind)) hidden.add(id);
   // A share lands on the person's work by any of their logins: their other logins' work around the shift too.
@@ -979,7 +998,9 @@ async function ruledReviewOf(app: AppContext, input: {
   const lastWriters = asked.length === 0 ? new Map<number, number>() : await listSaleLastWriters(app.db, { hours: SALE_LAST_WRITER_HOURS, sales: lastWriterQuery(asked) });
   const oldCounts = (sale: ShiftSale) => oldShiftCounts(holdersOf.get(sale.transactionId)!, lastWriters.get(sale.transactionId) ?? null);
   const kept = credits.filter((sale) => !oldCounts(sale));
-  const keptIds = new Set(kept.map((sale) => sale.transactionId));
+  // The person's part of each sale kept: a split sale counts its share alone.
+  const shareOf = shareMillsOf(kept);
+  const keptIds = new Set(shareOf.keys());
   const oldIds = new Set(counted.filter(oldCounts).map((sale) => sale.transactionId));
   const listedIds = new Set(input.listed.map((one) => one.sale.transactionId));
   const usernames = new Map([[userId, input.person.username], ...[...people].map(([id, other]) => [id, other.username] as const)]);
@@ -987,7 +1008,7 @@ async function ruledReviewOf(app: AppContext, input: {
     const id = one.sale.transactionId;
     const credit = creditOf.get(id);
     if (credit === undefined) return one;
-    if (keptIds.has(id)) return { ...one, held: true, verdict: "mine", holder: null };
+    if (keptIds.has(id)) return { ...one, held: true, verdict: "mine", holder: null, shareMills: shareOf.get(id)! };
     if (oldIds.has(id)) {
       // The old count has it: the old shift's.
       const old = holdersOf.get(id)!.find((holder) => !holder.ruled);
@@ -1001,8 +1022,8 @@ async function ruledReviewOf(app: AppContext, input: {
   };
   return {
     hidden, homes,
-    extra: kept.filter((sale) => !listedIds.has(sale.transactionId)).map((sale) => ({
-      sale: byId.get(sale.transactionId)!, held: true, verdict: "mine", holder: null, lastWriter: lastWriters.get(sale.transactionId) ?? null,
+    extra: [...shareOf].filter(([id]) => !listedIds.has(id)).map(([id, shareMills]) => ({
+      sale: byId.get(id)!, held: true, verdict: "mine", holder: null, lastWriter: lastWriters.get(id) ?? null, shareMills,
     })),
     salesNetMills: netOf(kept),
     settle,
@@ -1269,7 +1290,7 @@ export async function computeShiftReview(
   const byRule = ruledWork(rule, shift)
     ? await ruledReviewOf(app, {
       rule: rule!, userId: query.userId, shift, person, everyone, now, listed: listedRaw, before: before.sales,
-      bought: purchases, grantedPageIds: options.grantedPageIds, hideNobody: options.hideNobody,
+      bought: purchases, grantedPageIds: options.grantedPageIds, realm, hideNobody: options.hideNobody,
     })
     : null;
   const hidden = byRule?.hidden ?? (options.hideNobody
@@ -1283,7 +1304,7 @@ export async function computeShiftReview(
   const factIds = [...new Set([...listed.map((one) => one.sale), ...beforeVisible.sales, ...bought, ...withoutShift.map((one) => one.sale)].map((sale) => sale.transactionId))];
   const facts = new Map((await listSaleFacts(app.db, { transactionIds: factIds })).map((fact) => [fact.transactionId, fact]));
   const beforeSales = salesBeforeShiftOf(query.userId, beforeVisible, facts);
-  const laterSales = await salesAfterShift(app, { userId: query.userId, start, end, bought, facts, now });
+  const laterSales = await salesAfterShift(app, { userId: query.userId, start, end, bought, facts, now, realm });
   const rowAsSettled = (one: SettledSale): TeamShiftReviewResponse["sales"][number] => {
     const fact = facts.get(one.sale.transactionId);
     const writers = fact?.writers ?? [];
@@ -1297,6 +1318,7 @@ export async function computeShiftReview(
       chatKey: chatOfSale(one),
       kind: saleKindOf(one.sale.kind),
       netMills: one.sale.netMills,
+      ...(one.shareMills === undefined ? {} : { shareMills: one.shareMills }),
       verdict: one.verdict,
       holderName: one.holder,
       ppvSender: fact?.ppvSender?.username ?? null,

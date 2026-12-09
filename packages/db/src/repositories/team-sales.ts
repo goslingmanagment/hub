@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
 import { listOnlyfansUnlockMatches } from "./onlyfans-unlocks.ts";
+import { livePageSql } from "./realm.ts";
 import { ppvBoughtSql } from "./shift-sql.ts";
 
 // Chat Memory week 6 «Продажи» (docs/plans/2026-10-24-chat-memory/week-6.md, А):
@@ -49,8 +50,9 @@ export async function listPpvFacts(
   input: { from: Date; to: Date; pages: "all" | readonly number[]; burstMinFans: number },
 ): Promise<PpvFactRow[]> {
   if (input.pages !== "all" && input.pages.length === 0) return [];
+  // "all" is the live agency's pages (realm.ts): the test team's never reach a live read.
   const pageFilter = input.pages === "all"
-    ? sql`true`
+    ? livePageSql(sql`m.account_id`)
     : sql`m.account_id = any(${sql.param(input.pages.map(String))}::bigint[])`;
   const result = await db.execute<{
     page_id: string | number; page_label: string; platform: string; price_mills: string | number; bought: boolean;
@@ -158,8 +160,9 @@ export async function listReplyDelayCounts(
   input: { from: Date; to: Date; pages: "all" | readonly number[]; burstMinFans: number; delayBounds: readonly number[] },
 ): Promise<ReplyDelayCountRow[]> {
   if (input.pages !== "all" && input.pages.length === 0) return [];
+  // "all" is the live agency's pages (realm.ts): the test team's never reach a live read.
   const pageFilter = input.pages === "all"
-    ? sql`true`
+    ? livePageSql(sql`m.account_id`)
     : sql`m.account_id = any(${sql.param(input.pages.map(String))}::bigint[])`;
   const from = sql`${input.from.toISOString()}::timestamptz`;
   const to = sql`${input.to.toISOString()}::timestamptz`;

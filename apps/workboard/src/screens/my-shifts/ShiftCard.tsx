@@ -212,7 +212,7 @@ export function ShiftCardFrame(props: ShiftCardFrameProps) {
 
 export interface ShiftCardProps {
   row: MyShiftRow;
-  /** The person's login, for the shift's page; null — not known yet. */
+  /** The person's login asked, for the shift's page when the shift names none of its own; null — not known yet. */
   userId: number | null;
   /** The shift's numbers (`accountShiftNumbers`); undefined — none (yet). */
   numbers: ShiftNumbers | undefined;
@@ -231,7 +231,9 @@ export function ShiftCard({ row, userId, numbers, maxSaleMills, accrual, note, o
   const location = useLocation();
   const step = reportStepOf(row);
   const shift = row.shift;
-  const page = shift !== null && userId !== null ? shiftPath(userId, shift.startedAt, location.search) : null;
+  // The shift's own login (a person's other login's shift opens under that login), else the one asked.
+  const login = shift?.userId ?? userId;
+  const page = shift !== null && login !== null ? shiftPath(login, shift.startedAt, location.search) : null;
   const board = row.hub === null ? null : `/report/${row.hub.shiftId}`;
   // A post in «Отчётность» (the old way) opens in place, as the journal's row did.
   const inPlace = row.hub === null && row.report !== null;

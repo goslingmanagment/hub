@@ -49,7 +49,7 @@ const periodTotalsSchema = z.object({
   workedMinutes: count,
   salesNetMills: mills,
   sales: count,
-  /** `salesNetMills` per worked hour; null without worked time. */
+  /** The shifts' sales per hour of the shifts (money with no shift had no hour); null without worked time. */
   perHourMills: mills.nullable(),
 });
 
@@ -74,6 +74,8 @@ export const chatterStatsSchema = z.object({
   totals: periodTotalsSchema.extend({
     /** Of `salesNetMills`: sales that count for another chatter too (`overlap`). */
     overlapNetMills: mills,
+    /** Of `salesNetMills`: the person's money with no shift of theirs (`withoutShift`); absent — none counted. */
+    withoutShiftNetMills: mills.optional(),
     byKind: byKindSchema,
     /**
      * Was: credited by the confirmed shift reports (Chat Memory week 4). Those reports are gone — a shift's report is
@@ -93,12 +95,19 @@ export const chatterStatsSchema = z.object({
   daily: z.array(z.object({
     date: businessDate,
     salesNetMills: mills,
+    /** Of `salesNetMills`: the day's money with no shift (`withoutShift`): a day with it and no shift is not empty. */
+    withoutShiftNetMills: mills.optional(),
     byKind: byKindSchema,
     shifts: count,
     workedMinutes: count,
   })),
-  /** The shifts of the window's days, the newest first. */
+  /** The shifts of the window's days, the newest first: of every login of the person. */
   shifts: z.array(z.object({
+    /**
+     * The login that worked the shift: its review (`/shifts/:userId/:startedAt`) and its report are that login's, and two
+     * logins' shifts of one start are two rows. Absent from an older server — `user.userId`'s.
+     */
+    userId: intId.optional(),
     /** The Moscow day holding most of the shift. */
     date: businessDate,
     startedAt: isoTimestamp,
@@ -133,7 +142,10 @@ export const chatterStatsSchema = z.object({
     salesNetMills: mills,
     sales: count,
   })),
-  /** The pages of the window's shifts, the most money first. */
+  /**
+   * The pages of the window's shifts and of the money with no shift, the most money first: they add up to
+   * `totals.salesNetMills`. A page taken from the reader counts here and names no fan in the rest.
+   */
   pages: z.array(z.object({
     pageLabel: z.string(),
     platform: z.string(),
