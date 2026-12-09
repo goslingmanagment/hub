@@ -4,7 +4,7 @@ import { Fan, IconButton, Money, Tooltip, fanNameCollides } from "@agency_hub_co
 import { formatCount, formatDateTime, formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { KIND_OF } from "@agency_hub_core/ui/people/words";
 import { ruPlural } from "@agency_hub_core/ui/plural";
-import { SHIFT_REVIEW_WAIT_HORIZON_HOURS } from "@agency_hub_core/contracts";
+import { SHIFT_REVIEW_WAIT_HORIZON_HOURS, shiftReviewPpv } from "@agency_hub_core/contracts";
 import { REPLY_NORM_SECONDS, deletedAfterSeconds, fanReturnOf, seen, waitText } from "@agency_hub_core/ui/shiftReview";
 import { fanCardHref } from "@/shared/links";
 import type { ReviewChatRow, ReviewMessage, ReviewShift, ReviewTranscript, ReviewWait } from "./data.js";
@@ -76,7 +76,14 @@ function Bubble({ message, username, shiftStart, answered, query, inSpan, open, 
   const author = authorOf(message, username);
   const text = plainText(message.text);
   const meta: ReactNode[] = [<span key="at">{message.inShift ? formatTimeOfDay(message.at) : momentText(Date.parse(message.at), shiftStart)}</span>];
-  if (message.priceMills !== null) meta.push(<span key="price"><Money mills={message.priceMills} /> {message.bought ? "куплено" : "не куплено"}</span>);
+  // A PPV by the one rule (`shiftReviewPpv`): a price, or the sender's flag while Hub learns the price.
+  if (shiftReviewPpv(message)) {
+    meta.push(
+      <span key="price">
+        {message.priceMills === null ? "платное, цена уточняется" : <Money mills={message.priceMills} />} {message.bought ? "куплено" : "не куплено"}
+      </span>,
+    );
+  }
   if (message.tipMills !== null && Number(message.tipMills) > 0) meta.push(<span key="tip">чаевые <Money mills={message.tipMills} /></span>);
   if (message.media > 0) meta.push(<span key="media">{formatCount(message.media)} {ruPlural(message.media, "файл", "файла", "файлов")}</span>);
   // Deleted after it was sent: a fan's pale, the page's struck through; one deleted within a minute is not counted.

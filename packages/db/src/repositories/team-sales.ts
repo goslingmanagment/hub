@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
+import { automatedMessageSql } from "./message-authorship.ts";
 import { listOnlyfansUnlockMatches } from "./onlyfans-unlocks.ts";
 import { livePageSql } from "./realm.ts";
 import { ppvBoughtSql } from "./shift-sql.ts";
@@ -142,6 +143,9 @@ export async function listPpvFacts(
   }));
 }
 
+/** How far before the window `listReplyDelayCounts` reads the chats, for a wait begun before it. */
+export const REPLY_DELAY_LOOKBACK_DAYS = 3;
+
 export interface ReplyDelayCountRow {
   pageId: number;
   pageLabel: string;
@@ -154,10 +158,18 @@ export interface ReplyDelayCountRow {
   bought: number;
 }
 
-/** Replies sent in [from, to) per page, author and delay bucket; `delayBounds` ascending, seconds. */
+/**
+ * Replies sent in [from, to) per page, author and delay bucket; `delayBounds` ascending, seconds. `automatedTexts`: the
+ * automated messages' texts (message-authorship.ts `listAutomatedTextCandidates` decided by apps/runtime
+ * `isAutomatedText`): such a message without an author answers nobody, as in «Разбор смены» — a welcome is no reply a
+ * second after the fan's follow, and the fan's wait goes on to the real answer.
+ */
 export async function listReplyDelayCounts(
   db: Database,
-  input: { from: Date; to: Date; pages: "all" | readonly number[]; burstMinFans: number; delayBounds: readonly number[] },
+  input: {
+    from: Date; to: Date; pages: "all" | readonly number[]; burstMinFans: number; delayBounds: readonly number[];
+    automatedTexts?: readonly string[];
+  },
 ): Promise<ReplyDelayCountRow[]> {
   if (input.pages !== "all" && input.pages.length === 0) return [];
   // "all" is the live agency's pages (realm.ts): the test team's never reach a live read.
@@ -174,10 +186,11 @@ export async function listReplyDelayCounts(
       select m.account_id as page_id, m.platform, m.conversation_ref as conv, m.message_ref, m.occurred_at as at, m.is_sent_by_me as mine,
         m.fan_native_id, m.message_type,
         md5(coalesce(m.text_plain, '') || '|' || coalesce(m.price_mills, 0)::text || '|'
-          || jsonb_array_length(m.media_metadata)::text) as shape
+          || jsonb_array_length(m.media_metadata)::text) as shape,
+        m.is_sent_by_me and ${automatedMessageSql("m", input.automatedTexts)} as automated
       from message_archive m
       where m.conversation_ref is not null
-        and m.occurred_at >= ${from} - interval '3 days' and m.occurred_at < ${to}
+        and m.occurred_at >= ${from} - make_interval(days => ${REPLY_DELAY_LOOKBACK_DAYS}) and m.occurred_at < ${to}
         and ${pageFilter}
     ),
     bursts as (
@@ -188,7 +201,7 @@ export async function listReplyDelayCounts(
     ),
     msgs as (
       select r.* from raw r
-      where not r.mine or (coalesce(r.message_type, 1) <> 2 and not exists (
+      where not r.mine or (not r.automated and coalesce(r.message_type, 1) <> 2 and not exists (
         select 1 from bursts b where b.page_id = r.page_id and b.shape = r.shape and b.hour = date_trunc('hour', r.at)))
     ),
     -- g: the page's personal messages so far in the chat; the fan's messages of group k−1 (after the (k−1)-th personal
@@ -215,7 +228,7 @@ export async function listReplyDelayCounts(
       select r.page_id, r.platform, r.message_ref, r.at, r.waited_from, r.fan_ref
       from chained r
       where r.mine and r.prev_g = r.g - 1 and r.waited_from is not null
-        and r.at >= ${from} and r.waited_from > r.at - interval '3 days'
+        and r.at >= ${from} and r.waited_from > r.at - make_interval(days => ${REPLY_DELAY_LOOKBACK_DAYS})
     ),
     facts as (
       select x.page_id, x.platform, a.user_id,

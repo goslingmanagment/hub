@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
+import { AUTOMATED_TEXT_PREFIX_CHARS } from "./message-authorship.ts";
+import { livePageSql, testPageSql } from "./realm.ts";
 import { broadcastCtesSql, hiGreetingSql, notOwnAccountChatSql, notOwnAccountMessageSql, ppvBoughtSql, seenMessageSql, sentMediaKeySql } from "./shift-sql.ts";
 
 // The reads of Команда → «Разбор смены» (apps/runtime services/shift-review.ts):
@@ -44,12 +46,25 @@ export interface ShiftReviewMessageRow {
   /** The reported author (client_send_attributions); null — none. */
   authorId: number | null;
   authorName: string | null;
-  /** A priced page message: bought; null for the rest. */
+  /** A PPV of the page (a price, or `pricedHint`): bought; null for the rest. */
   bought: boolean | null;
   /** Not in the archive: the page socket's copy of a reported send (no price). */
   unarchived: boolean;
   /** When the platform said it was deleted; null — not deleted. */
   deletedAt: Date | null;
+  /** A page message sent by the Hi button (anyone's): a greeting, no word in a conversation. */
+  hi: boolean;
+  /**
+   * A page message the sender's extension reported priced (`client_send_attributions.priced`) though it has no price
+   * here: the socket's copy of a send the archive does not hold yet (`unarchived`), or an archive row that names no
+   * price. Its purchase is read as a priced one's (`bought`). A message with a price is `priceMills`.
+   */
+  pricedHint: boolean;
+  /**
+   * A file, or at least 3 characters that are no space, punctuation or control: told before any text is hidden
+   * (`texts`), so a colleague's follow-up of a PPV counts whatever text the read returns.
+   */
+  meaningful: boolean;
 }
 
 /**
@@ -97,10 +112,10 @@ export async function listShiftReviewMessages(
     page_id: string | number; platform: string; conv: string; ref: string; at: Date | string; sent: boolean; text: string | null;
     price_mills: string | number | null; tip_mills: string | number | null; media: string | number; fan_native_id: string | null;
     mass: boolean; author_id: string | number | null; author_name: string | null; bought: boolean | null; unarchived: boolean;
-    deleted_at: Date | string | null;
+    deleted_at: Date | string | null; hi: boolean; priced_hint: boolean; meaningful: boolean;
   }>(sql`
     with unarchived_sends as materialized (
-      select a.page_id, a.platform, a.platform_message_id, a.fan_ref
+      select a.page_id, a.platform, a.platform_message_id, a.fan_ref, a.priced
       from client_send_attributions a
       where a.platform = 'fansly' and a.page_id = any(${pages})
         and a.observed_at > ${horizon} - interval '1 hour' and a.observed_at < ${to} + interval '1 hour'
@@ -112,7 +127,8 @@ export async function listShiftReviewMessages(
         m.is_sent_by_me as sent, m.message_type, m.text_plain, m.price_mills, m.is_tip, m.tip_amount_mills, m.fan_native_id,
         case when jsonb_typeof(m.media_metadata) = 'array' then jsonb_array_length(m.media_metadata) else 0 end as media,
         false as unarchived, m.deleted_at, ${seenMessageSql("m", input.deletedUnseenSeconds)} as seen, ${sentMediaKeySql("m")} as media_key,
-        m.is_sent_by_me and ${hiGreetingSql({ pageId: "m.account_id", platform: "m.platform", ref: "m.message_ref" })} as hi
+        m.is_sent_by_me and ${hiGreetingSql({ pageId: "m.account_id", platform: "m.platform", ref: "m.message_ref" })} as hi,
+        false as priced_hint
       from message_archive m
       where m.account_id = any(${pages}) and m.conversation_ref is not null
         and (not m.content_pending or ${seenMessageSql("m", input.deletedUnseenSeconds)})
@@ -126,7 +142,8 @@ export async function listShiftReviewMessages(
         case when jsonb_typeof(l.attachments) = 'array' then jsonb_array_length(l.attachments) else 0 end as media,
         true as unarchived, l.deleted_at,
         l.deleted_at is null or l.deleted_at >= l.created_at + make_interval(secs => ${input.deletedUnseenSeconds}) as seen,
-        '' as media_key, ${hiGreetingSql({ pageId: "a.page_id", platform: "a.platform", ref: "a.platform_message_id" })} as hi
+        '' as media_key, ${hiGreetingSql({ pageId: "a.page_id", platform: "a.platform", ref: "a.platform_message_id" })} as hi,
+        coalesce(a.priced, false) as priced_hint
       from unarchived_sends a
       -- The socket row of each send by its primary key; "offset 0" keeps the planner from turning this back into a hash
       -- join over a scan of the whole socket table.
@@ -191,7 +208,8 @@ export async function listShiftReviewMessages(
     ${broadcastCtesSql("broadcast_msgs", { minChats: input.burstMinChats, ownWords: input.broadcastOwnWords })}
     select p.page_id, p.platform, p.conv, p.ref, p.at, p.sent,
       case when ${allTexts}::boolean or (p.sent and a.user_id is null) or (${mineTexts}::boolean and p.sent and a.user_id = ${input.userId})
-        then left(p.text_plain, 2000) end as text,
+        -- As much as the automated-text rule reads (message-authorship.ts): an automated message is told here by its text.
+        then left(p.text_plain, ${sql.raw(String(AUTOMATED_TEXT_PREFIX_CHARS))}) end as text,
       case when p.sent and p.price_mills > 0 then p.price_mills end as price_mills,
       case when not p.sent and p.is_tip and p.tip_amount_mills > 0 then p.tip_amount_mills end as tip_mills,
       p.media, p.fan_native_id,
@@ -200,8 +218,12 @@ export async function listShiftReviewMessages(
         where b.page_id = p.page_id and b.hour = date_trunc('hour', p.at)
           and b.shape = md5(coalesce(p.text_plain, '') || '|' || coalesce(p.price_mills, 0)::text || '|' || p.media::text))
         or exists (select 1 from broadcast_refs r where r.page_id = p.page_id and r.ref = p.ref)) as mass,
-      a.user_id as author_id, u.username as author_name, p.unarchived, p.deleted_at,
-      case when not (p.sent and coalesce(p.price_mills, 0) > 0) then null
+      a.user_id as author_id, u.username as author_name, p.unarchived, p.deleted_at, p.hi,
+      -- Priced by the sender's extension while the archive names no price (a socket copy, or an archive row without one).
+      p.sent and coalesce(p.price_mills, 0) <= 0 and (p.priced_hint or coalesce(a.priced, false)) as priced_hint,
+      -- Before the text is hidden below: whether a page message says anything (a follow-up of a PPV, the rules').
+      p.media > 0 or char_length(regexp_replace(coalesce(p.text_plain, ''), '[[:space:][:punct:][:cntrl:]]+', '', 'g')) >= 3 as meaningful,
+      case when not (p.sent and (coalesce(p.price_mills, 0) > 0 or p.priced_hint or coalesce(a.priced, false))) then null
         else ${ppvBoughtSql({ pageId: "p.page_id", platform: "p.platform", ref: "p.ref", conv: "p.conv", at: "p.at" })}
       end as bought
     from picked p
@@ -227,6 +249,9 @@ export async function listShiftReviewMessages(
     bought: row.bought,
     unarchived: row.unarchived,
     deletedAt: row.deleted_at === null ? null : new Date(row.deleted_at),
+    hi: row.hi === true,
+    pricedHint: row.priced_hint === true,
+    meaningful: row.meaningful === true,
   }));
 }
 
@@ -353,12 +378,14 @@ export async function listChatsFanWroteRussian(
 }
 
 /**
- * The texts of every page's automated messages (a welcome after a follow, a renewal): such a message answers nobody.
- * Every page's, as the shift audit does: an OnlyFans page has no rows of its own and sends the Fansly page's welcome.
+ * The texts of every page's automated messages (a welcome after a follow, a renewal) of one realm (realm.ts): such a
+ * message answers nobody. Every page's of the realm, as the shift audit does: an OnlyFans page has no rows of its own
+ * and sends the Fansly page's welcome. A test page's template never reaches a live read, nor a live one a test read.
  */
-export async function listAllAutomatedTexts(db: Database): Promise<string[]> {
+export async function listAllAutomatedTexts(db: Database, realm: "live" | "test" = "live"): Promise<string[]> {
+  const ofRealm = realm === "test" ? testPageSql(sql`a.page_id`) : livePageSql(sql`a.page_id`);
   const result = await db.execute<{ message_text: string }>(sql`
-    select distinct message_text from page_automated_messages where parse_ok and message_text is not null`);
+    select distinct a.message_text from page_automated_messages a where a.parse_ok and a.message_text is not null and ${ofRealm}`);
   return result.rows.map((row) => String(row.message_text));
 }
 
@@ -417,20 +444,25 @@ export async function listShiftReviewGenerations(
 /**
  * The generation each sent message came from, as the extension's acceptance
  * telemetry says (`desktop.ai_acceptance`, lifecycle `sent`; only from
- * browsers whose data consent is on). By the platform message id.
+ * browsers whose data consent is on). By the generation's page and the
+ * platform message id (`<page id>:<ref>`): a message id names a message on its
+ * page only, and a link to another page's AI text is no link.
  */
 export async function listSentGenerationLinks(
   db: Database,
   input: { refs: readonly string[]; from: Date; to: Date },
 ): Promise<Map<string, string>> {
   if (input.refs.length === 0) return new Map();
-  const result = await db.execute<{ ref: string; generation_ref: string }>(sql`
-    select distinct on (o.payload->>'platformMessageId') o.payload->>'platformMessageId' as ref, o.payload->>'generationRef' as generation_ref
+  const result = await db.execute<{ page_id: string | number; ref: string; generation_ref: string }>(sql`
+    select distinct on (g.page_id, o.payload->>'platformMessageId')
+      g.page_id, o.payload->>'platformMessageId' as ref, o.payload->>'generationRef' as generation_ref
     from observations o
+    join ai_generation_content g on g.generation_ref = o.payload->>'generationRef'
     where o.kind = 'desktop.ai_acceptance'
       and o.received_at >= ${input.from.toISOString()}::timestamptz and o.received_at < ${input.to.toISOString()}::timestamptz
       and o.payload->>'lifecycle' = 'sent' and o.payload->>'generationRef' is not null
       and o.payload->>'platformMessageId' = any(${sql.param([...input.refs])}::text[])
-    order by o.payload->>'platformMessageId', o.id`);
-  return new Map(result.rows.map((row) => [row.ref, row.generation_ref]));
+      and g.page_id is not null
+    order by g.page_id, o.payload->>'platformMessageId', o.id`);
+  return new Map(result.rows.map((row) => [`${row.page_id}:${row.ref}`, row.generation_ref]));
 }

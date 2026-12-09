@@ -1,4 +1,4 @@
-import { averageShiftQuality, shiftQualityOf, type KernelOperationResponse } from "@agency_hub_core/contracts";
+import { averagePriceMills, averageShiftQuality, shiftQualityOf, type KernelOperationResponse } from "@agency_hub_core/contracts";
 import { averageQuality, type ShiftQuality } from "@agency_hub_core/ui/shiftReview";
 
 import { demoError, queryNumber, queryString, type DemoHandlers, type DemoRequest } from "../core.ts";
@@ -298,7 +298,13 @@ type Numbers = KernelOperationResponse<"teamChatterNumbers">["chatters"][number]
  * `hand` — the other texts, `other` — the rest of the shift's messages (Hi
  * greetings, messages without words).
  */
-function numbersOf(shift: DemoShift, disputed: ReadonlySet<string>, now: Date): { numbers: Numbers; quality: ShiftQuality } {
+/** The known prices of a shift's PPVs, sent and bought, mills: what a period's averages are taken of. */
+interface ShiftPrices {
+  sent: readonly number[];
+  bought: readonly number[];
+}
+
+function numbersOf(shift: DemoShift, disputed: ReadonlySet<string>, now: Date): { numbers: Numbers; quality: ShiftQuality; prices: ShiftPrices } {
   const review = shiftReviewNumbers(shift, now.getTime());
   const { quality } = review;
   const pages = workedPages(shift);
@@ -310,11 +316,16 @@ function numbersOf(shift: DemoShift, disputed: ReadonlySet<string>, now: Date): 
     revenuePerHourMills: credited === null ? null : Math.round(credited / (shift.workedMinutes / 60)),
     fansWritten: shift.fansWritten,
     fansPaid: Math.min(shift.fansWritten, new Set(sales.map((sale) => sale.fan.platformUserId)).size),
-    messages: shift.messages,
-    ppvSent: shift.ppvSent,
-    ppvBought: sales.filter((sale) => sale.kind === "ppv").length,
-    ppvAveragePriceMills: shift.ppvSent > 0 ? shift.ppvAveragePriceMills : null,
-    ppvShare: shift.messages > 0 ? shift.ppvSent / shift.messages : null,
+    // The review's personal messages, as the PPV share's: the card and a period of this one shift say one share.
+    messages: review.messages,
+    // The PPV numbers all the review's (its totals, by Hub's rules): the counts, both average prices and «Брошенные PPV»
+    // agree with one another and with the shift's «Разбор смены».
+    ppvSent: review.ppvSent,
+    ppvBought: review.ppvBought,
+    ppvAveragePriceMills: review.ppvBoughtAveragePriceMills,
+    ppvSentAveragePriceMills: review.ppvSentAveragePriceMills,
+    abandonedPpv: review.abandonedPpv,
+    ppvShare: review.messages > 0 ? review.ppvSent / review.messages : null,
     replies: review.replies,
     replyMedianSeconds: quality.replyMedianSeconds,
     repliesWithinHour: review.repliesWithinHour,
@@ -324,21 +335,22 @@ function numbersOf(shift: DemoShift, disputed: ReadonlySet<string>, now: Date): 
       reply: review.aiUnedited,
       fix: review.fix,
       // The parts add up to the shift's messages, as Hub's do.
-      other: Math.max(0, shift.messages - review.textMessages),
+      other: Math.max(0, review.messages - review.textMessages),
     },
     textMessages: review.textMessages,
     aiUnedited: review.aiUnedited,
   };
-  return { numbers, quality };
+  return { numbers, quality, prices: { sent: review.ppvSentPrices, bought: review.ppvBoughtPrices } };
 }
 
-function weekOf(rows: ReadonlyArray<{ numbers: Numbers; confirmed: boolean; quality: ShiftQuality }>) {
+function weekOf(rows: ReadonlyArray<{ numbers: Numbers; confirmed: boolean; quality: ShiftQuality; prices: ShiftPrices }>) {
   const sum = (take: (numbers: Numbers) => number) => rows.reduce((total, row) => total + take(row.numbers), 0);
   const confirmed = rows.filter((row) => row.confirmed);
   const revenue = confirmed.length === 0 ? null : confirmed.reduce((total, row) => total + (row.numbers.revenueMills ?? 0), 0);
   const confirmedMinutes = confirmed.reduce((total, row) => total + row.numbers.workedMinutes, 0);
   const messages = sum((numbers) => numbers.messages);
   const ppvSent = sum((numbers) => numbers.ppvSent);
+  const ppvBought = sum((numbers) => numbers.ppvBought);
   // «…, в среднем за смену»: the plain average of the shifts' own numbers (the screens average the same way).
   const average = averageQuality(rows.map((row) => row.quality));
   return {
@@ -349,8 +361,11 @@ function weekOf(rows: ReadonlyArray<{ numbers: Numbers; confirmed: boolean; qual
     fansPaid: sum((numbers) => numbers.fansPaid),
     messages,
     ppvSent,
-    ppvBought: sum((numbers) => numbers.ppvBought),
-    ppvAveragePriceMills: ppvSent === 0 ? null : Math.round(sum((numbers) => (numbers.ppvAveragePriceMills ?? 0) * numbers.ppvSent) / ppvSent / 10) * 10,
+    ppvBought,
+    // Of every known price of the period, as Hub's (`averagePriceMills`): never an average of the shifts' averages.
+    ppvAveragePriceMills: averagePriceMills(rows.flatMap((row) => row.prices.bought)),
+    ppvSentAveragePriceMills: averagePriceMills(rows.flatMap((row) => row.prices.sent)),
+    abandonedPpv: sum((numbers) => numbers.abandonedPpv),
     ppvShare: messages === 0 ? null : ppvSent / messages,
     replies: sum((numbers) => numbers.replies),
     replyMedianSeconds: average.replyMedianSeconds,
@@ -491,8 +506,9 @@ export const teamHandlers: DemoHandlers = {
     const onlyUser = queryNumber(request, "userId", Number.NaN);
     const chatters = DEMO_CHATTERS.filter((user) => Number.isNaN(onlyUser) || user.id === onlyUser).map((user) => {
       const rows = shifts.filter((shift) => shift.user.id === user.id).map((shift) => {
-        const { numbers, quality } = numbersOf(shift, disputed, request.now);
+        const { numbers, quality, prices } = numbersOf(shift, disputed, request.now);
         return {
+          prices,
           row: {
             userId: user.id,
             startedAt: isoAt(shift.startedAt),
@@ -511,7 +527,7 @@ export const teamHandlers: DemoHandlers = {
         // In the demo every chatter is one person with one login, the same number.
         personId: user.id,
         userIds: [user.id],
-        week: weekOf(rows.map(({ row, quality }) => ({ numbers: row.numbers, confirmed: row.confirmed, quality }))),
+        week: weekOf(rows.map(({ row, quality, prices }) => ({ numbers: row.numbers, confirmed: row.confirmed, quality, prices }))),
         shifts: rows.map(({ row }) => row),
       };
     }).filter((chatter) => chatter.shifts.length > 0)
@@ -532,7 +548,7 @@ export const teamHandlers: DemoHandlers = {
     const middleOfWork = (shift: DemoShift) => Math.floor((shift.startedAt + shift.endedAt - 1) / 2);
     const inWindow = teamWorld(request.now).shifts.filter((shift) => middleOfWork(shift) >= from && middleOfWork(shift) < to);
     const mine = inWindow.filter((shift) => shift.user.id === me.id).map((shift) => ({ shift, ...numbersOf(shift, disputed, request.now) }));
-    const week = weekOf(mine.map(({ numbers, quality }) => ({ numbers, confirmed: false, quality })));
+    const week = weekOf(mine.map(({ numbers, quality, prices }) => ({ numbers, confirmed: false, quality, prices })));
     const { shifts: _shifts, unconfirmedShifts: _unconfirmed, ...periodNumbers } = week;
     // The team: the chatters of the pages of my pages' models; its closed shifts only (Hub reads them from the table).
     const team = inWindow.filter((shift) => !shift.ongoing && shift.user.pages.some((page) => me.pages.some((own) => own.split("-")[0] === page.split("-")[0])));

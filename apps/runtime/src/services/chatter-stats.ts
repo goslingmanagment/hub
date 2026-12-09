@@ -15,7 +15,6 @@ import {
   listAuthoredSends,
   listPersonStatsPages,
   listPpvFacts,
-  listReplyDelayCounts,
   listSaleLastWriters,
   listShiftSales,
   listUserPageAssignments,
@@ -27,6 +26,7 @@ import { addUtcDays } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { requireSessionUser, type AuthPrincipal } from "./auth.ts";
+import { readReplyDelayCounts } from "./automated-texts.ts";
 import { loginsOfPersonOf } from "./person-logins.ts";
 import { realmOf } from "./sandbox/realm.ts";
 import { requireTeamReader } from "./teams.ts";
@@ -465,7 +465,7 @@ export async function computeChatterStats(
     listPpvFacts(db, { from, to, pages: pageIds, burstMinFans: MASS_SEND_MIN_CHATS }),
     repliesTo <= from
       ? Promise.resolve([])
-      : listReplyDelayCounts(db, { from, to: repliesTo, pages: pageIds, burstMinFans: MASS_SEND_MIN_CHATS, delayBounds: DELAY_BOUNDS }),
+      : readReplyDelayCounts(db, { from, to: repliesTo, pages: pageIds, burstMinFans: MASS_SEND_MIN_CHATS, delayBounds: DELAY_BOUNDS }),
   ]);
   const othersOf = new Map<number, number[]>();
   const usernames = new Map<number, string>();

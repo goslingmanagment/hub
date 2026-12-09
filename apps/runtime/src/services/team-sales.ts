@@ -6,11 +6,12 @@ import {
   type TeamSalesQuery,
   type TeamSalesRepliesResponse,
 } from "@agency_hub_core/contracts";
-import { listPpvFacts, listReplyDelayCounts, type PpvFactRow, type ReplyDelayCountRow } from "@agency_hub_core/db";
+import { listPpvFacts, type PpvFactRow, type ReplyDelayCountRow } from "@agency_hub_core/db";
 import { addUtcDays, startOfBusinessDay } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { type AuthPrincipal } from "./auth.ts";
+import { readReplyDelayCounts } from "./automated-texts.ts";
 import { requireTeamReader } from "./teams.ts";
 
 /**
@@ -115,7 +116,7 @@ export async function readTeamSalesReplies(
   const from = addUtcDays(startOfBusinessDay(now), -(input.query.days - 1));
   // A reply's day for a purchase must be over: the newest replies are left for later.
   const to = new Date(now.getTime() - DAY_MS);
-  const rows = to <= from ? [] : await listReplyDelayCounts(app.db, {
+  const rows = to <= from ? [] : await readReplyDelayCounts(app.db, {
     from, to, pages: input.pageScope ?? "all", burstMinFans: MASS_SEND_MIN_CHATS, delayBounds: DELAY_BOUNDS,
   });
 

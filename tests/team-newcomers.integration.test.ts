@@ -23,6 +23,8 @@ let server: Awaited<ReturnType<typeof buildApiServer>> | null = null;
 const cookies: Record<string, string> = {};
 const persons: Record<string, number> = {};
 const models: Record<string, number> = {};
+const logins: Record<string, number> = {};
+const pages: Record<string, number> = {};
 const onA = Math.floor((Date.now() - 50 * HOUR_MS) / HOUR_MS) * HOUR_MS;
 const onB = Math.floor((Date.now() - 26 * HOUR_MS) / HOUR_MS) * HOUR_MS;
 
@@ -60,6 +62,7 @@ beforeAll(async () => {
   models.bravo = modelB.id;
   const pageA = (await createFanslyPage(db, { modelId: modelA.id, label: "alfa-1" })).id;
   const pageB = (await createFanslyPage(db, { modelId: modelB.id, label: "bravo-1" })).id;
+  pages.alfa = pageA;
   const users: Record<string, number> = {};
   for (const [name, pages] of [["nina", [pageA, pageB]], ["lena", [pageA]]] as const) {
     const user = await createUserAccount(app, { username: name, role: "chatter" }, { source: "cli" });
@@ -74,6 +77,7 @@ beforeAll(async () => {
       await db.execute(sql`insert into person_working_pages (person_id, page_id, position) values (${row.id}, ${pageId}, ${index})`);
     }
     users[name] = user.id;
+    logins[name] = user.id;
     persons[name] = row.id;
   }
   // Nina's first week: a shift on A, then one on B. Lena leads team A.
@@ -119,5 +123,25 @@ describe("«Новички»: a newcomer of two teams", () => {
     expect(await norm(onB - HOUR_MS)).toBeNull();
     // With her shift on A in it: the norm of A, one person.
     expect(await norm(onA - HOUR_MS)).toMatchObject({ people: 1 });
+  });
+
+  it("is the norm of ALL the team's shifts: a few without a stored row counted live, more and there is none", async (context) => {
+    if (!testDb) return context.skip();
+    const app = createTestAppContext(testDb);
+    const db = app.db as Database;
+    const now = new Date();
+    // Lena's five shifts on A, well before Nina's: none has a stored row yet.
+    const lenaStarts = [96, 90, 84, 78, 72].map((hoursBefore) => onA - hoursBefore * HOUR_MS);
+    for (const [index, start] of lenaStarts.entries()) await work(db, logins.lena!, pages.alfa!, start, 900_000 + index * 1_000);
+    const from = new Date(lenaStarts[0]! - HOUR_MS);
+    const norm = () => teamAverage(app, { personId: persons.lena!, test: false, from, to: now, now, models: new Set([models.alfa!]) });
+    // Five shifts without a fresh row: an average of the rest would not be the team's.
+    expect(await norm()).toBeNull();
+    await refreshShiftNumbers(app, { from, now });
+    const full = await norm();
+    expect(full).toMatchObject({ shifts: 6, people: 2 });
+    // Four without a row: counted live, the same norm.
+    await db.execute(sql`delete from shift_numbers where user_id = ${logins.lena!} and started_at < ${new Date(lenaStarts[4]!).toISOString()}::timestamptz`);
+    expect(await norm()).toEqual(full);
   });
 });

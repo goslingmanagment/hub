@@ -1,8 +1,8 @@
-import type { ShiftReviewChat, ShiftReviewMessage } from "@agency_hub_core/contracts";
+import { shiftReviewMinePpv, type ShiftReviewChat, type ShiftReviewMessage } from "@agency_hub_core/contracts";
 import { formatCount, formatMills, formatOf, unbreakable } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { REPLY_NORM_SECONDS, aiUnedited, isHi, waitText, type ChatSummary, type FanLastKind, type ReviewWait } from "@agency_hub_core/ui/shiftReview";
-import type { ChatReason, ReasonKind, ReviewChatRow, ReviewFilter, ReviewShift } from "./data.js";
+import type { ChatReason, ReasonKind, ReviewChatRow, ReviewFilter, ReviewShift } from "./contract.js";
 
 /**
  * «Стоит посмотреть» (spec §4.2 r2, D8): a selection, not 40 % of the shift.
@@ -85,8 +85,11 @@ export function rowOf(summary: ChatSummary, shift: ReviewShift, waits: readonly 
   const texts = personal.filter((message) => message.mine!.origin !== null && !isHi(message.mine!));
   const raw = texts.filter((message) => aiUnedited(message.mine!));
   const run = longestRun(texts);
-  const bought = inShift.filter((message) => message.mine !== null && message.bought === true);
+  // The chatter's own PPVs bought (`shiftReviewMinePpv`, as `summary.ppv` and `summary.bought`): a mailing's is no one's.
+  const bought = inShift.filter((message) => shiftReviewMinePpv(message) && message.bought === true);
   const boughtMills = bought.reduce((sum, message) => sum + Number(message.priceMills ?? 0), 0);
+  // A PPV bought whose price Hub does not know yet: no sum is said rather than a short one.
+  const allBoughtPriced = bought.length > 0 && bought.every((message) => message.priceMills !== null);
   const tips = inShift.filter((message) => message.side === "fan" && Number(message.tipMills ?? 0) > 0);
   const tipMills = tips.reduce((sum, message) => sum + Number(message.tipMills ?? 0), 0);
   // The chat's money is the shift's share as the server settled it (`sales`); a colleague's sale to the fan is said apart.
@@ -160,14 +163,17 @@ export function rowOf(summary: ChatSummary, shift: ReviewShift, waits: readonly 
   }
   if (summary.ppv > 0 || paidMills > 0 || boughtMills + tipMills > 0) {
     const parts: string[] = [];
-    if (summary.ppv === 1) parts.push(summary.bought > 0 ? `платное ${formatMills(boughtMills)} куплено` : "платное не куплено");
-    else if (summary.ppv > 1) {
+    if (summary.ppv === 1) {
+      parts.push(summary.bought === 0 ? "платное не куплено" : allBoughtPriced ? `платное ${formatMills(boughtMills)} куплено` : "платное куплено");
+    } else if (summary.ppv > 1) {
       // The money first: on a narrow card the count is what gets cut, never the sum.
-      parts.push(summary.bought > 0 ? `платные ${formatMills(boughtMills)}, куплено ${formatOf(summary.bought, summary.ppv)}` : `платные: ${formatCount(summary.ppv)}, не куплены`);
+      parts.push(summary.bought === 0 ? `платные: ${formatCount(summary.ppv)}, не куплены`
+        : allBoughtPriced ? `платные ${formatMills(boughtMills)}, куплено ${formatOf(summary.bought, summary.ppv)}`
+          : `платные: куплено ${formatOf(summary.bought, summary.ppv)}`);
     }
     // Money before words without it: «чаевые $150.00, платное не куплено» — a cut card loses the words, not the sum.
     if (tipMills > 0) {
-      if (boughtMills > 0) parts.push(`чаевые ${formatMills(tipMills)}`);
+      if (allBoughtPriced && boughtMills > 0) parts.push(`чаевые ${formatMills(tipMills)}`);
       else parts.unshift(`чаевые ${formatMills(tipMills)}`);
     }
     if (boughtMills + tipMills === 0 && paidMills > 0) parts.push(`принёс в смену ${formatMills(paidMills)}`);
@@ -176,7 +182,7 @@ export function rowOf(summary: ChatSummary, shift: ReviewShift, waits: readonly 
       kind: paidMills > 0 ? "paid" : "offer",
       look: paidMills >= LOOK.paidMills,
       text: parts.join(", "),
-      focus: bought[0]?.ref ?? tips[0]?.ref ?? firstWith((message) => message.priceMills !== null)?.ref ?? null,
+      focus: bought[0]?.ref ?? tips[0]?.ref ?? firstWith(shiftReviewMinePpv)?.ref ?? null,
       weight: paidMills,
     });
   }

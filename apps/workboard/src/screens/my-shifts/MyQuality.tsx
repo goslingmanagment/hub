@@ -6,7 +6,7 @@
  */
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { Tooltip } from "@agency_hub_core/ui";
-import { formatCount } from "@agency_hub_core/ui/format";
+import { formatCount, formatMills } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { METRICS, PER_SHIFT_HINT, UNANSWERED_NOW_LABEL, formatAiUnedited, formatReplyMedian, formatUnanswered } from "@/shared/metrics";
 
@@ -61,9 +61,18 @@ export function PeriodQualityLine({ answer }: { answer: Answer }) {
 
 export type ShiftNumbers = Answer["shifts"][number];
 
+/** «отпр. $24.99, купл. $19.99»: both average prices of the shift's PPVs, each only where it is known. */
+function ppvPrices(numbers: ShiftNumbers["numbers"]): string {
+  const sent = numbers.ppvSentAveragePriceMills === null ? "отпр.: цена уточняется" : `отпр. ${formatMills(numbers.ppvSentAveragePriceMills)}`;
+  const bought = numbers.ppvBought === 0 ? "покупок пока нет"
+    : numbers.ppvAveragePriceMills === null ? "купл.: цена уточняется" : `купл. ${formatMills(numbers.ppvAveragePriceMills)}`;
+  return `${sent}, ${bought}`;
+}
+
 /**
- * A shift's numbers on its card, one compact row: what the person did (messages, PPV sent → bought, fans written to →
- * paid) and how they answered (the three quality numbers). A number shows only where the read has it.
+ * A shift's numbers on its card, one compact row: what the person did (messages, PPV sent → bought and their average
+ * prices, the PPVs left with no follow-up, fans written to → paid) and how they answered (the three quality numbers).
+ * A number shows only where the read has it.
  */
 export function ShiftNumbersLine({ shift }: { shift: Pick<ShiftNumbers, "numbers" | "quality" | "ongoing"> }) {
   const { numbers, quality } = shift;
@@ -76,7 +85,14 @@ export function ShiftNumbersLine({ shift }: { shift: Pick<ShiftNumbers, "numbers
   if (numbers.ppvSent > 0) {
     items.push({
       key: "ppv", label: "PPV", value: `${formatCount(numbers.ppvSent)} → ${formatCount(numbers.ppvBought)}`,
-      hint: `Платных сообщений отправлено ${formatCount(numbers.ppvSent)}, из них куплено ${formatCount(numbers.ppvBought)}.`,
+      hint: `Платных сообщений отправлено ${formatCount(numbers.ppvSent)}, из них куплено ${formatCount(numbers.ppvBought)}. Рассылки не в счёте.`,
+    });
+    items.push({ key: "ppv-price", label: "Цена PPV", value: ppvPrices(numbers), hint: "Средняя цена отправленных платных сообщений и купленных из них." });
+  }
+  if (numbers.abandonedPpv > 0) {
+    items.push({
+      key: "ppv-abandoned", label: "Брошенные PPV", value: formatCount(numbers.abandonedPpv),
+      hint: "Платные сообщения без покупки, отправленные за час или раньше до конца смены (или передачи страницы), после которых фану никто ничего не написал: ни вы, ни коллега.",
     });
   }
   if (numbers.fansWritten > 0) {

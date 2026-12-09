@@ -5,6 +5,7 @@ import { createFanslyPage, createModel, createOnlyFansPage, listPpvFacts, listRe
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount } from "../apps/runtime/src/services/auth.ts";
+import { readReplyDelayCounts } from "../apps/runtime/src/services/automated-texts.ts";
 import { byDelayOf, byPriceOf } from "../apps/runtime/src/services/team-sales.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
@@ -177,6 +178,29 @@ describe("«Продажи»", () => {
     expect(byDelayOf(rows).map((cell) => [cell.bucket, cell.replies, cell.bought])).toEqual([
       ["under5m", 1, 0], ["5to15m", 1, 1], ["15to60m", 0, 0], ["1to6h", 1, 0], ["over6h", 0, 0],
     ]);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("takes no reply from an automated welcome without an author: the fan's wait goes on to the chatter's answer", async (context) => {
+    if (!testDb) return context.skip();
+    const model = await createModel(app.db, { slug: "greeted", name: "Greeted" });
+    const page = (await createFanslyPage(app.db, { modelId: model!.id, label: "greeted-1" }))!.id;
+    await q(`insert into page_automated_messages (page_id, platform, automation_ref, trigger_type, message_text, first_observed_at, last_observed_at,
+               content_hash, source_event_id, source_observation_id, source_account_seq)
+             values ($1, 'fansly', 'auto-welcome', 3, 'Welcome cutie! So happy you are here, my menu is on my wall', now(), now(), $2, 1, 1, 1)`,
+      [page, "d".repeat(64)]);
+    const chat = { conv: "8800000090", fanRef: "7000000090" };
+    // The fan wrote; the platform's welcome went a second later (no author); the chatter answered 10 minutes after the fan.
+    await fromFan(page, "9190000001", { ...chat, minutesAgo: 120 });
+    await sent(page, "fansly", "9190000002", { conv: chat.conv, minutesAgo: 120 - 1 / 60, text: "Welcome cutie! So happy you are here, my menu is on my wall" });
+    await sent(page, "fansly", "9190000003", { conv: chat.conv, minutesAgo: 110, text: "hey you, how is your evening going?" });
+    await authored(page, "fansly", "9190000003", chat.fanRef, 110);
+    const bounds = REPLY_DELAY_BUCKETS.flatMap((bucket) => (bucket.underSeconds === null ? [] : [bucket.underSeconds]));
+    const input = { from: at(24 * 60), to: new Date(now + MIN), pages: [page], burstMinFans: MASS_SEND_MIN_CHATS, delayBounds: bounds };
+    const shape = (rows: Awaited<ReturnType<typeof listReplyDelayCounts>>) => rows.map(({ username, bucket, replies }) => ({ username, bucket, replies }));
+    // «Продажи → Ответы» and «Статистика» read it through the one helper.
+    expect(shape(await readReplyDelayCounts(app.db, input))).toEqual([{ username: "vanya", bucket: 1, replies: 1 }]);
+    // Before: the welcome «answered» in a second, and the chatter's answer was nobody's reply.
+    expect(shape(await listReplyDelayCounts(app.db, input))).toEqual([{ username: null, bucket: 0, replies: 1 }]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("pairs two OnlyFans unlocks of one price with their own purchases, one to one", async (context) => {

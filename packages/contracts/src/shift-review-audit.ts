@@ -4,6 +4,7 @@ import {
   shiftReviewFansMessage,
   shiftReviewMedian,
   shiftReviewMine,
+  shiftReviewMinePpv,
   shiftReviewReplyTail,
   shiftReviewSeen,
   shiftReviewWaits,
@@ -49,7 +50,10 @@ export interface ShiftAuditNumbers {
   unauthored: number;
   /** Personal page messages of colleagues in the shift, by name, most first (`others`). */
   others: Array<{ name: string; messages: number }>;
-  /** The chatter's priced messages, and of them bought (`ppv_sent`; Hub's `ppvBought` is the chatter's, not the page's). */
+  /**
+   * The chatter's own PPVs (`shiftReviewMinePpv`: personal, a price or the sender's flag), and of them bought (`ppv_sent`;
+   * Hub's `ppvBought` is the chatter's, not the page's).
+   */
   ppvSent: number;
   ppvBought: number;
   /** Personal messages that answered a waiting fan, the median wait, how many waited over 15 minutes, the longest (`replies`, `median`, `over15`, `longest`). */
@@ -148,9 +152,10 @@ export function shiftAuditNumbers(review: Review): ShiftAuditReport {
     if (mine.length > 0) page.chats += 1;
     else page.fanUnattended += fans.length;
     for (const message of inShift) {
-      if (shiftReviewMine(message)) {
-        if (message.mass) page.massMessages += 1;
-        if (message.priceMills !== null) page.ppvSent += 1;
+      if (shiftReviewMine(message) && message.mass) page.massMessages += 1;
+      // The chatter's own PPVs (`shiftReviewMinePpv`): a mailing's is no one's, as in «Смены» and «Разбор смены».
+      if (shiftReviewMinePpv(message)) {
+        page.ppvSent += 1;
         if (message.bought === true) page.ppvBought += 1;
       }
       if (!personal(message)) continue;

@@ -1,11 +1,15 @@
 import {
+  SHIFT_ABANDONED_PPV_MIN_AGE_SECONDS,
   SHIFT_REVIEW_REPLY_NORM_SECONDS,
+  averagePriceMills,
+  shiftPpvWithoutFollowUp,
   shiftReviewAiUnedited,
   shiftReviewCounts,
   shiftReviewFansMessage,
   shiftReviewHi,
   shiftReviewMedian,
   shiftReviewMine,
+  shiftReviewMinePpv,
   shiftReviewReplyTail,
   shiftReviewSeen,
   shiftReviewUnanswered,
@@ -507,8 +511,13 @@ export interface ShiftTotals {
   aiUnedited: number;
   dialogs: number;
   touches: number;
+  /** The chatter's personal PPVs (mass ones are a mailing's: not here), the bought ones, and their average prices, mills. */
   ppvSent: number;
   ppvBought: number;
+  ppvSentAveragePriceMills: number | null;
+  ppvBoughtAveragePriceMills: number | null;
+  /** «Брошенные PPV»: not bought, an hour or more before the end, nobody followed up (`shiftPpvWithoutFollowUp`). */
+  abandonedPpv: number;
   perHour: number | null;
 }
 
@@ -561,6 +570,11 @@ export function totalsOf(data: TeamShiftReviewResponse, mine: readonly MyMessage
     touches: summaries.filter((summary) => summary.kind === "touch").length,
     ppvSent: counts.ppvSent,
     ppvBought: counts.ppvBought,
+    ppvSentAveragePriceMills: averagePriceMills(counts.sentPrices),
+    ppvBoughtAveragePriceMills: averagePriceMills(counts.boughtPrices),
+    abandonedPpv: shiftPpvWithoutFollowUp(data, {
+      from: Date.parse(data.shift.startedAt), until: end, minAgeSeconds: SHIFT_ABANDONED_PPV_MIN_AGE_SECONDS,
+    }).length,
     perHour: minutes === 0 ? null : (counts.messages * 60) / minutes,
   };
 }
@@ -742,8 +756,9 @@ export function summariesOf(data: TeamShiftReviewResponse, allWaits: readonly Re
       openNoNeed: openNeedsNoAnswer(openFan),
       repeated: mine.filter((message) => message.mine!.repeats > 0).length,
       marked: mine.filter((message) => message.mine!.marks.length > 0).length,
-      ppv: mine.filter((message) => message.priceMills !== null).length,
-      bought: mine.filter((message) => message.bought === true).length,
+      // The chatter's own PPVs (`shiftReviewMinePpv`): a mailing's is no one's, as in the shift's totals.
+      ppv: mine.filter(shiftReviewMinePpv).length,
+      bought: mine.filter((message) => shiftReviewMinePpv(message) && message.bought === true).length,
       heldNetMills: sales.filter(counts).reduce((sum, sale) => sum + countedSaleMills(sale), 0),
       heldWholeNetMills: sales.filter(counts).reduce((sum, sale) => sum + sale.netMills, 0),
       splits: sales.filter((sale) => counts(sale) && countedSaleMills(sale) < sale.netMills)
