@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { SALE_FACTS_FIX_FROM } from "@agency_hub_core/db";
 import {
-  byKindOf, oldSettlementOf, ownHolderOf, ownSharesByDay, periodMoneyOf, settleSale, statsPagesOf, streaksOf, teamRowsOf,
+  byKindOf, oldSettlementOf, ownHolderOf, ownSharesByDay, periodMoneyOf, settleSale, statsPagesOf, statsWindow, streaksOf, teamRowsOf,
 } from "../apps/runtime/src/services/chatter-stats.ts";
 import { storedObservedAt } from "../apps/runtime/src/services/client-send-attributions.ts";
 
@@ -169,6 +169,16 @@ describe("ownHolderOf", () => {
     // One start: the lower login.
     expect(ownHolderOf([{ userId: 5, startedAt: 1_000 }, { userId: 3, startedAt: 1_000 }], null)).toEqual({ userId: 3, startedAt: 1_000 });
   });
+
+  // On the switch's edge (review 2026-12, round 3): nobody of the person wrote — the old shift keeps it, though the ruled
+  // one began earlier (as «Смены» and «Разбор смены» settle it by login).
+  it("gives it to an old shift before a ruled one when the writer's is none of them", () => {
+    const ruledEarly = { userId: 2, startedAt: 1_000, ruled: true };
+    const oldLate = { userId: 1, startedAt: 2_000, ruled: false };
+    expect(ownHolderOf([ruledEarly, oldLate], null)).toBe(oldLate);
+    expect(ownHolderOf([ruledEarly, oldLate], 99)).toBe(oldLate);
+    expect(ownHolderOf([ruledEarly, oldLate], 2)).toBe(ruledEarly);
+  });
 });
 
 // A night shift of the 10th counted a sale of 01:00 on the 11th in its report: the share is the 10th's money, though the
@@ -184,6 +194,18 @@ describe("ownSharesByDay", () => {
     expect(sumOf(tenth.now) + sumOf(eleventh.now)).toBe(10_001);
     // The day before the 11th's window: its comparison has it.
     expect(sumOf(eleventh.before)).toBe(10_001);
+  });
+
+  // «к этому часу» (review 2026-12, round 3): at 12:00 on the 11th the 10th is compared up to 12:00 on the 10th, as «Смены»
+  // cut it: a share of the 10th whose sale was at 01:00 on the 11th is not in it yet; once the 11th is over, it is.
+  it("leaves out of the comparison a share whose sale came after the same point of the day before", () => {
+    const afterMidnight = { day: "2026-12-10", sale: { occurredAt: new Date("2026-12-11T01:00:00+03:00"), netMills: 10_001 } };
+    const days = { previousFirstDay: "2026-12-10", firstDay: "2026-12-11", lastDay: "2026-12-11" };
+    const open = statsWindow({ days: 1, until: "2026-12-11", now: new Date("2026-12-11T12:00:00+03:00") });
+    expect(open.previousTo).toBe(Date.parse("2026-12-10T12:00:00+03:00"));
+    expect(sumOf(ownSharesByDay([afterMidnight], { ...days, previousTo: open.previousTo }).before)).toBe(0);
+    const closed = statsWindow({ days: 1, until: "2026-12-11", now: new Date("2026-12-12T12:00:00+03:00") });
+    expect(sumOf(ownSharesByDay([afterMidnight], { ...days, previousTo: closed.previousTo }).before)).toBe(10_001);
   });
 });
 

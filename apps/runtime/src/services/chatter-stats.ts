@@ -111,11 +111,14 @@ export function settleSale<T extends number | string>(userId: T, others: readonl
 
 /**
  * The one of a person's own shifts that counts a sale several of them hold (two logins of the person on one page at
- * once, `oldSettlementOf` giving it to the person): the shift of the login that wrote last to the fan, else the earliest
- * shift (then the lower login). The person's money counts a sale once. Pure.
+ * once, `oldSettlementOf` giving it to the person): the shift of the login that wrote last to the fan, else an old one
+ * (the rule does not count it: `ruled` false) before a ruled one, the earliest first (then the lower login) — as «Смены»
+ * and «Разбор смены» settle it by login, where the old shift of a login nobody else wrote over keeps the sale and the
+ * ruled one counts nothing of it. The person's money counts a sale once. Pure.
  */
-export function ownHolderOf<W extends { userId: number; startedAt?: number }>(holders: readonly W[], lastWriter: number | null): W | undefined {
-  const sorted = [...holders].sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0) || a.userId - b.userId);
+export function ownHolderOf<W extends { userId: number; startedAt?: number; ruled?: boolean }>(holders: readonly W[], lastWriter: number | null): W | undefined {
+  const sorted = [...holders].sort((a, b) => Number(a.ruled === true) - Number(b.ruled === true)
+    || (a.startedAt ?? 0) - (b.startedAt ?? 0) || a.userId - b.userId);
   return sorted.find((one) => one.userId === lastWriter) ?? sorted[0];
 }
 
@@ -309,14 +312,17 @@ function fansOf(shift: { endedAt: number }, sends: readonly AuthoredSendRow[], s
  * The window of `days` Moscow days ending on `until` (default today; at most the
  * days that keep today inside it), cut at `now` — the one window of contracts'
  * `ownShiftsWindow`, as `teamShiftSales` reads it, so a chatter's week is the
- * owner's week. The window before is the `days` whole days right before it. Pure.
+ * owner's week. The window before is the `days` whole days right before it; `previousTo` — while this one goes on, what
+ * happened before the same point of it counts there (as «Смены», `shiftSalesWindow`), else everything up to `now`. Pure.
  */
-export function statsWindow(input: { days: number; now: Date; until?: string | undefined }): { from: Date; to: Date; previousFrom: Date } {
+export function statsWindow(input: { days: number; now: Date; until?: string | undefined }): { from: Date; to: Date; previousFrom: Date; previousTo: number } {
   const window = ownShiftsWindow({ days: input.days, until: input.until, now: input.now.getTime() });
+  const to = Math.min(input.now.getTime(), window.endsAt);
   return {
     from: new Date(window.startsAt),
-    to: new Date(Math.min(input.now.getTime(), window.endsAt)),
+    to: new Date(to),
     previousFrom: new Date(window.previous.startsAt),
+    previousTo: to < window.endsAt ? to - input.days * DAY_MS : input.now.getTime() + 1,
   };
 }
 
@@ -332,9 +338,10 @@ export interface SaleHolder {
  * one decision of a person's old rows and of what a ruled row does not count again. A person keeps it (`of`) when no other
  * person's shift holds it, when they wrote last to its fan by any of their logins, or when the last writer is none of
  * the holders (`both`); another person wrote last — `theirs`. Of the shifts of a person who keeps it, ONE counts it
- * (`keeperOf`, `ownHolderOf`): the login's that wrote last, else the earliest — old or ruled alike, so two logins of one
- * person on both sides of the switch count it once. `oldCounts` — an old shift is a keeper: the rule credits nothing of
- * the sale (a sale an old shift counts is not counted again by a ruled one). Pure.
+ * (`keeperOf`, `ownHolderOf`): the login's that wrote last, else an old one before a ruled one, so two logins of one
+ * person on both sides of the switch count it once, on the shift «Смены» and «Разбор смены» give it to. `oldCounts` — an
+ * old shift is a keeper: the rule credits nothing of the sale (a sale an old shift counts is not counted again by a ruled
+ * one). Pure.
  */
 export function oldSettlementOf<H extends SaleHolder>(
   holders: readonly H[],
@@ -371,13 +378,19 @@ export function oldShiftCounts(holders: readonly SaleHolder[], lastWriter: numbe
  * The person's own shares with no work to hold them (`ruledCreditsOf`), by their report day: of the window's days
  * (`firstDay`…`lastDay`) — `now`, of the days before it from `previousFirstDay` — `before`. A share of a night sale after
  * midnight that a report of the day before counts is that day's, though the sale is of the next one; a share a report of
- * a day after the window counts is that window's. Pure.
+ * a day after the window counts is that window's. `previousTo` — of the days before, only a sale before it (the window
+ * going on: the same point of the one before, as «Смены»); absent — every one. Pure.
  */
-export function ownSharesByDay<O extends { day: string }>(
-  shares: readonly O[], days: { previousFirstDay: string; firstDay: string; lastDay: string },
+export function ownSharesByDay<O extends { day: string; sale: { occurredAt: Date } }>(
+  shares: readonly O[], days: { previousFirstDay: string; firstDay: string; lastDay: string; previousTo?: number },
 ): { period: O[]; now: O[]; before: O[] } {
   const period = shares.filter((one) => one.day >= days.previousFirstDay && one.day <= days.lastDay);
-  return { period, now: period.filter((one) => one.day >= days.firstDay), before: period.filter((one) => one.day < days.firstDay) };
+  const previousTo = days.previousTo ?? Number.POSITIVE_INFINITY;
+  return {
+    period,
+    now: period.filter((one) => one.day >= days.firstDay),
+    before: period.filter((one) => one.day < days.firstDay && one.sale.occurredAt.getTime() < previousTo),
+  };
 }
 
 export async function computeChatterStats(
@@ -407,7 +420,7 @@ export async function computeChatterStats(
   const detail = input.detailPageIds ?? null;
   const shown = (pageId: number) => detail === null || detail.has(pageId);
   const rule = input.rule !== undefined ? input.rule : await readScreensRule(db);
-  const { from, to, previousFrom } = statsWindow(input);
+  const { from, to, previousFrom, previousTo } = statsWindow(input);
   // A reply's day for a purchase must be over (as «Продажи»).
   const repliesTo = new Date(Math.max(Math.min(to.getTime(), now.getTime() - DAY_MS), from.getTime()));
   const pageIds = input.pages.map((page) => page.pageId);
@@ -464,8 +477,16 @@ export async function computeChatterStats(
   }
   const visitSales = new Set(held.filter((one) => one.work.kind === "visit").flatMap((one) => one.sales.map((sale) => sale.transactionId)));
   // Every shift holding each sale, old or ruled: the person's own as their rows read them, everyone else's from the team.
+  // The person's own shifts begun before the rows' read come from the team's, read back to the earliest sale the rule
+  // credits: an old shift of before the switch keeps a sale a later report counts, whatever the window (review 2026-12,
+  // round 3: a one-day window of the 16th read none of the 10th's shift and counted its sale again).
   type Holder = SaleHolder & { startedAt: number; work: ComputedWork };
-  const ownShifts = personWork.filter((one) => one.work.kind === "shift");
+  const ownRead = personWork.filter((one) => one.work.kind === "shift");
+  const ownEarlier = [...team].filter(([login]) => mine.has(login)).flatMap(([login, other]) => other.work
+    .filter((one) => one.kind === "shift" && one.startedAt < readFrom.getTime()
+      && !ownRead.some((known) => known.userId === login && known.work.startedAt < one.endedAt && one.startedAt < known.work.endedAt))
+    .map((one) => ({ userId: login, work: one })));
+  const ownShifts = [...ownRead, ...ownEarlier];
   const holdersOf = new Map<number, Holder[]>();
   for (const sale of [...heldSales, ...creditedSales]) {
     if (holdersOf.has(sale.transactionId)) continue;
@@ -513,7 +534,7 @@ export async function computeChatterStats(
   const lastDay = moscowDayOf(to.getTime() - 1);
   const ownByDay = ownSharesByDay(
     (ruledHeld?.withoutShift ?? []).filter((one) => !oldCounts(one.sale) && one.sale.occurredAt.getTime() <= now.getTime()),
-    { previousFirstDay: moscowDayOf(previousFrom.getTime()), firstDay, lastDay },
+    { previousFirstDay: moscowDayOf(previousFrom.getTime()), firstDay, lastDay, previousTo },
   );
   const withoutShift = ownByDay.period;
   const ownNow = ownByDay.now;

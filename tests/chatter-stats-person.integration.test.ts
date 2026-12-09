@@ -18,8 +18,8 @@ vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
 let testDb: StartedTestDatabase | null = null;
 let app: AppContext;
-const users = { main: 0, alt: 0, colleague: 0, newcomer: 0, edgeA: 0, edgeB: 0, offShift: 0 };
-const pages = { shared: 0, taken: 0, edge: 0, lone: 0 };
+const users = { main: 0, alt: 0, colleague: 0, newcomer: 0, edgeA: 0, edgeB: 0, offShift: 0, night: 0, joinA: 0, joinB: 0, wroteA: 0, wroteB: 0 };
+const pages = { shared: 0, taken: 0, edge: 0, lone: 0, night: 0, join: 0, wrote: 0 };
 const DAY = 86_400_000;
 const now = new Date();
 /** The Moscow day `n` days back. */
@@ -77,9 +77,13 @@ describe("a person's statistics, every login of theirs", () => {
     pages.taken = (await createFanslyPage(app.db, { modelId: model!.id, label: "person-b" }))!.id;
     pages.edge = (await createFanslyPage(app.db, { modelId: model!.id, label: "person-c" }))!.id;
     pages.lone = (await createFanslyPage(app.db, { modelId: model!.id, label: "person-d" }))!.id;
+    pages.night = (await createFanslyPage(app.db, { modelId: model!.id, label: "person-e" }))!.id;
+    pages.join = (await createFanslyPage(app.db, { modelId: model!.id, label: "person-f" }))!.id;
+    pages.wrote = (await createFanslyPage(app.db, { modelId: model!.id, label: "person-g" }))!.id;
     for (const [key, username] of [
       ["main", "person-main"], ["alt", "person-alt"], ["colleague", "person-colleague"], ["newcomer", "person-new"],
-      ["edgeA", "person-edge-a"], ["edgeB", "person-edge-b"], ["offShift", "person-off-shift"],
+      ["edgeA", "person-edge-a"], ["edgeB", "person-edge-b"], ["offShift", "person-off-shift"], ["night", "person-night"],
+      ["joinA", "person-join-a"], ["joinB", "person-join-b"], ["wroteA", "person-wrote-a"], ["wroteB", "person-wrote-b"],
     ] as const) {
       await createUserAccount(app, { username, role: "chatter" }, { source: "cli" });
       users[key] = await fixtureUserId(app, username);
@@ -159,6 +163,84 @@ describe("a person's statistics, every login of theirs", () => {
     expect(stats.totals).toMatchObject({ salesNetMills: 10_001, sales: 1 });
     expect(stats.daily.reduce((sum, day) => sum + day.salesNetMills, 0)).toBe(10_001);
     expect(stats.shifts.reduce((sum, one) => sum + one.salesNetMills, 0) + (stats.withoutShift ?? []).reduce((sum, one) => sum + one.netMills, 0)).toBe(10_001);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  // Fixed days after the cut of the fixed facts (SALE_FACTS_FIX_FROM, 2026-12-10), read as of the 20th; the switch is the 11th.
+  const SWITCH = { from: "2026-12-11", live: false };
+  const LATER = new Date("2026-12-20T12:00:00+03:00");
+
+  // A night shift of the 10th (the old count) holds a purchase at 01:00 on the 11th that a report of the 16th counts
+  // (review 2026-12, round 3): a window of the 16th alone read none of the 10th's shift and counted the share there too,
+  // the 10th's and the 16th's, though the week had it once.
+  it("keeps a sale an old shift holds out of a later day's share, in a window of that day alone too", async (context) => {
+    if (!testDb) return context.skip();
+    const start = at("2026-12-10", "20:00");
+    await shiftBetween(users.night, pages.night, start, at("2026-12-11", "02:00"));
+    const id = await tip(pages.night, "7810000041", 10_001, at("2026-12-11", "01:00"));
+    await upsertSaleHomes(app.db, [{
+      transactionId: id, pageId: pages.night, occurredAt: at("2026-12-11", "01:00"), netMills: 10_001, home: "shift", reason: "holder",
+      pot: null, waitsUntil: null, ruleVersion: "test",
+      shares: [{ userId: users.night, shiftId: null, workRef: `${users.night}:${start.toISOString()}`, reportDate: "2026-12-16", daySource: "report", percent: 100, mills: 10_001 }],
+    }], LATER);
+    // The report of a shift of the 16th counts it («долёт»).
+    const later = Number((await q(
+      `insert into shifts (user_id, state, started_at, ended_at, worked_minutes, messages, report_date, pages)
+       values ($1, 'closed', $2, $3, 480, 50, '2026-12-16'::date, '[]'::jsonb) returning id`,
+      [users.night, at("2026-12-16", "10:00"), at("2026-12-16", "18:00")],
+    )).rows[0].id);
+    const handin = Number((await q(
+      `insert into shift_handins (shift_id, user_id, report_date, state, phase, current_version, submitted_at)
+       values ($1, $2, '2026-12-16'::date, 'submitted', 'counted', 1, $3) returning id`,
+      [later, users.night, at("2026-12-16", "18:30")],
+    )).rows[0].id);
+    await q(
+      `insert into shift_handin_versions (handin_id, version, door, actor_user_id, total_mills, pages, lines, off_platform, comment, rule_version, report_date, submitted_at)
+       values ($1, 1, 'workboard', $2, 10001, '[]'::jsonb, $3::jsonb, '[]'::jsonb, '', 'test', '2026-12-16'::date, $4)`,
+      [handin, users.night, JSON.stringify([{
+        transactionId: id, offPlatformId: null, group: "mine", pageLabel: "person-e", kind: "tip", occurredAt: null, netMills: 10_001,
+        rule: { home: "shift", reason: "holder", shareMills: 10_001, toUserId: null, senderUserId: null },
+        alreadyIn: null, statement: null, shareWithUserId: null, note: null, amountMills: 10_001, added: true,
+      }]), at("2026-12-16", "18:30")],
+    );
+    const statsOf = (days: number, until: string) => computeChatterStats(app.db, {
+      userId: users.night, username: "person-night", userIds: [users.night],
+      pages: [{ pageId: pages.night, label: "person-e", platform: "fansly" }], days, until, now: LATER, rule: SWITCH,
+    });
+    expect((await statsOf(1, "2026-12-10")).totals.salesNetMills).toBe(10_001);
+    const sixteenth = await statsOf(1, "2026-12-16");
+    expect(sixteenth.totals.salesNetMills).toBe(0);
+    expect(sixteenth.withoutShift ?? []).toEqual([]);
+    expect((await statsOf(7, "2026-12-16")).totals.salesNetMills).toBe(10_001);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  // On the switch's edge, as «Смены» and «Разбор смены» settle it (review 2026-12, round 3): login A 22:30–01:15 (the
+  // 10th's, the old count) and login B 22:15–03:15 (the 11th's, the rule) both hold a purchase at 00:30 the rule gave B.
+  // Nobody wrote: A's old shift keeps it, B counts none of it (it gave it to B, the earlier shift). B wrote last: B's.
+  it("keeps a sale two logins hold across the switch on the old shift unless the ruled one's login wrote last", async (context) => {
+    if (!testDb) return context.skip();
+    const cases = [
+      { a: users.joinA, b: users.joinB, page: pages.join, label: "person-f", fan: "7810000051", wrote: false },
+      { a: users.wroteA, b: users.wroteB, page: pages.wrote, label: "person-g", fan: "7810000061", wrote: true },
+    ];
+    for (const one of cases) {
+      await shiftBetween(one.a, one.page, at("2026-12-10", "22:30"), at("2026-12-11", "01:15"));
+      const startB = at("2026-12-10", "22:15");
+      await shiftBetween(one.b, one.page, startB, at("2026-12-11", "03:15"));
+      if (one.wrote) await message(one.page, one.fan, at("2026-12-11", "00:25"), one.b);
+      const id = await tip(one.page, one.fan, 10_001, at("2026-12-11", "00:30"));
+      await upsertSaleHomes(app.db, [{
+        transactionId: id, pageId: one.page, occurredAt: at("2026-12-11", "00:30"), netMills: 10_001, home: "shift", reason: "holder",
+        pot: null, waitsUntil: null, ruleVersion: "test",
+        shares: [{ userId: one.b, shiftId: null, workRef: `${one.b}:${startB.toISOString()}`, reportDate: "2026-12-11", daySource: "shift", percent: 100, mills: 10_001 }],
+      }], LATER);
+      const stats = await computeChatterStats(app.db, {
+        userId: one.a, username: "person-join", userIds: [one.a, one.b],
+        pages: [{ pageId: one.page, label: one.label, platform: "fansly" }], days: 2, until: "2026-12-11", now: LATER, rule: SWITCH,
+      });
+      const byLogin = new Map(stats.shifts.map((shift) => [shift.userId, shift.salesNetMills]));
+      expect([byLogin.get(one.a), byLogin.get(one.b)]).toEqual(one.wrote ? [0, 10_001] : [10_001, 0]);
+      expect(stats.totals.salesNetMills).toBe(10_001);
+    }
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   // «Команда → Продажи» asked for a person with no minute of activity whose only money is a share the rule gave with no

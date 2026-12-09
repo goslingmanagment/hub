@@ -188,13 +188,15 @@ async function withShareDays(
   }));
   const covered = known.coveredIds ?? new Set<number>();
   const unread = [...fixed].filter((id) => !covered.has(id));
-  const reports = new Map<number, Pick<CurrentReport, "userId" | "shiftId" | "reportDate" | "lines">>();
-  if (fixed.size > 0) {
-    for (const report of [...(known.reports ?? []), ...(unread.length === 0 ? [] : await listCurrentReportsOfSales(db, unread))]) reports.set(report.versionId, report);
+  // Each sale by the reports of one read: a sale the computation covered by its reports, the rest by the read here alone.
+  // The two reads are apart in time: a report handed in again between them is the computation's old version and the
+  // read's new one, and the old one's line must not date a sale the new one no longer counts (review 2026-12, round 3).
+  const counted = fixed.size === 0 ? new Map<number, CountedLine[]>() : countedLinesOf(known.reports ?? []);
+  for (const id of counted.keys()) if (!fixed.has(id) || !covered.has(id)) counted.delete(id);
+  if (unread.length > 0) {
+    const wanted = new Set(unread);
+    for (const [id, lines] of countedLinesOf(await listCurrentReportsOfSales(db, unread))) if (wanted.has(id)) counted.set(id, lines);
   }
-  const counted = countedLinesOf([...reports.values()]);
-  // A report's lines count every sale of it: only a sale of the cut or after it is dated by them.
-  for (const id of counted.keys()) if (!fixed.has(id)) counted.delete(id);
   if (deliveries.size === 0 && counted.size === 0) return;
   // Whose each login is, of both realms (the sales are already the reader's): a share's person's every login.
   const logins = counted.size === 0 ? LOGINS_ALONE : known.logins ?? peopleLoginsOf(await listLoginPeople(db, "both"));

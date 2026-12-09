@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type * as DbModule from "@agency_hub_core/db";
 import type { CurrentReport, Database, HandinVersionLine, SaleHomeRow } from "@agency_hub_core/db";
+import type * as SaleHomesModule from "../apps/runtime/src/services/sale-homes.ts";
 
 // A report of after the cut of the fixed facts (SALE_FACTS_FIX_FROM, 2026-12-10) that also counts a sale of before it
 // (review 2026-12, round 2): its lines date the later sale by the report, never the earlier one, which keeps its day as
@@ -14,11 +15,22 @@ const db = vi.hoisted(() => ({
   listCurrentReportsOfSales: vi.fn(async (_db: unknown, _ids: readonly number[]): Promise<CurrentReport[]> => []),
   listLoginPeople: vi.fn(async () => []),
   listHandinSalesByIds: vi.fn(async () => []),
+  listShiftRows: vi.fn(async () => []),
 }));
 
 vi.mock("@agency_hub_core/db", async (importOriginal) => ({
   ...(await importOriginal<typeof DbModule>()),
   ...db,
+}));
+
+// The open window's computation, as the test sets it (`computed`): its sales, homes and the reports it read.
+const homesModule = vi.hoisted(() => ({ computed: null as unknown }));
+vi.mock("../apps/runtime/src/services/sale-homes.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof SaleHomesModule>()),
+  registrySlots: () => () => [],
+  computeSaleHomes: vi.fn(async () => homesModule.computed),
+  workPiecesOf: () => new Map(),
+  saleHomeRowOf: (input: { home: { shares: unknown[] } }) => ({ shares: input.home.shares.map(() => ({ shiftId: null, daySource: "sale_day" })) }),
 }));
 
 const { readScreenHomes } = await import("../apps/runtime/src/services/sale-rule-screens.ts");
@@ -80,5 +92,43 @@ describe("the day of a share a report counts", () => {
     });
     expect([...homes.keys()].sort()).toEqual([before.id, after.id]);
     expect(db.listCurrentReportsOfSales).toHaveBeenLastCalledWith(expect.anything(), [after.id]);
+  });
+});
+
+// Two reads apart in time (review 2026-12, round 3): the open window's computation read a report's V1, which counted a
+// stored sale outside the window; the report was handed in again (V2: that sale at nothing) before the stored sale's own
+// read. V1's line dated the sale by the report: the sale left its day though no version counts it any more.
+describe("the day of a stored share when a report was handed in again between the reads", () => {
+  it("dates a sale outside the computed window by the newest version alone", async () => {
+    const storedSale = { id: 9_100_000_011, at: new Date("2026-12-11T09:00:00Z"), shiftId: 511 };
+    const computedSale = { id: 9_100_000_012, at: new Date("2026-12-13T09:00:00Z") };
+    const report = (versionId: number, version: number, storedAmount: number): CurrentReport => ({
+      handinId: 5, shiftId: 513, userId: USER, reportDate: "2026-12-13", versionId, version, submittedAt: new Date("2026-12-13T20:00:00Z"),
+      lines: [{ ...line(storedSale.id), amountMills: storedAmount }, line(computedSale.id)], pages: [], offPlatform: [],
+    });
+    db.listSaleHomes.mockResolvedValue([stored(storedSale)]);
+    db.listCurrentReportsOfSales.mockResolvedValue([report(22, 2, 0)]);
+    homesModule.computed = {
+      answer: {
+        sales: [{ transactionRef: String(computedSale.id), pageLabel: "ari-1", occurredAt: computedSale.at.toISOString(), netMills: 10_001 }],
+        works: [], workFrom: "2026-12-13T00:00:00.000Z", workTo: "2026-12-13T12:00:00.000Z",
+      },
+      homes: [{ kind: "shift", reason: "holder", shares: [{ userId: USER, workRef: null, mills: 10_001 }] }],
+      pageIds: new Map([["ari-1", 1]]),
+      logins: { personOf: (id: number) => `login:${id}`, loginsOf: (id: number) => [id], codeOf: () => null, nameOf: String, usernameOf: String },
+      reports: [report(21, 1, 10_001)],
+    };
+    const homes = await readScreenHomes({} as Database, {
+      sales: [{ transactionId: storedSale.id, occurredAt: storedSale.at }, { transactionId: computedSale.id, occurredAt: computedSale.at }],
+      openFrom: Date.parse("2026-12-13T00:00:00+03:00"),
+      now: new Date("2026-12-13T12:00:00Z"),
+      live: false,
+    });
+    expect(db.listCurrentReportsOfSales).toHaveBeenLastCalledWith(expect.anything(), [storedSale.id]);
+    const kept = homes.get(storedSale.id)!.shares[0]!;
+    expect(kept.day).toBeUndefined();
+    expect(kept.counted).toBeUndefined();
+    // The computed sale keeps the computation's own reading: counted by the report of the 13th.
+    expect(homes.get(computedSale.id)!.shares).toEqual([expect.objectContaining({ userId: USER, day: "2026-12-13" })]);
   });
 });

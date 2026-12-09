@@ -179,7 +179,9 @@ function Work({ person, tab }: { person: RegistryPerson; tab: "work" | "sales" }
   const [search, setSearch] = useSearchParams();
   const logins = liveLogins(person);
   const asked = Number(search.get("login"));
-  const login = logins.find((one) => one.userId === asked) ?? defaultLogin(logins);
+  // «Продажи» are the person's, a deleted login's work too: a person whose every login is deleted still has them.
+  const pool = logins.length === 0 && tab === "sales" ? person.logins : logins;
+  const login = pool.find((one) => one.userId === asked) ?? defaultLogin(pool);
   if (!login) {
     return (
       <Card>

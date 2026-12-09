@@ -240,8 +240,11 @@ function HubReport({ report, label }: { report: Report; label: string }) {
   );
 }
 
-/** One's own shift reported the old way: its row of «Мои смены» (`accountShifts`, paired by Hub), opened. */
-function OldWayReport({ userId, start, end, startedAt }: { userId: number; start: number; end: number; startedAt: string }) {
+/**
+ * One's own shift reported the old way: its row of «Мои смены» (`accountShifts`, paired by Hub), opened. `self` — the
+ * shift is the reader's own login's; else it may be another login of the reader's person, and only a row naming it is.
+ */
+function OldWayReport({ userId, self, start, end, startedAt }: { userId: number; self: boolean; start: number; end: number; startedAt: string }) {
   const until = moscowDayOf(end);
   const read = useQuery({
     queryKey: ["review", "own-report", until],
@@ -250,8 +253,8 @@ function OldWayReport({ userId, start, end, startedAt }: { userId: number; start
   });
   if (read.isPending) return <section className="review-report"><Skeleton width="40%" /></section>;
   const rows: OwnShiftRow[] = read.data?.rows ?? [];
-  // Every login of the person's: this shift's login's row (a row with no login, of an older server, is anyone's).
-  const own = rows.filter((one) => one.shift !== null && (one.shift.userId === undefined || one.shift.userId === userId));
+  // Every login of the person's: this shift's login's row (a row with no login, of an older server, is the reader's own).
+  const own = rows.filter((one) => one.shift !== null && (one.shift.userId === userId || (self && one.shift.userId === undefined)));
   const row = own.find((one) => one.shift?.startedAt === startedAt)
     ?? own.find((one) => one.shift !== null && Date.parse(one.shift.startedAt) < end && Date.parse(one.shift.endedAt) > start)
     ?? null;
@@ -296,7 +299,10 @@ export function ReportBlock({ userId, start, end, startedAt, label }: { userId: 
     return <section className="review-report" aria-busy><Skeleton width="30%" height={20} /><Skeleton width="60%" height={28} /></section>;
   }
   if (row !== null && report.data) return <HubReport report={report.data} label={label} />;
-  // No report in Hub: one's own shift shows its old way; someone else's has nothing Hub gives this reader here.
-  if (row === null && me.user?.id === userId) return <OldWayReport userId={userId} start={start} end={end} startedAt={startedAt} />;
+  // No report in Hub: one's own shift shows its old way, by any login of the reader's person (`accountShifts` lists the
+  // shifts of those alone); someone else's has nothing Hub gives this reader here. The owner works no shifts.
+  if (row === null && me.user !== undefined && (me.user.id === userId || !me.isOwner)) {
+    return <OldWayReport userId={userId} self={me.user.id === userId} start={start} end={end} startedAt={startedAt} />;
+  }
   return null;
 }
