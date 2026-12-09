@@ -333,6 +333,7 @@ function dailySeries(request: DemoRequest, pages: readonly DemoPage[]): KernelOp
   const now = clockOf(request);
   const period = periodOf(request, "30d");
   const byType = queryString(request, "groupByType") === "true";
+  const utcDays = queryString(request, "utcDays") === "true";
   if (pages.length === 0) return { series: [] };
   const range = seriesRange(pages, period, now, customOf(request));
   const series: KernelOperationResponse<"overviewRevenueDaily">["series"] = [];
@@ -363,6 +364,8 @@ function dailySeries(request: DemoRequest, pages: readonly DemoPage[]): KernelOp
         businessDate: day,
         netAmountMills: txs.reduce((sum, tx) => sum + tx.netMills, 0),
         transactionCount: txs.length,
+        // Fansly's UTC days: the day's sales, its refunds and chargebacks apart.
+        ...(utcDays ? { salesNetAmountMills: txs.reduce((sum, tx) => sum + (tx.type === "refund" || tx.type === "chargeback" ? 0 : tx.netMills), 0) } : {}),
       });
     }
   }
