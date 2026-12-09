@@ -1,7 +1,9 @@
-import { averagePriceMills, averageShiftQuality, shiftQualityOf, type KernelOperationResponse } from "@agency_hub_core/contracts";
+import { averagePriceMills, averageShiftQuality, ownShiftsWindow, shiftQualityOf, type KernelOperationResponse } from "@agency_hub_core/contracts";
+import { isValidBusinessDateString } from "@agency_hub_core/shared";
+import { moscowDayOf, shiftReportDay } from "@agency_hub_core/ui/moscow";
 import { averageQuality, type ShiftQuality } from "@agency_hub_core/ui/shiftReview";
 
-import { demoError, queryNumber, queryString, type DemoHandlers, type DemoRequest } from "../core.ts";
+import { demoError, isDemoReply, queryNumber, queryString, type DemoHandlers, type DemoReply, type DemoRequest } from "../core.ts";
 import { DEMO_CHATTERS, DEMO_DATA_PAGES, demoFans, demoPage, demoUserByRole } from "../world.ts";
 import { teamGreetings, teamWinBackApproaches, teamWinBackResults } from "./team-extra.ts";
 import { adminModelApplication, adminModelApplications } from "./team-applications.ts";
@@ -37,8 +39,45 @@ import {
 
 const FORBIDDEN = () => demoError(403, "Forbidden", "Этот раздел — для владельца и тимлидов.");
 
+/**
+ * `accountShiftNumbers`' window, as Hub reads it (account-shift-numbers.ts): `days`/`until` — `accountShifts`' days cut at
+ * now, a shift by its report day; else `[from, to)`, a shift by its middle.
+ */
+function shiftNumbersWindow(request: DemoRequest): { from: number; to: number; holds: (shift: DemoShift) => boolean } | DemoReply {
+  const now = request.now.getTime();
+  const until = queryString(request, "until");
+  if (queryString(request, "days") !== undefined || until !== undefined) {
+    if (queryString(request, "from") !== undefined || queryString(request, "to") !== undefined) return demoError(400, "Bad Request", "Ask either `days`/`until` or `from`/`to`");
+    const days = daysParam(request, 7, 31);
+    if (days === null) return badDays(31);
+    if (until !== undefined && !isValidBusinessDateString(until)) return demoError(400, "Bad Request", "querystring/until must be a date YYYY-MM-DD");
+    const window = ownShiftsWindow({ days, until, now });
+    const to = Math.min(now, window.endsAt);
+    const lastDay = moscowDayOf(to - 1);
+    return {
+      from: window.startsAt,
+      to,
+      holds: (shift) => {
+        const day = shiftReportDay(shift.startedAt, shift.endedAt);
+        return day >= window.from && day <= lastDay && shift.startedAt < to;
+      },
+    };
+  }
+  const toParsed = parseInstant(queryString(request, "to"));
+  const fromParsed = parseInstant(queryString(request, "from"));
+  if (toParsed === null || fromParsed === null) return demoError(400, "Bad Request", "from и to: время в формате RFC 3339.");
+  const to = toParsed ?? now;
+  const from = fromParsed ?? to - 7 * DAY;
+  if (from >= to || to - from > 31 * DAY) return demoError(400, "Bad Request", "Окно не больше 31 дня.");
+  const middleOfWork = (shift: DemoShift) => Math.floor((shift.startedAt + shift.endedAt - 1) / 2);
+  return { from, to, holds: (shift) => middleOfWork(shift) >= from && middleOfWork(shift) < to };
+}
+
+/** `days` as Hub's contract takes it (a whole number from 1 to `max`): absent — `fallback`; anything else — null (a 400). */
 function daysParam(request: DemoRequest, fallback: number, max: number): number | null {
-  const days = queryNumber(request, "days", fallback);
+  const raw = queryString(request, "days");
+  if (raw === undefined) return fallback;
+  const days = Number(raw);
   return Number.isInteger(days) && days >= 1 && days <= max ? days : null;
 }
 
@@ -304,7 +343,7 @@ interface ShiftPrices {
   bought: readonly number[];
 }
 
-function numbersOf(shift: DemoShift, disputed: ReadonlySet<string>, now: Date): { numbers: Numbers; quality: ShiftQuality; prices: ShiftPrices } {
+function numbersOf(shift: DemoShift, disputed: ReadonlySet<string>, now: Date): { numbers: Numbers; quality: ShiftQuality; prices: ShiftPrices; fans: ShiftFans } {
   const review = shiftReviewNumbers(shift, now.getTime());
   const { quality } = review;
   const pages = workedPages(shift);
@@ -314,8 +353,9 @@ function numbersOf(shift: DemoShift, disputed: ReadonlySet<string>, now: Date): 
     workedMinutes: shift.workedMinutes,
     revenueMills: credited,
     revenuePerHourMills: credited === null ? null : Math.round(credited / (shift.workedMinutes / 60)),
-    fansWritten: shift.fansWritten,
-    fansPaid: Math.min(shift.fansWritten, new Set(sales.map((sale) => sale.fan.platformUserId)).size),
+    // The review's fans, a fan once a page: a period counts each once over its shifts (`weekOf`).
+    fansWritten: review.writtenFans.length,
+    fansPaid: review.paidFans.length,
     // The review's personal messages, as the PPV share's: the card and a period of this one shift say one share.
     messages: review.messages,
     // The PPV numbers all the review's (its totals, by Hub's rules): the counts, both average prices and «Брошенные PPV»
@@ -340,10 +380,16 @@ function numbersOf(shift: DemoShift, disputed: ReadonlySet<string>, now: Date): 
     textMessages: review.textMessages,
     aiUnedited: review.aiUnedited,
   };
-  return { numbers, quality, prices: { sent: review.ppvSentPrices, bought: review.ppvBoughtPrices } };
+  return { numbers, quality, prices: { sent: review.ppvSentPrices, bought: review.ppvBoughtPrices }, fans: { written: review.writtenFans, paid: review.paidFans } };
 }
 
-function weekOf(rows: ReadonlyArray<{ numbers: Numbers; confirmed: boolean; quality: ShiftQuality; prices: ShiftPrices }>) {
+/** A shift's fans, `page:fan` keys: the written ones and, of them, the paid ones. */
+interface ShiftFans {
+  written: readonly string[];
+  paid: readonly string[];
+}
+
+function weekOf(rows: ReadonlyArray<{ numbers: Numbers; confirmed: boolean; quality: ShiftQuality; prices: ShiftPrices; fans: ShiftFans }>) {
   const sum = (take: (numbers: Numbers) => number) => rows.reduce((total, row) => total + take(row.numbers), 0);
   const confirmed = rows.filter((row) => row.confirmed);
   const revenue = confirmed.length === 0 ? null : confirmed.reduce((total, row) => total + (row.numbers.revenueMills ?? 0), 0);
@@ -357,8 +403,9 @@ function weekOf(rows: ReadonlyArray<{ numbers: Numbers; confirmed: boolean; qual
     workedMinutes: sum((numbers) => numbers.workedMinutes),
     revenueMills: revenue,
     revenuePerHourMills: revenue === null || confirmedMinutes === 0 ? null : Math.round(revenue / (confirmedMinutes / 60)),
-    fansWritten: sum((numbers) => numbers.fansWritten),
-    fansPaid: sum((numbers) => numbers.fansPaid),
+    // A fan once a page over the period, as Hub's (`numbersOf`): the same fan in two shifts is one fan.
+    fansWritten: new Set(rows.flatMap((row) => row.fans.written)).size,
+    fansPaid: new Set(rows.flatMap((row) => row.fans.paid)).size,
     messages,
     ppvSent,
     ppvBought,
@@ -390,8 +437,6 @@ function parseInstant(value: string | undefined): number | null | undefined {
   return Number.isFinite(at) ? at : null;
 }
 
-
-const BUSINESS_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export const teamHandlers: DemoHandlers = {
   teamShiftReview,
@@ -446,7 +491,7 @@ export const teamHandlers: DemoHandlers = {
     const days = daysParam(request, 7, 31);
     if (days === null) return badDays(31);
     const until = queryString(request, "until");
-    if (until !== undefined && !BUSINESS_DATE.test(until)) return demoError(400, "Bad Request", "until — день в формате YYYY-MM-DD.");
+    if (until !== undefined && !isValidBusinessDateString(until)) return demoError(400, "Bad Request", "until — день в формате YYYY-MM-DD.");
     return teamShiftSales(request, pageLabel === undefined ? scope : [pageLabel], days, until);
   },
 
@@ -506,9 +551,10 @@ export const teamHandlers: DemoHandlers = {
     const onlyUser = queryNumber(request, "userId", Number.NaN);
     const chatters = DEMO_CHATTERS.filter((user) => Number.isNaN(onlyUser) || user.id === onlyUser).map((user) => {
       const rows = shifts.filter((shift) => shift.user.id === user.id).map((shift) => {
-        const { numbers, quality, prices } = numbersOf(shift, disputed, request.now);
+        const { numbers, quality, prices, fans } = numbersOf(shift, disputed, request.now);
         return {
           prices,
+          fans,
           row: {
             userId: user.id,
             startedAt: isoAt(shift.startedAt),
@@ -527,7 +573,7 @@ export const teamHandlers: DemoHandlers = {
         // In the demo every chatter is one person with one login, the same number.
         personId: user.id,
         userIds: [user.id],
-        week: weekOf(rows.map(({ row, quality, prices }) => ({ numbers: row.numbers, confirmed: row.confirmed, quality, prices }))),
+        week: weekOf(rows.map(({ row, quality, prices, fans }) => ({ numbers: row.numbers, confirmed: row.confirmed, quality, prices, fans }))),
         shifts: rows.map(({ row }) => row),
       };
     }).filter((chatter) => chatter.shifts.length > 0)
@@ -538,17 +584,13 @@ export const teamHandlers: DemoHandlers = {
   // «Мои смены»: the chatter's own numbers and the team's average beside them, as Hub answers (account-shift-numbers.ts).
   accountShiftNumbers: (request) => {
     const me = demoUserByRole(request.role);
-    const toParsed = parseInstant(queryString(request, "to"));
-    const fromParsed = parseInstant(queryString(request, "from"));
-    if (toParsed === null || fromParsed === null) return demoError(400, "Bad Request", "from и to — время в формате RFC 3339.");
-    const to = toParsed ?? request.now.getTime();
-    const from = fromParsed ?? to - 7 * DAY;
-    if (from >= to || to - from > 31 * DAY) return demoError(400, "Bad Request", "Окно — не больше 31 дня.");
+    const window = shiftNumbersWindow(request);
+    if (isDemoReply(window)) return window;
+    const { from, to } = window;
     const disputed = new Set(teamDisputes(request.now).filter((dispute) => dispute.resolution === null).map((dispute) => dispute.sale.ref));
-    const middleOfWork = (shift: DemoShift) => Math.floor((shift.startedAt + shift.endedAt - 1) / 2);
-    const inWindow = teamWorld(request.now).shifts.filter((shift) => middleOfWork(shift) >= from && middleOfWork(shift) < to);
+    const inWindow = teamWorld(request.now).shifts.filter(window.holds);
     const mine = inWindow.filter((shift) => shift.user.id === me.id).map((shift) => ({ shift, ...numbersOf(shift, disputed, request.now) }));
-    const week = weekOf(mine.map(({ numbers, quality, prices }) => ({ numbers, confirmed: false, quality, prices })));
+    const week = weekOf(mine.map(({ numbers, quality, prices, fans }) => ({ numbers, confirmed: false, quality, prices, fans })));
     const { shifts: _shifts, unconfirmedShifts: _unconfirmed, ...periodNumbers } = week;
     // The team: the chatters of the pages of my pages' models; its closed shifts only (Hub reads them from the table).
     const team = inWindow.filter((shift) => !shift.ongoing && shift.user.pages.some((page) => me.pages.some((own) => own.split("-")[0] === page.split("-")[0])));
@@ -560,7 +602,8 @@ export const teamHandlers: DemoHandlers = {
       period: {
         shifts: mine.length,
         workedMinutes: week.workedMinutes,
-        quality: averageShiftQuality(mine.map((one) => shiftQualityOf(one.numbers))),
+        // Of the closed shifts: the one going on still moves (Hub's account-shift-numbers.ts).
+        quality: averageShiftQuality(mine.filter((one) => !one.shift.ongoing).map((one) => shiftQualityOf(one.numbers))),
         numbers: periodNumbers,
       },
       team: team.length === 0 ? null : { ...averageShiftQuality(teamQuality), people: new Set(team.map((shift) => shift.user.id)).size },

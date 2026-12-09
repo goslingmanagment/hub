@@ -2,11 +2,10 @@ import type { ReactNode } from "react";
 import { useLocation, useSearchParams } from "react-router";
 import { Button, Count, Duration, Mark, Money, Person, Section, Skeleton, Spinner, Table, Tooltip, type Column, type SortState } from "@agency_hub_core/ui";
 import { formatCount, formatMills } from "@agency_hub_core/ui/format";
-import { ruPlural } from "@agency_hub_core/ui/plural";
 import { shiftDurationHint } from "@agency_hub_core/ui/shiftWhen";
 import { CHATTER_SHIFT_PAGE_MIN_MESSAGES } from "@agency_hub_core/contracts";
 import { shiftPath, useRowBackState } from "@/shared/links";
-import { METRICS, formatAiUnedited, formatReplyMedian, formatUnanswered } from "@/shared/metrics";
+import { METRICS, extensionSendsText, formatAiUnedited, formatReplyMedian, formatUnanswered } from "@/shared/metrics";
 import { ReportNoteLine } from "@/shared/ReportNote";
 import type { PlacedNote } from "@/shared/reportNotes";
 import { NO_NORMS, manyUnanswered, muchAi, slowReply, type JournalShift, type ShiftsModel, type TeamNorms } from "./data.js";
@@ -114,7 +113,7 @@ function QualityCell({ state, shift, render }: { state: QualityState; shift: Jou
   );
 }
 
-/** The shift's pages under the name: a page with too few messages to count is greyed. */
+/** The shift's pages under the name, with the extension's sends on each: a page with too few to count is greyed. */
 function PagesHint({ shift }: { shift: JournalShift }) {
   if (shift.pages.length === 0) return <>—</>;
   return (
@@ -124,8 +123,8 @@ function PagesHint({ shift }: { shift: JournalShift }) {
           {index > 0 && ", "}
           <Tooltip
             content={page.counts
-              ? `${page.pageLabel}: ${formatCount(page.messages)} ${ruPlural(page.messages, "сообщение", "сообщения", "сообщений")}`
-              : `${page.pageLabel}: меньше ${CHATTER_SHIFT_PAGE_MIN_MESSAGES} сообщений, продажи этой страницы в смену не идут`}
+              ? `${page.pageLabel}: ${extensionSendsText(page.messages)}`
+              : `${page.pageLabel}: меньше ${CHATTER_SHIFT_PAGE_MIN_MESSAGES} отправок из расширения, продажи этой страницы в смену не идут`}
           >
             <span className={page.counts ? undefined : "shifts-journal__page--quiet"}>{page.pageLabel}</span>
           </Tooltip>
@@ -135,9 +134,9 @@ function PagesHint({ shift }: { shift: JournalShift }) {
   );
 }
 
-/** On the shift's label: where a night counts (D12) and how much it wrote. */
+/** On the shift's label: where a night counts (D12) and how much it sent from the extension (mailings and Hi too). */
 function WhenHint({ shift }: { shift: JournalShift }) {
-  const messages = `${formatCount(shift.messages)} ${ruPlural(shift.messages, "личное сообщение", "личных сообщения", "личных сообщений")} за смену`;
+  const messages = `${extensionSendsText(shift.messages)} за смену, вместе с рассылками и приветствиями Hi`;
   return shift.when.payDayNote ? <>{shift.when.payDayNote}<br />{messages}</> : <>{messages}</>;
 }
 

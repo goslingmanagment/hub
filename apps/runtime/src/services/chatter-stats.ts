@@ -326,6 +326,20 @@ export function statsWindow(input: { days: number; now: Date; until?: string | u
   };
 }
 
+/**
+ * Whether a person's own window `[from, to)` holds a piece of work, as `accountShifts` lists it: one the rule counts
+ * (`ruledWork`) by its report day (a shift's `shiftReportDay`, a look-in's day), one of the window's days, begun before
+ * `to`; any other by its middle. The ONE choice of a person's own shifts: `computeChatterStats` (with the window before)
+ * and `accountShiftNumbers` (account-shift-numbers.ts). Pure.
+ */
+export function ownWindowHolds(rule: ScreensRule | null, work: ComputedWork, window: { from: Date; to: Date }): boolean {
+  if (ruledWork(rule, work)) {
+    const day = work.kind === "shift" ? reportDateOfShift(work) : dayOfWork(work);
+    return day >= moscowDayOf(window.from.getTime()) && day <= moscowDayOf(window.to.getTime() - 1) && work.startedAt < window.to.getTime();
+  }
+  return middleOfWork(work) >= window.from.getTime() && middleOfWork(work) < window.to.getTime();
+}
+
 /** A shift holding a sale (`workHoldsShiftSale`): its login, whether the rule counts it, its start. */
 export interface SaleHolder {
   userId: number;
@@ -440,9 +454,7 @@ export async function computeChatterStats(
   const ruled = (one: ComputedWork) => ruledWork(rule, one);
   const ruledDay = (one: ComputedWork) => (one.kind === "shift" ? reportDateOfShift(one) : dayOfWork(one));
   const firstDay = moscowDayOf(from.getTime());
-  const inPeriod = (one: ComputedWork) => (ruled(one)
-    ? ruledDay(one) >= moscowDayOf(previousFrom.getTime()) && ruledDay(one) <= moscowDayOf(to.getTime() - 1) && one.startedAt < to.getTime()
-    : middleOfWork(one) >= previousFrom.getTime() && middleOfWork(one) < to.getTime());
+  const inPeriod = (one: ComputedWork) => ownWindowHolds(rule, one, { from: previousFrom, to });
   const work = personWork.map((one) => one.work).filter(inPeriod);
   // By the rule, a person with no shift in the period may still have money of it: what the rule gives them with no work.
   const sales = work.length === 0 && rule === null ? [] : await listShiftSales(db, { pageIds, from: readFrom, to: readTo });

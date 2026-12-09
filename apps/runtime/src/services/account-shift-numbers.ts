@@ -2,14 +2,23 @@ import { averageShiftQuality, isChatTeamRole, shiftQualityOf, type AccountShiftN
 
 import type { AppContext } from "../bootstrap.ts";
 import { requireSessionUser, type AuthPrincipal } from "./auth.ts";
+import type { ComputedWork } from "./chatter-shifts.ts";
 import { numbersFromTable, numbersOf, numbersWindowOf, readJobNumbers, shiftRowsOf, teamShiftJobs } from "./chatter-numbers.ts";
+import { ownWindowHolds, statsWindow } from "./chatter-stats.ts";
+import { BadRequestError } from "./errors.ts";
 import { loginsOfPeople, loginsOfPersonOf } from "./person-logins.ts";
+import { readScreensRule } from "./sale-rule-screens.ts";
 import { pagesOfModels, teamFactsFor, teamsOfPerson } from "./teams.ts";
 
 /**
  * A chatter's own numbers (products plan 2026-11-13 §5, package N): the signed-in person's shifts — every login of
  * theirs (person-logins.ts), every page — with the review's quality numbers per shift and for the period, and beside
  * them the average of the person's team for the same period.
+ *
+ * - The window: `days`/`until` — `accountShifts`' own (`statsWindow`, a shift by its report day: `ownWindowHolds`), so
+ *   «Сегодня» and «Мои смены» count the very shifts their journal lists; else `[from, to)` by the shift's middle.
+ * - The period's quality is of its closed shifts: a shift going on still moves, as the team's average leaves it out.
+ *   The period's count, time and numbers are of every shift, the one going on too.
  *
  * - The numbers are chatter-numbers.ts's (`teamShiftJobs`, `shiftRowsOf`, `numbersOf`); a shift's quality and the
  *   period's «в среднем за смену» are the contracts' rules (`shiftQualityOf`, `averageShiftQuality`), the same as
@@ -24,18 +33,19 @@ import { pagesOfModels, teamFactsFor, teamsOfPerson } from "./teams.ts";
 export async function readAccountShiftNumbers(
   app: AppContext,
   principal: AuthPrincipal,
-  input: { from?: string | undefined; to?: string | undefined },
+  input: { from?: string | undefined; to?: string | undefined; days?: number | undefined; until?: string | undefined },
+  now: Date = new Date(),
 ): Promise<AccountShiftNumbersResponse> {
   requireSessionUser(principal);
-  const now = new Date();
-  const { from, to } = numbersWindowOf(input, now);
+  const { from, to, holds } = await accountNumbersWindow(app, input, now);
   const me = await loginsOfPersonOf(app.db, principal.user.id);
 
-  const own = await teamShiftJobs(app, { from, to, now, scope: "all", userIds: me.userIds, realm: principal.sandbox?.test === true ? "test" : "live" });
+  const own = await teamShiftJobs(app, { from, to, now, scope: "all", userIds: me.userIds, realm: principal.sandbox?.test === true ? "test" : "live", holds });
   const rows = (await shiftRowsOf(app, own, { fromTable: await numbersFromTable(app) })).map((row) => row!);
   const shifts = own.jobs.map((job, index) => ({ job, row: rows[index]!, workedMinutes: job.shift.workedMinutes }));
   const perShift = shifts.map((one) => ({ ...one, numbers: numbersOf([one]) }));
-  const quality = averageShiftQuality(perShift.map((one) => shiftQualityOf(one.numbers)));
+  // A shift going on is not averaged in: its reply median and its waiting fans still move (as `teamAverage`).
+  const quality = averageShiftQuality(perShift.filter((one) => !one.job.shift.ongoing).map((one) => shiftQualityOf(one.numbers)));
 
   return {
     from: from.toISOString(),
@@ -47,7 +57,7 @@ export async function readAccountShiftNumbers(
       quality,
       numbers: numbersOf(shifts),
     },
-    team: me.personId === null ? null : await teamAverage(app, { personId: me.personId, test: principal.sandbox?.test === true, from, to, now }),
+    team: me.personId === null ? null : await teamAverage(app, { personId: me.personId, test: principal.sandbox?.test === true, from, to, now, holds }),
     shifts: perShift
       .sort((a, b) => b.job.shift.startedAt - a.job.shift.startedAt)
       .map((one) => ({
@@ -64,6 +74,23 @@ export async function readAccountShiftNumbers(
   };
 }
 
+/**
+ * The window of the read: `days`/`until` (either given; `days` 7 without it) — `accountShifts`' window cut at now
+ * (`statsWindow`), its shifts by report day as the stats list them (`ownWindowHolds`, the screens' rule as stored);
+ * else `[from, to)`, its shifts by their middle (`numbersWindowOf`). The two at once are refused.
+ */
+async function accountNumbersWindow(
+  app: Pick<AppContext, "db">,
+  input: { from?: string | undefined; to?: string | undefined; days?: number | undefined; until?: string | undefined },
+  now: Date,
+): Promise<{ from: Date; to: Date; holds: ((shift: ComputedWork) => boolean) | undefined }> {
+  if (input.days === undefined && input.until === undefined) return { ...numbersWindowOf(input, now), holds: undefined };
+  if (input.from !== undefined || input.to !== undefined) throw new BadRequestError("Ask either `days`/`until` or `from`/`to`");
+  const { from, to } = statsWindow({ days: input.days ?? 7, until: input.until, now });
+  const rule = await readScreensRule(app.db);
+  return { from, to, holds: (shift) => ownWindowHolds(rule, shift, { from, to }) };
+}
+
 /** Shifts of the team's average without a fresh stored row counted live; more — no average. */
 export const TEAM_AVERAGE_LIVE_AT_MOST = 4;
 
@@ -73,7 +100,13 @@ export const TEAM_AVERAGE_LIVE_AT_MOST = 4;
  */
 export async function teamAverage(
   app: AppContext,
-  input: { personId: number; test: boolean; from: Date; to: Date; now: Date; /** Only these teams (the reader's: «Новички»). */ models?: ReadonlySet<number> },
+  input: {
+    personId: number; test: boolean; from: Date; to: Date; now: Date;
+    /** Only these teams (the reader's: «Новички»). */
+    models?: ReadonlySet<number>;
+    /** Which shifts of the read count (`teamShiftJobs`): the person's own window's choice; absent — by the middle. */
+    holds?: ((shift: ComputedWork) => boolean) | undefined;
+  },
 ): Promise<AccountShiftNumbersResponse["team"]> {
   const facts = await teamFactsFor(app);
   const teams = teamsOfPerson(facts, input.personId);
@@ -86,7 +119,7 @@ export async function teamAverage(
   const logins = await loginsOfPeople(app.db, people);
   if (logins.length === 0) return null;
   // Their shifts on the team's pages only: a shift on another model's page is not this team's norm.
-  const found = await teamShiftJobs(app, { from: input.from, to: input.to, now: input.now, scope: [...pages], userIds: logins, realm: input.test ? "test" : "live" });
+  const found = await teamShiftJobs(app, { from: input.from, to: input.to, now: input.now, scope: [...pages], userIds: logins, realm: input.test ? "test" : "live", holds: input.holds });
   const closed = { jobs: found.jobs.filter((job) => !job.shift.ongoing), openings: found.openings };
   const stored = await shiftRowsOf(app, closed, { fromTable: true, liveFallback: false });
   // A shift without a fresh row is counted live, a few at most: never an average of some of the shifts.

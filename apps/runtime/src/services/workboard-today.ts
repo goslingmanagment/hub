@@ -1,5 +1,4 @@
 import {
-  listGoingShifts,
   listPersonDayLineRows,
   listHandoverComments,
   listMatterPageLabels,
@@ -19,6 +18,7 @@ import { awaitingGivingOf, waitsSince } from "./custom-orders/readers.ts";
 import { ruleSlotsOf } from "./sale-homes.ts";
 import { slotRuns, type RuleSlot } from "./sale-rule.ts";
 import { commentText, HANDOVER_MS } from "./shift-handin-rules.ts";
+import { goingShiftsOf, readRecentPeopleWork, type GoingShift } from "./recent-work.ts";
 import { modelsOfPages, pageCatalog } from "./shift-handins.ts";
 import { pagesOfModels, personOfLogin, teamFactsFor, teamsOfPerson } from "./teams.ts";
 
@@ -29,9 +29,11 @@ import { pagesOfModels, personOfLogin, teamFactsFor, teamsOfPerson } from "./tea
  * - Everyone: «От прошлой смены» — the comment a colleague left for the next shift on their report, on the person's
  *   pages; the custom orders shot and not given yet on those pages.
  * - A person who leads a team by its records, and the owner (every team of his realm): per team, who is on a shift now
- *   (the shift rows, shift-rows.ts), whom the schedule names now and who is not on a shift, the hours of the next three
- *   days no slot covers (the registry's slots, read as the «whose sale» rule reads them: `slotRuns`); yesterday's
- *   shifts on the teams' pages with no note of a lead. A narrow session (from the extension) leads nothing here.
+ *   (computed live from the minutes, the realm's read of recent-work.ts: never the shift rows, a few minutes behind),
+ *   whom the schedule names now and who is not on a shift (a person on a shift now never is), the hours of the next
+ *   three days no slot covers (the registry's slots, read as the «whose sale» rule reads them: `slotRuns`); yesterday's
+ *   shifts on the teams' pages with no note of a lead (the shift rows: a note names a row). A narrow session (from the
+ *   extension) leads nothing here.
  */
 
 const MINUTE_MS = 60_000;
@@ -150,7 +152,67 @@ function nameOfLogin(facts: TeamFacts, userId: number, username: string): string
   return (personId === null ? null : facts.people.find((person) => person.personId === personId)?.name) ?? username;
 }
 
-const touches = (row: TodayShiftRow, labels: ReadonlySet<string>) => row.pageLabels.some((label) => labels.has(label));
+const touches = (row: Pick<TodayShiftRow, "pageLabels">, labels: ReadonlySet<string>) => row.pageLabels.some((label) => labels.has(label));
+
+/**
+ * The teams a reader of «Сегодня» leads: the owner every team of his realm; anyone else the teams their records say they
+ * lead (`teamsOfPerson`), of their realm only. Pure.
+ */
+export function ledModelsOf(facts: TeamFacts, reader: { owner: boolean; test: boolean; personId: number | null }): number[] {
+  const realm = new Set(facts.models.filter((model) => model.test === reader.test).map((model) => model.modelId));
+  return reader.owner ? [...realm] : teamsOfPerson(facts, reader.personId).lead.filter((modelId) => realm.has(modelId));
+}
+
+type TodayTeam = NonNullable<WorkboardTodayResponse["team"]>["teams"][number];
+
+/**
+ * Each led team now, by name: who is on a shift on its pages (`going`: the shifts going on, computed live) with those
+ * pages alone, whom the schedule names and who is on no shift anywhere, the gaps of the next three days, and whether
+ * anybody of it has a schedule at all (`standing`: the standing lines). Pure.
+ */
+export function todayTeamsOf(input: {
+  facts: TeamFacts;
+  led: readonly number[];
+  going: readonly GoingShift[];
+  slots: readonly RuleSlot[];
+  /** Who is scheduled: the standing lines and the approved swaps' one-day lines. */
+  scheduled: readonly PersonScheduleSlotRow[];
+  standing: readonly PersonScheduleSlotRow[];
+  labelsOfIds: (pageIds: readonly number[]) => Set<string>;
+  now: number;
+}): TodayTeam[] {
+  const { facts } = input;
+  const goingLogins = new Set(input.going.map((row) => row.userId));
+  const models = facts.models.filter((model) => input.led.includes(model.modelId)).sort((a, b) => a.name.localeCompare(b.name, "ru"));
+  return models.map((model) => {
+    const pageLabels = input.labelsOfIds(pagesOfModels(facts, [model.modelId]));
+    const members = membersOf(facts, model.modelId);
+    const memberIds = new Set(members.map((member) => member.personId));
+    const lead = facts.roles.find((role) => role.modelId === model.modelId && role.kind === "lead");
+    return {
+      modelId: model.modelId,
+      name: model.name,
+      leadName: lead === undefined ? null : facts.people.find((person) => person.personId === lead.personId)?.name ?? null,
+      people: members.length,
+      onShift: input.going.filter((row) => touches(row, pageLabels)).map((row) => ({
+        userId: row.userId,
+        name: nameOfLogin(facts, row.userId, row.username),
+        startedAt: new Date(row.startedAt).toISOString(),
+        endedAt: new Date(row.endedAt).toISOString(),
+        pauses: row.pauses.map((pause) => ({ from: new Date(pause.from).toISOString(), to: new Date(pause.to).toISOString() })),
+        pages: row.pageLabels.filter((label) => pageLabels.has(label)),
+      })),
+      absent: absentNow({ members, slots: input.slots, rows: input.scheduled, going: goingLogins, now: input.now }).map(({ member, start, end }) => ({
+        userId: member.userIds[0] ?? 0,
+        name: member.name,
+        start,
+        end,
+      })),
+      gaps: scheduleGaps({ members, slots: input.slots, now: input.now }),
+      noSchedule: !input.standing.some((row) => memberIds.has(row.personId)),
+    };
+  });
+}
 
 type TodayApp = Pick<AppContext, "db">;
 
@@ -210,8 +272,7 @@ async function teamPart(
   const owner = principal.user.role === "owner";
   const test = principal.sandbox?.test === true;
   const records = facts.roles.filter((role) => role.personId === input.personId && role.kind === "lead");
-  const realm = new Set(facts.models.filter((model) => model.test === test).map((model) => model.modelId));
-  const led = owner ? [...realm] : teamsOfPerson(facts, input.personId).lead.filter((modelId) => realm.has(modelId));
+  const led = ledModelsOf(facts, { owner, test, personId: input.personId });
   // A login of a team lead with no team yet sees the first-day card with «Вам пока не назначили команду»; a chatter who
   // leads nothing has no team part at all.
   if (led.length === 0 && principal.user.role !== "team_lead" && !owner) return null;
@@ -220,8 +281,10 @@ async function teamPart(
   const yesterday = moscowDayOf(input.now - DAY_MS);
   // Who is scheduled on a day is the standing lines and the approved swaps' one-day lines of those days (0422); «Графика
   // нет» is about the standing lines alone.
-  const [going, unnoted, slotRows, dayRows, logins] = await Promise.all([
-    listGoingShifts(app.db),
+  // Who is on a shift now: live from the minutes, the reader's realm alone (never the other realm's people), cut to each
+  // team's pages below.
+  const [recent, unnoted, slotRows, dayRows, logins] = await Promise.all([
+    readRecentPeopleWork(app, test ? "test" : "live", new Date(input.now)),
     listUnnotedShiftsOf(app.db, yesterday),
     listPersonScheduleSlotRows(app.db),
     listPersonDayLineRows(app.db, { from: yesterday, to: moscowDayOf(input.now + 4 * DAY_MS) }),
@@ -229,36 +292,8 @@ async function teamPart(
   ]);
   const scheduled = [...slotRows, ...dayRows];
   const slots = ruleSlotsOf({ slots: scheduled, logins, from: new Date(input.now - DAY_MS), to: new Date(input.now + 4 * DAY_MS) });
-  const goingLogins = new Set(going.map((row) => row.userId));
-
-  const models = facts.models.filter((model) => led.includes(model.modelId)).sort((a, b) => a.name.localeCompare(b.name, "ru"));
-  const teams = models.map((model) => {
-    const pageLabels = input.labelsOfIds(pagesOfModels(facts, [model.modelId]));
-    const members = membersOf(facts, model.modelId);
-    const memberIds = new Set(members.map((member) => member.personId));
-    const lead = facts.roles.find((role) => role.modelId === model.modelId && role.kind === "lead");
-    return {
-      modelId: model.modelId,
-      name: model.name,
-      leadName: lead === undefined ? null : facts.people.find((person) => person.personId === lead.personId)?.name ?? null,
-      people: members.length,
-      onShift: going.filter((row) => touches(row, pageLabels)).map((row) => ({
-        userId: row.userId,
-        name: nameOfLogin(facts, row.userId, row.username),
-        startedAt: row.startedAt.toISOString(),
-        endedAt: row.endedAt.toISOString(),
-        pauses: row.pauses,
-        pages: row.pageLabels.filter((label) => pageLabels.has(label)),
-      })),
-      absent: absentNow({ members, slots, rows: scheduled, going: goingLogins, now: input.now }).map(({ member, start, end }) => ({
-        userId: member.userIds[0] ?? 0,
-        name: member.name,
-        start,
-        end,
-      })),
-      gaps: scheduleGaps({ members, slots, now: input.now }),
-      noSchedule: !slotRows.some((row) => memberIds.has(row.personId)),
-    };
+  const teams = todayTeamsOf({
+    facts, led, going: goingShiftsOf(recent), slots, scheduled, standing: slotRows, labelsOfIds: input.labelsOfIds, now: input.now,
   });
 
   const teamLabels = input.labelsOfIds(pagesOfModels(facts, led));

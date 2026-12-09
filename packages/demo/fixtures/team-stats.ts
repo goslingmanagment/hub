@@ -27,8 +27,6 @@ import {
 type Response = KernelOperationResponse<"teamChatterStats">;
 type Stats = NonNullable<Response["stats"]>;
 
-/** The Moscow day holding most of the shift. */
-/** The day a shift belongs to: Hub's `dayOfWork`, the payout sheet's day (one rule, @agency_hub_core/ui/shiftWhen). */
 /** A fan as Hub names them in its answers: the name, else the handle; null when Hub knows the number only (world.ts). */
 function fanNameOf(fan: DemoFan): string | null {
   const profile = demoFanProfile(fan);
@@ -38,6 +36,7 @@ function fanNameOf(fan: DemoFan): string | null {
 /** The screens count by the rule from this many days back (`ruleFrom`); the days' notes begin there too (shift-report-notes.ts). */
 export const DEMO_RULE_FROM_DAYS = 14;
 
+/** The day a shift belongs to: its report day, the payout sheet's day (one rule, @agency_hub_core/ui/shiftWhen). */
 function dateOf(shift: Pick<DemoShift, "startedAt" | "endedAt">): string {
   return shiftPayDay(shift);
 }
@@ -171,7 +170,8 @@ function statsOf(request: DemoRequest, scope: readonly string[], days: number, u
   const visits: Stats["visits"] = world.visits
     .filter((visit) => visit.user.id === user.id && scope.includes(visit.pageLabel) && visit.startedAt >= from)
     .map((visit) => ({
-      date: shiftPayDay(visit),
+      // A look-in's day is the Moscow day holding most of it (Hub's `dayOfWork`); a shift's is its report day.
+      date: mskDay(Math.floor((visit.startedAt + visit.endedAt - 1) / 2)),
       startedAt: isoAt(visit.startedAt),
       endedAt: isoAt(visit.endedAt),
       workedMinutes: visit.workedMinutes,

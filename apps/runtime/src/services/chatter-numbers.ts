@@ -356,17 +356,27 @@ export interface TeamShiftJobs {
 }
 
 /**
- * The shifts whose middle falls in [from, to), of these pages (`"all"`: the live agency's), of these logins or
- * everyone's, each with what its numbers are read from. The one place the team read, the chatter's own read, the job
- * that stores the numbers and its shadow check take their shifts from.
+ * The shifts whose middle falls in [from, to) (`holds`: the ones it says, of a shift read whole around the window), of
+ * these pages (`"all"`: the live agency's), of these logins or everyone's, each with what its numbers are read from. The
+ * one place the team read, the chatter's own read, the job that stores the numbers and its shadow check take their
+ * shifts from.
  */
 export async function teamShiftJobs(
   app: Pick<AppContext, "db">,
-  input: { from: Date; to: Date; now: Date; scope: "all" | readonly number[]; userIds?: readonly number[] | undefined; realm?: "live" | "test" | undefined },
+  input: {
+    from: Date; to: Date; now: Date; scope: "all" | readonly number[]; userIds?: readonly number[] | undefined; realm?: "live" | "test" | undefined;
+    /**
+     * Which of the shifts read count, in place of the middle in [from, to): the person's own window by report day
+     * (`ownWindowHolds`). A shift it may take begins no earlier than a day before `from` (a report day's night begins
+     * two hours before its midnight) and ends no later than a day after `to`: the read's margins.
+     */
+    holds?: ((shift: ComputedWork) => boolean) | undefined;
+  },
 ): Promise<TeamShiftJobs> {
   const { from, to, now, scope } = input;
   // A day more on each side, so the shifts of the window are whole.
   const around = { from: new Date(from.getTime() - DAY_MS), to: new Date(Math.min(to.getTime() + DAY_MS, now.getTime())), now };
+  const holds = input.holds ?? ((shift: ComputedWork) => middleOfWork(shift) >= from.getTime() && middleOfWork(shift) < to.getTime());
   const whole = scope === "all" && input.userIds === undefined;
   const readPeople = async (): Promise<Map<number, PersonWork>> => {
     if (input.userIds === undefined) return readPeopleWork(app.db, { ...around, pages: scope, ...(input.realm === undefined ? {} : { realm: input.realm }) });
@@ -375,7 +385,7 @@ export async function teamShiftJobs(
   };
   const people = await readPeople();
   const found = [...people].flatMap(([userId, person]) => person.work
-    .filter((shift) => shift.kind === "shift" && middleOfWork(shift) >= from.getTime() && middleOfWork(shift) < to.getTime())
+    .filter((shift) => shift.kind === "shift" && holds(shift))
     .map((shift) => ({ userId, username: person.username, shift })));
   if (found.length === 0) return { jobs: [], openings: [] };
 

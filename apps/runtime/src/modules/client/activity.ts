@@ -95,6 +95,7 @@ export function registerClientActivityRoutes(server: ApiServer, ctx: ApiModuleCo
     schema: routeSchemas.accountShiftNumbers,
   }, async (request): Promise<AccountShiftNumbersResponse> => {
     const principal = await requirePrincipal(request);
-    return readAccountShiftNumbers(appContext, principal, { from: request.query.from, to: request.query.to });
+    const { from, to, days, until } = request.query;
+    return readAccountShiftNumbers(appContext, principal, { from, to, days, until });
   });
 }

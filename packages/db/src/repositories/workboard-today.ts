@@ -59,12 +59,6 @@ const SHIFT_SELECT = sql`select s.id, s.user_id, u.username, s.state, s.started_
   to_char(s.report_date, 'YYYY-MM-DD') as report_date, s.pages, s.pauses
   from shifts s join users u on u.id = s.user_id`;
 
-/** The shifts going on now (every login): «Сейчас на смене». */
-export async function listGoingShifts(db: Database): Promise<TodayShiftRow[]> {
-  const result = await db.execute<Row>(sql`${SHIFT_SELECT} where s.state = 'going' order by s.started_at, s.id`);
-  return result.rows.map(shiftOf);
-}
-
 /** The closed shifts of a report date with no note on their review yet: «Разборы». */
 export async function listUnnotedShiftsOf(db: Database, reportDate: string): Promise<TodayShiftRow[]> {
   const result = await db.execute<Row>(sql`${SHIFT_SELECT}

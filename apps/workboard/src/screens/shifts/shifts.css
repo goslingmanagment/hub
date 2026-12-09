@@ -134,7 +134,8 @@
     font-size: var(--ui-fs-14);
   }
 
-  .shifts-now__waiting {
+  .shifts-now__waiting,
+  .shifts-now__sends {
     display: inline-flex;
     align-items: baseline;
     gap: 6px;
@@ -152,7 +153,8 @@
     }
 
     .shifts-now__fact,
-    .shifts-now__waiting {
+    .shifts-now__waiting,
+    .shifts-now__sends {
       flex-direction: column;
       align-items: flex-end;
       gap: 0;
@@ -185,7 +187,8 @@
     .shifts-now__go { grid-area: go; }
 
     .shifts-now__fact,
-    .shifts-now__waiting {
+    .shifts-now__waiting,
+    .shifts-now__sends {
       flex-direction: column;
       align-items: flex-start;
       justify-content: flex-start;

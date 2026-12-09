@@ -1,15 +1,16 @@
 import { formatDayRange, formatDuration, formatTimeOfDay, formatWeekdayDay } from "./format.js";
-import { moscowDayOf, type MoscowDay } from "./moscow.js";
+import { moscowDayOf, shiftReportDay, type MoscowDay } from "./moscow.js";
 
 /**
  * One label and one day of a shift for every screen (spec r3, D12): the journal,
  * the week grid, the person's card and ribbon, the review's header, the payouts
  * and every hint say a shift the same way and put it on the same day.
  *
- * - The DAY of a shift is the Moscow day holding most of it — Hub's `dayOfWork`
- *   (apps/runtime/src/services/chatter-shifts.ts: the middle of the work), the
- *   day the payout sheet gives it. A night entered at
- *   23:54 and one entered at 00:08 are one day.
+ * - The DAY of a shift is its report day — `shiftReportDay` (moscow.ts, the
+ *   ledger's `ReportDate`), the day Hub puts its report and its sales on: the
+ *   Moscow day it began, but a night begun at 22:00 or later that runs mostly
+ *   past midnight is the next day's. A night entered at 23:54 and one entered at
+ *   00:08 are one day; a night entered at 21:00 is the evening's.
  * - The LABEL says when it really ran: the start's weekday, the dates it touched,
  *   the clock: «пт, 6 нояб. 09:16–18:53», a night «вс, 1–2 нояб. 21:00–05:49»,
  *   going on «сб, 7 нояб. 18:02 – сейчас».
@@ -19,7 +20,7 @@ import { moscowDayOf, type MoscowDay } from "./moscow.js";
  *   import { shiftWhen } from "@agency_hub_core/ui/shiftWhen";
  *   const when = shiftWhen(shift);           // { startedAt, endedAt, ongoing?, workedMinutes? }
  *   when.label    «вс, 1–2 нояб. 21:00–05:49»
- *   when.payDay   "2026-11-02"               the grid's column, the payout sheet's day
+ *   when.payDay   "2026-11-01"               its report day: the grid's column, the payout sheet's day
  *   when.worked   «8 ч 21 мин»
  */
 
@@ -35,7 +36,7 @@ export interface ShiftSpanLike {
 }
 
 export interface ShiftWhen {
-  /** The Moscow day holding most of the shift (Hub's `dayOfWork`): its column in the grid, its day in the payout sheet. */
+  /** The shift's report day (`shiftReportDay`): its column in the grid, its day in the report and the payout sheet. */
   payDay: MoscowDay;
   /** The Moscow day it began on. */
   firstDay: MoscowDay;
@@ -56,8 +57,8 @@ export interface ShiftWhen {
   /** Minutes from the start to the end, pauses included. */
   spanMinutes: number;
   /**
-   * A night's day in words, for a cell's or a row's hint: «Ночь с вс на пн: в сетке и в выплатах — пн, 2 нояб., где
-   * большая часть смены.» null for a shift within one day.
+   * A night's day in words, for a cell's or a row's hint: «Ночь с вс на пн: в сетке и в выплатах это вс, 1 нояб., день
+   * начала смены.»; begun at 22:00 or later and mostly past midnight, the next day's. null for a shift within one day.
    */
   payDayNote: string | null;
 }
@@ -75,14 +76,13 @@ function weekdayOf(day: MoscowDay): string {
 }
 
 /**
- * The day a shift belongs to: the Moscow day of the middle of its span — Hub's
- * `dayOfWork` (`middleOfWork` = ⌊(start + end − 1) / 2⌋; a tie goes to the day it
- * began). The grid, the payouts and the ribbon put a shift here; the demo too.
+ * The day a shift belongs to: its report day, `shiftReportDay` (moscow.ts), the one
+ * Moscow report-day rule of Hub (shift-rows.ts `reportDateOfShift`) and the ledger.
+ * The grid, the payouts and the ribbon put a shift here; the demo too.
  */
 export function shiftPayDay(shift: Pick<ShiftSpanLike, "startedAt" | "endedAt">): MoscowDay {
   const start = msOf(shift.startedAt);
-  const end = msOf(shift.endedAt);
-  return moscowDayOf(end > start ? Math.floor((start + end - 1) / 2) : start);
+  return shiftReportDay(start, Math.max(start, msOf(shift.endedAt)));
 }
 
 /** The label, the day and the duration of a shift (D12): see the module's comment. */
@@ -101,9 +101,12 @@ export function shiftWhen(shift: ShiftSpanLike): ShiftWhen {
   const workedMinutes = shift.workedMinutes ?? null;
   const worked = workedMinutes === null ? null : formatDuration(Math.max(0, Math.round(workedMinutes)));
   const withPauses = workedMinutes !== null && spanMinutes - workedMinutes >= 1 ? `${formatDuration(spanMinutes)} с паузами` : null;
-  const payDayNote = overnight
-    ? `Ночь с ${weekdayOf(firstDay)} на ${weekdayOf(lastDay)}: в сетке и в выплатах это ${formatWeekdayDay(payDay)}, где большая часть смены.`
-    : null;
+  const night = `Ночь с ${weekdayOf(firstDay)} на ${weekdayOf(lastDay)}: в сетке и в выплатах это ${formatWeekdayDay(payDay)}`;
+  const payDayNote = !overnight
+    ? null
+    : payDay === firstDay
+      ? `${night}, день начала смены.`
+      : `${night}: смена началась в 22:00 или позже и большей частью шла после полуночи.`;
   return { payDay, firstDay, lastDay, overnight, days, time, label: `${days} ${time}`, worked, withPauses, spanMinutes, payDayNote };
 }
 

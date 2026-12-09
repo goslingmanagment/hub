@@ -707,6 +707,12 @@ export interface ReviewNumbers {
   ppvSentPrices: number[];
   ppvBoughtPrices: number[];
   abandonedPpv: number;
+  /**
+   * The fans the chatter wrote to in the shift, `page:fan` (a fan once a page, as Hub keys them), and of them the ones a
+   * sale of the shift is from: a period counts each key once over its shifts.
+   */
+  writtenFans: string[];
+  paidFans: string[];
 }
 
 // A finished shift's review depends on its world snapshot (`teamWorld`) and whether its late purchase came
@@ -728,6 +734,11 @@ export function shiftReviewNumbers(shift: DemoShift, now: number): ReviewNumbers
   const totals = totalsOf(review, mine, summariesOf(review, waits), waits);
   const counts = shiftReviewCounts(review, waits);
   const delays = counts.replyDelays;
+  const writtenFans = [...new Set(mine.filter((one) => !one.message.mass).map((one) => one.chat.key))];
+  const written = new Set(writtenFans);
+  const pages = workedPages(shift);
+  const paidFans = [...new Set(shift.sales.filter((sale) => pages.includes(sale.pageLabel)).map((sale) => `${sale.pageLabel}:${sale.fan.platformUserId}`))]
+    .filter((key) => written.has(key));
   const numbers: ReviewNumbers = {
     quality: shiftQuality(totals),
     messages: totals.messages,
@@ -743,6 +754,8 @@ export function shiftReviewNumbers(shift: DemoShift, now: number): ReviewNumbers
     ppvSentPrices: counts.sentPrices,
     ppvBoughtPrices: counts.boughtPrices,
     abandonedPpv: totals.abandonedPpv,
+    writtenFans,
+    paidFans,
   };
   if (!shift.ongoing) {
     const kept = numbersCache.get(shift) ?? {};
