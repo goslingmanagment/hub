@@ -965,9 +965,16 @@ export async function listRevenueDailyForPages(
 }
 
 /**
+ * A reversal row beside a sale (`<sale>:reversal`, `<sale>:chargeback`, written by `recordReversal`): the same
+ * predicate the reversal lane reads (`fansly-refunds.ts`, `payment-reversals.ts`). Sales are the rest.
+ */
+const REVERSAL_ROW = sql`${transactions.transactionId} ~ ':(reversal|chargeback)$'`;
+
+/**
  * A scope's money by type over exact instants, read from the transactions — for
  * a window whose days are not Hub's business days (Fansly's UTC days, set beside
- * Fansly's statistics), which the Moscow-dated rollup cannot answer.
+ * Fansly's statistics), which the Moscow-dated rollup cannot answer. Each type
+ * says how much of it is reversal rows, so sales can be set beside Fansly's own.
  */
 export async function getRevenueBreakdownForExactPeriod(
   db: Database,
@@ -986,6 +993,8 @@ export async function getRevenueBreakdownForExactPeriod(
   const rows = await db.select({
     canonicalType: transactions.canonicalType,
     netAmountMills: sql<bigint>`coalesce(sum(${transactions.creatorNetAmountMills}), 0)::bigint`,
+    reversalNetMills: sql<bigint>`coalesce(sum(${transactions.creatorNetAmountMills}) filter (where ${REVERSAL_ROW}), 0)::bigint`,
+    reversalCount: sql<number>`(count(*) filter (where ${REVERSAL_ROW}))::int`,
   }).from(transactions)
     .where(and(...clauses))
     .groupBy(transactions.canonicalType)
@@ -1032,6 +1041,7 @@ export async function listRevenueUtcDailyForExactPeriod(
     businessDate: day,
     netAmountMills,
     transactionCount,
+    reversalNetMills: sql<bigint>`coalesce(sum(${transactions.creatorNetAmountMills}) filter (where ${REVERSAL_ROW}), 0)::bigint`,
   }).from(transactions)
     .where(and(...clauses))
     .groupBy(day)
