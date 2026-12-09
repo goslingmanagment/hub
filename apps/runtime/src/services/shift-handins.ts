@@ -564,7 +564,14 @@ function shiftWireOf(subject: Subject, handin: HandinRow | null, names: Readonly
 export async function readShiftReport(app: HandinApp, actor: HandinActor, shiftId: number, now: Date = new Date()): Promise<ShiftReportResponse> {
   // A gone shift's own report is read here (read-only, `gone`); every write refuses it.
   const subject = await subjectOf(app.db, shiftId, { allowGoneWithReport: true });
-  return readSubject(app, actor, subject, now, { withPost: true });
+  const response = await readSubject(app, actor, subject, now, { withPost: true });
+  // If the worker moved a merged shift's report to its target between `subjectOf` and `findHandinByShift`, resolve the
+  // original shift id once more so the caller reads the target's report instead of an empty gone shell.
+  if (subject.shift.state === "merged" && response.latest === null) {
+    const moved = await subjectOf(app.db, shiftId, { allowGoneWithReport: true });
+    if (moved.shift.id !== subject.shift.id) return readSubject(app, actor, moved, now, { withPost: true });
+  }
+  return response;
 }
 
 /**
@@ -791,7 +798,7 @@ export async function readStoredShiftReport(app: HandinApp, input: { shiftId: nu
     view: shown === null ? null : bodyOf({
       source: "version", version: shown, subject, lines: shown.lines, offPlatform: shown.offPlatform.map((line) => ({ ...line })),
       comment: shown.comment, modelComments: shown.modelComments, shiftPages: shown.pages.map((page) => page.pageLabel), cutTo: null,
-      computedAt: shown.submittedAt, context,
+      computedAt: shown.submittedAt, context, storedSums: true,
     }),
     latest: latest === null ? null : versionSummary(latest, names, keyNames, null),
   };
