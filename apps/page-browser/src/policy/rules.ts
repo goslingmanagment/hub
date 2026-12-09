@@ -102,7 +102,7 @@
 // `REGEX_BUDGET` — so the image does not build with a rule Chrome would
 // drop — and the stand asks Chrome itself (stand/rules-check.mjs).
 
-import { ANY_METHOD, API_BASE, API_HOST, CAPTURE_PART_METHOD, CAPTURE_PUT_CLOSED_HOSTS, CHECKED_ROWS, CLOSED_ROWS, FANSLY_DOMAIN, HOST_ROWS, HUB_PUBLISH_ROWS, HUB_WRITE_QUERY, LOCAL, LOGIN_ROWS, parseTemplate, PLAIN_ESCAPES, PUBLISH_CAPTURE_ROWS, SOCKET_HOST, TRACKER_ROWS, UPLOAD_HOST, type ApiRow, type CaptureRow, type CheckedRow, type HubPublishRow } from "./operations.ts";
+import { ANY_METHOD, API_BASE, API_HOST, CAPTURE_PART_METHOD, CAPTURE_PUT_CLOSED_HOSTS, CHECKED_ROWS, CLOSED_ROWS, FANSLY_DOMAIN, HOST_ROWS, HUB_MANAGE_ROWS, HUB_PUBLISH_ROWS, HUB_WRITE_QUERY, LOCAL, LOGIN_ROWS, parseTemplate, PLAIN_ESCAPES, PUBLISH_CAPTURE_ROWS, SOCKET_HOST, TRACKER_ROWS, UPLOAD_HOST, type ApiRow, type CaptureRow, type CheckedRow, type HubPublishRow } from "./operations.ts";
 import { PLACEHOLDER_SUFFIX } from "../hub-requests/page.ts";
 
 export const PRIORITY = { closed: 400, spelling: 350, login: 300, checked: 275, hubPartRoles: 256, hubWrite: 255, open: 250, general: 200, tracker: 150, local: 100 } as const;
@@ -238,10 +238,10 @@ function checkedRule(row: CheckedRow): Omit<DnrRule, "id"> {
 /** One of Hub's publishing writes: a script's POST of its exact path with the
  *  engine's query, on the row's placeholder host — no other spelling, no
  *  escape in an id. */
-function hubWriteRule(row: HubPublishRow): Omit<DnrRule, "id"> {
+function hubWriteRule(row: HubPublishRow, idPattern = "[A-Za-z0-9_-]+"): Omit<DnrRule, "id"> {
   const parsed = parseTemplate(row.template);
   if (parsed.rest || parsed.segments.some((segment) => segment.kind === "prefix")) throw new Error(`a publishing write is an exact path: ${row.template}`);
-  const path = parsed.segments.map((segment) => (segment.kind === "literal" ? `/${escapeRegex(segment.text)}` : "/[A-Za-z0-9_-]+")).join("");
+  const path = parsed.segments.map((segment) => (segment.kind === "literal" ? `/${escapeRegex(segment.text)}` : `/${idPattern}`)).join("");
   return {
     priority: PRIORITY.hubWrite,
     action: { type: "allow" },
@@ -327,6 +327,8 @@ export function buildRules(options: RulesOptions = {}): DnrRule[] {
   // host: together they are over the expressions' budget).
   for (const label of PART_CLOSED_LABELS) rules.push(block(PRIORITY.hubPartRoles, `${ANY_ORIGIN}${label}\\.${escapeRegex(`${FANSLY_DOMAIN}${PLACEHOLDER_SUFFIX}`)}${HOST_END}`, { requestMethods: ["put"] }));
   for (const row of HUB_PUBLISH_ROWS) rules.push(hubWriteRule(row));
+  // Page management (protocol minor 11): its ids are digits only (operations.ts `HUB_MANAGE_ID`).
+  for (const row of HUB_MANAGE_ROWS) rules.push(hubWriteRule(row, "[0-9]+"));
   rules.push({
     priority: PRIORITY.hubWrite,
     action: { type: "allow" },

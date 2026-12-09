@@ -9,6 +9,7 @@ import {
   parseFanslySubscribersPage,
   parseFanslyTransactionsPage,
 } from "./contracts.ts";
+import { FANSLY_MANAGE_WIRE_SPECS } from "./manage.ts";
 import { describeFanslyPart, FANSLY_PUBLISH_WIRE_SPECS, FANSLY_UPLOAD_BASE_URL, FANSLY_UPLOAD_WIRE_SPECS, FANSLY_WIRE_BASE_PATH, fanslyWriteFingerprint } from "./publish.ts";
 import { fanslyQueryString } from "./query.ts";
 import type {
@@ -685,8 +686,9 @@ export const FANSLY_WIRE_SPECS: SpecTable = {
     endpointTemplate: "/account/walls",
     legacyOperation: "account_walls_probe",
     path: () => "/account/walls",
-    // Present and empty: every wall, not the walls of some posts.
-    query: () => ({ correlationPostIds: "" }),
+    // Present and empty: every wall, not the walls of some posts. With one post (page management, the contract §3):
+    // every wall of the page, those the post is on marked `hasCorrelationPostId` — the only read of a post's walls.
+    query: (p) => ({ correlationPostIds: p.correlationPostId === undefined ? "" : idList("correlationPostId", [p.correlationPostId], 1) }),
     parse: journalFirst,
   },
   "vault.media": {
@@ -1326,6 +1328,8 @@ export const FANSLY_WIRE_SPECS: SpecTable = {
   // Wall posts PR 8: an upload's parts (PUTs of a file's bytes to the
   // storage) and its status read on the upload API.
   ...FANSLY_UPLOAD_WIRE_SPECS,
+  // Page management (docs/plans/2026-12-10-page-management): POSTs sent only once verified (`./manage.ts`).
+  ...FANSLY_MANAGE_WIRE_SPECS,
 };
 
 export const FANSLY_WIRE_IDS = Object.keys(FANSLY_WIRE_SPECS) as FanslyWireId[];

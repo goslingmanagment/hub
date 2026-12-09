@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import type { FanslyManageWireId } from "./manage.ts";
 import type {
   FanslyContractResult,
   FanslyPublishAttachment,
@@ -63,10 +64,25 @@ export const FANSLY_WRITE_BODY_MAX_BYTES = 16 * 1024 - 9;
  *  `withdraw` — a scheduled post taken off the schedule, or a published post
  *  deleted from the wall (what Hub put on the platform taken back: allowed
  *  while publishing is off); `create` — everything else. */
-export type FanslyWritePermission = "create" | "withdraw";
+export type FanslyWritePermission = "create" | "withdraw" | "manage";
 
+/** The routes under `create` (everything Hub publishes, the upload's bytes and status read, the page's lists). */
+const CREATE_ROUTES: ReadonlySet<string> = new Set([
+  "publish.upload_create", "publish.upload_complete", "publish.account_media", "publish.account_media_bundle", "publish.post",
+  "publish.story", "publish.vault_album_create", "publish.vault_album_media", "publish.vault_album_rename", "publish.vault_album_edit",
+  "lists.create", "lists.add", "lists.remove", "publish.upload_part", "publish.upload_status",
+]);
+
+/**
+ * The permission a write needs — exhaustively, by name: `withdraw` for what Hub put on the platform taken back,
+ * `manage` for the page's face (page management, protocol minor 11), `create` for the rest. A route this does not
+ * know throws: a new write route says its permission here, never inherits one (page management, 2026-12-10).
+ */
 export function fanslyWritePermission(id: string): FanslyWritePermission {
-  return id === "publish.post_cancel" || id === "publish.post_delete" ? "withdraw" : "create";
+  if (id === "publish.post_cancel" || id === "publish.post_delete") return "withdraw";
+  if (id.startsWith("manage.")) return "manage";
+  if (CREATE_ROUTES.has(id)) return "create";
+  throw new RangeError(`Fansly write route ${id} has no permission`);
 }
 
 /** The routes of an upload's bytes and its processing (wall posts PR 8): a
@@ -279,7 +295,7 @@ export type FanslyUploadWireId = "publish.upload_part" | "publish.upload_status"
  * bundle, `fypFlags` for the post, the cancel's body — so the PR that lists
  * one fixes those encodings above in the same change. Empty until then.
  */
-export const FANSLY_VERIFIED_WRITE_ROUTES: readonly (FanslyPublishWireId | FanslyUploadWireId)[] = [
+export const FANSLY_VERIFIED_WRITE_ROUTES: readonly (FanslyPublishWireId | FanslyUploadWireId | FanslyManageWireId)[] = [
   // The contract (2026-10-24): §3, §4 (a scheduled post — an immediate one,
   // `scheduledFor: 0`, is not captured: `FANSLY_PUBLISH_FACTS_VERIFIED.
   // immediatePost`), §5, §7. The upload's routes join with the upload (plan

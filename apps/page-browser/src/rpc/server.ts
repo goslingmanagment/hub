@@ -69,6 +69,8 @@ import {
   SUPPORTED_MAJORS,
   UPLOADS,
   PARALLEL_PARTS,
+  PAGE_MANAGE,
+  PAGE_MANAGE_MINOR,
   PARALLEL_PARTS_MINOR,
   UPLOADS_MINOR,
   WRITES,
@@ -592,6 +594,8 @@ export class RpcServer {
       ...(hello.protocol.minor >= UPLOADS_MINOR && minor >= UPLOADS_MINOR
         ? { uploads: { ...UPLOADS, ...(hello.protocol.minor >= PARALLEL_PARTS_MINOR && minor >= PARALLEL_PARTS_MINOR ? { parallelParts: PARALLEL_PARTS } : {}) } }
         : {}),
+      // Minor 11: and management writes, checked against its Read Memo (page management).
+      ...(hello.protocol.minor >= PAGE_MANAGE_MINOR && minor >= PAGE_MANAGE_MINOR ? { pageManage: { ...PAGE_MANAGE } } : {}),
     };
     conn.ws.sendText(JSON.stringify(result));
     this.#log("link.up", { generation: conn.generation, superseded: hello.ownerGeneration > previous ? previous : null });

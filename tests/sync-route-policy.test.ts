@@ -68,7 +68,11 @@ describe("the route catalogue", () => {
       "api /account/media", "api /account/media/bundle", "api /lists", "api /lists/items/add", "api /lists/items/remove",
       "api /mediastories", "api /post", "api /post/:postId/delete", "api /post/scheduled/:postId/cancel",
       "api /vault/albums", "api /vault/albums/edit", "api /vault/albums/media", "api /vault/albums/media/rename", "upload /media/upload/complete", "upload /media/upload/create",
-    ]);
+      // Page management (docs/plans/2026-12-10-page-management): the page's face.
+      "api /account/settings", "api /contentdiscovery/tags", "api /contentdiscovery/tags/delete", "api /message/automated", "api /message/automated/edit",
+      "api /profile", "api /profile/pinned", "api /profile/pinned/remove", "api /profile/pinned/update", "api /subscriptions/tiers/:tierId",
+      "api /subscriptions/tiers/order", "api /wall/create", "api /wall/editorder",
+    ].sort());
     // A site read of a legacy-only endpoint is journaled on its route
     // (Project Browser, 0271): its clock counts there, not against every route.
     expect(routeOfEngineOperation("tips.account")).toBe("tips.account");

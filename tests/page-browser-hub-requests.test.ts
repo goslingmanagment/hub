@@ -18,6 +18,7 @@ import type { Result, Send } from "../apps/page-browser/src/rpc/protocol.ts";
 import { describeFanslyPart, describeFanslyWrite, fanslyPartFingerprint, fanslyWriteFingerprint, type FanslyWireId } from "../packages/fansly/src/index.ts";
 import { forgetSecrets } from "../apps/page-browser/src/shared/secrets.ts";
 import { makeLog, monoMs, setLogSink } from "../apps/page-browser/src/shared/util.ts";
+import { ReadMemo } from "../apps/page-browser/src/policy/read-memo.ts";
 import { FakeCdpPort, FakeHubEngine, HubChrome, quiet, tempDir, TestClock, until, type HubScript } from "./helpers/page-browser-fakes.ts";
 
 // Hub's requests through the page's browser (Project Browser plan §4.2,
@@ -80,7 +81,7 @@ interface World {
   now: () => number;
 }
 
-async function world(options: { timings?: Partial<HubTimings>; gateNoResponseMs?: number; slotLimitMs?: number; capBytes?: number; noSession?: boolean; dir?: string; passive?: boolean; quiet?: () => PageQuiet; siteHold?: HubDeps["siteHold"]; clock?: TestClock } = {}): Promise<World> {
+async function world(options: { timings?: Partial<HubTimings>; gateNoResponseMs?: number; slotLimitMs?: number; capBytes?: number; noSession?: boolean; dir?: string; passive?: boolean; quiet?: () => PageQuiet; siteHold?: HubDeps["siteHold"]; clock?: TestClock; memo?: ReadMemo; accountId?: string } = {}): Promise<World> {
   let dir = options.dir;
   if (dir === undefined) {
     const temp = tempDir("pb-hub-");
@@ -139,6 +140,15 @@ async function world(options: { timings?: Partial<HubTimings>; gateNoResponseMs?
     timings: { pauseWaitMs: 1000, checkWaitMs: 1000, opLimitMs: 2000, mainWaitMs: 1000, ...options.timings },
     ...(options.quiet ? { quiet: options.quiet } : {}),
     ...(options.siteHold ? { siteHold: options.siteHold } : {}),
+    // Page management (minor 11): the memo the operator keeps, fed as the operator feeds it.
+    ...(options.memo ? {
+      memo: options.memo,
+      confirmedAccountId: () => options.accountId ?? null,
+      readAnswer: (answer: { route: string; url: string; fingerprint: string; status: number; source: "network" | "revalidated_304" | "service_worker" | "cache_unconfirmed"; bodyId: string; bytes: number; gateSentMono: number | null }) => {
+        const body = buffer.readBody(answer.bodyId, 0, Math.max(1, answer.bytes));
+        if (body !== null) options.memo!.observe({ route: answer.route, url: answer.url, sessionFingerprint: answer.fingerprint, accountId: options.accountId ?? null, status: answer.status, source: answer.source, gateSentMono: answer.gateSentMono, body });
+      },
+    } : {}),
     now,
     log: makeLog("hub"),
   });
@@ -681,6 +691,44 @@ function writeSend(w: World, route: FanslyWireId, params: Record<string, unknown
   }, script);
 }
 
+describe("a Hub management write (page management, minor 11)", () => {
+  const ACCOUNT = "900000000000000001";
+  const TIERS = ["900000000000000401", "900000000000000402"].map((id, i) => ({ id, accountId: ACCOUNT, name: `t${i}`, color: "#444444", pos: 0, price: 5000, maxSubscribers: 0, subscriptionBenefits: [], includedTierIds: [], plans: [{ id: `90000000000000050${i}`, status: 1, billingCycle: 30, price: 7990, useAmounts: 0, promos: [] }] }));
+  const ORDER = { tierIds: ["900000000000000402", "900000000000000401"] };
+
+  it("goes only under `manage`, its body checked against the read the operator itself saw — and that read is used up as it goes", async () => {
+    const memo = new ReadMemo({ ttlMs: 300_000, now: monoMs });
+    const w = await world({ memo, accountId: ACCOUNT });
+    // Without the permission: nothing starts.
+    w.hub.setPublishing({ create: true, withdraw: true });
+    const off = writeSend(w, "manage.tier_order", ORDER);
+    expect(await outcomeOf(w, off.attemptId)).toEqual({ kind: "aborted_before_send", refusal: "write_refused" });
+    // With it, but no fresh read: read the page again.
+    w.hub.setPublishing({ create: false, withdraw: false, manage: true });
+    expect(w.hub.publishing).toMatchObject({ create: false, withdraw: false, manage: true });
+    const unread = writeSend(w, "manage.tier_order", ORDER);
+    expect(await outcomeOf(w, unread.attemptId)).toEqual({ kind: "aborted_before_send", refusal: "memo_stale" });
+    // Hub's read of the tiers, answered whole from the network: in the memo.
+    const read = send(w, { route: "subscriptions.tiers", url: "https://apiv3.fansly.com/api/v1/subscriptions/tiers?ngsw-bypass=true" }, { chunks: [Buffer.from(JSON.stringify({ success: true, response: TIERS }))] });
+    expect(await outcomeOf(w, read.attemptId)).toMatchObject({ kind: "response", status: 200 });
+    expect(memo.lookup("subscriptions.tiers", "page", { sessionFingerprint: FINGERPRINT, accountId: ACCOUNT, marginMs: 0 }).ok).toBe(true);
+    // An order naming a tier the read does not have: refused, nothing left.
+    const strange = writeSend(w, "manage.tier_order", { tierIds: ["900000000000000402", "900000000000000999"] });
+    expect(await outcomeOf(w, strange.attemptId)).toEqual({ kind: "aborted_before_send", refusal: "write_refused" });
+    // The order of exactly the page's tiers, admitted with its fingerprint: one POST.
+    w.engine.answer = (check) => ({ type: "checkResult", ownerGeneration: w.engine.generation, attemptId: check.attemptId, admit: true, deadlineMono: monoMs() + 15_000, writeFingerprint: sent.writeFingerprint });
+    const sent = writeSend(w, "manage.tier_order", ORDER, {}, { preflight: 204 });
+    expect(await outcomeOf(w, sent.attemptId)).toMatchObject({ kind: "response", status: 200 });
+    expect(w.chrome.wire.filter((entry) => entry.attemptId === sent.attemptId).map((entry) => entry.method)).toEqual(["OPTIONS", "POST"]);
+    // The read went with it: the next write reads the page again.
+    const again = writeSend(w, "manage.tier_order", ORDER);
+    expect(await outcomeOf(w, again.attemptId)).toEqual({ kind: "aborted_before_send", refusal: "memo_stale" });
+    // A stop of the operator's own takes `manage` off with the rest.
+    w.hub.stopPublishing("http_403", "a test");
+    expect(w.hub.publishing).toMatchObject({ create: false, withdraw: false, manage: false });
+  });
+});
+
 const POST = { content: "hello", fyp: false, attachments: [{ contentId: "am1", contentType: 1, pos: 0 }], scheduledForMs: 0, expiresAtMs: 0, wallIds: ["w1"], pinWallIds: [], replyLock: [] };
 const CANCEL = { postId: "777" };
 const UPLOAD = { fileSize: 1234, mimeType: "image/jpeg", fileName: "a.jpg" };
@@ -838,7 +886,7 @@ describe("the operator's own stop of Hub's writes (spec §8.3; PR 7 part 2)", ()
       expect(await outcomeOf(w, next.attemptId)).toEqual({ kind: "aborted_before_send", refusal: "write_refused" });
       // Named back by the engine (recorded as the page's autostop): as it sets.
       w.hub.setPublishing({ create: true, withdraw: true, clearStop: stop!.id });
-      expect(w.hub.publishing).toEqual({ create: true, withdraw: true, stop: null });
+      expect(w.hub.publishing).toEqual({ create: true, withdraw: true, manage: false, stop: null });
     }
   });
 
@@ -943,7 +991,7 @@ describe("an upload's part and its status read (wall posts PR 8; minor 9)", () =
         const refused = partSend(w, bytesOf(1000), {}, script);
         named = refused.writeFingerprint;
         await outcomeOf(w, refused.attemptId);
-        expect(w.hub.publishing, `${status} ${where}`).toEqual({ create: true, withdraw: true, stop: null });
+        expect(w.hub.publishing, `${status} ${where}`).toEqual({ create: true, withdraw: true, manage: false, stop: null });
         // The next part goes as before.
         const next = partSend(w, bytesOf(1000, 3));
         named = next.writeFingerprint;

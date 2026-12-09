@@ -195,7 +195,8 @@ import { SocksError, type SocksConfig } from "../egress/socks5.ts";
 import { hostAndPath, Journals, type JournalTrouble } from "../logs/journal.ts";
 import { GenerationStore } from "../rpc/generation.ts";
 import type { CommandOutcome } from "../rpc/ledger.ts";
-import { DEFAULT_PARAMS, FAULT_ALARMS, FAULTS_MINOR, WRITES_MINOR, type AlarmKind, type BufferMessage, type BufferEvent, type Command, type Hello, type HubSendBlock, type LoginRequest, type Mode, type OperatorParams, type SelfTestMechanism, type State } from "../rpc/protocol.ts";
+import { MEMO_BODY_MAX, ReadMemo } from "../policy/read-memo.ts";
+import { DEFAULT_PARAMS, FAULT_ALARMS, FAULTS_MINOR, PAGE_MANAGE_MINOR, READ_MEMO_TTL_MS, WRITES_MINOR, type AlarmKind, type BufferMessage, type BufferEvent, type Command, type Hello, type HubSendBlock, type LoginRequest, type Mode, type OperatorParams, type ResponseSource, type SelfTestMechanism, type State } from "../rpc/protocol.ts";
 import { RpcServer } from "../rpc/server.ts";
 import { EXTENSION_CHECKS, runSelfTest, type ExtensionChecks, type SelfTestResult } from "../selftest/selftest.ts";
 import { ProbeDriver } from "../selftest/probes.ts";
@@ -409,6 +410,8 @@ export class Operator {
   readonly paused: PausedRequests;
   /** Hub's requests through the site's tab (plan §4.2). */
   readonly hub: HubRequests;
+  /** Page management (minor 11): the page's fresh reads this operator saw, in memory only (policy/read-memo.ts). */
+  readonly memo = new ReadMemo({ ttlMs: READ_MEMO_TTL_MS, now: monoMs });
   /** The socket guard in every context of the page (plan §4.3). */
   readonly guard: GuardInstaller;
   /** The site's socket: admissions, frames, outcomes (plan §4.4). */
@@ -848,6 +851,10 @@ export class Operator {
       },
       sessionChanged: (fingerprint) => this.#onSessionChanged(fingerprint),
       identityAnswer: (answer) => this.#onIdentity(answer),
+      // Page management (minor 11): the page's fresh reads, and the account they are of.
+      readAnswer: (answer) => this.#onRead(answer),
+      memo: this.memo,
+      confirmedAccountId: () => (this.#identity !== null && this.#identity.accountId === (this.#settings?.expectedAccountId ?? null) ? this.#identity.accountId : null),
       quiet: () => this.#pageQuiet(),
       siteHold: (route, since) => this.observer.holdSince(route, since),
       // Hub's writes stopped by the operator itself: the state says it now.
@@ -1063,8 +1070,9 @@ export class Operator {
   /** What runs in the page ends: Hub's requests, the site's, the socket's
    *  admissions and connections (the exit is closed already). */
   #endWork(note: string): void {
-    // The session goes with the browser, and what was confirmed of it.
+    // The session goes with the browser, and what was confirmed of it — and the page's reads with it.
     this.#identity = null;
+    this.memo.clear();
     this.hub.endAll(note);
     this.site.endAll(note);
     this.observer.reset(note);
@@ -1097,7 +1105,7 @@ export class Operator {
       siteObserved: this.observer.outbox,
       egressFailures: this.egressFailures.snapshot(),
       // Minor 8: said only to an engine that knows it.
-      ...(this.rpc.engineMinor >= WRITES_MINOR ? { publishing: this.hub.publishing } : {}),
+      ...(this.rpc.engineMinor >= WRITES_MINOR ? { publishing: this.#publishingState() } : {}),
     };
   }
 
@@ -1689,9 +1697,36 @@ export class Operator {
     }
   }
 
+  /** A whole answer of one of Hub's reads the Read Memo keeps (page management, minor 11): into the memo, under the
+   *  account the session is confirmed as — never one sent before the mode last changed. */
+  #onRead(answer: { route: string; url: string; fingerprint: string; status: number; source: ResponseSource; bodyId: string; bytes: number; gateSentMono: number | null }): void {
+    try {
+      if (this.#mode === "manual_login") return;
+      if (answer.gateSentMono === null || answer.gateSentMono < this.#identityFloorMono) return;
+      if (answer.status !== 200 || answer.bytes === 0 || answer.bytes > MEMO_BODY_MAX) return;
+      const confirmed = this.#identity !== null && this.#identity.fingerprint === answer.fingerprint && this.#identity.accountId === (this.#settings?.expectedAccountId ?? null) ? this.#identity.accountId : null;
+      const body = this.buffer.readBody(answer.bodyId, 0, answer.bytes);
+      if (body === null) return;
+      const kept = this.memo.observe({ route: answer.route, url: answer.url, sessionFingerprint: answer.fingerprint, accountId: confirmed, status: answer.status, source: answer.source, gateSentMono: answer.gateSentMono, body });
+      this.#log(kept.kept ? "memo.kept" : "memo.skipped", kept.kept ? { route: kept.route, key: kept.key } : { route: answer.route, why: kept.why });
+    } catch (error) {
+      this.#log("memo.unread", { error: errorMessage(error) });
+    }
+  }
+
+  /** `state.publishing`: `manage` said only to an engine of minor 11. */
+  #publishingState(): NonNullable<State["publishing"]> {
+    const now = this.hub.publishing;
+    if (this.rpc.engineMinor >= PAGE_MANAGE_MINOR) return now;
+    const { manage: _manage, ...older } = now;
+    return older;
+  }
+
   /** The live session changed (a login, a new session, a new browser): a
    *  confirmation of another one no longer stands. */
   #onSessionChanged(fingerprint: string | null): void {
+    // The page's reads were of the session before: none of them stands for a write now.
+    this.memo.clear();
     if (this.#identity !== null && this.#identity.fingerprint !== fingerprint && atLeast(this.page.step, "session_confirmed")) {
       this.page.back("site_loaded", "the site's live session changed: it is confirmed again");
     }
@@ -2130,6 +2165,7 @@ export class Operator {
       if (!(await this.#blankTab(`the site cleared its session in an outage of Fansly's (${outage}): it is put back, the site loads again in ${retryMs / 1000} s`))) return;
       // What confirmed the session was before the outage: it is read anew.
       this.#identity = null;
+      this.memo.clear();
       this.#identityFloorMono = monoMs();
       const closed = () => over() || !this.egress.exitOpen;
       await this.#waitUntil(() => closed() || this.#mode !== "automation", retryMs);
@@ -2484,11 +2520,13 @@ export class Operator {
         // release.
         // A stop of its own is cleared only by the engine naming it, once it
         // recorded the stop as the page's autostop.
-        const { create, withdraw, clearStop } = command.command;
-        this.hub.setPublishing({ create, withdraw, ...(clearStop === undefined ? {} : { clearStop }) });
+        // `manage` (minor 11): only an engine of minor 11 names it; absent, off.
+        const { create, withdraw, manage, clearStop } = command.command;
+        const managed = manage === true && this.rpc.engineMinor >= PAGE_MANAGE_MINOR;
+        this.hub.setPublishing({ create, withdraw, manage: managed, ...(clearStop === undefined ? {} : { clearStop }) });
         this.#sendState();
         const now = this.hub.publishing;
-        return { ok: true, detail: `publishing: create ${now.create ? "on" : "off"}, withdraw ${now.withdraw ? "on" : "off"}${now.stop === null ? "" : `, stopped by the operator (${now.stop.reason}, ${now.stop.id})`}` };
+        return { ok: true, detail: `publishing: create ${now.create ? "on" : "off"}, withdraw ${now.withdraw ? "on" : "off"}, manage ${now.manage === true ? "on" : "off"}${now.stop === null ? "" : `, stopped by the operator (${now.stop.reason}, ${now.stop.id})`}` };
       }
       default:
         return { ok: false, detail: `${command.command.kind} is not supported by this operator yet` };
@@ -2581,6 +2619,7 @@ export class Operator {
     // be in the page: the session and the account are read anew, by a read
     // sent from now on, before the page is ready again.
     this.#identity = null;
+    this.memo.clear();
     this.#identityFloorMono = monoMs();
     // Page 0's confirmation waits for the site to show its session again,
     // in a document loaded from now on.

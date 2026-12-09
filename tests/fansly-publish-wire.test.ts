@@ -13,6 +13,7 @@ import {
   FANSLY_UPLOAD_BASE_URL,
   FANSLY_VERIFIED_WRITE_ROUTES,
   fanslyFypFlags,
+  FANSLY_MANAGE_WIRE_IDS,
   fanslyWritePermission,
   FANSLY_WIRE_IDS,
   fanslyWireMethod,
@@ -56,9 +57,12 @@ describe("the publishing routes", () => {
       "publish.story", "publish.upload_complete", "publish.upload_create", "publish.vault_album_create", "publish.vault_album_edit",
       "publish.vault_album_media", "publish.vault_album_rename",
     ]);
+    // Page management's POSTs are their own table (tests/fansly-manage-wire.test.ts).
+    const manage = new Set<string>(FANSLY_MANAGE_WIRE_IDS);
     for (const id of FANSLY_WIRE_IDS) {
-      expect(isFanslyWriteWireId(id), id).toBe(WRITES.includes(id) || id === "publish.upload_part");
-      expect(fanslyWireMethod(id), id).toBe(WRITES.includes(id) ? "POST" : id === "publish.upload_part" ? "PUT" : "GET");
+      const post = WRITES.includes(id) || manage.has(id);
+      expect(isFanslyWriteWireId(id), id).toBe(post || id === "publish.upload_part");
+      expect(fanslyWireMethod(id), id).toBe(post ? "POST" : id === "publish.upload_part" ? "PUT" : "GET");
     }
   });
 

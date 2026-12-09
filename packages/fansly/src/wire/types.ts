@@ -1,4 +1,5 @@
 import type { FanslySendCheck, FanslySendRefusalReason } from "../send-guard.ts";
+import type { FanslyManageParams } from "./manage.ts";
 import type {
   FanslyAccount,
   FanslyAccountMeResponse,
@@ -69,6 +70,19 @@ export type FanslyObservationKind =
   | "lists_add"
   | "lists_create"
   | "lists_remove"
+  | "manage_automated_create"
+  | "manage_automated_edit"
+  | "manage_display_name"
+  | "manage_pin_add"
+  | "manage_pin_move"
+  | "manage_pin_remove"
+  | "manage_profile"
+  | "manage_tag_add"
+  | "manage_tag_delete"
+  | "manage_tier_edit"
+  | "manage_tier_order"
+  | "manage_wall_order"
+  | "manage_wall_save"
   | "media_offer_stats"
   | "media_stories"
   | "notifications"
@@ -201,7 +215,9 @@ export interface FanslyWireParamsById {
   "subscriptions.tiers": FanslyWireNoParams;
   "subscriptions.giftcodes": FanslyWireNoParams;
   "message.automated": FanslyWireNoParams;
-  "account.walls": FanslyWireNoParams;
+  /** Every wall of the page; with `correlationPostId` (page management) those of one post marked
+   *  `hasCorrelationPostId` — the only read that says a post's walls (`GET /post?ids=` gives `wallIds: []`). */
+  "account.walls": { correlationPostId?: string };
   "vault.media": { albumId: string; before: string };
   "account.media_by_ids": { ids: readonly string[] };
   "account.bundles_by_ids": { ids: readonly string[] };
@@ -383,6 +399,20 @@ export interface FanslyWireParamsById {
   /** An upload as Fansly holds it (mediav2 `GET /media/upload/{id}`): its
    *  processing, and the media it became. */
   "publish.upload_status": { uploadId: string };
+  // ── page management (docs/plans/2026-12-10-page-management): POSTs ──────
+  "manage.display_name": FanslyManageParams["manage.display_name"];
+  "manage.profile_bio": FanslyManageParams["manage.profile_bio"];
+  "manage.tag_add": FanslyManageParams["manage.tag_add"];
+  "manage.tag_delete": FanslyManageParams["manage.tag_delete"];
+  "manage.automated_create": FanslyManageParams["manage.automated_create"];
+  "manage.automated_edit": FanslyManageParams["manage.automated_edit"];
+  "manage.tier_edit": FanslyManageParams["manage.tier_edit"];
+  "manage.tier_order": FanslyManageParams["manage.tier_order"];
+  "manage.wall_save": FanslyManageParams["manage.wall_save"];
+  "manage.wall_order": FanslyManageParams["manage.wall_order"];
+  "manage.pin_add": FanslyManageParams["manage.pin_add"];
+  "manage.pin_move": FanslyManageParams["manage.pin_move"];
+  "manage.pin_remove": FanslyManageParams["manage.pin_remove"];
 }
 
 export type FanslyWireId = keyof FanslyWireParamsById;
@@ -569,6 +599,20 @@ export interface FanslyWireResultById {
   "lists.remove": unknown;
   "publish.upload_part": FanslyStorageReceipt;
   "publish.upload_status": unknown;
+  // Page management: journaled first (`manage_*` kinds); the change's verify read decides what happened.
+  "manage.display_name": unknown;
+  "manage.profile_bio": unknown;
+  "manage.tag_add": unknown;
+  "manage.tag_delete": unknown;
+  "manage.automated_create": unknown;
+  "manage.automated_edit": unknown;
+  "manage.tier_edit": unknown;
+  "manage.tier_order": unknown;
+  "manage.wall_save": unknown;
+  "manage.wall_order": unknown;
+  "manage.pin_add": unknown;
+  "manage.pin_move": unknown;
+  "manage.pin_remove": unknown;
 }
 export type FanslyWireResult<I extends FanslyWireId> = FanslyWireResultById[I];
 
