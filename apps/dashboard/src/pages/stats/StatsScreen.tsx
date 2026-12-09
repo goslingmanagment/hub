@@ -71,12 +71,13 @@ export function StatsHeader({ window, compare, summary, updatedAt, onRefresh, re
   );
   // Nothing says when it was read: the same quiet button, only «Обновить».
   if (!updatedAt) {
+    const tail = notes.length > 0 ? quiet(notes.at(-1)!) : lead;
     return (
       <PageHeader
         window={(
           <>
             {text}
-            {". "}
+            {tail.trimEnd().endsWith(".") ? " " : ". "}
             <button type="button" className="page-fresh" disabled={refreshing} onClick={onRefresh}>
               {refreshing ? "Обновляем…" : "Обновить"}
               <RefreshCw size={14} aria-hidden="true" className={refreshing ? "animate-spin" : ""} />

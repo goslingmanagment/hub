@@ -1,4 +1,4 @@
-import { sumMills, type Mills } from "@agency_hub_core/shared";
+import { millsFromInteger, sumMills, type Mills } from "@agency_hub_core/shared";
 
 import type { PageRevenueResponse, RevenueDailyResponse } from "@agency_hub_core/contracts";
 
@@ -6,6 +6,7 @@ import {
   coveredFrom,
   keysByTotal,
   pivotDays,
+  scopeFamily,
   shiftDay,
   todayUtc,
   type CreatorStats,
@@ -49,13 +50,28 @@ export interface ReconciledRange {
 export function reconciledRange(stats: Pick<CreatorStats, "window" | "revenue" | "coverage">): ReconciledRange | null {
   const covered = coveredFrom(stats, "series:revenue:day");
   let firstRow: string | null = null;
-  for (const row of stats.revenue) if (firstRow === null || row.day < firstRow) firstRow = row.day;
-  const candidates = [covered, firstRow].filter((day): day is string => day !== null);
-  if (candidates.length === 0) return null;
-  const earliest = candidates.reduce((min, day) => (day < min ? day : min));
-  if (earliest > stats.window.toDay) return null;
+  let lastRow: string | null = null;
+  for (const row of stats.revenue) {
+    if (firstRow === null || row.day < firstRow) firstRow = row.day;
+    if (lastRow === null || row.day > lastRow) lastRow = row.day;
+  }
+  const startCandidates = [covered, firstRow].filter((day): day is string => day !== null);
+  if (startCandidates.length === 0) return null;
+  const earliest = startCandidates.reduce((min, day) => (day < min ? day : min));
+
+  let latestCovered: string | null = null;
+  for (const row of stats.coverage) {
+    if (scopeFamily(row.scopeRef) !== "series:revenue:day" || row.newestCapturedAt === null) continue;
+    const day = row.newestCapturedAt.slice(0, 10);
+    if (latestCovered === null || day > latestCovered) latestCovered = day;
+  }
+  const endCandidates = [latestCovered, lastRow].filter((day): day is string => day !== null);
+  const latest = endCandidates.length === 0 ? stats.window.toDay : endCandidates.reduce((max, day) => (day > max ? day : max));
+
   const fromDay = earliest > stats.window.fromDay ? earliest : stats.window.fromDay;
-  return { fromDay, toDay: stats.window.toDay, clippedFrom: fromDay > stats.window.fromDay ? fromDay : null };
+  const toDay = latest < stats.window.toDay ? latest : stats.window.toDay;
+  if (fromDay > toDay) return null;
+  return { fromDay, toDay, clippedFrom: fromDay > stats.window.fromDay ? fromDay : null };
 }
 
 export interface FanslyMoney {
@@ -69,6 +85,8 @@ export interface FanslyMoney {
   salesGross: Mills | null;
   /** Refunds before commission (Fansly often sends 0: then it is unknown, never derived). */
   refundedGross: Mills;
+  /** True when there are no refunds or every refunded row supplied a positive gross amount. */
+  refundedGrossKnown: boolean;
   purchases: number;
   refunds: number;
   /** Revenue rows in the range. */
@@ -86,12 +104,15 @@ export function fanslyMoney(stats: Pick<CreatorStats, "revenue">, range: Reconci
   const salesNet = sumMills(rows.flatMap((row) => (row.netMills === null ? [] : [row.netMills])));
   const refundedNet = sumMills(rows.flatMap((row) => (row.refundedNetMills === null || row.refundedNetMills <= 0 ? [] : [row.refundedNetMills])));
   const gross = rows.flatMap((row) => (row.grossMills === null ? [] : [row.grossMills]));
+  const refundedRows = rows.filter((row) => rowRefunds(row) > 0);
+  const refundedGrossKnown = refundedRows.every((row) => row.refundedGrossMills !== null && row.refundedGrossMills > 0);
   return {
     salesNet,
     refundedNet,
     earnings: sumMills([salesNet, -refundedNet]),
     salesGross: gross.length === 0 ? null : sumMills(gross),
     refundedGross: sumMills(rows.flatMap((row) => (row.refundedGrossMills === null || row.refundedGrossMills <= 0 ? [] : [row.refundedGrossMills]))),
+    refundedGrossKnown,
     purchases: rows.reduce((sum, row) => sum + (isRefundRow(row) ? 0 : row.transactions ?? 0), 0),
     refunds: rows.reduce((sum, row) => sum + rowRefunds(row), 0),
     rows: rows.length,
@@ -221,7 +242,7 @@ export function refundState(stats: Pick<CreatorStats, "revenue" | "refunds">, ra
   for (const row of stats.revenue) {
     if (!inRange(row.day, range)) continue;
     fanslyCount += rowRefunds(row);
-    if (row.refundedNetMills !== null && row.refundedNetMills > 0) fanslyNet.push(BigInt(row.refundedNetMills));
+    if (row.refundedNetMills !== null && row.refundedNetMills > 0) fanslyNet.push(millsFromInteger(row.refundedNetMills));
   }
   const buckets = stats.refunds.filter((bucket) => inRange(bucket.day, range));
   if (fanslyCount === 0 && buckets.length === 0) return null;
@@ -231,8 +252,9 @@ export function refundState(stats: Pick<CreatorStats, "revenue" | "refunds">, ra
   let checking = 0;
   for (const bucket of buckets) {
     linkedCount += bucket.resolvedRefunds;
-    linkedNet.push(BigInt(bucket.resolvedNetMills));
-    const open = Math.max(0, bucket.expectedRefunds - bucket.resolvedRefunds);
+    linkedNet.push(millsFromInteger(bucket.resolvedNetMills));
+    const expected = Math.max(bucket.expectedRefunds, bucket.expectedNetMills > 0 ? 1 : 0);
+    const open = Math.max(0, expected - bucket.resolvedRefunds);
     if (bucket.status === "unresolved") unlinkedCount += open;
     else checking += open;
   }

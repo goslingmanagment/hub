@@ -408,10 +408,15 @@ async function readMediaShown(db: Database, pageId: number, fromDay: string, toD
        where page_id = ${pageId} and hours = 1
          and end_hour >= (${fromDay}::date::timestamp at time zone 'UTC')
          and end_hour < ((${toDay}::date + 1)::timestamp at time zone 'UTC')
+    ), latest as (
+      select max(end_hour) as newest from raw
     ), meta as (
-      select coalesce(bool_or(extract(hour from end_hour at time zone 'UTC') <> 0), false) as is_hourly,
-             max(end_hour) as newest
-        from raw
+      select coalesce(bool_or(extract(hour from r.end_hour at time zone 'UTC') <> 0), false) as is_hourly,
+             l.newest
+        from raw r
+        cross join latest l
+       where r.end_hour > l.newest - interval '72 hours'
+       group by l.newest
     )
     select r.end_hour, r.source, r.media_shown, m.is_hourly
       from raw r

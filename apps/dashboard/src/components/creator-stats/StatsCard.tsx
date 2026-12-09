@@ -100,7 +100,7 @@ export function KpiDelta({ kpi, unit = "count" }: { kpi: Kpi | null; unit?: "cou
 }
 
 /**
- * Two or three parts of one number, each kept whole on its line: «продажи $8,044.39 · возвраты −$31.99»,
+ * Two or three parts of one number, each kept whole on its line: «продажи $1,200.00 · возвраты −$20.00»,
  * «видео 3 210 · фото 9 870». A part never breaks inside; the line breaks between them.
  */
 export function Parts({ parts }: { parts: ReadonlyArray<string | null | undefined> }) {

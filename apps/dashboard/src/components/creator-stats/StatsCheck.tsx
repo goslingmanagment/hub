@@ -56,7 +56,11 @@ export function CheckWord({ check, compact = false, retry }: { check: CheckState
 export function RefundLink({ pageLabel, count }: { pageLabel: string; count: number }) {
   return (
     <Link className="link stats-refund-link" to={chargebacksRoute(pageLabel)}>
-      {count === 1 ? "Возврат не привязан к продаже" : `Не привязано к продажам: ${formatCount(count)}`}
+      {count === 0
+        ? "Сумма возвратов расходится"
+        : count === 1
+          ? "Возврат не привязан к продаже"
+          : `Не привязано к продажам: ${formatCount(count)}`}
     </Link>
   );
 }
@@ -77,7 +81,9 @@ export function RefundLine({ refunds, pageLabel }: { refunds: RefundState; pageL
       <span className="stats-refund-state">
         {refunds.unlinkedCount > 0 || refunds.hasUnresolved ? (
           <>
-            <StatusBadge tone="attention">{`Не привязано: ${formatCount(Math.max(refunds.unlinkedCount, 1))}`}</StatusBadge>
+            <StatusBadge tone="attention">
+              {refunds.unlinkedCount > 0 ? `Не привязано: ${formatCount(refunds.unlinkedCount)}` : "Сумма возвратов расходится"}
+            </StatusBadge>
             <Link className="link" to={chargebacksRoute(pageLabel)}>Ждут вас: Чарджбэки</Link>
           </>
         ) : refunds.pendingCount > 0 ? (

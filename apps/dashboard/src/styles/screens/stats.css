@@ -158,6 +158,8 @@
     /* A delta breaks between its amount and its percent, never inside either. */
     .stats-strip .delta { white-space: normal; }
     .stats-strip .delta > span { white-space: nowrap; }
+    /* A reconciliation badge («Продажи сходятся с Hub») wraps inside its narrow phone tile instead of crossing into the next tile. */
+    .stats-strip .badge { white-space: normal; text-align: left; line-height: 1.3; }
     .stats-card-header { flex-wrap: wrap; }
     .stats-card-measure { flex-basis: 100%; }
     .stats-card-measure .segmented,
@@ -173,10 +175,12 @@
     .stats-card .data-table td:first-child { padding-left: 16px; white-space: normal; }
     .stats-card .data-table th:last-child,
     .stats-card .data-table td:last-child { padding-right: 16px; }
-    /* A column the tiles above already say: on a phone it gives its room to the numbers. */
+    /* A column the tiles above already say (or secondary desktop columns): on a phone it gives its room to the numbers. */
     .stats-card .data-table .stats-col-wide { display: none; }
     .stats-card .data-table th:nth-last-child(2):has(+ .stats-col-wide),
-    .stats-card .data-table td:nth-last-child(2):has(+ .stats-col-wide) { padding-right: 16px; }
+    .stats-card .data-table td:nth-last-child(2):has(+ .stats-col-wide),
+    .stats-card .data-table th:nth-last-child(3):has(+ .stats-col-wide + .stats-col-wide),
+    .stats-card .data-table td:nth-last-child(3):has(+ .stats-col-wide + .stats-col-wide) { padding-right: 16px; }
   }
 }
 

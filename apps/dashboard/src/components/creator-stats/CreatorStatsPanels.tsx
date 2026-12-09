@@ -264,7 +264,7 @@ export function MoneyStrip({ stats, compare, open = false, pageLabel, periodKey,
               <CheckWord check={check.check} compact retry={check.hub.refetch} />
             )}
           </div>
-          {check.refunds !== null && check.refunds.unlinkedCount > 0 && (
+          {check.refunds !== null && (check.refunds.unlinkedCount > 0 || check.refunds.hasUnresolved) && (
             <p className="stat-meta"><RefundLink pageLabel={pageLabel} count={check.refunds.unlinkedCount} /></p>
           )}
         </div>

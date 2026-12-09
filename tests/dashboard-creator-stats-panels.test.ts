@@ -65,9 +65,9 @@ describe("«Доход Fansly» panels", () => {
     const markup = html(createElement(RevenueByDayPanel, { stats: refunded, money: view().money, pageLabel: "mia-2", periodText: "7 дней" }));
     expect(markup).toContain("Возвраты");
     expect(markup).toContain("−$18.75");
-    // Fansly sends no gross of a refund: «—», never a derived number.
+    // Fansly sends no gross of a refund: «—» on both the refund row and the total's gross, never mixing bases.
     expect(markup).not.toContain("−$23.44");
-    expect(markup).toMatch(/Итого<\/td><td class="num">4<\/td><td class="num">\$65\.00<\/td><td class="num">\$33\.25<\/td>/);
+    expect(markup).toMatch(/Итого<\/td><td class="num">4<\/td><td class="num">—<\/td><td class="num">\$33\.25<\/td>/);
   });
 
   it("names the statements' rolling row the last 30 days, not an all-time total", () => {

@@ -70,10 +70,11 @@ export function StatsMainPage() {
         compare
         summary={data ? summaryState(data) : undefined}
         updatedAt={reads.updatedAt}
-        refreshing={stats.isFetching || check.hub.isFetching}
+        refreshing={stats.isFetching || check.hub.isFetching || check.hubDays.isFetching}
         onRefresh={() => {
           void stats.refetch();
           if (check.hub.data || check.hub.isError) void check.hub.refetch();
+          if (check.hubDays.data || check.hubDays.isError) void check.hubDays.refetch();
         }}
         extraNote={incompleteGoesQuiet(notices) ? incomplete : null}
       />

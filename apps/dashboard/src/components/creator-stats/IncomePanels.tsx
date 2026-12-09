@@ -49,7 +49,7 @@ function hubRoute(pageLabel: string, from: string | null, to: string | null, bac
   return buildRevenueTransactionsRoute({ pageLabel, from, to, backTo });
 }
 
-/** «продажи $8,044.39 · возвраты −$31.99», each part whole on its line. */
+/** «продажи $1,200.00 · возвраты −$20.00», each part whole on its line. */
 function SalesLine({ sales, refunds }: { sales: bigint | number; refunds: bigint | number }) {
   return <Parts parts={[`продажи ${formatMills(sales)}`, `возвраты −${formatMills(refunds)}`]} />;
 }
@@ -230,7 +230,7 @@ export function RevenueByDayPanel({ stats, money, pageLabel, periodText }: {
                       </span>
                     </td>
                     <td className="num muted">—</td>
-                    <td className="num muted">{refundedGross > 0n ? `−${formatMills(refundedGross)}` : "—"}</td>
+                    <td className="num muted">{money.refundedGrossKnown && refundedGross > 0n ? `−${formatMills(refundedGross)}` : "—"}</td>
                     <td className="num">−{formatMills(money.refundedNet)}</td>
                     <td className="num stats-col-wide">{formatCount(money.refunds)}</td>
                   </tr>
@@ -239,7 +239,11 @@ export function RevenueByDayPanel({ stats, money, pageLabel, periodText }: {
                   <tr className="row-total">
                     <td>Итого</td>
                     <td className="num">{formatCount(money.purchases)}</td>
-                    <td className="num">{salesGross === null ? "—" : formatMills(sumMills([salesGross, -refundedGross]))}</td>
+                    <td className="num">
+                      {salesGross !== null && (money.refunds === 0 || money.refundedGrossKnown)
+                        ? formatMills(sumMills([salesGross, -refundedGross]))
+                        : "—"}
+                    </td>
                     <td className="num">{formatMills(money.earnings)}</td>
                     <td className="num stats-col-wide">{money.refunds > 0 ? formatCount(money.refunds) : "—"}</td>
                   </tr>

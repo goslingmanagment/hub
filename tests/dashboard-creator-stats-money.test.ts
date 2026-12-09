@@ -37,6 +37,24 @@ describe("Fansly's money of a window", () => {
     expect(money.refunds).toBe(1);
     // Fansly sends no gross of a refund: it stays unknown, never derived.
     expect(money.refundedGross).toBe(0n);
+    expect(money.refundedGrossKnown).toBe(false);
+  });
+
+  it("marks refunded gross known only when every refunded row supplies positive gross", () => {
+    const known = stats({
+      revenue: [
+        revenueRow("2026-06-15", 2110, "media", 40_000),
+        revenueRow("2026-06-16", 6101, "refund", 0, { transactions: 0, grossMills: 0, refunds: 1, refundedNetMills: 10_000, refundedGrossMills: 12_500 }),
+      ],
+    });
+    expect(fanslyMoney(known, reconciledRange(known))!.refundedGrossKnown).toBe(true);
+    const mixed = stats({
+      revenue: [
+        revenueRow("2026-06-15", 6101, "refund", 0, { transactions: 0, grossMills: 0, refunds: 1, refundedNetMills: 10_000, refundedGrossMills: 12_500 }),
+        refundRow("2026-06-16", 8_000),
+      ],
+    });
+    expect(fanslyMoney(mixed, reconciledRange(mixed))!.refundedGrossKnown).toBe(false);
   });
 
   it("counts a refund that names money without a count as one", () => {
@@ -56,6 +74,12 @@ describe("Fansly's money of a window", () => {
     }))?.fromDay).toBe("2026-05-28");
     expect(reconciledRange(stats({ coverage: [coverage("steady:series:revenue:day", "2026-01-01")] }))?.clippedFrom).toBeNull();
     expect(reconciledRange(stats({ coverage: [] }))).toBeNull();
+    // Collection stopped months ago: an unread later window is uncovered, never green against Hub's zero.
+    const stopped = stats({
+      coverage: [coverage("steady:series:revenue:day", "2026-03-01", "2026-03-10T12:00:00.000Z", "2026-03-10T12:00:00.000Z")],
+    });
+    expect(reconciledRange(stopped)).toBeNull();
+    expect(checkState(stopped, answered(hubWindow(0)), pending(), NOW)).toEqual({ kind: "uncovered" });
   });
 });
 
@@ -93,6 +117,28 @@ describe("the check of sales against Hub", () => {
     });
     expect(checkState(s, answered(hubWindow(40_000)), pending(), NOW)).toEqual({ kind: "same", clippedFrom: null });
     expect(refundState(s, reconciledRange(s))).toMatchObject({ fanslyCount: 1, fanslyNet: 18_750n, linkedCount: 0, unlinkedCount: 1, hasUnresolved: true });
+    // Linked reversal in Hub (`reversalNetMills < 0`) reduces Hub's totalNetMills but keeps sales equal (no double subtraction).
+    expect(checkState(s, answered(hubWindow(40_000, -18_750, 1)), pending(), NOW)).toEqual({ kind: "same", clippedFrom: null });
+  });
+
+  it("handles unresolved refund buckets with zero expectedRefunds or amount-only mismatch", () => {
+    const zeroCount = stats({
+      revenue: [refundRow("2026-06-16", 9_000, 0)],
+      refunds: [{
+        day: "2026-06-16", productType: "6101", productLabel: "refund", expectedRefunds: 0, expectedNetMills: 9_000,
+        resolvedRefunds: 0, resolvedNetMills: 0, status: "unresolved",
+      }],
+    });
+    expect(refundState(zeroCount, reconciledRange(zeroCount))).toMatchObject({ unlinkedCount: 1, pendingCount: 0, hasUnresolved: true });
+
+    const amountDiff = stats({
+      revenue: [refundRow("2026-06-16", 9_000, 1)],
+      refunds: [{
+        day: "2026-06-16", productType: "6101", productLabel: "refund", expectedRefunds: 1, expectedNetMills: 9_000,
+        resolvedRefunds: 1, resolvedNetMills: 8_000, status: "unresolved",
+      }],
+    });
+    expect(refundState(amountDiff, reconciledRange(amountDiff))).toMatchObject({ linkedCount: 1, unlinkedCount: 0, hasUnresolved: true });
   });
 
   it("says nothing of refunds when there are none on either side", () => {

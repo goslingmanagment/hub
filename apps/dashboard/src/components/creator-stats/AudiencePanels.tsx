@@ -77,7 +77,7 @@ export function CountriesPanel({ data, source, pageLabel, periodText }: { data: 
                 <th scope="col">Страна</th>
                 <th scope="col" className="stats-bar-col"><span className="sr-only">Доля полосой</span></th>
                 <th scope="col" className="num">Просмотры</th>
-                <th scope="col" className="num">Доля</th>
+                <th scope="col" className={all ? "num stats-col-wide" : "num"}>Доля</th>
                 {all && <th scope="col" className="num">Визиты</th>}
               </tr>
             </thead>
@@ -87,7 +87,7 @@ export function CountriesPanel({ data, source, pageLabel, periodText }: { data: 
                   <td className={row.country.trim() === "" ? "muted" : undefined}>{countryName(row.country)}</td>
                   <td className="stats-bar-col"><ShareBar value={row.views} max={max} color={pickColor(source)} /></td>
                   <td className="num">{row.views > 0 ? formatCount(row.views) : "—"}</td>
-                  <td className="num">{total > 0 && row.views > 0 ? formatPercent((row.views / total) * 100, { precise: true }) : "—"}</td>
+                  <td className={all ? "num stats-col-wide" : "num"}>{total > 0 && row.views > 0 ? formatPercent((row.views / total) * 100, { precise: true }) : "—"}</td>
                   {all && <td className="num">{row.profileVisits !== null && row.profileVisits > 0 ? formatCount(row.profileVisits) : "—"}</td>}
                 </tr>
               ))}
@@ -213,8 +213,8 @@ export function TagsPanel({ data, source, pageLabel, onPick }: {
                 <th scope="col" className="num">Просмотры</th>
                 <th scope="col" className="num">До конца</th>
                 <th scope="col" className="num">К среднему</th>
-                <th scope="col" className="num">На всём Fansly: просмотры</th>
-                <th scope="col" className="num">На всём Fansly: посты</th>
+                <th scope="col" className="num stats-col-wide">На всём Fansly: просмотры</th>
+                <th scope="col" className="num stats-col-wide">На всём Fansly: посты</th>
               </tr>
             </thead>
             <tbody>
@@ -227,8 +227,8 @@ export function TagsPanel({ data, source, pageLabel, onPick }: {
                   <td className="num">
                     {row.lift === null ? "—" : <span className={row.lift > 0 ? "delta-up" : row.lift < 0 ? "delta-down" : ""}>{formatLift(row.lift)}</span>}
                   </td>
-                  <td className="num muted">{row.named ? count(row.platformViewCount) : "—"}</td>
-                  <td className="num muted">{row.named ? count(row.platformPostCount) : "—"}</td>
+                  <td className="num muted stats-col-wide">{row.named ? count(row.platformViewCount) : "—"}</td>
+                  <td className="num muted stats-col-wide">{row.named ? count(row.platformPostCount) : "—"}</td>
                 </tr>
               ))}
             </tbody>
