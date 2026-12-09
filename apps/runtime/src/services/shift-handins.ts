@@ -9,13 +9,16 @@ import type {
   ShiftReportOffPlatformBody,
   ShiftReportResponse,
   ShiftReportsListResponse,
+  ShiftThresholdLeft,
 } from "@agency_hub_core/contracts";
+import { shiftThresholdLeft } from "@agency_hub_core/contracts";
 import {
   closeMatter,
   findHandinByShift,
   findHandinPersonBy,
   findHandinPersonOfUser,
   findHandinShift,
+  findShiftState,
   findLatestHandinShift,
   findPersonRowByCode,
   findOwnSalesForReportClaim,
@@ -83,7 +86,8 @@ import { saleArbiterMinutesNow } from "./sale-arbiter.ts";
 import { pagesWithLines, reportSums } from "./sale-claim-rules.ts";
 import { claimsOfReport, personSettleBy, runSaleClaims, SALE_DELIVERY_DECLINED_KIND, saleDeliveryDeclinedKey, settleAskedTakes, type SettleBy } from "./sale-claims.ts";
 import { receivedMoveOf, undoMove } from "./sale-moves.ts";
-import { checkReportNow, moveWhenDue, syncCheckMatters } from "./shift-handin-check.ts";
+import { readPeopleWork } from "./chatter-shifts.ts";
+import { checkReportNow, goneReportView, moveWhenDue, syncCheckMatters } from "./shift-handin-check.ts";
 import { arrivingShares, boardOn, nobodysNearLine, phaseOf, readBoard } from "./shift-report-board-view.ts";
 import { holdsSale, mayAct, PhaseConflictError, type BoardAction } from "./shift-report-phases.ts";
 import type { SaleHomeKind, SaleHomeReason } from "./sale-rule.ts";
@@ -252,8 +256,13 @@ function bodyOf(input: {
   cutTo: Set<string> | null;
   computedAt: Date;
   context: ViewContext;
+  /** A gone shift's version: a reader of the whole report reads the sums it stored (`reportSeenBy`), never made again. */
+  storedSums?: boolean;
 }): ShiftReportBody {
   const seen = projectionOf(input);
+  const sums = input.storedSums === true && input.version !== null && input.cutTo === null
+    ? { pages: input.version.pages.map((page) => ({ pageLabel: page.pageLabel, amountMills: page.amountMills })), totalMills: input.version.totalMills }
+    : seen.sums;
   // The models of the posts the report makes (a draft's as a hand-in now would make them), cut to the reader's pages.
   const whole = input.version ?? { pages: reportSums(input.lines, input.shiftPages, input.offPlatform).pages, lines: [...input.lines] };
   const comments = commentsOf({ ...whole, comment: input.comment, modelComments: input.modelComments }, input.subject, input.context.catalog, input.cutTo);
@@ -266,8 +275,8 @@ function bodyOf(input: {
     offPlatform: seen.offPlatform.map(offPlatformWire),
     comment: input.comment,
     comments,
-    pages: seen.sums.pages.map((page) => ({ ...page, platform: input.context.catalog.info.get(page.pageLabel)?.platform ?? "fansly" })),
-    totalMills: seen.sums.totalMills,
+    pages: sums.pages.map((page) => ({ ...page, platform: input.context.catalog.info.get(page.pageLabel)?.platform ?? "fansly" })),
+    totalMills: sums.totalMills,
     cut: seen.cut,
     computedAt: input.computedAt.toISOString(),
   };
@@ -278,7 +287,7 @@ export function madeForWords(madeFor: HandinVersionMadeFor | null, actorName: st
   if (madeFor === null) return null;
   if (madeFor.kind === "off_platform") return madeFor.decision === "confirmed" ? "владелец подтвердил «мимо площадки»" : "владелец отклонил «мимо площадки»";
   if (madeFor.kind === "decision" && madeFor.decisionId === null) {
-    return madeFor.outcome === "merged" ? "смена объединена с другой" : madeFor.outcome === "moved" ? "отчёт перенесён в объединённую смену" : "смена отменена";
+    return madeFor.outcome === "merged" ? "смена слита с другой" : madeFor.outcome === "moved" ? "отчёт перенесён в объединённую смену" : "смена отменена";
   }
   if (madeFor.kind === "decision") return madeFor.outcome === "cancelled" ? "решение о продаже отменено" : madeFor.outcome === "said" ? "решение о продаже, записанное со слов" : "решение владельца о продаже";
   switch (madeFor.outcome) {
@@ -361,8 +370,9 @@ export async function readHandinVersionPosts(
   input: { shiftId: number; version: number },
 ): Promise<{ reportDate: string; startedAt: Date; endedAt: Date; posts: Array<{ modelSlug: string; modelName: string; text: string }> } | null> {
   const { db } = app;
-  const shift = await findHandinShift(db, input.shiftId);
-  if (shift === null || shift.state === "dropped") return null;
+  // A gone shift's own report is never read as the shift it joined: a merged one's copy would be the other shift's post.
+  const shift = await findHandinShift(db, input.shiftId, { keepOwnReport: true });
+  if (shift === null || shift.state === "dropped" || shift.state === "merged") return null;
   const handin = await findHandinByShift(db, shift.id);
   const version = handin === null ? undefined : (await listHandinVersions(db, handin.id)).find((one) => one.version === input.version);
   if (handin === null || version === undefined) return null;
@@ -396,18 +406,21 @@ export async function readSubject(app: HandinApp, actor: HandinActor, subject: S
   const { db } = app;
   const catalog = await pageCatalog(db);
   const access = accessOf(actor, subject, catalog);
+  // A gone shift's report (`subjectOf`, `allowGoneWithReport`) is read as it is stored: nothing is due on it, no draft
+  // is computed, nothing on the board is the reader's to press; it waits for the owner (`gone`).
+  const goneShift = subject.shift.state === "dropped" || subject.shift.state === "merged";
   // What is due by now happens before the board is drawn (the pass is only the backstop): Hub's check of a report in
   // «Проверка», its move to «Подтвердите» when Gengar's 10 minutes are up, a take on its sales still asked.
   const found = await findHandinByShift(db, subject.shift.id);
-  if (found !== null) await dueNow(app, { handin: found, subject, catalog }, now);
-  const handin = found === null ? null : await findHandinByShift(db, subject.shift.id);
+  if (found !== null && !goneShift) await dueNow(app, { handin: found, subject, catalog }, now);
+  const handin = found === null || goneShift ? found : await findHandinByShift(db, subject.shift.id);
   const versions = handin === null ? [] : await listHandinVersions(db, handin.id);
   const latest = versions.at(-1) ?? null;
   const own = access.access === "own";
   const shiftPages = subject.shift.pages.filter((page) => page.salesFrom !== null).map((page) => page.pageLabel);
 
   // The person's draft: their own reading, a team lead's and the owner's before anything is handed in.
-  const wantsDraft = own || (latest === null && access.draftPreview);
+  const wantsDraft = !goneShift && (own || (latest === null && access.draftPreview));
   const marks = handin === null || !wantsDraft ? [] : await listHandinMarks(db, handin.id);
   const agentGrant = actor.kind === "agent" ? { allowedPageIds: new Set(actor.pageIds) } : undefined;
   const facts = wantsDraft ? await draftFacts(db, subject, handin, catalog, now, marks, [], agentGrant) : null;
@@ -425,10 +438,10 @@ export async function readSubject(app: HandinApp, actor: HandinActor, subject: S
   const details = facts === null ? new Map<number, ShiftReportLineFacts>() : await lineDetails(db, subject, facts, catalog);
   const context: ViewContext = { details, catalog, names, fans };
   const keyNames = await listHandinAgentKeyNames(db, versions.flatMap((version) => (version.agentKeyId === null ? [] : [version.agentKeyId])));
-  const posts = own && latest !== null && handin !== null ? postsOf(latest, subject, handin, context) : [];
+  const posts = own && !goneShift && latest !== null && handin !== null ? postsOf(latest, subject, handin, context) : [];
 
   let view: ShiftReportBody | null = null;
-  if (own || (latest === null && access.draftPreview)) {
+  if (wantsDraft) {
     view = bodyOf({
       source: "draft", version: null, subject, lines: draft ?? [], offPlatform, comment: handin?.comment ?? "", modelComments: handin?.modelComments ?? {},
       shiftPages, cutTo: access.cutTo, computedAt: now, context,
@@ -437,7 +450,7 @@ export async function readSubject(app: HandinApp, actor: HandinActor, subject: S
     view = bodyOf({
       source: "version", version: latest, subject, lines: latest.lines, offPlatform: latest.offPlatform.map((line) => ({ ...line })),
       comment: latest.comment, modelComments: latest.modelComments, shiftPages: latest.pages.map((page) => page.pageLabel), cutTo: access.cutTo,
-      computedAt: latest.submittedAt, context,
+      computedAt: latest.submittedAt, context, storedSums: goneShift,
     });
   }
 
@@ -449,7 +462,7 @@ export async function readSubject(app: HandinApp, actor: HandinActor, subject: S
     if (fresh.length > 0) afterSubmission = { count: fresh.length, mills: fresh.reduce((sum, line) => sum + line.amountMills, 0) };
   }
 
-  const colleagues = own && subject.enabled
+  const colleagues = own && subject.enabled && !goneShift
     ? await listHandinColleagues(db, {
       pageIds: shiftPages.map((label) => catalog.idOf.get(label)).filter((id): id is number => id !== undefined),
       exceptUserIds: subject.userIds,
@@ -463,7 +476,7 @@ export async function readSubject(app: HandinApp, actor: HandinActor, subject: S
   const seenIds = own ? lineIds : (view?.lines ?? []).flatMap((line) => (line.transactionId === null ? [] : [line.transactionId]));
   const reader = own || actor.kind !== "person" ? null
     : { userIds: (await findHandinPersonOfUser(db, actor.userId))?.userIds ?? [actor.userId], decides: actor.role === "owner" || actor.role === "team_lead" };
-  const claims = await claimsOfReport(db, {
+  const reportClaims = await claimsOfReport(db, {
     shiftId: subject.shift.id,
     handinId: handin?.id ?? null,
     userIds: subject.userIds,
@@ -473,12 +486,18 @@ export async function readSubject(app: HandinApp, actor: HandinActor, subject: S
     cutToPageIds: access.cutTo === null ? null : new Set([...access.cutTo].map((label) => catalog.idOf.get(label)).filter((id): id is number => id !== undefined)),
     reader,
   });
+  // A gone shift's report waits for the owner: no claim on it is the reader's to answer.
+  const claims = goneShift ? reportClaims.map((claim) => ({ ...claim, canAnswer: false })) : reportClaims;
+  // A reader cut to their pages reads a gone shift's own pages only (its board and sums are cut the same).
+  const shiftWire = shiftWireOf(subject, handin, names);
+  const cutTo = access.cutTo;
+  const shift = goneShift && cutTo !== null ? { ...shiftWire, pages: shiftWire.pages.filter((label) => cutTo.has(label)) } : shiftWire;
 
   return {
-    shift: shiftWireOf(subject, handin, names),
+    shift,
     access: access.access,
     enabled: subject.enabled,
-    canEdit: own && subject.enabled,
+    canEdit: own && subject.enabled && !goneShift,
     state: handin?.state ?? "open",
     latest: latest === null ? null : versionSummary(latest, names, keyNames, access.cutTo),
     versions: [...versions].reverse().map((version) => versionSummary(version, names, keyNames, access.cutTo)),
@@ -493,12 +512,37 @@ export async function readSubject(app: HandinApp, actor: HandinActor, subject: S
       posts: posts.map((post) => ({ modelSlug: post.modelSlug, modelName: post.modelName })),
       postCopies: handin === null ? [] : await listHandinPostCopies(db, handin.id),
       // Asked only once the post was copied: before that there is nothing for the ledger to have seen.
-      postSeen: options.withPost === true && own && latest !== null && handin?.postCopiedAt != null ? await postSeenOf(app, subject, versionReportDate(latest, handin)) : null,
-      actor: { access: access.access, kind: actor.kind, enabled: subject.enabled },
+      postSeen: options.withPost === true && own && !goneShift && latest !== null && handin?.postCopiedAt != null ? await postSeenOf(app, subject, versionReportDate(latest, handin)) : null,
+      actor: { access: access.access, kind: actor.kind, enabled: subject.enabled && !goneShift },
       arbiterMinutes: await saleArbiterMinutesNow(app),
     }),
+    gone: await goneReportView(app, { actor, subject, handin, latest }),
+    // Told, never a hold: a computation that fails leaves it out (logged), the board reads on.
+    provisional: own && subject.shift.state === "going"
+      ? await provisionalOf(app, subject, now).catch((error: unknown) => {
+        app.logger.warn({ shiftId: subject.shift.id, err: error instanceof Error ? error.message : String(error) }, "shift report: what a going shift lacks was not computed");
+        return null;
+      })
+      : null,
     serverNow: now.toISOString(),
   };
+}
+
+/**
+ * The person's own shift still going, as it would stand were it closed now (chatter-shifts.ts `ifClosedNow`): what it
+ * lacks to be counted as a shift. Told on the board, never a hold on «Сдать смену». Null — nothing lacks, or the work
+ * going on now is not this row's.
+ */
+async function provisionalOf(app: HandinApp, subject: Subject, now: Date): Promise<ShiftThresholdLeft | null> {
+  const people = await readPeopleWork(app.db, {
+    from: new Date(subject.shift.startedAt.getTime() - DAY_MS), to: now, now, pages: "all", userId: subject.shift.userId,
+  });
+  // The going work is this row's only when they overlap: a row not yet closed by the sync is not the work begun after it.
+  const from = subject.shift.startedAt.getTime();
+  const to = Math.max(subject.shift.endedAt.getTime(), from);
+  const going = people.get(subject.shift.userId)?.work
+    .find((work) => work.kind === "shift" && work.ongoing && work.startedAt <= to && work.endedAt >= from) ?? null;
+  return going === null ? null : shiftThresholdLeft(going.ifClosedNow);
 }
 
 /** The shift as a report's answer names it. Pure. */
@@ -518,8 +562,16 @@ function shiftWireOf(subject: Subject, handin: HandinRow | null, names: Readonly
 
 /** `shiftReport`: a shift and its report as the reader may see it (the board's own read asks whether the ledger has seen the post). */
 export async function readShiftReport(app: HandinApp, actor: HandinActor, shiftId: number, now: Date = new Date()): Promise<ShiftReportResponse> {
-  const subject = await subjectOf(app.db, shiftId);
-  return readSubject(app, actor, subject, now, { withPost: true });
+  // A gone shift's own report is read here (read-only, `gone`); every write refuses it.
+  const subject = await subjectOf(app.db, shiftId, { allowGoneWithReport: true });
+  const response = await readSubject(app, actor, subject, now, { withPost: true });
+  // If the worker moved a merged shift's report to its target between `subjectOf` and `findHandinByShift`, resolve the
+  // original shift id once more so the caller reads the target's report instead of an empty gone shell.
+  if (subject.shift.state === "merged" && response.latest === null) {
+    const moved = await subjectOf(app.db, shiftId, { allowGoneWithReport: true });
+    if (moved.shift.id !== subject.shift.id) return readSubject(app, actor, moved, now, { withPost: true });
+  }
+  return response;
 }
 
 /**
@@ -695,7 +747,8 @@ function windowOf(from: string, to: string): { fromAt: Date; toAt: Date } {
 }
 
 async function storedSubject(app: HandinApp, shiftId: number): Promise<Subject> {
-  const subject = await subjectOf(app.db, shiftId);
+  // Reads of what is stored, nothing due: a gone shift's own report is read where it is.
+  const subject = await subjectOf(app.db, shiftId, { allowGoneWithReport: true });
   if (await userIsTest(app, subject.shift.userId)) throw notFound();
   return subject;
 }
@@ -745,7 +798,7 @@ export async function readStoredShiftReport(app: HandinApp, input: { shiftId: nu
     view: shown === null ? null : bodyOf({
       source: "version", version: shown, subject, lines: shown.lines, offPlatform: shown.offPlatform.map((line) => ({ ...line })),
       comment: shown.comment, modelComments: shown.modelComments, shiftPages: shown.pages.map((page) => page.pageLabel), cutTo: null,
-      computedAt: shown.submittedAt, context,
+      computedAt: shown.submittedAt, context, storedSums: true,
     }),
     latest: latest === null ? null : versionSummary(latest, names, keyNames, null),
   };
@@ -778,6 +831,7 @@ export async function readStoredShiftReportVersions(app: HandinApp, input: { shi
  */
 export async function lockedBoard(db: Database, subject: Subject, actor: HandinActor, action: BoardAction | null): Promise<HandinRow | null> {
   await lockSaleSettlements(db);
+  await requireShiftStays(db, subject.shift.id);
   const handin = await findHandinByShift(db, subject.shift.id, { lock: true });
   if (action !== null && boardOn(subject)) {
     const phase = phaseOf(handin);
@@ -785,6 +839,17 @@ export async function lockedBoard(db: Database, subject: Subject, actor: HandinA
     if (!mayAct({ access: "own", kind: actor.kind, enabled: subject.enabled }, action, phase)) throw new PhaseConflictError(subject.shift.id, phase);
   }
   return handin;
+}
+
+/**
+ * The shift a person's write lands on, read again in the settlements' turn (FOR SHARE, before the report's row): gone
+ * since the subject was read — dropped: 404; merged: 409 `shift_gone` — nothing is written to it (its report waits for
+ * the owner, or moves to the shift it joined).
+ */
+export async function requireShiftStays(db: Database, shiftId: number): Promise<void> {
+  const state = await findShiftState(db, shiftId, { lock: true });
+  if (state === null || state.state === "dropped") throw new NotFoundError("No such shift");
+  if (state.state === "merged") throw new ConflictError("This shift was merged into another: its report waits for the owner", { reason: "shift_gone" });
 }
 
 /** The word a mark says (its kind and its colleague), to tell whether two marks say the same. */

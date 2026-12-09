@@ -59,6 +59,8 @@ export const SANDBOX_OWNER_OPERATIONS: ReadonlySet<string> = new Set([
   "shiftReport",
   // «Смены → Отчёты»: the test realm's shifts and their reports.
   "teamShiftReports",
+  // The owner's word on a test shift's report whose shift is gone (a shift of the test realm only, else 404; the ledger never asked).
+  "shiftReportGoneDecide",
   // Workboard «Сегодня», «Смены → Мои/График» and «Команда → Новички» (products package W): its own shifts (none: an
   // owner works none), the teams of the test realm (the models of its realm, `workboardToday`), the test realm's newcomers.
   "workboardToday",

@@ -85,9 +85,9 @@ import {
 } from "./sale-claims.ts";
 import { applyBoardMove, currentSharesOf, saleFinalized } from "./sale-moves.ts";
 import { SALE_RULE } from "./sale-rule.ts";
-import { matchSightings, moveWhenDue, runHubChecks, settleGoneShifts, startHubCheck, syncCheckMatters, syncLateMarks } from "./shift-handin-check.ts";
+import { matchSightings, moveWhenDue, runHubChecks, settleGoneShifts, startHubCheck, syncCheckMatters, syncGoneMatters, syncLateMarks } from "./shift-handin-check.ts";
 import { boardOn, otherShiftsOf, ownShiftsOf, phaseOf, signableOf } from "./shift-report-board-view.ts";
-import { afterPersonVersion, lockedBoard, readHandinVersionPosts, readShiftReport, readSubject } from "./shift-handins.ts";
+import { afterPersonVersion, lockedBoard, readHandinVersionPosts, readShiftReport, readSubject, requireShiftStays } from "./shift-handins.ts";
 import {
   accessOf,
   commentsOf,
@@ -235,6 +235,8 @@ export async function handInShiftReport(app: BoardApp, actor: HandinActor, input
   await app.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
     await lockSaleSettlements(db);
+    // The shift read again in the turn (its check and reviewer were read meanwhile): gone since, nothing is handed in.
+    await requireShiftStays(db, subject.shift.id);
     const handin = await handinFor(db, subject);
     // Under the report's lock: only from a draft (or a «Правка» left from before the sale game) — a hand-in that lost the
     // race to another answers 409.
@@ -350,6 +352,8 @@ async function confirmCandidate(
   const outcome = await app.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
     await lockSaleSettlements(db);
+    // The shift read again in the turn (the ledger was asked meanwhile): gone since, nothing is counted into it.
+    await requireShiftStays(db, subject.shift.id);
     const locked = await findHandinByShift(db, subject.shift.id, { lock: true });
     const candidate = await findHandinCandidate(db, input.candidateId, { lock: true });
     if (locked === null || candidate === null || candidate.handinId !== locked.id) throw new NotFoundError("No such candidate of this report");
@@ -465,6 +469,8 @@ async function signerOf(app: BoardApp, input: { userId: number; door: "workboard
  */
 export async function readShiftReportBoard(app: BoardApp, actor: HandinActor, shiftId: number, now: Date = new Date()): Promise<ShiftReportResponse> {
   const report = await readShiftReport(app, actor, shiftId, now);
+  // A gone shift's report is read-only: no signature counts it on a read (it waits for the owner).
+  if (report.gone != null) return report;
   if (report.board?.phase !== "confirm" || report.board.candidate?.signed !== true) return report;
   await applyHandInSignature(app, { shiftId }, now).catch((error: unknown) => warn(app, error, "the signature on a read"));
   return readShiftReport(app, actor, shiftId, now);
@@ -538,6 +544,8 @@ export async function reopenShiftReport(app: BoardApp, actor: HandinPersonActor,
     // The settlements first, the report after (the order every writer of whose a sale is keeps): a decision or a move
     // that finds this report's versions never waits on it while it waits on them.
     await lockSaleSettlements(db);
+    // The shift read again in the turn: gone since, its report waits for the owner as it stands.
+    await requireShiftStays(db, subject.shift.id);
     const locked = (await findHandinByShift(db, subject.shift.id, { lock: true }))!;
     if (phaseOf(locked) !== "confirm") throw new PhaseConflictError(subject.shift.id, phaseOf(locked));
     await supersedeOpenHandinCandidates(db, { handinId: locked.id, at: now });
@@ -1112,9 +1120,9 @@ export async function answerShiftReportCheck(
   if (candidate === null) throw new NotFoundError("Not found");
   const handin = await findHandinById(app.db, candidate.handinId);
   if (handin === null) throw new NotFoundError("Not found");
-  const subject = await subjectOf(app.db, handin.shiftId);
-  // The wall (sandbox/realm.ts): a candidate of the other realm is not found.
+  // The wall (sandbox/realm.ts): a candidate of the other realm is not found, before anything of its shift is said.
   await requireShiftOfRealm(app, principal, handin.shiftId);
+  const subject = await subjectOf(app.db, handin.shiftId);
   const catalog = await pageCatalog(app.db);
   const granted = new Set(input.pageIds);
   const pageIds = subject.shift.pages.map((page) => catalog.idOf.get(page.pageLabel) ?? -1);
@@ -1124,6 +1132,8 @@ export async function answerShiftReportCheck(
     // The settlements' turn first (the one lock order: settlements, then the report): a card of whose a sale is is read
     // against the sale's decisions and disputes as they stand.
     await lockSaleSettlements(db);
+    // The shift read again in the turn: gone since, no card is written on its report.
+    await requireShiftStays(db, subject.shift.id);
     const locked = await findHandinByShift(db, subject.shift.id, { lock: true });
     const lockedCandidate = await findHandinCandidate(db, input.candidateId, { lock: true });
     if (locked === null || lockedCandidate === null || lockedCandidate.handinId !== locked.id) {
@@ -1221,6 +1231,7 @@ export async function runShiftReportBoardPass(app: BoardApp, now: Date = new Dat
   await matchSightings(app, now).catch((error: unknown) => warn(app, error, "matching sightings"));
   await runHubChecks(app, now).catch((error: unknown) => warn(app, error, "Hub's check"));
   await settleGoneShifts(app, now).catch((error: unknown) => warn(app, error, "cancelled and merged shifts"));
+  await syncGoneMatters(app, now).catch((error: unknown) => warn(app, error, "the matters of cancelled and merged shifts"));
   await syncLateMarks(app, now).catch((error: unknown) => warn(app, error, "the «после сдачи» mark"));
   // A report left in «Правка» from before the sale game: closed once (a counted one back to what it counts).
   await closeLegacyFixing(app, now).catch((error: unknown) => warn(app, error, "closing a report left in «Правка»"));

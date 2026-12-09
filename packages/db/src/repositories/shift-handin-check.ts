@@ -60,19 +60,133 @@ export function versionCountsMoney(version: { lines: readonly unknown[]; offPlat
 }
 const versionCountsMoneySql = sql`(jsonb_array_length(v.lines) > 0 or jsonb_array_length(v.off_platform) > 0 or v.total_mills <> 0)`;
 
-/** Reports whose shift row was cancelled (dropped) or merged into another, still waiting or counting money (`versionCountsMoney`). */
-export async function listHandinsOfGoneShifts(db: Database): Promise<Array<{ handinId: number; shiftId: number; userId: number; state: string; mergedInto: number | null; phase: string }>> {
+/** The phases of a hand-in still in its check, waiting for «Подтверждаю», or in «Правка»: a gone shift's pass settles them. */
+const GONE_SETTLED_PHASES = ["checking", "confirm", "fixing"] as const;
+const goneSettledPhasesSql = sql.raw(GONE_SETTLED_PHASES.map((phase) => `'${phase}'`).join(", "));
+
+/**
+ * Whether the minute pass still settles a gone shift's report — the TS twin of `listHandinsOfGoneShifts`' selection: a
+ * hand-in in its check, to confirm or in «Правка», or a newest version that counts money and is not kept in force. False
+ * — the pass never touches it again (a merge never moves it). `latest` — the report's newest version.
+ */
+export function goneHandinSettles(
+  handin: { phase: string; currentVersion: number | null; goneKeptVersion: number | null },
+  latest: { version: number; lines: readonly unknown[]; offPlatform: readonly unknown[]; totalMills: number } | null,
+): boolean {
+  if ((GONE_SETTLED_PHASES as readonly string[]).includes(handin.phase)) return true;
+  return handin.currentVersion !== null && handin.goneKeptVersion !== handin.currentVersion
+    && latest !== null && latest.version === handin.currentVersion && versionCountsMoney(latest);
+}
+
+/** A report of a shift that is gone (dropped or merged), as the minute pass settles it. */
+export interface GoneShiftHandin {
+  handinId: number;
+  shiftId: number;
+  userId: number;
+  state: string;
+  mergedInto: number | null;
+  phase: string;
+  currentVersion: number | null;
+  /** The version the owner kept in force (0459); null — none. */
+  goneKeptVersion: number | null;
+  reportDate: string;
+}
+
+/**
+ * Reports whose shift row was cancelled (dropped) or merged into another: one still waiting (a candidate in its check,
+ * «Подтвердите», «Правка» — a first one without a version too), or one whose newest version counts money
+ * (`versionCountsMoney`) and is not the version the owner kept in force (0459). The kept mark is asked only of a counted
+ * version: a first candidate never handed in a version is settled whatever it.
+ */
+export async function listHandinsOfGoneShifts(db: Database): Promise<GoneShiftHandin[]> {
   const result = await db.execute<Row>(sql`
-    select h.id, h.shift_id, h.user_id, s.state, s.merged_into, h.phase
+    select h.id, h.shift_id, h.user_id, s.state, s.merged_into, h.phase, h.current_version, h.gone_kept_version,
+      to_char(h.report_date, 'YYYY-MM-DD') as report_date
     from shift_handins h join shifts s on s.id = h.shift_id
     where s.state in ('dropped', 'merged')
-      and (h.phase in ('checking', 'confirm', 'fixing')
-        or exists (select 1 from shift_handin_versions v where v.handin_id = h.id and v.version = h.current_version and ${versionCountsMoneySql}))
+      and (
+        h.phase in (${goneSettledPhasesSql})
+        or (
+          h.gone_kept_version is distinct from h.current_version
+          and exists (select 1 from shift_handin_versions v where v.handin_id = h.id and v.version = h.current_version and ${versionCountsMoneySql})
+        )
+      )
     order by h.id`);
   return result.rows.map((row) => ({
     handinId: num(row.id), shiftId: num(row.shift_id), userId: num(row.user_id), state: String(row.state),
     mergedInto: row.merged_into === null || row.merged_into === undefined ? null : num(row.merged_into), phase: String(row.phase),
+    currentVersion: row.current_version === null || row.current_version === undefined ? null : num(row.current_version),
+    goneKeptVersion: row.gone_kept_version === null || row.gone_kept_version === undefined ? null : num(row.gone_kept_version),
+    reportDate: String(row.report_date),
   }));
+}
+
+/**
+ * A shift row's state and the shift it joined; `lock` takes it FOR SHARE (after the settlements' lock, before the
+ * report's row): a gone shift's report is settled or decided while the shift stays gone. Null — no such row.
+ */
+export async function findShiftState(db: Database, shiftId: number, options: { lock?: boolean } = {}): Promise<{ state: string; mergedInto: number | null } | null> {
+  const result = await db.execute<Row>(sql`select state, merged_into from shifts where id = ${shiftId} ${options.lock === true ? sql`for share` : sql``}`);
+  const row = result.rows[0];
+  if (row === undefined) return null;
+  return { state: String(row.state), mergedInto: row.merged_into === null || row.merged_into === undefined ? null : num(row.merged_into) };
+}
+
+/**
+ * «Оставить отчёт в силе» (0459): the owner keeps the report's `version` counting while its shift is gone. Only the
+ * version that is the report now, and only once; false — the report moved on, or it is kept already.
+ */
+export async function setHandinGoneKeptVersion(db: Database, input: { handinId: number; version: number }): Promise<boolean> {
+  const result = await db.execute(sql`
+    update shift_handins set gone_kept_version = ${input.version}, updated_at = clock_timestamp()
+    where id = ${input.handinId} and current_version = ${input.version} and gone_kept_version is distinct from ${input.version}::integer`);
+  return (result.rowCount ?? 0) > 0;
+}
+
+/** The shift came back (going or closed again): its report's kept mark is gone with the cause (0459). */
+export async function clearHandinGoneKeptVersion(db: Database, input: { shiftId: number }): Promise<number> {
+  const result = await db.execute(sql`
+    update shift_handins set gone_kept_version = null, updated_at = clock_timestamp()
+    where shift_id = ${input.shiftId} and gone_kept_version is not null`);
+  return result.rowCount ?? 0;
+}
+
+/**
+ * How many sales the report counts now (its newest version) that another report of its merge group counts too: the
+ * shifts joined into one — the `merged_into` chain from the report's shift up to the shift that remains, and every shift
+ * merged into any of them, at any depth (`A → B → C`, `A, C → B`) — each report at its newest version; a line that counts
+ * (`amountMills > 0`) and is not said to be in another report (`alreadyIn`). Keeping two reports that count the same
+ * sale would count it twice. `shiftId` — the shift the report is on. The chain is walked to its end however long it is;
+ * a shift met twice stops it (no loop), and the group below it is walked the same (`union` keeps each shift once).
+ */
+export async function countMergeGroupSharedSales(db: Database, input: { handinId: number; shiftId: number }): Promise<number> {
+  const result = await db.execute<Row>(sql`
+    with recursive up (id, merged_into, path) as (
+      select id, merged_into, array[id] from shifts where id = ${input.shiftId}
+      union all
+      select s.id, s.merged_into, up.path || s.id from shifts s join up on s.id = up.merged_into where not (s.id = any(up.path))
+    ),
+    -- The shift that remains: the one the chain ends at (merged into nothing); a chain that loops (never written so)
+    -- stops at its first repeat and is rooted at its far end.
+    root as (select id from up order by (merged_into is null) desc, cardinality(path) desc limit 1),
+    grp (id) as (
+      select id from root
+      union
+      select s.id from shifts s join grp on s.merged_into = grp.id
+    ),
+    counted as (
+      select distinct h.id as handin_id, (line ->> 'transactionId') as transaction_id
+      from shift_handins h
+      join shift_handin_versions v on v.handin_id = h.id and v.version = h.current_version
+      cross join lateral jsonb_array_elements(v.lines) as line
+      where (h.shift_id in (select id from grp) or h.id = ${input.handinId})
+        and (line ->> 'transactionId') ~ '^[0-9]+$'
+        and coalesce((line ->> 'amountMills')::bigint, 0) > 0 and line ->> 'alreadyIn' is null
+    )
+    select count(distinct mine.transaction_id)::int as n
+    from counted mine join counted other on other.transaction_id = mine.transaction_id and other.handin_id <> mine.handin_id
+    where mine.handin_id = ${input.handinId}`);
+  return result.rows[0] === undefined ? 0 : num(result.rows[0].n);
 }
 
 /** A merge: the report moves to the shift that remains, when that shift has none of its own. False — it has one. */

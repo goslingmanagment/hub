@@ -141,9 +141,22 @@ export interface Subject {
   enabled: boolean;
 }
 
-export async function subjectOf(db: Database, shiftId: number): Promise<Subject> {
-  const shift = await findHandinShift(db, shiftId);
-  if (shift === null || shift.state === "dropped") throw new NotFoundError("No such shift");
+/**
+ * The shift as a report's subject. A merged one resolves to the shift it joined; a dropped one is not found. A gone
+ * shift (dropped, or merged into one that has its own report) whose OWN report holds a version is its report's subject
+ * only for a read (`allowGoneWithReport`): the board shows it, read-only, while it waits for the owner. Every write
+ * refuses it before it could reach the shift it joined: dropped — 404; merged — 409 `shift_gone`.
+ */
+export async function subjectOf(db: Database, shiftId: number, options: { allowGoneWithReport?: boolean } = {}): Promise<Subject> {
+  const shift = await findHandinShift(db, shiftId, { keepOwnReport: true });
+  if (shift === null) throw new NotFoundError("No such shift");
+  if (shift.state === "dropped" || shift.state === "merged") {
+    const withReport = shift.ownReport === true;
+    if (!withReport || (shift.state === "dropped" && options.allowGoneWithReport !== true)) throw new NotFoundError("No such shift");
+    if (options.allowGoneWithReport !== true) {
+      throw new ConflictError("This shift was merged into another: its own report waits for the owner", { reason: "shift_gone" });
+    }
+  }
   const person = await findHandinPersonOfUser(db, shift.userId);
   const userIds = [...new Set([shift.userId, ...(person?.userIds ?? [])])];
   return { shift, person, userIds, enabled: person?.submitsShiftSince != null };

@@ -233,24 +233,27 @@ export interface BoardRead {
 export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | null> {
   const { db, subject, catalog, handin, now } = input;
   const arbiterMinutes = input.arbiterMinutes ?? 0;
+  // A gone shift's report (dropped, or merged into one with its own report) is read as it stands, its stored version
+  // alone: «Учтён», no candidate, no press is anyone's. It is the owner's to decide, the board on or not.
+  const gone = subject.shift.state === "dropped" || subject.shift.state === "merged";
   // Without the board (the right off, or granted after the shift began) the person still sees their own shift as the old
   // screen showed it: read only, by the rule, the old notice. Anyone else sees no board of such a shift.
-  const preview = !boardOn(subject);
+  const preview = !gone && !boardOn(subject);
   if (preview && input.actor.access !== "own") return null;
-  const actor: BoardActor = preview ? { ...input.actor, enabled: false } : input.actor;
+  const actor: BoardActor = preview || gone ? { ...input.actor, enabled: false } : input.actor;
   const me = subject.shift.userId;
   const own = actor.access === "own";
-  const phase = preview ? "draft" : phaseOf(handin);
   const latest = input.versions.at(-1) ?? null;
-  const candidates = handin === null ? [] : await listHandinCandidates(db, handin.id);
+  const phase = preview ? "draft" : gone ? "counted" : phaseOf(handin);
+  const candidates = handin === null || gone ? [] : await listHandinCandidates(db, handin.id);
   const candidate: CandidateRow | null = candidates.at(-1) ?? null;
-  const proposals = handin === null ? [] : await listHandinProposals(db, handin.id);
+  const proposals = handin === null || gone ? [] : await listHandinProposals(db, handin.id);
   const ofCandidate = candidate === null ? [] : proposals.filter((one) => one.candidateId === candidate.id);
 
   // The lines the board stands on: the draft while it is edited, the candidate while it is checked and signed, the
-  // version once counted. A reader without the draft sees the counted version only.
+  // version once counted. A reader without the draft sees the counted version only; so does everyone on a gone shift.
   let base: readonly HandinVersionLine[];
-  if (!own && !input.draftPreview) base = latest?.lines ?? [];
+  if (gone || (!own && !input.draftPreview)) base = latest?.lines ?? [];
   else if (phase === "confirm" && candidate !== null && handin !== null) base = (await signableOf(db, { subject, catalog, handin, candidate })).lines;
   else if (phase === "checking" && candidate !== null) base = candidate.lines;
   else if (phase === "counted" && latest !== null) base = latest.lines;
@@ -280,11 +283,14 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   const shiftLabels = subject.shift.pages.map((page) => page.pageLabel).filter((label) => visible(label));
   const labels = [...shiftLabels];
   for (const line of [...base, ...late]) if (line.pageLabel !== null && !labels.includes(line.pageLabel)) labels.push(line.pageLabel);
+  // A gone shift's report: every page its version sums, a page with no line under it too.
+  if (gone) for (const page of latest?.pages ?? []) if (visible(page.pageLabel) && !labels.includes(page.pageLabel)) labels.push(page.pageLabel);
   const pageIds = labels.map((label) => catalog.idOf.get(label)).filter((id): id is number => id !== undefined);
 
   // Sales of the same pages and day before the shift began: folded into one row a page.
+  // A gone shift's board is its stored version alone: no live read of the sales before it.
   const start = subject.shift.startedAt.getTime();
-  const before = (await listHandinSalesOnPages(db, { pageIds, from: new Date(moscowDayStart(start)), to: subject.shift.startedAt, limit: 500, hideNobody: true }))
+  const before = gone ? [] : (await listHandinSalesOnPages(db, { pageIds, from: new Date(moscowDayStart(start)), to: subject.shift.startedAt, limit: 500, hideNobody: true }))
     .filter((sale) => !baseIds.has(sale.transactionId));
   // The person's own shifts (`ownShiftsOf`): the others that wait for them head the board — a sale of an earlier shift
   // not handed in counts only in that shift's report, so this board points there — and a sale of theirs folded below
@@ -302,7 +308,8 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   });
   // «Нет в Hub»: what the site showed and Hub does not hold, in the shift's window.
   const windowEnd = subject.shift.state === "going" ? now : new Date(subject.shift.endedAt.getTime() + 1);
-  const sightings = (await listOpenSaleSightings(db, { pageIds, from: subject.shift.startedAt, to: windowEnd }))
+  // A gone shift's board is its stored version alone: no live «нет в Hub» row on it.
+  const sightings = gone ? [] : (await listOpenSaleSightings(db, { pageIds, from: subject.shift.startedAt, to: windowEnd }))
     .filter((one) => one.addedHandinId === null || one.addedHandinId === handin?.id);
 
   const ids = [...baseIds, ...late.map((line) => line.transactionId!), ...before.map((sale) => sale.transactionId)];
@@ -393,7 +400,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   const counted = phase === "counted";
 
   // ── The sale game (PR-H2): how each sale's shares stand, and what the person may do with its row ──
-  const playing = own && !preview && (phase === "draft" || phase === "counted");
+  const playing = own && !preview && !gone && (phase === "draft" || phase === "counted");
   // Every row's words read the game (a lead's or the owner's look at a board, «Подтвердите» too): its open questions, its
   // decisions' deliveries and their people; the presses (`game`) are only for the person's own board in play.
   const rowIds = [...baseIds, ...late.map((line) => line.transactionId!)];
@@ -730,7 +737,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       statement: incoming.statement === "share" ? "share" as const : "mine" as const,
       note: incoming.claimantNote,
       state: incoming.state === "asked" ? "asked" as const : incoming.state === "owner" ? "disputed" as const : "settled" as const,
-      canAnswer: own && incoming.kind === "claim" && incoming.answer === null && (incoming.state === "asked" || (incoming.state === "agreed" && incoming.silenceAt !== null)),
+      canAnswer: own && !gone && incoming.kind === "claim" && incoming.answer === null && (incoming.state === "asked" || (incoming.state === "agreed" && incoming.silenceAt !== null)),
       answer: incoming.answer,
       answerBy: null,
       ...(takenFromMe ? { taken: true } : {}),
@@ -954,9 +961,19 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   const allRows = [...base.map((line) => rowOf(line, "base")), ...late.map((line) => rowOf(line, "late")), ...sightings.map(sightingRow)];
   // The sums as a version makes them (`reportSums`): «мимо площадки» the owner confirmed counts on its page — what the
   // board shows and what «Подтверждаю» signs are one number. A reader cut to their pages never sees «мимо площадки».
-  const offPlatform = cut !== null || handin === null ? [] : offPlatformOfRows(await listOffPlatform(db, handin.id), catalog.labelOf)
-    .filter((line) => line.pageLabel == null || visible(line.pageLabel));
-  const sums = reportSums(allRows.map((row) => ({ pageLabel: row.pageLabel, amountMills: row.amountMills })), labels, offPlatform);
+  // A gone shift's report: the sums its version stored («мимо площадки» as it holds it, never the live list), never made
+  // again from its lines (a version may sum a page with no line under it) — whole for a reader of the whole report, its
+  // projection to a reader cut to their pages (`reportSeenBy`: the lines of those pages, no «мимо площадки»).
+  let sums: { pages: Array<{ pageLabel: string; amountMills: number }>; totalMills: number };
+  if (gone && latest !== null) {
+    sums = cut === null
+      ? { pages: latest.pages.map((page) => ({ pageLabel: page.pageLabel, amountMills: page.amountMills })), totalMills: latest.totalMills }
+      : reportSums(latest.lines.filter((line) => visible(line.pageLabel) && !nobodysNearLine(line)), latest.pages.map((page) => page.pageLabel).filter(visible));
+  } else {
+    const offPlatform = cut !== null || handin === null || gone ? []
+      : offPlatformOfRows(await listOffPlatform(db, handin.id), catalog.labelOf).filter((line) => line.pageLabel == null || visible(line.pageLabel));
+    sums = reportSums(allRows.map((row) => ({ pageLabel: row.pageLabel, amountMills: row.amountMills })), labels, offPlatform);
+  }
   const columns = labels.map((label) => {
     const rows = allRows.filter((row) => row.pageLabel === label).sort(byTimeDesc);
     const folded = before.filter((sale) => sale.pageLabel === label).map(beforeRow).sort(byTimeDesc);
@@ -1043,7 +1060,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
     colleagues: colleagues.map((one) => ({ userId: one.userId, name: one.name, forms: personNameForms(one.name) })),
     decider,
     canConfirm,
-    needsMe: own && (phase === "confirm" || flat.some((row) => row.incoming?.canAnswer === true && row.attention) || lateCards || othersClosed.length > 0),
+    needsMe: own && !gone && (phase === "confirm" || flat.some((row) => row.incoming?.canAnswer === true && row.attention) || lateCards || othersClosed.length > 0),
     handedInAt: candidate?.madeAt.toISOString() ?? null,
     countedAt: latest?.submittedAt.toISOString() ?? null,
     preview,
@@ -1059,13 +1076,14 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
     arriving: own && !preview && openShift === null ? await arrivingOf(db, subject.userIds) : null,
     openShiftId: openShift?.id ?? null,
     collectionStops: await collectionStopsOf(db, shiftLabels.flatMap((label) => catalog.idOf.get(label) ?? []), subject.shift.state === "going" ? now : subject.shift.endedAt, now),
-    dayPaid,
+    // A gone shift's day paid is the person's and the owner's to read, never a reader cut to their pages.
+    dayPaid: gone && cut !== null ? false : dayPaid,
     previous: previousComment === null ? null : {
       user: { userId: previousComment.userId, name: previousNames.get(previousComment.userId) ?? `#${previousComment.userId}`, forms: personNameForms(previousNames.get(previousComment.userId) ?? `#${previousComment.userId}`) },
       comment: previousComment.comment,
       at: previousComment.at.toISOString(),
     },
-    post: !own || latest === null ? null : {
+    post: !own || gone || latest === null ? null : {
       copiedAt: handin?.postCopiedAt?.toISOString() ?? null,
       seen: input.postSeen ?? null,
       // A counted report changes only by one line's quiet version (the sale game): never «Пост изменился», nobody is

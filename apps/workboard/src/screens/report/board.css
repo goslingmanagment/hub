@@ -121,6 +121,14 @@
 .rb .banner.is-calm{background:var(--card);box-shadow:var(--shadow-card)}
 .rb .banner.is-calm>.ico{color:var(--l2)}
 
+/* ── under the head: a going shift that would not be counted yet, a gone shift's report and the owner's word on it ── */
+.rb .top-bar{flex:none;background:var(--yellow-soft);border-bottom:1px solid var(--yellow-line)}
+.rb .top-bar-in{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;max-width:1232px;margin:0 auto;padding:10px 24px;font-size:15px;line-height:22px}
+.rb .top-bar-in>.ico{flex:none;color:var(--yellow)}
+.rb .top-bar .t{flex:1;min-width:16ch;overflow-wrap:anywhere}
+.rb .top-bar .t-s{display:block;color:var(--l2);font-size:13px;line-height:18px}
+.rb .top-bar .acts{display:flex;flex-wrap:wrap;gap:8px}
+
 /* ── a page: its title row over its card ── */
 .rb .pg-h{position:sticky;top:var(--stick,0px);z-index:3;display:flex;align-items:baseline;gap:8px;padding:16px 4px 8px;background:var(--bg)}
 .rb .pg+.pg .pg-h{padding-top:20px}

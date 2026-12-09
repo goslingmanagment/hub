@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { CHATTER_SHIFT_MIN_MESSAGES, CHATTER_SHIFT_MIN_WORKED_MINUTES, shiftThresholdLeft } from "@agency_hub_core/contracts";
+
 import {
   dayOfWork,
   workHoldsSale,
@@ -497,5 +499,71 @@ describe("return-minute send activity (CHATTER_SHIFT_SEND_ACTIVE_SINCE)", () => 
     ];
     const [histShift] = workOfMinutes(before.minutes(0, 300, active), histSent, before.at(10 * 24 * 60));
     expect(histShift!.pauses).toEqual([{ from: before.at(109), to: before.at(125) }]);
+  });
+});
+
+describe("a going shift as it would stand were it closed now (`ifClosedNow`)", () => {
+  /** The work of the same minutes and messages long after them, with nothing more done: the shift as it closes. */
+  const closedLater = (open: ActivityMinute[], sent: SentMinute[]) => workOfMinutes(open, sent, FAR_LATER).find((one) => one.kind === "shift") ?? null;
+
+  it("is what the same work is once it closes: its tail cut, its idle counted as at a close", () => {
+    // Three hours of work, 120 messages, then idle; at 215 still going (a break), its pause running to now.
+    const open = minutes(0, 181, range(0, 180));
+    const sent = sends(0, 180, 120);
+    const [going] = workOfMinutes(open, sent, at(215));
+    expect(going).toMatchObject({ kind: "shift", ongoing: true, workedMinutes: 182 });
+    const later = closedLater(open, sent)!;
+    expect(going!.ifClosedNow).toEqual({ workedMinutes: later.workedMinutes, messages: totalMessages(later) });
+    expect(shiftThresholdLeft(going!.ifClosedNow)).toBeNull();
+  });
+
+  it("cuts a last look at a page with no message, as a close would, and says what the shift still lacks", () => {
+    // 100 minutes of work and 40 messages, a break, then 5 minutes of looking with nothing written; going at 135.
+    const open = [...minutes(0, 101, range(0, 100)), ...minutes(125, 131, range(125, 130))];
+    const sent = sends(0, 100, 40);
+    const [going] = workOfMinutes(open, sent, at(135));
+    expect(going).toMatchObject({ kind: "shift", ongoing: true });
+    const later = closedLater(open, sent);
+    // Closed, it is no shift (under two hours, under fifty messages): a visit, as the ifClosedNow numbers say. They are
+    // the body a close judges (to the last minute with work and its idle: 0..99 and 2 minutes), the look after it cut.
+    expect(later).toBeNull();
+    expect(going!.ifClosedNow).toEqual({ workedMinutes: 101, messages: 40 });
+    expect(going!.ifClosedNow!.workedMinutes).toBeLessThan(going!.workedMinutes);
+    expect(shiftThresholdLeft(going!.ifClosedNow)).toEqual({
+      leftMinutes: CHATTER_SHIFT_MIN_WORKED_MINUTES - going!.ifClosedNow!.workedMinutes, leftMessages: CHATTER_SHIFT_MIN_MESSAGES - 40,
+    });
+  });
+
+  it("judges the body alone: a look-in before it never makes up the threshold a close checks without it", () => {
+    // A look-in of 80 minutes and 35 messages, an hour and ten away, then 50 minutes and 20 messages going on at 205.
+    const open = [...minutes(0, 81, range(0, 80)), ...minutes(150, 201, range(150, 200))];
+    const sent = [...sends(0, 80, 35), ...sends(150, 200, 20)];
+    const [going, ...rest] = workOfMinutes(open, sent, at(205));
+    // Going, the look-in joins the shift (its start); together they would pass both thresholds.
+    expect(rest).toEqual([]);
+    expect(going).toMatchObject({ kind: "shift", ongoing: true, startedAt: at(0) });
+    expect(going!.workedMinutes).toBeGreaterThanOrEqual(CHATTER_SHIFT_MIN_WORKED_MINUTES);
+    expect(totalMessages(going!)).toBeGreaterThanOrEqual(CHATTER_SHIFT_MIN_MESSAGES);
+    // Closed, the body alone is judged: no shift at all, and the board says what it lacks.
+    expect(closedLater(open, sent)).toBeNull();
+    expect(going!.ifClosedNow!.messages).toBe(20);
+    expect(shiftThresholdLeft(going!.ifClosedNow)).not.toBeNull();
+  });
+
+  it("is absent once the work is over, and a view of some pages keeps it whole", () => {
+    expect(workOfMinutes(minutes(0, 181, range(0, 180)), sends(0, 180, 120), FAR_LATER)[0]!.ifClosedNow).toBeUndefined();
+    const [going] = workOfMinutes(minutes(0, 30, [0, 27]), sends(0, 5, 5), at(30));
+    expect(going!.ifClosedNow).toEqual({ workedMinutes: 10, messages: 5 });
+    expect(workOnPages(going!, new Set(["ari-1"]))!.ifClosedNow).toEqual(going!.ifClosedNow);
+  });
+});
+
+describe("shiftThresholdLeft", () => {
+  it("names what lacks of each threshold, nothing when both are met, nothing for a shift that is not going", () => {
+    expect(shiftThresholdLeft({ workedMinutes: 80, messages: 38 })).toEqual({ leftMinutes: 40, leftMessages: 12 });
+    expect(shiftThresholdLeft({ workedMinutes: 125, messages: 38 })).toEqual({ leftMinutes: 0, leftMessages: 12 });
+    expect(shiftThresholdLeft({ workedMinutes: 80, messages: 60 })).toEqual({ leftMinutes: 40, leftMessages: 0 });
+    expect(shiftThresholdLeft({ workedMinutes: 120, messages: 50 })).toBeNull();
+    expect(shiftThresholdLeft(undefined)).toBeNull();
   });
 });

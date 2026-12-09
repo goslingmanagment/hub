@@ -22,7 +22,8 @@ import { testUserIds } from "./sandbox/realm.ts";
  * login; the hand-in closes it (resolved), and so does the cause going away
  * (the shift dropped, the switch off: cause_gone). The owner gets no matter per
  * shift: after 24 hours ONE `shift.reports.missing:owner` carries the count and
- * the list, and closes when the list is empty. The server is the one writer of
+ * the list, and closes when the list is empty. A shift's matter older than the
+ * check's window (14 days) closes as cause_gone. The server is the one writer of
  * these kinds. Database only; runs after each shift-rows pass.
  */
 
@@ -32,7 +33,7 @@ const DAY_MS = 86_400_000;
 export const MISSING_AFTER_MS = 2 * HOUR_MS;
 /** The owner hears of it a day after it closed. */
 export const OWNER_AFTER_MS = 24 * HOUR_MS;
-/** How far back the check looks: older shifts keep whatever matter they have. */
+/** How far back the check looks: an older shift's open matter closes (cause_gone). */
 const LOOKBACK_MS = 14 * DAY_MS;
 /** The most shifts the owner's matter lists (its evidence stays under 8 KB). */
 const OWNER_LIST_MAX = 40;
@@ -85,15 +86,14 @@ export async function runShiftReportMatters(app: Pick<AppContext, "db" | "logger
     if (opened.transition === "opened" || opened.transition === "reopened") tally.opened += 1;
   }
 
-  // The ones whose cause went away: handed in (resolved), or no longer the check's (cause_gone). Older ones stay.
+  // The ones whose cause went away: handed in (resolved), or no longer the check's (cause_gone) — a shift older than the
+  // check's window too: nobody is asked for a report the check no longer looks at.
   for (const matter of await listOpenMattersOfKinds(db, [SHIFT_REPORT_MISSING_KIND])) {
     const shiftId = Number(matter.object?.id ?? matter.key.slice(SHIFT_REPORT_MISSING_KIND.length + 1));
     if (!Number.isSafeInteger(shiftId) || missing.has(shiftId)) continue;
     const handin = await findHandinByShift(db, shiftId);
-    const endedAt = typeof matter.evidence.endedAt === "string" ? Date.parse(matter.evidence.endedAt) : Number.NaN;
     // Handed in: a version, or a candidate that waits for its check or its confirmation (the board, 0412).
     const submitted = handin?.state === "submitted" || (handin !== null && handin.phase !== "draft");
-    if (!submitted && Number.isFinite(endedAt) && endedAt < windowFrom.getTime()) continue;
     const closed = await closeMatter(db, { key: matter.key, how: submitted ? "resolved" : "cause_gone", writer: "server" }, SYSTEM, now);
     if (closed.transition === "closed") tally.closed += 1;
   }

@@ -165,6 +165,14 @@ export interface ComputedWork {
   messages: Map<string, number>;
   /** The pages whose sales it holds, and from when, ms. */
   salesSince: Map<string, number>;
+  /**
+   * A shift still going, as it would stand were it closed now: the rules of a shift that is over (its tail of pieces with
+   * too few messages cut, its edges kept as at a close), its work and the person's messages. A going shift is a shift by
+   * a few messages; closed it needs CHATTER_SHIFT_MIN_WORKED_MINUTES and CHATTER_SHIFT_MIN_MESSAGES (contracts
+   * `shiftThresholdLeft`). The body alone, as a close judges it: the look-ins before it join only a shift that passes
+   * the threshold, so they never count towards it. Absent — over, or a visit.
+   */
+  ifClosedNow?: { workedMinutes: number; messages: number };
 }
 
 /** Splits an ascending list where `apart` says two neighbours (`before`, `after`, `gap` between them) are. Pure. */
@@ -342,18 +350,13 @@ export function workOfMinutes(
     return kept;
   };
 
-  /** A piece of work before it is computed: its active minutes and its end. */
-  type Segment = { kind: ComputedWork["kind"]; part: number[]; end: number; ongoing: boolean };
-  // An hour with no action ends a stretch, unless the break lies in the person's own slot: then it is a pause of it.
-  const stretches = splitWhere(inputs, (gap, before, after) => gap >= endAfter && !inOwnSlot(before, after));
-  const segments: Segment[] = [];
-  stretches.forEach((stretch, index) => {
-    const lastInput = stretch.at(-1)!;
-    // Still going: the last stretch, under an hour since its last action, whether the extension beats now or not (a break),
-    // or in a break inside the person's own slot while the slot runs.
-    const going = index === stretches.length - 1 && (now - lastInput < endAfter || inOwnSlot(lastInput, now));
-    const pieces = splitWhere(stretch, (gap) => gap > pauseAfter);
-    const sent = pieces.map((piece, at) => messagesIn(piece[0]!, pieces[at + 1]?.[0] ?? (going ? now + 1 : piece.at(-1)! + pauseAfter)));
+  /**
+   * A piece of work before it is computed: its active minutes and its end; a shift still going, its body too as it would
+   * be were it closed now (`closed`).
+   */
+  type Segment = { kind: ComputedWork["kind"]; part: number[]; end: number; ongoing: boolean; closed?: { part: number[]; end: number } };
+  /** The pieces of a stretch that are its body, [first, last): going, to now; over, its tail and edges cut. */
+  const bodyOf = (pieces: readonly number[][], sent: readonly number[], going: boolean): { first: number; last: number } => {
     // The body: from the first to the last piece with enough messages (once it is over; while it goes, to now).
     let first = 0;
     let last = pieces.length;
@@ -364,6 +367,21 @@ export function workOfMinutes(
       last += edgeKept(pieces.slice(last).map((piece, at) => ({ gap: piece[0]! - pieces[last + at - 1]!.at(-1)!, messages: sent[last + at]! })));
     }
     first -= edgeKept(pieces.slice(0, first).reverse().map((piece, at) => ({ gap: pieces[first - at]![0]! - piece.at(-1)!, messages: sent[first - at - 1]! })));
+    return { first, last };
+  };
+  /** Each piece's messages, until the next piece (the last one's: to now while it goes, else within the idle that counts). */
+  const sentOf = (pieces: readonly number[][], going: boolean) =>
+    pieces.map((piece, at) => messagesIn(piece[0]!, pieces[at + 1]?.[0] ?? (going ? now + 1 : piece.at(-1)! + pauseAfter)));
+  // An hour with no action ends a stretch, unless the break lies in the person's own slot: then it is a pause of it.
+  const stretches = splitWhere(inputs, (gap, before, after) => gap >= endAfter && !inOwnSlot(before, after));
+  const segments: Segment[] = [];
+  stretches.forEach((stretch, index) => {
+    const lastInput = stretch.at(-1)!;
+    // Still going: the last stretch, under an hour since its last action, whether the extension beats now or not (a break),
+    // or in a break inside the person's own slot while the slot runs.
+    const going = index === stretches.length - 1 && (now - lastInput < endAfter || inOwnSlot(lastInput, now));
+    const pieces = splitWhere(stretch, (gap) => gap > pauseAfter);
+    const { first, last } = bodyOf(pieces, sentOf(pieces, going), going);
     const body = pieces.slice(first, last).flat();
     const core = workOf(body, going ? now : endOf(body.at(-1)!), going);
     const shift = going ? messagesOf(core) >= CHATTER_SHIFT_PIECE_MIN_MESSAGES : isShift(core);
@@ -375,7 +393,14 @@ export function workOfMinutes(
       const head = pieces.slice(0, first).flat();
       segments.push({ kind: "visit", part: head, end: endOf(head.at(-1)!), ongoing: false });
     }
-    segments.push({ kind: "shift", part: body, end: core.endedAt, ongoing: going });
+    // Going: the same stretch closed now, by the rules of a shift that is over.
+    let closed: Segment["closed"];
+    if (going) {
+      const shape = bodyOf(pieces, sentOf(pieces, false), false);
+      const part = pieces.slice(shape.first, shape.last).flat();
+      closed = { part, end: endOf(part.at(-1)!) };
+    }
+    segments.push({ kind: "shift", part: body, end: core.endedAt, ongoing: going, ...(closed === undefined ? {} : { closed }) });
     if (last < pieces.length) segments.push({ kind: "visit", part: pieces.slice(last).flat(), end: endOf(lastInput), ongoing: false });
   });
 
@@ -395,13 +420,19 @@ export function workOfMinutes(
       }
       if (from < joined.length) {
         const look = joined.splice(from).flatMap((visit) => visit.part);
+        // Closed now, the threshold is the body's alone (`closed` as it is): a look-in joins only a shift that passes it.
         joined.push({ ...segment, part: [...look, ...segment.part] });
         continue;
       }
     }
     joined.push(segment);
   }
-  return joined.map((segment) => finish(workOf(segment.part, segment.end, segment.ongoing), segment.kind));
+  return joined.map((segment) => {
+    const work = finish(workOf(segment.part, segment.end, segment.ongoing), segment.kind);
+    if (segment.closed === undefined) return work;
+    const closed = workOf(segment.closed.part, segment.closed.end, false);
+    return { ...work, ifClosedNow: { workedMinutes: closed.workedMinutes, messages: messagesOf(closed) } };
+  });
 }
 
 /** The instant in the middle of a piece of work: the Moscow day holding most of it holds this (a tie: the day it began). Pure. */

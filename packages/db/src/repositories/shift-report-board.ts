@@ -239,7 +239,8 @@ export async function findHandinCandidate(db: Database, id: number, options: { l
 
 /**
  * Candidates awaiting check by `reviewerPersonId`: not superseded, unanswered, assigned to this reviewer in the key's
- * realm with every shift page inside `pageIds`, made since `since`; filtered BEFORE `limit`, oldest first.
+ * realm with every shift page inside `pageIds`, made since `since`, of a shift that is not gone (dropped or merged: its
+ * report waits for the owner, never for Gengar); filtered BEFORE `limit`, oldest first.
  */
 export async function listCandidatesAwaitingCheck(
   db: Database,
@@ -257,7 +258,7 @@ export async function listCandidatesAwaitingCheck(
       and c.gengar_answered_at is null
       and c.expected_reviewer_person_id = ${input.reviewerPersonId}
       and c.made_at >= ${input.since.toISOString()}::timestamptz
-      and s.state <> 'dropped'
+      and s.state not in ('dropped', 'merged')
       and ${realm}
       and not exists (
         select 1
