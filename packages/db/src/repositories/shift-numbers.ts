@@ -64,10 +64,15 @@ export async function upsertShiftNumbers(db: Database, row: Omit<StoredShiftNumb
 /**
  * A cheap mark of the facts a shift's numbers are read from (`readShiftNumbers`): the page messages of its window and
  * the wait horizon before it (with their deletions, pending contents and the prices the archive learned), the author
- * reports there (with the client's PPV flags and Hi greetings), the priced messages of the window bought since, the
- * purchases of the window, the login's AI texts. Only counts within the reads it always made: no other table. Any of them moving — a late
- * author report, a late message, a PPV bought days later — changes the mark, and the row is recomputed. A superset:
- * a change that moves no number only costs a recomputation. The shadow check (`compareShiftNumbers`) is the proof.
+ * reports there (with the client's PPV flags and Hi greetings), the PPVs of the window bought since, the purchases of
+ * the window, the login's AI texts. Only within the reads it always made: no other table. Any of them moving — a late
+ * author report, a late message, a PPV bought days later — changes the mark, and the row is recomputed.
+ *
+ * Besides the counts, each of the two message reads folds a hash of each row's facts in, order-free (a sum of
+ * `hashtext`): a message's page, chat, ref, time, price, files, text and deletion; a report's page, message, author,
+ * PPV flag and how it was written. So an edited text (whether it follows a PPV up), or a price or a flag moved from one
+ * message or page to another, leaves no stale row although every count stays. A superset: a change that moves no
+ * number only costs a recomputation. The shadow check (`compareShiftNumbers`) is the proof.
  */
 export async function shiftInputsMark(
   db: Database,
@@ -83,15 +88,24 @@ export async function shiftInputsMark(
       (select concat_ws('.', count(*), count(*) filter (where m.deleted_at is not null), count(*) filter (where m.content_pending),
           count(*) filter (where ${seenMessageSql("m", input.deletedUnseenSeconds)}),
           count(*) filter (where m.is_sent_by_me and m.price_mills > 0),
-          coalesce(sum(m.price_mills) filter (where m.is_sent_by_me and m.price_mills > 0), 0))
+          coalesce(sum(m.price_mills) filter (where m.is_sent_by_me and m.price_mills > 0), 0),
+          coalesce(sum(hashtext(row(m.account_id, m.message_ref, m.conversation_ref, extract(epoch from m.occurred_at),
+            m.is_sent_by_me, m.price_mills, m.message_type, case when jsonb_typeof(m.media_metadata) = 'array' then jsonb_array_length(m.media_metadata) end,
+            extract(epoch from m.deleted_at), m.content_pending, m.text_plain)::text)::bigint), 0))
          from message_archive m
         where m.account_id = any(${pages}) and m.occurred_at > ${horizon} and m.occurred_at < ${to}),
       (select concat_ws('.', count(*), count(distinct a.user_id), count(*) filter (where a.priced),
-          count(*) filter (where a.composed_with = 'hi'))
+          count(*) filter (where a.composed_with = 'hi'),
+          coalesce(sum(hashtext(row(a.page_id, a.platform_message_id, a.user_id, a.priced, a.composed_with,
+            extract(epoch from a.observed_at))::text)::bigint), 0))
          from client_send_attributions a
         where a.page_id = any(${pages}) and a.observed_at > ${horizon} - interval '1 hour' and a.observed_at < ${to} + interval '1 hour'),
+      -- The PPVs of the window bought since: priced by the archive, or by the sender's extension (a hinted PPV).
       (select count(*) from message_archive p
-        where p.account_id = any(${pages}) and p.occurred_at >= ${from} and p.occurred_at < ${to} and p.is_sent_by_me and p.price_mills > 0
+        where p.account_id = any(${pages}) and p.occurred_at >= ${from} and p.occurred_at < ${to} and p.is_sent_by_me
+          and (p.price_mills > 0 or exists (
+            select 1 from client_send_attributions h
+            where h.platform = p.platform and h.page_id = p.account_id and h.platform_message_id = p.message_ref and h.priced))
           and ${ppvBoughtSql({ pageId: "p.account_id", platform: "p.platform", ref: "p.message_ref", conv: "p.conversation_ref", at: "p.occurred_at" })}),
       (select count(*) from transactions t
         where t.platform_account_id = any(${pages}) and t.is_active and t.occurred_at >= ${from} and t.occurred_at < ${to}),

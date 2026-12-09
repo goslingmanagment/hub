@@ -2,15 +2,19 @@ import { describe, expect, it } from "vitest";
 
 import {
   SHIFT_ABANDONED_PPV_MIN_AGE_SECONDS,
+  averagePriceMills,
   shiftPpvWithoutFollowUp,
   shiftReviewCounts,
   type ShiftReviewRuleChat,
   type ShiftReviewRuleMessage,
 } from "@agency_hub_core/contracts";
-import type { ShiftReviewMessageRow, ShiftReviewSendRow } from "@agency_hub_core/db";
-import { autoOpenings, isAutomatedText } from "../apps/runtime/src/services/automated-texts.ts";
+import type { ShiftReviewGenerationRow, ShiftReviewMessageRow, ShiftReviewSendRow } from "@agency_hub_core/db";
+import { autoOpenings, isAutomatedText, openingsHashOf } from "../apps/runtime/src/services/automated-texts.ts";
 import { mergeShiftNumbersParts, numbersOf, shiftNumbersOf, type ShiftJob, type ShiftNumbersRow } from "../apps/runtime/src/services/chatter-numbers.ts";
-import { SHIFT_NUMBERS_REVISION, shiftPageKeysOf, storedRowOf } from "../apps/runtime/src/services/shift-numbers.ts";
+import {
+  SHIFT_NUMBERS_REVISION, firstDifference, shiftPageKeyOf, shiftPageKeysOf, shownOf, storedRowOf,
+} from "../apps/runtime/src/services/shift-numbers.ts";
+import { chatOriginsOf, type ChatMessage } from "../apps/runtime/src/services/shift-review.ts";
 
 // Revision 3 of a shift's numbers: an automated welcome is told by one rule; a mailing's PPV is not the chatter's; both
 // PPV prices; a PPV nobody followed up for an hour is «брошенный»; a stored row keeps each page's part, and a read cut
@@ -126,6 +130,23 @@ describe("shiftPpvWithoutFollowUp", () => {
     expect(apart.map((one) => [one.priceMills, one.twoInRow])).toEqual([[35_000, false]]);
   });
 
+  it("weighs a page handed over by its handover: a PPV half an hour before it is no abandoned one, though the shift went on", () => {
+    const watchTo = START + 120 * MIN;
+    const chats = [
+      chat("a-1:1", [fact(watchTo - 30 * MIN, "page", { priceMills: 25_000 })]),
+      chat("b-1:2", [fact(START + 60 * MIN, "page", { priceMills: 30_000 })]),
+    ];
+    const shift = { pages: [{ pageLabel: "a-1", watchFrom: iso(START), watchTo: iso(watchTo) }, { pageLabel: "b-1" }] };
+    const found = shiftPpvWithoutFollowUp({ shift, chats }, { from: START, until: END, minAgeSeconds: SHIFT_ABANDONED_PPV_MIN_AGE_SECONDS });
+    expect(found.map((one) => one.chat)).toEqual(["b-1:2"]);
+    // Not handed over, the same PPV stood four and a half hours with no word: abandoned.
+    expect(abandoned(chats).map((one) => one.chat)).toEqual(["b-1:2", "a-1:1"]);
+    // Two hours before the handover with no word by then: abandoned on the chatter's watch.
+    const early = [chat("a-1:1", [fact(watchTo - 120 * MIN + MIN, "page", { priceMills: 25_000 })])];
+    expect(shiftPpvWithoutFollowUp({ shift, chats: early }, { from: START, until: END, minAgeSeconds: SHIFT_ABANDONED_PPV_MIN_AGE_SECONDS }))
+      .toMatchObject([{ chat: "a-1:1", ageSeconds: (120 - 1) * 60 }]);
+  });
+
   it("with a window of the last minutes: the PPVs waiting for a word, no older than asked", () => {
     const now = START + 200 * MIN;
     const data = { chats: [chat("p:1", [fact(now - 50 * MIN, "page", { priceMills: 25_000 }), fact(now - 10 * MIN, "page", { priceMills: 30_000, by: "other" })])] };
@@ -226,6 +247,83 @@ describe("a shift's pages apart", () => {
     expect(storedRowOf(stored, jobOf([PAGE_A]), ["thanks for subscribing"])).toBeNull();
     expect(storedRowOf(stored, jobOf([{ id: 13, label: "c-1" }]), [])).toBeNull();
     expect(storedRowOf({ ...stored, endedAt: new Date(END - MIN) }, whole, [])).toBeNull();
+  });
+});
+
+describe("a page handed over in «Смены» (shiftNumbersOf)", () => {
+  it("takes no PPV sent half an hour before the page's handover for an abandoned one", () => {
+    const handedAt = START + 62 * MIN;
+    const counted = shiftNumbersOf({
+      rows: [row(PAGE_A.id, "100", "1", START + 30 * MIN, "fan"), row(PAGE_A.id, "100", "2", START + 32 * MIN, "page", { priceMills: 20_000, bought: false })],
+      sends: [send(PAGE_A.id, "2", START + 32 * MIN)],
+      fans: { writtenFans: [`${PAGE_A.id}:fan-100`], paidFans: [] },
+      userId: USER, username: "chatter", labelOf: new Map([[PAGE_A.id, PAGE_A.label]]), openings: [], start: START, end: END,
+      pageWatches: [{ pageId: PAGE_A.id, pageLabel: PAGE_A.label, from: START, to: handedAt, handedOver: true }],
+    });
+    expect(counted).toMatchObject({ ppvSent: 1, abandonedPpv: 0 });
+  });
+});
+
+describe("averagePriceMills", () => {
+  it("is whole mills rounded down in integers, the server's and a screen's alike", () => {
+    expect(averagePriceMills([])).toBeNull();
+    // Math.round of 10 002.5 made a screen a mill above the server.
+    expect(averagePriceMills([10_000, 10_005])).toBe(10_002);
+    expect(averagePriceMills([19_990, 19_995, 20_000])).toBe(19_995);
+    const row: ShiftNumbersRow = { ...mergeShiftNumbersParts([]), ppvSent: 2, ppvBought: 2, sentPrices: [10_000, 10_005], boughtPrices: [10_000, 10_005] };
+    expect(numbersOf([{ row, workedMinutes: 60 }])).toMatchObject({ ppvSentAveragePriceMills: 10_002, ppvAveragePriceMills: 10_002 });
+  });
+});
+
+describe("a stored shift's keys are the same whatever order the facts come in", () => {
+  const templates = ["Welcome cutie! So happy you are here", "Thanks for the renewal, babe, you are the best"];
+
+  it("gives the same openings and their hash for the same templates in another order", () => {
+    expect(autoOpenings([...templates].reverse())).toEqual(autoOpenings(templates));
+    expect(openingsHashOf(["b opening", "a opening"])).toBe(openingsHashOf(["a opening", "b opening"]));
+  });
+
+  it("gives a page the same key for its watch windows and the templates in another order", () => {
+    const job = jobOf([PAGE_A]);
+    const windows = [
+      { pageId: PAGE_A.id, pageLabel: PAGE_A.label, from: START, to: START + 60 * MIN, handedOver: true },
+      { pageId: PAGE_A.id, pageLabel: PAGE_A.label, from: START + 120 * MIN, to: END, handedOver: false },
+    ];
+    const one = shiftPageKeyOf({ ...job, pageWatches: windows }, PAGE_A, autoOpenings(templates));
+    const other = shiftPageKeyOf({ ...job, pageWatches: [...windows].reverse() }, PAGE_A, autoOpenings([...templates].reverse()));
+    expect(other).toBe(one);
+  });
+});
+
+describe("an AI text linked to a sent message (chatOriginsOf)", () => {
+  const TEXT = "i saved something special just for you tonight, want to see it?";
+  function shown(pageId: number): ChatMessage {
+    return { ...row(pageId, "300", "555", START + 30 * MIN, "page", { text: TEXT }), by: "me", personal: true, pending: false };
+  }
+  const generation: ShiftReviewGenerationRow = {
+    generationRef: "gen-b", feature: "fast-reply", pageId: PAGE_B.id, conv: "300", fanRef: null, createdAt: new Date(START + 29 * MIN), completion: TEXT,
+    draft: null,
+  };
+  const originOn = (pageId: number) => chatOriginsOf({
+    chat: { shown: [shown(pageId)] }, mine: () => true, sendByRef: new Map(), generations: [generation], chatGenerations: [],
+    links: new Map([[`${PAGE_B.id}:555`, "gen-b"]]),
+  })[0];
+
+  it("is of the page it was made on: the same message id on another page takes nothing of it", () => {
+    expect(originOn(PAGE_B.id)).toMatchObject({ origin: "ai" });
+    expect(originOn(PAGE_A.id)).toMatchObject({ origin: "own", aiShare: null });
+  });
+});
+
+describe("the shadow check (shownOf)", () => {
+  it("weighs the facts a period merges, not only one shift's rounded numbers", () => {
+    const base: ShiftNumbersRow = { ...mergeShiftNumbersParts([]), messages: 3, replyDelays: [100, 200, 300], writtenFans: ["1:a", "1:b"] };
+    // The same facts in another order: equal.
+    expect(firstDifference(shownOf({ ...base, replyDelays: [300, 100, 200], writtenFans: ["1:b", "1:a"] }), shownOf(base))).toBeNull();
+    // The same median, count and hour, other delays: a week's median would differ.
+    const other = { ...base, replyDelays: [50, 200, 350] };
+    expect(numbersOf([{ row: other, workedMinutes: 0 }])).toEqual(numbersOf([{ row: base, workedMinutes: 0 }]));
+    expect(firstDifference(shownOf(other), shownOf(base))).toBe("replyDelays [3] ≠ [3], с места 0");
   });
 });
 

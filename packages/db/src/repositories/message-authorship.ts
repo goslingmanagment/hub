@@ -1,7 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
-import { livePageSql } from "./realm.ts";
+import { listLivePageIds, livePageSql } from "./realm.ts";
 
 // How many of a page's outgoing messages have an author (Chat Memory week 1,
 // docs/plans/2026-10-24-chat-memory/plan.md §1, «Доля без автора»).
@@ -21,18 +21,28 @@ import { livePageSql } from "./realm.ts";
 /** How much of a message's text the automated-text rule reads: far more than its 40-character opening. */
 export const AUTOMATED_TEXT_PREFIX_CHARS = 400;
 
-/** A message's text as the automated-text rule reads it, `m` the archive's row. */
-export function automatedTextPrefixSql(alias: string): SQL {
-  return sql.raw(`left(${alias}.text_plain, ${AUTOMATED_TEXT_PREFIX_CHARS})`);
+function aliasOf(alias: string): string {
+  if (!/^[a-z_][a-z0-9_]*$/.test(alias)) throw new Error(`Invalid SQL alias: ${alias}`);
+  return alias;
 }
 
-/** `alias`'s message is one of `texts` (prefixes of `AUTOMATED_TEXT_PREFIX_CHARS`) and has no reported author. */
+/**
+ * A message's text as the automated-text rule reads it, `alias` the archive's row: from its first letter, digit or
+ * apostrophe (what the rule's words are made of: a welcome behind a row of «!!!» or emoji is still one), its first
+ * AUTOMATED_TEXT_PREFIX_CHARS characters.
+ */
+export function automatedTextPrefixSql(alias: string): SQL {
+  return sql.raw(`left(regexp_replace(${aliasOf(alias)}.text_plain, '^[^[:alnum:]_'']+', ''), ${AUTOMATED_TEXT_PREFIX_CHARS})`);
+}
+
+/** `alias`'s message is one of `texts` (as `automatedTextPrefixSql` reads them) and has no reported author. */
 export function automatedMessageSql(alias: string, texts: readonly string[] | undefined): SQL {
+  const table = aliasOf(alias);
   if (texts === undefined || texts.length === 0) return sql`false`;
-  return sql`(${automatedTextPrefixSql(alias)} = any(${sql.param([...texts])}::text[]) and not exists (
+  return sql`(${automatedTextPrefixSql(table)} = any(${sql.param([...texts])}::text[]) and not exists (
     select 1 from client_send_attributions auto_a
-    where auto_a.platform = ${sql.raw(`${alias}.platform`)} and auto_a.page_id = ${sql.raw(`${alias}.account_id`)}
-      and auto_a.platform_message_id = ${sql.raw(`${alias}.message_ref`)}))`;
+    where auto_a.platform = ${sql.raw(`${table}.platform`)} and auto_a.page_id = ${sql.raw(`${table}.account_id`)}
+      and auto_a.platform_message_id = ${sql.raw(`${table}.message_ref`)}))`;
 }
 
 /** "all": every live page (realm.ts); else the pages named. */
@@ -42,30 +52,50 @@ async function pageIdsOf(db: Database, pages: "all" | readonly number[]): Promis
     : pages.map(String);
 }
 
+/** A LIKE pattern's own characters taken literally (the default escape, a backslash). */
+function likeLiteral(text: string): string {
+  return text.replace(/[\\%_]/g, (char) => `\\${char}`);
+}
+
 /**
- * The texts (their first AUTOMATED_TEXT_PREFIX_CHARS) of the pages' outgoing messages in [from, to) with no reported
- * author that may be automated: lower-cased and cut to words, they open like one of `openings` (apps/runtime
- * automated-texts.ts `autoOpenings`). A narrowing only, so the list stays short: the caller decides each by
- * `isAutomatedText`, the one rule. Distinct.
+ * The texts (as `automatedTextPrefixSql` reads them) of the pages' outgoing personal messages (a Fansly mass message
+ * is no welcome) in [from, to) with no reported author that may be automated: lower-cased and cut to words, they open
+ * like one of `openings` (apps/runtime automated-texts.ts `autoOpenings`). A narrowing only, so the list stays short:
+ * the caller decides each by `isAutomatedText`, the one rule. Distinct. "all" is every live page, a deleted one too, as
+ * `listReplyDelayCounts` reads them.
+ *
+ * Each opening's longest word is in the text as it is (lower-cased) whatever the punctuation between its words: a plain
+ * substring test passes the few that may open so before the dearer test of the words.
  */
 export async function listAutomatedTextCandidates(
   db: Database,
   input: { from: Date; to: Date; pages: "all" | readonly number[]; openings: readonly string[] },
 ): Promise<string[]> {
   if (input.openings.length === 0 || (input.pages !== "all" && input.pages.length === 0)) return [];
-  const pageIds = await pageIdsOf(db, input.pages);
+  const pageIds = input.pages === "all" ? (await listLivePageIds(db)).map(String) : input.pages.map(String);
   if (pageIds.length === 0) return [];
-  const patterns = input.openings.map((opening) => `${opening.replace(/[\\%_]/g, (char) => `\\${char}`)}%`);
+  const patterns = input.openings.map((opening) => `${likeLiteral(opening)}%`);
+  const words = [...new Set(input.openings.map((opening) => {
+    const longest = opening.split(" ").reduce((best, word) => (word.length > best.length ? word : best), "");
+    return `%${likeLiteral(longest)}%`;
+  }))];
   const result = await db.execute<{ text: string }>(sql`
-    select distinct ${automatedTextPrefixSql("m")} as text
-    from message_archive m
-    where m.account_id = any(${sql.param(pageIds)}::bigint[])
-      and m.occurred_at >= ${input.from.toISOString()}::timestamptz and m.occurred_at < ${input.to.toISOString()}::timestamptz
-      and m.is_sent_by_me and m.text_plain is not null
-      and not exists (
-        select 1 from client_send_attributions a
-        where a.platform = m.platform and a.page_id = m.account_id and a.platform_message_id = m.message_ref)
-      and btrim(regexp_replace(lower(${automatedTextPrefixSql("m")}), '[^[:alnum:]_'']+', ' ', 'g')) like any(${sql.param(patterns)}::text[])`);
+    select distinct c.text
+    from (
+      select ${automatedTextPrefixSql("m")} as text
+      from message_archive m
+      where m.account_id = any(${sql.param(pageIds)}::bigint[])
+        and m.occurred_at >= ${input.from.toISOString()}::timestamptz and m.occurred_at < ${input.to.toISOString()}::timestamptz
+        and m.is_sent_by_me and m.text_plain is not null and coalesce(m.message_type, 1) <> 2
+        and not exists (
+          select 1 from client_send_attributions a
+          where a.platform = m.platform and a.page_id = m.account_id and a.platform_message_id = m.message_ref)
+      -- One prefix per row: "offset 0" keeps the planner from reckoning it in each test below.
+      offset 0
+    ) c
+    where case when lower(c.text) like any(${sql.param(words)}::text[])
+      then btrim(regexp_replace(lower(c.text), '[^[:alnum:]_'']+', ' ', 'g')) like any(${sql.param(patterns)}::text[])
+      else false end`);
   return result.rows.map((row) => row.text);
 }
 

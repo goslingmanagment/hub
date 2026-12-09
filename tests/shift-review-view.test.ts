@@ -314,3 +314,32 @@ describe("shift review: deleted messages", () => {
     expect(totalsOf(deleted, myMessages(deleted), [summary], waits)).toMatchObject({ messages: 1, replies: 1 });
   });
 });
+
+describe("shift review: the chatter's own PPVs by one rule (shiftReviewMinePpv)", () => {
+  // A mailing's PPV the fan bought, a personal PPV whose price Hub does not know yet, and two priced ones.
+  const ppvData: TeamShiftReviewResponse = {
+    ...data,
+    chats: [
+      chat("m", [message("09:10", "fan", null), { ...mine("09:20", null), mass: true, priceMills: 20_000, bought: true }]),
+      chat("h", [message("09:30", "fan", null), { ...mine("09:31", 60), pricedHint: true, bought: false }]),
+      chat("p", [message("09:40", "fan", null), { ...mine("09:41", 60), priceMills: 10_000, bought: true }, { ...mine("09:45", null), priceMills: 10_005, bought: true }]),
+    ],
+    waits: [],
+  };
+  const waits = reviewWaits(ppvData);
+  const summaries = summariesOf(ppvData, waits);
+  const totals = totalsOf(ppvData, myMessages(ppvData), summaries, waits);
+  const audit = shiftAuditNumbers(ppvData);
+  const of = (key: string) => summaries.find((summary) => summary.chat.key === key)!;
+
+  it("counts a hinted PPV and never a mailing's, alike in the totals, each chat's «Платные» and the shift audit", () => {
+    expect(totals).toMatchObject({ ppvSent: 3, ppvBought: 2 });
+    expect([of("m").ppv, of("m").bought, of("h").ppv, of("h").bought, of("p").ppv, of("p").bought]).toEqual([0, 0, 1, 0, 2, 2]);
+    expect(summaries.reduce((sum, summary) => sum + summary.ppv, 0)).toBe(totals.ppvSent);
+    expect(audit.total).toMatchObject({ ppvSent: 3, ppvBought: 2, massMessages: 1 });
+  });
+
+  it("averages the prices Hub knows in whole mills, as the server does", () => {
+    expect(totals).toMatchObject({ ppvSentAveragePriceMills: 10_002, ppvBoughtAveragePriceMills: 10_002 });
+  });
+});

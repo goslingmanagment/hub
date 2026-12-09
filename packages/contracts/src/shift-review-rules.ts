@@ -119,6 +119,27 @@ export function shiftReviewPpv(message: Pick<ShiftReviewRuleMessage, "side" | "p
   return message.side === "page" && (message.priceMills !== null || message.pricedHint === true);
 }
 
+/**
+ * The chatter's own PPV: their message of the shift the fan could see, personal (a mailing's PPV is no one's sale),
+ * and a PPV (`shiftReviewPpv`). The one rule of every personal PPV number: «Смены», «Разбор смены» (its totals, a
+ * chat's «Платные»), the shift audit.
+ */
+export function shiftReviewMinePpv(
+  message: Pick<ShiftReviewRuleMessage, "at" | "deletedAt" | "mine" | "mass" | "side" | "priceMills" | "pricedHint">,
+): boolean {
+  return shiftReviewMine(message) && !message.mass && shiftReviewPpv(message);
+}
+
+/**
+ * The average of prices, mills, rounded down to a whole mill in integers (never a float: money); null — none. The one
+ * average of PPV prices, the server's and a screen's alike.
+ */
+export function averagePriceMills(prices: readonly number[]): number | null {
+  if (prices.length === 0) return null;
+  const total = prices.reduce((sum, price) => sum + BigInt(price), 0n);
+  return Number(total / BigInt(prices.length));
+}
+
 /** A fan's message the chatter could see. */
 export function shiftReviewFansMessage(message: Pick<ShiftReviewRuleMessage, "at" | "side" | "deletedAt">): boolean {
   return message.side === "fan" && shiftReviewSeen(message);
@@ -326,7 +347,7 @@ export function shiftReviewCounts(data: Pick<ShiftReviewRuleData, "chats">, wait
         massMessages += 1;
         continue;
       }
-      if (shiftReviewPpv(message)) {
+      if (shiftReviewMinePpv(message)) {
         ppvSent += 1;
         if (message.priceMills !== null) sentPrices.push(message.priceMills);
         if (message.bought === true) {

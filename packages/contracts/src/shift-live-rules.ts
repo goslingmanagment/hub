@@ -76,16 +76,23 @@ export function shiftPpvFollowUp(message: FollowUpFacts): boolean {
 /**
  * The chatter's PPVs nobody followed up: sent in [`from`, `until`), personal, not bought, standing at least
  * `minAgeSeconds` (and at most `maxAgeSeconds`) by `until`, with no follow-up (`shiftPpvFollowUp`) after them in their
- * chat by `until`. The one rule of a closed shift's «Брошенные PPV» (`SHIFT_ABANDONED_PPV_MIN_AGE_SECONDS` before its
- * end) and of a going shift's PPVs waiting for a word. Oldest first. Pure.
+ * chat by `until`. A page the chatter handed over before `until` (its `watchTo` in `data.shift.pages`, as
+ * `shiftReviewWaits` reads it) is weighed by its handover instead: the chatter had only until then to follow a PPV up
+ * there. The one rule of a closed shift's «Брошенные PPV» (`SHIFT_ABANDONED_PPV_MIN_AGE_SECONDS` before its end) and
+ * of a going shift's PPVs waiting for a word. Oldest first. Pure.
  */
 export function shiftPpvWithoutFollowUp(
-  data: Pick<ShiftReviewRuleData, "chats">,
+  data: Pick<ShiftReviewRuleData, "chats"> & { shift?: { pages?: ShiftReviewRuleData["shift"]["pages"] } },
   window: { from: number; until: number; minAgeSeconds: number; maxAgeSeconds?: number },
 ): ShiftPpvWithoutFollowUp[] {
+  const handedOver = new Map<string, number>();
+  for (const page of data.shift?.pages ?? []) {
+    if (page.watchTo !== undefined) handedOver.set(page.pageLabel, Date.parse(page.watchTo));
+  }
   const out: ShiftPpvWithoutFollowUp[] = [];
   for (const chat of data.chats) {
-    const timed = chat.messages.map((message) => ({ message, at: Date.parse(message.at) })).filter((one) => one.at <= window.until);
+    const until = Math.min(window.until, handedOver.get(chat.pageLabel) ?? window.until);
+    const timed = chat.messages.map((message) => ({ message, at: Date.parse(message.at) })).filter((one) => one.at <= until);
     // Of each message, whether a follow-up comes after it (by `until`).
     const followedAfter = new Array<boolean>(timed.length).fill(false);
     for (let index = timed.length - 2; index >= 0; index -= 1) {
@@ -94,8 +101,8 @@ export function shiftPpvWithoutFollowUp(
     const ppvAt = timed.flatMap((one, index) => (unboughtPpvOfChatter(one.message) ? [index] : []));
     for (const index of ppvAt) {
       const { message, at } = timed[index]!;
-      if (at < window.from || at >= window.until || followedAfter[index]) continue;
-      const ageSeconds = (window.until - at) / 1000;
+      if (at < window.from || at >= until || followedAfter[index]) continue;
+      const ageSeconds = (until - at) / 1000;
       if (ageSeconds < window.minAgeSeconds || (window.maxAgeSeconds !== undefined && ageSeconds > window.maxAgeSeconds)) continue;
       // PPV after PPV: a later one (nothing follows this one up), or an earlier one with no follow-up between the two.
       const twoInRow = ppvAt.some((other) => other > index

@@ -6,6 +6,7 @@ import {
   SHIFT_REVIEW_BROADCAST_OWN_WORDS,
   SHIFT_REVIEW_DELETED_UNSEEN_SECONDS,
   SHIFT_REVIEW_WAIT_HORIZON_HOURS,
+  averagePriceMills,
   shiftReviewAiCounts,
   shiftReviewCounts,
   shiftReviewMedian,
@@ -190,7 +191,8 @@ export function shiftNumbersOf(input: {
   const byPage: Record<string, ShiftNumbersRow> = {};
   for (const pageId of pageIds) {
     const own = chats.flatMap((chat, index) => (chat.pageId === pageId ? [{ chat, facts: data.chats[index]! }] : []));
-    const pageData = { chats: own.map((one) => one.facts) };
+    // The shift's page watches with the page's chats: a page handed over is weighed by its handover (`shiftPpvWithoutFollowUp`).
+    const pageData = { shift: data.shift, chats: own.map((one) => one.facts) };
     const keys = new Set(pageData.chats.map((chat) => chat.key));
     const counts = shiftReviewCounts(pageData, waits.filter((wait) => keys.has(wait.chat)));
     const composed = { hand: 0, reply: 0, fix: 0, other: 0 };
@@ -275,12 +277,6 @@ export async function readShiftNumbers(
   });
 }
 
-function averagePrice(prices: readonly number[]): number | null {
-  if (prices.length === 0) return null;
-  const total = prices.reduce((sum, price) => sum + BigInt(price), 0n);
-  return Number(total / BigInt(prices.length));
-}
-
 /**
  * The numbers of one or more shifts together: a fan written to in several counts once; `waitingAtEnd` of several is
  * their average; the median reply is the review's, to the second. Pure.
@@ -302,8 +298,8 @@ export function numbersOf(shifts: readonly ShiftInput[]): ChatterNumbers {
     messages,
     ppvSent,
     ppvBought: sum((row) => row.ppvBought),
-    ppvAveragePriceMills: averagePrice(rows.flatMap((row) => row.boughtPrices)),
-    ppvSentAveragePriceMills: averagePrice(rows.flatMap((row) => row.sentPrices)),
+    ppvAveragePriceMills: averagePriceMills(rows.flatMap((row) => row.boughtPrices)),
+    ppvSentAveragePriceMills: averagePriceMills(rows.flatMap((row) => row.sentPrices)),
     abandonedPpv: sum((row) => row.abandonedPpv),
     // Personal PPVs of personal messages: a mailing is neither.
     ppvShare: messages === 0 ? null : ppvSent / messages,
@@ -392,7 +388,7 @@ export async function teamShiftJobs(
     whole ? Promise.resolve(null) : readPeopleWork(app.db, { ...around, pages: "all", realm: effectiveRealm }),
     registrySlotOccurrences(app.db, { from: around.from, to: around.to }),
     listPagesByLabels(app.db, [...new Set(found.flatMap(({ shift }) => shiftPageLabels(shift)))]),
-    listAllAutomatedTexts(app.db),
+    listAllAutomatedTexts(app.db, effectiveRealm),
   ]);
   const shiftsOfAll = piecesOf(others ?? people, "shift");
   const jobs = found.map(({ userId, username, shift }): ShiftJob => {

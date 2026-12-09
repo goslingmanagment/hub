@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { createFanslyPage, createModel, upsertTransaction } from "@agency_hub_core/db";
+import { createFanslyPage, createModel, shiftInputsMark, upsertTransaction } from "@agency_hub_core/db";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount } from "../apps/runtime/src/services/auth.ts";
@@ -248,5 +248,41 @@ describe("stored shift numbers", () => {
     expect(await written()).toBe(1);
     expect(await written()).toBe(0);
     expect(await storedEqualsLive()).toBeGreaterThanOrEqual(1);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("moves the light mark on an edited text and on prices or a PPV flag changing places, every count the same", async (context) => {
+    if (!testDb) return context.skip();
+    const pageOf = async (slug: string) => (await createFanslyPage(app.db, { modelId: (await createModel(app.db, { slug, name: slug }))!.id, label: `${slug}-1` }))!.id;
+    const pageA = await pageOf("mark-a");
+    const pageB = await pageOf("mark-b");
+    const said = (onPage: number, ref: string, offset: number, text: string, priceMills: number | null) => q(
+      `insert into message_archive (account_id, platform, conversation_ref, message_ref, sender_role, is_sent_by_me, occurred_at, text_plain,
+         media_metadata, message_type, price_mills)
+       values ($1, 'fansly', '8897000001', $2, 'model', true, $3, $4, '[]'::jsonb, 1, $5)`, [onPage, ref, minute(offset), text, priceMills]);
+    const reported = (onPage: number, ref: string, offset: number, priced: boolean) => q(
+      `insert into client_send_attributions (platform, page_id, platform_message_id, fan_ref, user_id, source, priced, with_media, observed_at, composed_with)
+       values ('fansly', $1, $2, '7970000001', $3, 'fansly-extension', $4, false, $5, 'hand')`, [onPage, ref, nina, priced, minute(offset)]);
+    await said(pageA, "9970000001", 110, "just for you", 20_000);
+    await said(pageA, "9970000002", 115, "ok", null);
+    await said(pageB, "9970000003", 120, "a little gift", 30_000);
+    await reported(pageA, "9970000001", 110, true);
+    await reported(pageA, "9970000002", 115, false);
+    const mark = () => shiftInputsMark(app.db, {
+      userId: nina, pageIds: [pageA, pageB], start: minute(100), end: minute(279), horizonHours: 24, aiLookbackMinutes: 30, deletedUnseenSeconds: 60,
+    });
+    const first = await mark();
+    expect(await mark()).toBe(first);
+    // «ok» became words: now it follows the PPV up.
+    await q("update message_archive set text_plain = 'did you see it?' where account_id = $1 and message_ref = '9970000002'", [pageA]);
+    const edited = await mark();
+    expect(edited).not.toBe(first);
+    // The two pages' prices change places: the same count and sum of prices.
+    await q("update message_archive set price_mills = 30000 where account_id = $1 and message_ref = '9970000001'", [pageA]);
+    await q("update message_archive set price_mills = 20000 where account_id = $1 and message_ref = '9970000003'", [pageB]);
+    const swapped = await mark();
+    expect(swapped).not.toBe(edited);
+    // The client's PPV flag moves from one message to the other: the same count of flags.
+    await q("update client_send_attributions set priced = not priced where page_id = $1 and platform_message_id in ('9970000001', '9970000002')", [pageA]);
+    expect(await mark()).not.toBe(swapped);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 });

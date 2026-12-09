@@ -303,7 +303,6 @@ function numbersOf(shift: DemoShift, disputed: ReadonlySet<string>, now: Date): 
   const { quality } = review;
   const pages = workedPages(shift);
   const sales = shift.sales.filter((sale) => pages.includes(sale.pageLabel));
-  const boughtPpv = sales.filter((sale) => sale.kind === "ppv");
   const credited = shift.confirmedAt === null ? null : sales.filter((sale) => !disputed.has(sale.ref)).reduce((sum, sale) => sum + creditedOf(sale), 0);
   const numbers: Numbers = {
     workedMinutes: shift.workedMinutes,
@@ -312,14 +311,14 @@ function numbersOf(shift: DemoShift, disputed: ReadonlySet<string>, now: Date): 
     fansWritten: shift.fansWritten,
     fansPaid: Math.min(shift.fansWritten, new Set(sales.map((sale) => sale.fan.platformUserId)).size),
     messages: shift.messages,
-    ppvSent: shift.ppvSent,
-    ppvBought: boughtPpv.length,
-    // Hub's: the bought PPVs' average price, and the sent ones' (of those whose price it knows).
-    ppvAveragePriceMills: boughtPpv.length > 0 ? Math.round(boughtPpv.reduce((sum, sale) => sum + sale.priceMills, 0) / boughtPpv.length / 10) * 10 : null,
-    ppvSentAveragePriceMills: shift.ppvSent > 0 ? shift.ppvAveragePriceMills : null,
-    // «Брошенные PPV»: a few of the unbought, none on a shift that sold every one.
-    abandonedPpv: Math.max(0, Math.floor((shift.ppvSent - boughtPpv.length) / 6)),
-    ppvShare: shift.messages > 0 ? shift.ppvSent / shift.messages : null,
+    // The PPV numbers all the review's (its totals, by Hub's rules): the counts, both average prices and «Брошенные PPV»
+    // agree with one another and with the shift's «Разбор смены».
+    ppvSent: review.ppvSent,
+    ppvBought: review.ppvBought,
+    ppvAveragePriceMills: review.ppvBoughtAveragePriceMills,
+    ppvSentAveragePriceMills: review.ppvSentAveragePriceMills,
+    abandonedPpv: review.abandonedPpv,
+    ppvShare: review.messages > 0 ? review.ppvSent / review.messages : null,
     replies: review.replies,
     replyMedianSeconds: quality.replyMedianSeconds,
     repliesWithinHour: review.repliesWithinHour,

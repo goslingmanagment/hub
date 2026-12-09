@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-
 import {
   SHIFT_REVIEW_AI_LOOKBACK_MINUTES,
   SHIFT_REVIEW_DELETED_UNSEEN_SECONDS,
@@ -8,6 +6,7 @@ import {
 import { listStoredShiftNumbers, loadTeamFacts, shiftInputsMark, upsertShiftNumbers, type Database, type StoredShiftNumbers } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
+import { openingsHashOf } from "./automated-texts.ts";
 import {
   mergeShiftNumbersParts,
   numbersOf,
@@ -62,10 +61,6 @@ const PASS_READS_AT_ONCE = 3;
 /** What a stored row holds (`numbers`): the whole shift's numbers, each page's part and each page's key, by page id. */
 export type ShiftNumbersStored = ShiftNumbersCounted & { pageKeys: Record<string, string> };
 
-function openingsHashOf(openings: readonly string[]): string {
-  return createHash("sha1").update(openings.join("\u0000")).digest("hex").slice(0, 12);
-}
-
 /** What a shift's numbers are read from, besides the facts: its end, pages, all-fans pages, page watch windows, clamped colleague spans and openings. Pure. */
 export function shiftKeyOf(job: ShiftJob, openings: readonly string[]): string {
   const openingsHash = openingsHashOf(openings);
@@ -75,7 +70,7 @@ export function shiftKeyOf(job: ShiftJob, openings: readonly string[]): string {
     allFans: [...job.allFansPageIds].sort((a, b) => a - b),
     watches: job.pageWatches
       .map((watch) => [watch.pageId, watch.from, watch.to] as const)
-      .sort((a, b) => a[0] - b[0]),
+      .sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]),
     colleagues: job.colleagueSpans
       .map((span) => [span.pageLabel, span.userId, span.from, span.to] as const)
       .sort((a, b) => a[0].localeCompare(b[0]) || a[1] - b[1] || a[2] - b[2] || a[3] - b[3]),
@@ -94,7 +89,8 @@ export function shiftPageKeyOf(job: ShiftJob, page: { id: number; label: string 
     end: job.end,
     page: page.id,
     allFans: job.allFansPageIds.includes(page.id),
-    watches: job.pageWatches.filter((watch) => watch.pageId === page.id).map((watch) => [watch.from, watch.to] as const),
+    watches: job.pageWatches.filter((watch) => watch.pageId === page.id).map((watch) => [watch.from, watch.to] as const)
+      .sort((a, b) => a[0] - b[0] || a[1] - b[1]),
     colleagues: job.colleagueSpans
       .filter((span) => span.pageLabel === page.label)
       .map((span) => [span.userId, span.from, span.to] as const)
@@ -278,16 +274,34 @@ export interface ShiftNumbersCheck {
   storedMs: number;
 }
 
-/** The numbers a read shows of one shift (`numbersOf`): what the comparison weighs, insensitive to array order. */
-function shownOf(row: ShiftNumbersRow): Record<string, unknown> {
-  return numbersOf([{ row, workedMinutes: 0 }]);
+/**
+ * What the comparison weighs of one shift: the numbers a read shows (`numbersOf`), and the facts a period's read merges
+ * them from, each in one order: the fans (each once), the reply delays and both PPV price lists (sorted). Two rows equal
+ * here make every period that holds them equal too, not only this shift's rounded numbers. Pure.
+ */
+export function shownOf(row: ShiftNumbersRow): Record<string, unknown> {
+  const sorted = (values: readonly number[]) => [...values].sort((a, b) => a - b);
+  return {
+    ...numbersOf([{ row, workedMinutes: 0 }]),
+    writtenFans: [...new Set(row.writtenFans)].sort(),
+    paidFans: [...new Set(row.paidFans)].sort(),
+    replyDelays: sorted(row.replyDelays),
+    sentPrices: sorted(row.sentPrices),
+    boughtPrices: sorted(row.boughtPrices),
+  };
 }
 
-function firstDifference(a: Record<string, unknown>, b: Record<string, unknown>): string | null {
+/** The first field that differs, said short: a list by its length and first differing place, never its whole content. */
+export function firstDifference(a: Record<string, unknown>, b: Record<string, unknown>): string | null {
   for (const field of Object.keys(a)) {
-    const left = JSON.stringify(a[field]);
-    const right = JSON.stringify(b[field]);
-    if (left !== right) return `${field} ${right} ≠ ${left}`;
+    const left = a[field];
+    const right = b[field];
+    if (JSON.stringify(left) === JSON.stringify(right)) continue;
+    if (Array.isArray(left) && Array.isArray(right)) {
+      const at = left.findIndex((value, index) => JSON.stringify(value) !== JSON.stringify(right[index]));
+      return `${field} [${right.length}] ≠ [${left.length}], с места ${at === -1 ? left.length : at}`;
+    }
+    return `${field} ${JSON.stringify(right)} ≠ ${JSON.stringify(left)}`;
   }
   return null;
 }

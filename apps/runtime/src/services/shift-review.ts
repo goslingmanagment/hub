@@ -314,7 +314,7 @@ export function chatOriginsOf(input: {
   /** The shift's AI texts, and of them this chat's (`chatGenerationsOf`). */
   generations: readonly ShiftReviewGenerationRow[];
   chatGenerations: readonly ShiftReviewGenerationRow[];
-  /** The AI text the extension linked each sent message to, by the message's ref. */
+  /** The AI text the extension linked each sent message to, by `<page id>:<ref>` (`listSentGenerationLinks`). */
   links: ReadonlyMap<string, string>;
 }): Array<ChatMineOrigin | null> {
   // The AI texts this chat's earlier messages of the shift were sent from by a button, for the later parts of one.
@@ -327,8 +327,10 @@ export function chatOriginsOf(input: {
       const made = generation.createdAt.getTime();
       return made >= atMs - SHIFT_REVIEW_AI_LOOKBACK_MINUTES * MINUTE_MS && made <= atMs + MINUTE_MS;
     });
-    const linked = input.links.get(message.ref) ?? null;
-    const linkedRow = linked === null ? undefined : input.generations.find((generation) => generation.generationRef === linked);
+    const linked = input.links.get(`${message.pageId}:${message.ref}`) ?? null;
+    // A link names its page's AI text only: a message id of another page is another message.
+    const linkedRow = linked === null ? undefined
+      : input.generations.find((generation) => generation.generationRef === linked && generation.pageId === message.pageId);
     const candidates = linkedRow === undefined || nearby.includes(linkedRow) ? nearby : [...nearby, linkedRow];
     const composedWith = send?.composedWith ?? null;
     const { generationRef, ...origin } = originOf({ text: message.text, at: atMs, composedWith, linkedGeneration: linked }, candidates);
@@ -1155,7 +1157,8 @@ export async function computeShiftReview(
     listShiftReviewGenerations(app.db, {
       userId: query.userId, pageIds, from: new Date(start - SHIFT_REVIEW_AI_LOOKBACK_MINUTES * MINUTE_MS), to, features: SENDABLE_FEATURES,
     }),
-    listAllAutomatedTexts(app.db),
+    // The templates of the shift's realm only: a test page's never decides a live message, nor a live one a test one.
+    listAllAutomatedTexts(app.db, realm),
     listChatterActivityMinutes(app.db, { from, to, pages: pageIds, userId: query.userId }),
     shiftSales(app, { userId: query.userId, shift, personPageIds, pageIds, from, to, everyone }),
     shift.kind === "shift"

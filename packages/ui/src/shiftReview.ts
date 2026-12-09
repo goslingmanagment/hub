@@ -1,6 +1,7 @@
 import {
   SHIFT_ABANDONED_PPV_MIN_AGE_SECONDS,
   SHIFT_REVIEW_REPLY_NORM_SECONDS,
+  averagePriceMills,
   shiftPpvWithoutFollowUp,
   shiftReviewAiUnedited,
   shiftReviewCounts,
@@ -8,6 +9,7 @@ import {
   shiftReviewHi,
   shiftReviewMedian,
   shiftReviewMine,
+  shiftReviewMinePpv,
   shiftReviewReplyTail,
   shiftReviewSeen,
   shiftReviewUnanswered,
@@ -519,11 +521,6 @@ export interface ShiftTotals {
   perHour: number | null;
 }
 
-/** The average of prices, mills, whole; null — none. */
-function averageMills(prices: readonly number[]): number | null {
-  return prices.length === 0 ? null : Math.round(prices.reduce((sum, price) => sum + price, 0) / prices.length);
-}
-
 export function totalsOf(data: TeamShiftReviewResponse, mine: readonly MyMessage[], summaries: readonly ChatSummary[], waits: readonly ReviewWait[]): ShiftTotals {
   // The numbers «Смены» shows too, by the one definition (`shiftReviewCounts`).
   const counts = shiftReviewCounts(data, waits);
@@ -573,8 +570,8 @@ export function totalsOf(data: TeamShiftReviewResponse, mine: readonly MyMessage
     touches: summaries.filter((summary) => summary.kind === "touch").length,
     ppvSent: counts.ppvSent,
     ppvBought: counts.ppvBought,
-    ppvSentAveragePriceMills: averageMills(counts.sentPrices),
-    ppvBoughtAveragePriceMills: averageMills(counts.boughtPrices),
+    ppvSentAveragePriceMills: averagePriceMills(counts.sentPrices),
+    ppvBoughtAveragePriceMills: averagePriceMills(counts.boughtPrices),
     abandonedPpv: shiftPpvWithoutFollowUp(data, {
       from: Date.parse(data.shift.startedAt), until: end, minAgeSeconds: SHIFT_ABANDONED_PPV_MIN_AGE_SECONDS,
     }).length,
@@ -759,8 +756,9 @@ export function summariesOf(data: TeamShiftReviewResponse, allWaits: readonly Re
       openNoNeed: openNeedsNoAnswer(openFan),
       repeated: mine.filter((message) => message.mine!.repeats > 0).length,
       marked: mine.filter((message) => message.mine!.marks.length > 0).length,
-      ppv: mine.filter((message) => message.priceMills !== null).length,
-      bought: mine.filter((message) => message.bought === true).length,
+      // The chatter's own PPVs (`shiftReviewMinePpv`): a mailing's is no one's, as in the shift's totals.
+      ppv: mine.filter(shiftReviewMinePpv).length,
+      bought: mine.filter((message) => shiftReviewMinePpv(message) && message.bought === true).length,
       heldNetMills: sales.filter(counts).reduce((sum, sale) => sum + countedSaleMills(sale), 0),
       heldWholeNetMills: sales.filter(counts).reduce((sum, sale) => sum + sale.netMills, 0),
       splits: sales.filter((sale) => counts(sale) && countedSaleMills(sale) < sale.netMills)

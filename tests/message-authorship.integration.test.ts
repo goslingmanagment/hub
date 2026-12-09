@@ -115,6 +115,44 @@ describe("listPageAuthorshipDays", () => {
       .toMatchObject([{ personal: 4, authored: 1, inShift: 3, inShiftAuthored: 1 }]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
+  it("knows a welcome behind a long run of punctuation, in Cyrillic, and with LIKE's own characters, never a mailing", async (context) => {
+    if (!testDb) return context.skip();
+    const model = await createModel(app.db, { slug: "edges", name: "Edges" });
+    const page = (await createFanslyPage(app.db, { modelId: model!.id, label: "edges-1" }))!.id;
+    const templates = [
+      "Hello friend, welcome to my page",
+      "Привет, котик! Спасибо за подписку, загляни в меню",
+      "100% off_today \\ special deal for you",
+    ];
+    for (const [index, text] of templates.entries()) {
+      await testDb.pool.query(
+        `insert into page_automated_messages (page_id, platform, automation_ref, trigger_type, message_text, first_observed_at, last_observed_at,
+           content_hash, source_event_id, source_observation_id, source_account_seq)
+         values ($1, 'fansly', $2, 3, $3, $4, $4, $5, 1, 1, 1)`,
+        [page, `edge-${index}`, text, at(0), String(index).repeat(64)],
+      );
+    }
+    const archived = (ref: string, minute: number, text: string, messageType = 1) => testDb!.pool.query(
+      `insert into message_archive (account_id, platform, conversation_ref, message_ref, sender_role, is_sent_by_me, occurred_at, text_plain, message_type)
+       values ($1, 'fansly', $2, $3, 'model', true, $4, $5, $6)`, [page, `8${ref}`, ref, at(minute), text, messageType]);
+    await archived("9400000001", 3, `${"!".repeat(401)}Hello friend, welcome to my page`);
+    await archived("9400000002", 4, "ПРИВЕТ, котик!!! Спасибо за подписку, загляни в меню 💋");
+    await archived("9400000003", 5, "100% OFF_TODAY \\ special deal for you!!");
+    // `_` is a letter of the words here, never LIKE's any character: another text.
+    await archived("9400000004", 6, "100% offXtoday special deal for you");
+    // The welcome's text in a Fansly mass message: a mailing, not a candidate.
+    await archived("9400000005", 7, "Hello friend, welcome to my page!", 2);
+    const automatedTexts = await readAutomatedSentTexts(app.db, { from: at(0), to: at(120), pages: [page] });
+    expect([...automatedTexts].sort()).toEqual([
+      "100% OFF_TODAY \\ special deal for you!!",
+      "Hello friend, welcome to my page",
+      "ПРИВЕТ, котик!!! Спасибо за подписку, загляни в меню 💋",
+    ]);
+    // The authorship read takes the same texts: of the four personal messages, only the other one stays.
+    expect(await listPageAuthorshipDays(app.db, { from: at(0), to: at(120), pages: [page], burstMinFans: 5, automatedTexts }))
+      .toMatchObject([{ personal: 1, authored: 0 }]);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
   it("takes a Fansly PPV the extension reported free for priced by the archive's price", async (context) => {
     if (!testDb) return context.skip();
     await testDb.pool.query(

@@ -117,9 +117,9 @@ const shiftReviewMessageSchema = z.object({
   side: z.enum(["fan", "page"]),
   /** The plain text, at most 2,000 characters. */
   text: z.string(),
-  /** A PPV's price; null — not priced. */
+  /** A PPV's price; null — not priced, or priced at a price Hub does not know yet (`pricedHint`). */
   priceMills: mills.nullable(),
-  /** A PPV: bought; null — not a PPV. */
+  /** A PPV (a price, or `pricedHint`): bought; null — not a PPV. */
   bought: z.boolean().nullable(),
   /** A fan's tip with the message. */
   tipMills: mills.nullable(),
@@ -151,12 +151,13 @@ const shiftReviewMessageSchema = z.object({
   hi: z.boolean().optional(),
   /**
    * A page message the sender's extension reported priced though Hub has no price of it (the page socket's copy of a
-   * send the archive does not hold yet): a PPV of unknown price. Absent — no.
+   * send the archive does not hold yet, or an archive row that names no price): a PPV of unknown price. Absent — no.
    */
   pricedHint: z.boolean().optional(),
   /**
-   * False: a page message with no file and fewer than 3 letters or digits («ok», «??», an emoji), told before any text
-   * is hidden. It does not follow up a PPV (`shiftPpvWithoutFollowUp`). Absent — it has files or words.
+   * False: a page message with no file and fewer than 3 characters once spaces, punctuation and control characters are
+   * taken out («ok», «??», «!!», one emoji), told before any text is hidden. It does not follow up a PPV
+   * (`shiftPpvWithoutFollowUp`). Absent — it has a file, or 3 such characters or more.
    */
   meaningful: z.boolean().optional(),
 });

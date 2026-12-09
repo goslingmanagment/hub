@@ -690,6 +690,12 @@ export interface ReviewNumbers {
   fix: number;
   replies: number;
   repliesWithinHour: number;
+  /** The chatter's own PPVs, the bought ones, both average prices and the abandoned ones: the review's totals (`totalsOf`). */
+  ppvSent: number;
+  ppvBought: number;
+  ppvSentAveragePriceMills: number | null;
+  ppvBoughtAveragePriceMills: number | null;
+  abandonedPpv: number;
 }
 
 // A finished shift's review never changes: its numbers are counted once per dev-server life.
@@ -717,6 +723,11 @@ export function shiftReviewNumbers(shift: DemoShift, now: number): ReviewNumbers
     fix: totals.origin.fix,
     replies: totals.replies,
     repliesWithinHour: delays.filter((delay) => delay <= 3600).length,
+    ppvSent: totals.ppvSent,
+    ppvBought: totals.ppvBought,
+    ppvSentAveragePriceMills: totals.ppvSentAveragePriceMills,
+    ppvBoughtAveragePriceMills: totals.ppvBoughtAveragePriceMills,
+    abandonedPpv: totals.abandonedPpv,
   };
   if (!shift.ongoing) numbersCache.set(key, numbers);
   return numbers;

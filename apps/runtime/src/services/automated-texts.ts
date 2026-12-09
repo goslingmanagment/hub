@@ -1,8 +1,11 @@
+import { createHash } from "node:crypto";
+
 import {
   REPLY_DELAY_LOOKBACK_DAYS,
   listAllAutomatedTexts,
   listAutomatedTextCandidates,
   listReplyDelayCounts,
+  listTestPageIds,
   type Database,
   type ReplyDelayCountRow,
 } from "@agency_hub_core/db";
@@ -26,9 +29,12 @@ export function normalizedText(text: string): string {
   return wordsOf(text).join(" ");
 }
 
-/** The automated-message openings a page message is matched against: the first 40 characters of each, words only. */
+/**
+ * The automated-message openings a page message is matched against: the first 40 characters of each, words only. Sorted:
+ * the same templates read in any order give the same openings (and the same key of a stored shift, shift-numbers.ts).
+ */
 export function autoOpenings(texts: readonly string[]): string[] {
-  return [...new Set(texts.map((text) => normalizedText(text).slice(0, 40)).filter((opening) => opening.length >= 6))];
+  return [...new Set(texts.map((text) => normalizedText(text).slice(0, 40)).filter((opening) => opening.length >= 6))].sort();
 }
 
 /** The text of a page message without an author is an automated one's (`autoOpenings`). Pure. */
@@ -37,19 +43,72 @@ export function isAutomatedText(text: string, openings: readonly string[]): bool
   return words !== "" && openings.some((opening) => words.startsWith(opening));
 }
 
+/** The openings' hash, whatever their order (the key of a stored shift, shift-numbers.ts, and of the texts read here). Pure. */
+export function openingsHashOf(openings: readonly string[]): string {
+  return createHash("sha1").update([...openings].sort().join("\u0000")).digest("hex").slice(0, 12);
+}
+
+const DAY_MS = 86_400_000;
+/** How long the texts read of a window serve the same read again: a welcome new in the last minutes may wait this long. */
+const SENT_TEXTS_TTL_MS = 5 * 60_000;
+/** The reads kept at most, per database. */
+const SENT_TEXTS_MAX = 128;
+
+interface SentTextsEntry { until: number; texts: Promise<string[]> }
+let sentTextsCache = new WeakMap<Database, Map<string, SentTextsEntry>>();
+
+/** Forgets every read kept (`readAutomatedSentTexts`): a test that rewrites a window it read already. */
+export function clearAutomatedSentTextsCache(): void {
+  sentTextsCache = new WeakMap();
+}
+
+/** The realm of the pages read (realm.ts): "all" is the live agency's; pages of the test team, the test realm. */
+async function realmOfPages(db: Database, pages: "all" | readonly number[]): Promise<"live" | "test"> {
+  if (pages === "all") return "live";
+  const test = new Set(await listTestPageIds(db));
+  return pages.some((pageId) => test.has(pageId)) ? "test" : "live";
+}
+
 /**
- * The automated messages' texts among the pages' outgoing messages without an author in [from, to) (each its first
- * AUTOMATED_TEXT_PREFIX_CHARS, as `listPageAuthorshipDays` and `listReplyDelayCounts` take them): the database narrows,
- * `isAutomatedText` decides. `pages` "all" — the live agency's (realm.ts).
+ * The automated messages' texts among the pages' outgoing messages without an author in [from, to) (each as
+ * `listPageAuthorshipDays` and `listReplyDelayCounts` take them, `automatedTextPrefixSql`): the database narrows,
+ * `isAutomatedText` decides, by the templates of the pages' realm alone (a test page's never decides a live message).
+ * `pages` "all" — the live agency's (realm.ts).
+ *
+ * The texts are read for whole UTC days around the window and kept SENT_TEXTS_TTL_MS for the same days, pages and
+ * templates: the 30-day reads of «Продажи» and «Статистика» ask again and again. More days give more texts, never a
+ * wrong one: a text is decided by itself, so a message of the window with an automated text is automated whatever
+ * window found the text.
  */
 export async function readAutomatedSentTexts(
   db: Database,
   input: { from: Date; to: Date; pages: "all" | readonly number[] },
 ): Promise<string[]> {
-  const openings = autoOpenings(await listAllAutomatedTexts(db));
+  if (input.pages !== "all" && input.pages.length === 0) return [];
+  const realm = await realmOfPages(db, input.pages);
+  const openings = autoOpenings(await listAllAutomatedTexts(db, realm));
   if (openings.length === 0) return [];
-  const candidates = await listAutomatedTextCandidates(db, { ...input, openings });
-  return candidates.filter((text) => isAutomatedText(text, openings));
+  const from = new Date(Math.floor(input.from.getTime() / DAY_MS) * DAY_MS);
+  const to = new Date(Math.ceil(input.to.getTime() / DAY_MS) * DAY_MS);
+  const pagesKey = input.pages === "all" ? "all" : [...new Set(input.pages)].sort((a, b) => a - b).join(",");
+  const key = [realm, pagesKey, from.toISOString(), to.toISOString(), openingsHashOf(openings)].join("|");
+  const now = Date.now();
+  let kept = sentTextsCache.get(db);
+  if (kept === undefined) {
+    kept = new Map();
+    sentTextsCache.set(db, kept);
+  }
+  const hit = kept.get(key);
+  if (hit !== undefined && hit.until > now) return [...await hit.texts];
+  for (const [one, entry] of kept) if (entry.until <= now) kept.delete(one);
+  while (kept.size >= SENT_TEXTS_MAX) kept.delete(kept.keys().next().value!);
+  const texts = listAutomatedTextCandidates(db, { from, to, pages: input.pages, openings })
+    .then((candidates) => candidates.filter((text) => isAutomatedText(text, openings)));
+  const entry: SentTextsEntry = { until: now + SENT_TEXTS_TTL_MS, texts };
+  kept.set(key, entry);
+  // A failed read is never kept.
+  texts.catch(() => { if (kept.get(key) === entry) kept.delete(key); });
+  return [...await texts];
 }
 
 /**

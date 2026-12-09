@@ -770,6 +770,46 @@ describe("the wall of the test realm", () => {
     }
   }, 300_000);
 
+  it("a test page's automated text decides nothing live, and a test page's message by its own realm's templates", async (context) => {
+    if (!testDb) return context.skip();
+    const app = createTestAppContext(testDb);
+    const db = app.db as Database;
+    await seedSandbox(app, { scenarios: [], env: SANDBOX_PASSWORDS });
+    const testPage = (await listTestPageIds(db))[0]!;
+    const WELCOME = "Hi sunshine! So glad you found me, the menu is pinned up top";
+    await testDb.pool.query(
+      `insert into page_automated_messages (page_id, platform, automation_ref, trigger_type, message_text, first_observed_at, last_observed_at,
+         content_hash, source_event_id, source_observation_id, source_account_seq)
+       values ($1, 'fansly', 'realm-welcome', 3, $2, now(), now(), $3, 1, 1, 1)`,
+      [testPage, WELCOME, "e".repeat(64)],
+    );
+    // A day of its own, far from the other reads: on the live page and on the test page, a fan writes and a minute later
+    // the page sends the test template's words, with no author.
+    const fanAt = new Date(Date.UTC(2026, 0, 12, 12, 0));
+    const window = { from: new Date(fanAt.getTime() - 60 * 60_000), to: new Date(fanAt.getTime() + 60 * 60_000) };
+    for (const [onPage, n] of [[live.pageId, 1], [testPage, 2]] as const) {
+      await testDb.pool.query(
+        `insert into message_archive (account_id, platform, conversation_ref, message_ref, fan_native_id, sender_role, is_sent_by_me, occurred_at, text_plain)
+         values ($1, 'fansly', $2, $3, $4, 'fan', false, $5, 'hey, you there?'),
+                ($1, 'fansly', $2, $6, null, 'model', true, $5::timestamptz + interval '1 minute', $7)`,
+        [onPage, `88990000${n}`, `99990000${n}1`, `77990000${n}`, fanAt, `99990000${n}2`, WELCOME],
+      );
+    }
+    const delays = { burstMinFans: 20, delayBounds: [300, 900, 3_600, 21_600] };
+    // Live: the template is the test realm's, so the live page's message is a personal one, and a reply.
+    expect(await readAutomatedSentTexts(db, { pages: "all", ...window })).not.toContain(WELCOME);
+    expect(await readAutomatedSentTexts(db, { pages: [live.pageId], ...window })).not.toContain(WELCOME);
+    const liveReplies = await readReplyDelayCounts(db, { pages: [live.pageId], ...window, ...delays });
+    expect(liveReplies).toEqual(await listReplyDelayCounts(db, { pages: [live.pageId], ...window, ...delays }));
+    expect(liveReplies.reduce((sum, row) => sum + row.replies, 0)).toBe(1);
+    expect(await listPageAuthorshipDays(db, {
+      pages: [live.pageId], ...window, burstMinFans: 20, automatedTexts: await readAutomatedSentTexts(db, { pages: [live.pageId], ...window }),
+    })).toMatchObject([{ pageId: live.pageId, personal: 1 }]);
+    // The test page: its realm's template makes the same words an automated message, no reply.
+    expect(await readAutomatedSentTexts(db, { pages: [testPage], ...window })).toEqual([WELCOME]);
+    expect((await readReplyDelayCounts(db, { pages: [testPage], ...window, ...delays })).reduce((sum, row) => sum + row.replies, 0)).toBe(0);
+  }, 300_000);
+
   it("the customs board's header names whoever leads customs by the one rule, per model of the viewer's realm, both ways", async (context) => {
     if (!server || !testDb) return context.skip();
     await seedSandbox(createTestAppContext(testDb), { scenarios: [], env: SANDBOX_PASSWORDS });
