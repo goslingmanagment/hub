@@ -154,28 +154,60 @@ export interface ShiftLivePpvChat {
 }
 
 /**
+ * Which PPVs of a chat its purchases take as bought (`shiftLivePpv`'s insurance), one purchase for one PPV: a PPV Hub
+ * already knows bought (`bought === true`: anyone's, a mailing's too) takes the first purchase at or after it that no
+ * other took, the oldest PPV first; then each purchase left, the oldest first, takes the nearest PPV before it still not
+ * bought and seen by the fan. A purchase is never a second PPV's. The messages' indexes. Pure.
+ */
+function ppvsTakenByPurchases(messages: readonly FollowUpFacts[], purchases: readonly number[]): Set<number> {
+  const free = [...purchases].sort((a, b) => a - b);
+  const used = new Array<boolean>(free.length).fill(false);
+  const ppvs = messages
+    .map((message, index) => ({ message, index, at: Date.parse(message.at) }))
+    .filter((one) => shiftReviewPpv(one.message))
+    .sort((a, b) => a.at - b.at || a.index - b.index);
+  for (const ppv of ppvs) {
+    if (ppv.message.bought !== true) continue;
+    const slot = free.findIndex((at, index) => !used[index] && at >= ppv.at);
+    if (slot >= 0) used[slot] = true;
+  }
+  const taken = new Set<number>();
+  for (const [slot, at] of free.entries()) {
+    if (used[slot]) continue;
+    let nearest: number | null = null;
+    for (const ppv of ppvs) {
+      if (ppv.at > at) break;
+      if (ppv.message.bought !== true && shiftReviewSeen(ppv.message) && !taken.has(ppv.index)) nearest = ppv.index;
+    }
+    if (nearest === null) continue;
+    taken.add(nearest);
+    used[slot] = true;
+  }
+  return taken;
+}
+
+/**
  * M1: the chatter's PPVs sent in [`from`, `until`) not bought and not followed up for SHIFT_LIVE_PPV_MIN_AGE_SECONDS
- * (`shiftPpvWithoutFollowUp`: a page handed over is weighed by its handover), by chat, the oldest first. A purchase is
- * insurance against an archive or an offer not caught up yet: a fan's message purchase in the chat at or after a PPV
- * (`purchases`, by chat key, ms) takes that PPV as bought, a purchase of a minute ago too. Pure.
+ * (`shiftPpvWithoutFollowUp`), by chat, the oldest first. A page the chatter already handed over (its `watchTo` before
+ * `until`) is the colleague's now: none of its PPVs waits for this chatter, as no wait of it does (`shiftLiveWaiting`).
+ * A purchase is insurance against an archive or an offer not caught up yet: a fan's message purchase in the chat
+ * (`purchases`, by chat key, ms) takes one PPV before it as bought, a purchase of a minute ago too, and never one a PPV
+ * already known bought took (`ppvsTakenByPurchases`). Pure.
  */
 export function shiftLivePpv(
   data: Parameters<typeof shiftPpvWithoutFollowUp>[0],
-  window: { from: number; until: number; purchases: ReadonlyArray<{ chat: string; at: number }> },
+  window: { from: number; until: number; purchases: ReadonlyMap<string, readonly number[]> },
 ): ShiftLivePpvChat[] {
-  const lastPurchase = new Map<string, number>();
-  for (const purchase of window.purchases) lastPurchase.set(purchase.chat, Math.max(lastPurchase.get(purchase.chat) ?? purchase.at, purchase.at));
+  const handedOver = new Set((data.shift?.pages ?? [])
+    .filter((page) => page.watchTo !== undefined && Date.parse(page.watchTo) < window.until)
+    .map((page) => page.pageLabel));
   const insured = {
     ...data,
-    chats: data.chats.map((chat) => {
-      const last = lastPurchase.get(chat.key);
-      if (last === undefined) return chat;
-      return {
-        ...chat,
-        messages: chat.messages.map((message) => (shiftReviewPpv(message) && message.bought !== true && Date.parse(message.at) <= last
-          ? { ...message, bought: true }
-          : message)),
-      };
+    chats: data.chats.filter((chat) => !handedOver.has(chat.pageLabel)).map((chat) => {
+      const purchases = window.purchases.get(chat.key);
+      if (purchases === undefined || purchases.length === 0) return chat;
+      const taken = ppvsTakenByPurchases(chat.messages, purchases);
+      return taken.size === 0 ? chat : { ...chat, messages: chat.messages.map((message, index) => (taken.has(index) ? { ...message, bought: true } : message)) };
     }),
   };
   const byChat = new Map<string, ShiftLivePpvChat>();

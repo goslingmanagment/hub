@@ -15,10 +15,11 @@ import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
 
 // Workboard's five live numbers of a going shift (`accountShiftLive`): the review's chats of the shift at this minute,
-// the socket's fan messages the archive lacks yet, the fans' payments (a post's tip left out, an OnlyFans webhook late
-// by its row's time, an answer from the payment's own time, the chatter's confirmed send before the archive has it), a
-// purchase a minute ago taking its PPV off at once, a narrow session's counts with no fan, a login of nobody alone, a
-// stand-in page reading no chat, and the test realm's wall.
+// the socket's fan messages the archive lacks yet, the fans' payments (a post's tip left out by its sender and time, an
+// OnlyFans webhook late by its row's time, an answer from the payment's own time, a confirmed send of the chatter's or a
+// colleague's before the archive has it), a purchase a minute ago taking its PPV off at once, a narrow session's counts
+// with no fan, a page taken from the login naming no fan, a login of nobody alone, a stand-in page reading no chat, and
+// the test realm's wall.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
@@ -40,7 +41,7 @@ const CONV = { wait: "7400000000000000001", ppv: "7400000000000000002", bought: 
 const FAN = { wait: "7410000000000000001", ppv: "7410000000000000002", bought: "7410000000000000003", paid: "7410000000000000004",
   postTip: "7410000000000000005", live: "7410000000000000006", reply: "7410000000000000007" };
 const fanIds: Record<string, number> = {};
-const OF_FAN = { late: "8100000001", fresh: "8100000002", noise: "8100000009" };
+const OF_FAN = { late: "8100000001", fresh: "8100000002", colleague: "8100000003", noise: "8100000009" };
 
 const q = (text: string, values: unknown[] = []) => testDb!.pool.query(text, values);
 
@@ -89,7 +90,7 @@ async function message(page: number, conv: string, minutesBefore: number, side: 
 async function payment(page: number, fanRef: string, kind: "tip" | "message_purchase", minutesBefore: number, extra: { createdBefore?: number; transactionId?: string } = {}) {
   await q(`insert into transactions (platform_account_id, fan_id, transaction_id, raw_type, canonical_type, transaction_state, raw_status,
              gross_amount_mills, source_destination_amount_mills, creator_net_amount_mills, occurred_at, source, currency, created_at)
-           values ($1, $2, $3, $4, $4::transaction_type, 'posted', 'ok', 10000, 10000, 8000, $5, $6, 'USD', $7)`,
+           values ($1, $2, $3, $4::text, $4::text::transaction_type, 'posted', 'ok', 10000, 10000, 8000, $5, $6, 'USD', $7)`,
   [page, fanIds[fanRef], extra.transactionId ?? `tx-${nextRef()}`, kind, at(minutesBefore), page === pages.o ? "ofapi:webhook" : "fansly:rest",
     at(extra.createdBefore ?? minutesBefore)]);
 }
@@ -171,12 +172,13 @@ describe("the live numbers of a going shift", () => {
     // M5: a reply in the last hour, three minutes after the fan.
     await message(pages.f, CONV.reply, 40, "fan", { fanRef: FAN.reply });
     await message(pages.f, CONV.reply, 37, "page", { by: users.chatter, fanRef: FAN.reply });
-    // M2: a tip 20 minutes ago with no word since; a post's tip 25 minutes ago, which waits for no answer in a chat.
+    // M2: a tip 20 minutes ago with no word since; a post's tip 25 minutes ago, which waits for no answer in a chat. As
+    // on production, the post's tip names no transaction: it is told by its sender and its time.
     await payment(pages.f, FAN.paid, "tip", 20);
-    await payment(pages.f, FAN.postTip, "tip", 25, { transactionId: "tx-post-tip" });
+    await payment(pages.f, FAN.postTip, "tip", 25);
     await q(`insert into creator_post_tips (account_id, platform, platform_post_id, platform_tip_id, tip_sender_platform_user_id, post_tip_amount_mills,
                occurred_at, receiver_transaction_ref, first_observed_at, last_observed_at, content_hash, source_event_id, source_observation_id, source_account_seq)
-             values ($1, 'fansly', 'post-1', 'tip-1', $2, 10000, $3, 'tx-post-tip', $3, $3, $4, 1, 1, 1)`, [pages.f, FAN.postTip, at(25), "e".repeat(64)]);
+             values ($1, 'fansly', 'post-1', 'tip-1', $2, 10000, $3, null, $3, $3, $4, 1, 1, 1)`, [pages.f, FAN.postTip, at(25), "e".repeat(64)]);
 
     // Logins of nobody (no person behind them), each with a short shift of their own on another page.
     await going(users.lonely, [pages.g], 60, 1);
@@ -221,6 +223,20 @@ describe("the live numbers of a going shift", () => {
     expect(shift!.stalePages).toEqual([]);
     // No amount anywhere.
     expect(JSON.stringify(answer)).not.toMatch(/\b(10000|8000|20000|25000)\b|[Mm]ills|[Aa]mount/);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("names no fan of a page taken from the login, though another page of its model is still the person's", async (context) => {
+    if (!testDb) return context.skip();
+    // The Fansly page was taken from the login; the person still works the OnlyFans page of the same model.
+    const answer = await live(principalOf(users.chatter, "lv-chatter", [pages.o]));
+    expect(answer.shifts).toHaveLength(1);
+    const [shift] = answer.shifts;
+    expect(shift!.ppv).toMatchObject({ count: 0, items: [] });
+    expect(shift!.paid).toMatchObject({ count: 0, items: [] });
+    expect(shift!.waiting).toMatchObject({ over: 0, items: [] });
+    const body = JSON.stringify(answer);
+    expect(body).not.toContain("Live Fan");
+    for (const conv of Object.values(CONV)) expect(body).not.toContain(conv);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("reads the socket's fan messages the archive lacks without a second copy of one it holds", async (context) => {
@@ -288,6 +304,22 @@ describe("the live numbers of a going shift", () => {
     const after = (await live(chatter())).shifts[0]!;
     expect(after.paid.items!.map((item) => item.conversationRef)).toEqual([CONV.paid]);
     // That send is still not in the archive after fifteen minutes: the page's data is late, by its age.
+    expect(after.stalePages).toEqual([{ pageLabel: "lv-o", lagMinutes: 25 }]);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("is answered on OnlyFans by a colleague's confirmed send the archive lacks yet: the fan got a word, whoever sent it", async (context) => {
+    if (!testDb) return context.skip();
+    await fan("onlyfans", pages.o, OF_FAN.colleague, OF_FAN.colleague, "Of Fan colleague");
+    // Paid half an hour ago, the webhook came 20 minutes ago: waits.
+    await payment(pages.o, OF_FAN.colleague, "tip", 30, { createdBefore: 20 });
+    expect((await live(chatter())).shifts[0]!.paid.items!.map((item) => item.conversationRef)).toContain(OF_FAN.colleague);
+
+    // A colleague answered 27 minutes ago: a confirmed send the OnlyFans archive does not hold yet.
+    await q(`insert into client_send_attributions (platform, page_id, platform_message_id, fan_ref, user_id, source, priced, with_media, observed_at, composed_with)
+             values ('onlyfans', $1, $2, $3, $4, 'chatspace-extension', false, false, $5, 'hand')`, [pages.o, nextRef(), OF_FAN.colleague, users.other, at(27)]);
+    const after = (await live(chatter())).shifts[0]!;
+    expect(after.paid.items!.map((item) => item.conversationRef)).not.toContain(OF_FAN.colleague);
+    // The page's late data is the chatter's own sends' alone: the colleague's changes nothing there.
     expect(after.stalePages).toEqual([{ pageLabel: "lv-o", lagMinutes: 25 }]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 

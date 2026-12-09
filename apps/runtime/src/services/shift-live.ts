@@ -31,17 +31,21 @@ import {
   listShiftPaidEvents,
   listShiftReviewMessages,
   listShiftReviewSends,
+  listUnseenPageSends,
+  listUserPageAssignmentsForUsers,
   type ShiftLivePageRow,
+  type ShiftPaidEventRow,
+  type ShiftReviewSendRow,
 } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
-import { isNarrowPrincipal, requireSessionUser, type AuthPrincipal } from "./auth.ts";
+import { isNarrowPrincipal, requireSessionUser, type AuthPrincipal, type HumanAuthPrincipal } from "./auth.ts";
 import { shiftJobsOf, type ShiftJob } from "./chatter-numbers.ts";
 import { collectionStopsOf } from "./collection-stops.ts";
 import { loginsOfPersonOf } from "./person-logins.ts";
 import { RECENT_WORK_HOURS, readRecentPeopleWork, type WorkRealm } from "./recent-work.ts";
-import { pendingSendsByChat, shiftChatsOf, shiftPageLabels, shiftRuleDataOf, workedWindowsOf } from "./shift-review.ts";
-import { teamPagesFor } from "./teams.ts";
+import { pendingSendsByChat, shiftChatsOf, shiftPageLabels, shiftRuleDataOf, workedWindowsOf, type PageWatch } from "./shift-review.ts";
+import { ledPagesFor, teamFactsFor, teamPagesFor } from "./teams.ts";
 
 /**
  * Workboard's five live numbers of the person's own shift going on (`accountShiftLive`, contracts routes-shift-live.ts):
@@ -51,8 +55,11 @@ import { teamPagesFor } from "./teams.ts";
  *   read of the person's own): a shift going on of any login of the session's person (person-logins.ts; a login of
  *   nobody alone), in the session's realm. Nothing is kept per person: the answer goes out `private, no-store`.
  * - Its pages are the review's (`shiftJobsOf`: the pages whose every fan it answers for, the handovers, the colleagues),
- *   cut to the pages the session reaches (`teamPagesFor`). A stand-in page (0435) reads no chat at all: no fan of a
- *   real account reaches the test realm through it, and no link to one.
+ *   cut to the pages whose fans the person may see now (`livePagesOf`: as `readAccountChatterStats`, a page taken from
+ *   their login names no fan, whatever else of its model they hold). A stand-in page (0435) reads no chat at all: no fan
+ *   of a real account reaches the test realm through it, and no link to one.
+ * - A page the shift already handed over (`PageWatch.handedOver`) is the colleague's now: no PPV, payment or late data of
+ *   it waits for this person, as no wait of it does.
  * - The reads are the review's of a shift (`listShiftReviewMessages` with the socket's fan messages not archived yet,
  *   `listShiftReviewSends`) and the fans' payments of the shift (`listShiftPaidEvents`: no amount, no seller), counted by
  *   the contracts' rules (shift-live-rules.ts over shift-review-rules.ts): the same chats, waits and replies as «Разбор
@@ -88,13 +95,13 @@ export async function readAccountShiftLive(app: AppContext, principal: AuthPrinc
   const around = { from: new Date(now.getTime() - RECENT_WORK_HOURS * HOUR_MS), to: now };
   const [{ jobs, openings }, reach] = await Promise.all([
     shiftJobsOf(app, { found, everyone: people, realm, around, now }),
-    teamPagesFor(app, principal),
+    livePagesOf(app, principal, me.userIds),
   ]);
   const pageFacts = new Map((await listShiftLivePages(app.db, [...new Set(jobs.flatMap((job) => job.pages.map((page) => page.id)))]))
     .map((page) => [page.id, page]));
   const context: LiveContext = {
     narrow: isNarrowPrincipal(principal),
-    reach: reach === undefined ? null : new Set(reach),
+    reach,
     pageFacts,
     now,
   };
@@ -106,9 +113,31 @@ export async function readAccountShiftLive(app: AppContext, principal: AuthPrinc
   return { serverNow, shifts };
 }
 
+/**
+ * The pages whose chats the person's live block reads: the owner's full session every page of the realm (the team reads'
+ * cut, `teamPagesFor`; null — every page); anyone else only the pages a login of theirs holds now and the pages of the
+ * teams they lead, of their realm. Never a model's other pages by the team alone: a page taken from a login names no fan
+ * of it (`readAccountChatterStats`), though its model's other page is still theirs.
+ */
+async function livePagesOf(app: Pick<AppContext, "db">, principal: HumanAuthPrincipal, userIds: readonly number[]): Promise<ReadonlySet<number> | null> {
+  if (principal.user.role === "owner" && !isNarrowPrincipal(principal)) {
+    const scope = await teamPagesFor(app, principal);
+    return scope === undefined ? null : new Set(scope);
+  }
+  const others = userIds.filter((userId) => userId !== principal.user.id);
+  const [facts, held, led] = await Promise.all([
+    teamFactsFor(app, principal),
+    listUserPageAssignmentsForUsers(app.db, others),
+    ledPagesFor(app, principal),
+  ]);
+  const test = principal.sandbox?.test === true;
+  const realm = new Set(facts.pages.filter((page) => page.test === test).map((page) => page.pageId));
+  return new Set([...principal.assignedPageIds, ...held.map((row) => row.pageId), ...led].filter((pageId) => realm.has(pageId)));
+}
+
 interface LiveContext {
   narrow: boolean;
-  /** The pages the session reaches; null — every page (a live owner). */
+  /** The pages whose chats the person's block reads (`livePagesOf`); null — every page (a live owner). */
   reach: ReadonlySet<number> | null;
   pageFacts: ReadonlyMap<number, ShiftLivePageRow>;
   now: Date;
@@ -162,19 +191,23 @@ async function liveShiftOf(app: Pick<AppContext, "db">, job: ShiftJob, openings:
     return key;
   };
 
+  // A page handed over already is the colleague's now: M1, M2 and its late data are none of this person's (M3 cuts its
+  // waits by the handover itself).
+  const handedOver = handedOverPagesOf(watches, end);
+
   // The fans' payments of the shift on its pages: every message purchase is M1's insurance, read before M2's filters.
   const payments = await listShiftPaidEvents(app.db, { pageIds, from, to });
-  const purchases = payments.filter((one) => one.kind === "ppv").map((one) => ({ chat: keyOf(one.pageId, one.conv), at: one.occurredAt.getTime() }));
-  // M2 is of the pages whose every fan the shift answers for, while it holds them (a handover ends it there).
-  const watchOf = new Map(watches.map((watch) => [watch.pageId, watch]));
-  const allFansIds = new Set(allFans);
-  const paidOfShift = payments.filter((one) => {
-    if (!allFansIds.has(one.pageId)) return false;
-    const watch = watchOf.get(one.pageId);
-    const at = one.occurredAt.getTime();
-    return watch === undefined ? at >= start : at >= watch.from && (!watch.handedOver || at < watch.to);
-  });
-  const extraChats = [...new Map(paidOfShift.map((one) => [`${one.pageId}:${one.conv}`, { pageId: one.pageId, conv: one.conv }])).values()];
+  const purchases = new Map<string, number[]>();
+  for (const one of payments) {
+    if (one.kind !== "ppv") continue;
+    const key = keyOf(one.pageId, one.conv);
+    purchases.set(key, [...(purchases.get(key) ?? []), one.occurredAt.getTime()].sort((a, b) => a - b));
+  }
+  // M2 of a page whose every fan the shift answers for: every payment since it holds the page. Their chats are read
+  // whatever their messages.
+  const paidShift = { start, watches, allFans: new Set(allFans), handedOver };
+  const paidAllFans = livePaidOf(payments, { ...paidShift, wroteIn: new Set() });
+  const extraChats = [...new Map(paidAllFans.map((one) => [`${one.pageId}:${one.conv}`, { pageId: one.pageId, conv: one.conv }])).values()];
 
   const workedWindows = workedWindowsOf(watches, allFans, end);
   const [rows, sends] = await Promise.all([
@@ -192,9 +225,16 @@ async function liveShiftOf(app: Pick<AppContext, "db">, job: ShiftJob, openings:
   const waits = shiftReviewWaits(data);
   const counts = shiftReviewCounts(data, waits);
 
-  // M1: the PPVs without a follow-up, a purchase taking its PPV as bought at once.
+  // M1: the PPVs without a follow-up, a purchase taking one PPV as bought at once; a page handed over is not weighed.
   const ppvChats = shiftLivePpv(data, { from: start, until: end, purchases });
-  // M2: an answer is any personal page message, or the chatter's confirmed send the archive and the socket lack yet.
+  // M2 of a page shared with colleagues too: the payments in the chats the person wrote in this shift.
+  const wroteIn = new Set<string>(pendingSendsByChat(sends, job.userId, job.username).keys());
+  for (const chat of chats) {
+    if (chat.messages.some((message) => message.by === "me" && message.at.getTime() >= start)) wroteIn.add(`${chat.pageId}:${chat.conv}`);
+  }
+  const paidOfShift = livePaidOf(payments, { ...paidShift, wroteIn });
+  // An answer is any personal page message, or anyone's confirmed send on the page the archive and the socket lack yet
+  // (a colleague's fast word before OnlyFans' import too).
   const answers = new Map<string, number[]>();
   const answered = (pageId: number, conv: string, at: number) => {
     if (!pageOf.has(pageId)) return;
@@ -204,16 +244,15 @@ async function liveShiftOf(app: Pick<AppContext, "db">, job: ShiftJob, openings:
   for (const chat of chats) {
     for (const message of chat.messages) if (message.sent && message.personal) answered(chat.pageId, chat.conv, message.at.getTime());
   }
-  for (const pending of pendingSendsByChat(sends, job.userId, job.username).values()) {
-    for (const message of pending) answered(message.pageId, message.conv, message.at.getTime());
-  }
+  const unseen = paidOfShift.length === 0 ? [] : await listUnseenPageSends(app.db, { pageIds: [...new Set(paidOfShift.map((one) => one.pageId))], from, to });
+  for (const send of unseen) answered(send.pageId, send.conv, send.observedAt.getTime());
   const paidChats = shiftLivePaid(paidOfShift.map((one) => ({
     chat: keyOf(one.pageId, one.conv), kind: one.kind, at: one.occurredAt.getTime(), knownAt: one.knownAt.getTime(),
   })), answers, end);
   // M3, M5.
   const waiting = shiftLiveWaiting(waits, end);
   const pace = shiftLivePace(counts.replies, end);
-  const stalePages = await stalePagesOf(app, { readable, sends, labelOf, now });
+  const stalePages = await stalePagesOf(app, { pages: readable, handedOver, sends, labelOf, now });
 
   const blocks = { pace, stalePages };
   if (context.narrow) {
@@ -260,6 +299,32 @@ async function liveShiftOf(app: Pick<AppContext, "db">, job: ShiftJob, openings:
   };
 }
 
+/** The pages a going shift already handed over by `end`: a colleague holds them now (`PageWatch`). Pure. */
+export function handedOverPagesOf(watches: ReadonlyArray<Pick<PageWatch, "pageId" | "to" | "handedOver">>, end: number): Set<number> {
+  return new Set(watches.filter((watch) => watch.handedOver || watch.to < end).map((watch) => watch.pageId));
+}
+
+/**
+ * M2's payments of a going shift: none on a page it handed over (`handedOver`), none before it held the page; on a page
+ * whose every fan it answers for (`allFans`), every one; on a page it shares with colleagues, the ones in the chats the
+ * person wrote in this shift (`wroteIn`, by `<page id>:<conversation ref>`). Pure.
+ */
+export function livePaidOf<T extends Pick<ShiftPaidEventRow, "pageId" | "conv" | "occurredAt">>(
+  payments: readonly T[],
+  shift: {
+    start: number;
+    watches: ReadonlyArray<Pick<PageWatch, "pageId" | "from">>;
+    allFans: ReadonlySet<number>;
+    handedOver: ReadonlySet<number>;
+    wroteIn: ReadonlySet<string>;
+  },
+): T[] {
+  const heldFrom = new Map(shift.watches.map((watch) => [watch.pageId, watch.from]));
+  return payments.filter((one) => !shift.handedOver.has(one.pageId)
+    && one.occurredAt.getTime() >= (heldFrom.get(one.pageId) ?? shift.start)
+    && (shift.allFans.has(one.pageId) || shift.wroteIn.has(`${one.pageId}:${one.conv}`)));
+}
+
 function ppvBlock(chats: readonly ShiftLivePpvChat[], active: (chat: ShiftLivePpvChat) => boolean): Omit<LiveShift["ppv"], "items"> {
   return {
     count: chats.reduce((sum, chat) => sum + chat.ppvs, 0),
@@ -277,13 +342,21 @@ function paidBlock(chats: readonly ShiftLivePaidChat[]): Omit<LiveShift["paid"],
 /**
  * The pages whose events reach Hub late now, the longest lag first: a Fansly page whose browser stopped
  * (`collectionStopsOf`) or whose event intake is halted or lost (`listBrowserIntakeStops`); an OnlyFans page by the
- * chatter's own sends the archive still lacks (`shiftLiveStaleBySends`, no read of its own). A quiet page is never late.
+ * chatter's own sends the archive still lacks (`shiftLiveStaleBySends`, no read of its own). A quiet page is never late,
+ * and a page the shift handed over is the colleague's to watch now.
  */
-async function stalePagesOf(
+export async function stalePagesOf(
   app: Pick<AppContext, "db">,
-  input: { readable: readonly ShiftLivePageRow[]; sends: Awaited<ReturnType<typeof listShiftReviewSends>>; labelOf: ReadonlyMap<number, string>; now: Date },
+  input: {
+    pages: readonly ShiftLivePageRow[];
+    handedOver: ReadonlySet<number>;
+    sends: ReadonlyArray<Pick<ShiftReviewSendRow, "pageId" | "observedAt" | "inArchive">>;
+    labelOf: ReadonlyMap<number, string>;
+    now: Date;
+  },
 ): Promise<LiveShift["stalePages"]> {
-  const fansly = input.readable.filter((page) => page.platform === "fansly").map((page) => page.id);
+  const held = input.pages.filter((page) => !input.handedOver.has(page.id));
+  const fansly = held.filter((page) => page.platform === "fansly").map((page) => page.id);
   const [stops, intake] = await Promise.all([
     collectionStopsOf(app.db, fansly, input.now, input.now),
     listBrowserIntakeStops(app.db, fansly),
@@ -292,7 +365,7 @@ async function stalePagesOf(
   const late = (pageLabel: string, at: number) => since.set(pageLabel, Math.min(since.get(pageLabel) ?? at, at));
   for (const stop of stops) late(stop.pageLabel, Date.parse(stop.since));
   for (const row of intake) late(row.pageLabel, row.since.getTime());
-  const onlyfans = new Set(input.readable.filter((page) => page.platform === "onlyfans").map((page) => page.id));
+  const onlyfans = new Set(held.filter((page) => page.platform === "onlyfans").map((page) => page.id));
   const bySends = shiftLiveStaleBySends(input.sends.filter((send) => onlyfans.has(send.pageId)).map((send) => ({
     page: input.labelOf.get(send.pageId) ?? String(send.pageId), at: send.observedAt.getTime(), inArchive: send.inArchive,
   })), input.now.getTime());

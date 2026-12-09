@@ -25,8 +25,10 @@ import {
   type ShiftReviewRuleMessage,
 } from "@agency_hub_core/contracts";
 import type { ShiftReviewGenerationRow, ShiftReviewMessageRow, ShiftReviewSendRow } from "@agency_hub_core/db";
+import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { autoOpenings, isAutomatedText, openingsHashOf } from "../apps/runtime/src/services/automated-texts.ts";
 import { mergeShiftNumbersParts, numbersOf, shiftNumbersOf, type ShiftJob, type ShiftNumbersRow } from "../apps/runtime/src/services/chatter-numbers.ts";
+import { handedOverPagesOf, livePaidOf, stalePagesOf } from "../apps/runtime/src/services/shift-live.ts";
 import {
   SHIFT_NUMBERS_REVISION, firstDifference, shiftPageKeyOf, shiftPageKeysOf, shownOf, storedRowOf,
 } from "../apps/runtime/src/services/shift-numbers.ts";
@@ -356,8 +358,11 @@ describe("numbersOf", () => {
 
 describe("M1: the live PPVs without a follow-up (shiftLivePpv)", () => {
   const now = START + 200 * MIN;
-  const live = (chats: ShiftReviewRuleChat[], purchases: Array<{ chat: string; at: number }> = [], shift?: Parameters<typeof shiftLivePpv>[0]["shift"]) =>
-    shiftLivePpv({ chats, ...(shift === undefined ? {} : { shift }) }, { from: START, until: now, purchases });
+  const live = (chats: ShiftReviewRuleChat[], purchases: Array<{ chat: string; at: number }> = [], shift?: Parameters<typeof shiftLivePpv>[0]["shift"]) => {
+    const byChat = new Map<string, number[]>();
+    for (const one of purchases) byChat.set(one.chat, [...(byChat.get(one.chat) ?? []), one.at].sort((a, b) => a - b));
+    return shiftLivePpv({ chats, ...(shift === undefined ? {} : { shift }) }, { from: START, until: now, purchases: byChat });
+  };
 
   it("takes the chatter's PPVs of the shift an hour or more without a word, by chat, with the fan's word and PPV after PPV", () => {
     const found = live([
@@ -378,17 +383,35 @@ describe("M1: the live PPVs without a follow-up (shiftLivePpv)", () => {
     expect(live(chats, [{ chat: "p:1", at: now - MIN }]).map((one) => one.chat)).toEqual(["p:2"]);
     // A purchase before the PPV is not its purchase.
     expect(live(chats, [{ chat: "p:2", at: now - 81 * MIN }]).map((one) => one.chat)).toEqual(["p:1", "p:2"]);
-    // Of PPV after PPV, a purchase after both takes both: nothing is left in a row.
-    const twice = [chat("p:1", [fact(now - 90 * MIN, "page", { priceMills: 20_000 }), fact(now - 88 * MIN, "page", { priceMills: 30_000 })])];
-    expect(live(twice, [{ chat: "p:1", at: now - 2 * MIN }])).toEqual([]);
   });
 
-  it("weighs a page handed over by its handover (watchTo)", () => {
+  it("takes one PPV for one purchase: never two, and never when a PPV known bought already took it", () => {
+    // A PPV known bought, then one not: the one purchase is the bought one's, the other still waits.
+    const boughtFirst = [chat("p:1", [
+      fact(now - 120 * MIN, "page", { priceMills: 20_000, bought: true }),
+      fact(now - 115 * MIN, "page", { priceMills: 30_000, bought: false }),
+    ])];
+    expect(live(boughtFirst, [{ chat: "p:1", at: now - 60 * MIN }])).toEqual([
+      { chat: "p:1", ppvs: 1, oldestSeconds: 115 * 60, fanWrote: false, twoInRow: false },
+    ]);
+    // Two PPVs neither known bought yet: one purchase takes the nearest before it, the other still waits.
+    const twice = [chat("p:1", [fact(now - 90 * MIN, "page", { priceMills: 20_000 }), fact(now - 88 * MIN, "page", { priceMills: 30_000 })])];
+    expect(live(twice, [{ chat: "p:1", at: now - 2 * MIN }])).toEqual([
+      { chat: "p:1", ppvs: 1, oldestSeconds: 90 * 60, fanWrote: false, twoInRow: false },
+    ]);
+    // Two purchases, two PPVs: both bought.
+    expect(live(twice, [{ chat: "p:1", at: now - 2 * MIN }, { chat: "p:1", at: now - MIN }])).toEqual([]);
+    // One PPV, one purchase a minute ago: nothing waits.
+    expect(live([chat("p:1", [fact(now - 75 * MIN, "page", { priceMills: 20_000 })])], [{ chat: "p:1", at: now - MIN }])).toEqual([]);
+  });
+
+  it("weighs nothing of a page the chatter handed over: its PPVs are the colleague's to follow up now", () => {
     const watchTo = now - 100 * MIN;
-    const shift = { pages: [{ pageLabel: "a-1", watchFrom: iso(START), watchTo: iso(watchTo) }] };
-    // Half an hour before the handover: no hour on the chatter's watch, though two hours by now.
-    expect(live([chat("a-1:1", [fact(watchTo - 30 * MIN, "page", { priceMills: 20_000 })])], [], shift)).toEqual([]);
-    expect(live([chat("a-1:1", [fact(watchTo - 70 * MIN, "page", { priceMills: 20_000 })])], [], shift)).toMatchObject([{ chat: "a-1:1", oldestSeconds: 70 * 60 }]);
+    const handed = { pages: [{ pageLabel: "a-1", watchFrom: iso(START), watchTo: iso(watchTo) }] };
+    expect(live([chat("a-1:1", [fact(watchTo - 70 * MIN, "page", { priceMills: 20_000 })])], [], handed)).toEqual([]);
+    // A page held to this minute still counts.
+    const held = { pages: [{ pageLabel: "a-1", watchFrom: iso(START), watchTo: iso(now) }] };
+    expect(live([chat("a-1:1", [fact(now - 70 * MIN, "page", { priceMills: 20_000 })])], [], held)).toMatchObject([{ chat: "a-1:1", oldestSeconds: 70 * 60 }]);
   });
 });
 
@@ -423,6 +446,28 @@ describe("M2: the fans who paid and wait (shiftLivePaid)", () => {
       { chat: "p:2", kind: "ppv", waitingSeconds: 50 * 60 },
       { chat: "p:1", kind: "ppv", waitingSeconds: 40 * 60 },
     ]);
+  });
+
+  it("takes every payment of a page whose every fan is the shift's, a shared page's in the chats the person wrote in, none of a page handed over", () => {
+    const payment = (pageId: number, conv: string, minutesBefore: number) => ({ pageId, conv, occurredAt: new Date(now - minutesBefore * MIN) });
+    const watches = [
+      { pageId: 1, from: START, to: now, handedOver: false },
+      { pageId: 2, from: START, to: now, handedOver: false },
+      { pageId: 3, from: START, to: now - 30 * MIN, handedOver: true },
+    ];
+    const shift = { start: START, watches, allFans: new Set([1, 3]), handedOver: handedOverPagesOf(watches, now), wroteIn: new Set(["2:mine"]) };
+    expect([...shift.handedOver]).toEqual([3]);
+    const paid = livePaidOf([
+      payment(1, "any", 20),
+      // Before the shift held the page: not its.
+      { pageId: 1, conv: "early", occurredAt: new Date(START - MIN) },
+      // A shared page: the chat the person wrote in, not another.
+      payment(2, "mine", 20),
+      payment(2, "theirs", 20),
+      // Handed over 30 minutes ago, paid 40 minutes ago: the colleague's now.
+      payment(3, "gone", 40),
+    ], shift);
+    expect(paid.map((one) => `${one.pageId}:${one.conv}`)).toEqual(["1:any", "2:mine"]);
   });
 });
 
@@ -497,6 +542,16 @@ describe("M4 and M5: what the shift lacks, and the pace", () => {
 
 describe("the live shift's pages late, its fans and a narrow session", () => {
   const now = START + 200 * MIN;
+
+  it("leaves a page the shift handed over out of the pages late", async () => {
+    const page = (id: number, label: string) => ({ id, label, platform: "onlyfans", standIn: false });
+    const send = (pageId: number) => ({ pageId, observedAt: new Date(now - 30 * MIN), inArchive: false });
+    const stale = await stalePagesOf({ db: {} as AppContext["db"] }, {
+      pages: [page(1, "of-1"), page(2, "of-2")], handedOver: new Set([2]), sends: [send(1), send(2)],
+      labelOf: new Map([[1, "of-1"], [2, "of-2"]]), now: new Date(now),
+    });
+    expect(stale).toEqual([{ pageLabel: "of-1", lagMinutes: 30 }]);
+  });
 
   it("an OnlyFans page is late by a confirmed send the archive still lacks after fifteen minutes, never by one orphan send", () => {
     expect([...shiftLiveStaleBySends([

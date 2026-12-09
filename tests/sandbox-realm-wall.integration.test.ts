@@ -905,7 +905,7 @@ describe("the wall of the test realm", () => {
     const testShifts = (testAnswer.json() as { shifts: Array<{ key: string; pages: string[] }> }).shifts;
     // The test chatter's shift: theirs alone, on test pages alone (the stand-ins the scenarios worked on too).
     expect(testShifts.length).toBeGreaterThan(0);
-    expect(testShifts.every((shift) => shift.key.split(":")[0] === tChat!.id && shift.pages.every((page) => page.startsWith("test-")))).toBe(true);
+    expect(testShifts.every((shift) => shift.key.split(":")[0] === String(tChat!.id) && shift.pages.every((page) => page.startsWith("test-")))).toBe(true);
     expect(testShifts.some((shift) => shift.pages.includes("test-1"))).toBe(true);
     expect(liveWords.filter((word) => testAnswer.body.includes(`"${word}"`))).toEqual([]);
   }, 300_000);

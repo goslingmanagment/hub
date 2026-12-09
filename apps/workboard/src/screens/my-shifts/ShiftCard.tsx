@@ -266,7 +266,7 @@ export function ShiftCard({ row, userId, numbers, maxSaleMills, accrual, note, o
       track={shift}
       kinds={shift === null ? null : { parts: { count: shift.sales.length, mills: shift.salesNetMills, byKind: shift.byKind }, basis: "rule" }}
       numbers={numbers}
-      live={shift?.ongoing === true ? <ShiftLive hasOngoing startedAt={shift.startedAt} compact /> : undefined}
+      live={shift?.ongoing === true ? <ShiftLive hasOngoing shiftKey={row.key} startedAt={shift.startedAt} compact /> : undefined}
       maxSaleMills={maxSaleMills}
       note={note === undefined ? undefined : <ReportNoteLine placed={note} own sum={false} />}
       // With the board's button, the step's note is the button's hint: the state and the button already say it.

@@ -7,12 +7,12 @@
  * nobody; `shift-live-stale` — a page whose data is late; a narrow session gets the counts without the fans.
  */
 import {
-  comparisonOf, ownShiftsWindow, pairShiftsWithReports, previousReportedMills, shiftLiveWithoutItems, shiftRowKey,
+  comparisonOf, ownShiftsWindow, pairShiftsWithReports, previousReportedMills, shiftLiveWithoutItems, shiftRowKey, shiftThresholdLeft,
   type KernelOperationResponse, type LiveShift,
 } from "@agency_hub_core/contracts";
 
 import { demoError, isDemoReply, queryNumber, queryString, type DemoHandlers, type DemoRequest } from "../core.ts";
-import { DEMO_MODELS, demoUserByRole } from "../world.ts";
+import { DEMO_MODELS, demoPage, demoUserByRole } from "../world.ts";
 import { accountHandlers } from "./account.ts";
 import { accountReports } from "./account-shift-reports.ts";
 import { chatterLeads } from "./shell.ts";
@@ -121,7 +121,13 @@ function accountShiftLive(request: DemoRequest): ShiftLiveAnswer {
   const [first = "mia-1", second = first] = going.pages;
   const head = { key: shiftRowKey({ userId: going.userId, startedAt: going.startedAt }), startedAt: going.startedAt, pages: going.pages };
   const pace = { hourMedianSeconds: 2 * MIN_S + 10, hourReplies: 14, shiftMedianSeconds: 3 * MIN_S + 5, shiftReplies: 61 };
-  const fan = (pageLabel: string, ref: string, fanName: string | null) => ({ pageLabel, platform: "fansly" as const, conversationRef: ref, fanName });
+  // A fan's chat on its page's site: Fansly's group, OnlyFans' fan (both links drawn).
+  const fan = (pageLabel: string, n: number, fanName: string | null) => {
+    const platform = demoPage(pageLabel)?.platform === "onlyfans" ? "onlyfans" as const : "fansly" as const;
+    const tail = String(n).padStart(3, "0");
+    return { pageLabel, platform, conversationRef: platform === "onlyfans" ? `700000${tail}` : `700000000000000${tail}`, fanName };
+  };
+  const onlyfans = going.pages.find((label) => demoPage(label)?.platform === "onlyfans") ?? "mia-of";
   let shift: LiveShift;
   if (request.scenario === "shift-live-empty" || request.scenario === "shift-live-stale") {
     shift = {
@@ -136,20 +142,26 @@ function accountShiftLive(request: DemoRequest): ShiftLiveAnswer {
   } else {
     shift = {
       ...head,
-      threshold: going.workedMinutes < 120 ? { leftMinutes: 120 - going.workedMinutes, leftMessages: 12 } : null,
+      threshold: shiftThresholdLeft({ workedMinutes: going.workedMinutes, messages: going.messages }),
       ppv: {
         count: 3, chats: 2, oldestSeconds: 92 * MIN_S, fanActive: 1, twoInRowChats: 1,
         items: [
-          { ...fan(first, "700000000000000101", "Jake"), ppvs: 2, oldestSeconds: 92 * MIN_S, fanWrote: true, fanOnline: true, twoInRow: true },
-          { ...fan(second, "700000000000000103", null), ppvs: 1, oldestSeconds: 64 * MIN_S, fanWrote: false, fanOnline: null, twoInRow: false },
+          { ...fan(first, 101, "Jake"), ppvs: 2, oldestSeconds: 92 * MIN_S, fanWrote: true, fanOnline: true, twoInRow: true },
+          { ...fan(second, 103, null), ppvs: 1, oldestSeconds: 64 * MIN_S, fanWrote: false, fanOnline: null, twoInRow: false },
         ],
       },
-      paid: { count: 1, oldestSeconds: 18 * MIN_S, items: [{ ...fan(first, "700000000000000104", "Mike"), kind: "ppv", waitingSeconds: 18 * MIN_S }] },
+      paid: {
+        count: 2, oldestSeconds: 18 * MIN_S,
+        items: [
+          { ...fan(first, 104, "Mike"), kind: "ppv", waitingSeconds: 18 * MIN_S },
+          { ...fan(onlyfans, 105, "Chris"), kind: "tip", waitingSeconds: 12 * MIN_S },
+        ],
+      },
       waiting: {
         over: 2, oldestSeconds: 48 * MIN_S, cameBack: 1,
         items: [
-          { ...fan(first, "700000000000000106", "Sam"), waitingSeconds: 26 * MIN_S, cameBack: true },
-          { ...fan(second, "700000000000000107", "Leo"), waitingSeconds: 48 * MIN_S, cameBack: false },
+          { ...fan(first, 106, "Sam"), waitingSeconds: 26 * MIN_S, cameBack: true },
+          { ...fan(second, 107, "Leo"), waitingSeconds: 48 * MIN_S, cameBack: false },
         ],
       },
       pace,

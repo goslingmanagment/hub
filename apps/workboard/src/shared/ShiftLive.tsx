@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { useEffect, useReducer, type ReactNode } from "react";
 import { Badge, Skeleton, Tooltip } from "@agency_hub_core/ui";
 import type { LiveShift, ShiftLivePaidItem, ShiftLivePpvItem, ShiftLiveWaitingItem } from "@agency_hub_core/contracts";
 import { resolveExternalLink, type ExternalLinkPlatform } from "@agency_hub_core/ui/console/platformUrls";
@@ -17,7 +17,8 @@ import "./shift-live.css";
  * name them; the going card of «Мои смены» a line of its marks.
  *
  * Asked each minute while a shift goes on, never otherwise; a poll that failed keeps the last answer for
- * LIVE_KEEP_MS with the time it is of, then says it did not come.
+ * LIVE_KEEP_MS with the time it is of, then says it did not come (a timer of its own: failed polls after the first
+ * notify nothing new).
  */
 
 const MINUTE = 60_000;
@@ -36,22 +37,41 @@ export function useShiftLive(hasOngoing: boolean) {
   });
 }
 
-/** The person's live shift of this start (the one going on), else their first going on. */
-function pickShift(shifts: readonly LiveShift[], startedAt: string | undefined): LiveShift | null {
-  const at = startedAt === undefined ? Number.NaN : Date.parse(startedAt);
-  return shifts.find((shift) => Date.parse(shift.startedAt) === at) ?? shifts[0] ?? null;
+/**
+ * The person's live shift of this row: by its key (`<login>:<start>`, two logins' shifts of one start are two), none
+ * when the answer has no shift of that key; without a key, by its start, else the first going on.
+ */
+function pickShift(shifts: readonly LiveShift[], shiftKey: string | undefined, startedAt: string | undefined): LiveShift | null {
+  if (shiftKey !== undefined) return shifts.find((shift) => shift.key === shiftKey) ?? null;
+  if (startedAt === undefined) return shifts[0] ?? null;
+  const at = Date.parse(startedAt);
+  return shifts.find((shift) => Date.parse(shift.startedAt) === at) ?? null;
 }
 
 /** The live block of a shift going on; nothing for a shift that is over. */
-export function ShiftLive({ hasOngoing, startedAt, compact = false }: { hasOngoing: boolean; startedAt?: string | undefined; compact?: boolean }) {
+export function ShiftLive({ hasOngoing, shiftKey, startedAt, compact = false }: {
+  hasOngoing: boolean;
+  /** The row's key (`shiftRowKey`): the live shift of that login and start. */
+  shiftKey?: string | undefined;
+  startedAt?: string | undefined;
+  compact?: boolean;
+}) {
   const live = useShiftLive(hasOngoing);
+  const [, expire] = useReducer((tick: number) => tick + 1, 0);
+  // A failed poll's kept answer goes when LIVE_KEEP_MS since it came is over, whether or not anything else draws again.
+  const keptUntil = live.isError && live.data !== undefined ? live.dataUpdatedAt + LIVE_KEEP_MS : null;
+  useEffect(() => {
+    if (keptUntil === null) return undefined;
+    const timer = setTimeout(expire, Math.max(0, keptUntil - Date.now()) + 50);
+    return () => clearTimeout(timer);
+  }, [keptUntil]);
   if (!hasOngoing) return null;
   if (live.isPending) return compact ? null : <Skeleton height={64} radius={8} />;
-  const kept = live.data !== undefined && (!live.isError || Date.now() - live.dataUpdatedAt <= LIVE_KEEP_MS);
+  const kept = live.data !== undefined && (keptUntil === null || Date.now() <= keptUntil);
   if (!kept || live.data === undefined) {
     return compact ? null : <p className="ui-muted shl-note">Живые числа не пришли. Спросим Hub снова через минуту.</p>;
   }
-  const shift = pickShift(live.data.shifts, startedAt);
+  const shift = pickShift(live.data.shifts, shiftKey, startedAt);
   if (shift === null) return null;
   const asOf = live.isError ? formatTimeOfDay(live.dataUpdatedAt) : null;
   return <ShiftLiveView shift={shift} compact={compact} asOf={asOf} />;
@@ -68,9 +88,10 @@ function thresholdWords(threshold: NonNullable<LiveShift["threshold"]>): string 
   return `ещё ${parts.join(" и ")}`;
 }
 
-/** Nothing waits for the person: no alarm in any block. */
+/** Nothing waits for the person: no alarm in any block (a fan who wrote again waits too, under 20 minutes as well). */
 export function shiftLiveCalm(shift: LiveShift): boolean {
-  return shift.threshold === null && shift.stalePages.length === 0 && shift.paid.count === 0 && shift.waiting.over === 0 && shift.ppv.count === 0;
+  return shift.threshold === null && shift.stalePages.length === 0 && shift.paid.count === 0
+    && shift.waiting.over === 0 && shift.waiting.cameBack === 0 && shift.ppv.count === 0;
 }
 
 function paceWords(pace: LiveShift["pace"]): string | null {
@@ -92,9 +113,9 @@ function FanChat({ item }: { item: { pageLabel: string; platform: string; conver
   );
 }
 
-function Items<T>({ items, render }: { items: readonly T[] | undefined; render: (item: T) => ReactNode }) {
+function Items<T extends { pageLabel: string; conversationRef: string }>({ items, render }: { items: readonly T[] | undefined; render: (item: T) => ReactNode }) {
   if (items === undefined || items.length === 0) return null;
-  return <ul className="shl-items">{items.map((item, index) => <li key={index}>{render(item)}</li>)}</ul>;
+  return <ul className="shl-items">{items.map((item) => <li key={`${item.pageLabel}:${item.conversationRef}`}>{render(item)}</li>)}</ul>;
 }
 
 /** One block's line: what, how many, the details, and which fans (a full session). */
@@ -123,6 +144,7 @@ export function ShiftLiveView({ shift, compact = false, asOf = null }: { shift: 
     for (const page of shift.stalePages) marks.push({ tone: "warning", words: `${page.pageLabel}: данные опаздывают на ${minutesText(page.lagMinutes)}` });
     if (shift.paid.count > 0) marks.push({ tone: "danger", words: `оплатили и ждут: ${shift.paid.count}` });
     if (shift.waiting.over > 0) marks.push({ tone: "warning", words: `ждут больше 20 мин: ${shift.waiting.over}` });
+    else if (shift.waiting.cameBack > 0) marks.push({ tone: "warning", words: `написали снова: ${shift.waiting.cameBack}` });
     if (shift.ppv.count > 0) marks.push({ tone: "warning", words: `PPV без добивки: ${shift.ppv.count}` });
     return (
       <div className="shl-compact" aria-label="Сейчас">
@@ -159,9 +181,10 @@ export function ShiftLiveView({ shift, compact = false, asOf = null }: { shift: 
           <Items items={paid.items} render={(item: ShiftLivePaidItem) => <><FanChat item={item} /> <span className="ui-muted">{paidKind(item)} {waitText(item.waitingSeconds)} назад</span></>} />
         </Line>
       )}
-      {waiting.over > 0 && (
-        <Line tone="warning" title={`Ждут больше 20 минут: ${waiting.over}`} hint="Ваши фаны, которые написали и ждут ответа дольше 20 минут. «Написали снова»: фан замолчал на 15 минут и больше, потом написал ещё."
-          facts={[`дольше всех ${waitText(waiting.oldestSeconds)}`, waiting.cameBack > 0 ? `написали снова: ${waiting.cameBack}` : null]}>
+      {(waiting.over > 0 || waiting.cameBack > 0) && (
+        <Line tone="warning" title={waiting.over > 0 ? `Ждут больше 20 минут: ${waiting.over}` : `Написали снова: ${waiting.cameBack}`}
+          hint="Ваши фаны, которые написали и ждут ответа дольше 20 минут. «Написали снова»: фан замолчал на 15 минут и больше, потом написал ещё."
+          facts={[`дольше всех ${waitText(waiting.oldestSeconds)}`, waiting.over > 0 && waiting.cameBack > 0 ? `написали снова: ${waiting.cameBack}` : null]}>
           <Items items={waiting.items} render={(item: ShiftLiveWaitingItem) => (
             <><FanChat item={item} /> <span className="ui-muted">ждёт {waitText(item.waitingSeconds)}{item.cameBack ? ", написал снова" : ""}</span></>
           )} />

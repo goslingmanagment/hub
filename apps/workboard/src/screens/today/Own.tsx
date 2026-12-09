@@ -105,7 +105,7 @@ function MyShift({ rows, loading, failed }: { rows: readonly MyShiftRow[] | unde
             </dd>
           </div>
         </dl>
-        <ShiftLive hasOngoing={shift.ongoing} startedAt={shift.startedAt} />
+        <ShiftLive hasOngoing={shift.ongoing} shiftKey={row.key} startedAt={shift.startedAt} />
         <ReportState row={row} />
         {waiting.map((one) => <BoardStep key={one.key} row={one} shiftId={one.hub!.shiftId} when={one.when.label} />)}
       </>

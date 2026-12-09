@@ -4,9 +4,10 @@ import type { Database } from "../client.ts";
 import { notOwnAccountChatSql } from "./shift-sql.ts";
 
 // The reads of Workboard's five live numbers of a going shift (`accountShiftLive`, apps/runtime services/shift-live.ts)
-// beside the review's own reads (shift-review.ts): the fans who paid in the shift, whether a fan is online, the fans'
-// names, and the pages whose event stream stopped. Read-only, database only. No read here names an amount or who sold:
-// the live numbers say that a fan paid and waits, never for how much or whose the sale is.
+// beside the review's own reads (shift-review.ts): the fans who paid in the shift, the page's sends the archive lacks
+// yet, whether a fan is online, the fans' names, and the pages whose event stream stopped. Read-only, database only.
+// No read here names an amount or who sold: the live numbers say that a fan paid and waits, never for how much or whose
+// the sale is.
 
 /** A page of a going shift: its platform, and whether it is a stand-in (0435) that reads no live chats. */
 export interface ShiftLivePageRow {
@@ -45,8 +46,11 @@ export interface ShiftPaidEventRow {
 /**
  * The fans' message purchases, chat tips and stream tips on these pages in [from, to): active, with money, a post's tip
  * (`creator_post_tips`) left out, each in the fan's chat on the page (the visible thread with the newest message; on
- * OnlyFans the fan is the chat). A chat with another page of ours is no fan's. Oldest first. No amount and no seller is
- * read.
+ * OnlyFans the fan is the chat, by the fan's native id when the row has no fan of Hub's). A chat with another page of
+ * ours is no fan's. Oldest first. No amount and no seller is read.
+ *
+ * A post's tip is told by its sender and its time (`creator_post_tips_account_sender_occurred_idx`): Fansly names a
+ * chat's tip and a post's alike (one raw type), and the post tip's link to its transaction is mostly empty.
  */
 export async function listShiftPaidEvents(
   db: Database,
@@ -58,11 +62,11 @@ export async function listShiftPaidEvents(
   }>(sql`
     with paid as (
       select t.platform_account_id as page_id, p.platform, t.canonical_type::text as type, t.occurred_at, t.created_at,
-        coalesce(th.platform_conversation_id, case when p.platform = 'onlyfans' then f.platform_user_id end) as conv,
-        f.platform_user_id as fan_ref
+        coalesce(th.platform_conversation_id, case when p.platform = 'onlyfans' then coalesce(f.platform_user_id, t.sender_id) end) as conv,
+        coalesce(f.platform_user_id, t.sender_id) as fan_ref
       from transactions t
       join pages p on p.id = t.platform_account_id
-      join fans f on f.id = t.fan_id
+      left join fans f on f.id = t.fan_id
       left join lateral (
         select h.platform_conversation_id from page_dm_threads h
         where h.platform_account_id = t.platform_account_id and h.fan_id = t.fan_id
@@ -74,7 +78,10 @@ export async function listShiftPaidEvents(
         and t.canonical_type in ('message_purchase', 'tip', 'stream_tip')
         and t.occurred_at >= ${input.from.toISOString()}::timestamptz and t.occurred_at < ${input.to.toISOString()}::timestamptz
         and not exists (
-          select 1 from creator_post_tips c where c.account_id = t.platform_account_id and c.receiver_transaction_ref = t.transaction_id)
+          select 1 from creator_post_tips c
+          where c.account_id = t.platform_account_id
+            and (c.receiver_transaction_ref = t.transaction_id
+              or (c.tip_sender_platform_user_id = coalesce(f.platform_user_id, t.sender_id) and c.occurred_at = t.occurred_at)))
     )
     select q.page_id, q.platform, q.conv, q.type, q.occurred_at,
       case when q.platform = 'onlyfans' then greatest(q.occurred_at, q.created_at) else q.occurred_at end as known_at
@@ -92,7 +99,10 @@ export async function listShiftPaidEvents(
   }));
 }
 
-/** The chats' fans: their thread's, else (OnlyFans, the fan is the chat) the fan of that id. */
+/**
+ * The chats' fans: their thread's, else (OnlyFans alone, where the fan is the chat) the fan of that id. A Fansly chat is
+ * a group whose id is no user's.
+ */
 const chatFanSql = (pageIds: readonly number[], convs: readonly string[]) => sql`
   select w.page_id, w.conv, coalesce(t.fan_id, fo.id) as fan_id, t.partner_display_name, t.partner_username
   from unnest(${sql.param(pageIds.map(String))}::bigint[], ${sql.param([...convs])}::text[]) as w(page_id, conv)
@@ -103,11 +113,13 @@ const chatFanSql = (pageIds: readonly number[], convs: readonly string[]) => sql
     order by h.fan_id is null, h.last_message_at desc nulls last
     limit 1
   ) t on true
-  left join fans fo on t.fan_id is null and fo.platform = p.platform and fo.platform_user_id = w.conv`;
+  left join fans fo on t.fan_id is null and p.platform = 'onlyfans' and fo.platform = p.platform and fo.platform_user_id = w.conv`;
 
 /**
- * Of these chats, the ones whose fan Hub saw online since `since` (`page_fans.external_presence_at`, by the page's fan
- * row: `page_fans_fan_account_uniq`). By `<page id>:<conversation ref>`.
+ * Of these chats, the ones whose fan Hub saw online since `since` (`page_fans.external_presence_at`), by the page's fan
+ * row: one probe of `page_fans_fan_account_uniq` a chat. The chats' fans are materialized and the probe is fenced
+ * ("offset 0"): else the planner starts from the page's fans online (`page_fans_external_presence_idx`, which it takes
+ * for one row) and walks every chat for each. By `<page id>:<conversation ref>`.
  */
 export async function listFanPresence(
   db: Database,
@@ -115,11 +127,15 @@ export async function listFanPresence(
 ): Promise<Set<string>> {
   if (input.chats.length === 0) return new Set();
   const result = await db.execute<{ page_id: string | number; conv: string }>(sql`
-    with chat_fans as (${chatFanSql(input.chats.map((chat) => chat.pageId), input.chats.map((chat) => chat.conv))})
+    with chat_fans as materialized (${chatFanSql(input.chats.map((chat) => chat.pageId), input.chats.map((chat) => chat.conv))})
     select c.page_id, c.conv
     from chat_fans c
-    join page_fans pf on pf.fan_id = c.fan_id and pf.platform_account_id = c.page_id
-    where pf.external_presence_at >= ${input.since.toISOString()}::timestamptz`);
+    cross join lateral (
+      select pf.external_presence_at from page_fans pf
+      where pf.fan_id = c.fan_id and pf.platform_account_id = c.page_id
+      offset 0
+    ) pf
+    where c.fan_id is not null and pf.external_presence_at >= ${input.since.toISOString()}::timestamptz`);
   return new Set(result.rows.map((row) => `${row.page_id}:${row.conv}`));
 }
 
@@ -136,6 +152,39 @@ export async function listLiveChatFans(
     from chat_fans c
     left join fans f on f.id = c.fan_id`);
   return new Map(result.rows.flatMap((row) => (row.name === null ? [] : [[`${row.page_id}:${row.conv}`, row.name] as const])));
+}
+
+/** A confirmed send on a page the archive and the socket do not hold yet (`listUnseenPageSends`). */
+export interface UnseenPageSendRow {
+  pageId: number;
+  /** The chat: Fansly's group, the fan on OnlyFans. */
+  conv: string;
+  observedAt: Date;
+}
+
+/**
+ * Anyone's confirmed sends on these pages in [from, to) that neither the archive nor the page's socket holds yet, a Hi
+ * greeting left out: a word a paid fan already got before the archive caught up (OnlyFans' import is late by minutes),
+ * whoever on the page sent it. By the sends' `(page_id, observed_at)` index.
+ */
+export async function listUnseenPageSends(
+  db: Database,
+  input: { pageIds: readonly number[]; from: Date; to: Date },
+): Promise<UnseenPageSendRow[]> {
+  if (input.pageIds.length === 0) return [];
+  const result = await db.execute<{ page_id: string | number; conv: string; observed_at: Date | string }>(sql`
+    select a.page_id, case when a.platform = 'onlyfans' then a.fan_ref else a.conversation_ref end as conv, a.observed_at
+    from client_send_attributions a
+    where a.page_id = any(${sql.param(input.pageIds.map(String))}::bigint[])
+      and a.observed_at >= ${input.from.toISOString()}::timestamptz and a.observed_at < ${input.to.toISOString()}::timestamptz
+      and a.composed_with is distinct from 'hi'
+      and (case when a.platform = 'onlyfans' then a.fan_ref else a.conversation_ref end) is not null
+      and not exists (
+        select 1 from message_archive m where m.account_id = a.page_id and m.platform = a.platform and m.message_ref = a.platform_message_id)
+      and not (a.platform = 'fansly' and exists (
+        select 1 from dm_live_messages l where l.page_id = a.page_id and l.platform_message_id = a.platform_message_id))
+    order by a.observed_at, a.page_id`);
+  return result.rows.map((row) => ({ pageId: Number(row.page_id), conv: row.conv, observedAt: new Date(row.observed_at) }));
 }
 
 /** A page whose browser's event intake stopped: halted on a buffer it cannot take, or a loss not repaired yet. */
