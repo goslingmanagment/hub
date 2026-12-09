@@ -194,8 +194,8 @@ export function MyPeriodSheets({ stats, today, words }: {
         <Card title="Лучшие фаны">
           <TopFans
             sales={{ topFans: stats.topFans, restFans: { count: 0, netMills: 0 } }}
-            // Money with no fan to name: its pages are not yours any more (their fans are not shown), never «nobody paid».
-            empty={totals.salesNetMills > 0 ? "Продажи периода были на страницах, которых у вас сейчас нет: их фанов не показываем." : `${capitalized(words)} никто не платил.`}
+            // Money with no fan to name (a page no longer yours, a sale with no fan): never «nobody paid».
+            empty={totals.salesNetMills > 0 ? "Нет доступных данных о фанах этих продаж." : `${capitalized(words)} никто не платил.`}
           />
         </Card>
       </div>

@@ -1,7 +1,7 @@
 import {
   SALE_FACTS_FIX_FROM, listCurrentReportsOfSales, listHandinSalesByIds, listLoginPeople, listOwnerLoginIds, listSaleDeliveries, listSaleHomes,
   listShiftRows, readSaleRuleSwitch,
-  type Database, type SaleDeliveryState, type SaleHomeRow, type SaleHomeShareDaySource, type ShiftSale,
+  type CurrentReport, type Database, type SaleDeliveryState, type SaleHomeRow, type SaleHomeShareDaySource, type ShiftSale,
 } from "@agency_hub_core/db";
 
 import { dayOfWork, moscowDayOf, workHoldsSale, type ComputedWork } from "./chatter-shifts.ts";
@@ -170,19 +170,34 @@ export function shareDayOf<S extends { userId: number }>(share: S, input: {
  * day of its own (pending: its shift's or the sale's; applied by hand: its date), `day`; one a report counted, that
  * report's date (`counted`): counted in place, it keeps the work that holds it, counted in a later report, it is that
  * day's (review 2026-12, P1-10). Then, from `SALE_FACTS_FIX_FROM`, a share no delivery moved, by the report whose line
- * counts it (`countedShareOf`). A sale before the cut keeps what it had.
+ * counts it (`countedShareOf`). A sale before the cut keeps what it had, though a report of after it counts it too
+ * (its lines are read for the report's other sales, never for it). `known` — what a computation of the window already
+ * read: whose each login is, and the reports of the sales it covers (`coveredIds`); only the rest is read here.
  */
-async function withShareDays(db: Database, homes: Map<number, ScreenHome>, facts: ReadonlyMap<number, HomeFacts>): Promise<void> {
+async function withShareDays(
+  db: Database,
+  homes: Map<number, ScreenHome>,
+  facts: ReadonlyMap<number, HomeFacts>,
+  known: { logins?: PeopleLogins; reports?: readonly CurrentReport[]; coveredIds?: ReadonlySet<number> } = {},
+): Promise<void> {
   const ids = [...homes.keys()];
   const deliveries = await readShareDeliveries(db, ids);
-  const fixed = ids.filter((id) => {
-    const known = facts.get(id);
-    return known !== undefined && known.holding !== null && moscowDayOf(known.occurredAt) >= SALE_FACTS_FIX_FROM;
-  });
-  const counted = fixed.length === 0 ? new Map<number, CountedLine[]>() : countedLinesOf(await listCurrentReportsOfSales(db, fixed));
+  const fixed = new Set(ids.filter((id) => {
+    const one = facts.get(id);
+    return one !== undefined && one.holding !== null && moscowDayOf(one.occurredAt) >= SALE_FACTS_FIX_FROM;
+  }));
+  const covered = known.coveredIds ?? new Set<number>();
+  const unread = [...fixed].filter((id) => !covered.has(id));
+  const reports = new Map<number, Pick<CurrentReport, "userId" | "shiftId" | "reportDate" | "lines">>();
+  if (fixed.size > 0) {
+    for (const report of [...(known.reports ?? []), ...(unread.length === 0 ? [] : await listCurrentReportsOfSales(db, unread))]) reports.set(report.versionId, report);
+  }
+  const counted = countedLinesOf([...reports.values()]);
+  // A report's lines count every sale of it: only a sale of the cut or after it is dated by them.
+  for (const id of counted.keys()) if (!fixed.has(id)) counted.delete(id);
   if (deliveries.size === 0 && counted.size === 0) return;
   // Whose each login is, of both realms (the sales are already the reader's): a share's person's every login.
-  const logins = counted.size === 0 ? LOGINS_ALONE : peopleLoginsOf(await listLoginPeople(db, "both"));
+  const logins = counted.size === 0 ? LOGINS_ALONE : known.logins ?? peopleLoginsOf(await listLoginPeople(db, "both"));
   const days = new Map<number, string>();
   for (const id of ids) {
     const at = facts.get(id)?.occurredAt;
@@ -235,7 +250,10 @@ export function openWindowFrom(now: Date, works: Iterable<{ startedAt: number; o
   return from;
 }
 
-/** The homes of `sales`: stored, and computed now from where `salesToCompute` says (the whole of them on a live stand). */
+/**
+ * The homes of `sales` (theirs alone, whatever else the window has): stored, and computed now from where
+ * `salesToCompute` says (the whole of them on a live stand).
+ */
 export async function readScreenHomes(
   db: Database,
   input: { sales: ReadonlyArray<Pick<ShiftSale, "transactionId" | "occurredAt">>; openFrom: number; now: Date; live: boolean },
@@ -243,6 +261,7 @@ export async function readScreenHomes(
   const homes = new Map<number, ScreenHome>();
   const facts = new Map<number, HomeFacts>();
   if (input.sales.length === 0) return homes;
+  const wanted = new Set(input.sales.map((sale) => sale.transactionId));
   const times = input.sales.map((sale) => sale.occurredAt.getTime());
   const first = Math.min(...times);
   const last = Math.max(...times);
@@ -250,7 +269,7 @@ export async function readScreenHomes(
     // A stored home that gives the owner a share is from before the owner's logins took none (2026-11-12): computed again.
     const owners = await listOwnerLoginIds(db);
     for (const row of await listSaleHomes(db, { from: new Date(first), to: new Date(last + 1) })) {
-      if (row.shares.some((share) => owners.has(share.userId))) continue;
+      if (!wanted.has(row.transactionId) || row.shares.some((share) => owners.has(share.userId))) continue;
       homes.set(row.transactionId, storedHome(row));
       facts.set(row.transactionId, {
         occurredAt: row.occurredAt.getTime(),
@@ -269,11 +288,13 @@ export async function readScreenHomes(
   // (`saleHomeRowOf`): what tells a share counted in its own shift's report from a «долёт» into another's.
   const fixedFrom = Date.parse(`${SALE_FACTS_FIX_FROM}T00:00:00+03:00`);
   const fixed = (sale: { occurredAt: string }) => Date.parse(sale.occurredAt) >= fixedFrom;
-  const shiftRows = computed.answer.sales.some(fixed)
+  const asked = (sale: { transactionRef: string }) => wanted.has(Number(sale.transactionRef));
+  const shiftRows = computed.answer.sales.some((sale) => asked(sale) && fixed(sale))
     ? await listShiftRows(db, { from: new Date(Date.parse(computed.answer.workFrom) - DAY_MS), to: new Date(Date.parse(computed.answer.workTo) + DAY_MS) })
     : null;
   const pieces = shiftRows === null ? null : workPiecesOf(computed.answer.works);
   computed.answer.sales.forEach((sale, at) => {
+    if (!asked(sale)) return;
     const home = computed.homes[at]!;
     const id = Number(sale.transactionRef);
     homes.set(id, {
@@ -290,7 +311,12 @@ export async function readScreenHomes(
       holding: row === null ? null : row.shares.map((share) => ({ shiftId: share.shiftId, daySource: share.daySource })),
     });
   });
-  await withShareDays(db, homes, facts);
+  // The computation read the reports of every sale of its window: only a stored home's sale outside it is read again.
+  await withShareDays(db, homes, facts, {
+    logins: computed.logins,
+    reports: computed.reports,
+    coveredIds: new Set(computed.answer.sales.map((sale) => Number(sale.transactionRef))),
+  });
   return homes;
 }
 

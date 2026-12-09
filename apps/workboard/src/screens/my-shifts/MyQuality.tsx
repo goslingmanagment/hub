@@ -113,16 +113,23 @@ export function ShiftNumbersLine({ shift }: { shift: Pick<ShiftNumbers, "numbers
   );
 }
 
-/** The shift of the answer that is this row's: the same start, else the one that overlaps it most (a start can move between two reads). */
-export function numbersOfRow(answer: Answer | undefined, shift: { startedAt: string; endedAt: string } | null): Answer["shifts"][number] | undefined {
+/**
+ * The shift of the answer that is this row's: of the row's login (`userId`; absent — any), the same start, else the one
+ * that overlaps it most (a start can move between two reads). Two logins of one person at once are two rows, each its own.
+ */
+export function numbersOfRow(
+  answer: Answer | undefined,
+  shift: { startedAt: string; endedAt: string; userId?: number | undefined } | null,
+): Answer["shifts"][number] | undefined {
   if (!answer || shift === null) return undefined;
-  const exact = answer.shifts.find((one) => one.startedAt === shift.startedAt);
+  const own = answer.shifts.filter((one) => shift.userId === undefined || one.userId === shift.userId);
+  const exact = own.find((one) => one.startedAt === shift.startedAt);
   if (exact) return exact;
   const start = Date.parse(shift.startedAt);
   const end = Date.parse(shift.endedAt);
   let best: Answer["shifts"][number] | undefined;
   let bestOverlap = 0;
-  for (const one of answer.shifts) {
+  for (const one of own) {
     const overlap = Math.min(end, Date.parse(one.endedAt)) - Math.max(start, Date.parse(one.startedAt));
     if (overlap > bestOverlap) {
       best = one;

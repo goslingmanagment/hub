@@ -32,7 +32,7 @@ import { reportKey } from "@/screens/report/data";
  * `row` null — the old way (or not known yet). (It was the header's button «Отчёт: сдан / не сдан» before the block
  * below said all of it, with the same way to the board.)
  */
-function useShiftReportRow(userId: number, start: number, end: number) {
+function useShiftReportRow(userId: number, start: number, end: number, startedAt: string) {
   const day = moscowDayOf(start);
   const read = useQuery({
     queryKey: ["review", "report", userId, day],
@@ -42,8 +42,10 @@ function useShiftReportRow(userId: number, start: number, end: number) {
   const list = read.data;
   if (!list?.enabled || list.enabledSince === null) return { read, row: null };
   const since = Date.parse(list.enabledSince);
-  const row = list.shifts
-    .filter((one) => Date.parse(one.startedAt) >= since)
+  // The person's list holds every login of theirs: this shift's login's row, by its start, else the one that ran with it
+  // the longest (a start can move between two reads); a row with no login (an older server) is anyone's.
+  const own = list.shifts.filter((one) => Date.parse(one.startedAt) >= since && (one.userId === undefined || one.userId === userId));
+  const row = own.find((one) => one.userId === userId && one.startedAt === startedAt) ?? own
     .map((one) => ({ one, overlap: Math.min(end, Math.max(Date.parse(one.endedAt), Date.parse(one.startedAt) + 1)) - Math.max(start, Date.parse(one.startedAt)) }))
     .filter((pair) => pair.overlap > 0)
     .sort((a, b) => b.overlap - a.overlap)[0]?.one ?? null;
@@ -239,7 +241,7 @@ function HubReport({ report, label }: { report: Report; label: string }) {
 }
 
 /** One's own shift reported the old way: its row of «Мои смены» (`accountShifts`, paired by Hub), opened. */
-function OldWayReport({ start, end, startedAt }: { start: number; end: number; startedAt: string }) {
+function OldWayReport({ userId, start, end, startedAt }: { userId: number; start: number; end: number; startedAt: string }) {
   const until = moscowDayOf(end);
   const read = useQuery({
     queryKey: ["review", "own-report", until],
@@ -248,8 +250,10 @@ function OldWayReport({ start, end, startedAt }: { start: number; end: number; s
   });
   if (read.isPending) return <section className="review-report"><Skeleton width="40%" /></section>;
   const rows: OwnShiftRow[] = read.data?.rows ?? [];
-  const row = rows.find((one) => one.shift?.startedAt === startedAt)
-    ?? rows.find((one) => one.shift !== null && Date.parse(one.shift.startedAt) < end && Date.parse(one.shift.endedAt) > start)
+  // Every login of the person's: this shift's login's row (a row with no login, of an older server, is anyone's).
+  const own = rows.filter((one) => one.shift !== null && (one.shift.userId === undefined || one.shift.userId === userId));
+  const row = own.find((one) => one.shift?.startedAt === startedAt)
+    ?? own.find((one) => one.shift !== null && Date.parse(one.shift.startedAt) < end && Date.parse(one.shift.endedAt) > start)
     ?? null;
   if (row === null || row.hub !== null) return null;
   const step = reportStepOf(row);
@@ -280,7 +284,7 @@ function OldWayReport({ start, end, startedAt }: { start: number; end: number; s
 
 export function ReportBlock({ userId, start, end, startedAt, label }: { userId: number; start: number; end: number; startedAt: string; label: string }) {
   const me = useMe();
-  const { read: list, row } = useShiftReportRow(userId, start, end);
+  const { read: list, row } = useShiftReportRow(userId, start, end, startedAt);
   const report = useQuery({
     // The board's own key (screens/report/data.ts): the board opens from here at once, and its writes show here.
     queryKey: reportKey(row?.shiftId ?? 0),
@@ -293,6 +297,6 @@ export function ReportBlock({ userId, start, end, startedAt, label }: { userId: 
   }
   if (row !== null && report.data) return <HubReport report={report.data} label={label} />;
   // No report in Hub: one's own shift shows its old way; someone else's has nothing Hub gives this reader here.
-  if (row === null && me.user?.id === userId) return <OldWayReport start={start} end={end} startedAt={startedAt} />;
+  if (row === null && me.user?.id === userId) return <OldWayReport userId={userId} start={start} end={end} startedAt={startedAt} />;
   return null;
 }

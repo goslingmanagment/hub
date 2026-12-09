@@ -3,8 +3,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createFanslyPage, createModel, upsertSaleHomes } from "@agency_hub_core/db";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
-import { createUserAccount } from "../apps/runtime/src/services/auth.ts";
-import { computeChatterStats, personStatsPages } from "../apps/runtime/src/services/chatter-stats.ts";
+import { createUserAccount, type AuthPrincipal } from "../apps/runtime/src/services/auth.ts";
+import { computeChatterStats, personStatsPages, readTeamChatterStats } from "../apps/runtime/src/services/chatter-stats.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
@@ -18,8 +18,8 @@ vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
 let testDb: StartedTestDatabase | null = null;
 let app: AppContext;
-const users = { main: 0, alt: 0, colleague: 0, newcomer: 0 };
-const pages = { shared: 0, taken: 0 };
+const users = { main: 0, alt: 0, colleague: 0, newcomer: 0, edgeA: 0, edgeB: 0, offShift: 0 };
+const pages = { shared: 0, taken: 0, edge: 0, lone: 0 };
 const DAY = 86_400_000;
 const now = new Date();
 /** The Moscow day `n` days back. */
@@ -31,15 +31,19 @@ const q = (text: string, values: unknown[] = []) => testDb!.pool.query(text, val
 
 /** A shift: activity minutes and a message every two minutes to a fan nobody buys from (a shift's least messages and time). */
 async function shift(userId: number, pageId: number, day: string, from: string, to: string) {
+  await shiftBetween(userId, pageId, at(day, from), at(day, to));
+}
+
+async function shiftBetween(userId: number, pageId: number, from: Date, to: Date) {
   await q(`insert into chatter_activity_minutes (user_id, page_id, minute, input)
            select $1, $2, minute, true from generate_series($3::timestamptz, $4::timestamptz, interval '1 minute') minute`,
-  [userId, pageId, at(day, from), at(day, to)]);
+  [userId, pageId, from, to]);
   const base = ref + 1;
   ref += 1_000;
   await q(`insert into client_send_attributions (platform, page_id, platform_message_id, fan_ref, user_id, source, priced, with_media, observed_at, composed_with)
            select 'fansly', $1, ($2::bigint + n)::text, '7810000099', $3, 'fansly-extension', false, false, $4::timestamptz + interval '2 minutes' * n, 'hand'
-           from generate_series(0, 179) n where $4::timestamptz + interval '2 minutes' * n < $5::timestamptz`,
-  [pageId, base, userId, at(day, from), at(day, to)]);
+           from generate_series(0, 299) n where $4::timestamptz + interval '2 minutes' * n < $5::timestamptz`,
+  [pageId, base, userId, from, to]);
 }
 
 /** A message of the page's: by `userId` (its author), or the fan's own (`userId` null). */
@@ -71,7 +75,12 @@ describe("a person's statistics, every login of theirs", () => {
     const model = await createModel(app.db, { slug: "person-stats", name: "Person stats" });
     pages.shared = (await createFanslyPage(app.db, { modelId: model!.id, label: "person-a" }))!.id;
     pages.taken = (await createFanslyPage(app.db, { modelId: model!.id, label: "person-b" }))!.id;
-    for (const [key, username] of [["main", "person-main"], ["alt", "person-alt"], ["colleague", "person-colleague"], ["newcomer", "person-new"]] as const) {
+    pages.edge = (await createFanslyPage(app.db, { modelId: model!.id, label: "person-c" }))!.id;
+    pages.lone = (await createFanslyPage(app.db, { modelId: model!.id, label: "person-d" }))!.id;
+    for (const [key, username] of [
+      ["main", "person-main"], ["alt", "person-alt"], ["colleague", "person-colleague"], ["newcomer", "person-new"],
+      ["edgeA", "person-edge-a"], ["edgeB", "person-edge-b"], ["offShift", "person-off-shift"],
+    ] as const) {
       await createUserAccount(app, { username, role: "chatter" }, { source: "cli" });
       users[key] = await fixtureUserId(app, username);
     }
@@ -128,6 +137,56 @@ describe("a person's statistics, every login of theirs", () => {
     const taken = await statsOf(new Set());
     expect(teamOf(taken)).toEqual({ sent: 0, replies: 0 });
     expect({ sent: taken.ppv.sent, replies: taken.replies.replies }).toEqual({ sent: 0, replies: 0 });
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  // On the switch's edge (review 2026-12, round 2): login A's night shift of the day before the switch (the old count) and
+  // login B's shift of its day (the rule) both hold a sale at 01:00 B wrote to last. The old row read B as the person
+  // and kept it; the ruled row read the logins apart and counted it too: the person's money twice.
+  it("counts a sale the person's two logins hold across the switch once", async (context) => {
+    if (!testDb) return context.skip();
+    const before = dayBack(7);
+    const switched = dayBack(6);
+    await shiftBetween(users.edgeA, pages.edge, at(before, "20:00"), at(switched, "03:00"));
+    await shift(users.edgeB, pages.edge, switched, "00:00", "04:00");
+    await message(pages.edge, "7810000021", at(switched, "00:55"), users.edgeB);
+    await tip(pages.edge, "7810000021", 10_001, at(switched, "01:00"));
+
+    const stats = await computeChatterStats(app.db, {
+      userId: users.edgeA, username: "person-edge-a", userIds: [users.edgeA, users.edgeB],
+      pages: [{ pageId: pages.edge, label: "person-c", platform: "fansly" }], days: 2, until: switched, now,
+      rule: { from: switched, live: true },
+    });
+    expect(stats.totals).toMatchObject({ salesNetMills: 10_001, sales: 1 });
+    expect(stats.daily.reduce((sum, day) => sum + day.salesNetMills, 0)).toBe(10_001);
+    expect(stats.shifts.reduce((sum, one) => sum + one.salesNetMills, 0) + (stats.withoutShift ?? []).reduce((sum, one) => sum + one.netMills, 0)).toBe(10_001);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  // «Команда → Продажи» asked for a person with no minute of activity whose only money is a share the rule gave with no
+  // shift answered with the first active person instead (review 2026-12, round 2).
+  it("answers a team read of a person with only a share and no minute of activity with that person", async (context) => {
+    if (!testDb) return context.skip();
+    const day = dayBack(1);
+    // A page of its own: every sale there has its stored home, none is computed again.
+    const id = await tip(pages.lone, "7810000031", 30_000, at(day, "12:00"));
+    await upsertSaleHomes(app.db, [{
+      transactionId: id, pageId: pages.lone, occurredAt: at(day, "12:00"), netMills: 30_000, home: "shift", reason: "owner",
+      pot: null, waitsUntil: null, ruleVersion: "test",
+      shares: [{ userId: users.offShift, shiftId: null, workRef: null, reportDate: day, daySource: "sale_day", percent: 100, mills: 30_000 }],
+    }], now);
+    const owner = {
+      authMethod: "session",
+      user: { id: users.colleague, username: "person-colleague", role: "owner", assignedPages: [], mustChangePassword: false },
+      assignedPageIds: [],
+    } as AuthPrincipal;
+    vi.stubEnv("HUB_SALE_RULE_SCREENS_FROM", dayBack(10));
+    try {
+      const answer = await readTeamChatterStats(app, owner, { query: { days: 7, userId: users.offShift }, pageScope: undefined });
+      expect(answer.people.some((one) => one.userId === users.offShift)).toBe(false);
+      expect(answer.stats?.user.userId).toBe(users.offShift);
+      expect(answer.stats?.totals).toMatchObject({ shifts: 0, salesNetMills: 30_000, withoutShiftNetMills: 30_000 });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("reads the page of a share whose sale waited days for its sender, in a window of a day or two", async (context) => {

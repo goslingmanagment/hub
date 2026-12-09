@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { SALE_FACTS_FIX_FROM } from "@agency_hub_core/db";
-import { byKindOf, ownHolderOf, periodMoneyOf, settlePersonSale, settleSale, statsPagesOf, streaksOf, teamRowsOf } from "../apps/runtime/src/services/chatter-stats.ts";
+import {
+  byKindOf, oldSettlementOf, ownHolderOf, ownSharesByDay, periodMoneyOf, settleSale, statsPagesOf, streaksOf, teamRowsOf,
+} from "../apps/runtime/src/services/chatter-stats.ts";
 import { storedObservedAt } from "../apps/runtime/src/services/client-send-attributions.ts";
 
 // Whose a sale is when two shifts hold it: who last wrote to the fan; neither — both.
@@ -115,13 +117,35 @@ describe("a person's two logins", () => {
   const MAIN = 1;
   const ALT = 2;
   const COLLEAGUE = 3;
-  const person = new Set([MAIN, ALT]);
+  const personOf = (login: number) => (login === MAIN || login === ALT ? "self" : `login:${login}`);
+  const holders = [{ userId: MAIN, ruled: false }, { userId: COLLEAGUE, ruled: false }];
 
   it("counts a sale the person's other login wrote last to as theirs", () => {
-    expect(settlePersonSale(MAIN, person, [COLLEAGUE], ALT)).toBe("mine");
-    expect(settlePersonSale(ALT, person, [COLLEAGUE], MAIN)).toBe("mine");
-    expect(settlePersonSale(MAIN, person, [COLLEAGUE], COLLEAGUE)).toBe("theirs");
-    expect(settlePersonSale(MAIN, person, [COLLEAGUE], null)).toBe("both");
+    expect(oldSettlementOf(holders, ALT, personOf).of(MAIN)).toBe("mine");
+    expect(oldSettlementOf([{ userId: ALT, ruled: false }, { userId: COLLEAGUE, ruled: false }], MAIN, personOf).of(ALT)).toBe("mine");
+    expect(oldSettlementOf(holders, COLLEAGUE, personOf).of(MAIN)).toBe("theirs");
+    expect(oldSettlementOf(holders, null, personOf).of(MAIN)).toBe("both");
+  });
+
+  // On the switch's edge (review 2026-12, round 2): login A's night shift before the switch (old) and login B's shift after
+  // it (ruled) both hold a sale B wrote last to. The old row read B as the person, the ruled row read the logins apart:
+  // both counted it. One decision now: the person keeps it once, on the writer's shift, else the earliest.
+  it("counts a sale the person's old and ruled shifts both hold once", () => {
+    const old = { userId: MAIN, ruled: false, startedAt: 1_000 };
+    const ruled = { userId: ALT, ruled: true, startedAt: 2_000 };
+    const byWriter = oldSettlementOf([old, ruled], ALT, personOf);
+    expect(byWriter.keeperOf(MAIN)).toBe(ruled);
+    expect(byWriter.oldCounts).toBe(false);
+    const nobodyWrote = oldSettlementOf([old, ruled], null, personOf);
+    expect(nobodyWrote.keeperOf(ALT)).toBe(old);
+    expect(nobodyWrote.oldCounts).toBe(true);
+    // A colleague's old shift holds it too and wrote last: theirs, the rule credits nothing of it.
+    const colleagues = oldSettlementOf([old, ruled, { userId: COLLEAGUE, ruled: false, startedAt: 1_500 }], COLLEAGUE, personOf);
+    expect(colleagues.keeperOf(MAIN)).toBeUndefined();
+    expect(colleagues.oldCounts).toBe(true);
+    // Each login its own person (absent `personOf`): the login that wrote last, as before.
+    expect(oldSettlementOf([old, ruled], ALT).oldCounts).toBe(false);
+    expect(oldSettlementOf([old, ruled], MAIN).oldCounts).toBe(true);
   });
 
   it("reads the pages assigned now and the ones either login worked, within the reader's scope", () => {
@@ -144,6 +168,22 @@ describe("ownHolderOf", () => {
     expect(ownHolderOf([late, early], 99)).toBe(early);
     // One start: the lower login.
     expect(ownHolderOf([{ userId: 5, startedAt: 1_000 }, { userId: 3, startedAt: 1_000 }], null)).toEqual({ userId: 3, startedAt: 1_000 });
+  });
+});
+
+// A night shift of the 10th counted a sale of 01:00 on the 11th in its report: the share is the 10th's money, though the
+// sale is of the 11th. Cut by the sale's moment, it was in neither day (review 2026-12, round 2).
+describe("ownSharesByDay", () => {
+  const night = { day: "2026-12-10", sale: { occurredAt: new Date("2026-12-10T22:00:00Z"), netMills: 10_001 } };
+  const sumOf = (list: ReadonlyArray<typeof night>) => list.reduce((sum, one) => sum + one.sale.netMills, 0);
+  it("counts a share in the day of the report that counted it, whatever the sale's own day", () => {
+    const tenth = ownSharesByDay([night], { previousFirstDay: "2026-12-09", firstDay: "2026-12-10", lastDay: "2026-12-10" });
+    const eleventh = ownSharesByDay([night], { previousFirstDay: "2026-12-10", firstDay: "2026-12-11", lastDay: "2026-12-11" });
+    expect(sumOf(tenth.now)).toBe(10_001);
+    expect(sumOf(eleventh.now)).toBe(0);
+    expect(sumOf(tenth.now) + sumOf(eleventh.now)).toBe(10_001);
+    // The day before the 11th's window: its comparison has it.
+    expect(sumOf(eleventh.before)).toBe(10_001);
   });
 });
 

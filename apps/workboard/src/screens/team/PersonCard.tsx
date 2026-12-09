@@ -189,8 +189,8 @@ function Work({ person, tab }: { person: RegistryPerson; tab: "work" | "sales" }
       </Card>
     );
   }
-  // «Продажи» are the person's, every login together (the statistics join them): one login's switch there would show the
-  // same numbers under each name. «Работа» lists each login's own shifts.
+  // «Продажи» are the person's, every login together (the statistics join them, a deleted login's work too, as Hub reads
+  // it): one login's switch there would show the same numbers under each name. «Работа» lists each live login's own shifts.
   return (
     <>
       {logins.length > 1 && tab === "work" && (
@@ -209,7 +209,7 @@ function Work({ person, tab }: { person: RegistryPerson; tab: "work" | "sales" }
           />
         </div>
       )}
-      <LoginWork key={login.userId} userId={login.userId} userIds={logins.map((one) => one.userId)} name={person.displayName} tab={tab} />
+      <LoginWork key={login.userId} userId={login.userId} userIds={person.logins.map((one) => one.userId)} name={person.displayName} tab={tab} />
     </>
   );
 }
