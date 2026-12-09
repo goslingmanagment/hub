@@ -40,6 +40,8 @@ export function stats(overrides: Partial<Stats> = {}): Stats {
     hourlyViews: [],
     hourlyRevenue: [],
     tiers: [],
+    tierLevelBaselines: [],
+    profileSplit: [],
     refunds: [],
     coverage: [coverage("steady:series:revenue:day", "2026-05-01")],
     ...overrides,
@@ -82,6 +84,7 @@ export function audience(overrides: Partial<CreatorStatsAudienceResponse> = {}):
     benchmarks: null,
     mediaShown: [],
     mediaShownGranularity: "day",
+    trackingLinks: null,
     coverage: [],
     ...overrides,
   };

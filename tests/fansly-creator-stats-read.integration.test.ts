@@ -1,12 +1,20 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { createFanslyPage, createModel, listInsightsPlatformTags, readCreatorStatsAudience, readCreatorStatsOverview } from "@agency_hub_core/db";
+import {
+  createFanslyPage,
+  createModel,
+  listInsightsPlatformTags,
+  readCreatorStatsAudience,
+  readCreatorStatsOverview,
+  readTrackingLinkGroups,
+} from "@agency_hub_core/db";
 
 import { resetIntegrationDatabase, startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 
-// The dashboard's reads of Fansly's statistics (0292–0294, 0454): the summary only of this length and
-// recent, the window's refund buckets, a country's page-wide visits counted once per served window, a
-// tag's numbers across Fansly from the page's own realm, and how often media shown is read.
+// The dashboard's reads of Fansly's statistics (0292–0294, 0339, 0454): the summary only of this length
+// and recent, the window's refund buckets, the older profile stream's split of source 1, each tier's
+// count before the window, a country's page-wide visits counted once per served window, a tag's numbers
+// across Fansly from the page's own realm, how often media shown is read, and the tracking links by group.
 
 let db: StartedTestDatabase;
 beforeAll(async () => {
@@ -95,6 +103,130 @@ describe("the overview read", () => {
       day: "2026-06-16", productType: "6101", expectedRefunds: 1, expectedNetMills: 12000n,
       resolvedRefunds: 0, resolvedNetMills: 0n, status: "unresolved",
     }]);
+  });
+});
+
+describe("the overview read: the profile split and the tiers' start", () => {
+  const utcDay = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+
+  async function traffic(pageId: number, day: string, code: string, views: number, uniques: number | null, subjectKind = "account_profile") {
+    await db.pool.query(
+      `insert into stats_traffic_buckets (page_id, platform, subject_kind, subject_ref, period_ms, bucket_start, source_code, mapping_version,
+         views, unique_viewers, content_hash, first_observed_at, last_observed_at, source_event_id, source_observation_id, source_account_seq)
+       values ($1, 'fansly', $2, '', 86400000, ($3::date::timestamp at time zone 'UTC'), $4, 3, $5, $6, repeat('a', 64), $7, $7, 1, 1, 1)`,
+      [pageId, subjectKind, day, code, views, uniques, CAPTURED],
+    );
+  }
+
+  it("splits from the page's first 10011 day, closed days only, the window's days only", async () => {
+    const pageId = await page("stats-read-split");
+    for (let offset = -8; offset <= 0; offset += 1) await traffic(pageId, utcDay(offset), "10001", 100 + offset, 80);
+    // 10000 is the dwell series and a media row is another subject: neither belongs to the split.
+    await traffic(pageId, utcDay(-2), "10000", 999, 999);
+    await traffic(pageId, utcDay(-2), "10011", 999, 999, "account_media");
+    // The landing stream starts four days back; one of its days is missing.
+    for (const offset of [-4, -3, -1, 0]) await traffic(pageId, utcDay(offset), "10011", 10 + offset, 6);
+    const read = await readCreatorStatsOverview(db.db, { pageId, fromDay: utcDay(-6), toDay: utcDay(0), hourlyFrom: HOURLY_FROM });
+    expect(read.profileSplit).toEqual([
+      { day: utcDay(-4), timelineVisits: 96, timelineUniques: 80, landingVisits: 6, landingUniques: 6 },
+      { day: utcDay(-3), timelineVisits: 97, timelineUniques: 80, landingVisits: 7, landingUniques: 6 },
+      { day: utcDay(-2), timelineVisits: 98, timelineUniques: 80, landingVisits: null, landingUniques: null },
+      { day: utcDay(-1), timelineVisits: 99, timelineUniques: 80, landingVisits: 9, landingUniques: 6 },
+    ]);
+    // A window that ends before the landing stream began has nothing to split.
+    const before = await readCreatorStatsOverview(db.db, { pageId, fromDay: utcDay(-8), toDay: utcDay(-5), hourlyFrom: HOURLY_FROM });
+    expect(before.profileSplit).toEqual([]);
+  });
+
+  it("takes each tier's newest count strictly before the window's first day", async () => {
+    const pageId = await page("stats-read-tier-start");
+    const level = (tierId: string, day: string, count: number | null) => db.pool.query(
+      `insert into fansly_creator_stats_tier_levels (page_id, tier_id, day, subscriber_count, observation_id, captured_at)
+       values ($1, $2, $3, $4, 1, $5)`,
+      [pageId, tierId, day, count, CAPTURED],
+    );
+    await level("tier-a", "2026-06-01", 50);
+    await level("tier-a", "2026-06-12", 70);
+    await level("tier-a", "2026-06-14", 90);
+    await level("tier-b", "2026-06-10", 40);
+    await level("tier-b", "2026-06-13", null);
+    await level("tier-c", "2026-06-15", 10);
+    const read = await readCreatorStatsOverview(db.db, { pageId, ...WEEK, hourlyFrom: HOURLY_FROM });
+    expect(read.tierLevelBaselines).toEqual([{ tierId: "tier-a", subscriberCount: 70 }, { tierId: "tier-b", subscriberCount: 40 }]);
+  });
+});
+
+describe("the tracking links read", () => {
+  async function link(pageId: number, linkRef: string, kind: "tracking" | "gift_code", businessDate: string,
+    meta: { linkType: number | null; internalRef?: string | null; label?: string | null; missingSince?: string | null }) {
+    await db.pool.query(
+      `insert into page_promo_links (page_id, platform, link_kind, link_ref, business_date, internal_ref, link_type, label, missing_since,
+         captured_at, content_hash, first_observed_at, last_observed_at, source_event_id, source_observation_id, source_account_seq)
+       values ($1, 'fansly', $2, $3, $4, $5, $6, $7, $8, $9, repeat('a', 64), $9, $9, 1, 1, 1)`,
+      [pageId, kind, linkRef, businessDate, meta.internalRef ?? null, meta.linkType, meta.label ?? null, meta.missingSince ?? null, CAPTURED],
+    );
+  }
+  async function day(pageId: number, linkRef: string, on: string, counts: { clicks?: number; claims?: number; follows?: number; subscriptions?: number }) {
+    await db.pool.query(
+      `insert into fansly_tracking_link_days (page_id, link_ref, day, clicks, claims, follows, subscriptions, observation_id, captured_at)
+       values ($1, $2, $3, $4, $5, $6, $7, 1, $8)`,
+      [pageId, linkRef, on, counts.clicks ?? null, counts.claims ?? null, counts.follows ?? null, counts.subscriptions ?? null, CAPTURED],
+    );
+  }
+  async function money(pageId: number, linkRef: string, on: string, revenueType: number, grossMills: number) {
+    await db.pool.query(
+      `insert into fansly_tracking_link_revenue_days (page_id, link_ref, day, revenue_type, gross_mills, net_mills, observation_id, captured_at)
+       values ($1, $2, $3, $4, $5, 0, 1, $6)`,
+      [pageId, linkRef, on, revenueType, grossMills, CAPTURED],
+    );
+  }
+
+  it("sums each link's days in the window once, joins money by link, and groups by the latest tracking metadata", async () => {
+    const pageId = await page("stats-read-links");
+    const other = await page("stats-read-links-other");
+    // Fansly's For You link: two revenue types on one day never double the day's visits.
+    await link(pageId, "tl-fyp", "tracking", "2026-06-19", { linkType: 1, internalRef: "1", label: "Fansly FYP" });
+    await day(pageId, "tl-fyp", "2026-06-15", { claims: 10, follows: 3, subscriptions: 1 });
+    await money(pageId, "tl-fyp", "2026-06-15", 15001, 10_000);
+    await money(pageId, "tl-fyp", "2026-06-15", 7101, 2_000);
+    // Outside the window on both sides.
+    await day(pageId, "tl-fyp", "2026-06-10", { claims: 500, follows: 50 });
+    await money(pageId, "tl-fyp", "2026-06-21", 15001, 90_000);
+    // The creator's link: a gift code under the same ref with a newer, built-in-looking row changes nothing.
+    await link(pageId, "tl-own", "tracking", "2026-06-18", { linkType: 1000, label: "bio link" });
+    await link(pageId, "tl-own", "gift_code", "2026-06-20", { linkType: 1, internalRef: "1", label: "Fansly FYP" });
+    await day(pageId, "tl-own", "2026-06-16", { clicks: 20, claims: 5, follows: 4, subscriptions: 2 });
+    // A day with money and no counters still counts.
+    await money(pageId, "tl-own", "2026-06-19", 15001, 3_000);
+    // A link deleted on Fansly keeps its days.
+    await link(pageId, "tl-gone", "tracking", "2026-06-17", { linkType: 1000, label: "old promo", missingSince: "2026-06-18T00:00:00Z" });
+    await day(pageId, "tl-gone", "2026-06-17", { clicks: 3, follows: 1 });
+    // A link Hub never read the metadata of is unknown, never own.
+    await day(pageId, "tl-ghost", "2026-06-18", { clicks: 2 });
+    // Another page's rows stay out.
+    await link(other, "tl-fyp", "tracking", "2026-06-19", { linkType: 1000, label: "theirs" });
+    await day(other, "tl-fyp", "2026-06-15", { clicks: 900, follows: 90 });
+
+    const read = await readTrackingLinkGroups(db.db, { pageId, ...WEEK });
+    expect(read).toEqual({
+      ...WEEK,
+      groups: [
+        { group: "fyp", links: 1, clicks: null, claims: 10, follows: 3, subscriptions: 1, grossMills: 12_000 },
+        { group: "own", links: 2, clicks: 23, claims: 5, follows: 5, subscriptions: 2, grossMills: 3_000 },
+        { group: "unknown", links: 1, clicks: 2, claims: null, follows: null, subscriptions: null, grossMills: null },
+      ],
+    });
+    const audienceRead = await readCreatorStatsAudience(db.db, { pageId, ...WEEK });
+    expect(audienceRead.trackingLinks).toEqual(read);
+  });
+
+  it("is null for a page without tracking links, and empty groups for links quiet in the window", async () => {
+    const none = await page("stats-read-links-none");
+    expect(await readTrackingLinkGroups(db.db, { pageId: none, ...WEEK })).toBeNull();
+    const quiet = await page("stats-read-links-quiet");
+    await link(quiet, "tl-quiet", "tracking", "2026-06-19", { linkType: 1, internalRef: "2" });
+    await day(quiet, "tl-quiet", "2026-05-01", { claims: 7 });
+    expect(await readTrackingLinkGroups(db.db, { pageId: quiet, ...WEEK })).toEqual({ ...WEEK, groups: [] });
   });
 });
 
