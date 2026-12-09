@@ -43,7 +43,7 @@ export function SalesTab({ userId, userIds, name }: {
     );
   }
 
-  const sales = personSalesOf(stats, period, page, numbers);
+  const sales = personSalesOf(stats, period, page, numbers, userIds ?? [stats.user.userId]);
   const sent = (rates.byPrice ?? []).reduce((sum, row) => sum + row.base, 0);
   const replied = (rates.byDelay ?? []).reduce((sum, row) => sum + row.base, 0);
   if (sales.totalNetMills === 0 && rates.byPrice !== null && rates.byDelay !== null && sent === 0 && replied === 0) {
@@ -67,7 +67,7 @@ export function SalesTab({ userId, userIds, name }: {
       <Card
         title="Лучшие фаны"
         description={sales.fans && sales.fans.written > 0
-          ? `В сменах периода писали ${formatCount(sales.fans.written)} ${ruPlural(sales.fans.written, "фану", "фанам", "фанам")}, ${formatCount(sales.fans.paid)} из них заплатили. Каждый фан один раз, даже если ему писали в нескольких сменах.`
+          ? `В сменах периода писали ${formatCount(sales.fans.written)} ${ruPlural(sales.fans.written, "фану", "фанам", "фанам")}, ${formatCount(sales.fans.paid)} из них ${ruPlural(sales.fans.paid, "заплатил", "заплатили", "заплатили")}. На каждой странице фан считается один раз за период.`
           : undefined}
       >
         <TopFans sales={sales} />

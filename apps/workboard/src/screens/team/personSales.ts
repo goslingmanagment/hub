@@ -23,7 +23,8 @@ export interface PersonSales {
   pages: { pageLabel: string; platform: string | null; netMills: number; sales: number }[];
   /**
    * The fans written to in the period's shifts and, of them, who paid before a shift's end: Hub's (`teamChatterNumbers`),
-   * each fan once over the period, every page. null — not known: no shift, a page picked, or not read for this period.
+   * a fan once a page over the period, every page. null — not known: no shift, a page picked, not read for this period,
+   * or Hub's numbers hold other shifts than the sales.
    */
   fans: { written: number; paid: number } | null;
 }
@@ -36,27 +37,51 @@ export interface PersonNumbersRead {
 }
 
 /**
- * The person's fans written to and paid over the period, each fan once (Hub's `week`: the same fan in two shifts is one
- * fan). null when the answer is not of what the screen shows: another period (a read still on its way, or an old one),
- * a page picked (Hub counts every page of the reader's), or no shift of the person in it. Pure.
+ * The person's fans written to and paid over the period, a fan once a page (Hub's `week`: the same fan in two shifts is
+ * one fan). null when the answer is not of what the screen shows: another period (a read still on its way, or an old
+ * one), a page picked (Hub counts every page of the reader's), no shift of the person in it, or other shifts than the
+ * sales' (`shifts`, the statistics' shifts of the period): Hub's numbers take a shift by its middle, the statistics by its
+ * report day, so a night on the period's edge may be in one alone. The person is found by any of their logins
+ * (`logins`): the answer names only the logins that worked its shifts. Pure.
  */
-export function personFansOf(read: PersonNumbersRead, userId: number, page: string | null): { written: number; paid: number } | null {
+export function personFansOf(
+  read: PersonNumbersRead,
+  logins: readonly number[],
+  page: string | null,
+  shifts: ReadonlyArray<{ startedAt: string }>,
+): { written: number; paid: number } | null {
   const { answer, asked } = read;
   if (page !== null || asked === null || answer === undefined) return null;
   if (Date.parse(answer.from) !== Date.parse(asked.from) || Date.parse(answer.to) !== Date.parse(asked.to)) return null;
-  const person = answer.chatters.find((one) => one.userIds.includes(userId));
+  const person = answer.chatters.find((one) => one.userIds.some((id) => logins.includes(id)));
   if (person === undefined || person.shifts.length === 0) return null;
+  if (!sameStarts(person.shifts, shifts)) return null;
   return { written: person.week.fansWritten, paid: person.week.fansPaid };
+}
+
+/** Whether two lists of shifts begin at the same moments, as many of each. */
+function sameStarts(left: ReadonlyArray<{ startedAt: string }>, right: ReadonlyArray<{ startedAt: string }>): boolean {
+  if (left.length !== right.length) return false;
+  const starts = (list: ReadonlyArray<{ startedAt: string }>) => list.map((one) => Date.parse(one.startedAt)).sort((a, b) => a - b);
+  const [a, b] = [starts(left), starts(right)];
+  return a.every((start, index) => start === b[index]);
 }
 
 const KIND_ORDER: readonly SaleKind[] = ["ppv", "tip", "subscription", "post"];
 
 /**
  * The period's cut of a person's statistics: the sales of their shifts and their money with no shift (`withoutShift`,
- * the owner's decision on a day off), by the day each counts on; the fans from the person's numbers (`personFansOf`).
+ * the owner's decision on a day off), by the day each counts on; the fans from the person's numbers (`personFansOf`),
+ * found by any of `userIds` (every login of the person; absent — the statistics' own) or of the logins of the shifts.
  * Pure.
  */
-export function personSalesOf(stats: Stats, period: ResolvedPeriod, page: string | null, numbers: PersonNumbersRead): PersonSales {
+export function personSalesOf(
+  stats: Stats,
+  period: ResolvedPeriod,
+  page: string | null,
+  numbers: PersonNumbersRead,
+  userIds: readonly number[] = [stats.user.userId],
+): PersonSales {
   const shifts = stats.shifts.filter((shift) => shift.date >= period.from && shift.date <= period.to);
   const offShift = (stats.withoutShift ?? []).filter((sale) => sale.date >= period.from && sale.date <= period.to);
   const sales = [...shifts.flatMap((shift) => shift.sales), ...offShift].filter((sale) => page === null || sale.pageLabel === page);
@@ -77,6 +102,8 @@ export function personSalesOf(stats: Stats, period: ResolvedPeriod, page: string
   const rest = ranked.slice(5);
   const restFans = { count: rest.length, netMills: millsToNumber(sumMills(rest.map((fan) => fan.netMills))) };
 
+  const logins = [...new Set([...userIds, stats.user.userId, ...shifts.flatMap((shift) => (shift.userId === undefined ? [] : [shift.userId]))])];
+
   const platformOf = new Map(stats.pages.map((one) => [one.pageLabel, one.platform]));
   const pages = new Map<string, { pageLabel: string; platform: string | null; netMills: number; sales: number }>();
   for (const sale of sales) {
@@ -92,6 +119,6 @@ export function personSalesOf(stats: Stats, period: ResolvedPeriod, page: string
     topFans,
     restFans,
     pages: [...pages.values()].sort((a, b) => b.netMills - a.netMills),
-    fans: personFansOf(numbers, stats.user.userId, page),
+    fans: personFansOf(numbers, logins, page, shifts),
   };
 }

@@ -6,7 +6,7 @@ import { addDays, moscowDayOf, moscowToday } from "@agency_hub_core/ui/moscow";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { shiftDurationHint } from "@agency_hub_core/ui/shiftWhen";
 import { ShiftLink, shiftPath, useBackState } from "@/shared/links";
-import { EXTENSION_SENDS_HINT, UNANSWERED_NOW_LABEL } from "@/shared/metrics";
+import { EXTENSION_SENDS_HINT, UNANSWERED_NOW_LABEL, extensionSendsWord } from "@/shared/metrics";
 import { usePeopleIndex } from "@/shared/people";
 import { useNowOnShift, type NowShift } from "./data.js";
 
@@ -138,7 +138,7 @@ function NowRow({ shift }: { shift: NowShift }) {
         <Tooltip content={EXTENSION_SENDS_HINT}>
           <span className="shifts-now__sends">
             <Count value={shift.messages} />
-            <span className="shifts-now__unit">{ruPlural(shift.messages, "отправка из расширения", "отправки из расширения", "отправок из расширения")}</span>
+            <span className="shifts-now__unit">{extensionSendsWord(shift.messages)}</span>
           </span>
         </Tooltip>
       </span>

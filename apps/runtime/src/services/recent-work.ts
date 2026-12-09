@@ -32,8 +32,9 @@ export interface RealmCache<T> {
 
 /**
  * A value per database and realm, read by `load` and reused for `ttlMs`. A read still on its way is shared; a read that
- * failed is dropped as it fails (only if it is still the realm's entry), so the next call reads again. A `now` before
- * the entry's own (a caller with an older clock) reads anew. Pure but for `load`.
+ * failed is dropped as it fails (only if it is still the realm's entry), so the next call reads again. The TTL holds both
+ * ways: a caller whose `now` is a little before the entry's (two requests at once, the later one first here) takes the
+ * entry and never rolls it back; one a TTL or more away either way reads anew. Pure but for `load`.
  */
 export function realmCache<T>(ttlMs: number, load: (db: Database, realm: WorkRealm, now: Date) => Promise<T>): RealmCache<T> {
   type Entry = { at: number; value: Promise<T> };
@@ -47,7 +48,7 @@ export function realmCache<T>(ttlMs: number, load: (db: Database, realm: WorkRea
       }
       const at = now.getTime();
       const known = byRealm.get(realm);
-      if (known !== undefined && at >= known.at && at - known.at < ttlMs) return known.value;
+      if (known !== undefined && Math.abs(at - known.at) < ttlMs) return known.value;
       const value = load(db, realm, now);
       const entry: Entry = { at, value };
       const realms = byRealm;
@@ -80,7 +81,7 @@ export function clearRecentPeopleWorkCache(): void {
   recentWork.clear();
 }
 
-/** A shift going on now, as «Сегодня» names it. */
+/** A shift going on now, as «Сегодня» names it: its own copy, never the shared read's arrays. */
 export interface GoingShift {
   userId: number;
   username: string;
@@ -88,12 +89,12 @@ export interface GoingShift {
   /** The last minute the read saw (≈ now). */
   endedAt: number;
   /** A break going on now is the last one. */
-  pauses: Array<{ from: number; to: number }>;
+  pauses: ReadonlyArray<{ readonly from: number; readonly to: number }>;
   /** Every page it worked or wrote on, by label (as a shift row keeps them, shift-rows.ts). */
   pageLabels: string[];
 }
 
-/** The shifts going on in a read: a shift (not a look-in) still going. Oldest first. Pure. */
+/** The shifts going on in a read: a shift (not a look-in) still going, copied out of it. Oldest first. Pure. */
 export function goingShiftsOf(people: ReadonlyMap<number, PersonWork>): GoingShift[] {
   return [...people].flatMap(([userId, person]) => person.work
     .filter((one) => one.kind === "shift" && one.ongoing)
@@ -102,7 +103,7 @@ export function goingShiftsOf(people: ReadonlyMap<number, PersonWork>): GoingShi
       username: person.username,
       startedAt: one.startedAt,
       endedAt: one.endedAt,
-      pauses: one.pauses,
+      pauses: one.pauses.map((pause) => ({ from: pause.from, to: pause.to })),
       pageLabels: [...new Set([...one.pages.keys(), ...one.messages.keys()])].sort(),
     })))
     .sort((a, b) => a.startedAt - b.startedAt || a.userId - b.userId);

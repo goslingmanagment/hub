@@ -68,7 +68,7 @@ function tilesOf(stats: ChatterStats, numbers: Numbers | undefined, numbersFaile
       label: "Фаны заплатили",
       value: wait(() => (own!.fansWritten === 0 ? "0" : `${formatCount(own!.fansPaid)} из ${formatCount(own!.fansWritten)}`)),
       sub: fansShare === null ? undefined : shareText(fansShare),
-      hint: "Фаны, которым вы писали в сменах периода, и сколько из них заплатили на той же странице до конца смены. Каждый фан считается один раз за период, даже если вы писали ему в нескольких сменах.",
+      hint: "Фаны, которым вы писали в сменах периода, и сколько из них заплатили на той же странице до конца смены. На каждой странице фан считается один раз за период, даже если вы писали ему в нескольких сменах.",
     },
     {
       label: "Лучшая смена",

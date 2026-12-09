@@ -136,6 +136,24 @@ describe("goingShiftsOf", () => {
   });
 });
 
+describe("a shift going on, out of the shared read", () => {
+  it("is a copy: changing its breaks changes neither the read nor what the next caller is given", async () => {
+    const now = msk("2026-11-15", "15:30");
+    const pause = { from: msk("2026-11-15", "13:00"), to: msk("2026-11-15", "13:20") };
+    const going = { ...work("shift", msk("2026-11-15", "12:00"), now, true, { "alfa-1": 150 }), pauses: [pause] };
+    const cache = realmCache(RECENT_WORK_TTL_MS, async () => new Map<number, PersonWork>([[11, { username: "c1", pageIds: new Map(), work: [going] }]]));
+    const db = {} as Database;
+
+    const [first] = goingShiftsOf(await cache.read(db, "live", new Date(now)));
+    (first!.pauses as Array<{ from: number; to: number }>)[0]!.to = now;
+    (first!.pauses as Array<{ from: number; to: number }>).push({ from: now, to: now });
+
+    expect(going.pauses).toEqual([{ from: msk("2026-11-15", "13:00"), to: msk("2026-11-15", "13:20") }]);
+    const [again] = goingShiftsOf(await cache.read(db, "live", new Date(now + 1)));
+    expect(again!.pauses).toEqual([{ from: msk("2026-11-15", "13:00"), to: msk("2026-11-15", "13:20") }]);
+  });
+});
+
 describe("«Сегодня» of a lead: who is on a shift now, who is due and is not", () => {
   const lead = (id: number, personId: number, modelId: number) => ({ id, personId, modelId, kind: "lead" as const, grantedByUserId: null, grantedAt: new Date("2026-11-01T00:00:00Z") });
   const facts: TeamFacts = {
@@ -202,7 +220,7 @@ describe("the realm's recent work: one read per realm for 30 seconds", () => {
   const t0 = msk("2026-11-15", "15:30");
   const at = (ms: number) => new Date(t0 + ms);
 
-  it("reuses a realm's read within the TTL and reads again after it; a clock gone back reads anew", async () => {
+  it("reuses a realm's read within the TTL and reads again after it", async () => {
     const db = {} as Database;
     const loads: Array<[string, number]> = [];
     const cache = realmCache(RECENT_WORK_TTL_MS, async (_db, realm, now) => {
@@ -212,11 +230,28 @@ describe("the realm's recent work: one read per realm for 30 seconds", () => {
     expect(await cache.read(db, "live", at(0))).toBe("live@0");
     expect(await cache.read(db, "live", at(RECENT_WORK_TTL_MS - 1))).toBe("live@0");
     expect(await cache.read(db, "live", at(RECENT_WORK_TTL_MS))).toBe(`live@${RECENT_WORK_TTL_MS}`);
-    expect(await cache.read(db, "live", at(RECENT_WORK_TTL_MS - 5))).toBe(`live@${RECENT_WORK_TTL_MS - 5}`);
-    expect(loads).toEqual([["live", 0], ["live", RECENT_WORK_TTL_MS], ["live", RECENT_WORK_TTL_MS - 5]]);
+    expect(loads).toEqual([["live", 0], ["live", RECENT_WORK_TTL_MS]]);
     cache.clear();
-    expect(await cache.read(db, "live", at(RECENT_WORK_TTL_MS - 4))).toBe(`live@${RECENT_WORK_TTL_MS - 4}`);
-    expect(RECENT_WORK_TTL_MS).toBe(30_000);
+    expect(await cache.read(db, "live", at(RECENT_WORK_TTL_MS + 1))).toBe(`live@${RECENT_WORK_TTL_MS + 1}`);
+  });
+
+  it("gives a caller a little behind the read (two at once, the later one first) the read, and never rolls it back", async () => {
+    const db = {} as Database;
+    const loads: number[] = [];
+    const cache = realmCache(RECENT_WORK_TTL_MS, async (_db, realm, now) => {
+      loads.push(now.getTime() - t0);
+      return `${realm}@${now.getTime() - t0}`;
+    });
+    const later = at(RECENT_WORK_TTL_MS);
+    expect(await cache.read(db, "live", later)).toBe(`live@${RECENT_WORK_TTL_MS}`);
+    // A request begun 50 ms earlier comes after it: the same read.
+    expect(await cache.read(db, "live", at(RECENT_WORK_TTL_MS - 50))).toBe(`live@${RECENT_WORK_TTL_MS}`);
+    // The read keeps its own moment: a TTL less a millisecond after it is still it.
+    expect(await cache.read(db, "live", at(2 * RECENT_WORK_TTL_MS - 1))).toBe(`live@${RECENT_WORK_TTL_MS}`);
+    expect(loads).toEqual([RECENT_WORK_TTL_MS]);
+    // A TTL or more back reads anew, as a TTL or more on does.
+    expect(await cache.read(db, "live", at(0))).toBe("live@0");
+    expect(loads).toEqual([RECENT_WORK_TTL_MS, 0]);
   });
 
   it("never gives one realm the other's read, nor one database another's", async () => {

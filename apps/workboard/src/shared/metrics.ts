@@ -55,7 +55,12 @@ export const METRICS = {
  * a Hi greeting too. Never «личных сообщений»: those are the shift's numbers (`messages`), without mailings.
  */
 export function extensionSendsText(count: number): string {
-  return `${formatCount(count)} ${ruPlural(count, "отправка из расширения", "отправки из расширения", "отправок из расширения")}`;
+  return `${formatCount(count)} ${extensionSendsWord(count)}`;
+}
+
+/** The words after the number of `extensionSendsText`, for a screen that draws the number itself. */
+export function extensionSendsWord(count: number): string {
+  return ruPlural(count, "отправка из расширения", "отправки из расширения", "отправок из расширения");
 }
 
 /** What the extension's sends hold, for a hint beside them. */
