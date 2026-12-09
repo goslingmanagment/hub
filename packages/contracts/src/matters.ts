@@ -104,6 +104,8 @@ export const SHIFT_REPORT_MATTER_KINDS = [
   "shift.report.confirm", "shift.report.late_proposals",
   // A sighting not in Hub for 48 hours (the decider's), the post changed after it was copied, the shift cancelled.
   "shift.report.sighting_unmatched", "shift.report.post_changed", "shift.report.shift_cancelled",
+  // A counted report whose shift is gone waits for the owner: «Оставить отчёт в силе» or «Отменить отчёт».
+  "shift.report.gone_counted",
 ] as const;
 const SHIFT_REPORT_KIND_SET: ReadonlySet<string> = new Set(SHIFT_REPORT_MATTER_KINDS);
 export function isShiftReportMatterKind(kind: string): boolean {

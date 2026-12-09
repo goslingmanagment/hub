@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
 import { lockSaleSettlements, unbindPendingDeliveriesOfShifts } from "./sale-claims.ts";
+import { clearHandinGoneKeptVersion } from "./shift-handin-check.ts";
 import { SALE_RULE_SINCE_DAY, enqueueSaleHomeRefreshForSales } from "./sale-homes.ts";
 
 // A chatter's shift as a row with a stable id (0379): what chatter-shifts.ts
@@ -216,6 +217,8 @@ export async function syncShiftRows(
         where id = ${one.id}`);
       result.updated += 1;
       if (one.change !== null) await trace(one.id, one.change, traceOf(one.before), traceOf(after));
+      // A gone shift back (going or closed): the owner's «оставить в силе» of its report was about a shift that is gone.
+      if (one.before.state === "dropped" || one.before.state === "merged") await clearHandinGoneKeptVersion(tx, { shiftId: one.id });
     }
     const landed: ShiftRowsLanding = { shiftIds: [], userIds: [] };
     // A retired shift's shares, unbound above, land again in the same sync: in its person's shift that stays (a merge's

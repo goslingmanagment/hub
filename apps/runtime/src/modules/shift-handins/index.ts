@@ -35,7 +35,7 @@ import {
   withdrawShiftReportAsk,
 } from "../../services/shift-report-board.ts";
 import { appealShiftReportSale, disputeShiftReportSale, moveShiftReportSale, withdrawShiftReportMove } from "../../services/sale-moves.ts";
-import { recordSaleSightings } from "../../services/shift-handin-check.ts";
+import { decideGoneReport, recordSaleSightings } from "../../services/shift-handin-check.ts";
 import { realmOf, requireShiftOfRealm } from "../../services/sandbox/realm.ts";
 import { beginAgentRequest, settleAgentRequest as settled, writeAgentAudit } from "../agent-read/index.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
@@ -106,6 +106,14 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
   server.get("/api/v1/shift-reports/:shiftId", { schema: routeSchemas.shiftReport }, async (request) => {
     // The board's read (shift-report-board.ts): a report it moved to «Подтвердите» and the person signed is counted first.
     return readShiftReportBoard(appContext, await person(request), request.params.shiftId);
+  });
+
+  // The owner's word on a counted report whose shift is gone (the owner's full session; the service checks it and the realm).
+  server.post("/api/v1/team/shift-reports/:shiftId/gone-decision", { schema: routeSchemas.shiftReportGoneDecide }, async (request) => {
+    const principal = await requirePrincipal(request);
+    requireHumanPrincipal(principal);
+    await decideGoneReport(appContext, principal, { shiftId: request.params.shiftId, decision: request.body.decision, version: request.body.version });
+    return readShiftReport(appContext, handinActorOf(principal), request.params.shiftId);
   });
 
   server.get("/api/v1/shift-reports/:shiftId/claimable", { schema: routeSchemas.shiftReportClaimable }, async (request) => {

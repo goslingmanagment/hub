@@ -127,8 +127,9 @@ const BAD_KINDS: ReadonlySet<string> = new Set([
   "custom.paid_conflict",
   "registration.of_order",
 ]);
-// A chargeback or a refund to review: what it means for the money is not known until the owner looks.
-const WARN_KINDS: ReadonlySet<string> = new Set(["publication.unknown", "send.held", "chargeback.review"]);
+// A chargeback or a refund to review: what it means for the money is not known until the owner looks; so is a counted
+// report whose shift is gone (it counts until the owner keeps or cancels it).
+const WARN_KINDS: ReadonlySet<string> = new Set(["publication.unknown", "send.held", "chargeback.review", "shift.report.gone_counted"]);
 
 /** The tone of a matter's kind. */
 export function waitingToneOf(kind: string): WaitingTone | null {

@@ -61,6 +61,13 @@ describe("«Ждут вас»: one table of groups", () => {
       .toEqual(["customs", "workboard", "bad"]);
   });
 
+  it("puts a counted report of a gone shift in «Отчёты», orange until the owner decides; the person's «смена отменена» is no «Для сведения»", () => {
+    expect(SHIFT_REPORT_MATTER_KINDS).toContain("shift.report.gone_counted");
+    expect([waitingGroupOf("shift.report.gone_counted"), waitingToneOf("shift.report.gone_counted")]).toEqual(["reports", "warn"]);
+    expect(MATTER_INFO_KINDS as readonly string[]).not.toContain("shift.report.shift_cancelled");
+    expect([waitingGroupOf("shift.report.shift_cancelled"), waitingToneOf("shift.report.shift_cancelled")]).toEqual(["reports", null]);
+  });
+
   it("counts the Home's chips as the list does: one per matter, the custom orders in «Кастомы», nothing for what informs", () => {
     const known: MatterKindState = { checked: true, applicable: true };
     const matters = [

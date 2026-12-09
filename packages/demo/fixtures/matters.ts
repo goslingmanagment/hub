@@ -162,6 +162,13 @@ function standing(request: DemoRequest): Seed[] {
       },
       link: null, agoMs: 7 * HOUR,
     },
+    // A counted report whose shift was cancelled afterwards: it counts until the owner keeps or cancels it (the board's demo shift).
+    {
+      kind: "shift.report.gone_counted", key: "shift.report.gone_counted:9120023", title: "Лев: смена 12.11 отменена, а её отчёт учтён ($182.40). Оставить или отменить?",
+      pages: ["mia-2"], money: true, object: { type: "shift", id: "9120023" },
+      evidence: { shiftId: 9_120_023, state: "dropped", version: 1, totalMills: 182_400, reportDate: "2026-11-12", overlapSales: 0 },
+      link: "/workboard/report/9120023", agoMs: 3 * HOUR,
+    },
     {
       kind: "custom.paid_conflict", key: "custom.paid_conflict:K-118", title: "Кастом K-118: оплату забрали (чарджбэк или возврат), решите, что с заказом: mia-vip-of",
       pages: ["mia-vip-of"], money: true, object: { type: "custom_order", id: "118" },

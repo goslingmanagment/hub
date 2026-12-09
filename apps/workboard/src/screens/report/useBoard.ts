@@ -69,7 +69,9 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
 }) {
   const board = report.board;
   const shiftId = report.shift.id;
-  const own = report.access === "own";
+  // A gone shift's report (`gone`: the shift cancelled or merged after it was counted) is read as anyone else's, its own
+  // person's too: no press, no post to copy, it waits for the owner.
+  const own = report.access === "own" && report.gone == null;
   // The preview: Hub's flag; from an older server, whether this shift is a board shift, else the person's switch.
   const preview = own && (board.preview ?? (report.boardShift === false || report.enabled === false));
   // «Найти продажу» opens only where a sale is added: a draft (a shift handed in meanwhile shows its board as it is).

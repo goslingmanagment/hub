@@ -535,6 +535,7 @@ export const kernelOperations = {
   shiftReportConfirm: { method: "POST", path: "/api/v1/shift-reports/:shiftId/confirm" },
   shiftReportCurrent: { method: "GET", path: "/api/v1/shift-reports/current" },
   shiftReportDispute: { method: "POST", path: "/api/v1/shift-reports/:shiftId/disputes" },
+  shiftReportGoneDecide: { method: "POST", path: "/api/v1/team/shift-reports/:shiftId/gone-decision" },
   shiftReportLineSet: { method: "PUT", path: "/api/v1/shift-reports/:shiftId/lines/:transactionId" },
   shiftReportMove: { method: "POST", path: "/api/v1/shift-reports/:shiftId/moves" },
   shiftReportMoveWithdraw: { method: "DELETE", path: "/api/v1/shift-reports/:shiftId/moves/:transactionId" },

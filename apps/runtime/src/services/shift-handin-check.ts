@@ -1,13 +1,16 @@
 import { createHash } from "node:crypto";
 
-import type { ClientSaleSightingsBody } from "@agency_hub_core/contracts";
+import type { ClientSaleSightingsBody, ShiftReportGone } from "@agency_hub_core/contracts";
 import {
   bumpPagePolls,
   closeMatter,
+  countSharedCountedSales,
   findHandinById,
   countLateSales,
   findHandinByShift,
   findHandinPersonOfUser,
+  findHandinShift,
+  findShiftState,
   insertHandinCandidate,
   insertObservation,
   isStandInPage,
@@ -35,31 +38,41 @@ import {
   versionCountsMoney,
   openMatter,
   setCandidateHubCheck,
+  setHandinFixingFrom,
+  setHandinGoneKeptVersion,
   setHandinLateSales,
   setHandinPhase,
   setSaleSightingMatched,
   supersedeOpenCandidates,
   upsertSaleSighting,
+  insertHandinEvent,
   insertHandinVersion,
+  versionReportDate,
   type CandidateHubPage,
   type CandidateRow,
   type Database,
+  type GoneShiftHandin,
+  type HandinRow,
   type HandinVersionLine,
+  type HandinVersionRow,
   type MatterActor,
 } from "@agency_hub_core/db";
 import { SHIFT_REPORT_CHECK_MINUTES } from "@agency_hub_core/contracts";
 import { formatUsdFromMills } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
-import type { HumanAuthPrincipal } from "./auth.ts";
-import { ForbiddenError, NotFoundError } from "./errors.ts";
+import { isNarrowPrincipal, type HumanAuthPrincipal } from "./auth.ts";
+import { ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
 import { clientCaptureProducer } from "./ingest-observations.ts";
 import { reportSums } from "./sale-claim-rules.ts";
 import { SALE_RULE } from "./sale-rule.ts";
 import { landPendingDeliveries, modelOfCatalog } from "./sale-landing.ts";
 import { boardOn, disputeDecider, hubPending, phaseOf, postPagesDiffer } from "./shift-report-board-view.ts";
-import { draftFacts, draftLines, pageCatalog, postPagesOf, subjectOf, type PageCatalog, type Subject } from "./shift-report-draft.ts";
+import {
+  draftFacts, draftLines, ledgerDayPaid, pageCatalog, postPagesOf, subjectOf, type HandinActor, type PageCatalog, type Subject,
+} from "./shift-report-draft.ts";
 import { checkLetsConfirm } from "./shift-report-phases.ts";
+import { requireShiftOfRealm } from "./sandbox/realm.ts";
 
 /**
  * «Hub сверяет суммы» and «Нет в Hub» (products plan 2026-11-13, package R §5, brief R1b): Hub's own check of every page
@@ -77,7 +90,7 @@ import { checkLetsConfirm } from "./shift-report-phases.ts";
  * page Hub cannot ask (no engine row, no ChatSpace feed) is `unchecked` at once: never «сошлись» without the proof.
  */
 
-type CheckApp = Pick<AppContext, "db" | "logger">;
+type CheckApp = Pick<AppContext, "db" | "logger" | "config">;
 const SYSTEM: MatterActor = { door: "system" };
 const DAY_MS = 86_400_000;
 const CHECK_MS = SHIFT_REPORT_CHECK_MINUTES * 60_000;
@@ -459,10 +472,66 @@ async function moveToMerged(db: Database, input: { handinId: number; from: numbe
   });
 }
 
+// ── A shift gone after a hand-in ─────────────────────────────────────────────
+
+/** The owner's matter: a counted report whose shift is gone waits for «Оставить отчёт в силе» or «Отменить отчёт». */
+export const SHIFT_GONE_COUNTED_KIND = "shift.report.gone_counted";
+/** The person's «смена отменена» says what happened; it closes by itself a week on, once nothing waits for the owner. */
+const SHIFT_CANCELLED_KEEPS_MS = 7 * DAY_MS;
+
+const goneCountedKey = (shiftId: number) => `${SHIFT_GONE_COUNTED_KIND}:${shiftId}`;
+const shiftCancelledKey = (shiftId: number) => `${SHIFT_CANCELLED_KIND}:${shiftId}`;
+const isGone = (state: string) => state === "dropped" || state === "merged";
+const dayMonth = (day: string) => `${day.slice(8, 10)}.${day.slice(5, 7)}`;
+
 /**
- * A shift row cancelled or merged after a hand-in. Cancelled: its open candidate is superseded and, when a version
- * counts lines, the system makes a version with none (the ledger and the rule stop counting it); the person gets a
- * matter. Merged: the report moves to the shift that remains when that shift has none (else as cancelled).
+ * «Отменить отчёт» (the owner's, on Workboard): the version with nothing (`decision`, outcome `cancelled`: what rules
+ * without the shift), the report counted at it, and the shares it counted waiting again (pending), landing in the
+ * person's open shift if any: the ledger never waits for a report that counts nothing now. In the caller's transaction,
+ * under the settlements' lock and the report's row.
+ */
+async function cancelGoneReportWithin(
+  txDb: Database,
+  input: { handin: HandinRow; latest: HandinVersionRow; actorUserId: number; dayPaid: boolean | null; now: Date },
+): Promise<void> {
+  const { handin, latest, now } = input;
+  await insertHandinVersion(txDb, {
+    handin, door: "workboard", actorUserId: input.actorUserId, agentKeyId: null,
+    telegramMessageRef: null, telegramSenderId: null, totalMills: 0, pages: latest.pages.map((page) => ({ pageLabel: page.pageLabel, amountMills: 0 })),
+    lines: [], offPlatform: [], comment: latest.comment, modelComments: latest.modelComments, dayPaid: input.dayPaid, ruleVersion: SALE_RULE.version,
+    madeFor: { kind: "decision", decisionId: null, transactionId: null, outcome: "cancelled" }, reportDate: latest.reportDate ?? handin.reportDate, at: now,
+  });
+  await setHandinPhase(txDb, { handinId: handin.id, phase: "counted", at: now });
+  await reopenDeliveriesOfGone(txDb, { shiftId: handin.shiftId, userId: handin.userId });
+}
+
+/** The shares a gone shift's report counted wait again and land in the person's open shift, if any. */
+async function reopenDeliveriesOfGone(txDb: Database, input: { shiftId: number; userId: number }): Promise<void> {
+  if ((await reopenAppliedDeliveriesOfShift(txDb, input.shiftId)).length === 0) return;
+  const catalog = await pageCatalog(txDb);
+  await landPendingDeliveries(txDb, { userIds: [input.userId], modelOf: modelOfCatalog(catalog), pageLabelOf: (pageId) => catalog.labelOf.get(pageId) ?? null });
+}
+
+/**
+ * Merged into a shift that has its own report: the sales both reports count now. Keeping the gone shift's report would
+ * count them twice. 0 — nothing shared, or the shift that remains has no report.
+ */
+async function overlapOfMerged(db: Database, input: { mergedInto: number | null; handinId: number }): Promise<number> {
+  if (input.mergedInto === null) return 0;
+  const target = await findHandinShift(db, input.mergedInto);
+  const targetHandin = target === null ? null : await findHandinByShift(db, target.id);
+  return targetHandin === null || targetHandin.id === input.handinId ? 0 : countSharedCountedSales(db, { handinA: input.handinId, handinB: targetHandin.id });
+}
+
+/**
+ * A shift row cancelled or merged after a hand-in. Merged: the report moves to the shift that remains when that shift
+ * has none (`moveToMerged`). Otherwise its open candidate is superseded, and then:
+ *   - a counted report (a version that counts money, `versionCountsMoney`) is NEVER made to count nothing here: it stays
+ *     as it is, back in «Учтён», and waits for the owner (`shift.report.gone_counted`: «Оставить отчёт в силе» or
+ *     «Отменить отчёт», `decideGoneReport`); a version the owner kept in force is left alone;
+ *   - a report with no version goes back to its draft, one whose version counts nothing stays counted; the person is
+ *     told when a hand-in was voided.
+ * No HTTP: the ledger is asked only by the owner's decision.
  */
 export async function settleGoneShifts(app: CheckApp, now: Date): Promise<number> {
   const { db } = app;
@@ -472,39 +541,221 @@ export async function settleGoneShifts(app: CheckApp, now: Date): Promise<number
       touched += 1;
       continue;
     }
-    await db.transaction(async (tx) => {
+    const outcome = await db.transaction(async (tx) => {
       const txDb = tx as unknown as Database;
+      // The settlements' turn, then the shift (it stays gone while this runs), then the report.
       await lockSaleSettlements(txDb);
-      await supersedeOpenCandidates(txDb, { handinId: one.handinId, at: now });
-      const handin = (await findHandinById(txDb, one.handinId))!;
-      const latest = (await listHandinVersions(txDb, one.handinId)).at(-1);
+      const shift = await findShiftState(txDb, one.shiftId, { lock: true });
+      if (shift === null || !isGone(shift.state)) return { kind: "back" as const };
+      const handin = await findHandinByShift(txDb, one.shiftId, { lock: true });
+      if (handin === null || handin.id !== one.handinId) return { kind: "back" as const };
+      const superseded = await supersedeOpenCandidates(txDb, { handinId: handin.id, at: now });
+      const latest = (await listHandinVersions(txDb, handin.id)).at(-1);
       if (latest !== undefined && versionCountsMoney(latest)) {
-        // A version with no lines, made by the system (`decision`, outcome `cancelled`: what rules without the shift).
-        await insertHandinVersion(txDb, {
-          handin, door: latest.door === "telegram" ? "workboard" : latest.door, actorUserId: latest.actorUserId ?? one.userId, agentKeyId: null,
-          telegramMessageRef: null, telegramSenderId: null, totalMills: 0, pages: latest.pages.map((page) => ({ pageLabel: page.pageLabel, amountMills: 0 })),
-          lines: [], offPlatform: [], comment: latest.comment, modelComments: latest.modelComments, dayPaid: null, ruleVersion: SALE_RULE.version,
-          madeFor: { kind: "decision", decisionId: null, transactionId: null, outcome: "cancelled" }, reportDate: latest.reportDate ?? handin.reportDate, at: now,
-        });
-        await setHandinPhase(txDb, { handinId: one.handinId, phase: "counted", at: now });
-      } else {
-        await setHandinPhase(txDb, { handinId: one.handinId, phase: "draft", at: now });
+        // Counted: back in «Учтён» with what it counts (a candidate voided above), nothing written, nothing reopened.
+        if (handin.phase !== "counted") await setHandinPhase(txDb, { handinId: handin.id, phase: "counted", at: now });
+        if (handin.fixingFrom !== null) await setHandinFixingFrom(txDb, { handinId: handin.id, from: null });
+        if (handin.goneKeptVersion === latest.version) return { kind: "kept" as const };
+        return { kind: "escalate" as const, state: shift.state, mergedInto: shift.mergedInto, latest };
       }
-      // The shares the cancelled report counted wait again (pending) and land in the person's open shift, if any: the
-      // ledger never waits for a report that counts nothing now.
-      if ((await reopenAppliedDeliveriesOfShift(txDb, one.shiftId)).length > 0) {
-        const catalog = await pageCatalog(txDb);
-        await landPendingDeliveries(txDb, { userIds: [one.userId], modelOf: modelOfCatalog(catalog), pageLabelOf: (pageId) => catalog.labelOf.get(pageId) ?? null });
-      }
+      // Nothing counted: a first hand-in back to its draft; a version that counts nothing stays counted.
+      await setHandinPhase(txDb, { handinId: handin.id, phase: latest === undefined ? "draft" : "counted", at: now });
+      if (handin.fixingFrom !== null) await setHandinFixingFrom(txDb, { handinId: handin.id, from: null });
+      await reopenDeliveriesOfGone(txDb, { shiftId: one.shiftId, userId: one.userId });
+      return { kind: "settled" as const, superseded };
     });
-    await openMatter(db, {
-      key: `${SHIFT_CANCELLED_KIND}:${one.shiftId}`, kind: SHIFT_CANCELLED_KIND, source: "server",
-      title: "Смена отменена: её отчёт больше не считается", object: { type: "shift", id: String(one.shiftId) }, pageIds: [],
-      owner: { userId: one.userId }, money: false, evidence: { shiftId: one.shiftId }, link: null,
-    }, SYSTEM, now);
+    if (outcome.kind === "back" || outcome.kind === "kept") continue;
     touched += 1;
+    if (outcome.kind === "settled") {
+      if (outcome.superseded > 0) await openShiftCancelled(db, { shiftId: one.shiftId, userId: one.userId, words: "cancelled" }, now);
+      continue;
+    }
+    const overlapSales = outcome.state === "merged" ? await overlapOfMerged(db, { mergedInto: outcome.mergedInto, handinId: one.handinId }) : 0;
+    const opened = await openGoneCounted(db, { one, state: outcome.state, latest: outcome.latest, overlapSales }, now);
+    // The person hears once, when the owner's matter opens (never again each minute it waits).
+    if (opened === "opened" || opened === "reopened") {
+      await openShiftCancelled(db, { shiftId: one.shiftId, userId: one.userId, words: outcome.state === "merged" ? "merged_waits" : "dropped_waits" }, now);
+    }
   }
   return touched;
+}
+
+/** The owner's matter of a counted report whose shift is gone (the realm's owner: by the shift's pages). */
+async function openGoneCounted(
+  db: Database,
+  input: { one: GoneShiftHandin; state: string; latest: HandinVersionRow; overlapSales: number },
+  now: Date,
+): Promise<string> {
+  const { one, latest } = input;
+  const shift = await findHandinShift(db, one.shiftId, { keepOwnReport: true });
+  const pages = await listMatterPageLabels(db);
+  const person = await findHandinPersonOfUser(db, one.userId);
+  const name = person?.displayName ?? (await listHandinNames(db, [one.userId])).get(one.userId) ?? "Чаттер";
+  const day = latest.reportDate ?? one.reportDate;
+  const what = input.state === "merged" ? "слита с другой" : "отменена";
+  const opened = await openMatter(db, {
+    key: goneCountedKey(one.shiftId), kind: SHIFT_GONE_COUNTED_KIND, source: "server",
+    title: `${name}: смена ${dayMonth(day)} ${what}, а её отчёт учтён (${formatUsdFromMills(latest.totalMills)}). Оставить или отменить?`,
+    object: { type: "shift", id: String(one.shiftId) },
+    pageIds: (shift?.pages ?? []).map((page) => pages.idOf.get(page.pageLabel)).filter((id): id is number => id !== undefined),
+    owner: { role: "owner" }, money: true,
+    evidence: { shiftId: one.shiftId, state: input.state, version: latest.version, totalMills: latest.totalMills, reportDate: day, overlapSales: input.overlapSales },
+    link: `/workboard/report/${one.shiftId}`,
+  }, SYSTEM, now);
+  return opened.transition;
+}
+
+const SHIFT_CANCELLED_TITLES = {
+  cancelled: "Смена отменена: её отчёт больше не считается",
+  dropped_waits: "Смена отменена: её отчёт ждёт решения владельца",
+  merged_waits: "Смена слита с другой: её отчёт ждёт решения владельца",
+} as const;
+
+/** The person's matter of their shift gone: what became of its report, in their words. */
+async function openShiftCancelled(db: Database, input: { shiftId: number; userId: number; words: keyof typeof SHIFT_CANCELLED_TITLES }, now: Date): Promise<void> {
+  await openMatter(db, {
+    key: shiftCancelledKey(input.shiftId), kind: SHIFT_CANCELLED_KIND, source: "server",
+    title: SHIFT_CANCELLED_TITLES[input.words], object: { type: "shift", id: String(input.shiftId) }, pageIds: [],
+    owner: { userId: input.userId }, money: false, evidence: { shiftId: input.shiftId }, link: null,
+  }, SYSTEM, now);
+}
+
+/**
+ * The owner's word on a counted report whose shift is gone (`shiftReportGoneDecide`): «Оставить отчёт в силе» (`keep`:
+ * the version counts as it is; a merge whose two reports count the same sale is refused, 409 `overlap`) or «Отменить
+ * отчёт» (`cancel`: the version with nothing, the shares wait again; never on a paid day, 409 `day_paid`). The owner's
+ * full session only, a shift of their realm. Bound to the version the board showed (409 `report_changed`); the shift
+ * back (409 `shift_restored`); a kept version is not cancelled (409 `already_decided`). The ledger is asked before any
+ * lock (strict: a ledger that cannot say refuses, 503); then the settlements' lock, the shift FOR SHARE, the report.
+ */
+export async function decideGoneReport(
+  app: CheckApp,
+  principal: HumanAuthPrincipal,
+  input: { shiftId: number; decision: "keep" | "cancel"; version: number },
+  now: Date = new Date(),
+): Promise<void> {
+  if (principal.user.role !== "owner" || isNarrowPrincipal(principal)) throw new ForbiddenError("Only the owner decides");
+  await requireShiftOfRealm(app, principal, input.shiftId);
+  const { db } = app;
+  const shift = await findHandinShift(db, input.shiftId, { keepOwnReport: true });
+  if (shift === null || shift.id !== input.shiftId) throw new NotFoundError("No report of a gone shift here");
+  if (!isGone(shift.state)) throw new ConflictError("Смена вернулась: её отчёт снова обычный", { reason: "shift_restored" });
+  const before = await findHandinByShift(db, shift.id);
+  const shown = before === null ? undefined : (await listHandinVersions(db, before.id)).at(-1);
+  if (before === null || shown === undefined) throw new NotFoundError("No report of a gone shift here");
+  if (shown.version !== input.version) throw new ConflictError("Отчёт изменился: посмотрите его ещё раз", { reason: "report_changed" });
+  let dayPaid: boolean | null = null;
+  if (input.decision === "cancel") {
+    // Asked before any lock, strictly: a ledger that cannot say refuses (503); «не известно» (no person, the test team) lets it.
+    const person = await findHandinPersonOfUser(db, shift.userId);
+    dayPaid = await ledgerDayPaid(app, { personCode: person?.code ?? null, reportDate: versionReportDate(shown, before) }, { strict: true });
+    if (shown.dayPaid === true || dayPaid === true) throw new ConflictError("День уже выплачен: отчёт не отменить", { reason: "day_paid" });
+  }
+  await db.transaction(async (tx) => {
+    const txDb = tx as unknown as Database;
+    await lockSaleSettlements(txDb);
+    const state = await findShiftState(txDb, shift.id, { lock: true });
+    if (state === null || !isGone(state.state)) throw new ConflictError("Смена вернулась: её отчёт снова обычный", { reason: "shift_restored" });
+    const handin = await findHandinByShift(txDb, shift.id, { lock: true });
+    const latest = handin === null ? undefined : (await listHandinVersions(txDb, handin.id)).at(-1);
+    if (handin === null || latest === undefined || handin.currentVersion !== input.version || latest.version !== input.version || handin.reportDate !== before.reportDate) {
+      throw new ConflictError("Отчёт изменился: посмотрите его ещё раз", { reason: "report_changed" });
+    }
+    if (handin.goneKeptVersion === input.version || !versionCountsMoney(latest)) {
+      throw new ConflictError("По этому отчёту уже решено", { reason: "already_decided" });
+    }
+    if (input.decision === "keep") {
+      // Two reports counting the same sale would count it twice: the owner cancels one, or moves the sale first.
+      if (state.state === "merged" && (await overlapOfMerged(txDb, { mergedInto: state.mergedInto, handinId: handin.id })) > 0) {
+        throw new ConflictError("Продажи этого отчёта уже учтены в отчёте смены, с которой её слили: оставить оба нельзя", { reason: "overlap" });
+      }
+      if (!(await setHandinGoneKeptVersion(txDb, { handinId: handin.id, version: input.version }))) {
+        throw new ConflictError("Отчёт изменился: посмотрите его ещё раз", { reason: "report_changed" });
+      }
+      await insertHandinEvent(txDb, {
+        handinId: handin.id, event: "shift_report.gone_kept", door: "workboard", actorUserId: principal.user.id, agentKeyId: null, onBehalfOfUserId: null,
+        changes: { version: input.version, shiftState: state.state }, at: now,
+      });
+      return;
+    }
+    await cancelGoneReportWithin(txDb, { handin, latest, actorUserId: principal.user.id, dayPaid, now });
+    await insertHandinEvent(txDb, {
+      handinId: handin.id, event: "shift_report.gone_cancelled", door: "workboard", actorUserId: principal.user.id, agentKeyId: null, onBehalfOfUserId: null,
+      changes: { version: input.version, shiftState: state.state, dayPaid }, at: now,
+    });
+  });
+  const actor: MatterActor = { door: "workboard", userId: principal.user.id };
+  await closeMatter(db, { key: goneCountedKey(shift.id), how: "resolved", writer: "server" }, actor, now).catch(() => undefined);
+  if (input.decision === "keep") {
+    await closeMatter(db, { key: shiftCancelledKey(shift.id), how: "resolved", writer: "server" }, actor, now).catch(() => undefined);
+  } else {
+    await openShiftCancelled(db, { shiftId: shift.id, userId: shift.userId, words: "cancelled" }, now);
+  }
+}
+
+/**
+ * The gone shifts' matters made what they are: the owner's `gone_counted` closes when the shift came back (`cause_gone`)
+ * or the report was decided (kept in force, or counts nothing now: `resolved`); the person's «смена отменена» closes
+ * when the shift came back, or a week after it opened once nothing of that shift waits for the owner.
+ */
+export async function syncGoneMatters(app: CheckApp, now: Date): Promise<number> {
+  const { db } = app;
+  let touched = 0;
+  const open = await listOpenMattersOfKinds(db, [SHIFT_GONE_COUNTED_KIND, SHIFT_CANCELLED_KIND]);
+  const waiting = new Set<number>();
+  const close = async (key: string, how: "resolved" | "cause_gone") => {
+    const closed = await closeMatter(db, { key, how, writer: "server" }, SYSTEM, now);
+    if (closed.transition === "closed") touched += 1;
+  };
+  const shiftOf = (matter: (typeof open)[number], kind: string) => Number(matter.object?.id ?? matter.key.slice(kind.length + 1));
+  for (const matter of open.filter((one) => one.kind === SHIFT_GONE_COUNTED_KIND)) {
+    const shiftId = shiftOf(matter, SHIFT_GONE_COUNTED_KIND);
+    if (!Number.isSafeInteger(shiftId)) continue;
+    const state = await findShiftState(db, shiftId);
+    if (state !== null && !isGone(state.state)) {
+      await close(matter.key, "cause_gone");
+      continue;
+    }
+    const handin = await findHandinByShift(db, shiftId);
+    const latest = handin === null ? undefined : (await listHandinVersions(db, handin.id)).at(-1);
+    if (handin === null || latest === undefined || handin.goneKeptVersion === latest.version || !versionCountsMoney(latest)) {
+      await close(matter.key, "resolved");
+      continue;
+    }
+    waiting.add(shiftId);
+  }
+  for (const matter of open.filter((one) => one.kind === SHIFT_CANCELLED_KIND)) {
+    const shiftId = shiftOf(matter, SHIFT_CANCELLED_KIND);
+    if (!Number.isSafeInteger(shiftId)) continue;
+    const state = await findShiftState(db, shiftId);
+    if (state !== null && !isGone(state.state)) await close(matter.key, "cause_gone");
+    else if (!waiting.has(shiftId) && now.getTime() - matter.openedAt.getTime() >= SHIFT_CANCELLED_KEEPS_MS) await close(matter.key, "resolved");
+  }
+  return touched;
+}
+
+/**
+ * A report read on a gone shift's board (read-only): what the owner decides on it. Only the owner's full session decides,
+ * and only its read asks the ledger whether the day is paid (not strictly: a ledger away is «не известно»); anyone else
+ * reads that it waits. Null — the shift is there, or its report has no version.
+ */
+export async function goneReportView(
+  app: CheckApp,
+  input: { actor: HandinActor; subject: Subject; handin: HandinRow | null; latest: HandinVersionRow | null },
+): Promise<ShiftReportGone | null> {
+  const { shift } = input.subject;
+  const { handin, latest } = input;
+  if ((shift.state !== "dropped" && shift.state !== "merged") || handin === null || latest === null) return null;
+  const counts = versionCountsMoney(latest);
+  const kept = handin.goneKeptVersion === latest.version;
+  const canDecide = input.actor.kind === "person" && input.actor.role === "owner";
+  const base = { state: shift.state, version: latest.version, counts, kept };
+  if (!canDecide) return { ...base, canDecide: false, overlapSales: 0, dayPaid: null };
+  const overlapSales = shift.state === "merged" ? await overlapOfMerged(app.db, { mergedInto: shift.mergedInto, handinId: handin.id }) : 0;
+  const dayPaid = latest.dayPaid === true ? true
+    : counts && !kept ? await ledgerDayPaid(app, { personCode: input.subject.person?.code ?? null, reportDate: versionReportDate(latest, handin) })
+      : null;
+  return { ...base, canDecide: true, overlapSales, dayPaid };
 }
 
 /**

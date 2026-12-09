@@ -292,11 +292,16 @@ describe("the sale game's foundation: landing, closed reports, deliveries and th
     await settleGoneShifts(app, new Date());
     expect(await deliveriesOf(sale2)).toEqual([{ recipient: users.cora, state: "applied", shift: into, owner: false }]);
 
-    // The shift then cancelled: its report counts nothing, the share waits again (and the feed hears of it).
+    // The shift then cancelled: its counted report stays as it is and waits for the owner (nothing moves by itself)...
     const decision2 = await activeDecisionOf(sale2);
     const beforeCancel = await changesOf(decision2);
     await q("update shifts set state = 'dropped' where id = $1", [into]);
     await settleGoneShifts(app, new Date());
+    expect(await deliveriesOf(sale2)).toEqual([{ recipient: users.cora, state: "applied", shift: into, owner: false }]);
+    // ...until «Отменить отчёт»: it counts nothing, the share waits again (and the feed hears of it).
+    const version = Number((await q("select current_version from shift_handins where shift_id = $1", [into])).rows[0].current_version);
+    const cancelled = await session("boss", "POST", `/api/v1/team/shift-reports/${into}/gone-decision`, { decision: "cancel", version });
+    expect(cancelled.statusCode, cancelled.body).toBe(200);
     expect(await deliveriesOf(sale2)).toEqual([{ recipient: users.cora, state: "pending", shift: null, owner: false }]);
     expect(await changesOf(decision2)).toBeGreaterThan(beforeCancel);
   });

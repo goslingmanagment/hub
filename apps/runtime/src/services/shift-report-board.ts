@@ -85,7 +85,7 @@ import {
 } from "./sale-claims.ts";
 import { applyBoardMove, currentSharesOf, saleFinalized } from "./sale-moves.ts";
 import { SALE_RULE } from "./sale-rule.ts";
-import { matchSightings, moveWhenDue, runHubChecks, settleGoneShifts, startHubCheck, syncCheckMatters, syncLateMarks } from "./shift-handin-check.ts";
+import { matchSightings, moveWhenDue, runHubChecks, settleGoneShifts, startHubCheck, syncCheckMatters, syncGoneMatters, syncLateMarks } from "./shift-handin-check.ts";
 import { boardOn, otherShiftsOf, ownShiftsOf, phaseOf, signableOf } from "./shift-report-board-view.ts";
 import { afterPersonVersion, lockedBoard, readHandinVersionPosts, readShiftReport, readSubject } from "./shift-handins.ts";
 import {
@@ -465,6 +465,8 @@ async function signerOf(app: BoardApp, input: { userId: number; door: "workboard
  */
 export async function readShiftReportBoard(app: BoardApp, actor: HandinActor, shiftId: number, now: Date = new Date()): Promise<ShiftReportResponse> {
   const report = await readShiftReport(app, actor, shiftId, now);
+  // A gone shift's report is read-only: no signature counts it on a read (it waits for the owner).
+  if (report.gone != null) return report;
   if (report.board?.phase !== "confirm" || report.board.candidate?.signed !== true) return report;
   await applyHandInSignature(app, { shiftId }, now).catch((error: unknown) => warn(app, error, "the signature on a read"));
   return readShiftReport(app, actor, shiftId, now);
@@ -1221,6 +1223,7 @@ export async function runShiftReportBoardPass(app: BoardApp, now: Date = new Dat
   await matchSightings(app, now).catch((error: unknown) => warn(app, error, "matching sightings"));
   await runHubChecks(app, now).catch((error: unknown) => warn(app, error, "Hub's check"));
   await settleGoneShifts(app, now).catch((error: unknown) => warn(app, error, "cancelled and merged shifts"));
+  await syncGoneMatters(app, now).catch((error: unknown) => warn(app, error, "the matters of cancelled and merged shifts"));
   await syncLateMarks(app, now).catch((error: unknown) => warn(app, error, "the «после сдачи» mark"));
   // A report left in «Правка» from before the sale game: closed once (a counted one back to what it counts).
   await closeLegacyFixing(app, now).catch((error: unknown) => warn(app, error, "closing a report left in «Правка»"));

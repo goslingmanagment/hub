@@ -135,6 +135,8 @@ export * from "./routes-workboard-today.ts";
 export * from "./routes.ts";
 export * from "./sale-claims.ts";
 export * from "./sdk-runtime.ts";
+// A going shift as it would stand were it closed now: what it still lacks to be counted (the report board's «предварительно»).
+export * from "./shift-live-rules.ts";
 export * from "./shift-pause-policy.ts";
 export * from "./shift-report-board.ts";
 export * from "./shift-review-audit.ts";

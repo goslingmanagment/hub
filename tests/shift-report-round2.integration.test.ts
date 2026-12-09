@@ -167,6 +167,12 @@ describe("the board «Отчёт», the review arena's round 2", () => {
     expect(countedByLedger([dropped])).toBe(5_000);
     await q("update shifts set state = 'dropped' where id = $1", [dropped]);
     await settleGoneShifts(app, new Date());
+    // A counted report of a gone shift is never cancelled by itself: it counts until the owner's «Отменить отчёт».
+    await readFeed();
+    expect(countedByLedger([dropped])).toBe(5_000);
+    const version = Number((await q("select current_version from shift_handins where shift_id = $1", [dropped])).rows[0].current_version);
+    const cancelled = await rawSession("boss", "POST", `/api/v1/team/shift-reports/${dropped}/gone-decision`, { decision: "cancel", version });
+    expect(cancelled.statusCode, cancelled.body).toBe(200);
     await readFeed();
     expect(countedByLedger([dropped])).toBe(0);
   });

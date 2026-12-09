@@ -61,6 +61,13 @@ export const DEMO_BOARD_SHIFTS = {
   moveIn: 9_120_021,
   /** Mia-2's browser waits for the owner's login: Hub receives none of its sales now. */
   collectionStopped: 9_120_022,
+  /**
+   * A counted report whose shift was cancelled afterwards: read-only, it waits for the owner (the owner's «Оставить отчёт в
+   * силе» / «Отменить отчёт»; Lev reads that it waits).
+   */
+  goneCounted: 9_120_023,
+  /** A shift still going that would not be counted were it closed now: the yellow line of what it lacks; «Сдать смену» stays open. */
+  provisional: 9_120_024,
 } as const;
 export type DemoBoardScenario = keyof typeof DEMO_BOARD_SHIFTS;
 type Scenario = DemoBoardScenario;
@@ -320,6 +327,10 @@ interface State {
   openShiftId: number | null;
   /** Since when Mia-2's collection stands (real time). */
   collectionStoppedMs: number | null;
+  /** The shift is gone after the report was counted: the owner's word on it (`goneCounted`). */
+  gone: { state: "dropped" | "merged"; kept: boolean; cancelled: boolean; overlapSales: number } | null;
+  /** A going shift that would not be counted were it closed now (`provisional`). */
+  provisional: { leftMinutes: number; leftMessages: number } | null;
 }
 
 function fresh(): State {
@@ -330,7 +341,7 @@ function fresh(): State {
     wasMills: null, counted: false, countedAt: null, countedMills: 0, countedAtMs: null, gWait: false, snapshot: null, comment: "", modelComments: {}, offPlatform: [],
     hubFinds: false, found: false, post: { copiedAt: null, seen: false, changedSinceCopy: false, late: false }, postCopies: {}, preview: false, copiedAtMs: null, split: false,
     played: new Map(), disputed: new Set(), appealed: new Set(), dayPaid: false, arriving: null, openShiftId: DEMO_BOARD_SHIFTS.draft,
-    collectionStoppedMs: null,
+    collectionStoppedMs: null, gone: null, provisional: null,
   };
 }
 
@@ -839,6 +850,11 @@ const SCENARIOS: Record<Scenario, (nowMs: number) => State> = {
   twoModels: () => ({ ...fresh(), pages: ["m2", "m3", "nf", "nv"], modelComments: { mia: "Dario ждёт кастом к пятнице" } }),
   splitDay: () => ({ ...fresh(), split: true }),
   collectionStopped: (nowMs) => ({ ...fresh(), collectionStoppedMs: nowMs - 94 * 60_000 }),
+  goneCounted: () => ({
+    ...countedState(), post: { copiedAt: at(13, "02:11"), seen: true, changedSinceCopy: false, late: false },
+    gone: { state: "dropped", kept: false, cancelled: false, overlapSales: 0 },
+  }),
+  provisional: () => ({ ...fresh(), provisional: { leftMinutes: 40, leftMessages: 12 } }),
 };
 
 /** Every scenario's board as it stands, per fresh copy (`hub-demo-board`): kept until the demo server restarts. */
@@ -860,26 +876,33 @@ function stateOf(request: DemoRequest, scenario: Scenario): State {
 function reportOf(request: DemoRequest, scenario: Scenario): Report {
   const state = stateOf(request, scenario);
   const own = request.role === "chatter";
-  const full = boardOf(state, own, request.now.getTime());
+  // A gone shift's board is read-only to everyone (Hub's `readBoard`): no row's press, no post to copy.
+  const full = boardOf(state, own && state.gone === null, request.now.getTime());
   // Hub says it both ways: `preview` on the board and `enabled: false` on the response.
   const board = full;
   const shiftId = DEMO_BOARD_SHIFTS[scenario];
-  const version = state.counted ? {
+  const counted = state.counted ? {
     version: 1, submittedAt: state.countedAt ?? COUNTED.found, door: "workboard" as const, by: LEV.name, totalMills: state.countedMills, madeFor: null,
   } : null;
+  // The owner's «Отменить отчёт» of a gone shift: the system's version with nothing over the counted one.
+  const cancelled = counted !== null && state.gone?.cancelled === true
+    ? { version: 2, submittedAt: request.now.toISOString(), door: "workboard" as const, by: "Владелец", totalMills: 0, madeFor: "смена отменена" }
+    : null;
+  const version = cancelled ?? counted;
+  const owner = request.role === "owner";
   const late = board.columns.flatMap((column) => column.rows).filter((row) => row.late && !row.ticked);
   return {
     shift: {
-      id: shiftId, userId: LEV.userId, personName: LEV.name, ongoing: false, startedAt: SHIFT_START, endedAt: SHIFT_END,
+      id: shiftId, userId: LEV.userId, personName: LEV.name, ongoing: state.provisional !== null, startedAt: SHIFT_START, endedAt: SHIFT_END,
       workedMinutes: 480, reportDate: "2026-11-12", pages: board.columns.map((column) => column.pageLabel),
     },
     access: own ? "own" : "read",
     enabled: !state.preview,
     boardShift: !state.preview,
-    canEdit: own && !state.preview,
+    canEdit: own && !state.preview && state.gone === null,
     state: version ? "submitted" : "open",
     latest: version,
-    versions: version ? [version] : [],
+    versions: [cancelled, counted].filter((one) => one !== null),
     // The board's comment and «мимо площадки» ride on the draft's body until the board carries them itself.
     view: {
       source: "draft", version: null, submittedAt: null, door: null, lines: [], offPlatform: state.offPlatform, comment: state.comment,
@@ -888,10 +911,16 @@ function reportOf(request: DemoRequest, scenario: Scenario): Report {
       totalMills: board.totals.nowMills, cut: !own, computedAt: request.now.toISOString(),
     },
     afterSubmission: own && late.length ? { count: late.length, mills: late.reduce((sum, row) => sum + row.netMills, 0) } : null,
-    posts: own && state.counted ? modelsOf(state).map((model) => ({ modelSlug: model, modelName: MODELS[model], text: postOf(state, board, model) })) : [],
+    posts: own && state.counted && state.gone === null ? modelsOf(state).map((model) => ({ modelSlug: model, modelName: MODELS[model], text: postOf(state, board, model) })) : [],
     colleagues: [OLEG, SEVA],
     claims: [],
     board,
+    gone: state.gone === null || version === null ? null : {
+      state: state.gone.state, version: version.version, counts: !state.gone.cancelled, kept: state.gone.kept,
+      // Only the owner's full session decides, and only its read is told of overlaps and the paid day.
+      canDecide: owner, overlapSales: owner ? state.gone.overlapSales : 0, dayPaid: owner ? state.dayPaid : null,
+    },
+    provisional: own ? state.provisional : null,
     serverNow: request.now.toISOString(),
   };
 }
@@ -1186,6 +1215,18 @@ export const shiftReportBoardHandlers: DemoHandlers = {
     state.copiedAtMs = request.now.getTime();
     return null;
   }) ?? noBoard(),
+  shiftReportGoneDecide: (request) => {
+    const scenario = SCENARIO_OF.get(shiftOf(request));
+    if (scenario === undefined) return noBoard();
+    if (request.role !== "owner") return demoError(403, "Forbidden", "Only the owner decides");
+    const state = stateOf(request, scenario);
+    const body = request.body as { decision?: string } | null;
+    if (state.gone === null) return demoError(409, "Conflict", "Смена вернулась: её отчёт снова обычный", { reason: "shift_restored" });
+    if (state.gone.kept || state.gone.cancelled) return demoError(409, "Conflict", "По этому отчёту уже решено", { reason: "already_decided" });
+    if (body?.decision === "keep") state.gone.kept = true;
+    else state.gone.cancelled = true;
+    return reportOf(request, scenario);
+  },
   shiftReportSightingAdd: (request) => write(request, shiftOf(request), (state) => {
     if (!state.lost || !editing(state)) return refused("Nothing to add");
     state.lostAdded = true;

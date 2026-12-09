@@ -50,6 +50,11 @@ export interface HandinShift {
   reportDate: string;
   pages: Array<{ pageLabel: string; activeMinutes: number; messages: number; salesFrom: string | null }>;
   mergedInto: number | null;
+  /**
+   * Read by `findHandinShift(…, { keepOwnReport: true })` only: the row holds a report of its own with a version (a gone
+   * shift's report waits for the owner there). Absent — not asked.
+   */
+  ownReport?: boolean;
 }
 
 const SHIFT_SELECT = sql`select id, user_id, state, started_at, ended_at, worked_minutes, to_char(report_date, 'YYYY-MM-DD') as report_date,
@@ -66,13 +71,23 @@ function shiftOf(row: Row): HandinShift {
     reportDate: String(row.report_date),
     pages: jsonArray<HandinShift["pages"][number]>(row.pages),
     mergedInto: nullableNum(row.merged_into),
+    ...(row.own_report === undefined ? {} : { ownReport: Boolean(row.own_report) }),
   };
 }
 
-/** A shift row by id; a merged one resolves to the shift it joined. Null — none. */
-export async function findHandinShift(db: Database, shiftId: number): Promise<HandinShift | null> {
-  let found = await db.execute<Row>(sql`${SHIFT_SELECT} where id = ${shiftId}`);
+/**
+ * A shift row by id; a merged one resolves to the shift it joined. Null — none. `keepOwnReport`: a dropped or merged row
+ * that holds a report of its own with a version is the row itself (its report is read there, never the joined one's);
+ * any other resolves as before, so an old link of a merged shift still leads to the shift that remains.
+ */
+export async function findHandinShift(db: Database, shiftId: number, options: { keepOwnReport?: boolean } = {}): Promise<HandinShift | null> {
+  const own = options.keepOwnReport === true
+    ? sql`, exists (select 1 from shift_handins h where h.shift_id = shifts.id and h.current_version is not null) as own_report`
+    : sql``;
+  let found = await db.execute<Row>(sql`select id, user_id, state, started_at, ended_at, worked_minutes, to_char(report_date, 'YYYY-MM-DD') as report_date,
+    pages, merged_into ${own} from shifts where id = ${shiftId}`);
   let shift = found.rows[0] === undefined ? null : shiftOf(found.rows[0]);
+  if (shift !== null && shift.ownReport === true && (shift.state === "dropped" || shift.state === "merged")) return shift;
   for (let hops = 0; shift !== null && shift.mergedInto !== null && hops < 10; hops += 1) {
     found = await db.execute<Row>(sql`${SHIFT_SELECT} where id = ${shift.mergedInto}`);
     shift = found.rows[0] === undefined ? null : shiftOf(found.rows[0]);
@@ -151,12 +166,15 @@ export interface HandinRow {
   postCopiedVersion: number | null;
   /** Sales of the person no version holds, found after it was counted (0413). */
   lateSales: number;
+  /** The version the owner kept in force while its shift is gone (0459); null — none kept. */
+  goneKeptVersion: number | null;
 }
 
 export type HandinPhase = "draft" | "checking" | "confirm" | "counted" | "fixing";
 
 const HANDIN_COLUMNS = sql`h.id, h.shift_id, h.user_id, h.person_id, to_char(h.report_date, 'YYYY-MM-DD') as report_date, h.state, h.comment,
-  h.model_comments, h.current_version, h.submitted_at, h.draft_updated_at, h.phase, h.phase_at, h.fixing_from, h.post_copied_at, h.post_copied_version, h.late_sales`;
+  h.model_comments, h.current_version, h.submitted_at, h.draft_updated_at, h.phase, h.phase_at, h.fixing_from, h.post_copied_at, h.post_copied_version, h.late_sales,
+  h.gone_kept_version`;
 
 function handinOf(row: Row): HandinRow {
   return {
@@ -178,6 +196,7 @@ function handinOf(row: Row): HandinRow {
     postCopiedAt: nullableDate(row.post_copied_at),
     postCopiedVersion: nullableNum(row.post_copied_version),
     lateSales: row.late_sales === undefined || row.late_sales === null ? 0 : num(row.late_sales),
+    goneKeptVersion: nullableNum(row.gone_kept_version),
   };
 }
 

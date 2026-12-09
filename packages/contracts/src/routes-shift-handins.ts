@@ -23,6 +23,7 @@ import { z } from "zod";
 import { CHATTER_SALE_KINDS, CHATTER_STATS_MAX_DAYS } from "./chatter-stats.ts";
 import { businessDate, errorResponseSchema, intId, isoTimestamp, mills } from "./primitives.ts";
 import { shiftReportClaimSchema } from "./sale-claims.ts";
+import { shiftThresholdLeftSchema } from "./shift-live-rules.ts";
 import { shiftReportBoardSchema, shiftReportPhaseEnum, shiftReportWordEnum } from "./shift-report-board.ts";
 
 export const SHIFT_REPORT_STATEMENTS = ["mine", "not_mine", "share"] as const;
@@ -179,6 +180,27 @@ export const shiftReportVersionSummarySchema = z.object({
   madeFor: z.string().nullable().default(null),
 });
 
+/**
+ * A report whose shift is gone (dropped, or merged into a shift that has a report of its own): read-only on its board,
+ * kept as it is until the owner decides — «Оставить отчёт в силе» or «Отменить отчёт» (`shiftReportGoneDecide`).
+ */
+export const shiftReportGoneSchema = z.object({
+  /** dropped — the shift was cancelled; merged — it joined a shift that has its own report. */
+  state: z.enum(["dropped", "merged"]),
+  /** The report's newest version: the one the decision is about. */
+  version: z.number().int().positive(),
+  /** The newest version counts money; false — it counts nothing (cancelled, or held nothing). */
+  counts: z.boolean(),
+  /** The owner kept this version in force. */
+  kept: z.boolean(),
+  /** The reader decides (the owner's full session); everyone else reads that it waits for the owner. */
+  canDecide: z.boolean(),
+  /** Merged: the sales both reports count now (keeping it would count them twice: «Оставить» is refused). 0 to anyone but the owner. */
+  overlapSales: z.number().int().nonnegative(),
+  /** Whether the ledger paid the report's day (a paid day is never cancelled); null — not known, or not the owner's read. */
+  dayPaid: z.boolean().nullable(),
+});
+
 export const shiftReportResponseSchema = z.object({
   shift: shiftReportShiftSchema,
   /** own — the reader's own shift; read — someone else's. */
@@ -221,6 +243,13 @@ export const shiftReportResponseSchema = z.object({
    * shift, not by the person). Absent from an older server.
    */
   boardShift: z.boolean().optional(),
+  /** The shift is gone and its report waits for the owner (read-only). Null or absent — the shift is there. */
+  gone: shiftReportGoneSchema.nullable().optional(),
+  /**
+   * Own shift still going that would not be counted were it closed now: what it lacks (`shiftThresholdLeft`). «Сдать
+   * смену» is not held by it, only told. Null or absent — nothing lacks, or the shift is over.
+   */
+  provisional: shiftThresholdLeftSchema.nullable().optional(),
   serverNow: isoTimestamp,
 });
 
@@ -594,6 +623,12 @@ export const shiftReportResendBodySchema = z.object({
  * (`expectedDecisionId`, null — the rule): another one stands now — 409 `stale` (the same move again — done, nothing new).
  * A paid day is never moved: 409 `day_paid`.
  */
+/** «Оставить отчёт в силе» or «Отменить отчёт» on a gone shift's report, bound to the version the board showed. */
+export const shiftReportGoneDecideBodySchema = z.object({
+  decision: z.enum(["keep", "cancel"]),
+  version: intId,
+});
+
 export const shiftReportMoveBodySchema = z.object({
   transactionId: intId,
   expectedDecisionId: intId.nullable(),
@@ -947,6 +982,8 @@ export type ShiftReportLine = z.infer<typeof shiftReportLineSchema>;
 export type ShiftReportLineFacts = z.infer<typeof shiftReportLineFactsSchema>;
 export type ShiftReportBody = z.infer<typeof shiftReportBodySchema>;
 export type ShiftReportResponse = z.infer<typeof shiftReportResponseSchema>;
+export type ShiftReportGone = z.infer<typeof shiftReportGoneSchema>;
+export type ShiftReportGoneDecideBody = z.infer<typeof shiftReportGoneDecideBodySchema>;
 export type ShiftReportLineBody = z.infer<typeof shiftReportLineBodySchema>;
 export type ShiftReportReportSaleBody = z.infer<typeof shiftReportReportSaleBodySchema>;
 export type ShiftReportReportSaleResponse = z.infer<typeof shiftReportReportSaleResponseSchema>;
@@ -1142,6 +1179,19 @@ export const shiftHandinRouteSchemas = {
     description: ANY,
     params: shiftReportParamsSchema,
     body: shiftReportResendBodySchema,
+    response: { 200: shiftReportResponseSchema, ...personErrors },
+  },
+  shiftReportGoneDecide: {
+    auth: { kind: "owner-session" }, tags: ["admin"],
+    summary: "The owner's word on a counted report whose shift is gone: «Оставить отчёт в силе» or «Отменить отчёт»",
+    description: "The owner's full session only (never the extension's narrow one, never an agent key). A shift dropped, or "
+      + "merged into one that has its own report: its counted report waits for this word, never made to count nothing by "
+      + "itself. `keep` — the version counts as it is (a merge whose two reports count the same sale is 409 `overlap`); a "
+      + "newer version asks again. `cancel` — the system makes a version with nothing, the shares it counted wait again "
+      + "(never on a paid day: 409 `day_paid`; the ledger not answering: 503). Bound to the version the board showed (409 "
+      + "`report_changed`); the shift back is 409 `shift_restored`; a kept version is not cancelled (409 `already_decided`).",
+    params: shiftReportParamsSchema,
+    body: shiftReportGoneDecideBodySchema,
     response: { 200: shiftReportResponseSchema, ...personErrors },
   },
   shiftReportMove: {

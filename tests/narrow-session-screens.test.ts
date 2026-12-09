@@ -99,6 +99,11 @@ describe("the narrow web session and the chatter's screens", () => {
     expect([...passwordOnly].filter((operation) => narrow.has(operation))).toEqual([]);
   });
 
+  it("keeps the owner's word on a gone shift's report off a session without a password (the board loads it behind the lead boundary)", () => {
+    expect(narrow.has("shiftReportGoneDecide")).toBe(false);
+    expect(passwordOnly.has("shiftReportGoneDecide")).toBe(false);
+  });
+
   it("every page a chatter's session opens is under a screen of those menus, or is the board", () => {
     const screens = openedScreens();
     const orphans = chatterRoutes().filter((route) => route.module !== null && !screens.some((screen) => under(screen.path, route.path)));

@@ -60,19 +60,94 @@ export function versionCountsMoney(version: { lines: readonly unknown[]; offPlat
 }
 const versionCountsMoneySql = sql`(jsonb_array_length(v.lines) > 0 or jsonb_array_length(v.off_platform) > 0 or v.total_mills <> 0)`;
 
-/** Reports whose shift row was cancelled (dropped) or merged into another, still waiting or counting money (`versionCountsMoney`). */
-export async function listHandinsOfGoneShifts(db: Database): Promise<Array<{ handinId: number; shiftId: number; userId: number; state: string; mergedInto: number | null; phase: string }>> {
+/** A report of a shift that is gone (dropped or merged), as the minute pass settles it. */
+export interface GoneShiftHandin {
+  handinId: number;
+  shiftId: number;
+  userId: number;
+  state: string;
+  mergedInto: number | null;
+  phase: string;
+  currentVersion: number | null;
+  /** The version the owner kept in force (0459); null — none. */
+  goneKeptVersion: number | null;
+  reportDate: string;
+}
+
+/**
+ * Reports whose shift row was cancelled (dropped) or merged into another: one still waiting (a candidate in its check,
+ * «Подтвердите», «Правка» — a first one without a version too), or one whose newest version counts money
+ * (`versionCountsMoney`) and is not the version the owner kept in force (0459). The kept mark is asked only of a counted
+ * version: a first candidate never handed in a version is settled whatever it.
+ */
+export async function listHandinsOfGoneShifts(db: Database): Promise<GoneShiftHandin[]> {
   const result = await db.execute<Row>(sql`
-    select h.id, h.shift_id, h.user_id, s.state, s.merged_into, h.phase
+    select h.id, h.shift_id, h.user_id, s.state, s.merged_into, h.phase, h.current_version, h.gone_kept_version,
+      to_char(h.report_date, 'YYYY-MM-DD') as report_date
     from shift_handins h join shifts s on s.id = h.shift_id
     where s.state in ('dropped', 'merged')
-      and (h.phase in ('checking', 'confirm', 'fixing')
-        or exists (select 1 from shift_handin_versions v where v.handin_id = h.id and v.version = h.current_version and ${versionCountsMoneySql}))
+      and (
+        h.phase in ('checking', 'confirm', 'fixing')
+        or (
+          h.gone_kept_version is distinct from h.current_version
+          and exists (select 1 from shift_handin_versions v where v.handin_id = h.id and v.version = h.current_version and ${versionCountsMoneySql})
+        )
+      )
     order by h.id`);
   return result.rows.map((row) => ({
     handinId: num(row.id), shiftId: num(row.shift_id), userId: num(row.user_id), state: String(row.state),
     mergedInto: row.merged_into === null || row.merged_into === undefined ? null : num(row.merged_into), phase: String(row.phase),
+    currentVersion: row.current_version === null || row.current_version === undefined ? null : num(row.current_version),
+    goneKeptVersion: row.gone_kept_version === null || row.gone_kept_version === undefined ? null : num(row.gone_kept_version),
+    reportDate: String(row.report_date),
   }));
+}
+
+/**
+ * A shift row's state and the shift it joined; `lock` takes it FOR SHARE (after the settlements' lock, before the
+ * report's row): a gone shift's report is settled or decided while the shift stays gone. Null — no such row.
+ */
+export async function findShiftState(db: Database, shiftId: number, options: { lock?: boolean } = {}): Promise<{ state: string; mergedInto: number | null } | null> {
+  const result = await db.execute<Row>(sql`select state, merged_into from shifts where id = ${shiftId} ${options.lock === true ? sql`for share` : sql``}`);
+  const row = result.rows[0];
+  if (row === undefined) return null;
+  return { state: String(row.state), mergedInto: row.merged_into === null || row.merged_into === undefined ? null : num(row.merged_into) };
+}
+
+/**
+ * «Оставить отчёт в силе» (0459): the owner keeps the report's `version` counting while its shift is gone. Only the
+ * version that is the report now, and only once; false — the report moved on, or it is kept already.
+ */
+export async function setHandinGoneKeptVersion(db: Database, input: { handinId: number; version: number }): Promise<boolean> {
+  const result = await db.execute(sql`
+    update shift_handins set gone_kept_version = ${input.version}, updated_at = clock_timestamp()
+    where id = ${input.handinId} and current_version = ${input.version} and gone_kept_version is distinct from ${input.version}::integer`);
+  return (result.rowCount ?? 0) > 0;
+}
+
+/** The shift came back (going or closed again): its report's kept mark is gone with the cause (0459). */
+export async function clearHandinGoneKeptVersion(db: Database, input: { shiftId: number }): Promise<number> {
+  const result = await db.execute(sql`
+    update shift_handins set gone_kept_version = null, updated_at = clock_timestamp()
+    where shift_id = ${input.shiftId} and gone_kept_version is not null`);
+  return result.rowCount ?? 0;
+}
+
+/**
+ * How many sales both reports count now (their newest versions): a line that counts (`amountMills > 0`) and is not said
+ * to be in another report (`alreadyIn`). Two reports of a merged shift counting the same sale would count it twice.
+ */
+export async function countSharedCountedSales(db: Database, input: { handinA: number; handinB: number }): Promise<number> {
+  const counted = (handinId: number) => sql`
+    select distinct (line ->> 'transactionId') as transaction_id
+    from shift_handins h
+    join shift_handin_versions v on v.handin_id = h.id and v.version = h.current_version
+    cross join lateral jsonb_array_elements(v.lines) as line
+    where h.id = ${handinId} and (line ->> 'transactionId') ~ '^[0-9]+$'
+      and coalesce((line ->> 'amountMills')::bigint, 0) > 0 and line ->> 'alreadyIn' is null`;
+  const result = await db.execute<Row>(sql`
+    select count(*)::int as n from (${counted(input.handinA)}) a join (${counted(input.handinB)}) b using (transaction_id)`);
+  return result.rows[0] === undefined ? 0 : num(result.rows[0].n);
 }
 
 /** A merge: the report moves to the shift that remains, when that shift has none of its own. False — it has one. */

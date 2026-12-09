@@ -240,6 +240,8 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   const actor: BoardActor = preview ? { ...input.actor, enabled: false } : input.actor;
   const me = subject.shift.userId;
   const own = actor.access === "own";
+  // A gone shift's report (dropped, or merged into one with its own report) is read as it stands: no press is anyone's.
+  const gone = subject.shift.state === "dropped" || subject.shift.state === "merged";
   const phase = preview ? "draft" : phaseOf(handin);
   const latest = input.versions.at(-1) ?? null;
   const candidates = handin === null ? [] : await listHandinCandidates(db, handin.id);
@@ -393,7 +395,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   const counted = phase === "counted";
 
   // ── The sale game (PR-H2): how each sale's shares stand, and what the person may do with its row ──
-  const playing = own && !preview && (phase === "draft" || phase === "counted");
+  const playing = own && !preview && !gone && (phase === "draft" || phase === "counted");
   // Every row's words read the game (a lead's or the owner's look at a board, «Подтвердите» too): its open questions, its
   // decisions' deliveries and their people; the presses (`game`) are only for the person's own board in play.
   const rowIds = [...baseIds, ...late.map((line) => line.transactionId!)];
@@ -1065,7 +1067,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       comment: previousComment.comment,
       at: previousComment.at.toISOString(),
     },
-    post: !own || latest === null ? null : {
+    post: !own || gone || latest === null ? null : {
       copiedAt: handin?.postCopiedAt?.toISOString() ?? null,
       seen: input.postSeen ?? null,
       // A counted report changes only by one line's quiet version (the sale game): never «Пост изменился», nobody is
