@@ -94,6 +94,7 @@ import { registerTeamRoutes } from "../modules/teams/index.ts";
 import { registerSaleChainRoutes } from "../modules/sale-chain/index.ts";
 import { registerOwnerAgentRoutes } from "../modules/owner-agent/index.ts";
 import { registerTeamQuestionRoutes } from "../modules/team-questions/index.ts";
+import { registerForbiddenWordRoutes } from "../modules/forbidden-words/index.ts";
 import { registerLearnRoutes } from "../modules/learn/index.ts";
 import { registerErasureRoutes } from "../modules/erasures/index.ts";
 import { registerFanQueueRoutes } from "../modules/fan-queues/index.ts";
@@ -844,6 +845,8 @@ export async function buildApiServer(appContext: AppContext) {
   registerOwnerAgentRoutes(server, moduleContext);
   registerTeamQuestionRoutes(server, moduleContext);
   registerLearnRoutes(server, moduleContext);
+  // A model's forbidden words (0461): the owner's dictionary the publication checks read.
+  registerForbiddenWordRoutes(server, moduleContext);
   registerErasureRoutes(server, moduleContext);
   // «Рассылки» kept by Hub: the page's outreaches, shared by its team, and each fan's send claimed once.
   registerOutreachRoutes(server, moduleContext);

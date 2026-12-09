@@ -232,6 +232,8 @@ export * from "./repositories/message-archive.ts";
 export * from "./repositories/message-authorship.ts";
 // Model questionnaires from the agency site (0353).
 export * from "./repositories/model-applications.ts";
+// A model's forbidden words (0461).
+export * from "./repositories/model-forbidden-words.ts";
 export * from "./repositories/notification-outbox.ts";
 export * from "./repositories/notification-paging.ts";
 export * from "./repositories/notifications.ts";

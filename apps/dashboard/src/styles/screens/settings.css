@@ -299,6 +299,19 @@
   .settings-history { margin-top: 8px; }
   .settings-history td { white-space: nowrap; }
   .settings-history .status-col .settings-second { white-space: normal; }
+  /* «Стоп-слова» of a model: chips with a remove cross, the add row. */
+  .link-button { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+  .forbidden-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .forbidden-chip { padding-right: 4px; }
+  .forbidden-chip-remove {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%;
+    background: transparent; color: inherit; cursor: pointer;
+  }
+  .forbidden-chip-remove:hover { background: var(--color-hover); }
+  .forbidden-empty { color: var(--color-warning-text); }
+  .forbidden-add { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
+  .forbidden-prefix { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; color: var(--color-text-secondary); }
   @media (max-width: 767px) {
     .settings-switch-row { flex-wrap: wrap; }
     .settings-chat-field { flex-wrap: wrap; }

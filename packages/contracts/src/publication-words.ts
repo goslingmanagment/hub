@@ -44,6 +44,7 @@ const EVENT_REASONS: Readonly<Record<string, string>> = {
   answered_did_not_go_out: "ответ человека: не ушло",
   account_changed: "сменился аккаунт, привязка или модель страницы",
   content_changed: "содержимое изменилось после утверждения",
+  forbidden_word: "в тексте стоп-слово модели: его добавили в словарь после утверждения",
   read_by_id: "Hub прочитал пост на площадке",
   matched_by_content: "Hub нашёл пост на площадке по тексту, файлам и времени",
   absent_by_id_schedule_and_posts: "поста нет ни по номеру, ни в расписании, ни среди последних постов",

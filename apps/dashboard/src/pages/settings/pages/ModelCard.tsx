@@ -17,6 +17,8 @@ export function ModelCard({
   workersOf,
   onMove,
   onAddPage,
+  forbiddenWords,
+  onForbiddenWords,
   onRename,
   onDelete,
   onEditPage,
@@ -32,6 +34,9 @@ export function ModelCard({
   workersOf: ((label: string) => PageWorker[]) | null;
   onMove: (direction: -1 | 1) => void;
   onAddPage: () => void;
+  /** The model's forbidden words: their count (null: not loaded) and the window. */
+  forbiddenWords: number | null;
+  onForbiddenWords: () => void;
   onRename: () => void;
   onDelete: () => void;
   onEditPage: (page: AssignedPage) => void;
@@ -43,7 +48,17 @@ export function ModelCard({
       <div className="card-header settings-model-head">
         <div className="min-w-0">
           <h2 className="card-title">{group.name}</h2>
-          <p className="card-description">{pagesCount(group.pages.length)}</p>
+          <p className="card-description">
+            {pagesCount(group.pages.length)}
+            {model && forbiddenWords !== null && (
+              <>
+                {" · "}
+                <button type="button" className="settings-link link-button" onClick={onForbiddenWords}>
+                  {forbiddenWords === 0 ? "стоп-слова не заданы" : `стоп-слов: ${forbiddenWords}`}
+                </button>
+              </>
+            )}
+          </p>
         </div>
         {model && (
           <div className="settings-actions">
@@ -75,6 +90,7 @@ export function ModelCard({
                   onSelect: onAddPage,
                   disabled: modelsUnavailable,
                 },
+                { label: "Стоп-слова", onSelect: onForbiddenWords },
                 { label: "Переименовать", onSelect: onRename },
                 {
                   label: "Удалить модель",
