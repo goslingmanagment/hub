@@ -251,8 +251,6 @@ function moneyRevenueMix(request: DemoRequest): KernelOperationResponse<"moneyRe
   const months: KernelOperationResponse<"moneyRevenueMix">["months"] = [];
   if (page.platform === "fansly") {
     const random = rng(`months:${page.label}`);
-    let rollupNet = 0;
-    let rollupGross = 0;
     const current = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
     for (let back = 5; back >= 0; back -= 1) {
       const start = Date.UTC(current.getUTCFullYear(), current.getUTCMonth() - back, 1);
@@ -265,8 +263,6 @@ function moneyRevenueMix(request: DemoRequest): KernelOperationResponse<"moneyRe
           gross += row.grossMills ?? 0;
         }
       }
-      rollupNet += net;
-      rollupGross += gross;
       const date = new Date(start);
       const top = page.dailyNet > 100 ? between(random, 0.4, 1.6) : between(random, 8, 22);
       months.push({
@@ -282,16 +278,26 @@ function moneyRevenueMix(request: DemoRequest): KernelOperationResponse<"moneyRe
         lastObservedAt: iso(now.getTime() - 3 * 3_600_000),
       });
     }
+    // Fansly's rolling header (year 0, month 0): the last 30 days, not a sum of the months.
+    const rollingFrom = startOfDayMs(now) - 29 * DAY_MS;
+    let rollingNet = 0;
+    let rollingGross = 0;
+    for (let at = rollingFrom; at <= now.getTime(); at += DAY_MS) {
+      for (const row of mixDay(page, day(at), now)) {
+        rollingNet += row.netMills ?? 0;
+        rollingGross += row.grossMills ?? 0;
+      }
+    }
     months.push({
       year: 0,
       month: 0,
       rollup: true,
-      totalGrossMills: Math.round(rollupGross * 2.1),
-      totalNetMills: Math.round(rollupNet * 2.1),
+      totalGrossMills: rollingGross,
+      totalNetMills: rollingNet,
       topPercent: null,
       maxTopPercent: null,
-      windowStart: null,
-      windowEnd: null,
+      windowStart: iso(rollingFrom),
+      windowEnd: iso(now.getTime()),
       lastObservedAt: iso(now.getTime() - 3 * 3_600_000),
     });
     months.reverse();

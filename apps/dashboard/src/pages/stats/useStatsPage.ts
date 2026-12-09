@@ -26,6 +26,7 @@ export function useStatsPage(): StatsPage {
     pageLabel: filter.page ?? "",
     days: statsDays(days),
     periodKey: key,
-    substituted: filter.page !== null && filter.remembered === null && !filter.outOfScope,
+    // The frame said it took this page by itself: the screen's own notices make room for it.
+    substituted: filter.substituted !== null,
   };
 }

@@ -2,12 +2,13 @@
 // page's account plane over a window of UTC days — the daily rows of every
 // series family, the levels, the engagement, the last hours, and the summary
 // totals of the window Fansly itself computed (uniques and paying fans are not
-// sums of days). Nothing is summed across products or sources here: the
-// dashboard groups what it draws.
+// sums of days), and the refund buckets of its days. Nothing is summed across
+// products or sources here: the dashboard groups what it draws.
 
 import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
+import { listFanslyRefundBucketsInWindow, type FanslyRefundBucketDay } from "./fansly-refunds.ts";
 
 export interface CreatorStatsOverviewInput {
   pageId: number;
@@ -47,157 +48,198 @@ export interface CreatorStatsOverviewRows {
   totalsWindow: { fromDay: string; toDay: string; capturedAt: string } | null;
   totals: { scope: string; ref: string; metric: string; value: number | null; previous: number | null }[];
   views: { day: string; source: number; views: number | null; uniqueViewers: number | null; videoViews: number | null;
-    completedViews: number | null; watchMs: number | null; watchPctSum: number | null; imageViews: number | null }[];
+    completedViews: number | null; watchMs: number | null; watchPctSum: number | null; imageViews: number | null;
+    uniqueImageViewers: number | null }[];
   profile: { day: string; source: number; profileVisits: number | null; uniqueVisitors: number | null; profileWatchMs: number | null }[];
   follows: { day: string; follows: number | null; unfollows: number | null }[];
   subscriptions: { day: string; tierId: string; subscriptionsNew: number | null; subscriptionsRenewed: number | null;
     subscriptionsExpired: number | null; subscriptionsCancelled: number | null }[];
   revenue: { day: string; productType: number; transactions: number | null; grossMills: number | null; netMills: number | null;
-    refunds: number | null; refundedNetMills: number | null }[];
+    refunds: number | null; refundedNetMills: number | null; refundedGrossMills: number | null }[];
   levels: { day: string; followerCount: number | null; subscriberCount: number | null }[];
   tierLevels: { day: string; tierId: string; subscriberCount: number | null }[];
   engagement: { day: string; metric: string; source: number; value: number | null }[];
-  hourlyViews: { hour: string; source: number; views: number | null; watchMs: number | null }[];
-  hourlyRevenue: { hour: string; netMills: number | null; transactions: number | null }[];
+  hourlyViews: { hour: string; source: number; views: number | null; watchMs: number | null; imageViews: number | null }[];
+  hourlyRevenue: { hour: string; netMills: number | null; transactions: number | null; refunds: number | null;
+    refundedNetMills: number | null }[];
   tiers: { tierId: string; name: string | null; color: string | null; position: number | null; active: boolean | null }[];
+  /** Hub's refund buckets of the window's days (the refunds lane, `fansly_refund_buckets`). */
+  refunds: FanslyRefundBucketDay[];
   coverage: { scopeRef: string; oldestCapturedAt: string | null; newestCapturedAt: string | null; updatedAt: string }[];
 }
 
+/** The lengths Fansly computes a summary of (the hourly poll reads these three). */
+const SUMMARY_DAYS: readonly number[] = [7, 30, 90];
+
+/** How many UTC days `fromDay`…`toDay` holds, both included. */
+function spanOf(fromDay: string, toDay: string): number {
+  return Math.round((Date.parse(`${toDay}T00:00:00Z`) - Date.parse(`${fromDay}T00:00:00Z`)) / 86_400_000) + 1;
+}
+
+/**
+ * The summary of a window of this length ending on its last day or the day
+ * before (the new day's summary comes with the first poll after midnight UTC),
+ * and its totals, in one read. Never an older one: a summary of other days would
+ * set other numbers beside the days drawn. Stored bounds are inclusive, so a
+ * 30-day summary is `before_day - after_day = 29`.
+ */
+async function readSummary(db: Database, pageId: number, fromDay: string, toDay: string) {
+  if (!SUMMARY_DAYS.includes(spanOf(fromDay, toDay))) return { totalsWindow: null, totals: [] };
+  const found = await rows(db, sql`
+    with w as (
+      select after_day, before_day, max(captured_at) as captured_at
+        from fansly_creator_stats_windows
+       where page_id = ${pageId}
+         and before_day - after_day = (${toDay}::date - ${fromDay}::date)
+         and before_day <= ${toDay}::date
+         and before_day >= (${toDay}::date - 1)
+       group by after_day, before_day
+       order by before_day desc
+       limit 1
+    )
+    select w.after_day, w.before_day, w.captured_at,
+           t.scope, t.ref, t.metric, t.value::float8 as value, t.previous::float8 as previous
+      from w
+      join fansly_creator_stats_windows t
+        on t.page_id = ${pageId} and t.after_day = w.after_day and t.before_day = w.before_day
+     order by t.scope, t.ref, t.metric
+  `);
+  const first = found[0];
+  if (first === undefined) return { totalsWindow: null, totals: [] };
+  return {
+    totalsWindow: { fromDay: day(first.after_day), toDay: day(first.before_day), capturedAt: instant(first.captured_at) },
+    totals: found.map((r) => ({ scope: String(r.scope), ref: String(r.ref), metric: String(r.metric), value: num(r.value), previous: num(r.previous) })),
+  };
+}
+
+/**
+ * One page's account plane over the window. The reads go in waves of at most
+ * four: the API's pool is ten connections, shared with the chat extensions.
+ */
 export async function readCreatorStatsOverview(db: Database, input: CreatorStatsOverviewInput): Promise<CreatorStatsOverviewRows> {
   const { pageId, fromDay, toDay } = input;
   const from = sql`${fromDay}::date::timestamptz`;
   const until = sql`(${toDay}::date + 1)::timestamptz`;
-  const spanDays = sql`(${toDay}::date - ${fromDay}::date)`;
 
-  // The summary window of this length ending on the last day, or the newest
-  // one of this length before it (the hourly poll reads 7, 30 and 90 days).
-  const windowRow = (await rows(db, sql`
-    select after_day, before_day, max(captured_at) as captured_at
-      from fansly_creator_stats_windows
-     where page_id = ${pageId}
-       and before_day - after_day = ${spanDays}
-       and before_day <= ${toDay}::date
-     group by after_day, before_day
-     order by before_day desc
-     limit 1
-  `))[0];
-  const totalsWindow = windowRow === undefined
-    ? null
-    : { fromDay: day(windowRow.after_day), toDay: day(windowRow.before_day), capturedAt: instant(windowRow.captured_at) };
-  const totals = totalsWindow === null ? [] : (await rows(db, sql`
-    select scope, ref, metric, value::float8 as value, previous::float8 as previous
-      from fansly_creator_stats_windows
-     where page_id = ${pageId} and after_day = ${totalsWindow.fromDay}::date and before_day = ${totalsWindow.toDay}::date
-     order by scope, ref, metric
-  `)).map((r) => ({ scope: String(r.scope), ref: String(r.ref), metric: String(r.metric), value: num(r.value), previous: num(r.previous) }));
+  const [summary, views, profile, follows] = await Promise.all([
+    readSummary(db, pageId, fromDay, toDay),
+    rows(db, sql`
+      select bucket_start, source, views, unique_viewers, video_views, completed_views, watch_ms,
+             watch_pct_sum::float8 as watch_pct_sum, image_views, unique_image_viewers
+        from fansly_creator_stats_views
+       where page_id = ${pageId} and granularity = 'day' and bucket_start >= ${from} and bucket_start < ${until}
+       order by bucket_start, source
+    `).then((found) => found.map((r) => ({
+      day: day(r.bucket_start), source: Number(r.source), views: num(r.views), uniqueViewers: num(r.unique_viewers),
+      videoViews: num(r.video_views), completedViews: num(r.completed_views), watchMs: num(r.watch_ms),
+      watchPctSum: num(r.watch_pct_sum), imageViews: num(r.image_views), uniqueImageViewers: num(r.unique_image_viewers),
+    }))),
+    rows(db, sql`
+      select bucket_start, source, profile_visits, unique_visitors, profile_watch_ms
+        from fansly_creator_stats_profile
+       where page_id = ${pageId} and granularity = 'day' and bucket_start >= ${from} and bucket_start < ${until}
+       order by bucket_start, source
+    `).then((found) => found.map((r) => ({
+      day: day(r.bucket_start), source: Number(r.source), profileVisits: num(r.profile_visits),
+      uniqueVisitors: num(r.unique_visitors), profileWatchMs: num(r.profile_watch_ms),
+    }))),
+    rows(db, sql`
+      select bucket_start, follows, unfollows
+        from fansly_creator_stats_follows
+       where page_id = ${pageId} and granularity = 'day' and bucket_start >= ${from} and bucket_start < ${until}
+       order by bucket_start
+    `).then((found) => found.map((r) => ({ day: day(r.bucket_start), follows: num(r.follows), unfollows: num(r.unfollows) }))),
+  ]);
 
-  const views = (await rows(db, sql`
-    select bucket_start, source, views, unique_viewers, video_views, completed_views, watch_ms,
-           watch_pct_sum::float8 as watch_pct_sum, image_views
-      from fansly_creator_stats_views
-     where page_id = ${pageId} and granularity = 'day' and bucket_start >= ${from} and bucket_start < ${until}
-     order by bucket_start, source
-  `)).map((r) => ({
-    day: day(r.bucket_start), source: Number(r.source), views: num(r.views), uniqueViewers: num(r.unique_viewers),
-    videoViews: num(r.video_views), completedViews: num(r.completed_views), watchMs: num(r.watch_ms),
-    watchPctSum: num(r.watch_pct_sum), imageViews: num(r.image_views),
-  }));
+  const [subscriptions, revenue, levels, tierLevels] = await Promise.all([
+    rows(db, sql`
+      select bucket_start, tier_id, subscriptions_new, subscriptions_renewed, subscriptions_expired, subscriptions_cancelled
+        from fansly_creator_stats_subscriptions
+       where page_id = ${pageId} and granularity = 'day' and bucket_start >= ${from} and bucket_start < ${until}
+       order by bucket_start, tier_id
+    `).then((found) => found.map((r) => ({
+      day: day(r.bucket_start), tierId: String(r.tier_id), subscriptionsNew: num(r.subscriptions_new),
+      subscriptionsRenewed: num(r.subscriptions_renewed), subscriptionsExpired: num(r.subscriptions_expired),
+      subscriptionsCancelled: num(r.subscriptions_cancelled),
+    }))),
+    rows(db, sql`
+      select bucket_start, product_type, transactions, gross_mills, net_mills, refunds, refunded_net_mills, refunded_gross_mills
+        from fansly_creator_stats_revenue
+       where page_id = ${pageId} and granularity = 'day' and bucket_start >= ${from} and bucket_start < ${until}
+       order by bucket_start, product_type
+    `).then((found) => found.map((r) => ({
+      day: day(r.bucket_start), productType: Number(r.product_type), transactions: num(r.transactions),
+      grossMills: num(r.gross_mills), netMills: num(r.net_mills), refunds: num(r.refunds), refundedNetMills: num(r.refunded_net_mills),
+      refundedGrossMills: num(r.refunded_gross_mills),
+    }))),
+    rows(db, sql`
+      select day, follower_count, subscriber_count
+        from fansly_creator_stats_levels
+       where page_id = ${pageId} and day between ${fromDay}::date and ${toDay}::date
+       order by day
+    `).then((found) => found.map((r) => ({ day: day(r.day), followerCount: num(r.follower_count), subscriberCount: num(r.subscriber_count) }))),
+    rows(db, sql`
+      select day, tier_id, subscriber_count
+        from fansly_creator_stats_tier_levels
+       where page_id = ${pageId} and day between ${fromDay}::date and ${toDay}::date
+       order by day, tier_id
+    `).then((found) => found.map((r) => ({ day: day(r.day), tierId: String(r.tier_id), subscriberCount: num(r.subscriber_count) }))),
+  ]);
 
-  const profile = (await rows(db, sql`
-    select bucket_start, source, profile_visits, unique_visitors, profile_watch_ms
-      from fansly_creator_stats_profile
-     where page_id = ${pageId} and granularity = 'day' and bucket_start >= ${from} and bucket_start < ${until}
-     order by bucket_start, source
-  `)).map((r) => ({
-    day: day(r.bucket_start), source: Number(r.source), profileVisits: num(r.profile_visits),
-    uniqueVisitors: num(r.unique_visitors), profileWatchMs: num(r.profile_watch_ms),
-  }));
+  const [engagement, hourlyViews, hourlyRevenue, tiers] = await Promise.all([
+    rows(db, sql`
+      select day, metric, source, value
+        from fansly_creator_stats_engagement
+       where page_id = ${pageId} and day between ${fromDay}::date and ${toDay}::date
+       order by day, metric, source
+    `).then((found) => found.map((r) => ({ day: day(r.day), metric: String(r.metric), source: Number(r.source), value: num(r.value) }))),
+    rows(db, sql`
+      select bucket_start, source, views, watch_ms, image_views
+        from fansly_creator_stats_views
+       where page_id = ${pageId} and granularity = 'hour' and bucket_start >= ${input.hourlyFrom}
+       order by bucket_start, source
+    `).then((found) => found.map((r) => ({
+      hour: instant(r.bucket_start), source: Number(r.source), views: num(r.views), watchMs: num(r.watch_ms), imageViews: num(r.image_views),
+    }))),
+    rows(db, sql`
+      select bucket_start, sum(net_mills) as net_mills, sum(transactions) as transactions, sum(refunds) as refunds,
+             sum(refunded_net_mills) as refunded_net_mills
+        from fansly_creator_stats_revenue
+       where page_id = ${pageId} and granularity = 'hour' and bucket_start >= ${input.hourlyFrom}
+       group by bucket_start
+       order by bucket_start
+    `).then((found) => found.map((r) => ({
+      hour: instant(r.bucket_start), netMills: num(r.net_mills), transactions: num(r.transactions), refunds: num(r.refunds),
+      refundedNetMills: num(r.refunded_net_mills),
+    }))),
+    rows(db, sql`
+      select tier_id, name, color, position, active
+        from fansly_creator_stats_tiers
+       where page_id = ${pageId}
+       order by position nulls last, tier_id
+    `).then((found) => found.map((r) => ({
+      tierId: String(r.tier_id), name: text(r.name), color: text(r.color), position: num(r.position),
+      active: r.active === null || r.active === undefined ? null : Boolean(r.active),
+    }))),
+  ]);
 
-  const follows = (await rows(db, sql`
-    select bucket_start, follows, unfollows
-      from fansly_creator_stats_follows
-     where page_id = ${pageId} and granularity = 'day' and bucket_start >= ${from} and bucket_start < ${until}
-     order by bucket_start
-  `)).map((r) => ({ day: day(r.bucket_start), follows: num(r.follows), unfollows: num(r.unfollows) }));
+  const [coverage, refunds] = await Promise.all([
+    rows(db, sql`
+      select scope_ref, oldest_captured_at, newest_captured_at, updated_at
+        from capture_coverage
+       where page_id = ${pageId} and plane = 'creator_stats_account'
+       order by scope_ref
+    `).then((found) => found.map((r) => ({
+      scopeRef: String(r.scope_ref),
+      oldestCapturedAt: r.oldest_captured_at === null ? null : instant(r.oldest_captured_at),
+      newestCapturedAt: r.newest_captured_at === null ? null : instant(r.newest_captured_at),
+      updatedAt: instant(r.updated_at),
+    }))),
+    listFanslyRefundBucketsInWindow(db, { pageId, fromDay, toDay }),
+  ]);
 
-  const subscriptions = (await rows(db, sql`
-    select bucket_start, tier_id, subscriptions_new, subscriptions_renewed, subscriptions_expired, subscriptions_cancelled
-      from fansly_creator_stats_subscriptions
-     where page_id = ${pageId} and granularity = 'day' and bucket_start >= ${from} and bucket_start < ${until}
-     order by bucket_start, tier_id
-  `)).map((r) => ({
-    day: day(r.bucket_start), tierId: String(r.tier_id), subscriptionsNew: num(r.subscriptions_new),
-    subscriptionsRenewed: num(r.subscriptions_renewed), subscriptionsExpired: num(r.subscriptions_expired),
-    subscriptionsCancelled: num(r.subscriptions_cancelled),
-  }));
-
-  const revenue = (await rows(db, sql`
-    select bucket_start, product_type, transactions, gross_mills, net_mills, refunds, refunded_net_mills
-      from fansly_creator_stats_revenue
-     where page_id = ${pageId} and granularity = 'day' and bucket_start >= ${from} and bucket_start < ${until}
-     order by bucket_start, product_type
-  `)).map((r) => ({
-    day: day(r.bucket_start), productType: Number(r.product_type), transactions: num(r.transactions),
-    grossMills: num(r.gross_mills), netMills: num(r.net_mills), refunds: num(r.refunds), refundedNetMills: num(r.refunded_net_mills),
-  }));
-
-  const levels = (await rows(db, sql`
-    select day, follower_count, subscriber_count
-      from fansly_creator_stats_levels
-     where page_id = ${pageId} and day between ${fromDay}::date and ${toDay}::date
-     order by day
-  `)).map((r) => ({ day: day(r.day), followerCount: num(r.follower_count), subscriberCount: num(r.subscriber_count) }));
-
-  const tierLevels = (await rows(db, sql`
-    select day, tier_id, subscriber_count
-      from fansly_creator_stats_tier_levels
-     where page_id = ${pageId} and day between ${fromDay}::date and ${toDay}::date
-     order by day, tier_id
-  `)).map((r) => ({ day: day(r.day), tierId: String(r.tier_id), subscriberCount: num(r.subscriber_count) }));
-
-  const engagement = (await rows(db, sql`
-    select day, metric, source, value
-      from fansly_creator_stats_engagement
-     where page_id = ${pageId} and day between ${fromDay}::date and ${toDay}::date
-     order by day, metric, source
-  `)).map((r) => ({ day: day(r.day), metric: String(r.metric), source: Number(r.source), value: num(r.value) }));
-
-  const hourlyViews = (await rows(db, sql`
-    select bucket_start, source, views, watch_ms
-      from fansly_creator_stats_views
-     where page_id = ${pageId} and granularity = 'hour' and bucket_start >= ${input.hourlyFrom}
-     order by bucket_start, source
-  `)).map((r) => ({ hour: instant(r.bucket_start), source: Number(r.source), views: num(r.views), watchMs: num(r.watch_ms) }));
-
-  const hourlyRevenue = (await rows(db, sql`
-    select bucket_start, sum(net_mills) as net_mills, sum(transactions) as transactions
-      from fansly_creator_stats_revenue
-     where page_id = ${pageId} and granularity = 'hour' and bucket_start >= ${input.hourlyFrom}
-     group by bucket_start
-     order by bucket_start
-  `)).map((r) => ({ hour: instant(r.bucket_start), netMills: num(r.net_mills), transactions: num(r.transactions) }));
-
-  const tiers = (await rows(db, sql`
-    select tier_id, name, color, position, active
-      from fansly_creator_stats_tiers
-     where page_id = ${pageId}
-     order by position nulls last, tier_id
-  `)).map((r) => ({
-    tierId: String(r.tier_id), name: text(r.name), color: text(r.color), position: num(r.position),
-    active: r.active === null || r.active === undefined ? null : Boolean(r.active),
-  }));
-
-  const coverage = (await rows(db, sql`
-    select scope_ref, oldest_captured_at, newest_captured_at, updated_at
-      from capture_coverage
-     where page_id = ${pageId} and plane = 'creator_stats_account'
-     order by scope_ref
-  `)).map((r) => ({
-    scopeRef: String(r.scope_ref),
-    oldestCapturedAt: r.oldest_captured_at === null ? null : instant(r.oldest_captured_at),
-    newestCapturedAt: r.newest_captured_at === null ? null : instant(r.newest_captured_at),
-    updatedAt: instant(r.updated_at),
-  }));
-
-  return { totalsWindow, totals, views, profile, follows, subscriptions, revenue, levels, tierLevels, engagement, hourlyViews, hourlyRevenue, tiers, coverage };
+  return {
+    ...summary,
+    views, profile, follows, subscriptions, revenue, levels, tierLevels, engagement, hourlyViews, hourlyRevenue, tiers, refunds, coverage,
+  };
 }

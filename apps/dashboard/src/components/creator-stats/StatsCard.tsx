@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 
 import { ChartTable, type ChartTableColumn } from "@/components/charts/ChartTable";
 import { formatCount, formatSignedPercent } from "@/lib/format";
@@ -99,12 +99,41 @@ export function KpiDelta({ kpi, unit = "count" }: { kpi: Kpi | null; unit?: "cou
   );
 }
 
-/** A strip's heading with the period it compares with, once for the strip. */
-export function StripHeading({ title, compare, action }: { title: string; compare?: string | null | undefined; action?: ReactNode }) {
+/**
+ * Two or three parts of one number, each kept whole on its line: «продажи $1,200.00 · возвраты −$20.00»,
+ * «видео 3 210 · фото 9 870». A part never breaks inside; the line breaks between them.
+ */
+export function Parts({ parts }: { parts: ReadonlyArray<string | null | undefined> }) {
+  const shown = parts.filter((part): part is string => typeof part === "string" && part.length > 0);
+  // The dot keeps to the part before it: a line breaks after «·», never before it.
+  return (
+    <>
+      {shown.map((part, index) => (
+        <Fragment key={part}>
+          {index > 0 && "\u00a0· "}
+          <span className="stats-part">{part}</span>
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+/** A strip's heading with the period it compares with, once for the strip; `open`: today (UTC) is in it and still counting. */
+export function StripHeading({ title, compare, open = false, action }: {
+  title: string;
+  compare?: string | null | undefined;
+  open?: boolean;
+  action?: ReactNode;
+}) {
   return (
     <div className="stats-strip-heading">
       <h2 className="section-title">{title}</h2>
-      {compare && <span className="stats-strip-compare">к {compare}</span>}
+      {(compare || open) && (
+        <span className="stats-strip-compare">
+          {compare && `к ${compare}`}
+          {open && <span className="stats-strip-open">{compare ? " · " : ""}сегодня ещё идёт</span>}
+        </span>
+      )}
       {action && <span className="stats-strip-action">{action}</span>}
     </div>
   );

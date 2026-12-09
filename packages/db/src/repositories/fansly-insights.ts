@@ -22,6 +22,7 @@ import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
 import { textArrayLiteralParam as textArrayParam } from "./projection-sql.ts";
+import { livePageSql, testPageSql } from "./realm.ts";
 
 function date(value: unknown): Date | null {
   return value == null ? null : new Date(value as string | Date);
@@ -144,22 +145,37 @@ export interface InsightsPlatformTagRow {
  */
 export async function listInsightsPlatformTags(
   db: Database,
-  input: { platform: string; from: string; to: string; limit: number },
+  input: {
+    platform: string;
+    from: string;
+    to: string;
+    limit: number;
+    /** Whose samples are read: the asking page's realm only (a test page never reads a live page's, and back). */
+    realm: "live" | "test";
+  },
 ): Promise<InsightsPlatformTagRow[]> {
+  const realm = input.realm === "test" ? testPageSql(sql`d.page_id`) : livePageSql(sql`d.page_id`);
+  // The realm is cut before `distinct on` picks a sample, and the largest tags
+  // come first, so the limit keeps the tags that matter, not the first refs.
   const result = await db.execute<Record<string, unknown>>(sql`
-    select distinct on (d.tag_ref, d.business_date)
-           d.tag_ref as tag_ref,
-           d.tag_name as tag_name,
-           d.business_date::text as business_date,
-           d.view_count as view_count,
-           d.post_count as post_count,
-           d.source as source,
-           d.captured_at as captured_at
-    from platform_tag_daily d
-    where d.platform = ${input.platform}
-      and d.business_date >= ${input.from}::date
-      and d.business_date <= ${input.to}::date
-    order by d.tag_ref asc, d.business_date desc, d.captured_at desc, d.page_id asc
+    with sampled as (
+      select distinct on (d.tag_ref, d.business_date)
+             d.tag_ref as tag_ref,
+             d.tag_name as tag_name,
+             d.business_date::text as business_date,
+             d.view_count as view_count,
+             d.post_count as post_count,
+             d.source as source,
+             d.captured_at as captured_at
+      from platform_tag_daily d
+      where d.platform = ${input.platform}
+        and d.business_date >= ${input.from}::date
+        and d.business_date <= ${input.to}::date
+        and ${realm}
+      order by d.tag_ref asc, d.business_date desc, d.captured_at desc, d.page_id asc
+    )
+    select * from sampled
+    order by view_count desc nulls last, tag_ref asc, business_date desc
     limit ${input.limit}
   `);
   return result.rows.map((row) => ({

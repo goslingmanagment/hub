@@ -32,6 +32,8 @@ export type StackedBarChartSeries = ChartSeries;
 
 /** How much of its colour a bar still counting keeps. */
 const UNFINISHED_OPACITY = 0.35;
+/** Narrower than this (px a date), the gap between segments would eat the bar: no hairline. */
+const HAIRLINE_MIN_BAND = 10;
 
 /**
  * Generic stacked-bars time chart: rows keyed by `xKey`, one stacked Bar per
@@ -75,13 +77,20 @@ export function StackedBarChart(props: {
   scale?: ((min: number, max: number) => LinearTicks) | undefined;
   /** Room per date label and how many at most (wide labels such as «3 нояб., 15:00»). */
   tickSpacing?: { spacing: number; max: number } | undefined;
+  /** The tooltip's heading for a row (a week's dates); falls back to `xTickFormatter`. */
+  tooltipLabelFormatter?: ((value: string) => string) | undefined;
 }) {
   const height = props.height ?? 300;
-  const { budget, onResize } = useTickBudget(props.tickSpacing?.spacing, props.tickSpacing?.max);
+  const { budget, onResize, width } = useTickBudget(props.tickSpacing?.spacing, props.tickSpacing?.max);
   const format = props.valueFormatter ?? ((value: number) => String(value));
   const tooltipFormat = props.tooltipValueFormatter ?? format;
   const xFormat = props.xTickFormatter ?? ((value: string) => value);
+  const labelFormat = props.tooltipLabelFormatter ?? xFormat;
   const unfinished = props.unfinished;
+  // The card-coloured hairline is the gap between segments; on a year of days or a phone's 72 hours
+  // a bar is a few pixels and the hairline would wipe it out. Before the first measure: by count.
+  const hairline = width > 0 ? width / Math.max(1, props.data.length) >= HAIRLINE_MIN_BAND : props.data.length <= 60;
+  const stroke = hairline ? { stroke: "var(--color-card)", strokeWidth: 1 } : { stroke: "none", strokeWidth: 0 };
 
   const extent = stackedExtent(props.data, props.series.map((series) => series.key));
   const yScale = props.scale?.(extent.min, extent.max) ?? linearTicks(extent.min, extent.max, { integer: true });
@@ -135,13 +144,12 @@ export function StackedBarChart(props: {
                 shape: (shape: BarShapeProps) => (
                   <Rectangle
                     {...shape}
+                    {...stroke}
                     fillOpacity={(series.fillOpacity ?? 1) * (unfinished(shape.payload ?? {}) ? UNFINISHED_OPACITY : 1)}
                   />
                 ),
               } : {})}
-              // The card-coloured hairline is the gap between segments.
-              stroke="var(--color-card)"
-              strokeWidth={1}
+              {...stroke}
               maxBarSize={24}
               {...CHART_ANIMATION}
             />
@@ -156,7 +164,7 @@ export function StackedBarChart(props: {
                 {...tooltip}
                 series={props.series}
                 formatValue={tooltipFormat}
-                formatLabel={(label) => xFormat(String(label))}
+                formatLabel={(label) => labelFormat(String(label))}
                 totalLabel={props.totalLabel === null ? undefined : props.totalLabel ?? "Итого"}
                 note={props.note}
               />

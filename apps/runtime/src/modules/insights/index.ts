@@ -52,6 +52,7 @@ import { loadEffectiveConfig } from "../../services/effective-config.ts";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../../services/errors.ts";
 import { doorPerson, type PersonDoorOperation } from "../../services/person-door.ts";
 import { getPageSummary } from "../../services/reporting.ts";
+import { pageIsTest } from "../../services/sandbox/realm.ts";
 import {
   engineOwnerRunning,
   engineStopToWire,
@@ -94,7 +95,8 @@ const SALES_GROSS_BASIS =
 /** Catalogue sidecars are small and page-scoped; they are still bounded, so a
  *  pathological page cannot produce an unbounded body. */
 const CATALOG_SIDECAR_LIMIT = 500;
-const TOP_WINDOW_LIMIT = 500;
+/** Platform-wide tags of a window, the largest first: a day holds hundreds of them. */
+const PLATFORM_TAGS_LIMIT = 5_000;
 const PER_POST_ROLLUP_LIMIT = 500;
 const LIKERS_LIMIT = 200;
 const MONTH_TOTALS_LIMIT = 500;
@@ -293,7 +295,7 @@ export function registerInsightsRoutes(server: ApiServer, ctx: ApiModuleContext)
     const page = await resolveOwnerPage(request);
     const window = creatorStatsWindow(request.query);
     const audience = await readCreatorStatsAudience(appContext.db, {
-      pageId: page.id, fromDay: window.fromDay, toDay: window.toDay, hourlyFrom: new Date(Date.now() - 72 * 3_600_000),
+      pageId: page.id, fromDay: window.fromDay, toDay: window.toDay,
     });
     return { page: { label: page.label, platform: page.platform }, window, ...audience };
   });
@@ -375,6 +377,17 @@ export function registerInsightsRoutes(server: ApiServer, ctx: ApiModuleContext)
       window,
       ...read,
       revenue: read.revenue.map((row) => ({ ...row, productLabel: fanslyRevenueTypeLabel(row.productType) })),
+      refunds: read.refunds.map((bucket) => ({
+        day: bucket.day,
+        productType: bucket.productType,
+        // Stored as text: a code is named only when it is a whole number (a raw «6101» would read «unmapped:6101»).
+        productLabel: /^-?\d+$/.test(bucket.productType) ? fanslyRevenueTypeLabel(Number(bucket.productType)) : bucket.productType,
+        expectedRefunds: bucket.expectedRefunds,
+        expectedNetMills: millsToNumber(bucket.expectedNetMills),
+        resolvedRefunds: bucket.resolvedRefunds,
+        resolvedNetMills: millsToNumber(bucket.resolvedNetMills),
+        status: bucket.status,
+      })),
     };
   });
 
@@ -395,6 +408,7 @@ export function registerInsightsRoutes(server: ApiServer, ctx: ApiModuleContext)
       })();
 
     const limit = request.query.limit;
+    const realm = await pageIsTest(appContext, page.id) ? "test" : "live";
     const [topTags, platformTags, coverage] = await Promise.all([
       listInsightsTopTags(appContext.db, {
         pageId: page.id,
@@ -407,7 +421,8 @@ export function registerInsightsRoutes(server: ApiServer, ctx: ApiModuleContext)
         platform: page.platform,
         from: iso(window.from).slice(0, 10),
         to: iso(window.to).slice(0, 10),
-        limit: TOP_WINDOW_LIMIT,
+        limit: PLATFORM_TAGS_LIMIT,
+        realm,
       }),
       listInsightsCoverage(appContext.db, { pageId: page.id }),
     ]);

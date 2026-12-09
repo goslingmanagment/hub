@@ -105,6 +105,14 @@ export const ANTHROPIC_RECONCILIATION_STATUS: Readonly<Record<string, StatusWord
   not_synced: status("Нет данных за день", "off"),
 };
 
+/** «Статистика»: Fansly's sales of a window against Hub's, refunds apart (they are said on their own line). */
+export const FANSLY_RECONCILIATION_STATUS = {
+  same: status("Продажи сходятся", "good"),
+  counting: status("Продажи досчитываются", "moving"),
+  differs: status("Продажи расходятся", "attention"),
+  uncovered: status("Не с чем сверять", "off"),
+} as const satisfies Readonly<Record<string, StatusWord>>;
+
 export const AI_ACCOUNT_STATUS: Readonly<Record<string, StatusWord>> = {
   serving: status("Тратится сейчас", "good"),
   queued: status("В очереди", "moving"),

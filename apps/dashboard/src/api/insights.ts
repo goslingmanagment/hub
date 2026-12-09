@@ -40,30 +40,6 @@ export function useStatsHoldings(pageLabel: string, options: QueryOptions = {}) 
   });
 }
 
-/** Yesterday's UTC day: whole, and its tags fit the server's 500 rows (spec §0, п. 8). */
-function yesterday(now = new Date()): string {
-  return new Date(Date.parse(`${now.toISOString().slice(0, 10)}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-}
-
-/**
- * The tags' numbers across all of Fansly, as of yesterday. Only `platformTags` is
- * read, so `limit: 1` (it bounds `topTags` alone). The key has no period: the
- * screen's period does not touch it.
- */
-export function useFanslyTagTotals(pageLabel: string, options: QueryOptions = {}) {
-  const day = yesterday();
-  return useQuery({
-    meta: STATS_META,
-    queryKey: ["statsTagTotals", pageLabel, day],
-    queryFn: () => kernel.statsTags({
-      params: { pageLabel },
-      query: { from: `${day}T00:00:00.000Z`, to: `${day}T23:59:59.000Z`, limit: 1 },
-    }),
-    enabled: (options.enabled ?? true) && pageLabel.length > 0,
-    staleTime: 3_600_000,
-  });
-}
-
 /**
  * The months of Fansly's statements and its rolling total. Months come whole on any
  * page of the answer and the days are not needed: today alone, one row, no cursor.

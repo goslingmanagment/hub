@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 
-import { useCreatorStats, useHubRevenueWindow } from "@/api/creator-stats";
+import { useCreatorStats } from "@/api/creator-stats";
 import {
   EngagementPanel,
   FollowersPanel,
@@ -10,14 +10,16 @@ import {
   ReachStrip,
   SubscriptionsPanel,
   ViewsPanel,
-  hubWindowOf,
 } from "@/components/creator-stats/CreatorStatsPanels";
 import {
   coveredFrom,
   expectedWindow,
   formatStatsRange,
-  newestUpdate,
+  freshness,
+  mainCadence,
   previousWindow,
+  summaryState,
+  windowOpen,
   type CreatorStats,
 } from "@/components/creator-stats/creator-stats-model";
 import { PERIOD_LABELS } from "@/lib/period";
@@ -33,13 +35,13 @@ import {
   incompleteGoesQuiet,
   incompleteText,
 } from "./StatsScreen.js";
+import { useStatsCheck } from "./useStatsCheck.js";
 import { useStatsPage } from "./useStatsPage.js";
 
 /** «к 5 сент. – 4 окт.» once a strip, when Fansly compares this exact window. */
 function compareText(stats: CreatorStats): string | null {
-  const { totalsWindow, window } = stats;
-  if (window.days > 90 || totalsWindow === null || totalsWindow.fromDay !== window.fromDay || totalsWindow.toDay !== window.toDay) return null;
-  const previous = previousWindow(window);
+  if (summaryState(stats) !== "exact") return null;
+  const previous = previousWindow(stats.window);
   return formatStatsRange(previous.fromDay, previous.toDay);
 }
 
@@ -54,24 +56,25 @@ export function StatsMainPage() {
   const stats = useCreatorStats(pageLabel, days);
   const data = stats.data;
   const fresh = data && !stats.isPlaceholderData ? data : undefined;
-  const hub = useHubRevenueWindow(pageLabel, fresh ? hubWindowOf(fresh) : null);
+  const check = useStatsCheck(pageLabel, fresh);
   const window = data?.window ?? expectedWindow(days);
-  const updatedAt = data ? newestUpdate(data.coverage) : null;
+  const reads = data ? freshness(data.coverage, mainCadence(data.window.days)) : { updatedAt: null, stale: [], read: 0 };
   const periodText = PERIOD_LABELS[periodKey].toLowerCase();
   const incomplete = data ? incompleteText(pageLabel, coveredFrom(data, "series:views:day"), window, "статистику") : null;
-  const notices = { pageLabel, updatedAt, incomplete, substituted };
+  const notices = { pageLabel, freshness: reads, incomplete, substituted };
 
   return (
     <div className="stats-screen">
       <StatsHeader
         window={window}
         compare
-        totalsWindow={data ? data.totalsWindow : undefined}
-        updatedAt={updatedAt}
-        refreshing={stats.isFetching || hub.isFetching}
+        summary={data ? summaryState(data) : undefined}
+        updatedAt={reads.updatedAt}
+        refreshing={stats.isFetching || check.hub.isFetching || check.hubDays.isFetching}
         onRefresh={() => {
           void stats.refetch();
-          if (hub.data || hub.isError) void hub.refetch();
+          if (check.hub.data || check.hub.isError) void check.hub.refetch();
+          if (check.hubDays.data || check.hubDays.isError) void check.hubDays.refetch();
         }}
         extraNote={incompleteGoesQuiet(notices) ? incomplete : null}
       />
@@ -90,10 +93,11 @@ export function StatsMainPage() {
       >
         {(data) => {
           const compare = compareText(data);
+          const open = windowOpen(data.window);
           return (
             <div className="stats-stack">
-              <ReachStrip stats={data} compare={compare} />
-              <MoneyStrip stats={data} compare={compare} pageLabel={pageLabel} periodKey={periodKey} hub={hub} />
+              <ReachStrip stats={data} compare={compare} open={open} />
+              <MoneyStrip stats={data} compare={compare} open={open} pageLabel={pageLabel} periodKey={periodKey} check={check} />
               <div className="stats-grid">
                 <ViewsPanel stats={data} pageLabel={pageLabel} periodText={periodText} />
                 <ProfilePanel stats={data} pageLabel={pageLabel} periodText={periodText} />
@@ -108,13 +112,14 @@ export function StatsMainPage() {
       </QueryGate>
       <HowCounted>
         <p>Все числа на этой вкладке — данные самого Fansly. Hub читает их каждый час и каждый раз перечитывает последние 14 дней.</p>
-        <p>Итоги за 7, 30 и 90 дней и сравнение с прошлым периодом считает Fansly. За 180 дней и год таких итогов нет: итог — сумма по дням, сравнения нет, уникальных зрителей и платящих фанов нет.</p>
-        <p>Сутки Fansly считает по UTC, с 03:00 по Москве. Сегодняшний день ещё идёт: его столбец бледный, число вырастет. Так же бледным рисуется идущий час. Графики по часам — по Москве.</p>
+        <p>Итоги за 7, 30 и 90 дней и сравнение с прошлым периодом считает Fansly. Его сводка берётся, только когда она ровно за эти дни; в первый час после полуночи по UTC её за новые сутки ещё нет, и итоги — сумма по дням, без сравнения. За 180 дней и год сводок нет вовсе: итог — сумма по дням, уникальных зрителей и платящих фанов нет. Столбцы за 180 дней и год — по неделям.</p>
+        <p>Сутки Fansly считает по UTC, с 03:00 по Москве. Сегодняшний день ещё идёт: он входит в период, как у самого Fansly, но его столбец бледный, точка на линии полая, а число вырастет. Утром по Москве поэтому сравнение с прошлым периодом занижено. Графики по часам — по Москве.</p>
+        <p>Просмотры — видео и фото вместе. «Доля For You» — от всех просмотров, хотя в For You показывают только видео. Уникальные зрители видео и фото считаются отдельно и никогда не складываются: один человек мог смотреть и то, и другое.</p>
         <p>Разрыв на графике — день, о котором у Hub нет данных. Ноль — день, когда Fansly ничего не насчитал.</p>
-        <p>Уникальные считаются за день и по каждому источнику: человек, который смотрел и в For You, и в ленте подписок, учтён в обоих. Поэтому они не складываются.</p>
+        <p>Уникальные считаются за день и по каждому источнику: человек, который смотрел и в For You, и в ленте подписок, учтён в обоих. Поэтому они не складываются. В визитах профиля «Прямые и лента» — переходы из ленты подписок и прямые входы по ссылке.</p>
         <p>Прирост фолловеров — пришли минус ушли, бывает меньше нуля. Отменённые подписки — выключили автопродление, подписка ещё идёт. Истёкшие — закончилась.</p>
         <p>«Подписчиков по данным Fansly» — счётчик самого Fansly. Платные и бесплатные подписки по данным Hub — на Главной.</p>
-        <p>Доход здесь — число Fansly. Главный учёт денег — на Главной, по операциям Hub. Лайки здесь — числа; кто именно лайкнул, Fansly не отдаёт.</p>
+        <p>Доход здесь — число Fansly после возвратов. Сверка с Hub — по продажам без возвратов с обеих сторон: возвраты сверяются отдельно, на вкладке «Доход Fansly». Главный учёт денег — на Главной, по операциям Hub. Лайки здесь — числа; кто именно лайкнул, Fansly не отдаёт.</p>
         <p>
           Как собрана эта страница, читает ли её Hub и насколько глубоко —{" "}
           <Link className="link" to={buildPageCollectionRoute(pageLabel)}>Сбор данных {pageLabel}</Link>.

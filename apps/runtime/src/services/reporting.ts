@@ -542,7 +542,8 @@ export async function getPageRevenueReport(
 }
 
 /** A page's custom window over UTC days, from the transactions: Hub's money set
- *  beside Fansly's statistics, whose days are UTC. No comparison. */
+ *  beside Fansly's statistics, whose days are UTC. No comparison. Its sales are
+ *  said apart from the reversal rows beside them: Fansly's sales are counted before refunds. */
 async function getPageRevenueReportInUtcDays(
   app: AppContext,
   page: Awaited<ReturnType<typeof getPageSummary>>,
@@ -550,6 +551,9 @@ async function getPageRevenueReportInUtcDays(
 ): Promise<PageRevenueResponse> {
   const bounds = resolvePeriodBounds(input.period, input.now, input.custom, UTC_TIME_ZONE);
   const rows = await getRevenueBreakdownForExactPeriod(app.db, { pageIds: [page.id], period: bounds });
+  const net = summarizeRevenueRows(rows).netEarningsMills;
+  const reversalNetMills = rows.reduce((sum, row) => sum + millsFromInteger(row.reversalNetMills), 0n);
+  const reversalCount = rows.reduce((sum, row) => sum + row.reversalCount, 0);
   const window = {
     platform: page.platform,
     from: bounds.from?.toISOString() ?? null,
@@ -561,11 +565,16 @@ async function getPageRevenueReportInUtcDays(
   return {
     ...addComparison(
       serializeRevenueWindow(input, bounds, rows, [window]),
-      summarizeRevenueRows(rows).netEarningsMills,
+      net,
       null,
       [],
     ),
     page: serializePage(page),
+    reversals: {
+      salesNetMills: millsToNumber(net - reversalNetMills),
+      reversalNetMills: millsToNumber(reversalNetMills),
+      reversalCount,
+    },
   };
 }
 

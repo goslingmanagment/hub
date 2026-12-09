@@ -203,11 +203,11 @@ function CountersBlock({ profile, settings }: { profile: ReturnType<typeof usePa
       <p className="fan-muted-line">Последнее значение за день, по данным Fansly. В доход на Главной баланс не входит.</p>
       <Disclosure label={`Как менялось за ${DAYS} дней`} lazy>
         <div className="account-charts">
-          <div><h3 className="fan-subtitle">Фолловеры</h3><DayChart lines rows={rows} series={[{ key: "followers", label: "Фолловеры", color: "var(--color-chart-blue)" }]} height={200} /></div>
-          <div><h3 className="fan-subtitle">Подписчики</h3><DayChart lines rows={rows} series={[{ key: "subscribers", label: "Подписчики", color: "var(--color-chart-blue)" }]} height={200} /></div>
+          <div><h3 className="fan-subtitle">Фолловеры</h3><DayChart rows={rows} series={[{ key: "followers", label: "Фолловеры", color: "var(--color-chart-blue)" }]} height={200} /></div>
+          <div><h3 className="fan-subtitle">Подписчики</h3><DayChart rows={rows} series={[{ key: "subscribers", label: "Подписчики", color: "var(--color-chart-blue)" }]} height={200} /></div>
           <div className="account-charts-wide">
             <h3 className="fan-subtitle">Лайки</h3>
-            <DayChart lines rows={rows} series={[{ key: "postLikes", label: "Лайки постов", color: "var(--color-chart-blue)" }, { key: "mediaLikes", label: "Лайки медиа", color: "var(--color-chart-orange)" }]} height={200} />
+            <DayChart rows={rows} series={[{ key: "postLikes", label: "Лайки постов", color: "var(--color-chart-blue)" }, { key: "mediaLikes", label: "Лайки медиа", color: "var(--color-chart-orange)" }]} height={200} />
           </div>
         </div>
         <ChartTable

@@ -268,3 +268,53 @@ export async function fanslyRefundStatsReach(
   const row = result.rows[0];
   return { oldest: at(row?.oldest ?? null), newest: at(row?.newest ?? null) };
 }
+
+/** One day bucket of a window as «Статистика» shows it: what the statistics named, what Hub has tied. */
+export interface FanslyRefundBucketDay {
+  /** The bucket's UTC day, `YYYY-MM-DD`. */
+  day: string;
+  /** Fansly's product type, as stored (text). */
+  productType: string;
+  expectedRefunds: number;
+  expectedNetMills: bigint;
+  resolvedRefunds: number;
+  resolvedNetMills: bigint;
+  status: FanslyRefundBucketRow["status"];
+}
+
+/** The page's refund buckets of the UTC days `fromDay`…`toDay`, oldest first. Reads only. */
+export async function listFanslyRefundBucketsInWindow(
+  db: Database,
+  input: { pageId: number; fromDay: string; toDay: string },
+): Promise<FanslyRefundBucketDay[]> {
+  const result = await db.execute<{
+    day: string;
+    product_type: string;
+    expected_refunds: number;
+    expected_net_mills: string;
+    resolved_refunds: number;
+    resolved_net_mills: string;
+    status: FanslyRefundBucketRow["status"];
+  }>(sql`
+    select (bucket_start at time zone 'UTC')::date::text as day,
+           product_type,
+           expected_refunds,
+           expected_refunded_net_mills::text as expected_net_mills,
+           resolved_refunds,
+           resolved_net_mills::text as resolved_net_mills,
+           status
+      from fansly_refund_buckets
+     where page_id = ${input.pageId}
+       and bucket_start >= (${input.fromDay}::date::timestamp at time zone 'UTC')
+       and bucket_start < ((${input.toDay}::date + 1)::timestamp at time zone 'UTC')
+     order by bucket_start, product_type`);
+  return result.rows.map((row) => ({
+    day: String(row.day),
+    productType: String(row.product_type),
+    expectedRefunds: Number(row.expected_refunds),
+    expectedNetMills: BigInt(row.expected_net_mills),
+    resolvedRefunds: Number(row.resolved_refunds),
+    resolvedNetMills: BigInt(row.resolved_net_mills),
+    status: row.status,
+  }));
+}
