@@ -283,11 +283,14 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   const shiftLabels = subject.shift.pages.map((page) => page.pageLabel).filter((label) => visible(label));
   const labels = [...shiftLabels];
   for (const line of [...base, ...late]) if (line.pageLabel !== null && !labels.includes(line.pageLabel)) labels.push(line.pageLabel);
+  // A gone shift's report: every page its version sums, a page with no line under it too.
+  if (gone) for (const page of latest?.pages ?? []) if (visible(page.pageLabel) && !labels.includes(page.pageLabel)) labels.push(page.pageLabel);
   const pageIds = labels.map((label) => catalog.idOf.get(label)).filter((id): id is number => id !== undefined);
 
   // Sales of the same pages and day before the shift began: folded into one row a page.
+  // A gone shift's board is its stored version alone: no live read of the sales before it.
   const start = subject.shift.startedAt.getTime();
-  const before = (await listHandinSalesOnPages(db, { pageIds, from: new Date(moscowDayStart(start)), to: subject.shift.startedAt, limit: 500, hideNobody: true }))
+  const before = gone ? [] : (await listHandinSalesOnPages(db, { pageIds, from: new Date(moscowDayStart(start)), to: subject.shift.startedAt, limit: 500, hideNobody: true }))
     .filter((sale) => !baseIds.has(sale.transactionId));
   // The person's own shifts (`ownShiftsOf`): the others that wait for them head the board — a sale of an earlier shift
   // not handed in counts only in that shift's report, so this board points there — and a sale of theirs folded below
@@ -958,11 +961,19 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   const allRows = [...base.map((line) => rowOf(line, "base")), ...late.map((line) => rowOf(line, "late")), ...sightings.map(sightingRow)];
   // The sums as a version makes them (`reportSums`): «мимо площадки» the owner confirmed counts on its page — what the
   // board shows and what «Подтверждаю» signs are one number. A reader cut to their pages never sees «мимо площадки».
-  // A gone shift's report: «мимо площадки» as its version holds it, never the live list (cancelled, it holds none).
-  const offPlatform = cut !== null || handin === null ? []
-    : (gone ? [...(latest?.offPlatform ?? [])] : offPlatformOfRows(await listOffPlatform(db, handin.id), catalog.labelOf))
-      .filter((line) => line.pageLabel == null || visible(line.pageLabel));
-  const sums = reportSums(allRows.map((row) => ({ pageLabel: row.pageLabel, amountMills: row.amountMills })), labels, offPlatform);
+  // A gone shift's report: the sums its version stored («мимо площадки» as it holds it, never the live list), never made
+  // again from its lines (a version may sum a page with no line under it) — whole for a reader of the whole report, its
+  // projection to a reader cut to their pages (`reportSeenBy`: the lines of those pages, no «мимо площадки»).
+  let sums: { pages: Array<{ pageLabel: string; amountMills: number }>; totalMills: number };
+  if (gone && latest !== null) {
+    sums = cut === null
+      ? { pages: latest.pages.map((page) => ({ pageLabel: page.pageLabel, amountMills: page.amountMills })), totalMills: latest.totalMills }
+      : reportSums(latest.lines.filter((line) => visible(line.pageLabel) && !nobodysNearLine(line)), latest.pages.map((page) => page.pageLabel).filter(visible));
+  } else {
+    const offPlatform = cut !== null || handin === null || gone ? []
+      : offPlatformOfRows(await listOffPlatform(db, handin.id), catalog.labelOf).filter((line) => line.pageLabel == null || visible(line.pageLabel));
+    sums = reportSums(allRows.map((row) => ({ pageLabel: row.pageLabel, amountMills: row.amountMills })), labels, offPlatform);
+  }
   const columns = labels.map((label) => {
     const rows = allRows.filter((row) => row.pageLabel === label).sort(byTimeDesc);
     const folded = before.filter((sale) => sale.pageLabel === label).map(beforeRow).sort(byTimeDesc);
@@ -1065,7 +1076,8 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
     arriving: own && !preview && openShift === null ? await arrivingOf(db, subject.userIds) : null,
     openShiftId: openShift?.id ?? null,
     collectionStops: await collectionStopsOf(db, shiftLabels.flatMap((label) => catalog.idOf.get(label) ?? []), subject.shift.state === "going" ? now : subject.shift.endedAt, now),
-    dayPaid,
+    // A gone shift's day paid is the person's and the owner's to read, never a reader cut to their pages.
+    dayPaid: gone && cut !== null ? false : dayPaid,
     previous: previousComment === null ? null : {
       user: { userId: previousComment.userId, name: previousNames.get(previousComment.userId) ?? `#${previousComment.userId}`, forms: personNameForms(previousNames.get(previousComment.userId) ?? `#${previousComment.userId}`) },
       comment: previousComment.comment,

@@ -235,6 +235,8 @@ export async function handInShiftReport(app: BoardApp, actor: HandinActor, input
   await app.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
     await lockSaleSettlements(db);
+    // The shift read again in the turn (its check and reviewer were read meanwhile): gone since, nothing is handed in.
+    await requireShiftStays(db, subject.shift.id);
     const handin = await handinFor(db, subject);
     // Under the report's lock: only from a draft (or a «Правка» left from before the sale game) — a hand-in that lost the
     // race to another answers 409.
@@ -542,6 +544,8 @@ export async function reopenShiftReport(app: BoardApp, actor: HandinPersonActor,
     // The settlements first, the report after (the order every writer of whose a sale is keeps): a decision or a move
     // that finds this report's versions never waits on it while it waits on them.
     await lockSaleSettlements(db);
+    // The shift read again in the turn: gone since, its report waits for the owner as it stands.
+    await requireShiftStays(db, subject.shift.id);
     const locked = (await findHandinByShift(db, subject.shift.id, { lock: true }))!;
     if (phaseOf(locked) !== "confirm") throw new PhaseConflictError(subject.shift.id, phaseOf(locked));
     await supersedeOpenHandinCandidates(db, { handinId: locked.id, at: now });
@@ -1128,6 +1132,8 @@ export async function answerShiftReportCheck(
     // The settlements' turn first (the one lock order: settlements, then the report): a card of whose a sale is is read
     // against the sale's decisions and disputes as they stand.
     await lockSaleSettlements(db);
+    // The shift read again in the turn: gone since, no card is written on its report.
+    await requireShiftStays(db, subject.shift.id);
     const locked = await findHandinByShift(db, subject.shift.id, { lock: true });
     const lockedCandidate = await findHandinCandidate(db, input.candidateId, { lock: true });
     if (locked === null || lockedCandidate === null || lockedCandidate.handinId !== locked.id) {

@@ -60,6 +60,24 @@ export function versionCountsMoney(version: { lines: readonly unknown[]; offPlat
 }
 const versionCountsMoneySql = sql`(jsonb_array_length(v.lines) > 0 or jsonb_array_length(v.off_platform) > 0 or v.total_mills <> 0)`;
 
+/** The phases of a hand-in still in its check, waiting for «Подтверждаю», or in «Правка»: a gone shift's pass settles them. */
+const GONE_SETTLED_PHASES = ["checking", "confirm", "fixing"] as const;
+const goneSettledPhasesSql = sql.raw(GONE_SETTLED_PHASES.map((phase) => `'${phase}'`).join(", "));
+
+/**
+ * Whether the minute pass still settles a gone shift's report — the TS twin of `listHandinsOfGoneShifts`' selection: a
+ * hand-in in its check, to confirm or in «Правка», or a newest version that counts money and is not kept in force. False
+ * — the pass never touches it again (a merge never moves it). `latest` — the report's newest version.
+ */
+export function goneHandinSettles(
+  handin: { phase: string; currentVersion: number | null; goneKeptVersion: number | null },
+  latest: { version: number; lines: readonly unknown[]; offPlatform: readonly unknown[]; totalMills: number } | null,
+): boolean {
+  if ((GONE_SETTLED_PHASES as readonly string[]).includes(handin.phase)) return true;
+  return handin.currentVersion !== null && handin.goneKeptVersion !== handin.currentVersion
+    && latest !== null && latest.version === handin.currentVersion && versionCountsMoney(latest);
+}
+
 /** A report of a shift that is gone (dropped or merged), as the minute pass settles it. */
 export interface GoneShiftHandin {
   handinId: number;
@@ -87,7 +105,7 @@ export async function listHandinsOfGoneShifts(db: Database): Promise<GoneShiftHa
     from shift_handins h join shifts s on s.id = h.shift_id
     where s.state in ('dropped', 'merged')
       and (
-        h.phase in ('checking', 'confirm', 'fixing')
+        h.phase in (${goneSettledPhasesSql})
         or (
           h.gone_kept_version is distinct from h.current_version
           and exists (select 1 from shift_handin_versions v where v.handin_id = h.id and v.version = h.current_version and ${versionCountsMoneySql})
@@ -138,16 +156,19 @@ export async function clearHandinGoneKeptVersion(db: Database, input: { shiftId:
  * shifts joined into one — the `merged_into` chain from the report's shift up to the shift that remains, and every shift
  * merged into any of them, at any depth (`A → B → C`, `A, C → B`) — each report at its newest version; a line that counts
  * (`amountMills > 0`) and is not said to be in another report (`alreadyIn`). Keeping two reports that count the same
- * sale would count it twice. `shiftId` — the shift the report is on.
+ * sale would count it twice. `shiftId` — the shift the report is on. The chain is walked to its end however long it is;
+ * a shift met twice stops it (no loop), and the group below it is walked the same (`union` keeps each shift once).
  */
 export async function countMergeGroupSharedSales(db: Database, input: { handinId: number; shiftId: number }): Promise<number> {
   const result = await db.execute<Row>(sql`
-    with recursive up (id, merged_into, hops) as (
-      select id, merged_into, 0 from shifts where id = ${input.shiftId}
+    with recursive up (id, merged_into, path) as (
+      select id, merged_into, array[id] from shifts where id = ${input.shiftId}
       union all
-      select s.id, s.merged_into, up.hops + 1 from shifts s join up on s.id = up.merged_into where up.hops < 20
+      select s.id, s.merged_into, up.path || s.id from shifts s join up on s.id = up.merged_into where not (s.id = any(up.path))
     ),
-    root as (select id from up order by hops desc limit 1),
+    -- The shift that remains: the one the chain ends at (merged into nothing); a chain that loops (never written so)
+    -- stops at its first repeat and is rooted at its far end.
+    root as (select id from up order by (merged_into is null) desc, cardinality(path) desc limit 1),
     grp (id) as (
       select id from root
       union

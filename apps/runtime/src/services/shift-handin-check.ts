@@ -13,6 +13,7 @@ import {
   findPersonRowById,
   findShiftState,
   findTestOwnerLogin,
+  goneHandinSettles,
   insertHandinCandidate,
   insertObservation,
   isStandInPage,
@@ -519,12 +520,12 @@ async function overlapOfGone(db: Database, input: { state: string; handin: Pick<
 }
 
 /**
- * The ledger's code of the person a report is for, as the ledger's feed names it: the person stored on the report; the
- * person of its login only when none is stored (a login unlinked or linked to another since changes nothing). Null — none.
+ * The ledger's code of the person a report is for, exactly as the ledger's feed names it (`feedRows`: the person stored
+ * on the report, never its login's): a login linked to a person since, or to another one, changes nothing. Null — no
+ * person stored (the feed names nobody: «не известно», never the day of whoever holds the login now).
  */
-async function reportPersonCode(db: Database, handin: Pick<HandinRow, "personId" | "userId">): Promise<string | null> {
-  if (handin.personId !== null) return (await findPersonRowById(db, handin.personId))?.code ?? null;
-  return (await findHandinPersonOfUser(db, handin.userId))?.code ?? null;
+async function reportPersonCode(db: Database, handin: Pick<HandinRow, "personId">): Promise<string | null> {
+  return handin.personId === null ? null : (await findPersonRowById(db, handin.personId))?.code ?? null;
 }
 
 /**
@@ -843,7 +844,11 @@ export async function goneReportView(
   const counts = versionCountsMoney(latest);
   const kept = handin.goneKeptVersion === latest.version;
   const base = { state: shift.state, version: latest.version, counts, kept };
-  if (await mergeMovePending(app.db, shift)) return { ...base, canDecide: false, overlapSales: 0, dayPaid: null, moving: true };
+  // Moving only while the pass will move it (`goneHandinSettles`: what it selects): a merged report it never touches
+  // (counting nothing, in «Учтён») is not «переносится».
+  if (await mergeMovePending(app.db, shift)) {
+    return { ...base, canDecide: false, overlapSales: 0, dayPaid: null, ...(goneHandinSettles(handin, latest) ? { moving: true } : {}) };
+  }
   if (!actorDecidesGone(input.actor)) return { ...base, canDecide: false, overlapSales: 0, dayPaid: null };
   const overlapSales = await overlapOfGone(app.db, { state: shift.state, handin });
   const dayPaid = latest.dayPaid === true ? true

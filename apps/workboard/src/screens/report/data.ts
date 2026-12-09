@@ -21,8 +21,12 @@ function useKernel(): KernelClient {
 
 export const reportKey = (shiftId: number) => ["report", shiftId] as const;
 
-/** How often the board looks again: the check every second or three, a running shift every minute, and a closed one while a page's collection stands. */
+/**
+ * How often the board looks again: the check every second or three, a gone shift's report while the minute pass moves it
+ * to the shift it joined, a running shift every minute, and a closed one while a page's collection stands.
+ */
 function pollOf(report: ShiftReportResponse | undefined): number | false {
+  if (report?.gone?.moving === true) return import.meta.env.DEV ? 3_000 : 15_000;
   const board = report?.board;
   if (!board) return false;
   if (board.phase === "checking") return import.meta.env.DEV ? 1_000 : 3_000;

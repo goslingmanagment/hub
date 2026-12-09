@@ -104,7 +104,9 @@ describe("a counted report whose shift is gone, as its board reads it", () => {
     },
     person: null, userIds: [7], enabled: true,
   });
-  const handin = (goneKeptVersion: number | null) => ({ id: 9, shiftId: 41, userId: 7, reportDate: "2026-11-12", goneKeptVersion }) as unknown as HandinRow;
+  const handin = (goneKeptVersion: number | null, currentVersion = 2) => ({
+    id: 9, shiftId: 41, userId: 7, reportDate: "2026-11-12", phase: "counted", currentVersion, goneKeptVersion,
+  }) as unknown as HandinRow;
   const version = (over: Partial<HandinVersionRow> = {}) => ({
     version: 2, totalMills: 10_000, lines: [line(1)], offPlatform: [], dayPaid: null, reportDate: "2026-11-12", ...over,
   }) as unknown as HandinVersionRow;
@@ -140,6 +142,9 @@ describe("a counted report whose shift is gone, as its board reads it", () => {
     const owner: HandinActor = { kind: "person", userId: 1, role: "owner", pageIds: [], door: "workboard" };
     expect(await goneReportView(joined(false), { actor: owner, subject: subject("merged"), handin: handin(null), latest: version() }))
       .toEqual({ state: "merged", version: 2, counts: true, kept: false, canDecide: false, overlapSales: 0, dayPaid: null, moving: true });
+    // A report that counts nothing, in «Учтён»: the pass never moves it, so it is never «переносится».
+    expect(await goneReportView(joined(false), { actor: owner, subject: subject("merged"), handin: handin(null, 3), latest: version({ version: 3, totalMills: 0, lines: [] }) }))
+      .toEqual({ state: "merged", version: 3, counts: false, kept: false, canDecide: false, overlapSales: 0, dayPaid: null });
   });
 
   it("is decided only by the owner's full cookie session: a narrow one, a device token and anyone else are refused before anything is read", async () => {

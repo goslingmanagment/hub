@@ -12,6 +12,7 @@ import { sha256Hex } from "@agency_hub_core/shared";
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { AGENT_KEY_TOKEN_PREFIX, createUserAccount, setUserPassword, type HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
+import { moveShiftReportSale } from "../apps/runtime/src/services/sale-moves.ts";
 import { SALE_RULE } from "../apps/runtime/src/services/sale-rule.ts";
 import { seedSandbox } from "../apps/runtime/src/services/sandbox/seed.ts";
 import { decideGoneReport, settleGoneShifts, syncGoneMatters } from "../apps/runtime/src/services/shift-handin-check.ts";
@@ -158,6 +159,53 @@ const goneMatter = async (kind: "gone_counted" | "shift_cancelled" | "missing", 
 )).rows[0] as {
   state: string; closed_how: string | null; owner_role: string | null; owner_user_id: number | null; money: boolean; evidence: Record<string, unknown>; title: string;
 } | undefined;
+/** The person a login is linked to now. */
+const personOfLogin = async (userId: number) => Number((await testDb!.pool.query("select person_id from person_logins where user_id = $1", [userId])).rows[0].person_id);
+/** A shift's report day, as the ledger is asked of it. */
+const reportDayOf = async (shiftId: number) => String((await testDb!.pool.query("select to_char(report_date, 'YYYY-MM-DD') as d from shift_handins where shift_id = $1", [shiftId])).rows[0].d);
+/**
+ * The agency ledger's payouts answered by a fake on the loopback for the length of `run` (`paid` — the people's days,
+ * each paid in full; `meanwhile` — what happens while it answers): how many times it was asked. Null — no loopback here.
+ */
+async function withFakeLedger(
+  input: { paid?: Array<{ slug: string; day: string; mills: number }>; meanwhile?: () => Promise<unknown> },
+  run: () => Promise<void>,
+): Promise<number | null> {
+  let asked = 0;
+  const ledger = createServer((request, response) => {
+    const url = new URL(request.url ?? "/", "http://ledger.test");
+    if (url.pathname !== "/v1/payouts") {
+      response.writeHead(404, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: "not found" }));
+      return;
+    }
+    asked += 1;
+    const day = url.searchParams.get("from") ?? "";
+    // Answered whatever `meanwhile` does: a fake that never answers would hang the test, never fail it.
+    void Promise.resolve().then(() => input.meanwhile?.()).catch(() => undefined).then(() => {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({
+        from: day, to: url.searchParams.get("to") ?? day, accrualFrom: "2026-11-02", generatedAt: new Date().toISOString(),
+        people: (input.paid ?? []).map((one) => ({
+          slug: one.slug, name: one.slug, aliases: [], status: "active", days: [{ date: one.day, model: "mia", amountMicros: one.mills * 1_000, worked: true, source: "hub" }],
+          accruedMicros: one.mills * 1_000, paidMicros: one.mills * 1_000, balanceMicros: 0, toPayMicros: 0, oldestUnpaidDate: null, unpaidDays: [],
+        })),
+        checks: { stale: false, lastSheetsCollectAt: null, lastRebuildAt: null },
+      }));
+    });
+  });
+  const address = await listenOnLoopback(ledger, "the fake agency ledger");
+  if (!address) return null;
+  const config = { ledgerUrl: app.config.ledgerUrl, ledgerPayoutsKey: app.config.ledgerPayoutsKey };
+  Object.assign(app.config, { ledgerUrl: `http://${address.host}:${address.port}`, ledgerPayoutsKey: "test-fake-ledger-key" });
+  try {
+    await run();
+  } finally {
+    Object.assign(app.config, config);
+    await new Promise<void>((resolve) => ledger.close(() => resolve()));
+  }
+  return asked;
+}
 const decideAs = (who: string, shiftId: number, decision: "keep" | "cancel", version: number) =>
   rawSession(who, "POST", `/api/v1/team/shift-reports/${shiftId}/gone-decision`, { decision, version });
 const readAs = async (who: string, shiftId: number) => shiftReportResponseSchema.parse((await rawSession(who, "GET", `/api/v1/shift-reports/${shiftId}`)).json());
@@ -725,7 +773,9 @@ describe("the shift report: who reads, who writes", () => {
     const paid = await goneShift();
     const paidVersion = await goneCounted(paid, [goneLine(await goneSale("tx-gone-paid", 5_000), 5_000)], true);
     const unknown = await goneShift();
-    const unknownVersion = await goneCounted(unknown, [goneLine(await goneSale("tx-gone-unknown", 6_000), 6_000)]);
+    // Stored with anna's person: the ledger is asked of her day.
+    const anna = await fixtureUserId(app, "anna");
+    const unknownVersion = await goneCounted(unknown, [goneLine(await goneSale("tx-gone-unknown", 6_000), 6_000)], null, { who: { userId: anna, personId: await personOfLogin(anna) } });
     await testDb.pool.query("update shifts set state = 'dropped' where id = any($1::bigint[])", [[paid, unknown]]);
     await settleGoneShifts(app, new Date());
     expect((await readAs("boss", paid)).gone).toMatchObject({ dayPaid: true });
@@ -922,23 +972,112 @@ describe("the shift report: who reads, who writes", () => {
     expect(await openCandidates(shift)).toBe(1);
   });
 
+  it("never lands «Не моя» in a counted report whose shift was dropped while the ledger was asked: refused, the version as it was", async (context) => {
+    if (!testDb) return context.skip();
+    const anna = await fixtureUserId(app, "anna");
+    const shift = await goneShift();
+    const sale = await goneSale("tx-gone-word", 3_000);
+    // Stored with anna's person: the word asks the ledger of her day first (strictly).
+    const version = await goneCounted(shift, [goneLine(sale, 3_000)], null, { who: { userId: anna, personId: await personOfLogin(anna) } });
+    const pageOne = Number((await testDb.pool.query("select id from pages where label = 'mia-1'")).rows[0].id);
+    const actor: HandinPersonActor = { kind: "person", userId: anna, role: "chatter", pageIds: [pageOne], door: "workboard" };
+    let refused: unknown = null;
+    // The day is unpaid, and the shift row is cancelled while the ledger answers.
+    const asked = await withFakeLedger({ meanwhile: () => goneDrop(shift) }, async () => {
+      refused = await moveShiftReportSale(app, actor, { shiftId: shift, body: { transactionId: sale, word: "not_mine", expectedDecisionId: null } })
+        .then(() => null, (error: unknown) => error);
+    });
+    if (asked === null) return context.skip();
+    expect(asked).toBe(1);
+    expect(refused).toMatchObject({ statusCode: 404 });
+    expect(await goneRow(shift)).toMatchObject({ current_version: version, phase: "counted" });
+    const marks = await testDb.pool.query("select count(*)::int as n from shift_handin_marks m join shift_handins h on h.id = m.handin_id where h.shift_id = $1", [shift]);
+    expect(marks.rows[0].n).toBe(0);
+  });
+
+  it("asks the ledger of nobody for a report stored with no person, whoever holds its login since", async (context) => {
+    if (!testDb) return context.skip();
+    await createUserAccount(app, { username: "gus", role: "chatter" }, { source: "cli" });
+    const gus = await fixtureUserId(app, "gus");
+    const shift = await goneShift(gus);
+    // Handed in before the login had a person: the report stores none, and the ledger's feed names nobody for it.
+    const version = await goneCounted(shift, [goneLine(await goneSale("tx-gone-nobody", 4_400), 4_400)], null, { who: { userId: gus, personId: null } });
+    const day = await reportDayOf(shift);
+    await goneDrop(shift);
+    await settleGoneShifts(app, new Date());
+    // Linked since to a person whose day the ledger paid in full.
+    const created = await asSession("boss", "POST", "/api/v1/admin/people", {
+      code: "gus", displayName: "gus", role: "chatter", state: "working", rights: [], logins: { add: [gus] },
+    });
+    expect(created.statusCode, created.body).toBe(200);
+    const asked = await withFakeLedger({ paid: [{ slug: "gus", day, mills: 4_400 }] }, async () => {
+      expect((await readAs("boss", shift)).gone).toMatchObject({ canDecide: true, counts: true, dayPaid: null });
+      const cancel = await decideAs("boss", shift, "cancel", version);
+      expect(cancel.statusCode, cancel.body).toBe(200);
+    });
+    if (asked === null) return context.skip();
+    expect(asked).toBe(0);
+    expect((await goneRow(shift))?.current_version).toBe(version + 1);
+  });
+
   it("shows a reader cut to one page nothing of the other page on a gone shift's board, its candidate's sums neither", async (context) => {
     if (!testDb) return context.skip();
     const shift = await goneShift();
     await testDb.pool.query("update shifts set pages = pages || $2::jsonb where id = $1", [
       shift, JSON.stringify([{ pageLabel: "mia-2", activeMinutes: 100, messages: 60, salesFrom: "2026-11-15T15:00:00Z" }]),
     ]);
-    const lines = [goneLine(await goneSale("tx-gone-cut-a", 4_321), 4_321), goneLine(await goneSale("tx-gone-cut-b", 98_765, "mia-2"), 98_765, "mia-2")];
-    await goneCounted(shift, lines);
+    // Whole cents: a version's page sums are (`reportSums`).
+    const hidden = await goneSale("tx-gone-cut-b", 98_760, "mia-2");
+    const lines = [goneLine(await goneSale("tx-gone-cut-a", 4_320), 4_320), goneLine(hidden, 98_760, "mia-2")];
+    // Of a day paid when it was counted.
+    await goneCounted(shift, lines, true);
     // A hand-in of both pages still in its check when the shift went (the minute pass has not run).
     await goneCandidate(shift, 0, lines);
     await goneDrop(shift);
+    // The owner reads the whole report: its stored sums, its pages, its paid day.
+    const whole = await readAs("boss", shift);
+    expect(whole.board).toMatchObject({ totals: { nowMills: 103_080 }, dayPaid: true });
+    expect(whole.shift.pages).toEqual(["mia-1", "mia-2"]);
     const read = await readAs("lead", shift);
-    expect(read).toMatchObject({ access: "read", gone: { state: "dropped", canDecide: false } });
-    expect(read.board).toMatchObject({ phase: "counted", candidate: null, needsMe: false, totals: { nowMills: 4_321 } });
+    expect(read).toMatchObject({ access: "read", gone: { state: "dropped", canDecide: false, dayPaid: null } });
+    expect(read.board).toMatchObject({ phase: "counted", candidate: null, needsMe: false, totals: { nowMills: 4_320 }, dayPaid: false });
+    // Every sum is the projection to the reader's page.
+    expect([read.latest?.totalMills, read.view?.totalMills, read.versions.map((one) => one.totalMills)]).toEqual([4_320, 4_320, [4_320]]);
+    expect(read.view?.pages.map((page) => [page.pageLabel, page.amountMills])).toEqual([["mia-1", 4_320]]);
+    expect(read.board?.columns.map((column) => [column.pageLabel, column.sumMills])).toEqual([["mia-1", 4_320]]);
+    expect(read.shift.pages).toEqual(["mia-1"]);
+    // Nothing of the other page anywhere in the answer: its sale, its sums, its name.
     const text = JSON.stringify(read);
-    expect(text).not.toContain("98765");
-    expect(text).not.toContain("103086");
+    for (const leak of ["98760", "103080", "mia-2", "tx-gone-cut-b"]) expect(text).not.toContain(leak);
+    expect(text).not.toMatch(new RegExp(`"transactionId":${hidden}[,}]`));
+  });
+
+  it("reads a gone report's board by the sums its version stored, a page's sum with no line too, and no sale before the shift", async (context) => {
+    if (!testDb) return context.skip();
+    const shift = await goneShift();
+    const day = String((await testDb.pool.query("select to_char(started_at, 'YYYY-MM-DD') as d from shifts where id = $1", [shift])).rows[0].d);
+    // bella's sale on the page that morning: a live board folds it «до смены».
+    const early = await goneSale("tx-gone-early", 1_500);
+    await testDb.pool.query("update transactions set occurred_at = $2::timestamptz where id = $1", [early, `${day}T10:00:00Z`]);
+    await testDb.pool.query(
+      `insert into sale_homes (transaction_id, page_id, occurred_at, net_mills, home, reason, shares, rule_version, computed_at)
+       select id, platform_account_id, occurred_at, 1500, 'shift', 'holder', $2::jsonb, 'test', now() from transactions where id = $1`,
+      [early, JSON.stringify([{ userId: await fixtureUserId(app, "bella"), workRef: null, shiftId: null, percent: 100, mills: 1_500 }])],
+    );
+    // A version that sums the page with no line under it.
+    const version = await goneCounted(shift, [], null, { page: { pageLabel: "mia-1", amountMills: 5_000 } });
+    const live = await readAs("boss", shift);
+    expect(live.board?.columns.find((column) => column.pageLabel === "mia-1")?.before.rows.map((row) => row.transactionId)).toContain(early);
+    await goneDrop(shift);
+    await settleGoneShifts(app, new Date());
+    const read = await readAs("boss", shift);
+    expect(read.gone).toMatchObject({ state: "dropped", version, counts: true });
+    expect(read.board?.totals.nowMills).toBe(5_000);
+    expect(read.board?.columns.map((column) => [column.pageLabel, column.sumMills, column.before.count, column.before.rows.length])).toEqual([["mia-1", 5_000, 0, 0]]);
+    expect([read.view?.totalMills, read.view?.pages.map((page) => page.amountMills), read.latest?.totalMills]).toEqual([5_000, [5_000], 5_000]);
+    // A reader cut to the page reads it as the version's history does (its projection): one number on the board and in it.
+    const lead = await readAs("lead", shift);
+    expect(lead.board?.totals.nowMills).toBe(lead.latest?.totalMills);
   });
 
   it("reads a cancelled gone report's board as its version: «мимо площадки» counted before, nothing after, on the answer and on a read", async (context) => {

@@ -48,7 +48,7 @@ import { SALE_RULE, validateShares } from "./sale-rule.ts";
 import { syncCheckMatters } from "./shift-handin-check.ts";
 import { boardFor } from "./shift-report-board.ts";
 import { lineWithWord } from "./shift-report-phases.ts";
-import { lockedBoard, readSubject, type HandinPersonActor } from "./shift-handins.ts";
+import { lockedBoard, readSubject, requireShiftStays, type HandinPersonActor } from "./shift-handins.ts";
 import { ledgerDayPaid, writer } from "./shift-report-draft.ts";
 
 /**
@@ -534,7 +534,11 @@ async function wordOnCounted(
     if (received.id !== input.expectedDecisionId) throw new ConflictError("The sale has changed: read it again", { reason: "stale" });
     await undoMove(app, {
       decisionId: received.id, userIds: report.userIds, as: "recipient", by: report.by, note: "Не моя: передачу отклонил тот, кому отдали",
-      ...(also === undefined ? {} : { also }),
+      // The shift read again in the settlements' turn (the ledger was asked meanwhile): gone since, nothing is written.
+      also: async (txDb: Database, info?: { idempotent?: boolean }) => {
+        await requireShiftStays(txDb, report.shiftId);
+        await also?.(txDb, info);
+      },
     }, now);
     return;
   }
@@ -548,6 +552,8 @@ async function wordOnCounted(
   await db.transaction(async (tx) => {
     const txDb = tx as unknown as Database;
     await lockSaleSettlements(txDb);
+    // The shift read again in the turn (the ledger was asked meanwhile): gone since, no word lands in its report.
+    await requireShiftStays(txDb, report.shiftId);
     const handin = await findHandinByShift(txDb, report.shiftId, { lock: true });
     if (handin === null || handin.state !== "submitted" || handin.phase !== "counted" && handin.phase !== "draft") {
       throw new ConflictError("The report changed: read it again", { reason: "stale" });

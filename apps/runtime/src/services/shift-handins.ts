@@ -256,8 +256,13 @@ function bodyOf(input: {
   cutTo: Set<string> | null;
   computedAt: Date;
   context: ViewContext;
+  /** A gone shift's version: a reader of the whole report reads the sums it stored (`reportSeenBy`), never made again. */
+  storedSums?: boolean;
 }): ShiftReportBody {
   const seen = projectionOf(input);
+  const sums = input.storedSums === true && input.version !== null && input.cutTo === null
+    ? { pages: input.version.pages.map((page) => ({ pageLabel: page.pageLabel, amountMills: page.amountMills })), totalMills: input.version.totalMills }
+    : seen.sums;
   // The models of the posts the report makes (a draft's as a hand-in now would make them), cut to the reader's pages.
   const whole = input.version ?? { pages: reportSums(input.lines, input.shiftPages, input.offPlatform).pages, lines: [...input.lines] };
   const comments = commentsOf({ ...whole, comment: input.comment, modelComments: input.modelComments }, input.subject, input.context.catalog, input.cutTo);
@@ -270,8 +275,8 @@ function bodyOf(input: {
     offPlatform: seen.offPlatform.map(offPlatformWire),
     comment: input.comment,
     comments,
-    pages: seen.sums.pages.map((page) => ({ ...page, platform: input.context.catalog.info.get(page.pageLabel)?.platform ?? "fansly" })),
-    totalMills: seen.sums.totalMills,
+    pages: sums.pages.map((page) => ({ ...page, platform: input.context.catalog.info.get(page.pageLabel)?.platform ?? "fansly" })),
+    totalMills: sums.totalMills,
     cut: seen.cut,
     computedAt: input.computedAt.toISOString(),
   };
@@ -445,7 +450,7 @@ export async function readSubject(app: HandinApp, actor: HandinActor, subject: S
     view = bodyOf({
       source: "version", version: latest, subject, lines: latest.lines, offPlatform: latest.offPlatform.map((line) => ({ ...line })),
       comment: latest.comment, modelComments: latest.modelComments, shiftPages: latest.pages.map((page) => page.pageLabel), cutTo: access.cutTo,
-      computedAt: latest.submittedAt, context,
+      computedAt: latest.submittedAt, context, storedSums: goneShift,
     });
   }
 
@@ -471,7 +476,7 @@ export async function readSubject(app: HandinApp, actor: HandinActor, subject: S
   const seenIds = own ? lineIds : (view?.lines ?? []).flatMap((line) => (line.transactionId === null ? [] : [line.transactionId]));
   const reader = own || actor.kind !== "person" ? null
     : { userIds: (await findHandinPersonOfUser(db, actor.userId))?.userIds ?? [actor.userId], decides: actor.role === "owner" || actor.role === "team_lead" };
-  const claims = await claimsOfReport(db, {
+  const reportClaims = await claimsOfReport(db, {
     shiftId: subject.shift.id,
     handinId: handin?.id ?? null,
     userIds: subject.userIds,
@@ -481,9 +486,15 @@ export async function readSubject(app: HandinApp, actor: HandinActor, subject: S
     cutToPageIds: access.cutTo === null ? null : new Set([...access.cutTo].map((label) => catalog.idOf.get(label)).filter((id): id is number => id !== undefined)),
     reader,
   });
+  // A gone shift's report waits for the owner: no claim on it is the reader's to answer.
+  const claims = goneShift ? reportClaims.map((claim) => ({ ...claim, canAnswer: false })) : reportClaims;
+  // A reader cut to their pages reads a gone shift's own pages only (its board and sums are cut the same).
+  const shiftWire = shiftWireOf(subject, handin, names);
+  const cutTo = access.cutTo;
+  const shift = goneShift && cutTo !== null ? { ...shiftWire, pages: shiftWire.pages.filter((label) => cutTo.has(label)) } : shiftWire;
 
   return {
-    shift: shiftWireOf(subject, handin, names),
+    shift,
     access: access.access,
     enabled: subject.enabled,
     canEdit: own && subject.enabled && !goneShift,
