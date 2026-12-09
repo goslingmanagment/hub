@@ -79,7 +79,7 @@ export function StatsAudiencePage() {
               )}
               <CountriesPanel key={`countries-${listKey}`} data={data} source={shown} pageLabel={pageLabel} periodText={periodText} />
               <ActiveHoursPanel data={data} source={shown} pageLabel={pageLabel} />
-              <TagsPanel key={`tags-${listKey}`} data={data} source={shown} pageLabel={pageLabel} onPick={pick} />
+              <TagsPanel key={`tags-${pageLabel}-${shown}`} data={data} source={shown} pageLabel={pageLabel} onPick={pick} />
               <div className="stats-grid">
                 <BenchmarksPanel data={data} source={shown} pageLabel={pageLabel} />
                 <MediaShownPanel data={data} source={shown} pageLabel={pageLabel} />

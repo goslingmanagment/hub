@@ -26,12 +26,14 @@ import {
   IN_PROGRESS_NOTE,
   PROFILE_LANDING_KEY,
   PROFILE_TIMELINE_KEY,
+  PROFILE_WHOLE_KEY,
   averageWatch,
   barRows,
   conversions,
   coveredFrom,
   dayUnfinished,
   formatStatsDay,
+  formatStatsDayYear,
   formatStatsHour,
   formatWatchTime,
   forYouShare,
@@ -325,7 +327,9 @@ export function ConversionStrip({ stats, money, compare, open = false }: {
   const c = conversions(stats, money);
   const per = c.perPayer;
   const perDelta = per.value !== null && per.previous !== null ? per.value - per.previous : null;
-  const perPct = perDelta !== null && per.previous ? (perDelta / Math.abs(per.previous)) * 100 : null;
+  const perPct = perDelta !== null && per.previous !== null && per.previous !== 0n
+    ? (Number(perDelta) / Math.abs(Number(per.previous))) * 100
+    : null;
   return (
     <section aria-label="Конверсии и чек">
       <StripHeading title="Конверсии и чек" compare={compare} open={open} />
@@ -336,7 +340,7 @@ export function ConversionStrip({ stats, money, compare, open = false }: {
           <p className="stat-meta stats-meta-quiet">
             {c.follows !== null && c.visits !== null
               ? <Parts parts={[`${formatCount(c.follows)} ${ruPlural(c.follows, "фоллов", "фоллова", "фолловов")}`, `из ${formatCount(c.visits)} ${ruPlural(c.visits, "визита", "визитов", "визитов")}`]} />
-              : "визитов профиля нет"}
+              : c.visits === null || c.visits === 0 ? "визитов профиля нет" : "данных о фолловах нет"}
           </p>
         </div>
         <div className="stat">
@@ -345,7 +349,7 @@ export function ConversionStrip({ stats, money, compare, open = false }: {
           <p className="stat-meta stats-meta-quiet">
             {c.subscriptionsNew !== null
               ? `${formatCount(c.subscriptionsNew)} ${ruPlural(c.subscriptionsNew, "новая подписка", "новые подписки", "новых подписок")}`
-              : "новых подписок нет"}
+              : "данных о подписках нет"}
           </p>
         </div>
         <div className="stat">
@@ -477,16 +481,22 @@ type ProfileMeasure = "profileVisits" | "profileWatchMs" | "uniqueVisitors";
 
 /** The landings from outside: their own colour, never a shade of the feed's blue. */
 const LANDING_COLOR = "var(--color-chart-lime)";
+/** Whole source 1 (unsplit days) beside its split timeline half: the same blue, lighter. */
+const WHOLE_PROFILE_OPACITY = 0.5;
 
 /** A series of the profile's visits: source 1 whole, or its two halves on a split day. */
-function profileSeriesOf(key: string, uniques = false): ChartSeries {
+function profileSeriesOf(key: string, options: { uniques?: boolean; splitShown?: boolean } = {}): ChartSeries {
   switch (key) {
     case PROFILE_TIMELINE_KEY:
       return { key, label: "Лента и переходы в Fansly", color: sourceColor(1) };
     case PROFILE_LANDING_KEY:
-      return uniques
+      return options.uniques
         ? { key, label: "Прямые входы извне: залогиненные, нижняя граница", color: LANDING_COLOR }
         : { key, label: "Прямые входы извне", color: LANDING_COLOR };
+    case PROFILE_WHOLE_KEY:
+      return options.splitShown
+        ? { key, label: profileSourceLabel(1), color: sourceColor(1), fillOpacity: WHOLE_PROFILE_OPACITY }
+        : { key, label: profileSourceLabel(1), color: sourceColor(1) };
     default:
       return { key, label: profileSourceLabel(Number(key)), color: sourceColor(Number(key)) };
   }
@@ -499,14 +509,19 @@ export function ProfilePanel({ stats, pageLabel, periodText }: { stats: CreatorS
   const split = useMemo(() => profileSplitDays(stats, todayUtc()), [stats]);
   const sourceKeys = useMemo(() => [...new Set(stats.profile.map((row) => row.source))].sort((a, b) => a - b).map(String), [stats.profile]);
   const firstSplit = useMemo(() => [...split.keys()].sort()[0] ?? null, [split]);
+  const firstLandingUnique = useMemo(
+    () => [...split.entries()].filter(([, day]) => day.landingUniques !== null).map(([day]) => day).sort()[0] ?? null,
+    [split],
+  );
 
   const bars = useMemo(() => {
     if (measure === "uniqueVisitors") return null;
     if (measure === "profileVisits") {
       const keys = profileVisitKeys(stats, split);
       const rows = profileVisitPoints(stats, days, keys, from, split);
+      const splitShown = split.size > 0;
       // Summed by week only after the days are split: a week of whole and split days keeps its parts apart.
-      return { ...periodBars(stats.window, rows, keys), series: keys.map((key) => profileSeriesOf(key)) };
+      return { ...periodBars(stats.window, rows, keys), series: keys.map((key) => profileSeriesOf(key, { splitShown })) };
     }
     const rows = pivotDays(days, stats.profile, (row) => String(row.source), (row) => row.profileWatchMs, sourceKeys, from);
     return { ...periodBars(stats.window, rows, sourceKeys), series: sourceKeys.map((key) => profileSeriesOf(key)) };
@@ -515,18 +530,20 @@ export function ProfilePanel({ stats, pageLabel, periodText }: { stats: CreatorS
   const uniques = useMemo(() => {
     if (measure !== "uniqueVisitors") return null;
     const rows = profileUniquePoints(stats, days, sourceKeys, from, split);
-    const lines = [...sourceKeys, ...(split.size > 0 ? [PROFILE_LANDING_KEY] : [])].map((key) => profileSeriesOf(key, true));
+    const lines = [...sourceKeys, ...(firstLandingUnique !== null ? [PROFILE_LANDING_KEY] : [])].map((key) => profileSeriesOf(key, { uniques: true }));
     return { rows, lines };
-  }, [days, from, measure, sourceKeys, split, stats]);
+  }, [days, firstLandingUnique, from, measure, sourceKeys, split, stats]);
 
   const unit: Unit = measure === "profileWatchMs" ? "duration" : "count";
-  const description = firstSplit === null
-    ? "Откуда приходят на страницу. «Прямые и лента» — переходы из ленты подписок и прямые входы по ссылке."
+  const description = measure === "profileWatchMs"
+    ? "Сколько времени проводят на странице, по источникам."
     : measure === "uniqueVisitors"
-      ? `Откуда приходят на страницу. С ${formatStatsDay(firstSplit)} прямые входы извне — отдельной линией: это залогиненные посетители, нижняя граница; с другими уникальными они не складываются.`
-      : measure === "profileWatchMs"
-        ? "Сколько времени проводят на странице, по источникам."
-        : `Откуда приходят на страницу. С ${formatStatsDay(firstSplit)} прямые входы извне — отдельно от ленты и переходов внутри Fansly.`;
+      ? firstLandingUnique !== null
+        ? `Откуда приходят на страницу. С ${formatStatsDayYear(firstLandingUnique)} прямые входы извне — отдельной линией: это залогиненные посетители, нижняя граница; с другими уникальными они не складываются.`
+        : "Откуда приходят на страницу. «Прямые и лента» — переходы из ленты подписок и прямые входы по ссылке."
+      : firstSplit !== null
+        ? `Откуда приходят на страницу. С ${formatStatsDayYear(firstSplit)} прямые входы извне — отдельно от ленты и переходов внутри Fansly.`
+        : "Откуда приходят на страницу. «Прямые и лента» — переходы из ленты подписок и прямые входы по ссылке.";
   return (
     <StatsCard
       id="stats-profile"
@@ -753,7 +770,12 @@ export function TiersPanel({ stats, pageLabel, periodText }: { stats: CreatorSta
                     </span>
                   </td>
                   <td className="stats-bar-col-sm"><ShareBar value={row.count ?? 0} max={max} color={row.color} /></td>
-                  <td className="num">{count(row.count)}</td>
+                  <td className="num">
+                    {count(row.count)}
+                    {row.count !== null && row.countDay !== null && tiers.day !== null && row.countDay !== tiers.day && (
+                      <span className="stats-cell-sub">на {formatStatsDay(row.countDay)}</span>
+                    )}
+                  </td>
                   <td className="num"><SignedCount value={row.change} /></td>
                   <td className="num">{count(row.subscriptionsNew)}</td>
                   <td className="num stats-col-wide">{count(row.subscriptionsRenewed)}</td>
@@ -837,11 +859,13 @@ export function LastHoursPanel({ stats, pageLabel, initialMeasure = "views" }: {
   const rows = useMemo(() => hourRows(stats.hourlyViews, series, rowTotalViews), [stats.hourlyViews, series]);
   const money = useMemo(() => (measure === "revenue" ? hourRevenuePoints(stats) : null), [measure, stats]);
   const text = modeText(HOUR_MODE);
-  const hasRefunds = money !== null && money.refunds > 0;
+  const hasRefunds = money !== null && (money.refunds > 0 || money.refundedNetMills > 0);
   const moneySeries = hasRefunds ? HOUR_MONEY_SERIES : HOUR_MONEY_SERIES.slice(0, 1);
   const description = money === null
     ? "Просмотры видео и фото по часам Москвы. Период на этот график не влияет."
-    : `Доход Fansly после комиссии по часам Москвы${hasRefunds ? ": продажи вверх, возвраты вниз" : ""}. За\u00a072\u00a0часа\u00a0— ${formatMills(money.netMills)}${hasRefunds ? " после возвратов" : ""}, ${formatCount(money.purchases)} ${ruPlural(money.purchases, "покупка", "покупки", "покупок")}.`;
+    : money.rows.length === 0
+      ? "Доход Fansly после комиссии по часам Москвы. Период на этот график не влияет."
+      : `Доход Fansly после комиссии по часам Москвы${hasRefunds ? ": продажи вверх, возвраты вниз" : ""}. За\u00a072\u00a0часа\u00a0— ${formatMills(money.netMills)}${hasRefunds ? " после возвратов" : ""}, ${formatCount(money.purchases)} ${ruPlural(money.purchases, "покупка", "покупки", "покупок")}.`;
   return (
     <StatsCard
       wide
@@ -882,10 +906,27 @@ export function LastHoursPanel({ stats, pageLabel, initialMeasure = "views" }: {
                 rowKey={(row) => row.bucketStart}
                 columns={[
                   { key: "hour", label: text.column, value: (row) => text.label(row.bucketStart) },
-                  { key: "sales", label: "Продажи", num: true, value: (row) => formatMills(row[HOUR_SALES_KEY] as number) },
+                  {
+                    key: "sales",
+                    label: "Продажи",
+                    num: true,
+                    value: (row) => (typeof row[HOUR_SALES_KEY] === "number" ? formatMills(row[HOUR_SALES_KEY]) : "—"),
+                  },
                   ...(hasRefunds ? [
-                    { key: "refunds", label: "Возвраты", num: true, value: (row: DayPoint) => ((row[HOUR_REFUNDS_KEY] as number) < 0 ? `−${formatMills(-(row[HOUR_REFUNDS_KEY] as number))}` : "—") },
-                    { key: "net", label: "После возвратов", num: true, value: (row: DayPoint) => formatMills((row[HOUR_SALES_KEY] as number) + (row[HOUR_REFUNDS_KEY] as number)) },
+                    {
+                      key: "refunds",
+                      label: "Возвраты",
+                      num: true,
+                      value: (row: DayPoint) => (typeof row[HOUR_REFUNDS_KEY] === "number" && row[HOUR_REFUNDS_KEY] < 0 ? `−${formatMills(-row[HOUR_REFUNDS_KEY])}` : "—"),
+                    },
+                    {
+                      key: "net",
+                      label: "После возвратов",
+                      num: true,
+                      value: (row: DayPoint) => (typeof row[HOUR_SALES_KEY] === "number" && typeof row[HOUR_REFUNDS_KEY] === "number"
+                        ? formatMills(row[HOUR_SALES_KEY] + row[HOUR_REFUNDS_KEY])
+                        : "—"),
+                    },
                   ] : []),
                 ]}
               />

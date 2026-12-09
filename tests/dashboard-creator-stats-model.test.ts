@@ -337,6 +337,17 @@ describe("source 1 of the profile, split", () => {
     expect(split.size).toBe(0);
     expect(profileVisitKeys(whole, split)).toEqual(["0", PROFILE_WHOLE_KEY]);
   });
+
+  it("omits the landing uniques series when no split day carries logged-in landing uniques", () => {
+    const noUniques = stats({
+      profile: [profileRow("2026-06-15", 1, 80, 50)],
+      profileSplit: [{ day: "2026-06-15", timelineVisits: 80, timelineUniques: 50, landingVisits: null, landingUniques: null }],
+    });
+    const split = profileSplitDays(noUniques, TODAY);
+    expect(split.size).toBe(1);
+    const points = profileUniquePoints(noUniques, ["2026-06-15"], ["1"], "2026-06-01", split);
+    expect(points).toEqual([{ bucketStart: "2026-06-15", 1: 50 }]);
+  });
 });
 
 describe("conversions and the average check", () => {
@@ -364,9 +375,22 @@ describe("conversions and the average check", () => {
     const c = conversions(s, { salesNet: 60_000n, purchases: 4 });
     expect(c.visitToFollow).toBeCloseTo(10);
     expect(c.followToSubscription).toBeCloseTo(10);
-    expect(c.averageCheck).toBe(15_000);
+    expect(c.averageCheck).toBe(15_000n);
     // A year has no summary: no paying fans to divide by.
     expect(c.perPayer).toMatchObject({ value: null, reason: "Fansly считает их только за 7, 30 и 90 дней" });
+  });
+
+  it("reads zero new subscriptions from the exact summary instead of turning 0 % into «—»", () => {
+    const s = stats({
+      ...exactWindow,
+      totals: [
+        { scope: "follows", ref: "", metric: "follows", value: 13, previous: null },
+        { scope: "subscriptions", ref: "", metric: "subscriptionsNew", value: 0, previous: null },
+      ],
+    });
+    const c = conversions(s, null);
+    expect(c.subscriptionsNew).toBe(0);
+    expect(c.followToSubscription).toBe(0);
   });
 
   it("divides the income by the paying fans of exactly this window, with the period before", () => {
@@ -374,7 +398,7 @@ describe("conversions and the average check", () => {
       ...exactWindow,
       totals: [revenue("netAfterRefundsMills", 90_000, 60_000), revenue("payingFans", 6, 5), revenue("newPayingFans", 3)],
     });
-    expect(conversions(s, null).perPayer).toEqual({ value: 15_000, previous: 12_000, newShare: 50, reason: null });
+    expect(conversions(s, null).perPayer).toEqual({ value: 15_000n, previous: 12_000n, newShare: 50, reason: null });
     const none = stats({ ...exactWindow, totals: [revenue("netAfterRefundsMills", 0), revenue("payingFans", 0)] });
     expect(conversions(none, null).perPayer).toMatchObject({ value: null, reason: "платящих за период нет" });
   });
@@ -426,6 +450,26 @@ describe("subscribers by tier", () => {
     expect(t.rows[0]).toMatchObject({ tierId: "t-fan", change: 11 });
     expect(t.rows[0]?.subscriptionsNew).toBeNull();
   });
+
+  it("ignores summary previous = 0 without a pre-window baseline confirming zero", () => {
+    const t = tierRows(stats({
+      tiers,
+      tierLevels: [
+        { day: "2026-06-20", tierId: "t-fan", subscriberCount: 16 },
+        { day: "2026-06-20", tierId: "t-vip", subscriberCount: 5 },
+      ],
+      tierLevelBaselines: [{ tierId: "t-vip", subscriberCount: 0 }],
+      totalsWindow: { fromDay: "2026-06-14", toDay: TODAY, capturedAt: TODAY },
+      totals: [
+        { scope: "subscriptions", ref: "t-fan", metric: "subscriberCount", value: 16, previous: 0 },
+        { scope: "subscriptions", ref: "t-vip", metric: "subscriberCount", value: 5, previous: 0 },
+      ],
+    }));
+    // No baseline before the window: previous = 0 may be missing history, never fabricated +16.
+    expect(t.rows.find((row) => row.tierId === "t-fan")?.change).toBeNull();
+    // Baseline 0 before the window confirms previous = 0 is real.
+    expect(t.rows.find((row) => row.tierId === "t-vip")?.change).toBe(5);
+  });
 });
 
 describe("the last 72 hours' money", () => {
@@ -444,7 +488,19 @@ describe("the last 72 hours' money", () => {
     expect(money.rows.map((row) => [row.bucketStart.slice(11, 13), row.sales, row.refunds])).toEqual([
       ["08", 0, 0], ["09", 12_000, 0], ["10", 0, -8_000], ["11", 0, 0],
     ]);
-    expect(money).toMatchObject({ netMills: 4_000, purchases: 2, refunds: 1 });
+    expect(money).toMatchObject({ netMills: 4_000, purchases: 2, refunds: 1, refundedNetMills: 8_000 });
+  });
+
+  it("stays empty when hourly revenue was never collected and counts amount-only refunds", () => {
+    const uncollected = hourRevenuePoints(stats({
+      hourlyViews: [{ hour: "2026-06-20T08:00:00.000Z", source: 0, views: 5, watchMs: 1, imageViews: 0 }],
+    }));
+    expect(uncollected.rows).toEqual([]);
+
+    const amountOnlyRefund = hourRevenuePoints(stats({
+      hourlyRevenue: [{ hour: "2026-06-20T09:00:00.000Z", netMills: 0, transactions: 0, refunds: null, refundedNetMills: 8_000 }],
+    }));
+    expect(amountOnlyRefund).toMatchObject({ netMills: -8_000, refunds: 1, refundedNetMills: 8_000 });
   });
 });
 

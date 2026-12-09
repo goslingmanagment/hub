@@ -70,7 +70,9 @@ function LinkVisits({ row }: { row: TrackingGroupRow }) {
 }
 
 function followRate(subscriptions: number | null, follows: number | null): string {
-  return follows !== null && follows > 0 ? formatPercent(((subscriptions ?? 0) / follows) * 100, { precise: true }) : "—";
+  return subscriptions !== null && follows !== null && follows > 0
+    ? formatPercent((subscriptions / follows) * 100, { precise: true })
+    : "—";
 }
 
 /**
@@ -94,7 +96,7 @@ export function TrackingLinksPanel({ data, pageLabel, periodText }: { data: Audi
       {links === null ? (
         <StatsEmpty>У {pageLabel} трекинг-ссылок пока нет.</StatsEmpty>
       ) : groups.length === 0 ? (
-        <StatsEmpty>За {periodText} ссылки {pageLabel} никого не привели.</StatsEmpty>
+        <StatsEmpty>За {periodText} по ссылкам {pageLabel} переходов и подписок пока нет.</StatsEmpty>
       ) : (
         <div className="table-wrap">
           <table className="data-table stats-links-table">

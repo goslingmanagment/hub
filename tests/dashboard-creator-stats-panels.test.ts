@@ -162,17 +162,18 @@ describe("«Главное»: the new blocks", () => {
       ],
       tierLevels: [
         { day: "2026-06-20", tierId: "t-fan", subscriberCount: 110 },
-        { day: "2026-06-20", tierId: "t-old", subscriberCount: 12 },
+        { day: "2026-06-19", tierId: "t-old", subscriberCount: 12 },
       ],
       tierLevelBaselines: [{ tierId: "t-fan", subscriberCount: 100 }],
-      levels: [{ day: "2026-06-20", followerCount: 900, subscriberCount: 115 }],
+      levels: [{ day: "2026-06-20", followerCount: 900, subscriberCount: 105 }],
     });
     const markup = html(createElement(TiersPanel, { stats: s, pageLabel: "mia-1", periodText: "7 дней" }));
     expect(markup).toContain("Подписчики по уровням");
     expect(markup).toContain("Подписчиков на 20 июн.");
+    expect(markup).toContain("на 19 июн.");
     expect(markup).toContain("+10");
     expect(markup).toContain("выключен");
-    expect(markup).toContain("сумма по уровням (122) не равна числу подписчиков страницы (115)");
+    expect(markup).toContain("сумма по уровням (110) не равна числу подписчиков страницы (105)");
     // The palette's colour, never Fansly's raw hex.
     expect(markup).not.toContain("#00aaff");
   });
@@ -182,7 +183,7 @@ describe("«Главное»: the new blocks", () => {
       hourlyViews: [{ hour: "2026-06-20T08:00:00.000Z", source: 0, views: 5, watchMs: 1, imageViews: 0 }],
       hourlyRevenue: [
         { hour: "2026-06-20T09:00:00.000Z", netMills: 12_000, transactions: 2, refunds: 0, refundedNetMills: 0 },
-        { hour: "2026-06-20T10:00:00.000Z", netMills: 0, transactions: 0, refunds: 1, refundedNetMills: 8_000 },
+        { hour: "2026-06-20T10:00:00.000Z", netMills: 0, transactions: 0, refunds: null, refundedNetMills: 8_000 },
       ],
     });
     const markup = html(createElement(LastHoursPanel, { stats: s, pageLabel: "mia-1", initialMeasure: "revenue" as const }));
@@ -192,6 +193,15 @@ describe("«Главное»: the new blocks", () => {
     expect(markup).toMatch(/chart-legend-swatch[^>]*><\/span>Возвраты/);
     const views = html(createElement(LastHoursPanel, { stats: s, pageLabel: "mia-1" }));
     expect(views).toContain("Просмотры видео и фото по часам Москвы");
+
+    // Uncollected hourly revenue never claims «$0.00, 0 покупок» above the empty state.
+    const emptyRev = html(createElement(LastHoursPanel, {
+      stats: stats({ hourlyViews: [{ hour: "2026-06-20T08:00:00.000Z", source: 0, views: 5, watchMs: 1, imageViews: 0 }] }),
+      pageLabel: "mia-1",
+      initialMeasure: "revenue" as const,
+    }));
+    expect(emptyRev).toContain("Почасового дохода для mia-1 пока нет");
+    expect(emptyRev).not.toContain("$0.00");
   });
 });
 
@@ -220,6 +230,17 @@ describe("«Аудитория»: links and tags", () => {
     expect(markup).toContain("$30.00");
     const none = html(createElement(TrackingLinksPanel, { data: audience(), pageLabel: "ivy-1", periodText: "7 дней" }));
     expect(none).toContain("трекинг-ссылок пока нет");
+    const unknownSubs = html(createElement(TrackingLinksPanel, {
+      data: audience({
+        trackingLinks: {
+          fromDay: "2026-06-14", toDay: "2026-06-20",
+          groups: [{ group: "own", links: 1, clicks: 10, claims: 0, follows: 10, subscriptions: null, grossMills: null }],
+        },
+      }),
+      pageLabel: "ivy-1",
+      periodText: "7 дней",
+    }));
+    expect(unknownSubs).not.toContain("0\u00a0%");
   });
 
   const tags = audience({

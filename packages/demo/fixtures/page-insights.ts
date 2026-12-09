@@ -215,8 +215,8 @@ function trackingOf(page: DemoPage, now: Date): { links: Promo["trackingLinks"];
     const last30 = since(30);
     const totalFollows = Math.round(last30.follows * link.ageDays / 30 * between(random, 0.8, 1.2));
     const totalSubs = Math.round(last30.subscriptions * link.ageDays / 30 * between(random, 0.8, 1.2));
-    const visits = Math.round(own.reduce((sum, day) => sum + day.clicks + day.claims, 0) * link.ageDays / 90);
     const builtIn = link.linkType === 1;
+    const visits = Math.round(own.reduce((sum, day) => sum + (builtIn ? day.claims : day.clicks), 0) * link.ageDays / 90);
     return {
       linkRef: link.linkRef,
       label: link.label,

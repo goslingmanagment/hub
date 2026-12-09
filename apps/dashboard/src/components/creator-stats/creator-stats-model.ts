@@ -1,4 +1,5 @@
 import type { CreatorStatsOverviewResponse } from "@agency_hub_core/contracts";
+import { millsDividedBy, type Mills } from "@agency_hub_core/shared";
 import { addDays } from "@agency_hub_core/ui/moscow";
 
 import { businessDateRange } from "@/components/charts/scale";
@@ -248,6 +249,17 @@ export function coveredFrom(holder: { coverage: readonly CoverageRow[] }, family
     if (scopeFamily(row.scopeRef) !== family || row.oldestCapturedAt === null) continue;
     const day = row.oldestCapturedAt.slice(0, 10);
     if (oldest === null || day < oldest) oldest = day;
+  }
+  return oldest;
+}
+
+/** First captured instant (ms) for a coverage family; null: never read. */
+function coveredFromAt(holder: { coverage: readonly CoverageRow[] }, family: string): number | null {
+  let oldest: number | null = null;
+  for (const row of holder.coverage) {
+    if (scopeFamily(row.scopeRef) !== family || row.oldestCapturedAt === null) continue;
+    const at = Date.parse(row.oldestCapturedAt);
+    if (Number.isFinite(at) && (oldest === null || at < oldest)) oldest = at;
   }
   return oldest;
 }
@@ -695,7 +707,7 @@ export function profileUniquePoints(
   split: ReadonlyMap<string, ProfileSplitDay>,
 ): DayPoint[] {
   const points = pivotDays(days, stats.profile, (row) => String(row.source), (row) => row.uniqueVisitors, sourceKeys, from);
-  if (split.size === 0) return points;
+  if (![...split.values()].some((day) => day.landingUniques !== null)) return points;
   for (const point of points) point[PROFILE_LANDING_KEY] = split.get(point.bucketStart)?.landingUniques ?? null;
   return points;
 }
@@ -711,9 +723,9 @@ export interface Conversions {
   /** New subscriptions per follow, percent. */
   followToSubscription: number | null;
   /** Fansly's income after refunds per paying fan (mills), and the same of the period before. */
-  perPayer: { value: number | null; previous: number | null; newShare: number | null; reason: string | null };
+  perPayer: { value: Mills | null; previous: Mills | null; newShare: number | null; reason: string | null };
   /** Sales after commission, before refunds, per purchase (mills). */
-  averageCheck: number | null;
+  averageCheck: Mills | null;
   purchases: number | null;
 }
 
@@ -731,8 +743,13 @@ export function conversions(stats: CreatorStats, money: { salesNet: bigint; purc
   const h = headline(stats);
   const visits = h.profileVisits.value;
   const exactFollows = h.state === "exact" ? total(stats, "follows", "follows")?.value ?? null : null;
-  const follows = exactFollows ?? sumRows(stats.follows, (row) => row.follows);
-  const subscriptionsNew = sumRows(stats.subscriptions, (row) => row.subscriptionsNew);
+  const follows = exactFollows
+    ?? sumRows(stats.follows, (row) => row.follows)
+    ?? (stats.follows.length === 0 && coveredFrom(stats, "series:follows:day") !== null ? 0 : null);
+  const exactSubsNew = h.state === "exact" ? total(stats, "subscriptions", "subscriptionsNew")?.value ?? null : null;
+  const subscriptionsNew = exactSubsNew
+    ?? sumRows(stats.subscriptions, (row) => row.subscriptionsNew)
+    ?? (stats.subscriptions.length === 0 && coveredFrom(stats, "series:subscriptions:day") !== null ? 0 : null);
   const paying = h.payingFans;
   const perPayer = (() => {
     if (h.state !== "exact") return { value: null, previous: null, newShare: null, reason: summaryReason(h.state) };
@@ -740,8 +757,10 @@ export function conversions(stats: CreatorStats, money: { salesNet: bigint; purc
     if (fans === null) return { value: null, previous: null, newShare: null, reason: "Fansly не прислал платящих" };
     if (fans <= 0) return { value: null, previous: null, newShare: null, reason: "платящих за период нет" };
     const earnings = h.earnings;
-    const per = (amount: number | null | undefined, count: number | null | undefined) =>
-      amount === null || amount === undefined || count === null || count === undefined || count <= 0 ? null : Math.round(amount / count);
+    const per = (amount: number | null | undefined, count: number | null | undefined): Mills | null =>
+      amount === null || amount === undefined || count === null || count === undefined || count <= 0
+        ? null
+        : millsDividedBy(amount, count);
     return {
       value: per(earnings?.value, fans),
       previous: per(earnings?.previous, paying?.previous),
@@ -757,7 +776,7 @@ export function conversions(stats: CreatorStats, money: { salesNet: bigint; purc
     visitToFollow: ratio(follows, visits),
     followToSubscription: ratio(subscriptionsNew, follows),
     perPayer,
-    averageCheck: money !== null && money.purchases > 0 ? Math.round(Number(money.salesNet) / money.purchases) : null,
+    averageCheck: money !== null && money.purchases > 0 ? millsDividedBy(money.salesNet, money.purchases) : null,
     purchases,
   };
 }
@@ -814,9 +833,11 @@ export function tierRows(stats: CreatorStats): Tiers {
     const pa = left?.position ?? Number.POSITIVE_INFINITY;
     const pb = right?.position ?? Number.POSITIVE_INFINITY;
     if (pa !== pb) return pa - pb;
-    const na = left?.name ?? "￿";
-    const nb = right?.name ?? "￿";
-    return na === nb ? a.localeCompare(b) : na.localeCompare(nb);
+    const na = left?.name ?? null;
+    const nb = right?.name ?? null;
+    if (na === null && nb !== null) return 1;
+    if (na !== null && nb === null) return -1;
+    return na === nb ? a.localeCompare(b) : na!.localeCompare(nb!);
   });
   const exact = summaryState(stats) === "exact";
   const baselines = new Map(stats.tierLevelBaselines.map((row) => [row.tierId, row.subscriberCount]));
@@ -835,8 +856,12 @@ export function tierRows(stats: CreatorStats): Tiers {
     if (countDay !== null && (day === null || countDay > day)) day = countDay;
     const summary = exact ? total(stats, "subscriptions", "subscriberCount", tierId) : null;
     const baseline = baselines.get(tierId);
-    const change = summary && summary.value !== null && summary.previous !== null
-      ? summary.value - summary.previous
+    // Fansly sends previous = 0 when the prior window ends before its tier history began:
+    // accept a zero previous only when our pre-window snapshot confirms it.
+    const summaryValid = summary !== null && summary.value !== null && summary.previous !== null
+      && (summary.previous > 0 || baseline === 0);
+    const change = summaryValid
+      ? summary.value! - summary.previous!
       : count !== null && baseline !== undefined ? count - baseline : null;
     const flows = stats.subscriptions.filter((row) => row.tierId === tierId);
     const flow = (pick: (row: CreatorStats["subscriptions"][number]) => number | null) => (flowsRead ? sumRows(flows, pick) ?? 0 : null);
@@ -885,32 +910,46 @@ export const HOUR_REFUNDS_KEY = "refunds";
 
 /**
  * Fansly's money by hour on the hours the views were read too: sales up, refunds
- * down. An hour read without a revenue row earned nothing (a zero).
+ * down. An hour with no row is a zero only once hourly revenue has been read;
+ * uncollected hourly revenue never turns into a confirmed $0.00.
  */
-export function hourRevenuePoints(stats: Pick<CreatorStats, "hourlyViews" | "hourlyRevenue">): {
+export function hourRevenuePoints(stats: Pick<CreatorStats, "hourlyViews" | "hourlyRevenue" | "coverage">): {
   rows: DayPoint[];
   netMills: number;
   purchases: number;
   refunds: number;
+  refundedNetMills: number;
 } {
+  const fromAt = coveredFromAt(stats, "series:revenue:hour");
+  if (stats.hourlyRevenue.length === 0 && fromAt === null) {
+    return { rows: [], netMills: 0, purchases: 0, refunds: 0, refundedNetMills: 0 };
+  }
   const axis = hourAxis([...stats.hourlyViews.map((row) => row.hour), ...stats.hourlyRevenue.map((row) => row.hour)]);
   const byHour = new Map<number, { sales: number; refunds: number }>();
   let netMills = 0;
   let purchases = 0;
   let refunds = 0;
+  let refundedNetMills = 0;
   for (const row of stats.hourlyRevenue) {
     const at = Date.parse(row.hour);
     const sum = byHour.get(at) ?? { sales: 0, refunds: 0 };
+    const refunded = row.refundedNetMills ?? 0;
     sum.sales += row.netMills ?? 0;
-    sum.refunds += row.refundedNetMills ?? 0;
+    sum.refunds += refunded;
     byHour.set(at, sum);
-    netMills += (row.netMills ?? 0) - (row.refundedNetMills ?? 0);
+    netMills += (row.netMills ?? 0) - refunded;
     purchases += row.transactions ?? 0;
-    refunds += row.refunds ?? 0;
+    refunds += Math.max(row.refunds ?? 0, refunded > 0 ? 1 : 0);
+    refundedNetMills += refunded;
   }
   const rows = axis.map((hour): DayPoint => {
-    const sum = byHour.get(Date.parse(hour));
-    return { bucketStart: hour, [HOUR_SALES_KEY]: sum?.sales ?? 0, [HOUR_REFUNDS_KEY]: sum && sum.refunds > 0 ? -sum.refunds : 0 };
+    const at = Date.parse(hour);
+    const sum = byHour.get(at);
+    if (sum !== undefined) {
+      return { bucketStart: hour, [HOUR_SALES_KEY]: sum.sales, [HOUR_REFUNDS_KEY]: sum.refunds > 0 ? -sum.refunds : 0 };
+    }
+    const read = fromAt === null || at >= fromAt;
+    return { bucketStart: hour, [HOUR_SALES_KEY]: read ? 0 : null, [HOUR_REFUNDS_KEY]: read ? 0 : null };
   });
-  return { rows, netMills, purchases, refunds };
+  return { rows, netMills, purchases, refunds, refundedNetMills };
 }

@@ -481,6 +481,7 @@ function creatorStatsOverview(request: DemoRequest): KernelOperationResponse<"cr
       updatedAt: freshAt,
     })),
     { scopeRef: "steady:series:views:hour", oldestCapturedAt: hoursAgo(now, 72).toISOString(), newestCapturedAt: freshAt, updatedAt: freshAt },
+    { scopeRef: "steady:series:revenue:hour", oldestCapturedAt: hoursAgo(now, 72).toISOString(), newestCapturedAt: freshAt, updatedAt: freshAt },
     ...[7, 30, 90].map((length) => ({
       scopeRef: `steady:summary:${length}d`,
       oldestCapturedAt: `${isoDay(new Date(startOfDayMs(now) - (length - 1) * DAY_MS))}T00:00:00.000Z`,
@@ -729,7 +730,8 @@ function trackingGroupsOf(page: DemoPage, now: Date, window: Window): CreatorSta
     return link.internalRef === "1" ? "fyp" : link.internalRef === "2" ? "suggestions" : link.internalRef === "3" ? "search" : "fansly_other";
   };
   const groups = new Map<TrackingGroupRow["group"], TrackingGroupRow & { refs: Set<string> }>();
-  for (const day of demoTrackingDays(page, now, window.days)) {
+  const spanDays = Math.max(window.days, Math.round((startOfDayMs(now) - Date.parse(`${window.fromDay}T00:00:00.000Z`)) / DAY_MS) + 1);
+  for (const day of demoTrackingDays(page, now, spanDays)) {
     if (day.day < window.fromDay || day.day > window.toDay) continue;
     const group = groupOf(day.linkRef);
     const sum = groups.get(group) ?? { group, links: 0, clicks: 0, claims: 0, follows: 0, subscriptions: 0, grossMills: 0, refs: new Set<string>() };
