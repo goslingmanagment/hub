@@ -117,6 +117,8 @@ export * from "./routes-sale-decisions.ts";
 // The ledger's feed of computed sale homes (0441).
 export * from "./routes-sale-homes.ts";
 export * from "./routes-shift-handins.ts";
+// Workboard's five live numbers of the person's own shift going on (`GET /api/v1/account/shift-live`), spread by routes.ts.
+export * from "./routes-shift-live.ts";
 // «Смены» and «Мои смены»: what stands between a day's shifts and the report it is paid by (`GET /api/v1/shift-report-notes`).
 export * from "./routes-shift-report-notes.ts";
 // Команда → «Разбор смены» (`GET /api/v1/team/shift-review`), spread by routes.ts.

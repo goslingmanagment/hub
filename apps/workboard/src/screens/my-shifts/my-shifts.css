@@ -442,6 +442,7 @@
     grid-template-areas:
       "head   money"
       "track  kinds"
+      "live   live"
       "nums   nums"
       "note   note"
       "foot   foot"
@@ -615,6 +616,17 @@
     align-self: end;
     min-width: 0;
     margin-top: 16px;
+  }
+
+  /* A shift going on: what waits for the person now (ShiftLive, compact); nothing drawn (loading, failed), no gap. */
+  .mys-card__live {
+    grid-area: live;
+    min-width: 0;
+    margin-top: 16px;
+  }
+
+  .mys-card__live:empty {
+    display: none;
   }
 
   .mys-card__nums {
@@ -885,6 +897,7 @@
         "head   money"
         "track  track"
         "kinds  kinds"
+        "live   live"
         "nums   nums"
         "note   note"
         "foot   foot"

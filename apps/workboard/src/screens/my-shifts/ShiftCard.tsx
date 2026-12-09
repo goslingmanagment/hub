@@ -14,6 +14,7 @@ import { shiftPath, type BackTarget } from "@/shared/links";
 import { KIND_SHORT, reportStepOf, type MyShiftRow, type ReportStep, type StatsShift } from "./model";
 import { AccrualLine } from "./MyMoney";
 import type { MoneyDay } from "./money";
+import { ShiftLive } from "@/shared/ShiftLive";
 import { ShiftNumbersLine, type ShiftNumbers } from "./MyQuality";
 import { ShiftTrack, type TrackShift } from "./ShiftTrack";
 
@@ -124,6 +125,8 @@ export interface ShiftCardFrameProps {
   /** What its sales are made of; null — no shift. */
   kinds: { parts: KindsParts; basis: "rule" | "report" } | null;
   numbers: Pick<ShiftNumbers, "numbers" | "quality" | "ongoing"> | undefined;
+  /** A shift going on, one's own: what waits for the person now (`ShiftLive`, compact); absent — none. */
+  live?: ReactNode;
   /** The beads of every card are sized against this sale. */
   maxSaleMills: number;
   /** Under the numbers: the day's note, the comment for the next shift. */
@@ -139,7 +142,7 @@ export interface ShiftCardFrameProps {
 
 /** The card's frame: the same marks for one's own shift and everyone's report. */
 export function ShiftCardFrame(props: ShiftCardFrameProps) {
-  const { cardKey, page, back, person, when, ongoing, pause, workedMinutes, pages, lost, money, track, kinds, numbers, maxSaleMills, note, step, facts = [], actions, report } = props;
+  const { cardKey, page, back, person, when, ongoing, pause, workedMinutes, pages, lost, money, track, kinds, numbers, live, maxSaleMills, note, step, facts = [], actions, report } = props;
   const navigate = useNavigate();
   const hint = workedMinutes !== null ? shiftDurationHint(when) : null;
   // The whole card opens the shift's page; a press on a button or a link stays theirs, and the report opened in place
@@ -192,6 +195,7 @@ export function ShiftCardFrame(props: ShiftCardFrameProps) {
       {money}
       {track !== null && <div className="mys-card__track"><ShiftTrack shift={track} maxSaleMills={maxSaleMills} /></div>}
       {kinds !== null && <div className="mys-card__kinds"><KindsLine parts={kinds.parts} ongoing={ongoing} basis={kinds.basis} /></div>}
+      {live !== undefined && live !== null && <div className="mys-card__live">{live}</div>}
       {numbers !== undefined && <div className="mys-card__nums"><ShiftNumbersLine shift={numbers} /></div>}
       {note !== undefined && note !== null && <div className="mys-card__note">{note}</div>}
       <div className="mys-card__foot">
@@ -262,6 +266,7 @@ export function ShiftCard({ row, userId, numbers, maxSaleMills, accrual, note, o
       track={shift}
       kinds={shift === null ? null : { parts: { count: shift.sales.length, mills: shift.salesNetMills, byKind: shift.byKind }, basis: "rule" }}
       numbers={numbers}
+      live={shift?.ongoing === true ? <ShiftLive hasOngoing shiftKey={row.key} startedAt={shift.startedAt} compact /> : undefined}
       maxSaleMills={maxSaleMills}
       note={note === undefined ? undefined : <ReportNoteLine placed={note} own sum={false} />}
       // With the board's button, the step's note is the button's hint: the state and the button already say it.

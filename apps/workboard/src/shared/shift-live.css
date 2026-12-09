@@ -1,0 +1,111 @@
+/*
+ * «Сейчас» of a shift going on (ShiftLive.tsx): one line a block, in the owner's order, the warm ground only on what
+ * waits for the person; the fans under their block. Tokens only; on a phone every line wraps, nothing is wider than
+ * the screen.
+ */
+@layer components {
+  .shl {
+    display: grid;
+    gap: var(--ui-space-2);
+    margin-top: var(--ui-space-3);
+  }
+
+  .shl-line {
+    min-width: 0;
+    padding: var(--ui-space-2) var(--ui-space-3);
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius);
+    background: var(--ui-surface);
+  }
+
+  .shl-line--warning {
+    border-color: var(--ui-warn-line);
+    background: var(--ui-warn-soft);
+  }
+
+  .shl-line--danger {
+    border-color: var(--ui-bad-line);
+    background: var(--ui-bad-soft);
+  }
+
+  .shl-line__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--ui-space-1) var(--ui-space-3);
+  }
+
+  .shl-line__title {
+    font-size: var(--ui-fs-15);
+    line-height: var(--ui-lh-15);
+    font-weight: 600;
+  }
+
+  .shl-line--warning .shl-line__title {
+    color: var(--ui-warn-text);
+  }
+
+  .shl-line--danger .shl-line__title {
+    color: var(--ui-bad-text);
+  }
+
+  .shl-line__facts {
+    color: var(--ui-text-2);
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
+  }
+
+  .shl-items {
+    display: grid;
+    gap: var(--ui-space-1);
+    margin: var(--ui-space-2) 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
+  }
+
+  .shl-items li {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .shl-fan {
+    font-weight: 500;
+  }
+
+  .shl-calm {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--ui-space-1) var(--ui-space-3);
+    margin: 0;
+  }
+
+  .shl-pace,
+  .shl-note {
+    margin: 0;
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
+  }
+
+  .shl-asof {
+    color: var(--ui-warn-text);
+    font-size: var(--ui-fs-13);
+    line-height: var(--ui-lh-13);
+  }
+
+  /* The going card's line of marks. */
+  .shl-compact {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--ui-space-1) var(--ui-space-3);
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
+  }
+
+  .shl-compact__pace {
+    color: var(--ui-text-2);
+  }
+}

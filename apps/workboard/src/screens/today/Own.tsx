@@ -7,6 +7,7 @@ import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
 import { shiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { perHourMills } from "@/shared/metrics";
+import { ShiftLive } from "@/shared/ShiftLive";
 import { useMe } from "@/shared/useMe";
 import { MyMoneyBlock } from "../my-shifts/MyMoney";
 import { PeriodQualityLine } from "../my-shifts/MyQuality";
@@ -20,7 +21,8 @@ import "../my-shifts/my-shifts.css";
 /**
  * «Сегодня» of the person who works shifts (products plan §2.3, §3): «От прошлой смены» (a colleague's comment for the
  * next shift on the person's pages, the customs to give), «Моя смена» (the one going on or the last: hours, the sales by
- * the rule and the report's number — two named numbers — and its report), «Ждут вас» (the first lines), «Неделя» (the
+ * the rule and the report's number — two named numbers — what waits for the person now while it goes on, `ShiftLive`,
+ * and its report), «Ждут вас» (the first lines), «Неделя» (the
  * person's own numbers, the team's average beside the quality ones; never a list of people, never pay), «Мои деньги»
  * (only with the person's switch), «Общак» (the person's own share of the pots, for everyone: base, never pay).
  */
@@ -103,6 +105,7 @@ function MyShift({ rows, loading, failed }: { rows: readonly MyShiftRow[] | unde
             </dd>
           </div>
         </dl>
+        <ShiftLive hasOngoing={shift.ongoing} shiftKey={row.key} startedAt={shift.startedAt} />
         <ReportState row={row} />
         {waiting.map((one) => <BoardStep key={one.key} row={one} shiftId={one.hub!.shiftId} when={one.when.label} />)}
       </>

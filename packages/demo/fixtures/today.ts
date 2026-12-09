@@ -3,12 +3,16 @@
  * — the same three reads paired by the one pairing (contracts own-shift-rows.ts) — and `workboardToday` answers by the
  * role. `hub-demo-scenario`: `today-first` — a team lead's first days (the card «Первый день»); `today-noteam` — a team
  * lead with no team yet; `today-empty` — nothing anywhere (every empty state); `chatter-lead` — the chatter leads «Mia
- * Hart» (shell.ts).
+ * Hart» (shell.ts). «Сейчас» of the shift going on (`accountShiftLive`): who waits now, by default; `shift-live-empty` —
+ * nobody; `shift-live-stale` — a page whose data is late; a narrow session gets the counts without the fans.
  */
-import { comparisonOf, ownShiftsWindow, pairShiftsWithReports, previousReportedMills, type KernelOperationResponse } from "@agency_hub_core/contracts";
+import {
+  comparisonOf, ownShiftsWindow, pairShiftsWithReports, previousReportedMills, shiftLiveWithoutItems, shiftRowKey, shiftThresholdLeft,
+  type KernelOperationResponse, type LiveShift,
+} from "@agency_hub_core/contracts";
 
 import { demoError, isDemoReply, queryNumber, queryString, type DemoHandlers, type DemoRequest } from "../core.ts";
-import { DEMO_MODELS, demoUserByRole } from "../world.ts";
+import { DEMO_MODELS, demoPage, demoUserByRole } from "../world.ts";
 import { accountHandlers } from "./account.ts";
 import { accountReports } from "./account-shift-reports.ts";
 import { chatterLeads } from "./shell.ts";
@@ -105,6 +109,69 @@ function workboardToday(request: DemoRequest): Today {
   };
 }
 
+type ShiftLiveAnswer = KernelOperationResponse<"accountShiftLive">;
+
+const MIN_S = 60;
+
+/** «Сейчас» of the demo person's shift going on (`accountShiftLive`): the shift of `accountChatterStats`, its fans invented. */
+function accountShiftLive(request: DemoRequest): ShiftLiveAnswer {
+  const stats = accountHandlers.accountChatterStats!({ ...request, query: { days: "2" } });
+  const going = isDemoReply(stats) ? undefined : stats.shifts.find((shift) => shift.ongoing);
+  if (going === undefined || request.scenario === "today-empty") return { serverNow: request.now.toISOString(), shifts: [] };
+  const [first = "mia-1", second = first] = going.pages;
+  const head = { key: shiftRowKey({ userId: going.userId, startedAt: going.startedAt }), startedAt: going.startedAt, pages: going.pages };
+  const pace = { hourMedianSeconds: 2 * MIN_S + 10, hourReplies: 14, shiftMedianSeconds: 3 * MIN_S + 5, shiftReplies: 61 };
+  // A fan's chat on its page's site: Fansly's group, OnlyFans' fan (both links drawn).
+  const fan = (pageLabel: string, n: number, fanName: string | null) => {
+    const platform = demoPage(pageLabel)?.platform === "onlyfans" ? "onlyfans" as const : "fansly" as const;
+    const tail = String(n).padStart(3, "0");
+    return { pageLabel, platform, conversationRef: platform === "onlyfans" ? `700000${tail}` : `700000000000000${tail}`, fanName };
+  };
+  const onlyfans = going.pages.find((label) => demoPage(label)?.platform === "onlyfans") ?? second;
+  let shift: LiveShift;
+  if (request.scenario === "shift-live-empty" || request.scenario === "shift-live-stale") {
+    shift = {
+      ...head,
+      threshold: null,
+      ppv: { count: 0, chats: 0, oldestSeconds: 0, fanActive: 0, twoInRowChats: 0, items: [] },
+      paid: { count: 0, oldestSeconds: 0, items: [] },
+      waiting: { over: 0, oldestSeconds: 6 * MIN_S, cameBack: 0, items: [] },
+      pace,
+      stalePages: request.scenario === "shift-live-stale" ? [{ pageLabel: second, lagMinutes: 25 }] : [],
+    };
+  } else {
+    shift = {
+      ...head,
+      threshold: shiftThresholdLeft({ workedMinutes: going.workedMinutes, messages: going.messages }),
+      ppv: {
+        count: 3, chats: 2, oldestSeconds: 92 * MIN_S, fanActive: 1, twoInRowChats: 1,
+        items: [
+          { ...fan(first, 101, "Jake"), ppvs: 2, oldestSeconds: 92 * MIN_S, fanWrote: true, fanOnline: true, twoInRow: true },
+          { ...fan(second, 103, null), ppvs: 1, oldestSeconds: 64 * MIN_S, fanWrote: false, fanOnline: null, twoInRow: false },
+        ],
+      },
+      paid: {
+        count: 2, oldestSeconds: 18 * MIN_S,
+        items: [
+          { ...fan(first, 104, "Mike"), kind: "ppv", waitingSeconds: 18 * MIN_S },
+          { ...fan(onlyfans, 105, "Chris"), kind: "tip", waitingSeconds: 12 * MIN_S },
+        ],
+      },
+      waiting: {
+        over: 2, oldestSeconds: 48 * MIN_S, cameBack: 1,
+        items: [
+          { ...fan(first, 106, "Sam"), waitingSeconds: 26 * MIN_S, cameBack: true },
+          { ...fan(second, 107, "Leo"), waitingSeconds: 48 * MIN_S, cameBack: false },
+        ],
+      },
+      pace,
+      stalePages: [],
+    };
+  }
+  // A narrow session (the extension's, no password): the counts, never the fans.
+  return { serverNow: request.now.toISOString(), shifts: [request.narrow === true ? shiftLiveWithoutItems(shift) : shift] };
+}
+
 type Newcomers = KernelOperationResponse<"teamNewcomers">;
 
 /** «Команда → Новички»: one newcomer stuck on the extension's sign-in, one in her first week with two shifts. */
@@ -146,4 +213,4 @@ function teamNewcomers(request: DemoRequest): Newcomers | ReturnType<typeof demo
   };
 }
 
-export const todayHandlers: DemoHandlers = { accountShifts, workboardToday, teamNewcomers };
+export const todayHandlers: DemoHandlers = { accountShifts, accountShiftLive, workboardToday, teamNewcomers };

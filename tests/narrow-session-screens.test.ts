@@ -104,6 +104,12 @@ describe("the narrow web session and the chatter's screens", () => {
     expect(passwordOnly.has("shiftReportGoneDecide")).toBe(false);
   });
 
+  it("lets a session without a password read its own shift's live numbers («Сейчас»): the counts, Hub names no fan to it", () => {
+    expect(narrow.has("accountShiftLive")).toBe(true);
+    const { operations } = reach([resolve(SRC, "screens/today/Own.tsx"), resolve(SRC, "screens/my-shifts/ShiftCard.tsx")]);
+    expect(operations.has("accountShiftLive")).toBe(true);
+  });
+
   it("every page a chatter's session opens is under a screen of those menus, or is the board", () => {
     const screens = openedScreens();
     const orphans = chatterRoutes().filter((route) => route.module !== null && !screens.some((screen) => under(screen.path, route.path)));
