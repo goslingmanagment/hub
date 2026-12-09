@@ -53,6 +53,7 @@ import {
 } from "./chatter-shifts.ts";
 import { oldShiftCounts, saleKindOf, saleOriginOf, settleSale } from "./chatter-stats.ts";
 import type { ChatterSaleKind } from "@agency_hub_core/contracts";
+import { autoOpenings, isAutomatedText, normalizedText, wordsOf } from "./automated-texts.ts";
 import { NotFoundError } from "./errors.ts";
 import { isTestPrincipal, userIsTest } from "./sandbox/realm.ts";
 import { SALE_HOME_REASON_TEXT, isTeamHiddenSaleHome, type SaleHomeReason } from "./sale-rule.ts";
@@ -89,7 +90,6 @@ const SHORT_WORDS = 3;
 /** A text repeated to other fans counts from this many words: «hey babe» is not a template. */
 const REPEAT_MIN_WORDS = 4;
 
-const WORD_RE = /[\p{L}\p{N}_']+/gu;
 /** The AI's service text sent to a fan (the shift audit's `ai_leak`). */
 const LEAK_RE = /\bcop(?:y|ies|ying)\b[^.\n]{0,25}\bsamples?\b|\bsample openers?\b|\bavoid copying\b|\bvary(?: it\b| wording\b|\s*[:.])|\[NEXT\]|```|\bСИТУАЦИЯ:|ЧТО УПУЩЕНО/i;
 const DASH_RE = /[—–]/;
@@ -125,14 +125,11 @@ const FIX_PERSON_RE = /(?<!\p{L})(?:я|мне|меня|мной|мой|моя|м
 /** The fan spoken of. */
 const FIX_FAN_RE = /(?<!\p{L})(?:он|ему|его|него|нему|ним|она|ей|её|ее|ней|неё|нее|фану)(?!\p{L})/iu;
 
-export function wordsOf(text: string): string[] {
-  return text.toLowerCase().match(WORD_RE) ?? [];
-}
+// The automated-text rule and the words a text is compared by are automated-texts.ts's; the reads of the review take them from here too.
+export { autoOpenings, isAutomatedText, wordsOf };
 
 /** The text as a repeat is compared: lower case, words only. */
-function normalized(text: string): string {
-  return wordsOf(text).join(" ");
-}
+const normalized = normalizedText;
 
 /**
  * The matching blocks of two word lists, as Python's difflib finds them without
@@ -417,16 +414,11 @@ export function pendingSendsByChat(sends: readonly ShiftReviewSendRow[], userId:
     const message: ChatMessage = {
       pageId: send.pageId, platform: send.platform, conv, ref: send.ref, at: send.observedAt, sent: true, text: "", priceMills: null, tipMills: null,
       media: 0, fanNativeId: null, mass: false, authorId: userId, authorName: username, bought: null, unarchived: true, deletedAt: null,
-      by: "me", personal: true, pending: true,
+      hi: send.composedWith === "hi", pricedHint: false, meaningful: true, by: "me", personal: true, pending: true,
     };
     out.set(key, [...(out.get(key) ?? []), message]);
   }
   return out;
-}
-
-/** The automated-message openings a page message is matched against: the first 40 characters of each, words only. */
-export function autoOpenings(texts: readonly string[]): string[] {
-  return [...new Set(texts.map((text) => normalized(text).slice(0, 40)).filter((opening) => opening.length >= 6))];
 }
 
 function chatKey(pageLabel: string, conv: string): string {
@@ -475,10 +467,7 @@ export function shiftChatsOf(input: {
     if (row.sent) {
       if (row.authorId === userId) by = "me";
       else if (row.authorId !== null) by = "other";
-      else {
-        const text = normalized(row.text);
-        by = text !== "" && openings.some((opening) => text.startsWith(opening)) ? "auto" : "none";
-      }
+      else by = isAutomatedText(row.text, openings) ? "auto" : "none";
     }
     // A page message deleted before the fan could see it answers nobody: shown, struck through.
     chat.messages.push({ ...row, by, personal: row.sent && !row.mass && by !== "auto" && seenMessage(row), pending: false });
@@ -541,6 +530,10 @@ export function ruleMessageOf(message: ChatMessage, chat: Pick<ShiftChat, "reply
     priceMills: message.priceMills,
     bought: message.bought,
     ...(message.deletedAt === null ? {} : { deletedAt: message.deletedAt.toISOString() }),
+    // A page message's facts the PPV rules read (`shiftReviewPpv`, `shiftPpvFollowUp`): said only when not the usual.
+    ...(message.sent && message.hi ? { hi: true } : {}),
+    ...(message.sent && message.pricedHint && message.priceMills === null ? { pricedHint: true } : {}),
+    ...(message.sent && !message.meaningful ? { meaningful: false } : {}),
     mine: message.by === "me" && inShift
       ? { replySeconds: reply?.seconds ?? null, ...(reply === undefined ? {} : { replyTail: reply.tail }) }
       : null,

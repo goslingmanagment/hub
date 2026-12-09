@@ -50,6 +50,18 @@ export interface ShiftReviewMessageRow {
   unarchived: boolean;
   /** When the platform said it was deleted; null — not deleted. */
   deletedAt: Date | null;
+  /** A page message sent by the Hi button (anyone's): a greeting, no word in a conversation. */
+  hi: boolean;
+  /**
+   * A page message the sender's extension reported priced though it has no price here: the socket's copy of a send the
+   * archive does not hold yet (`unarchived`). An archived message's price is `priceMills`.
+   */
+  pricedHint: boolean;
+  /**
+   * A file, or at least 3 characters that are no space, punctuation or control: told before any text is hidden
+   * (`texts`), so a colleague's follow-up of a PPV counts whatever text the read returns.
+   */
+  meaningful: boolean;
 }
 
 /**
@@ -97,10 +109,10 @@ export async function listShiftReviewMessages(
     page_id: string | number; platform: string; conv: string; ref: string; at: Date | string; sent: boolean; text: string | null;
     price_mills: string | number | null; tip_mills: string | number | null; media: string | number; fan_native_id: string | null;
     mass: boolean; author_id: string | number | null; author_name: string | null; bought: boolean | null; unarchived: boolean;
-    deleted_at: Date | string | null;
+    deleted_at: Date | string | null; hi: boolean; priced_hint: boolean; meaningful: boolean;
   }>(sql`
     with unarchived_sends as materialized (
-      select a.page_id, a.platform, a.platform_message_id, a.fan_ref
+      select a.page_id, a.platform, a.platform_message_id, a.fan_ref, a.priced
       from client_send_attributions a
       where a.platform = 'fansly' and a.page_id = any(${pages})
         and a.observed_at > ${horizon} - interval '1 hour' and a.observed_at < ${to} + interval '1 hour'
@@ -112,7 +124,8 @@ export async function listShiftReviewMessages(
         m.is_sent_by_me as sent, m.message_type, m.text_plain, m.price_mills, m.is_tip, m.tip_amount_mills, m.fan_native_id,
         case when jsonb_typeof(m.media_metadata) = 'array' then jsonb_array_length(m.media_metadata) else 0 end as media,
         false as unarchived, m.deleted_at, ${seenMessageSql("m", input.deletedUnseenSeconds)} as seen, ${sentMediaKeySql("m")} as media_key,
-        m.is_sent_by_me and ${hiGreetingSql({ pageId: "m.account_id", platform: "m.platform", ref: "m.message_ref" })} as hi
+        m.is_sent_by_me and ${hiGreetingSql({ pageId: "m.account_id", platform: "m.platform", ref: "m.message_ref" })} as hi,
+        false as priced_hint
       from message_archive m
       where m.account_id = any(${pages}) and m.conversation_ref is not null
         and (not m.content_pending or ${seenMessageSql("m", input.deletedUnseenSeconds)})
@@ -126,7 +139,8 @@ export async function listShiftReviewMessages(
         case when jsonb_typeof(l.attachments) = 'array' then jsonb_array_length(l.attachments) else 0 end as media,
         true as unarchived, l.deleted_at,
         l.deleted_at is null or l.deleted_at >= l.created_at + make_interval(secs => ${input.deletedUnseenSeconds}) as seen,
-        '' as media_key, ${hiGreetingSql({ pageId: "a.page_id", platform: "a.platform", ref: "a.platform_message_id" })} as hi
+        '' as media_key, ${hiGreetingSql({ pageId: "a.page_id", platform: "a.platform", ref: "a.platform_message_id" })} as hi,
+        coalesce(a.priced, false) as priced_hint
       from unarchived_sends a
       -- The socket row of each send by its primary key; "offset 0" keeps the planner from turning this back into a hash
       -- join over a scan of the whole socket table.
@@ -200,7 +214,9 @@ export async function listShiftReviewMessages(
         where b.page_id = p.page_id and b.hour = date_trunc('hour', p.at)
           and b.shape = md5(coalesce(p.text_plain, '') || '|' || coalesce(p.price_mills, 0)::text || '|' || p.media::text))
         or exists (select 1 from broadcast_refs r where r.page_id = p.page_id and r.ref = p.ref)) as mass,
-      a.user_id as author_id, u.username as author_name, p.unarchived, p.deleted_at,
+      a.user_id as author_id, u.username as author_name, p.unarchived, p.deleted_at, p.hi, p.priced_hint,
+      -- Before the text is hidden below: whether a page message says anything (a follow-up of a PPV, the rules').
+      p.media > 0 or char_length(regexp_replace(coalesce(p.text_plain, ''), '[[:space:][:punct:][:cntrl:]]+', '', 'g')) >= 3 as meaningful,
       case when not (p.sent and coalesce(p.price_mills, 0) > 0) then null
         else ${ppvBoughtSql({ pageId: "p.page_id", platform: "p.platform", ref: "p.ref", conv: "p.conv", at: "p.at" })}
       end as bought
@@ -227,6 +243,9 @@ export async function listShiftReviewMessages(
     bought: row.bought,
     unarchived: row.unarchived,
     deletedAt: row.deleted_at === null ? null : new Date(row.deleted_at),
+    hi: row.hi === true,
+    pricedHint: row.priced_hint === true,
+    meaningful: row.meaningful === true,
   }));
 }
 

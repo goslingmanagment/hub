@@ -33,7 +33,7 @@ export interface AuthoredSendRow {
   pageId: number;
   fanRef: string;
   at: Date;
-  /** A price in the archive, else the client's own flag (it cannot see a Fansly price). */
+  /** The client's own flag, or a price in the archive (the extension cannot see a Fansly price it did not set). */
   priced: boolean;
   /** How the text was written (0305); null — a client older than the field. */
   composedWith: string | null;
@@ -48,7 +48,7 @@ export async function listAuthoredSends(
   const result = await db.execute<{
     user_id: string | number; page_id: string | number; fan_ref: string; observed_at: Date | string; priced: boolean; composed_with: string | null;
   }>(sql`
-    select a.user_id, a.page_id, a.fan_ref, a.observed_at, coalesce(m.price_mills > 0, a.priced) as priced, a.composed_with
+    select a.user_id, a.page_id, a.fan_ref, a.observed_at, a.priced or coalesce(m.price_mills, 0) > 0 as priced, a.composed_with
     from client_send_attributions a
     left join message_archive m on m.account_id = a.page_id and m.platform = a.platform and m.message_ref = a.platform_message_id
     where a.user_id = any(${ids(input.userIds)}) and a.page_id = any(${sql.param(input.pageIds.map(String))}::bigint[])

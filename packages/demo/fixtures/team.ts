@@ -303,6 +303,7 @@ function numbersOf(shift: DemoShift, disputed: ReadonlySet<string>, now: Date): 
   const { quality } = review;
   const pages = workedPages(shift);
   const sales = shift.sales.filter((sale) => pages.includes(sale.pageLabel));
+  const boughtPpv = sales.filter((sale) => sale.kind === "ppv");
   const credited = shift.confirmedAt === null ? null : sales.filter((sale) => !disputed.has(sale.ref)).reduce((sum, sale) => sum + creditedOf(sale), 0);
   const numbers: Numbers = {
     workedMinutes: shift.workedMinutes,
@@ -312,8 +313,12 @@ function numbersOf(shift: DemoShift, disputed: ReadonlySet<string>, now: Date): 
     fansPaid: Math.min(shift.fansWritten, new Set(sales.map((sale) => sale.fan.platformUserId)).size),
     messages: shift.messages,
     ppvSent: shift.ppvSent,
-    ppvBought: sales.filter((sale) => sale.kind === "ppv").length,
-    ppvAveragePriceMills: shift.ppvSent > 0 ? shift.ppvAveragePriceMills : null,
+    ppvBought: boughtPpv.length,
+    // Hub's: the bought PPVs' average price, and the sent ones' (of those whose price it knows).
+    ppvAveragePriceMills: boughtPpv.length > 0 ? Math.round(boughtPpv.reduce((sum, sale) => sum + sale.priceMills, 0) / boughtPpv.length / 10) * 10 : null,
+    ppvSentAveragePriceMills: shift.ppvSent > 0 ? shift.ppvAveragePriceMills : null,
+    // «Брошенные PPV»: a few of the unbought, none on a shift that sold every one.
+    abandonedPpv: Math.max(0, Math.floor((shift.ppvSent - boughtPpv.length) / 6)),
     ppvShare: shift.messages > 0 ? shift.ppvSent / shift.messages : null,
     replies: review.replies,
     replyMedianSeconds: quality.replyMedianSeconds,
@@ -339,6 +344,7 @@ function weekOf(rows: ReadonlyArray<{ numbers: Numbers; confirmed: boolean; qual
   const confirmedMinutes = confirmed.reduce((total, row) => total + row.numbers.workedMinutes, 0);
   const messages = sum((numbers) => numbers.messages);
   const ppvSent = sum((numbers) => numbers.ppvSent);
+  const ppvBought = sum((numbers) => numbers.ppvBought);
   // «…, в среднем за смену»: the plain average of the shifts' own numbers (the screens average the same way).
   const average = averageQuality(rows.map((row) => row.quality));
   return {
@@ -349,8 +355,10 @@ function weekOf(rows: ReadonlyArray<{ numbers: Numbers; confirmed: boolean; qual
     fansPaid: sum((numbers) => numbers.fansPaid),
     messages,
     ppvSent,
-    ppvBought: sum((numbers) => numbers.ppvBought),
-    ppvAveragePriceMills: ppvSent === 0 ? null : Math.round(sum((numbers) => (numbers.ppvAveragePriceMills ?? 0) * numbers.ppvSent) / ppvSent / 10) * 10,
+    ppvBought,
+    ppvAveragePriceMills: ppvBought === 0 ? null : Math.round(sum((numbers) => (numbers.ppvAveragePriceMills ?? 0) * numbers.ppvBought) / ppvBought / 10) * 10,
+    ppvSentAveragePriceMills: ppvSent === 0 ? null : Math.round(sum((numbers) => (numbers.ppvSentAveragePriceMills ?? 0) * numbers.ppvSent) / ppvSent / 10) * 10,
+    abandonedPpv: sum((numbers) => numbers.abandonedPpv),
     ppvShare: messages === 0 ? null : ppvSent / messages,
     replies: sum((numbers) => numbers.replies),
     replyMedianSeconds: average.replyMedianSeconds,

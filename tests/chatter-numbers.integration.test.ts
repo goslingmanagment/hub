@@ -96,13 +96,15 @@ describe("the numbers of a chatter's shift", () => {
 
   it("counts the chatter's messages, replies, PPV, payers and who waits at the end", async (context) => {
     if (!testDb) return context.skip();
-    const row = await shiftNumbers(pageId, 60);
+    const { byPage, ...row } = await shiftNumbers(pageId, 60);
     expect(row).toEqual({
       messages: 2,
       massMessages: 0,
       ppvSent: 1,
       ppvBought: 1,
+      sentPrices: [25_000],
       boughtPrices: [25_000],
+      abandonedPpv: 0,
       writtenFans: [`${pageId}:7000000001`],
       paidFans: [`${pageId}:7000000001`],
       replyDelays: [600],
@@ -112,9 +114,11 @@ describe("the numbers of a chatter's shift", () => {
       textMessages: 2,
       aiUnedited: 0,
     });
+    // One page: its part is the whole shift.
+    expect(byPage).toEqual({ [String(pageId)]: row });
     const numbers = numbersOf([{ row, workedMinutes: 60 }]);
     expect(numbers).toMatchObject({
-      ppvShare: 0.5, replies: 1, replyMedianSeconds: 600, repliesWithinHour: 1, ppvAveragePriceMills: 25_000,
+      ppvShare: 0.5, replies: 1, replyMedianSeconds: 600, repliesWithinHour: 1, ppvAveragePriceMills: 25_000, ppvSentAveragePriceMills: 25_000,
       // Revenue was the old confirmed shift report's: the fields stay in the answer, empty.
       revenueMills: null, revenuePerHourMills: null,
     });
@@ -178,7 +182,8 @@ describe("the numbers of a chatter's shift", () => {
     }
     const row = await shiftNumbers(page, 60);
     // Only the live answer replied (the second fan waited 15 minutes) and is a personal message; the first fan still waits.
-    expect(row).toMatchObject({ messages: 1, massMessages: 4, ppvSent: 5, replyDelays: [15 * 60], waitingAtEnd: 1 });
+    // The broadcast's four are a mailing's PPVs, not the chatter's: only the live answer's PPV counts.
+    expect(row).toMatchObject({ messages: 1, massMessages: 4, ppvSent: 1, sentPrices: [20_000], replyDelays: [15 * 60], waitingAtEnd: 1 });
     const review = await listShiftReviewMessages(app.db, {
       userId: vanya, pageIds: [page], workedPageIds: [page], from: at(60), to: end, horizonHours: 72, burstMinChats: 5, deletedUnseenSeconds: 60,
       broadcastOwnWords: 4,

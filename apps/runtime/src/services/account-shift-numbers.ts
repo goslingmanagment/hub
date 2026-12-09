@@ -2,7 +2,7 @@ import { averageShiftQuality, isChatTeamRole, shiftQualityOf, type AccountShiftN
 
 import type { AppContext } from "../bootstrap.ts";
 import { requireSessionUser, type AuthPrincipal } from "./auth.ts";
-import { numbersFromTable, numbersOf, numbersWindowOf, shiftRowsOf, teamShiftJobs } from "./chatter-numbers.ts";
+import { numbersFromTable, numbersOf, numbersWindowOf, readJobNumbers, shiftRowsOf, teamShiftJobs } from "./chatter-numbers.ts";
 import { loginsOfPeople, loginsOfPersonOf } from "./person-logins.ts";
 import { pagesOfModels, teamFactsFor, teamsOfPerson } from "./teams.ts";
 
@@ -15,8 +15,10 @@ import { pagesOfModels, teamFactsFor, teamsOfPerson } from "./teams.ts";
  *   period's «в среднем за смену» are the contracts' rules (`shiftQualityOf`, `averageShiftQuality`), the same as
  *   «Смены» and «Люди» show. Nothing is counted a second way.
  * - The team is teams.ts's: the people working the pages of the models of the person's working pages, the person
- *   too. Its average is of its closed shifts that have stored numbers (`shift_numbers`): one number per quality,
- *   never a list of people, never a rank, never pay. Read from the table only, so it costs a lookup, not a recount.
+ *   too. Its average is of ALL its closed shifts of the period: one number per quality, never a list of people, never a
+ *   rank, never pay. Read from the table (`shift_numbers`, each shift's parts of the team's pages); up to
+ *   TEAM_AVERAGE_LIVE_AT_MOST shifts without a fresh row are counted live, more and there is no average (null): an
+ *   average of some of the shifts is not the team's.
  * - The test team's wall: the person's team is of their realm (a test person's models are test models only).
  */
 export async function readAccountShiftNumbers(
@@ -62,9 +64,12 @@ export async function readAccountShiftNumbers(
   };
 }
 
+/** Shifts of the team's average without a fresh stored row counted live; more — no average. */
+export const TEAM_AVERAGE_LIVE_AT_MOST = 4;
+
 /**
- * The average of the person's team's closed shifts with stored numbers in the period; null — no team, or no such shift.
- * «Команда → Новички» reads it as a newcomer's team norm.
+ * The average of the person's team's closed shifts in the period; null — no team, no such shift, or more than
+ * TEAM_AVERAGE_LIVE_AT_MOST of them without a fresh stored row. «Команда → Новички» reads it as a newcomer's team norm.
  */
 export async function teamAverage(
   app: AppContext,
@@ -83,10 +88,15 @@ export async function teamAverage(
   // Their shifts on the team's pages only: a shift on another model's page is not this team's norm.
   const found = await teamShiftJobs(app, { from: input.from, to: input.to, now: input.now, scope: [...pages], userIds: logins, realm: input.test ? "test" : "live" });
   const closed = { jobs: found.jobs.filter((job) => !job.shift.ongoing), openings: found.openings };
-  const rows = await shiftRowsOf(app, closed, { fromTable: true, liveFallback: false });
-  const counted = closed.jobs.flatMap((job, index) => {
-    const row = rows[index];
-    return row ? [{ job, quality: shiftQualityOf(numbersOf([{ row, workedMinutes: job.shift.workedMinutes }])) }] : [];
+  const stored = await shiftRowsOf(app, closed, { fromTable: true, liveFallback: false });
+  // A shift without a fresh row is counted live, a few at most: never an average of some of the shifts.
+  const missing = closed.jobs.filter((_, index) => stored[index] === null);
+  if (missing.length > TEAM_AVERAGE_LIVE_AT_MOST) return null;
+  const live = new Map<(typeof missing)[number], Awaited<ReturnType<typeof readJobNumbers>>>();
+  for (const job of missing) live.set(job, await readJobNumbers(app, job, closed.openings));
+  const counted = closed.jobs.map((job, index) => {
+    const row = stored[index] ?? live.get(job)!;
+    return { job, quality: shiftQualityOf(numbersOf([{ row, workedMinutes: job.shift.workedMinutes }])) };
   });
   if (counted.length === 0) return null;
   const loginPerson = new Map(facts.logins.map((login) => [login.userId, login.personId]));

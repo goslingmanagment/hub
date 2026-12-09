@@ -154,8 +154,9 @@ describe("stored shift numbers", () => {
     expect(off.chatters[0]).toMatchObject({ userId: nina, userIds: [nina, ninaNew] });
     expect(off.chatters[0]!.shifts.map((shift) => shift.userId).sort()).toEqual([nina, nina, ninaNew].sort());
     expect(await teamAnswer(true)).toEqual(off);
-    // The switch on reads the stored row: a row changed by hand shows, and the check names it.
-    await q("update shift_numbers set numbers = jsonb_set(numbers, '{messages}', '999') where user_id = $1 and started_at = $2", [nina, minute(260)]);
+    // The switch on reads the stored row (its pages' parts): a part changed by hand shows, and the check names it.
+    await q("update shift_numbers set numbers = jsonb_set(numbers, array['byPage', $3::text, 'messages'], '999') where user_id = $1 and started_at = $2",
+      [nina, minute(260), String(page)]);
     const on = await teamAnswer(true);
     expect(on.chatters[0]!.shifts.find((shift) => shift.startedAt === minute(260).toISOString())!.numbers.messages).toBe(999);
     const check = await compareShiftNumbers(app, { from: window().from, now: new Date() });
@@ -177,5 +178,75 @@ describe("stored shift numbers", () => {
     expect(await teamAnswer(true)).toEqual(off);
     expect(await refreshShiftNumbers(app, { from: window().from, now: new Date() })).toMatchObject({ closed: 2, written: 1, kept: 1 });
     expect(await storedEqualsLive()).toBe(2);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("keeps each page's part: a read cut to one model's page takes it, as that page read alone; the light mark moves it", async (context) => {
+    if (!testDb) return context.skip();
+    await createUserAccount(app, { username: "tess", role: "chatter" }, { source: "cli" });
+    const tess = await fixtureUserId(app, "tess");
+    const pageOf = async (slug: string) => (await createFanslyPage(app.db, { modelId: (await createModel(app.db, { slug, name: slug }))!.id, label: `${slug}-1` }))!.id;
+    const pageA = await pageOf("split-a");
+    const pageB = await pageOf("split-b");
+    // One shift (100–279) on two models' pages.
+    for (const [onPage, firstRef] of [[pageA, 9960000000], [pageB, 9961000000]] as const) {
+      await q(`insert into chatter_activity_minutes (user_id, page_id, minute, input)
+               select $1, $2, minute, true from generate_series($3::timestamptz, $4::timestamptz, interval '1 minute') minute`,
+        [tess, onPage, minute(100), minute(279)]);
+      await q(`insert into client_send_attributions (platform, page_id, platform_message_id, fan_ref, user_id, source, priced, with_media, observed_at, composed_with)
+               select 'fansly', $1, ($2::bigint + n)::text, '7960000001', $3, 'fansly-extension', false, false, $4::timestamptz + interval '1 minute' * n, 'hand'
+               from generate_series(0, 29) n`, [onPage, firstRef, tess, minute(100)]);
+    }
+    const said = (onPage: number, chat: string, ref: string, fromFan: boolean, offset: number, priceMills: number | null) => q(
+      `insert into message_archive (account_id, platform, conversation_ref, message_ref, sender_role, is_sent_by_me, occurred_at, text_plain,
+         media_metadata, message_type, fan_native_id, price_mills)
+       values ($1, 'fansly', $2, $3, $4, $5, $6, 'hello there friend', '[]'::jsonb, 1, $7, $8)`,
+      [onPage, chat, ref, fromFan ? "fan" : "model", !fromFan, minute(offset), fromFan ? "7960000002" : null, priceMills]);
+    const byTess = (onPage: number, chat: string, ref: string, offset: number) => q(
+      `insert into client_send_attributions (platform, page_id, platform_message_id, conversation_ref, fan_ref, user_id, source, priced, with_media, observed_at, composed_with)
+       values ('fansly', $1, $2, $3, '7960000002', $4, 'fansly-extension', false, false, $5, 'hand')`, [onPage, ref, chat, tess, minute(offset)]);
+    // A: the fan wrote, Tess sent a $20 PPV nobody bought or followed up. B: the fan wrote, Tess answered.
+    await said(pageA, "8896000001", "9962000001", true, 120, null);
+    await said(pageA, "8896000001", "9962000002", false, 125, 20_000);
+    await byTess(pageA, "8896000001", "9962000002", 125);
+    await said(pageB, "8896000002", "9962000003", true, 130, null);
+    await said(pageB, "8896000002", "9962000004", false, 135, null);
+    await byTess(pageB, "8896000002", "9962000004", 135);
+
+    await refreshShiftNumbers(app, { from: window().from, now: new Date() });
+    const storedOf = async () => (await q("select revision, numbers from shift_numbers where user_id = $1", [tess])).rows as Array<{
+      revision: number; numbers: { byPage: Record<string, Record<string, unknown>>; pageKeys: Record<string, string> };
+    }>;
+    const [stored] = await storedOf();
+    expect(stored!.revision).toBe(3);
+    expect(Object.keys(stored!.numbers.byPage).sort()).toEqual([String(pageA), String(pageB)].sort());
+    expect(Object.keys(stored!.numbers.pageKeys).sort()).toEqual([String(pageA), String(pageB)].sort());
+    expect(stored!.numbers.byPage[String(pageA)]).toMatchObject({ ppvSent: 1, sentPrices: [20_000], abandonedPpv: 1, messages: 1 });
+    expect(stored!.numbers.byPage[String(pageB)]).toMatchObject({ ppvSent: 0, abandonedPpv: 0, replyDelays: [300] });
+
+    // The read cut to model A's page (a team's norm): the row serves it with A's part, as A read alone counts it.
+    const cut = await teamShiftJobs(app, { ...window(), scope: [pageA], userIds: [tess] });
+    expect(cut.jobs.map((job) => job.pages.map((one) => one.id))).toEqual([[pageA]]);
+    const served = await storedRowsFor(app, cut);
+    expect(served.size).toBe(1);
+    const fromRow = numbersOf([{ row: served.get(cut.jobs[0]!)!, workedMinutes: 0 }]);
+    expect(fromRow).toEqual(numbersOf([{ row: await readJobNumbers(app, cut.jobs[0]!, cut.openings), workedMinutes: 0 }]));
+    expect(fromRow).toMatchObject({ messages: 1, ppvSent: 1, ppvSentAveragePriceMills: 20_000, ppvAveragePriceMills: null, abandonedPpv: 1 });
+    // The check weighs each page's part against its page read alone.
+    const check = await compareShiftNumbers(app, { from: window().from, now: new Date() });
+    expect(check).toMatchObject({ differ: 0 });
+    expect(check.pagesCompared).toBeGreaterThanOrEqual(2);
+
+    // What the light mark sees rewrites the row: a price the archive learned, the client's PPV flag, a Hi greeting.
+    const written = async () => (await refreshShiftNumbers(app, { from: window().from, now: new Date() })).written;
+    expect(await written()).toBe(0);
+    await q("update message_archive set price_mills = 15000 where account_id = $1 and message_ref = '9962000004'", [pageB]);
+    expect(await written()).toBe(1);
+    expect((await storedOf())[0]!.numbers.byPage[String(pageB)]).toMatchObject({ ppvSent: 1, sentPrices: [15_000] });
+    await q("update client_send_attributions set priced = true where page_id = $1 and platform_message_id = '9960000003'", [pageA]);
+    expect(await written()).toBe(1);
+    await q("update client_send_attributions set composed_with = 'hi' where page_id = $1 and platform_message_id = '9961000003'", [pageB]);
+    expect(await written()).toBe(1);
+    expect(await written()).toBe(0);
+    expect(await storedEqualsLive()).toBeGreaterThanOrEqual(1);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 });

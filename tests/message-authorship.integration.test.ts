@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { createFanslyPage, createModel, listPageAuthorshipDays } from "@agency_hub_core/db";
+import { createFanslyPage, createModel, listFanAuthorshipShifts, listPageAuthorshipDays } from "@agency_hub_core/db";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount } from "../apps/runtime/src/services/auth.ts";
+import { readAutomatedSentTexts } from "../apps/runtime/src/services/automated-texts.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
@@ -69,5 +70,65 @@ describe("listPageAuthorshipDays", () => {
       pageId, pageLabel: "ari-1", platform: "fansly", day: "2026-10-26",
       personal: 2, authored: 1, inShift: 1, inShiftAuthored: 1,
     }]);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("leaves an automated welcome without an author out of the personal messages, never a chatter's message of the same text", async (context) => {
+    if (!testDb) return context.skip();
+    const model = await createModel(app.db, { slug: "welcome", name: "Welcome" });
+    const page = (await createFanslyPage(app.db, { modelId: model!.id, label: "welcome-1" }))!.id;
+    await testDb.pool.query(
+      `insert into page_automated_messages (page_id, platform, automation_ref, trigger_type, message_text, first_observed_at, last_observed_at,
+         content_hash, source_event_id, source_observation_id, source_account_seq)
+       values ($1, 'fansly', 'auto-1', 3, 'Hey babe! Thanks for following, my menu is pinned on my page', $2, $2, $3, 1, 1, 1)`,
+      [page, at(0), "c".repeat(64)],
+    );
+    const archived = (ref: string, conversation: string, minute: number, text: string) => testDb!.pool.query(
+      `insert into message_archive (account_id, platform, conversation_ref, message_ref, sender_role, is_sent_by_me, occurred_at, text_plain, message_type)
+       values ($1, 'fansly', $2, $3, 'model', true, $4, $5, 1)`, [page, conversation, ref, at(minute), text]);
+    // Two welcomes from the platform (no author), in the chatter's open minute; one by hand with the same opening, authored;
+    // one personal message from a phone.
+    await archived("9200000001", "8200000001", 3, "hey babe!! thanks for following, my menu is pinned on my page 💕");
+    await archived("9200000002", "8200000002", 4, "Hey babe! Thanks for following, my menu is pinned on my page");
+    await archived("9200000003", "8200000003", 5, "Hey babe! Thanks for following, my menu is pinned on my page");
+    await archived("9200000004", "8200000004", 6, "miss you already");
+    await testDb.pool.query(
+      `insert into client_send_attributions (platform, page_id, platform_message_id, fan_ref, conversation_ref, user_id, source, priced, with_media, observed_at)
+       values ('fansly', $1, '9200000003', '7200000003', '8200000003', $2, 'fansly-extension', false, false, $3)`,
+      [page, userId, at(5)],
+    );
+    await testDb.pool.query(
+      "insert into chatter_activity_minutes (user_id, page_id, minute, input) select $1, $2, m, true from generate_series($3::timestamptz, $4::timestamptz, interval '1 minute') m",
+      [userId, page, at(3), at(5)],
+    );
+    const automatedTexts = await readAutomatedSentTexts(app.db, { from: at(0), to: at(120), pages: [page] });
+    expect(automatedTexts.sort()).toEqual([
+      "Hey babe! Thanks for following, my menu is pinned on my page",
+      "hey babe!! thanks for following, my menu is pinned on my page 💕",
+    ]);
+    const rows = await listPageAuthorshipDays(app.db, { from: at(0), to: at(120), pages: [page], burstMinFans: 5, automatedTexts });
+    expect(rows).toEqual([{
+      pageId: page, pageLabel: "welcome-1", platform: "fansly", day: "2026-10-26",
+      personal: 2, authored: 1, inShift: 1, inShiftAuthored: 1,
+    }]);
+    // Without them: the welcomes were personal messages without an author, in a shift.
+    expect(await listPageAuthorshipDays(app.db, { from: at(0), to: at(120), pages: [page], burstMinFans: 5 }))
+      .toMatchObject([{ personal: 4, authored: 1, inShift: 3, inShiftAuthored: 1 }]);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("takes a Fansly PPV the extension reported free for priced by the archive's price", async (context) => {
+    if (!testDb) return context.skip();
+    await testDb.pool.query(
+      `insert into message_archive (account_id, platform, conversation_ref, message_ref, sender_role, is_sent_by_me, occurred_at, text_plain, message_type, price_mills)
+       values ($1, 'fansly', '8300000001', '9300000001', 'model', true, $2, 'just for you', 1, 25000),
+              ($1, 'fansly', '8300000001', '9300000002', 'model', true, $3, 'did you like it?', 1, null)`,
+      [pageId, at(50), at(55)],
+    );
+    await testDb.pool.query(
+      `insert into client_send_attributions (platform, page_id, platform_message_id, fan_ref, conversation_ref, user_id, source, priced, with_media, observed_at)
+       values ('fansly', $1, '9300000001', '7300000001', '8300000001', $2, 'fansly-extension', false, true, $3),
+              ('fansly', $1, '9300000002', '7300000001', '8300000001', $2, 'fansly-extension', false, false, $4)`,
+      [pageId, userId, at(50), at(55)],
+    );
+    expect(await listFanAuthorshipShifts(app.db, { pageId, fanRef: "7300000001" })).toMatchObject([{ messages: 2, priced: 1 }]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 });

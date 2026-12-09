@@ -4,6 +4,7 @@ import { addUtcDays, startOfBusinessDay } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { type AuthPrincipal } from "./auth.ts";
+import { readAutomatedSentTexts } from "./automated-texts.ts";
 import { requireTeamReader } from "./teams.ts";
 
 /**
@@ -28,7 +29,9 @@ export async function readTeamAuthorship(
   const from = addUtcDays(startOfBusinessDay(now), -(input.query.days - 1));
   const pages: "all" | readonly number[] = input.pageScope ?? "all";
 
-  const days = await listPageAuthorshipDays(app.db, { from, to: now, pages, burstMinFans: MASS_SEND_MIN_CHATS });
+  // An automated message without an author (a welcome) is nobody's personal message (automated-texts.ts).
+  const automatedTexts = await readAutomatedSentTexts(app.db, { from, to: now, pages });
+  const days = await listPageAuthorshipDays(app.db, { from, to: now, pages, burstMinFans: MASS_SEND_MIN_CHATS, automatedTexts });
   const authors = await listPageAuthors(app.db, { from, to: now, pages });
   // The pages that had either: personal messages, or messages with an author.
   const catalog = new Map<number, { id: number; label: string; platform: string }>();

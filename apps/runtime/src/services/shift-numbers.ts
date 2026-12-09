@@ -9,10 +9,12 @@ import { listStoredShiftNumbers, loadTeamFacts, shiftInputsMark, upsertShiftNumb
 
 import type { AppContext } from "../bootstrap.ts";
 import {
+  mergeShiftNumbersParts,
   numbersOf,
   readJobNumbers,
   teamShiftJobs,
   type ShiftJob,
+  type ShiftNumbersCounted,
   type ShiftNumbersRow,
   type TeamShiftJobs,
 } from "./chatter-numbers.ts";
@@ -23,9 +25,13 @@ import { ensureQueueCreated, type QueueCreationClient } from "./sync-queue.ts";
  *
  * - The SAME function fills a row: `readShiftNumbers` (chatter-numbers.ts) of the shift as the team read finds it
  *   (`teamShiftJobs`). There is no second definition; the table is a copy the reads may take instead of recounting.
- * - A row is of a shift as it is now when its end and its `key` (its pages, the pages whose every fan it answers for,
- *   the automated openings) match and its `revision` is SHIFT_NUMBERS_REVISION: a merged or moved shift, or a change
- *   of the definition (raise the revision), is counted again, never mixed.
+ * - A row holds the whole shift's numbers and each page's part (`byPage`), and each page's key (`pageKeys`,
+ *   `shiftPageKeyOf`: the shift's bounds, whether the shift answers for every fan of the page, its watch window, the
+ *   colleagues' spans on it, the automated openings). A read takes a row when its `revision` is
+ *   SHIFT_NUMBERS_REVISION, its start and end are the shift's, and EVERY page of the shift as the read finds it has
+ *   its part with the same key: the read's pages may be some of the row's (a team's read cut to one model's pages), and
+ *   then their parts are merged (`mergeShiftNumbersParts`). Anything else is counted again, never mixed: a merged or
+ *   moved shift, a page changed, a change of the definition (raise the revision).
  * - The job (every 30 minutes, never in the hour of the 05:20 MSK backup dump) writes each closed shift of the last
  *   SHIFT_NUMBERS_REFRESH_DAYS without a fresh row, and rewrites one whose facts moved (`shiftInputsMark`: a late
  *   author report, a late message, a PPV bought later). A whose-sale decision moves no number of a shift (they count
@@ -39,8 +45,11 @@ import { ensureQueueCreated, type QueueCreationClient } from "./sync-queue.ts";
  *   «Система → Состояние». The reads switch to the table by `teamNumbersFromTable` (off) after it shows zero.
  */
 
-/** Raise when what a shift's numbers are changes: every row of another revision is counted again. */
-export const SHIFT_NUMBERS_REVISION = 2;
+/**
+ * Raise when what a shift's numbers are changes: every row of another revision is counted again. 3: each page's part
+ * (`byPage`, `pageKeys`), the personal PPVs without mass ones, the sent PPVs' prices, «Брошенные PPV».
+ */
+export const SHIFT_NUMBERS_REVISION = 3;
 /** How far back each pass looks for closed shifts to write or rewrite (covers the full 31-day team read window). */
 export const SHIFT_NUMBERS_REFRESH_DAYS = 32;
 /** The shadow check's window. */
@@ -50,9 +59,16 @@ const DAY_MS = 86_400_000;
 /** Shifts the pass reads at once: it runs beside the API on the same database. */
 const PASS_READS_AT_ONCE = 3;
 
+/** What a stored row holds (`numbers`): the whole shift's numbers, each page's part and each page's key, by page id. */
+export type ShiftNumbersStored = ShiftNumbersCounted & { pageKeys: Record<string, string> };
+
+function openingsHashOf(openings: readonly string[]): string {
+  return createHash("sha1").update(openings.join("\u0000")).digest("hex").slice(0, 12);
+}
+
 /** What a shift's numbers are read from, besides the facts: its end, pages, all-fans pages, page watch windows, clamped colleague spans and openings. Pure. */
 export function shiftKeyOf(job: ShiftJob, openings: readonly string[]): string {
-  const openingsHash = createHash("sha1").update(openings.join("\u0000")).digest("hex").slice(0, 12);
+  const openingsHash = openingsHashOf(openings);
   return JSON.stringify({
     end: job.end,
     pages: job.pages.map((page) => page.id).sort((a, b) => a - b),
@@ -65,6 +81,60 @@ export function shiftKeyOf(job: ShiftJob, openings: readonly string[]): string {
       .sort((a, b) => a[0].localeCompare(b[0]) || a[1] - b[1] || a[2] - b[2] || a[3] - b[3]),
     openings: openingsHash,
   });
+}
+
+/**
+ * What one page's part of a shift is read from, besides the facts: the shift's bounds, the page, whether the shift
+ * answers for its every fan, its watch window, the colleagues' spans on it, the openings. The same for the page of the
+ * whole shift and of a read cut to some of its pages. Pure.
+ */
+export function shiftPageKeyOf(job: ShiftJob, page: { id: number; label: string }, openings: readonly string[]): string {
+  return JSON.stringify({
+    start: job.shift.startedAt,
+    end: job.end,
+    page: page.id,
+    allFans: job.allFansPageIds.includes(page.id),
+    watches: job.pageWatches.filter((watch) => watch.pageId === page.id).map((watch) => [watch.from, watch.to] as const),
+    colleagues: job.colleagueSpans
+      .filter((span) => span.pageLabel === page.label)
+      .map((span) => [span.userId, span.from, span.to] as const)
+      .sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]),
+    openings: openingsHashOf(openings),
+  });
+}
+
+/** Each page's key of the shift (`shiftPageKeyOf`), by page id. Pure. */
+export function shiftPageKeysOf(job: ShiftJob, openings: readonly string[]): Record<string, string> {
+  return Object.fromEntries(job.pages.map((page) => [String(page.id), shiftPageKeyOf(job, page, openings)]));
+}
+
+/**
+ * A stored row's numbers of the shift as the read finds it (`job`), or null — counted again: another revision, another
+ * start or end, a page of the read without its part or with another key. The read's pages' parts merged. Pure.
+ */
+export function storedRowOf(row: Pick<StoredShiftNumbers, "revision" | "startedAt" | "endedAt" | "numbers">, job: ShiftJob, openings: readonly string[]): ShiftNumbersRow | null {
+  if (row.revision !== SHIFT_NUMBERS_REVISION || row.startedAt.getTime() !== job.shift.startedAt || row.endedAt.getTime() !== job.end) return null;
+  const stored = row.numbers as Partial<ShiftNumbersStored>;
+  if (stored.byPage === undefined || stored.pageKeys === undefined) return null;
+  const parts: ShiftNumbersRow[] = [];
+  for (const page of job.pages) {
+    const id = String(page.id);
+    const part = stored.byPage[id];
+    if (part === undefined || stored.pageKeys[id] !== shiftPageKeyOf(job, page, openings)) return null;
+    parts.push(part);
+  }
+  return mergeShiftNumbersParts(parts);
+}
+
+/** The shift cut to one of its pages, as a read of that page alone finds it. Pure. */
+export function jobOnPage(job: ShiftJob, page: { id: number; label: string }): ShiftJob {
+  return {
+    ...job,
+    pages: [page],
+    allFansPageIds: job.allFansPageIds.filter((id) => id === page.id),
+    pageWatches: job.pageWatches.filter((watch) => watch.pageId === page.id),
+    colleagueSpans: job.colleagueSpans.filter((span) => span.pageLabel === page.label),
+  };
 }
 
 const lookupKey = (userId: number, startedAt: number) => `${userId}:${startedAt}`;
@@ -90,12 +160,10 @@ export function memoryStore(): ShiftNumbersStore & { size(): number } {
   };
 }
 
-/** The stored rows that are of these shifts as they are now (closed ones only): job → its numbers. */
-export async function storedRowsFor(
-  app: Pick<AppContext, "db">, found: TeamShiftJobs, store: ShiftNumbersStore = tableStore(app.db),
-): Promise<Map<ShiftJob, ShiftNumbersRow>> {
+/** The stored rows of these closed shifts, whatever their freshness: job → its row. */
+async function storedListFor(found: TeamShiftJobs, store: ShiftNumbersStore): Promise<Map<ShiftJob, StoredShiftNumbers>> {
   const closed = found.jobs.filter((job) => !job.shift.ongoing);
-  const out = new Map<ShiftJob, ShiftNumbersRow>();
+  const out = new Map<ShiftJob, StoredShiftNumbers>();
   if (closed.length === 0) return out;
   const starts = closed.map((job) => job.shift.startedAt);
   const rows = await store.list({
@@ -106,8 +174,19 @@ export async function storedRowsFor(
   const byShift = new Map(rows.map((row) => [lookupKey(row.userId, row.startedAt.getTime()), row]));
   for (const job of closed) {
     const row = byShift.get(lookupKey(job.userId, job.shift.startedAt));
-    if (!row || row.revision !== SHIFT_NUMBERS_REVISION || row.endedAt.getTime() !== job.end || row.key !== shiftKeyOf(job, found.openings)) continue;
-    out.set(job, row.numbers as unknown as ShiftNumbersRow);
+    if (row) out.set(job, row);
+  }
+  return out;
+}
+
+/** The stored rows that are of these shifts as they are now (closed ones only, `storedRowOf`): job → its numbers. */
+export async function storedRowsFor(
+  app: Pick<AppContext, "db">, found: TeamShiftJobs, store: ShiftNumbersStore = tableStore(app.db),
+): Promise<Map<ShiftJob, ShiftNumbersRow>> {
+  const out = new Map<ShiftJob, ShiftNumbersRow>();
+  for (const [job, row] of await storedListFor(found, store)) {
+    const numbers = storedRowOf(row, job, found.openings);
+    if (numbers !== null) out.set(job, numbers);
   }
   return out;
 }
@@ -172,7 +251,7 @@ export async function refreshShiftNumbers(
         tally.kept += 1;
         return;
       }
-      const numbers = await readJobNumbers(app, job, found.openings);
+      const numbers: ShiftNumbersStored = { ...await readJobNumbers(app, job, found.openings), pageKeys: shiftPageKeysOf(job, found.openings) };
       await store.put({
         userId: job.userId, startedAt: new Date(job.shift.startedAt), endedAt: new Date(job.end), workedMinutes: job.shift.workedMinutes,
         revision: SHIFT_NUMBERS_REVISION, key, inputsMark: mark, numbers: numbers as unknown as Record<string, unknown>,
@@ -186,11 +265,13 @@ export async function refreshShiftNumbers(
 export interface ShiftNumbersCheck {
   /** Closed shifts with a fresh row, counted live and compared. */
   compared: number;
-  /** Of them, the ones whose numbers differ. */
+  /** Of them, the ones whose numbers differ: the whole shift's, or a page's part against that page read alone. */
   differ: number;
+  /** The pages' parts of the shifts of two pages or more, each against its page read alone. */
+  pagesCompared: number;
   /** Closed shifts with no fresh row (the reads count them live). */
   missing: number;
-  /** The first three differences: «login 12, смена 2026-11-14T09:00:00.000Z: replyMedianSeconds 120 ≠ 130». */
+  /** The first three differences: «login 12, смена 2026-11-14T09:00:00.000Z[, страница 7]: replyMedianSeconds 120 ≠ 130». */
   first: string[];
   /** Milliseconds: the live count of the closed shifts, and the stored read of the same shifts. */
   liveMs: number;
@@ -211,26 +292,46 @@ function firstDifference(a: Record<string, unknown>, b: Record<string, unknown>)
   return null;
 }
 
-/** The shadow check: every closed shift since `from` counted live against its stored row. Reads only. */
+/**
+ * The shadow check: every closed shift since `from` counted live against its stored row, and, of a shift of two pages
+ * or more, each page's part against that page read alone (`jobOnPage`): a read cut to some pages takes those parts.
+ * Reads only.
+ */
 export async function compareShiftNumbers(
   app: Pick<AppContext, "db">, input: { from: Date; now: Date; store?: ShiftNumbersStore },
 ): Promise<ShiftNumbersCheck> {
-  const check: ShiftNumbersCheck = { compared: 0, differ: 0, missing: 0, first: [], liveMs: 0, storedMs: 0 };
+  const check: ShiftNumbersCheck = { compared: 0, differ: 0, pagesCompared: 0, missing: 0, first: [], liveMs: 0, storedMs: 0 };
+  const store = input.store ?? tableStore(app.db);
   for (const { scope, realm } of await realmScopes(app)) {
     const found = await teamShiftJobs(app, { from: input.from, to: input.now, now: input.now, scope, realm });
     const closed: TeamShiftJobs = { jobs: found.jobs.filter((job) => !job.shift.ongoing), openings: found.openings };
     const storedStart = Date.now();
-    const stored = await storedRowsFor(app, closed, input.store);
+    const fresh = [...await storedListFor(closed, store)].flatMap(([job, row]) => {
+      const numbers = storedRowOf(row, job, closed.openings);
+      return numbers === null ? [] : [{ job, row, numbers }];
+    });
     check.storedMs += Date.now() - storedStart;
-    check.missing += closed.jobs.length - stored.size;
+    check.missing += closed.jobs.length - fresh.length;
     const liveStart = Date.now();
-    await eachAtMost([...stored], PASS_READS_AT_ONCE, async ([job, row]) => {
-      const live = await readJobNumbers(app, job, closed.openings);
+    await eachAtMost(fresh, PASS_READS_AT_ONCE, async ({ job, row, numbers }) => {
+      const shift = `login ${job.userId}, смена ${new Date(job.shift.startedAt).toISOString()}`;
+      const differences: string[] = [];
+      const whole = firstDifference(shownOf(await readJobNumbers(app, job, closed.openings)), shownOf(numbers));
+      if (whole !== null) differences.push(`${shift}: ${whole}`);
+      if (job.pages.length > 1) {
+        for (const page of job.pages) {
+          const alone = jobOnPage(job, page);
+          const part = storedRowOf(row, alone, closed.openings);
+          const live = await readJobNumbers(app, alone, closed.openings);
+          check.pagesCompared += 1;
+          const difference = part === null ? "нет части страницы" : firstDifference(shownOf(live), shownOf(part));
+          if (difference !== null) differences.push(`${shift}, страница ${page.id}: ${difference}`);
+        }
+      }
       check.compared += 1;
-      const difference = firstDifference(shownOf(live), shownOf(row));
-      if (difference === null) return;
+      if (differences.length === 0) return;
       check.differ += 1;
-      if (check.first.length < 3) check.first.push(`login ${job.userId}, смена ${new Date(job.shift.startedAt).toISOString()}: ${difference}`);
+      for (const one of differences) if (check.first.length < 3) check.first.push(one);
     });
     check.liveMs += Date.now() - liveStart;
   }
@@ -239,7 +340,7 @@ export async function compareShiftNumbers(
 
 /** The check's one line for «Система → Состояние». */
 export function checkLine(check: ShiftNumbersCheck): string {
-  const head = `Сверено ${check.compared}, расходятся ${check.differ}, без строки ${check.missing}`;
+  const head = `Сверено ${check.compared} (страниц ${check.pagesCompared}), расходятся ${check.differ}, без строки ${check.missing}`;
   return check.first.length === 0 ? head : `${head}: ${check.first.join("; ")}`;
 }
 

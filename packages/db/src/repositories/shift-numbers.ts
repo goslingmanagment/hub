@@ -63,8 +63,9 @@ export async function upsertShiftNumbers(db: Database, row: Omit<StoredShiftNumb
 
 /**
  * A cheap mark of the facts a shift's numbers are read from (`readShiftNumbers`): the page messages of its window and
- * the wait horizon before it (with their deletions and pending contents), the author reports there, the priced
- * messages of the window bought since, the purchases of the window, the login's AI texts. Any of them moving — a late
+ * the wait horizon before it (with their deletions, pending contents and the prices the archive learned), the author
+ * reports there (with the client's PPV flags and Hi greetings), the priced messages of the window bought since, the
+ * purchases of the window, the login's AI texts. Only counts within the reads it always made: no other table. Any of them moving — a late
  * author report, a late message, a PPV bought days later — changes the mark, and the row is recomputed. A superset:
  * a change that moves no number only costs a recomputation. The shadow check (`compareShiftNumbers`) is the proof.
  */
@@ -80,10 +81,13 @@ export async function shiftInputsMark(
   const result = await db.execute<{ mark: string }>(sql`
     select concat_ws('/',
       (select concat_ws('.', count(*), count(*) filter (where m.deleted_at is not null), count(*) filter (where m.content_pending),
-          count(*) filter (where ${seenMessageSql("m", input.deletedUnseenSeconds)}))
+          count(*) filter (where ${seenMessageSql("m", input.deletedUnseenSeconds)}),
+          count(*) filter (where m.is_sent_by_me and m.price_mills > 0),
+          coalesce(sum(m.price_mills) filter (where m.is_sent_by_me and m.price_mills > 0), 0))
          from message_archive m
         where m.account_id = any(${pages}) and m.occurred_at > ${horizon} and m.occurred_at < ${to}),
-      (select concat_ws('.', count(*), count(distinct a.user_id))
+      (select concat_ws('.', count(*), count(distinct a.user_id), count(*) filter (where a.priced),
+          count(*) filter (where a.composed_with = 'hi'))
          from client_send_attributions a
         where a.page_id = any(${pages}) and a.observed_at > ${horizon} - interval '1 hour' and a.observed_at < ${to} + interval '1 hour'),
       (select count(*) from message_archive p

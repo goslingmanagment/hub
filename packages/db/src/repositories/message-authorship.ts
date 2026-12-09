@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
 import { livePageSql } from "./realm.ts";
@@ -14,6 +14,60 @@ import { livePageSql } from "./realm.ts";
 // Its author is the client_send_attributions row under the archive's own key
 // (platform, page, platform message id). «In a shift»: some chatter had the
 // extension open on the page in the message's minute (chatter_activity_minutes).
+// An automated message (a welcome after a follow: no author, its text opens like one of the pages' automated texts)
+// is nobody's personal message: the caller names those texts (`automatedTexts`, told by apps/runtime
+// automated-texts.ts `isAutomatedText` among `listAutomatedTextCandidates`), and they are left out.
+
+/** How much of a message's text the automated-text rule reads: far more than its 40-character opening. */
+export const AUTOMATED_TEXT_PREFIX_CHARS = 400;
+
+/** A message's text as the automated-text rule reads it, `m` the archive's row. */
+export function automatedTextPrefixSql(alias: string): SQL {
+  return sql.raw(`left(${alias}.text_plain, ${AUTOMATED_TEXT_PREFIX_CHARS})`);
+}
+
+/** `alias`'s message is one of `texts` (prefixes of `AUTOMATED_TEXT_PREFIX_CHARS`) and has no reported author. */
+export function automatedMessageSql(alias: string, texts: readonly string[] | undefined): SQL {
+  if (texts === undefined || texts.length === 0) return sql`false`;
+  return sql`(${automatedTextPrefixSql(alias)} = any(${sql.param([...texts])}::text[]) and not exists (
+    select 1 from client_send_attributions auto_a
+    where auto_a.platform = ${sql.raw(`${alias}.platform`)} and auto_a.page_id = ${sql.raw(`${alias}.account_id`)}
+      and auto_a.platform_message_id = ${sql.raw(`${alias}.message_ref`)}))`;
+}
+
+/** "all": every live page (realm.ts); else the pages named. */
+async function pageIdsOf(db: Database, pages: "all" | readonly number[]): Promise<string[]> {
+  return pages === "all"
+    ? (await db.execute<{ id: string | number }>(sql`select p.id from pages p where p.deleted_at is null and ${livePageSql(sql`p.id`)}`)).rows.map((row) => String(row.id))
+    : pages.map(String);
+}
+
+/**
+ * The texts (their first AUTOMATED_TEXT_PREFIX_CHARS) of the pages' outgoing messages in [from, to) with no reported
+ * author that may be automated: lower-cased and cut to words, they open like one of `openings` (apps/runtime
+ * automated-texts.ts `autoOpenings`). A narrowing only, so the list stays short: the caller decides each by
+ * `isAutomatedText`, the one rule. Distinct.
+ */
+export async function listAutomatedTextCandidates(
+  db: Database,
+  input: { from: Date; to: Date; pages: "all" | readonly number[]; openings: readonly string[] },
+): Promise<string[]> {
+  if (input.openings.length === 0 || (input.pages !== "all" && input.pages.length === 0)) return [];
+  const pageIds = await pageIdsOf(db, input.pages);
+  if (pageIds.length === 0) return [];
+  const patterns = input.openings.map((opening) => `${opening.replace(/[\\%_]/g, (char) => `\\${char}`)}%`);
+  const result = await db.execute<{ text: string }>(sql`
+    select distinct ${automatedTextPrefixSql("m")} as text
+    from message_archive m
+    where m.account_id = any(${sql.param(pageIds)}::bigint[])
+      and m.occurred_at >= ${input.from.toISOString()}::timestamptz and m.occurred_at < ${input.to.toISOString()}::timestamptz
+      and m.is_sent_by_me and m.text_plain is not null
+      and not exists (
+        select 1 from client_send_attributions a
+        where a.platform = m.platform and a.page_id = m.account_id and a.platform_message_id = m.message_ref)
+      and btrim(regexp_replace(lower(${automatedTextPrefixSql("m")}), '[^[:alnum:]_'']+', ' ', 'g')) like any(${sql.param(patterns)}::text[])`);
+  return result.rows.map((row) => row.text);
+}
 
 export interface PageAuthorshipDayRow {
   pageId: number;
@@ -27,17 +81,19 @@ export interface PageAuthorshipDayRow {
   inShiftAuthored: number;
 }
 
-/** Personal outgoing messages per page and Moscow day in [from, to), with and without an author. */
+/**
+ * Personal outgoing messages per page and Moscow day in [from, to), with and without an author. `automatedTexts`: the
+ * automated messages' texts (`listAutomatedTextCandidates` decided by `isAutomatedText`), whose messages without an
+ * author are nobody's personal ones.
+ */
 export async function listPageAuthorshipDays(
   db: Database,
-  input: { from: Date; to: Date; pages: "all" | readonly number[]; burstMinFans: number },
+  input: { from: Date; to: Date; pages: "all" | readonly number[]; burstMinFans: number; automatedTexts?: readonly string[] },
 ): Promise<PageAuthorshipDayRow[]> {
   if (input.pages !== "all" && input.pages.length === 0) return [];
   // "all" is every live page's id (realm.ts), never no filter: the archive's (account_id, occurred_at) index then
   // serves the window instead of a scan of the whole archive (review 2026-10-25: ~1 s on 1M rows).
-  const pageIds = input.pages === "all"
-    ? (await db.execute<{ id: string | number }>(sql`select p.id from pages p where p.deleted_at is null and ${livePageSql(sql`p.id`)}`)).rows.map((row) => String(row.id))
-    : input.pages.map(String);
+  const pageIds = await pageIdsOf(db, input.pages);
   if (pageIds.length === 0) return [];
   const pageFilter = sql`m.account_id = any(${sql.param(pageIds)}::bigint[])`;
   const result = await db.execute<{
@@ -47,7 +103,8 @@ export async function listPageAuthorshipDays(
     with outgoing as (
       select m.account_id as page_id, m.platform, m.message_ref, m.occurred_at, m.conversation_ref,
         md5(coalesce(m.text_plain, '') || '|' || coalesce(m.price_mills, 0)::text || '|'
-          || jsonb_array_length(m.media_metadata)::text) as shape
+          || jsonb_array_length(m.media_metadata)::text) as shape,
+        ${automatedMessageSql("m", input.automatedTexts)} as automated
       from message_archive m
       where m.is_sent_by_me
         and m.occurred_at >= ${input.from.toISOString()}::timestamptz and m.occurred_at < ${input.to.toISOString()}::timestamptz
@@ -71,7 +128,7 @@ export async function listPageAuthorshipDays(
           where c.page_id = o.page_id and c.minute = date_trunc('minute', o.occurred_at)
         ) as in_shift
       from outgoing o
-      where not exists (
+      where not o.automated and not exists (
         select 1 from bursts b
         where b.page_id = o.page_id and b.shape = o.shape and b.hour = date_trunc('hour', o.occurred_at)
       )
@@ -160,7 +217,11 @@ export async function listFanAuthorshipShifts(
     first_at: Date | string; last_at: Date | string; messages: string | number; priced: string | number;
   }>(sql`
     with sent as (
-      select a.user_id, a.observed_at, a.priced
+      -- A PPV by the client's flag, or by the archive's price: the extension cannot see a Fansly price it did not set.
+      select a.user_id, a.observed_at, a.priced or exists (
+          select 1 from message_archive m
+          where m.account_id = a.page_id and m.platform = a.platform and m.message_ref = a.platform_message_id and m.price_mills > 0
+        ) as priced
       from client_send_attributions a
       where a.page_id = ${input.pageId} and a.fan_ref = ${input.fanRef}
     ),

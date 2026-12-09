@@ -3497,10 +3497,19 @@ export const chatterNumbersSchema = z.object({
   fansPaid: count,
   /** The chatter's personal messages the fans could see; mass ones are not among them. */
   messages: count,
+  /** The chatter's personal PPVs (a mass mailing's are not the chatter's: never here), and of them the bought ones. */
   ppvSent: count,
   ppvBought: count,
+  /** The average price of the BOUGHT personal PPVs; null — none bought. */
   ppvAveragePriceMills: mills.nullable(),
-  /** `ppvSent` of all the chatter's messages, mass ones too; null without messages. */
+  /** The average price of the SENT personal PPVs whose price Hub knows; null — none sent, or no price known yet. */
+  ppvSentAveragePriceMills: mills.nullable(),
+  /**
+   * «Брошенные PPV»: the chatter's personal PPVs not bought that stood SHIFT_ABANDONED_PPV_MIN_AGE_SECONDS or more
+   * before the shift's end (now, for one going on) with no follow-up in their chat (`shiftPpvWithoutFollowUp`).
+   */
+  abandonedPpv: count,
+  /** `ppvSent` of the chatter's personal messages; null without messages. */
   ppvShare: z.number().nullable(),
   /** The chatter's messages that answered a fan who was waiting. */
   replies: count,

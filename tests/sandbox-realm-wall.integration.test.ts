@@ -13,6 +13,7 @@ import {
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import { assignPageToUser, createUserAccount } from "../apps/runtime/src/services/auth.ts";
+import { readAutomatedSentTexts, readReplyDelayCounts } from "../apps/runtime/src/services/automated-texts.ts";
 import { issueAgentKey } from "../apps/runtime/src/services/agent-keys.ts";
 import { SANDBOX_OWNER_OPERATIONS } from "../apps/runtime/src/services/sandbox/owner-operations.ts";
 import { SANDBOX_MODEL, seedSandbox } from "../apps/runtime/src/services/sandbox/seed.ts";
@@ -712,6 +713,12 @@ describe("the wall of the test realm", () => {
     expect((await listActivePeople(db, { pages: "all", ...window })).filter((one) => testUsers.has(one.userId))).toEqual([]);
     expect((await listActivePeople(db, { pages: [...testPages], ...window })).some((one) => testUsers.has(one.userId))).toBe(true);
     expect((await listPageAuthorshipDays(db, { pages: "all", ...window, burstMinFans: 20 })).filter((row) => testPages.has(row.pageId))).toEqual([]);
+    // The same reads past the automated texts (automated-texts.ts): "all" is still the live agency's.
+    expect((await readReplyDelayCounts(db, { pages: "all", ...window, burstMinFans: 20, delayBounds: [300, 900, 3_600, 21_600] }))
+      .filter((row) => testPages.has(row.pageId))).toEqual([]);
+    expect((await listPageAuthorshipDays(db, {
+      pages: "all", ...window, burstMinFans: 20, automatedTexts: await readAutomatedSentTexts(db, { pages: "all", ...window }),
+    })).filter((row) => testPages.has(row.pageId))).toEqual([]);
     expect((await listPageAuthorshipDays(db, { pages: [...testPages], ...window, burstMinFans: 20 })).length).toBeGreaterThan(0);
     expect((await listPageAuthors(db, { pages: "all", ...window })).filter((row) => testPages.has(row.pageId))).toEqual([]);
     expect((await listPageAuthors(db, { pages: [...testPages], ...window })).length).toBeGreaterThan(0);

@@ -20,7 +20,7 @@ function row(conv: string, ref: string, at: number, side: "fan" | "page", author
   return {
     pageId: 2, platform: "fansly", conv, ref, at: new Date(at), sent: side === "page", text, priceMills: null, tipMills: null, media: 0,
     fanNativeId: side === "fan" ? `fan-${conv}` : null, mass: false, authorId, authorName: authorId === COLLEAGUE ? "Коля" : authorId === USER ? "Мирон" : null,
-    bought: null, unarchived: false, deletedAt: null,
+    bought: null, unarchived: false, deletedAt: null, hi: false, pricedHint: false, meaningful: true,
   };
 }
 

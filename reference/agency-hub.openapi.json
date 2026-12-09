@@ -1603,6 +1603,23 @@
                                 }
                               ]
                             },
+                            "ppvSentAveragePriceMills": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "abandonedPpv": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
                             "ppvShare": {
                               "type": [
                                 "number",
@@ -1689,6 +1706,8 @@
                             "ppvSent",
                             "ppvBought",
                             "ppvAveragePriceMills",
+                            "ppvSentAveragePriceMills",
+                            "abandonedPpv",
                             "ppvShare",
                             "replies",
                             "replyMedianSeconds",
@@ -1913,6 +1932,23 @@
                                   }
                                 ]
                               },
+                              "ppvSentAveragePriceMills": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "abandonedPpv": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
                               "ppvShare": {
                                 "type": [
                                   "number",
@@ -1999,6 +2035,8 @@
                               "ppvSent",
                               "ppvBought",
                               "ppvAveragePriceMills",
+                              "ppvSentAveragePriceMills",
+                              "abandonedPpv",
                               "ppvShare",
                               "replies",
                               "replyMedianSeconds",
@@ -219160,6 +219198,15 @@
                                           "type": "null"
                                         }
                                       ]
+                                    },
+                                    "hi": {
+                                      "type": "boolean"
+                                    },
+                                    "pricedHint": {
+                                      "type": "boolean"
+                                    },
+                                    "meaningful": {
+                                      "type": "boolean"
                                     }
                                   },
                                   "required": [
@@ -478222,6 +478269,23 @@
                                   }
                                 ]
                               },
+                              "ppvSentAveragePriceMills": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "abandonedPpv": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
                               "ppvShare": {
                                 "type": [
                                   "number",
@@ -478318,6 +478382,8 @@
                               "ppvSent",
                               "ppvBought",
                               "ppvAveragePriceMills",
+                              "ppvSentAveragePriceMills",
+                              "abandonedPpv",
                               "ppvShare",
                               "replies",
                               "replyMedianSeconds",
@@ -478428,6 +478494,23 @@
                                         }
                                       ]
                                     },
+                                    "ppvSentAveragePriceMills": {
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "abandonedPpv": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
                                     "ppvShare": {
                                       "type": [
                                         "number",
@@ -478514,6 +478597,8 @@
                                     "ppvSent",
                                     "ppvBought",
                                     "ppvAveragePriceMills",
+                                    "ppvSentAveragePriceMills",
+                                    "abandonedPpv",
                                     "ppvShare",
                                     "replies",
                                     "replyMedianSeconds",
@@ -496655,6 +496740,15 @@
                                       "type": "null"
                                     }
                                   ]
+                                },
+                                "hi": {
+                                  "type": "boolean"
+                                },
+                                "pricedHint": {
+                                  "type": "boolean"
+                                },
+                                "meaningful": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [

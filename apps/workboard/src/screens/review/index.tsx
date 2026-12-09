@@ -106,6 +106,14 @@ function salesHint(index: ReviewIndex): ReactNode {
   return (
     <span className="review-money">
       <span className="review-money__lead">Продажи страниц смены после комиссии, пока она их держала{totals.ppvSent > 0 ? `; платных куплено ${formatCount(totals.ppvBought)} из ${formatCount(totals.ppvSent)}` : ""}.</span>
+      {totals.ppvSent > 0 && (
+        <span className="review-money__rows">
+          <span className="review-money__head">Цена PPV, средняя</span>
+          <span className="review-money__row">отправленных{totals.ppvSentAveragePriceMills === null ? <span>уточняется</span> : <Money mills={totals.ppvSentAveragePriceMills} />}</span>
+          <span className="review-money__row">купленных{totals.ppvBoughtAveragePriceMills === null ? <span>покупок нет</span> : <Money mills={totals.ppvBoughtAveragePriceMills} />}</span>
+          {totals.abandonedPpv > 0 && <span className="review-money__row">брошенных PPV (час без добивки)<span>{formatCount(totals.abandonedPpv)}</span></span>}
+        </span>
+      )}
       {rows.length > 0 && (
         <span className="review-money__rows">
           {rows.map((row) => (

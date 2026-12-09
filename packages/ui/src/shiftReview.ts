@@ -1,5 +1,7 @@
 import {
+  SHIFT_ABANDONED_PPV_MIN_AGE_SECONDS,
   SHIFT_REVIEW_REPLY_NORM_SECONDS,
+  shiftPpvWithoutFollowUp,
   shiftReviewAiUnedited,
   shiftReviewCounts,
   shiftReviewFansMessage,
@@ -507,9 +509,19 @@ export interface ShiftTotals {
   aiUnedited: number;
   dialogs: number;
   touches: number;
+  /** The chatter's personal PPVs (mass ones are a mailing's: not here), the bought ones, and their average prices, mills. */
   ppvSent: number;
   ppvBought: number;
+  ppvSentAveragePriceMills: number | null;
+  ppvBoughtAveragePriceMills: number | null;
+  /** «Брошенные PPV»: not bought, an hour or more before the end, nobody followed up (`shiftPpvWithoutFollowUp`). */
+  abandonedPpv: number;
   perHour: number | null;
+}
+
+/** The average of prices, mills, whole; null — none. */
+function averageMills(prices: readonly number[]): number | null {
+  return prices.length === 0 ? null : Math.round(prices.reduce((sum, price) => sum + price, 0) / prices.length);
 }
 
 export function totalsOf(data: TeamShiftReviewResponse, mine: readonly MyMessage[], summaries: readonly ChatSummary[], waits: readonly ReviewWait[]): ShiftTotals {
@@ -561,6 +573,11 @@ export function totalsOf(data: TeamShiftReviewResponse, mine: readonly MyMessage
     touches: summaries.filter((summary) => summary.kind === "touch").length,
     ppvSent: counts.ppvSent,
     ppvBought: counts.ppvBought,
+    ppvSentAveragePriceMills: averageMills(counts.sentPrices),
+    ppvBoughtAveragePriceMills: averageMills(counts.boughtPrices),
+    abandonedPpv: shiftPpvWithoutFollowUp(data, {
+      from: Date.parse(data.shift.startedAt), until: end, minAgeSeconds: SHIFT_ABANDONED_PPV_MIN_AGE_SECONDS,
+    }).length,
     perHour: minutes === 0 ? null : (counts.messages * 60) / minutes,
   };
 }

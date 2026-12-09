@@ -17,7 +17,7 @@ function message(at: number, side: "fan" | "page", extra: Partial<ChatMessage> =
   return {
     pageId: 1, platform: "fansly", conv: "100", ref: String(at), at: new Date(at), sent: side === "page", text: "", priceMills: null, tipMills: null,
     media: 0, fanNativeId: null, mass: false, authorId: side === "page" ? USER : null, authorName: null, bought: null, unarchived: false,
-    deletedAt: null, by: side === "page" ? "me" : null, personal: side === "page", pending: false, ...extra,
+    deletedAt: null, hi: false, pricedHint: false, meaningful: true, by: side === "page" ? "me" : null, personal: side === "page", pending: false, ...extra,
   };
 }
 
@@ -166,7 +166,7 @@ describe("shiftChatsOf replyTail", () => {
   const row = (conv: string, ref: string, at: number, sent: boolean): ShiftReviewMessageRow => ({
     pageId: 1, platform: "fansly", conv, ref, at: new Date(at), sent, text: "hi", priceMills: null, tipMills: null, media: 0,
     fanNativeId: sent ? null : "fan-1", mass: false, authorId: sent ? USER : null, authorName: sent ? "me" : null,
-    bought: null, unarchived: false, deletedAt: null,
+    bought: null, unarchived: false, deletedAt: null, hi: false, pricedHint: false, meaningful: true,
   });
 
   it("marks silent past-shift replies as replyTail=true and live inherited replies as replyTail=false", () => {

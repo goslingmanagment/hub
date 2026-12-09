@@ -147,6 +147,18 @@ const shiftReviewMessageSchema = z.object({
   byName: z.string().nullable(),
   /** The chatter's own message in the shift. */
   mine: shiftReviewMineSchema.nullable(),
+  /** A page message: a Hi greeting sent by the button (anyone's), not a word in a conversation. Absent — no. */
+  hi: z.boolean().optional(),
+  /**
+   * A page message the sender's extension reported priced though Hub has no price of it (the page socket's copy of a
+   * send the archive does not hold yet): a PPV of unknown price. Absent — no.
+   */
+  pricedHint: z.boolean().optional(),
+  /**
+   * False: a page message with no file and fewer than 3 letters or digits («ok», «??», an emoji), told before any text
+   * is hidden. It does not follow up a PPV (`shiftPpvWithoutFollowUp`). Absent — it has files or words.
+   */
+  meaningful: z.boolean().optional(),
 });
 
 const shiftReviewChatSchema = z.object({

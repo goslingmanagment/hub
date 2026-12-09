@@ -10,7 +10,7 @@ import { KIND_SHORT } from "./model";
 /**
  * «Мои смены»: the period in numbers — what a lead's card of the person shows them («Команда → Работа, Продажи»), from
  * the person's own reads, drawn by the same blocks (shared/Tiles.tsx, shared/SalesParts.tsx):
- *   - above the shifts, the tiles: PPV sent and bought and their average price, the fans who paid
+ *   - above the shifts, the tiles: PPV sent and bought and their average prices (sent, bought), the fans who paid
  *     (`accountShiftNumbers`, the person's, all pages: the same read as each card's numbers); the best shift, the
  *     biggest sale and the days in a row (`accountShifts` → `stats.records`) — `MyPeriod`;
  *   - under the shifts, so a card with a step to take is on the first screen: the sales by day and what they are made
@@ -28,6 +28,22 @@ const weekdayOf = (day: string) => WEEKDAY[new Date(`${day}T12:00:00+03:00`).get
 /** «$210» on the chart's scale: whole dollars. */
 const wholeDollars = (mills: number) => `$${Math.round(mills / 1000).toLocaleString("en-US")}`;
 
+type PeriodNumbers = Numbers["period"]["numbers"];
+
+/** «отпр. $24.99»: the sent PPVs' average price; «цена уточняется» while Hub knows none of their prices; «нет» — none sent. */
+function ppvSentPrice(own: PeriodNumbers): Tile["value"] {
+  if (own.ppvSent === 0) return <span className="mys-tile-away">нет</span>;
+  if (own.ppvSentAveragePriceMills === null) return <span className="mys-tile-away">цена уточняется</span>;
+  return <>отпр. <Money mills={own.ppvSentAveragePriceMills} /></>;
+}
+
+/** «купл. $19.99» under it: the bought ones' average price; «покупок пока нет» — none bought yet. */
+function ppvBoughtPrice(own: PeriodNumbers): string | undefined {
+  if (own.ppvSent === 0) return undefined;
+  if (own.ppvBought === 0) return "покупок пока нет";
+  return own.ppvAveragePriceMills === null ? "купл.: цена уточняется" : `купл. ${formatMills(own.ppvAveragePriceMills)}`;
+}
+
 function tilesOf(stats: ChatterStats, numbers: Numbers | undefined, numbersFailed: boolean): Tile[] {
   const pending = numbers === undefined && !numbersFailed;
   const wait = (value: () => Tile["value"]) => (pending ? <Skeleton width={72} height={24} radius={6} /> : numbers === undefined ? <span className="mys-tile-away">не пришли</span> : value());
@@ -44,9 +60,9 @@ function tilesOf(stats: ChatterStats, numbers: Numbers | undefined, numbersFaile
     },
     {
       label: "Цена PPV",
-      value: wait(() => (own!.ppvAveragePriceMills === null ? <span className="mys-tile-away">нет</span> : <Money mills={own!.ppvAveragePriceMills} />)),
-      sub: own && own.ppvSent > 0 ? "средняя" : undefined,
-      hint: "Средняя цена платных сообщений, которые вы отправили в сменах периода.",
+      value: wait(() => ppvSentPrice(own!)),
+      sub: own ? ppvBoughtPrice(own) : undefined,
+      hint: "Средняя цена платных сообщений, которые вы отправили в сменах периода, и средняя цена купленных из них. Рассылки не в счёте.",
     },
     {
       label: "Фаны заплатили",
