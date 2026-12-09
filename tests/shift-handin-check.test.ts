@@ -116,10 +116,18 @@ describe("a counted report whose shift is gone, as its board reads it", () => {
     expect(await goneReportView(app, { actor: chatter, subject: subject("dropped"), handin: handin(null), latest: null })).toBeNull();
   });
 
-  it("tells the person and an agent that it waits, never the overlap or the paid day, and asks nothing for it", async () => {
+  /** A database that answers only «the shift it joined has a report of its own» (or none): what a merged shift asks. */
+  const joined = (hasReport: boolean) => ({
+    ...app,
+    db: { execute: async () => ({ rows: hasReport ? [{ id: 50, shift_id: 42, user_id: 7, report_date: "2026-11-12", state: "submitted" }] : [] }) },
+  }) as unknown as Pick<AppContext, "db" | "logger" | "config">;
+
+  it("tells the person and an agent that it waits, never the overlap or the paid day, and asks the ledger nothing for it", async () => {
     for (const actor of [chatter, agent]) {
-      expect(await goneReportView(app, { actor, subject: subject("merged"), handin: handin(null), latest: version() }))
+      expect(await goneReportView(joined(true), { actor, subject: subject("merged"), handin: handin(null), latest: version() }))
         .toEqual({ state: "merged", version: 2, counts: true, kept: false, canDecide: false, overlapSales: 0, dayPaid: null });
+      expect(await goneReportView(app, { actor, subject: subject("dropped"), handin: handin(null), latest: version() }))
+        .toEqual({ state: "dropped", version: 2, counts: true, kept: false, canDecide: false, overlapSales: 0, dayPaid: null });
     }
     // Kept in force by the owner; cancelled (a version with nothing).
     expect(await goneReportView(app, { actor: chatter, subject: subject("dropped"), handin: handin(2), latest: version() }))
@@ -128,12 +136,22 @@ describe("a counted report whose shift is gone, as its board reads it", () => {
       .toMatchObject({ version: 3, counts: false, kept: false });
   });
 
-  it("is decided only by the owner's full session: a narrow one and anyone else are refused before anything is read", async () => {
-    const principal = (role: string, narrow: boolean) => ({
-      authMethod: "session", user: { id: 1, role }, assignedPageIds: [], ...(narrow ? { narrowDeviceTokenId: 5 } : {}),
+  it("is nobody's word while a merge still moves the report to a shift with none of its own, the owner's either", async () => {
+    const owner: HandinActor = { kind: "person", userId: 1, role: "owner", pageIds: [], door: "workboard" };
+    expect(await goneReportView(joined(false), { actor: owner, subject: subject("merged"), handin: handin(null), latest: version() }))
+      .toEqual({ state: "merged", version: 2, counts: true, kept: false, canDecide: false, overlapSales: 0, dayPaid: null, moving: true });
+  });
+
+  it("is decided only by the owner's full cookie session: a narrow one, a device token and anyone else are refused before anything is read", async () => {
+    const principal = (role: string, narrow: boolean, authMethod = "session") => ({
+      authMethod, user: { id: 1, role }, assignedPageIds: [], ...(narrow ? { narrowDeviceTokenId: 5 } : {}),
     }) as unknown as HumanAuthPrincipal;
-    for (const who of [principal("owner", true), principal("team_lead", false), principal("chatter", false)]) {
+    for (const who of [principal("owner", true), principal("owner", false, "device_token"), principal("team_lead", false), principal("chatter", false)]) {
       await expect(decideGoneReport(app, who, { shiftId: 41, decision: "cancel", version: 2 })).rejects.toMatchObject({ statusCode: 403 });
     }
+    // The owner's own device token reads the board as the owner and is still not the one who decides there.
+    const device: HandinActor = { kind: "person", userId: 1, role: "owner", pageIds: [], door: "extension" };
+    expect(await goneReportView(app, { actor: device, subject: subject("dropped"), handin: handin(null), latest: version() }))
+      .toMatchObject({ canDecide: false, overlapSales: 0, dayPaid: null });
   });
 });

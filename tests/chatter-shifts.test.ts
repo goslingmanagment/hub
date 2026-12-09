@@ -534,6 +534,22 @@ describe("a going shift as it would stand were it closed now (`ifClosedNow`)", (
     });
   });
 
+  it("judges the body alone: a look-in before it never makes up the threshold a close checks without it", () => {
+    // A look-in of 80 minutes and 35 messages, an hour and ten away, then 50 minutes and 20 messages going on at 205.
+    const open = [...minutes(0, 81, range(0, 80)), ...minutes(150, 201, range(150, 200))];
+    const sent = [...sends(0, 80, 35), ...sends(150, 200, 20)];
+    const [going, ...rest] = workOfMinutes(open, sent, at(205));
+    // Going, the look-in joins the shift (its start); together they would pass both thresholds.
+    expect(rest).toEqual([]);
+    expect(going).toMatchObject({ kind: "shift", ongoing: true, startedAt: at(0) });
+    expect(going!.workedMinutes).toBeGreaterThanOrEqual(CHATTER_SHIFT_MIN_WORKED_MINUTES);
+    expect(totalMessages(going!)).toBeGreaterThanOrEqual(CHATTER_SHIFT_MIN_MESSAGES);
+    // Closed, the body alone is judged: no shift at all, and the board says what it lacks.
+    expect(closedLater(open, sent)).toBeNull();
+    expect(going!.ifClosedNow!.messages).toBe(20);
+    expect(shiftThresholdLeft(going!.ifClosedNow)).not.toBeNull();
+  });
+
   it("is absent once the work is over, and a view of some pages keeps it whole", () => {
     expect(workOfMinutes(minutes(0, 181, range(0, 180)), sends(0, 180, 120), FAR_LATER)[0]!.ifClosedNow).toBeUndefined();
     const [going] = workOfMinutes(minutes(0, 30, [0, 27]), sends(0, 5, 5), at(30));

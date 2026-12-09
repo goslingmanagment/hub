@@ -428,7 +428,7 @@ export function sumLabelOf(board: Board, own: boolean): string {
 export function pressLineOf(board: Board, report: Report, view: { own: boolean; preview: boolean; host: "tab" | "frame" }): string {
   if (view.preview) return "";
   // A gone shift's report: nobody changes it, the owner keeps it in force or cancels it.
-  if (report.gone != null) return report.gone.counts && !report.gone.kept ? "Отчёт ждёт решения владельца." : "";
+  if (report.gone != null) return report.gone.counts && !report.gone.kept && report.gone.moving !== true ? "Отчёт ждёт решения владельца." : "";
   if (!view.own) return `Менять этот отчёт может только ${report.shift.personName}.`;
   const what = `${salesCount(board.totals.count)} на ${usd(board.totals.nowMills)}`;
   switch (board.phase) {

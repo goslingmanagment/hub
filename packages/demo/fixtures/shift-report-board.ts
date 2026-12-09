@@ -327,8 +327,11 @@ interface State {
   openShiftId: number | null;
   /** Since when Mia-2's collection stands (real time). */
   collectionStoppedMs: number | null;
-  /** The shift is gone after the report was counted: the owner's word on it (`goneCounted`). */
-  gone: { state: "dropped" | "merged"; kept: boolean; cancelled: boolean; overlapSales: number } | null;
+  /**
+   * The shift is gone after the report was counted: the owner's word on it (`goneCounted`), kept as it was given — when,
+   * and for which version — so a read after it shows the same archived report.
+   */
+  gone: { state: "dropped" | "merged"; kept: boolean; cancelled: boolean; overlapSales: number; decidedAt: string | null } | null;
   /** A going shift that would not be counted were it closed now (`provisional`). */
   provisional: { leftMinutes: number; leftMessages: number } | null;
 }
@@ -852,7 +855,7 @@ const SCENARIOS: Record<Scenario, (nowMs: number) => State> = {
   collectionStopped: (nowMs) => ({ ...fresh(), collectionStoppedMs: nowMs - 94 * 60_000 }),
   goneCounted: () => ({
     ...countedState(), post: { copiedAt: at(13, "02:11"), seen: true, changedSinceCopy: false, late: false },
-    gone: { state: "dropped", kept: false, cancelled: false, overlapSales: 0 },
+    gone: { state: "dropped", kept: false, cancelled: false, overlapSales: 0, decidedAt: null },
   }),
   provisional: () => ({ ...fresh(), provisional: { leftMinutes: 40, leftMessages: 12 } }),
 };
@@ -878,15 +881,26 @@ function reportOf(request: DemoRequest, scenario: Scenario): Report {
   const own = request.role === "chatter";
   // A gone shift's board is read-only to everyone (Hub's `readBoard`): no row's press, no post to copy.
   const full = boardOf(state, own && state.gone === null, request.now.getTime());
-  // Hub says it both ways: `preview` on the board and `enabled: false` on the response.
-  const board = full;
+  // Hub says it both ways: `preview` on the board and `enabled: false` on the response. A gone shift's report the owner
+  // cancelled is read as its version stands: nothing counted.
+  const board: ShiftReportBoard = state.gone?.cancelled === true ? {
+    ...full,
+    candidate: null,
+    columns: full.columns.map((column) => ({ ...column, rows: [], marked: 0, of: 0, sumMills: 0, attention: false })),
+    totals: { count: 0, nowMills: 0, wasMills: null },
+    waiting: [],
+    needsMe: false,
+  } : state.gone !== null ? { ...full, candidate: null, needsMe: false } : full;
   const shiftId = DEMO_BOARD_SHIFTS[scenario];
   const counted = state.counted ? {
     version: 1, submittedAt: state.countedAt ?? COUNTED.found, door: "workboard" as const, by: LEV.name, totalMills: state.countedMills, madeFor: null,
   } : null;
   // The owner's «Отменить отчёт» of a gone shift: the system's version with nothing over the counted one.
   const cancelled = counted !== null && state.gone?.cancelled === true
-    ? { version: 2, submittedAt: request.now.toISOString(), door: "workboard" as const, by: "Владелец", totalMills: 0, madeFor: "смена отменена" }
+    ? {
+      version: 2, submittedAt: state.gone.decidedAt ?? request.now.toISOString(), door: "workboard" as const, by: "Владелец", totalMills: 0,
+      madeFor: state.gone.state === "merged" ? "смена слита с другой" : "смена отменена",
+    }
     : null;
   const version = cancelled ?? counted;
   const owner = request.role === "owner";
@@ -1220,11 +1234,15 @@ export const shiftReportBoardHandlers: DemoHandlers = {
     if (scenario === undefined) return noBoard();
     if (request.role !== "owner") return demoError(403, "Forbidden", "Only the owner decides");
     const state = stateOf(request, scenario);
-    const body = request.body as { decision?: string } | null;
+    const body = request.body as { decision?: string; version?: number } | null;
     if (state.gone === null) return demoError(409, "Conflict", "Смена вернулась: её отчёт снова обычный", { reason: "shift_restored" });
+    // Bound to the version the board showed, as Hub binds it: the counted one is 1, a cancel makes 2.
+    const version = state.gone.cancelled ? 2 : 1;
+    if (body?.version !== version) return demoError(409, "Conflict", "Отчёт изменился: посмотрите его ещё раз", { reason: "report_changed" });
     if (state.gone.kept || state.gone.cancelled) return demoError(409, "Conflict", "По этому отчёту уже решено", { reason: "already_decided" });
-    if (body?.decision === "keep") state.gone.kept = true;
+    if (body.decision === "keep") state.gone.kept = true;
     else state.gone.cancelled = true;
+    state.gone.decidedAt = request.now.toISOString();
     return reportOf(request, scenario);
   },
   shiftReportSightingAdd: (request) => write(request, shiftOf(request), (state) => {

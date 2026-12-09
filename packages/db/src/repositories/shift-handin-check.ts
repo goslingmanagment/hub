@@ -134,19 +134,37 @@ export async function clearHandinGoneKeptVersion(db: Database, input: { shiftId:
 }
 
 /**
- * How many sales both reports count now (their newest versions): a line that counts (`amountMills > 0`) and is not said
- * to be in another report (`alreadyIn`). Two reports of a merged shift counting the same sale would count it twice.
+ * How many sales the report counts now (its newest version) that another report of its merge group counts too: the
+ * shifts joined into one — the `merged_into` chain from the report's shift up to the shift that remains, and every shift
+ * merged into any of them, at any depth (`A → B → C`, `A, C → B`) — each report at its newest version; a line that counts
+ * (`amountMills > 0`) and is not said to be in another report (`alreadyIn`). Keeping two reports that count the same
+ * sale would count it twice. `shiftId` — the shift the report is on.
  */
-export async function countSharedCountedSales(db: Database, input: { handinA: number; handinB: number }): Promise<number> {
-  const counted = (handinId: number) => sql`
-    select distinct (line ->> 'transactionId') as transaction_id
-    from shift_handins h
-    join shift_handin_versions v on v.handin_id = h.id and v.version = h.current_version
-    cross join lateral jsonb_array_elements(v.lines) as line
-    where h.id = ${handinId} and (line ->> 'transactionId') ~ '^[0-9]+$'
-      and coalesce((line ->> 'amountMills')::bigint, 0) > 0 and line ->> 'alreadyIn' is null`;
+export async function countMergeGroupSharedSales(db: Database, input: { handinId: number; shiftId: number }): Promise<number> {
   const result = await db.execute<Row>(sql`
-    select count(*)::int as n from (${counted(input.handinA)}) a join (${counted(input.handinB)}) b using (transaction_id)`);
+    with recursive up (id, merged_into, hops) as (
+      select id, merged_into, 0 from shifts where id = ${input.shiftId}
+      union all
+      select s.id, s.merged_into, up.hops + 1 from shifts s join up on s.id = up.merged_into where up.hops < 20
+    ),
+    root as (select id from up order by hops desc limit 1),
+    grp (id) as (
+      select id from root
+      union
+      select s.id from shifts s join grp on s.merged_into = grp.id
+    ),
+    counted as (
+      select distinct h.id as handin_id, (line ->> 'transactionId') as transaction_id
+      from shift_handins h
+      join shift_handin_versions v on v.handin_id = h.id and v.version = h.current_version
+      cross join lateral jsonb_array_elements(v.lines) as line
+      where (h.shift_id in (select id from grp) or h.id = ${input.handinId})
+        and (line ->> 'transactionId') ~ '^[0-9]+$'
+        and coalesce((line ->> 'amountMills')::bigint, 0) > 0 and line ->> 'alreadyIn' is null
+    )
+    select count(distinct mine.transaction_id)::int as n
+    from counted mine join counted other on other.transaction_id = mine.transaction_id and other.handin_id <> mine.handin_id
+    where mine.handin_id = ${input.handinId}`);
   return result.rows[0] === undefined ? 0 : num(result.rows[0].n);
 }
 

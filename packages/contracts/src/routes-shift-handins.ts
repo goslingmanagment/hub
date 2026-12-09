@@ -199,6 +199,11 @@ export const shiftReportGoneSchema = z.object({
   overlapSales: z.number().int().nonnegative(),
   /** Whether the ledger paid the report's day (a paid day is never cancelled); null — not known, or not the owner's read. */
   dayPaid: z.boolean().nullable(),
+  /**
+   * Merged into a shift with no report of its own: the report moves there within the minute, nothing waits for a word
+   * (`canDecide` false). Absent — not moving.
+   */
+  moving: z.boolean().optional(),
 });
 
 export const shiftReportResponseSchema = z.object({
@@ -616,6 +621,12 @@ export const shiftReportResendBodySchema = z.object({
   transactionIds: z.array(intId).min(1).max(200),
 });
 
+/** «Оставить отчёт в силе» or «Отменить отчёт» on a gone shift's report, bound to the version the board showed. */
+export const shiftReportGoneDecideBodySchema = z.object({
+  decision: z.enum(["keep", "cancel"]),
+  version: intId,
+});
+
 /**
  * A move of the sale game (PR-H2) on one row of the person's own report: `shares` — the sale's shares as they should be
  * («Отдать…», «Поделить…»): only the person's own share falls, by exactly what the one colleague named gains, everyone
@@ -623,12 +634,6 @@ export const shiftReportResendBodySchema = z.object({
  * (`expectedDecisionId`, null — the rule): another one stands now — 409 `stale` (the same move again — done, nothing new).
  * A paid day is never moved: 409 `day_paid`.
  */
-/** «Оставить отчёт в силе» or «Отменить отчёт» on a gone shift's report, bound to the version the board showed. */
-export const shiftReportGoneDecideBodySchema = z.object({
-  decision: z.enum(["keep", "cancel"]),
-  version: intId,
-});
-
 export const shiftReportMoveBodySchema = z.object({
   transactionId: intId,
   expectedDecisionId: intId.nullable(),
@@ -1189,7 +1194,8 @@ export const shiftHandinRouteSchemas = {
       + "itself. `keep` — the version counts as it is (a merge whose two reports count the same sale is 409 `overlap`); a "
       + "newer version asks again. `cancel` — the system makes a version with nothing, the shares it counted wait again "
       + "(never on a paid day: 409 `day_paid`; the ledger not answering: 503). Bound to the version the board showed (409 "
-      + "`report_changed`); the shift back is 409 `shift_restored`; a kept version is not cancelled (409 `already_decided`).",
+      + "`report_changed`); the shift back is 409 `shift_restored`; a merge into a shift with no report of its own moves by "
+      + "itself, nothing to decide (409 `merge_pending`); a decided version is not decided again (409 `already_decided`).",
     params: shiftReportParamsSchema,
     body: shiftReportGoneDecideBodySchema,
     response: { 200: shiftReportResponseSchema, ...personErrors },

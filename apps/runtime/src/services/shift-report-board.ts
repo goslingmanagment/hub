@@ -87,7 +87,7 @@ import { applyBoardMove, currentSharesOf, saleFinalized } from "./sale-moves.ts"
 import { SALE_RULE } from "./sale-rule.ts";
 import { matchSightings, moveWhenDue, runHubChecks, settleGoneShifts, startHubCheck, syncCheckMatters, syncGoneMatters, syncLateMarks } from "./shift-handin-check.ts";
 import { boardOn, otherShiftsOf, ownShiftsOf, phaseOf, signableOf } from "./shift-report-board-view.ts";
-import { afterPersonVersion, lockedBoard, readHandinVersionPosts, readShiftReport, readSubject } from "./shift-handins.ts";
+import { afterPersonVersion, lockedBoard, readHandinVersionPosts, readShiftReport, readSubject, requireShiftStays } from "./shift-handins.ts";
 import {
   accessOf,
   commentsOf,
@@ -350,6 +350,8 @@ async function confirmCandidate(
   const outcome = await app.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
     await lockSaleSettlements(db);
+    // The shift read again in the turn (the ledger was asked meanwhile): gone since, nothing is counted into it.
+    await requireShiftStays(db, subject.shift.id);
     const locked = await findHandinByShift(db, subject.shift.id, { lock: true });
     const candidate = await findHandinCandidate(db, input.candidateId, { lock: true });
     if (locked === null || candidate === null || candidate.handinId !== locked.id) throw new NotFoundError("No such candidate of this report");
@@ -1114,9 +1116,9 @@ export async function answerShiftReportCheck(
   if (candidate === null) throw new NotFoundError("Not found");
   const handin = await findHandinById(app.db, candidate.handinId);
   if (handin === null) throw new NotFoundError("Not found");
-  const subject = await subjectOf(app.db, handin.shiftId);
-  // The wall (sandbox/realm.ts): a candidate of the other realm is not found.
+  // The wall (sandbox/realm.ts): a candidate of the other realm is not found, before anything of its shift is said.
   await requireShiftOfRealm(app, principal, handin.shiftId);
+  const subject = await subjectOf(app.db, handin.shiftId);
   const catalog = await pageCatalog(app.db);
   const granted = new Set(input.pageIds);
   const pageIds = subject.shift.pages.map((page) => catalog.idOf.get(page.pageLabel) ?? -1);

@@ -169,7 +169,8 @@ export interface ComputedWork {
    * A shift still going, as it would stand were it closed now: the rules of a shift that is over (its tail of pieces with
    * too few messages cut, its edges kept as at a close), its work and the person's messages. A going shift is a shift by
    * a few messages; closed it needs CHATTER_SHIFT_MIN_WORKED_MINUTES and CHATTER_SHIFT_MIN_MESSAGES (contracts
-   * `shiftThresholdLeft`). Absent — over, or a visit.
+   * `shiftThresholdLeft`). The body alone, as a close judges it: the look-ins before it join only a shift that passes
+   * the threshold, so they never count towards it. Absent — over, or a visit.
    */
   ifClosedNow?: { workedMinutes: number; messages: number };
 }
@@ -419,10 +420,8 @@ export function workOfMinutes(
       }
       if (from < joined.length) {
         const look = joined.splice(from).flatMap((visit) => visit.part);
-        // Closed now, the shift keeps the same look-ins (a minute of both counted once).
-        const closed = segment.closed === undefined ? undefined
-          : { part: [...new Set([...look, ...segment.closed.part])].sort((a, b) => a - b), end: segment.closed.end };
-        joined.push({ ...segment, part: [...look, ...segment.part], ...(closed === undefined ? {} : { closed }) });
+        // Closed now, the threshold is the body's alone (`closed` as it is): a look-in joins only a shift that passes it.
+        joined.push({ ...segment, part: [...look, ...segment.part] });
         continue;
       }
     }

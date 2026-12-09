@@ -61,7 +61,7 @@ export function Header({ api }: { api: BoardApi }) {
           )}
         </div>
       </header>
-      {own && report.provisional != null && <ProvisionalBar left={report.provisional} />}
+      {own && report.provisional != null && <ProvisionalBar left={report.provisional} draft={api.board.phase === "draft"} />}
       {gone !== null && !gone.canDecide && <GoneBanner gone={gone} />}
       {gone !== null && gone.canDecide && (
         <Suspense fallback={null}>
@@ -91,14 +91,14 @@ export function lackWords(left: ShiftThresholdLeft): string {
 
 /**
  * The person's own shift still going that would not be counted were it closed now: what it lacks. «Сдать смену» stays
- * open: it is told, never held.
+ * open: it is told, never held (said only in a draft, where the press is).
  */
-function ProvisionalBar({ left }: { left: ShiftThresholdLeft }) {
+function ProvisionalBar({ left, draft }: { left: ShiftThresholdLeft; draft: boolean }) {
   return (
     <div className="top-bar" role="status">
       <div className="top-bar-in">
         <Ico name="clock" size={18} />
-        <span className="t">Смена пока предварительная: до засчитанной смены не хватает {lackWords(left)}. Сдать смену можно и сейчас.</span>
+        <span className="t">Смена пока предварительная: до засчитанной смены не хватает {lackWords(left)}.{draft ? " Сдать смену можно и сейчас." : ""}</span>
       </div>
     </div>
   );
@@ -107,7 +107,8 @@ function ProvisionalBar({ left }: { left: ShiftThresholdLeft }) {
 /** A gone shift's report to anyone but the owner: read-only, what became of it. */
 function GoneBanner({ gone }: { gone: ShiftReportGone }) {
   const what = gone.state === "merged" ? "Смена слита с другой" : "Смена отменена";
-  const text = !gone.counts ? `${what}: её отчёт больше не считается.`
+  const text = gone.moving === true ? `${what}: её отчёт переносится туда.`
+    : !gone.counts ? `${what}: её отчёт больше не считается.`
     : gone.kept ? `${what}, но владелец оставил её отчёт в силе.`
       : `${what}. Её отчёт пока учтён и ждёт решения владельца.`;
   return (

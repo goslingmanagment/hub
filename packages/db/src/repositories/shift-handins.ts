@@ -57,8 +57,8 @@ export interface HandinShift {
   ownReport?: boolean;
 }
 
-const SHIFT_SELECT = sql`select id, user_id, state, started_at, ended_at, worked_minutes, to_char(report_date, 'YYYY-MM-DD') as report_date,
-  pages, merged_into from shifts`;
+const SHIFT_COLUMNS = sql`id, user_id, state, started_at, ended_at, worked_minutes, to_char(report_date, 'YYYY-MM-DD') as report_date, pages, merged_into`;
+const SHIFT_SELECT = sql`select ${SHIFT_COLUMNS} from shifts`;
 
 function shiftOf(row: Row): HandinShift {
   return {
@@ -84,8 +84,7 @@ export async function findHandinShift(db: Database, shiftId: number, options: { 
   const own = options.keepOwnReport === true
     ? sql`, exists (select 1 from shift_handins h where h.shift_id = shifts.id and h.current_version is not null) as own_report`
     : sql``;
-  let found = await db.execute<Row>(sql`select id, user_id, state, started_at, ended_at, worked_minutes, to_char(report_date, 'YYYY-MM-DD') as report_date,
-    pages, merged_into ${own} from shifts where id = ${shiftId}`);
+  let found = await db.execute<Row>(sql`select ${SHIFT_COLUMNS} ${own} from shifts where id = ${shiftId}`);
   let shift = found.rows[0] === undefined ? null : shiftOf(found.rows[0]);
   if (shift !== null && shift.ownReport === true && (shift.state === "dropped" || shift.state === "merged")) return shift;
   for (let hops = 0; shift !== null && shift.mergedInto !== null && hops < 10; hops += 1) {
@@ -470,7 +469,8 @@ export type HandinVersionMadeFor =
   | { kind: "decision"; decisionId: null; transactionId: null; outcome: "cancelled" }
   /**
    * The shift row was merged into another after the hand-in (0426): `merged` — a version with no lines under the shift
-   * that is gone; `moved` — the report's last lines again, under the shift that remains.
+   * that is gone (its report moved on, or the owner cancelled it: «Отменить отчёт», 0459); `moved` — the report's last
+   * lines again, under the shift that remains.
    */
   | { kind: "decision"; decisionId: null; transactionId: null; outcome: "merged" | "moved" };
 

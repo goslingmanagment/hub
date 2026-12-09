@@ -18,6 +18,7 @@ import {
   findHandinPersonBy,
   findHandinPersonOfUser,
   findHandinShift,
+  findShiftState,
   findLatestHandinShift,
   findPersonRowByCode,
   findOwnSalesForReportClaim,
@@ -281,7 +282,7 @@ export function madeForWords(madeFor: HandinVersionMadeFor | null, actorName: st
   if (madeFor === null) return null;
   if (madeFor.kind === "off_platform") return madeFor.decision === "confirmed" ? "владелец подтвердил «мимо площадки»" : "владелец отклонил «мимо площадки»";
   if (madeFor.kind === "decision" && madeFor.decisionId === null) {
-    return madeFor.outcome === "merged" ? "смена объединена с другой" : madeFor.outcome === "moved" ? "отчёт перенесён в объединённую смену" : "смена отменена";
+    return madeFor.outcome === "merged" ? "смена слита с другой" : madeFor.outcome === "moved" ? "отчёт перенесён в объединённую смену" : "смена отменена";
   }
   if (madeFor.kind === "decision") return madeFor.outcome === "cancelled" ? "решение о продаже отменено" : madeFor.outcome === "said" ? "решение о продаже, записанное со слов" : "решение владельца о продаже";
   switch (madeFor.outcome) {
@@ -364,8 +365,9 @@ export async function readHandinVersionPosts(
   input: { shiftId: number; version: number },
 ): Promise<{ reportDate: string; startedAt: Date; endedAt: Date; posts: Array<{ modelSlug: string; modelName: string; text: string }> } | null> {
   const { db } = app;
-  const shift = await findHandinShift(db, input.shiftId);
-  if (shift === null || shift.state === "dropped") return null;
+  // A gone shift's own report is never read as the shift it joined: a merged one's copy would be the other shift's post.
+  const shift = await findHandinShift(db, input.shiftId, { keepOwnReport: true });
+  if (shift === null || shift.state === "dropped" || shift.state === "merged") return null;
   const handin = await findHandinByShift(db, shift.id);
   const version = handin === null ? undefined : (await listHandinVersions(db, handin.id)).find((one) => one.version === input.version);
   if (handin === null || version === undefined) return null;
@@ -504,7 +506,13 @@ export async function readSubject(app: HandinApp, actor: HandinActor, subject: S
       arbiterMinutes: await saleArbiterMinutesNow(app),
     }),
     gone: await goneReportView(app, { actor, subject, handin, latest }),
-    provisional: own && subject.shift.state === "going" ? await provisionalOf(app, subject, now) : null,
+    // Told, never a hold: a computation that fails leaves it out (logged), the board reads on.
+    provisional: own && subject.shift.state === "going"
+      ? await provisionalOf(app, subject, now).catch((error: unknown) => {
+        app.logger.warn({ shiftId: subject.shift.id, err: error instanceof Error ? error.message : String(error) }, "shift report: what a going shift lacks was not computed");
+        return null;
+      })
+      : null,
     serverNow: now.toISOString(),
   };
 }
@@ -518,7 +526,11 @@ async function provisionalOf(app: HandinApp, subject: Subject, now: Date): Promi
   const people = await readPeopleWork(app.db, {
     from: new Date(subject.shift.startedAt.getTime() - DAY_MS), to: now, now, pages: "all", userId: subject.shift.userId,
   });
-  const going = people.get(subject.shift.userId)?.work.find((work) => work.kind === "shift" && work.ongoing) ?? null;
+  // The going work is this row's only when they overlap: a row not yet closed by the sync is not the work begun after it.
+  const from = subject.shift.startedAt.getTime();
+  const to = Math.max(subject.shift.endedAt.getTime(), from);
+  const going = people.get(subject.shift.userId)?.work
+    .find((work) => work.kind === "shift" && work.ongoing && work.startedAt <= to && work.endedAt >= from) ?? null;
   return going === null ? null : shiftThresholdLeft(going.ifClosedNow);
 }
 
@@ -801,6 +813,7 @@ export async function readStoredShiftReportVersions(app: HandinApp, input: { shi
  */
 export async function lockedBoard(db: Database, subject: Subject, actor: HandinActor, action: BoardAction | null): Promise<HandinRow | null> {
   await lockSaleSettlements(db);
+  await requireShiftStays(db, subject.shift.id);
   const handin = await findHandinByShift(db, subject.shift.id, { lock: true });
   if (action !== null && boardOn(subject)) {
     const phase = phaseOf(handin);
@@ -808,6 +821,17 @@ export async function lockedBoard(db: Database, subject: Subject, actor: HandinA
     if (!mayAct({ access: "own", kind: actor.kind, enabled: subject.enabled }, action, phase)) throw new PhaseConflictError(subject.shift.id, phase);
   }
   return handin;
+}
+
+/**
+ * The shift a person's write lands on, read again in the settlements' turn (FOR SHARE, before the report's row): gone
+ * since the subject was read — dropped: 404; merged: 409 `shift_gone` — nothing is written to it (its report waits for
+ * the owner, or moves to the shift it joined).
+ */
+export async function requireShiftStays(db: Database, shiftId: number): Promise<void> {
+  const state = await findShiftState(db, shiftId, { lock: true });
+  if (state === null || state.state === "dropped") throw new NotFoundError("No such shift");
+  if (state.state === "merged") throw new ConflictError("This shift was merged into another: its report waits for the owner", { reason: "shift_gone" });
 }
 
 /** The word a mark says (its kind and its colleague), to tell whether two marks say the same. */

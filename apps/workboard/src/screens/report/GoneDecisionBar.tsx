@@ -1,4 +1,4 @@
-import { useContext, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ShiftReportGone } from "@agency_hub_core/contracts";
 import { KernelApiError } from "@agency_hub_core/ui/hubClient";
@@ -15,19 +15,28 @@ import { salesCount } from "./model";
 export default function GoneDecisionBar({ shiftId, gone }: { shiftId: number; gone: ShiftReportGone }) {
   const kernel = useContext(BoardKernel);
   const queryClient = useQueryClient();
-  const [asking, setAsking] = useState(false);
+  // «Отменить отчёт» asks once more, for the version the board showed at the first press: a newer version, or a cancel
+  // no longer possible, drops the question (never a cancel of a report the owner has not seen).
+  const [askingVersion, setAskingVersion] = useState<number | null>(null);
+  const canCancel = gone.canDecide && gone.counts && !gone.kept && gone.dayPaid !== true;
+  useEffect(() => {
+    if (askingVersion !== null && (askingVersion !== gone.version || !canCancel)) setAskingVersion(null);
+  }, [askingVersion, gone.version, canCancel]);
+  const asking = askingVersion !== null;
   const decide = useMutation({
     meta: { suppressGlobalError: true },
-    mutationFn: (decision: "keep" | "cancel") => {
+    mutationFn: ({ decision, version }: { decision: "keep" | "cancel"; version: number }) => {
       if (kernel === null) throw new Error("The board has no API client");
-      return kernel.shiftReportGoneDecide({ params: { shiftId }, body: { decision, version: gone.version } });
+      return kernel.shiftReportGoneDecide({ params: { shiftId }, body: { decision, version } });
     },
     onSuccess: (report) => {
-      setAsking(false);
+      setAskingVersion(null);
       queryClient.setQueryData(reportKey(shiftId), report);
+      // «Ждут вас» and its count: the owner's matter closed with this word.
+      void queryClient.invalidateQueries({ queryKey: ["matters"] });
     },
     onError: () => {
-      setAsking(false);
+      setAskingVersion(null);
       void queryClient.invalidateQueries({ queryKey: reportKey(shiftId), exact: true });
     },
   });
@@ -49,29 +58,33 @@ export default function GoneDecisionBar({ shiftId, gone }: { shiftId: number; go
 
   const keepBlocked = gone.overlapSales > 0;
   const cancelBlocked = gone.dayPaid === true;
+  // Why a press is closed, in one line: both closed is said once, never «отмените этот» beside «отменить нельзя».
+  const blockedWords = keepBlocked && cancelBlocked
+    ? `${salesCount(gone.overlapSales)} уже в отчёте той смены, а день выплачен: ни оставить, ни отменить этот отчёт нельзя.`
+    : keepBlocked ? `${salesCount(gone.overlapSales)} уже в отчёте той смены: оставить оба нельзя, отмените этот.`
+      : cancelBlocked ? "День уже выплачен: отменить отчёт нельзя." : null;
   return (
     <div className="top-bar" role="region" aria-label="Решение по отчёту исчезнувшей смены">
       <div className="top-bar-in">
         <Ico name="report" size={18} />
         <span className="t">
           {asking ? "Отменить отчёт? Он перестанет считаться, его продажи вернутся в ожидание." : `${what}, а её отчёт учтён. Оставить его в силе или отменить?`}
-          {keepBlocked && !asking && (
-            <span className="t-s">{salesCount(gone.overlapSales)} уже в отчёте той смены: оставить оба нельзя, отмените этот.</span>
-          )}
-          {cancelBlocked && !asking && <span className="t-s">День уже выплачен: отменить отчёт нельзя.</span>}
+          {blockedWords !== null && !asking && <span className="t-s">{blockedWords}</span>}
           {error !== null && <span className="t-s">{error}</span>}
         </span>
         <div className="acts">
           {asking ? (
             <>
-              <button type="button" className="btn btn--main btn--sm" disabled={decide.isPending} onClick={() => decide.mutate("cancel")}>Да, отменить</button>
-              <button type="button" className="btn btn--sec btn--sm" disabled={decide.isPending} onClick={() => setAsking(false)}>Нет</button>
+              <button type="button" className="btn btn--main btn--sm" disabled={decide.isPending}
+                onClick={() => decide.mutate({ decision: "cancel", version: askingVersion })}>Да, отменить</button>
+              <button type="button" className="btn btn--sec btn--sm" disabled={decide.isPending} onClick={() => setAskingVersion(null)}>Нет</button>
             </>
           ) : (
             <>
-              <button type="button" className="btn btn--main btn--sm" disabled={keepBlocked || decide.isPending} onClick={() => decide.mutate("keep")}
+              <button type="button" className="btn btn--main btn--sm" disabled={keepBlocked || decide.isPending}
+                onClick={() => decide.mutate({ decision: "keep", version: gone.version })}
                 title={keepBlocked ? "Продажи этого отчёта уже учтены в отчёте той смены" : undefined}>Оставить отчёт в силе</button>
-              <button type="button" className="btn btn--sec btn--sm" disabled={cancelBlocked || decide.isPending} onClick={() => setAsking(true)}
+              <button type="button" className="btn btn--sec btn--sm" disabled={!canCancel || decide.isPending} onClick={() => setAskingVersion(gone.version)}
                 title={cancelBlocked ? "День уже выплачен" : undefined}>Отменить отчёт</button>
             </>
           )}
