@@ -71,60 +71,12 @@ export async function listShiftPaidEvents(
     id: string | number; page_id: string | number; platform: string; conv: string; type: string;
     occurred_at: Date | string; known_at: Date | string; message_ref: string | null;
   }>(sql`
-    with paid as (
+    with base as materialized (
       select t.id, t.platform_account_id as page_id, p.platform, t.canonical_type::text as type, t.occurred_at, t.created_at,
-        coalesce(offer_media.conversation_ref, offer_bundle.conversation_ref, th.conv,
-          case when p.platform = 'onlyfans' then coalesce(f.platform_user_id, t.sender_id) end) as conv,
-        coalesce(f.platform_user_id, t.sender_id) as fan_ref,
-        coalesce(offer_media.message_ref, offer_bundle.message_ref) as message_ref
+        t.fan_id, t.correlation_id, coalesce(f.platform_user_id, t.sender_id) as fan_ref
       from transactions t
       join pages p on p.id = t.platform_account_id
       left join fans f on f.id = t.fan_id
-      left join lateral (
-        select
-          (array_agg(h.platform_conversation_id order by h.is_visible desc, h.last_message_at desc nulls last, h.platform_conversation_id desc))[1] as conv,
-          coalesce(array_agg(h.platform_conversation_id), array[]::text[]) as refs
-        from (
-          select h.platform_conversation_id, h.is_visible, h.last_message_at
-          from page_dm_threads h
-          where t.fan_id is not null and h.platform_account_id = t.platform_account_id and h.fan_id = t.fan_id
-          union
-          select h.platform_conversation_id, h.is_visible, h.last_message_at
-          from page_dm_threads h
-          where coalesce(f.platform_user_id, t.sender_id) is not null
-            and h.platform_account_id = t.platform_account_id
-            and h.partner_platform_user_id = coalesce(f.platform_user_id, t.sender_id)
-        ) h
-      ) th on true
-      left join lateral (
-        select mo.conversation_ref, mo.message_ref from message_media_offers mo
-        where p.platform = 'fansly' and t.canonical_type = 'message_purchase' and t.correlation_id is not null
-          and mo.page_id = t.platform_account_id
-          and mo.media_offer_ref = t.correlation_id
-          and (
-            mo.fan_platform_user_id = coalesce(f.platform_user_id, t.sender_id)
-            or mo.conversation_ref = any(th.refs)
-          )
-          and coalesce(mo.message_created_at, t.occurred_at) <= t.occurred_at
-        order by coalesce(mo.fan_platform_user_id = coalesce(f.platform_user_id, t.sender_id), false) desc,
-          mo.message_created_at desc nulls last, mo.message_ref desc
-        limit 1
-      ) offer_media on true
-      left join lateral (
-        select mo.conversation_ref, mo.message_ref from message_media_offers mo
-        where p.platform = 'fansly' and t.canonical_type = 'message_purchase' and t.correlation_id is not null
-          and offer_media.message_ref is null
-          and mo.page_id = t.platform_account_id
-          and mo.bundle_ref = t.correlation_id
-          and (
-            mo.fan_platform_user_id = coalesce(f.platform_user_id, t.sender_id)
-            or mo.conversation_ref = any(th.refs)
-          )
-          and coalesce(mo.message_created_at, t.occurred_at) <= t.occurred_at
-        order by coalesce(mo.fan_platform_user_id = coalesce(f.platform_user_id, t.sender_id), false) desc,
-          mo.message_created_at desc nulls last, mo.message_ref desc
-        limit 1
-      ) offer_bundle on true
       where t.platform_account_id = any(${sql.param(input.pageIds.map(String))}::bigint[])
         and t.is_active and t.gross_amount_mills > 0
         and t.canonical_type in ('message_purchase', 'tip', 'stream_tip')
@@ -137,23 +89,75 @@ export async function listShiftPaidEvents(
           and exists (
             select 1 from creator_post_tips c
             where c.account_id = t.platform_account_id and c.platform_tip_id = t.correlation_id))
-        and not (
-          t.canonical_type = 'tip'
-          and exists (
-            select 1 from creator_post_tips c
-            where c.account_id = t.platform_account_id
-              and c.tip_sender_platform_user_id = coalesce(f.platform_user_id, t.sender_id)
-              and c.receiver_transaction_ref is null
-              and (t.correlation_id is null or c.platform_tip_id is null)
-              and c.occurred_at between t.occurred_at - interval '2 seconds' and t.occurred_at + interval '2 seconds'
-              and not (
-                c.platform_tip_id is not null
-                and exists (
-                  select 1 from transactions t2
-                  where t2.platform_account_id = c.account_id
-                    and t2.canonical_type = 'tip' and t2.is_active
-                    and t2.correlation_id = c.platform_tip_id
-                    and t2.occurred_at between c.occurred_at - interval '2 seconds' and c.occurred_at + interval '2 seconds'))))
+    ),
+    paid as (
+      select b.id, b.page_id, b.platform, b.type, b.occurred_at, b.created_at,
+        coalesce(offer_media.conversation_ref, offer_bundle.conversation_ref, th.conv,
+          case when b.platform = 'onlyfans' then b.fan_ref end) as conv,
+        b.fan_ref,
+        coalesce(offer_media.message_ref, offer_bundle.message_ref) as message_ref
+      from base b
+      left join lateral (
+        select
+          (array_agg(h.platform_conversation_id order by h.is_visible desc, h.last_message_at desc nulls last, h.platform_conversation_id desc))[1] as conv,
+          coalesce(array_agg(h.platform_conversation_id), array[]::text[]) as refs
+        from (
+          select h.platform_conversation_id, h.is_visible, h.last_message_at
+          from page_dm_threads h
+          where b.fan_id is not null and h.platform_account_id = b.page_id and h.fan_id = b.fan_id
+          union
+          select h.platform_conversation_id, h.is_visible, h.last_message_at
+          from page_dm_threads h
+          where b.fan_ref is not null
+            and h.platform_account_id = b.page_id
+            and h.partner_platform_user_id = b.fan_ref
+        ) h
+      ) th on true
+      left join lateral (
+        select mo.conversation_ref, mo.message_ref from message_media_offers mo
+        where b.platform = 'fansly' and b.type = 'message_purchase' and b.correlation_id is not null
+          and mo.page_id = b.page_id
+          and mo.media_offer_ref = b.correlation_id
+          and (
+            mo.fan_platform_user_id = b.fan_ref
+            or mo.conversation_ref = any(th.refs)
+          )
+          and coalesce(mo.message_created_at, b.occurred_at) <= b.occurred_at
+        order by coalesce(mo.fan_platform_user_id = b.fan_ref, false) desc,
+          mo.message_created_at desc nulls last, mo.message_ref desc
+        limit 1
+      ) offer_media on true
+      left join lateral (
+        select mo.conversation_ref, mo.message_ref from message_media_offers mo
+        where b.platform = 'fansly' and b.type = 'message_purchase' and b.correlation_id is not null
+          and offer_media.message_ref is null
+          and mo.page_id = b.page_id
+          and mo.bundle_ref = b.correlation_id
+          and (
+            mo.fan_platform_user_id = b.fan_ref
+            or mo.conversation_ref = any(th.refs)
+          )
+          and coalesce(mo.message_created_at, b.occurred_at) <= b.occurred_at
+        order by coalesce(mo.fan_platform_user_id = b.fan_ref, false) desc,
+          mo.message_created_at desc nulls last, mo.message_ref desc
+        limit 1
+      ) offer_bundle on true
+      where not (
+        b.type = 'tip'
+        and exists (
+          select 1 from creator_post_tips c
+          where c.account_id = b.page_id
+            and c.tip_sender_platform_user_id = b.fan_ref
+            and c.receiver_transaction_ref is null
+            and (b.correlation_id is null or c.platform_tip_id is null)
+            and c.occurred_at between b.occurred_at - interval '2 seconds' and b.occurred_at + interval '2 seconds'
+            and not (
+              c.platform_tip_id is not null
+              and exists (
+                select 1 from transactions t2
+                where t2.platform_account_id = c.account_id
+                  and t2.canonical_type = 'tip' and t2.is_active
+                  and t2.correlation_id = c.platform_tip_id))))
     )
     select q.id, q.page_id, q.platform, q.conv, q.type, q.occurred_at,
       case when q.platform = 'onlyfans' then greatest(q.occurred_at, q.created_at) else q.occurred_at end as known_at,

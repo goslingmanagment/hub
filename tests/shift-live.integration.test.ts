@@ -454,36 +454,60 @@ describe("the live numbers of a going shift", () => {
     const fanId = await fan("fansly", pages.f, fanRef, conv, "Live Fan double-tip");
     const postAt = at(22);
     const chatTipAt = new Date(postAt.getTime() + 1200);
+    // Second pair: post tip row at T2, its exact matched transaction at T2 + 3 s, and a separate chat tip with null
+    // correlation_id at T2 + 1.2 s — the claimed post tip must never swallow the chat tip even beyond ±2 s.
+    const post2At = at(19);
+    const chat2TipAt = new Date(post2At.getTime() + 1200);
+    const post2TxAt = new Date(post2At.getTime() + 3000);
     await q(
       `insert into creator_post_tips (account_id, platform, platform_post_id, platform_tip_id, tip_sender_platform_user_id, post_tip_amount_mills,
          occurred_at, receiver_transaction_ref, first_observed_at, last_observed_at, content_hash, source_event_id, source_observation_id, source_account_seq)
-       values ($1, 'fansly', 'post-2', 'tip-exact-2', $2, 10000, $3, null, $3, $3, $4, 1, 1, 1)`,
-      [pages.f, fanRef, postAt, "a".repeat(64)],
+       values
+         ($1, 'fansly', 'post-2', 'tip-exact-2', $2, 10000, $3, null, $3, $3, $4, 1, 1, 1),
+         ($1, 'fansly', 'post-3', 'tip-exact-3', $2, 10000, $5, null, $5, $5, $6, 1, 1, 1)`,
+      [pages.f, fanRef, postAt, "a".repeat(64), post2At, "b".repeat(64)],
     );
     await q(
       `insert into transactions (platform_account_id, fan_id, correlation_id, transaction_id, raw_type, canonical_type, transaction_state, raw_status,
          gross_amount_mills, source_destination_amount_mills, creator_net_amount_mills, occurred_at, source, currency, created_at)
        values
          ($1, $2, 'tip-exact-2', $3, 'tip', 'tip'::transaction_type, 'posted', 'ok', 10000, 10000, 8000, $4, 'fansly:rest', 'USD', $4),
-         ($1, $2, 'tip-chat-2', $5, 'tip', 'tip'::transaction_type, 'posted', 'ok', 10000, 10000, 8000, $6, 'fansly:rest', 'USD', $6)`,
-      [pages.f, fanId, `tx-${nextRef()}`, postAt, `tx-${nextRef()}`, chatTipAt],
+         ($1, $2, 'tip-chat-2', $5, 'tip', 'tip'::transaction_type, 'posted', 'ok', 10000, 10000, 8000, $6, 'fansly:rest', 'USD', $6),
+         ($1, $2, 'tip-exact-3', $7, 'tip', 'tip'::transaction_type, 'posted', 'ok', 10000, 10000, 8000, $8, 'fansly:rest', 'USD', $8),
+         ($1, $2, null, $9, 'tip', 'tip'::transaction_type, 'posted', 'ok', 10000, 10000, 8000, $10, 'fansly:rest', 'USD', $10)`,
+      [pages.f, fanId, `tx-${nextRef()}`, postAt, `tx-${nextRef()}`, chatTipAt, `tx-${nextRef()}`, post2TxAt, `tx-${nextRef()}`, chat2TipAt],
     );
     const events = (await listShiftPaidEvents(app.db, { pageIds: [pages.f], from: at(150), to: new Date(T0 + 1) }))
       .filter((one) => one.conv === conv);
-    expect(events).toHaveLength(1);
-    expect(events[0]!.occurredAt.getTime()).toBe(chatTipAt.getTime());
+    expect(events.map((one) => one.occurredAt.getTime())).toEqual([chatTipAt.getTime(), chat2TipAt.getTime()]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("never pulls a colleague's waiting fan on a shared page into M3 when that fan pays", async (context) => {
     if (!testDb) return context.skip();
-    // Both users.lonely and users.other work on pages.g, so pages.g is shared (not in either's allFans).
+    // users.other keeps pages.g (>= 10 sends over 45..1); give users.chatter only 2 sends on pages.g so pages.g is
+    // shared and stays OUTSIDE chatter's allFans (pagesWithAllFans).
+    const otherFanRef = "7410000000000000025";
+    const otherConv = "7400000000000000025";
+    await fan("fansly", pages.g, otherFanRef, otherConv, "Shared Fan mine");
+    await q("insert into chatter_activity_minutes (user_id, page_id, minute, input) values ($1, $2, $3, true), ($1, $2, $4, true)",
+      [users.chatter, pages.g, at(40), at(30)]);
+    await message(pages.g, otherConv, 40, "page", { by: users.chatter, fanRef: otherFanRef });
+    await message(pages.g, otherConv, 30, "page", { by: users.chatter, fanRef: otherFanRef });
+    // A colleague's waiting fan on pages.g whom users.chatter never wrote to.
     const fanRef = "7410000000000000024";
     const conv = "7400000000000000024";
     await fan("fansly", pages.g, fanRef, conv, "Shared Fan waiting");
     await message(pages.g, conv, 50, "fan", { fanRef });
+
+    const withShared = () => principalOf(users.chatter, "lv-chatter", [pages.f, pages.o, pages.g]);
+    const before = (await live(withShared())).shifts[0]!;
+    expect(before.pages).toContain("lv-g");
+    expect(before.waiting.items!.some((item) => item.conversationRef === conv)).toBe(false);
+
     await payment(pages.g, fanRef, "tip", 20);
-    const lonely = (await live(principalOf(users.lonely, "lv-lonely", [pages.g]))).shifts[0]!;
-    expect(lonely.waiting.over).toBe(0);
-    expect(lonely.paid.count).toBe(0);
+    const after = (await live(withShared())).shifts[0]!;
+    expect(after.waiting.over).toBe(before.waiting.over);
+    expect(after.waiting.items!.some((item) => item.conversationRef === conv)).toBe(false);
+    expect(after.paid.items!.some((item) => item.conversationRef === conv)).toBe(false);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 });
