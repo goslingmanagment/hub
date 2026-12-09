@@ -605,3 +605,312 @@ export function averageWatch(stats: CreatorStats): number | null {
 export function sentence(text: string): string {
   return text.endsWith(".") ? text : `${text}.`;
 }
+
+// ── profile visits of source 1, split ───────────────────────────────────────
+
+/** Source 1's visits of a split day: the timeline and moves inside Fansly, the direct landings from outside. */
+export interface ProfileSplitDay {
+  timeline: number;
+  landing: number;
+  /** Logged-in visitors who landed from outside: a lower bound, never added to or taken from another unique count. */
+  landingUniques: number | null;
+}
+
+export const PROFILE_WHOLE_KEY = "1";
+export const PROFILE_TIMELINE_KEY = "1:timeline";
+export const PROFILE_LANDING_KEY = "1:landing";
+
+/**
+ * The closed days whose source 1 the older profile stream splits exactly: its
+ * timeline (10001) and its landings (10011, a missing one is none) add up to
+ * source 1's visits of the day to the visit. Any other day stays whole: a
+ * lagging or stopped stream never draws a split that does not add up, and
+ * today is still counting.
+ */
+export function profileSplitDays(stats: Pick<CreatorStats, "profile" | "profileSplit">, today: string): Map<string, ProfileSplitDay> {
+  const whole = new Map<string, number>();
+  for (const row of stats.profile) {
+    if (row.source === 1 && row.profileVisits !== null) whole.set(row.day, (whole.get(row.day) ?? 0) + row.profileVisits);
+  }
+  const out = new Map<string, ProfileSplitDay>();
+  for (const split of stats.profileSplit) {
+    if (split.day >= today || split.timelineVisits === null) continue;
+    const landing = split.landingVisits ?? 0;
+    if (whole.get(split.day) !== split.timelineVisits + landing) continue;
+    out.set(split.day, { timeline: split.timelineVisits, landing, landingUniques: split.landingUniques });
+  }
+  return out;
+}
+
+/** The keys of the profile's visits in stacking order: source 1 whole where a day is not split, its halves where it is. */
+export function profileVisitKeys(stats: Pick<CreatorStats, "profile">, split: ReadonlyMap<string, ProfileSplitDay>): string[] {
+  const sources = [...new Set(stats.profile.map((row) => row.source))].sort((a, b) => a - b);
+  const wholeDays = stats.profile.some((row) => row.source === 1 && !split.has(row.day));
+  return sources.flatMap((source) => {
+    if (source !== 1) return [String(source)];
+    return [...(wholeDays || split.size === 0 ? [PROFILE_WHOLE_KEY] : []), ...(split.size > 0 ? [PROFILE_TIMELINE_KEY, PROFILE_LANDING_KEY] : [])];
+  });
+}
+
+/**
+ * Profile visits a day by key. A split day carries no whole source 1, a whole
+ * day no halves (null: «—», never a zero nobody counted), so summed by week the
+ * parts never overlap.
+ */
+export function profileVisitPoints(
+  stats: Pick<CreatorStats, "profile">,
+  days: readonly string[],
+  keys: readonly string[],
+  from: string | null,
+  split: ReadonlyMap<string, ProfileSplitDay>,
+): DayPoint[] {
+  const entries = stats.profile.flatMap((row) => {
+    const halves = row.source === 1 ? split.get(row.day) : undefined;
+    if (halves) {
+      return [
+        { day: row.day, key: PROFILE_TIMELINE_KEY, value: halves.timeline as number | null },
+        { day: row.day, key: PROFILE_LANDING_KEY, value: halves.landing as number | null },
+      ];
+    }
+    return [{ day: row.day, key: String(row.source), value: row.profileVisits }];
+  });
+  const points = pivotDays(days, entries, (entry) => entry.key, (entry) => entry.value, keys, from);
+  for (const point of points) {
+    if (split.has(point.bucketStart)) {
+      if (keys.includes(PROFILE_WHOLE_KEY)) point[PROFILE_WHOLE_KEY] = null;
+    } else {
+      if (keys.includes(PROFILE_TIMELINE_KEY)) point[PROFILE_TIMELINE_KEY] = null;
+      if (keys.includes(PROFILE_LANDING_KEY)) point[PROFILE_LANDING_KEY] = null;
+    }
+  }
+  return points;
+}
+
+/** Unique visitors a day by source, untouched, and the landings' logged-in visitors as a line of their own on split days. */
+export function profileUniquePoints(
+  stats: Pick<CreatorStats, "profile">,
+  days: readonly string[],
+  sourceKeys: readonly string[],
+  from: string | null,
+  split: ReadonlyMap<string, ProfileSplitDay>,
+): DayPoint[] {
+  const points = pivotDays(days, stats.profile, (row) => String(row.source), (row) => row.uniqueVisitors, sourceKeys, from);
+  if (split.size === 0) return points;
+  for (const point of points) point[PROFILE_LANDING_KEY] = split.get(point.bucketStart)?.landingUniques ?? null;
+  return points;
+}
+
+// ── conversions and the average check ───────────────────────────────────────
+
+export interface Conversions {
+  visits: number | null;
+  follows: number | null;
+  subscriptionsNew: number | null;
+  /** Follows per profile visit, percent. */
+  visitToFollow: number | null;
+  /** New subscriptions per follow, percent. */
+  followToSubscription: number | null;
+  /** Fansly's income after refunds per paying fan (mills), and the same of the period before. */
+  perPayer: { value: number | null; previous: number | null; newShare: number | null; reason: string | null };
+  /** Sales after commission, before refunds, per purchase (mills). */
+  averageCheck: number | null;
+  purchases: number | null;
+}
+
+function ratio(part: number | null, whole: number | null): number | null {
+  return part === null || whole === null || whole <= 0 ? null : (part / whole) * 100;
+}
+
+/**
+ * The strip under the money: visit to follow, follow to new subscription, income
+ * per paying fan (Fansly's summary of exactly this window: paying fans are no sum
+ * of days) and the average check (Fansly's sales of the read days by purchase,
+ * any period). A denominator of nothing is «—».
+ */
+export function conversions(stats: CreatorStats, money: { salesNet: bigint; purchases: number } | null): Conversions {
+  const h = headline(stats);
+  const visits = h.profileVisits.value;
+  const exactFollows = h.state === "exact" ? total(stats, "follows", "follows")?.value ?? null : null;
+  const follows = exactFollows ?? sumRows(stats.follows, (row) => row.follows);
+  const subscriptionsNew = sumRows(stats.subscriptions, (row) => row.subscriptionsNew);
+  const paying = h.payingFans;
+  const perPayer = (() => {
+    if (h.state !== "exact") return { value: null, previous: null, newShare: null, reason: summaryReason(h.state) };
+    const fans = paying?.value ?? null;
+    if (fans === null) return { value: null, previous: null, newShare: null, reason: "Fansly не прислал платящих" };
+    if (fans <= 0) return { value: null, previous: null, newShare: null, reason: "платящих за период нет" };
+    const earnings = h.earnings;
+    const per = (amount: number | null | undefined, count: number | null | undefined) =>
+      amount === null || amount === undefined || count === null || count === undefined || count <= 0 ? null : Math.round(amount / count);
+    return {
+      value: per(earnings?.value, fans),
+      previous: per(earnings?.previous, paying?.previous),
+      newShare: ratio(h.newPayingFans?.value ?? null, fans),
+      reason: null,
+    };
+  })();
+  const purchases = money?.purchases ?? null;
+  return {
+    visits,
+    follows,
+    subscriptionsNew,
+    visitToFollow: ratio(follows, visits),
+    followToSubscription: ratio(subscriptionsNew, follows),
+    perPayer,
+    averageCheck: money !== null && money.purchases > 0 ? Math.round(Number(money.salesNet) / money.purchases) : null,
+    purchases,
+  };
+}
+
+// ── subscribers by tier ─────────────────────────────────────────────────────
+
+/** A tier's colour is the chart palette's by its place, never Fansly's own hex (unreadable in the dark theme). */
+const TIER_COLORS = [
+  "var(--color-chart-violet)",
+  "var(--color-chart-magenta)",
+  "var(--color-chart-orange)",
+  "var(--color-chart-aqua)",
+  "var(--color-chart-lime)",
+  "var(--color-chart-blue)",
+];
+
+export interface TierRow {
+  tierId: string;
+  /** Null: Fansly sent no name for this id. */
+  name: string | null;
+  color: string;
+  active: boolean | null;
+  /** The tier's last reading in the window, and its day. */
+  count: number | null;
+  countDay: string | null;
+  /** The change over the window: Fansly's own comparison of exactly this window, else from the reading before it. */
+  change: number | null;
+  subscriptionsNew: number | null;
+  subscriptionsRenewed: number | null;
+  subscriptionsExpired: number | null;
+  subscriptionsCancelled: number | null;
+}
+
+export interface Tiers {
+  rows: TierRow[];
+  /** The newest day any tier was read in the window. */
+  day: string | null;
+  /** The readings of that day summed (one fan may hold several tiers: never the page's subscribers). */
+  levelsSum: number | null;
+}
+
+/**
+ * The page's subscription tiers in Fansly's order (position, then name), each
+ * with its last reading in the window, the change over the window and the
+ * window's flows. The change is never dropped for the window's first day: from
+ * the reading before the window, when Fansly's summary of these days is not here.
+ */
+export function tierRows(stats: CreatorStats): Tiers {
+  const known = new Map(stats.tiers.map((tier) => [tier.tierId, tier]));
+  const ids = new Set([...stats.tiers.map((tier) => tier.tierId), ...stats.tierLevels.map((row) => row.tierId), ...stats.subscriptions.map((row) => row.tierId)]);
+  const ordered = [...ids].sort((a, b) => {
+    const left = known.get(a);
+    const right = known.get(b);
+    const pa = left?.position ?? Number.POSITIVE_INFINITY;
+    const pb = right?.position ?? Number.POSITIVE_INFINITY;
+    if (pa !== pb) return pa - pb;
+    const na = left?.name ?? "￿";
+    const nb = right?.name ?? "￿";
+    return na === nb ? a.localeCompare(b) : na.localeCompare(nb);
+  });
+  const exact = summaryState(stats) === "exact";
+  const baselines = new Map(stats.tierLevelBaselines.map((row) => [row.tierId, row.subscriberCount]));
+  const flowsRead = stats.subscriptions.length > 0;
+  let day: string | null = null;
+  const rows = ordered.map((tierId, index): TierRow => {
+    let count: number | null = null;
+    let countDay: string | null = null;
+    for (const row of stats.tierLevels) {
+      if (row.tierId !== tierId || row.subscriberCount === null) continue;
+      if (countDay === null || row.day > countDay) {
+        countDay = row.day;
+        count = row.subscriberCount;
+      }
+    }
+    if (countDay !== null && (day === null || countDay > day)) day = countDay;
+    const summary = exact ? total(stats, "subscriptions", "subscriberCount", tierId) : null;
+    const baseline = baselines.get(tierId);
+    const change = summary && summary.value !== null && summary.previous !== null
+      ? summary.value - summary.previous
+      : count !== null && baseline !== undefined ? count - baseline : null;
+    const flows = stats.subscriptions.filter((row) => row.tierId === tierId);
+    const flow = (pick: (row: CreatorStats["subscriptions"][number]) => number | null) => (flowsRead ? sumRows(flows, pick) ?? 0 : null);
+    const tier = known.get(tierId);
+    return {
+      tierId,
+      name: tier?.name ?? null,
+      color: TIER_COLORS[index % TIER_COLORS.length]!,
+      active: tier?.active ?? null,
+      count,
+      countDay,
+      change,
+      subscriptionsNew: flow((row) => row.subscriptionsNew),
+      subscriptionsRenewed: flow((row) => row.subscriptionsRenewed),
+      subscriptionsExpired: flow((row) => row.subscriptionsExpired),
+      subscriptionsCancelled: flow((row) => row.subscriptionsCancelled),
+    };
+  });
+  let levelsSum: number | null = null;
+  if (day !== null) {
+    for (const row of stats.tierLevels) if (row.day === day && row.subscriberCount !== null) levelsSum = (levelsSum ?? 0) + row.subscriberCount;
+  }
+  return { rows, day, levelsSum };
+}
+
+// ── the last 72 hours' money ────────────────────────────────────────────────
+
+/** Every hour from the first to the last of the given ones. */
+export function hourAxis(hours: Iterable<string>): string[] {
+  let first: number | null = null;
+  let last: number | null = null;
+  for (const hour of hours) {
+    const at = Date.parse(hour);
+    if (!Number.isFinite(at)) continue;
+    if (first === null || at < first) first = at;
+    if (last === null || at > last) last = at;
+  }
+  if (first === null || last === null) return [];
+  const out: string[] = [];
+  for (let at = first; at <= last; at += HOUR_MS) out.push(new Date(at).toISOString());
+  return out;
+}
+
+export const HOUR_SALES_KEY = "sales";
+export const HOUR_REFUNDS_KEY = "refunds";
+
+/**
+ * Fansly's money by hour on the hours the views were read too: sales up, refunds
+ * down. An hour read without a revenue row earned nothing (a zero).
+ */
+export function hourRevenuePoints(stats: Pick<CreatorStats, "hourlyViews" | "hourlyRevenue">): {
+  rows: DayPoint[];
+  netMills: number;
+  purchases: number;
+  refunds: number;
+} {
+  const axis = hourAxis([...stats.hourlyViews.map((row) => row.hour), ...stats.hourlyRevenue.map((row) => row.hour)]);
+  const byHour = new Map<number, { sales: number; refunds: number }>();
+  let netMills = 0;
+  let purchases = 0;
+  let refunds = 0;
+  for (const row of stats.hourlyRevenue) {
+    const at = Date.parse(row.hour);
+    const sum = byHour.get(at) ?? { sales: 0, refunds: 0 };
+    sum.sales += row.netMills ?? 0;
+    sum.refunds += row.refundedNetMills ?? 0;
+    byHour.set(at, sum);
+    netMills += (row.netMills ?? 0) - (row.refundedNetMills ?? 0);
+    purchases += row.transactions ?? 0;
+    refunds += row.refunds ?? 0;
+  }
+  const rows = axis.map((hour): DayPoint => {
+    const sum = byHour.get(Date.parse(hour));
+    return { bucketStart: hour, [HOUR_SALES_KEY]: sum?.sales ?? 0, [HOUR_REFUNDS_KEY]: sum && sum.refunds > 0 ? -sum.refunds : 0 };
+  });
+  return { rows, netMills, purchases, refunds };
+}

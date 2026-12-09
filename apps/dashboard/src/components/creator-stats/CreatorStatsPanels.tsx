@@ -3,25 +3,32 @@ import { Link, useLocation } from "react-router";
 import { sumMills } from "@agency_hub_core/shared";
 
 import type { ChartSeries } from "@/components/charts/ChartKit";
-import type { ChartTableColumn } from "@/components/charts/ChartTable";
-import { durationAxisLabel } from "@/components/charts/format";
+import { ChartTable, type ChartTableColumn } from "@/components/charts/ChartTable";
+import { durationAxisLabel, usdAxisFormatter } from "@/components/charts/format";
+import { ShareBar } from "@/components/charts/ShareBar";
 import { businessDateRange, durationTicks } from "@/components/charts/scale";
 import { MoneyDelta } from "@/components/money/Delta";
 import { StackedBarChart } from "@/components/shared/StackedBarChart";
 import { Segmented } from "@/components/ui/Segmented";
 import { formatCount, formatMills, formatPercent } from "@/lib/format";
 import { buildRevenueTransactionsRoute } from "@/lib/overviewNavigation";
+import { ruPlural } from "@/lib/plural";
 
 import { DayChart } from "./DayChart.js";
 import { CheckWord, RefundLink } from "./StatsCheck.js";
 import { ChartBody, KpiDelta, Parts, StatsCard, StatsEmpty, StripHeading, formatSignedCount } from "./StatsCard.js";
-import type { StatsCheckView } from "./creator-stats-money.js";
+import type { FanslyMoney, StatsCheckView } from "./creator-stats-money.js";
 import {
   HOUR_IN_PROGRESS_NOTE,
   HOUR_MS,
+  HOUR_REFUNDS_KEY,
+  HOUR_SALES_KEY,
   IN_PROGRESS_NOTE,
+  PROFILE_LANDING_KEY,
+  PROFILE_TIMELINE_KEY,
   averageWatch,
   barRows,
+  conversions,
   coveredFrom,
   dayUnfinished,
   formatStatsDay,
@@ -30,14 +37,20 @@ import {
   forYouShare,
   granularityOf,
   headline,
+  hourRevenuePoints,
   hourUnfinished,
   pivotDays,
   profileSourceLabel,
+  profileSplitDays,
+  profileUniquePoints,
+  profileVisitKeys,
+  profileVisitPoints,
   rowTotalViews,
   seriesTotal,
   sourceColor,
   sourceLabel,
   summaryReason,
+  tierRows,
   todayUtc,
   weekLabel,
   weekNote,
@@ -53,8 +66,8 @@ function formatOf(unit: Unit): (value: number) => string {
   return unit === "duration" ? formatWatchTime : (value) => formatCount(value);
 }
 
-function sourceSeries(sources: readonly number[], labelOf: (source: number) => string = sourceLabel): ChartSeries[] {
-  return [...sources].sort((a, b) => a - b).map((source) => ({ key: String(source), label: labelOf(source), color: sourceColor(source) }));
+function sourceSeries(sources: readonly number[]): ChartSeries[] {
+  return [...sources].sort((a, b) => a - b).map((source) => ({ key: String(source), label: sourceLabel(source), color: sourceColor(source) }));
 }
 
 function withTotals(series: readonly ChartSeries[], rows: readonly DayPoint[], unit: Unit): ChartSeries[] {
@@ -292,6 +305,75 @@ export function MoneyStrip({ stats, compare, open = false, pageLabel, periodKey,
   );
 }
 
+/** «12,4 %», «—» for nothing to divide by. */
+function percentOrDash(value: number | null): string {
+  return value === null ? "—" : formatPercent(value, { precise: true });
+}
+
+/**
+ * «Конверсии и чек»: how a visit becomes a follow and a follow a subscription,
+ * what a paying fan brings, and the average purchase. Visits and follows are the
+ * tiles' own numbers above; income per paying fan only from Fansly's summary of
+ * exactly this window (paying fans are no sum of days).
+ */
+export function ConversionStrip({ stats, money, compare, open = false }: {
+  stats: CreatorStats;
+  money: FanslyMoney | null;
+  compare: string | null;
+  open?: boolean;
+}) {
+  const c = conversions(stats, money);
+  const per = c.perPayer;
+  const perDelta = per.value !== null && per.previous !== null ? per.value - per.previous : null;
+  const perPct = perDelta !== null && per.previous ? (perDelta / Math.abs(per.previous)) * 100 : null;
+  return (
+    <section aria-label="Конверсии и чек">
+      <StripHeading title="Конверсии и чек" compare={compare} open={open} />
+      <div className="stat-grid stats-strip">
+        <div className="stat">
+          <p className="stat-label">Визит → фоллоу</p>
+          <p className="stat-value">{percentOrDash(c.visitToFollow)}</p>
+          <p className="stat-meta stats-meta-quiet">
+            {c.follows !== null && c.visits !== null
+              ? <Parts parts={[`${formatCount(c.follows)} ${ruPlural(c.follows, "фоллов", "фоллова", "фолловов")}`, `из ${formatCount(c.visits)} ${ruPlural(c.visits, "визита", "визитов", "визитов")}`]} />
+              : "визитов профиля нет"}
+          </p>
+        </div>
+        <div className="stat">
+          <p className="stat-label">Фоллоу → новая подписка</p>
+          <p className="stat-value">{percentOrDash(c.followToSubscription)}</p>
+          <p className="stat-meta stats-meta-quiet">
+            {c.subscriptionsNew !== null
+              ? `${formatCount(c.subscriptionsNew)} ${ruPlural(c.subscriptionsNew, "новая подписка", "новые подписки", "новых подписок")}`
+              : "новых подписок нет"}
+          </p>
+        </div>
+        <div className="stat">
+          <p className="stat-label">Доход на платящего</p>
+          <p className="stat-value">{per.value === null ? "—" : formatMills(per.value)}</p>
+          {per.reason === null ? (
+            <>
+              <p className="stat-meta"><MoneyDelta mills={perDelta} pct={perPct} /></p>
+              {per.newShare !== null && <p className="stat-meta stats-meta-quiet">новых среди платящих:{"\u00a0"}{formatPercent(per.newShare)}</p>}
+            </>
+          ) : (
+            <p className="stat-meta stats-meta-quiet">{per.reason}</p>
+          )}
+        </div>
+        <div className="stat">
+          <p className="stat-label">Средний чек</p>
+          <p className="stat-value">{c.averageCheck === null ? "—" : formatMills(c.averageCheck)}</p>
+          <p className="stat-meta stats-meta-quiet">
+            {c.purchases !== null && c.purchases > 0
+              ? <Parts parts={["до возвратов", `${formatCount(c.purchases)} ${ruPlural(c.purchases, "покупка", "покупки", "покупок")}`]} />
+              : "покупок нет"}
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 // ── views ────────────────────────────────────────────────────────────────────
 
 type ViewsMeasure = "views" | "split" | "watchMs" | "uniques";
@@ -393,22 +475,63 @@ export function ViewsPanel({ stats, pageLabel, periodText }: { stats: CreatorSta
 
 type ProfileMeasure = "profileVisits" | "profileWatchMs" | "uniqueVisitors";
 
+/** The landings from outside: their own colour, never a shade of the feed's blue. */
+const LANDING_COLOR = "var(--color-chart-lime)";
+
+/** A series of the profile's visits: source 1 whole, or its two halves on a split day. */
+function profileSeriesOf(key: string, uniques = false): ChartSeries {
+  switch (key) {
+    case PROFILE_TIMELINE_KEY:
+      return { key, label: "Лента и переходы в Fansly", color: sourceColor(1) };
+    case PROFILE_LANDING_KEY:
+      return uniques
+        ? { key, label: "Прямые входы извне: залогиненные, нижняя граница", color: LANDING_COLOR }
+        : { key, label: "Прямые входы извне", color: LANDING_COLOR };
+    default:
+      return { key, label: profileSourceLabel(Number(key)), color: sourceColor(Number(key)) };
+  }
+}
+
 export function ProfilePanel({ stats, pageLabel, periodText }: { stats: CreatorStats; pageLabel: string; periodText: string }) {
   const [measure, setMeasure] = useState<ProfileMeasure>("profileVisits");
   const days = useWindowDays(stats.window);
-  const series = useMemo(() => sourceSeries([...new Set(stats.profile.map((row) => row.source))], profileSourceLabel), [stats.profile]);
   const from = coveredFrom(stats, "series:profile:day");
-  const daily = useMemo(
-    () => pivotDays(days, stats.profile, (row) => String(row.source), (row) => row[measure], series.map((s) => s.key), from),
-    [days, from, measure, series, stats.profile],
-  );
-  const bars = useMemo(() => periodBars(stats.window, daily, series.map((s) => s.key)), [daily, series, stats.window]);
+  const split = useMemo(() => profileSplitDays(stats, todayUtc()), [stats]);
+  const sourceKeys = useMemo(() => [...new Set(stats.profile.map((row) => row.source))].sort((a, b) => a - b).map(String), [stats.profile]);
+  const firstSplit = useMemo(() => [...split.keys()].sort()[0] ?? null, [split]);
+
+  const bars = useMemo(() => {
+    if (measure === "uniqueVisitors") return null;
+    if (measure === "profileVisits") {
+      const keys = profileVisitKeys(stats, split);
+      const rows = profileVisitPoints(stats, days, keys, from, split);
+      // Summed by week only after the days are split: a week of whole and split days keeps its parts apart.
+      return { ...periodBars(stats.window, rows, keys), series: keys.map((key) => profileSeriesOf(key)) };
+    }
+    const rows = pivotDays(days, stats.profile, (row) => String(row.source), (row) => row.profileWatchMs, sourceKeys, from);
+    return { ...periodBars(stats.window, rows, sourceKeys), series: sourceKeys.map((key) => profileSeriesOf(key)) };
+  }, [days, from, measure, sourceKeys, split, stats]);
+
+  const uniques = useMemo(() => {
+    if (measure !== "uniqueVisitors") return null;
+    const rows = profileUniquePoints(stats, days, sourceKeys, from, split);
+    const lines = [...sourceKeys, ...(split.size > 0 ? [PROFILE_LANDING_KEY] : [])].map((key) => profileSeriesOf(key, true));
+    return { rows, lines };
+  }, [days, from, measure, sourceKeys, split, stats]);
+
   const unit: Unit = measure === "profileWatchMs" ? "duration" : "count";
+  const description = firstSplit === null
+    ? "Откуда приходят на страницу. «Прямые и лента» — переходы из ленты подписок и прямые входы по ссылке."
+    : measure === "uniqueVisitors"
+      ? `Откуда приходят на страницу. С ${formatStatsDay(firstSplit)} прямые входы извне — отдельной линией: это залогиненные посетители, нижняя граница; с другими уникальными они не складываются.`
+      : measure === "profileWatchMs"
+        ? "Сколько времени проводят на странице, по источникам."
+        : `Откуда приходят на страницу. С ${formatStatsDay(firstSplit)} прямые входы извне — отдельно от ленты и переходов внутри Fansly.`;
   return (
     <StatsCard
       id="stats-profile"
       title="Визиты профиля"
-      description="Откуда приходят на страницу. «Прямые и лента» — переходы из ленты подписок и прямые входы по ссылке."
+      description={description}
       measure={(
         <Segmented
           label="Показатель"
@@ -420,23 +543,23 @@ export function ProfilePanel({ stats, pageLabel, periodText }: { stats: CreatorS
     >
       {stats.profile.length === 0 ? (
         <StatsEmpty>На {pageLabel} за {periodText} Fansly не прислал визитов.</StatsEmpty>
-      ) : measure === "uniqueVisitors" ? (
+      ) : uniques !== null ? (
         <ChartBody
-          chart={<DayChart fromZero rows={daily} series={series} note={dayNote} unfinished={dayUnfinished} />}
-          rows={daily}
-          columns={dayColumns(series, "count")}
+          chart={<DayChart fromZero rows={uniques.rows} series={uniques.lines} note={dayNote} unfinished={dayUnfinished} />}
+          rows={uniques.rows}
+          columns={dayColumns(uniques.lines, "count")}
           rowKey={(row) => row.bucketStart}
           caption="Уникальные посетители по дням"
         />
-      ) : (
+      ) : bars !== null ? (
         <ChartBody
-          chart={<PartsBars rows={bars.rows} series={series} unit={unit} mode={bars.mode} />}
+          chart={<PartsBars rows={bars.rows} series={bars.series} unit={unit} mode={bars.mode} />}
           rows={bars.rows}
-          columns={dayColumns(series, unit, { total: "Всего", mode: bars.mode })}
+          columns={dayColumns(bars.series, unit, { total: "Всего", mode: bars.mode })}
           rowKey={(row) => row.bucketStart}
-          caption="Визиты профиля"
+          caption={measure === "profileWatchMs" ? "Время на профиле" : "Визиты профиля"}
         />
-      )}
+      ) : null}
     </StatsCard>
   );
 }
@@ -572,6 +695,80 @@ export function SubscriptionsPanel({ stats, pageLabel, periodText }: { stats: Cr
   );
 }
 
+// ── subscribers by tier ─────────────────────────────────────────────────────
+
+/** «+12», «−3», «0»; up is the up colour. */
+function SignedCount({ value }: { value: number | null }) {
+  if (value === null) return <span className="muted">—</span>;
+  return <span className={value > 0 ? "delta-up" : value < 0 ? "delta-down" : undefined}>{formatSignedCount(value)}</span>;
+}
+
+/**
+ * «Подписчики по уровням»: each tier's subscribers on the last day read, the
+ * change over the period and the period's flows. A fan may hold several tiers:
+ * the tiers' sum is never the page's subscribers.
+ */
+export function TiersPanel({ stats, pageLabel, periodText }: { stats: CreatorStats; pageLabel: string; periodText: string }) {
+  const tiers = useMemo(() => tierRows(stats), [stats]);
+  const h = headline(stats);
+  const max = tiers.rows.reduce((top, row) => Math.max(top, row.count ?? 0), 0);
+  const subscribers = h.subscribers.value;
+  const mismatch = tiers.levelsSum !== null && subscribers !== null && tiers.levelsSum !== subscribers;
+  const lead = "Сколько подписчиков на каждом уровне и как он изменился за период.";
+  const count = (value: number | null) => (value === null ? "—" : formatCount(value));
+  return (
+    <StatsCard
+      wide
+      id="stats-tiers"
+      title="Подписчики по уровням"
+      description={mismatch
+        ? `${lead} Фан может быть на нескольких уровнях: сумма по уровням (${formatCount(tiers.levelsSum!)}) не равна числу подписчиков страницы (${formatCount(subscribers!)}).`
+        : lead}
+    >
+      {tiers.rows.length === 0 ? <StatsEmpty>На {pageLabel} за {periodText} уровней подписки нет.</StatsEmpty> : (
+        <div className="table-wrap">
+          <table className="data-table stats-tiers-table">
+            <thead>
+              <tr>
+                <th scope="col">Уровень</th>
+                <th scope="col" className="stats-bar-col-sm"><span className="sr-only">Доля полосой</span></th>
+                <th scope="col" className="num">{tiers.day === null ? "Подписчиков" : `Подписчиков на ${formatStatsDay(tiers.day)}`}</th>
+                <th scope="col" className="num">За период</th>
+                <th scope="col" className="num">Новые</th>
+                <th scope="col" className="num stats-col-wide">Продлённые</th>
+                <th scope="col" className="num stats-col-wide">Истёкшие</th>
+                <th scope="col" className="num stats-col-wide">Отменённые</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tiers.rows.map((row) => (
+                <tr key={row.tierId} className={row.active === false ? "stats-tier-off" : undefined}>
+                  <td>
+                    <span className="stats-type">
+                      <span className="stats-swatch" style={{ background: row.color }} aria-hidden="true" />
+                      <span className="stats-tier-name">
+                        {row.name ?? <span className="muted">Уровень без названия</span>}
+                        {row.active === false && <span className="stats-cell-sub">выключен</span>}
+                      </span>
+                    </span>
+                  </td>
+                  <td className="stats-bar-col-sm"><ShareBar value={row.count ?? 0} max={max} color={row.color} /></td>
+                  <td className="num">{count(row.count)}</td>
+                  <td className="num"><SignedCount value={row.change} /></td>
+                  <td className="num">{count(row.subscriptionsNew)}</td>
+                  <td className="num stats-col-wide">{count(row.subscriptionsRenewed)}</td>
+                  <td className="num stats-col-wide">{count(row.subscriptionsExpired)}</td>
+                  <td className="num stats-col-wide">{count(row.subscriptionsCancelled)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </StatsCard>
+  );
+}
+
 // ── engagement ───────────────────────────────────────────────────────────────
 
 const ENGAGEMENT_SERIES: ChartSeries[] = [
@@ -622,12 +819,80 @@ export function hourRows<R extends { hour: string; source: number }>(rows: reado
   return out;
 }
 
-export function LastHoursPanel({ stats, pageLabel }: { stats: CreatorStats; pageLabel: string }) {
+type HoursMeasure = "views" | "revenue";
+
+const HOUR_MONEY_SERIES: ChartSeries[] = [
+  { key: HOUR_SALES_KEY, label: "Продажи", color: "var(--color-chart-green)" },
+  { key: HOUR_REFUNDS_KEY, label: "Возвраты", color: "var(--color-text-muted)" },
+];
+
+export function LastHoursPanel({ stats, pageLabel, initialMeasure = "views" }: {
+  stats: CreatorStats;
+  pageLabel: string;
+  /** The measure it opens with (a test's way in; the page opens on views). */
+  initialMeasure?: HoursMeasure;
+}) {
+  const [measure, setMeasure] = useState<HoursMeasure>(initialMeasure);
   const series = useMemo(() => sourceSeries([...new Set(stats.hourlyViews.map((row) => row.source))]), [stats.hourlyViews]);
   const rows = useMemo(() => hourRows(stats.hourlyViews, series, rowTotalViews), [stats.hourlyViews, series]);
+  const money = useMemo(() => (measure === "revenue" ? hourRevenuePoints(stats) : null), [measure, stats]);
+  const text = modeText(HOUR_MODE);
+  const hasRefunds = money !== null && money.refunds > 0;
+  const moneySeries = hasRefunds ? HOUR_MONEY_SERIES : HOUR_MONEY_SERIES.slice(0, 1);
+  const description = money === null
+    ? "Просмотры видео и фото по часам Москвы. Период на этот график не влияет."
+    : `Доход Fansly после комиссии по часам Москвы${hasRefunds ? ": продажи вверх, возвраты вниз" : ""}. За\u00a072\u00a0часа\u00a0— ${formatMills(money.netMills)}${hasRefunds ? " после возвратов" : ""}, ${formatCount(money.purchases)} ${ruPlural(money.purchases, "покупка", "покупки", "покупок")}.`;
   return (
-    <StatsCard wide id="stats-hours" title="Последние 72 часа" description="Просмотры видео и фото по часам Москвы. Период на этот график не влияет.">
-      {rows.length === 0 ? <StatsEmpty>Почасовых данных для {pageLabel} пока нет.</StatsEmpty> : (
+    <StatsCard
+      wide
+      id="stats-hours"
+      title="Последние 72 часа"
+      description={description}
+      measure={(
+        <Segmented
+          label="Показатель"
+          value={measure}
+          onChange={setMeasure}
+          options={[{ value: "views", label: "Просмотры" }, { value: "revenue", label: "Доход" }]}
+        />
+      )}
+    >
+      {money !== null ? (
+        money.rows.length === 0 ? <StatsEmpty>Почасового дохода для {pageLabel} пока нет.</StatsEmpty> : (
+          <div className="card-body">
+            <StackedBarChart
+              title=""
+              data={barRows(money.rows)}
+              xKey="bucketStart"
+              series={moneySeries}
+              xTickFormatter={text.tick}
+              tooltipLabelFormatter={text.label}
+              valueFormatter={(value) => formatMills(value)}
+              axisFormatter={usdAxisFormatter}
+              tickSpacing={text.spacing}
+              totalLabel={hasRefunds ? "После возвратов" : null}
+              note={text.note}
+              unfinished={text.unfinished}
+              height={240}
+            />
+            <div className="stats-chart-table">
+              <ChartTable
+                caption="Доход по часам"
+                rows={money.rows}
+                rowKey={(row) => row.bucketStart}
+                columns={[
+                  { key: "hour", label: text.column, value: (row) => text.label(row.bucketStart) },
+                  { key: "sales", label: "Продажи", num: true, value: (row) => formatMills(row[HOUR_SALES_KEY] as number) },
+                  ...(hasRefunds ? [
+                    { key: "refunds", label: "Возвраты", num: true, value: (row: DayPoint) => ((row[HOUR_REFUNDS_KEY] as number) < 0 ? `−${formatMills(-(row[HOUR_REFUNDS_KEY] as number))}` : "—") },
+                    { key: "net", label: "После возвратов", num: true, value: (row: DayPoint) => formatMills((row[HOUR_SALES_KEY] as number) + (row[HOUR_REFUNDS_KEY] as number)) },
+                  ] : []),
+                ]}
+              />
+            </div>
+          </div>
+        )
+      ) : rows.length === 0 ? <StatsEmpty>Почасовых данных для {pageLabel} пока нет.</StatsEmpty> : (
         <ChartBody
           chart={<PartsBars rows={rows} series={series} mode={HOUR_MODE} height={240} />}
           rows={rows}

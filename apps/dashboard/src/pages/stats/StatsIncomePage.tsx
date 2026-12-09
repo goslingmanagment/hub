@@ -35,7 +35,7 @@ export function StatsIncomePage() {
   const stats = useCreatorStats(pageLabel, days);
   const data = stats.data;
   const fresh = data && !stats.isPlaceholderData ? data : undefined;
-  const check = useStatsCheck(pageLabel, fresh);
+  const check = useStatsCheck(pageLabel, fresh, data);
   const months = useFanslyMonths(pageLabel);
   const window = data?.window ?? expectedWindow(days);
   const reads = data ? freshness(data.coverage, INCOME_CADENCE) : { updatedAt: null, stale: [], read: 0 };
