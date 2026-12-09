@@ -358,9 +358,15 @@ describe("numbersOf", () => {
 
 describe("M1: the live PPVs without a follow-up (shiftLivePpv)", () => {
   const now = START + 200 * MIN;
-  const live = (chats: ShiftReviewRuleChat[], purchases: Array<{ chat: string; at: number }> = [], shift?: Parameters<typeof shiftLivePpv>[0]["shift"]) => {
-    const byChat = new Map<string, number[]>();
-    for (const one of purchases) byChat.set(one.chat, [...(byChat.get(one.chat) ?? []), one.at].sort((a, b) => a - b));
+  const live = (
+    chats: ShiftReviewRuleChat[],
+    purchases: Array<{ chat: string; at: number; messageRef?: string | null }> = [],
+    shift?: Parameters<typeof shiftLivePpv>[0]["shift"],
+  ) => {
+    const byChat = new Map<string, Array<{ at: number; messageRef?: string | null }>>();
+    for (const one of purchases) {
+      byChat.set(one.chat, [...(byChat.get(one.chat) ?? []), { at: one.at, messageRef: one.messageRef ?? null }]);
+    }
     return shiftLivePpv({ chats, ...(shift === undefined ? {} : { shift }) }, { from: START, until: now, purchases: byChat });
   };
 
@@ -403,6 +409,19 @@ describe("M1: the live PPVs without a follow-up (shiftLivePpv)", () => {
     expect(live(twice, [{ chat: "p:1", at: now - 2 * MIN }, { chat: "p:1", at: now - MIN }])).toEqual([]);
     // One PPV, one purchase a minute ago: nothing waits.
     expect(live([chat("p:1", [fact(now - 75 * MIN, "page", { priceMills: 20_000 })])], [{ chat: "p:1", at: now - MIN }])).toEqual([]);
+    // A purchase whose exact messageRef is another PPV (e.g. a pre-shift PPV outside the shown window) never clears the chatter's PPV.
+    expect(live(
+      [chat("p:1", [{ ...fact(now - 90 * MIN, "page", { priceMills: 20_000, bought: false }), ref: "in-shift-ppv" }])],
+      [{ chat: "p:1", at: now - 30 * MIN, messageRef: "pre-shift-colleague-ppv" }],
+    )).toEqual([{ chat: "p:1", ppvs: 1, oldestSeconds: 90 * 60, fanWrote: false, twoInRow: false }]);
+    // A pre-shift PPV already bought before the shift never steals an unmatched shift-time purchase of an in-shift PPV.
+    expect(live(
+      [chat("p:1", [
+        { ...fact(START - 40 * MIN, "page", { priceMills: 15_000, bought: true }), ref: "pre-shift-bought" },
+        { ...fact(now - 90 * MIN, "page", { priceMills: 20_000, bought: false }), ref: "in-shift-ppv" },
+      ])],
+      [{ chat: "p:1", at: now - MIN, messageRef: null }],
+    )).toEqual([]);
   });
 
   it("weighs nothing of a page the chatter handed over: its PPVs are the colleague's to follow up now", () => {

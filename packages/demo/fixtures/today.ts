@@ -127,7 +127,7 @@ function accountShiftLive(request: DemoRequest): ShiftLiveAnswer {
     const tail = String(n).padStart(3, "0");
     return { pageLabel, platform, conversationRef: platform === "onlyfans" ? `700000${tail}` : `700000000000000${tail}`, fanName };
   };
-  const onlyfans = going.pages.find((label) => demoPage(label)?.platform === "onlyfans") ?? "mia-of";
+  const onlyfans = going.pages.find((label) => demoPage(label)?.platform === "onlyfans") ?? second;
   let shift: LiveShift;
   if (request.scenario === "shift-live-empty" || request.scenario === "shift-live-stale") {
     shift = {

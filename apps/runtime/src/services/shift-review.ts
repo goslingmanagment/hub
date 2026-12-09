@@ -523,6 +523,7 @@ export function ruleMessageOf(message: ChatMessage, chat: Pick<ShiftChat, "reply
   const inShift = at >= start && at <= end;
   const reply = chat.replyByRef.get(message.ref);
   return {
+    ref: message.ref,
     at: message.at.toISOString(),
     side: message.sent ? "page" : "fan",
     by: message.by,

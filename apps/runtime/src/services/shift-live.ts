@@ -124,12 +124,14 @@ async function livePagesOf(app: Pick<AppContext, "db">, principal: HumanAuthPrin
     const scope = await teamPagesFor(app, principal);
     return scope === undefined ? null : new Set(scope);
   }
-  const others = userIds.filter((userId) => userId !== principal.user.id);
-  const [facts, held, led] = await Promise.all([
+  const [facts, led] = await Promise.all([
     teamFactsFor(app, principal),
-    listUserPageAssignmentsForUsers(app.db, others),
     ledPagesFor(app, principal),
   ]);
+  // Only active logins of the person hold current page access: a disabled login keeps its old assignment rows in DB.
+  const active = new Set(facts.logins.map((login) => login.userId));
+  const others = userIds.filter((userId) => userId !== principal.user.id && active.has(userId));
+  const held = others.length === 0 ? [] : await listUserPageAssignmentsForUsers(app.db, others);
   const test = principal.sandbox?.test === true;
   const realm = new Set(facts.pages.filter((page) => page.test === test).map((page) => page.pageId));
   return new Set([...principal.assignedPageIds, ...held.map((row) => row.pageId), ...led].filter((pageId) => realm.has(pageId)));
@@ -197,17 +199,20 @@ async function liveShiftOf(app: Pick<AppContext, "db">, job: ShiftJob, openings:
 
   // The fans' payments of the shift on its pages: every message purchase is M1's insurance, read before M2's filters.
   const payments = await listShiftPaidEvents(app.db, { pageIds, from, to });
-  const purchases = new Map<string, number[]>();
+  const purchases = new Map<string, Array<{ at: number; messageRef: string | null }>>();
   for (const one of payments) {
     if (one.kind !== "ppv") continue;
     const key = keyOf(one.pageId, one.conv);
-    purchases.set(key, [...(purchases.get(key) ?? []), one.occurredAt.getTime()].sort((a, b) => a - b));
+    purchases.set(key, [...(purchases.get(key) ?? []), { at: one.occurredAt.getTime(), messageRef: one.messageRef }]);
   }
-  // M2 of a page whose every fan the shift answers for: every payment since it holds the page. Their chats are read
-  // whatever their messages.
+  // Load messages for every paid chat on active (not handed over) pages — including shared pages where the chatter's
+  // own send may still be unarchived while a colleague's reply is already in the archive.
   const paidShift = { start, watches, allFans: new Set(allFans), handedOver };
-  const paidAllFans = livePaidOf(payments, { ...paidShift, wroteIn: new Set() });
-  const extraChats = [...new Map(paidAllFans.map((one) => [`${one.pageId}:${one.conv}`, { pageId: one.pageId, conv: one.conv }])).values()];
+  const extraChats = [...new Map(
+    payments
+      .filter((one) => !handedOver.has(one.pageId))
+      .map((one) => [`${one.pageId}:${one.conv}`, { pageId: one.pageId, conv: one.conv }]),
+  ).values()];
 
   const workedWindows = workedWindowsOf(watches, allFans, end);
   const [rows, sends] = await Promise.all([
@@ -242,7 +247,7 @@ async function liveShiftOf(app: Pick<AppContext, "db">, job: ShiftJob, openings:
     answers.set(key, [...(answers.get(key) ?? []), at]);
   };
   for (const chat of chats) {
-    for (const message of chat.messages) if (message.sent && message.personal) answered(chat.pageId, chat.conv, message.at.getTime());
+    for (const message of chat.messages) if (message.sent && message.personal && !message.hi) answered(chat.pageId, chat.conv, message.at.getTime());
   }
   const unseen = paidOfShift.length === 0 ? [] : await listUnseenPageSends(app.db, { pageIds: [...new Set(paidOfShift.map((one) => one.pageId))], from, to });
   for (const send of unseen) answered(send.pageId, send.conv, send.observedAt.getTime());

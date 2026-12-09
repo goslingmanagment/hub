@@ -39,6 +39,7 @@ export type ShiftReviewRuleMessage = Pick<
   ShiftReviewMessage,
   "at" | "side" | "by" | "byName" | "mass" | "inShift" | "deletedAt" | "priceMills" | "bought" | "hi" | "pricedHint" | "meaningful"
 > & {
+  ref?: string;
   mine: Pick<ShiftReviewMine, "replySeconds" | "replyTail"> | null;
 };
 

@@ -225,9 +225,16 @@ describe("the live numbers of a going shift", () => {
     expect(JSON.stringify(answer)).not.toMatch(/\b(10000|8000|20000|25000)\b|[Mm]ills|[Aa]mount/);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("names no fan of a page taken from the login, though another page of its model is still the person's", async (context) => {
+  it("names no fan of a page taken from the login, even when a disabled login of the same person still holds an assignment", async (context) => {
     if (!testDb) return context.skip();
-    // The Fansly page was taken from the login; the person still works the OnlyFans page of the same model.
+    // A disabled old login of the same person still holds an assignment row to the revoked Fansly page.
+    await createUserAccount(app, { username: "lv-chatter-old", role: "chatter" }, { source: "cli" });
+    const oldLogin = await fixtureUserId(app, "lv-chatter-old");
+    const personId = Number((await q("select person_id from person_logins where user_id = $1", [users.chatter])).rows[0].person_id);
+    await q("insert into person_logins (user_id, person_id) values ($1, $2)", [oldLogin, personId]);
+    await q("insert into user_page_assignments (user_id, page_id) values ($1, $2) on conflict do nothing", [oldLogin, pages.f]);
+    await q("update users set disabled_at = now() where id = $1", [oldLogin]);
+    // The Fansly page was taken from the active login; the person still works the OnlyFans page of the same model.
     const answer = await live(principalOf(users.chatter, "lv-chatter", [pages.o]));
     expect(answer.shifts).toHaveLength(1);
     const [shift] = answer.shifts;
@@ -261,7 +268,7 @@ describe("the live numbers of a going shift", () => {
     if (!testDb) return context.skip();
     const events = await listShiftPaidEvents(app.db, { pageIds: [pages.f], from: at(150), to: new Date(T0 + 1) });
     expect(events.map((one) => [one.conv, one.kind])).toEqual([[CONV.paid, "tip"]]);
-    expect(Object.keys(events[0]!).sort()).toEqual(["conv", "kind", "knownAt", "occurredAt", "pageId", "platform"]);
+    expect(Object.keys(events[0]!).sort()).toEqual(["conv", "kind", "knownAt", "messageRef", "occurredAt", "pageId", "platform"]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("gives a narrow session every count and no fan: no names, no chats", async (context) => {
