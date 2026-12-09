@@ -1,0 +1,96 @@
+{
+  "_comment": "Synthetic golden write bodies of Fansly page management, shaped exactly as the site sent them on 2026-12-10 (docs/plans/2026-12-10-page-management/fansly-manage-contract.md). IDs and texts are invented; key order and byte form are the site's.",
+  "accountId": "900000000000000001",
+  "routes": {
+    "manage.display_name": {
+      "path": "/account/settings",
+      "input": { "displayName": "Lily" },
+      "body": "{\"accountId\":\"900000000000000001\",\"categories\":[{\"name\":\"account\",\"inputs\":[{\"type\":1,\"name\":\"displayName\",\"data\":\"{\\\"key\\\":\\\"displayName\\\",\\\"value\\\":\\\"Lily\\\"}\"}]}]}"
+    },
+    "manage.profile_bio": {
+      "path": "/profile",
+      "read": { "avatarId": "900000000000000101", "bannerId": "900000000000000102", "location": "", "profileSocials": [], "profileBadges": [] },
+      "input": { "about": "introvert irl.\nin dms i get chatty 🖤" },
+      "body": "{\"accountId\":\"\",\"avatarId\":\"900000000000000101\",\"bannerId\":\"900000000000000102\",\"about\":\"introvert irl.\\nin dms i get chatty 🖤\",\"location\":\"\",\"socials\":[],\"badges\":[]}"
+    },
+    "manage.tag_add": {
+      "path": "/contentdiscovery/tags",
+      "input": { "tag": "blonde" },
+      "body": "{\"contentId\":\"900000000000000001\",\"contentType\":12000,\"tag\":\"blonde\"}"
+    },
+    "manage.tag_delete": {
+      "path": "/contentdiscovery/tags/delete",
+      "input": { "tagId": "900000000000000201" },
+      "body": "{\"tagId\":\"900000000000000201\"}"
+    },
+    "manage.automated_create": {
+      "path": "/message/automated",
+      "input": { "delayMs": 600000, "content": "thanks for the follow" },
+      "body": "{\"id\":null,\"accountId\":null,\"delay\":600000,\"triggerType\":0,\"messageTemplate\":{\"content\":\"thanks for the follow\",\"attachments\":[]}}"
+    },
+    "manage.automated_edit": {
+      "path": "/message/automated/edit",
+      "read": {
+        "id": "900000000000000301", "accountId": "900000000000000001", "triggerType": 0, "triggerMetadata": "", "delay": 600000, "cooldown": 0,
+        "messageTemplate": { "type": 1, "content": "thanks for the follow", "attachments": [], "senderId": "900000000000000001" }
+      },
+      "input": { "triggerType": 15, "subscriptionTierId": "900000000000000401", "cooldownMs": 3600000 },
+      "body": "{\"id\":\"900000000000000301\",\"accountId\":\"900000000000000001\",\"triggerType\":15,\"triggerMetadata\":\"{\\\"subscriptionTierId\\\":\\\"900000000000000401\\\"}\",\"delay\":600000,\"cooldown\":3600000,\"messageTemplate\":{\"type\":1,\"attachments\":[],\"likes\":[],\"content\":\"thanks for the follow\"}}"
+    },
+    "manage.automated_edit.any_tier": {
+      "path": "/message/automated/edit",
+      "read": {
+        "id": "900000000000000301", "accountId": "900000000000000001", "triggerType": 15, "triggerMetadata": "{\"subscriptionTierId\":\"900000000000000401\",\"subscriptionTierName\":\"nudes\"}", "delay": 600000, "cooldown": 3600000,
+        "messageTemplate": { "type": 1, "content": "thanks for the follow", "attachments": [], "senderId": "900000000000000001" }
+      },
+      "input": { "subscriptionTierId": null },
+      "body": "{\"id\":\"900000000000000301\",\"accountId\":\"900000000000000001\",\"triggerType\":15,\"triggerMetadata\":null,\"delay\":600000,\"cooldown\":3600000,\"messageTemplate\":{\"type\":1,\"attachments\":[],\"likes\":[],\"content\":\"thanks for the follow\"}}"
+    },
+    "manage.tier_edit": {
+      "path": "/subscriptions/tiers/900000000000000401",
+      "read": {
+        "id": "900000000000000401", "accountId": "900000000000000001", "name": "Basic", "color": "#444444", "pos": 0, "price": 5000, "maxSubscribers": 0,
+        "subscriptionBenefits": ["Erotic content", "Attention in DM"], "includedTierIds": [],
+        "plans": [{ "id": "900000000000000501", "status": 1, "billingCycle": 30, "price": 7990, "useAmounts": 0, "promos": [] }]
+      },
+      "input": { "name": "nudes 📸", "subscriptionBenefits": ["all my nude pics and photo walls", "dms open, i reply"] },
+      "body": "{\"id\":\"900000000000000401\",\"accountId\":\"900000000000000001\",\"name\":\"nudes 📸\",\"color\":\"#444444\",\"price\":5000,\"pos\":0,\"maxSubscribers\":0,\"maxSubscribersReached\":false,\"subscriptionBenefits\":[\"all my nude pics and photo walls\",\"dms open, i reply\"],\"includedTierIds\":[],\"options\":[],\"plans\":[{\"id\":\"900000000000000501\",\"status\":1,\"billingCycle\":30,\"price\":7990,\"useAmounts\":0,\"uses\":0,\"promos\":[]}]}"
+    },
+    "manage.tier_order": {
+      "path": "/subscriptions/tiers/order",
+      "input": { "order": ["900000000000000402", "900000000000000401", "900000000000000403"] },
+      "body": "[\"900000000000000402\",\"900000000000000401\",\"900000000000000403\"]"
+    },
+    "manage.wall_save.create": {
+      "path": "/wall/create",
+      "input": { "name": "Ass", "private": 0 },
+      "body": "{\"id\":null,\"accountId\":\"900000000000000001\",\"name\":\"Ass\",\"description\":\"\",\"metadata\":\"\",\"private\":0}"
+    },
+    "manage.wall_save.edit": {
+      "path": "/wall/create",
+      "read": { "id": "900000000000000601", "accountId": "900000000000000001", "pos": 2, "name": "Drafts", "description": "", "private": 1, "metadata": "" },
+      "input": { "name": "Drafts 2" },
+      "body": "{\"id\":\"900000000000000601\",\"accountId\":\"900000000000000001\",\"name\":\"Drafts 2\",\"description\":\"\",\"metadata\":\"\",\"private\":1}"
+    },
+    "manage.wall_order": {
+      "path": "/wall/editorder",
+      "input": { "order": ["900000000000000600", "900000000000000602", "900000000000000601"] },
+      "body": "{\"wallOrder\":[\"900000000000000600\",\"900000000000000602\",\"900000000000000601\"]}"
+    },
+    "manage.pin_add": {
+      "path": "/profile/pinned",
+      "input": { "postId": "900000000000000701", "wallId": "900000000000000600" },
+      "body": "{\"postId\":\"900000000000000701\",\"pos\":0,\"wallId\":\"900000000000000600\"}"
+    },
+    "manage.pin_move": {
+      "path": "/profile/pinned/update",
+      "input": { "postId": "900000000000000701", "direction": 2, "wallId": "900000000000000600" },
+      "body": "{\"postId\":\"900000000000000701\",\"direction\":2,\"wallId\":\"900000000000000600\"}"
+    },
+    "manage.pin_remove": {
+      "path": "/profile/pinned/remove",
+      "input": { "postId": "900000000000000701", "wallId": "900000000000000600" },
+      "body": "{\"postId\":\"900000000000000701\",\"wallId\":\"900000000000000600\"}"
+    }
+  }
+}
