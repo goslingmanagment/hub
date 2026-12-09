@@ -469,8 +469,12 @@ export interface UpsertPageAutomatedMessageInput extends CatalogLineage {
   automationRef: string;
   triggerType: number | null;
   triggerMetadata: Record<string, unknown>;
+  /** The platform's raw number (Fansly: milliseconds) under the old column's name; kept for its readers. */
   delaySeconds: number | null;
   cooldownSeconds: number | null;
+  /** The same raw number under an honest name (0461): Fansly's delay and cooldown are milliseconds. */
+  delayMs: number | null;
+  cooldownMs: number | null;
   templateType: number | null;
   senderRef: string | null;
   messageText: string | null;
@@ -486,13 +490,13 @@ export async function upsertPageAutomatedMessage(
   const result = await db.execute(sql`
     insert into page_automated_messages (
       page_id, platform, automation_ref, trigger_type, trigger_metadata, delay_seconds,
-      cooldown_seconds, template_type, sender_ref, message_text, attachment_refs, parse_ok,
+      cooldown_seconds, delay_ms, cooldown_ms, template_type, sender_ref, message_text, attachment_refs, parse_ok,
       missing_since, first_observed_at, last_observed_at, content_hash, source_event_id,
       source_observation_id, source_account_seq
     ) values (
       ${input.pageId}, ${input.platform}, ${input.automationRef}, ${input.triggerType},
       ${JSON.stringify(input.triggerMetadata)}::jsonb, ${input.delaySeconds},
-      ${input.cooldownSeconds}, ${input.templateType}, ${input.senderRef},
+      ${input.cooldownSeconds}, ${input.delayMs}, ${input.cooldownMs}, ${input.templateType}, ${input.senderRef},
       ${input.messageText}, ${JSON.stringify(input.attachmentRefs)}::jsonb, ${input.parseOk},
       null, ${input.observedAt}, ${input.observedAt}, ${input.contentHash},
       ${input.sourceEventId}, ${input.sourceObservationId}, ${input.sourceAccountSeq}
@@ -502,6 +506,8 @@ export async function upsertPageAutomatedMessage(
       trigger_metadata = ${pick("page_automated_messages", "trigger_metadata")},
       delay_seconds = ${pick("page_automated_messages", "delay_seconds")},
       cooldown_seconds = ${pick("page_automated_messages", "cooldown_seconds")},
+      delay_ms = ${pick("page_automated_messages", "delay_ms")},
+      cooldown_ms = ${pick("page_automated_messages", "cooldown_ms")},
       template_type = ${pick("page_automated_messages", "template_type")},
       sender_ref = ${pick("page_automated_messages", "sender_ref")},
       message_text = ${pick("page_automated_messages", "message_text")},

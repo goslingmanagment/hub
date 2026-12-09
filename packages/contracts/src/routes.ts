@@ -5276,8 +5276,12 @@ export const pagePromoResponseSchema = z.object({
     automationRef: z.string(),
     triggerType: z.number().int().nullable(),
     tierName: z.string().nullable(),
+    /** Fansly's raw number under the old name: MILLISECONDS despite it. Read `delayMs` first. */
     delaySeconds: z.number().int().nullable(),
     cooldownSeconds: z.number().int().nullable(),
+    /** The delay and cooldown in milliseconds; null on a row an older writer stored (the fields above hold the same units). */
+    delayMs: z.number().int().nullable(),
+    cooldownMs: z.number().int().nullable(),
     messageText: z.string().nullable(),
     attachmentCount: z.number().int(),
     missingSince: isoTimestamp.nullable(),

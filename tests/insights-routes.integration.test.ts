@@ -644,6 +644,8 @@ beforeAll(async () => {
     triggerMetadata: {},
     delaySeconds: 60,
     cooldownSeconds: null,
+    delayMs: 60,
+    cooldownMs: null,
     templateType: 1,
     senderRef: null,
     messageText: "welcome",

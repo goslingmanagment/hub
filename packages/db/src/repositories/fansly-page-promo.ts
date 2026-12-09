@@ -321,8 +321,12 @@ export interface PagePromoAutomation {
   triggerType: number | null;
   /** The tier a per-tier trigger names (`triggerMetadata.subscriptionTierName`). */
   tierName: string | null;
+  /** Fansly's raw number (milliseconds) under the old name; read `delayMs` first. */
   delaySeconds: number | null;
   cooldownSeconds: number | null;
+  /** The delay and cooldown in milliseconds (0461); NULL when an older writer stored the row (then the old fields hold the same units). */
+  delayMs: number | null;
+  cooldownMs: number | null;
   messageText: string | null;
   attachmentCount: number;
   missingSince: string | null;
@@ -387,7 +391,7 @@ export async function readFanslyPagePromo(db: Database, pageId: number): Promise
      order by p.created_at_platform desc nulls last, p.poll_ref desc
   `);
   const automations = await db.execute<Record<string, unknown>>(sql`
-    select automation_ref, trigger_type, trigger_metadata, delay_seconds, cooldown_seconds, message_text,
+    select automation_ref, trigger_type, trigger_metadata, delay_seconds, cooldown_seconds, delay_ms, cooldown_ms, message_text,
            jsonb_array_length(coalesce(attachment_refs, '[]'::jsonb))::int as attachment_count, missing_since
       from page_automated_messages
      where page_id = ${pageId}
@@ -456,6 +460,8 @@ export async function readFanslyPagePromo(db: Database, pageId: number): Promise
       tierName: text(record(row.trigger_metadata).subscriptionTierName),
       delaySeconds: num(row.delay_seconds),
       cooldownSeconds: num(row.cooldown_seconds),
+      delayMs: num(row.delay_ms),
+      cooldownMs: num(row.cooldown_ms),
       messageText: text(row.message_text),
       attachmentCount: Number(row.attachment_count ?? 0),
       missingSince: iso(row.missing_since),

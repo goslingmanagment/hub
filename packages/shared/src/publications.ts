@@ -166,6 +166,9 @@ export const PUBLICATION_FINDING_CODES = [
    *  OnlyFans day over 100 posts, a budget, a sync): the repeat check could
    *  not see the whole schedule. Warning. */
   "platform_schedule_incomplete",
+  /** The post's text carries a word of the model's forbidden words (`model_forbidden_words`, 0461): `detail.term` is
+   *  the dictionary's word, `detail.found` the text as written. Blocking or a warning, as the dictionary names it. */
+  "forbidden_word",
 ] as const;
 
 export const PUBLICATION_FINDING_SEVERITIES = ["blocking", "warning", "info"] as const;
