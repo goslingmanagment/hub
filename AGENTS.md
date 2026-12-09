@@ -57,6 +57,9 @@ chatters' AI features, the owner's dashboard. Production is `agency-de` (`root@1
 - Money and messages to real people (sends to Fansly/OnlyFans, Telegram).
 - Only the owner changes the Fansly request pace (≥ 2 s between requests of one page). An upload's parts (PUTs to S3,
   not Fansly) go outside it, up to 3 at once per page, through the page's browser and proxy (owner, 2026-11-03).
+- Never deploy or roll back Hub to a commit older than `435db0063cae` (Deploy #1, `hot_zstd` readers): since 2026-12-09
+  Sync Engine observations run in `pointer_only` (`captureEngineCasMode = pointer_only`, inline `observations.payload` NULL);
+  operational rollback is setting `captureEngineCasMode = off` (new rows journal inline again; written `hot_zstd` rows stay readable).
 
 ## Code rules
 - AI keys, prompts and money accounting live in Hub, not in clients. Platform money is BIGINT mills ($0.001),
