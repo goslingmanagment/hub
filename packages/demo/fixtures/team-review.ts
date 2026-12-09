@@ -602,6 +602,9 @@ function withMoney(review: Response, shift: DemoShift, now: number): Response {
   const tips = sales.filter((sale) => sale.kind === "tip");
   const colleaguePpv = ppvs.length >= 2 ? ppvs[1] : undefined;
   const postTip = tips.length >= 2 ? tips[1] : undefined;
+  // A sale the owner split half and half with a colleague: the shift counts its share («доля $X из $Y»).
+  const split = ppvs.length >= 3 ? ppvs[2] : undefined;
+  const countedOf = (sale: (typeof sales)[number]) => (sale === split ? Math.floor(sale.netMills / 2) : sale.netMills);
   for (const sale of sales) {
     const chat = chatOfSale(review.chats, sale.pageLabel, sale.fan.platformUserId, sale.at);
     if (!chat) continue;
@@ -627,9 +630,9 @@ function withMoney(review: Response, shift: DemoShift, now: number): Response {
         ?? chat.messages.find((message) => message.inShift && message.side === "fan");
       if (fan) fan.tipMills = (fan.tipMills ?? 0) + sale.priceMills;
     }
-    review.sales.push(entry(chat, sale.at, sale.kind, sale.netMills, facts));
+    review.sales.push(entry(chat, sale.at, sale.kind, sale.netMills, sale === split ? { ...facts, shareMills: countedOf(sale) } : facts));
   }
-  review.shift.salesNetMills = sales.reduce((sum, sale) => sum + sale.netMills, 0);
+  review.shift.salesNetMills = sales.reduce((sum, sale) => sum + countedOf(sale), 0);
   // The disputed sales this shift is the other side of: the colleague's shift holds them.
   for (const dispute of teamDisputes(new Date(now))) {
     if (dispute.otherShift !== shift) continue;

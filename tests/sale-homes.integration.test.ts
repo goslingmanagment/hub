@@ -19,7 +19,7 @@ import {
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount } from "../apps/runtime/src/services/auth.ts";
-import { registrySlots, usersLeftAt } from "../apps/runtime/src/services/sale-homes.ts";
+import { countedLinesOf, registrySlots, saleRuleInputs, usersLeftAt } from "../apps/runtime/src/services/sale-homes.ts";
 import { planShiftRows, reportDateOfShift } from "../apps/runtime/src/services/shift-rows.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
@@ -166,6 +166,40 @@ describe("the one rule's shadow tables", () => {
     ]));
     await q("update users set disabled_at = null where id = $1", [gone]);
     expect((await usersLeftAt(app.db, [gone])).get(gone)).toBe(msk("2026-11-04 00:00").getTime());
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("hands the rule's inputs the reports holding a sale, and of them the one line that counts it", async (context) => {
+    if (!testDb) return context.skip();
+    const sale = 9_000_101;
+    const line = (amountMills: number, alreadyIn: { shiftId: number; reportDate: string } | null) => ({
+      transactionId: sale, offPlatformId: null, group: "mine", pageLabel: "page-a", kind: "tip", occurredAt: null, netMills: 24_000,
+      rule: { home: "shift", reason: "holder", shareMills: 24_000, toUserId: null, senderUserId: null },
+      alreadyIn, statement: null, shareWithUserId: null, note: null, amountMills, added: amountMills > 0,
+    });
+    const handIn = async (from: string, to: string, reportDate: string, lines: unknown[]) => {
+      const shift = Number((await q(
+        `insert into shifts (user_id, state, started_at, ended_at, worked_minutes, messages, report_date, pages)
+         values ($1, 'closed', $2, $3, 300, 50, $4::date, '[]'::jsonb) returning id`,
+        [chatter, msk(from), msk(to), reportDate],
+      )).rows[0].id);
+      const handin = Number((await q(
+        `insert into shift_handins (shift_id, user_id, report_date, state, phase, current_version, submitted_at)
+         values ($1, $2, $3::date, 'submitted', 'counted', 1, now()) returning id`,
+        [shift, chatter, reportDate],
+      )).rows[0].id);
+      await q(
+        `insert into shift_handin_versions (handin_id, version, door, actor_user_id, total_mills, pages, lines, off_platform, comment, rule_version, report_date, submitted_at)
+         values ($1, 1, 'workboard', $2, 0, '[]'::jsonb, $3::jsonb, '[]'::jsonb, '', 'test', $4::date, now())`,
+        [handin, chatter, JSON.stringify(lines), reportDate],
+      );
+      return shift;
+    };
+    // The sale's own shift handed it in at nothing; a later shift's report took it in («долёт»).
+    const own = await handIn("2026-11-20 10:00", "2026-11-20 18:00", "2026-11-20", [line(0, null)]);
+    const later = await handIn("2026-11-22 10:00", "2026-11-22 18:00", "2026-11-22", [line(24_000, null)]);
+    const { reports } = await saleRuleInputs(app.db, [sale]);
+    expect(reports.map((report) => report.shiftId).sort()).toEqual([own, later].sort());
+    expect(countedLinesOf(reports).get(sale)).toEqual([{ userId: chatter, shiftId: later, reportDate: "2026-11-22" }]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("keeps the screens' switch off until a date is set", async (context) => {

@@ -285,7 +285,11 @@ export function Transcript({ shift, transcript, row, colliding, position, onStep
 
   const about: ReactNode[] = [<span key="page" className="review-page-text">{chat.pageLabel}</span>];
   if (row.lifetimeNetMills !== null) about.push(row.lifetimeNetMills > 0 ? <span key="life">всего <Money mills={row.lifetimeNetMills} /></span> : <span key="life">не платил</span>);
-  if (row.shiftNetMills > 0) about.push(<span key="shift">в смену <Money mills={row.shiftNetMills} /></span>);
+  if (row.shiftNetMills > 0) {
+    about.push(row.shiftWholeNetMills > row.shiftNetMills
+      ? <span key="shift">в смену доля <Money mills={row.shiftNetMills} /> из <Money mills={row.shiftWholeNetMills} /></span>
+      : <span key="shift">в смену <Money mills={row.shiftNetMills} /></span>);
+  }
   if (row.othersNetMills > 0) {
     about.push(
       <Tooltip key="others" content="Продажи этому фану в смену, которые засчитаны не этой смене: коллеге, который писал фану последним или держал страницу, или ни одной смене.">

@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 
+import type { TeamShiftReviewResponse } from "@agency_hub_core/contracts";
 import type { ShiftSale } from "@agency_hub_core/db";
+import { countedSaleMills, salesByOrigin, salesSplit, summariesOf } from "@agency_hub_core/ui/shiftReview";
 import type { ComputedWork } from "../apps/runtime/src/services/chatter-shifts.ts";
 import { saleOriginOf } from "../apps/runtime/src/services/chatter-stats.ts";
-import { heldNetMills, pagesWithAllFans, settleShiftSales } from "../apps/runtime/src/services/shift-review.ts";
+import { splitShares } from "../apps/runtime/src/services/sale-rule.ts";
+import { heldNetMills, pagesWithAllFans, settleShiftSales, shareMillsOf } from "../apps/runtime/src/services/shift-review.ts";
 import { salesOfWork, teamShiftMoney } from "../apps/runtime/src/services/team-shift-sales.ts";
 
 // «Разбор смены»: whose each sale on the shift's pages is. The header must stay «Заработок»'s number; the chat
@@ -130,5 +133,72 @@ describe("pagesWithAllFans", () => {
 
   it("shows none for a look-in", () => {
     expect(pagesWithAllFans({ ...mine, kind: "visit" }, colleagues, start, end).size).toBe(0);
+  });
+});
+
+// A sale the owner split between two people showed whole in «Разбор смены»: the header took the share, the chats, the
+// origins and the split took the whole sale (6 of 6 Fansly splits in 30 days). The shift counts its share alone.
+describe("shift review: a split sale counts its share", () => {
+  type Sale = TeamShiftReviewResponse["sales"][number];
+  const at = "2026-12-12T10:00:00.000Z";
+  const row = (saleRef: string, netMills: number, shareMills: number | undefined, extra: Partial<Sale> = {}): Sale => ({
+    saleRef, at, pageLabel: "page-1", fanRef: "a", fanName: null, chatKey: "a", kind: "ppv", netMills,
+    ...(shareMills === undefined ? {} : { shareMills }),
+    verdict: "mine", holderName: null, ppvSender: null, ppvSentAt: null, lastWriter: null, writers: [], origin: "own", ...extra,
+  });
+  const sharesOf = (net: number, percents: readonly number[]) =>
+    splitShares(net, percents.map((percent, index) => ({ userId: ME + index, percent }))).map((share) => share.mills);
+
+  it("splits 50/50, 70/30 and an odd mill to the mill, the shares adding up to the sale", () => {
+    expect(sharesOf(40_000, [50, 50])).toEqual([20_000, 20_000]);
+    expect(sharesOf(10_001, [50, 50])).toEqual([5_001, 5_000]);
+    expect(sharesOf(30_000, [70, 30])).toEqual([21_000, 9_000]);
+    expect(sharesOf(9_999, [70, 30])).toEqual([6_999, 3_000]);
+  });
+
+  it("sums the person's shares of one sale on the shift, once a sale", () => {
+    const kept = [
+      { transactionId: 7, netMills: 5_001 },
+      { transactionId: 8, netMills: 21_000 },
+      // Two shares of one sale landing on the same shift (two logins of the person): one sale, its two parts.
+      { transactionId: 9, netMills: 3_000 },
+      { transactionId: 9, netMills: 1_999 },
+    ];
+    expect([...shareMillsOf(kept)]).toEqual([[7, 5_001], [8, 21_000], [9, 4_999]]);
+  });
+
+  const sales = [
+    row("half", 10_001, 5_001),
+    row("seventy", 30_000, 21_000, { origin: "colleague_ppv", ppvSender: "Nikita" }),
+    row("whole", 12_000, undefined),
+    row("theirs", 50_000, undefined, { verdict: "theirs", holderName: "Sofia" }),
+  ];
+  const data: TeamShiftReviewResponse = {
+    shift: {
+      userId: ME, username: "me", kind: "shift", startedAt: "2026-12-12T09:00:00.000Z", endedAt: "2026-12-12T17:00:00.000Z", ongoing: false,
+      workedMinutes: 480, pauses: [], lastInputAt: at, lastBeatAt: at, pages: [{ pageLabel: "page-1", platform: "fansly", messages: 3, worked: true }],
+      salesNetMills: 5_001 + 21_000 + 12_000,
+    },
+    previousAt: null, nextAt: null, activity: [],
+    chats: [{
+      key: "a", pageLabel: "page-1", platform: "fansly", conversationRef: "a", fanRef: "a", fanUsername: "a", fanDisplayName: null,
+      fanLifetimeNetMills: null, shiftNetMills: 0, earlierHidden: 0, messages: [],
+    }],
+    sales, beforeSales: [], laterSales: [], waits: [], colleagueSpans: [], follows: [], aiUse: [], unarchived: 0, deleted: 0,
+    serverNow: "2026-12-12T18:00:00.000Z",
+  };
+
+  it("adds the shares up to the header, by origin too", () => {
+    expect(salesSplit(data).netMills).toBe(data.shift.salesNetMills);
+    const origins = salesByOrigin(data);
+    expect(origins.own).toBe(5_001 + 12_000);
+    expect(origins.colleaguePpv).toEqual([{ name: "Nikita", netMills: 21_000 }]);
+  });
+
+  it("says the chat's share and the sales whole, a colleague's sale apart", () => {
+    const [summary] = summariesOf(data, []);
+    expect(summary).toMatchObject({ heldNetMills: 38_001, heldWholeNetMills: 52_001, others: [{ name: "Sofia", netMills: 50_000 }] });
+    expect(countedSaleMills(sales[0]!)).toBe(5_001);
+    expect(countedSaleMills(sales[2]!)).toBe(12_000);
   });
 });

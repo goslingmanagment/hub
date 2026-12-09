@@ -1,6 +1,9 @@
 import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
+import { livePageSql, testPageSql } from "./realm.ts";
+
+const ids = (values: readonly number[]) => sql`${sql.param(values.map(String))}::bigint[]`;
 
 // The reads of a chatter's statistics (the cabinet's «Статистика»,
 // apps/runtime services/chatter-stats.ts): their first minute in the
@@ -8,10 +11,11 @@ import type { Database } from "../client.ts";
 // rest is the repositories of the shifts (chatter-activity.ts), the sales
 // (shift-reports.ts) and «Продажи» (team-sales.ts).
 
-/** The first minute Hub has of the person in the extension; null — none. */
-export async function findFirstChatterActivity(db: Database, userId: number): Promise<Date | null> {
+/** The first minute Hub has of the person (any of `userIds`, their logins) in the extension; null — none. */
+export async function findFirstChatterActivity(db: Database, userIds: readonly number[]): Promise<Date | null> {
+  if (userIds.length === 0) return null;
   const result = await db.execute<{ first: Date | string | null }>(sql`
-    select min(minute) as first from chatter_activity_minutes where user_id = ${userId}`);
+    select min(minute) as first from chatter_activity_minutes where user_id = any(${ids(userIds)})`);
   const first = result.rows[0]?.first ?? null;
   return first === null ? null : new Date(first);
 }
@@ -24,6 +28,8 @@ export async function listFirstChatterActivities(db: Database): Promise<Map<numb
 }
 
 export interface AuthoredSendRow {
+  /** The login that sent it. */
+  userId: number;
   pageId: number;
   fanRef: string;
   at: Date;
@@ -33,22 +39,23 @@ export interface AuthoredSendRow {
   composedWith: string | null;
 }
 
-/** The person's own messages on the pages in [from, to) (client_send_attributions), oldest first. */
+/** The person's own messages (by any of `userIds`, their logins) on the pages in [from, to) (client_send_attributions), oldest first. */
 export async function listAuthoredSends(
   db: Database,
-  input: { userId: number; pageIds: readonly number[]; from: Date; to: Date },
+  input: { userIds: readonly number[]; pageIds: readonly number[]; from: Date; to: Date },
 ): Promise<AuthoredSendRow[]> {
-  if (input.pageIds.length === 0) return [];
+  if (input.pageIds.length === 0 || input.userIds.length === 0) return [];
   const result = await db.execute<{
-    page_id: string | number; fan_ref: string; observed_at: Date | string; priced: boolean; composed_with: string | null;
+    user_id: string | number; page_id: string | number; fan_ref: string; observed_at: Date | string; priced: boolean; composed_with: string | null;
   }>(sql`
-    select a.page_id, a.fan_ref, a.observed_at, coalesce(m.price_mills > 0, a.priced) as priced, a.composed_with
+    select a.user_id, a.page_id, a.fan_ref, a.observed_at, coalesce(m.price_mills > 0, a.priced) as priced, a.composed_with
     from client_send_attributions a
     left join message_archive m on m.account_id = a.page_id and m.platform = a.platform and m.message_ref = a.platform_message_id
-    where a.user_id = ${input.userId} and a.page_id = any(${sql.param(input.pageIds.map(String))}::bigint[])
+    where a.user_id = any(${ids(input.userIds)}) and a.page_id = any(${sql.param(input.pageIds.map(String))}::bigint[])
       and a.observed_at >= ${input.from.toISOString()}::timestamptz and a.observed_at < ${input.to.toISOString()}::timestamptz
     order by a.observed_at`);
   return result.rows.map((row) => ({
+    userId: Number(row.user_id),
     pageId: Number(row.page_id),
     fanRef: row.fan_ref,
     at: new Date(row.observed_at),
@@ -67,8 +74,9 @@ export async function listActivePeople(
   input: { pages: "all" | readonly number[]; from: Date; to: Date },
 ): Promise<Array<{ userId: number; username: string }>> {
   if (input.pages !== "all" && input.pages.length === 0) return [];
+  // "all" is the live agency's (realm.ts): a test page's people are the test team's.
   const pageFilter = input.pages === "all"
-    ? sql`true`
+    ? livePageSql(sql`m.page_id`)
     : sql`m.page_id = any(${sql.param(input.pages.map(String))}::bigint[])`;
   const from = input.from.toISOString();
   const to = input.to.toISOString();
@@ -87,4 +95,33 @@ export async function listActivePeople(
     ) written on true
     order by written.sends desc, u.username`);
   return result.rows.map((row) => ({ userId: Number(row.user_id), username: row.username }));
+}
+
+/**
+ * The pages a person (any of `userIds`, their logins) worked in [from, to) or had a share of a sale on (`sale_homes`),
+ * of the realm named (realm.ts): their statistics count them whatever they are assigned now.
+ */
+export async function listPersonStatsPages(
+  db: Database,
+  input: { userIds: readonly number[]; from: Date; to: Date; realm: "live" | "test" },
+): Promise<Array<{ pageId: number; label: string; platform: string }>> {
+  if (input.userIds.length === 0) return [];
+  const from = input.from.toISOString();
+  const to = input.to.toISOString();
+  const realm = input.realm === "test" ? testPageSql(sql`p.id`) : livePageSql(sql`p.id`);
+  const result = await db.execute<{ id: string | number; label: string; platform: string }>(sql`
+    select p.id, p.label, p.platform
+    from pages p
+    where p.id in (
+        select m.page_id from chatter_activity_minutes m
+        where m.user_id = any(${ids(input.userIds)}) and m.minute >= ${from}::timestamptz and m.minute < ${to}::timestamptz
+        union
+        select h.page_id from sale_homes h
+        where h.occurred_at >= ${from}::timestamptz and h.occurred_at < ${to}::timestamptz
+          and exists (select 1 from jsonb_array_elements(h.shares) as s
+            where (s ->> 'userId') ~ '^[0-9]{1,18}$' and (s ->> 'userId')::bigint = any(${ids(input.userIds)}))
+      )
+      and ${realm}
+    order by p.id`);
+  return result.rows.map((row) => ({ pageId: Number(row.id), label: row.label, platform: row.platform }));
 }

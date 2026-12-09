@@ -78,8 +78,10 @@ export interface ReviewChatRow {
   fanDisplayName: string | null;
   /** The fan's net on this page, all time; null — Hub knows none. */
   lifetimeNetMills: number | null;
-  /** The fan's sales in the shift that count for the chatter (`mine`, `both`), net. */
+  /** The fan's sales in the shift that count for the chatter (`mine`, `both`), net: a split sale by its share. */
   shiftNetMills: number;
+  /** The same sales whole: above `shiftNetMills` when a split sale counts its share alone («доля $X из $Y»). */
+  shiftWholeNetMills: number;
   /** The fan's sales in the shift a colleague's shift or no shift holds, net. */
   othersNetMills: number;
   kind: ChatKind;

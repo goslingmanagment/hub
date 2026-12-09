@@ -6,7 +6,7 @@ import type { ShiftRowRecord } from "@agency_hub_core/db";
 import { workRef } from "../apps/runtime/src/services/agent-team-sales.ts";
 import { SALE_RULE, homeOfSale, homesOfSales, type RuleSale, type RuleWork } from "../apps/runtime/src/services/sale-rule.ts";
 import { homeCredit, landShare, peopleLoginsOf, type CreditPiece } from "../apps/runtime/src/services/sale-rule-screens.ts";
-import { saleHomeRowOf, workPiecesOf } from "../apps/runtime/src/services/sale-homes.ts";
+import { SALE_FACTS_FIX_FROM, countedLinesOf, saleHomeRowOf, workPiecesOf } from "../apps/runtime/src/services/sale-homes.ts";
 
 // Pure unit tests for:
 // 1. Multi-login `workRefFor` / `workRefOf` in `sale-rule.ts`: a decision or agreement naming login A of a person
@@ -385,5 +385,64 @@ describe("unified share landing (landShare, homeCredit, saleHomeRowOf)", () => {
       LOGINS,
     );
     expect(landedForeign).toEqual({ kind: "unresolved", piece: null, elsewhere: true });
+  });
+});
+
+// A share's report day was its shift's report even when that report did not count the sale (it went into another
+// shift's report as «долёт»): the accrual landed on a day the person never reported it. From SALE_FACTS_FIX_FROM the
+// day is the one report of the person whose line counts the sale; sales before keep the days computed then.
+describe("report day by the counted line (SALE_FACTS_FIX_FROM)", () => {
+  // Days counted from the cut, whichever day it is: d(0) is its first day.
+  const d = (offset: number) => new Date(Date.parse(`${SALE_FACTS_FIX_FROM}T00:00:00Z`) + offset * 86_400_000).toISOString().slice(0, 10);
+  const annaShift = teamWork({ userId: 102, kind: "shift", from: `${d(1)} 10:00`, to: `${d(1)} 18:00`, pageLabel: "mia-1" });
+  const pieces = workPiecesOf([annaShift]);
+  const shiftRows = [shiftRow(81, annaShift, d(1))];
+  // Shift 81 was handed in on its day; the sale went into the report of a later shift (90) of Anna's other login.
+  const handedInDates = new Map<number, string>([[81, d(1)]]);
+  type Line = Parameters<typeof countedLinesOf>[0][number]["lines"][number];
+  const line = (transactionId: number, extra: Partial<Line> = {}): Line => ({
+    transactionId, offPlatformId: null, group: "mine", pageLabel: "mia-1", kind: "tip", occurredAt: null, netMills: 24_000,
+    rule: { home: "shift", reason: "holder", shareMills: 24_000, toUserId: null, senderUserId: null },
+    alreadyIn: null, statement: null, shareWithUserId: null, note: null, amountMills: 24_000, added: true, disputed: false, ...extra,
+  });
+  const report = (shiftId: number, userId: number, reportDate: string, lines: Line[]) => ({ shiftId, userId, reportDate, lines });
+  const sale = (ref: string, at: string) => ({ transactionRef: ref, pageLabel: "mia-1", occurredAt: new Date(msk(at)).toISOString(), netMills: 24_000 });
+  const home = (kind: "shift", workRef: string | null) => ({
+    kind, reason: "holder" as const, pot: null, waitsUntil: null, slotJunction: false, shares: [{ userId: 102, workRef, percent: 100, mills: 24_000 }],
+  });
+  const row = (ref: string, at: string, reports: ReturnType<typeof report>[], workRef: string | null = annaShift.ref) =>
+    saleHomeRowOf({ sale: sale(ref, at), home: home("shift", workRef), pageId: 1, pieces, logins: LOGINS, shiftRows, handedInDates, counted: countedLinesOf(reports), rule: SALE_RULE });
+
+  it("takes the day and shift of the one report of the person whose line counts the sale, of another login and shift too", () => {
+    const shares = row("7001", `${d(1)} 12:00`, [report(90, 101, d(3), [line(7001)])]).shares;
+    expect(shares).toEqual([{ personCode: "anna", userId: 102, shiftId: 90, workRef: annaShift.ref, reportDate: d(3), daySource: "report", percent: 100, mills: 24_000 }]);
+    // No work named: the holding shift's share lands the same way.
+    expect(row("7001", `${d(1)} 12:00`, [report(90, 101, d(3), [line(7001)])], null).shares[0]).toMatchObject({ shiftId: 90, reportDate: d(3), daySource: "report" });
+  });
+
+  it("keeps the shift's own day when no report counts the sale, though the shift was handed in", () => {
+    const notCounted = [
+      report(81, 102, d(1), [line(7002, { amountMills: 0 })]),
+      report(91, 101, d(4), [line(7002, { alreadyIn: { shiftId: 81, reportDate: d(1) } })]),
+      // A colleague's report counting it is not the person's.
+      report(92, 201, d(5), [line(7002)]),
+    ];
+    expect(row("7002", `${d(1)} 12:00`, notCounted).shares[0]).toMatchObject({ shiftId: 81, reportDate: d(1), daySource: "shift" });
+    expect(row("7002", `${d(1)} 12:00`, notCounted, null).shares[0]).toMatchObject({ shiftId: 81, reportDate: d(1), daySource: "holding_shift" });
+  });
+
+  it("keeps the shift's day when two of the person's reports of different days count the sale", () => {
+    const both = [report(90, 101, d(3), [line(7003)]), report(93, 102, d(6), [line(7003)])];
+    expect(row("7003", `${d(1)} 12:00`, both).shares[0]).toMatchObject({ shiftId: 81, reportDate: d(1), daySource: "shift" });
+  });
+
+  it("leaves a sale before the day as it was computed: the shift's handed-in date", () => {
+    const early = teamWork({ userId: 102, kind: "shift", from: `${d(-1)} 10:00`, to: `${d(-1)} 18:00`, pageLabel: "mia-1" });
+    const shares = saleHomeRowOf({
+      sale: sale("7004", `${d(-1)} 12:00`), home: home("shift", early.ref), pageId: 1, pieces: workPiecesOf([early]), logins: LOGINS,
+      shiftRows: [shiftRow(80, early, d(-1))], handedInDates: new Map([[80, d(-1)]]),
+      counted: countedLinesOf([report(90, 101, d(3), [line(7004)])]), rule: SALE_RULE,
+    }).shares;
+    expect(shares[0]).toMatchObject({ shiftId: 80, reportDate: d(-1), daySource: "report" });
   });
 });

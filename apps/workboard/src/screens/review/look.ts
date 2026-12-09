@@ -203,6 +203,7 @@ export function rowOf(summary: ChatSummary, shift: ReviewShift, waits: readonly 
     fanDisplayName: chat.fanDisplayName,
     lifetimeNetMills: chat.fanLifetimeNetMills === null ? null : Number(chat.fanLifetimeNetMills),
     shiftNetMills: paidMills,
+    shiftWholeNetMills: summary.heldWholeNetMills,
     othersNetMills: summary.others.reduce((sum, one) => sum + one.netMills, 0),
     kind: summary.kind,
     mine: summary.mine,

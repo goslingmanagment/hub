@@ -145,6 +145,16 @@ export function chatterStats(world: DemoChatterWorld, days: number, until?: stri
   };
   composed.hand = messages - composed.reply - composed.fix - composed.greet - composed.other;
 
+  // A share the rule gives the chatter with no shift of theirs (the owner's decision on a day off): it counts in the
+  // totals, its day and its page, never in a shift or in «в час».
+  const offDay = [...windowDays].reverse().find((date) => date < today && !world.shifts.some((shift) => shift.date === date));
+  const anchor = sales.find((sale) => sale.kind === "ppv");
+  const withoutShift = offDay === undefined || anchor === undefined ? [] : [{
+    date: offDay, at: iso(new Date(mskMidnight(offDay) + 15 * 3_600_000)), netMills: 18_400, kind: "ppv" as const,
+    pageLabel: anchor.pageLabel, fanName: anchor.fanName,
+  }];
+  const offShiftMills = sum(withoutShift, (sale) => sale.netMills);
+
   const fans = new Map<string, { fanName: string | null; pageLabel: string; netMills: number; sales: number }>();
   for (const sale of sales) {
     const key = `${sale.pageLabel}:${sale.fan.platformUserId}`;
@@ -165,14 +175,24 @@ export function chatterStats(world: DemoChatterWorld, days: number, until?: stri
       pages.set(label, entry);
     }
   }
+  for (const sale of withoutShift) {
+    const entry = pages.get(sale.pageLabel);
+    if (entry === undefined) continue;
+    entry.salesNetMills += sale.netMills;
+    entry.sales += 1;
+  }
 
   const daily = windowDays.map((date) => {
     const ofDay = shifts.filter((shift) => shift.date === date);
     const daySales = ofDay.flatMap((shift) => shift.sales);
+    const off = sum(withoutShift.filter((sale) => sale.date === date), (sale) => sale.netMills);
+    const byKind = byKindOf(daySales);
+    byKind.ppv += off;
     return {
       date,
-      salesNetMills: sum(daySales, (sale) => sale.netMills),
-      byKind: byKindOf(daySales),
+      salesNetMills: sum(daySales, (sale) => sale.netMills) + off,
+      withoutShiftNetMills: off,
+      byKind,
       shifts: ofDay.length,
       workedMinutes: sum(ofDay, (shift) => shift.workedMinutes),
     };
@@ -192,8 +212,12 @@ export function chatterStats(world: DemoChatterWorld, days: number, until?: stri
     activitySince: world.activitySince === null ? null : iso(new Date(world.activitySince)),
     totals: {
       ...totalsOf(shifts),
+      // The total counts the share with no shift; «в час» stays the shifts' (`totalsOf`).
+      salesNetMills: totalsOf(shifts).salesNetMills + offShiftMills,
+      sales: totalsOf(shifts).sales + withoutShift.length,
+      withoutShiftNetMills: offShiftMills,
       overlapNetMills: sum(sales.filter((sale) => sale.overlap), (sale) => sale.netMills),
-      byKind: byKindOf(sales),
+      byKind: { ...byKindOf(sales), ppv: byKindOf(sales).ppv + offShiftMills },
       confirmedNetMills: sum(confirmed, confirmedOf),
       unconfirmedShifts: shifts.filter((shift) => !shift.ongoing && shift.confirmedAt === null).length,
       messages,
@@ -252,6 +276,7 @@ export function chatterStats(world: DemoChatterWorld, days: number, until?: stri
       streakDays,
       longestStreakDays: Math.max(streakDays, longestRun(dayRange(previousFirst, today), workedDays)),
     },
+    withoutShift,
     serverNow: iso(new Date(now)),
   };
 }

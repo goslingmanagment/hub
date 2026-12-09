@@ -12,6 +12,7 @@ import {
   findFirstChatterActivity,
   listActivePeople,
   listAuthoredSends,
+  listPersonStatsPages,
   listPpvFacts,
   listReplyDelayCounts,
   listSaleLastWriters,
@@ -25,6 +26,8 @@ import { addUtcDays } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { requireSessionUser, type AuthPrincipal } from "./auth.ts";
+import { loginsOfPersonOf } from "./person-logins.ts";
+import { realmOf } from "./sandbox/realm.ts";
 import { requireTeamReader } from "./teams.ts";
 import {
   SALE_LAST_WRITER_HOURS,
@@ -63,8 +66,10 @@ import { DELAY_BOUNDS, byDelayOf, byPriceOf } from "./team-sales.ts";
  * (`teamChatterStats`). Contract: packages/contracts chatter-stats.ts.
  *
  * THE SHIFTS, THE VISITS, THEIR DAYS AND THEIR SALES are services/chatter-shifts.ts's,
- * on the pages the chatter works now. The money here is the shifts': a visit
- * is listed apart.
+ * of every login of the chatter's person, on the pages they work now and the
+ * ones they worked or had sales on in the window (a page taken away still counts
+ * in the numbers, but names no fan). The money here is the shifts' and what the
+ * rule gives the person with no shift: a visit is listed apart.
  *
  * A SALE TWO SHIFTS HOLD (two chatters on a page, as at a handover) is the money
  * of who last wrote to its fan on that page (`settleSale`). Neither wrote: it
@@ -101,6 +106,93 @@ function push<K, V>(map: Map<K, V[]>, key: K, value: V) {
 export function settleSale(userId: number, others: readonly number[], lastWriter: number | null): "mine" | "theirs" | "both" {
   if (others.length === 0 || lastWriter === userId) return "mine";
   return lastWriter !== null && others.includes(lastWriter) ? "theirs" : "both";
+}
+
+/** `settleSale` for one login of a person (`logins`, all of theirs): the person's other login writing last is them. Pure. */
+export function settlePersonSale(
+  login: number, logins: ReadonlySet<number>, others: readonly number[], lastWriter: number | null,
+): "mine" | "theirs" | "both" {
+  return settleSale(login, others, lastWriter !== null && logins.has(lastWriter) ? login : lastWriter);
+}
+
+type MoneySale = Pick<ShiftSale, "transactionId" | "pageId" | "pageLabel" | "fanRef" | "fanName" | "kind" | "netMills" | "occurredAt">;
+
+/** The window's money of a person, by page and fan (`periodMoneyOf`). */
+export interface PeriodMoney {
+  /** Every sale of the shifts and every share with no shift: the pages add up to it. */
+  salesNetMills: number;
+  sales: number;
+  /** Of it, the shifts' alone: what `perHourMills` is of. */
+  shiftSalesNetMills: number;
+  /** Of it, what the rule gives the person with no shift to hold it. */
+  withoutShiftNetMills: number;
+  /** The shifts' sales per hour of the shifts; null without worked time. */
+  perHourMills: number | null;
+  pages: Map<string, { salesNetMills: number; sales: number }>;
+  topFans: Array<{ fanName: string | null; pageLabel: string; netMills: number; sales: number }>;
+  biggest: MoneySale | null;
+}
+
+/**
+ * A person's money of the window, by page and fan: their shifts' sales and their shares with no shift (`withoutShift`),
+ * one list, so the pages add up to the total. A sale on a page outside `detailPageIds` (the reader's access now; null —
+ * every page) counts in the numbers and names no fan: it is never in `topFans` nor `biggest`. Pure.
+ */
+export function periodMoneyOf(input: {
+  shifts: ReadonlyArray<{ workedMinutes: number; sales: readonly MoneySale[] }>;
+  withoutShift: readonly MoneySale[];
+  detailPageIds: ReadonlySet<number> | null;
+}): PeriodMoney {
+  const shiftSales = input.shifts.flatMap((shift) => shift.sales);
+  const all = [...shiftSales, ...input.withoutShift];
+  const shown = (sale: MoneySale) => input.detailPageIds === null || input.detailPageIds.has(sale.pageId);
+  const pages = new Map<string, { salesNetMills: number; sales: number }>();
+  const fans = new Map<string, { fanName: string | null; pageLabel: string; netMills: number; sales: number }>();
+  let biggest: MoneySale | null = null;
+  for (const sale of all) {
+    const page = pages.get(sale.pageLabel) ?? { salesNetMills: 0, sales: 0 };
+    page.salesNetMills += sale.netMills;
+    page.sales += 1;
+    pages.set(sale.pageLabel, page);
+    if (!shown(sale)) continue;
+    if (sale.netMills > (biggest?.netMills ?? 0)) biggest = sale;
+    if (sale.fanRef === null) continue;
+    const key = `${sale.pageId}:${sale.fanRef}`;
+    const fan = fans.get(key) ?? { fanName: sale.fanName, pageLabel: sale.pageLabel, netMills: 0, sales: 0 };
+    fan.netMills += sale.netMills;
+    fan.sales += 1;
+    fans.set(key, fan);
+  }
+  const net = (list: readonly MoneySale[]) => list.reduce((total, sale) => total + sale.netMills, 0);
+  const shiftSalesNetMills = net(shiftSales);
+  const withoutShiftNetMills = net(input.withoutShift);
+  return {
+    salesNetMills: shiftSalesNetMills + withoutShiftNetMills,
+    sales: all.length,
+    shiftSalesNetMills,
+    withoutShiftNetMills,
+    perHourMills: perHour(shiftSalesNetMills, input.shifts.reduce((total, shift) => total + shift.workedMinutes, 0)),
+    pages,
+    topFans: [...fans.values()].sort((a, b) => b.netMills - a.netMills || b.sales - a.sales).slice(0, TOP_FANS),
+    biggest,
+  };
+}
+
+/**
+ * The pages of a person's statistics: the ones assigned now and the ones their logins worked or had sales on in the
+ * window (`worked`), within the reader's `scope` (absent — no cut); `detail` — the pages whose sales may name their fans:
+ * the reader's access now (`access`; absent — every page). Pure.
+ */
+export function statsPagesOf(input: {
+  assigned: readonly StatsPage[];
+  worked: readonly StatsPage[];
+  scope?: readonly number[] | undefined;
+  access?: readonly number[] | undefined;
+}): { pages: StatsPage[]; detail: Set<number> | null } {
+  const scope = input.scope === undefined ? null : new Set(input.scope);
+  const pages = new Map<number, StatsPage>();
+  for (const page of [...input.assigned, ...input.worked]) if (scope === null || scope.has(page.pageId)) pages.set(page.pageId, page);
+  return { pages: [...pages.values()], detail: input.access === undefined ? null : new Set(input.access) };
 }
 
 /**
@@ -170,7 +262,7 @@ function composedGroupOf(value: string | null): "hand" | "reply" | "fix" | "gree
 
 const iso = (at: number) => new Date(at).toISOString();
 
-interface StatsPage {
+export interface StatsPage {
   pageId: number;
   label: string;
   platform: string;
@@ -229,11 +321,20 @@ export async function computeChatterStats(
   db: Database,
   input: {
     userId: number; username: string; pages: readonly StatsPage[]; days: number; until?: string | undefined; now: Date;
+    /** Every login of the person (`loginsOfPersonOf`), `userId` among them; absent — `userId` alone. */
+    userIds?: readonly number[];
+    /** The pages whose sales may name their fans (the reader's access now); null or absent — every page of `pages`. */
+    detailPageIds?: ReadonlySet<number> | null;
     /** The screens' switch as given (null — off); absent — as stored. */
     rule?: ScreensRule | null;
   },
 ): Promise<ChatterStats> {
   const { userId, now } = input;
+  // The person's every login: their shifts, sends and shares are one person's numbers.
+  const logins = [...new Set([userId, ...(input.userIds ?? [])])];
+  const mine = new Set(logins);
+  const detail = input.detailPageIds ?? null;
+  const shown = (pageId: number) => detail === null || detail.has(pageId);
   const rule = input.rule !== undefined ? input.rule : await readScreensRule(db);
   const { from, to, previousFrom } = statsWindow(input);
   // A reply's day for a purchase must be over (as «Продажи»).
@@ -243,10 +344,14 @@ export async function computeChatterStats(
   const readFrom = new Date(previousFrom.getTime() - DAY_MS);
   const readTo = new Date(Math.min(now.getTime(), to.getTime() + DAY_MS));
 
-  const [activitySince, people] = await Promise.all([
-    findFirstChatterActivity(db, userId),
-    readPeopleWork(db, { from: readFrom, to: readTo, now, pages: pageIds, userId }),
+  const [activitySince, worksOfLogins] = await Promise.all([
+    findFirstChatterActivity(db, logins),
+    Promise.all(logins.map(async (login) => (await readPeopleWork(db, { from: readFrom, to: readTo, now, pages: pageIds, userId: login })).get(login)?.work ?? [])),
   ]);
+  // Every work of the person, each with its login, oldest first.
+  const personWork = logins.flatMap((login, at) => worksOfLogins[at]!.map((one) => ({ userId: login, work: one })))
+    .sort((a, b) => a.work.startedAt - b.work.startedAt);
+  const loginOf = new Map(personWork.map((one) => [one.work, one.userId]));
   // By the rule (sale-rule-screens.ts): a shift by its report date, a look-in by its day, begun before the window's end.
   const ruled = (one: ComputedWork) => ruledWork(rule, one);
   const ruledDay = (one: ComputedWork) => (one.kind === "shift" ? reportDateOfShift(one) : dayOfWork(one));
@@ -254,12 +359,12 @@ export async function computeChatterStats(
   const inPeriod = (one: ComputedWork) => (ruled(one)
     ? ruledDay(one) >= moscowDayOf(previousFrom.getTime()) && ruledDay(one) <= moscowDayOf(to.getTime() - 1) && one.startedAt < to.getTime()
     : middleOfWork(one) >= previousFrom.getTime() && middleOfWork(one) < to.getTime());
-  const work = (people.get(userId)?.work ?? []).filter(inPeriod);
+  const work = personWork.map((one) => one.work).filter(inPeriod);
   // By the rule, a person with no shift in the period may still have money of it: what the rule gives them with no work.
   const sales = work.length === 0 && rule === null ? [] : await listShiftSales(db, { pageIds, from: readFrom, to: readTo });
   const held = work.map((one) => ({ work: one, sales: sales.filter((sale) => workHoldsShiftSale(one, sale)) }));
   const ruledHeld = rule === null ? null : await ruledCreditsOf(db, {
-    rule, userId, work: people.get(userId)?.work ?? [], sales, pageIds, readFrom, readTo, now, logins: await readPeopleLogins(db),
+    rule, userId, userIds: mine, work: personWork, sales, pageIds, readFrom, now, logins: await readPeopleLogins(db),
   });
   const heldSales = held.flatMap((one) => one.sales);
   const creditedSales = ruledHeld === null ? [] : [...[...ruledHeld.credits.values()].flat(), ...ruledHeld.withoutShift.map((one) => one.sale)];
@@ -269,7 +374,7 @@ export async function computeChatterStats(
     heldSales.length === 0 && creditedSales.length === 0
       ? Promise.resolve(new Map<number, PersonWork>())
       : readPeopleWork(db, { from: ruledHeld === null ? readFrom : new Date(Math.min(readFrom.getTime(), ...creditedSales.map((sale) => sale.occurredAt.getTime() - DAY_MS))), to: readTo, now, pages: pageIds }),
-    listAuthoredSends(db, { userId, pageIds, from: new Date(from.getTime() - DAY_MS), to: readTo }),
+    listAuthoredSends(db, { userIds: logins, pageIds, from: new Date(from.getTime() - DAY_MS), to: readTo }),
     listPpvFacts(db, { from, to, pages: pageIds, burstMinFans: MASS_SEND_MIN_CHATS }),
     repliesTo <= from
       ? Promise.resolve([])
@@ -278,7 +383,7 @@ export async function computeChatterStats(
   const othersOf = new Map<number, number[]>();
   const usernames = new Map<number, string>();
   for (const [otherId, other] of team) {
-    if (otherId === userId) continue;
+    if (mine.has(otherId)) continue;
     usernames.set(otherId, other.username);
     const shifts = other.work.filter((one) => one.kind === "shift");
     for (const sale of heldSales) if (shifts.some((one) => workHoldsShiftSale(one, sale))) push(othersOf, sale.transactionId, otherId);
@@ -299,7 +404,8 @@ export async function computeChatterStats(
       ...creditedSales.filter((sale) => oldHoldersOf.has(sale.transactionId) && !othersOf.has(sale.transactionId) && !visitSales.has(sale.transactionId)),
     ]),
   });
-  const settled = (sale: ShiftSale) => settleSale(userId, othersOf.get(sale.transactionId) ?? [], lastWriters.get(sale.transactionId) ?? null);
+  const settled = (sale: ShiftSale, work: ComputedWork) =>
+    settlePersonSale(loginOf.get(work) ?? userId, mine, othersOf.get(sale.transactionId) ?? [], lastWriters.get(sale.transactionId) ?? null);
   const oldCounts = (sale: ShiftSale) => {
     const holders = oldHoldersOf.get(sale.transactionId);
     return holders !== undefined && oldShiftCounts(holders, lastWriters.get(sale.transactionId) ?? null);
@@ -310,7 +416,7 @@ export async function computeChatterStats(
     work: one.work,
     sales: ruled(one.work)
       ? (ruledHeld?.credits.get(one.work) ?? []).filter((sale) => !oldCounts(sale))
-      : one.sales.filter((sale) => (one.work.kind === "shift" ? settled(sale) !== "theirs" : lastWriters.get(sale.transactionId) === userId)),
+      : one.sales.filter((sale) => (one.work.kind === "shift" ? settled(sale, one.work) !== "theirs" : mine.has(lastWriters.get(sale.transactionId) ?? 0))),
   }));
   const inWindow = (one: { work: ComputedWork }) => (ruled(one.work) ? ruledDay(one.work) >= firstDay : middleOfWork(one.work) >= from.getTime());
   // What the rule gives the person with no work to hold it: their money of the sale's day, in no shift (sale-rule-screens.ts).
@@ -325,8 +431,10 @@ export async function computeChatterStats(
   const currentSales = current.flatMap((one) => one.sales);
   const together = new Map<number, string[]>();
   // A sale the rule settles counts for one person; only the old count gives a sale to both.
-  for (const sale of current.filter((one) => !ruled(one.work)).flatMap((one) => one.sales)) {
-    if (settled(sale) === "both") together.set(sale.transactionId, othersOf.get(sale.transactionId)!.map((otherId) => usernames.get(otherId)!));
+  for (const one of current.filter((each) => !ruled(each.work))) {
+    for (const sale of one.sales) {
+      if (settled(sale, one.work) === "both") together.set(sale.transactionId, othersOf.get(sale.transactionId)!.map((otherId) => usernames.get(otherId)!));
+    }
   }
   const sends = sendsRead.filter((send) => send.at >= from && send.at < to);
   const salesByFan = new Map<string, ShiftSale[]>();
@@ -338,7 +446,10 @@ export async function computeChatterStats(
   const shifts = current.map(({ work: shift, sales: own }) => {
     while (sendAt < sendsRead.length && sendsRead[sendAt]!.at.getTime() < shift.startedAt) sendAt += 1;
     const ownSends: AuthoredSendRow[] = [];
-    for (let at = sendAt; at < sendsRead.length && sendsRead[at]!.at.getTime() < shift.endedAt; at += 1) ownSends.push(sendsRead[at]!);
+    const login = loginOf.get(shift) ?? userId;
+    for (let at = sendAt; at < sendsRead.length && sendsRead[at]!.at.getTime() < shift.endedAt; at += 1) {
+      if (sendsRead[at]!.userId === login) ownSends.push(sendsRead[at]!);
+    }
     const fans = fansOf(shift, ownSends, salesByFan);
     for (const key of fans.written) written.add(key);
     for (const key of fans.paid) paid.add(key);
@@ -367,7 +478,8 @@ export async function computeChatterStats(
         netMills: sale.netMills,
         kind: saleKindOf(sale.kind),
         pageLabel: sale.pageLabel,
-        fanName: sale.fanName,
+        // A page the reader has no access to now counts its money and names no fan.
+        fanName: shown(sale.pageId) ? sale.fanName : null,
         overlap: together.has(sale.transactionId),
       })),
     };
@@ -376,12 +488,21 @@ export async function computeChatterStats(
   const sum = (pick: (shift: (typeof shifts)[number]) => number) => shifts.reduce((total, shift) => total + pick(shift), 0);
   const byKind = byKindOf([...currentSales, ...ownNow.map((one) => one.sale)]);
   const workedMinutes = sum((shift) => shift.workedMinutes);
-  const salesNetMills = sum((shift) => shift.salesNetMills) + netOf(ownNow.map((one) => one.sale));
+  // The shifts' sales and the shares with no shift, one list: the pages, the fans and the biggest sale add up to it.
+  const money = periodMoneyOf({
+    shifts: current.map((one) => ({ workedMinutes: one.work.workedMinutes, sales: one.sales })),
+    withoutShift: ownNow.map((one) => one.sale),
+    detailPageIds: detail,
+  });
 
   // The window before: only when Hub had the chatter's activity for all of it.
   const previousCovered = activitySince !== null && activitySince.getTime() <= previousFrom.getTime();
+  const previousMoney = periodMoneyOf({
+    shifts: before.map((one) => ({ workedMinutes: one.work.workedMinutes, sales: one.sales })),
+    withoutShift: ownBefore.map((one) => one.sale),
+    detailPageIds: detail,
+  });
   const previousMinutes = before.reduce((total, one) => total + one.work.workedMinutes, 0);
-  const previousNet = before.reduce((total, one) => total + netOf(one.sales), 0) + netOf(ownBefore.map((one) => one.sale));
 
   // Every Moscow day of the window, by the day each shift belongs to (as the payout sheet dates a shift).
   const daily = Array.from({ length: input.days }, (_, offset) => {
@@ -394,6 +515,7 @@ export async function computeChatterStats(
     return {
       date,
       salesNetMills: ofDay.reduce((total, shift) => total + shift.salesNetMills, 0) + netOf(ownOfDay),
+      withoutShiftNetMills: netOf(ownOfDay),
       byKind: dayKinds,
       shifts: ofDay.length,
       workedMinutes: ofDay.reduce((total, shift) => total + shift.workedMinutes, 0),
@@ -407,36 +529,22 @@ export async function computeChatterStats(
     return known;
   };
   for (const { work: shift } of current) for (const [label, active] of shift.pages) pageTotal(label).activeMinutes += active;
-  for (const sale of currentSales) {
-    const total = pageTotal(sale.pageLabel);
-    total.salesNetMills += sale.netMills;
-    total.sales += 1;
-  }
+  for (const [label, total] of money.pages) Object.assign(pageTotal(label), total);
   const platformOf = new Map(input.pages.map((page) => [page.label, page.platform]));
 
-  const mineRows = ppvRows.filter((row) => row.userId === userId);
+  const mineRows = ppvRows.filter((row) => row.userId !== null && mine.has(row.userId));
   const mineBought = mineRows.filter((row) => row.bought);
   const mineByPrice = byPriceOf(mineRows);
   const teamByPrice = byPriceOf(ppvRows.filter((row) => row.userId !== null));
-  const mineByDelay = byDelayOf(replyRows.filter((row) => row.userId === userId));
+  const mineByDelay = byDelayOf(replyRows.filter((row) => row.userId !== null && mine.has(row.userId)));
   const teamByDelay = byDelayOf(replyRows.filter((row) => row.userId !== null));
 
   const composed = { hand: 0, reply: 0, fix: 0, greet: 0, other: 0 };
   for (const send of sends) composed[composedGroupOf(send.composedWith)] += 1;
 
-  const fanTotals = new Map<string, { fanName: string | null; pageLabel: string; netMills: number; sales: number }>();
-  for (const sale of currentSales) {
-    if (sale.fanRef === null) continue;
-    const key = `${sale.pageId}:${sale.fanRef}`;
-    const known = fanTotals.get(key) ?? { fanName: sale.fanName, pageLabel: sale.pageLabel, netMills: 0, sales: 0 };
-    known.netMills += sale.netMills;
-    known.sales += 1;
-    fanTotals.set(key, known);
-  }
-
   const bestShift = shifts.reduce<(typeof shifts)[number] | null>((best, shift) => (shift.salesNetMills > (best?.salesNetMills ?? 0) ? shift : best), null);
   const bestDay = daily.reduce<(typeof daily)[number] | null>((best, day) => (day.salesNetMills > (best?.salesNetMills ?? 0) ? day : best), null);
-  const biggest = currentSales.reduce<ShiftSale | null>((best, sale) => (sale.netMills > (best?.netMills ?? 0) ? sale : best), null);
+  const { biggest } = money;
   const streaks = streaksOf(new Set(counted.map((one) => dayOf(one.work))), moscowDayOf(now.getTime()));
 
   return {
@@ -448,9 +556,11 @@ export async function computeChatterStats(
     totals: {
       shifts: shifts.length,
       workedMinutes,
-      salesNetMills,
-      sales: currentSales.length + ownNow.length,
-      perHourMills: perHour(salesNetMills, workedMinutes),
+      salesNetMills: money.salesNetMills,
+      sales: money.sales,
+      // Per hour of the shifts: the shifts' sales alone (a share with no shift had no hour).
+      perHourMills: money.perHourMills,
+      withoutShiftNetMills: money.withoutShiftNetMills,
       overlapNetMills: sum((shift) => shift.overlapNetMills),
       byKind,
       // Nothing is confirmed (see `confirmedNetMills` of a shift): every ended shift counts as not confirmed.
@@ -462,8 +572,8 @@ export async function computeChatterStats(
     },
     previous: previousCovered
       ? {
-        shifts: before.length, workedMinutes: previousMinutes, salesNetMills: previousNet,
-        sales: before.reduce((total, one) => total + one.sales.length, 0) + ownBefore.length, perHourMills: perHour(previousNet, previousMinutes),
+        shifts: before.length, workedMinutes: previousMinutes, salesNetMills: previousMoney.salesNetMills,
+        sales: previousMoney.sales, perHourMills: previousMoney.perHourMills,
       }
       : null,
     daily,
@@ -493,7 +603,7 @@ export async function computeChatterStats(
       byDelay: mineByDelay.map((cell, index) => ({ ...cell, teamReplies: teamByDelay[index]!.replies, teamBought: teamByDelay[index]!.bought })),
     },
     composed,
-    topFans: [...fanTotals.values()].sort((a, b) => b.netMills - a.netMills || b.sales - a.sales).slice(0, TOP_FANS),
+    topFans: money.topFans,
     records: {
       bestShift: bestShift === null ? null : { startedAt: bestShift.startedAt, salesNetMills: bestShift.salesNetMills },
       bestDay: bestDay === null ? null : { date: bestDay.date, salesNetMills: bestDay.salesNetMills },
@@ -510,7 +620,8 @@ export async function computeChatterStats(
     ...(rule === null ? {} : {
       ruleFrom: rule.from,
       withoutShift: withoutShift.map(({ day, sale }) => ({
-        date: day, at: sale.occurredAt.toISOString(), netMills: sale.netMills, kind: saleKindOf(sale.kind), pageLabel: sale.pageLabel, fanName: sale.fanName,
+        date: day, at: sale.occurredAt.toISOString(), netMills: sale.netMills, kind: saleKindOf(sale.kind), pageLabel: sale.pageLabel,
+        fanName: shown(sale.pageId) ? sale.fanName : null,
       })),
     }),
     serverNow: now.toISOString(),
@@ -518,19 +629,19 @@ export async function computeChatterStats(
 }
 
 /**
- * What the rule credits one login (`homeCredit`): each of its ruled works, the shares of the homes of the sales on
- * `pageIds` that land there, back by the PPV's wait before the read (`readFrom`), each with its share of the net; and
- * the shares of its person with no work to hold them (`ownMoneyShares`), on the sale's day. `work` — the login's every
- * work of the read; a share lands on the person's work by any of their logins, so theirs are read too.
+ * What the rule credits one person (`homeCredit`): each of their ruled works (by any of `userIds`, their logins), the
+ * shares of the homes of the sales on `pageIds` that land there, back by the PPV's wait before the read (`readFrom`),
+ * each with its share of the net; and their shares with no work to hold them (`ownMoneyShares`), on the sale's day.
+ * `work` — every work of the read of each of their logins, with its login.
  */
 async function ruledCreditsOf(db: Database, input: {
   rule: ScreensRule;
   userId: number;
-  work: readonly ComputedWork[];
+  userIds: ReadonlySet<number>;
+  work: ReadonlyArray<{ userId: number; work: ComputedWork }>;
   sales: readonly ShiftSale[];
   pageIds: readonly number[];
   readFrom: Date;
-  readTo: Date;
   now: Date;
   logins: PeopleLogins;
 }): Promise<{ credits: Map<ComputedWork, ShiftSale[]>; withoutShift: Array<{ day: string; sale: ShiftSale }> }> {
@@ -538,16 +649,9 @@ async function ruledCreditsOf(db: Database, input: {
   const from = Math.max(ruledSalesFrom(rule), input.readFrom.getTime() - RULED_SALES_LEAD_MS);
   const earlier = from < input.readFrom.getTime() ? await listShiftSales(db, { pageIds: input.pageIds, from: new Date(from), to: input.readFrom }) : [];
   const all = [...earlier, ...input.sales].filter((sale) => sale.occurredAt.getTime() >= from);
-  const homes = await readScreenHomes(db, { sales: all, openFrom: openWindowFrom(now, input.work), now, live: rule.live });
+  const homes = await readScreenHomes(db, { sales: all, openFrom: openWindowFrom(now, input.work.map((one) => one.work)), now, live: rule.live });
   const byId = new Map(all.map((sale) => [sale.transactionId, sale]));
-  const others = logins.loginsOf(userId).filter((other) => other !== userId);
-  const theirs = await Promise.all(others.map(async (other) => ({
-    other, work: (await readPeopleWork(db, { from: input.readFrom, to: input.readTo, now, pages: input.pageIds, userId: other })).get(other)?.work ?? [],
-  })));
-  const pieces = piecesByUser([
-    ...input.work.map((one) => ({ userId, work: one })),
-    ...theirs.flatMap(({ other, work }) => work.map((one) => ({ userId: other, work: one }))),
-  ]);
+  const pieces = piecesByUser(input.work.map((one) => ({ userId: one.userId, work: one.work })));
   const person = logins.personOf(userId);
   const credits = new Map<ComputedWork, ShiftSale[]>();
   const withoutShift: Array<{ day: string; sale: ShiftSale }> = [];
@@ -556,7 +660,7 @@ async function ruledCreditsOf(db: Database, input: {
     if (sale === undefined) continue;
     const credit = homeCredit({ home, sale, pieces, logins, counts: (piece) => ruledWork(rule, piece.work) });
     for (const share of credit.shares) {
-      if (share.piece === null || share.piece.userId !== userId) continue;
+      if (share.piece === null || !input.userIds.has(share.piece.userId)) continue;
       credits.set(share.piece.work, [...(credits.get(share.piece.work) ?? []), { ...sale, netMills: share.mills }]);
     }
     for (const share of ownMoneyShares(rule, sale, credit)) if (share.person === person) withoutShift.push({ day: share.day, sale: { ...sale, netMills: share.mills } });
@@ -566,11 +670,36 @@ async function ruledCreditsOf(db: Database, input: {
   return { credits, withoutShift };
 }
 
-/** The caller's own statistics, on the pages they work now. Any cookie session. */
+/**
+ * The pages a person's statistics read (`statsPagesOf`): assigned now and worked or sold on in the window (and the one
+ * before) by any of `userIds`, of the realm, within `scope`.
+ */
+async function personStatsPages(
+  app: AppContext,
+  input: { userIds: readonly number[]; assigned: readonly StatsPage[]; days: number; until?: string | undefined; now: Date; realm: "live" | "test"; scope?: readonly number[] | undefined; access?: readonly number[] | undefined },
+): Promise<{ pages: StatsPage[]; detail: Set<number> | null }> {
+  const window = statsWindow({ days: input.days, until: input.until, now: input.now });
+  const worked = await listPersonStatsPages(app.db, {
+    userIds: input.userIds, from: new Date(window.previousFrom.getTime() - DAY_MS), to: new Date(Math.min(input.now.getTime(), window.to.getTime() + DAY_MS)), realm: input.realm,
+  });
+  return statsPagesOf({ assigned: input.assigned, worked, scope: input.scope, access: input.access });
+}
+
+/**
+ * The caller's own statistics, by every login of their person, on the pages they work now and the ones they worked in
+ * the window; a page taken from them names no fan. Any cookie session.
+ */
 export async function readAccountChatterStats(app: AppContext, principal: AuthPrincipal, input: { days: number; until?: string | undefined }): Promise<ChatterStats> {
   requireSessionUser(principal);
-  const pages = principal.user.assignedPages.map((page) => ({ pageId: page.id, label: page.label, platform: page.platform }));
-  return computeChatterStats(app.db, { userId: principal.user.id, username: principal.user.username, pages, days: input.days, until: input.until, now: new Date() });
+  const now = new Date();
+  const assigned = principal.user.assignedPages.map((page) => ({ pageId: page.id, label: page.label, platform: page.platform }));
+  const { userIds } = await loginsOfPersonOf(app.db, principal.user.id);
+  const { pages, detail } = await personStatsPages(app, {
+    userIds, assigned, days: input.days, until: input.until, now, realm: realmOf(principal), access: assigned.map((page) => page.pageId),
+  });
+  return computeChatterStats(app.db, {
+    userId: principal.user.id, username: principal.user.username, userIds, pages, detailPageIds: detail, days: input.days, until: input.until, now,
+  });
 }
 
 /** A chatter's statistics for the owner and team leads: the chatter's pages the viewer reaches. */
@@ -586,9 +715,15 @@ export async function readTeamChatterStats(
   const people = await listActivePeople(app.db, { pages: scope ?? "all", from: new Date(now.getTime() - CHATTER_STATS_MAX_DAYS * DAY_MS), to: now });
   const chosen = people.find((person) => person.userId === input.query.userId) ?? people[0];
   if (chosen === undefined) return { people, stats: null, serverNow: now.toISOString() };
-  const pages = (await listUserPageAssignments(app.db, chosen.userId))
-    .filter((page) => scope === undefined || scope.includes(page.pageId))
+  const assigned = (await listUserPageAssignments(app.db, chosen.userId))
     .map((page) => ({ pageId: page.pageId, label: page.label, platform: page.platform }));
-  const stats = await computeChatterStats(app.db, { userId: chosen.userId, username: chosen.username, pages, days: input.query.days, until: input.query.until, now });
+  const { userIds } = await loginsOfPersonOf(app.db, chosen.userId);
+  // The viewer's pages are the reader's access: a page of theirs names its fans, whoever works it now.
+  const { pages } = await personStatsPages(app, {
+    userIds, assigned, days: input.query.days, until: input.query.until, now, realm: realmOf(principal), scope,
+  });
+  const stats = await computeChatterStats(app.db, {
+    userId: chosen.userId, username: chosen.username, userIds, pages, days: input.query.days, until: input.query.until, now,
+  });
   return { people, stats, serverNow: now.toISOString() };
 }

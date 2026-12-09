@@ -18,6 +18,8 @@ import {
   readSaleHomeRefreshGeneration,
   upsertSaleHomes,
   versionReportDate,
+  SALE_FACTS_FIX_FROM,
+  type CurrentReport,
   type Database,
   type SaleHomeRow,
   type SaleHomeShareDaySource,
@@ -70,6 +72,8 @@ import { reconcilePotsOfDay } from "./pots.ts";
  */
 
 const DAY_MS = 86_400_000;
+
+export { SALE_FACTS_FIX_FROM };
 
 // The registry's slots as the rule reads them: schedule-slots.ts's (a leaf, the cut of a shift reads them too), under
 // the names their importers know.
@@ -143,10 +147,15 @@ export interface SaleRuleInput {
 
 /**
  * The rule's inputs of the sales named, by sale ref: the newest versions of the reports holding them, their claims and
- * the owner's active decisions. A sale nobody said anything of and the owner never decided has none. In turn.
+ * the owner's active decisions. A sale nobody said anything of and the owner never decided has none. `reports` — those
+ * newest versions themselves (where a share's report day is read, `countedLinesOf`). In turn.
  */
-export async function saleRuleInputs(db: Database, transactionIds: readonly number[], options: { ignoreDecisionsOf?: readonly number[] } = {}): Promise<Map<string, SaleRuleInput>> {
-  if (transactionIds.length === 0) return new Map();
+export async function saleRuleInputs(
+  db: Database,
+  transactionIds: readonly number[],
+  options: { ignoreDecisionsOf?: readonly number[] } = {},
+): Promise<{ inputs: Map<string, SaleRuleInput>; reports: CurrentReport[] }> {
+  if (transactionIds.length === 0) return { inputs: new Map(), reports: [] };
   const reports = await listCurrentReportsOfSales(db, transactionIds);
   // «По правилу» closes these sales' open questions too: the rule is read as it stands once they are closed.
   const ignored = new Set(options.ignoreDecisionsOf ?? []);
@@ -169,7 +178,7 @@ export async function saleRuleInputs(db: Database, transactionIds: readonly numb
     const input = out.get(String(sale)) ?? { marks: [], resolution: null, claimedBy: null, ownerNobody: false, ownerPot: null };
     out.set(String(sale), { ...input, ...ruleDecisionOf(decision) });
   }
-  return out;
+  return { inputs: out, reports };
 }
 
 /**
@@ -230,6 +239,40 @@ function ruleSaleOf(
 /** The moment the answer's works are known up to: a PPV whose wait runs past it still waits (as the ledger reads it). Pure. */
 export const ruleNowOf = (answer: Pick<AgentTeamSalesResponse, "workTo">) => Date.parse(answer.workTo);
 
+/** A handed-in report's line that counts a sale: whose report it is, its shift and its report day. */
+export interface CountedLine {
+  userId: number;
+  shiftId: number;
+  reportDate: string;
+}
+
+/**
+ * The lines of the reports' newest versions that count each sale, by sale: the same lines a version delivers
+ * (`insertHandinVersion`): an amount above zero and no other report of the person holding it. Pure.
+ */
+export function countedLinesOf(reports: ReadonlyArray<Pick<CurrentReport, "userId" | "shiftId" | "reportDate" | "lines">>): Map<number, CountedLine[]> {
+  const out = new Map<number, CountedLine[]>();
+  for (const report of reports) {
+    for (const line of report.lines) {
+      if (line.transactionId === null || !(line.amountMills > 0) || line.alreadyIn != null) continue;
+      const list = out.get(line.transactionId) ?? [];
+      list.push({ userId: report.userId, shiftId: report.shiftId, reportDate: report.reportDate });
+      out.set(line.transactionId, list);
+    }
+  }
+  return out;
+}
+
+/**
+ * The one report of the share's person (by any of their logins) whose line counts the sale; null — none, or reports
+ * of different shifts or days that both count it (then the share keeps its shift's day). Pure.
+ */
+function countedReportOf(lines: readonly CountedLine[] | undefined, logins: readonly number[]): CountedLine | null {
+  const own = (lines ?? []).filter((line) => logins.includes(line.userId));
+  const distinct = new Map(own.map((line) => [`${line.shiftId}|${line.reportDate}`, line]));
+  return distinct.size === 1 ? [...distinct.values()][0]! : null;
+}
+
 function findShiftRowForPiece(shiftRows: readonly ShiftRowRecord[], piece: CreditPiece): ShiftRowRecord | undefined {
   return shiftRows.find((one) => one.userId === piece.userId && (one.state === "going" || one.state === "closed")
     && one.startedAt.getTime() <= piece.work.startedAt && piece.work.startedAt <= one.endedAt.getTime());
@@ -250,12 +293,20 @@ export function saleHomeRowOf(input: {
   handedInDates?: ReadonlyMap<number, string>;
   /** The deliveries of the sale's active decision, by sale and recipient (`shareDeliveryKey`): a delivered share's day is theirs. */
   deliveries?: ReadonlyMap<string, ShareDelivery>;
+  /**
+   * The report lines counting each sale (`countedLinesOf`): from `SALE_FACTS_FIX_FROM` a share held by a shift lands on
+   * the day of the one report of its person whose line counts the sale, whichever shift that report is of; none or
+   * several disagreeing — the shift's own day. Before that day the shift's handed-in date, as computed then.
+   */
+  counted?: ReadonlyMap<number, readonly CountedLine[]>;
   rule: SaleRuleConfig;
 }): SaleHomeRow {
   const { sale, home } = input;
   const logins = input.logins ?? LOGINS_ALONE;
   const occurredAt = new Date(sale.occurredAt);
   const handedInDates = input.handedInDates ?? new Map<number, string>();
+  const byCountedLine = moscowDayOf(occurredAt.getTime()) >= SALE_FACTS_FIX_FROM;
+  const countedLines = input.counted?.get(Number(sale.transactionRef));
 
   const shares: SaleHomeShareRow[] = home.shares.map((share) => {
     const personCode = logins.codeOf(share.userId);
@@ -278,8 +329,13 @@ export function saleHomeRowOf(input: {
       case "shift": {
         const row = findShiftRowForPiece(input.shiftRows, landed.piece);
         shiftId = row?.id ?? null;
-        const handedIn = row === undefined ? undefined : handedInDates.get(row.id);
-        if (handedIn !== undefined) {
+        const counted = byCountedLine ? countedReportOf(countedLines, logins.loginsOf(share.userId)) : null;
+        const handedIn = byCountedLine || row === undefined ? undefined : handedInDates.get(row.id);
+        if (counted !== null) {
+          shiftId = counted.shiftId;
+          reportDate = counted.reportDate;
+          daySource = "report";
+        } else if (handedIn !== undefined) {
           reportDate = handedIn;
           daySource = "report";
         } else {
@@ -296,7 +352,14 @@ export function saleHomeRowOf(input: {
       case "holding_shift": {
         const row = findShiftRowForPiece(input.shiftRows, landed.piece);
         shiftId = row?.id ?? null;
-        const handedIn = row === undefined ? undefined : handedInDates.get(row.id);
+        const counted = byCountedLine ? countedReportOf(countedLines, logins.loginsOf(share.userId)) : null;
+        if (counted !== null) {
+          shiftId = counted.shiftId;
+          reportDate = counted.reportDate;
+          daySource = "report";
+          break;
+        }
+        const handedIn = byCountedLine || row === undefined ? undefined : handedInDates.get(row.id);
         reportDate = handedIn ?? row?.reportDate ?? reportDateOfShift(landed.piece.work);
         daySource = "holding_shift";
         break;
@@ -366,7 +429,7 @@ export async function readHandedInReportDates(db: Database, shiftRows: readonly 
 export async function computeSaleHomes(
   db: Database,
   input: { from: Date; to: Date; now: Date; rule?: SaleRuleConfig; slots?: SaleSlotProvider; ignoreDecisionsOf?: readonly number[] },
-): Promise<{ answer: AgentTeamSalesResponse; homes: SaleHome[]; pageIds: Map<string, number>; logins: PeopleLogins }> {
+): Promise<{ answer: AgentTeamSalesResponse; homes: SaleHome[]; pageIds: Map<string, number>; logins: PeopleLogins; reports: CurrentReport[] }> {
   const rule = input.rule ?? SALE_RULE;
   // Every page of both realms (sandbox/realm.ts): a test sale has its home like any other; the realms never meet in
   // one sale (a person works pages of one realm).
@@ -378,13 +441,13 @@ export async function computeSaleHomes(
   const leftAt = await usersLeftAt(db, sendersOf(answer));
   const slots = await (input.slots ?? NO_SLOTS).slotsFor({ from: new Date(answer.workFrom), to: new Date(answer.workTo) });
   // What people said in their handed-in reports and what the owner decided, instead of the old shift-report tables.
-  const inputs = await saleRuleInputs(db, answer.sales.map((sale) => Number(sale.transactionRef)).filter(Number.isSafeInteger),
+  const { inputs, reports } = await saleRuleInputs(db, answer.sales.map((sale) => Number(sale.transactionRef)).filter(Number.isSafeInteger),
     input.ignoreDecisionsOf === undefined ? {} : { ignoreDecisionsOf: input.ignoreDecisionsOf });
   const homes = homesOfSales(
     ruleSalesOf(answer.sales, { pageIds, leftAt, inputs }), ruleWorksOf(answer.works, pageIds), slots, ruleNowOf(answer), rule,
     { personOf: logins.personOf, modelOf: (pageId) => modelOfPage.get(pageId) ?? `page:${pageId}` },
   );
-  return { answer, homes, pageIds, logins };
+  return { answer, homes, pageIds, logins, reports };
 }
 
 /**
@@ -452,7 +515,8 @@ export async function refreshSaleHomesForDay(
     for (const pageId of sortedPageIds) {
       await acquireErasureFenceSharedLock(tx, pageId);
     }
-    const { answer, homes, pageIds, logins } = await computeSaleHomes(tx, { from: dayStart, to: dayEnd, now: effectiveNow, slots: registrySlots(tx) });
+    const { answer, homes, pageIds, logins, reports } = await computeSaleHomes(tx, { from: dayStart, to: dayEnd, now: effectiveNow, slots: registrySlots(tx) });
+    const counted = countedLinesOf(reports);
     const pieces = workPiecesOf(answer.works);
     const shiftRows = await listShiftRows(tx, { from: new Date(Date.parse(answer.workFrom) - DAY_MS), to: new Date(Date.parse(answer.workTo) + DAY_MS) });
     const handedInDates = await readHandedInReportDates(tx, shiftRows);
@@ -462,7 +526,7 @@ export async function refreshSaleHomesForDay(
     if (options?.afterRead) await options.afterRead();
     const rows = answer.sales.flatMap((sale, at) => {
       const pageId = pageIds.get(sale.pageLabel);
-      return pageId === undefined ? [] : [saleHomeRowOf({ sale, home: homes[at]!, pageId, pieces, logins, shiftRows, handedInDates, deliveries, rule: SALE_RULE })];
+      return pageId === undefined ? [] : [saleHomeRowOf({ sale, home: homes[at]!, pageId, pieces, logins, shiftRows, handedInDates, deliveries, counted, rule: SALE_RULE })];
     });
     for (const realm of ["live", "test"] as const) {
       const scoped = rows.filter((row) => testPages.has(row.pageId) === (realm === "test"));

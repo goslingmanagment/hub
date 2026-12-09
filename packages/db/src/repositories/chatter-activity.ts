@@ -1,6 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
+import { sendBeforeSale } from "./sale-homes.ts";
 
 // The activity of a chatter in the chat extension (0306, Chat Memory week 1):
 // raw SQL over chatter_activity_minutes and chatter_activity_instances. The
@@ -147,15 +148,16 @@ export async function countAuthoredSendsByMinute(
 
 /**
  * Who last wrote to each sale's fan on its page before it, within `hours`, by
- * the sale's id; the owner's messages are passed over (`isOwnerLogin`): the
- * chatter who wrote before the owner stepped in is the last. A sale with no
- * such message is left out.
+ * the sale's id (the message's time as `sendBeforeSale` reads it); the owner's
+ * messages are passed over (`isOwnerLogin`): the chatter who wrote before the
+ * owner stepped in is the last. A sale with no such message is left out.
  */
 export async function listSaleLastWriters(
   db: Database,
   input: { sales: ReadonlyArray<{ transactionId: number; pageId: number; fanRef: string; at: Date }>; hours: number },
 ): Promise<Map<number, number>> {
   if (input.sales.length === 0) return new Map();
+  const send = sendBeforeSale(sql`make_interval(hours => ${input.hours})`);
   const result = await db.execute<{ transaction_id: string | number; user_id: string | number }>(sql`
     select s.id as transaction_id, w.user_id
     from unnest(
@@ -166,11 +168,10 @@ export async function listSaleLastWriters(
     ) as s(id, page_id, fan_ref, at)
     join lateral (
       select a.user_id
-      from client_send_attributions a
-      where a.page_id = s.page_id and a.fan_ref = s.fan_ref
-        and a.observed_at <= s.at and a.observed_at > s.at - make_interval(hours => ${input.hours})
+      from ${send.from}
+      where ${send.where}
         and not ${isOwnerLogin(sql`a.user_id`)}
-      order by a.observed_at desc
+      order by ${send.sentAt} desc
       limit 1
     ) w on true`);
   return new Map(result.rows.map((row) => [Number(row.transaction_id), Number(row.user_id)]));

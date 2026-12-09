@@ -4,6 +4,7 @@ import type { Database } from "../client.ts";
 import { isOwnerLogin } from "./chatter-activity.ts";
 import { listOnlyfansUnlockMatches } from "./onlyfans-unlocks.ts";
 import { saleWallSql } from "./purchase-target.ts";
+import { livePageSql } from "./realm.ts";
 
 // The sales of a shift and their facts (Chat Memory week 4). The draft shift
 // report's own tables of 0311 and 0318 (`shift_reports`, `shift_report_lines`,
@@ -27,13 +28,13 @@ export interface ShiftSale {
   occurredAt: Date;
 }
 
-/** Sales on the pages (every page: "all") in [from, to) (of `fanIds` only, when given): money a fan paid (no refund, chargeback or reversal), oldest first. */
+/** Sales on the pages (every live page, realm.ts: "all") in [from, to) (of `fanIds` only, when given): money a fan paid (no refund, chargeback or reversal), oldest first. */
 export async function listShiftSales(
   db: Database,
   input: { pageIds: "all" | readonly number[]; from: Date; to: Date; fanIds?: readonly number[] },
 ): Promise<ShiftSale[]> {
   if ((input.pageIds !== "all" && input.pageIds.length === 0) || input.fanIds?.length === 0) return [];
-  const pages = input.pageIds === "all" ? sql`true` : sql`t.platform_account_id = any(${sql.param(input.pageIds.map(String))}::bigint[])`;
+  const pages = input.pageIds === "all" ? livePageSql(sql`t.platform_account_id`) : sql`t.platform_account_id = any(${sql.param(input.pageIds.map(String))}::bigint[])`;
   const fans = input.fanIds === undefined ? sql`` : sql`and t.fan_id = any(${sql.param(input.fanIds.map(String))}::bigint[])`;
   const result = await db.execute<{
     id: string | number; page_id: string | number; label: string; platform: string; fan_id: string | number | null;

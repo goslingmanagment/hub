@@ -180,7 +180,9 @@ export async function applyClientSendAttributions(
         platformMessageId: fact.platformMessageId,
         fanRef: fact.fanRef,
         conversationRef: namesChat ? fact.conversationRef! : null,
-        observedAt,
+        // The journal keeps the client's own clock; the row never stands ahead of the hub's (a clock that runs fast
+        // would move a send past the sale it came before).
+        observedAt: new Date(Math.min(observedAt.getTime(), now.getTime())),
         priced: fact.priced,
         withMedia: fact.withMedia,
         composedWith: storedComposedWith(fact.composedWith),

@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
+import { livePageSql } from "./realm.ts";
 
 // How many of a page's outgoing messages have an author (Chat Memory week 1,
 // docs/plans/2026-10-24-chat-memory/plan.md §1, «Доля без автора»).
@@ -32,10 +33,10 @@ export async function listPageAuthorshipDays(
   input: { from: Date; to: Date; pages: "all" | readonly number[]; burstMinFans: number },
 ): Promise<PageAuthorshipDayRow[]> {
   if (input.pages !== "all" && input.pages.length === 0) return [];
-  // "all" is every page's id, never no filter: the archive's (account_id, occurred_at) index then
+  // "all" is every live page's id (realm.ts), never no filter: the archive's (account_id, occurred_at) index then
   // serves the window instead of a scan of the whole archive (review 2026-10-25: ~1 s on 1M rows).
   const pageIds = input.pages === "all"
-    ? (await db.execute<{ id: string | number }>(sql`select id from pages where deleted_at is null`)).rows.map((row) => String(row.id))
+    ? (await db.execute<{ id: string | number }>(sql`select p.id from pages p where p.deleted_at is null and ${livePageSql(sql`p.id`)}`)).rows.map((row) => String(row.id))
     : input.pages.map(String);
   if (pageIds.length === 0) return [];
   const pageFilter = sql`m.account_id = any(${sql.param(pageIds)}::bigint[])`;
@@ -105,8 +106,9 @@ export async function listPageAuthors(
   input: { from: Date; to: Date; pages: "all" | readonly number[] },
 ): Promise<Array<{ pageId: number; pageLabel: string; platform: string; userId: number; username: string; messages: number }>> {
   if (input.pages !== "all" && input.pages.length === 0) return [];
+  // "all" is the live agency's pages (realm.ts).
   const pageFilter = input.pages === "all"
-    ? sql`true`
+    ? livePageSql(sql`a.page_id`)
     : sql`a.page_id = any(${sql.param(input.pages.map(String))}::bigint[])`;
   const result = await db.execute<{
     page_id: string | number; page_label: string; platform: string; user_id: string | number; username: string; messages: string | number;

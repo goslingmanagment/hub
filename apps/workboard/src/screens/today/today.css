@@ -357,6 +357,18 @@
     margin-bottom: var(--ui-space-2);
   }
 
+  /* «Продажи по правилу» with money outside shifts: the total, its off-shift part in small print under it. */
+  .today-week__total {
+    display: inline-flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .today-week__total > .ui-muted {
+    font-size: var(--ui-fs-13);
+    font-weight: 400;
+  }
+
   @media (max-width: 640px) {
     .today-grid {
       grid-template-columns: minmax(0, 1fr);

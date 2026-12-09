@@ -6,7 +6,9 @@ import { sql } from "../packages/db/node_modules/drizzle-orm/index.js";
 
 import { routeSchemas } from "@agency_hub_core/contracts";
 import {
-  createFanslyPage, createModel, createOnlyFansPage, insertPaymentReversal, insertPersonLogin, insertPersonRow, insertPot, insertPotDistribution, setPotsSwitch, type Database,
+  createFanslyPage, createModel, createOnlyFansPage, insertPaymentReversal, insertPersonLogin, insertPersonRow, insertPot, insertPotDistribution,
+  listActivePeople, listPageAuthors, listPageAuthorshipDays, listPpvFacts, listReplyDelayCounts, listShiftSales, listTestPageIds, listTestUserIds,
+  setPotsSwitch, setSaleRuleSwitch, type Database,
 } from "@agency_hub_core/db";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
@@ -669,6 +671,53 @@ describe("the wall of the test realm", () => {
     expect(answered.statusCode, answered.body).toBe(200);
     expect(namesLive(answered.body)).toBe(false);
   }, 300_000);
+  // The reads of «every page» (owner and background): the live agency's pages, never the test team's. And the test
+  // owner's «Разбор смены» by the rule reads the test team's sales around a test shift: «every page» there is the test realm's.
+  it("keeps the test pages out of the four reads of every page, and in the test owner's review by the rule", async (context) => {
+    if (!server || !testDb) return context.skip();
+    const app = createTestAppContext(testDb);
+    const db = app.db as Database;
+    const now = new Date();
+    await seedSandbox(app, { scenarios: ["shift"], env: SANDBOX_PASSWORDS, now });
+    await syncShiftRowsSince(app.db, { from: new Date(now.getTime() - 3 * DAY_MS), now });
+    await refreshSaleHomes(app.db, { from: new Date(now.getTime() - 3 * DAY_MS), to: now, now });
+    const testPages = new Set(await listTestPageIds(db));
+    const testUsers = new Set(await listTestUserIds(db));
+    const from = new Date(now.getTime() - 2 * DAY_MS);
+    const window = { from, to: now };
+
+    const sales = await listShiftSales(db, { pageIds: "all", ...window });
+    expect(sales.filter((sale) => testPages.has(sale.pageId))).toEqual([]);
+    expect((await listShiftSales(db, { pageIds: [...testPages], ...window })).length).toBeGreaterThan(0);
+    expect((await listPpvFacts(db, { pages: "all", ...window, burstMinFans: 20 })).filter((row) => testPages.has(row.pageId))).toEqual([]);
+    const replies = await listReplyDelayCounts(db, { pages: "all", ...window, burstMinFans: 20, delayBounds: [300, 900, 3_600, 21_600] });
+    expect(replies.filter((row) => testPages.has(row.pageId))).toEqual([]);
+    expect((await listActivePeople(db, { pages: "all", ...window })).filter((one) => testUsers.has(one.userId))).toEqual([]);
+    expect((await listActivePeople(db, { pages: [...testPages], ...window })).some((one) => testUsers.has(one.userId))).toBe(true);
+    expect((await listPageAuthorshipDays(db, { pages: "all", ...window, burstMinFans: 20 })).filter((row) => testPages.has(row.pageId))).toEqual([]);
+    expect((await listPageAuthors(db, { pages: "all", ...window })).filter((row) => testPages.has(row.pageId))).toEqual([]);
+    expect((await listPageAuthors(db, { pages: [...testPages], ...window })).length).toBeGreaterThan(0);
+
+    // The rule on from three days back: t-chat-1's shift going on now is read by it.
+    await setSaleRuleSwitch(db, { screensFrom: dayOf(now.getTime() - 3 * DAY_MS), setBy: "test", at: now });
+    try {
+      if (tOwnerCookie === "") tOwnerCookie = await login("t-owner", SANDBOX_PASSWORDS.SANDBOX_PASSWORD_T_OWNER);
+      const [chat1] = (await testDb.pool.query("select id from users where username = 't-chat-1'")).rows as Array<{ id: string }>;
+      const at = new Date(now.getTime() - 60 * 60_000).toISOString();
+      const review = await server.inject({
+        method: "GET", url: `/api/v1/team/shift-review?userId=${chat1!.id}&at=${encodeURIComponent(at)}`, headers: { cookie: tOwnerCookie },
+      });
+      expect(review.statusCode, review.body).toBe(200);
+      const body = review.json() as { ruleFrom?: string; shift: { salesNetMills: number }; sales: Array<{ pageLabel: string; verdict: string }> };
+      expect(body.ruleFrom).toBeDefined();
+      expect(body.shift.salesNetMills).toBeGreaterThan(0);
+      expect(body.sales.some((sale) => sale.verdict === "mine")).toBe(true);
+      expect(liveWords.filter((word) => review.body.includes(`"${word}"`))).toEqual([]);
+    } finally {
+      await setSaleRuleSwitch(db, { screensFrom: null, setBy: "test", at: new Date() });
+    }
+  }, 300_000);
+
   it("the customs board's header names whoever leads customs by the one rule, per model of the viewer's realm, both ways", async (context) => {
     if (!server || !testDb) return context.skip();
     await seedSandbox(createTestAppContext(testDb), { scenarios: [], env: SANDBOX_PASSWORDS });

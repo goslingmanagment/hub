@@ -198,7 +198,13 @@ const shiftReviewSaleSchema = z.object({
   /** The fan's chat in `chats`; null — the fan has none there. */
   chatKey: z.string().nullable(),
   kind: z.enum(CHATTER_SALE_KINDS),
+  /** The sale, net: the whole of it, a split sale too (in `withoutShiftSales`, as there, the person's share). */
   netMills: mills,
+  /**
+   * With `ruleFrom`, a sale the rule lands on the shift: the person's share of it (`salesNetMills` sums these); below
+   * `netMills` for a split sale. Absent — the whole sale counts as it is.
+   */
+  shareMills: mills.nullable().optional(),
   /**
    * Whose it is, as `salesNetMills` settles it. `mine` — the shift's; `both` — a colleague's overlapping shift holds it
    * too and neither of them was the last to write to the fan: it counts for both; `theirs` — the colleague's: they were
