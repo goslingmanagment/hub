@@ -194,13 +194,14 @@ describe("the audience read", () => {
     const live = await page("stats-read-ptags-live");
     const test = await page("stats-read-ptags-test", { test: true });
     await db.pool.query(
-      `insert into platform_tag_daily (page_id, platform, tag_ref, tag_name, business_date, view_count, post_count, source, content_hash, source_account_seq)
+      `insert into platform_tag_daily (page_id, platform, tag_ref, tag_name, business_date, view_count, post_count, source, captured_at,
+         content_hash, source_event_id, source_observation_id, source_account_seq)
        values
-         ($1, 'fansly', '100', 'low-views', '2026-06-19', 100, 2, 'creator_stats', repeat('a', 64), 1),
-         ($1, 'fansly', '200', 'top-views', '2026-06-19', 9000, 40, 'creator_stats', repeat('b', 64), 1),
-         ($2, 'fansly', '200', 'top-views', '2026-06-19', 999999, 500, 'creator_stats', repeat('c', 64), 1),
-         ($2, 'fansly', '300', 'test-only', '2026-06-19', 500000, 100, 'creator_stats', repeat('d', 64), 1)`,
-      [live, test],
+         ($1, 'fansly', '100', 'low-views', '2026-06-19', 100, 2, 'stats_agg', $3, repeat('a', 64), 1, 1, 1),
+         ($1, 'fansly', '200', 'top-views', '2026-06-19', 9000, 40, 'stats_agg', $3, repeat('b', 64), 1, 1, 1),
+         ($2, 'fansly', '200', 'top-views', '2026-06-19', 999999, 500, 'stats_agg', $3, repeat('c', 64), 1, 1, 1),
+         ($2, 'fansly', '300', 'test-only', '2026-06-19', 500000, 100, 'stats_agg', $3, repeat('d', 64), 1, 1, 1)`,
+      [live, test, CAPTURED],
     );
     const liveTags = await listInsightsPlatformTags(db.db, {
       platform: "fansly", from: "2026-06-19", to: "2026-06-19", limit: 1, realm: "live",
