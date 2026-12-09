@@ -5,6 +5,7 @@ export * from "./agentKeys.js";
 export * from "./adminOfapiCollection.js";
 export * from "./adminOfapiCredits.js";
 export * from "./adminPages.js";
+export * from "./forbiddenWords.js";
 export * from "./adminSync.js";
 export * from "./adminUsage.js";
 export * from "./adminUsers.js";

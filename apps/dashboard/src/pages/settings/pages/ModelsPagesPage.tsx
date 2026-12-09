@@ -4,6 +4,7 @@ import { Plus } from "lucide-react";
 import type { AssignedPage, ModelListItem } from "@agency_hub_core/contracts";
 import {
   useAdminConnections,
+  useAdminForbiddenWords,
   useAdminModels,
   useAdminPages,
   useAdminReorderModels,
@@ -26,6 +27,7 @@ import { EditModelModal } from "../EditModelModal.js";
 import { EditPageModal } from "../EditPageModal.js";
 import { toastError } from "../settingsFeedback.js";
 import { AddPageWindow } from "./AddPageWindow.js";
+import { ForbiddenWordsWindow } from "./ForbiddenWordsWindow.js";
 import { ModelCard } from "./ModelCard.js";
 import { DeleteModelConfirm, DeletePageConfirm } from "./PageConfirms.js";
 import { pageCollection } from "./pageCollection.js";
@@ -83,6 +85,8 @@ export function ModelsPagesPage() {
   const usersQuery = useAdminUsers();
   const ofapiQuery = useOfapiStatusQuery("owner");
   const reorder = useAdminReorderModels();
+  const forbiddenQuery = useAdminForbiddenWords();
+  const [forbiddenOf, setForbiddenOf] = useState<string | null>(null);
 
   const [adding, setAdding] = useState<{ modelSlug?: string } | null>(null);
   const [create, setCreate] = useState<{ modelSlug?: string } | null>(null);
@@ -245,6 +249,8 @@ export function ModelsPagesPage() {
             workersOf={workersOf}
             onMove={(direction) => void moveModel(index, direction)}
             onAddPage={() => setAdding({ modelSlug: group.slug })}
+            forbiddenWords={forbiddenQuery.data?.models.find((entry) => entry.modelSlug === group.slug)?.words.length ?? null}
+            onForbiddenWords={() => setForbiddenOf(group.slug)}
             onRename={() => group.model && setEditModel(group.model)}
             onDelete={() => group.model && setDeleteModel(group.model)}
             onEditPage={setEditPage}
@@ -279,6 +285,12 @@ export function ModelsPagesPage() {
         />
       )}
       {showCreateModel && <CreateModelModal onClose={() => setShowCreateModel(false)} />}
+      {forbiddenOf !== null && (() => {
+        const entry = forbiddenQuery.data?.models.find((item) => item.modelSlug === forbiddenOf);
+        return entry ? (
+          <ForbiddenWordsWindow modelSlug={entry.modelSlug} modelName={entry.modelName} words={entry.words} onClose={() => setForbiddenOf(null)} />
+        ) : null;
+      })()}
       {editModel && <EditModelModal model={editModel} onClose={() => setEditModel(null)} />}
       {deleteModel && <DeleteModelConfirm model={deleteModel} onClose={() => setDeleteModel(null)} />}
       {editPage && !modelsUnavailable && modelList.length > 0 && (

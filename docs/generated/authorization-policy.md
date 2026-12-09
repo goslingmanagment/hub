@@ -27,7 +27,7 @@ for at password sign-in (`client: "chat-extension"`): it reaches only the
 96 routes marked "yes", and every route marked "no" refuses it with 403.
 A full device token is not affected.
 
-## Routes (602)
+## Routes (605)
 
 | Method | Path | Route key | Kind | Roles | Page scope | chat-extension token |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -63,6 +63,7 @@ A full device token is not affected.
 | GET | `/api/v1/admin/connections` | `adminConnections` | `owner-session` | — | — | no |
 | POST | `/api/v1/admin/credentials/verify` | `adminVerifyCredentials` | `owner-session` | — | — | no |
 | GET | `/api/v1/admin/db/stats` | `adminDbStats` | `owner-session` | — | — | no |
+| GET | `/api/v1/admin/forbidden-words` | `adminModelForbiddenWords` | `owner-session` | — | — | no |
 | GET | `/api/v1/admin/incidents` | `adminIncidents` | `owner-session` | — | — | no |
 | POST | `/api/v1/admin/invites` | `adminCreateInvite` | `owner-session` | — | — | no |
 | GET | `/api/v1/admin/logs` | `adminLogs` | `owner-session` | — | — | no |
@@ -72,6 +73,8 @@ A full device token is not affected.
 | POST | `/api/v1/admin/models` | `adminCreateModel` | `owner-session` | — | — | no |
 | DELETE | `/api/v1/admin/models/:modelSlug` | `adminDeleteModel` | `owner-session` | — | — | no |
 | PATCH | `/api/v1/admin/models/:modelSlug` | `adminUpdateModel` | `owner-session` | — | — | no |
+| POST | `/api/v1/admin/models/:modelSlug/forbidden-words` | `adminModelForbiddenWordAdd` | `owner-session` | — | — | no |
+| DELETE | `/api/v1/admin/models/:modelSlug/forbidden-words/:id` | `adminModelForbiddenWordRemove` | `owner-session` | — | — | no |
 | POST | `/api/v1/admin/notifications/discover-chats` | `notificationsDiscoverChats` | `owner-session` | — | — | no |
 | GET | `/api/v1/admin/notifications/incidents` | `notificationsIncidents` | `owner-session` | — | — | no |
 | POST | `/api/v1/admin/notifications/incidents/:incidentId/resolve` | `notificationsResolveIncident` | `owner-session` | — | — | no |

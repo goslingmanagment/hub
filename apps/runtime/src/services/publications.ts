@@ -48,6 +48,7 @@ import {
 import {
   canTransitionPublication,
   FANSLY_FILE_UPLOAD_ENABLED,
+  findForbiddenWords,
   millsFromInteger,
   millsToNumber,
   ONLYFANS_PAID_POSTS_ENABLED,
@@ -58,10 +59,12 @@ import {
   PUBLICATION_VAULT_ALBUM_TITLE_MAX,
   PUBLICATION_VOLUME_USUAL_FLOOR_PER_DAY,
   PUBLICATION_VOLUME_WARNING_FACTOR,
+  type ForbiddenWordRule,
   type PublicationStatus,
 } from "@agency_hub_core/shared";
 
 import { AppError, BadRequestError, NotFoundError } from "./errors.ts";
+import { readModelForbiddenRules } from "./forbidden-words.ts";
 import { OFAPI_LINK_UPLOAD_MAX_BYTES_DEFAULT } from "./ofapi-media-sources.ts";
 import { canonicalJson } from "./signed-cursor.ts";
 
@@ -365,6 +368,8 @@ export interface PublicationCheckFacts {
   scheduleGaps: readonly string[];
   /** An OnlyFans album's largest file by a link (onlyfansVaultLinkMaxMb); absent: the default 1000 MB. */
   vaultLinkMaxBytes?: number | undefined;
+  /** The page's model's forbidden words (0461); absent or empty: the dictionary is not set. */
+  forbiddenWords?: readonly ForbiddenWordRule[] | undefined;
 }
 
 function finding(code: PublicationFinding["code"], severity: PublicationFinding["severity"], extra: Partial<PublicationFinding> = {}): PublicationFinding {
@@ -379,6 +384,10 @@ export function evaluatePublicationFindings(content: PublicationContent, facts: 
   // goes on nobody's wall: its files are checked, nothing about repeats, the
   // day's volume or walls.
   const album = content.kind === "vault_album";
+  // The model's forbidden words in the text (an album's title too): blocking or a warning, as the dictionary names it.
+  for (const hit of findForbiddenWords(content.text, facts.forbiddenWords ?? [])) {
+    out.push(finding("forbidden_word", hit.rule.severity, { detail: { term: hit.rule.term, found: hit.found } }));
+  }
   if (!album && content.publishAt.getTime() <= facts.now.getTime()) {
     out.push(finding("publish_time_past", "blocking", { at: content.publishAt.toISOString() }));
   }
@@ -547,7 +556,7 @@ export async function checkPublication(db: Database, input: {
   const mediaOnly = content.media.filter((item) => item.role === "media");
   const vaultRefs = content.media.flatMap((item) => item.source === "vault" && item.platformMediaRef ? [item.platformMediaRef] : []);
   const fileIds = content.media.flatMap((item) => item.source === "file" && item.fileId !== null ? [item.fileId] : []);
-  const [settings, files, pageMediaRefs, walls, tierRefs, history, volume, snapshots] = await Promise.all([
+  const [settings, files, pageMediaRefs, walls, tierRefs, history, volume, snapshots, forbiddenWords] = await Promise.all([
     getPagePublishingSettings(db, page.id),
     getPublicationFiles(db, fileIds),
     findPageMediaRefs(db, page.id, vaultRefs),
@@ -563,6 +572,7 @@ export async function checkPublication(db: Database, input: {
     }),
     readPublicationDayVolume(db, { pageId: page.id, excludePublicationId: input.publicationId, publishAt: content.publishAt, now: input.now }),
     listPublicationQueueSnapshots(db, [page.id]),
+    readModelForbiddenRules(db, page.modelId),
   ]);
   const snapshot = snapshots[0];
   return evaluatePublicationFindings(content, {
@@ -579,6 +589,7 @@ export async function checkPublication(db: Database, input: {
     // confirm, not one); a page not read yet has no schedule to compare.
     scheduleGaps: snapshot?.readAt == null ? [] : snapshot.incompleteReasons.filter((reason) => reason !== "list_whole_unverified"),
     vaultLinkMaxBytes: input.vaultLinkMaxBytes,
+    forbiddenWords,
   });
 }
 
@@ -1150,7 +1161,7 @@ export async function listPublicationsWire(db: Database, filter: {
 
 export type PublicationApprovalCheck =
   | { ok: true; record: PublicationRecord; fingerprint: string }
-  | { ok: false; reason: "not_approved" | "account_changed" | "content_changed" };
+  | { ok: false; reason: "not_approved" | "account_changed" | "content_changed" | "forbidden_word" };
 
 /**
  * The read-only half of the check (spec §3.3), without consequences: whether
@@ -1180,7 +1191,13 @@ export async function checkApprovedPublication(db: Database, id: number, options
   // is where it goes, not a change to what the person approved.
   if (record.kind === "vault_album" && record.status === "submitting" && approvedAlbumRef(revision.form) === null) content.vaultAlbumRef = null;
   const { fingerprint } = publicationApprovalForm({ publicationId: record.id, content, page, files: await filesOf(db, content) });
-  if (fingerprint === revision.fingerprint) return { ok: true, record, fingerprint };
+  if (fingerprint === revision.fingerprint) {
+    // The model's dictionary as it is now, not as it was at approval: a word added since stops the send. A read that
+    // fails throws — nothing goes past a dictionary Hub could not read.
+    const rules = await readModelForbiddenRules(db, page.modelId);
+    if (findForbiddenWords(content.text, rules).some((hit) => hit.rule.severity === "blocking")) return { ok: false, reason: "forbidden_word" };
+    return { ok: true, record, fingerprint };
+  }
   const accountChanged = page.id !== revision.pageId
     || page.platformAccountRef !== revision.platformAccountRef
     || page.ofapiAccountRef !== revision.ofapiAccountRef

@@ -77,6 +77,8 @@ export * from "./routes-custom-orders.ts";
 export * from "./routes-erasures.ts";
 export * from "./routes-fan-queues.ts";
 export * from "./routes-fans.ts";
+// A model's forbidden words (0461): the owner's dictionary, spread by routes.ts.
+export * from "./routes-forbidden-words.ts";
 export * from "./routes-learn.ts";
 // Дела: what waits for a person, by reason key (package D), spread by routes.ts.
 export * from "./routes-matters.ts";

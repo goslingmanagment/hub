@@ -1,4 +1,5 @@
 export * from "./fansly-ws-capture.ts";
+export * from "./forbidden-words.ts";
 export * from "./fansly-ws-hints.ts";
 export * from "./fansly-ws-messages.ts";
 export * from "./fansly-live-overlay-read.ts";

@@ -168,7 +168,7 @@ function draft(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function owner(method: "GET" | "POST" | "PUT", url: string, payload?: Record<string, unknown>) {
+function owner(method: "GET" | "POST" | "PUT" | "DELETE", url: string, payload?: Record<string, unknown>) {
   return server!.inject({ method, url, headers: { cookie: ownerCookie }, ...(payload ? { payload } : {}) });
 }
 
@@ -317,6 +317,52 @@ describe("publications: before a send and after an unknown outcome", () => {
 
     const again = await owner("POST", `/api/v1/admin/publications/${created.id}/resolve`, { outcome: "did_not_go_out" });
     expect(again.statusCode).toBe(409);
+  });
+});
+
+describe("publications: the model's forbidden words", () => {
+  it("a blocking word stops approval, a warning lets it through, and a word added after approval stops the send", async () => {
+    const empty = (await owner("GET", "/api/v1/admin/forbidden-words")).json();
+    expect(empty.models.find((model: { modelSlug: string }) => model.modelSlug === "lilly")).toMatchObject({ words: [] });
+
+    const step = await owner("POST", "/api/v1/admin/models/lilly/forbidden-words", { term: "#Step*", severity: "blocking" });
+    expect(step.statusCode, step.body).toBe(200);
+    expect(step.json().word).toMatchObject({ term: "step", matchKind: "hashtag_prefix", severity: "blocking" });
+    const again = await owner("POST", "/api/v1/admin/models/lilly/forbidden-words", { term: "step", matchKind: "hashtag_prefix", severity: "warning" });
+    expect(again.statusCode).toBe(409);
+    expect((await owner("POST", "/api/v1/admin/models/lilly/forbidden-words", { term: "no team", severity: "warning" })).statusCode).toBe(200);
+    // Only the owner edits it.
+    const byLead = await server!.inject({
+      method: "POST", url: "/api/v1/admin/models/lilly/forbidden-words", headers: { cookie: leadCookie }, payload: { term: "x", severity: "warning" },
+    });
+    expect(byLead.statusCode).toBe(403);
+
+    const blocked = await ownerDraft({ text: "home alone #StepSister" });
+    expect(blocked.findings).toEqual(expect.arrayContaining([expect.objectContaining({ code: "forbidden_word", severity: "blocking" })]));
+    const refused = await owner("POST", "/api/v1/admin/publications/approve", { items: [{ id: blocked.id, version: blocked.version }] });
+    expect(refused.json().results[0].outcome).not.toBe("approved");
+
+    const warned = await ownerDraft({ text: "No team, just me. doorstep", media: [{ source: "vault", mediaRef: "m2" }], publishAt: tomorrow(3) });
+    expect(warned.findings.filter((item) => item.code === "forbidden_word")).toEqual([expect.objectContaining({ severity: "warning" })]);
+    const approved = await owner("POST", "/api/v1/admin/publications/approve", { items: [{ id: warned.id, version: warned.version }] });
+    expect(approved.json().results[0].outcome).toBe("approved");
+    expect(await verifyApprovedPublication(db(), warned.id)).toMatchObject({ ok: true });
+
+    // The dictionary as it is at the send: "doorstep" is not a word of "step", but a word added since stops it.
+    const added = await owner("POST", "/api/v1/admin/models/lilly/forbidden-words", { term: "Doorstep", severity: "blocking" });
+    expect(added.statusCode, added.body).toBe(200);
+    expect(await verifyApprovedPublication(db(), warned.id)).toEqual({ ok: false, reason: "forbidden_word" });
+    expect((await owner("GET", `/api/v1/admin/publications/${warned.id}`)).json())
+      .toMatchObject({ status: "draft", statusReason: "forbidden_word", approvedRevisionId: null });
+
+    // Taken out: its row stays, the list no longer has it.
+    const removed = await owner("DELETE", `/api/v1/admin/models/lilly/forbidden-words/${added.json().word.id}`);
+    expect(removed.statusCode, removed.body).toBe(200);
+    const rows = await sql("select term, removed_at is not null as removed from model_forbidden_words where term = 'doorstep'");
+    expect(rows.rows).toEqual([{ term: "doorstep", removed: true }]);
+    const listed = (await owner("GET", "/api/v1/admin/forbidden-words")).json();
+    expect(listed.models.find((model: { modelSlug: string }) => model.modelSlug === "lilly").words.map((word: { term: string }) => word.term))
+      .toEqual(["step", "no team"]);
   });
 });
 

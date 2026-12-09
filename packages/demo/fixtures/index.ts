@@ -12,6 +12,7 @@ import { potsHandlers } from "./pots.ts";
 import { publishOfHandlers } from "./publish-of.ts";
 import { reversalDeductionsHandlers } from "./reversal-deductions.ts";
 import { settingsHandlers } from "./settings.ts";
+import { forbiddenWordHandlers } from "./settings-forbidden-words.ts";
 import { saleChainHandlers } from "./sale-chain.ts";
 import { saleClaimHandlers } from "./sale-claims.ts";
 import { shiftReportBoardHandlers } from "./shift-report-board.ts";
@@ -73,6 +74,8 @@ const AREAS: Readonly<Record<string, DemoHandlers>> = {
   // Цепочка продажи: from a line, a dispute or a console row, the sale's chain of money as Hub reads it (sale-chain.ts).
   "sale-chain": saleChainHandlers,
   settings: settingsHandlers,
+  // «Стоп-слова» of a model (0461): the dictionary, added and taken out in memory (settings-forbidden-words.ts).
+  "forbidden-words": forbiddenWordHandlers,
   system: systemHandlers,
   // Teams: the team records and a lead's notes on a shift (teams.ts).
   teams: teamsHandlers,
