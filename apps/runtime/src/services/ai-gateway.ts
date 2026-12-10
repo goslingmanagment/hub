@@ -46,9 +46,8 @@ import {
   type AnthropicGatewayOutputFormat,
 } from "./ai-gateway-anthropic.ts";
 import {
-  buildOpenrouterGatewayStreamRequest,
   estimateOpenrouterGatewayRequestCost,
-  openrouterGatewayRequestEffort,
+  resolveOpenrouterGatewayEffort,
 } from "./ai-gateway-openrouter-provider.ts";
 import { reconcileAiProviderTerminalIncident } from "./ai-gateway-incidents.ts";
 import { aiGatewayProviderForModel } from "./ai-gateway-pricing.ts";
@@ -511,8 +510,8 @@ export async function prepareAiGatewayStream(
   let estimatedRequestCostMicroUsd: number;
   try {
     estimatedRequestCostMicroUsd = provider.provider === "openrouter"
-      ? estimateOpenrouterGatewayRequestCost(input, { disableAdaptiveThinking: input.disableAdaptiveThinking }).costMicroUsd
-      : estimateAnthropicGatewayRequestCost(input).costMicroUsd;
+      ? estimateOpenrouterGatewayRequestCost(input).costMicroUsd
+      : estimateAnthropicGatewayRequestCost(input, { disableAdaptiveThinking: input.disableAdaptiveThinking }).costMicroUsd;
   } catch {
     throw new BadRequestError("Unsupported ChatMuse AI gateway model");
   }
@@ -569,9 +568,11 @@ export async function prepareAiGatewayStream(
     prompt,
   });
   let completionTrimRecord: Record<string, unknown> | undefined;
+  // The account of the answer's own call: a trim pass that a later account
+  // served does not rename the row's account.
   let servedAccountId: number | null = null;
   const onProviderAccount = (accountId: number) => {
-    servedAccountId = accountId;
+    servedAccountId ??= accountId;
   };
   let providerStop: AiGatewayProviderStop | null = null;
   const onProviderStop = (stop: AiGatewayProviderStop) => {
@@ -592,14 +593,14 @@ export async function prepareAiGatewayStream(
   };
   // The effort the provider runs the request at (what the ledger records),
   // not the one asked for: mandatory-thinking models (Opus 5.5, Gemini 4) turn
-  // "off" into low (and Gemini 4 maps "max" to xhigh). No model, no effort.
+  // "off" into low (and OpenRouter maps "max" to each model's top effort). No
+  // model, no effort. OpenRouter's is resolved without building the request
+  // (which would copy every inline photo into a data URL a second time).
   let reasoningEffort: string | null = internal?.cannedCompletion !== undefined ? null : input.reasoningEffort;
   if (reasoningEffort !== null) {
     try {
       reasoningEffort = provider.provider === "openrouter"
-        ? openrouterGatewayRequestEffort(buildOpenrouterGatewayStreamRequest(input, {
-          disableAdaptiveThinking: input.disableAdaptiveThinking,
-        }))
+        ? resolveOpenrouterGatewayEffort(input.model, input.reasoningEffort, input.disableAdaptiveThinking) ?? "off"
         : anthropicGatewayRequestEffort(buildAnthropicGatewayStreamRequest(input, {
           disableAdaptiveThinking: input.disableAdaptiveThinking,
         }));
@@ -652,8 +653,8 @@ export async function prepareAiGatewayStream(
         const body = trimBody(prompt, trimCompletion.maxTokens);
         try {
           return provider.provider === "openrouter"
-            ? estimateOpenrouterGatewayRequestCost(body, { disableAdaptiveThinking: true }).costMicroUsd
-            : estimateAnthropicGatewayRequestCost(body).costMicroUsd;
+            ? estimateOpenrouterGatewayRequestCost(body).costMicroUsd
+            : estimateAnthropicGatewayRequestCost(body, { disableAdaptiveThinking: true }).costMicroUsd;
         } catch {
           return 0;
         }
@@ -731,8 +732,8 @@ export async function prepareAiGatewayStream(
       if (!resolvedUsage && record.estimateCostOnMissingUsage) {
         try {
           const estimate = provider.provider === "openrouter"
-            ? estimateOpenrouterGatewayRequestCost(input, { disableAdaptiveThinking: input.disableAdaptiveThinking })
-            : estimateAnthropicGatewayRequestCost(input);
+            ? estimateOpenrouterGatewayRequestCost(input)
+            : estimateAnthropicGatewayRequestCost(input, { disableAdaptiveThinking: input.disableAdaptiveThinking });
           resolvedUsage = {
             inputTokens: 0,
             outputTokens: 0,
@@ -844,7 +845,9 @@ export async function prepareAiGatewayStream(
           ...(completionTrimRecord !== undefined ? { completionTrim: completionTrimRecord } : {}),
         },
       });
-      if (usageEventId !== null) {
+      // A canned answer asked no provider: it proves nothing recovered and
+      // nothing failed, so it moves no provider latch.
+      if (usageEventId !== null && internal?.cannedCompletion === undefined) {
         // Incidents are strictly downstream of chatter fail-closed handling,
         // terminal ledger settlement, and restricted capture. The producer
         // guards its own query/open/resolve failures and never throws here.
@@ -1102,6 +1105,19 @@ const NATURAL_STOP_REASONS = new Set(["end_turn", "stop"]);
  * provider event does on the client. */
 export const COMPLETION_TRIM_KEEPALIVE_MS = 5_000;
 
+const PRE_GENERATION_REFUSAL_STATUSES = new Set([400, 401, 402, 403, 429]);
+
+/** A provider failure answered before the model ran: nothing was billed. */
+function isPreGenerationRefusal(error: unknown) {
+  const failure = normalizeProviderStreamFailure(error);
+  return failure.failurePhase === "connect"
+    || (
+      failure.failurePhase === "provider_response"
+      && failure.providerHttpStatus !== null
+      && PRE_GENERATION_REFUSAL_STATUSES.has(failure.providerHttpStatus)
+    );
+}
+
 export function sumAiGatewayUsage(a: AiGatewayUsage, b: AiGatewayUsage): AiGatewayUsage {
   return {
     inputTokens: a.inputTokens + b.inputTokens,
@@ -1210,6 +1226,7 @@ export async function* trimCompletionStream(
   let iterator: AsyncIterator<AiGatewayStreamFrame> | undefined;
   let pendingNext: Promise<IteratorResult<AiGatewayStreamFrame>> | undefined;
   let iteratorDone = false;
+  let callError: unknown = null;
   try {
     iterator = options.callModel(prompt, callSignal)[Symbol.asyncIterator]();
     while (!callSignal.aborted) {
@@ -1239,8 +1256,9 @@ export async function* trimCompletionStream(
     }
     if (callSignal.aborted) callFailed = true;
     else pass.finish();
-  } catch {
+  } catch (error) {
     callFailed = true;
+    callError = error;
   } finally {
     clearTimeout(deadlineTimer);
     clearTimeout(keepAliveTimer);
@@ -1254,14 +1272,30 @@ export async function* trimCompletionStream(
       }
     }
   }
+  // A pass the provider refused before the model ran (a dead proxy, or a
+  // 400/401/402/403/429 answer) billed nothing; any other pass that left no
+  // usage is charged its estimate, never zero.
+  const refusedBeforeGeneration = pass.usage === null
+    && callError !== null
+    && isPreGenerationRefusal(callError);
   const passUsage = pass.usage ?? {
     inputTokens: 0,
     outputTokens: 0,
     cacheWriteTokens: 0,
     cacheReadTokens: 0,
-    costMicroUsd: options.estimateCostMicroUsd(prompt),
-    costApproximate: true,
+    costMicroUsd: refusedBeforeGeneration ? 0 : options.estimateCostMicroUsd(prompt),
+    costApproximate: !refusedBeforeGeneration,
   };
+  // The client left during the pass: what was spent goes out for the ledger
+  // (the completion as the model wrote it, both calls' usage), then the
+  // cancel itself — never a `done` that would record it as completed.
+  if (options.signal.aborted) {
+    options.onRecord({ outcome: "failed", errorCode: "trim_cancelled", durationMs: Math.max(0, now() - startedAt), usage: passUsage });
+    yield { type: "content_delta", text };
+    yield { ...usage, usage: sumAiGatewayUsage(usage.usage, passUsage) };
+    const reason: unknown = options.signal.reason;
+    throw reason instanceof Error ? reason : new Error("AI gateway request cancelled during the completion trim pass");
+  }
   let finalText = text;
   let record: Record<string, unknown>;
   if (!callFailed && !timedOut && !callSignal.aborted && pass.outcome === "completed" && NATURAL_STOP_REASONS.has(pass.stopReason ?? "")) {

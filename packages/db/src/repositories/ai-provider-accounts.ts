@@ -141,6 +141,19 @@ export async function claimAiProviderAccountProbe(
   return rowsOf<{ id: number }>(result).length === 1;
 }
 
+/** The owner put money on an exhausted account: its probe is due now, so
+ * the next call tries it instead of waiting out the hour. */
+export async function makeAiProviderAccountProbeDue(
+  db: Database,
+  input: { id: number; at: Date },
+) {
+  await db.execute(sql`
+    update ai_provider_accounts set next_probe_at = ${input.at}, updated_at = ${input.at}
+    where id = ${input.id}
+      and status = 'exhausted'
+  `);
+}
+
 /** The account accepted a call. Returns its status before (null: no row). */
 export async function markAiProviderAccountServing(
   db: Database,
@@ -373,6 +386,22 @@ export async function listAiProviderAccountUsage(
     requests30d: toNumber(row.requests30d),
     lastUsedAt: row.lastUsedAt === null ? null : new Date(row.lastUsedAt),
   }));
+}
+
+/** One provider's spend over the last 3 days, every row: the pace its
+ * balance goes at (OpenRouter's, read beside its credits). */
+export async function getAiProviderSpend3dMicroUsd(
+  db: Database,
+  input: { provider: "anthropic" | "openrouter"; now: Date },
+) {
+  const result = await db.execute(sql`
+    select coalesce(sum(cost_micro_usd), 0) as "spent3d"
+    from ai_usage_events
+    where provider = ${input.provider}
+      and completed_at >= ${input.now}::timestamptz - interval '3 days'
+  `);
+  const [row] = rowsOf<{ spent3d: NumericValue }>(result);
+  return toNumber(row?.spent3d);
 }
 
 /** All Anthropic spend of the last 3 days (the pace a balance is spent at),

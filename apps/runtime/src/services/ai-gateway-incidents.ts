@@ -14,7 +14,11 @@ import {
 } from "./notification-incidents.ts";
 
 const AI_PROVIDER_FAILURE_THRESHOLD = 3;
-const PAGE_FAILURE_SUBKEYS = ["provider", "proxy"] as const;
+/** A page's dead proxy fails every provider alike: one latch for all. */
+const PAGE_PROXY_SUBKEY = "proxy";
+/** The page's provider latch before it was kept per provider: a success of
+ * any provider still resolves one an older build left open. */
+const LEGACY_PAGE_PROVIDER_SUBKEY = "provider";
 
 type AiIncidentApp = Pick<AppContext, "db"> & {
   logger: Pick<AppContext["logger"], "warn">;
@@ -49,23 +53,25 @@ export async function reconcileAiProviderTerminalIncident(
     }
 
     if (input.outcome === "completed") {
-      // Billing/auth use one family-wide latch. Per the owner ruling, any
-      // subsequent successful generation is the recovery signal.
+      // Billing/auth keep one global latch per provider. Per the owner
+      // ruling, the provider's next successful generation is its recovery
+      // signal — never another provider's: an OpenRouter answer says nothing
+      // about Anthropic's money, and the reverse.
       await resolveCriticalNotificationIncident(app, {
         kind: "ai_provider_billing",
         platformAccountId: null,
         pageLabel: null,
         platform: null,
-        subKey: null,
+        subKey: input.provider,
         recoveredAt: input.completedAt,
       });
 
       if (input.pageId !== null) {
         const page = await resolvePageIdentity(app, input);
-        // The two stable cause latches keep a dead page proxy distinct from an
+        // The stable cause latches keep a dead page proxy distinct from an
         // upstream/provider failure without creating one incident per wire
-        // code. A success proves both page-local conditions recovered.
-        for (const subKey of PAGE_FAILURE_SUBKEYS) {
+        // code. A success proves the page's proxy and this provider recovered.
+        for (const subKey of [PAGE_PROXY_SUBKEY, input.provider, LEGACY_PAGE_PROVIDER_SUBKEY]) {
           await resolveCriticalNotificationIncident(app, {
             kind: "ai_provider_failed",
             platformAccountId: input.pageId,
@@ -94,7 +100,7 @@ export async function reconcileAiProviderTerminalIncident(
         platformAccountId: null,
         pageLabel: null,
         platform: null,
-        subKey: null,
+        subKey: input.provider,
         errorCode,
         errorSummary,
         occurredAt: input.completedAt,
@@ -106,8 +112,11 @@ export async function reconcileAiProviderTerminalIncident(
       return;
     }
 
+    // The streak is this provider's own: another provider's answers on the
+    // page neither break it nor add to it.
     const consecutiveFailures = await getAiGatewayPageConsecutiveFailureCount(app.db, {
       pageId: input.pageId,
+      provider: input.provider,
       threshold: AI_PROVIDER_FAILURE_THRESHOLD,
     });
     if (consecutiveFailures < AI_PROVIDER_FAILURE_THRESHOLD) {
@@ -120,7 +129,7 @@ export async function reconcileAiProviderTerminalIncident(
       platformAccountId: input.pageId,
       pageLabel: page.pageLabel,
       platform: page.platform,
-      subKey: errorCode === "provider_proxy_unreachable" ? "proxy" : "provider",
+      subKey: errorCode === "provider_proxy_unreachable" ? PAGE_PROXY_SUBKEY : input.provider,
       errorCode,
       errorSummary,
       occurredAt: input.completedAt,

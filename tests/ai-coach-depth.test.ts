@@ -63,7 +63,7 @@ function coachPrompt(list: TranscriptMessage[], coachDepth?: CoachDepthInput) {
 
 const taskOf = (prompt: ReturnType<typeof coachPrompt>) => prompt.user.slice(prompt.user.lastIndexOf("## Your Task"));
 const cachedOf = (prompt: ReturnType<typeof coachPrompt>) =>
-  prompt.userBlocks.filter((block) => block.cache === "1h").map((block) => block.text).join("");
+  prompt.userBlocks.filter((block) => block.cache !== "none").map((block) => block.text).join("");
 
 describe("Coach transcript depth", () => {
   it("reads past the 1500 cap only for a request that advertises coach-depth-v1 beside context-v1", () => {

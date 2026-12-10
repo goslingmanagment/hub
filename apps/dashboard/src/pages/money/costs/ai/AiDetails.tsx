@@ -3,13 +3,14 @@ import type { AdminAiSpendResponse, AdminChatterUsageResponse, AiSpendRow } from
 import { Disclosure } from "@/components/ui/Disclosure";
 import { formatAiUnitPrice, formatAiUsd, formatCount, formatDateTime } from "@/lib/format";
 import { CONFIG_COPY_RU } from "@/pages/settings/configCopyRu";
+import { modelWord } from "@/pages/settings/ai/tuningView";
 import { anyFeatureLabel, compact, sharePct } from "./aiShared.js";
 
 type Spend = AdminAiSpendResponse;
 
 const BRANCH: Readonly<Record<string, string>> = { human: "По кнопке чаттера", background: "Сам Hub" };
 const OUTCOME: Readonly<Record<string, string>> = { completed: "Готово", failed: "Ошибка", cancelled: "Отменено" };
-const EFFORT: Readonly<Record<string, string>> = { off: "без рассуждений", low: "низкое", medium: "среднее", high: "высокое", max: "максимальное", "—": "не записано" };
+const EFFORT: Readonly<Record<string, string>> = { off: "без рассуждений", low: "низкое", medium: "среднее", high: "высокое", xhigh: "сверхвысокое", max: "максимальное", "—": "не записано" };
 
 /** «Цена результата: вызовы чаттеров»: what a sent message cost, feature by feature. */
 export function AiUnitPrices({ features }: { features: Spend["features"] }) {
@@ -175,7 +176,7 @@ export function AiDetails({ data, usage }: { data: Spend; usage: AdminChatterUsa
       <DetailSection title="Разрезы">
         <div className="ai-cuts">
           <Cut title="Страница" rows={data.breakdowns.page} total={total} />
-          <Cut title="Модель" rows={data.breakdowns.model} total={total} label={(row) => row.label.replace(/^anthropic:/, "")} />
+          <Cut title="Модель" rows={data.breakdowns.model} total={total} label={(row) => modelWord(row.label)} />
           <Cut title="Усилие" rows={data.breakdowns.effort} total={total} label={(row) => EFFORT[row.key] ?? row.label} />
           <Cut title="Сколько сообщений читает ИИ" rows={data.breakdowns.window} total={total} label={(row) => (row.key === "—" ? "не записано" : row.label)} />
           <Cut title="Счёт Anthropic" rows={data.breakdowns.account} total={total} />

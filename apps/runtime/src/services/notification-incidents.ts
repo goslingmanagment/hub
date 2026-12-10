@@ -39,6 +39,9 @@ export const AI_PROVIDER_ACCOUNT_INCIDENT_SUBKEY_PREFIX = "account:";
 /** ai_provider_billing of the Anthropic pool's money (ai-balance-watch.ts):
  * it runs out within aiBalanceWarnDays, monthly credits to come included. */
 export const AI_BALANCE_LOW_SUBKEY = "anthropic:balance_low";
+/** ai_provider_billing of OpenRouter's credits (ai-balance-watch.ts): they
+ * run out within aiBalanceWarnDays at the last 3 days' pace. */
+export const AI_OPENROUTER_BALANCE_LOW_SUBKEY = "openrouter:balance_low";
 /** ai_provider_billing of the voice-notes account at ElevenLabs
  * (voice-provider-health.ts): one global latch per condition, so each pages
  * once when it starts and once when it clears, and a worse one pages again.
@@ -481,6 +484,12 @@ function openTitleForIncident(
       if (input.subKey === AI_BALANCE_LOW_SUBKEY) {
         return "⚠️ Anthropic: Hub's AI money runs out soon";
       }
+      if (input.subKey === AI_OPENROUTER_BALANCE_LOW_SUBKEY) {
+        return "⚠️ OpenRouter: Hub's AI money runs out soon";
+      }
+      if (input.subKey === "openrouter") {
+        return "🚨 OpenRouter refused AI generation: credits or key";
+      }
       const voice = voiceProviderSubKey(input.subKey);
       if (voice !== null) {
         return VOICE_PROVIDER_OPEN_TITLES[voice];
@@ -653,6 +662,12 @@ function resolveDetailForIncident(
       }
       if (input.subKey === AI_BALANCE_LOW_SUBKEY) {
         return "Anthropic: Hub's AI money lasts past the warning window again";
+      }
+      if (input.subKey === AI_OPENROUTER_BALANCE_LOW_SUBKEY) {
+        return "OpenRouter: Hub's AI money lasts past the warning window again";
+      }
+      if (input.subKey === "openrouter") {
+        return "OpenRouter AI generation recovered";
       }
       const voice = voiceProviderSubKey(input.subKey);
       if (voice !== null) {

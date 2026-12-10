@@ -18,6 +18,7 @@ import type {
   AnthropicAccountPool,
 } from "../apps/runtime/src/services/ai-provider-account-pool.ts";
 import type * as IncidentsModule from "../apps/runtime/src/services/notification-incidents.ts";
+import { normalizeProviderStreamFailure } from "../packages/shared/src/http-client.ts";
 import { anthropicKeyPoolEntries, parseAnthropicApiKeys } from "../packages/shared/src/config.ts";
 
 const db = vi.hoisted(() => ({
@@ -41,7 +42,7 @@ vi.mock("../apps/runtime/src/services/notification-incidents.ts", async (importO
   ...incidents,
 }));
 
-const { createAnthropicAccountPool } = await import("../apps/runtime/src/services/ai-provider-account-pool.ts");
+const { anthropicPoolOutOfCreditError, createAnthropicAccountPool } = await import("../apps/runtime/src/services/ai-provider-account-pool.ts");
 
 // The SDK is a runtime-package dependency (and import-banned outside the
 // gateway provider); resolve it the way the runtime does, only to build errors.
@@ -89,6 +90,9 @@ describe("account-level refusals", () => {
     ["a 402 billing_error", apiError(402, "billing_error", "Billing problem"), "credit_exhausted"],
     ["an unknown key (401)", apiError(401, "authentication_error", "invalid x-api-key"), "key_invalid"],
     ["a refusal by policy (403)", apiError(403, "permission_error", "not allowed"), null],
+    ["a disabled organization (400)", apiError(400, "invalid_request_error", "This organization has been disabled."), "key_invalid"],
+    ["a disabled account (400)", apiError(400, "invalid_request_error", "Your account has been disabled for violating the Usage Policy."), "key_invalid"],
+    ["a suspended organization (403)", apiError(403, "permission_error", "Your organization has been suspended."), "key_invalid"],
     ["a rate limit (429)", apiError(429, "rate_limit_error", "slow down"), null],
     ["an overload (529)", apiError(529, "overloaded_error", "overloaded"), null],
     ["another 400", apiError(400, "invalid_request_error", "The request body is invalid."), null],
@@ -218,6 +222,37 @@ describe("the gateway over the account pool", () => {
     expect(pool.reportRefusal).not.toHaveBeenCalled();
   });
 
+  it("asks no account when the pool has none due: the call fails as billing before any request", async () => {
+    const pool = fakePool([MAIN, SECOND]);
+    pool.candidates.mockRejectedValueOnce(anthropicPoolOutOfCreditError());
+    const { provider, calls } = providerWith({ "sk-main": () => okEvents(), "sk-second": () => okEvents() }, pool);
+
+    const failure = await collect(provider.stream(providerInput())).catch((error: unknown) => error);
+    expect(calls).toEqual([]);
+    expect(normalizeProviderStreamFailure(failure)).toMatchObject({ code: "provider_billing", failurePhase: "provider_response" });
+  });
+
+  it("gives each account its own connection to the page proxy", async () => {
+    const pool = fakePool([MAIN, SECOND]);
+    const fetches: (typeof fetch)[] = [];
+    const provider = createAnthropicAiGatewayProvider({
+      accountPool: pool,
+      createAccountClient: (apiKey, fetchImpl): AnthropicGatewayClient => ({
+        messages: {
+          async create() {
+            fetches.push(fetchImpl);
+            if (apiKey === "sk-main") throw apiError(400, "invalid_request_error", LOW_CREDIT);
+            return okEvents();
+          },
+        },
+      }),
+    });
+
+    await collect(provider.stream(providerInput()));
+    expect(fetches).toHaveLength(2);
+    expect(fetches[0]).not.toBe(fetches[1]);
+  });
+
   it("fails with the last refusal when every account is out of credit", async () => {
     const pool = fakePool([MAIN, SECOND]);
     const { provider, calls } = providerWith({
@@ -299,6 +334,40 @@ describe("the account pool's order", () => {
 
     db.claimAiProviderAccountProbe.mockResolvedValueOnce(false);
     expect((await pool().candidates()).map((account) => account.label)).toEqual(["second", "main"]);
+  });
+
+  it("with no active account offers only the one exhausted account whose probe it won", async () => {
+    db.listAiProviderAccounts.mockResolvedValue([
+      accountRow({ id: 1, label: "main", priority: 1, status: "exhausted", nextProbeAt: new Date(NOW.getTime() + 60_000) }),
+      accountRow({ id: 2, label: "second", priority: 2, status: "exhausted", nextProbeAt: new Date(NOW.getTime() - 1) }),
+      accountRow({ id: 3, label: "third", priority: 3, status: "exhausted", nextProbeAt: null }),
+    ]);
+    db.claimAiProviderAccountProbe.mockResolvedValueOnce(true);
+
+    expect((await pool().candidates()).map((account) => account.label)).toEqual(["second"]);
+    expect(db.claimAiProviderAccountProbe).toHaveBeenCalledTimes(1);
+  });
+
+  it("with no active account and no probe due sends nothing: it throws the pool's billing refusal", async () => {
+    db.listAiProviderAccounts.mockResolvedValue([
+      accountRow({ id: 1, label: "main", priority: 1, status: "exhausted", nextProbeAt: new Date(NOW.getTime() + 60_000) }),
+      // Due, but another process won its probe.
+      accountRow({ id: 2, label: "second", priority: 2, status: "exhausted", nextProbeAt: new Date(NOW.getTime() - 1) }),
+    ]);
+    db.claimAiProviderAccountProbe.mockResolvedValueOnce(false);
+
+    const failure = await pool().candidates().catch((error: unknown) => error);
+    expect(normalizeProviderStreamFailure(failure)).toMatchObject({ code: "provider_billing" });
+  });
+
+  it("with no account enabled offers none", async () => {
+    db.listAiProviderAccounts.mockResolvedValue([
+      accountRow({ id: 1, label: "main", priority: 1, status: "invalid" }),
+      accountRow({ id: 2, label: "second", priority: 2, enabled: false, status: "exhausted" }),
+    ]);
+
+    expect(await pool().candidates()).toEqual([]);
+    expect(db.claimAiProviderAccountProbe).not.toHaveBeenCalled();
   });
 
   it("probes an exhausted account below the serving one too, but only when its probe is due", async () => {

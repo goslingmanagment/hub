@@ -51,6 +51,10 @@ import {
 //   OFAPI gateway terminates at onlyfansapi.com, not at the platform;
 //   address consistency to the vendor gateway is deliberately not
 //   proxy-per-page (today's behavior, now recorded instead of accidental).
+// - vendor "openrouter" — vendor-DIRECT (dispatcher null, hub address), for
+//   the worker's read of the account's credits only (ai-balance-watch.ts): no
+//   prompt, no fan, no model call. Generations ride the page's proxy in the
+//   gateway provider, never this scope.
 // - vendor "fansly"  — REFUSED. Fansly egress is direct-to-platform and must
 //   always be page-scoped; a vendor-wide Fansly transport would be an
 //   address-consistency violation by construction.
@@ -84,6 +88,14 @@ export async function resolveEgress(
       throw new ServiceEgressProxyConfigError(
         `${scope.vendor === "elevenlabs" ? "ElevenLabs" : scope.vendor === "telegram" ? "Telegram" : "Google Forms"} egress requires the service proxy`,
       );
+    }
+    if (scope.vendor === "openrouter") {
+      return {
+        egressKey: "vendor:openrouter",
+        dispatcher: null,
+        pace: async () => 0,
+        close: async () => {},
+      };
     }
     if (scope.vendor !== "ofapi") {
       throw new Error(`Unknown egress vendor "${scope.vendor}"`);

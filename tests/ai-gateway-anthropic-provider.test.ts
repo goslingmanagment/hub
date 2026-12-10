@@ -136,7 +136,8 @@ describe("Anthropic AI gateway provider", () => {
     expect(capturedBody).toMatchObject({
       model: "claude-sonnet-4-6",
       stream: true,
-      max_tokens: 8000,
+      // "off": no thinking, so the visible cap, not the thinking headroom.
+      max_tokens: 800,
       temperature: 0.65,
       system: [{ type: "text", text: "system", cache_control: { type: "ephemeral", ttl: "1h" } }],
       messages: [{
@@ -394,6 +395,91 @@ describe("Anthropic AI gateway provider", () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+
+  it("keeps message_start's input and cache tokens when message_delta's usage is sparse", async () => {
+    async function* events() {
+      yield {
+        type: "message_start",
+        message: {
+          id: "msg_sparse",
+          model: "claude-opus-5-5",
+          usage: {
+            input_tokens: 1000,
+            cache_read_input_tokens: 5000,
+            cache_creation_input_tokens: 300,
+            cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 300 },
+            output_tokens: 1,
+          },
+        },
+      };
+      yield { type: "content_block_delta", delta: { type: "text_delta", text: "hi" } };
+      // A delta that names its output alone.
+      yield { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 150 } };
+    }
+    const provider = createAnthropicAiGatewayProvider({ client: { messages: { create: () => events() } } });
+
+    const frames = await collect(provider.stream(providerInput({
+      body: gatewayBody({ model: "anthropic:claude-opus-5-5", reasoningEffort: "low" }),
+    })));
+
+    // 1000 in at $4, 5000 cache read at $0.2, 300 1h writes at $8, 150 out at $20.
+    expect(frames.find((frame) => frame.type === "usage")).toMatchObject({
+      providerResponseId: "msg_sparse",
+      usage: {
+        inputTokens: 1000,
+        cacheReadTokens: 5000,
+        cacheWriteTokens: 300,
+        outputTokens: 150,
+        costMicroUsd: 4000 + 1000 + 2400 + 3000,
+        costApproximate: false,
+      },
+    });
+  });
+
+  it("prices a dated snapshot of the model asked for at the catalog's rate, and reads it as no fallback", async () => {
+    async function* events() {
+      yield { type: "message_start", message: { id: "msg_dated", model: "claude-opus-5-5-20261101", usage: { input_tokens: 100, output_tokens: 1 } } };
+      yield { type: "content_block_delta", delta: { type: "text_delta", text: "hi" } };
+      yield {
+        type: "message_delta",
+        delta: { stop_reason: "end_turn" },
+        usage: {
+          input_tokens: 100,
+          output_tokens: 10,
+          iterations: [{ type: "message", model: "claude-opus-5-5-20261101", input_tokens: 100, output_tokens: 10 }],
+        },
+      };
+    }
+    const onProviderStop = vi.fn();
+    const provider = createAnthropicAiGatewayProvider({ client: { messages: { create: () => events() } } });
+
+    const frames = await collect(provider.stream(providerInput({
+      body: gatewayBody({ model: "anthropic:claude-opus-5-5", reasoningEffort: "low" }),
+      onProviderStop,
+    })));
+
+    expect(frames.find((frame) => frame.type === "usage")).toMatchObject({
+      usage: { costMicroUsd: 100 * 4 + 10 * 20, costApproximate: false },
+    });
+    expect(onProviderStop).not.toHaveBeenCalled();
+  });
+
+  it("names a fallback seen before the stream broke", async () => {
+    async function* events() {
+      yield { type: "message_start", message: { id: "msg_fb", model: "claude-opus-5-5", usage: { input_tokens: 100, output_tokens: 1 } } };
+      yield { type: "content_block_delta", delta: { type: "text_delta", text: "partial" } };
+      yield { type: "content_block_start", content_block: { type: "fallback", to: { model: "claude-sonnet-5-5" }, trigger: { category: "cyber" } } };
+      throw new Error("socket hang up");
+    }
+    const onProviderStop = vi.fn();
+    const provider = createAnthropicAiGatewayProvider({ client: { messages: { create: () => events() } } });
+
+    await expect(collect(provider.stream(providerInput({
+      body: gatewayBody({ model: "anthropic:claude-opus-5-5", reasoningEffort: "low" }),
+      onProviderStop,
+    })))).rejects.toMatchObject({ name: "AiProviderFailureError", failurePhase: "stream" });
+    expect(onProviderStop).toHaveBeenCalledWith({ fallbackModel: "claude-sonnet-5-5", refusalCategory: "cyber" });
   });
 
   it("reports the cache writes by TTL, and none when the provider gives no split", async () => {

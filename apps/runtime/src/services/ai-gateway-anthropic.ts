@@ -222,21 +222,30 @@ function estimateTextTokens(text: string) {
   return Math.max(1, Math.ceil(text.length / APPROX_CHARS_PER_TOKEN));
 }
 
-function estimatePromptCostTokens(blocks: readonly AiGatewayPromptBlock[]) {
+/**
+ * A cold request's prompt as Anthropic bills it: a cache breakpoint writes the
+ * WHOLE prefix up to it (every block since the previous breakpoint, uncached
+ * ones included) at its own TTL's rate, and only what follows the last
+ * breakpoint is plain input. `blocks` is the prompt in wire order: the system
+ * blocks, then the user blocks.
+ */
+export function estimatePromptCacheCostTokens(blocks: readonly AiGatewayPromptBlock[]) {
   let inputTokens = 0;
   let cacheWrite5mTokens = 0;
   let cacheWrite1hTokens = 0;
+  let pendingTokens = 0;
 
   for (const block of blocks) {
-    const tokens = estimateTextTokens(block.text);
+    pendingTokens += estimateTextTokens(block.text);
     if (block.cache === "5m") {
-      cacheWrite5mTokens += tokens;
+      cacheWrite5mTokens += pendingTokens;
+      pendingTokens = 0;
     } else if (block.cache === "1h") {
-      cacheWrite1hTokens += tokens;
-    } else {
-      inputTokens += tokens;
+      cacheWrite1hTokens += pendingTokens;
+      pendingTokens = 0;
     }
   }
+  inputTokens += pendingTokens;
 
   return { inputTokens, cacheWrite5mTokens, cacheWrite1hTokens };
 }
@@ -292,7 +301,11 @@ export function resolveAnthropicGatewayRequestTuning(input: {
       },
     };
   }
-  const adaptive = isAdaptiveAnthropicModel(input.providerModelId) && !input.disableAdaptiveThinking;
+  // "off" on an adaptive model that may switch thinking off runs without
+  // thinking, so it needs no thinking headroom: the visible cap, not 10× it.
+  const adaptive = isAdaptiveAnthropicModel(input.providerModelId)
+    && !input.disableAdaptiveThinking
+    && input.reasoningEffort !== "off";
   const maxTokens = adaptive
     ? ANTHROPIC_ADAPTIVE_MAX_TOKENS[input.feature]
     : FEATURE_MAX_TOKENS[input.feature];
@@ -376,6 +389,7 @@ export function estimateInlineImageTokens(images: readonly AiGatewayInlineImage[
 
 export function estimateAnthropicGatewayRequestCost(
   input: AiGatewayProviderBody,
+  options?: { disableAdaptiveThinking?: boolean | undefined },
 ): AiGatewayCostEstimate {
   const model = resolveAnthropicGatewayModel(input.model);
   const temperature = input.temperature ?? getAnthropicGatewayFeatureTemperature(input.feature);
@@ -384,13 +398,14 @@ export function estimateAnthropicGatewayRequestCost(
     feature: input.feature,
     temperature,
     reasoningEffort: input.reasoningEffort,
+    disableAdaptiveThinking: options?.disableAdaptiveThinking,
   });
-  const systemTokens = estimatePromptCostTokens(input.prompt.systemBlocks);
-  const userTokens = estimatePromptCostTokens(input.prompt.userBlocks);
-  const cacheWrite5mTokens = systemTokens.cacheWrite5mTokens + userTokens.cacheWrite5mTokens;
-  const cacheWrite1hTokens = systemTokens.cacheWrite1hTokens + userTokens.cacheWrite1hTokens;
+  const { inputTokens, cacheWrite5mTokens, cacheWrite1hTokens } = estimatePromptCacheCostTokens([
+    ...input.prompt.systemBlocks,
+    ...input.prompt.userBlocks,
+  ]);
   const estimate = estimateAiGatewayUsageCost(input.model, {
-    inputTokens: systemTokens.inputTokens + userTokens.inputTokens + (input.prompt.images?.length ?? 0) * 4096
+    inputTokens: inputTokens + (input.prompt.images?.length ?? 0) * 4096
       + estimateInlineImageTokens(input.inlineImages),
     outputTokens: input.maxTokens ?? tuning.maxTokens,
     cacheWriteTokens: cacheWrite5mTokens + cacheWrite1hTokens,

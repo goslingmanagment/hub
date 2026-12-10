@@ -7,10 +7,12 @@ import type {
 } from "@agency_hub_core/contracts";
 import {
   AiProviderFailureError,
+  OPENROUTER_IN_FLIGHT_BUDGET,
   classifyTransportFailure,
   createProxyRequestDispatcher,
   createStickyConnectFailureFetch,
   microUsdFromDollars,
+  parseRetryAfterDelayMsUnclamped,
 } from "@agency_hub_core/shared";
 
 import type { AiGatewayProvider, AiGatewayProviderInput } from "./ai-gateway.ts";
@@ -19,6 +21,7 @@ import {
   ANTHROPIC_ADAPTIVE_MAX_TOKENS,
   FEATURE_MAX_TOKENS,
   estimateInlineImageTokens,
+  estimatePromptCacheCostTokens,
   getAnthropicGatewayFeatureTemperature,
   toAnthropicGatewayTextBlocks,
   type AiGatewayProviderBody,
@@ -40,6 +43,8 @@ import {
 
 const OPENROUTER_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions";
 const APPROX_CHARS_PER_TOKEN = 4;
+/** What a remote image URL is priced at before the provider says. */
+const REMOTE_IMAGE_TOKENS = 4096;
 
 // Models on OpenRouter that always think and ignore custom sampling params:
 // omitting `reasoning` falls back to provider defaults (`high`), and `off` is
@@ -59,14 +64,52 @@ const OPENROUTER_EXPLICIT_CACHE_MODELS = new Set([
   "anthropic/claude-sonnet-5.5",
 ]);
 
+/** The top effort each model takes, per OpenRouter's /api/v1/models: Argon
+ * runs `xhigh` as Google's `high` anyway, Claude 5.5 has a native `max`
+ * above `xhigh`. A model not listed tops out at `xhigh`. */
+const OPENROUTER_MAX_EFFORT: Readonly<Record<string, OpenrouterReasoningEffort>> = {
+  "google/gemini-4-argon": "high",
+  "google/gemini-4-neon": "xhigh",
+  "google/gemini-4-hydrogen": "xhigh",
+  "anthropic/claude-opus-5.5": "max",
+  "anthropic/claude-sonnet-5.5": "max",
+};
+
+/** Gemini 4 through Google AI Studio first: prod's prefix cache hit ~45% there
+ * against ~3% on Vertex. Vertex stays the fallback on a 429 or an outage. */
+const OPENROUTER_GEMINI_PROVIDER_ROUTING = {
+  order: ["google-ai-studio", "google-vertex"],
+  allow_fallbacks: true,
+} as const;
+
+/** A finish reason (OpenRouter's, or the upstream's `native_finish_reason`,
+ * lowercased) that is the provider declining the content. */
 const REFUSAL_FINISH_REASONS = new Set([
   "content_filter",
   "prohibited_content",
   "safety",
   "refusal",
+  "recitation",
+  "image_safety",
+  "blocklist",
+  "spii",
 ]);
 
-export type OpenrouterReasoningEffort = "low" | "medium" | "high" | "xhigh";
+/** OpenRouter's `metadata.error_type` of a 403 that is moderation. */
+const OPENROUTER_MODERATION_ERROR_TYPES = new Set(["content_policy_violation", "refusal"]);
+
+// Before any output only: a 429/502/503/529 (or a 402 while the account's
+// budget is still in flight) is answered before the model runs, so the same
+// request is asked again, at most twice, after the provider's Retry-After
+// (or a short pause). A Retry-After beyond the ceiling is not shortened: the
+// failure goes to the chatter with it.
+const OPENROUTER_PRE_STREAM_RETRIES = 2;
+const OPENROUTER_RETRY_STATUSES = new Set([429, 502, 503, 529]);
+const OPENROUTER_RETRY_MIN_DELAY_MS = 250;
+const OPENROUTER_RETRY_MAX_DELAY_MS = 4_000;
+const OPENROUTER_RETRY_DEFAULT_DELAY_MS = 500;
+
+export type OpenrouterReasoningEffort = "low" | "medium" | "high" | "xhigh" | "max";
 
 export interface OpenrouterStreamRequest {
   model: string;
@@ -80,28 +123,49 @@ export interface OpenrouterStreamRequest {
   }>;
   usage: { include: true };
   session_id?: string;
+  provider?: { order: readonly string[]; allow_fallbacks: boolean };
+}
+
+function openrouterProviderModelId(model: string) {
+  return model.startsWith("openrouter:") ? model.slice("openrouter:".length) : model;
 }
 
 /** Accepts either the gateway model ID (`openrouter:...`) or the provider ID. */
 export function requiresOpenrouterThinking(model: string): boolean {
-  const normalized = model.startsWith("openrouter:") ? model.slice("openrouter:".length) : model;
-  return OPENROUTER_MANDATORY_THINKING_MODELS.has(normalized);
+  return OPENROUTER_MANDATORY_THINKING_MODELS.has(openrouterProviderModelId(model));
 }
 
-function mapOpenrouterReasoningEffort(
+/**
+ * The effort a request for this model runs at, as the ledger records it:
+ * mandatory-thinking models turn "off" (and a request that disables adaptive
+ * thinking) into `low` and "max" into the model's own top effort; null for a
+ * model that does not think (it gets a temperature instead). Accepts the
+ * gateway model ID or the provider ID; builds nothing.
+ */
+export function resolveOpenrouterGatewayEffort(
+  model: string,
   effort: AiGatewayReasoningEffort,
   disableAdaptiveThinking?: boolean,
-): OpenrouterReasoningEffort {
+): OpenrouterReasoningEffort | null {
+  const providerModelId = openrouterProviderModelId(model);
+  if (!OPENROUTER_MANDATORY_THINKING_MODELS.has(providerModelId)) {
+    return null;
+  }
   if (disableAdaptiveThinking || effort === "off" || effort === "low") {
     return "low";
   }
-  if (effort === "medium") {
-    return "medium";
+  if (effort === "medium" || effort === "high") {
+    return effort;
   }
-  if (effort === "high") {
-    return "high";
-  }
-  return "xhigh";
+  return OPENROUTER_MAX_EFFORT[providerModelId] ?? "xhigh";
+}
+
+/** The output cap of a feature: a thinking model's leaves room to think. */
+export function openrouterMaxTokens(
+  feature: AiGatewayProviderBody["feature"],
+  mandatoryThinking: boolean,
+): number {
+  return mandatoryThinking ? ANTHROPIC_ADAPTIVE_MAX_TOKENS[feature] : FEATURE_MAX_TOKENS[feature];
 }
 
 /** Sticky session key for OpenRouter implicit prefix caching: per page so every
@@ -111,8 +175,20 @@ export function openrouterPageSessionId(pageId: number): string {
   return `hub:page:${pageId}`;
 }
 
+/** The blocks as one text, as the prompt builder flattens them: each block
+ * carries its own separators. */
 function joinBlocks(blocks: readonly AiGatewayPromptBlock[]): string {
-  return blocks.map((block) => block.text).join("\n\n");
+  return blocks.map((block) => block.text).join("");
+}
+
+function promptTextTokens(body: AiGatewayProviderBody) {
+  const chars = [...body.prompt.systemBlocks, ...body.prompt.userBlocks]
+    .reduce((sum, block) => sum + block.text.length, 0);
+  return Math.max(1, Math.ceil(chars / APPROX_CHARS_PER_TOKEN));
+}
+
+function promptImageTokens(body: AiGatewayProviderBody) {
+  return (body.prompt.images?.length ?? 0) * REMOTE_IMAGE_TOKENS + estimateInlineImageTokens(body.inlineImages);
 }
 
 export function buildOpenrouterGatewayStreamRequest(
@@ -123,17 +199,13 @@ export function buildOpenrouterGatewayStreamRequest(
   },
 ): OpenrouterStreamRequest {
   const model = resolveOpenrouterGatewayModel(input.model);
-  const mandatoryThinking = requiresOpenrouterThinking(model.providerModelId);
-  const explicitCache = OPENROUTER_EXPLICIT_CACHE_MODELS.has(model.providerModelId);
+  const providerModelId = model.providerModelId;
+  const effort = resolveOpenrouterGatewayEffort(providerModelId, input.reasoningEffort, options?.disableAdaptiveThinking);
+  const explicitCache = OPENROUTER_EXPLICIT_CACHE_MODELS.has(providerModelId);
   const images = [
     ...(input.prompt.images ?? []).map(({ url }) => url),
     ...(input.inlineImages ?? []).map(({ mediaType, data }) => `data:${mediaType};base64,${data}`),
   ];
-  const maxTokens = input.maxTokens ?? (
-    mandatoryThinking
-      ? ANTHROPIC_ADAPTIVE_MAX_TOKENS[input.feature]
-      : FEATURE_MAX_TOKENS[input.feature]
-  );
 
   const systemContent = explicitCache
     ? toAnthropicGatewayTextBlocks(input.prompt.systemBlocks)
@@ -151,11 +223,11 @@ export function buildOpenrouterGatewayStreamRequest(
       : joinBlocks(input.prompt.userBlocks);
 
   return {
-    model: model.providerModelId,
+    model: providerModelId,
     stream: true,
-    max_tokens: maxTokens,
-    ...(mandatoryThinking
-      ? { reasoning: { effort: mapOpenrouterReasoningEffort(input.reasoningEffort, options?.disableAdaptiveThinking) } }
+    max_tokens: input.maxTokens ?? openrouterMaxTokens(input.feature, effort !== null),
+    ...(effort !== null
+      ? { reasoning: { effort } }
       : { temperature: input.temperature ?? getAnthropicGatewayFeatureTemperature(input.feature) }),
     messages: [
       { role: "system", content: systemContent },
@@ -163,6 +235,9 @@ export function buildOpenrouterGatewayStreamRequest(
     ],
     usage: { include: true },
     ...(options?.sessionId ? { session_id: options.sessionId } : {}),
+    ...(providerModelId.startsWith("google/gemini-4-")
+      ? { provider: OPENROUTER_GEMINI_PROVIDER_ROUTING }
+      : {}),
   };
 }
 
@@ -173,28 +248,27 @@ export function openrouterGatewayRequestEffort(
   return request.reasoning?.effort ?? "off";
 }
 
+/**
+ * The worst case of one request: every output token the cap allows, and for
+ * the explicit-cache models (Claude 5.5) a cold cache, which writes the whole
+ * prefix up to each breakpoint at its TTL's rate. Gemini's implicit cache
+ * writes nothing extra.
+ */
 export function estimateOpenrouterGatewayRequestCost(
   input: AiGatewayProviderBody,
-  options?: { disableAdaptiveThinking?: boolean | undefined },
 ): AiGatewayCostEstimate {
   const model = resolveOpenrouterGatewayModel(input.model);
   const mandatoryThinking = requiresOpenrouterThinking(model.providerModelId);
-  const maxTokens = input.maxTokens ?? (
-    mandatoryThinking
-      ? ANTHROPIC_ADAPTIVE_MAX_TOKENS[input.feature]
-      : FEATURE_MAX_TOKENS[input.feature]
-  );
-  const chars = [...input.prompt.systemBlocks, ...input.prompt.userBlocks]
-    .reduce((sum, block) => sum + block.text.length, 0);
-  // Keep options accepted for signature parity with Anthropic estimator.
-  void options;
+  const prompt = OPENROUTER_EXPLICIT_CACHE_MODELS.has(model.providerModelId)
+    ? estimatePromptCacheCostTokens([...input.prompt.systemBlocks, ...input.prompt.userBlocks])
+    : { inputTokens: promptTextTokens(input), cacheWrite5mTokens: 0, cacheWrite1hTokens: 0 };
   const estimate = estimateAiGatewayUsageCost(input.model, {
-    inputTokens: Math.max(1, Math.ceil(chars / APPROX_CHARS_PER_TOKEN))
-      + (input.prompt.images?.length ?? 0) * 4096
-      + estimateInlineImageTokens(input.inlineImages),
-    outputTokens: maxTokens,
-    cacheWriteTokens: 0,
+    inputTokens: prompt.inputTokens + promptImageTokens(input),
+    outputTokens: input.maxTokens ?? openrouterMaxTokens(input.feature, mandatoryThinking),
+    cacheWriteTokens: prompt.cacheWrite5mTokens + prompt.cacheWrite1hTokens,
     cacheReadTokens: 0,
+    cacheWrite5mTokens: prompt.cacheWrite5mTokens,
+    cacheWrite1hTokens: prompt.cacheWrite1hTokens,
   });
   return { ...estimate, costApproximate: true };
 }
@@ -213,10 +287,31 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+/** OpenRouter's own charge: any finite amount from zero up (a zero is its
+ * Zero Completion Insurance, not a missing price). */
+function reportedCostOf(usage: OpenrouterUsageLike): number | null {
+  return isFiniteNumber(usage.cost) && usage.cost >= 0 ? usage.cost : null;
+}
+
+/** A usage object that says something: token counts or a charge. An empty
+ * `{}` must not pass for "$0, completed". */
+function isOpenrouterUsage(value: unknown): value is OpenrouterUsageLike {
+  return isRecord(value)
+    && (isFiniteNumber(value.prompt_tokens) || isFiniteNumber(value.completion_tokens) || reportedCostOf(value) !== null);
+}
+
 function nonnegativeInt(value: number | null | undefined) {
   return typeof value === "number" && Number.isFinite(value) && value > 0
     ? Math.floor(value)
     : 0;
+}
+
+function stringField(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
 }
 
 function extractReasoningDelta(delta: Record<string, unknown>): string | null {
@@ -254,21 +349,20 @@ function usageFrame(
   const inputTokens = promptTokens - cachedTokens - cacheWriteTokens;
   const completionTokens = nonnegativeInt(usage.completion_tokens);
 
-  const hasReportedCost = typeof usage.cost === "number"
-    && Number.isFinite(usage.cost)
-    && (usage.cost > 0 || (usage.cost === 0 && inputTokens === 0 && completionTokens === 0 && cachedTokens === 0 && cacheWriteTokens === 0));
-  const fallbackCost = hasReportedCost
-    ? null
-    : estimateAiGatewayUsageCost(input.body.model, {
-      inputTokens,
-      outputTokens: completionTokens,
-      cacheWriteTokens,
-      cacheReadTokens: cachedTokens,
-    });
-  const costMicroUsd = hasReportedCost
-    ? microUsdFromDollars(usage.cost!)
-    : fallbackCost!.costMicroUsd;
-  const costApproximate = hasReportedCost ? false : fallbackCost!.costApproximate;
+  // OpenRouter's charge is the truth; the catalog is a guess when it is
+  // missing, and says so.
+  const reportedCost = reportedCostOf(usage);
+  const cost = reportedCost !== null
+    ? { costMicroUsd: microUsdFromDollars(reportedCost), costApproximate: false }
+    : {
+      costMicroUsd: estimateAiGatewayUsageCost(input.body.model, {
+        inputTokens,
+        outputTokens: completionTokens,
+        cacheWriteTokens,
+        cacheReadTokens: cachedTokens,
+      }).costMicroUsd,
+      costApproximate: true,
+    };
 
   input.onProviderCacheWrites?.(
     cacheWriteTokens > 0 ? null : { cacheWrite5mTokens: 0, cacheWrite1hTokens: 0 },
@@ -282,63 +376,210 @@ function usageFrame(
       outputTokens: completionTokens,
       cacheWriteTokens,
       cacheReadTokens: cachedTokens,
-      costMicroUsd,
-      costApproximate,
+      ...cost,
     },
   };
 }
 
-async function readOpenrouterErrorDetail(response: Response): Promise<{
-  providerErrorType: string | null;
-  providerErrorMessage: string | null;
-}> {
-  try {
-    const raw = (await response.text()).slice(0, 4096);
-    const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed)) {
-      return { providerErrorType: null, providerErrorMessage: null };
-    }
-    const err = isRecord(parsed.error) ? parsed.error : parsed;
-    const providerErrorType = typeof err.type === "string"
-      ? err.type
-      : typeof err.code === "string"
-        ? err.code
-        : null;
-    const providerErrorMessage = typeof err.message === "string" ? err.message : null;
-    return { providerErrorType, providerErrorMessage };
-  } catch {
-    return { providerErrorType: null, providerErrorMessage: null };
-  }
+/**
+ * A stream that ended (broke, was cancelled, was cut) after OpenRouter took
+ * the request but before its usage: OpenRouter bills the prompt and what was
+ * generated, so the row carries an estimate — the whole prompt uncached and
+ * the streamed text as output — never zero, with the generation's id.
+ */
+function approximateUsageFrame(
+  input: Pick<AiGatewayProviderInput, "body" | "onProviderCacheWrites">,
+  providerResponseId: string | null,
+  streamedChars: number,
+): AiGatewayStreamFrame {
+  const inputTokens = promptTextTokens(input.body) + promptImageTokens(input.body);
+  const outputTokens = Math.ceil(streamedChars / APPROX_CHARS_PER_TOKEN);
+  const estimate = estimateAiGatewayUsageCost(input.body.model, {
+    inputTokens,
+    outputTokens,
+    cacheWriteTokens: 0,
+    cacheReadTokens: 0,
+  });
+  input.onProviderCacheWrites?.({ cacheWrite5mTokens: 0, cacheWrite1hTokens: 0 });
+  return {
+    type: "usage",
+    providerResponseId,
+    cacheHit: false,
+    usage: {
+      inputTokens,
+      outputTokens,
+      cacheWriteTokens: 0,
+      cacheReadTokens: 0,
+      costMicroUsd: estimate.costMicroUsd,
+      costApproximate: true,
+    },
+  };
 }
 
-/** Parse an SSE byte stream into `data:` payload strings. Comment lines (like
- * `: OPENROUTER PROCESSING`) are ignored. */
-async function* sseDataLines(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+interface OpenrouterErrorDetail {
+  /** The most specific allowlisted reason: `metadata.limit_source`, then
+   * `metadata.error_type`, then the error's type or string code. */
+  providerErrorType: string | null;
+  /** The error's message, with the upstream provider's name when given. */
+  providerErrorMessage: string | null;
+  /** A 403 that is the provider's moderation declining the prompt. */
+  moderation: { refusalCategory: string } | null;
+}
+
+const NO_ERROR_DETAIL: OpenrouterErrorDetail = {
+  providerErrorType: null,
+  providerErrorMessage: null,
+  moderation: null,
+};
+
+/** Reads an error answer's body. Only allowlisted fields leave here: the
+ * metadata's `flagged_input` and `raw` may quote the fan's text, so they are
+ * never read into the failure, a log or a row. */
+async function readOpenrouterErrorDetail(response: Response): Promise<OpenrouterErrorDetail> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse((await response.text()).slice(0, 8192));
+  } catch {
+    return NO_ERROR_DETAIL;
+  }
+  if (!isRecord(parsed)) {
+    return NO_ERROR_DETAIL;
+  }
+  const err = isRecord(parsed.error) ? parsed.error : parsed;
+  const metadata = isRecord(err.metadata) ? err.metadata : null;
+  const errorType = stringField(metadata?.error_type);
+  const limitSource = stringField(metadata?.limit_source);
+  const providerName = stringField(metadata?.provider_name);
+  const providerCode = stringField(metadata?.provider_code)
+    ?? (isFiniteNumber(metadata?.provider_code) ? String(metadata.provider_code) : null);
+  const hasModerationReasons = (Array.isArray(metadata?.reasons) && metadata.reasons.length > 0)
+    || (metadata !== null && metadata.flagged_input !== undefined);
+  const message = stringField(err.message);
+  const moderation = response.status === 403
+    && ((errorType !== null && OPENROUTER_MODERATION_ERROR_TYPES.has(errorType)) || hasModerationReasons)
+    ? { refusalCategory: providerCode ?? errorType ?? "moderation" }
+    : null;
+  return {
+    providerErrorType: limitSource ?? errorType ?? stringField(err.type) ?? stringField(err.code),
+    providerErrorMessage: message === null
+      ? null
+      : providerName === null ? message : `${message} (upstream: ${providerName})`,
+    moderation,
+  };
+}
+
+/** An `error` object inside the stream (top-level or on the choice). */
+function openrouterStreamError(err: Record<string, unknown>, sawOutput: boolean) {
+  const code = err.code;
+  return new AiProviderFailureError({
+    provider: "openrouter",
+    failurePhase: sawOutput ? "stream" : "provider_response",
+    providerHttpStatus: typeof code === "number" && Number.isInteger(code) && code >= 100 && code <= 599 ? code : null,
+    providerErrorType: stringField(err.type) ?? stringField(code),
+    providerErrorMessage: stringField(err.message),
+  });
+}
+
+function isRetryableOpenrouterStatus(status: number, providerErrorType: string | null) {
+  return OPENROUTER_RETRY_STATUSES.has(status)
+    || (status === 402 && providerErrorType === OPENROUTER_IN_FLIGHT_BUDGET);
+}
+
+/** How long to wait before asking again; null: do not ask again (the
+ * provider's own Retry-After is longer than an in-request wait). */
+function openrouterRetryDelayMs(retryAfterHeader: string | null, attempt: number): number | null {
+  const stated = parseRetryAfterDelayMsUnclamped(retryAfterHeader);
+  if (stated !== null && stated > OPENROUTER_RETRY_MAX_DELAY_MS) {
+    return null;
+  }
+  const delay = stated ?? OPENROUTER_RETRY_DEFAULT_DELAY_MS * attempt;
+  return Math.min(OPENROUTER_RETRY_MAX_DELAY_MS, Math.max(OPENROUTER_RETRY_MIN_DELAY_MS, delay));
+}
+
+/** Resolves after `ms`, or at once when the signal aborts. */
+function sleepUnlessAborted(ms: number, signal: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(done, ms);
+    function done() {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    }
+    signal.addEventListener("abort", done, { once: true });
+  });
+}
+
+/**
+ * Parse an SSE byte stream into event data per the SSE spec: consecutive
+ * `data:` lines of one event joined with `\n`, the event dispatched on its
+ * blank line (or at EOF). Comment lines (like `: OPENROUTER PROCESSING`) and
+ * other fields are ignored. A stream left before its end is cancelled, so the
+ * socket is not held open by an unread body.
+ */
+async function* sseEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
   const decoder = new TextDecoder();
   const reader = body.getReader();
   let buffer = "";
+  let data: string[] = [];
+  let completed = false;
+  const takeLine = (line: string): string | null => {
+    if (line === "") {
+      if (data.length === 0) {
+        return null;
+      }
+      const event = data.join("\n");
+      data = [];
+      return event;
+    }
+    if (line.startsWith(":")) {
+      return null;
+    }
+    const colon = line.indexOf(":");
+    if ((colon === -1 ? line : line.slice(0, colon)) !== "data") {
+      return null;
+    }
+    const value = colon === -1 ? "" : line.slice(colon + 1);
+    data.push(value.startsWith(" ") ? value.slice(1) : value);
+    return null;
+  };
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
-      buffer += decoder.decode(value, { stream: true });
+      // The decoder's flush at EOF keeps a multi-byte character split across
+      // the last two chunks.
+      buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
       let newline = buffer.indexOf("\n");
       while (newline !== -1) {
-        const line = buffer.slice(0, newline).replace(/\r$/, "");
+        const event = takeLine(buffer.slice(0, newline).replace(/\r$/, ""));
         buffer = buffer.slice(newline + 1);
-        if (line.startsWith("data:")) {
-          yield line.slice("data:".length).trimStart();
+        if (event !== null) {
+          yield event;
         }
         newline = buffer.indexOf("\n");
       }
+      if (done) {
+        break;
+      }
     }
-    const tail = buffer.replace(/\r$/, "");
-    if (tail.startsWith("data:")) {
-      yield tail.slice("data:".length).trimStart();
+    // EOF: a last line without its newline, an event without its blank line.
+    const last = buffer.length > 0 ? takeLine(buffer.replace(/\r$/, "")) : null;
+    buffer = "";
+    completed = true;
+    if (last !== null) {
+      yield last;
+    }
+    const tail = takeLine("");
+    if (tail !== null) {
+      yield tail;
     }
   } finally {
+    if (!completed) {
+      await reader.cancel().catch(() => undefined);
+    }
     reader.releaseLock();
   }
 }
@@ -364,6 +605,7 @@ export function createOpenrouterAiGatewayProvider(
         disableAdaptiveThinking: input.disableAdaptiveThinking,
         sessionId,
       });
+      const requestBody = JSON.stringify(request);
       let dispatcher: Dispatcher | null = null;
       let fetchImpl = options.fetchImpl;
       if (!fetchImpl) {
@@ -379,45 +621,76 @@ export function createOpenrouterAiGatewayProvider(
 
       let providerResponseId: string | null = null;
       let stopReason: string | null = null;
-      let lastUsage: OpenrouterUsageLike | null = null;
+      let usageEmitted = false;
       let sawOutput = false;
+      let streamedChars = 0;
+      // Set only once the stream reached its end as the protocol says: any
+      // other exit tears the connection down instead of waiting on it.
+      let cleanEnd = false;
 
       try {
-        let response: Response;
-        try {
-          response = await fetchImpl(OPENROUTER_COMPLETIONS_URL, {
-            method: "POST",
-            headers: {
-              authorization: `Bearer ${options.apiKey ?? ""}`,
-              "content-type": "application/json",
-              "x-session-id": sessionId,
-            },
-            body: JSON.stringify(request),
-            signal: input.signal,
-          });
-        } catch (error) {
-          throw new AiProviderFailureError({
-            provider: "openrouter",
-            failurePhase: classifyTransportFailure(error) === "connect"
-              ? "connect"
-              : "provider_response",
-            cause: error,
-          });
-        }
-        if (!response.ok || !response.body) {
-          const detail = await readOpenrouterErrorDetail(response);
-          throw new AiProviderFailureError({
+        let response: Response & { body: ReadableStream<Uint8Array> };
+        for (let attempt = 1; ; attempt += 1) {
+          let answer: Response;
+          try {
+            answer = await fetchImpl(OPENROUTER_COMPLETIONS_URL, {
+              method: "POST",
+              headers: {
+                authorization: `Bearer ${options.apiKey ?? ""}`,
+                "content-type": "application/json",
+                "x-session-id": sessionId,
+              },
+              body: requestBody,
+              signal: input.signal,
+            });
+          } catch (error) {
+            throw new AiProviderFailureError({
+              provider: "openrouter",
+              failurePhase: classifyTransportFailure(error) === "connect"
+                ? "connect"
+                : "provider_response",
+              cause: error,
+            });
+          }
+          if (answer.ok && answer.body) {
+            response = answer as Response & { body: ReadableStream<Uint8Array> };
+            break;
+          }
+          const detail = await readOpenrouterErrorDetail(answer);
+          await answer.body?.cancel().catch(() => undefined);
+          if (detail.moderation) {
+            // The provider's moderation declined the prompt before the model
+            // ran (nothing billed): a refusal of this chat, not an outage.
+            input.onProviderStop?.({ fallbackModel: null, refusalCategory: detail.moderation.refusalCategory });
+            cleanEnd = true;
+            yield { type: "done", stopReason: "refusal" };
+            return;
+          }
+          const failure = new AiProviderFailureError({
             provider: "openrouter",
             failurePhase: "provider_response",
-            providerHttpStatus: response.status,
+            providerHttpStatus: answer.status,
             providerErrorType: detail.providerErrorType,
             providerErrorMessage: detail.providerErrorMessage,
-            retryAfterHeader: response.headers.get("retry-after"),
+            retryAfterHeader: answer.headers.get("retry-after"),
           });
+          const delayMs = attempt <= OPENROUTER_PRE_STREAM_RETRIES
+            && !input.disableRetries
+            && !input.signal.aborted
+            && isRetryableOpenrouterStatus(answer.status, detail.providerErrorType)
+            ? openrouterRetryDelayMs(failure.retryAfterHeader, attempt)
+            : null;
+          if (delayMs === null) {
+            throw failure;
+          }
+          await sleepUnlessAborted(delayMs, input.signal);
+          if (input.signal.aborted) {
+            throw failure;
+          }
         }
 
         try {
-          for await (const data of sseDataLines(response.body)) {
+          for await (const data of sseEvents(response.body)) {
             if (data === "[DONE]") {
               break;
             }
@@ -425,7 +698,13 @@ export function createOpenrouterAiGatewayProvider(
             try {
               event = JSON.parse(data);
             } catch {
-              continue;
+              // Never the event's text in the failure: it may be the answer.
+              throw new AiProviderFailureError({
+                provider: "openrouter",
+                failurePhase: sawOutput ? "stream" : "provider_response",
+                providerErrorType: "malformed_sse_event",
+                providerErrorMessage: "OpenRouter sent a stream event that is not JSON",
+              });
             }
             if (!isRecord(event)) {
               continue;
@@ -434,51 +713,63 @@ export function createOpenrouterAiGatewayProvider(
               providerResponseId = event.id;
             }
             if (isRecord(event.error)) {
-              const err = event.error;
-              const code = err.code;
-              throw new AiProviderFailureError({
-                provider: "openrouter",
-                failurePhase: sawOutput ? "stream" : "provider_response",
-                providerHttpStatus: typeof code === "number" ? code : null,
-                providerErrorType: typeof err.type === "string"
-                  ? err.type
-                  : typeof code === "string"
-                    ? code
-                    : null,
-                providerErrorMessage: typeof err.message === "string" ? err.message : null,
-              });
+              throw openrouterStreamError(event.error, sawOutput);
             }
             const choice = Array.isArray(event.choices) && isRecord(event.choices[0])
               ? event.choices[0]
               : null;
             if (choice) {
-              if (typeof choice.finish_reason === "string") {
-                const rawReason = choice.finish_reason;
-                if (REFUSAL_FINISH_REASONS.has(rawReason.toLowerCase())) {
-                  stopReason = "refusal";
-                  input.onProviderStop?.({ fallbackModel: null, refusalCategory: rawReason });
-                } else {
-                  stopReason = rawReason;
-                }
+              if (isRecord(choice.error)) {
+                throw openrouterStreamError(choice.error, sawOutput);
               }
               const delta = isRecord(choice.delta) ? choice.delta : null;
               if (delta) {
                 if (typeof delta.content === "string" && delta.content.length > 0) {
                   sawOutput = true;
+                  streamedChars += delta.content.length;
                   yield { type: "content_delta", text: delta.content };
                 }
                 const reasoning = extractReasoningDelta(delta);
                 if (reasoning !== null) {
                   sawOutput = true;
+                  streamedChars += reasoning.length;
                   yield { type: "reasoning_delta", text: reasoning };
                 }
               }
+              if (typeof choice.finish_reason === "string") {
+                const rawReason = choice.finish_reason;
+                const nativeReason = stringField(choice.native_finish_reason);
+                if (rawReason.toLowerCase() === "error") {
+                  throw new AiProviderFailureError({
+                    provider: "openrouter",
+                    failurePhase: sawOutput ? "stream" : "provider_response",
+                    providerErrorType: "finish_reason_error",
+                    providerErrorMessage: nativeReason === null ? null : `native finish reason ${nativeReason}`,
+                  });
+                }
+                if (
+                  REFUSAL_FINISH_REASONS.has(rawReason.toLowerCase())
+                  || (nativeReason !== null && REFUSAL_FINISH_REASONS.has(nativeReason.toLowerCase()))
+                ) {
+                  stopReason = "refusal";
+                  input.onProviderStop?.({ fallbackModel: null, refusalCategory: nativeReason ?? rawReason });
+                } else {
+                  stopReason = rawReason;
+                }
+              }
             }
-            if (isRecord(event.usage)) {
-              lastUsage = event.usage as OpenrouterUsageLike;
+            // The usage goes out as it comes (once): a break after it cannot
+            // lose what OpenRouter charged.
+            if (!usageEmitted && isOpenrouterUsage(event.usage)) {
+              usageEmitted = true;
+              yield usageFrame(input, event.usage, providerResponseId);
             }
           }
         } catch (error) {
+          if (!usageEmitted) {
+            usageEmitted = true;
+            yield approximateUsageFrame(input, providerResponseId, streamedChars);
+          }
           throw error instanceof AiProviderFailureError
             ? error
             : new AiProviderFailureError({
@@ -488,12 +779,28 @@ export function createOpenrouterAiGatewayProvider(
             });
         }
 
-        if (lastUsage) {
-          yield usageFrame(input, lastUsage, providerResponseId);
+        if (stopReason === null && !usageEmitted) {
+          // Cut short (or cancelled quietly) before the usage chunk.
+          usageEmitted = true;
+          yield approximateUsageFrame(input, providerResponseId, streamedChars);
         }
+        // Our own abort that ended the body quietly is a cancel, not an
+        // answer the provider cut short; the estimate above is already out.
+        if (stopReason === null && input.signal.aborted) {
+          throw new AiProviderFailureError({
+            provider: "openrouter",
+            failurePhase: "stream",
+            cause: input.signal.reason,
+          });
+        }
+        cleanEnd = true;
         yield { type: "done", stopReason };
       } finally {
-        await dispatcher?.close().catch(() => undefined);
+        if (cleanEnd) {
+          await dispatcher?.close().catch(() => undefined);
+        } else {
+          await dispatcher?.destroy().catch(() => undefined);
+        }
       }
     },
   };

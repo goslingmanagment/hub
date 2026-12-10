@@ -9,7 +9,11 @@ import {
   type AiProviderAccountRow,
   type Database,
 } from "@agency_hub_core/db";
-import type { AiProviderAccountFailure, AnthropicApiKeyEntry } from "@agency_hub_core/shared";
+import {
+  AiProviderFailureError,
+  type AiProviderAccountFailure,
+  type AnthropicApiKeyEntry,
+} from "@agency_hub_core/shared";
 
 import {
   AI_PROVIDER_ACCOUNT_INCIDENT_SUBKEY_PREFIX,
@@ -51,9 +55,13 @@ export interface AnthropicAccountPool {
    * hourly probe is due (whatever its rank, so a monthly credit landing on
    * one below the serving account is seen within the hour), then every
    * active account, then the exhausted ones as a last resort (a refusal for
-   * credit is free and moves on to the next in the same call; when all are
-   * out the call still asks, so a top-up is noticed at once). Disabled and
-   * invalid accounts are never offered. */
+   * credit is free and moves on to the next in the same call). With no
+   * active account only the one exhausted account whose probe this call won
+   * is offered: every call walking every dead account is a storm of refused
+   * requests across the organizations. None due throws the pool's
+   * out-of-credit failure (`provider_billing`) before any request; none
+   * enabled at all is an empty list. Disabled and invalid accounts are never
+   * offered. */
   candidates(): Promise<AiProviderAccountCandidate[]>;
   /** Anthropic refused the account before any output. Never throws. */
   reportRefusal(
@@ -79,6 +87,18 @@ function compareOrder(a: AiProviderAccountRow, b: AiProviderAccountRow) {
 
 export function aiProviderAccountIncidentSubKey(label: string) {
   return `${AI_PROVIDER_ACCOUNT_INCIDENT_SUBKEY_PREFIX}${label}`;
+}
+
+/** Every enabled account is out of credit and none is due for its probe:
+ * no request is sent. Classified as provider_billing (an account refusal for
+ * credit), as the last account's own refusal would have been. */
+export function anthropicPoolOutOfCreditError() {
+  return new AiProviderFailureError({
+    provider: "anthropic",
+    failurePhase: "provider_response",
+    providerErrorType: "billing_error",
+    providerErrorMessage: "Every enabled Anthropic account is out of credit; the next probe is not due yet",
+  });
 }
 
 export function createAnthropicAccountPool(deps: {
@@ -144,9 +164,8 @@ export function createAnthropicAccountPool(deps: {
       // Any rank: the balance counts a renewal's credit only from a revival
       // inside its window, and one ranked below the serving account would
       // otherwise wait until everything above it runs dry. A won probe that
-      // revives serves this one call; the next goes by priority again. With
-      // no active account every exhausted one is asked anyway (below).
-      for (const row of active.length > 0 ? exhausted : []) {
+      // revives serves this one call; the next goes by priority again.
+      for (const row of exhausted) {
         if (row.nextProbeAt && row.nextProbeAt > now) {
           continue;
         }
@@ -160,6 +179,15 @@ export function createAnthropicAccountPool(deps: {
           probe = row;
           break;
         }
+      }
+      if (active.length === 0) {
+        if (probe) {
+          return [candidateOf(probe)];
+        }
+        if (exhausted.length > 0) {
+          throw anthropicPoolOutOfCreditError();
+        }
+        return [];
       }
       const ordered = [
         ...(probe ? [probe] : []),

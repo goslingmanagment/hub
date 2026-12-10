@@ -353,10 +353,13 @@ async function runWindow(
     return { added: written.added, closed: written.closed, retry: false };
   } catch (error) {
     const { httpStatus } = classifyAnthropicSdkFailure(error);
-    if (httpStatus !== null) {
+    // The pool's own out-of-credit refusal: no request left at all.
+    const notSent = httpStatus === null && classifyAnthropicAccountFailure(error) === "credit_exhausted";
+    if (httpStatus !== null || notSent) {
       // The provider answered with an error: nothing ran, nothing is billed.
-      await finish("failed", 0, `http_${httpStatus}`, null);
-      await settle({ outcome: "failed", costMicroUsd: 0, approximate: false, errorCode: `http_${httpStatus}`, httpStatus });
+      const errorCode = httpStatus !== null ? `http_${httpStatus}` : "provider_billing";
+      await finish("failed", 0, errorCode, null);
+      await settle({ outcome: "failed", costMicroUsd: 0, approximate: false, errorCode, httpStatus });
     } else {
       // No answer (a timeout, the connection): it may have run. The run stays outcome_unknown at its reservation.
       await settle({ outcome: "failed", costMicroUsd: reserve, approximate: true, errorCode: "no_answer" });

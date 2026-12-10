@@ -146,6 +146,45 @@ function isBilledPreOutputDecline(category: string | null | undefined) {
   return typeof category === "string" && BILLED_PRE_OUTPUT_REFUSAL_CATEGORIES.has(category);
 }
 
+/** A model id as the pricing catalog names it: the API may answer with a
+ * dated snapshot (`claude-opus-5-5-20261101`) of the alias it was asked. */
+function undatedAnthropicModel(model: string) {
+  return model.replace(/-\d{8}$/, "");
+}
+
+const USAGE_SCALARS = [
+  "input_tokens",
+  "output_tokens",
+  "cache_creation_input_tokens",
+  "cache_read_input_tokens",
+] as const;
+
+/**
+ * message_delta's usage over message_start's, field by field: a delta may be
+ * sparse (only `output_tokens`), and a field it leaves out keeps what
+ * message_start said — the input and cache tokens are billed all the same.
+ * The 5m/1h cache-write split (`cache_creation`) arrives on message_start
+ * only on the real wire, and `iterations` only on the delta.
+ */
+export function mergeAnthropicStreamUsage(
+  previous: AnthropicGatewayUsageLike | null,
+  next: AnthropicGatewayUsageLike,
+): AnthropicGatewayUsageLike {
+  const merged: AnthropicGatewayUsageLike = { ...previous, ...next };
+  for (const field of USAGE_SCALARS) {
+    merged[field] = next[field] ?? previous?.[field] ?? null;
+  }
+  merged.cache_creation = next.cache_creation ?? previous?.cache_creation ?? null;
+  if (next.iterations === undefined || next.iterations === null) {
+    if (previous?.iterations !== undefined) {
+      merged.iterations = previous.iterations;
+    } else {
+      delete merged.iterations;
+    }
+  }
+  return merged;
+}
+
 export function anthropicUsageFrame(
   input: Pick<AiGatewayProviderInput, "body" | "onProviderCacheWrites">,
   usageLike: AnthropicGatewayUsageLike,
@@ -156,12 +195,12 @@ export function anthropicUsageFrame(
   const attempts: { usage: AnthropicGatewayUsageLike; model: string; declined: boolean }[] = iterations.length > 0
     ? iterations.map((attempt, index) => ({
       usage: attempt,
-      model: typeof attempt.model === "string" ? `anthropic:${attempt.model}` : input.body.model,
+      model: typeof attempt.model === "string" ? `anthropic:${undatedAnthropicModel(attempt.model)}` : input.body.model,
       // A hop that declined and handed over; the last entry served (or is
       // the last refusal of the chain).
       declined: attempt.type === "message" && index < iterations.length - 1,
     }))
-    : [{ usage: usageLike, model: options.servedModel ? `anthropic:${options.servedModel}` : input.body.model, declined: false }];
+    : [{ usage: usageLike, model: options.servedModel ? `anthropic:${undatedAnthropicModel(options.servedModel)}` : input.body.model, declined: false }];
   const usage = { inputTokens: 0, outputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0, costMicroUsd: 0, costApproximate: false };
   const cacheWrites = { cacheWrite5mTokens: 0, cacheWrite1hTokens: 0 };
   let cacheWritesKnown = true;
@@ -411,49 +450,48 @@ async function openPooledAnthropicStream(
   if (!proxy) {
     throw new Error("Anthropic AI gateway requires a configured page proxy");
   }
-  const dispatcher = createProxyRequestDispatcher(proxy);
-  const release = async () => {
-    await dispatcher.close().catch(() => undefined);
-  };
-  try {
-    // Sticky connect failure, as for a single key: a dead page proxy is the
-    // same dead proxy for every account.
-    const fetchImpl = createStickyConnectFailureFetch(createAnthropicGatewayProxyFetch(dispatcher));
-    const accounts = await pool.candidates();
-    if (accounts.length === 0) {
-      throw new AiProviderFailureError({
-        provider: "anthropic",
-        failurePhase: "provider_response",
-        providerErrorType: "no_enabled_account",
-        providerErrorMessage: "No Anthropic account is enabled",
+  // The pool's own out-of-credit failure (every account out, no probe due)
+  // throws here, before any request.
+  const accounts = await pool.candidates();
+  if (accounts.length === 0) {
+    throw new AiProviderFailureError({
+      provider: "anthropic",
+      failurePhase: "provider_response",
+      providerErrorType: "no_enabled_account",
+      providerErrorMessage: "No Anthropic account is enabled",
+    });
+  }
+  for (const [index, account] of accounts.entries()) {
+    // Each account on its own connection: two organizations' keys never
+    // ride one keep-alive TLS socket of the page proxy. A connect failure is
+    // not an account refusal, so a dead proxy is still dialed once.
+    const dispatcher = createProxyRequestDispatcher(proxy);
+    const release = async () => {
+      await dispatcher.close().catch(() => undefined);
+    };
+    try {
+      const fetchImpl = createStickyConnectFailureFetch(createAnthropicGatewayProxyFetch(dispatcher));
+      const events = await createAccountClient(account.apiKey, fetchImpl).messages.create(request, {
+        signal: input.signal,
+        ...(input.disableRetries ? { maxRetries: 0 } : {}),
       });
-    }
-    for (const [index, account] of accounts.entries()) {
-      try {
-        const events = await createAccountClient(account.apiKey, fetchImpl).messages.create(request, {
-          signal: input.signal,
-          ...(input.disableRetries ? { maxRetries: 0 } : {}),
-        });
-        input.onProviderAccount?.(account.id);
-        void pool.reportServed(account);
-        return { events, release };
-      } catch (error) {
-        const failure = normalizeAnthropicProviderFailure(error, "provider_response");
-        const refusal = classifyAiProviderAccountFailure(failure);
-        if (refusal === null) {
-          throw failure;
-        }
-        await pool.reportRefusal(account, refusal, { providerHttpStatus: failure.providerHttpStatus });
-        if (index === accounts.length - 1 || input.signal.aborted) {
-          throw failure;
-        }
+      input.onProviderAccount?.(account.id);
+      void pool.reportServed(account);
+      return { events, release };
+    } catch (error) {
+      await dispatcher.destroy().catch(() => undefined);
+      const failure = normalizeAnthropicProviderFailure(error, "provider_response");
+      const refusal = classifyAiProviderAccountFailure(failure);
+      if (refusal === null) {
+        throw failure;
+      }
+      await pool.reportRefusal(account, refusal, { providerHttpStatus: failure.providerHttpStatus });
+      if (index === accounts.length - 1 || input.signal.aborted) {
+        throw failure;
       }
     }
-    throw new Error("Anthropic account pool returned no outcome");
-  } catch (error) {
-    await release();
-    throw error;
   }
+  throw new Error("Anthropic account pool returned no outcome");
 }
 
 export function createAnthropicAiGatewayProvider(
@@ -529,7 +567,11 @@ export function createAnthropicAiGatewayProvider(
               }
               // A fallback that ran before any output (or a sticky one, for
               // an hour after) names its model here and sends no block.
-              if (isRecord(message) && typeof message.model === "string" && message.model !== request.model) {
+              if (
+                isRecord(message)
+                && typeof message.model === "string"
+                && undatedAnthropicModel(message.model) !== request.model
+              ) {
                 fallbackModel = message.model;
                 startModel = message.model;
               }
@@ -568,19 +610,12 @@ export function createAnthropicAiGatewayProvider(
               if (isRecord(rawEvent.usage)) {
                 // W7.1 (B1): on the real wire the 5m/1h cache-write breakdown
                 // (`cache_creation`) arrives ONLY on message_start; the delta
-                // carries scalars. A plain overwrite dropped the breakdown, so
-                // pricing's no-breakdown branch priced every cache write at the
-                // 5m rate (the 1h component under-recorded 37.5%). Delta
-                // scalars win; the breakdown is preserved from message_start
-                // when the incoming frame lacks it.
-                const merged: AnthropicGatewayUsageLike = { ...rawEvent.usage };
-                if (
-                  merged.cache_creation == null
-                  && lastUsage
-                  && isRecord(lastUsage.cache_creation)
-                ) {
-                  merged.cache_creation = lastUsage.cache_creation;
-                }
+                // carries scalars, and may carry only some of them (a sparse
+                // delta with output_tokens alone). A plain overwrite dropped
+                // what the delta left out: the 1h writes priced at 5m, or the
+                // whole input and cache read priced at zero. Delta fields win;
+                // each one it lacks keeps message_start's.
+                const merged = mergeAnthropicStreamUsage(lastUsage, rawEvent.usage);
                 lastUsage = merged;
                 usageEmitted = true;
                 yield anthropicUsageFrame(input, merged, providerResponseId, {
@@ -599,6 +634,11 @@ export function createAnthropicAiGatewayProvider(
           if (lastUsage && !usageEmitted) {
             usageEmitted = true;
             yield anthropicUsageFrame(input, lastUsage, providerResponseId, { declineCategories, streamedChars, servedModel: startModel });
+          }
+          // A fallback or refusal seen before the break is still what the
+          // restricted record says of the answer.
+          if (fallbackModel !== null || refusalCategory !== null) {
+            input.onProviderStop?.({ fallbackModel, refusalCategory });
           }
           throw normalizeAnthropicProviderFailure(error, "stream");
         }

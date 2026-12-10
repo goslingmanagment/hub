@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { AiGatewayStreamFrame, AiGatewayUsage } from "@agency_hub_core/contracts";
+import { AiProviderFailureError } from "@agency_hub_core/shared";
 
 import {
   notesTrimPass,
@@ -117,6 +118,55 @@ describe("trimCompletionStream", () => {
     const cutOff = await run(fillFrames(), () => framesOf(answerFrames("Работа: работа нравится, но ", "max_tokens")));
     expect(cutOff.records[0]).toMatchObject({ outcome: "failed", errorCode: "trim_stop_max_tokens" });
     expect(cutOff.out[1]).toMatchObject({ text: expect.stringContaining("работа нравится") });
+  });
+
+  it("charges nothing for a pass the provider refused before the model ran (429)", async () => {
+    const refused = await run(fillFrames(), () => ({
+      [Symbol.asyncIterator]: () => ({
+        next: () => Promise.reject(new AiProviderFailureError({
+          provider: "openrouter",
+          failurePhase: "provider_response",
+          providerHttpStatus: 429,
+        })),
+      }),
+    }));
+    expect(refused.records[0]).toMatchObject({ outcome: "failed", errorCode: "trim_call_failed" });
+    expect(refused.out.at(-2)).toEqual({ type: "usage", usage: FILL_USAGE, providerResponseId: "msg_fill", cacheHit: false });
+    expect(refused.out.at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
+  });
+
+  it("ends as the client's cancel when the client leaves during the pass: spend out, then the abort, no done", async () => {
+    const abort = new AbortController();
+    const out: AiGatewayStreamFrame[] = [];
+    const records: Record<string, unknown>[] = [];
+    const consumer = new AiGatewayTerminalStreamConsumer();
+    const consume = async () => {
+      for await (const frame of trimCompletionStream(framesOf(fillFrames()), {
+        trim: TRIM,
+        signal: abort.signal,
+        callModel: () => ({
+          [Symbol.asyncIterator]: () => ({
+            next: () => {
+              // The client leaves while the pass is still thinking.
+              abort.abort();
+              return new Promise<IteratorResult<AiGatewayStreamFrame>>(() => {});
+            },
+          }),
+        }),
+        estimateCostMicroUsd: () => 90_000,
+        onRecord: (record) => records.push(record),
+      })) {
+        out.push(frame);
+        consumer.note(frame);
+      }
+    };
+
+    await expect(consume()).rejects.toMatchObject({ name: "AbortError" });
+    expect(out.map((frame) => frame.type)).toEqual(["reasoning_delta", "content_delta", "usage"]);
+    expect(out[1]).toMatchObject({ text: expect.stringContaining("работа нравится") });
+    // The pass may have run: its estimate rides with the fill's usage.
+    expect(out[2]).toMatchObject({ usage: { costMicroUsd: 190_000, costApproximate: true } });
+    expect(records).toEqual([expect.objectContaining({ outcome: "failed", errorCode: "trim_cancelled" })]);
   });
 
   it.each([false, true])("flushes held fill text and usage before rethrowing, without done (held done: %s)", async (heldDone) => {

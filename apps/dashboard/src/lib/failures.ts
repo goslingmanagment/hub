@@ -232,14 +232,17 @@ export function failureWords(item: Pick<NotificationsIncidentItem, "kind" | "inc
       if (tail.startsWith("account:")) {
         return says(`У счёта Anthropic ${tail.slice("account:".length)} кончились деньги или ключ не принят. Hub тратит следующий счёт.`, "Посмотрите деньги на ИИ.", AI_MONEY);
       }
-      const voice: Readonly<Record<string, string>> = {
+      const byTail: Readonly<Record<string, string>> = {
+        "anthropic:balance_low": "Anthropic: деньги на ИИ скоро кончатся.",
+        "openrouter:balance_low": "OpenRouter: деньги на ИИ скоро кончатся.",
+        "openrouter": "OpenRouter отказал: кончились деньги или ключ не принят.",
         "elevenlabs:key": "ElevenLabs: ключ не принят.",
         "elevenlabs:refused": "ElevenLabs: отказ в голосовых.",
         "elevenlabs:subscription": "ElevenLabs: подписка не активна.",
         "elevenlabs:characters_out": "ElevenLabs: символы кончились.",
         "elevenlabs:characters_low": "ElevenLabs: символы на исходе.",
       };
-      return says(voice[tail] ?? "Ни один счёт Anthropic не работает.", "Посмотрите деньги на ИИ.", AI_MONEY);
+      return says(byTail[tail] ?? "Ни один счёт Anthropic не работает.", "Посмотрите деньги на ИИ.", AI_MONEY);
     }
     case "ai_provider_failed":
       return says("Поставщик ИИ не отвечает.", BY_ITSELF, AI_MONEY);
