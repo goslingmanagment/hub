@@ -580,6 +580,14 @@ export const SCREENS: readonly Screen[] = [
     crumbs: (params) => pageCrumbs(params.pageLabel),
   },
   {
+    id: "settings-page-manage", path: "/settings/pages/:pageLabel/manage", label: "Управление страницей", title: "Управление страницей", section: "settings", product: "hub", ownerOnly: true,
+    why: "Имя, описание, теги, автосообщения, тиры, стены и закрепы страницы: Hub меняет их на Fansly после утверждения.",
+    pageFilter: "none", platforms: FANSLY,
+    platformsNote: "Этот экран есть только у страниц Fansly.",
+    deep: true, notSearched: true,
+    crumbs: (params) => pageCrumbs(params.pageLabel),
+  },
+  {
     id: "settings-page-login", path: "/settings/pages/:pageLabel/login", label: "Вход в Fansly", title: "Вход в Fansly", section: "settings", product: "hub", ownerOnly: true,
     why: "Браузер страницы входит в Fansly со своего устройства и IP.",
     pageFilter: "none", platforms: FANSLY,
@@ -905,7 +913,7 @@ export const SECTIONS: readonly Section[] = [
   {
     id: "settings", label: "Настройки", title: "Настройки", icon: "Settings", product: "hub", ownerOnly: true, lower: true, nav: "side",
     tabs: [
-      tab("pages", "Модели и страницы", "settings-pages", "settings-connect", "settings-connect-profile", "settings-page-account", "settings-page-login"),
+      tab("pages", "Модели и страницы", "settings-pages", "settings-connect", "settings-connect-profile", "settings-page-account", "settings-page-manage", "settings-page-login"),
       tab("ai", "ИИ", "settings-personas", "settings-persona", "settings-new-persona", "settings-features", "settings-feature", "settings-limits"),
       tab("notifications", "Оповещения", "settings-notifications"),
     ],

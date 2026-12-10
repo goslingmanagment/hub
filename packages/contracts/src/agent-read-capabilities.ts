@@ -172,6 +172,19 @@ export const AGENT_CAPABILITIES = [
    * declines; it is never the person's own word. Never confirms a report.
    */
   "review:shift_reports",
+  /**
+   * Page management (docs/plans/2026-12-10-page-management): read a granted page's face as Hub last read it,
+   * prepare a change of it (the name, the bio, tags, automated messages, tiers' words and order, walls, pins — never
+   * a price, a deletion, the username or a published post), see its diff, list, show and discard. Each page's own
+   * switch, the owner's, gates it: off, nothing is prepared.
+   */
+  "write:page_changes",
+  /**
+   * Approve a page change — its own draft too: equal to the owner's button (owner 2026-12-09) — resolve an unknown one
+   * by what the page shows, prepare an undo. What fans read (automated messages, the bio) goes on the owner's word in
+   * the chat (the agent's rules hold it). Each page's switch gates it as above.
+   */
+  "approve:page_changes",
 ] as const;
 
 export type AgentCapability = (typeof AGENT_CAPABILITIES)[number];

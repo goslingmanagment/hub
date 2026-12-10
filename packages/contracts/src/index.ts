@@ -35,6 +35,8 @@ export * from "./outreach.ts";
 export * from "./own-shift-rows.ts";
 // The owner's agent door (`act:owner`, `/api/v1/owner-agent/call`), spread by routes.ts.
 export * from "./owner-agent.ts";
+// Page management (docs/plans/2026-12-10-page-management): a change of a page's face, its two doors.
+export * from "./page-changes.ts";
 export * from "./payment-reversals.ts";
 export * from "./people-message-kinds.ts";
 export * from "./people-messages.ts";
@@ -99,6 +101,8 @@ export * from "./routes-ops-live.ts";
 export * from "./routes-outreach.ts";
 // The owner's login of a page's server browser (Project Browser PR 15).
 export * from "./routes-page-browser.ts";
+// Page management's two doors (0463), spread by routes.ts.
+export * from "./routes-page-changes.ts";
 export * from "./routes-payment-reversals.ts";
 // Система → «Сообщения людям»: the server's sender of messages to people, off twice (package S), spread by routes.ts.
 export * from "./routes-people-messages.ts";

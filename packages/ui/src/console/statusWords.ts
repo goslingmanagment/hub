@@ -206,3 +206,51 @@ export const AGENT_REPORT_STATUS = {
   fresh: status("Свежий", "good"),
   stale: status("Устарел", "attention"),
 } as const satisfies Record<string, StatusWord>;
+
+/** Настройки → Управление страницей: a change set of a page's face, each change of it, each step (one write). */
+export const PAGE_CHANGE_SET_STATUS: Readonly<Record<"draft" | "approved" | "running" | "applied" | "stopped" | "discarded", StatusWord>> = {
+  draft: status("Черновик", "waiting"),
+  approved: status("Утверждено", "moving"),
+  running: status("Идёт", "moving"),
+  applied: status("Применено", "good"),
+  stopped: status("Остановлено", "attention"),
+  discarded: status("Отменено", "off"),
+};
+
+export const PAGE_CHANGE_STATUS: Readonly<Record<
+  "draft" | "approved" | "pre_reading" | "waiting_think_time" | "writing" | "verifying" | "applied" | "stale" | "rejected" | "unknown" | "refused" | "held" | "discarded",
+  StatusWord
+>> = {
+  draft: status("Черновик", "waiting"),
+  approved: status("Утверждено", "moving"),
+  pre_reading: status("Читаем страницу", "moving"),
+  waiting_think_time: status("Пауза перед записью", "moving"),
+  writing: status("Пишем", "moving"),
+  verifying: status("Проверяем", "moving"),
+  applied: status("Применено", "good"),
+  stale: status("Страница изменилась — не писали", "attention"),
+  rejected: status("Fansly отказал", "broken"),
+  unknown: status("Неизвестно — нужен разбор", "broken"),
+  refused: status("Не отправлено", "off"),
+  held: status("Остановлено — нужен разбор", "broken"),
+  discarded: status("Отменено", "off"),
+};
+
+export const PAGE_CHANGE_STEP_STATE: Readonly<Record<
+  "pending" | "pre_reading" | "waiting" | "sending" | "verifying" | "applied" | "already_matched" | "stale" | "rejected" | "unknown" | "refused" | "held" | "skipped",
+  StatusWord
+>> = {
+  pending: status("Ждёт", "off"),
+  pre_reading: status("Читаем", "moving"),
+  waiting: status("Пауза", "moving"),
+  sending: status("Пишем", "moving"),
+  verifying: status("Проверяем", "moving"),
+  applied: status("Записано", "good"),
+  already_matched: status("Уже так", "good"),
+  stale: status("Страница изменилась", "attention"),
+  rejected: status("Fansly отказал", "broken"),
+  unknown: status("Неизвестно", "broken"),
+  refused: status("Не отправлено", "off"),
+  held: status("Остановлено", "broken"),
+  skipped: status("Пропущено", "off"),
+};

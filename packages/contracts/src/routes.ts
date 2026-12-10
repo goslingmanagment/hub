@@ -54,6 +54,7 @@ import { teamRouteSchemas } from "./routes-teams.ts";
 import { workboardTodayRouteSchemas } from "./routes-workboard-today.ts";
 import { teamQuestionRouteSchemas } from "./routes-team-questions.ts";
 import { forbiddenWordRouteSchemas } from "./routes-forbidden-words.ts";
+import { pageChangeRouteSchemas } from "./routes-page-changes.ts";
 import { learnRouteSchemas } from "./routes-learn.ts";
 import { fanRouteSchemas } from "./routes-fans.ts";
 import { shiftHandinRouteSchemas } from "./routes-shift-handins.ts";
@@ -8233,6 +8234,7 @@ export type RouteSchemas = typeof baseRouteSchemas
   & typeof teamQuestionRouteSchemas
   & typeof learnRouteSchemas
   & typeof forbiddenWordRouteSchemas
+  & typeof pageChangeRouteSchemas
   & typeof fanRouteSchemas
   & typeof signinRouteSchemas
   & typeof systemStateRouteSchemas
@@ -8271,6 +8273,7 @@ export const routeSchemas: RouteSchemas = {
   ...teamQuestionRouteSchemas,
   ...learnRouteSchemas,
   ...forbiddenWordRouteSchemas,
+  ...pageChangeRouteSchemas,
   ...fanRouteSchemas,
   ...signinRouteSchemas,
   ...systemStateRouteSchemas,

@@ -274,6 +274,8 @@ export * from "./repositories/page-browser-drafts.ts";
 export * from "./repositories/page-browser-intake.ts";
 export * from "./repositories/page-browser-onboarding.ts";
 export * from "./repositories/page-browsers.ts";
+// Page management (0463): change sets, changes, steps, the page's switch.
+export * from "./repositories/page-changes.ts";
 export * from "./repositories/page-dm.ts";
 export * from "./repositories/page-payouts.ts";
 // Chargebacks and refunds as facts (0454): one row per platform event, and the owner's Telegram outbox on it.

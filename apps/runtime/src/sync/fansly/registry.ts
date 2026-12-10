@@ -1,7 +1,8 @@
 import type { SyncStream, UpsertDemandInput } from "@agency_hub_core/db";
 import type { FanslyWireId } from "@agency_hub_core/fansly";
 
-import { FANSLY_WRITE_OPERATIONS } from "./publish/commands.ts";
+import { MANAGE_READ_OPERATIONS } from "./manage/derive.ts";
+import { FANSLY_MANAGE_STEP_OPERATIONS, FANSLY_WRITE_OPERATIONS } from "./publish/commands.ts";
 import type { Metrics } from "../engine/ports.ts";
 import {
   createEngineRegistry,
@@ -29,12 +30,12 @@ export type ResourceFile =
   | "fan-earnings" | "purchases" | "payouts" | "subscribers" | "followers" | "fan-profiles" | "notifications"
   | "posts" | "post-replies" | "catalog" | "media-stats" | "stats" | "creator-stats" | "media-download" | "media-look" | "repair"
   | "probe"
-  | "publish" | "fan-lists" | "fan-set-lists" | "page-settings" | "tracking-links";
+  | "publish" | "fan-lists" | "fan-set-lists" | "page-settings" | "tracking-links" | "manage";
 
 /** What creates or bumps the work (design §4.1). */
 export type Trigger =
   | "poll" | "request" | "owner" | "api" | "ws_lifecycle" | "ws_gap" | "dependency" | "projection_queue"
-  | "new_page" | "publication" | `ws:${string}` | `apply:${string}`;
+  | "new_page" | "publication" | "page_change" | `ws:${string}` | `apply:${string}`;
 
 /** What a finished step proves (design §4.1, §8). */
 export type ProofKind =
@@ -51,7 +52,7 @@ export type { TierSpec } from "../engine/resource.ts";
 export interface ResourceSpec extends EngineResourceSpec {
   file: ResourceFile;
   /** What one work row is about (`command`: a write command's id). */
-  subject: "page" | "thread" | "target" | "fan" | "post" | "media" | "command" | "publication";
+  subject: "page" | "thread" | "target" | "fan" | "post" | "media" | "command" | "publication" | "change";
   triggers: readonly Trigger[];
   proof: ProofKind;
   walk: WalkKind;
@@ -127,6 +128,8 @@ const fanListsModule = async (): Promise<ResourceModule> =>
   (await import("./resources/fan-lists.ts")).fanListsModule;
 const fanSetListsModule = async (): Promise<ResourceModule> =>
   (await import("./resources/fan-set-lists.ts")).fanSetListsModule();
+const manageModule = async (): Promise<ResourceModule> =>
+  (await import("./manage/module.ts")).fanslyManageModule();
 const publishModule = async (): Promise<ResourceModule> =>
   (await import("./publish/module.ts")).fanslyWriteModule();
 const publishScheduleModule = async (): Promise<ResourceModule> =>
@@ -838,6 +841,21 @@ export const FANSLY_RESOURCE_SPECS: readonly ResourceSpec[] = [
     proof: "receipt", walk: "single", http: true, evidence: true, fence: "none",
     operations: ["publish.upload_part"],
     module: publishModule,
+  },
+  // ── manage (page management, 0463): the page's face, one change at a time ─
+  // One row per approved change of the page (its subject is the change's id),
+  // queued by the change's approval (services/page-changes). Its steps read
+  // the page fresh, write one request each under the page's third permission
+  // (`manage`, protocol minor 11) and read again; the writes are evidence and
+  // ride the planned class behind the page's urgent reads, as a publication's.
+  // Nothing runs while `pageManageEnabled` or the page's own switch is off.
+  {
+    key: "manage.background", file: "manage", subject: "change", kind: "goal", class: "planned",
+    yieldsToUrgent: true,
+    triggers: ["page_change"], slo: {},
+    proof: "receipt", walk: "single", http: true, evidence: true, fence: "none",
+    operations: [...FANSLY_MANAGE_STEP_OPERATIONS, ...MANAGE_READ_OPERATIONS],
+    module: manageModule,
   },
   // ── publish (wall posts PR 9): Hub's reads of its own posts ──────────────
   {

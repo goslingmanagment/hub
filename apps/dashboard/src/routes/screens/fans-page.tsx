@@ -1,5 +1,5 @@
 /**
- * Group fans-page: a page's own Fansly screens (its account and the login, under Настройки → Модели и страницы since
+ * Group fans-page: a page's own Fansly screens (its account, its management and the login, under Настройки → Модели и страницы since
  * its card left on 12.11) and connecting a page (design/screens/fans-page.md). «Фаны» itself is Workboard's since
  * products package M (apps/workboard/src/screens/fans).
  */
@@ -14,6 +14,7 @@ import { named, Owner } from "./shared.js";
 const PageBrowserOnboardingPage = named(() => import("@/pages/page-browser/PageBrowserOnboardingPage"), "PageBrowserOnboardingPage");
 const PageBrowserDraftPage = named(() => import("@/pages/page-browser/PageBrowserDraftPage"), "PageBrowserDraftPage");
 const AccountPage = named(() => import("@/pages/page-card/AccountPage"), "AccountPage");
+const PageManagePage = named(() => import("@/pages/page-card/PageManagePage"), "PageManagePage");
 const PageBrowserLoginPage = named(() => import("@/pages/page-browser/PageBrowserLoginPage"), "PageBrowserLoginPage");
 
 export function pageScreensRoutes() {
@@ -25,6 +26,8 @@ export function pageScreensRoutes() {
         <Route path="settings/pages/connect/:profileId" element={<PageBrowserOnboardingPage />} />
         {/* A page's account on Fansly and its login: they were tabs of the page's card. */}
         <Route path="settings/pages/:pageLabel/account" element={<FanslyPage><AccountPage /></FanslyPage>} />
+        {/* Its face changed through Hub (page management): prepared, approved, written step by step. */}
+        <Route path="settings/pages/:pageLabel/manage" element={<FanslyPage><PageManagePage /></FanslyPage>} />
         <Route path="settings/pages/:pageLabel/login" element={<FanslyPage><PageBrowserLoginPage /></FanslyPage>} />
       </Route>
     </>

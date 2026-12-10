@@ -233,6 +233,9 @@ export function readWriteAnswer(step: FanslyWriteStep, response: unknown, params
       const description = typeof response.description === "string" ? response.description : null;
       return { ok: true, result: { albumId: idOf(response.id), title, description } };
     }
+    default:
+      // A page change's step (0463): its answer is read by `manage.background`, never here.
+      return { ok: false, reason: "step_of_a_page_change" };
     case "album_read": {
       // One page of a vault album read back (0352, the contract §13):
       // `{albumMedia: [{id, mediaId, albumId, createdAt, customFilename}],

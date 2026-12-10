@@ -8,7 +8,7 @@
 import { MATTER_INFO_KINDS } from "./matter-checks.ts";
 
 export const WAITING_GROUP_IDS = [
-  "questions", "asks", "reports", "chargebacks", "customs", "newcomers", "held", "publications", "content", "people", "traffic", "ledger", "system", "other",
+  "questions", "asks", "reports", "chargebacks", "customs", "newcomers", "held", "publications", "content", "people", "traffic", "page_changes", "ledger", "system", "other",
   "info",
 ] as const;
 export type WaitingGroupId = (typeof WAITING_GROUP_IDS)[number];
@@ -52,6 +52,9 @@ export const WAITING_GROUPS: readonly WaitingGroup[] = [
   { id: "people", title: "Люди и доступ", product: "hub" },
   // The owner's own work on the pages' traffic: a new OnlyFans link without a source (`traffic.*`).
   { id: "traffic", title: "Трафик", product: "hub" },
+  // A change of a Fansly page's face that waits for a person: unknown whether it went, held half way, refused by Fansly
+  // (page management, 0463: `page_change.*`), decided on the page's «Управление страницей».
+  { id: "page_changes", title: "Правки страниц", product: "hub" },
   { id: "ledger", title: "Проверки ledger", product: "hub" },
   { id: "system", title: "Сбор, сбои и рутины", product: "hub" },
   { id: "other", title: "Другие дела", product: "hub" },
@@ -90,6 +93,7 @@ export function waitingGroupOf(kind: string): WaitingGroupId {
   // The people checks' (package K) and a newcomer's way (package J: `person.no_pages`, `person.onboarding_stuck`).
   if (kind.startsWith("people.") || kind.startsWith("person.")) return "people";
   if (kind.startsWith("traffic.")) return "traffic";
+  if (kind.startsWith("page_change.")) return "page_changes";
   if (LEDGER_KINDS.has(kind)) return "ledger";
   // Collection and failures, and the system state's (routines, copies, the Mac's reporter).
   if (SYSTEM_KINDS.has(kind) || kind.startsWith("routine.") || kind.startsWith("copy.") || kind.startsWith("reporter.")) return "system";
@@ -126,10 +130,12 @@ const BAD_KINDS: ReadonlySet<string> = new Set([
   // A custom's payment taken back with no word of the owner's: the order stands on money that is gone.
   "custom.paid_conflict",
   "registration.of_order",
+  // Fansly refused a change of a page's face (its 4xx): the page's management stops with it.
+  "page_change.rejected",
 ]);
 // A chargeback or a refund to review: what it means for the money is not known until the owner looks; so is a counted
 // report whose shift is gone (it counts until the owner keeps or cancels it).
-const WARN_KINDS: ReadonlySet<string> = new Set(["publication.unknown", "send.held", "chargeback.review", "shift.report.gone_counted"]);
+const WARN_KINDS: ReadonlySet<string> = new Set(["publication.unknown", "send.held", "chargeback.review", "shift.report.gone_counted", "page_change.unknown", "page_change.held"]);
 
 /** The tone of a matter's kind. */
 export function waitingToneOf(kind: string): WaitingTone | null {

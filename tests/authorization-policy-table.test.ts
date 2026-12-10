@@ -90,6 +90,16 @@ describe("authorization policy table", () => {
         .toEqual([]);
       expect(unscoped.map((row) => row.routeKey).sort()).toEqual([
         "adminDeletePage",
+        // Page management's console (0463): the owner's, the page an object of its own.
+        "adminPageChangeApprove",
+        "adminPageChangeDiscard",
+        "adminPageChangeList",
+        "adminPageChangePrepare",
+        "adminPageChangeResolve",
+        "adminPageChangeShow",
+        "adminPageChangeUndo",
+        "adminPageManageState",
+        "adminPageManageSwitch",
         "adminPublicationSettingsUpdate",
         "adminUnassignPage",
         "adminUpdatePage",

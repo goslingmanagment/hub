@@ -213,6 +213,8 @@ describe("every trigger an entry declares has its producer", () => {
     // Wall posts PR 9: the Publications job asks for a publication's fresh
     // reads and for the page's schedule at once (the owner's "Обновить").
     { key: "publish.verify", trigger: "publication", file: `${SRC}/services/publications-fansly-checks.ts`, marker: "resource: FANSLY_VERIFY_KEY" },
+    // Page management (0463): a change set's approval queues one work row per change of it.
+    { key: "manage.background", trigger: "page_change", file: `${SRC}/services/page-changes/service.ts`, marker: "resource: PAGE_MANAGE_KEY" },
     { key: "publish.schedule", trigger: "publication", file: `${SRC}/services/publications-fansly-checks.ts`, marker: "resource: FANSLY_SCHEDULE_KEY" },
     // A media look of a published post or a vault file: its read's apply
     // queues the look's image request, the URL sealed in its secret.

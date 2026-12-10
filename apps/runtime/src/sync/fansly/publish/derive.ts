@@ -774,7 +774,10 @@ function build(input: WriteDeriveInput): Built<FanslyWireId> {
     }
     case "album_edit":
       // An agent's new title of an album (0451): never a step of a publication.
-      refuse("step_without_publication");
+      return refuse("step_without_publication");
+    default:
+      // A page change's step (0463): the `manage.background` module's, never a publication's.
+      refuse("step_of_a_page_change");
   }
 }
 

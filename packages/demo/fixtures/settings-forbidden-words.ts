@@ -21,6 +21,11 @@ const SEED: ReadonlyArray<Omit<Word, "id">> = [
 let words: Word[] = SEED.map((word, index) => ({ ...word, id: index + 1 }));
 let nextId = words.length + 1;
 
+/** How many words a model's dictionary holds now («Управление страницей» shows the count). */
+export function forbiddenWordCount(modelSlug: string): number {
+  return words.filter((word) => word.modelSlug === modelSlug).length;
+}
+
 export const forbiddenWordHandlers: DemoHandlers = {
   adminModelForbiddenWords: (request) => ownerOnly(request) ?? {
     models: DEMO_MODELS.map((model) => ({

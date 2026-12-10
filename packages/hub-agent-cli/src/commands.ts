@@ -61,6 +61,11 @@ import {
   publicationMediaTypeSchema,
   publicationStatusSchema,
   publicationUpdateBodySchema,
+  pageChangeApproveBodySchema,
+  pageChangeDiscardBodySchema,
+  pageChangePrepareBodySchema,
+  pageChangeResolveBodySchema,
+  pageChangeUndoBodySchema,
   sortDirEnum,
   millsFromDollars,
   PAGINATION_LIMIT_MAX,
@@ -157,7 +162,9 @@ import {
  * `agentPublicationQueueRefresh` for a fresh read (the owner's «Обновить») and
  * then prints the last read, its own operation's answer, saying so. So do
  * `post-withdraw` and `post-delete` when the answer is `accepted` (not done
- * yet: ask again) or `unknown` (not done: tell the owner).
+ * yet: ask again) or `unknown` (not done: tell the owner). So do the
+ * `page-change` commands that answer a change set: the note is its diff line by
+ * line and the next steps (`page-change show --json` leaves it out).
  *
  * WHAT IS NOT HERE, and why it never will be: operation 9b (observation payloads)
  * and #13 (hydration decisions) are OWNER-SESSION. An agent key cannot call them
@@ -1239,12 +1246,12 @@ function draftBody(values: HubOptionValues, deps: HubRunDeps, extraKeys: readonl
   };
 }
 
-/** The contract's own check of an assembled body, as a usage error naming each field. */
-function checkedDraft<T>(schema: { safeParse(value: unknown): { success: true; data: T } | { success: false; error: { issues: ReadonlyArray<{ path: PropertyKey[]; message: string }> } } }, body: unknown): T {
+/** The contract's own check of an assembled body, as a usage error naming each field (`what`: what the body is). */
+function checkedDraft<T>(schema: { safeParse(value: unknown): { success: true; data: T } | { success: false; error: { issues: ReadonlyArray<{ path: PropertyKey[]; message: string }> } } }, body: unknown, what = "the draft"): T {
   const result = schema.safeParse(body);
   if (!result.success) {
     const issues = result.error.issues.map((issue) => `${issue.path.map(String).join(".") || "body"}: ${issue.message}`);
-    throw new HubUsageError(`the draft is not valid: ${issues.join("; ")}`);
+    throw new HubUsageError(`${what} is not valid: ${issues.join("; ")}`);
   }
   return result.data;
 }
@@ -1858,6 +1865,363 @@ async function draftVaultAlbum(client: KernelClient, values: HubOptionValues, de
 
 
 // --- fan queues (docs/plans/2026-10-29-fan-queues) ---------------------------------
+
+// --- page management (write:page_changes, approve:page_changes) ---------------------
+
+const PAGE_CHANGE_CAPABILITY_HINT =
+  "This key lacks write:page_changes (to read, prepare and discard) or approve:page_changes (to approve, resolve and undo):"
+  + " the owner grants it to the key for the page (dashboard, Система, Агенты и ключи)";
+
+/** What a refusal of page management means, and what to do. */
+function pageChangeHint(error: { status: number | null; code: string | null }): string | null {
+  if (error.status === 403) return PAGE_CHANGE_CAPABILITY_HINT;
+  if (error.status === 404) return "No such page in this key's grant, or no such set on it (hub page-change list <page> --all)";
+  const reason = refusalReason(error);
+  switch (reason) {
+    case "set_changed":
+      return "set_changed: the set is not as shown (its sha256 moved). Read it again (hub page-change show <page> <setId>), show"
+        + " the owner the new diff, and approve with its new --sha";
+    case "not_draft":
+      return "not_draft: the set is no longer a draft (approved, discarded or done): read it again (hub page-change show <page> <setId>)";
+    case "page_manage_off":
+    case "page_manage_stopped":
+      return `${reason}: the page's management is off or stopped (hub page-change state <page>: globalEnabled, manageEnabled,`
+        + " manageAutostopReason). Only the owner turns it on, in the console";
+    case "no_sync_page":
+      return "no_sync_page: the page has no actor of the sync engine, so nothing is written to it";
+    case "forbidden_word":
+      return "forbidden_word: a text carries a word of the model's dictionary (the message names it): rewrite the text and prepare again";
+    case "entity_busy":
+      return "entity_busy: an open change of the same thing exists (the message names it): wait for it to end, or discard its set"
+        + " while it is a draft, then prepare again";
+    case "duplicate_entity":
+      return "duplicate_entity: two changes of the set change the same thing: say it in one change";
+    case "idempotency_key_reused":
+      return "idempotency_key_reused: this --key went with another request: a new request takes a new key (leave --key out)";
+    case "not_discardable":
+      return "not_discardable: the set's writes began: only the owner stops it, by turning the page's management off";
+    case "not_resolvable":
+      return "not_resolvable: only an unknown or held change is resolved (each change's status: hub page-change show <page> <setId>)";
+    case "not_undoable":
+      return "not_undoable: only an applied or stopped set that wrote something is undone";
+    case "not_fansly":
+      return "not_fansly: page management is Fansly's only";
+    default:
+      return null;
+  }
+}
+
+const PAGE_ARGUMENT = { name: "<page>", describe: "the Fansly page's label, of this key's grant", min: 1, max: 1 };
+const PAGE_SET_ARGUMENT = {
+  name: "<page> <setId>",
+  describe: "the Fansly page's label, then the set's id (data.id of prepare, show or list)",
+  min: 2,
+  max: 2,
+};
+
+/** `<page> <setId>` as the route's params. */
+function pageSetParams(args: readonly string[]): { pageLabel: string; id: number } {
+  const raw = args[1] ?? "";
+  const id = Number(raw);
+  if (!/^[0-9]+$/.test(raw) || !Number.isSafeInteger(id) || id <= 0) {
+    throw new HubUsageError(`the set's id is a positive whole number, got "${raw}"`);
+  }
+  return { pageLabel: args[0]!, id };
+}
+
+/** `--key`, or a new uuid: the same key with the same body answers the same set. */
+function pageChangeKey(values: HubOptionValues, deps: HubRunDeps): { key: string; made: boolean } {
+  const given = readString(values, "key");
+  return given === undefined ? { key: deps.randomUUID(), made: true } : { key: given, made: false };
+}
+
+/** A key made here goes to stderr before the call too: a call that dies on the way still leaves the key to repeat it with. */
+function sendingWith(key: { key: string; made: boolean }, deps: HubRunDeps): void {
+  if (key.made) deps.progress(`idempotency key: ${key.key}`);
+}
+
+const pageChangeKeyLine = (key: { key: string; made: boolean }) => (key.made
+  ? `Idempotency key ${key.key} (made here): the same command with --key ${key.key} answers this set again, never a second one.`
+  : null);
+
+/** A file's text, or `-` for stdin. */
+function pageChangeFile(deps: HubRunDeps, name: string, path: string): string {
+  const text = deps.readFile(path === "-" ? "/dev/stdin" : path);
+  if (text === null) throw new HubUsageError(`--${name} ${path} cannot be read`);
+  return text;
+}
+
+/**
+ * The set's changes: the wanted states of `--json` or `--file` (a JSON array), then one change per convenience flag.
+ * A bio file's final line breaks are dropped (an editor adds one; the page's bio would carry it).
+ */
+export function pageChangeChanges(values: HubOptionValues, deps: HubRunDeps): unknown[] {
+  const json = readString(values, "json");
+  const path = readString(values, "file");
+  if (json !== undefined && path !== undefined) throw new HubUsageError("give the changes once: --json or --file");
+  let listed: unknown[] = [];
+  if (json !== undefined || path !== undefined) {
+    const where = json !== undefined ? "--json" : `--file ${path!}`;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(json ?? pageChangeFile(deps, "file", path!));
+    } catch (error) {
+      if (error instanceof HubUsageError) throw error;
+      throw new HubUsageError(`${where} is not JSON`);
+    }
+    if (!Array.isArray(parsed)) {
+      throw new HubUsageError(`${where} is a JSON array of changes, e.g. [{"kind":"display_name","displayName":"Lora"}]`);
+    }
+    listed = parsed;
+  }
+  const displayName = readString(values, "display-name");
+  const bioFile = readString(values, "bio-file");
+  const tags = readString(values, "tags");
+  const changes = [
+    ...listed,
+    ...(displayName === undefined ? [] : [{ kind: "display_name", displayName }]),
+    ...(bioFile === undefined ? [] : [{ kind: "bio", about: pageChangeFile(deps, "bio-file", bioFile).replace(/(?:\r?\n)+$/, "") }]),
+    ...(tags === undefined ? [] : [{ kind: "tags", tags: tags.split(",").map((tag) => tag.trim()).filter((tag) => tag !== "") }]),
+  ];
+  if (changes.length === 0) throw new HubUsageError("name at least one change: --json, --file, --display-name, --bio-file or --tags");
+  return changes;
+}
+
+type PageChangeSetAnswer = KernelOperationResponse<"agentPageChangeShow">;
+
+/** The kinds whose text fans read: approved only on the owner's «да» in the chat for that very diff. */
+const PAGE_CHANGE_FAN_TEXTS: ReadonlySet<string> = new Set(["bio", "automated_message"]);
+
+const pageChangeValue = (value: unknown): string => (value === null || value === undefined ? "—" : JSON.stringify(value));
+
+/** A set as a person reads it: each change's diff line by line, what an undo cannot take back, and the next steps. */
+export function pageChangeSetNote(set: PageChangeSetAnswer): string {
+  const at = `${set.pageLabel} ${set.id}`;
+  const lines = [
+    `Set ${set.id} of ${set.pageLabel}${set.title === null ? "" : ` «${set.title}»`}: ${set.status}`
+      + `${set.statusReason === null ? "" : ` (${set.statusReason})`}, prepared by ${set.preparedBy.name}`
+      + `${set.approvedBy === null ? "" : `, approved by ${set.approvedBy.name}`}. Reason: ${set.reason}`,
+  ];
+  for (const change of set.changes) {
+    lines.push(`#${change.id} ${change.kind} ${change.entityKey}: ${change.status}${change.statusReason === null ? "" : ` (${change.statusReason})`}`);
+    for (const line of change.diff) lines.push(`  ${line.field}: ${pageChangeValue(line.before)} -> ${pageChangeValue(line.after)}`);
+    for (const warning of change.warnings) lines.push(`  warning: ${warning}`);
+    if (change.steps.length > 0) {
+      const counts = new Map<string, number>();
+      for (const step of change.steps) counts.set(step.state, (counts.get(step.state) ?? 0) + 1);
+      lines.push(`  steps: ${[...counts].map(([state, count]) => `${count} ${state}`).join(", ")}`);
+    }
+  }
+  const actions = set.allowedActions;
+  if (actions.includes("approve")) {
+    const fans = set.changes.some((change) => PAGE_CHANGE_FAN_TEXTS.has(change.kind));
+    lines.push(`Approve${fans ? " (texts fans read: only after the owner's «да» in the chat for this diff)" : ""}:`
+      + ` hub page-change approve ${at} --sha ${set.setSha256} --reason "…"`);
+  } else if (set.status === "draft") {
+    lines.push("Not approved here (this key lacks approve:page_changes, or the page's management is off): the owner approves it in the console.");
+  }
+  if (set.status === "approved" || set.status === "running") {
+    lines.push(`The page's actor writes it step by step (work hours, pauses between writes): read it again later, hub page-change show ${at}.`);
+  }
+  if (actions.includes("discard")) lines.push(`Discard: hub page-change discard ${at} --reason "…"`);
+  if (actions.includes("resolve")) {
+    const open = set.changes.filter((change) => change.status === "unknown" || change.status === "held").map((change) => change.id);
+    lines.push(`Resolve ${open.map((id) => `#${id}`).join(", ")} by what the page shows now:`
+      + ` hub page-change resolve ${at} --change <id> --outcome applied|not_applied --reason "…"`);
+  }
+  if (actions.includes("undo")) lines.push(`Undo (a new draft set back to before): hub page-change undo ${at} --reason "…"`);
+  return lines.join("\n");
+}
+
+/** A set's answer with its readable note, and the key's line when the key was made here. */
+function notedPageChangeSet(set: PageChangeSetAnswer, ...more: Array<string | null>): HubNotedResult {
+  return new HubNotedResult(set, [pageChangeSetNote(set), ...more.filter((line): line is string => line !== null)].join("\n"));
+}
+
+const PAGE_CHANGE_REASON: HubOption = { kind: "string", describe: "Why, with whose word, 3 to 500 characters (required)" };
+const PAGE_CHANGE_KEY: HubOption = {
+  kind: "string",
+  describe: "The idempotency key: the same key and body answer the same set (default: a new uuid, printed in the note and on stderr)",
+};
+
+const PAGE_CHANGE_COMMANDS: HubCommand[] = [
+  {
+    name: "page-change state",
+    operation: "agentPageManageState",
+    summary:
+      "A Fansly page's face as Hub last read it (display name, bio, tags, automated messages, tiers, walls, pins, with the"
+      + " ids a change names), when each part was read, its management switches (globalEnabled, manageEnabled,"
+      + " manageAutostopReason), the writes of the last day against its limit, and its open change sets. Read it before"
+      + " preparing a change. Needs write:page_changes.",
+    example: "hub page-change state lora-1",
+    arguments: PAGE_ARGUMENT,
+    options: {},
+    hint: pageChangeHint,
+    run: (client, _values, _deps, args) => client.agentPageManageState({ params: { pageLabel: args[0]! } }),
+  },
+  {
+    name: "page-change list",
+    operation: "agentPageChangeList",
+    summary: "A Fansly page's change sets, the newest first: the open ones, or every one with --all. Needs write:page_changes.",
+    example: "hub page-change list lora-1 --all --limit 50",
+    arguments: PAGE_ARGUMENT,
+    options: {
+      all: { kind: "boolean", describe: "Every set, the finished ones too (default: the open ones)" },
+      // Its bounds come from the contract (contract.ts, hubOptionHelp).
+      limit: { kind: "number", describe: "Maximum sets" },
+    },
+    hint: pageChangeHint,
+    run: (client, values, _deps, args) => client.agentPageChangeList({
+      params: { pageLabel: args[0]! },
+      query: defined({ status: readFlag(values, "all") ? "all" as const : undefined, limit: readNumber(values, "limit") }),
+    }),
+  },
+  {
+    name: "page-change prepare",
+    operation: "agentPageChangePrepare",
+    summary:
+      "Prepare a change of a Fansly page's face: its WANTED state, compiled by Hub against its last read of the page and"
+      + " checked (the model's forbidden words too); nothing is sent to Fansly. Changes: --json or --file, a JSON array of"
+      + " wanted states (kind display_name | bio | tags | automated_message | tier | tier_order | wall | wall_order | pins;"
+      + " the ids from hub page-change state), and/or the flags for the common ones. At most 12 changes in a set. The"
+      + " answer is a draft set: the note shows its diff line by line; approve it with its setSha256. Prices, plans,"
+      + " promotions, deletions, the username, avatar and banner are no change here. Needs write:page_changes and the"
+      + " page's management on.",
+    example: 'hub page-change prepare lora-1 --display-name "Lora" --tags "redhead,cosplay" --reason "Дима 10.12: новое имя и теги"',
+    arguments: PAGE_ARGUMENT,
+    options: {
+      reason: PAGE_CHANGE_REASON,
+      title: { kind: "string", describe: "The set's title, up to 200 characters" },
+      key: PAGE_CHANGE_KEY,
+      json: { kind: "string", describe: "The changes as a JSON array of wanted states (or --file)" },
+      file: { kind: "string", describe: "A file with the changes as a JSON array of wanted states, or - for stdin (or --json)" },
+      "display-name": { kind: "string", describe: "One change: the display name wanted (up to 64 characters)" },
+      "bio-file": { kind: "string", describe: "One change: the bio wanted, the file's text as is (its final line breaks dropped), or - for stdin" },
+      tags: { kind: "string", describe: "One change: the WHOLE set of profile tags wanted, comma-separated (up to 30); a tag left out is removed" },
+    },
+    hint: pageChangeHint,
+    run: async (client, values, deps, args) => {
+      const changes = pageChangeChanges(values, deps);
+      const reason = requireString(values, "reason");
+      const title = readString(values, "title");
+      const key = pageChangeKey(values, deps);
+      const body = checkedDraft(pageChangePrepareBodySchema, defined({ changes, title, reason, idempotencyKey: key.key }), "the change set");
+      sendingWith(key, deps);
+      const set = await client.agentPageChangePrepare({ params: { pageLabel: args[0]! }, body });
+      return notedPageChangeSet(set, pageChangeKeyLine(key));
+    },
+  },
+  {
+    name: "page-change show",
+    operation: "agentPageChangeShow",
+    summary:
+      "One change set of a Fansly page: its diff (each field before -> after), what an undo cannot take back (warnings),"
+      + " each change's status and steps, setSha256 and the actions this key may take; the note says it line by line"
+      + " (the diff to show the owner), --json leaves the note out. Needs write:page_changes.",
+    example: "hub page-change show lora-1 12",
+    arguments: PAGE_SET_ARGUMENT,
+    options: {
+      json: { kind: "boolean", describe: "The set alone, without the readable note" },
+    },
+    hint: pageChangeHint,
+    run: async (client, values, _deps, args) => {
+      const set = await client.agentPageChangeShow({ params: pageSetParams(args) });
+      return readFlag(values, "json") ? set : notedPageChangeSet(set);
+    },
+  },
+  {
+    name: "page-change approve",
+    operation: "agentPageChangeApprove",
+    summary:
+      "Approve a draft set as shown: --sha is its setSha256 from show or prepare (a set that moved since is refused, 409"
+      + " set_changed). Texts fans read (automated messages, bio) are approved only after the owner's «да» in the chat for"
+      + " that very diff. The page's actor then writes it step by step, in work hours, with pauses between writes, reading"
+      + " the page again before each: follow it with hub page-change show. Needs approve:page_changes and the page's"
+      + " management on.",
+    example: 'hub page-change approve lora-1 12 --sha <setSha256> --reason "Дима 10.12: «да» на новое био"',
+    arguments: PAGE_SET_ARGUMENT,
+    options: {
+      sha: { kind: "string", describe: "The set's setSha256 as shown (required)" },
+      reason: PAGE_CHANGE_REASON,
+      key: PAGE_CHANGE_KEY,
+    },
+    hint: pageChangeHint,
+    run: async (client, values, deps, args) => {
+      const params = pageSetParams(args);
+      const setSha256 = requireString(values, "sha");
+      const reason = requireString(values, "reason");
+      const key = pageChangeKey(values, deps);
+      const body = checkedDraft(pageChangeApproveBodySchema, { setSha256, reason, idempotencyKey: key.key }, "the approval");
+      sendingWith(key, deps);
+      return notedPageChangeSet(await client.agentPageChangeApprove({ params, body }), pageChangeKeyLine(key));
+    },
+  },
+  {
+    name: "page-change discard",
+    operation: "agentPageChangeDiscard",
+    summary:
+      "Discard a set not yet written: a draft, or an approved one whose writes have not begun. A set already writing is"
+      + " refused (409 not_discardable): only the owner stops it. Needs write:page_changes.",
+    example: 'hub page-change discard lora-1 12 --reason "владелец передумал"',
+    arguments: PAGE_SET_ARGUMENT,
+    options: {
+      reason: PAGE_CHANGE_REASON,
+    },
+    hint: pageChangeHint,
+    run: async (client, values, _deps, args) => {
+      const params = pageSetParams(args);
+      const body = checkedDraft(pageChangeDiscardBodySchema, { reason: requireString(values, "reason") }, "the discard");
+      return notedPageChangeSet(await client.agentPageChangeDiscard({ params, body }));
+    },
+  },
+  {
+    name: "page-change resolve",
+    operation: "agentPageChangeResolve",
+    summary:
+      "Resolve an unknown or held change of a set by what the page shows now: applied (it went) or not_applied (it did"
+      + " not). Look at the page first; never by a guess. Needs approve:page_changes.",
+    example: 'hub page-change resolve lora-1 12 --change 31 --outcome applied --reason "на странице новое имя, проверил 10.12"',
+    arguments: PAGE_SET_ARGUMENT,
+    options: {
+      change: { kind: "number", describe: "The change's id, changes[].id of show (required)" },
+      outcome: { kind: "string", describe: `What the page shows (required): ${pageChangeResolveBodySchema.shape.outcome.options.join(" | ")}` },
+      reason: PAGE_CHANGE_REASON,
+    },
+    hint: pageChangeHint,
+    run: async (client, values, _deps, args) => {
+      const params = pageSetParams(args);
+      const body = checkedDraft(pageChangeResolveBodySchema, {
+        changeId: requireId(values, "change"),
+        outcome: requireEnum(values, "outcome", pageChangeResolveBodySchema.shape.outcome.options),
+        reason: requireString(values, "reason"),
+      }, "the resolution");
+      return notedPageChangeSet(await client.agentPageChangeResolve({ params, body }));
+    },
+  },
+  {
+    name: "page-change undo",
+    operation: "agentPageChangeUndo",
+    summary:
+      "Prepare the undo of an applied (or stopped) set: a NEW draft set back to what the page was before, answered with"
+      + " its own diff and setSha256; it is approved like any other. What an undo cannot take back is in the first set's"
+      + " warnings. Needs approve:page_changes.",
+    example: 'hub page-change undo lora-1 12 --reason "Дима 10.12: верни старое имя"',
+    arguments: PAGE_SET_ARGUMENT,
+    options: {
+      reason: PAGE_CHANGE_REASON,
+      key: PAGE_CHANGE_KEY,
+    },
+    hint: pageChangeHint,
+    run: async (client, values, deps, args) => {
+      const params = pageSetParams(args);
+      const reason = requireString(values, "reason");
+      const key = pageChangeKey(values, deps);
+      const body = checkedDraft(pageChangeUndoBodySchema, { reason, idempotencyKey: key.key }, "the undo");
+      sendingWith(key, deps);
+      return notedPageChangeSet(await client.agentPageChangeUndo({ params, body }), pageChangeKeyLine(key));
+    },
+  },
+];
 
 // --- matters (write:matters) ------------------------------------------------
 
@@ -5022,6 +5386,7 @@ export const HUB_COMMANDS: readonly HubCommand[] = [
     hint: reportHint,
     run: (client) => client.agentReportList(),
   },
+  ...PAGE_CHANGE_COMMANDS,
   ...MATTER_COMMANDS,
   ...CUSTOM_COMMANDS,
   ...SHIFT_REPORT_COMMANDS,

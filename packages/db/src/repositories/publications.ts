@@ -1509,6 +1509,13 @@ export async function autostopPagePublishing(db: Database, pageId: number, reaso
      where page_id = ${pageId} and autostopped_at is null
     returning page_id
   `);
+  // The page's management stops with it (page management, 0463): clearing the publishing's stop never turns
+  // management on by itself — the owner clears that stop on its own.
+  await db.execute(sql`
+    update page_publishing_settings
+       set manage_enabled = false, manage_autostop_reason = ${reason}, manage_autostopped_at = now(), updated_at = now()
+     where page_id = ${pageId} and manage_autostopped_at is null and manage_enabled
+  `);
   return result.rows.length > 0;
 }
 

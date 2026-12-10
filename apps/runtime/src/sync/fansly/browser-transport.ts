@@ -418,6 +418,8 @@ export async function createBrowserPageTransport(
   async function prepareWrite(request: RequestPlan): Promise<FanslyWireRequest> {
     if (!client.writes) throw unavailable("the page's browser takes no writes (an image from before protocol minor 8)", WRITE_UNAVAILABLE_RETRY_MS);
     const permission = fanslyWritePermission(request.spec);
+    // A page change's write (minor 11): only to an operator that said it takes them.
+    if (permission === "manage" && !client.pageManage) throw unavailable("the page's browser takes no management write (an image from before protocol minor 11)", WRITE_UNAVAILABLE_RETRY_MS);
     if (client.state?.publishing?.[permission] !== true) throw unavailable(`the page's browser holds no permission to ${permission} now`, WRITE_UNAVAILABLE_RETRY_MS);
     const { snapshot, generation, fingerprint } = await generationNow();
     if (snapshot.verified !== generation) throw new CredentialsGenerationChangedError(page.pageId, generation, snapshot.verified);
@@ -982,7 +984,9 @@ export async function createBrowserPageTransport(
     held,
     // An operator that said it takes writes, holding the permission now.
     // An upload's part or status read (PR 8): one that takes uploads too.
+    // A page change's write (minor 11): one that takes management writes.
     canWrite: (permission, spec) => client.writes && client.state?.publishing?.[permission] === true
+      && (permission !== "manage" || client.pageManage)
       && (spec === undefined || !isFanslyUploadBytesRoute(spec) || client.uploads),
     // An operator of minor 10 takes a few parts at once beside the page's
     // managed request (its own bound, and the engine's).

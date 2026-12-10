@@ -131,6 +131,16 @@ withdrawal stays the owner's. A page outside the grant is the plane's static 404
 capability 403. The rows are held by `publications.integration`,
 `publications-fansly-withdraw.integration` and `agent-post-commands.integration`.
 
+Page management (0463, docs/plans/2026-12-10-page-management) has two doors and one service
+(`services/page-changes/service.ts`): the owner's console (`/admin/pages/{label}/page-changes…`, the owner's cookie
+session) and agent keys of the page (`/agent/pages/{label}/page-changes…`). `write:page_changes` reads a page's
+state and its sets, prepares and discards; `approve:page_changes` approves (its own drafts too — the owner's button),
+resolves an unknown or held change and prepares an undo. The page's own switch (`page_publishing_settings.manage_enabled`,
+`/admin/pages/{label}/manage`), its stop, the global `pageManageEnabled`, the limits and the dictionary of forbidden
+words are the owner's alone; a key's grant is the owner's (`agent-keys`). A page outside the grant is the plane's static
+404, a key without the capability 403, a page whose management is off `409 page_manage_off` on prepare and approve. The
+owner's agent door has none of it. A test page's change is never sent (the actor stops it `test_page`).
+
 A key with `look:media` (owner 2026-11-11) sees frames (≤ 512 px) of a file of
 its Fansly pages' posts — scheduled, or published ones Hub has among the page's
 own posts — and of their own vaults (`/agent/pages/{label}/media-looks`, POST

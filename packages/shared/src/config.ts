@@ -258,6 +258,9 @@ const envSchema = z.object({
   AI_NOTES_TRIM_ENABLED: booleanSchema.default(false),
   // Wall posts through Hub (docs/plans/2026-10-23-wall-posts): the global switch.
   PUBLISHING_ENABLED: booleanSchema.default(false),
+  // Page management (docs/plans/2026-12-10-page-management): the global switch, and the writes a page takes a day.
+  PAGE_MANAGE_ENABLED: booleanSchema.default(false),
+  PAGE_MANAGE_DAILY_LIMIT: z.coerce.number().int().min(0).max(30).default(3),
   CHAT_HISTORY_TOP_UP_ENABLED: booleanSchema.default(true),
   // Fan marks: the FANSLY BLOCKLIST reader, a Telegram user account of the
   // agency's own (GramJS), read-only. Off while TG_READER_SESSION is empty.
@@ -635,6 +638,10 @@ export interface AppConfig {
   aiNotesTrimEnabled?: boolean;
   /** Wall posts through Hub: the global switch above every page's own (off by default). */
   publishingEnabled?: boolean;
+  /** PAGE_MANAGE_ENABLED (live): Hub changes the face of the pages where management is on (page management). */
+  pageManageEnabled?: boolean;
+  /** PAGE_MANAGE_DAILY_LIMIT (live): management writes a page takes in a rolling day (its undo has a reserve of 2). */
+  pageManageDailyLimit?: number;
   /** Chat Memory: the daily history request for the Fansly chats where the fan wrote in the last day. */
   chatHistoryTopUpEnabled?: boolean;
   /** Fan marks: the FANSLY BLOCKLIST reader's Telegram app id and hash (my.telegram.org). */
@@ -1022,6 +1029,8 @@ export function loadConfig(
     aiMediaDescribeEnabled: parsed.AI_MEDIA_DESCRIBE_ENABLED,
     aiNotesTrimEnabled: parsed.AI_NOTES_TRIM_ENABLED,
     publishingEnabled: parsed.PUBLISHING_ENABLED,
+    pageManageEnabled: parsed.PAGE_MANAGE_ENABLED,
+    pageManageDailyLimit: parsed.PAGE_MANAGE_DAILY_LIMIT,
     chatHistoryTopUpEnabled: parsed.CHAT_HISTORY_TOP_UP_ENABLED,
     tgReaderApiId: parsed.TG_READER_API_ID ?? null,
     tgReaderApiHash: parsed.TG_READER_API_HASH ?? null,

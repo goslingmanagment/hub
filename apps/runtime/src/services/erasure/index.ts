@@ -2447,6 +2447,11 @@ async function pageHotTargets(app: Db, scope: ResolvedScope): Promise<WorkTarget
     // at) and the reads that checked them, the publications (their media,
     // approvals and status journal go with them by FK) and the page's settings.
     ["fansly_write_commands", "page_id"],
+    // Page management (0463): the page's change steps after the commands that name them, then the changes, then the
+    // sets (each one-way FK to the next; the freeze trigger is BEFORE UPDATE only, deletes pass).
+    ["page_change_steps", "page_id"],
+    ["page_changes", "page_id"],
+    ["page_change_sets", "page_id"],
     // An agent key's deletions of the page's posts, its daily ceiling (0369).
     ["agent_post_delete_slots", "page_id"],
     ["publication_dispatches", "page_id"],

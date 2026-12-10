@@ -41,10 +41,31 @@ export const FANSLY_WRITE_STEP_ROUTES: Readonly<Record<FanslyWriteStep, FanslyWi
   album_read: "vault.media",
   // An agent's new title of a page's vault album (0451): no publication.
   album_edit: "publish.vault_album_edit",
+  // A page change's step (0463, page management): run by `manage.background`, never by the publications' module.
+  manage_display_name: "manage.display_name",
+  manage_profile_bio: "manage.profile_bio",
+  manage_tag_add: "manage.tag_add",
+  manage_tag_delete: "manage.tag_delete",
+  manage_automated_create: "manage.automated_create",
+  manage_automated_edit: "manage.automated_edit",
+  manage_tier_edit: "manage.tier_edit",
+  manage_tier_order: "manage.tier_order",
+  manage_wall_save: "manage.wall_save",
+  manage_wall_order: "manage.wall_order",
+  manage_pin_add: "manage.pin_add",
+  manage_pin_move: "manage.pin_move",
+  manage_pin_remove: "manage.pin_remove",
 };
 
 /** Every route a write command sends: the registry entries' operations. */
-export const FANSLY_WRITE_OPERATIONS: readonly FanslyWireId[] = Object.values(FANSLY_WRITE_STEP_ROUTES);
+export const FANSLY_WRITE_OPERATIONS: readonly FanslyWireId[] = Object.entries(FANSLY_WRITE_STEP_ROUTES)
+  .filter(([step]) => !step.startsWith("manage_"))
+  .map(([, route]) => route);
+
+/** The routes a page change's steps send (0463): `manage.background`'s operations, never a publication's. */
+export const FANSLY_MANAGE_STEP_OPERATIONS: readonly FanslyWireId[] = Object.entries(FANSLY_WRITE_STEP_ROUTES)
+  .filter(([step]) => step.startsWith("manage_"))
+  .map(([, route]) => route);
 
 /** Whether a command's route may go at all: a write's once the stand verified
  *  its contract (`isSendable`); a vault album's read back is a read the
