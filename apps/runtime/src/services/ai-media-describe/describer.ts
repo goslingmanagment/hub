@@ -1,4 +1,9 @@
-import { classifyTransportFailure, type ProxyConfig } from "@agency_hub_core/shared";
+import {
+  AiProviderFailureError,
+  aiProviderFailureLogFields,
+  classifyTransportFailure,
+  type ProxyConfig,
+} from "@agency_hub_core/shared";
 
 import {
   classifyAnthropicAccountFailure,
@@ -242,6 +247,13 @@ export function classifyMediaDescribeFailure(error: unknown): Exclude<
   if (classifyAnthropicAccountFailure(error) === "credit_exhausted") {
     return { kind: "account_unavailable", errorCode: "provider_billing", httpStatus: sdk.httpStatus };
   }
+  // The pool offered no account at all (every enabled one is invalid: a
+  // revoked key, a disabled organization): nothing was sent and the owner was
+  // paged for each account already. The image waits like a credit refusal
+  // and the lane resumes by itself once a key works again.
+  if (aiProviderFailureLogFields(error).providerErrorType === "no_enabled_account") {
+    return { kind: "account_unavailable", errorCode: "provider_billing", httpStatus: null };
+  }
   if (sdk.kind === "connection_timeout") {
     return { kind: "outcome_unknown", errorCode: "provider_timeout" };
   }
@@ -295,7 +307,12 @@ export function createPoolMediaDescribeClientFactory(pool: AnthropicAccountPool)
       async create(request) {
         const accounts = await pool.candidates();
         if (accounts.length === 0) {
-          throw new Error("No Anthropic account is enabled");
+          throw new AiProviderFailureError({
+            provider: "anthropic",
+            failurePhase: "provider_response",
+            providerErrorType: "no_enabled_account",
+            providerErrorMessage: "No Anthropic account is enabled",
+          });
         }
         for (const [index, account] of accounts.entries()) {
           let client = clients.get(account.id);

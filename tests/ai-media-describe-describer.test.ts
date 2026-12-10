@@ -10,13 +10,17 @@ import {
   buildMediaDescribeRequest,
   classifyMediaDescribeFailure,
   classifyMediaDescribeResponse,
+  createPoolMediaDescribeClientFactory,
   describeMedia,
   estimateImageTokens,
   estimateMediaDescribeReserveMicroUsd,
   type MediaDescribeClient,
   type MediaDescribeProviderMessage,
 } from "../apps/runtime/src/services/ai-media-describe/describer.ts";
-import { anthropicPoolOutOfCreditError } from "../apps/runtime/src/services/ai-provider-account-pool.ts";
+import {
+  anthropicPoolOutOfCreditError,
+  type AnthropicAccountPool,
+} from "../apps/runtime/src/services/ai-provider-account-pool.ts";
 
 // The SDK is a runtime-package dependency (and import-banned outside the
 // gateway provider); resolve it the way the runtime does, only to build errors.
@@ -213,6 +217,32 @@ describe("media describer failure classification", () => {
       kind: "account_unavailable",
       errorCode: "provider_billing",
       httpStatus: null,
+    });
+  });
+
+  it("waits for a working key when the pool offers no account at all", async () => {
+    // Every enabled account invalid (a revoked key, a disabled organization):
+    // nothing is sent, the image waits at $0 like a credit refusal.
+    const pool: AnthropicAccountPool = {
+      labels: ["main"],
+      ensureRegistered: async () => undefined,
+      invalidate: () => undefined,
+      candidates: async () => [],
+      reportRefusal: vi.fn(async () => undefined),
+      reportServed: vi.fn(async () => undefined),
+    };
+    const outcome = await describeMedia({
+      model: MODEL,
+      jpegBase64: "QUJD",
+      proxy: PROXY,
+      clientFactory: createPoolMediaDescribeClientFactory(pool),
+      sleep: async () => undefined,
+    });
+    expect(outcome).toEqual({
+      kind: "account_unavailable",
+      errorCode: "provider_billing",
+      httpStatus: null,
+      providerAccountId: null,
     });
   });
 

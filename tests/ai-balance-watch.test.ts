@@ -5,13 +5,16 @@ import type * as DbModule from "@agency_hub_core/db";
 import type * as IncidentsModule from "../apps/runtime/src/services/notification-incidents.ts";
 
 const db = vi.hoisted(() => ({
-  getAiProviderSpend3dMicroUsd: vi.fn(async () => 0),
+  getAiProviderActiveRunSpend: vi.fn(async (): Promise<{ spentMicroUsd: number; runStartAt: Date | null }> => ({
+    spentMicroUsd: 0,
+    runStartAt: null,
+  })),
 }));
 const incidents = vi.hoisted(() => ({
   openCriticalNotificationIncident: vi.fn(async () => true),
   resolveCriticalNotificationIncident: vi.fn(async () => undefined),
 }));
-const report = vi.hoisted(() => ({ getAdminAiAccountsReport: vi.fn() }));
+const report = vi.hoisted(() => ({ loadAiAccountsReport: vi.fn() }));
 
 vi.mock("@agency_hub_core/db", async (importOriginal) => ({
   ...(await importOriginal<typeof DbModule>()),
@@ -30,6 +33,8 @@ const { runAiBalanceWatch } = await import("../apps/runtime/src/services/ai-bala
 const { AI_OPENROUTER_BALANCE_LOW_SUBKEY } = await import("../apps/runtime/src/services/notification-incidents.ts");
 
 const NOW = new Date("2026-12-10T12:00:00.000Z");
+const HOUR = 60 * 60 * 1000;
+const before = (ms: number) => new Date(NOW.getTime() - ms);
 const app = {
   db: {} as never,
   config: { openrouterApiKey: "sk-or-test" } as never,
@@ -48,15 +53,20 @@ describe("the OpenRouter balance watch", () => {
 
   it("reads the key's credits and pages once they run out within the warning window", async () => {
     const fetchImpl = credits(70, 66);
-    // $78 over 3 days: $26/day against $4 left.
-    db.getAiProviderSpend3dMicroUsd.mockResolvedValueOnce(78_000_000);
+    // $78 over a run of 3 days and more: $26/day against $4 left.
+    db.getAiProviderActiveRunSpend.mockResolvedValueOnce({ spentMicroUsd: 78_000_000, runStartAt: before(80 * HOUR) });
 
     await runAiBalanceWatch(app, NOW, { fetchImpl });
 
     expect(fetchImpl).toHaveBeenCalledWith("https://openrouter.ai/api/v1/credits", expect.objectContaining({
       headers: { authorization: "Bearer sk-or-test" },
     }));
-    expect(db.getAiProviderSpend3dMicroUsd).toHaveBeenCalledWith({}, { provider: "openrouter", now: NOW });
+    expect(db.getAiProviderActiveRunSpend).toHaveBeenCalledWith({}, {
+      provider: "openrouter",
+      now: NOW,
+      windowMs: 72 * HOUR,
+      runGapHours: 12,
+    });
     expect(incidents.openCriticalNotificationIncident).toHaveBeenCalledWith(app, expect.objectContaining({
       kind: "ai_provider_billing",
       subKey: AI_OPENROUTER_BALANCE_LOW_SUBKEY,
@@ -65,11 +75,25 @@ describe("the OpenRouter balance watch", () => {
     }));
     expect(incidents.resolveCriticalNotificationIncident).not.toHaveBeenCalled();
     // No Anthropic pool: its check does not run.
-    expect(report.getAdminAiAccountsReport).not.toHaveBeenCalled();
+    expect(report.loadAiAccountsReport).not.toHaveBeenCalled();
+  });
+
+  it("paces a provider that just took the traffic by the hours it served", async () => {
+    // Switched 3.3 h ago, $3.30 spent since: the 6 h floor makes it $13.20/day
+    // (over 3 days it would be $1.10/day, 18 days of $20, and no page).
+    db.getAiProviderActiveRunSpend.mockResolvedValueOnce({ spentMicroUsd: 3_300_000, runStartAt: before(3.3 * HOUR) });
+
+    await runAiBalanceWatch(app, NOW, { fetchImpl: credits(70, 50) });
+
+    expect(incidents.openCriticalNotificationIncident).toHaveBeenCalledWith(app, expect.objectContaining({
+      subKey: AI_OPENROUTER_BALANCE_LOW_SUBKEY,
+      errorSummary: expect.stringMatching(/about \$20\.00 left, \$13\.20\/day over 6h\) run out about 12\.12 03:21 MSK/),
+    }));
+    expect(incidents.resolveCriticalNotificationIncident).not.toHaveBeenCalled();
   });
 
   it("says the credits are gone when nothing is left", async () => {
-    db.getAiProviderSpend3dMicroUsd.mockResolvedValueOnce(0);
+    db.getAiProviderActiveRunSpend.mockResolvedValueOnce({ spentMicroUsd: 0, runStartAt: null });
     await runAiBalanceWatch(app, NOW, { fetchImpl: credits(70, 70.5) });
 
     expect(incidents.openCriticalNotificationIncident).toHaveBeenCalledWith(app, expect.objectContaining({
@@ -79,7 +103,7 @@ describe("the OpenRouter balance watch", () => {
   });
 
   it("resolves the latch once the credits last past the window", async () => {
-    db.getAiProviderSpend3dMicroUsd.mockResolvedValueOnce(78_000_000);
+    db.getAiProviderActiveRunSpend.mockResolvedValueOnce({ spentMicroUsd: 78_000_000, runStartAt: before(80 * HOUR) });
     await runAiBalanceWatch(app, NOW, { fetchImpl: credits(100, 34) });
 
     expect(incidents.resolveCriticalNotificationIncident).toHaveBeenCalledWith(app, expect.objectContaining({

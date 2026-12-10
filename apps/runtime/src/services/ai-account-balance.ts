@@ -11,14 +11,21 @@
 //     zero within CREDIT_WINDOW of its renewal, or, if it never ran dry, at the
 //     window's end — and the owner's purchases come from the usage screen;
 //   * balance = the last reading or zero + money in since − Hub's spend since.
-// The forecast walks the pool's money down at the last 3 days' pace, adding
-// the monthly credits still to come, and the half-hourly check pages the owner
-// once when it runs out within aiBalanceWarnDays (ai-balance-watch.ts).
+// The forecast walks the pool's money down at the current run's pace (dailyBurn
+// below), adding the monthly credits still to come, and the half-hourly check
+// pages the owner once when it runs out within aiBalanceWarnDays
+// (ai-balance-watch.ts).
 
 import { moscowDayOfMs, type AiAccountCredits } from "@agency_hub_core/shared";
-import type { AiProviderAccountCreditRow, AiProviderAccountRow } from "@agency_hub_core/db";
+import {
+  getAiProviderActiveRunSpend,
+  type AiProviderAccountCreditRow,
+  type AiProviderAccountRow,
+  type Database,
+} from "@agency_hub_core/db";
 
 export const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
 export const MSK_OFFSET_MS = 3 * 60 * 60 * 1000;
 /** A renewal's credit lands within this long of it (seen: 1–2 days). */
 export const CREDIT_WINDOW_MS = 3 * DAY_MS;
@@ -26,6 +33,53 @@ export const CREDIT_WINDOW_MS = 3 * DAY_MS;
 export const CREDIT_EXPECTED_AFTER_MS = 2 * DAY_MS;
 /** The forecast looks this far ahead. */
 const FORECAST_HORIZON_MS = 40 * DAY_MS;
+
+/** The pace never divides by less than this: the first minutes of a run are
+ *  too noisy to be a day's spend. */
+export const BURN_WINDOW_MIN_MS = 6 * HOUR_MS;
+/** Nor by more: the pace is at most the last 3 days' average. */
+export const BURN_WINDOW_MAX_MS = 3 * DAY_MS;
+/** A pause between paid calls longer than this starts a new run: the chatters'
+ *  longest quiet stretch in two weeks was under 7 hours (seen 2026-12-10). */
+export const BURN_RUN_GAP_HOURS = 12;
+
+/**
+ * A provider's daily pace from its current paid run
+ * (getAiProviderActiveRunSpend): the run's spend over its length, clamped to
+ * [BURN_WINDOW_MIN_MS, BURN_WINDOW_MAX_MS]. A provider that just took the
+ * traffic (a switch, a top-up after days without spend) is paced by the hours
+ * it has served, not by 3 days it mostly did not.
+ */
+export function dailyBurn(input: { spentMicroUsd: number; runStartAt: Date | null; now: Date }): {
+  dailyBurnMicroUsd: number;
+  windowMs: number;
+} {
+  if (input.spentMicroUsd <= 0 || input.runStartAt === null) {
+    return { dailyBurnMicroUsd: 0, windowMs: BURN_WINDOW_MAX_MS };
+  }
+  const elapsedMs = Math.max(0, input.now.getTime() - input.runStartAt.getTime());
+  const windowMs = Math.min(BURN_WINDOW_MAX_MS, Math.max(BURN_WINDOW_MIN_MS, elapsedMs));
+  return { dailyBurnMicroUsd: Math.round((input.spentMicroUsd * DAY_MS) / windowMs), windowMs };
+}
+
+/** A provider's pace now: its current paid run through dailyBurn. */
+export async function providerDailyBurn(db: Database, input: { provider: "anthropic" | "openrouter"; now: Date }) {
+  const run = await getAiProviderActiveRunSpend(db, {
+    ...input,
+    windowMs: BURN_WINDOW_MAX_MS,
+    runGapHours: BURN_RUN_GAP_HOURS,
+  });
+  return dailyBurn({ ...run, now: input.now });
+}
+
+/** The pace's window in an alert's words: "3 days", "1.5 days", "18h". */
+export function burnWindowLabel(windowMs: number): string {
+  if (windowMs >= BURN_WINDOW_MAX_MS) return "3 days";
+  const hours = Math.round(windowMs / HOUR_MS);
+  if (hours < 24) return `${hours}h`;
+  const days = Math.round((windowMs / DAY_MS) * 10) / 10;
+  return days === 1 ? "1 day" : `${days} days`;
+}
 
 /** Moscow midnight of `day` in the given (UTC-numbered) month; a short month
  * renews on its last day. */

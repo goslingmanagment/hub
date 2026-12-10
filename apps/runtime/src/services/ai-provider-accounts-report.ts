@@ -18,6 +18,7 @@ import {
   CREDIT_EXPECTED_AFTER_MS,
   forecastPool,
   moscowDate,
+  providerDailyBurn,
   renewalsFrom,
   topUpUnknown,
   upcomingCredits,
@@ -51,12 +52,22 @@ export async function getAdminAiAccountsReport(
   app: AccountsApp,
   now = new Date(),
 ): Promise<AdminAiAccountsResponse> {
+  return (await loadAiAccountsReport(app, now)).report;
+}
+
+/** The accounts block and how long a stretch its pace (dailyBurnMicroUsd)
+ * averages, for the balance watch's words; the window is not the screen's. */
+export async function loadAiAccountsReport(
+  app: AccountsApp,
+  now = new Date(),
+): Promise<{ report: AdminAiAccountsResponse; burnWindowMs: number }> {
   await app.anthropicAccountPool?.ensureRegistered();
   const configured = new Set(app.anthropicAccountPool?.labels ?? []);
-  const [rows, usage, totals] = await Promise.all([
+  const [rows, usage, totals, pace] = await Promise.all([
     listAiProviderAccounts(app.db, "anthropic"),
     listAiProviderAccountUsage(app.db, { provider: "anthropic", now }),
     getAnthropicSpendTotals(app.db, { now }),
+    providerDailyBurn(app.db, { provider: "anthropic", now }),
   ]);
   const anchors = rows.flatMap((row) => (row.balanceSnapshotAt ? [row.balanceSnapshotAt.getTime()] : []));
   const credits = await listAiProviderAccountCredits(app.db, {
@@ -65,7 +76,7 @@ export async function getAdminAiAccountsReport(
     cycleSince: moscowDate(new Date(now.getTime() - 40 * DAY_MS)),
   });
   const usageById = new Map(usage.map((row) => [row.accountId, row]));
-  const dailyBurnMicroUsd = Math.round(totals.spent3dMicroUsd / 3);
+  const { dailyBurnMicroUsd, windowMs: burnWindowMs } = pace;
   const serving = rows.find((row) => row.enabled && row.status === "active" && configured.has(row.label));
   const effective = await loadEffectiveConfig(app.db, app.config);
   const balanceWarnDays = effective.aiBalanceWarnDays ?? 2;
@@ -173,7 +184,7 @@ export async function getAdminAiAccountsReport(
     })),
     upcoming: upcomingCredits({ accounts: pool, credits: schedules, recorded: credits, now }),
   });
-  return {
+  const report: AdminAiAccountsResponse = {
     generatedAt: now.toISOString(),
     dailyBurnMicroUsd,
     unattributed30dMicroUsd: totals.unattributed30dMicroUsd,
@@ -195,6 +206,7 @@ export async function getAdminAiAccountsReport(
         && forecast.runsOutAt.getTime() - now.getTime() < balanceWarnDays * DAY_MS,
     },
   };
+  return { report, burnWindowMs };
 }
 
 /** The owner's change to one account; answers with the whole block. */

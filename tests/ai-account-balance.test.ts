@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  BURN_WINDOW_MAX_MS,
+  BURN_WINDOW_MIN_MS,
+  burnWindowLabel,
+  dailyBurn,
   dueMonthlyCredit,
   forecastPool,
   moscowDate,
@@ -130,5 +134,51 @@ describe("forecastPool", () => {
       upcoming: [],
     });
     expect(forecast).toMatchObject({ leftMicroUsd: usd(10), missing: ["oag"], runsOutAt: null, gap: null });
+  });
+});
+
+describe("dailyBurn", () => {
+  const HOUR = 3_600_000;
+  const now = at("2026-12-10T22:00:00Z");
+  const since = (ms: number) => new Date(now.getTime() - ms);
+
+  it("is zero without a paid run", () => {
+    expect(dailyBurn({ spentMicroUsd: 0, runStartAt: null, now })).toEqual({ dailyBurnMicroUsd: 0, windowMs: BURN_WINDOW_MAX_MS });
+    expect(dailyBurn({ spentMicroUsd: 0, runStartAt: since(HOUR), now })).toEqual({ dailyBurnMicroUsd: 0, windowMs: BURN_WINDOW_MAX_MS });
+    expect(dailyBurn({ spentMicroUsd: 5_000_000, runStartAt: null, now })).toEqual({ dailyBurnMicroUsd: 0, windowMs: BURN_WINDOW_MAX_MS });
+  });
+
+  it("never divides by less than 6 hours", () => {
+    // $1.50 in the first 20 minutes: over 6 h, $6/day (not $108/day).
+    expect(dailyBurn({ spentMicroUsd: 1_500_000, runStartAt: since(20 * 60_000), now }))
+      .toEqual({ dailyBurnMicroUsd: 6_000_000, windowMs: BURN_WINDOW_MIN_MS });
+    // A run start a little in the future (clock skew) is the floor too.
+    expect(dailyBurn({ spentMicroUsd: 1_500_000, runStartAt: new Date(now.getTime() + 60_000), now }))
+      .toEqual({ dailyBurnMicroUsd: 6_000_000, windowMs: BURN_WINDOW_MIN_MS });
+  });
+
+  it("averages over the run's length between 6 hours and 3 days", () => {
+    // Switched 18 h ago, $15 since: $20/day.
+    expect(dailyBurn({ spentMicroUsd: 15_000_000, runStartAt: since(18 * HOUR), now }))
+      .toEqual({ dailyBurnMicroUsd: 20_000_000, windowMs: 18 * HOUR });
+    expect(dailyBurn({ spentMicroUsd: 33_000_000, runStartAt: since(36 * HOUR), now }))
+      .toEqual({ dailyBurnMicroUsd: 22_000_000, windowMs: 36 * HOUR });
+  });
+
+  it("is the 3 days' average once the run is that long", () => {
+    expect(dailyBurn({ spentMicroUsd: 66_000_000, runStartAt: since(3 * DAY), now }))
+      .toEqual({ dailyBurnMicroUsd: 22_000_000, windowMs: BURN_WINDOW_MAX_MS });
+    expect(dailyBurn({ spentMicroUsd: 66_000_000, runStartAt: since(10 * DAY), now }))
+      .toEqual({ dailyBurnMicroUsd: 22_000_000, windowMs: BURN_WINDOW_MAX_MS });
+  });
+
+  it("names the window in an alert's words", () => {
+    expect(burnWindowLabel(BURN_WINDOW_MAX_MS)).toBe("3 days");
+    expect(burnWindowLabel(BURN_WINDOW_MAX_MS + DAY)).toBe("3 days");
+    expect(burnWindowLabel(BURN_WINDOW_MIN_MS)).toBe("6h");
+    expect(burnWindowLabel(18 * HOUR)).toBe("18h");
+    expect(burnWindowLabel(24 * HOUR)).toBe("1 day");
+    expect(burnWindowLabel(36 * HOUR)).toBe("1.5 days");
+    expect(burnWindowLabel(60 * HOUR)).toBe("2.5 days");
   });
 });
