@@ -547,9 +547,25 @@ export async function undoPageChangeSet(app: App, page: ManagedPage, setId: numb
 
 // ── the owner's switch ───────────────────────────────────────────────────────
 
-export async function switchPageManage(app: App, page: ManagedPage, body: { enabled: boolean; clearAutostop?: boolean | undefined }, ownerUserId: number, audit: AuditContext): Promise<PageManageState> {
+export async function switchPageManage(
+  app: App,
+  page: ManagedPage,
+  body: { enabled: boolean; clearAutostop?: boolean | undefined; note?: string | undefined },
+  ownerUserId: number,
+  audit: AuditContext,
+): Promise<PageManageState> {
   const settings = await setPageManageSwitch(app.db, { pageId: page.id, enabled: body.enabled, clearAutostop: body.clearAutostop === true, userId: ownerUserId });
-  await recordAudit(app, { ...audit, eventType: "page_manage.switch", platformAccountId: page.id, metadata: { enabled: body.enabled, clearAutostop: body.clearAutostop === true, manageEnabled: settings.manageEnabled } });
+  await recordAudit(app, {
+    ...audit,
+    eventType: "page_manage.switch",
+    platformAccountId: page.id,
+    metadata: {
+      enabled: body.enabled,
+      clearAutostop: body.clearAutostop === true,
+      manageEnabled: settings.manageEnabled,
+      ...(body.note === undefined ? {} : { note: body.note }),
+    },
+  });
   if (body.enabled && !settings.manageEnabled) {
     throw new ConflictError(`The page's management is stopped (${settings.manageAutostopReason ?? "?"}): clear the stop to turn it on`, { reason: "page_manage_stopped" });
   }
