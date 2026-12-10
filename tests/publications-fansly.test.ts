@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { FanslyWriteCommandRecord, FanslyWriteState, FanslyWriteStep } from "@agency_hub_core/db";
 
 import {
+  FANSLY_PUBLISHING_LOOP_ACTIVE_MS,
+  FANSLY_PUBLISHING_LOOP_IDLE_MS,
   FANSLY_STEP_MAX_REFUSALS,
   FANSLY_UPLOAD_STATUS_FAST_READS,
   FANSLY_UPLOAD_STATUS_MAX_READS,
@@ -10,13 +12,13 @@ import {
   fanslyCreateChain,
   fanslyCreateNext,
   fanslyDispatchPlan,
-  fanslyFollowUntil,
   fanslyUploadItems,
   fanslyParked,
   fanslyRetryNotBefore,
   fanslyUploadStatusGapMs,
   fanslyUploadWindow,
   fanslyPackReason,
+  nextFanslyPublishingDelayMs,
   FANSLY_VAULT_FILES_IN_FLIGHT,
   type FanslyPack,
 } from "../apps/runtime/src/services/publications-fansly.ts";
@@ -223,10 +225,16 @@ describe("a create only waiting for its time holds no page", () => {
   });
 });
 
-describe("the minute's job follows its creates each second (a step goes as soon as the one before answered)", () => {
-  it("its loop ends just before the next minute, when the next job begins", () => {
-    expect(fanslyFollowUntil(new Date("2026-10-31T19:54:03.200Z"))).toEqual(new Date("2026-10-31T19:54:55Z"));
-    expect(fanslyFollowUntil(new Date("2026-10-31T19:54:00Z"))).toEqual(new Date("2026-10-31T19:54:55Z"));
+describe("the continuous publishing loop follows creates every second while active and every 5 seconds while idle", () => {
+  it("picks 1 s when work progressed, clamps wakeAt to 1–5 s, and 5 s when idle or lock-held", () => {
+    expect(nextFanslyPublishingDelayMs(null, NOW)).toBe(FANSLY_PUBLISHING_LOOP_IDLE_MS);
+    expect(nextFanslyPublishingDelayMs({ dispatched: 1, queued: 0, settled: 0, wakeAt: null }, NOW)).toBe(FANSLY_PUBLISHING_LOOP_ACTIVE_MS);
+    expect(nextFanslyPublishingDelayMs({ dispatched: 0, queued: 1, settled: 0, wakeAt: null }, NOW)).toBe(FANSLY_PUBLISHING_LOOP_ACTIVE_MS);
+    expect(nextFanslyPublishingDelayMs({ dispatched: 0, queued: 0, settled: 1, wakeAt: null }, NOW)).toBe(FANSLY_PUBLISHING_LOOP_ACTIVE_MS);
+    expect(nextFanslyPublishingDelayMs({ dispatched: 0, queued: 0, settled: 0, wakeAt: null }, NOW)).toBe(FANSLY_PUBLISHING_LOOP_IDLE_MS);
+    expect(nextFanslyPublishingDelayMs({ dispatched: 0, queued: 0, settled: 0, wakeAt: NOW }, NOW)).toBe(FANSLY_PUBLISHING_LOOP_ACTIVE_MS);
+    expect(nextFanslyPublishingDelayMs({ dispatched: 0, queued: 0, settled: 0, wakeAt: new Date(NOW.getTime() + 2_500) }, NOW)).toBe(2_500);
+    expect(nextFanslyPublishingDelayMs({ dispatched: 0, queued: 0, settled: 0, wakeAt: new Date(NOW.getTime() + 30_000) }, NOW)).toBe(FANSLY_PUBLISHING_LOOP_IDLE_MS);
   });
 
   it("a refused step goes again a minute after its refusal, as when the job ran once a minute — its few tries take minutes, not seconds", () => {
