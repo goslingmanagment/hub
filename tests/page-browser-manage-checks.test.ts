@@ -121,6 +121,7 @@ describe("a management write's body against the fresh read", () => {
       ["manage.automated_create", "manage.automated_create", memo],
       ["manage.automated_edit", "manage.automated_edit", memo],
       ["manage.automated_edit", "manage.automated_edit.any_tier", tiers],
+      ["manage.automated_edit", "manage.automated_edit.with_attachment", memo],
       ["manage.tier_edit", "manage.tier_edit", memo],
       ["manage.tier_order", "manage.tier_order", memo],
       ["manage.wall_save", "manage.wall_save.create", memo],
@@ -183,11 +184,20 @@ describe("a management write's body against the fresh read", () => {
     expect(check("manage.tag_add", JSON.stringify({ contentId: A, contentType: 12000, tag: "young" }), memo)).toMatchObject({ ok: false, refusal: "write_refused" });
   });
 
-  it("an automated message: a tip rule, a paid or attached template, a filter off a subscriber trigger, a rule created on — refused", () => {
+  it("an automated message: newly created rule without template.type accepts type 1; existing attachments must stay verbatim; tip/paid/tampered refused", () => {
     const { memo } = world();
     const edit = JSON.parse(golden.routes["manage.automated_edit"]!.body) as Record<string, unknown>;
-    expect(check("manage.automated_edit", JSON.stringify({ ...edit, id: "900000000000000302", triggerType: 0, triggerMetadata: "" }), memo)).toMatchObject({ ok: false, refusal: "write_refused" });
+    const withAtt = JSON.parse(golden.routes["manage.automated_edit.with_attachment"]!.body) as Record<string, unknown> & { messageTemplate: Record<string, unknown> };
+    // Freshly created rule (messageTemplate.type omitted by Fansly): type 1 passes, type 2 refused.
+    const createdNoType = world({ rules: [{ ...RULES[0], messageTemplate: { content: "thanks for the follow", attachments: [], senderId: A } }] }).memo;
+    expect(check("manage.automated_edit", golden.routes["manage.automated_edit"]!.body, createdNoType)).toMatchObject({ ok: true });
+    expect(check("manage.automated_edit", JSON.stringify({ ...edit, messageTemplate: { ...(edit.messageTemplate as Record<string, unknown>), type: 2 } }), createdNoType)).toMatchObject({ ok: false, refusal: "write_refused" });
+    // Dropping, adding, or swapping attachments is refused.
     expect(check("manage.automated_edit", JSON.stringify({ ...edit, id: "900000000000000303", triggerType: 3, triggerMetadata: "" }), memo)).toMatchObject({ ok: false, refusal: "write_refused" });
+    expect(check("manage.automated_edit", JSON.stringify({ ...withAtt, messageTemplate: { ...withAtt.messageTemplate, attachments: [{ messageId: null, pos: 0, contentId: "999999999999999999", contentType: 2 }] } }), memo)).toMatchObject({ ok: false, refusal: "write_refused" });
+    expect(check("manage.automated_edit", JSON.stringify({ ...withAtt, messageTemplate: { ...withAtt.messageTemplate, attachments: [{ messageId: "1", pos: 0, contentId: "857772656047443968", contentType: 2 }] } }), memo)).toMatchObject({ ok: false, refusal: "write_refused" });
+    // Tip rule, filter off subscriber trigger, unknown tier, paid rule, created-on rule — refused.
+    expect(check("manage.automated_edit", JSON.stringify({ ...edit, id: "900000000000000302", triggerType: 0, triggerMetadata: "" }), memo)).toMatchObject({ ok: false, refusal: "write_refused" });
     expect(check("manage.automated_edit", JSON.stringify({ ...edit, triggerType: 3 }), memo)).toMatchObject({ ok: false, refusal: "write_refused" });
     expect(check("manage.automated_edit", JSON.stringify({ ...edit, triggerType: 7001, triggerMetadata: "" }), memo)).toMatchObject({ ok: false, refusal: "write_refused" });
     expect(check("manage.automated_edit", JSON.stringify({ ...edit, triggerMetadata: "{\"subscriptionTierId\":\"900000000000000999\"}" }), memo)).toMatchObject({ ok: false, refusal: "write_refused" });

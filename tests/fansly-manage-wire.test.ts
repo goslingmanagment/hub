@@ -43,6 +43,11 @@ const CASES: Array<{ name: string; id: FanslyManageWireId; params: FanslyManageP
     params: { id: "900000000000000301", accountId: A, triggerType: 15, triggerMetadata: { kind: "any_tier" }, delayMs: 600000, cooldownMs: 3600000, templateType: 1, attachments: [], content: "thanks for the follow" },
   },
   {
+    name: "manage.automated_edit.with_attachment",
+    id: "manage.automated_edit",
+    params: { id: "900000000000000303", accountId: A, triggerType: 3, triggerMetadata: { kind: "none" }, delayMs: 0, cooldownMs: 0, templateType: 1, attachments: [{ contentId: "857772656047443968", contentType: 2 }], content: "hii, lily here 🖤" },
+  },
+  {
     name: "manage.tier_edit",
     id: "manage.tier_edit",
     params: {
@@ -83,7 +88,7 @@ describe("page management's routes", () => {
   it("refuse what Hub never sends: a rule created on, a tier filter off a subscriber trigger, a plan with promotions, an id that is no number", () => {
     expect(() => buildFanslyWireBody("manage.automated_edit", { ...(CASES[5]!.params as FanslyManageParams["manage.automated_edit"]), triggerType: 3 } as never)).toThrow(RangeError);
     expect(() => buildFanslyWireBody("manage.automated_edit", { ...(CASES[5]!.params as FanslyManageParams["manage.automated_edit"]), triggerType: 7001 } as never)).toThrow(RangeError);
-    const tier = CASES[7]!.params as FanslyManageParams["manage.tier_edit"];
+    const tier = CASES.find((item) => item.id === "manage.tier_edit")!.params as FanslyManageParams["manage.tier_edit"];
     expect(() => buildFanslyWireBody("manage.tier_edit", { ...tier, tier: { ...tier.tier, plans: [{ ...tier.tier.plans[0]!, promos: [{ id: "1" }] }] } })).toThrow(RangeError);
     expect(() => buildFanslyWireUrl("manage.tier_edit", { ...tier, tierId: "order" }, API)).toThrow(RangeError);
     expect(() => buildFanslyWireBody("manage.display_name", { accountId: A, displayName: "" })).toThrow(RangeError);

@@ -279,8 +279,10 @@ export const FANSLY_MANAGE_WIRE_SPECS: { readonly [I in FanslyManageWireId]: Fan
     body: (p) => {
       const triggerType = trigger(p.triggerType);
       const attachments = p.attachments.map((item, index) => ({
-        contentType: int(`attachments[${index}].contentType`, item.contentType, 1, 1_000_000),
+        messageId: null,
+        pos: index,
         contentId: id(`attachments[${index}].contentId`, item.contentId),
+        contentType: int(`attachments[${index}].contentType`, item.contentType, 1, 1_000_000),
       }));
       return {
         id: id("id", p.id),

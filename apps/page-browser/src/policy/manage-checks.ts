@@ -258,9 +258,21 @@ const CHECKS: Readonly<Record<string, Check>> = {
     keys(template, ["type", "attachments", "likes", "content"], "messageTemplate");
     const beforeTemplate = obj(before.messageTemplate, "the rule's messageTemplate");
     if (beforeTemplate.price !== undefined && beforeTemplate.price !== 0 && beforeTemplate.price !== null) refuse("the rule is paid: its price is not Hub's to keep");
-    same(template.type, beforeTemplate.type, "messageTemplate.type");
-    if (arr(beforeTemplate.attachments ?? [], "the rule's attachments").length > 0) refuse("the rule has attachments: their edit is not captured");
-    same(template.attachments, [], "attachments");
+    // A rule freshly made by POST /message/automated carries no `type` until its first edit, where the site's composer writes `type: 1`.
+    const beforeType = beforeTemplate.type === undefined || beforeTemplate.type === null ? 1 : beforeTemplate.type;
+    same(template.type, beforeType, "messageTemplate.type");
+    const beforeAttachments = arr(beforeTemplate.attachments ?? [], "the rule's attachments");
+    const sentAttachments = arr(template.attachments, "attachments");
+    if (sentAttachments.length !== beforeAttachments.length) refuse("attachments cannot be added or removed");
+    for (let i = 0; i < beforeAttachments.length; i += 1) {
+      const beforeItem = obj(beforeAttachments[i], `the rule's attachment[${i}]`);
+      const sentItem = obj(sentAttachments[i], `attachments[${i}]`);
+      keys(sentItem, ["messageId", "pos", "contentId", "contentType"], `attachments[${i}]`);
+      if (sentItem.messageId !== null) refuse(`attachments[${i}].messageId must be null`);
+      if (sentItem.pos !== i) refuse(`attachments[${i}].pos does not match index`);
+      same(digits(sentItem.contentId, `attachments[${i}].contentId`), digits(beforeItem.contentId, `the rule's attachment[${i}].contentId`), `attachments[${i}].contentId`);
+      same(intIn(sentItem.contentType, `attachments[${i}].contentType`, 1, 1_000_000), intIn(beforeItem.contentType, `the rule's attachment[${i}].contentType`, 1, 1_000_000), `attachments[${i}].contentType`);
+    }
     same(template.likes, [], "likes");
     textOf(template.content, "content", 5000);
     return { note: `an automated message edited (trigger ${trigger})`, invalidates: ["message.automated"] };

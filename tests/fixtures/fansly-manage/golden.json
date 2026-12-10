@@ -46,6 +46,15 @@
       "input": { "subscriptionTierId": null },
       "body": "{\"id\":\"900000000000000301\",\"accountId\":\"900000000000000001\",\"triggerType\":15,\"triggerMetadata\":null,\"delay\":600000,\"cooldown\":3600000,\"messageTemplate\":{\"type\":1,\"attachments\":[],\"likes\":[],\"content\":\"thanks for the follow\"}}"
     },
+    "manage.automated_edit.with_attachment": {
+      "path": "/message/automated/edit",
+      "read": {
+        "id": "900000000000000303", "accountId": "900000000000000001", "triggerType": 3, "triggerMetadata": "", "delay": 0, "cooldown": 0,
+        "messageTemplate": { "type": 1, "content": "welcome", "attachments": [{ "contentType": 2, "contentId": "857772656047443968" }], "senderId": "900000000000000001" }
+      },
+      "input": { "content": "hii, lily here 🖤" },
+      "body": "{\"id\":\"900000000000000303\",\"accountId\":\"900000000000000001\",\"triggerType\":3,\"triggerMetadata\":\"\",\"delay\":0,\"cooldown\":0,\"messageTemplate\":{\"type\":1,\"attachments\":[{\"messageId\":null,\"pos\":0,\"contentId\":\"857772656047443968\",\"contentType\":2}],\"likes\":[],\"content\":\"hii, lily here 🖤\"}}"
+    },
     "manage.tier_edit": {
       "path": "/subscriptions/tiers/900000000000000401",
       "read": {

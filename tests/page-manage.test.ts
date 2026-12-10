@@ -59,7 +59,8 @@ describe("a change compiled against what Hub knows", () => {
     expect(refusal(() => compilePageChange(facts(), { kind: "display_name", displayName: "Lily" }))).toBe("nothing_to_change");
     expect(refusal(() => compilePageChange(facts({ socials: 1 }), { kind: "bio", about: "x" }))).toBe("profile_has_socials_or_badges");
     expect(refusal(() => compilePageChange(facts(), { kind: "wall", wallId: "51", name: "All", hidden: false }))).toBe("main_or_default_wall");
-    expect(refusal(() => compilePageChange(facts({ rules: [{ ...facts().rules[0]!, attachments: 2 }] }), { kind: "automated_message", ruleId: "31", triggerType: 3, tierId: null, delaySeconds: 25, cooldownSeconds: 0, content: "hey" }))).toBe("rule_has_attachments");
+    expect(compilePageChange(facts({ rules: [{ ...facts().rules[0]!, attachments: 2 }] }), { kind: "automated_message", ruleId: "31", triggerType: 3, tierId: null, delaySeconds: 25, cooldownSeconds: 0, content: "hey" }).warnings)
+      .toContain("Вложения правила сохраняются как есть и не меняются.");
     expect(refusal(() => compilePageChange(facts({ tiers: [{ ...facts().tiers[0]!, promos: true }, facts().tiers[1]!] }), { kind: "tier", tierId: "41", name: "B", color: "#444444", benefits: [] }))).toBe("tier_has_promotions");
     expect(refusal(() => compilePageChange(facts(), { kind: "tier_order", tierIds: ["42"] }))).toBe("not_every_tier");
     expect(refusal(() => compilePageChange(facts(), { kind: "wall_order", wallIds: ["52", "51"] }))).toBe("main_wall_not_first");
@@ -125,13 +126,38 @@ describe("a step's write, of the read a moment before it", () => {
   it("the switch-on edit of a new rule names the rule its create made, found by the read after the create", () => {
     const create: StepIntent = { route: "manage.automated_create", delayMs: 30_000, content: "welcome", ruleIdsBefore: ["31"] };
     const rules = factsOfRead("message.automated", [
-      { id: "31", accountId: ACCOUNT, triggerType: 3, triggerMetadata: "", delay: 25_000, cooldown: 0, messageTemplate: { type: 1, content: "hi", attachments: [] } },
-      { id: "32", accountId: ACCOUNT, triggerType: 0, triggerMetadata: "", delay: 30_000, cooldown: 0, messageTemplate: { type: 1, content: "welcome", attachments: [] } },
+      { id: "31", accountId: ACCOUNT, triggerType: 3, triggerMetadata: "", delay: 25_000, cooldown: 0, messageTemplate: { type: 1, content: "hi", attachments: [{ contentId: "857772656047443968", contentType: 2 }] } },
+      { id: "32", accountId: ACCOUNT, triggerType: 0, triggerMetadata: "", delay: 30_000, cooldown: 0, messageTemplate: { content: "welcome", attachments: [] } },
     ], ACCOUNT);
     expect(verifyStep({ intent: create, reads: { "message.automated": rules }, params: {}, liveBefore: null })).toEqual({ ok: true, after: { ruleId: "32" } });
+    // Freshly created rule has no `messageTemplate.type` until first edit -> defaults to 1.
     const edit: StepIntent = { route: "manage.automated_edit", ruleId: null, createdBy: 1, wanted: { triggerType: 3, tierId: null, delayMs: 30_000, cooldownMs: 0, content: "welcome" }, before: null };
     expect(deriveStep({ intent: edit, reads: { "message.automated": rules }, accountId: ACCOUNT, earlier: new Map([[1, { ruleId: "32" }]]) }))
       .toMatchObject({ kind: "write", params: { id: "32", triggerType: 3, triggerMetadata: { kind: "none" }, templateType: 1, attachments: [] } });
+    // Existing rule with attachment preserves attachments verbatim and holds if readback drops them.
+    const editAttached: StepIntent = {
+      route: "manage.automated_edit",
+      ruleId: "31",
+      createdBy: null,
+      wanted: { triggerType: 3, tierId: null, delayMs: 25_000, cooldownMs: 0, content: "new hi" },
+      before: { triggerType: 3, tierId: null, delayMs: 25_000, cooldownMs: 0, content: "hi" },
+    };
+    const derived = deriveStep({ intent: editAttached, reads: { "message.automated": rules }, accountId: ACCOUNT, earlier: new Map() });
+    expect(derived).toMatchObject({
+      kind: "write",
+      params: { id: "31", templateType: 1, attachments: [{ contentId: "857772656047443968", contentType: 2 }], content: "new hi" },
+    });
+    if (derived.kind !== "write") throw new Error("expected write");
+    const afterKept = factsOfRead("message.automated", [
+      { id: "31", accountId: ACCOUNT, triggerType: 3, triggerMetadata: "", delay: 25_000, cooldown: 0, messageTemplate: { type: 1, content: "new hi", attachments: [{ contentId: "857772656047443968", contentType: 2 }] } },
+    ], ACCOUNT);
+    const afterDropped = factsOfRead("message.automated", [
+      { id: "31", accountId: ACCOUNT, triggerType: 3, triggerMetadata: "", delay: 25_000, cooldown: 0, messageTemplate: { type: 1, content: "new hi", attachments: [] } },
+    ], ACCOUNT);
+    expect(verifyStep({ intent: editAttached, reads: { "message.automated": afterKept }, params: derived.params as never, liveBefore: derived.liveBefore }))
+      .toEqual({ ok: true, after: { ruleId: "31" } });
+    expect(verifyStep({ intent: editAttached, reads: { "message.automated": afterDropped }, params: derived.params as never, liveBefore: derived.liveBefore }))
+      .toEqual({ ok: false, reason: "rule_attachments_moved" });
   });
 });
 
