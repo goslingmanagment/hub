@@ -199,7 +199,9 @@ function queueAgain(step: FanslyWriteStep, item: string, rows: readonly FanslyWr
   if (rows.some((command) => command.stateReason === "window_passed") || now.getTime() >= notAfter.getTime()) return windowPassed();
   const counted = rows.filter((command) => command.state === "refused" && !SWITCH_REFUSAL.test(command.stateReason ?? ""));
   if (counted.length >= FANSLY_STEP_MAX_REFUSALS) return failed("missed", `not_sent:${step}:${counted.at(-1)?.stateReason ?? "refused"}`);
-  return { kind: "enqueue", item, notBefore: fanslyRetryNotBefore(rows, now) };
+  const notBefore = fanslyRetryNotBefore(rows, now);
+  if (notBefore !== null && notBefore.getTime() >= notAfter.getTime()) return windowPassed();
+  return { kind: "enqueue", item, notBefore };
 }
 
 /** One part of an upload, over its tries: answered once is answered; a lost
@@ -220,6 +222,7 @@ function partState(base: string, index: number, commands: readonly FanslyWriteCo
   // A try after a lost answer: a moment after it.
   const lastLost = Math.max(...lost.map((row) => (row.settledAt ?? row.createdAt).getTime())) + FANSLY_PART_RETRY_GAP_MS;
   const at = Math.max(lastLost, next.notBefore?.getTime() ?? 0);
+  if (at >= notAfter.getTime()) return windowPassed();
   return { ...next, notBefore: at > now.getTime() ? new Date(at) : null };
 }
 
@@ -317,6 +320,7 @@ export function fanslyUploadNext(
   if (refused.length >= FANSLY_STEP_MAX_REFUSALS) return failed("missed", `not_sent:upload_status:${refused.at(-1)?.stateReason ?? "refused"}`);
   const last = Math.max(complete.row.settledAt?.getTime() ?? now.getTime(), ...live.map((read) => read.settledAt?.getTime() ?? 0));
   const at = Math.max(last + fanslyUploadStatusGapMs(live.length, file), fanslyRetryNotBefore(reads, now)?.getTime() ?? 0);
+  if (at >= notAfter.getTime()) return windowPassed(lost ?? "window_passed");
   return { kind: "processing", items: [enqueue("upload_status", `${item}/poll:${live.length}`, new Date(at))] };
 }
 

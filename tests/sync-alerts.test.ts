@@ -20,6 +20,7 @@ import {
   SYNC_RESOURCE_HOLD_EXPLAINED_STEPS,
   SYNC_SOCKET_DOWN_MS,
   SYNC_STEP_FAILING_MS,
+  conditionErrors,
   conditionResources,
   syncAlertResolveAfterMs,
   type PageAlertFacts,
@@ -692,5 +693,21 @@ describe("the page alerts as rules (bug hunt Д11)", () => {
     expect(SYNC_PAGE_ALERT_RULES.stuck.parts).toEqual(["journal", "steps", "demand"]);
     expect(PAGE_ALERT_NEUTRAL_FACTS.steps).toEqual({ failing: [], applyPending: [] });
     expect(PAGE_ALERT_NEUTRAL_FACTS.demand).toEqual({ stale: [] });
+  });
+
+  it("conditionErrors collects deduplicated error classes from step_failing reasons", () => {
+    const cond = SYNC_PAGE_ALERT_RULES.stuck.evaluate(
+      facts({
+        steps: {
+          failing: [
+            { resource: "publish.background", works: 2, failingSince: at(-6 * MINUTE), errorClasses: ["plan:RangeError", "local:57014"] },
+            { resource: "publish.part", works: 1, failingSince: at(-7 * MINUTE), errorClasses: ["plan:RangeError", "plan:TypeError"] },
+          ],
+        },
+      }),
+      registry,
+    )!;
+    expect(conditionResources(cond)).toEqual(["publish.background", "publish.part"]);
+    expect(conditionErrors(cond)).toEqual(["plan:RangeError", "local:57014", "plan:TypeError"]);
   });
 });

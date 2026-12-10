@@ -10,6 +10,7 @@ import {
   applyLocal,
   capture,
   commitNoHttp,
+  deferAfterPlanError,
   errorName,
   isAnswerInMemory,
   settleNotSent,
@@ -199,8 +200,8 @@ export class PartLane {
     try {
       plan = await module.plan(work, d.planContext(page, now));
     } catch (error) {
-      d.logger.warn({ pageId: d.pageId, workId: work.id, err: errorName(error) }, "Fansly sync part lane: a part's plan failed");
-      return false;
+      await deferAfterPlanError(d, work, error);
+      return true;
     }
     if (plan.kind === "local") {
       await applyLocal(d, work, module, plan);

@@ -3,6 +3,7 @@ import { readFanslyWireResponse } from "@agency_hub_core/fansly";
 import {
   credentialsFailureDetail,
   parseRetryAfterDelayMsUnclamped,
+  sanitizeError,
   type CredentialsFailure,
   type FanslyPageHoldKind,
   type FanslyPageHolds,
@@ -671,6 +672,22 @@ function credentialsFailure(input: OutcomeInput): CredentialsFailure {
     at,
     digest: input.requestCredentialsGeneration ?? input.page.credentialsGeneration,
   };
+}
+
+/**
+ * An error as the evaluation record and the log carry it: its SQLSTATE (or
+ * its name) and a short message. A driver error's statement and values never
+ * (`sanitizeError`'s query-style projection).
+ */
+export function syncAlertFailureText(error: unknown): string {
+  const sanitized = sanitizeError(error, {
+    maxChars: 160,
+    truncation: "ellipsis",
+    trim: true,
+    queryStyleMessage: ({ name, code }) => `database query failed (${code ?? name})`,
+    fallbackMessage: "unknown error",
+  });
+  return sanitized.queryStyle ? sanitized.message : `${sanitized.code ?? sanitized.name}: ${sanitized.message}`;
 }
 
 function sinceOf(value: unknown): Date | null {
