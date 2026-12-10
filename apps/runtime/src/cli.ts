@@ -105,6 +105,7 @@ import {
 } from "./services/ofapi-transactions-backfill.ts";
 import { backfillOnlyFansPageMetadata } from "./services/onlyfans-page-metadata-backfill.ts";
 import { onboardOnlyFansPage } from "./services/page-onboarding.ts";
+import { managedPageByLabel, switchPageManage } from "./services/page-changes/service.ts";
 import { removePageProxy } from "./services/page-proxies.ts";
 import {
   removeVoiceProfile,
@@ -4000,6 +4001,51 @@ export function buildProgram() {
           metadata: { pageLabel: page.label, enabled, note },
         });
         console.log(JSON.stringify(settings));
+      } finally {
+        await app.close();
+      }
+    });
+
+  // Page management (docs/plans/2026-12-10-page-management): one Fansly page's
+  // own management switch (`manage_enabled`) on or off, as the owner's screen
+  // does it (services/page-changes/service.ts), for the owner's word given in
+  // chat. Audited as `page_manage.switch`, source `cli`, under the active owner
+  // who asked, with the note stored in metadata.
+  program
+    .command("page-manage:page")
+    .description("Turn one Fansly page's management switch (manage_enabled) on or off (the owner's screen's switch); audited")
+    .argument("<pageLabel>", "the live Fansly page, e.g. lilly-1")
+    .requiredOption("--owner-user-id <id>", "the active owner who asked for it", parsePositiveInt)
+    .requiredOption("--note <why>", "the owner's word; stored in the audit row")
+    .option("--enable", "turn page management on")
+    .option("--disable", "turn page management off")
+    .option("--clear-autostop", "clear a management autostop when turning it on")
+    .action(async (pageLabel: string, options: { ownerUserId: number; note: string; enable?: boolean; disable?: boolean; clearAutostop?: boolean }) => {
+      if (Boolean(options.enable) === Boolean(options.disable)) throw new Error("Pass exactly one of --enable / --disable");
+      if (options.clearAutostop && !options.enable) throw new Error("--clear-autostop requires --enable");
+      const note = options.note.trim();
+      if (note === "") throw new Error("--note must not be blank");
+      const app = await createAppContext();
+      try {
+        const owner = await findUserById(app.db, options.ownerUserId);
+        if (!owner || owner.role !== "owner" || owner.disabledAt !== null || owner.deletedAt !== null) {
+          throw new Error(`Active owner required: user ID ${options.ownerUserId}`);
+        }
+        const page = await managedPageByLabel(app.db, pageLabel, "live");
+        const state = await switchPageManage(
+          app,
+          page,
+          { enabled: options.enable === true, clearAutostop: options.clearAutostop === true, note },
+          owner.id,
+          { source: "cli", actorUserId: owner.id },
+        );
+        console.log(JSON.stringify({
+          pageLabel: state.pageLabel,
+          globalEnabled: state.globalEnabled,
+          manageEnabled: state.manageEnabled,
+          manageAutostopReason: state.manageAutostopReason,
+          dailyLimit: state.dailyLimit,
+        }));
       } finally {
         await app.close();
       }

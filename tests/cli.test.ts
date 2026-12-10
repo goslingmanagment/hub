@@ -56,6 +56,7 @@ const cliMocks = vi.hoisted(() => {
     handleSuccessfulPageVerificationRecovery: vi.fn(),
     insertDeliveryAttempt: vi.fn(),
     listPages: vi.fn(),
+    managedPageByLabel: vi.fn(),
     onboardOnlyFansPage: vi.fn(),
     request: vi.fn(),
     requestPageSync: vi.fn(),
@@ -64,6 +65,7 @@ const cliMocks = vi.hoisted(() => {
     sendDailyRevenueTelegramReport: vi.fn(),
     sendManualDailyRevenueTelegramReport: vi.fn(),
     sendTelegramTestMessage: vi.fn(),
+    switchPageManage: vi.fn(),
     verifyServiceEgress: vi.fn(),
   };
 });
@@ -94,6 +96,11 @@ vi.mock("../apps/runtime/src/bootstrap.ts", () => ({
 
 vi.mock("../apps/runtime/src/services/page-onboarding.ts", () => ({
   onboardOnlyFansPage: cliMocks.onboardOnlyFansPage,
+}));
+
+vi.mock("../apps/runtime/src/services/page-changes/service.ts", () => ({
+  managedPageByLabel: cliMocks.managedPageByLabel,
+  switchPageManage: cliMocks.switchPageManage,
 }));
 
 vi.mock("../apps/runtime/src/services/page-proxies.ts", () => ({
@@ -167,6 +174,7 @@ describe("CLI parsing", () => {
     cliMocks.findUserById.mockReset();
     cliMocks.findUserByUsername.mockReset();
     cliMocks.listPages.mockReset();
+    cliMocks.managedPageByLabel.mockReset();
     cliMocks.onboardOnlyFansPage.mockReset();
     cliMocks.request.mockReset();
     cliMocks.requestPageSync.mockReset();
@@ -175,6 +183,7 @@ describe("CLI parsing", () => {
     cliMocks.sendDailyRevenueTelegramReport.mockReset();
     cliMocks.sendManualDailyRevenueTelegramReport.mockReset();
     cliMocks.sendTelegramTestMessage.mockReset();
+    cliMocks.switchPageManage.mockReset();
     cliMocks.handleSuccessfulPageVerificationRecovery.mockReset();
     cliMocks.insertDeliveryAttempt.mockReset();
     cliMocks.verifyServiceEgress.mockReset();
@@ -358,6 +367,94 @@ describe("CLI parsing", () => {
       // BEFORE any database work: the refusal is a category error, not a bad
       // run, and an app context (a pool, a heartbeat) must not be built for it.
       expect(cliMocks.createAppContext).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("page-manage:page", () => {
+    it("refuses missing/both flags, --clear-autostop with --disable, or blank --note before opening DB", async () => {
+      const { program: p1 } = createProgramHarness();
+      await expect(p1.parseAsync([
+        "page-manage:page", "lilly-1", "--owner-user-id", "1", "--note", "enable",
+      ], { from: "user" })).rejects.toThrow("Pass exactly one of --enable / --disable");
+
+      const { program: p2 } = createProgramHarness();
+      await expect(p2.parseAsync([
+        "page-manage:page", "lilly-1", "--owner-user-id", "1", "--note", "enable", "--enable", "--disable",
+      ], { from: "user" })).rejects.toThrow("Pass exactly one of --enable / --disable");
+
+      const { program: p3 } = createProgramHarness();
+      await expect(p3.parseAsync([
+        "page-manage:page", "lilly-1", "--owner-user-id", "1", "--note", "disable", "--disable", "--clear-autostop",
+      ], { from: "user" })).rejects.toThrow("--clear-autostop requires --enable");
+
+      const { program: p4 } = createProgramHarness();
+      await expect(p4.parseAsync([
+        "page-manage:page", "lilly-1", "--owner-user-id", "1", "--note", "   ", "--enable",
+      ], { from: "user" })).rejects.toThrow("--note must not be blank");
+
+      expect(cliMocks.createAppContext).not.toHaveBeenCalled();
+    });
+
+    it("refuses a non-owner or inactive owner user", async () => {
+      cliMocks.findUserById.mockResolvedValue({
+        id: 2,
+        username: "chatter",
+        role: "chatter",
+        disabledAt: null,
+        deletedAt: null,
+      });
+
+      const { program } = createProgramHarness();
+      await expect(program.parseAsync([
+        "page-manage:page", "lilly-1", "--owner-user-id", "2", "--note", "owner word", "--enable",
+      ], { from: "user" })).rejects.toThrow("Active owner required: user ID 2");
+      expect(cliMocks.managedPageByLabel).not.toHaveBeenCalled();
+      expect(cliMocks.switchPageManage).not.toHaveBeenCalled();
+    });
+
+    it("switches a live Fansly page through switchPageManage with cli audit context and note", async () => {
+      const page = { id: 4, label: "lilly-1", platform: "fansly", modelId: 2 };
+      cliMocks.findUserById.mockResolvedValue({
+        id: 1,
+        username: "admin",
+        role: "owner",
+        disabledAt: null,
+        deletedAt: null,
+      });
+      cliMocks.managedPageByLabel.mockResolvedValue(page);
+      cliMocks.switchPageManage.mockResolvedValue({
+        pageLabel: "lilly-1",
+        globalEnabled: true,
+        manageEnabled: true,
+        manageAutostopReason: null,
+        dailyLimit: 3,
+      });
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+
+      const { program } = createProgramHarness();
+      await program.parseAsync([
+        "page-manage:page", "lilly-1",
+        "--owner-user-id", "1",
+        "--note", "  owner word in chat  ",
+        "--enable",
+        "--clear-autostop",
+      ], { from: "user" });
+
+      expect(cliMocks.managedPageByLabel).toHaveBeenCalledWith(expect.anything(), "lilly-1", "live");
+      expect(cliMocks.switchPageManage).toHaveBeenCalledWith(
+        expect.anything(),
+        page,
+        { enabled: true, clearAutostop: true, note: "owner word in chat" },
+        1,
+        { source: "cli", actorUserId: 1 },
+      );
+      expect(JSON.parse(String(logSpy.mock.calls[0]?.[0]))).toEqual({
+        pageLabel: "lilly-1",
+        globalEnabled: true,
+        manageEnabled: true,
+        manageAutostopReason: null,
+        dailyLimit: 3,
+      });
     });
   });
 });

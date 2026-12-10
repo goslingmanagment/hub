@@ -136,7 +136,7 @@ Page management (0463, docs/plans/2026-12-10-page-management) has two doors and 
 session) and agent keys of the page (`/agent/pages/{label}/page-changes…`). `write:page_changes` reads a page's
 state and its sets, prepares and discards; `approve:page_changes` approves (its own drafts too — the owner's button),
 resolves an unknown or held change and prepares an undo. The page's own switch (`page_publishing_settings.manage_enabled`,
-`/admin/pages/{label}/manage`), its stop, the global `pageManageEnabled`, the limits and the dictionary of forbidden
+`/admin/pages/{label}/manage`, or the audited CLI `page-manage:page <label> --enable|--disable --owner-user-id … --note …` under the active owner who asked, with source `cli`), its stop, the global `pageManageEnabled`, the limits and the dictionary of forbidden
 words are the owner's alone; a key's grant is the owner's (`agent-keys`). A page outside the grant is the plane's static
 404, a key without the capability 403, a page whose management is off `409 page_manage_off` on prepare and approve. The
 owner's agent door has none of it. A test page's change is never sent (the actor stops it `test_page`).
