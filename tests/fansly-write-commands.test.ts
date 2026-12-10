@@ -1224,6 +1224,25 @@ describe("the module: the answer settles the command", () => {
     }
   });
 
+  it("appends diagnostic S3 XML <Code> to upload_part failure reason without changing retry semantics", async () => {
+    const { state, module } = await sendingModule();
+    state.command = { ...state.command, step: "upload_part", item: "media:0/part:0" };
+    const cap = capture(400, false);
+    cap.step.storageErrorCode = "RequestTimeout";
+    const result = await module.outcomeInCapture!(db, decision("subject_failure"), cap);
+    expect(state.command).toMatchObject({
+      state: "unknown",
+      stateReason: "answer_subject_failure:400:RequestTimeout",
+      httpStatus: 400,
+    });
+    expect(state.autostops).toEqual([]);
+    expect(result.decision.work).toMatchObject({
+      action: "close",
+      closeReason: "write_unknown",
+      result: { commandId: 100, state: "unknown", reason: "answer_subject_failure:400:RequestTimeout" },
+    });
+  });
+
   it("no answer or a server's error is unknown", async () => {
     const { state, module } = await sendingModule();
     await module.outcomeInCapture!(db, decision("network"), capture(null, false, "timeout"));
@@ -1333,6 +1352,33 @@ describe("the module: an upload's requests (wall posts PR 8, the contract §2)",
     // Its second try after a lost answer: the same URL, the same bytes.
     const again = await rig("upload_part", "media:0/part:1/try:2", [created, partRow(0, "answered", 81), partRow(1, "unknown", 82)]).module.plan(WORK, planContext());
     expect(again).toMatchObject({ kind: "request", request: { spec: "publish.upload_part", params: { partIndex: 1, byteOffset: 1_024, byteLength: 1_024, partSha256: SHA_B } } });
+  });
+
+  it("lazily refuses remaining queued parts of an already-failed file before reading or hashing disk bytes", async () => {
+    let readCalls = 0;
+    const state = fresh({ command: command({ step: "upload_part", item: "media:0/part:1" }) });
+    const rejectedPart0 = { ...partRow(0, "rejected", 81), stateReason: "fansly_http_403" };
+    const store: WriteModuleStore = {
+      ...fakeStore(state),
+      async readPartSha256() {
+        readCalls += 1;
+        return SHA_B;
+      },
+      async readDeriveContext() {
+        return {
+          ok: true,
+          dispatch: { kind: "create", mode: "vault", revisionId: 33 },
+          form: form({ kind: "vault_album", text: "Autumn pack", wallRefs: [], tierRefs: [] }),
+          publication: { status: "submitting", platformPostRef: null },
+          files: new Map([[5, FILE]]),
+          page: PAGE,
+          commands: [created, rejectedPart0],
+        };
+      },
+    };
+    const planned = await fanslyWriteModule(store).plan(WORK, planContext());
+    expect(planned).toMatchObject({ kind: "local", detail: { action: "refuse", commandId: 100, reason: "file_failed" } });
+    expect(readCalls).toBe(0);
   });
 
   it("a part its transport can never build (its bytes changed on disk, its URL does not open) is refused, never left queued", async () => {

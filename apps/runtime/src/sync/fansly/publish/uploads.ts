@@ -37,10 +37,11 @@ export const FANSLY_UPLOAD_STATUS_VIDEO_GAP_MS = 10_000;
 /** …and a file still processing after them is read once a minute. */
 export const FANSLY_UPLOAD_STATUS_SLOW_GAP_MS = 60_000;
 /** A video's processing, roughly (the contract §2: 45 MB in ~20 s): its first
- *  read comes when it is likely done, between 5 s and a minute. */
+ *  read comes early (between 5 s and 15 s) so ready videos finish promptly,
+ *  followed by 10 s fast reads and 1 min slow reads (~31 min total). */
 const VIDEO_PROCESSED_BYTES_PER_MS = 2_250;
 const VIDEO_FIRST_READ_MIN_MS = 5_000;
-const VIDEO_FIRST_READ_MAX_MS = 60_000;
+const VIDEO_FIRST_READ_MAX_MS = 15_000;
 
 /** A step refused before is queued again no sooner than this after its last
  *  refusal: its few tries take minutes, not the seconds of the follow loop. */

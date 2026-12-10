@@ -56,16 +56,16 @@ export const RESOURCE_HOLD_LADDER_MS = [30 * 60_000, 2 * 3_600_000, 6 * 3_600_00
  *  останавливаются"). Their failures never start a resource hold either. */
 export const RESOURCE_HOLD_EXEMPT_KEYS: ReadonlySet<string> = new Set(["dm-messages.head"]);
 /** Resource keys whose failures never count toward their file's resource
- *  breaker, so they never START a hold: the hold-exempt keys, and the owner's
- *  probes. A probe asks about the one subject it names on purpose (a chat the
- *  legacy engine excluded, a route the owner picked): its failures are the
- *  answers the owner asked for, not a sign the file is broken, and must never
- *  hold `probe.manual` with them. Unlike the exempt keys, a hold already in
- *  force still stops them until it ends. */
+ *  breaker, so they never START a hold: the hold-exempt keys, the owner's
+ *  probes, and storage upload parts (`publish.part` talks to presigned S3
+ *  URLs, not Fansly's API, so S3 timeouts/errors must never hold `publish`).
+ *  Unlike the exempt keys, a hold already in force still stops them until it
+ *  ends. */
 export const RESOURCE_BREAKER_UNCOUNTED_KEYS: ReadonlySet<string> = new Set([
   ...RESOURCE_HOLD_EXEMPT_KEYS,
   "probe.manual",
   "probe.excluded-chat",
+  "publish.part",
 ]);
 /** Consecutive network failures that pause the page … */
 export const NETWORK_FAILURES_TO_PAUSE = 3;
@@ -642,7 +642,7 @@ export function onOutcome(input: OutcomeInput): OutcomeDecision {
     case "envelope_unsuccessful": {
       const breaker = nextSubjectBreaker(input.subjectState, now);
       const reason: WaitingReasonForError = breaker.blockedByVendorAt !== null ? "blocked_by_vendor" : "subject_breaker";
-      const resourceHold = input.recentFailedSubjects >= RESOURCE_BREAKER_SUBJECTS
+      const resourceHold = !RESOURCE_BREAKER_UNCOUNTED_KEYS.has(input.resource) && input.recentFailedSubjects >= RESOURCE_BREAKER_SUBJECTS
         ? escalateResourceHold(page.resourceHolds, input.resource, now)
         : KEEP_RESOURCE;
       return {

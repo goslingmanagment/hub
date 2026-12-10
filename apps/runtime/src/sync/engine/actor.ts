@@ -416,11 +416,16 @@ export class SyncActor {
       if (error instanceof OwnershipLostError) return { kind: "ownership_lost", foreign: true };
       throw error;
     }
-    // The storage lane runs beside the laps, after the recovery; it ends with
-    // the actor, its parts on the wire cut (each goes again, publish/
-    // uploads.ts) and committed before the actor returns.
-    const laneEnd = new AbortController();
-    this.#lane.start({ stop: AbortSignal.any([signals.stop, laneEnd.signal]), abort: AbortSignal.any([signals.abort, laneEnd.signal]) });
+    // The storage lane runs beside the laps, after the recovery; on graceful
+    // shutdown (`signals.stop.reason === "shutdown"`) it stops admitting new
+    // parts and lets in-flight PUTs drain until `signals.abort` fires; on any
+    // other exit (ownership loss, pause, error) it aborts them immediately.
+    const laneStop = new AbortController();
+    const laneAbort = new AbortController();
+    this.#lane.start({
+      stop: AbortSignal.any([signals.stop, laneStop.signal]),
+      abort: AbortSignal.any([signals.abort, laneAbort.signal]),
+    });
     try {
       for (;;) {
         if (signals.stop.aborted) return { kind: "stopped" };
@@ -444,7 +449,8 @@ export class SyncActor {
         }
       }
     } finally {
-      laneEnd.abort();
+      laneStop.abort();
+      if (signals.stop.reason !== "shutdown") laneAbort.abort();
       await this.#lane.stopped();
     }
   }

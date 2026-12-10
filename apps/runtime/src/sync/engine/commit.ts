@@ -998,6 +998,19 @@ export function pageErrorState(page: SyncPageRow, holds: HoldSet): PageErrorStat
   };
 }
 
+const S3_ERROR_CODE_RE = /<Code>\s*([A-Za-z0-9._-]{1,64})\s*<\/Code>/;
+const S3_ERROR_SCAN_BYTES = 2_048;
+
+/** Diagnostic S3 XML `<Code>` token from the head of a storage error response
+ *  (never raw XML, `<Message>`, or URL). */
+export function extractS3ErrorCode(outcome: FanslyWireOutcome): string | null {
+  if (outcome.kind !== "response" || outcome.status < 400) return null;
+  const head = outcome.bodyBuffer !== undefined && outcome.bodyBuffer.length > 0
+    ? outcome.bodyBuffer.subarray(0, S3_ERROR_SCAN_BYTES).toString("utf8")
+    : outcome.bodyText.slice(0, S3_ERROR_SCAN_BYTES);
+  return S3_ERROR_CODE_RE.exec(head)?.[1] ?? null;
+}
+
 function failedBody(outcome: Extract<FanslyWireOutcome, { kind: "response" }>): Record<string, unknown> {
   const text = outcome.bodyText.length > MAX_FAILED_BODY_CHARS
     ? outcome.bodyText.slice(0, MAX_FAILED_BODY_CHARS)
@@ -1267,7 +1280,8 @@ export async function capture(
         blockedByVendorAt: admission.work.blockedByVendorAt,
       },
       subjectQueue: admission.spec.subjectQueue === true,
-      recentFailedSubjects: classified.errorClass === "subject_failure" || classified.errorClass === "envelope_unsuccessful"
+      recentFailedSubjects: (classified.errorClass === "subject_failure" || classified.errorClass === "envelope_unsuccessful")
+        && !RESOURCE_BREAKER_UNCOUNTED_KEYS.has(admission.work.resource)
         ? await countRecentFailedSubjects(tx, {
           pageId: d.pageId,
           file,
@@ -1281,12 +1295,14 @@ export async function capture(
     // The resource's own word on what this outcome means for it (a failed
     // WebSocket handshake belongs to the socket's reconnect ladder; Fansly's
     // own error envelope is an excluded chat's answer).
+    const storageErrorCode = admission.request.spec === "publish.upload_part" ? extractS3ErrorCode(outcome) : null;
     const step = {
       request: admission.request,
       httpStatus: classified.httpStatus,
       outcome: outcome.kind,
       fanslyErrorEnvelope: (read?.kind === "http_error" || read?.kind === "envelope_unsuccessful") &&
         isFanslyErrorEnvelope(read.envelope),
+      ...(storageErrorCode === null ? {} : { storageErrorCode }),
     };
     let decision = module.outcome === undefined ? decided : module.outcome(decided, step);
     // Its transactional word (a chat's refusal → the chat-unavailability

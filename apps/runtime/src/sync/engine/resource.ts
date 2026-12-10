@@ -287,6 +287,10 @@ export interface OutcomeStep {
    *  gateway. False for an accepted answer, an HTML or empty body and a wire
    *  failure. */
   fanslyErrorEnvelope: boolean;
+  /** Diagnostic S3 XML `<Code>` token extracted from the first 2 KiB of a
+   *  storage error response (`publish.upload_part` HTTP >= 400); never raw XML,
+   *  `<Message>`, or URL. */
+  storageErrorCode?: string | null;
 }
 
 /** What a module's capture-transaction hook knows of the step
