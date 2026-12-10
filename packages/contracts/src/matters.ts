@@ -139,6 +139,8 @@ export function isMatterPersonStartKind(kind: string): kind is MatterPersonStart
  * agent key opens or closes none.
  */
 export const REVERSAL_MATTER_KINDS = ["chargeback.review"] as const;
+/** A change of a Fansly page's face that waits for a person (page management, 0463; sync/fansly/manage/module.ts opens them). */
+export const PAGE_CHANGE_MATTER_KINDS = ["page_change.unknown", "page_change.held", "page_change.rejected"] as const;
 export type ReversalMatterKind = (typeof REVERSAL_MATTER_KINDS)[number];
 
 const REVERSAL_KIND_SET: ReadonlySet<string> = new Set(REVERSAL_MATTER_KINDS);

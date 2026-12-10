@@ -163,6 +163,12 @@ export const AGENT_READ_AUDIT_SUMMARY_SHAPES = {
    *  the new title enters as `textSha256`/`textLength`, its words go to the owner's audit only. */
   albumRef: "identifier",
   commandId: "count",
+  /** A change of a Fansly page's face (page management, 0463): the set and the change named, how many changes the set
+   *  holds, the set's revision as shown (its sha256); a resolve's answer in `outcome`. Never the texts. */
+  pageChangeSetId: "count",
+  pageChangeId: "count",
+  changeCount: "count",
+  setSha256: "sha256",
 } as const satisfies Record<string, AgentReadAuditSummaryShape>;
 
 export type AgentReadAuditSummaryKey = keyof typeof AGENT_READ_AUDIT_SUMMARY_SHAPES;

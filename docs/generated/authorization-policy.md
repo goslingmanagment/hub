@@ -27,7 +27,7 @@ for at password sign-in (`client: "chat-extension"`): it reaches only the
 96 routes marked "yes", and every route marked "no" refuses it with 403.
 A full device token is not affected.
 
-## Routes (605)
+## Routes (622)
 
 | Method | Path | Route key | Kind | Roles | Page scope | chat-extension token |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -167,6 +167,15 @@ A full device token is not affected.
 | POST | `/api/v1/admin/pages` | `adminCreatePage` | `owner-session` | — | — | no |
 | DELETE | `/api/v1/admin/pages/:pageLabel` | `adminDeletePage` | `owner-session` | — | — | no |
 | PATCH | `/api/v1/admin/pages/:pageLabel` | `adminUpdatePage` | `owner-session` | — | — | no |
+| POST | `/api/v1/admin/pages/:pageLabel/manage` | `adminPageManageSwitch` | `owner-session` | — | — | no |
+| GET | `/api/v1/admin/pages/:pageLabel/page-changes` | `adminPageChangeList` | `owner-session` | — | — | no |
+| POST | `/api/v1/admin/pages/:pageLabel/page-changes` | `adminPageChangePrepare` | `owner-session` | — | — | no |
+| GET | `/api/v1/admin/pages/:pageLabel/page-changes/:id` | `adminPageChangeShow` | `owner-session` | — | — | no |
+| POST | `/api/v1/admin/pages/:pageLabel/page-changes/:id/approve` | `adminPageChangeApprove` | `owner-session` | — | — | no |
+| POST | `/api/v1/admin/pages/:pageLabel/page-changes/:id/discard` | `adminPageChangeDiscard` | `owner-session` | — | — | no |
+| POST | `/api/v1/admin/pages/:pageLabel/page-changes/:id/resolve` | `adminPageChangeResolve` | `owner-session` | — | — | no |
+| POST | `/api/v1/admin/pages/:pageLabel/page-changes/:id/undo` | `adminPageChangeUndo` | `owner-session` | — | — | no |
+| GET | `/api/v1/admin/pages/:pageLabel/page-changes/state` | `adminPageManageState` | `owner-session` | — | — | no |
 | POST | `/api/v1/admin/pages/:pageLabel/verify` | `adminVerifyPage` | `owner-session` | — | — | no |
 | POST | `/api/v1/admin/people` | `adminPersonCreate` | `owner-session` | — | — | no |
 | GET | `/api/v1/admin/people-proposals` | `adminPeopleProposals` | `owner-session` | — | — | no |
@@ -256,6 +265,14 @@ A full device token is not affected.
 | POST | `/api/v1/agent/pages/:pageLabel/history-requests` | `agentHistoryRequestCreate` | `agentKey` | — | page | no |
 | POST | `/api/v1/agent/pages/:pageLabel/media-looks` | `agentMediaLookCreate` | `agentKey` | — | page | no |
 | GET | `/api/v1/agent/pages/:pageLabel/media-looks/:lookId` | `agentMediaLookGet` | `agentKey` | — | page | no |
+| GET | `/api/v1/agent/pages/:pageLabel/page-changes` | `agentPageChangeList` | `agentKey` | — | page | no |
+| POST | `/api/v1/agent/pages/:pageLabel/page-changes` | `agentPageChangePrepare` | `agentKey` | — | page | no |
+| GET | `/api/v1/agent/pages/:pageLabel/page-changes/:id` | `agentPageChangeShow` | `agentKey` | — | page | no |
+| POST | `/api/v1/agent/pages/:pageLabel/page-changes/:id/approve` | `agentPageChangeApprove` | `agentKey` | — | page | no |
+| POST | `/api/v1/agent/pages/:pageLabel/page-changes/:id/discard` | `agentPageChangeDiscard` | `agentKey` | — | page | no |
+| POST | `/api/v1/agent/pages/:pageLabel/page-changes/:id/resolve` | `agentPageChangeResolve` | `agentKey` | — | page | no |
+| POST | `/api/v1/agent/pages/:pageLabel/page-changes/:id/undo` | `agentPageChangeUndo` | `agentKey` | — | page | no |
+| GET | `/api/v1/agent/pages/:pageLabel/page-changes/state` | `agentPageManageState` | `agentKey` | — | page | no |
 | POST | `/api/v1/agent/pages/:pageLabel/posts/:postRef/delete` | `agentPostDelete` | `agentKey` | — | page | no |
 | POST | `/api/v1/agent/pages/:pageLabel/posts/:postRef/withdraw` | `agentPostWithdraw` | `agentKey` | — | page | no |
 | POST | `/api/v1/agent/pages/:pageLabel/publication-files` | `agentPublicationFileUpload` | `agentKey` | — | page | no |

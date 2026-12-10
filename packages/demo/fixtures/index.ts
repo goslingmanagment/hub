@@ -6,6 +6,7 @@ import { learnHandlers } from "./learn.ts";
 import { mattersHandlers } from "./matters.ts";
 import { moneyHandlers } from "./money.ts";
 import { pageHandlers } from "./page.ts";
+import { pageManageHandlers } from "./page-manage.ts";
 import { peopleHandlers } from "./people.ts";
 import { personStartHandlers } from "./person-start.ts";
 import { potsHandlers } from "./pots.ts";
@@ -76,6 +77,8 @@ const AREAS: Readonly<Record<string, DemoHandlers>> = {
   settings: settingsHandlers,
   // «Стоп-слова» of a model (0461): the dictionary, added and taken out in memory (settings-forbidden-words.ts).
   "forbidden-words": forbiddenWordHandlers,
+  // «Управление страницей»: a Fansly page's face, its switches and change sets, every write kept in memory (page-manage.ts).
+  "page-manage": pageManageHandlers,
   system: systemHandlers,
   // Teams: the team records and a lead's notes on a shift (teams.ts).
   teams: teamsHandlers,

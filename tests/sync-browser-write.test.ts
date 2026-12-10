@@ -81,6 +81,8 @@ async function rig(options: { protocolMinor?: number } = {}) {
       const { text, params } = queryOf(query);
       const current = page.row;
       if (text.startsWith("select * from page_publishing_settings")) return { rows: current === null ? [] : [{ page_id: 7, repost_threshold_days: 30, updated_at: new Date(), ...current }] };
+      // Page management's switch (0463), read for an operator of minor 11: off.
+      if (text.startsWith("select manage_enabled")) return { rows: current === null ? [] : [{ manage_enabled: false, manage_autostop_reason: null, manage_autostopped_at: null, autostop_reason: current.autostop_reason }] };
       if (text.startsWith("update page_publishing_settings") && text.includes("autostop_reason =")) {
         if (current === null || current.autostopped_at !== null) return { rows: [] };
         current.enabled = false;

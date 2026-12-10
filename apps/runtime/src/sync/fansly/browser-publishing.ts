@@ -1,4 +1,4 @@
-import { autostopPagePublishing, findPageById, getPagePublishingSettings, type Database, type PagePublishingSettingsRecord } from "@agency_hub_core/db";
+import { autostopPagePublishing, findPageById, getPageManageSettings, getPagePublishingSettings, type Database, type PageManageSettings, type PagePublishingSettingsRecord } from "@agency_hub_core/db";
 
 import type { Publishing, PublishingStopReason, State } from "../../services/egress/page-browser-protocol.ts";
 import { notifyPublishingStoppedIncident } from "../../services/notification-incidents.ts";
@@ -9,14 +9,18 @@ import type { Clock, Metrics, SettingsSource } from "../engine/ports.ts";
 // The permissions of Hub's writes at a page's browser (wall posts PR 7, spec
 // §8.4): the rules extension is baked into the image, so whether the page
 // publishes now is the operator's to check at every write it would release —
-// and the engine's to tell it. Two permissions:
+// and the engine's to tell it. Its permissions:
 //
 // - create — upload a file, make account media, post, story: the global
 //   switch (`publishingEnabled`) and the page's own on, no autostop;
 // - withdraw — take a scheduled post off the schedule: no autostop (spec
 //   §8.4: what Hub put on the platform can be withdrawn while publishing is
 //   off; an autostop — for a lost login, a Fansly check, a 401/403/429 —
-//   leaves the schedule as it is).
+//   leaves the schedule as it is);
+// - manage (page management, protocol minor 11) — change the page's face: the
+//   global `pageManageEnabled` and the page's own `manage_enabled` on, no stop
+//   of its management or its publishing; told only to an operator that said
+//   `pageManage` at its hello.
 //
 // The page's slot looks every `everyMs`, read fresh, and when the operator's
 // `state.publishing` says otherwise sends `setPublishing` — a switch turned
@@ -93,10 +97,20 @@ function operatorStop(state: State): { reason: string; clearStop: string | null 
   return null;
 }
 
-/** The permissions a page's publishing gives its browser now. */
-export function pagePublishingPermissions(input: { publishingEnabled: boolean; page: { enabled: boolean; autostopReason: string | null } }): Publishing {
+/**
+ * The permissions a page's publishing gives its browser now. `manage` (page management, protocol minor 11) only for an
+ * operator that takes it (`manage` given): the global `pageManageEnabled`, the page's own `manage_enabled`, and no stop
+ * of the page's management or publishing.
+ */
+export function pagePublishingPermissions(input: {
+  publishingEnabled: boolean;
+  page: { enabled: boolean; autostopReason: string | null };
+  manage?: { enabled: boolean; page: Pick<PageManageSettings, "manageEnabled" | "manageAutostopReason"> } | null;
+}): Publishing {
   const stopped = input.page.autostopReason !== null;
-  return { create: !stopped && input.publishingEnabled && input.page.enabled, withdraw: !stopped };
+  const permissions: Publishing = { create: !stopped && input.publishingEnabled && input.page.enabled, withdraw: !stopped };
+  if (input.manage == null) return permissions;
+  return { ...permissions, manage: !stopped && input.manage.enabled && input.manage.page.manageEnabled && input.manage.page.manageAutostopReason === null };
 }
 
 export class BrowserPublishing {
@@ -158,17 +172,23 @@ export class BrowserPublishing {
       page = await getPagePublishingSettings(db, pageId);
     }
     await this.#tell(page);
+    // Page management (minor 11): only to an operator that takes it; fail closed — no live settings, no management.
+    const manage = client.pageManage
+      ? await Promise.all([getPageManageSettings(db, pageId), settings === undefined ? Promise.resolve(undefined) : settings.field("pageManageEnabled")])
+        .then(([managed, on]) => ({ enabled: on === true, page: managed }))
+      : null;
     // Fail closed: no live settings, no creating.
-    const want = pagePublishingPermissions({ publishingEnabled: enabled === true, page });
+    const want = pagePublishingPermissions({ publishingEnabled: enabled === true, page, manage });
     const have = state.publishing ?? { create: false, withdraw: false };
     // The stop is named back once the database holds it (or the page never
     // published: nothing to hold).
     const clearStop = stop?.clearStop != null && (page.autostopReason !== null || page.updatedAt === null) ? stop.clearStop : null;
-    if (clearStop === null && have.create === want.create && have.withdraw === want.withdraw) return;
+    const manageSame = want.manage === undefined || (have.manage ?? false) === want.manage;
+    if (clearStop === null && have.create === want.create && have.withdraw === want.withdraw && manageSame) return;
     const { bridge, clock, metrics } = this.#d;
     const waitMs = this.#timing.commandWaitMs;
     const result = await client.command({ kind: "setPublishing", ...want, ...(clearStop === null ? {} : { clearStop }) }, bridge.toKernel(clock.monoNow() + waitMs), waitMs);
-    metrics.increment("sync_browser_publishing_set", { pageId, create: want.create, withdraw: want.withdraw, ok: result?.ok === true ? "yes" : result === null ? "unknown" : "no" });
+    metrics.increment("sync_browser_publishing_set", { pageId, create: want.create, withdraw: want.withdraw, manage: want.manage ?? "absent", ok: result?.ok === true ? "yes" : result === null ? "unknown" : "no" });
     logger.info({ pageId, from: have, to: want, clearStop, ok: result?.ok ?? null, detail: result?.detail ?? null }, "Fansly sync browser: the page's publishing told to its operator");
   }
 

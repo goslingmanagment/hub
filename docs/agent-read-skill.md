@@ -1055,6 +1055,33 @@ the platform).
 | `route_unverified` | Hub may not send this request to Fansly. | Tell the owner. |
 | `status_…`, `withdraw_…`, `delete_…`, OnlyFans `schedule_…`, `not_prepared: …` | A Hub post's own refusal (the table above), or the read before the send could not show the post. | As above; otherwise tell the owner. |
 
+## Changing a Fansly page's face (`hub page-change`)
+
+A key with `write:page_changes` prepares a change of a granted Fansly page's face; with `approve:page_changes` it
+approves it, as the owner's button does. Hub writes it on Fansly through the page's own browser, one request at a
+time, reading the page right before and right after each write. Only where the owner turned the page's management on
+(`page_manage_off` otherwise) and while the global switch is on.
+
+- `hub page-change state <page>` — what Hub knows of the page (name, bio, tags, automated messages, tiers, walls,
+  pins, with when each was read), its switches, writes of the last 24 hours against the day's limit, open sets.
+- `hub page-change prepare <page> --reason "…" (--json '[…]' | --file f.json | --display-name … | --bio-file … |
+  --tags "a,b")` — name the state WANTED, never a request: a whole set of tags, a whole order of tiers or walls, the
+  pins of a wall top first, an automated message by its id (or a new one, created off and switched on by its own
+  edit). Nothing is sent. The answer is the set with its diff, warnings, steps and `setSha256`.
+- `hub page-change show <page> <set>` — the diff again; `approve <page> <set> --sha <setSha256> --reason "…"` — as
+  shown; another sha is `409 set_changed`.
+- `discard`, `resolve <page> <set> --change <id> --outcome applied|not_applied` (an `unknown` or `held` change: what
+  the page shows now decides), `undo <page> <set>` (a new draft set back to what was before; a new rule is switched
+  off, a new wall hidden — never deleted).
+
+Rules:
+- Texts fans read — automated messages (welcomes go to real fans at once), the bio, tiers' words — are approved only
+  after the owner's «да» in the chat for that very diff. Tags, walls, orders and pins: the owner's word for the plan.
+- The model's forbidden words refuse a change (`forbidden_word`), an undo's too. Never prices, plans, promotions,
+  deletions, the username, the avatar or a published post: not in v1.
+- `stale` means the page changed by another hand since the prepare: read `state` again and prepare anew. `unknown`
+  means a write may have gone without an answer: never prepare the same change again before it is resolved.
+
 ## Looking at the page's media (`hub media-look`, `hub media-look-get`)
 
 With `look:media` (the owner grants it per key) you see **frames** of a file of

@@ -34,6 +34,20 @@ export const FANSLY_WRITE_STEPS = [
   "album_read",
   // 0451: a vault album's own title changed by an agent, with no publication.
   "album_edit",
+  // 0463: a page change's step (page management), with no publication: `page_change_step_id` names it.
+  "manage_display_name",
+  "manage_profile_bio",
+  "manage_tag_add",
+  "manage_tag_delete",
+  "manage_automated_create",
+  "manage_automated_edit",
+  "manage_tier_edit",
+  "manage_tier_order",
+  "manage_wall_save",
+  "manage_wall_order",
+  "manage_pin_add",
+  "manage_pin_move",
+  "manage_pin_remove",
 ] as const;
 export type FanslyWriteStep = (typeof FANSLY_WRITE_STEPS)[number];
 
@@ -88,6 +102,8 @@ export interface FanslyWriteCommandRecord {
   /** An album's new title (0451): the album, the title and the description
    *  as Hub knew it when it was asked. Null for every other step. */
   albumEdit?: FanslyAlbumEdit | null;
+  /** A page change's step (0463, page management); null for every other command. */
+  pageChangeStepId?: number | null;
 }
 
 /** What an `album_edit` command changes (0451). */
@@ -149,8 +165,12 @@ function toCommand(row: Row): FanslyWriteCommandRecord {
     albumEdit: typeof row.album_ref === "string"
       ? { albumRef: row.album_ref, title: String(row.album_title ?? ""), description: String(row.album_description ?? "") }
       : null,
+    pageChangeStepId: nullableNum(row.page_change_step_id),
   };
 }
+
+/** A command row as the repositories read it (page changes read their steps' commands with it). */
+export const toFanslyWriteCommand = toCommand;
 
 export interface InsertFanslyWriteCommandInput {
   dispatchId: number;

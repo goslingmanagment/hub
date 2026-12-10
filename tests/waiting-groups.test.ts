@@ -8,6 +8,7 @@ import {
   MATTER_PERSON_START_KINDS,
   MATTER_SERVER_KINDS,
   ONLYFANS_REGISTRATION_MATTER_KINDS,
+  PAGE_CHANGE_MATTER_KINDS,
   POT_MATTER_KINDS,
   REPORT_POST_MATTER_KINDS,
   REVERSAL_MATTER_KINDS,
@@ -40,6 +41,7 @@ const PACKAGE_KINDS: Readonly<Record<string, readonly string[]>> = {
   "questions (W)": TEAM_QUESTION_MATTER_KINDS,
   "reversals (0454)": REVERSAL_MATTER_KINDS,
   "OnlyFans registration": ONLYFANS_REGISTRATION_MATTER_KINDS,
+  "page changes (0463)": PAGE_CHANGE_MATTER_KINDS,
 };
 
 describe("«Ждут вас»: one table of groups", () => {

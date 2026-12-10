@@ -1271,8 +1271,9 @@ describe("writes yield to the page's urgent reads; only a story in its window is
       expect(spec.triggers).not.toContain("api");
     }
     // The only planned keys that yield: the page's background writes (an
-    // upload's parts too, in their turn) and the list Hub keeps (fan set lists).
-    expect(yieldingToUrgent(createFanslyRegistry())).toEqual(["fan-set-lists.sync", "publish.background", "publish.part"]);
+    // upload's parts too, in their turn; a change of the page's face), and
+    // the list Hub keeps (fan set lists).
+    expect(yieldingToUrgent(createFanslyRegistry())).toEqual(["fan-set-lists.sync", "manage.background", "publish.background", "publish.part"]);
   });
 
   it("an urgent read takes every slot from a waiting write, the planned slot included; the write goes when none waits", async () => {

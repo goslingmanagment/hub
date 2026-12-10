@@ -1,6 +1,7 @@
 import { useMemo } from "react";
-import { useLocation, useParams } from "react-router";
+import { Link, useLocation, useParams } from "react-router";
 import type { PageProfileResponse, PageSettingsResponse } from "@agency_hub_core/contracts";
+import { pathSegment } from "@agency_hub_core/ui/path";
 import { useAuthMe } from "@/api/queries";
 import { usePageProfile } from "@/api/page-profile";
 import { usePageSettings } from "@/api/page-settings";
@@ -44,7 +45,8 @@ function pendingBalance(settings: PageSettingsResponse | undefined): number | nu
 
 /**
  * «Аккаунт на Fansly»: how the page looks and is set up on Fansly and what changed.
- * Reads only: all of it is changed on Fansly itself (§9.4).
+ * Reads only: its name, bio, tags, automated messages, tiers, walls and pins are changed
+ * on «Управление страницей» (`/settings/pages/:label/manage`), the rest on Fansly itself (§9.4).
  */
 export function AccountPage() {
   const { pageLabel = "" } = useParams<{ pageLabel: string }>();
@@ -63,7 +65,7 @@ export function AccountPage() {
   return (
     <div className="pc-account">
       <AccountCollection page={page} role={role} />
-      <LooksBlock query={profile} />
+      <LooksBlock query={profile} pageLabel={label} />
       <CountersBlock profile={profile} settings={settings} />
       <SettingsBlock query={settings} />
       <ChangesBlock profile={profile.data} settings={settings.data} changes={changes} loading={profile.isPending || settings.isPending} failed={profile.isError && settings.isError} retry={() => { void profile.refetch(); void settings.refetch(); }} />
@@ -76,7 +78,7 @@ function AccountCollection({ page, role }: { page: Parameters<typeof usePageColl
   return <CollectionBlock page={{ ...page, followerCount: null }} collection={collection} owner={role === "owner"} compact />;
 }
 
-function LooksBlock({ query }: { query: ReturnType<typeof usePageProfile> }) {
+function LooksBlock({ query, pageLabel }: { query: ReturnType<typeof usePageProfile>; pageLabel: string }) {
   const current = query.data?.current ?? null;
   return (
     <section className="card" aria-labelledby="account-looks-title">
@@ -87,6 +89,7 @@ function LooksBlock({ query }: { query: ReturnType<typeof usePageProfile> }) {
             {current ? `Так страница выглядит на Fansly, проверено ${formatAgo(current.lastSeenAt)}. Читается раз в час.` : "Так страница выглядит на Fansly. Читается раз в час."}
           </p>
         </div>
+        <Link to={`/settings/pages/${pathSegment(pageLabel)}/manage`} className="btn btn-sm">Управление страницей →</Link>
       </div>
       {!query.data ? (
         <div className="card-body">{query.isError ? <NoAnswerPanel retry={query.refetch} /> : <><Skeleton width="60%" /><Skeleton width="40%" /></>}</div>

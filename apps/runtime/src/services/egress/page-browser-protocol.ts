@@ -121,6 +121,8 @@ export const UPLOADS_MINOR = 9;
 export const PARALLEL_PARTS_MINOR = 10;
 /** The operator takes management writes and `setPublishing.manage` from this minor (it says `pageManage` at hello). */
 export const PAGE_MANAGE_MINOR = 11;
+/** The read memo an operator of minor 11 checks management writes against (its `helloResult.pageManage.memo`). */
+export const PAGE_MANAGE_MEMO_VERSION = "read-memo.v1" as const;
 export const SUPPORTED_MAJORS: readonly number[] = [1];
 
 export const STEPS = [
@@ -216,6 +218,7 @@ const SAME_AS_OPERATOR: [
   Same<typeof UPLOADS_MINOR, typeof Operator.UPLOADS_MINOR>,
   Same<typeof PARALLEL_PARTS_MINOR, typeof Operator.PARALLEL_PARTS_MINOR>,
   Same<typeof PAGE_MANAGE_MINOR, typeof Operator.PAGE_MANAGE_MINOR>,
+  Same<typeof PAGE_MANAGE_MEMO_VERSION, typeof Operator.PAGE_MANAGE.memo>,
   Same<typeof BODY_PART_BYTES, typeof Operator.BODY_PART_BYTES>,
   Same<typeof SITE_OBSERVED_ACK_MAX, typeof Operator.SITE_OBSERVED_ACK_MAX>,
   Same<typeof TRANSITION_NOTE_MAX, typeof Operator.TRANSITION_NOTE_MAX>,
@@ -229,7 +232,7 @@ const SAME_AS_OPERATOR: [
   Same<(typeof EGRESS_HOST_CLASSES)[number], EgressHostClass>,
   Same<(typeof SOCKS_FAILURE_KINDS)[number], SocksFailureKind>,
   Same<(typeof SOCKS_STEPS)[number], SocksStep>,
-] = [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true];
+] = [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true];
 void SAME_AS_OPERATOR;
 
 // ── reading the operator's messages ─────────────────────────────────────────

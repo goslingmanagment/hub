@@ -12,6 +12,8 @@ import {
   PROTOCOL,
   SITE_OBSERVED_ACK_MAX,
   SUPPORTED_MAJORS,
+  PAGE_MANAGE_MEMO_VERSION,
+  PAGE_MANAGE_MINOR,
   PARALLEL_PARTS_MINOR,
   UPLOADS_MINOR,
   WRITES_MINOR,
@@ -325,6 +327,9 @@ export class PageBrowserRpcClient {
   /** …and how many parts at once beside the page's managed request (minor
    *  10; 0: one at a time, in the page's turn). */
   #parallelParts = 0;
+  /** …and management writes under a third permission, checked against its
+   *  read memo (minor 11: it said `pageManage` at this connection's hello). */
+  #pageManage = false;
   readonly #attempts = new Map<number, AttemptHandlers>();
   readonly #bodies = new Map<string, Assembly>();
   /** The bytes of `#bodies` together. */
@@ -403,6 +408,14 @@ export class PageBrowserRpcClient {
    *  turn, one at a time. */
   get parallelParts(): number {
     return this.uploads ? this.#parallelParts : 0;
+  }
+
+  /** The link is up to an operator that takes management writes and
+   *  `setPublishing.manage` (minor 11: it said `pageManage` at this
+   *  connection's hello, with the memo this engine knows). False: nothing of
+   *  a page change, and no `manage` field, goes to it. */
+  get pageManage(): boolean {
+    return this.writes && this.#pageManage;
   }
 
   /** The operator's `quiesced` after this owner's hello (plan §4.7), if any. */
@@ -743,6 +756,7 @@ export class PageBrowserRpcClient {
     this.#writes = false;
     this.#uploads = false;
     this.#parallelParts = 0;
+    this.#pageManage = false;
     if (socket !== null) {
       try {
         socket.close();
@@ -928,6 +942,7 @@ export class PageBrowserRpcClient {
     this.#parallelParts = this.#uploads && message.protocol.minor >= PARALLEL_PARTS_MINOR
       ? Math.min(PAGE_BROWSER_PARALLEL_PARTS_MAX, message.uploads?.parallelParts ?? 0)
       : 0;
+    this.#pageManage = this.#writes && message.protocol.minor >= PAGE_MANAGE_MINOR && message.pageManage?.memo === PAGE_MANAGE_MEMO_VERSION;
     this.#setStatus({ kind: "up", bufferId: message.bufferId, protocol: message.protocol });
     this.#log.info({ url: this.#o.url, generation: this.#generation, step: message.state.step }, "page browser link: up");
     for (const listener of this.#stateListeners) safely(() => listener(message.state));
