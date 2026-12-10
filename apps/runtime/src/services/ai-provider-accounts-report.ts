@@ -7,6 +7,7 @@ import {
   listAiProviderAccountCredits,
   listAiProviderAccountUsage,
   listAiProviderAccounts,
+  makeAiProviderAccountProbeDue,
   swapAiProviderAccountPriorities,
   updateAiProviderAccountSettings,
 } from "@agency_hub_core/db";
@@ -232,6 +233,9 @@ export async function updateAdminAiAccount(
       source: "dashboard",
       actorUserId: input.actorUserId,
     });
+    // An exhausted account is asked again only when its probe is due: the
+    // money just put on it is tried by the next call, not in an hour.
+    await makeAiProviderAccountProbeDue(app.db, { id: account.id, at: now });
   }
   if (input.body.enabled !== undefined || input.body.balanceMicroUsd !== undefined) {
     await updateAiProviderAccountSettings(app.db, {

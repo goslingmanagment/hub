@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { AiGatewayStreamFrame } from "@agency_hub_core/contracts";
-import { normalizeProviderStreamFailure } from "@agency_hub_core/shared";
+import { aiProviderFailureLogFields, normalizeProviderStreamFailure } from "@agency_hub_core/shared";
 
 import type { AiGatewayProviderInput } from "../apps/runtime/src/services/ai-gateway.ts";
 import {
@@ -11,7 +11,9 @@ import {
   openrouterGatewayRequestEffort,
   openrouterPageSessionId,
   requiresOpenrouterThinking,
+  resolveOpenrouterGatewayEffort,
 } from "../apps/runtime/src/services/ai-gateway-openrouter-provider.ts";
+import { estimateAiGatewayUsageCost } from "../apps/runtime/src/services/ai-gateway-pricing.ts";
 
 function gatewayBody(
   overrides: Partial<AiGatewayProviderInput["body"]> = {},
@@ -26,12 +28,13 @@ function gatewayBody(
     reasoningEffort: "medium",
     isRegeneration: false,
     prompt: {
+      // Blocks carry their own separators, as the prompt builder makes them.
       systemBlocks: [
-        { text: "System persona", cache: "1h" },
+        { text: "System persona\n\n", cache: "1h" },
         { text: "Style rules", cache: "none" },
       ],
       userBlocks: [
-        { text: "Transcript prefix", cache: "5m" },
+        { text: "Transcript prefix\n\n", cache: "5m" },
         { text: "Now: reply", cache: "none" },
       ],
     },
@@ -77,17 +80,36 @@ function providerInput(
   };
 }
 
-function sseResponse(lines: string[], status = 200, headers: Record<string, string> = {}) {
+/** An SSE body as OpenRouter writes it: each event ends with a blank line. */
+function sseResponse(events: string[], status = 200, headers: Record<string, string> = {}) {
   const encoder = new TextEncoder();
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
-      for (const line of lines) {
-        controller.enqueue(encoder.encode(`${line}\n`));
+      for (const event of events) {
+        controller.enqueue(encoder.encode(`${event}\n\n`));
       }
       controller.close();
     },
   });
   return new Response(body, { status, headers });
+}
+
+/** A raw byte stream, split wherever the test says. */
+function bytesResponse(chunks: Uint8Array[]) {
+  return new Response(new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(chunk);
+      controller.close();
+    },
+  }), { status: 200 });
+}
+
+function data(event: unknown) {
+  return `data: ${JSON.stringify(event)}`;
+}
+
+function errorResponse(status: number, error: unknown, headers: Record<string, string> = {}) {
+  return new Response(JSON.stringify({ error }), { status, headers });
 }
 
 async function collect(stream: AsyncIterable<AiGatewayStreamFrame>) {
@@ -97,6 +119,21 @@ async function collect(stream: AsyncIterable<AiGatewayStreamFrame>) {
   }
   return frames;
 }
+
+/** Runs a stream that must fail: the frames it sent first, and the failure. */
+async function collectFailure(stream: AsyncIterable<AiGatewayStreamFrame>) {
+  const frames: AiGatewayStreamFrame[] = [];
+  try {
+    for await (const frame of stream) {
+      frames.push(frame);
+    }
+  } catch (error) {
+    return { frames, error };
+  }
+  throw new Error("the stream was expected to fail");
+}
+
+const PROMPT_CHARS = "System persona\n\n".length + "Style rules".length + "Transcript prefix\n\n".length + "Now: reply".length;
 
 describe("OpenRouter gateway request builder (Gemini 4)", () => {
   it("recognizes mandatory-thinking OpenRouter models by gateway or provider ID", () => {
@@ -111,7 +148,7 @@ describe("OpenRouter gateway request builder (Gemini 4)", () => {
     expect(requiresOpenrouterThinking("anthropic:claude-opus-5-5")).toBe(false);
   });
 
-  it("builds Gemini 4 Neon requests with thinking headroom, mapped effort, omitted temperature, and sticky session_id", () => {
+  it("builds Gemini 4 Neon requests with thinking headroom, mapped effort, no temperature, sticky session_id and AI Studio first", () => {
     const request = buildOpenrouterGatewayStreamRequest(
       gatewayBody({ feature: "fast-reply", reasoningEffort: "medium" }),
       { sessionId: openrouterPageSessionId(11) },
@@ -123,17 +160,26 @@ describe("OpenRouter gateway request builder (Gemini 4)", () => {
       max_tokens: 8000,
       reasoning: { effort: "medium" },
       messages: [
+        // Joined as the builder flattens them: no separator added.
         { role: "system", content: "System persona\n\nStyle rules" },
         { role: "user", content: "Transcript prefix\n\nNow: reply" },
       ],
       usage: { include: true },
       session_id: "hub:page:11",
+      provider: { order: ["google-ai-studio", "google-vertex"], allow_fallbacks: true },
     });
     expect("temperature" in request).toBe(false);
     expect(openrouterGatewayRequestEffort(request)).toBe("medium");
   });
 
-  it("maps off and disableAdaptiveThinking to low effort (never omits reasoning) and max to xhigh", () => {
+  it("routes only Gemini through the Google provider order", () => {
+    const claude = buildOpenrouterGatewayStreamRequest(gatewayBody({ model: "openrouter:anthropic/claude-opus-5.5" }));
+    expect(claude).not.toHaveProperty("provider");
+    const argon = buildOpenrouterGatewayStreamRequest(gatewayBody({ model: "openrouter:google/gemini-4-argon" }));
+    expect(argon.provider).toEqual({ order: ["google-ai-studio", "google-vertex"], allow_fallbacks: true });
+  });
+
+  it("maps off and disableAdaptiveThinking to low effort (never omits reasoning)", () => {
     const offReq = buildOpenrouterGatewayStreamRequest(gatewayBody({ reasoningEffort: "off" }));
     expect(offReq.reasoning).toEqual({ effort: "low" });
     expect(openrouterGatewayRequestEffort(offReq)).toBe("low");
@@ -145,10 +191,25 @@ describe("OpenRouter gateway request builder (Gemini 4)", () => {
     expect(disabledReq.max_tokens).toBe(4096);
     expect(disabledReq.reasoning).toEqual({ effort: "low" });
     expect(openrouterGatewayRequestEffort(disabledReq)).toBe("low");
+  });
 
-    const maxReq = buildOpenrouterGatewayStreamRequest(gatewayBody({ reasoningEffort: "max" }));
-    expect(maxReq.reasoning).toEqual({ effort: "xhigh" });
-    expect(openrouterGatewayRequestEffort(maxReq)).toBe("xhigh");
+  it.each([
+    ["openrouter:google/gemini-4-argon", "high"],
+    ["openrouter:google/gemini-4-neon", "xhigh"],
+    ["openrouter:google/gemini-4-hydrogen", "xhigh"],
+    ["openrouter:anthropic/claude-opus-5.5", "max"],
+    ["openrouter:anthropic/claude-sonnet-5.5", "max"],
+  ] as const)("maps max on %s to its own top effort (%s)", (model, effort) => {
+    const request = buildOpenrouterGatewayStreamRequest(gatewayBody({ model, reasoningEffort: "max" }));
+    expect(request.reasoning).toEqual({ effort });
+    // The ledger's effort comes from the same mapping, without building the request.
+    expect(resolveOpenrouterGatewayEffort(model, "max")).toBe(effort);
+  });
+
+  it("resolves the ledger's effort without a request: low for off, null for a model that does not think", () => {
+    expect(resolveOpenrouterGatewayEffort("openrouter:google/gemini-4-argon", "off")).toBe("low");
+    expect(resolveOpenrouterGatewayEffort("google/gemini-4-argon", "high", true)).toBe("low");
+    expect(resolveOpenrouterGatewayEffort("openrouter:x-ai/grok-4.3", "high")).toBeNull();
   });
 
   it("attaches remote URLs and inline JPEG photos after user text blocks", () => {
@@ -184,14 +245,14 @@ describe("OpenRouter gateway request builder (Gemini 4)", () => {
       {
         role: "system",
         content: [
-          { type: "text", text: "System persona", cache_control: { type: "ephemeral", ttl: "1h" } },
+          { type: "text", text: "System persona\n\n", cache_control: { type: "ephemeral", ttl: "1h" } },
           { type: "text", text: "Style rules" },
         ],
       },
       {
         role: "user",
         content: [
-          { type: "text", text: "Transcript prefix", cache_control: { type: "ephemeral" } },
+          { type: "text", text: "Transcript prefix\n\n", cache_control: { type: "ephemeral" } },
           { type: "text", text: "Now: reply" },
         ],
       },
@@ -201,8 +262,8 @@ describe("OpenRouter gateway request builder (Gemini 4)", () => {
     const provider = createOpenrouterAiGatewayProvider({
       apiKey: "sk-or-test",
       fetchImpl: async () => sseResponse([
-        `data: ${JSON.stringify({ id: "gen-cl", choices: [{ delta: { content: "hi" }, finish_reason: "stop" }] })}`,
-        `data: ${JSON.stringify({
+        data({ id: "gen-cl", choices: [{ delta: { content: "hi" }, finish_reason: "stop" }] }),
+        data({
           id: "gen-cl",
           choices: [],
           usage: {
@@ -211,7 +272,7 @@ describe("OpenRouter gateway request builder (Gemini 4)", () => {
             prompt_tokens_details: { cached_tokens: 6_000, cache_write_tokens: 2_000 },
             cost: 0.0212,
           },
-        })}`,
+        }),
         "data: [DONE]",
       ]),
     });
@@ -247,6 +308,37 @@ describe("OpenRouter gateway request builder (Gemini 4)", () => {
     // 8000 output tokens at $15/M = 120_000 micro-USD plus small input.
     expect(estimate.costMicroUsd).toBeGreaterThan(120_000);
   });
+
+  it("prices Claude 5.5's cold cache: the whole prefix up to each breakpoint at its TTL's write rate", () => {
+    const body = gatewayBody({
+      model: "openrouter:anthropic/claude-opus-5.5",
+      maxTokens: 1,
+      prompt: {
+        systemBlocks: [
+          { text: "p".repeat(4000), cache: "none" },
+          { text: "s".repeat(40_000), cache: "1h" },
+        ],
+        userBlocks: [
+          { text: "c".repeat(8000), cache: "none" },
+          { text: "t".repeat(4000), cache: "5m" },
+          { text: "q".repeat(400), cache: "none" },
+        ],
+      },
+    });
+    // 1000 + 10_000 tokens through the 1h breakpoint, 2000 + 1000 through
+    // the 5m one, 100 after it, 1 out.
+    expect(estimateOpenrouterGatewayRequestCost(body)).toEqual({
+      ...estimateAiGatewayUsageCost("openrouter:anthropic/claude-opus-5.5", {
+        inputTokens: 100,
+        outputTokens: 1,
+        cacheWriteTokens: 14_000,
+        cacheReadTokens: 0,
+        cacheWrite5mTokens: 3_000,
+        cacheWrite1hTokens: 11_000,
+      }),
+      costApproximate: true,
+    });
+  });
 });
 
 describe("OpenRouter gateway provider stream", () => {
@@ -264,11 +356,11 @@ describe("OpenRouter gateway provider stream", () => {
         seenBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
         return sseResponse([
           ": OPENROUTER PROCESSING",
-          `data: ${JSON.stringify({ id: "gen-1", choices: [{ delta: { reasoning: "thinking..." } }] })}`,
-          `data: ${JSON.stringify({ id: "gen-1", choices: [{ delta: { reasoning_details: [{ type: "reasoning.summary", summary: " more" }] } }] })}`,
-          `data: ${JSON.stringify({ id: "gen-1", choices: [{ delta: { content: "hey " } }] })}`,
-          `data: ${JSON.stringify({ id: "gen-1", choices: [{ delta: { content: "babe" }, finish_reason: "stop" }] })}`,
-          `data: ${JSON.stringify({
+          data({ id: "gen-1", choices: [{ delta: { reasoning: "thinking..." } }] }),
+          data({ id: "gen-1", choices: [{ delta: { reasoning_details: [{ type: "reasoning.summary", summary: " more" }] } }] }),
+          data({ id: "gen-1", choices: [{ delta: { content: "hey " } }] }),
+          data({ id: "gen-1", choices: [{ delta: { content: "babe" }, finish_reason: "stop" }] }),
+          data({
             id: "gen-1",
             choices: [],
             usage: {
@@ -277,7 +369,7 @@ describe("OpenRouter gateway provider stream", () => {
               prompt_tokens_details: { cached_tokens: 8_000 },
               cost: 0.0102,
             },
-          })}`,
+          }),
           "data: [DONE]",
         ]);
       },
@@ -315,12 +407,12 @@ describe("OpenRouter gateway provider stream", () => {
     ]);
   });
 
-  it("falls back to catalog pricing when OpenRouter omits usage.cost", async () => {
+  it("falls back to catalog pricing, marked approximate, when OpenRouter omits usage.cost", async () => {
     const provider = createOpenrouterAiGatewayProvider({
       apiKey: "sk-or-test",
       fetchImpl: async () => sseResponse([
-        `data: ${JSON.stringify({ id: "gen-2", choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] })}`,
-        `data: ${JSON.stringify({
+        data({ id: "gen-2", choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] }),
+        data({
           id: "gen-2",
           choices: [],
           usage: {
@@ -328,7 +420,7 @@ describe("OpenRouter gateway provider stream", () => {
             completion_tokens: 100,
             prompt_tokens_details: { cached_tokens: 4_000 },
           },
-        })}`,
+        }),
         "data: [DONE]",
       ]),
     });
@@ -348,9 +440,39 @@ describe("OpenRouter gateway provider stream", () => {
         cacheWriteTokens: 0,
         cacheReadTokens: 4_000,
         costMicroUsd: 2_550,
-        costApproximate: false,
+        costApproximate: true,
       },
     });
+  });
+
+  it("takes OpenRouter's zero charge (Zero Completion Insurance) as the price, tokens and all", async () => {
+    const provider = createOpenrouterAiGatewayProvider({
+      apiKey: "sk-or-test",
+      fetchImpl: async () => sseResponse([
+        data({ id: "gen-zero", choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] }),
+        data({ id: "gen-zero", choices: [], usage: { prompt_tokens: 5_000, completion_tokens: 0, cost: 0 } }),
+        "data: [DONE]",
+      ]),
+    });
+
+    const frames = await collect(provider.stream(providerInput()));
+    expect(frames.find((frame) => frame.type === "usage")).toMatchObject({
+      usage: { inputTokens: 5_000, costMicroUsd: 0, costApproximate: false },
+    });
+  });
+
+  it("does not take an empty usage object for a free completed answer", async () => {
+    const provider = createOpenrouterAiGatewayProvider({
+      apiKey: "sk-or-test",
+      fetchImpl: async () => sseResponse([
+        data({ id: "gen-empty", choices: [{ delta: { content: "ok" }, finish_reason: "stop" }], usage: {} }),
+        "data: [DONE]",
+      ]),
+    });
+
+    const frames = await collect(provider.stream(providerInput()));
+    expect(frames.filter((frame) => frame.type === "usage")).toEqual([]);
+    expect(frames.at(-1)).toEqual({ type: "done", stopReason: "stop" });
   });
 
   it("maps content_filter finish_reason to refusal and reports provider stop metadata", async () => {
@@ -358,7 +480,7 @@ describe("OpenRouter gateway provider stream", () => {
     const provider = createOpenrouterAiGatewayProvider({
       apiKey: "sk-or-test",
       fetchImpl: async () => sseResponse([
-        `data: ${JSON.stringify({ id: "gen-ref", choices: [{ delta: {}, finish_reason: "content_filter" }] })}`,
+        data({ id: "gen-ref", choices: [{ delta: {}, finish_reason: "content_filter" }] }),
         "data: [DONE]",
       ]),
     });
@@ -371,13 +493,173 @@ describe("OpenRouter gateway provider stream", () => {
     expect(frames).toEqual([{ type: "done", stopReason: "refusal" }]);
   });
 
+  it("reads a refusal from Gemini's native finish reason and names it", async () => {
+    let stop: unknown;
+    const provider = createOpenrouterAiGatewayProvider({
+      apiKey: "sk-or-test",
+      fetchImpl: async () => sseResponse([
+        data({ id: "gen-safety", choices: [{ delta: {}, finish_reason: "stop", native_finish_reason: "PROHIBITED_CONTENT" }] }),
+        data({ id: "gen-safety", choices: [], usage: { prompt_tokens: 100, completion_tokens: 0, cost: 0.0001 } }),
+        "data: [DONE]",
+      ]),
+    });
+
+    const frames = await collect(provider.stream(providerInput({ onProviderStop: (info) => { stop = info; } })));
+    expect(stop).toEqual({ fallbackModel: null, refusalCategory: "PROHIBITED_CONTENT" });
+    expect(frames.at(-1)).toEqual({ type: "done", stopReason: "refusal" });
+  });
+
+  it("fails a stream whose choice carries an error or finish_reason error, after its estimated usage", async () => {
+    for (const lastEvent of [
+      data({ id: "gen-ce", choices: [{ delta: {}, error: { code: 502, message: "Upstream provider error" } }] }),
+      data({ id: "gen-ce", choices: [{ delta: {}, finish_reason: "error" }] }),
+    ]) {
+      const provider = createOpenrouterAiGatewayProvider({
+        apiKey: "sk-or-test",
+        fetchImpl: async () => sseResponse([
+          data({ id: "gen-ce", choices: [{ delta: { content: "hello" } }] }),
+          lastEvent,
+        ]),
+      });
+
+      const { frames, error } = await collectFailure(provider.stream(providerInput()));
+      expect(frames.map((frame) => frame.type)).toEqual(["content_delta", "usage"]);
+      expect(frames.at(-1)).toMatchObject({ providerResponseId: "gen-ce", usage: { costApproximate: true } });
+      expect(normalizeProviderStreamFailure(error, { provider: "openrouter" })).toMatchObject({
+        code: "provider_stream_failed",
+        failurePhase: "stream",
+      });
+    }
+  });
+
+  it("bills a stream cancelled mid-answer for its prompt and the text it had sent, with its id", async () => {
+    const abort = new AbortController();
+    const encoder = new TextEncoder();
+    const provider = createOpenrouterAiGatewayProvider({
+      apiKey: "sk-or-test",
+      fetchImpl: async (_url, init) => new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode(`${data({ id: "gen-cut", choices: [{ delta: { reasoning: "r".repeat(40) } }] })}\n\n`));
+          controller.enqueue(encoder.encode(`${data({ id: "gen-cut", choices: [{ delta: { content: "y".repeat(80) } }] })}\n\n`));
+          // Still writing: the body stays open until the request is aborted.
+          init?.signal?.addEventListener("abort", () => controller.error(init.signal?.reason), { once: true });
+        },
+      }), { status: 200 }),
+    });
+
+    const frames: AiGatewayStreamFrame[] = [];
+    await expect((async () => {
+      for await (const frame of provider.stream(providerInput({ signal: abort.signal }))) {
+        frames.push(frame);
+        if (frame.type === "content_delta") abort.abort();
+      }
+    })()).rejects.toMatchObject({ name: "AiProviderFailureError", failurePhase: "stream" });
+
+    // The prompt uncached, 120 streamed characters ≈ 30 output tokens.
+    const inputTokens = Math.ceil(PROMPT_CHARS / 4);
+    expect(frames.map((frame) => frame.type)).toEqual(["reasoning_delta", "content_delta", "usage"]);
+    expect(frames.at(-1)).toEqual({
+      type: "usage",
+      providerResponseId: "gen-cut",
+      cacheHit: false,
+      usage: {
+        inputTokens,
+        outputTokens: 30,
+        cacheWriteTokens: 0,
+        cacheReadTokens: 0,
+        costMicroUsd: estimateAiGatewayUsageCost("openrouter:google/gemini-4-neon", {
+          inputTokens,
+          outputTokens: 30,
+          cacheWriteTokens: 0,
+          cacheReadTokens: 0,
+        }).costMicroUsd,
+        costApproximate: true,
+      },
+    });
+  });
+
+  it("throws on our abort even when the body ends quietly, after the estimated usage", async () => {
+    const abort = new AbortController();
+    const provider = createOpenrouterAiGatewayProvider({
+      apiKey: "sk-or-test",
+      fetchImpl: async () => {
+        abort.abort();
+        return sseResponse([data({ id: "gen-quiet", choices: [{ delta: { content: "par" } }] })]);
+      },
+    });
+
+    const { frames, error } = await collectFailure(provider.stream(providerInput({ signal: abort.signal })));
+    expect(frames.map((frame) => frame.type)).toEqual(["content_delta", "usage"]);
+    expect(error).toMatchObject({ name: "AiProviderFailureError", failurePhase: "stream" });
+  });
+
+  it("estimates the usage of a stream cut before its usage chunk, and leaves it without a stop reason", async () => {
+    const provider = createOpenrouterAiGatewayProvider({
+      apiKey: "sk-or-test",
+      fetchImpl: async () => sseResponse([data({ id: "gen-eof", choices: [{ delta: { content: "half an ans" } }] })]),
+    });
+
+    const frames = await collect(provider.stream(providerInput()));
+    expect(frames.map((frame) => frame.type)).toEqual(["content_delta", "usage", "done"]);
+    expect(frames[1]).toMatchObject({ providerResponseId: "gen-eof", usage: { costApproximate: true } });
+    expect(frames[2]).toEqual({ type: "done", stopReason: null });
+  });
+
+  it("joins an event's data lines, keeps a character split across chunks, and fails on a malformed event", async () => {
+    const encoder = new TextEncoder();
+    const event = `data: {"id":"gen-ml","choices":[{"delta":\ndata: {"content":"Привет"},"finish_reason":"stop"}]}\n\n`;
+    const bytes = encoder.encode(event + `${data({ id: "gen-ml", choices: [], usage: { prompt_tokens: 1, completion_tokens: 1, cost: 0.000001 } })}\n\ndata: [DONE]\n\n`);
+    // Split inside the two bytes of «П».
+    const cut = encoder.encode(event.slice(0, event.indexOf("Привет"))).length + 1;
+    const provider = createOpenrouterAiGatewayProvider({
+      apiKey: "sk-or-test",
+      fetchImpl: async () => bytesResponse([bytes.slice(0, cut), bytes.slice(cut)]),
+    });
+    const frames = await collect(provider.stream(providerInput()));
+    expect(frames[0]).toEqual({ type: "content_delta", text: "Привет" });
+    expect(frames.at(-1)).toEqual({ type: "done", stopReason: "stop" });
+
+    // A multi-byte character split at EOF still comes out whole.
+    const tail = encoder.encode(`${data({ id: "gen-eofb", choices: [{ delta: { content: "ё" }, finish_reason: "stop" }] })}`);
+    const eofProvider = createOpenrouterAiGatewayProvider({
+      apiKey: "sk-or-test",
+      fetchImpl: async () => bytesResponse([tail.slice(0, tail.length - 20), tail.slice(tail.length - 20)]),
+    });
+    expect((await collect(eofProvider.stream(providerInput())))[0]).toEqual({ type: "content_delta", text: "ё" });
+
+    const malformed = createOpenrouterAiGatewayProvider({
+      apiKey: "sk-or-test",
+      fetchImpl: async () => sseResponse([
+        data({ id: "gen-bad", choices: [{ delta: { content: "hi" } }] }),
+        "data: {\"choices\": [{\"delta\": {\"content\": \"lost text",
+      ]),
+    });
+    const { error } = await collectFailure(malformed.stream(providerInput()));
+    expect(error).toMatchObject({ name: "AiProviderFailureError", failurePhase: "stream", providerErrorType: "malformed_sse_event" });
+    expect(String((error as Error).message)).not.toContain("lost text");
+  });
+
+  it("cancels the response body when it stops reading early", async () => {
+    const cancel = vi.fn();
+    const encoder = new TextEncoder();
+    const provider = createOpenrouterAiGatewayProvider({
+      apiKey: "sk-or-test",
+      fetchImpl: async () => new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode(`${data({ error: { code: 500, message: "boom" } })}\n\n`));
+        },
+        cancel,
+      }), { status: 200 }),
+    });
+
+    await collectFailure(provider.stream(providerInput()));
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
   it("classifies HTTP 402 from OpenRouter as provider_billing and surfaces mid-stream errors", async () => {
     const billingProvider = createOpenrouterAiGatewayProvider({
       apiKey: "sk-or-test",
-      fetchImpl: async () => new Response(
-        JSON.stringify({ error: { code: 402, message: "Insufficient credits" } }),
-        { status: 402 },
-      ),
+      fetchImpl: async () => errorResponse(402, { code: 402, message: "Insufficient credits" }),
     });
 
     await expect(collect(billingProvider.stream(providerInput()))).rejects.toSatisfy((error: unknown) => {
@@ -388,8 +670,8 @@ describe("OpenRouter gateway provider stream", () => {
     const streamErrorProvider = createOpenrouterAiGatewayProvider({
       apiKey: "sk-or-test",
       fetchImpl: async () => sseResponse([
-        `data: ${JSON.stringify({ id: "gen-err", choices: [{ delta: { content: "hi" } }] })}`,
-        `data: ${JSON.stringify({ error: { code: 502, message: "Upstream provider error" } })}`,
+        data({ id: "gen-err", choices: [{ delta: { content: "hi" } }] }),
+        data({ error: { code: 502, message: "Upstream provider error" } }),
       ]),
     });
 
@@ -397,6 +679,266 @@ describe("OpenRouter gateway provider stream", () => {
       const classified = normalizeProviderStreamFailure(error, { provider: "openrouter" });
       return classified.code === "provider_stream_failed" && classified.failurePhase === "stream";
     });
+  });
+
+  it("ends a 403 moderation as a refusal of the chat, never keeping the flagged text", async () => {
+    let stop: unknown;
+    const fetchImpl = vi.fn(async () => errorResponse(403, {
+      code: 403,
+      message: "anthropic/claude-opus-5.5 requires moderation on Anthropic. Your input was flagged for \"sexual\". No credits were charged.",
+      metadata: { reasons: ["sexual"], flagged_input: "the fan's own words", provider_name: "Anthropic", model_slug: "anthropic/claude-opus-5.5" },
+    }));
+    const provider = createOpenrouterAiGatewayProvider({ apiKey: "sk-or-test", fetchImpl });
+
+    const frames = await collect(provider.stream(providerInput({ onProviderStop: (info) => { stop = info; } })));
+    expect(frames).toEqual([{ type: "done", stopReason: "refusal" }]);
+    expect(stop).toEqual({ fallbackModel: null, refusalCategory: "moderation" });
+    expect(JSON.stringify(stop)).not.toContain("the fan's own words");
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["a key limit (403)", 403, { limit_source: "openrouter_key_limit" }, "Key limit exceeded", "provider_billing"],
+    ["a workspace budget (403)", 403, { limit_source: "openrouter_workspace_budget" }, "Budget exceeded", "provider_billing"],
+    ["a banned model (403)", 403, {}, "The model google/gemini-4-neon is banned for this account", "provider_unavailable"],
+    ["a banned model by type (403)", 403, { error_type: "model_banned" }, "Not allowed", "provider_unavailable"],
+    ["a real key rejection (403)", 403, {}, "Forbidden", "provider_auth"],
+  ] as const)("classifies %s", async (_name, status, metadata, message, code) => {
+    const provider = createOpenrouterAiGatewayProvider({
+      apiKey: "sk-or-test",
+      fetchImpl: async () => errorResponse(status, { code: status, message, metadata }),
+    });
+    const { error } = await collectFailure(provider.stream(providerInput()));
+    expect(normalizeProviderStreamFailure(error, { provider: "openrouter" })).toMatchObject({ code, providerHttpStatus: status });
+  });
+
+  it("names the provider's reason and upstream in the log fields, never the flagged input or raw body", async () => {
+    const provider = createOpenrouterAiGatewayProvider({
+      apiKey: "sk-or-test",
+      fetchImpl: async () => errorResponse(400, {
+        code: 400,
+        message: "Provider returned error",
+        metadata: { provider_name: "Google AI Studio", raw: "{\"prompt\":\"the fan's own words\"}" },
+      }),
+    });
+    const { error } = await collectFailure(provider.stream(providerInput()));
+    const fields = aiProviderFailureLogFields(error);
+    expect(fields).toEqual({ providerErrorType: null, providerErrorMessage: "Provider returned error (upstream: Google AI Studio)" });
+    expect(JSON.stringify(fields)).not.toContain("the fan's own words");
+  });
+
+  it("asks again after a 429 before any output, honoring Retry-After", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchImpl = vi.fn()
+        .mockResolvedValueOnce(errorResponse(429, { code: 429, message: "Rate limited upstream" }, { "retry-after": "1" }))
+        .mockResolvedValueOnce(errorResponse(503, { code: 503, message: "No instances" }))
+        .mockResolvedValueOnce(sseResponse([
+          data({ id: "gen-retry", choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] }),
+          data({ id: "gen-retry", choices: [], usage: { prompt_tokens: 10, completion_tokens: 1, cost: 0.00001 } }),
+          "data: [DONE]",
+        ]));
+      const provider = createOpenrouterAiGatewayProvider({ apiKey: "sk-or-test", fetchImpl: fetchImpl as typeof fetch });
+
+      const run = collect(provider.stream(providerInput()));
+      await vi.advanceTimersByTimeAsync(999);
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1000);
+      const frames = await run;
+      expect(fetchImpl).toHaveBeenCalledTimes(3);
+      expect(frames.at(-1)).toEqual({ type: "done", stopReason: "stop" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("retries a 402 in-flight budget as a rate limit, and gives up after two retries with Retry-After kept", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchImpl = vi.fn(async () => errorResponse(
+        402,
+        { code: 402, message: "In-flight budget exceeded", metadata: { limit_source: "openrouter_in_flight_budget" } },
+        { "retry-after": "2" },
+      ));
+      const provider = createOpenrouterAiGatewayProvider({ apiKey: "sk-or-test", fetchImpl });
+
+      const run = collectFailure(provider.stream(providerInput()));
+      await vi.advanceTimersByTimeAsync(5_000);
+      const { error } = await run;
+      expect(fetchImpl).toHaveBeenCalledTimes(3);
+      expect(normalizeProviderStreamFailure(error, { provider: "openrouter", now: 0 })).toEqual({
+        code: "provider_rate_limited",
+        failurePhase: "provider_response",
+        providerHttpStatus: 402,
+        retryAfterMs: 2_000,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not retry when the trim pass forbids it, when Retry-After is long, or on a plain 402", async () => {
+    const limited = () => errorResponse(429, { code: 429, message: "slow down" });
+    const noRetries = vi.fn(async () => limited());
+    await collectFailure(createOpenrouterAiGatewayProvider({ apiKey: "k", fetchImpl: noRetries })
+      .stream(providerInput({ disableRetries: true })));
+    expect(noRetries).toHaveBeenCalledTimes(1);
+
+    const longWait = vi.fn(async () => errorResponse(429, { code: 429, message: "slow down" }, { "retry-after": "60" }));
+    const { error } = await collectFailure(createOpenrouterAiGatewayProvider({ apiKey: "k", fetchImpl: longWait })
+      .stream(providerInput()));
+    expect(longWait).toHaveBeenCalledTimes(1);
+    expect(normalizeProviderStreamFailure(error, { provider: "openrouter", now: 0 }).retryAfterMs).toBe(60_000);
+
+    const billing = vi.fn(async () => errorResponse(402, { code: 402, message: "Insufficient credits" }));
+    await collectFailure(createOpenrouterAiGatewayProvider({ apiKey: "k", fetchImpl: billing }).stream(providerInput()));
+    expect(billing).toHaveBeenCalledTimes(1);
+
+    // 402 in-flight budget without Retry-After must not burn extra retries.
+    const inFlightNoHeader = vi.fn(async () => errorResponse(402, {
+      code: 402,
+      message: "In-flight budget exceeded",
+      metadata: { limit_source: "openrouter_in_flight_budget" },
+    }));
+    await collectFailure(createOpenrouterAiGatewayProvider({ apiKey: "k", fetchImpl: inFlightNoHeader }).stream(providerInput()));
+    expect(inFlightNoHeader).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the final cumulative usage chunk, and honors Zero Completion Insurance on pre-output SSE errors", async () => {
+    const multiUsage = createOpenrouterAiGatewayProvider({
+      apiKey: "sk-or-test",
+      fetchImpl: async () => sseResponse([
+        data({ id: "gen-multi", choices: [{ delta: { content: "hi" } }], usage: { prompt_tokens: 100, completion_tokens: 1, cost: 0.0001 } }),
+        data({ id: "gen-multi", choices: [{ delta: { content: " there" }, finish_reason: "stop" }] }),
+        data({ id: "gen-multi", choices: [], usage: { prompt_tokens: 100, completion_tokens: 5, cost: 0.0005 } }),
+        "data: [DONE]",
+      ]),
+    });
+    const multiFrames = await collect(multiUsage.stream(providerInput()));
+    expect(multiFrames.filter((frame) => frame.type === "usage")).toEqual([
+      expect.objectContaining({
+        providerResponseId: "gen-multi",
+        usage: expect.objectContaining({ outputTokens: 5, costMicroUsd: 500, costApproximate: false }),
+      }),
+    ]);
+
+    // Pre-output SSE error with no usage emits NO phantom approximate prompt spend.
+    const preOutputErr = createOpenrouterAiGatewayProvider({
+      apiKey: "sk-or-test",
+      fetchImpl: async () => sseResponse([
+        data({ error: { code: 502, message: "Upstream provider error" } }),
+      ]),
+    });
+    const noUsageRes = await collectFailure(preOutputErr.stream(providerInput()));
+    expect(noUsageRes.frames).toEqual([]);
+    expect(noUsageRes.error).toMatchObject({ failurePhase: "provider_response", providerHttpStatus: 502 });
+
+    // Pre-output SSE error carrying ZCI cost: 0 keeps the exact $0 usage frame.
+    const zciErr = createOpenrouterAiGatewayProvider({
+      apiKey: "sk-or-test",
+      fetchImpl: async () => sseResponse([
+        data({
+          id: "gen-zci",
+          usage: { prompt_tokens: 5_000, completion_tokens: 0, cost: 0 },
+          error: { code: 502, message: "Upstream provider error" },
+        }),
+      ]),
+    });
+    const zciRes = await collectFailure(zciErr.stream(providerInput()));
+    expect(zciRes.frames).toEqual([
+      expect.objectContaining({
+        type: "usage",
+        providerResponseId: "gen-zci",
+        usage: expect.objectContaining({ inputTokens: 5_000, costMicroUsd: 0, costApproximate: false }),
+      }),
+    ]);
+  });
+
+  it("estimates spend and throws on silent abort between finish_reason stop and trailing usage, using x-generation-id", async () => {
+    const abort = new AbortController();
+    const provider = createOpenrouterAiGatewayProvider({
+      apiKey: "sk-or-test",
+      fetchImpl: async () => {
+        abort.abort();
+        return new Response(
+          `${data({ choices: [{ delta: { content: "done text" }, finish_reason: "stop" }] })}\n\n`,
+          { status: 200, headers: { "content-type": "text/event-stream", "x-generation-id": "gen-hdr-1" } },
+        );
+      },
+    });
+
+    const { frames, error } = await collectFailure(provider.stream(providerInput({ signal: abort.signal })));
+    expect(frames.map((frame) => frame.type)).toEqual(["content_delta", "usage"]);
+    expect(frames[1]).toMatchObject({ providerResponseId: "gen-hdr-1", usage: { costApproximate: true } });
+    expect(error).toMatchObject({ name: "AiProviderFailureError", failurePhase: "stream" });
+  });
+
+  it("handles >8KB 403 moderation payloads, guardrail patterns, mid-stream SSE 403 moderation, and scrubs URLs/quotes from log fields", async () => {
+    // 1) Large metadata.raw (>8KB) before metadata.patterns still classifies as refusal.
+    const bigRaw = "x".repeat(12_000);
+    let stop: unknown;
+    const bigMod = createOpenrouterAiGatewayProvider({
+      apiKey: "sk-or-test",
+      fetchImpl: async () => errorResponse(403, {
+        code: 403,
+        message: "Guardrail blocked request",
+        metadata: { raw: bigRaw, patterns: ["explicit_content"] },
+      }),
+    });
+    const bigFrames = await collect(bigMod.stream(providerInput({ onProviderStop: (info) => { stop = info; } })));
+    expect(bigFrames).toEqual([{ type: "done", stopReason: "refusal" }]);
+    expect(stop).toEqual({ fallbackModel: null, refusalCategory: "moderation" });
+
+    // 2) Mid-stream SSE 403 moderation ends cleanly as refusal with approximate spend, never provider_auth.
+    let midStop: unknown;
+    const midMod = createOpenrouterAiGatewayProvider({
+      apiKey: "sk-or-test",
+      fetchImpl: async () => sseResponse([
+        data({ id: "gen-mid-mod", choices: [{ delta: { content: "partial" } }] }),
+        data({
+          id: "gen-mid-mod",
+          error: {
+            code: 403,
+            message: "Output flagged by moderation",
+            metadata: { reasons: ["sexual"], flagged_input: "secret fan line" },
+          },
+        }),
+      ]),
+    });
+    const midFrames = await collect(midMod.stream(providerInput({ onProviderStop: (info) => { midStop = info; } })));
+    expect(midFrames.map((frame) => frame.type)).toEqual(["content_delta", "usage", "done"]);
+    expect(midFrames[1]).toMatchObject({ providerResponseId: "gen-mid-mod", usage: { costApproximate: true } });
+    expect(midFrames[2]).toEqual({ type: "done", stopReason: "refusal" });
+    expect(midStop).toEqual({ fallbackModel: null, refusalCategory: "moderation" });
+
+    // 3) aiProviderFailureLogFields scrubs signed URLs and long quoted fan text in provider error messages.
+    const leaky = createOpenrouterAiGatewayProvider({
+      apiKey: "sk-or-test",
+      fetchImpl: async () => errorResponse(400, {
+        code: 400,
+        message: "Input \"very long private fan message excerpt that must not leak\" rejected at https://cdn.example.test/p.jpg?Signature=secret123",
+      }),
+    });
+    const { error } = await collectFailure(leaky.stream(providerInput()));
+    const fields = aiProviderFailureLogFields(error);
+    expect(fields.providerErrorMessage).not.toContain("very long private fan message");
+    expect(fields.providerErrorMessage).not.toContain("Signature=secret123");
+    expect(fields.providerErrorMessage).toContain("[url]");
+  });
+
+  it("stops waiting to retry when the client leaves", async () => {
+    const abort = new AbortController();
+    const fetchImpl = vi.fn(async () => {
+      setTimeout(() => abort.abort(), 0);
+      return errorResponse(503, { code: 503, message: "No instances" }, { "retry-after": "3" });
+    });
+    const provider = createOpenrouterAiGatewayProvider({ apiKey: "k", fetchImpl });
+    const startedAt = Date.now();
+    await collectFailure(provider.stream(providerInput({ signal: abort.signal })));
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(Date.now() - startedAt).toBeLessThan(2_000);
   });
 
   it("requires a page proxy when constructed from an API key without injected fetch", async () => {

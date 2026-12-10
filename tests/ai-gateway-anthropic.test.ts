@@ -69,6 +69,55 @@ describe("Anthropic AI gateway request builder", () => {
     expect(estimate.costMicroUsd - withoutOutput.costMicroUsd).toBe((4096 - 1) * 20);
   });
 
+  it("gives 'off' on an adaptive model that switches thinking off the visible cap, not the thinking headroom", () => {
+    expect(buildAnthropicGatewayStreamRequest(body({ model: "anthropic:claude-sonnet-5-5", reasoningEffort: "off" }))).toMatchObject({
+      max_tokens: 800,
+      thinking: { type: "between_tools" },
+    });
+    expect(buildAnthropicGatewayStreamRequest(body({ model: "anthropic:claude-sonnet-5-5", reasoningEffort: "medium" }))).toMatchObject({
+      max_tokens: 8000,
+      thinking: { type: "adaptive", display: "summarized" },
+      output_config: { effort: "medium" },
+    });
+  });
+
+  it("estimates with the thinking the request runs at: a disabled one prices the visible cap", () => {
+    const input = body({ model: "anthropic:claude-sonnet-5-5", reasoningEffort: "medium" });
+    const thinking = estimateAnthropicGatewayRequestCost(input);
+    const disabled = estimateAnthropicGatewayRequestCost(input, { disableAdaptiveThinking: true });
+    // Sonnet 5.5 output at $10/M: 8000 vs 800 tokens.
+    expect(thinking.costMicroUsd - disabled.costMicroUsd).toBe((8000 - 800) * 10);
+  });
+
+  it("prices a cold cache as Anthropic bills it: the whole prefix through each breakpoint", () => {
+    const input = body({
+      model: "anthropic:claude-sonnet-4-6",
+      maxTokens: 1,
+      prompt: {
+        systemBlocks: [
+          { text: "p".repeat(4000), cache: "none" },
+          { text: "s".repeat(40_000), cache: "1h" },
+        ],
+        userBlocks: [
+          { text: "c".repeat(8000), cache: "none" },
+          { text: "t".repeat(4000), cache: "5m" },
+          { text: "q".repeat(400), cache: "none" },
+        ],
+      },
+    });
+    expect(estimateAnthropicGatewayRequestCost(input)).toEqual({
+      ...estimateAiGatewayUsageCost("anthropic:claude-sonnet-4-6", {
+        inputTokens: 100,
+        outputTokens: 1,
+        cacheWriteTokens: 14_000,
+        cacheReadTokens: 0,
+        cacheWrite5mTokens: 3_000,
+        cacheWrite1hTokens: 11_000,
+      }),
+      costApproximate: true,
+    });
+  });
+
   it("fails closed for unsupported Anthropic gateway models", () => {
     expect(() =>
       buildAnthropicGatewayStreamRequest(body({
@@ -84,7 +133,9 @@ describe("Anthropic AI gateway request builder", () => {
     }))).toMatchObject({
       provider: "anthropic",
       providerModelId: "claude-opus-4-8",
-      costMicroUsd: 2_500_064,
+      // safety+personality (2+3) through the 1h breakpoint at $10, the
+      // transcript (3) at the 5m $6.25, the task (1) at $5, 100k out at $25.
+      costMicroUsd: 2_500_074,
       costApproximate: true,
     });
   });

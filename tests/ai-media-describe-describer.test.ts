@@ -16,6 +16,7 @@ import {
   type MediaDescribeClient,
   type MediaDescribeProviderMessage,
 } from "../apps/runtime/src/services/ai-media-describe/describer.ts";
+import { anthropicPoolOutOfCreditError } from "../apps/runtime/src/services/ai-provider-account-pool.ts";
 
 // The SDK is a runtime-package dependency (and import-banned outside the
 // gateway provider); resolve it the way the runtime does, only to build errors.
@@ -128,6 +129,15 @@ describe("media describer response classification", () => {
     expect(classifyMediaDescribeResponse(MODEL, response)).toMatchObject({ kind: "refused", reason });
   });
 
+  it.each(["max_tokens", "length"] as const)("treats an answer cut at the output cap (%s) as truncated, not a safety refusal", (stopReason) => {
+    const outcome = classifyMediaDescribeResponse(MODEL, message({
+      stop_reason: stopReason,
+      content: [{ type: "text", text: "A mirror selfie of a person in a" }],
+    }));
+    expect(outcome).toMatchObject({ kind: "truncated", stopReason });
+    expect(outcome).not.toHaveProperty("description");
+  });
+
   it("keeps descriptions that merely start with I-words or a non-refusal apology", () => {
     for (const text of [
       "Image of a sunset over the sea.",
@@ -198,6 +208,22 @@ describe("media describer failure classification", () => {
       errorCode: "provider_billing",
       httpStatus: 400,
     });
+    // The pool's own refusal: every account out, no probe due, nothing sent.
+    expect(classifyMediaDescribeFailure(anthropicPoolOutOfCreditError())).toEqual({
+      kind: "account_unavailable",
+      errorCode: "provider_billing",
+      httpStatus: null,
+    });
+  });
+
+  it("stops the account lane when Anthropic disabled the organization (a 400)", () => {
+    const disabled = Anthropic.APIError.generate(
+      400,
+      { type: "error", error: { type: "invalid_request_error", message: "This organization has been disabled." } },
+      "This organization has been disabled.",
+      new Headers(),
+    );
+    expect(classifyMediaDescribeFailure(disabled)).toEqual({ kind: "account_stop", errorCode: "provider_auth", httpStatus: 400 });
   });
 });
 

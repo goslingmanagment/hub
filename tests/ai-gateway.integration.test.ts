@@ -710,20 +710,24 @@ describe("ChatMuse AI gateway runtime gate", () => {
       inputTokens: number;
       outputTokens: number;
       costMicroUsd: number;
+      costApproximate: boolean;
       gatewayOutcome: string | null;
     }>(
       `select input_tokens::int as "inputTokens",
               output_tokens::int as "outputTokens",
               cost_micro_usd::int as "costMicroUsd",
+              cost_approximate as "costApproximate",
               gateway_outcome as "gatewayOutcome"
        from ai_usage_events`,
     );
     expect(usageRows.rows).toEqual([{
       inputTokens: 0,
       outputTokens: 0,
-      costMicroUsd: 0,
+      costMicroUsd: expect.any(Number),
+      costApproximate: true,
       gatewayOutcome: "failed",
     }]);
+    expect(usageRows.rows[0]!.costMicroUsd).toBeGreaterThan(0);
   });
 
   it("rejects an empty stream without usage as unusable output", async () => {

@@ -10,7 +10,7 @@ export { request as undiciRequest };
 
 import type { ProxyConfig } from "./types.ts";
 import { iterateErrorChain } from "./error-sanitizer.ts";
-import { normalizeProxyConfigWithMetadata } from "./proxy.ts";
+import { normalizeProxyConfigWithMetadata, redactSensitiveText } from "./proxy.ts";
 
 const DISPATCHER_CONNECTIONS = 1;
 const DISPATCHER_KEEP_ALIVE_TIMEOUT_MS = 10_000;
@@ -327,8 +327,26 @@ export function normalizeProviderStreamFailure(
     return providerFailureClassification("provider_unavailable", "provider_response", status, null);
   }
 
+  // OpenRouter's 402/403 say different things by their metadata (the adapter
+  // puts `limit_source` / `error_type` in providerErrorType): a budget still
+  // in flight is a wait, a banned model is the model's outage, a key or
+  // workspace budget is billing — none is a rejected key.
+  if (isOpenrouterInFlightBudget(provider, metadata)) {
+    return providerFailureClassification(
+      "provider_rate_limited",
+      "provider_response",
+      status,
+      parseRetryAfterDelayMsUnclamped(metadata.retryAfterHeader, input?.now),
+    );
+  }
+  if (isOpenrouterModelBanned(provider, metadata)) {
+    return providerFailureClassification("provider_unavailable", "provider_response", status, null);
+  }
   if (isAnthropicCreditExhausted(provider, metadata) || isOpenrouterCreditExhausted(provider, metadata)) {
     return providerFailureClassification("provider_billing", "provider_response", status, null);
+  }
+  if (isAnthropicOrganizationDisabled(provider, metadata)) {
+    return providerFailureClassification("provider_auth", "provider_response", status, null);
   }
 
   if (status === 401 || status === 403) {
@@ -389,19 +407,78 @@ function isAnthropicCreditExhausted(provider: AiProviderId | null, metadata: Pro
     && (metadata.providerErrorMessage ?? "").toLowerCase().includes(ANTHROPIC_LOW_CREDIT_FRAGMENT);
 }
 
+/** OpenRouter's `error.metadata.limit_source` of a 403 that is a spending cap
+ * (the key's limit, a guardrail or the workspace budget), not a bad key. */
+export const OPENROUTER_BUDGET_LIMIT_SOURCES: ReadonlySet<string> = new Set([
+  "openrouter_key_limit",
+  "openrouter_guardrail_budget",
+  "openrouter_workspace_budget",
+]);
+/** A 402 while too much is still in flight on the account: it clears by itself. */
+export const OPENROUTER_IN_FLIGHT_BUDGET = "openrouter_in_flight_budget";
+const OPENROUTER_MODEL_BANNED = /\bmodel\b.*\bis banned\b/i;
+
+function isOpenrouterInFlightBudget(provider: AiProviderId | null, metadata: ProviderHttpMetadata) {
+  return provider === "openrouter"
+    && metadata.providerHttpStatus === 402
+    && metadata.providerErrorType === OPENROUTER_IN_FLIGHT_BUDGET;
+}
+
+function isOpenrouterModelBanned(provider: AiProviderId | null, metadata: ProviderHttpMetadata) {
+  return provider === "openrouter"
+    && metadata.providerHttpStatus === 403
+    && (
+      metadata.providerErrorType === "model_banned"
+      || OPENROUTER_MODEL_BANNED.test(metadata.providerErrorMessage ?? "")
+    );
+}
+
 function isOpenrouterCreditExhausted(provider: AiProviderId | null, metadata: ProviderHttpMetadata) {
-  return provider === "openrouter" && metadata.providerHttpStatus === 402;
+  if (provider !== "openrouter") {
+    return false;
+  }
+  if (metadata.providerHttpStatus === 402) {
+    return metadata.providerErrorType !== OPENROUTER_IN_FLIGHT_BUDGET;
+  }
+  return metadata.providerHttpStatus === 403
+    && metadata.providerErrorType !== null
+    && OPENROUTER_BUDGET_LIMIT_SOURCES.has(metadata.providerErrorType);
+}
+
+const ANTHROPIC_ACCOUNT_DISABLED_403_PATTERN =
+  /\b(?:organization|account|workspace)\s+(?:has\s+been|is|was)\s+(?:disabled|suspended)\b|\b(?:disabled|suspended)\s+(?:organization|account|workspace)\b/;
+
+/**
+ * Anthropic turned the account's organization off (a ban): observed shapes
+ * are a 400 whose message says the organization (or account) "has been
+ * disabled", and a 403 permission_error naming an organization/account/workspace
+ * as disabled or suspended. A model- or feature-level 403 ("Access to this
+ * model is disabled") is not one.
+ */
+function isAnthropicOrganizationDisabled(provider: AiProviderId | null, metadata: ProviderHttpMetadata) {
+  if (provider !== "anthropic") {
+    return false;
+  }
+  const message = (metadata.providerErrorMessage ?? "").toLowerCase();
+  if (metadata.providerHttpStatus === 400) {
+    return message.includes("organization has been disabled") || message.includes("account has been disabled");
+  }
+  return metadata.providerHttpStatus === 403
+    && (metadata.providerErrorType === "permission_error" || metadata.sdkFailureKind === "permission")
+    && ANTHROPIC_ACCOUNT_DISABLED_403_PATTERN.test(message);
 }
 
 export type AiProviderAccountFailure = "credit_exhausted" | "key_invalid";
 
 /**
  * An account-level refusal before any output: the account's credit ran out,
- * or Anthropic does not know the key (401). Both are answered before the
- * model runs and bill nothing, so the same request may go to another account.
- * A 403 is deliberately not one: a refusal by policy is not to be walked
- * around by switching accounts. Everything else (429, 5xx, a dropped stream)
- * is null: another account would not help, or the request may have run.
+ * Anthropic does not know the key (401), or the account's organization is
+ * disabled (a ban: the account is `invalid` from then on, no probe, no
+ * credit counted). All are answered before the model runs and bill nothing,
+ * so the same request may go to another account. Any other 403 is
+ * deliberately not one: a refusal by policy is not to be walked around by
+ * switching accounts. Everything else (429, 5xx, a dropped stream) is null:
+ * another account would not help, or the request may have run.
  */
 export function classifyAiProviderAccountFailure(error: unknown): AiProviderAccountFailure | null {
   const normalized = findAiProviderFailure(error);
@@ -416,11 +493,40 @@ export function classifyAiProviderAccountFailure(error: unknown): AiProviderAcco
     metadata.sdkFailureKind === "authentication"
     || metadata.providerErrorType === "authentication_error"
     || metadata.providerHttpStatus === 401
+    || isAnthropicOrganizationDisabled(normalized.provider, metadata)
   ) {
     return "key_invalid";
   }
   return null;
 }
+
+const LOG_URL_PATTERN = /\bhttps?:\/\/\S+/gi;
+const LOG_DATA_URI_PATTERN = /\bdata:[^;\s]+;base64,[A-Za-z0-9+/=]+/gi;
+const LOG_LONG_QUOTED_PATTERN = /"[^"]{24,}"|'[^']{24,}'/g;
+
+/** What a provider said about a failure, for a server log line: its typed
+ * reason and a scrubbed message (secrets, URLs/signed query strings, data URIs
+ * and long quoted excerpts removed). Never raw fan text or signed media URLs. */
+export function aiProviderFailureLogFields(error: unknown): {
+  providerErrorType: string | null;
+  providerErrorMessage: string | null;
+} {
+  const normalized = findAiProviderFailure(error);
+  if (!normalized) {
+    return { providerErrorType: null, providerErrorMessage: null };
+  }
+  const message = normalized.providerErrorMessage === null
+    ? null
+    : redactSensitiveText(
+      normalized.providerErrorMessage
+        .replace(LOG_DATA_URI_PATTERN, "[data-uri]")
+        .replace(LOG_URL_PATTERN, "[url]")
+        .replace(LOG_LONG_QUOTED_PATTERN, '"[redacted]"'),
+    ).slice(0, PROVIDER_LOG_MESSAGE_MAX_CHARS);
+  return { providerErrorType: normalized.providerErrorType, providerErrorMessage: message };
+}
+
+const PROVIDER_LOG_MESSAGE_MAX_CHARS = 300;
 
 function findAiProviderFailure(error: unknown) {
   for (const cause of iterateErrorChain(error)) {

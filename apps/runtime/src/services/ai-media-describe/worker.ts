@@ -657,7 +657,8 @@ async function processRow(
 
   switch (outcome.kind) {
     case "described":
-    case "refused": {
+    case "refused":
+    case "truncated": {
       const usageEventId = await settleLedger({
         outcome: "completed",
         costMicroUsd: outcome.usage.costMicroUsd,
@@ -675,7 +676,7 @@ async function processRow(
       await recordContent(
         usageEventId,
         outcome.kind === "described" ? outcome.description : "",
-        outcome.kind,
+        outcome.kind === "truncated" ? "failed" : outcome.kind,
         outcome.stopReason,
         outcome.kind === "refused" ? outcome : undefined,
       );
@@ -689,6 +690,18 @@ async function processRow(
           source: resolution.source,
         });
         return { status: "described", sent: true };
+      }
+      if (outcome.kind === "truncated") {
+        // Cut off by max_tokens/length: billed and unusable, but NOT a content
+        // safety refusal — store as failed so refusal memory is not poisoned.
+        await finish("failed", {
+          model: input.model,
+          contentSha256,
+          usageEventId,
+          source: resolution.source,
+          errorCode: "truncated",
+        });
+        return { status: "failed", sent: true };
       }
       await finish("refused", {
         model: input.model,

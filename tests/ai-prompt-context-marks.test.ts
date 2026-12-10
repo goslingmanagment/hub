@@ -41,7 +41,7 @@ function build(feature: PromptFeature, mediaNotesGuide: boolean) {
 describe("the media notes guide", () => {
   it.each(IMAGE_NOTE_FEATURES)("%s: rides the cached part before the conversation, never inside it", (feature) => {
     const prompt = build(feature, true);
-    const cached = prompt.userBlocks.filter((block) => block.cache === "1h").map((block) => block.text).join("");
+    const cached = prompt.userBlocks.filter((block) => block.cache !== "none").map((block) => block.text).join("");
     expect(cached).toContain(MEDIA_NOTES_GUIDE);
     const transcript = /<transcript>\n([\s\S]*?)\n<\/transcript>/.exec(prompt.user)?.[1];
     expect(transcript).toBe("--- 2026-10-23 ---\n[10:00] Fan: [Photo #1] hi");

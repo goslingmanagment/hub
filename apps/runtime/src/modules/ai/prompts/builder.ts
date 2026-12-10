@@ -297,8 +297,11 @@ interface PromptFeaturePolicy {
    * (prod, 2026-10-15..22), costing more than sending them uncached.
    * 'none' sends every block uncached: recap requests are one-shot and read
    * nothing back; revisit if Recap leaves Opus 4.6 for a model with a lower
-   * cache minimum. */
-  promptCache: 'static' | 'none';
+   * cache minimum. 'static-5m' caches the same static blocks for 5 minutes
+   * instead of an hour: Coach's static prefix was read back on only 38–42%
+   * of calls (prod, 2026-12), so a 1h write (+1× the input price) lost money
+   * on every call where a 5m write (+0.25×) pays for itself. */
+  promptCache: 'static' | 'static-5m' | 'none';
   /** Keep `[HH:MM]` only where it tells something: the last messages, a day's
    * first message and the one after a pause (transcript/format.ts,
    * thinTranscriptTimes). Benched on Reply only (2026-10-22). */
@@ -358,7 +361,7 @@ const PROMPT_OWN_POLICIES: Record<PromptFeature, PromptOwnPolicy> = {
   'chat-review': ANALYSIS_POLICY,
   ping: REPLY_POLICY,
   'hi-greeting': REPLY_POLICY,
-  'coach-chat': { ...ANALYSIS_POLICY, optionalDraft: true },
+  'coach-chat': { ...ANALYSIS_POLICY, optionalDraft: true, promptCache: 'static-5m' },
   'voice-script': REPLY_POLICY,
   // One-shot like the full Recap, and on its own model (Sonnet 5.5 by default):
   // no other feature writes a cache it could read, so a cache write would only
@@ -2190,6 +2193,20 @@ export function stripPromptCache(blocks: ReadonlyArray<PromptBlock>): PromptBloc
   return blocks.map((block) => ({ text: block.text, cache: 'none' }));
 }
 
+/** The same breakpoints held for 5 minutes instead of an hour. */
+function shortenPromptCache(blocks: ReadonlyArray<PromptBlock>): PromptBlock[] {
+  return blocks.map((block) => (block.cache === '1h' ? { text: block.text, cache: '5m' } : { ...block }));
+}
+
+function withPromptCachePolicy(
+  policy: PromptFeaturePolicy['promptCache'],
+  blocks: ReadonlyArray<PromptBlock>,
+): PromptBlock[] {
+  if (policy === 'none') return stripPromptCache(blocks);
+  if (policy === 'static-5m') return shortenPromptCache(blocks);
+  return [...blocks];
+}
+
 /**
  * Builds the system and user prompts for a feature.
  *
@@ -2219,14 +2236,14 @@ export function buildPrompt(
       : null;
   const values = budgeted?.values ?? initialValues;
   const segmentedUserBlocks = buildUserBlocks(input.feature, template, values);
-  const cacheOff = PROMPT_POLICIES[input.feature].promptCache === 'none';
+  const cachePolicy = PROMPT_POLICIES[input.feature].promptCache;
   const system = flattenPromptBlocks(systemBlocks);
   const user = flattenPromptBlocks(segmentedUserBlocks);
   return {
     system,
     user,
-    systemBlocks: cacheOff ? stripPromptCache(systemBlocks) : systemBlocks,
-    userBlocks: cacheOff ? stripPromptCache(segmentedUserBlocks) : segmentedUserBlocks,
+    systemBlocks: withPromptCachePolicy(cachePolicy, systemBlocks),
+    userBlocks: withPromptCachePolicy(cachePolicy, segmentedUserBlocks),
     ...(input.feature === 'coach-chat'
       ? {
           // Fan-derived '<'/'>' are escaped before rendering, so only the

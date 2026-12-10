@@ -42,6 +42,24 @@ describe("shared terminal accounting", () => {
     });
   });
 
+  it("estimates missing usage when the provider ended without a usage frame", () => {
+    const consumer = new AiGatewayTerminalStreamConsumer();
+    consumer.note(content("orphan content"));
+    consumer.note(done("end_turn"));
+    consumer.finish();
+    const record = buildAiGatewayTerminalRecord(consumer, {
+      outcome: consumer.outcome, failure: null, durationMs: 123, completedAt,
+    });
+    expect(record).toMatchObject({
+      outcome: "failed",
+      errorCode: "provider_usage_missing",
+      failurePhase: "stream",
+      usage: null,
+      estimateCostOnMissingUsage: true,
+      completionText: "orphan content",
+    });
+  });
+
   it("prefers the transport failure while retaining observed usage", () => {
     const consumer = new AiGatewayTerminalStreamConsumer();
     consumer.note(content("partial"));

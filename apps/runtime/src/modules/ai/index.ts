@@ -1,5 +1,6 @@
 import { AI_FEATURE_STREAM_BODY_LIMIT_BYTES, routeSchemas } from "@agency_hub_core/contracts";
 import {
+  aiProviderFailureLogFields,
   sanitizeError,
   normalizeProviderStreamFailure,
   type AiProviderFailureClassification,
@@ -398,11 +399,15 @@ export async function pipeAiGatewaySse(
         const failureFrame = providerStreamFailureFrame(terminalFailure);
         request.log.warn({
           requestId: stream.requestId,
+          provider: stream.provider,
           errorName: error instanceof Error ? error.name : "UnknownError",
           observedError: sanitizeError(error, { format: "chain" }).message,
           code: failureFrame.code,
           failurePhase: terminalFailure.failurePhase,
           providerHttpStatus: terminalFailure.providerHttpStatus,
+          // Why the provider said no (its typed reason and message, redacted
+          // and clamped; never fan text).
+          ...aiProviderFailureLogFields(error),
         }, "AI gateway provider stream failed");
         writeFrame(failureFrame);
       }

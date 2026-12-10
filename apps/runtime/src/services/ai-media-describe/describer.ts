@@ -135,6 +135,9 @@ export type MediaDescribeOutcome =
     usage: MediaDescribeUsage;
     stopReason: string | null;
   }
+  /** Output cut off by max_tokens/length: billed, unusable, and NOT a safety
+   * refusal — must not poison refusal memory for other variants or copies. */
+  | { kind: "truncated"; usage: MediaDescribeUsage; stopReason: string | null }
   /** 429/5xx or a connect failure: the provider did not process the request. */
   | { kind: "retryable"; errorCode: string; httpStatus: number | null }
   /** Timeout or a stream/connection drop after the request left: the
@@ -184,7 +187,7 @@ function usageOf(model: string, message: MediaDescribeProviderMessage): MediaDes
 export function classifyMediaDescribeResponse(
   model: string,
   message: MediaDescribeProviderMessage,
-): Extract<MediaDescribeOutcome, { kind: "described" | "refused" }> {
+): Extract<MediaDescribeOutcome, { kind: "described" | "refused" | "truncated" }> {
   const usage = usageOf(model, message);
   const stopReason = message.stop_reason ?? null;
   const refused = (
@@ -199,6 +202,10 @@ export function classifyMediaDescribeResponse(
   };
   if (stopReason === "refusal") {
     return refused("provider_refusal");
+  }
+  // Cut at the output cap: a half sentence is not a description of the image.
+  if (stopReason === "max_tokens" || stopReason === "length") {
+    return { kind: "truncated", usage, stopReason };
   }
   const text = (message.content ?? [])
     .filter((block) => block.type === "text" && typeof block.text === "string")
@@ -229,6 +236,12 @@ export function classifyMediaDescribeFailure(error: unknown): Exclude<
   { kind: "described" | "refused" }
 > {
   const sdk = classifyAnthropicSdkFailure(error);
+  // A credit refusal is a 400 (or 402) the pool already failed over on, or
+  // the pool's own "every account out, no probe due" before any request: it
+  // says nothing about this image, so it must not end as provider_rejected.
+  if (classifyAnthropicAccountFailure(error) === "credit_exhausted") {
+    return { kind: "account_unavailable", errorCode: "provider_billing", httpStatus: sdk.httpStatus };
+  }
   if (sdk.kind === "connection_timeout") {
     return { kind: "outcome_unknown", errorCode: "provider_timeout" };
   }
@@ -241,16 +254,15 @@ export function classifyMediaDescribeFailure(error: unknown): Exclude<
       : { kind: "outcome_unknown", errorCode: sdk.kind === null ? "provider_unknown_failure" : "provider_connection_lost" };
   }
   const status = sdk.httpStatus;
-  // A credit refusal is a 400 (or 402) the pool already failed over on: it
-  // says nothing about this image, so it must not end as provider_rejected.
-  if (classifyAnthropicAccountFailure(error) === "credit_exhausted") {
-    return { kind: "account_unavailable", errorCode: "provider_billing", httpStatus: status };
-  }
   if (status === 401 || status === 403) {
     return { kind: "account_stop", errorCode: status === 401 ? "provider_auth" : "provider_permission", httpStatus: status };
   }
   if (status === 429 || (status !== null && status >= 500)) {
     return { kind: "retryable", errorCode: status === 429 ? "provider_rate_limited" : "provider_unavailable", httpStatus: status };
+  }
+  // A disabled organization answers 400: the account stops, as for 401/403.
+  if (status !== null && classifyAnthropicAccountFailure(error) === "key_invalid") {
+    return { kind: "account_stop", errorCode: "provider_auth", httpStatus: status };
   }
   return { kind: "failed", errorCode: "provider_rejected", httpStatus: status };
 }

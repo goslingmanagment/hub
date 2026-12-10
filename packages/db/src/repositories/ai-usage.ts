@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 
 import {
   aiUsageFeatures,
@@ -404,6 +404,8 @@ export async function getAiGatewayPageConsecutiveFailureCount(
   db: Database,
   input: {
     pageId: number;
+    /** One provider's streak: another provider's rows neither break nor add to it. */
+    provider?: AiGatewayProvider;
     threshold?: number;
   },
 ) {
@@ -422,6 +424,10 @@ export async function getAiGatewayPageConsecutiveFailureCount(
       // Chatter generations only: a system lane (the AI media describer,
       // user_id NULL) has its own breaker and must not page a chatter outage.
       isNotNull(aiUsageEvents.userId),
+      ...(input.provider !== undefined ? [eq(aiUsageEvents.provider, input.provider)] : []),
+      // A row no provider answered (a canned answer: no response id, no
+      // failure) proves nothing about the provider, so it ends no streak.
+      or(isNotNull(aiUsageEvents.providerResponseId), eq(aiUsageEvents.gatewayOutcome, "failed")),
     ))
     .orderBy(desc(aiUsageEvents.completedAt), desc(aiUsageEvents.id))
     .limit(threshold);
