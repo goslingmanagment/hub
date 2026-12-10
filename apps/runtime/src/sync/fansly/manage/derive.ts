@@ -303,8 +303,9 @@ export interface DeriveInput {
 const missing = (key: string): StepDerivation => ({ kind: "refuse", reason: `read_missing:${key}` });
 
 function ruleMatches(rule: RuleFacts, wanted: RuleWanted): boolean {
+  // Fansly returns `triggerMetadata: ""` (mapped to "none") as well as `null` ("any_tier") for any-tier trigger 15.
   const metadataOk = wanted.triggerType === 15
-    ? (wanted.tierId === null ? rule.metadata === "any_tier" : rule.metadata === "tier" && rule.tierId === wanted.tierId)
+    ? (wanted.tierId === null ? (rule.metadata === "any_tier" || rule.metadata === "none") : rule.metadata === "tier" && rule.tierId === wanted.tierId)
     : rule.metadata === "none";
   return rule.triggerType === wanted.triggerType && metadataOk && rule.delayMs === wanted.delayMs
     && (rule.cooldownMs ?? 0) === wanted.cooldownMs && rule.content === wanted.content;

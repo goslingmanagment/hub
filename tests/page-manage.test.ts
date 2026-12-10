@@ -159,6 +159,19 @@ describe("a step's write, of the read a moment before it", () => {
       .toEqual({ ok: true, after: { ruleId: "31" } });
     expect(verifyStep({ intent: editAttached, reads: { "message.automated": afterDropped }, params: derived.params as never, liveBefore: derived.liveBefore }))
       .toEqual({ ok: false, reason: "rule_attachments_moved" });
+    // Trigger 15 (new subscriber, any tier): Fansly returns `triggerMetadata: ""` on GET after POST with `null`.
+    const editSubAnyTier: StepIntent = {
+      route: "manage.automated_edit",
+      ruleId: "32",
+      createdBy: null,
+      wanted: { triggerType: 15, tierId: null, delayMs: 0, cooldownMs: 0, content: "welcome" },
+      before: { triggerType: 0, tierId: null, delayMs: 0, cooldownMs: 0, content: "welcome" },
+    };
+    const subAnyTierRead = factsOfRead("message.automated", [
+      { id: "32", accountId: ACCOUNT, triggerType: 15, triggerMetadata: "", delay: 0, cooldown: 0, messageTemplate: { type: 1, content: "welcome", attachments: [] } },
+    ], ACCOUNT);
+    expect(verifyStep({ intent: editSubAnyTier, reads: { "message.automated": subAnyTierRead }, params: { id: "32" }, liveBefore: { attachments: [] } }))
+      .toEqual({ ok: true, after: { ruleId: "32" } });
   });
 });
 
