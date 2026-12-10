@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
   admitFanslyWriteCommand,
+  createFanslyPage,
   getFanslyWriteCommand,
   getFanslyWriteDispatch,
   insertFanslyPostCommand,
@@ -168,10 +169,12 @@ describe("refuseExpiredQueuedFanslyWriteCommands", () => {
     expect(await admitFanslyWriteCommand(app.db, { id: sending!.id, attemptId: 42, workId: 1, request: REQUEST })).toBe(true);
 
     // A test-realm page's expired command is ignored by the live sweeper.
-    const testPage = await seedSyncPage({ db: app.db as unknown as Database, pool: testDb!.pool }, { mode: "live", guard: "fansly_sync_engine" });
-    await testDb!.pool.query("update models set is_test = true where id = (select model_id from pages where id = $1)", [testPage.pageId]);
+    const testModelId = Number((await testDb!.pool.query<{ id: string }>(
+      "insert into models (slug, name, is_test) values ('t-sweeper', 'T Sweeper', true) returning id",
+    )).rows[0]!.id);
+    const testPage = await createFanslyPage(app.db, { modelId: testModelId, label: "t-sweeper-1" });
     const testCmd = await insertFanslyPostCommand(app.db, {
-      pageId: testPage.pageId, step: "post_delete", postRef: "post-test",
+      pageId: testPage!.id, step: "post_delete", postRef: "post-test",
       notBefore: new Date(now - 10 * 60_000), notAfter: new Date(now - 5 * 60_000),
     });
 
