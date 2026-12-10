@@ -397,8 +397,11 @@ export async function finalizeAiGatewayUsageEvent(
 /**
  * AI failure streak. Only provider attempts with classified failure detail
  * participate, so older failed rows without that detail and quota denials
- * cannot manufacture an incident. Completed/cancelled provider attempts stop the
- * streak; quota denials are ignored because no generation reached a provider.
+ * cannot manufacture an incident. Completed/cancelled attempts a provider
+ * actually answered (they carry a provider_response_id) stop the streak; a
+ * local canned answer or a cancel before the response headers has no response
+ * id, proves nothing about the provider and is ignored, as are quota denials
+ * (no generation reached a provider).
  */
 export async function getAiGatewayPageConsecutiveFailureCount(
   db: Database,

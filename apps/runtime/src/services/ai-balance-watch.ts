@@ -2,19 +2,26 @@
 // credits that came in and pages the owner once when the money on all
 // accounts runs out within aiBalanceWarnDays (ai-account-balance.ts has the
 // rules). OpenRouter: reads the account's credits and pages once when they
-// run out within the same window at the last 3 days' pace.
+// run out within the same window at its current run's pace (dailyBurn).
 
 import { aiAccountCreditsOf, formatUsdFromMicroUsd, microUsdFromDollars } from "@agency_hub_core/shared";
 import {
-  getAiProviderSpend3dMicroUsd,
   insertAiProviderAccountCredit,
   listAiProviderAccountCredits,
   listAiProviderAccounts,
 } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
-import { DAY_MS, dueMonthlyCredit, moscowDate, MSK_OFFSET_MS, renewalsFrom } from "./ai-account-balance.ts";
-import { getAdminAiAccountsReport } from "./ai-provider-accounts-report.ts";
+import {
+  burnWindowLabel,
+  DAY_MS,
+  dueMonthlyCredit,
+  moscowDate,
+  MSK_OFFSET_MS,
+  providerDailyBurn,
+  renewalsFrom,
+} from "./ai-account-balance.ts";
+import { loadAiAccountsReport } from "./ai-provider-accounts-report.ts";
 import { fetchWithEgress } from "./egress/fetch.ts";
 import { resolveEgress } from "./egress/resolver.ts";
 import { loadEffectiveConfig } from "./effective-config.ts";
@@ -110,7 +117,7 @@ export async function runAiBalanceWatch(app: WatchApp, now = new Date(), options
  * healthy. */
 async function checkAnthropicBalance(app: WatchApp, now: Date) {
   await recordMonthlyCredits(app, now);
-  const report = await getAdminAiAccountsReport(app, now);
+  const { report, burnWindowMs } = await loadAiAccountsReport(app, now);
   const forecast = report.forecast;
   const incident = {
     kind: "ai_provider_billing" as const,
@@ -129,13 +136,14 @@ async function checkAnthropicBalance(app: WatchApp, now: Date) {
   if (forecast.low && forecast.runsOutAt) {
     const next = forecast.nextCredit;
     const gap = forecast.gap;
+    const pace = `${formatUsdFromMicroUsd(report.dailyBurnMicroUsd)}/day over ${burnWindowLabel(burnWindowMs)}`;
     await openCriticalNotificationIncident(app, {
       ...incident,
       errorCode: "provider_billing",
       errorSummary: [
         forecast.leftMicroUsd <= 0
-          ? `Hub's AI money on the Anthropic accounts has already run out (${formatUsdFromMicroUsd(report.dailyBurnMicroUsd)}/day over 3 days).`
-          : `Hub's AI money on the Anthropic accounts (about ${formatUsdFromMicroUsd(forecast.leftMicroUsd)}, ${formatUsdFromMicroUsd(report.dailyBurnMicroUsd)}/day over 3 days) runs out about ${moscowTime(new Date(forecast.runsOutAt))}.`,
+          ? `Hub's AI money on the Anthropic accounts has already run out (${pace}).`
+          : `Hub's AI money on the Anthropic accounts (about ${formatUsdFromMicroUsd(forecast.leftMicroUsd)}, ${pace}) runs out about ${moscowTime(new Date(forecast.runsOutAt))}.`,
         gap
           ? `The next credit is ${gap.label} about ${moscowTime(new Date(gap.untilAt))}: top up about ${formatUsdFromMicroUsd(gap.shortfallMicroUsd)} on any account to last until it, then note it on the usage screen.`
           : next
@@ -184,7 +192,7 @@ async function readOpenrouterCredits(
   }
 }
 
-/** OpenRouter's credits against its 3-day pace: page once when they run out
+/** OpenRouter's credits against its current run's pace: page once when they run out
  * within aiBalanceWarnDays (or already have), resolve once they no longer
  * do. A read that fails or a key without spend moves nothing it cannot see. */
 async function checkOpenrouterBalance(app: WatchApp, now: Date, options: AiBalanceWatchOptions) {
@@ -201,7 +209,7 @@ async function checkOpenrouterBalance(app: WatchApp, now: Date, options: AiBalan
       return;
     }
     const leftMicroUsd = Math.max(0, credits.totalMicroUsd - credits.usedMicroUsd);
-    const dailyBurnMicroUsd = Math.round(await getAiProviderSpend3dMicroUsd(app.db, { provider: "openrouter", now }) / 3);
+    const { dailyBurnMicroUsd, windowMs } = await providerDailyBurn(app.db, { provider: "openrouter", now });
     const effective = await loadEffectiveConfig(app.db, app.config);
     const warnDays = effective.aiBalanceWarnDays ?? 2;
     const daysLeft = dailyBurnMicroUsd > 0 ? leftMicroUsd / dailyBurnMicroUsd : null;
@@ -210,13 +218,14 @@ async function checkOpenrouterBalance(app: WatchApp, now: Date, options: AiBalan
       component: "ai_balance_watch",
       leftMicroUsd,
       dailyBurnMicroUsd,
+      burnWindowMs: windowMs,
       low,
     }, "OpenRouter balance check");
     if (!low) {
       await resolveCriticalNotificationIncident(app, { ...incident, recoveredAt: now });
       return;
     }
-    const pace = `${formatUsdFromMicroUsd(dailyBurnMicroUsd)}/day over 3 days`;
+    const pace = `${formatUsdFromMicroUsd(dailyBurnMicroUsd)}/day over ${burnWindowLabel(windowMs)}`;
     await openCriticalNotificationIncident(app, {
       ...incident,
       errorCode: "provider_billing",

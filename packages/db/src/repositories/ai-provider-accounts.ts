@@ -388,40 +388,63 @@ export async function listAiProviderAccountUsage(
   }));
 }
 
-/** One provider's spend over the last 3 days, every row: the pace its
- * balance goes at (OpenRouter's, read beside its credits). */
-export async function getAiProviderSpend3dMicroUsd(
+/**
+ * One provider's current paid run, the spend its balance goes at: its paid
+ * rows (`cost_micro_usd > 0`: a $0 canned answer, a cancel before the
+ * response or a local pool refusal says nothing about the pace) completed
+ * within `windowMs` before `now`, from the last one that follows a gap longer
+ * than `runGapHours` (else the window's first). A stray paid call days before
+ * the provider took the traffic is thus not the run's start. No paid row:
+ * nothing spent and no start.
+ */
+export async function getAiProviderActiveRunSpend(
   db: Database,
-  input: { provider: "anthropic" | "openrouter"; now: Date },
-) {
+  input: { provider: "anthropic" | "openrouter"; now: Date; windowMs: number; runGapHours: number },
+): Promise<{ spentMicroUsd: number; runStartAt: Date | null }> {
+  const since = new Date(input.now.getTime() - input.windowMs);
   const result = await db.execute(sql`
-    select coalesce(sum(cost_micro_usd), 0) as "spent3d"
-    from ai_usage_events
-    where provider = ${input.provider}
-      and completed_at >= ${input.now}::timestamptz - interval '3 days'
+    with paid as (
+      select completed_at,
+             cost_micro_usd,
+             completed_at - lag(completed_at) over (order by completed_at, id) as gap
+      from ai_usage_events
+      where provider = ${input.provider}
+        and cost_micro_usd > 0
+        and completed_at >= ${since}::timestamptz
+        and completed_at <= ${input.now}::timestamptz
+    ),
+    run as (
+      select coalesce(
+        (select max(completed_at) from paid where gap > make_interval(hours => ${input.runGapHours}::int)),
+        (select min(completed_at) from paid)
+      ) as start_at
+    )
+    select run.start_at as "runStartAt",
+           coalesce((select sum(paid.cost_micro_usd) from paid where paid.completed_at >= run.start_at), 0) as "spent"
+    from run
   `);
-  const [row] = rowsOf<{ spent3d: NumericValue }>(result);
-  return toNumber(row?.spent3d);
+  const [row] = rowsOf<{ runStartAt: Date | string | null; spent: NumericValue }>(result);
+  if (!row || row.runStartAt === null) {
+    return { spentMicroUsd: 0, runStartAt: null };
+  }
+  return { spentMicroUsd: toNumber(row.spent), runStartAt: new Date(row.runStartAt) };
 }
 
-/** All Anthropic spend of the last 3 days (the pace a balance is spent at),
- * and that of the last 30 days that names no account (rows from before
- * accounts were tracked). */
+/** The Anthropic spend of the last 30 days that names no account (rows from
+ * before accounts were tracked). The pace is getAiProviderActiveRunSpend's. */
 export async function getAnthropicSpendTotals(
   db: Database,
   input: { now: Date },
 ) {
   const result = await db.execute(sql`
-    select coalesce(sum(cost_micro_usd) filter (
-             where completed_at >= ${input.now}::timestamptz - interval '3 days'), 0) as "spent3d",
-           coalesce(sum(cost_micro_usd) filter (where provider_account_id is null), 0) as "unattributed30d"
+    select coalesce(sum(cost_micro_usd), 0) as "unattributed30d"
     from ai_usage_events
     where provider = 'anthropic'
+      and provider_account_id is null
       and completed_at >= ${input.now}::timestamptz - interval '30 days'
   `);
-  const [row] = rowsOf<{ spent3d: NumericValue; unattributed30d: NumericValue }>(result);
+  const [row] = rowsOf<{ unattributed30d: NumericValue }>(result);
   return {
-    spent3dMicroUsd: toNumber(row?.spent3d),
     unattributed30dMicroUsd: toNumber(row?.unattributed30d),
   };
 }
