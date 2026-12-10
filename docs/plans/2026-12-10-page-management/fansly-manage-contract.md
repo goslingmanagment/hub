@@ -85,7 +85,12 @@
 
   - `delay` и `cooldown` — миллисекунды (в интерфейсе секунды: 600 → `600000`). Ответ — сохранённый объект.
   - `messageTemplate.likes: []` — в теле есть, в GET нет; `senderId` — в GET есть, в теле нет. Поля `price`
-    в теле нет.
+    в теле нет. У свежесозданного `POST /message/automated` правила `messageTemplate.type` отсутствует в GET до
+    первой правки, где композер сайта (`new zd()`) пишет `type: 1`.
+  - Вложения (`messageTemplate.attachments`): при сохранении правки существующего правила с вложениями композер
+    сайта (`app-group-message-input.saveMessage`) шлёт каждый элемент как
+    `{"messageId":null,"pos":<index>,"contentId":"<id>","contentType":<type>}`. Hub сохраняет существующие
+    вложения правила как есть (добавлять, удалять и менять их запрещено, readback сверяет сохранность).
   - `triggerMetadata` — **строка JSON или `null`**: `""` у правила без фильтра (так в GET), `null` — «Any tier»
     (кнопка «Clear Filter» сохраняет сразу), `"{\"subscriptionTierId\":\"<tierId>\"}"` — один тир. Сервер
     дописывает в хранимые метаданные `subscriptionTierName` (его видно в GET и в прод-строках `trigger_type = 15`).

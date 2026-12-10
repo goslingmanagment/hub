@@ -121,9 +121,10 @@ export interface MePin { postId: string; wallId: string; pos: number | null; cre
 export interface MeFacts { accountId: string | null; about: string | null; location: string; avatarId: string; bannerId: string; socials: number; badges: number; pins: MePin[] }
 export interface SettingsFacts { accountId: string | null; displayName: string | null }
 export interface TagFacts { tags: Array<{ id: string; tag: string }> }
+export interface RuleAttachmentFacts { contentId: string; contentType: number }
 export interface RuleFacts {
   id: string; accountId: string | null; triggerType: number | null; tierId: string | null; metadata: "none" | "any_tier" | "tier" | "other";
-  delayMs: number | null; cooldownMs: number | null; templateType: number | null; content: string | null; attachments: number; paid: boolean;
+  delayMs: number | null; cooldownMs: number | null; templateType: number | null; content: string | null; attachments: RuleAttachmentFacts[]; paid: boolean;
 }
 export interface PlanFacts { id: string; status: number; billingCycle: number; price: number; useAmounts: number; promos: number }
 export interface TierFacts {
@@ -197,7 +198,10 @@ export function factsOfRead(key: ManageReadKey, response: unknown, accountId: st
           cooldownMs: num(rule.cooldown),
           templateType: num(template.type),
           content: str(template.content),
-          attachments: list(template.attachments).length,
+          attachments: list(template.attachments).map((item) => {
+            const att = rec(item);
+            return { contentId: str(att.contentId) ?? "", contentType: num(att.contentType) ?? -1 };
+          }),
           paid: price !== undefined && price !== null && price !== 0,
         };
       });
@@ -256,6 +260,13 @@ function byPos<T extends { id: string; pos: number | null }>(items: readonly T[]
 
 const sorted = (values: readonly string[]) => [...values].sort();
 const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((value, i) => value === b[i]);
+const sameAttachments = (a: readonly RuleAttachmentFacts[], b: readonly RuleAttachmentFacts[]) =>
+  a.length === b.length && a.every((item, i) => item.contentId === b[i]?.contentId && item.contentType === b[i]?.contentType);
+const validAttachments = (items: unknown): items is readonly RuleAttachmentFacts[] =>
+  Array.isArray(items) && items.every((item) =>
+    typeof item === "object" && item !== null
+    && typeof (item as RuleAttachmentFacts).contentId === "string" && /^[0-9]{1,30}$/.test((item as RuleAttachmentFacts).contentId)
+    && Number.isInteger((item as RuleAttachmentFacts).contentType) && (item as RuleAttachmentFacts).contentType >= 1 && (item as RuleAttachmentFacts).contentType <= 1_000_000);
 const sameSet = (a: readonly string[], b: readonly string[]) => sameList(sorted(a), sorted(b));
 const sameWords = (a: TierWords, b: { name: string | null; color: string | null; benefits: readonly string[] }) =>
   a.name === b.name && a.color.toLowerCase() === (b.color ?? "").toLowerCase() && sameList(a.benefits, b.benefits);
@@ -355,10 +366,12 @@ export function deriveStep(input: DeriveInput): StepDerivation {
       const rule = rules.find((item) => item.id === ruleId);
       if (rule === undefined) return { kind: "stale", reason: "rule_gone" };
       if (rule.accountId !== null && rule.accountId !== accountId) return { kind: "refuse", reason: "rule_of_another_account" };
-      if (rule.attachments > 0) return { kind: "refuse", reason: "rule_has_attachments" };
+      if (!validAttachments(rule.attachments)) return { kind: "refuse", reason: "rule_attachments_unread" };
       if (rule.paid) return { kind: "refuse", reason: "rule_is_paid" };
       if (rule.triggerType === null || ![0, 3, 15].includes(rule.triggerType) || rule.metadata === "other") return { kind: "refuse", reason: "rule_trigger_not_managed" };
-      if (rule.templateType === null) return { kind: "refuse", reason: "rule_template_unread" };
+      // A rule freshly created via POST /message/automated has no `type` until its first edit (site composer sets type = 1).
+      const templateType = rule.templateType ?? 1;
+      if (!Number.isInteger(templateType) || templateType < 1 || templateType > 1_000) return { kind: "refuse", reason: "rule_template_unread" };
       if (ruleMatches(rule, intent.wanted)) return { kind: "matched" };
       const before = intent.before ?? { triggerType: 0, tierId: null, delayMs: intent.wanted.delayMs, cooldownMs: 0, content: intent.wanted.content };
       if (!ruleIs(rule, before)) return { kind: "stale", reason: "rule_changed" };
@@ -380,11 +393,11 @@ export function deriveStep(input: DeriveInput): StepDerivation {
           triggerMetadata: metadata,
           delayMs: intent.wanted.delayMs,
           cooldownMs: intent.wanted.cooldownMs,
-          templateType: rule.templateType,
-          attachments: [],
+          templateType,
+          attachments: rule.attachments.map((item) => ({ contentId: item.contentId, contentType: item.contentType })),
           content: intent.wanted.content,
         },
-        liveBefore: { ruleId, triggerType: rule.triggerType, tierId: rule.tierId, delayMs: rule.delayMs, cooldownMs: rule.cooldownMs, content: rule.content },
+        liveBefore: { ruleId, triggerType: rule.triggerType, tierId: rule.tierId, delayMs: rule.delayMs, cooldownMs: rule.cooldownMs, content: rule.content, attachments: rule.attachments },
       };
     }
     case "manage.tier_edit": {
@@ -536,6 +549,10 @@ export function verifyStep(input: { intent: StepIntent; reads: Readonly<Record<s
       if (rules === undefined) return no("read_missing");
       const rule = rules.find((item) => item.id === input.params.id);
       if (rule === undefined) return no("rule_gone");
+      const before = input.liveBefore as { attachments?: RuleAttachmentFacts[] } | null;
+      if (before?.attachments !== undefined && (!validAttachments(rule.attachments) || !sameAttachments(rule.attachments, before.attachments))) {
+        return no("rule_attachments_moved");
+      }
       return ruleMatches(rule, intent.wanted) ? { ok: true, after: { ruleId: rule.id } } : no("rule_not_changed");
     }
     case "manage.tier_edit": {

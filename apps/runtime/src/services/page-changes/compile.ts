@@ -69,6 +69,7 @@ function permutationOf(sent: readonly string[], known: readonly string[], what: 
 
 const NEW_RULE_WARNING = "Новое автосообщение Hub не удаляет: откат только выключит его.";
 const WELCOME_WARNING = "Автосообщение уходит фанам сразу после записи: уже отправленные не отзываются.";
+const ATTACHMENTS_KEPT_WARNING = "Вложения правила сохраняются как есть и не меняются.";
 const NEW_WALL_WARNING = "Новую стену Hub не удаляет: откат только скроет её.";
 
 function ruleWanted(desired: Extract<PageChangeDesired, { kind: "automated_message" }>): RuleWanted {
@@ -184,7 +185,7 @@ export function compilePageChange(facts: PageManageFacts, desired: PageChangeDes
       }
       const rule = facts.rules.find((item) => item.id === desired.ruleId);
       if (rule === undefined) return refuse("unknown_rule", `No automated message ${desired.ruleId} on the page`);
-      if (rule.attachments > 0) refuse("rule_has_attachments", "The automated message has attachments: Hub does not edit such a rule yet (not captured)");
+      if (rule.attachments > 0) warnings.push(ATTACHMENTS_KEPT_WARNING);
       if (rule.triggerType === null || ![0, 3, 15].includes(rule.triggerType)) refuse("rule_trigger_not_managed", `The automated message's trigger ${String(rule.triggerType)} is not one Hub edits`);
       const before: RuleWanted = {
         triggerType: rule.triggerType as 0 | 3 | 15,
