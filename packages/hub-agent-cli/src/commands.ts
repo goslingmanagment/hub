@@ -2021,7 +2021,7 @@ export function pageChangeSetNote(set: PageChangeSetAnswer): string {
     lines.push("Not approved here (this key lacks approve:page_changes, or the page's management is off): the owner approves it in the console.");
   }
   if (set.status === "approved" || set.status === "running") {
-    lines.push(`The page's actor writes it step by step (work hours, pauses between writes): read it again later, hub page-change show ${at}.`);
+    lines.push(`The page's actor writes it step by step (pauses between writes): read it again later, hub page-change show ${at}.`);
   }
   if (actions.includes("discard")) lines.push(`Discard: hub page-change discard ${at} --reason "…"`);
   if (actions.includes("resolve")) {
@@ -2135,7 +2135,7 @@ const PAGE_CHANGE_COMMANDS: HubCommand[] = [
     summary:
       "Approve a draft set as shown: --sha is its setSha256 from show or prepare (a set that moved since is refused, 409"
       + " set_changed). Texts fans read (automated messages, bio) are approved only after the owner's «да» in the chat for"
-      + " that very diff. The page's actor then writes it step by step, in work hours, with pauses between writes, reading"
+      + " that very diff. The page's actor then writes it step by step, with pauses between writes, reading"
       + " the page again before each: follow it with hub page-change show. Needs approve:page_changes and the page's"
       + " management on.",
     example: 'hub page-change approve lora-1 12 --sha <setSha256> --reason "Дима 10.12: «да» на новое био"',
