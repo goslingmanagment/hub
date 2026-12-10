@@ -30,6 +30,7 @@ import {
 } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
+import { syncAlertFailureText } from "../sync/engine/errors.ts";
 import { FANSLY_WRITE_STEP_ROUTES } from "../sync/fansly/publish/commands.ts";
 import { FANSLY_SCHEDULE_LEAD_MS, fanslyAttachmentItem, fanslyMediaIdOf, parseApprovedForm, type ApprovedForm } from "../sync/fansly/publish/derive.ts";
 import { enqueueFanslyWriteCommand, FanslyWriteRefusedError } from "../sync/fansly/publish/enqueue.ts";
@@ -53,11 +54,13 @@ import { verifyApprovedPublication } from "./publications.ts";
 import { vaultAlbumReason } from "./publications-vault-album-reason.ts";
 import { ensureQueueCreated, type QueueCreationClient } from "./sync-queue.ts";
 
-// Wall posts on Fansly (docs/plans/2026-10-23-wall-posts, plan PR 9): every
-// minute the worker turns approved Fansly publications into the page's write
-// commands — posts into Fansly's own schedule at once, however far ahead
-// (owner 2026-12-01: no week held in Hub), five per page in a row and the next five 10 minutes later; a story at its time, never
-// later than 30 minutes after it — and follows each one's chain to its status.
+// Wall posts on Fansly (docs/plans/2026-10-23-wall-posts, plan PR 9): a
+// continuous non-overlapping loop in the worker (`startFanslyPublishingLoop`)
+// turns approved Fansly publications into the page's write commands — posts
+// into Fansly's own schedule at once, however far ahead (owner 2026-12-01: no
+// week held in Hub), five per page in a row and the next five 10 minutes
+// later; a story at its time, never later than 30 minutes after it — and
+// follows each one's chain to its status.
 //
 // A publication's create is ONE dispatch (`publication_dispatches`, platform
 // fansly: the "once" of spec §8.1) and a chain of requests inside it, each a
@@ -68,13 +71,11 @@ import { ensureQueueCreated, type QueueCreationClient } from "./sync-queue.ts";
 // post (`scheduledFor`, `expiresAt`, its walls as the site picks them,
 // `fypFlags`) or the story. A step is queued only once the
 // one before it is answered — its request is derived from that answer (PR 6,
-// `publish/derive.ts`). So the minute's job does not end at its first pass:
-// until just before the next minute's job it follows every create in flight
-// each second (`followFanslyCreates`), and a step is queued about a second
-// after the one before it answered — not at the next minute. The pace of the
-// requests themselves is the page's engine's: one sender, one request at a
-// time, its pause between any two (`engine/pacer.ts`). New creates still
-// begin only at the minute's first pass, one per page at a time.
+// `publish/derive.ts`). The loop runs every second while creates are active
+// and every 5 seconds while idle/parked, under one session advisory lock so
+// overlapping worker processes never duplicate a pass, with no minute-boundary
+// gap. The pace of the requests themselves is the page's engine's: one sender,
+// one request at a time, its pause between any two (`engine/pacer.ts`).
 //
 // The publication follows its commands exactly as OnlyFans follows its owner
 // action: the post or story answered with its id → "scheduled" (a fresh read
@@ -153,11 +154,15 @@ export type { FanslyUploadEnqueue } from "../sync/fansly/publish/uploads.ts";
  *  their parts in the page's storage lane, their requests to Fansly at its
  *  pause. A post's go one after another. */
 export const FANSLY_VAULT_FILES_IN_FLIGHT = 3;
-/** The follow loop looks at the creates in flight this often… */
-export const FANSLY_FOLLOW_INTERVAL_MS = 1_000;
-/** …and ends this long before the next minute, when the next job begins
- *  (the queue is exclusive: a job still running then would skip a minute). */
-export const FANSLY_FOLLOW_MARGIN_MS = 5_000;
+/** Cross-process session advisory lock for the continuous publishing loop
+ *  (58230 is `PUBLICATION_PAGE_LOCK_NAMESPACE`, 58231 is file uploads). */
+export const FANSLY_PUBLISHING_LOOP_LOCK_NS = 58_232;
+export const FANSLY_PUBLISHING_LOOP_LOCK_KEY = 1;
+/** Continuous publishing loop cadence: 1 s when creates are active, 5 s idle. */
+export const FANSLY_PUBLISHING_LOOP_ACTIVE_MS = 1_000;
+export const FANSLY_PUBLISHING_LOOP_IDLE_MS = 5_000;
+/** Shutdown waits at most this long for an in-flight pass. */
+export const FANSLY_PUBLISHING_LOOP_STOP_WAIT_MS = 15_000;
 /** A vault album's whole chain — its files' uploads too — ends this long
  *  after its time (0323): big files through the page's proxy take a while,
  *  and nothing waits on the minute. */
@@ -610,22 +615,15 @@ function earlier(a: Date | null, b: Date | null): Date | null {
   return a.getTime() <= b.getTime() ? a : b;
 }
 
-/** When the follow loop of the job that began at `startedAt` ends: just
- *  before the next minute, when the next job begins. */
-export function fanslyFollowUntil(startedAt: Date): Date {
-  const nextMinute = Math.floor(startedAt.getTime() / MINUTE_MS) * MINUTE_MS + MINUTE_MS;
-  return new Date(nextMinute - FANSLY_FOLLOW_MARGIN_MS);
-}
-
 // ---------------------------------------------------------------------------
-// The tick
+// The tick and continuous loop
 // ---------------------------------------------------------------------------
 
 export interface FanslyPublishingReport {
   sending: boolean;
-  /** Creates begun this minute (a dispatch and its first request). */
+  /** Creates begun this pass (a dispatch and its first request). */
   dispatched: number;
-  /** Later steps queued this minute. */
+  /** Later steps queued this pass. */
   queued: number;
   settled: number;
   missed: number;
@@ -635,6 +633,10 @@ export interface FanslyPublishingReport {
   routesUnverified: number;
   /** Creates the enqueue's guard refused before anything was written. */
   refused: number;
+  /** Soonest instant a submitting create may change (null: none active). */
+  wakeAt: Date | null;
+  /** Submitting Fansly creates seen or begun on this pass. */
+  inFlight: number;
 }
 
 export interface FanslyPublishingOptions {
@@ -644,7 +646,7 @@ export interface FanslyPublishingOptions {
   isSendable?: (spec: FanslyWireId) => boolean;
 }
 
-/** One minute's work: follow every create in flight (always), then begin the due ones (when the global switch is on). */
+/** One pass: follow every create in flight (always), then begin the due ones (when the global switch is on). */
 export async function runFanslyPublishingTick(app: AppContext, options: FanslyPublishingOptions = {}): Promise<FanslyPublishingReport> {
   const now = options.now ?? new Date();
   const isSendable = options.isSendable ?? isFanslyWriteSendable;
@@ -652,12 +654,15 @@ export async function runFanslyPublishingTick(app: AppContext, options: FanslyPu
   const sending = config.publishingEnabled === true;
   const report: FanslyPublishingReport = {
     sending, dispatched: 0, queued: 0, settled: 0, missed: 0, returnedToDraft: 0, routesUnverified: 0, refused: 0,
+    wakeAt: null, inFlight: 0,
   };
 
   // One create of a page at a time, as a person makes posts one after another
   // — but one only waiting for its time (a story whose files went up ahead)
   // holds nothing: an earlier one goes meanwhile.
-  const { busyPages } = await followAll(app, { now, config, isSendable }, report);
+  const { busyPages, wakeAt, inFlight } = await followAll(app, { now, config, isSendable }, report);
+  report.wakeAt = wakeAt;
+  report.inFlight = inFlight;
   if (!sending) return report;
 
   const due = await listDueFanslyPublications(app.db, {
@@ -682,87 +687,144 @@ export async function runFanslyPublishingTick(app: AppContext, options: FanslyPu
       continue;
     }
     const result = await beginCreate(app, candidate.id, plan.mode, { kind: candidate.kind, publishAt: candidate.publishAt }, { now, config, isSendable }, report);
-    if (result === "dispatched") busyPages.add(candidate.pageId);
+    if (result === "dispatched") {
+      busyPages.add(candidate.pageId);
+      report.inFlight += 1;
+    }
   }
   return report;
 }
 
-export interface FanslyFollowOptions {
-  /** The loop ends before then (`fanslyFollowUntil`). */
-  until: Date;
-  /** Aborted: the loop ends at once (the worker stops). */
-  signal?: AbortSignal;
-  isSendable?: (spec: FanslyWireId) => boolean;
-  /** Test seams: the clock, and the wait between passes (a test plays the
-   *  page's engine there). */
-  clock?: () => Date;
-  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
-}
-
-export interface FanslyFollowReport {
-  passes: number;
-  /** Later steps queued by the loop. */
-  queued: number;
-  settled: number;
-  missed: number;
+/** Next loop wait from a pass result: 1 s when active/progressing, clamped to
+ *  1–5 s when a create wakes soon, 5 s when idle, parked, or lock-held. */
+export function nextFanslyPublishingDelayMs(report: Pick<FanslyPublishingReport, "dispatched" | "queued" | "settled" | "wakeAt"> | null, now: Date): number {
+  if (report === null) return FANSLY_PUBLISHING_LOOP_IDLE_MS;
+  if (report.dispatched > 0 || report.queued > 0 || report.settled > 0) return FANSLY_PUBLISHING_LOOP_ACTIVE_MS;
+  if (report.wakeAt === null) return FANSLY_PUBLISHING_LOOP_IDLE_MS;
+  const remaining = report.wakeAt.getTime() - now.getTime();
+  return Math.max(FANSLY_PUBLISHING_LOOP_ACTIVE_MS, Math.min(FANSLY_PUBLISHING_LOOP_IDLE_MS, remaining));
 }
 
 /**
- * The rest of the minute after its first pass: while a create is in flight,
- * follow it again each second, so its next step is queued about a second
- * after the one before it answered, and it settles as soon as its last step
- * did. Begins nothing (new creates begin at the minute's first pass). Ends
- * before `until`, once nothing in flight can move before then (all settled,
- * held by a switch, or waiting for later), or when `signal` aborts.
+ * `runFanslyPublishingTick` under one session-level advisory lock across
+ * worker processes; returns null when another process holds the lock.
  */
-export async function followFanslyCreates(app: AppContext, options: FanslyFollowOptions): Promise<FanslyFollowReport> {
-  const clock = options.clock ?? (() => new Date());
-  const sleep = options.sleep ?? abortableSleep;
-  const isSendable = options.isSendable ?? isFanslyWriteSendable;
-  const report: FanslyPublishingReport = {
-    sending: false, dispatched: 0, queued: 0, settled: 0, missed: 0, returnedToDraft: 0, routesUnverified: 0, refused: 0,
-  };
-  let passes = 0;
-  while (options.signal?.aborted !== true && clock().getTime() < options.until.getTime()) {
-    // Read again each pass: a switch turned off stops the next enqueue.
-    const config = await loadEffectiveConfig(app.db, app.config);
-    const { wakeAt } = await followAll(app, { now: clock(), config, isSendable }, report);
-    passes += 1;
-    if (wakeAt === null) break;
-    const now = clock().getTime();
-    const wait = Math.max(FANSLY_FOLLOW_INTERVAL_MS, wakeAt.getTime() - now);
-    if (now + wait >= options.until.getTime()) break;
-    await sleep(wait, options.signal);
+export async function runFanslyPublishingTickExclusive(
+  app: AppContext,
+  options: FanslyPublishingOptions = {},
+): Promise<FanslyPublishingReport | null> {
+  const client = await app.pool.connect();
+  let destroyClient = false;
+  try {
+    let acquired: boolean;
+    try {
+      const locked = await client.query<{ locked: boolean }>(
+        "select pg_try_advisory_lock($1, $2) as locked",
+        [FANSLY_PUBLISHING_LOOP_LOCK_NS, FANSLY_PUBLISHING_LOOP_LOCK_KEY],
+      );
+      acquired = locked.rows[0]?.locked === true;
+    } catch (error) {
+      destroyClient = true;
+      throw error;
+    }
+    if (!acquired) return null;
+    try {
+      return await runFanslyPublishingTick(app, options);
+    } finally {
+      try {
+        const unlocked = await client.query<{ unlocked: boolean }>(
+          "select pg_advisory_unlock($1, $2) as unlocked",
+          [FANSLY_PUBLISHING_LOOP_LOCK_NS, FANSLY_PUBLISHING_LOOP_LOCK_KEY],
+        );
+        destroyClient = unlocked.rows[0]?.unlocked !== true;
+      } catch {
+        destroyClient = true;
+      }
+    }
+  } finally {
+    client.release(destroyClient);
   }
-  return { passes, queued: report.queued, settled: report.settled, missed: report.missed };
 }
 
-function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    if (signal?.aborted === true) {
-      resolve();
-      return;
-    }
-    const done = () => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", done);
-      resolve();
-    };
-    const timer = setTimeout(done, ms);
-    signal?.addEventListener("abort", done, { once: true });
-  });
+/** Continuous non-overlapping publishing loop in `worker` (modeled on
+ *  `ai-media-describe/loop.ts`): eliminates the minute-boundary `:55` gap. */
+export function startFanslyPublishingLoop(
+  app: AppContext,
+  options: { isSendable?: (spec: FanslyWireId) => boolean } = {},
+) {
+  let stopped = false;
+  let running: Promise<void> | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const schedule = (delayMs: number) => {
+    if (stopped) return;
+    timer = setTimeout(() => {
+      timer = null;
+      if (stopped || running !== null) return;
+      let nextDelay = FANSLY_PUBLISHING_LOOP_IDLE_MS;
+      running = runFanslyPublishingTickExclusive(app, options)
+        .then((report) => {
+          nextDelay = nextFanslyPublishingDelayMs(report, new Date());
+          if (
+            report !== null
+            && report.dispatched + report.queued + report.settled + report.missed + report.returnedToDraft + report.refused > 0
+          ) {
+            app.logger?.info({ component: "publications_fansly", ...report }, "publications: Fansly tick");
+          }
+        })
+        .catch((error: unknown) => {
+          nextDelay = FANSLY_PUBLISHING_LOOP_IDLE_MS;
+          app.logger?.warn(
+            { component: "publications_fansly", err: syncAlertFailureText(error) },
+            "publications: Fansly publishing loop tick failed",
+          );
+        })
+        .finally(() => {
+          running = null;
+          schedule(nextDelay);
+        });
+    }, delayMs);
+    timer.unref?.();
+  };
+
+  schedule(0);
+
+  return {
+    async stop() {
+      stopped = true;
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      await Promise.race([
+        running,
+        new Promise<void>((resolve) => setTimeout(resolve, FANSLY_PUBLISHING_LOOP_STOP_WAIT_MS).unref?.()),
+      ]);
+    },
+  };
 }
 
 /** Follow every create in flight: the pages one holds, and the soonest any of them may move. */
-async function followAll(app: AppContext, ctx: TickContext, report: FanslyPublishingReport): Promise<{ busyPages: Set<number>; wakeAt: Date | null }> {
+async function followAll(app: AppContext, ctx: TickContext, report: FanslyPublishingReport): Promise<{ busyPages: Set<number>; wakeAt: Date | null; inFlight: number }> {
   const busyPages = new Set<number>();
   let wakeAt: Date | null = null;
-  for (const item of await listSubmittingFanslyPublications(app.db)) {
-    const followed = await followCreate(app, item.publicationId, item.dispatch, ctx, report);
-    if (followed.state === "in_flight") busyPages.add(item.pageId);
-    wakeAt = earlier(wakeAt, followed.wakeAt);
+  const submitting = await listSubmittingFanslyPublications(app.db);
+  for (const item of submitting) {
+    try {
+      const followed = await followCreate(app, item.publicationId, item.dispatch, ctx, report);
+      if (followed.state === "in_flight") busyPages.add(item.pageId);
+      wakeAt = earlier(wakeAt, followed.wakeAt);
+    } catch (error) {
+      // One broken dispatch holds its own page busy so nothing dispatches beside
+      // it, without stalling other pages' creates.
+      busyPages.add(item.pageId);
+      app.logger?.error(
+        { component: "publications_fansly", publicationId: item.publicationId, pageId: item.pageId, dispatchId: item.dispatch.id, err: syncAlertFailureText(error) },
+        "publications: failed to follow Fansly create",
+      );
+    }
   }
-  return { busyPages, wakeAt };
+  return { busyPages, wakeAt, inFlight: submitting.length };
 }
 
 /** The requests of a new file's upload (plan PR 8). */

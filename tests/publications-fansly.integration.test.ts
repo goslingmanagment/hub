@@ -12,9 +12,15 @@ import {
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount } from "../apps/runtime/src/services/auth.ts";
 import {
+  FANSLY_PUBLISHING_LOOP_ACTIVE_MS,
+  FANSLY_PUBLISHING_LOOP_IDLE_MS,
+  FANSLY_PUBLISHING_LOOP_LOCK_KEY,
+  FANSLY_PUBLISHING_LOOP_LOCK_NS,
   FANSLY_STEP_RETRY_GAP_MS,
-  followFanslyCreates,
+  nextFanslyPublishingDelayMs,
   runFanslyPublishingTick,
+  runFanslyPublishingTickExclusive,
+  startFanslyPublishingLoop,
   type FanslyPublishingOptions,
 } from "../apps/runtime/src/services/publications-fansly.ts";
 import { approvePublications, checkApprovedPublication, createPublicationDraft } from "../apps/runtime/src/services/publications.ts";
@@ -433,17 +439,25 @@ describe("the minute's job follows its creates each second, not once a minute", 
     };
   }
 
-  it("a post's chain goes inside one job: its next step is queued about a second after the one before answered", async () => {
+  it("a post's chain advances across consecutive loop passes in seconds without waiting for a minute boundary", async () => {
     const id = await approved();
     const played = engine((step) => (step === "post" ? { postId: "p7" } : { accountMediaIds: ["a1"] }));
-    expect((await tick({ now: played.clock() })).dispatched).toBe(1);
-    const follow = await followFanslyCreates(app, {
-      until: new Date(played.clock().getTime() + 50_000), isSendable: () => true, clock: played.clock, sleep: played.sleep,
-    });
+    const first = await tick({ now: played.clock() });
+    expect(first).toMatchObject({ dispatched: 1, inFlight: 1 });
+    expect(nextFanslyPublishingDelayMs(first, played.clock())).toBe(FANSLY_PUBLISHING_LOOP_ACTIVE_MS);
+
+    let queued = 0;
+    let settled = 0;
+    for (let step = 0; step < 5; step += 1) {
+      await played.sleep(FANSLY_PUBLISHING_LOOP_ACTIVE_MS);
+      const pass = await tick({ now: played.clock() });
+      queued += pass.queued;
+      settled += pass.settled;
+      if (settled > 0) break;
+    }
     expect(await publication(id)).toMatchObject({ status: "scheduled", platform_post_ref: "p7" });
     expect((await commandsOf(id)).map((row) => `${row.step}:${row.state}`)).toEqual(["account_media:answered", "post:answered"]);
-    expect(follow).toMatchObject({ queued: 1, settled: 1 });
-    // Seconds, not the next minute; and nothing more to follow, the loop ends.
+    expect({ queued, settled }).toEqual({ queued: 1, settled: 1 });
     expect(played.waits.reduce((sum, ms) => sum + ms, 0)).toBeLessThan(5_000);
   });
 
@@ -454,32 +468,109 @@ describe("the minute's job follows its creates each second, not once a minute", 
     expect((await tick({ now: played.clock() })).dispatched).toBe(1);
     const [queued] = await commandsOf(first);
     expect(await refuseFanslyWriteCommand(app.db, { id: Number(queued!.id), reason: "not_sent:not_sent:write_refused" })).toBe(true);
-    const follow = await followFanslyCreates(app, {
-      until: new Date(played.clock().getTime() + 50_000), isSendable: () => true, clock: played.clock, sleep: played.sleep,
-    });
-    // Queued again for a minute later: nothing to follow before the loop's end.
-    expect(follow).toMatchObject({ passes: 1, queued: 1 });
+    const requeued = await tick({ now: played.clock() });
+    expect(requeued).toMatchObject({ queued: 1, inFlight: 1 });
     const rows = await sql<{ state: string; not_before: Date; settled_at: Date | null }>(
       "select state, not_before, settled_at from fansly_write_commands where publication_id = $1 order by id", [first],
     );
     expect(rows.map((row) => row.state)).toEqual(["refused", "queued"]);
     expect(new Date(rows[1]!.not_before).getTime() - new Date(rows[0]!.settled_at!).getTime()).toBeGreaterThanOrEqual(FANSLY_STEP_RETRY_GAP_MS);
-    // A later pass before the retry is due: the page is still the first one's; the second waits.
-    await tick({ now: new Date(played.clock().getTime() + MIN / 2) });
+    // Waiting for the 1-minute retry backoff: idle cadence (5 s), and the page is still held by the first publication.
+    const waiting = await tick({ now: new Date(played.clock().getTime() + MIN / 2) });
+    expect(nextFanslyPublishingDelayMs(waiting, new Date(played.clock().getTime() + MIN / 2))).toBe(FANSLY_PUBLISHING_LOOP_IDLE_MS);
     expect(await publication(second)).toMatchObject({ status: "approved" });
   });
 
-  it("ends when its time is up or the worker stops", async () => {
-    await approved();
-    const played = engine(() => null);
-    await tick({ now: played.clock() });
-    const until = new Date(played.clock().getTime() + 10_000);
-    // The engine never answers: the loop looks each second until its end.
-    const follow = await followFanslyCreates(app, { until, isSendable: () => true, clock: played.clock, sleep: played.sleep });
-    expect(follow.passes).toBeGreaterThan(1);
-    expect(played.clock().getTime()).toBeLessThan(until.getTime());
-    const stopped = new AbortController();
-    stopped.abort();
-    expect((await followFanslyCreates(app, { until, signal: stopped.signal, isSendable: () => true })).passes).toBe(0);
+  it("runFanslyPublishingTickExclusive skips when another session holds the advisory lock and runs once released", async () => {
+    const id = await approved({ media: [] });
+    const holder = await app.pool.connect();
+    try {
+      const locked = await holder.query<{ locked: boolean }>(
+        "select pg_try_advisory_lock($1, $2) as locked",
+        [FANSLY_PUBLISHING_LOOP_LOCK_NS, FANSLY_PUBLISHING_LOOP_LOCK_KEY],
+      );
+      expect(locked.rows[0]?.locked).toBe(true);
+      expect(await runFanslyPublishingTickExclusive(app, { isSendable: () => true })).toBeNull();
+      expect(await publication(id)).toMatchObject({ status: "approved" });
+      await holder.query("select pg_advisory_unlock($1, $2)", [FANSLY_PUBLISHING_LOOP_LOCK_NS, FANSLY_PUBLISHING_LOOP_LOCK_KEY]);
+    } finally {
+      holder.release();
+    }
+    const report = await runFanslyPublishingTickExclusive(app, { isSendable: () => true });
+    expect(report).toMatchObject({ dispatched: 1, inFlight: 1 });
+    expect(await publication(id)).toMatchObject({ status: "submitting" });
+
+    // Loop starts and stops cleanly without lingering timers.
+    const loop = startFanslyPublishingLoop(app, { isSendable: () => true });
+    await loop.stop();
+  });
+
+  it("isolates a failing dispatch in followAll: keeps its page busy without stalling another page", async () => {
+    const brokenId = await approved({ media: [] });
+    const secondOnBrokenPage = await approved({ media: [], text: "second on broken page", publishAt: new Date(Date.now() + 3 * DAY).toISOString() });
+    const otherPage = await seedSyncPage({ db: app.db as unknown as Database, pool: testDb!.pool }, { mode: "live", guard: "fansly_sync_engine" });
+    await sql("update sync_pages set transport = 'browser' where page_id = $1", [otherPage.pageId]);
+    await sql(
+      `insert into page_walls (page_id, platform, wall_ref, name, default_wall, main_wall, first_observed_at, last_observed_at,
+                               content_hash, source_event_id, source_observation_id, source_account_seq)
+       values ($1, 'fansly', 'wall-main', 'Main', true, true, now(), now(), $2, 1, 1, 1)`,
+      [otherPage.pageId, HASH],
+    );
+    await sql("insert into page_publishing_settings (page_id, enabled) values ($1, true)", [otherPage.pageId]);
+    const otherDraft = await createPublicationDraft(app.db, {
+      pageId: otherPage.pageId,
+      body: body({ text: "other page post", media: [] }),
+      author: { kind: "human", userId: ownerId },
+      idempotencyKey: null,
+    });
+    const [otherApproved] = await approvePublications(app.db, {
+      items: [{ id: otherDraft.id, version: otherDraft.version }],
+      userId: ownerId,
+    });
+    expect(otherApproved?.outcome, JSON.stringify(otherApproved)).toBe("approved");
+
+    // Dispatch both pages so both are submitting.
+    expect((await tick()).dispatched).toBe(2);
+    expect(await publication(brokenId)).toMatchObject({ status: "submitting" });
+    expect(await publication(otherDraft.id)).toMatchObject({ status: "submitting" });
+    const otherCmds = await commandsOf(otherDraft.id);
+    await settleCommand(otherCmds[0]!.id, "answered", { postId: "p-other" });
+
+    // Inject a failure only when reading commands of brokenId's dispatch.
+    const brokenDispatchId = Number((await sql<{ id: string }>("select id::text from publication_dispatches where publication_id = $1", [brokenId]))[0]!.id);
+    const originalExecute = app.db.execute.bind(app.db);
+    let injected = 0;
+    const renderChunks = (query: unknown): string => {
+      if (typeof query === "string") return query;
+      if (typeof query !== "object" || query === null || !("queryChunks" in query)) return "";
+      return (query as { queryChunks: unknown[] }).queryChunks.map((chunk) => {
+        if (typeof chunk === "object" && chunk !== null && "value" in chunk) {
+          const val = (chunk as { value: unknown }).value;
+          return Array.isArray(val) ? val.join("") : String(val);
+        }
+        return String(chunk);
+      }).join("");
+    };
+    const faultApp: AppContext = {
+      ...app,
+      db: Object.assign(Object.create(Object.getPrototypeOf(app.db)), app.db, {
+        execute: ((query: unknown) => {
+          const rendered = renderChunks(query);
+          if (rendered.includes("fansly_write_commands") && rendered.includes(`dispatch_id = ${brokenDispatchId}`) && injected === 0) {
+            injected += 1;
+            return Promise.reject(new Error("simulated dispatch failure"));
+          }
+          return originalExecute(query as never);
+        }) as typeof app.db.execute,
+      }),
+    };
+
+    const report = await runFanslyPublishingTick(faultApp, { isSendable: () => true });
+    expect(injected).toBe(1);
+    expect(report.settled).toBe(1);
+    // Other page settled cleanly despite the failure on brokenId.
+    expect(await publication(otherDraft.id)).toMatchObject({ status: "scheduled", platform_post_ref: "p-other" });
+    // Broken page stayed marked busy, so its queued second post was NOT dispatched beside it.
+    expect(await publication(secondOnBrokenPage)).toMatchObject({ status: "approved" });
   });
 });

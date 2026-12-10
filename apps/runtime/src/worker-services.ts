@@ -115,9 +115,7 @@ import { followFanslyWithdrawals } from "./services/publications-fansly-withdraw
 import { followFanslyPostCommands } from "./services/post-commands.ts";
 import {
   PUBLICATIONS_FANSLY_QUEUE,
-  fanslyFollowUntil,
-  followFanslyCreates,
-  runFanslyPublishingTick,
+  startFanslyPublishingLoop,
 } from "./services/publications-fansly.ts";
 import {
   AI_MEDIA_DESCRIBE_SWEEP_QUEUE,
@@ -744,26 +742,14 @@ export async function startWorkerServices(
     }
   });
 
-  // Every minute: approved Fansly wall posts and stories become their page's
-  // write commands, and each create in flight follows its commands to a status
-  // (plan PR 9). Begins nothing while publishingEnabled is off or a route of the
-  // chain is unverified (all are, until the stand's session 0.2).
-  // Then did they go out: the fresh reads (the page engine's `publish.verify`)
-  // 10 minutes after their time and the search for unknown ones, and the
-  // owner's "Обновить" of a page's schedule (plan PR 9). Reads only; runs
-  // whatever the switches say.
-  // Then, until just before the next minute's job, each create in flight is
-  // followed every second: its next step is queued as soon as the one before
-  // answered, not a minute later (an 8-photo vault album took 27 minutes so).
+  // Every minute: refuse expired queued Fansly write commands, verify whether
+  // sent posts went out (`publish.verify`), and follow withdrawals, deletions,
+  // and standalone post commands. Active create dispatching & following runs
+  // continuously in `fanslyPublishingLoop` below (no minute-boundary gap).
   await boss.work(PUBLICATIONS_FANSLY_QUEUE, { batchSize: 1 }, async () => {
-    const startedAt = new Date();
     const expiredRefused = await refuseExpiredQueuedFanslyWriteCommands(app.db, { graceMs: 60_000, limit: 200 });
     if (expiredRefused > 0) {
       app.logger?.info({ component: "publications_fansly", expiredRefused }, "publications: refused expired queued Fansly write commands");
-    }
-    const report = await runFanslyPublishingTick(app, { now: startedAt });
-    if (report.dispatched + report.queued + report.settled + report.missed + report.returnedToDraft + report.refused > 0) {
-      app.logger?.info({ component: "publications_fansly", ...report }, "publications: Fansly tick");
     }
     const checks = await runFanslyChecksTick(app);
     // …and each withdrawal of a scheduled post: its fresh reads, its outcome.
@@ -774,10 +760,6 @@ export async function startWorkerServices(
     const posts = await followFanslyPostCommands(app);
     if (checks.checked + checks.scheduleRefreshes + withdrawals.followed + deletions.followed + posts.followed > 0) {
       app.logger?.info({ component: "publications_fansly_checks", ...checks, withdrawals, deletions, posts }, "publications: Fansly checks");
-    }
-    const follow = await followFanslyCreates(app, { until: fanslyFollowUntil(startedAt), signal: abortController.signal });
-    if (follow.queued + follow.settled > 0) {
-      app.logger?.info({ component: "publications_fansly", ...follow, ms: Date.now() - startedAt.getTime() }, "publications: Fansly follow");
     }
   });
 
@@ -808,6 +790,10 @@ export async function startWorkerServices(
   // Describe within seconds (AI_MEDIA_DESCRIBE_LOOP_ENABLED); shares the
   // minutely job's slot, so still one image at a time from this process.
   const aiMediaDescribeLoop = startAiMediaDescribeLoop(app);
+  // Continuous Fansly publishing loop (1 s active / 5 s idle under one session
+  // advisory lock): dispatches due creates and advances in-flight chains
+  // without minute-boundary gaps.
+  const fanslyPublishingLoop = startFanslyPublishingLoop(app);
 
   // Live overlay replay + passive parity over every Fansly page (plan §7.2);
   // its first pass at start is the start-up replay. No HTTP. Each ack routes
@@ -896,6 +882,9 @@ export async function startWorkerServices(
         });
       }
       abortController.abort();
+      await fanslyPublishingLoop.stop().catch((error) => {
+        app.logger.warn({ err: error }, "Fansly publishing loop failed during shutdown");
+      });
       await aiMediaDescribeLoop.stop().catch((error) => {
         app.logger.warn({ err: error }, "AI media describe loop failed during shutdown");
       });
