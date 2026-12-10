@@ -58,13 +58,13 @@ function config(): AppConfig {
 /** The page's own standing read (its turns at the pacer; a due poll goes
  *  before any planned goal), and the lane's key: each of its works one
  *  request, closed by its answer. */
-function registry(pollEveryMs = 20) {
+function registry(pollEveryMs = 20, partPlan?: ResourceModule["plan"]) {
   const poll: ResourceModule = {
     plan: async () => ({ kind: "request", request: { spec: "polls", params: {} } }),
     apply: async () => ({ work: { satisfiesRevision: true }, followups: [] }),
   };
   const part: ResourceModule = {
-    plan: async () => ({ kind: "request", request: { spec: "account.walls", params: {} } }),
+    plan: partPlan ?? (async () => ({ kind: "request", request: { spec: "account.walls", params: {} } })),
     apply: async () => ({ work: { satisfiesRevision: true, close: "done", closeReason: "part_done" }, followups: [] }),
   };
   return createEngineRegistry([
@@ -73,7 +73,7 @@ function registry(pollEveryMs = 20) {
   ]);
 }
 
-async function rig(protocolMinor?: number, pollEveryMs?: number) {
+async function rig(protocolMinor?: number, pollEveryMs?: number, partPlan?: ResourceModule["plan"]) {
   const operator = await FakeOperator.start({ accountId: HARNESS_OWN_REF, ...(protocolMinor === undefined ? {} : { protocolMinor }) });
   cleanups.push(() => operator.close());
   const label = `lane-${randomUUID().slice(0, 8)}`;
@@ -104,7 +104,7 @@ async function rig(protocolMinor?: number, pollEveryMs?: number) {
   });
   cleanups.push(() => transport.close());
   await until(async () => client.up, 5_000, "the link to the operator");
-  const made = await makeTestActor({ db: db(), pageId: page.pageId, registry: registry(pollEveryMs), transport, settingMs: 200, ownRef: HARNESS_OWN_REF });
+  const made = await makeTestActor({ db: db(), pageId: page.pageId, registry: registry(pollEveryMs, partPlan), transport, settingMs: 200, ownRef: HARNESS_OWN_REF });
   return { page, operator, client, made };
 }
 
@@ -198,5 +198,23 @@ describe("the storage lane (vault packs, 0347)", () => {
     expect(made.actor.laneAdmissions).toBe(0);
     const parts = (await attempts(page.pageId)).filter((row) => row.resource === PART_LANE_KEY);
     expect(parts.every((row) => row.pauseMs >= 200 && row.slot !== null)).toBe(true);
+  }, 60_000);
+
+  it("defers part work with plan:<Error> and failing_since when plan() throws instead of spinning silently", async (context) => {
+    if (!testDb) return context.skip();
+    let planCalls = 0;
+    const { page, made } = await rig(undefined, 60_000, async () => {
+      planCalls += 1;
+      throw new Error("boom in part plan");
+    });
+    await seedParts(page.pageId, 1);
+    await runActorUntil(made, async () => {
+      const res = await testDb!.pool.query<{ last_error_class: string | null; failing_since: Date | null }>(
+        "select last_error_class, failing_since from sync_work where page_id = $1 and resource = $2",
+        [page.pageId, PART_LANE_KEY],
+      );
+      return res.rows[0]?.last_error_class === "plan:Error" && res.rows[0]?.failing_since !== null;
+    }, 15_000, "deferred part work");
+    expect(planCalls).toBe(1);
   }, 60_000);
 });

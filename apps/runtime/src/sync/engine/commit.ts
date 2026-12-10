@@ -91,6 +91,7 @@ import {
   RESOURCE_BREAKER_UNCOUNTED_KEYS,
   RESOURCE_BREAKER_WINDOW_MS,
   resourceFileOf,
+  syncAlertFailureText,
   type AlertDecision,
   type OutcomeDecision,
   type PageErrorState,
@@ -957,8 +958,10 @@ async function supersedeQuarantinedVerify(
  *  (`failing_since`: alert 4's `step_failing` after 5 min). */
 export async function deferAfterPlanError(d: CommitDeps, work: SyncWorkRow, error: unknown): Promise<void> {
   d.metrics.increment("sync_plan_errors", { resource: work.resource });
-  d.logger.error({ pageId: d.pageId, workId: work.id, resource: work.resource, err: errorName(error) },
-    "Fansly sync: a resource's plan failed; the work waits");
+  d.logger.error(
+    { pageId: d.pageId, workId: work.id, resource: work.resource, err: errorName(error), detail: syncAlertFailureText(error) },
+    "Fansly sync: a resource's plan failed; the work waits",
+  );
   const until = new Date(d.clock.wallNow().getTime() + WAIT_RECHECK_MS);
   await inTx(d.db, async (tx) => {
     await lockOwnedPage(tx, { pageId: d.pageId, generation: d.generation, lock: "no_key_update" });

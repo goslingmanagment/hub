@@ -19,6 +19,7 @@ import {
   deleteExpiredSyncObservability,
   getLatestScheduledReportDateOnOrBefore,
   getTelegramSettings,
+  refuseExpiredQueuedFanslyWriteCommands,
   sweepMediaLooks,
 } from "@agency_hub_core/db";
 import { toBusinessDate, UTC_TIME_ZONE, addUtcDays, startOfBusinessDay } from "@agency_hub_core/shared";
@@ -756,6 +757,10 @@ export async function startWorkerServices(
   // answered, not a minute later (an 8-photo vault album took 27 minutes so).
   await boss.work(PUBLICATIONS_FANSLY_QUEUE, { batchSize: 1 }, async () => {
     const startedAt = new Date();
+    const expiredRefused = await refuseExpiredQueuedFanslyWriteCommands(app.db, { graceMs: 60_000, limit: 200 });
+    if (expiredRefused > 0) {
+      app.logger?.info({ component: "publications_fansly", expiredRefused }, "publications: refused expired queued Fansly write commands");
+    }
     const report = await runFanslyPublishingTick(app, { now: startedAt });
     if (report.dispatched + report.queued + report.settled + report.missed + report.returnedToDraft + report.refused > 0) {
       app.logger?.info({ component: "publications_fansly", ...report }, "publications: Fansly tick");

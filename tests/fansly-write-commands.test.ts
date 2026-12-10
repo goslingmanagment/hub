@@ -1443,4 +1443,51 @@ describe("the module: an upload's requests (wall posts PR 8, the contract §2)",
     await module.onAdmit!(db, WORK, plan.request, { attemptId: 9, writeFingerprint: null });
     expect(state.command).toMatchObject({ state: "sending", request: { method: "GET", host: "api" } });
   });
+
+  it("writeGuard refuses window_passed when notBefore >= notAfter even before notAfter", () => {
+    const notAfter = new Date(NOW.getTime() + 30_000);
+    const input: WriteGuardInput = {
+      step: "post",
+      now: NOW,
+      notBefore: new Date(NOW.getTime() + 60_000),
+      notAfter,
+      publishingEnabled: true,
+      page: { enabled: true, autostopReason: null },
+      transportWrites: true,
+      contractVerified: true,
+    };
+    expect(writeGuard(input)).toEqual({ kind: "refuse", reason: "window_passed" });
+    expect(writeGuard({ ...input, notBefore: notAfter })).toEqual({ kind: "refuse", reason: "window_passed" });
+    expect(writeGuard({ ...input, notBefore: new Date(NOW.getTime() + 10_000) })).toMatchObject({ kind: "wait", reason: "not_before" });
+  });
+
+  it("plan refuses deterministic JS bugs in derive with plan_error, and lets transient errors throw", async () => {
+    for (const err of [new RangeError("unknown step"), new TypeError("missing field"), new ReferenceError("not defined")]) {
+      const state = fresh();
+      const module = fanslyWriteModule({
+        ...fakeStore(state),
+        async readDeriveContext() {
+          throw err;
+        },
+      });
+      const planned = await module.plan(WORK, planContext());
+      expect(planned).toMatchObject({
+        kind: "local",
+        detail: { action: "refuse", commandId: 100, reason: expect.stringMatching(/^plan_error:/) },
+      });
+      if (planned.kind === "local") {
+        const detail = planned.detail as { reason: string };
+        expect(detail.reason.length).toBeLessThanOrEqual(200);
+        expect(detail.reason).toContain(err.name);
+      }
+    }
+    const transientState = fresh();
+    const transientModule = fanslyWriteModule({
+      ...fakeStore(transientState),
+      async readDeriveContext() {
+        throw new Error("connection reset");
+      },
+    });
+    await expect(transientModule.plan(WORK, planContext())).rejects.toThrow("connection reset");
+  });
 });

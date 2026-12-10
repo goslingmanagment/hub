@@ -41,7 +41,9 @@ export type WriteGuardVerdict =
   | { kind: "refuse"; reason: string };
 
 export function writeGuard(input: WriteGuardInput): WriteGuardVerdict {
-  if (input.notAfter !== null && input.now.getTime() >= input.notAfter.getTime()) return { kind: "refuse", reason: "window_passed" };
+  if (input.notAfter !== null && (input.now.getTime() >= input.notAfter.getTime() || input.notBefore.getTime() >= input.notAfter.getTime())) {
+    return { kind: "refuse", reason: "window_passed" };
+  }
   if (input.page.autostopReason !== null) return { kind: "refuse", reason: `page_stopped:${input.page.autostopReason}` };
   if (!FANSLY_WITHDRAW_STEPS.includes(input.step)) {
     if (!input.publishingEnabled) return { kind: "refuse", reason: "publishing_off" };

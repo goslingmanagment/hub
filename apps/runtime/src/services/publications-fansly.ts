@@ -480,6 +480,9 @@ export function fanslyCreateNext(input: {
       return { kind: "settle", to: "missed", reason: `not_sent:${step}:${counted.at(-1)?.stateReason ?? "refused"}`.slice(0, 300), platformPostRef: null };
     }
     const retry = fanslyRetryNotBefore(rows, input.now);
+    if (retry !== null && retry.getTime() >= input.notAfter.getTime()) {
+      return { kind: "settle", to: "missed", reason: "window_passed", platformPostRef: null };
+    }
     return retry === null ? { kind: "enqueue", step, item } : { kind: "enqueue", step, item, notBefore: retry };
   }
   return { kind: "in_flight" };
@@ -939,10 +942,6 @@ async function followCreate(
       return error.reason === "window_passed" ? "window_passed" : "held";
     }
   };
-  const windowPassed = async () => {
-    await settle(app, record.id, { kind: "settle", to: "missed", reason: "window_passed", platformPostRef: null }, report);
-    return SETTLED;
-  };
   if (next.kind === "enqueue" && next.step === "album_create" && form !== null) {
     const album = await albumBeforeCreate(app.db, record.pageId, form);
     if (album.kind === "ambiguous") {
@@ -959,7 +958,9 @@ async function followCreate(
     const own = publishNotBefore(dispatch.mode, record.publishAt, ctx.now);
     const notBefore = next.notBefore !== undefined && next.notBefore.getTime() > own.getTime() ? next.notBefore : own;
     const queued = await queue({ step: next.step, item: next.item, notBefore, window });
-    if (queued === "window_passed") return windowPassed();
+    // Let the next pass's pure state machine (`fanslyCreateNext` / `vaultAlbumDone`)
+    // settle past `notAfter`, never forcing `missed` when writes may have landed.
+    if (queued === "window_passed") return { state: "in_flight", wakeAt: window.notAfter };
     // Held by a switch: it waits for it, holding its page.
     if (queued === "held") return { state: "in_flight", wakeAt: null };
     // Only a create waiting for its own time lets its page go meanwhile.
@@ -971,7 +972,10 @@ async function followCreate(
     for (const item of next.items) {
       const notBefore = item.notBefore === null || item.notBefore < ctx.now ? ctx.now : item.notBefore;
       const queued = await queue({ step: item.step, item: item.item, notBefore, window: uploadWindow });
-      if (queued === "window_passed") return windowPassed();
+      if (queued === "window_passed") {
+        wakeAt = earlier(wakeAt, uploadWindow.notAfter);
+        break;
+      }
       if (queued === "held") break;
       wakeAt = earlier(wakeAt, notBefore);
     }

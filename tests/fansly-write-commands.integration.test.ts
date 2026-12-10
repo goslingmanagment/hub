@@ -2,13 +2,16 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
   admitFanslyWriteCommand,
+  createFanslyPage,
   getFanslyWriteCommand,
   getFanslyWriteDispatch,
+  insertFanslyPostCommand,
   insertFanslyWriteCommand,
   insertPublication,
   insertPublicationDispatch,
   insertPublicationRevision,
   listFanslyWriteCommandsOfDispatch,
+  refuseExpiredQueuedFanslyWriteCommands,
   refuseFanslyWriteCommand,
   requeueFanslyWriteCommand,
   settleFanslyWriteCommand,
@@ -141,5 +144,46 @@ describe("no write can be queued while its route is unverified", () => {
     const works = await testDb!.pool.query<{ n: number }>("select count(*)::int as n from sync_work where resource like 'publish.%'");
     expect(rows.rows[0]!.n).toBe(0);
     expect(works.rows[0]!.n).toBe(0);
+  });
+});
+
+describe("refuseExpiredQueuedFanslyWriteCommands", () => {
+  it("refuses expired queued publication and standalone commands past grace, leaving active, sending, manage, and test-realm rows alone", async () => {
+    const now = Date.now();
+    const expired = await insertFanslyWriteCommand(app.db, {
+      dispatchId, step: "post", item: "", priority: "background",
+      notBefore: new Date(now - 10 * 60_000), notAfter: new Date(now - 5 * 60_000),
+    });
+    const standalone = await insertFanslyPostCommand(app.db, {
+      pageId, step: "post_delete", postRef: "post-99",
+      notBefore: new Date(now - 10 * 60_000), notAfter: new Date(now - 5 * 60_000),
+    });
+    const withinGrace = await insertFanslyWriteCommand(app.db, {
+      dispatchId, step: "account_media", item: "media:0", priority: "background",
+      notBefore: new Date(now - 10 * 60_000), notAfter: new Date(now - 10_000),
+    });
+    const sending = await insertFanslyWriteCommand(app.db, {
+      dispatchId, step: "account_media", item: "media:1", priority: "background",
+      notBefore: new Date(now - 10 * 60_000), notAfter: new Date(now - 5 * 60_000),
+    });
+    expect(await admitFanslyWriteCommand(app.db, { id: sending!.id, attemptId: 42, workId: 1, request: REQUEST })).toBe(true);
+
+    // A test-realm page's expired command is ignored by the live sweeper.
+    const testModelId = Number((await testDb!.pool.query<{ id: string }>(
+      "insert into models (slug, name, is_test) values ('t-sweeper', 'T Sweeper', true) returning id",
+    )).rows[0]!.id);
+    const testPage = await createFanslyPage(app.db, { modelId: testModelId, label: "t-sweeper-1" });
+    const testCmd = await insertFanslyPostCommand(app.db, {
+      pageId: testPage!.id, step: "post_delete", postRef: "post-test",
+      notBefore: new Date(now - 10 * 60_000), notAfter: new Date(now - 5 * 60_000),
+    });
+
+    const refused = await refuseExpiredQueuedFanslyWriteCommands(app.db, { graceMs: 60_000, limit: 200 });
+    expect(refused).toBe(2);
+    expect(await getFanslyWriteCommand(app.db, expired!.id)).toMatchObject({ state: "refused", stateReason: "window_passed" });
+    expect(await getFanslyWriteCommand(app.db, standalone!.id)).toMatchObject({ state: "refused", stateReason: "window_passed" });
+    expect(await getFanslyWriteCommand(app.db, withinGrace!.id)).toMatchObject({ state: "queued" });
+    expect(await getFanslyWriteCommand(app.db, sending!.id)).toMatchObject({ state: "sending" });
+    expect(await getFanslyWriteCommand(app.db, testCmd!.id)).toMatchObject({ state: "queued" });
   });
 });

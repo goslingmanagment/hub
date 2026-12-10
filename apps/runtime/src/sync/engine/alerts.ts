@@ -28,7 +28,6 @@ import {
   type SyncPlannedDemandAlertFacts,
   type SyncStepAlertFacts,
 } from "@agency_hub_core/db";
-import { sanitizeError } from "@agency_hub_core/shared";
 
 import {
   notifySyncEngineIncident,
@@ -47,7 +46,8 @@ import { createMoneyFrameWindow, moneyFramesMissing, readMoneyFrames, type Money
 import { heldByScope, holdSetOf, pageHoldsInForce, type HoldSet } from "./admission.ts";
 import { evaluateBrowserAlerts, type SyncBrowserAlertCondition } from "./browser-alerts.ts";
 import type { SyncLogger } from "./commit.ts";
-import { NETWORK_ALERT_AFTER_MS, RESOURCE_BREAKER_SUBJECTS, RESOURCE_BREAKER_WINDOW_MS } from "./errors.ts";
+import { NETWORK_ALERT_AFTER_MS, RESOURCE_BREAKER_SUBJECTS, RESOURCE_BREAKER_WINDOW_MS, syncAlertFailureText } from "./errors.ts";
+export { syncAlertFailureText };
 import type { AlertSink, SyncAlertInput } from "./ports.ts";
 import { effectivePeriodMs, resourceDisabled, type EngineRegistry } from "./resource.ts";
 import { routeHoldUntil } from "./route-holds.ts";
@@ -724,6 +724,18 @@ export function conditionResources(condition: Pick<SyncAlertCondition, "reasons"
   return [...resources];
 }
 
+/** The error classes a condition's reasons name (`context.errors`, string arrays
+ *  only), once each, in the order of its reasons. */
+export function conditionErrors(condition: Pick<SyncAlertCondition, "reasons">): string[] {
+  const errors = new Set<string>();
+  for (const reason of condition.reasons) {
+    const named = reason.context?.errors;
+    if (!Array.isArray(named)) continue;
+    for (const error of named) if (typeof error === "string") errors.add(error);
+  }
+  return [...errors];
+}
+
 function summaryOf(detail: string, since: Date | null, context: Readonly<Record<string, unknown>> | undefined): string {
   const parts = [detail];
   if (since !== null) parts.push(`since ${since.toISOString()}`);
@@ -808,22 +820,6 @@ export interface SyncAlertEvaluatorOptions {
 
 /** An open that did not land (`notifySyncEngineIncident` logs its error). */
 const OPEN_NOT_WRITTEN = "open: the latch was not written";
-
-/**
- * An error as the evaluation record and the log carry it: its SQLSTATE (or
- * its name) and a short message. A driver error's statement and values never
- * (`sanitizeError`'s query-style projection).
- */
-export function syncAlertFailureText(error: unknown): string {
-  const sanitized = sanitizeError(error, {
-    maxChars: 160,
-    truncation: "ellipsis",
-    trim: true,
-    queryStyleMessage: ({ name, code }) => `database query failed (${code ?? name})`,
-    fallbackMessage: "unknown error",
-  });
-  return sanitized.queryStyle ? sanitized.message : `${sanitized.code ?? sanitized.name}: ${sanitized.message}`;
-}
 
 /** A failure the log has said: a rule of a page, a page's record, the pass. */
 interface ReportedFailure {
@@ -1090,6 +1086,7 @@ export class SyncAlertEvaluator {
     if (held !== null) {
       // The keys its reasons name, so the page names them, not only `sync alerts status`.
       const resources = conditionResources(held);
+      const errors = conditionErrors(held);
       const landed = await notifySyncEngineIncident(this.#app, {
         subKey,
         pageId: page.pageId,
@@ -1098,6 +1095,7 @@ export class SyncAlertEvaluator {
         errorSummary: summaryOf(held.detail, held.since, {
           reasons: held.reasons.map((reason) => reason.detail),
           ...(resources.length === 0 ? {} : { resources }),
+          ...(errors.length === 0 ? {} : { errors }),
           ...(blind.length === 0 ? {} : { blind }),
         }),
         occurredAt: held.seenAt,

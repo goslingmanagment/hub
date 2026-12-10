@@ -505,4 +505,56 @@ describe("a vault pack (0347): many files into one album, unattended", () => {
     expect(fanslyPackReason({ failures: [], names, members: 85, notRenamed: [], unread: "window_passed" })).toBe("album_not_read:window_passed");
     expect(fanslyPackReason({ failures: [], names, members: 85, notRenamed: [] })).toBeNull();
   });
+
+  it("never proposes a future notBefore >= notAfter across chain retries, upload retries, status polls, or album reads", () => {
+    const soonNotAfter = new Date(NOW.getTime() + 10_000);
+    // Chain step refused 5 s ago: retry gap (60 s) would land past notAfter -> missed immediately.
+    const refusedPost = command("post", "refused", { stateReason: "plan_error:RangeError", settledAt: new Date(NOW.getTime() - 5_000) });
+    expect(next(["post"], [refusedPost], soonNotAfter)).toEqual({
+      kind: "settle", to: "missed", reason: "window_passed", platformPostRef: null,
+    });
+    // Upload create refused 5 s ago: retry gap lands past uploadNotAfter -> missed.
+    const refusedUpload = command("upload_create", "refused", { item: "media:0", stateReason: "plan_error:TypeError", settledAt: new Date(NOW.getTime() - 5_000) });
+    expect(fanslyCreateNext({
+      chain: own(["post"]),
+      commands: [refusedUpload],
+      now: NOW,
+      notAfter: new Date(NOW.getTime() + 60 * MIN),
+      uploads: ["media:0"],
+      uploadNotAfter: soonNotAfter,
+    })).toEqual({ kind: "settle", to: "missed", reason: "window_passed", platformPostRef: null });
+    // Upload part lost 1 s ago with 1 s left in window: 3 s retry gap >= notAfter -> window_passed.
+    const partCreated = command("upload_create", "answered", { item: "media:0", result: { uploadId: "u1", partSize: 1_024, partCount: 1 } });
+    const lostPart = command("upload_part", "unknown", { item: "media:0/part:0", stateReason: "no_answer:timeout", settledAt: new Date(NOW.getTime() - 1_000) });
+    expect(fanslyCreateNext({
+      chain: own(["post"]),
+      commands: [partCreated, lostPart],
+      now: NOW,
+      notAfter: new Date(NOW.getTime() + 60 * MIN),
+      uploads: ["media:0"],
+      uploadNotAfter: new Date(NOW.getTime() + 1_000),
+    })).toEqual({ kind: "settle", to: "missed", reason: "window_passed", platformPostRef: null });
+    // Upload status next poll would land past notAfter (preserving unknown upload_complete reason).
+    const donePart = command("upload_part", "answered", { item: "media:0/part:0", result: { eTag: '"e0"' } });
+    const lostComplete = command("upload_complete", "unknown", { item: "media:0", stateReason: "no_answer:timeout", settledAt: NOW });
+    expect(fanslyCreateNext({
+      chain: own(["post"]),
+      commands: [partCreated, donePart, lostComplete],
+      now: NOW,
+      notAfter: new Date(NOW.getTime() + 60 * MIN),
+      uploads: ["media:0"],
+      uploadNotAfter: new Date(NOW.getTime() + 1_000),
+    })).toEqual({ kind: "settle", to: "missed", reason: "not_sent:upload_complete_unknown:no_answer:timeout", platformPostRef: null });
+    // Vault album after album_media answered: album_read retry >= notAfter settles unknown WITH vaultAlbumRef (never missed).
+    const done = items(1).flatMap((item) => uploaded(item));
+    const added = album(items(1));
+    const refusedRead = at("album_read", "read:0", "refused", { stateReason: "plan_error:RangeError", settledAt: new Date(NOW.getTime() - 5_000) });
+    expect(go([...done, ...added, refusedRead], {
+      uploads: items(1),
+      pack: pack({ members: 1, names: new Map([["media:0", "IMG_0.jpeg"]]), cards: [{ item: "media:0", mediaId: "m-media:0", name: "IMG_0.jpeg" }] }),
+      notAfter: soonNotAfter,
+    })).toEqual({
+      kind: "settle", to: "unknown", reason: "album_not_read:window_passed", platformPostRef: null, vaultAlbumRef: "al1",
+    });
+  });
 });
