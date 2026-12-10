@@ -142,6 +142,32 @@ describe("AI gateway pricing", () => {
       costMicroUsd: 6_000,
       costApproximate: false,
     });
+    expect(estimateAiGatewayUsageCost("openrouter:google/gemini-4-argon", {
+      inputTokens: 1000,
+      cacheWriteTokens: 0,
+      cacheReadTokens: 10_000,
+      outputTokens: 500,
+    })).toEqual({
+      provider: "openrouter",
+      providerModelId: "google/gemini-4-argon",
+      // 1000×4 + 10000×0.2 + 500×20 = 4000 + 2000 + 10000 = 16000
+      costMicroUsd: 16_000,
+      costApproximate: false,
+    });
+    expect(estimateAiGatewayUsageCost("openrouter:anthropic/claude-opus-5.5", {
+      inputTokens: 1000,
+      cacheWriteTokens: 1000,
+      cacheWrite5mTokens: 1000,
+      cacheWrite1hTokens: 0,
+      cacheReadTokens: 1000,
+      outputTokens: 1000,
+    })).toEqual({
+      provider: "openrouter",
+      providerModelId: "anthropic/claude-opus-5.5",
+      // 1000×4 + 1000×5 + 1000×0.2 + 1000×20 = 29200
+      costMicroUsd: 29_200,
+      costApproximate: false,
+    });
     expect(aiGatewayModelRates("openrouter:google/gemini-4-neon")).toEqual({
       input: 3,
       cacheWrite5m: 0,

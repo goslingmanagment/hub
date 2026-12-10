@@ -106,8 +106,17 @@ const ANTHROPIC_PRICING = {
 } as const satisfies Record<string, GatewayModelPricing>;
 
 // OpenRouter catalog (second provider). Published per-million rates; Gemini 4
-// uses implicit prefix caching (95% read discount, $0 cache write).
+// uses implicit prefix caching (95% read discount, $0 cache write), Claude 5.5
+// uses explicit cache_control blocks (1.25x 5m / 2x 1h write, 0.05x read).
 const OPENROUTER_PRICING = {
+  "openrouter:google/gemini-4-argon": {
+    providerModelId: "google/gemini-4-argon",
+    inputUsdPerMillion: 4,
+    cacheWrite5mUsdPerMillion: 0,
+    cacheWrite1hUsdPerMillion: 0,
+    cacheReadUsdPerMillion: 0.2,
+    outputUsdPerMillion: 20,
+  },
   "openrouter:google/gemini-4-neon": {
     providerModelId: "google/gemini-4-neon",
     inputUsdPerMillion: 3,
@@ -123,6 +132,22 @@ const OPENROUTER_PRICING = {
     cacheWrite1hUsdPerMillion: 0,
     cacheReadUsdPerMillion: 0.075,
     outputUsdPerMillion: 7.5,
+  },
+  "openrouter:anthropic/claude-opus-5.5": {
+    providerModelId: "anthropic/claude-opus-5.5",
+    inputUsdPerMillion: 4,
+    cacheWrite5mUsdPerMillion: 5,
+    cacheWrite1hUsdPerMillion: 8,
+    cacheReadUsdPerMillion: 0.2,
+    outputUsdPerMillion: 20,
+  },
+  "openrouter:anthropic/claude-sonnet-5.5": {
+    providerModelId: "anthropic/claude-sonnet-5.5",
+    inputUsdPerMillion: 2,
+    cacheWrite5mUsdPerMillion: 2.5,
+    cacheWrite1hUsdPerMillion: 4,
+    cacheReadUsdPerMillion: 0.1,
+    outputUsdPerMillion: 10,
   },
 } as const satisfies Record<string, GatewayModelPricing>;
 

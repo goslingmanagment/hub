@@ -20,7 +20,9 @@ import {
   FEATURE_MAX_TOKENS,
   estimateInlineImageTokens,
   getAnthropicGatewayFeatureTemperature,
+  toAnthropicGatewayTextBlocks,
   type AiGatewayProviderBody,
+  type AnthropicGatewayTextBlock,
 } from "./ai-gateway-anthropic.ts";
 import {
   estimateAiGatewayUsageCost,
@@ -39,12 +41,22 @@ import {
 const OPENROUTER_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions";
 const APPROX_CHARS_PER_TOKEN = 4;
 
-// Gemini 4 models always think: omitting `reasoning` falls back to Google's
-// default (`high`), and `off`/`none`/`minimal` are unsupported. They also
-// ignore custom sampling parameters (`temperature`).
+// Models on OpenRouter that always think and ignore custom sampling params:
+// omitting `reasoning` falls back to provider defaults (`high`), and `off` is
+// unsupported.
 const OPENROUTER_MANDATORY_THINKING_MODELS = new Set([
+  "google/gemini-4-argon",
   "google/gemini-4-neon",
   "google/gemini-4-hydrogen",
+  "anthropic/claude-opus-5.5",
+  "anthropic/claude-sonnet-5.5",
+]);
+
+// Models on OpenRouter that honor explicit Anthropic-style `cache_control`
+// markers inside message content block arrays.
+const OPENROUTER_EXPLICIT_CACHE_MODELS = new Set([
+  "anthropic/claude-opus-5.5",
+  "anthropic/claude-sonnet-5.5",
 ]);
 
 const REFUSAL_FINISH_REASONS = new Set([
@@ -64,7 +76,7 @@ export interface OpenrouterStreamRequest {
   reasoning?: { effort: OpenrouterReasoningEffort };
   messages: Array<{
     role: "system" | "user";
-    content: string | Array<{ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } }>;
+    content: string | Array<AnthropicGatewayTextBlock | { type: "image_url"; image_url: { url: string } }>;
   }>;
   usage: { include: true };
   session_id?: string;
@@ -112,6 +124,7 @@ export function buildOpenrouterGatewayStreamRequest(
 ): OpenrouterStreamRequest {
   const model = resolveOpenrouterGatewayModel(input.model);
   const mandatoryThinking = requiresOpenrouterThinking(model.providerModelId);
+  const explicitCache = OPENROUTER_EXPLICIT_CACHE_MODELS.has(model.providerModelId);
   const images = [
     ...(input.prompt.images ?? []).map(({ url }) => url),
     ...(input.inlineImages ?? []).map(({ mediaType, data }) => `data:${mediaType};base64,${data}`),
@@ -122,6 +135,21 @@ export function buildOpenrouterGatewayStreamRequest(
       : FEATURE_MAX_TOKENS[input.feature]
   );
 
+  const systemContent = explicitCache
+    ? toAnthropicGatewayTextBlocks(input.prompt.systemBlocks)
+    : joinBlocks(input.prompt.systemBlocks);
+  const userContent = explicitCache
+    ? [
+      ...toAnthropicGatewayTextBlocks(input.prompt.userBlocks),
+      ...images.map((url) => ({ type: "image_url" as const, image_url: { url } })),
+    ]
+    : images.length > 0
+      ? [
+        { type: "text" as const, text: joinBlocks(input.prompt.userBlocks) },
+        ...images.map((url) => ({ type: "image_url" as const, image_url: { url } })),
+      ]
+      : joinBlocks(input.prompt.userBlocks);
+
   return {
     model: model.providerModelId,
     stream: true,
@@ -130,16 +158,8 @@ export function buildOpenrouterGatewayStreamRequest(
       ? { reasoning: { effort: mapOpenrouterReasoningEffort(input.reasoningEffort, options?.disableAdaptiveThinking) } }
       : { temperature: input.temperature ?? getAnthropicGatewayFeatureTemperature(input.feature) }),
     messages: [
-      { role: "system", content: joinBlocks(input.prompt.systemBlocks) },
-      {
-        role: "user",
-        content: images.length > 0
-          ? [
-            { type: "text", text: joinBlocks(input.prompt.userBlocks) },
-            ...images.map((url) => ({ type: "image_url" as const, image_url: { url } })),
-          ]
-          : joinBlocks(input.prompt.userBlocks),
-      },
+      { role: "system", content: systemContent },
+      { role: "user", content: userContent },
     ],
     usage: { include: true },
     ...(options?.sessionId ? { session_id: options.sessionId } : {}),
@@ -182,7 +202,10 @@ export function estimateOpenrouterGatewayRequestCost(
 interface OpenrouterUsageLike {
   prompt_tokens?: number | null;
   completion_tokens?: number | null;
-  prompt_tokens_details?: { cached_tokens?: number | null } | null;
+  prompt_tokens_details?: {
+    cached_tokens?: number | null;
+    cache_write_tokens?: number | null;
+  } | null;
   cost?: number | null;
 }
 
@@ -224,18 +247,22 @@ function usageFrame(
 ): AiGatewayStreamFrame {
   const promptTokens = nonnegativeInt(usage.prompt_tokens);
   const cachedTokens = Math.min(promptTokens, nonnegativeInt(usage.prompt_tokens_details?.cached_tokens));
-  const inputTokens = promptTokens - cachedTokens;
+  const cacheWriteTokens = Math.min(
+    promptTokens - cachedTokens,
+    nonnegativeInt(usage.prompt_tokens_details?.cache_write_tokens),
+  );
+  const inputTokens = promptTokens - cachedTokens - cacheWriteTokens;
   const completionTokens = nonnegativeInt(usage.completion_tokens);
 
   const hasReportedCost = typeof usage.cost === "number"
     && Number.isFinite(usage.cost)
-    && (usage.cost > 0 || (usage.cost === 0 && inputTokens === 0 && completionTokens === 0 && cachedTokens === 0));
+    && (usage.cost > 0 || (usage.cost === 0 && inputTokens === 0 && completionTokens === 0 && cachedTokens === 0 && cacheWriteTokens === 0));
   const fallbackCost = hasReportedCost
     ? null
     : estimateAiGatewayUsageCost(input.body.model, {
       inputTokens,
       outputTokens: completionTokens,
-      cacheWriteTokens: 0,
+      cacheWriteTokens,
       cacheReadTokens: cachedTokens,
     });
   const costMicroUsd = hasReportedCost
@@ -243,7 +270,9 @@ function usageFrame(
     : fallbackCost!.costMicroUsd;
   const costApproximate = hasReportedCost ? false : fallbackCost!.costApproximate;
 
-  input.onProviderCacheWrites?.({ cacheWrite5mTokens: 0, cacheWrite1hTokens: 0 });
+  input.onProviderCacheWrites?.(
+    cacheWriteTokens > 0 ? null : { cacheWrite5mTokens: 0, cacheWrite1hTokens: 0 },
+  );
   return {
     type: "usage",
     providerResponseId,
@@ -251,7 +280,7 @@ function usageFrame(
     usage: {
       inputTokens,
       outputTokens: completionTokens,
-      cacheWriteTokens: 0,
+      cacheWriteTokens,
       cacheReadTokens: cachedTokens,
       costMicroUsd,
       costApproximate,
