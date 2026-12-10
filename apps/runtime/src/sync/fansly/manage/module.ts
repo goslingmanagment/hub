@@ -42,7 +42,6 @@ import {
   PAGE_MANAGE_LIMITS,
   pageChangeThinkTimeMs,
   pageManageGapMs,
-  pageManageInWorkHours,
   type PageChangeStatus,
 } from "@agency_hub_core/shared";
 import { sql } from "drizzle-orm";
@@ -371,7 +370,6 @@ export function fanslyManageModule(store: ManageModuleStore = databaseManageStor
       const oldest = oldestPreReadMs(step);
       if (oldest === null || ctx.now.getTime() - oldest > PAGE_MANAGE_LIMITS.rereadAfterMs) return local({ action: "reread", changeId, stepId: step.id, reason: "reads_old" });
       if (step.notBefore !== null && ctx.now < step.notBefore) return { kind: "wait", reason: "not_due", until: step.notBefore };
-      if (!pageManageInWorkHours(ctx.now)) return { kind: "wait", reason: "not_due", until: new Date(ctx.now.getTime() + 15 * 60_000) };
       const last = await lastPageManageWriteAt(ctx.db, ctx.pageId);
       if (last !== null) {
         const gapUntil = new Date(last.getTime() + pageManageGapMs(step.id));

@@ -53,23 +53,9 @@ export const PAGE_MANAGE_LIMITS = {
   rollbackReserve: 2,
   stepsPerChangeMax: 40,
   changesPerSetMax: 12,
-  /** Writes only while the page's operator is about (plan §4.2): 09:00–22:00 by the page browser's clock. */
-  workHours: { from: 9, to: 22, timeZone: "Europe/Berlin" },
   /** A step's write waits out the page's own publishing writes due this soon. */
   publishingQuietMs: 10 * 60_000,
 } as const;
-
-/** The hour of the day by the page browser's clock (`PAGE_MANAGE_LIMITS.workHours.timeZone`). */
-export function pageManageHour(now: Date): number {
-  const hour = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone: PAGE_MANAGE_LIMITS.workHours.timeZone }).format(now);
-  return Number(hour);
-}
-
-/** Whether a page's face may be written now (the work hours). */
-export function pageManageInWorkHours(now: Date): boolean {
-  const hour = pageManageHour(now);
-  return hour >= PAGE_MANAGE_LIMITS.workHours.from && hour < PAGE_MANAGE_LIMITS.workHours.to;
-}
 
 /** The pause after the page's last write before a step's own (20–60 s, the same for one step on every look). */
 export function pageManageGapMs(stepId: number): number {
