@@ -22,7 +22,7 @@ import {
   type SyncAttemptRow,
   type SyncWorkRow,
 } from "@agency_hub_core/db";
-import { FANSLY_WRITE_BODY_MAX_BYTES, fanslyWritePermission, isFanslyWriteSendable, type FanslyWireId } from "@agency_hub_core/fansly";
+import { FANSLY_WRITE_BODY_MAX_BYTES, isFanslyWriteSendable, type FanslyWireId } from "@agency_hub_core/fansly";
 import { sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { open } from "node:fs/promises";
@@ -45,7 +45,7 @@ import type {
   StepPlan,
 } from "../../engine/resource.ts";
 import { journalWriteAnswer, readWriteAnswer } from "./answers.ts";
-import { FANSLY_WITHDRAW_STEP_STATUS, FANSLY_WITHDRAW_STEPS, FANSLY_WRITE_STEP_ROUTES, fanslyStepSendable, nextWriteStep, writeAnswerVerdict, writeOutcomeDecision } from "./commands.ts";
+import { FANSLY_WITHDRAW_STEP_STATUS, FANSLY_WITHDRAW_STEPS, FANSLY_WRITE_STEP_ROUTES, fanslyStepPermission, fanslyStepSendable, nextWriteStep, writeAnswerVerdict, writeOutcomeDecision } from "./commands.ts";
 import {
   deriveFanslyAlbumEditCommand,
   deriveFanslyPostCommand,
@@ -356,7 +356,7 @@ export function fanslyWriteModule(store: WriteModuleStore = databaseWriteStore):
         // Fail closed: no live settings, no publishing.
         publishingEnabled: config?.publishingEnabled === true,
         page: pageSettings,
-        transportWrites: ctx.transportWrites?.(fanslyWritePermission(spec), spec) === true,
+        transportWrites: ctx.transportWrites?.(fanslyStepPermission(command.step), spec) === true,
         contractVerified: fanslyStepSendable(command.step, (route) => store.isSendable(route)),
       });
       if (verdict.kind === "refuse") return local({ action: "refuse", commandId: command.id, reason: verdict.reason });

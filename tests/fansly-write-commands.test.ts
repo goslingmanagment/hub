@@ -10,7 +10,7 @@ import { yieldingToUrgent } from "../apps/runtime/src/sync/engine/resource.ts";
 import { pick, type ClassWorkSource } from "../apps/runtime/src/sync/engine/scheduler.ts";
 import { createFanslyRegistry, FANSLY_RESOURCE_SPECS } from "../apps/runtime/src/sync/fansly/registry.ts";
 import { journalWriteAnswer, readWriteAnswer } from "../apps/runtime/src/sync/fansly/publish/answers.ts";
-import { FANSLY_WRITE_OPERATIONS, nextWriteStep, writeAnswerVerdict, writeOutcomeDecision } from "../apps/runtime/src/sync/fansly/publish/commands.ts";
+import { FANSLY_WRITE_OPERATIONS, FANSLY_WRITE_STEP_ROUTES, fanslyStepPermission, nextWriteStep, writeAnswerVerdict, writeOutcomeDecision } from "../apps/runtime/src/sync/fansly/publish/commands.ts";
 import { deriveFanslyPostCommand, deriveFanslyWrite, FANSLY_SCHEDULE_LEAD_MS, FANSLY_WITHDRAW_LEAD_MS, fanslyPartRange, parseApprovedForm, postWallIds, type ApprovedForm, type WriteDeriveInput } from "../apps/runtime/src/sync/fansly/publish/derive.ts";
 import { writeGuard, type WriteGuardInput } from "../apps/runtime/src/sync/fansly/publish/guard.ts";
 import { fanslyWriteModule, WriteAdmissionRefusedError, type WriteDeriveContext, type WriteModuleStore } from "../apps/runtime/src/sync/fansly/publish/module.ts";
@@ -1398,5 +1398,49 @@ describe("the module: an upload's requests (wall posts PR 8, the contract §2)",
     await expect(module.onAdmit!(db, WORK, plan.request, { attemptId: 9, writeFingerprint: "f".repeat(64) })).rejects.toBeInstanceOf(WriteAdmissionRefusedError);
     await module.onAdmit!(db, WORK, plan.request, { attemptId: 9, writeFingerprint: null });
     expect(state.command).toMatchObject({ state: "sending", request: { method: "GET", host: "upload", pathAndQuery: "/api/v1/media/upload/u1?ngsw-bypass=true" } });
+  });
+
+  it("every write step resolves its browser permission, and album_read plans and admits as a GET under create", async () => {
+    for (const step of Object.keys(FANSLY_WRITE_STEP_ROUTES) as FanslyWriteCommandRecord["step"][]) {
+      const permission = fanslyStepPermission(step);
+      if (step === "post_cancel" || step === "post_delete") expect(permission, step).toBe("withdraw");
+      else if (step.startsWith("manage_")) expect(permission, step).toBe("manage");
+      else expect(permission, step).toBe("create");
+    }
+    const added = done("album_media", "", { albumId: "alb-1", added: 5 }, {}, 89);
+    const state = fresh({ command: command({ step: "album_read", item: "read:0" }) });
+    const store: WriteModuleStore = {
+      ...fakeStore(state),
+      async readDeriveContext() {
+        return {
+          ok: true,
+          dispatch: { kind: "create", mode: "vault", revisionId: 33 },
+          form: form({ kind: "vault_album", text: "Autumn pack", wallRefs: [], tierRefs: [] }),
+          publication: { status: "submitting", platformPostRef: null, vaultAlbumRef: "alb-1" },
+          files: new Map([[5, FILE]]),
+          page: PAGE,
+          commands: [added],
+        };
+      },
+    };
+    const module = fanslyWriteModule(store);
+    const seen: Array<{ permission: string; spec: FanslyWireId | undefined }> = [];
+    const blocked = await module.plan(WORK, planContext({
+      transportWrites: (permission, spec) => {
+        seen.push({ permission, spec });
+        return false;
+      },
+    }));
+    expect(blocked).toMatchObject({ kind: "wait", reason: "dependency" });
+    expect(seen).toEqual([{ permission: "create", spec: "vault.media" }]);
+
+    const plan = await module.plan(WORK, planContext({
+      transportWrites: (permission, spec) => permission === "create" && spec === "vault.media",
+    }));
+    if (plan.kind !== "request") throw new Error(`expected a request, got ${plan.kind}`);
+    expect(plan.request).toMatchObject({ spec: "vault.media", params: { albumId: "alb-1" } });
+    await expect(module.onAdmit!(db, WORK, plan.request, { attemptId: 9, writeFingerprint: "f".repeat(64) })).rejects.toBeInstanceOf(WriteAdmissionRefusedError);
+    await module.onAdmit!(db, WORK, plan.request, { attemptId: 9, writeFingerprint: null });
+    expect(state.command).toMatchObject({ state: "sending", request: { method: "GET", host: "api" } });
   });
 });

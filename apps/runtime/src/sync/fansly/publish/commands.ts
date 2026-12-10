@@ -1,5 +1,5 @@
 import type { FanslyWriteCommandRecord, FanslyWriteStep, SyncAttemptRow } from "@agency_hub_core/db";
-import type { FanslyWireId } from "@agency_hub_core/fansly";
+import { fanslyWritePermission, type FanslyWireId, type FanslyWritePermission } from "@agency_hub_core/fansly";
 
 import type { OutcomeClass, OutcomeDecision } from "../../engine/errors.ts";
 
@@ -72,6 +72,13 @@ export const FANSLY_MANAGE_STEP_OPERATIONS: readonly FanslyWireId[] = Object.ent
  *  engine already sends. */
 export function fanslyStepSendable(step: FanslyWriteStep, isSendable: (spec: FanslyWireId) => boolean): boolean {
   return step === "album_read" || isSendable(FANSLY_WRITE_STEP_ROUTES[step]);
+}
+
+/** The page permission a step's request needs at its browser: a vault album's
+ *  read back goes under the `create` it belongs to (as before page management);
+ *  every write route — by `fanslyWritePermission`. */
+export function fanslyStepPermission(step: FanslyWriteStep): FanslyWritePermission {
+  return step === "album_read" ? "create" : fanslyWritePermission(FANSLY_WRITE_STEP_ROUTES[step]);
 }
 
 /** The steps that take back what Hub put on Fansly — a scheduled post off
