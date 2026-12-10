@@ -216,12 +216,17 @@ async function earlierResults(db: Database, step: PageChangeStepRecord): Promise
   return new Map(steps.filter((item) => item.seqNo < step.seqNo).map((item) => [item.seqNo, (item.stepAfter ?? null) as Record<string, unknown> | null]));
 }
 
+/** The matter key of a stopped page change: must start with `${kind}:` (`matters_reason_key_check`). */
+export function pageChangeMatterKey(status: "unknown" | "held" | "rejected", changeId: number): string {
+  return `page_change.${status}:${changeId}`;
+}
+
 /** The matter of a change that waits for a person (`page_change.unknown`, `.held`, `.rejected`), in the change's transaction. */
 async function openChangeMatter(tx: Database, change: PageChangeRecord, status: "unknown" | "held" | "rejected", reason: string): Promise<void> {
   const label = (await tx.execute<{ label: string }>(sql`select label from pages where id = ${change.pageId}`)).rows[0]?.label ?? `page ${change.pageId}`;
   const what = status === "unknown" ? "не знаем, прошла ли правка" : status === "rejected" ? "Fansly отказал в правке" : "правка остановлена";
   await openMatter(tx, {
-    key: `page_change:${change.id}`,
+    key: pageChangeMatterKey(status, change.id),
     kind: `page_change.${status}`,
     source: "server",
     title: `${label}: ${what} (${change.kind})`.slice(0, 300),

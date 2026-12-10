@@ -4,7 +4,7 @@ import { compilePageChange, overlayAppliedChanges, PageChangeRefusal, undoOf } f
 import type { PageManageFacts } from "../apps/runtime/src/services/page-changes/state.ts";
 import { pagePublishingPermissions } from "../apps/runtime/src/sync/fansly/browser-publishing.ts";
 import { deriveStep, factsOfRead, nextPinMove, verifyStep, type StepIntent, type TierFacts } from "../apps/runtime/src/sync/fansly/manage/derive.ts";
-import { manageGuard, pageManageBudgetAllows, pageManageDailyLimit } from "../apps/runtime/src/sync/fansly/manage/module.ts";
+import { manageGuard, pageChangeMatterKey, pageManageBudgetAllows, pageManageDailyLimit } from "../apps/runtime/src/sync/fansly/manage/module.ts";
 
 // Page management (docs/plans/2026-12-10-page-management): what a change compiles to, what a step writes of a fresh
 // read, and what stops it. A write to a live page is never derived from anything but the read a moment before it.
@@ -167,5 +167,14 @@ describe("what stops a change before its write", () => {
       .toEqual({ create: false, withdraw: true, manage: true });
     expect(pagePublishingPermissions({ publishingEnabled: true, page, manage: { enabled: false, page: { manageEnabled: true, manageAutostopReason: null } } }).manage).toBe(false);
     expect(pagePublishingPermissions({ publishingEnabled: true, page: { enabled: true, autostopReason: "browser_challenge" }, manage: { enabled: true, page: { manageEnabled: true, manageAutostopReason: null } } }).manage).toBe(false);
+  });
+
+  it("prefixes every stopped change's matter key with its exact kind (matters_reason_key_check)", () => {
+    for (const status of ["unknown", "held", "rejected"] as const) {
+      const kind = `page_change.${status}`;
+      const key = pageChangeMatterKey(status, 42);
+      expect(key).toBe(`${kind}:42`);
+      expect(key.startsWith(`${kind}:`)).toBe(true);
+    }
   });
 });

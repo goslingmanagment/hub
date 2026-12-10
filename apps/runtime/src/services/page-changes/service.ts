@@ -47,7 +47,7 @@ import { findForbiddenWords, PAGE_MANAGE_LIMITS, type ForbiddenWordRule, type Pa
 import { sql } from "drizzle-orm";
 
 import type { AppContext } from "../../bootstrap.ts";
-import { PAGE_MANAGE_KEY, pageManageDailyLimit } from "../../sync/fansly/manage/module.ts";
+import { PAGE_MANAGE_KEY, pageChangeMatterKey, pageManageDailyLimit } from "../../sync/fansly/manage/module.ts";
 import { recordAudit, type AuditContext } from "../auth.ts";
 import { loadEffectiveConfig } from "../effective-config.ts";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "../errors.ts";
@@ -493,6 +493,7 @@ export async function discardPageChangeSet(app: App, page: ManagedPage, setId: n
 export async function resolvePageChange(app: App, page: ManagedPage, setId: number, body: { changeId: number; outcome: "applied" | "not_applied"; reason: string }, actor: PageChangeActor): Promise<PageChangeSetWire> {
   requireApprover(actor);
   const who = actorColumns(actor);
+  let previousStatus: "unknown" | "held" = "held";
   await app.db.transaction(async (raw) => {
     const tx = raw as unknown as Database;
     const set = await getPageChangeSet(tx, setId, { forUpdate: true });
@@ -500,6 +501,7 @@ export async function resolvePageChange(app: App, page: ManagedPage, setId: numb
     const change = (await listPageChangesOfSets(tx, [setId])).find((item) => item.id === body.changeId);
     if (change === undefined) throw new NotFoundError("Change not found in this set");
     if (change.status !== "unknown" && change.status !== "held") throw new ConflictError(`The change is ${change.status}: only an unknown or held one is resolved`, { reason: "not_resolvable" });
+    previousStatus = change.status;
     const why = `resolved:${body.reason.trim()}`.slice(0, 500);
     await setPageChangeStatus(tx, { id: change.id, status: body.outcome === "applied" ? "applied" : "refused", reason: why });
     await insertPageChangeEvent(tx, {
@@ -507,7 +509,7 @@ export async function resolvePageChange(app: App, page: ManagedPage, setId: numb
       changes: { door: actor.kind === "owner" ? "console" : "agent_key", changeId: change.id, outcome: body.outcome, reason: body.reason.trim().slice(0, 500) },
     });
   });
-  await closeMatter(app.db, { key: `page_change:${body.changeId}`, how: "resolved", writer: "server" }, { door: "api", userId: who.userId, agentKeyId: who.agentKeyId });
+  await closeMatter(app.db, { key: pageChangeMatterKey(previousStatus, body.changeId), how: "resolved", writer: "server" }, { door: "api", userId: who.userId, agentKeyId: who.agentKeyId });
   return oneSetWire(app, page, setId, actor);
 }
 
