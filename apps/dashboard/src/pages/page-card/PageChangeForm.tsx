@@ -48,7 +48,7 @@ const trigger = (value: number | null): Values["triggerType"] => (value === 3 ? 
 
 /** The form's fields as the page shows the thing now. `id` null: the first one Hub may change; "": a new rule or wall. */
 function valuesFor(facts: Facts, kind: Kind, id: string | null): Values {
-  const editableRule = facts.automatedMessages.find((rule) => rule.attachments === 0 && [0, 3, 15].includes(rule.triggerType ?? -1));
+  const editableRule = facts.automatedMessages.find((rule) => [0, 3, 15].includes(rule.triggerType ?? -1));
   const rule = kind === "automated_message" ? (id === null ? editableRule : facts.automatedMessages.find((item) => item.id === id)) ?? null : null;
   const tier = (kind === "tier" && id !== null ? facts.tiers.find((item) => item.id === id) : undefined) ?? facts.tiers.find((item) => item.active) ?? null;
   const wall = kind === "wall" ? (id === null ? facts.walls.find((item) => !item.main) : facts.walls.find((item) => item.id === id)) ?? null : null;
@@ -142,8 +142,8 @@ function desiredOf(values: Values): { desired: PageChangeDesired } | { error: st
   }
 }
 
-/** An order changed by ↑ and ↓; `fixedFirst`: the first stays first (the main wall). */
-function OrderEditor({ ids, name, fixedFirst = false, onChange, label }: { ids: string[]; name: (id: string) => ReactNode; fixedFirst?: boolean; onChange: (ids: string[]) => void; label: string }) {
+/** An order changed by ↑ and ↓. */
+function OrderEditor({ ids, name, onChange, label }: { ids: string[]; name: (id: string) => ReactNode; onChange: (ids: string[]) => void; label: string }) {
   const move = (from: number, to: number) => {
     const next = [...ids];
     [next[from], next[to]] = [next[to]!, next[from]!];
@@ -151,17 +151,14 @@ function OrderEditor({ ids, name, fixedFirst = false, onChange, label }: { ids: 
   };
   return (
     <ol className="pm-order-editor" aria-label={label}>
-      {ids.map((id, index) => {
-        const fixed = fixedFirst && index === 0;
-        return (
-          <li key={id}>
-            <span className="pm-order-number">{index + 1}</span>
-            <span className="pm-order-name">{name(id)}{fixed && <span className="fan-cell-sub"> · главная, остаётся первой</span>}</span>
-            <button type="button" className="btn btn-sm btn-icon" aria-label={`Выше: ${String(index + 1)}`} disabled={fixed || index === 0 || (fixedFirst && index === 1)} onClick={() => move(index, index - 1)}><ArrowUp size={16} aria-hidden="true" /></button>
-            <button type="button" className="btn btn-sm btn-icon" aria-label={`Ниже: ${String(index + 1)}`} disabled={fixed || index === ids.length - 1} onClick={() => move(index, index + 1)}><ArrowDown size={16} aria-hidden="true" /></button>
-          </li>
-        );
-      })}
+      {ids.map((id, index) => (
+        <li key={id}>
+          <span className="pm-order-number">{index + 1}</span>
+          <span className="pm-order-name">{name(id)}</span>
+          <button type="button" className="btn btn-sm btn-icon" aria-label={`Выше: ${String(index + 1)}`} disabled={index === 0} onClick={() => move(index, index - 1)}><ArrowUp size={16} aria-hidden="true" /></button>
+          <button type="button" className="btn btn-sm btn-icon" aria-label={`Ниже: ${String(index + 1)}`} disabled={index === ids.length - 1} onClick={() => move(index, index + 1)}><ArrowDown size={16} aria-hidden="true" /></button>
+        </li>
+      ))}
     </ol>
   );
 }
@@ -185,7 +182,6 @@ export function PageChangeForm({ pageLabel, facts, names, request, canPrepare, o
   const set = <K extends keyof Values>(key: K, value: Values[K]) => { setValues((current) => ({ ...current, [key]: value })); setInvalid(null); prepare.reset(); };
   const pick = (kind: Kind, id: string | null) => { setValues(valuesFor(facts, kind, id)); setInvalid(null); prepare.reset(); };
   const error = prepare.error ? writeError(prepare.error) : null;
-  const mainWall = facts.walls.find((wall) => wall.main) ?? null;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -240,8 +236,8 @@ export function PageChangeForm({ pageLabel, facts, names, request, canPrepare, o
             <Field label="Автосообщение">
               <select className="select" value={values.ruleId} onChange={(event) => pick("automated_message", event.target.value)}>
                 {facts.automatedMessages.map((rule) => (
-                  <option key={rule.id} value={rule.id} disabled={rule.attachments > 0}>
-                    {triggerLabel(rule.triggerType)}{rule.tierId ? ` · ${names.tier(rule.tierId)}` : ""} — {(rule.content ?? "").slice(0, 48)}{rule.attachments > 0 ? " (с вложениями: не меняется)" : ""}
+                  <option key={rule.id} value={rule.id}>
+                    {triggerLabel(rule.triggerType)}{rule.tierId ? ` · ${names.tier(rule.tierId)}` : ""} — {(rule.content ?? "").slice(0, 48)}{rule.attachments > 0 ? " (вложения сохранятся)" : ""}
                   </option>
                 ))}
                 <option value="">+ Новое автосообщение</option>
@@ -328,7 +324,7 @@ export function PageChangeForm({ pageLabel, facts, names, request, canPrepare, o
         {values.kind === "wall_order" && (
           <div>
             <span className="field-label">Порядок стен</span>
-            <OrderEditor label="Порядок стен" ids={values.wallOrder} name={names.wall} fixedFirst={mainWall !== null && values.wallOrder[0] === mainWall.id} onChange={(ids) => set("wallOrder", ids)} />
+            <OrderEditor label="Порядок стен" ids={values.wallOrder} name={names.wall} onChange={(ids) => set("wallOrder", ids)} />
           </div>
         )}
 

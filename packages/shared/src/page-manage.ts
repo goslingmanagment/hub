@@ -49,7 +49,7 @@ export const PAGE_MANAGE_LIMITS = {
   betweenWritesFloorMs: 20_000,
   rereadAfterMs: 240_000,
   memoRetryMax: 3,
-  dailyCeiling: 30,
+  dailyCeiling: 200,
   rollbackReserve: 2,
   stepsPerChangeMax: 40,
   changesPerSetMax: 12,

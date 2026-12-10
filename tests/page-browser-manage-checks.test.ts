@@ -212,7 +212,7 @@ describe("a management write's body against the fresh read", () => {
     expect(check("manage.wall_save", JSON.stringify({ id: "900000000000000600", accountId: A, name: "Main", description: "", metadata: "", private: 1 }), memo)).toMatchObject({ ok: false, refusal: "write_refused" });
     expect(check("manage.wall_save", JSON.stringify({ id: "900000000000000602", accountId: A, name: "Nude FYP", description: "", metadata: "", private: 1 }), memo)).toMatchObject({ ok: false, refusal: "write_refused" });
     expect(check("manage.wall_order", JSON.stringify({ wallOrder: ["900000000000000600", "900000000000000601", "900000000000000601"] }), memo, "/wall/editorder")).toMatchObject({ ok: false });
-    expect(check("manage.wall_order", JSON.stringify({ wallOrder: ["900000000000000601", "900000000000000600", "900000000000000602"] }), memo, "/wall/editorder")).toMatchObject({ ok: false });
+    expect(check("manage.wall_order", JSON.stringify({ wallOrder: ["900000000000000601", "900000000000000600", "900000000000000602"] }), memo, "/wall/editorder")).toMatchObject({ ok: true });
     expect(check("manage.pin_add", golden.routes["manage.pin_add"]!.body, memo)).toMatchObject({ ok: false, refusal: "write_refused" });
     expect(check("manage.pin_remove", JSON.stringify({ postId: "900000000000000701", wallId: "900000000000000600" }), memo, "/profile/pinned/remove")).toMatchObject({ ok: false, refusal: "write_refused" });
   });

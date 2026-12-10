@@ -256,8 +256,6 @@ export function compilePageChange(facts: PageManageFacts, desired: PageChangeDes
     case "wall_order": {
       const ids = facts.walls.map((wall) => wall.id);
       permutationOf(desired.wallIds, ids, "wall");
-      const main = facts.walls.find((wall) => wall.main);
-      if (main !== undefined && desired.wallIds[0] !== main.id) refuse("main_wall_not_first", "The main wall stays first");
       const before = byPos(facts.walls);
       const same = distinctPositions(facts.walls) && sameList(before, desired.wallIds);
       return out({
