@@ -244,11 +244,12 @@ describe("the minute's job follows its creates each second (a step goes as soon 
     expect(fanslyUploadStatusGapMs(0)).toBe(3_000);
     expect(fanslyUploadStatusGapMs(FANSLY_UPLOAD_STATUS_FAST_READS - 1)).toBe(3_000);
     expect(fanslyUploadStatusGapMs(FANSLY_UPLOAD_STATUS_FAST_READS)).toBe(MIN);
-    // A video: first when it is likely done (45 MB in ~20 s, the contract §2), then every 10 s.
+    // A video: first read early (5–15 s, linear by size), then every 10 s, then once a minute.
     const video = (byteSize: number) => ({ mimeType: "video/quicktime", byteSize });
-    expect(fanslyUploadStatusGapMs(0, video(45_000_000))).toBe(20_000);
+    expect(fanslyUploadStatusGapMs(0, video(20_000_000))).toBe(Math.round(20_000_000 / 2_250));
+    expect(fanslyUploadStatusGapMs(0, video(45_000_000))).toBe(15_000);
     expect(fanslyUploadStatusGapMs(0, video(1_000_000))).toBe(5_000);
-    expect(fanslyUploadStatusGapMs(0, video(561_000_000))).toBe(MIN);
+    expect(fanslyUploadStatusGapMs(0, video(561_000_000))).toBe(15_000);
     expect(fanslyUploadStatusGapMs(1, video(561_000_000))).toBe(10_000);
     for (const file of [null, video(561_000_000)]) {
       let total = 0;

@@ -225,6 +225,7 @@ export class PartLane {
       else await commitNoHttp(d, work, ended);
       return true;
     }
+    if (signals.stop.aborted) return false;
     const issuedMono = d.clock.monoNow();
     // No pause applied, no cycle moved: the attempt says so (pause 0, no
     // slot; its setting the floor, as a setting must be one).

@@ -59,6 +59,7 @@ import {
   type WriteDerivedFacts,
 } from "./derive.ts";
 import { writeGuard } from "./guard.ts";
+import { fanslyUploadFailed, subItemOf } from "./uploads.ts";
 
 // The page actor's write commands (wall posts PR 6): `publish.background` and
 // `publish.urgent` (registry.ts), one work row per command (its subject is the
@@ -388,6 +389,10 @@ export function fanslyWriteModule(store: WriteModuleStore = databaseWriteStore):
         // own parallel parts).
         let partBytes: { fileId: number; byteOffset: number; byteLength: number; sha256: string } | null = null;
         if (command.step === "upload_part") {
+          const sub = subItemOf(command.item, "part");
+          if (sub !== null && fanslyUploadFailed(sub.base, context.commands, ctx.now)) {
+            return local({ action: "refuse", commandId: command.id, reason: "file_failed" });
+          }
           const range = fanslyPartRange({ command, form: context.form, files: context.files, commands: context.commands });
           if (!range.ok) return local({ action: "refuse", commandId: command.id, reason: range.reason });
           const file = context.files.get(range.fileId);
@@ -518,11 +523,13 @@ export function fanslyWriteModule(store: WriteModuleStore = databaseWriteStore):
         fanslyErrorEnvelope: input.step.fanslyErrorEnvelope,
       });
       if (verdict === null) return { decision };
+      const storageCode = command.step === "upload_part" ? (input.step.storageErrorCode ?? null) : null;
+      const reason = storageCode !== null ? `${verdict.reason}:${storageCode}`.slice(0, 200) : verdict.reason;
       const settled = await store.settle(tx, {
         id,
         attemptId: input.attemptId,
         to: verdict.to,
-        reason: verdict.reason,
+        reason,
         httpStatus: input.step.httpStatus,
         observationId: input.observation?.id ?? null,
       });
@@ -534,7 +541,7 @@ export function fanslyWriteModule(store: WriteModuleStore = databaseWriteStore):
       return {
         decision: {
           ...decision,
-          work: { action: "close", closeReason: `write_${verdict.to}`, result: { commandId: id, state: verdict.to, reason: verdict.reason } },
+          work: { action: "close", closeReason: `write_${verdict.to}`, result: { commandId: id, state: verdict.to, reason } },
         },
       };
     },

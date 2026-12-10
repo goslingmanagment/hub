@@ -9,6 +9,7 @@ import {
   type FanslyPageHoldRow,
 } from "@agency_hub_core/shared";
 
+import { extractS3ErrorCode } from "../apps/runtime/src/sync/engine/commit.ts";
 import {
   activeResourceHold,
   BLOCKED_PROBE_EVERY_MS,
@@ -18,6 +19,7 @@ import {
   NETWORK_PAUSE_LADDER_MS,
   onOutcome,
   RESOURCE_BREAKER_SUBJECTS,
+  RESOURCE_BREAKER_UNCOUNTED_KEYS,
   RESOURCE_BREAKER_WINDOW_MS,
   SUBJECT_BLOCK_AFTER,
   type OutcomeClass,
@@ -661,5 +663,43 @@ describe("sync errors: resource breaker", () => {
     expect(activeResourceHold(breakers, "dm-messages.catchup", NOW))
       .toEqual({ file: "dm-messages", until: at(MIN), step: 1, kind: "breaker" });
     expect(activeResourceHold(breakers, "dm-messages.catchup", at(MIN))).toBeNull();
+  });
+
+  it("never triggers or escalates a resource hold for uncounted keys including publish.part and probe.manual", () => {
+    expect(RESOURCE_BREAKER_UNCOUNTED_KEYS.has("publish.part")).toBe(true);
+    for (const resource of ["publish.part", "probe.manual", "probe.excluded-chat"]) {
+      const first = onOutcome(input("subject_failure", { resource, recentFailedSubjects: 50 }));
+      expect(first.resourceHold, resource).toEqual({ action: "keep" });
+      const expired = pageState({
+        resourceHolds: { [resource.split(".")[0]!]: { until: at(-1), step: 1, since: at(-HOUR) } },
+      });
+      const again = onOutcome(input("subject_failure", { resource, recentFailedSubjects: 50, page: expired }));
+      expect(again.resourceHold, resource).toEqual({ action: "keep" });
+    }
+    // An existing hold on the publish file still blocks publish.part until it expires (unlike hold-exempt keys).
+    const publishHeld = { publish: { until: at(MIN), step: 1, since: NOW } };
+    expect(activeResourceHold(publishHeld, "publish.part", NOW)).toMatchObject({ file: "publish", step: 1 });
+  });
+});
+
+describe("extractS3ErrorCode", () => {
+  const xml = '<?xml version="1.0" encoding="UTF-8"?><Error><Code>RequestTimeout</Code><Message>Your socket connection to the server was not read from</Message><RequestId>abc</RequestId></Error>';
+
+  it("extracts bounded <Code> from bodyBuffer or bodyText on HTTP >= 400 and ignores non-errors or invalid codes", () => {
+    expect(extractS3ErrorCode({
+      kind: "response", status: 400, headers: {}, bodyText: "", bodyBuffer: Buffer.from(xml, "utf8"), bodyBytes: xml.length, sendMark: "transport_reported",
+    })).toBe("RequestTimeout");
+    expect(extractS3ErrorCode({
+      kind: "response", status: 403, headers: {}, bodyText: "<Error><Code> ExpiredToken </Code></Error>", bodyBytes: 42, sendMark: "transport_reported",
+    })).toBe("ExpiredToken");
+    expect(extractS3ErrorCode({
+      kind: "response", status: 200, headers: {}, bodyText: xml, bodyBytes: xml.length, sendMark: "transport_reported",
+    })).toBeNull();
+    expect(extractS3ErrorCode({
+      kind: "response", status: 500, headers: {}, bodyText: "<html>Bad Gateway</html>", bodyBytes: 24, sendMark: "transport_reported",
+    })).toBeNull();
+    expect(extractS3ErrorCode({
+      kind: "timeout", sent: true, message: "timeout",
+    })).toBeNull();
   });
 });

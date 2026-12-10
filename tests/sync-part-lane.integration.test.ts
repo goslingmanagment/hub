@@ -217,4 +217,35 @@ describe("the storage lane (vault packs, 0347)", () => {
     }, 15_000, "deferred part work");
     expect(planCalls).toBe(1);
   }, 60_000);
+
+  it("lets in-flight parts finish and commit on graceful shutdown without admitting queued ones", async (context) => {
+    if (!testDb) return context.skip();
+    const { page, operator, made } = await rig(undefined, 60_000);
+    let entered = 0;
+    let releaseParts!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseParts = resolve;
+    });
+    operator.beforeResult = async (send) => {
+      if (!isPart(send.url)) return;
+      entered += 1;
+      await gate;
+    };
+    await seedParts(page.pageId, 5);
+    const run = made.actor.run({ stop: made.stop.signal, abort: made.abort.signal });
+    try {
+      await until(async () => entered >= 3, 15_000, "three in-flight parts");
+      made.stop.abort("shutdown");
+      await sleep(150);
+      releaseParts();
+      await run;
+    } finally {
+      releaseParts();
+      made.abort.abort();
+      await run.catch(() => undefined);
+    }
+    const parts = (await attempts(page.pageId)).filter((row) => row.resource === PART_LANE_KEY);
+    expect(parts).toHaveLength(3);
+    expect(parts.every((row) => row.outcome === "response")).toBe(true);
+  }, 60_000);
 });

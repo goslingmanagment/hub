@@ -291,7 +291,7 @@ export class SyncEngineHost {
       this.#timer = null;
       await this.#tick?.catch(() => undefined);
       const slots = [...this.#slots.values()];
-      for (const slot of slots) slot.stop.abort();
+      for (const slot of slots) slot.stop.abort("shutdown");
       const finished = await settleWithin(Promise.all(slots.map((slot) => slot.done)), SHUTDOWN_ACTOR_BUDGET_MS);
       if (!finished) {
         for (const slot of this.#slots.values()) slot.abort.abort();
