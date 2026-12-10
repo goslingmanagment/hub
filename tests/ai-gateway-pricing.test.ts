@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  aiGatewayModelRates,
   estimateAiGatewayUsageCost,
   resolveAnthropicGatewayModel,
+  resolveOpenrouterGatewayModel,
 } from "../apps/runtime/src/services/ai-gateway-pricing.ts";
 
 describe("AI gateway pricing", () => {
@@ -109,9 +111,52 @@ describe("AI gateway pricing", () => {
     });
   });
 
+  it("prices OpenRouter Gemini 4 Neon and Hydrogen at published rates with 95% implicit cache reads", () => {
+    expect(resolveOpenrouterGatewayModel("openrouter:google/gemini-4-neon")).toMatchObject({
+      providerModelId: "google/gemini-4-neon",
+      inputUsdPerMillion: 3,
+      cacheReadUsdPerMillion: 0.15,
+      outputUsdPerMillion: 15,
+    });
+    expect(estimateAiGatewayUsageCost("openrouter:google/gemini-4-neon", {
+      inputTokens: 1000,
+      cacheWriteTokens: 0,
+      cacheReadTokens: 10_000,
+      outputTokens: 500,
+    })).toEqual({
+      provider: "openrouter",
+      providerModelId: "google/gemini-4-neon",
+      // 1000×3 + 10000×0.15 + 500×15 = 3000 + 1500 + 7500 = 12000
+      costMicroUsd: 12_000,
+      costApproximate: false,
+    });
+    expect(estimateAiGatewayUsageCost("openrouter:google/gemini-4-hydrogen", {
+      inputTokens: 1000,
+      cacheWriteTokens: 0,
+      cacheReadTokens: 10_000,
+      outputTokens: 500,
+    })).toEqual({
+      provider: "openrouter",
+      providerModelId: "google/gemini-4-hydrogen",
+      // 1000×1.5 + 10000×0.075 + 500×7.5 = 1500 + 750 + 3750 = 6000
+      costMicroUsd: 6_000,
+      costApproximate: false,
+    });
+    expect(aiGatewayModelRates("openrouter:google/gemini-4-neon")).toEqual({
+      input: 3,
+      cacheWrite5m: 0,
+      cacheWrite1h: 0,
+      cacheRead: 0.15,
+      output: 15,
+    });
+  });
+
   it("rejects unsupported models instead of silently underpricing them", () => {
     expect(() => resolveAnthropicGatewayModel("openrouter:some-model")).toThrow(
       "Unsupported Anthropic gateway model",
+    );
+    expect(() => resolveOpenrouterGatewayModel("openrouter:some-model")).toThrow(
+      "Unsupported OpenRouter gateway model",
     );
     expect(() =>
       estimateAiGatewayUsageCost("anthropic:unknown", {

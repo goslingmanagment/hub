@@ -78,11 +78,10 @@ export const PING_MIN_MESSAGES = 10;
 
 // ─── Model defaults ───────────────────────────────────────────────────
 
-/** All text features share Opus 5.5 at high effort (owner, 2026-10-15, after a
- * blind bench of Opus 5.5 and Sonnet 5.5 / 5 / 4.6 at low, medium and high on
- * real prompts). The background image describer has its own independent model
- * setting. */
-export const DEFAULT_MODEL_ID = 'anthropic:claude-opus-5-5';
+/** All text features default to Gemini 4 Neon via OpenRouter at medium effort
+ * (owner, 2026-12-10, after Anthropic account bans). The background image
+ * describer keeps its own independent model setting. */
+export const DEFAULT_MODEL_ID = 'openrouter:google/gemini-4-neon';
 export const DEFAULT_FAN_SUMMARY_MODEL_ID = DEFAULT_MODEL_ID;
 /** improve-draft, hi-greeting and voice-script delegate to fast-reply. */
 export const DEFAULT_REPLY_MODEL_ID = DEFAULT_MODEL_ID;
@@ -99,17 +98,16 @@ export const DEFAULT_FEATURE_MODELS: Record<ModelSelectableFeature, string> = {
   'fan-notes-fill': DEFAULT_FAN_NOTES_FILL_MODEL_ID,
 };
 
-/** Every Opus feature runs at low (owner, 2026-10-28, to cut spend while the
- * last Anthropic account runs low). The 2026-10-15 bench scored Opus low 7.18
- * against high 7.62. */
+/** Every feature defaults to medium thinking effort on Gemini 4 Neon
+ * (owner, 2026-12-10). */
 export const DEFAULT_FEATURE_REASONING: Record<ModelSelectableFeature, ReasoningEffort> = {
-  'fast-reply': 'low',
-  'help-me': 'low',
-  'fan-summary': 'low',
-  'chat-review': 'low',
-  'ping': 'low',
-  'coach-chat': 'low',
-  'fan-notes-fill': 'low',
+  'fast-reply': 'medium',
+  'help-me': 'medium',
+  'fan-summary': 'medium',
+  'chat-review': 'medium',
+  'ping': 'medium',
+  'coach-chat': 'medium',
+  'fan-notes-fill': 'medium',
 };
 
 /** Operations whose effort differs from their model feature's default (Fix

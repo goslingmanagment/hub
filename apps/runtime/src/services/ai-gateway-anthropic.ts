@@ -169,7 +169,7 @@ const ANTHROPIC_THINKING_OFF_SWITCHES: Record<string, NonNullable<AnthropicGatew
   "claude-sonnet-5-5": { type: "between_tools" },
 };
 
-const ANTHROPIC_ADAPTIVE_MAX_TOKENS: Record<GatewayOperationFeature, number> = {
+export const ANTHROPIC_ADAPTIVE_MAX_TOKENS: Record<GatewayOperationFeature, number> = {
   "fast-reply": 8000,
   "improve-draft": 8000,
   "help-me": 16000,

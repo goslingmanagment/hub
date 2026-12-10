@@ -15,7 +15,7 @@ export interface AiGatewayCostEstimate {
   costApproximate: boolean;
 }
 
-interface AnthropicGatewayPricing {
+interface GatewayModelPricing {
   providerModelId: string;
   inputUsdPerMillion: number;
   outputUsdPerMillion: number;
@@ -24,9 +24,7 @@ interface AnthropicGatewayPricing {
   cacheReadUsdPerMillion: number;
 }
 
-// The models the owner's settings offer (AI_SETTINGS_MODELS) are exactly the
-// ones priced here: `satisfies` fails the typecheck on a model missing either way.
-const ANTHROPIC_PRICING: Record<string, AnthropicGatewayPricing> = {
+const ANTHROPIC_PRICING = {
   // https://platform.claude.com/docs/en/models/opus-5-5/overview
   "anthropic:claude-opus-5-5": {
     providerModelId: "claude-opus-5-5",
@@ -105,13 +103,44 @@ const ANTHROPIC_PRICING: Record<string, AnthropicGatewayPricing> = {
     cacheReadUsdPerMillion: 0.1,
     outputUsdPerMillion: 5,
   },
-} satisfies Record<(typeof AI_SETTINGS_MODELS)[number], AnthropicGatewayPricing>;
+} as const satisfies Record<string, GatewayModelPricing>;
+
+// OpenRouter catalog (second provider). Published per-million rates; Gemini 4
+// uses implicit prefix caching (95% read discount, $0 cache write).
+const OPENROUTER_PRICING = {
+  "openrouter:google/gemini-4-neon": {
+    providerModelId: "google/gemini-4-neon",
+    inputUsdPerMillion: 3,
+    cacheWrite5mUsdPerMillion: 0,
+    cacheWrite1hUsdPerMillion: 0,
+    cacheReadUsdPerMillion: 0.15,
+    outputUsdPerMillion: 15,
+  },
+  "openrouter:google/gemini-4-hydrogen": {
+    providerModelId: "google/gemini-4-hydrogen",
+    inputUsdPerMillion: 1.5,
+    cacheWrite5mUsdPerMillion: 0,
+    cacheWrite1hUsdPerMillion: 0,
+    cacheReadUsdPerMillion: 0.075,
+    outputUsdPerMillion: 7.5,
+  },
+} as const satisfies Record<string, GatewayModelPricing>;
+
+// The models the owner's settings offer (AI_SETTINGS_MODELS) are exactly the
+// ones priced here: `satisfies` fails the typecheck on a model missing either way.
+const _SETTINGS_MODEL_PRICING = {
+  ...ANTHROPIC_PRICING,
+  ...OPENROUTER_PRICING,
+} satisfies Record<(typeof AI_SETTINGS_MODELS)[number], GatewayModelPricing>;
+void _SETTINGS_MODEL_PRICING;
+const ANTHROPIC_PRICING_MAP: Readonly<Record<string, GatewayModelPricing>> = ANTHROPIC_PRICING;
+const OPENROUTER_PRICING_MAP: Readonly<Record<string, GatewayModelPricing>> = OPENROUTER_PRICING;
 
 // Models Anthropic can bill Hub for that Hub never asks for itself: the
 // targets a refusal fallback (`fallbacks: "default"`) may hand an answer to
 // (claude-opus-4-8, in the catalog above, and claude-opus-5). Priced, never
 // requested: resolveAnthropicGatewayModel does not accept them.
-const ANTHROPIC_BILLED_ONLY_PRICING: Record<string, AnthropicGatewayPricing> = {
+const ANTHROPIC_BILLED_ONLY_PRICING: Record<string, GatewayModelPricing> = {
   "anthropic:claude-opus-5": {
     providerModelId: "claude-opus-5",
     inputUsdPerMillion: 5,
@@ -132,10 +161,19 @@ function nonnegative(value: number | null | undefined) {
     : 0;
 }
 
-export function resolveAnthropicGatewayModel(model: string): AnthropicGatewayPricing {
-  const pricing = ANTHROPIC_PRICING[model];
+export function resolveAnthropicGatewayModel(model: string): GatewayModelPricing {
+  const pricing = ANTHROPIC_PRICING_MAP[model];
   if (!pricing) {
     throw new Error(`Unsupported Anthropic gateway model: ${model}`);
+  }
+
+  return pricing;
+}
+
+export function resolveOpenrouterGatewayModel(model: string): GatewayModelPricing {
+  const pricing = OPENROUTER_PRICING_MAP[model];
+  if (!pricing) {
+    throw new Error(`Unsupported OpenRouter gateway model: ${model}`);
   }
 
   return pricing;
@@ -151,7 +189,9 @@ export function aiGatewayModelRates(model: string): {
   cacheRead: number;
   output: number;
 } | null {
-  const pricing = ANTHROPIC_BILLED_ONLY_PRICING[model] ?? ANTHROPIC_PRICING[model];
+  const pricing = model.startsWith("openrouter:")
+    ? OPENROUTER_PRICING_MAP[model]
+    : ANTHROPIC_BILLED_ONLY_PRICING[model] ?? ANTHROPIC_PRICING_MAP[model];
   if (!pricing) {
     return null;
   }
@@ -168,7 +208,10 @@ export function estimateAiGatewayUsageCost(
   model: string,
   usage: AiGatewayCostUsage,
 ): AiGatewayCostEstimate {
-  const pricing = ANTHROPIC_BILLED_ONLY_PRICING[model] ?? resolveAnthropicGatewayModel(model);
+  const provider = aiGatewayProviderForModel(model);
+  const pricing = provider === "openrouter"
+    ? resolveOpenrouterGatewayModel(model)
+    : ANTHROPIC_BILLED_ONLY_PRICING[model] ?? resolveAnthropicGatewayModel(model);
   const inputTokens = nonnegative(usage.inputTokens);
   const outputTokens = nonnegative(usage.outputTokens);
   const cacheWriteTokens = nonnegative(usage.cacheWriteTokens);
@@ -200,7 +243,7 @@ export function estimateAiGatewayUsageCost(
     outputTokens * pricing.outputUsdPerMillion;
 
   return {
-    provider: "anthropic",
+    provider,
     providerModelId: pricing.providerModelId,
     costMicroUsd: microUsdFromDbInt(Math.round(rawCostMicroUsd)),
     costApproximate,

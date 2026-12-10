@@ -327,7 +327,7 @@ export function normalizeProviderStreamFailure(
     return providerFailureClassification("provider_unavailable", "provider_response", status, null);
   }
 
-  if (isAnthropicCreditExhausted(provider, metadata)) {
+  if (isAnthropicCreditExhausted(provider, metadata) || isOpenrouterCreditExhausted(provider, metadata)) {
     return providerFailureClassification("provider_billing", "provider_response", status, null);
   }
 
@@ -387,6 +387,10 @@ function isAnthropicCreditExhausted(provider: AiProviderId | null, metadata: Pro
   return metadata.providerHttpStatus === 400
     && metadata.providerErrorType === "invalid_request_error"
     && (metadata.providerErrorMessage ?? "").toLowerCase().includes(ANTHROPIC_LOW_CREDIT_FRAGMENT);
+}
+
+function isOpenrouterCreditExhausted(provider: AiProviderId | null, metadata: ProviderHttpMetadata) {
+  return provider === "openrouter" && metadata.providerHttpStatus === 402;
 }
 
 export type AiProviderAccountFailure = "credit_exhausted" | "key_invalid";

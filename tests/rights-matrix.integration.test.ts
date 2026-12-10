@@ -778,6 +778,14 @@ describe("§7 — AI persona prompts are owner content", () => {
         throw new Error("the raw gateway must not reach the provider for a device token");
       },
     };
+    setup.app.aiGatewayOpenrouterProvider = {
+      provider: "openrouter",
+      async *stream() {
+        providerCalls += 1;
+        yield* [];
+        throw new Error("the raw gateway must not reach the provider for a device token");
+      },
+    };
     try {
       const tokens = await everyDeviceToken(setup.app, setup.server);
       for (const [who, token] of Object.entries(tokens)) {
@@ -843,6 +851,7 @@ describe("§7 — AI persona prompts are owner content", () => {
     } finally {
       setup.app.config.chatMuseAiGatewayEnabled = false;
       setup.app.aiGatewayProvider = undefined;
+      setup.app.aiGatewayOpenrouterProvider = undefined;
     }
 
     // Nothing moved: the persona is untouched, the provider was never called
@@ -968,8 +977,8 @@ describe("§7 — AI persona prompts are owner content", () => {
       userId: await fixtureUserId(setup.app, "grisha"),
       label: "legacy token, no client profile",
     });
-    const provider: AiGatewayProvider = {
-      provider: "anthropic",
+    const makeRightsProvider = (providerKind: "anthropic" | "openrouter"): AiGatewayProvider => ({
+      provider: providerKind,
       async *stream() {
         yield { type: "content_delta", text: "hey you" };
         yield {
@@ -985,11 +994,12 @@ describe("§7 — AI persona prompts are owner content", () => {
             costApproximate: false,
           },
         };
-        yield { type: "done", stopReason: "end_turn" };
+        yield { type: "done", stopReason: providerKind === "openrouter" ? "stop" : "end_turn" };
       },
-    };
+    });
     setup.app.config.chatMuseAiGatewayEnabled = true;
-    setup.app.aiGatewayProvider = provider;
+    setup.app.aiGatewayProvider = makeRightsProvider("anthropic");
+    setup.app.aiGatewayOpenrouterProvider = makeRightsProvider("openrouter");
     try {
       const response = await setup.server.inject({
         method: "POST",
@@ -1014,6 +1024,7 @@ describe("§7 — AI persona prompts are owner content", () => {
     } finally {
       setup.app.config.chatMuseAiGatewayEnabled = false;
       setup.app.aiGatewayProvider = undefined;
+      setup.app.aiGatewayOpenrouterProvider = undefined;
     }
   }, 60_000);
 });
