@@ -343,6 +343,25 @@ export const FANSLY_VERIFIED_WRITE_ROUTES: readonly (FanslyPublishWireId | Fansl
   "lists.create",
   "lists.add",
   "lists.remove",
+  // Page management (fansly-manage-contract.md §2, captured live through the site's own buttons on the agency's test
+  // model 2026-12-10; synthetic golden bodies tests/fixtures/fansly-manage/golden.json, byte for byte): the display
+  // name and the bio, profile tags, automated messages (created off, edited — a new follower, a new subscriber of one
+  // tier or any), a tier's words and the tiers' order, a wall saved and the walls' order, pins. Sent only under the
+  // page's `manage` permission, each against the page's browser's own fresh read (its Read Memo), and only where the
+  // owner turned the page's management on. Not here: a published post's edit and walls (not captured).
+  "manage.display_name",
+  "manage.profile_bio",
+  "manage.tag_add",
+  "manage.tag_delete",
+  "manage.automated_create",
+  "manage.automated_edit",
+  "manage.tier_edit",
+  "manage.tier_order",
+  "manage.wall_save",
+  "manage.wall_order",
+  "manage.pin_add",
+  "manage.pin_move",
+  "manage.pin_remove",
 ];
 
 /** Accounts one add or remove of a list's members names at most (Hub's own

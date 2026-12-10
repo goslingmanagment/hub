@@ -90,10 +90,12 @@ describe("page management's routes", () => {
     expect(() => buildFanslyWireBody("manage.wall_order", { wallIds: ["1", "1"] })).toThrow(RangeError);
   });
 
-  it("are not sendable until listed verified", () => {
+  it("are sendable once listed verified: every route captured live (P0), each with its golden body", () => {
     for (const id of FANSLY_MANAGE_WIRE_IDS) {
       expect(fanslyWireSpec(id).writeContract, id).toBe(isFanslyWriteSendable(id) ? "verified" : "unverified");
       expect(FANSLY_MANAGE_WIRE_SPECS[id].method).toBe("POST");
+      expect(isFanslyWriteSendable(id), id).toBe(true);
+      expect(CASES.some((item) => item.id === id), `${id}: a golden body`).toBe(true);
     }
   });
 });
