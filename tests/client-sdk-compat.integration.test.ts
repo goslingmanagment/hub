@@ -121,20 +121,22 @@ beforeAll(async () => {
       };
     },
   };
-  appContext.aiGatewayProvider = {
-    provider: "anthropic",
-    async *stream(input) {
+  const makeCompatProvider = (provider: "anthropic" | "openrouter") => ({
+    provider,
+    async *stream(input: AiGatewayProviderInput) {
       capture.input = input;
-      yield { type: "content_delta", text: COMPAT_COMPLETION };
+      yield { type: "content_delta" as const, text: COMPAT_COMPLETION };
       yield {
-        type: "usage",
+        type: "usage" as const,
         providerResponseId: "msg_compat",
         cacheHit: false,
         usage: { inputTokens: 40, outputTokens: 4, cacheWriteTokens: 0, cacheReadTokens: 0, costMicroUsd: 90, costApproximate: false },
       };
-      yield { type: "done", stopReason: "end_turn" };
+      yield { type: "done" as const, stopReason: provider === "openrouter" ? "stop" : "end_turn" };
     },
-  };
+  });
+  appContext.aiGatewayProvider = makeCompatProvider("anthropic");
+  appContext.aiGatewayOpenrouterProvider = makeCompatProvider("openrouter");
   const persona = createBundledPersonalities()[0]!;
   await seedBundledAiPersona(appContext.db, {
     key: persona.id,

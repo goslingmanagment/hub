@@ -168,9 +168,9 @@ async function seedConversation() {
 function capturingProvider(capture: {
   input?: AiGatewayProviderInput;
   calls?: number;
-}): AiGatewayProvider {
+}, provider: "anthropic" | "openrouter" = "openrouter"): AiGatewayProvider {
   return {
-    provider: "anthropic",
+    provider,
     async *stream(input) {
       capture.calls = (capture.calls ?? 0) + 1;
       capture.input = input;
@@ -188,9 +188,14 @@ function capturingProvider(capture: {
           costApproximate: false,
         },
       };
-      yield { type: "done", stopReason: "end_turn" };
+      yield { type: "done", stopReason: provider === "openrouter" ? "stop" : "end_turn" };
     },
   };
+}
+
+function setCapturingProviders(capture: { input?: AiGatewayProviderInput; calls?: number }) {
+  appContext.aiGatewayProvider = capturingProvider(capture, "anthropic");
+  appContext.aiGatewayOpenrouterProvider = capturingProvider(capture, "openrouter");
 }
 
 function aiFrames(body: string): Array<Record<string, unknown>> {
@@ -207,7 +212,7 @@ describe("AI feature service pilot (Stage 30)", () => {
       return;
     }
     const capture: { input?: AiGatewayProviderInput } = {};
-    appContext.aiGatewayProvider = capturingProvider(capture);
+    setCapturingProviders(capture);
     appContext.config.chatMuseAiPromptDebugEchoEnabled = true;
     const info = vi.spyOn(appContext.logger, "info");
     // Worst case on purpose: the wire cap is 300k chars, but every "&" escapes
@@ -317,7 +322,7 @@ describe("AI feature service pilot (Stage 30)", () => {
     }
     await seedConversation();
     const capture: { input?: AiGatewayProviderInput } = {};
-    appContext.aiGatewayProvider = capturingProvider(capture);
+    setCapturingProviders(capture);
 
     const response = await apiServer!.inject({
       method: "POST",
@@ -399,7 +404,7 @@ describe("voice-script feature (voice notes lane)", () => {
     }
     await seedConversation();
     const capture: { input?: AiGatewayProviderInput; calls?: number } = {};
-    appContext.aiGatewayProvider = capturingProvider(capture);
+    setCapturingProviders(capture);
     // Default-off: no flag set. A draft is present so the request clears the
     // draft gate and reaches the voice-lane admission check.
     const disabled = await voiceCall({ draftText: "hi" });
@@ -415,7 +420,7 @@ describe("voice-script feature (voice notes lane)", () => {
     }
     await seedConversation();
     const capture: { input?: AiGatewayProviderInput; calls?: number } = {};
-    appContext.aiGatewayProvider = capturingProvider(capture);
+    setCapturingProviders(capture);
     appContext.config.voiceNotesEnabled = true;
     appContext.config.voiceNotesPageAllowlist = "some-other-page";
     const notListed = await voiceCall({ draftText: "hi" });
@@ -450,7 +455,7 @@ describe("voice-script feature (voice notes lane)", () => {
     }
     await seedConversation();
     const capture: { input?: AiGatewayProviderInput; calls?: number } = {};
-    appContext.aiGatewayProvider = capturingProvider(capture);
+    setCapturingProviders(capture);
     const disabled = await onlyFansVoiceCall();
     expect(disabled.statusCode, disabled.body).toBe(400);
     expect(disabled.json().error).toBe("gate_voice_disabled");
@@ -464,7 +469,7 @@ describe("voice-script feature (voice notes lane)", () => {
     }
     await seedConversation();
     const capture: { input?: AiGatewayProviderInput; calls?: number } = {};
-    appContext.aiGatewayProvider = capturingProvider(capture);
+    setCapturingProviders(capture);
     appContext.config.voiceNotesEnabled = true;
     appContext.config.voiceNotesPageAllowlist = "svc-of";
     appContext.voiceTtsProvider = { synthesize: async () => ({ ok: false, status: 503, retryAfterSec: null }) } as never;
@@ -503,7 +508,7 @@ describe("fan-summary short variant cap (Task 8)", () => {
 
   async function postFanSummary(over: Record<string, unknown> = {}) {
     const capture: { input?: AiGatewayProviderInput } = {};
-    appContext.aiGatewayProvider = capturingProvider(capture);
+    setCapturingProviders(capture);
     const res = await apiServer!.inject({
       method: "POST",
       url: "/api/v1/ai/features/fan-summary",
@@ -657,7 +662,7 @@ describe("fan-dossier context (Decision #136)", () => {
   function makeCall(capture: { input?: AiGatewayProviderInput }) {
     // Default rollout flag is "none" — these tests exercise the injection.
     appContext.config.chatMuseAiFanProfileContextFeatures = "all";
-    appContext.aiGatewayProvider = capturingProvider(capture);
+    setCapturingProviders(capture);
     return (feature: string, extra: Record<string, unknown> = {}) =>
       apiServer!.inject({
         method: "POST",
@@ -773,7 +778,7 @@ describe("context_v1 frame (chat-extension H-4b)", () => {
     body?: Record<string, unknown>;
     capture?: { input?: AiGatewayProviderInput };
   } = {}) {
-    appContext.aiGatewayProvider = capturingProvider(input.capture ?? {});
+    setCapturingProviders(input.capture ?? {});
     const response = await apiServer!.inject({
       method: "POST",
       url: `/api/v1/ai/features/${input.feature ?? "fast-reply"}`,

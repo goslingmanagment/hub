@@ -24,6 +24,7 @@ export function createTestAppContext(
     onlyFansDefaultDelayMs?: number;
     ofapi?: AppContext["ofapi"];
     aiGatewayProvider?: AppContext["aiGatewayProvider"];
+    aiGatewayOpenrouterProvider?: AppContext["aiGatewayOpenrouterProvider"];
     pageBrowserEndpoints?: AppContext["pageBrowserEndpoints"];
     pageBrowserScreenWatch?: AppContext["pageBrowserScreenWatch"];
     pageBrowserProxyCheck?: AppContext["pageBrowserProxyCheck"];
@@ -140,6 +141,7 @@ export function createTestAppContext(
     rawConfig: config,
     ofapi: overrides?.ofapi,
     aiGatewayProvider: overrides?.aiGatewayProvider,
+    aiGatewayOpenrouterProvider: overrides?.aiGatewayOpenrouterProvider,
     pageBrowserEndpoints: overrides?.pageBrowserEndpoints,
     pageBrowserScreenWatch: overrides?.pageBrowserScreenWatch,
     pageBrowserProxyCheck: overrides?.pageBrowserProxyCheck,

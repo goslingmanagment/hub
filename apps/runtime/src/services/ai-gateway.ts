@@ -45,6 +45,11 @@ import {
   type AiGatewayProviderBody,
   type AnthropicGatewayOutputFormat,
 } from "./ai-gateway-anthropic.ts";
+import {
+  buildOpenrouterGatewayStreamRequest,
+  estimateOpenrouterGatewayRequestCost,
+  openrouterGatewayRequestEffort,
+} from "./ai-gateway-openrouter-provider.ts";
 import { reconcileAiProviderTerminalIncident } from "./ai-gateway-incidents.ts";
 import { aiGatewayProviderForModel } from "./ai-gateway-pricing.ts";
 import { resolveStoredProxyConfig, resolveStoredProxyEgressKey } from "./page-context.ts";
@@ -76,7 +81,8 @@ export interface AiGatewayProviderInput {
   signal: AbortSignal;
   /** Server-derived, off the wire: disables adaptive summarized thinking so a
    * tight maxTokens stays a pure output budget (fan-summary short recap). The
-   * Anthropic provider honors it. */
+   * Anthropic provider honors it; OpenRouter maps mandatory-thinking models
+   * (Gemini 4) to their lowest effort (`low`). */
   disableAdaptiveThinking?: boolean;
   /** Server-only: the bounded completion trim pass must not retry SDK calls. */
   disableRetries?: boolean;
@@ -185,15 +191,14 @@ export function buildAiGatewayTerminalRecord(
   };
 }
 
-/** Model prefix routes the provider: everything to Anthropic but an
- * "openrouter:*" model, which has no provider and so answers the same 503 as
- * an unconfigured gateway. */
+/** Model prefix routes the provider — "openrouter:*" to the
+ * second provider, everything else to Anthropic. */
 export function selectAiGatewayProvider(
-  app: Pick<AppContext, "aiGatewayProvider">,
+  app: Pick<AppContext, "aiGatewayProvider" | "aiGatewayOpenrouterProvider">,
   model: string,
 ): AiGatewayProvider | undefined {
   return aiGatewayProviderForModel(model) === "openrouter"
-    ? undefined
+    ? app.aiGatewayOpenrouterProvider
     : app.aiGatewayProvider;
 }
 
@@ -505,7 +510,9 @@ export async function prepareAiGatewayStream(
   );
   let estimatedRequestCostMicroUsd: number;
   try {
-    estimatedRequestCostMicroUsd = estimateAnthropicGatewayRequestCost(input).costMicroUsd;
+    estimatedRequestCostMicroUsd = provider.provider === "openrouter"
+      ? estimateOpenrouterGatewayRequestCost(input, { disableAdaptiveThinking: input.disableAdaptiveThinking }).costMicroUsd
+      : estimateAnthropicGatewayRequestCost(input).costMicroUsd;
   } catch {
     throw new BadRequestError("Unsupported ChatMuse AI gateway model");
   }
@@ -584,13 +591,18 @@ export async function prepareAiGatewayStream(
       };
   };
   // The effort the provider runs the request at (what the ledger records),
-  // not the one asked for: Opus 5.5 turns "off" into low. No model, no effort.
+  // not the one asked for: mandatory-thinking models (Opus 5.5, Gemini 4) turn
+  // "off" into low (and Gemini 4 maps "max" to xhigh). No model, no effort.
   let reasoningEffort: string | null = internal?.cannedCompletion !== undefined ? null : input.reasoningEffort;
-  if (provider.provider === "anthropic" && reasoningEffort !== null) {
+  if (reasoningEffort !== null) {
     try {
-      reasoningEffort = anthropicGatewayRequestEffort(buildAnthropicGatewayStreamRequest(input, {
-        disableAdaptiveThinking: input.disableAdaptiveThinking,
-      }));
+      reasoningEffort = provider.provider === "openrouter"
+        ? openrouterGatewayRequestEffort(buildOpenrouterGatewayStreamRequest(input, {
+          disableAdaptiveThinking: input.disableAdaptiveThinking,
+        }))
+        : anthropicGatewayRequestEffort(buildAnthropicGatewayStreamRequest(input, {
+          disableAdaptiveThinking: input.disableAdaptiveThinking,
+        }));
     } catch {
       // The model was priced above, so it builds; a failure here only leaves
       // the requested effort on the row.
@@ -639,7 +651,9 @@ export async function prepareAiGatewayStream(
       estimateCostMicroUsd: (prompt) => {
         const body = trimBody(prompt, trimCompletion.maxTokens);
         try {
-          return estimateAnthropicGatewayRequestCost(body).costMicroUsd;
+          return provider.provider === "openrouter"
+            ? estimateOpenrouterGatewayRequestCost(body, { disableAdaptiveThinking: true }).costMicroUsd
+            : estimateAnthropicGatewayRequestCost(body).costMicroUsd;
         } catch {
           return 0;
         }
@@ -716,7 +730,9 @@ export async function prepareAiGatewayStream(
       let resolvedUsage = record.usage;
       if (!resolvedUsage && record.estimateCostOnMissingUsage) {
         try {
-          const estimate = estimateAnthropicGatewayRequestCost(input);
+          const estimate = provider.provider === "openrouter"
+            ? estimateOpenrouterGatewayRequestCost(input, { disableAdaptiveThinking: input.disableAdaptiveThinking })
+            : estimateAnthropicGatewayRequestCost(input);
           resolvedUsage = {
             inputTokens: 0,
             outputTokens: 0,

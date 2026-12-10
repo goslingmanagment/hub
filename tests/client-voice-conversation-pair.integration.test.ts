@@ -63,9 +63,9 @@ const pageIds: Record<string, number> = {};
 const provider = { calls: 0 };
 const tts = { calls: 0 };
 
-function scriptProvider(): AiGatewayProvider {
+function scriptProvider(providerKind: "anthropic" | "openrouter" = "openrouter"): AiGatewayProvider {
   return {
-    provider: "anthropic",
+    provider: providerKind,
     async *stream() {
       provider.calls += 1;
       yield { type: "content_delta", text: SCRIPT };
@@ -82,7 +82,7 @@ function scriptProvider(): AiGatewayProvider {
           costApproximate: false,
         },
       };
-      yield { type: "done", stopReason: "end_turn" };
+      yield { type: "done", stopReason: providerKind === "openrouter" ? "stop" : "end_turn" };
     },
   };
 }
@@ -109,7 +109,8 @@ beforeEach(async (context) => {
   await resetIntegrationDatabase(testDb.pool);
   app = createTestAppContext(testDb);
   app.config.chatMuseAiGatewayEnabled = true;
-  app.aiGatewayProvider = scriptProvider();
+  app.aiGatewayProvider = scriptProvider("anthropic");
+  app.aiGatewayOpenrouterProvider = scriptProvider("openrouter");
   provider.calls = 0;
   tts.calls = 0;
   const persona = createBundledPersonalities()[0]!;

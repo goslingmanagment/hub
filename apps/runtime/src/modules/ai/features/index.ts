@@ -27,6 +27,7 @@ import {
 import { resolveAiTranscriptMaxRows } from "../../../services/ai-transcript-depth.ts";
 import { loadAiFeatureSettings } from "../feature-settings.ts";
 import { requiresAnthropicThinking } from "../../../services/ai-gateway-anthropic.ts";
+import { requiresOpenrouterThinking } from "../../../services/ai-gateway-openrouter-provider.ts";
 import { aiFeatureRunsOnPlatform } from "../../../services/ai-platform-features.ts";
 import { canAccessPage, type HumanAuthPrincipal } from "../../../services/auth.ts";
 import { isSplitAllOnForPage } from "../../../services/client-split-all.ts";
@@ -1627,11 +1628,12 @@ export async function prepareAiFeatureStream(
       ?? OPERATION_REASONING_OVERRIDES[feature]
       ?? DEFAULT_FEATURE_REASONING[policy.modelFeature],
     isRegeneration: body.isRegeneration ?? false,
-    // Short recap turns thinking off where supported. Opus 5.5 uses low effort
-    // and a larger total cap instead, since thinking cannot be disabled.
+    // Short recap turns thinking off where supported. Mandatory-thinking models
+    // (Opus 5.5, Gemini 4 Neon/Hydrogen) use low effort and a larger total cap
+    // instead, since thinking cannot be disabled.
     ...(feature === "fan-summary" && body.summaryMode === "short"
       ? {
-          maxTokens: requiresAnthropicThinking(model)
+          maxTokens: requiresAnthropicThinking(model) || requiresOpenrouterThinking(model)
             ? SHORT_SUMMARY_THINKING_MAX_TOKENS
             : SHORT_SUMMARY_MAX_TOKENS,
           disableAdaptiveThinking: true,
