@@ -20,8 +20,11 @@ export type AiSettingsFeature = (typeof AI_SETTINGS_FEATURES)[number];
 
 /** Models Hub prices (ai-gateway-pricing.ts). */
 export const AI_SETTINGS_MODELS = [
+  "openrouter:google/gemini-4-argon",
   "openrouter:google/gemini-4-neon",
   "openrouter:google/gemini-4-hydrogen",
+  "openrouter:anthropic/claude-opus-5.5",
+  "openrouter:anthropic/claude-sonnet-5.5",
   "anthropic:claude-opus-5-5",
   "anthropic:claude-sonnet-5-5",
   "anthropic:claude-sonnet-5",

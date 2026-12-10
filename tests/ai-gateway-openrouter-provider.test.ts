@@ -99,11 +99,15 @@ async function collect(stream: AsyncIterable<AiGatewayStreamFrame>) {
 }
 
 describe("OpenRouter gateway request builder (Gemini 4)", () => {
-  it("recognizes mandatory-thinking Gemini 4 models by gateway or provider ID", () => {
+  it("recognizes mandatory-thinking OpenRouter models by gateway or provider ID", () => {
+    expect(requiresOpenrouterThinking("openrouter:google/gemini-4-argon")).toBe(true);
+    expect(requiresOpenrouterThinking("google/gemini-4-argon")).toBe(true);
     expect(requiresOpenrouterThinking("openrouter:google/gemini-4-neon")).toBe(true);
     expect(requiresOpenrouterThinking("google/gemini-4-neon")).toBe(true);
     expect(requiresOpenrouterThinking("openrouter:google/gemini-4-hydrogen")).toBe(true);
     expect(requiresOpenrouterThinking("google/gemini-4-hydrogen")).toBe(true);
+    expect(requiresOpenrouterThinking("openrouter:anthropic/claude-opus-5.5")).toBe(true);
+    expect(requiresOpenrouterThinking("openrouter:anthropic/claude-sonnet-5.5")).toBe(true);
     expect(requiresOpenrouterThinking("anthropic:claude-opus-5-5")).toBe(false);
   });
 
@@ -168,6 +172,67 @@ describe("OpenRouter gateway request builder (Gemini 4)", () => {
         { type: "image_url", image_url: { url: "https://cdn.example/avatar.jpg" } },
         { type: "image_url", image_url: { url: "data:image/jpeg;base64,QUJD" } },
       ],
+    });
+  });
+
+  it("preserves explicit cache_control blocks for OpenRouter Claude 5.5 models and tracks cache_write_tokens", async () => {
+    const req = buildOpenrouterGatewayStreamRequest(
+      gatewayBody({ model: "openrouter:anthropic/claude-opus-5.5", reasoningEffort: "medium" }),
+      { sessionId: openrouterPageSessionId(11) },
+    );
+    expect(req.messages).toEqual([
+      {
+        role: "system",
+        content: [
+          { type: "text", text: "System persona", cache_control: { type: "ephemeral", ttl: "1h" } },
+          { type: "text", text: "Style rules" },
+        ],
+      },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "Transcript prefix", cache_control: { type: "ephemeral" } },
+          { type: "text", text: "Now: reply" },
+        ],
+      },
+    ]);
+
+    let cacheSplit: unknown = "unset";
+    const provider = createOpenrouterAiGatewayProvider({
+      apiKey: "sk-or-test",
+      fetchImpl: async () => sseResponse([
+        `data: ${JSON.stringify({ id: "gen-cl", choices: [{ delta: { content: "hi" }, finish_reason: "stop" }] })}`,
+        `data: ${JSON.stringify({
+          id: "gen-cl",
+          choices: [],
+          usage: {
+            prompt_tokens: 10_000,
+            completion_tokens: 100,
+            prompt_tokens_details: { cached_tokens: 6_000, cache_write_tokens: 2_000 },
+            cost: 0.0212,
+          },
+        })}`,
+        "data: [DONE]",
+      ]),
+    });
+
+    const frames = await collect(provider.stream(providerInput({
+      body: gatewayBody({ model: "openrouter:anthropic/claude-opus-5.5" }),
+      onProviderCacheWrites: (split) => { cacheSplit = split; },
+    })));
+    expect(cacheSplit).toBeNull();
+    expect(frames.find((frame) => frame.type === "usage")).toEqual({
+      type: "usage",
+      providerResponseId: "gen-cl",
+      cacheHit: true,
+      usage: {
+        inputTokens: 2_000,
+        outputTokens: 100,
+        cacheWriteTokens: 2_000,
+        cacheReadTokens: 6_000,
+        costMicroUsd: 21_200,
+        costApproximate: false,
+      },
     });
   });
 
