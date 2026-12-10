@@ -120,7 +120,7 @@ describe("trimCompletionStream", () => {
     expect(cutOff.out[1]).toMatchObject({ text: expect.stringContaining("работа нравится") });
   });
 
-  it("charges nothing for a pass the provider refused before the model ran (429)", async () => {
+  it("charges nothing for a pass the provider refused before the model ran (429, local pool refusal, or 403 moderation)", async () => {
     const refused = await run(fillFrames(), () => ({
       [Symbol.asyncIterator]: () => ({
         next: () => Promise.reject(new AiProviderFailureError({
@@ -133,6 +133,50 @@ describe("trimCompletionStream", () => {
     expect(refused.records[0]).toMatchObject({ outcome: "failed", errorCode: "trim_call_failed" });
     expect(refused.out.at(-2)).toEqual({ type: "usage", usage: FILL_USAGE, providerResponseId: "msg_fill", cacheHit: false });
     expect(refused.out.at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
+
+    // Local Anthropic pool refusal (all accounts exhausted): no HTTP request left, $0.
+    const poolExhausted = await run(fillFrames(), () => ({
+      [Symbol.asyncIterator]: () => ({
+        next: () => Promise.reject(new AiProviderFailureError({
+          provider: "anthropic",
+          failurePhase: "provider_response",
+          providerHttpStatus: null,
+          providerErrorType: "billing_error",
+          providerErrorMessage: "All Anthropic accounts are out of credit",
+        })),
+      }),
+    }));
+    expect(poolExhausted.out.at(-2)).toEqual({ type: "usage", usage: FILL_USAGE, providerResponseId: "msg_fill", cacheHit: false });
+
+    // Pre-generation 403 moderation: returns done("refusal") with no text and no usage, $0.
+    const moderated = await run(fillFrames(), () => framesOf([{ type: "done", stopReason: "refusal" }]));
+    expect(moderated.records[0]).toMatchObject({ outcome: "failed", errorCode: "provider_refused" });
+    expect(moderated.out.at(-2)).toEqual({ type: "usage", usage: FILL_USAGE, providerResponseId: "msg_fill", cacheHit: false });
+  });
+
+  it("charges nothing for the pass if the client already aborted before the pass started", async () => {
+    const abort = new AbortController();
+    const out: AiGatewayStreamFrame[] = [];
+    const callModel = vi.fn(() => framesOf([]));
+    async function* fillWithAbort() {
+      for (const frame of fillFrames()) {
+        if (frame.type === "done") abort.abort();
+        yield frame;
+      }
+    }
+    await expect((async () => {
+      for await (const frame of trimCompletionStream(fillWithAbort(), {
+        trim: TRIM,
+        signal: abort.signal,
+        callModel,
+        estimateCostMicroUsd: () => 90_000,
+        onRecord: () => undefined,
+      })) {
+        out.push(frame);
+      }
+    })()).rejects.toMatchObject({ name: "AbortError" });
+    expect(callModel).not.toHaveBeenCalled();
+    expect(out.at(-1)).toEqual({ type: "usage", usage: FILL_USAGE, providerResponseId: "msg_fill", cacheHit: false });
   });
 
   it("ends as the client's cancel when the client leaves during the pass: spend out, then the abort, no done", async () => {

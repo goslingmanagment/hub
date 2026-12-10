@@ -53,10 +53,11 @@ describe("AI provider incidents are kept per provider", () => {
     vi.clearAllMocks();
   });
 
-  it("a success resolves its own provider's billing latch only, the page's proxy and its own provider latch", async () => {
+  it("a success resolves its own provider's billing latch and the legacy null latch, the page's proxy and its own provider latch", async () => {
     await reconcileAiProviderTerminalIncident(app, terminal({ provider: "openrouter" }));
 
-    expect(subKeysOf(incidents.resolveCriticalNotificationIncident, "ai_provider_billing")).toEqual(["openrouter"]);
+    // The legacy global latch (null) resolves too so a pre-split incident cannot stay stranded.
+    expect(subKeysOf(incidents.resolveCriticalNotificationIncident, "ai_provider_billing")).toEqual(["openrouter", null]);
     // The legacy page latch ("provider") resolves too: an older build's stays open otherwise.
     expect(subKeysOf(incidents.resolveCriticalNotificationIncident, "ai_provider_failed")).toEqual(["proxy", "openrouter", "provider"]);
     expect(incidents.openCriticalNotificationIncident).not.toHaveBeenCalled();
@@ -89,7 +90,7 @@ describe("AI provider incidents are kept per provider", () => {
     expect(subKeysOf(incidents.openCriticalNotificationIncident, "ai_provider_failed")).toEqual(["openrouter"]);
   });
 
-  it("a dead page proxy is one latch for every provider", async () => {
+  it("a dead page proxy is one latch for every provider and counts failures across providers", async () => {
     db.getAiGatewayPageConsecutiveFailureCount.mockResolvedValueOnce(3);
     await reconcileAiProviderTerminalIncident(app, terminal({
       provider: "anthropic",
@@ -98,6 +99,7 @@ describe("AI provider incidents are kept per provider", () => {
       failurePhase: "connect",
     }));
 
+    expect(db.getAiGatewayPageConsecutiveFailureCount).toHaveBeenCalledWith({}, { pageId: 11, threshold: 3 });
     expect(subKeysOf(incidents.openCriticalNotificationIncident, "ai_provider_failed")).toEqual(["proxy"]);
   });
 });

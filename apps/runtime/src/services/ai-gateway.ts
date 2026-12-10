@@ -186,7 +186,8 @@ export function buildAiGatewayTerminalRecord(
     completedAt: input.completedAt,
     completionText: consumer.completionText,
     stopReason: consumer.stopReason,
-    estimateCostOnMissingUsage: consumer.ceilingExceeded,
+    estimateCostOnMissingUsage: consumer.ceilingExceeded
+      || (consumer.outcome === "failed" && consumer.failureDetail?.errorCode === "provider_usage_missing"),
   };
 }
 
@@ -1110,12 +1111,27 @@ const PRE_GENERATION_REFUSAL_STATUSES = new Set([400, 401, 402, 403, 429]);
 /** A provider failure answered before the model ran: nothing was billed. */
 function isPreGenerationRefusal(error: unknown) {
   const failure = normalizeProviderStreamFailure(error);
-  return failure.failurePhase === "connect"
-    || (
-      failure.failurePhase === "provider_response"
-      && failure.providerHttpStatus !== null
-      && PRE_GENERATION_REFUSAL_STATUSES.has(failure.providerHttpStatus)
-    );
+  if (failure.failurePhase === "connect") {
+    return true;
+  }
+  if (failure.failurePhase !== "provider_response") {
+    return false;
+  }
+  if (failure.providerHttpStatus !== null && PRE_GENERATION_REFUSAL_STATUSES.has(failure.providerHttpStatus)) {
+    return true;
+  }
+  // Local pool refusals (all accounts exhausted / no enabled account) never
+  // send an HTTP request and carry providerHttpStatus = null.
+  if (
+    failure.code === "provider_billing"
+    || failure.code === "provider_auth"
+    || failure.code === "provider_rate_limited"
+  ) {
+    return true;
+  }
+  return error instanceof Error
+    && "providerErrorType" in error
+    && (error as { providerErrorType?: unknown }).providerErrorType === "no_enabled_account";
 }
 
 export function sumAiGatewayUsage(a: AiGatewayUsage, b: AiGatewayUsage): AiGatewayUsage {
@@ -1226,14 +1242,20 @@ export async function* trimCompletionStream(
   let iterator: AsyncIterator<AiGatewayStreamFrame> | undefined;
   let pendingNext: Promise<IteratorResult<AiGatewayStreamFrame>> | undefined;
   let iteratorDone = false;
+  let passStarted = false;
   let callError: unknown = null;
   try {
-    iterator = options.callModel(prompt, callSignal)[Symbol.asyncIterator]();
-    while (!callSignal.aborted) {
+    if (!callSignal.aborted) {
+      iterator = options.callModel(prompt, callSignal)[Symbol.asyncIterator]();
+    }
+    while (iterator && !callSignal.aborted) {
       // Keep the same next() pending across keepalives: a provider can ignore
       // abort while sleeping in an SDK retry, so neither it nor return() is
       // allowed to hold up the completed fill.
-      pendingNext ??= Promise.resolve(iterator.next());
+      if (!pendingNext) {
+        passStarted = true;
+        pendingNext = Promise.resolve(iterator.next());
+      }
       const tick = new Promise<"keepalive">((resolve) => {
         keepAliveTimer = setTimeout(() => resolve("keepalive"), Math.max(0, COMPLETION_TRIM_KEEPALIVE_MS - (now() - lastSentAt)));
       });
@@ -1272,12 +1294,14 @@ export async function* trimCompletionStream(
       }
     }
   }
-  // A pass the provider refused before the model ran (a dead proxy, or a
-  // 400/401/402/403/429 answer) billed nothing; any other pass that left no
-  // usage is charged its estimate, never zero.
-  const refusedBeforeGeneration = pass.usage === null
-    && callError !== null
-    && isPreGenerationRefusal(callError);
+  // A pass that never started, was refused before the model ran (dead proxy,
+  // pool refusal, 400/401/402/403/429, or pre-output 403 moderation), billed
+  // nothing; any other pass that left no usage is charged its estimate.
+  const refusedBeforeGeneration = pass.usage === null && (
+    !passStarted
+    || (callError !== null && isPreGenerationRefusal(callError))
+    || (pass.stopReason === "refusal" && pass.completionText === "")
+  );
   const passUsage = pass.usage ?? {
     inputTokens: 0,
     outputTokens: 0,

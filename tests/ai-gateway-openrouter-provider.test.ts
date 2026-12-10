@@ -795,6 +795,137 @@ describe("OpenRouter gateway provider stream", () => {
     const billing = vi.fn(async () => errorResponse(402, { code: 402, message: "Insufficient credits" }));
     await collectFailure(createOpenrouterAiGatewayProvider({ apiKey: "k", fetchImpl: billing }).stream(providerInput()));
     expect(billing).toHaveBeenCalledTimes(1);
+
+    // 402 in-flight budget without Retry-After must not burn extra retries.
+    const inFlightNoHeader = vi.fn(async () => errorResponse(402, {
+      code: 402,
+      message: "In-flight budget exceeded",
+      metadata: { limit_source: "openrouter_in_flight_budget" },
+    }));
+    await collectFailure(createOpenrouterAiGatewayProvider({ apiKey: "k", fetchImpl: inFlightNoHeader }).stream(providerInput()));
+    expect(inFlightNoHeader).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the final cumulative usage chunk, and honors Zero Completion Insurance on pre-output SSE errors", async () => {
+    const multiUsage = createOpenrouterAiGatewayProvider({
+      apiKey: "sk-or-test",
+      fetchImpl: async () => sseResponse([
+        data({ id: "gen-multi", choices: [{ delta: { content: "hi" } }], usage: { prompt_tokens: 100, completion_tokens: 1, cost: 0.0001 } }),
+        data({ id: "gen-multi", choices: [{ delta: { content: " there" }, finish_reason: "stop" }] }),
+        data({ id: "gen-multi", choices: [], usage: { prompt_tokens: 100, completion_tokens: 5, cost: 0.0005 } }),
+        "data: [DONE]",
+      ]),
+    });
+    const multiFrames = await collect(multiUsage.stream(providerInput()));
+    expect(multiFrames.filter((frame) => frame.type === "usage")).toEqual([
+      expect.objectContaining({
+        providerResponseId: "gen-multi",
+        usage: expect.objectContaining({ outputTokens: 5, costMicroUsd: 500, costApproximate: false }),
+      }),
+    ]);
+
+    // Pre-output SSE error with no usage emits NO phantom approximate prompt spend.
+    const preOutputErr = createOpenrouterAiGatewayProvider({
+      apiKey: "sk-or-test",
+      fetchImpl: async () => sseResponse([
+        data({ error: { code: 502, message: "Upstream provider error" } }),
+      ]),
+    });
+    const noUsageRes = await collectFailure(preOutputErr.stream(providerInput()));
+    expect(noUsageRes.frames).toEqual([]);
+    expect(noUsageRes.error).toMatchObject({ failurePhase: "provider_response", providerHttpStatus: 502 });
+
+    // Pre-output SSE error carrying ZCI cost: 0 keeps the exact $0 usage frame.
+    const zciErr = createOpenrouterAiGatewayProvider({
+      apiKey: "sk-or-test",
+      fetchImpl: async () => sseResponse([
+        data({
+          id: "gen-zci",
+          usage: { prompt_tokens: 5_000, completion_tokens: 0, cost: 0 },
+          error: { code: 502, message: "Upstream provider error" },
+        }),
+      ]),
+    });
+    const zciRes = await collectFailure(zciErr.stream(providerInput()));
+    expect(zciRes.frames).toEqual([
+      expect.objectContaining({
+        type: "usage",
+        providerResponseId: "gen-zci",
+        usage: expect.objectContaining({ inputTokens: 5_000, costMicroUsd: 0, costApproximate: false }),
+      }),
+    ]);
+  });
+
+  it("estimates spend and throws on silent abort between finish_reason stop and trailing usage, using x-generation-id", async () => {
+    const abort = new AbortController();
+    const provider = createOpenrouterAiGatewayProvider({
+      apiKey: "sk-or-test",
+      fetchImpl: async () => {
+        abort.abort();
+        return new Response(
+          `${data({ choices: [{ delta: { content: "done text" }, finish_reason: "stop" }] })}\n\n`,
+          { status: 200, headers: { "content-type": "text/event-stream", "x-generation-id": "gen-hdr-1" } },
+        );
+      },
+    });
+
+    const { frames, error } = await collectFailure(provider.stream(providerInput({ signal: abort.signal })));
+    expect(frames.map((frame) => frame.type)).toEqual(["content_delta", "usage"]);
+    expect(frames[1]).toMatchObject({ providerResponseId: "gen-hdr-1", usage: { costApproximate: true } });
+    expect(error).toMatchObject({ name: "AiProviderFailureError", failurePhase: "stream" });
+  });
+
+  it("handles >8KB 403 moderation payloads, guardrail patterns, mid-stream SSE 403 moderation, and scrubs URLs/quotes from log fields", async () => {
+    // 1) Large metadata.raw (>8KB) before metadata.patterns still classifies as refusal.
+    const bigRaw = "x".repeat(12_000);
+    let stop: unknown;
+    const bigMod = createOpenrouterAiGatewayProvider({
+      apiKey: "sk-or-test",
+      fetchImpl: async () => errorResponse(403, {
+        code: 403,
+        message: "Guardrail blocked request",
+        metadata: { raw: bigRaw, patterns: ["explicit_content"] },
+      }),
+    });
+    const bigFrames = await collect(bigMod.stream(providerInput({ onProviderStop: (info) => { stop = info; } })));
+    expect(bigFrames).toEqual([{ type: "done", stopReason: "refusal" }]);
+    expect(stop).toEqual({ fallbackModel: null, refusalCategory: "moderation" });
+
+    // 2) Mid-stream SSE 403 moderation ends cleanly as refusal with approximate spend, never provider_auth.
+    let midStop: unknown;
+    const midMod = createOpenrouterAiGatewayProvider({
+      apiKey: "sk-or-test",
+      fetchImpl: async () => sseResponse([
+        data({ id: "gen-mid-mod", choices: [{ delta: { content: "partial" } }] }),
+        data({
+          id: "gen-mid-mod",
+          error: {
+            code: 403,
+            message: "Output flagged by moderation",
+            metadata: { reasons: ["sexual"], flagged_input: "secret fan line" },
+          },
+        }),
+      ]),
+    });
+    const midFrames = await collect(midMod.stream(providerInput({ onProviderStop: (info) => { midStop = info; } })));
+    expect(midFrames.map((frame) => frame.type)).toEqual(["content_delta", "usage", "done"]);
+    expect(midFrames[1]).toMatchObject({ providerResponseId: "gen-mid-mod", usage: { costApproximate: true } });
+    expect(midFrames[2]).toEqual({ type: "done", stopReason: "refusal" });
+    expect(midStop).toEqual({ fallbackModel: null, refusalCategory: "moderation" });
+
+    // 3) aiProviderFailureLogFields scrubs signed URLs and long quoted fan text in provider error messages.
+    const leaky = createOpenrouterAiGatewayProvider({
+      apiKey: "sk-or-test",
+      fetchImpl: async () => errorResponse(400, {
+        code: 400,
+        message: "Input \"very long private fan message excerpt that must not leak\" rejected at https://cdn.example.test/p.jpg?Signature=secret123",
+      }),
+    });
+    const { error } = await collectFailure(leaky.stream(providerInput()));
+    const fields = aiProviderFailureLogFields(error);
+    expect(fields.providerErrorMessage).not.toContain("very long private fan message");
+    expect(fields.providerErrorMessage).not.toContain("Signature=secret123");
+    expect(fields.providerErrorMessage).toContain("[url]");
   });
 
   it("stops waiting to retry when the client leaves", async () => {

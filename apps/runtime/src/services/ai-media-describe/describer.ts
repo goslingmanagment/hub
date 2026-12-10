@@ -129,12 +129,15 @@ export type MediaDescribeOutcome =
   | { kind: "described"; description: string; usage: MediaDescribeUsage; stopReason: string | null }
   | {
     kind: "refused";
-    reason: "provider_refusal" | "unavailable_sentinel" | "declined_text" | "empty" | "truncated";
+    reason: "provider_refusal" | "unavailable_sentinel" | "declined_text" | "empty";
     detail: MediaDescribeRefusalDetail;
     providerCategory: ProviderRefusalCategory | null;
     usage: MediaDescribeUsage;
     stopReason: string | null;
   }
+  /** Output cut off by max_tokens/length: billed, unusable, and NOT a safety
+   * refusal — must not poison refusal memory for other variants or copies. */
+  | { kind: "truncated"; usage: MediaDescribeUsage; stopReason: string | null }
   /** 429/5xx or a connect failure: the provider did not process the request. */
   | { kind: "retryable"; errorCode: string; httpStatus: number | null }
   /** Timeout or a stream/connection drop after the request left: the
@@ -184,7 +187,7 @@ function usageOf(model: string, message: MediaDescribeProviderMessage): MediaDes
 export function classifyMediaDescribeResponse(
   model: string,
   message: MediaDescribeProviderMessage,
-): Extract<MediaDescribeOutcome, { kind: "described" | "refused" }> {
+): Extract<MediaDescribeOutcome, { kind: "described" | "refused" | "truncated" }> {
   const usage = usageOf(model, message);
   const stopReason = message.stop_reason ?? null;
   const refused = (
@@ -202,7 +205,7 @@ export function classifyMediaDescribeResponse(
   }
   // Cut at the output cap: a half sentence is not a description of the image.
   if (stopReason === "max_tokens" || stopReason === "length") {
-    return refused("truncated");
+    return { kind: "truncated", usage, stopReason };
   }
   const text = (message.content ?? [])
     .filter((block) => block.type === "text" && typeof block.text === "string")

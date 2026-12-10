@@ -353,11 +353,17 @@ async function runWindow(
     return { added: written.added, closed: written.closed, retry: false };
   } catch (error) {
     const { httpStatus } = classifyAnthropicSdkFailure(error);
-    // The pool's own out-of-credit refusal: no request left at all.
-    const notSent = httpStatus === null && classifyAnthropicAccountFailure(error) === "credit_exhausted";
+    // The pool's own refusal (all accounts exhausted or no enabled/valid account): no request left at all.
+    const poolOutOfCredit = httpStatus === null && classifyAnthropicAccountFailure(error) === "credit_exhausted";
+    const poolEmpty = httpStatus === null
+      && error instanceof Error
+      && error.message === "No Anthropic account is enabled";
+    const notSent = poolOutOfCredit || poolEmpty;
     if (httpStatus !== null || notSent) {
-      // The provider answered with an error: nothing ran, nothing is billed.
-      const errorCode = httpStatus !== null ? `http_${httpStatus}` : "provider_billing";
+      // The provider answered with an error (or the pool sent nothing): nothing ran, nothing is billed.
+      const errorCode = httpStatus !== null
+        ? `http_${httpStatus}`
+        : poolOutOfCredit ? "provider_billing" : "account_unavailable";
       await finish("failed", 0, errorCode, null);
       await settle({ outcome: "failed", costMicroUsd: 0, approximate: false, errorCode, httpStatus });
     } else {
@@ -365,7 +371,7 @@ async function runWindow(
       await settle({ outcome: "failed", costMicroUsd: reserve, approximate: true, errorCode: "no_answer" });
     }
     app.logger.warn({ runId, pageId: conversation.pageId, httpStatus, rebuildId }, "Fan facts run failed");
-    return { added: 0, closed: 0, retry: httpStatus !== null && RETRIED_HTTP.test(String(httpStatus)) };
+    return { added: 0, closed: 0, retry: notSent || (httpStatus !== null && RETRIED_HTTP.test(String(httpStatus))) };
   } finally {
     await client.release();
   }

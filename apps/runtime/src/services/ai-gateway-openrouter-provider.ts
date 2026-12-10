@@ -432,20 +432,15 @@ const NO_ERROR_DETAIL: OpenrouterErrorDetail = {
   moderation: null,
 };
 
-/** Reads an error answer's body. Only allowlisted fields leave here: the
- * metadata's `flagged_input` and `raw` may quote the fan's text, so they are
+const OPENROUTER_ERROR_BODY_MAX_CHARS = 65_536;
+
+/** Extract allowlisted error metadata from an OpenRouter HTTP or SSE error
+ * object. `flagged_input` and `metadata.raw` may quote fan text, so they are
  * never read into the failure, a log or a row. */
-async function readOpenrouterErrorDetail(response: Response): Promise<OpenrouterErrorDetail> {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse((await response.text()).slice(0, 8192));
-  } catch {
-    return NO_ERROR_DETAIL;
-  }
-  if (!isRecord(parsed)) {
-    return NO_ERROR_DETAIL;
-  }
-  const err = isRecord(parsed.error) ? parsed.error : parsed;
+function extractOpenrouterErrorDetail(
+  err: Record<string, unknown>,
+  httpStatus: number | null,
+): OpenrouterErrorDetail {
   const metadata = isRecord(err.metadata) ? err.metadata : null;
   const errorType = stringField(metadata?.error_type);
   const limitSource = stringField(metadata?.limit_source);
@@ -453,9 +448,10 @@ async function readOpenrouterErrorDetail(response: Response): Promise<Openrouter
   const providerCode = stringField(metadata?.provider_code)
     ?? (isFiniteNumber(metadata?.provider_code) ? String(metadata.provider_code) : null);
   const hasModerationReasons = (Array.isArray(metadata?.reasons) && metadata.reasons.length > 0)
+    || (Array.isArray(metadata?.patterns) && metadata.patterns.length > 0)
     || (metadata !== null && metadata.flagged_input !== undefined);
   const message = stringField(err.message);
-  const moderation = response.status === 403
+  const moderation = httpStatus === 403
     && ((errorType !== null && OPENROUTER_MODERATION_ERROR_TYPES.has(errorType)) || hasModerationReasons)
     ? { refusalCategory: providerCode ?? errorType ?? "moderation" }
     : null;
@@ -468,21 +464,51 @@ async function readOpenrouterErrorDetail(response: Response): Promise<Openrouter
   };
 }
 
+/** Reads an error answer's body. Only allowlisted fields leave here: the
+ * metadata's `flagged_input` and `raw` may quote the fan's text, so they are
+ * never read into the failure, a log or a row. */
+async function readOpenrouterErrorDetail(response: Response): Promise<OpenrouterErrorDetail> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse((await response.text()).slice(0, OPENROUTER_ERROR_BODY_MAX_CHARS));
+  } catch {
+    return NO_ERROR_DETAIL;
+  }
+  if (!isRecord(parsed)) {
+    return NO_ERROR_DETAIL;
+  }
+  const err = isRecord(parsed.error) ? parsed.error : parsed;
+  return extractOpenrouterErrorDetail(err, response.status);
+}
+
 /** An `error` object inside the stream (top-level or on the choice). */
 function openrouterStreamError(err: Record<string, unknown>, sawOutput: boolean) {
   const code = err.code;
-  return new AiProviderFailureError({
-    provider: "openrouter",
-    failurePhase: sawOutput ? "stream" : "provider_response",
-    providerHttpStatus: typeof code === "number" && Number.isInteger(code) && code >= 100 && code <= 599 ? code : null,
-    providerErrorType: stringField(err.type) ?? stringField(code),
-    providerErrorMessage: stringField(err.message),
-  });
+  const httpStatus = typeof code === "number" && Number.isInteger(code) && code >= 100 && code <= 599 ? code : null;
+  const detail = extractOpenrouterErrorDetail(err, httpStatus);
+  return {
+    detail,
+    failure: new AiProviderFailureError({
+      provider: "openrouter",
+      failurePhase: sawOutput ? "stream" : "provider_response",
+      providerHttpStatus: httpStatus,
+      providerErrorType: detail.providerErrorType,
+      providerErrorMessage: detail.providerErrorMessage,
+    }),
+  };
 }
 
-function isRetryableOpenrouterStatus(status: number, providerErrorType: string | null) {
-  return OPENROUTER_RETRY_STATUSES.has(status)
-    || (status === 402 && providerErrorType === OPENROUTER_IN_FLIGHT_BUDGET);
+function isRetryableOpenrouterStatus(
+  status: number,
+  providerErrorType: string | null,
+  retryAfterHeader: string | null,
+) {
+  if (OPENROUTER_RETRY_STATUSES.has(status)) {
+    return true;
+  }
+  return status === 402
+    && providerErrorType === OPENROUTER_IN_FLIGHT_BUDGET
+    && parseRetryAfterDelayMsUnclamped(retryAfterHeader) !== null;
 }
 
 /** How long to wait before asking again; null: do not ask again (the
@@ -619,8 +645,8 @@ export function createOpenrouterAiGatewayProvider(
         fetchImpl = createStickyConnectFailureFetch(createAnthropicGatewayProxyFetch(dispatcher));
       }
 
-      let providerResponseId: string | null = null;
       let stopReason: string | null = null;
+      let lastUsage: OpenrouterUsageLike | null = null;
       let usageEmitted = false;
       let sawOutput = false;
       let streamedChars = 0;
@@ -677,7 +703,7 @@ export function createOpenrouterAiGatewayProvider(
           const delayMs = attempt <= OPENROUTER_PRE_STREAM_RETRIES
             && !input.disableRetries
             && !input.signal.aborted
-            && isRetryableOpenrouterStatus(answer.status, detail.providerErrorType)
+            && isRetryableOpenrouterStatus(answer.status, detail.providerErrorType, failure.retryAfterHeader)
             ? openrouterRetryDelayMs(failure.retryAfterHeader, attempt)
             : null;
           if (delayMs === null) {
@@ -689,6 +715,7 @@ export function createOpenrouterAiGatewayProvider(
           }
         }
 
+        let providerResponseId: string | null = stringField(response.headers.get("x-generation-id"));
         try {
           for await (const data of sseEvents(response.body)) {
             if (data === "[DONE]") {
@@ -712,15 +739,53 @@ export function createOpenrouterAiGatewayProvider(
             if (typeof event.id === "string") {
               providerResponseId = event.id;
             }
+            // Capture the latest cumulative usage BEFORE any error branch on the
+            // same event (e.g. Zero Completion Insurance `cost: 0` attached to an
+            // error frame) so the provider's own billing always wins over estimates.
+            if (isOpenrouterUsage(event.usage)) {
+              lastUsage = event.usage;
+            }
             if (isRecord(event.error)) {
-              throw openrouterStreamError(event.error, sawOutput);
+              const streamErr = openrouterStreamError(event.error, sawOutput);
+              if (streamErr.detail.moderation) {
+                input.onProviderStop?.({ fallbackModel: null, refusalCategory: streamErr.detail.moderation.refusalCategory });
+                if (!usageEmitted) {
+                  if (lastUsage !== null) {
+                    usageEmitted = true;
+                    yield usageFrame(input, lastUsage, providerResponseId);
+                  } else if (sawOutput) {
+                    usageEmitted = true;
+                    yield approximateUsageFrame(input, providerResponseId, streamedChars);
+                  }
+                }
+                cleanEnd = true;
+                yield { type: "done", stopReason: "refusal" };
+                return;
+              }
+              throw streamErr.failure;
             }
             const choice = Array.isArray(event.choices) && isRecord(event.choices[0])
               ? event.choices[0]
               : null;
             if (choice) {
               if (isRecord(choice.error)) {
-                throw openrouterStreamError(choice.error, sawOutput);
+                const streamErr = openrouterStreamError(choice.error, sawOutput);
+                if (streamErr.detail.moderation) {
+                  input.onProviderStop?.({ fallbackModel: null, refusalCategory: streamErr.detail.moderation.refusalCategory });
+                  if (!usageEmitted) {
+                    if (lastUsage !== null) {
+                      usageEmitted = true;
+                      yield usageFrame(input, lastUsage, providerResponseId);
+                    } else if (sawOutput) {
+                      usageEmitted = true;
+                      yield approximateUsageFrame(input, providerResponseId, streamedChars);
+                    }
+                  }
+                  cleanEnd = true;
+                  yield { type: "done", stopReason: "refusal" };
+                  return;
+                }
+                throw streamErr.failure;
               }
               const delta = isRecord(choice.delta) ? choice.delta : null;
               if (delta) {
@@ -758,17 +823,24 @@ export function createOpenrouterAiGatewayProvider(
                 }
               }
             }
-            // The usage goes out as it comes (once): a break after it cannot
-            // lose what OpenRouter charged.
-            if (!usageEmitted && isOpenrouterUsage(event.usage)) {
-              usageEmitted = true;
-              yield usageFrame(input, event.usage, providerResponseId);
-            }
           }
         } catch (error) {
           if (!usageEmitted) {
-            usageEmitted = true;
-            yield approximateUsageFrame(input, providerResponseId, streamedChars);
+            if (lastUsage !== null) {
+              usageEmitted = true;
+              yield usageFrame(input, lastUsage, providerResponseId);
+            } else if (
+              sawOutput
+              || input.signal.aborted
+              || !(error instanceof AiProviderFailureError)
+              || error.failurePhase === "stream"
+            ) {
+              // Emit an estimate when output already started or the stream broke
+              // mid-flight/cancelled; a pre-output provider_response error with no
+              // output falls under Zero Completion Insurance ($0).
+              usageEmitted = true;
+              yield approximateUsageFrame(input, providerResponseId, streamedChars);
+            }
           }
           throw error instanceof AiProviderFailureError
             ? error
@@ -779,19 +851,28 @@ export function createOpenrouterAiGatewayProvider(
             });
         }
 
-        if (stopReason === null && !usageEmitted) {
-          // Cut short (or cancelled quietly) before the usage chunk.
+        if (lastUsage !== null && !usageEmitted) {
           usageEmitted = true;
-          yield approximateUsageFrame(input, providerResponseId, streamedChars);
+          yield usageFrame(input, lastUsage, providerResponseId);
         }
-        // Our own abort that ended the body quietly is a cancel, not an
-        // answer the provider cut short; the estimate above is already out.
-        if (stopReason === null && input.signal.aborted) {
+        // Our own abort that ended the body quietly (even between finish_reason
+        // "stop" and the separate trailing usage chunk) is a cancel with spend,
+        // never a provider_usage_missing outage with $0.
+        if (input.signal.aborted && (!usageEmitted || stopReason === null)) {
+          if (!usageEmitted) {
+            usageEmitted = true;
+            yield approximateUsageFrame(input, providerResponseId, streamedChars);
+          }
           throw new AiProviderFailureError({
             provider: "openrouter",
             failurePhase: "stream",
             cause: input.signal.reason,
           });
+        }
+        if (stopReason === null && !usageEmitted) {
+          // Cut short quietly before both stopReason and usage arrived.
+          usageEmitted = true;
+          yield approximateUsageFrame(input, providerResponseId, streamedChars);
         }
         cleanEnd = true;
         yield { type: "done", stopReason };

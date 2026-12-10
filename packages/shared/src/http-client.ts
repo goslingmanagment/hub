@@ -445,11 +445,15 @@ function isOpenrouterCreditExhausted(provider: AiProviderId | null, metadata: Pr
     && OPENROUTER_BUDGET_LIMIT_SOURCES.has(metadata.providerErrorType);
 }
 
+const ANTHROPIC_ACCOUNT_DISABLED_403_PATTERN =
+  /\b(?:organization|account|workspace)\s+(?:has\s+been|is|was)\s+(?:disabled|suspended)\b|\b(?:disabled|suspended)\s+(?:organization|account|workspace)\b/;
+
 /**
  * Anthropic turned the account's organization off (a ban): observed shapes
  * are a 400 whose message says the organization (or account) "has been
- * disabled", and a 403 permission_error saying disabled or suspended. A
- * plain 403 by policy is not one.
+ * disabled", and a 403 permission_error naming an organization/account/workspace
+ * as disabled or suspended. A model- or feature-level 403 ("Access to this
+ * model is disabled") is not one.
  */
 function isAnthropicOrganizationDisabled(provider: AiProviderId | null, metadata: ProviderHttpMetadata) {
   if (provider !== "anthropic") {
@@ -461,7 +465,7 @@ function isAnthropicOrganizationDisabled(provider: AiProviderId | null, metadata
   }
   return metadata.providerHttpStatus === 403
     && (metadata.providerErrorType === "permission_error" || metadata.sdkFailureKind === "permission")
-    && /\b(?:disabled|suspended)\b/.test(message);
+    && ANTHROPIC_ACCOUNT_DISABLED_403_PATTERN.test(message);
 }
 
 export type AiProviderAccountFailure = "credit_exhausted" | "key_invalid";
@@ -496,10 +500,13 @@ export function classifyAiProviderAccountFailure(error: unknown): AiProviderAcco
   return null;
 }
 
+const LOG_URL_PATTERN = /\bhttps?:\/\/\S+/gi;
+const LOG_DATA_URI_PATTERN = /\bdata:[^;\s]+;base64,[A-Za-z0-9+/=]+/gi;
+const LOG_LONG_QUOTED_PATTERN = /"[^"]{24,}"|'[^']{24,}'/g;
+
 /** What a provider said about a failure, for a server log line: its typed
- * reason and its message (secrets redacted, clamped). Never fan text: the
- * adapters keep provider bodies' free-form fields (OpenRouter's
- * `flagged_input`, `metadata.raw`) out of the failure. */
+ * reason and a scrubbed message (secrets, URLs/signed query strings, data URIs
+ * and long quoted excerpts removed). Never raw fan text or signed media URLs. */
 export function aiProviderFailureLogFields(error: unknown): {
   providerErrorType: string | null;
   providerErrorMessage: string | null;
@@ -510,7 +517,12 @@ export function aiProviderFailureLogFields(error: unknown): {
   }
   const message = normalized.providerErrorMessage === null
     ? null
-    : redactSensitiveText(normalized.providerErrorMessage).slice(0, PROVIDER_LOG_MESSAGE_MAX_CHARS);
+    : redactSensitiveText(
+      normalized.providerErrorMessage
+        .replace(LOG_DATA_URI_PATTERN, "[data-uri]")
+        .replace(LOG_URL_PATTERN, "[url]")
+        .replace(LOG_LONG_QUOTED_PATTERN, '"[redacted]"'),
+    ).slice(0, PROVIDER_LOG_MESSAGE_MAX_CHARS);
   return { providerErrorType: normalized.providerErrorType, providerErrorMessage: message };
 }
 

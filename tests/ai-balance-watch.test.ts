@@ -92,7 +92,8 @@ describe("the OpenRouter balance watch", () => {
 
   it.each([
     ["a network failure", vi.fn(async () => { throw new Error("socket hang up"); })],
-    ["a refused read", vi.fn(async () => new Response("{}", { status: 401 }))],
+    ["a refused read (401)", vi.fn(async () => new Response("{}", { status: 401 }))],
+    ["a forbidden read (403)", vi.fn(async () => new Response("{}", { status: 403 }))],
     ["an answer without its numbers", vi.fn(async () => new Response(JSON.stringify({ data: {} }), { status: 200 }))],
   ])("moves nothing and never fails the job on %s", async (_name, fetchImpl) => {
     await expect(runAiBalanceWatch(app, NOW, { fetchImpl: fetchImpl as typeof fetch })).resolves.toBeUndefined();

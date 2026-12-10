@@ -125,9 +125,17 @@ describe("media describer response classification", () => {
     ["a refusal in words", message({ content: [{ type: "text", text: "I can't describe this image, as it depicts explicit content." }] }), "declined_text"],
     ["a refusal in words (cannot)", message({ content: [{ type: "text", text: "I cannot help with this image." }] }), "declined_text"],
     ["an apology", message({ content: [{ type: "text", text: "Sorry, I am unable to describe this." }] }), "declined_text"],
-    ["an answer cut at the output cap", message({ stop_reason: "max_tokens", content: [{ type: "text", text: "A mirror selfie of a person in a" }] }), "truncated"],
   ])("treats %s as a terminal refusal", (_label, response, reason) => {
     expect(classifyMediaDescribeResponse(MODEL, response)).toMatchObject({ kind: "refused", reason });
+  });
+
+  it.each(["max_tokens", "length"] as const)("treats an answer cut at the output cap (%s) as truncated, not a safety refusal", (stopReason) => {
+    const outcome = classifyMediaDescribeResponse(MODEL, message({
+      stop_reason: stopReason,
+      content: [{ type: "text", text: "A mirror selfie of a person in a" }],
+    }));
+    expect(outcome).toMatchObject({ kind: "truncated", stopReason });
+    expect(outcome).not.toHaveProperty("description");
   });
 
   it("keeps descriptions that merely start with I-words or a non-refusal apology", () => {

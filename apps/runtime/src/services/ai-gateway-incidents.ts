@@ -56,15 +56,18 @@ export async function reconcileAiProviderTerminalIncident(
       // Billing/auth keep one global latch per provider. Per the owner
       // ruling, the provider's next successful generation is its recovery
       // signal — never another provider's: an OpenRouter answer says nothing
-      // about Anthropic's money, and the reverse.
-      await resolveCriticalNotificationIncident(app, {
-        kind: "ai_provider_billing",
-        platformAccountId: null,
-        pageLabel: null,
-        platform: null,
-        subKey: input.provider,
-        recoveredAt: input.completedAt,
-      });
+      // about Anthropic's money, and the reverse. Also resolve any pre-split
+      // legacy latch (`subKey: null`) so it cannot stay stranded after deploy.
+      for (const subKey of [input.provider, null]) {
+        await resolveCriticalNotificationIncident(app, {
+          kind: "ai_provider_billing",
+          platformAccountId: null,
+          pageLabel: null,
+          platform: null,
+          subKey,
+          recoveredAt: input.completedAt,
+        });
+      }
 
       if (input.pageId !== null) {
         const page = await resolvePageIdentity(app, input);
@@ -112,11 +115,13 @@ export async function reconcileAiProviderTerminalIncident(
       return;
     }
 
-    // The streak is this provider's own: another provider's answers on the
-    // page neither break it nor add to it.
+    // A page proxy is shared across providers, so a proxy-unreachable streak
+    // counts across all providers on that page; a provider-side failure streak
+    // stays scoped to this provider alone.
+    const isProxyFailure = errorCode === "provider_proxy_unreachable";
     const consecutiveFailures = await getAiGatewayPageConsecutiveFailureCount(app.db, {
       pageId: input.pageId,
-      provider: input.provider,
+      ...(isProxyFailure ? {} : { provider: input.provider }),
       threshold: AI_PROVIDER_FAILURE_THRESHOLD,
     });
     if (consecutiveFailures < AI_PROVIDER_FAILURE_THRESHOLD) {
@@ -129,7 +134,7 @@ export async function reconcileAiProviderTerminalIncident(
       platformAccountId: input.pageId,
       pageLabel: page.pageLabel,
       platform: page.platform,
-      subKey: errorCode === "provider_proxy_unreachable" ? PAGE_PROXY_SUBKEY : input.provider,
+      subKey: isProxyFailure ? PAGE_PROXY_SUBKEY : input.provider,
       errorCode,
       errorSummary,
       occurredAt: input.completedAt,

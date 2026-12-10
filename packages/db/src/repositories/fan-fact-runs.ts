@@ -24,9 +24,9 @@ export interface DueFanFactConversation {
 /** After a run the provider refused (an HTTP answer: nothing ran) or that had no proxy, its conversation waits this long. */
 export const FAN_FACT_TRANSIENT_RETRY_MINUTES = 30;
 
-/** A run that never reached the model: refused by the provider, or no proxy. Nothing ran, nothing was billed. */
+/** A run that never reached the model: refused by the provider, pool out of credit, or no proxy. Nothing ran, nothing was billed. */
 const TRANSIENT_FAILURE = (run: string) => sql.raw(
-  `(${run}.state = 'failed' and (${run}.error_code = 'proxy_missing' or ${run}.error_code ~ '^http_(408|409|429|5[0-9][0-9])$'))`,
+  `(${run}.state = 'failed' and (${run}.error_code in ('proxy_missing', 'provider_billing', 'account_unavailable') or ${run}.error_code ~ '^http_(408|409|429|5[0-9][0-9])$'))`,
 );
 
 /**
