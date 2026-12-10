@@ -260,7 +260,7 @@ const envSchema = z.object({
   PUBLISHING_ENABLED: booleanSchema.default(false),
   // Page management (docs/plans/2026-12-10-page-management): the global switch, and the writes a page takes a day.
   PAGE_MANAGE_ENABLED: booleanSchema.default(false),
-  PAGE_MANAGE_DAILY_LIMIT: z.coerce.number().int().min(0).max(30).default(3),
+  PAGE_MANAGE_DAILY_LIMIT: z.coerce.number().int().min(0).max(200).default(3),
   CHAT_HISTORY_TOP_UP_ENABLED: booleanSchema.default(true),
   // Fan marks: the FANSLY BLOCKLIST reader, a Telegram user account of the
   // agency's own (GramJS), read-only. Off while TG_READER_SESSION is empty.

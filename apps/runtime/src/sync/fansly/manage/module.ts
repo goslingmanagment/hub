@@ -88,8 +88,10 @@ export const PAGE_MANAGE_KEY = "manage.background";
 const AWAIT_MS = 5_000;
 /** How soon the reads after a write go (the site's own reads follow its writes at once). */
 const VERIFY_AFTER_MS = 3_000;
-/** How often a step that waits for its turn, its switch or its browser looks again. */
+/** How often a step that waits for its switch, browser or quiet window looks again. */
 const RECHECK_MS = 60_000;
+/** How often a queued change waiting for an earlier change of the same page looks again. */
+const TURN_RECHECK_MS = 5_000;
 /** A command sent back to the queue this many times without leaving holds its step. */
 const NOT_SENT_MAX = 5;
 
@@ -336,7 +338,7 @@ export function fanslyManageModule(store: ManageModuleStore = databaseManageStor
       // A change not begun waits its turn: one change of a page at a time, the earliest first.
       if (change.status === "approved") {
         if (set.status !== "approved" && set.status !== "running") return local({ action: "stop", changeId, stepId: step.id, reason: `set_${set.status}` });
-        if (await hasEarlierActivePageChange(ctx.db, ctx.pageId, change.id)) return { kind: "wait", reason: "dependency", until: recheck };
+        if (await hasEarlierActivePageChange(ctx.db, ctx.pageId, change.id)) return { kind: "wait", reason: "dependency", until: new Date(ctx.now.getTime() + TURN_RECHECK_MS) };
       }
 
       // Fail closed before every read and write of a step not yet sent.

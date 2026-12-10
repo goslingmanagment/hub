@@ -351,8 +351,6 @@ const CHECKS: Readonly<Record<string, Check>> = {
     const walls = listOf(ctx, "account.walls");
     const order = arr(top.wallOrder, "wallOrder");
     permutation(order, walls.map((wall, i) => digits(wall.id, `account.walls[${i}].id`)), "wall order");
-    const main = walls.find((wall) => wall.mainWall === true);
-    if (main !== undefined && order[0] !== main.id) refuse("the main wall is not first, as the site keeps it");
     return { note: "the walls' order", invalidates: ["account.walls", "account.me"] };
   },
 

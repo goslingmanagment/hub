@@ -63,7 +63,8 @@ describe("a change compiled against what Hub knows", () => {
       .toContain("Вложения правила сохраняются как есть и не меняются.");
     expect(refusal(() => compilePageChange(facts({ tiers: [{ ...facts().tiers[0]!, promos: true }, facts().tiers[1]!] }), { kind: "tier", tierId: "41", name: "B", color: "#444444", benefits: [] }))).toBe("tier_has_promotions");
     expect(refusal(() => compilePageChange(facts(), { kind: "tier_order", tierIds: ["42"] }))).toBe("not_every_tier");
-    expect(refusal(() => compilePageChange(facts(), { kind: "wall_order", wallIds: ["52", "51"] }))).toBe("main_wall_not_first");
+    expect(refusal(() => compilePageChange(facts(), { kind: "wall_order", wallIds: ["52"] }))).toBe("not_every_wall");
+    expect(compilePageChange(facts(), { kind: "wall_order", wallIds: ["52", "51"] }).steps).toEqual([{ route: "manage.wall_order", wallIds: ["52", "51"] }]);
   });
 
   it("a new automated message is created off and switched on by its own edit of the rule the create made", () => {
@@ -177,7 +178,7 @@ describe("what stops a change before its write", () => {
 
   it("counts the rolling day: never over the code's ceiling, an undo's own reserve beside it", () => {
     expect(pageManageDailyLimit(3)).toBe(3);
-    expect(pageManageDailyLimit(500)).toBe(30);
+    expect(pageManageDailyLimit(500)).toBe(200);
     expect(pageManageDailyLimit(undefined)).toBe(0);
     expect(pageManageBudgetAllows({ all: 2, rollback: 0 }, 3, false)).toBe(true);
     expect(pageManageBudgetAllows({ all: 3, rollback: 0 }, 3, false)).toBe(false);

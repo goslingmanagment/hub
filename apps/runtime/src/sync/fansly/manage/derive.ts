@@ -469,8 +469,6 @@ export function deriveStep(input: DeriveInput): StepDerivation {
       const walls = reads["account.walls"] as WallFacts[] | undefined;
       if (walls === undefined) return missing("account.walls");
       if (!sameSet(walls.map((wall) => wall.id), intent.wallIds)) return { kind: "stale", reason: "walls_changed" };
-      const main = walls.find((wall) => wall.main);
-      if (main !== undefined && intent.wallIds[0] !== main.id) return { kind: "refuse", reason: "main_wall_not_first" };
       const live = byPos(walls);
       const ordered = walls.every((wall) => wall.pos !== null) && new Set(walls.map((wall) => wall.pos)).size === walls.length;
       if (ordered && sameList(live, intent.wallIds)) return { kind: "matched" };
