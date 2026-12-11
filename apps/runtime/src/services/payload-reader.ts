@@ -236,6 +236,13 @@ export interface CaptureCasReadCounters {
    *  apart because it must stay 0 before the compressed tier carries any row
    *  alone. */
   serveFellBackHotZstd: number;
+  /** Catalog reads that failed with no `hot_zstd` body involved — the query
+   *  threw (`read_error`), the object row is gone, another representation, a
+   *  jsonb body missing: dual-copy rows fell back to inline, pointer-only rows
+   *  raised. DIAGNOSTIC ONLY: never counted as a hot_zstd fallback, never a
+   *  reason to switch the writer off (a real hole is the hourly parity's
+   *  `dangling_reference` latch). */
+  catalogFailedOther: number;
 }
 
 const counters: CaptureCasReadCounters = {
@@ -245,9 +252,11 @@ const counters: CaptureCasReadCounters = {
   nullInlineUnresolved: 0,
   servedHotZstd: 0,
   serveFellBackHotZstd: 0,
+  catalogFailedOther: 0,
 };
 
 let lastDrainedHotZstdFallbacks = 0;
+let lastDrainedCatalogFailedOther = 0;
 
 export function getCaptureCasReadCounters(): CaptureCasReadCounters {
   return { ...counters };
@@ -268,6 +277,20 @@ export function restoreCaptureCasHotZstdFallbackDelta(delta: number): void {
   lastDrainedHotZstdFallbacks = Math.max(0, lastDrainedHotZstdFallbacks - delta);
 }
 
+/** The `catalogFailedOther` delta since the previous flush (diagnostic, `runtime-heartbeat.ts`). 0 at rest. */
+export function drainCaptureCasCatalogFailedOtherDelta(): number {
+  const delta = counters.catalogFailedOther - lastDrainedCatalogFailedOther;
+  if (delta <= 0) return 0;
+  lastDrainedCatalogFailedOther = counters.catalogFailedOther;
+  return delta;
+}
+
+/** Return an unpersisted `catalogFailedOther` delta after a failed write so the next heartbeat retries. */
+export function restoreCaptureCasCatalogFailedOtherDelta(delta: number): void {
+  if (delta <= 0) return;
+  lastDrainedCatalogFailedOther = Math.max(0, lastDrainedCatalogFailedOther - delta);
+}
+
 /** Test seam: reset the counters between cases. */
 export function resetCaptureCasReadForTests(): void {
   counters.served = 0;
@@ -276,7 +299,9 @@ export function resetCaptureCasReadForTests(): void {
   counters.nullInlineUnresolved = 0;
   counters.servedHotZstd = 0;
   counters.serveFellBackHotZstd = 0;
+  counters.catalogFailedOther = 0;
   lastDrainedHotZstdFallbacks = 0;
+  lastDrainedCatalogFailedOther = 0;
 }
 
 /** One envelope's inline body and the catalog reference it carries (null for
@@ -294,7 +319,7 @@ type SeamContext = Pick<AppContext, "db" | "logger">;
 
 /** `hotZstd`: the read concerned a `hot_zstd` object (served from its frame,
  *  or its frame / body could not be used). */
-type CatalogRead =
+export type CatalogRead =
   | { ok: true; json: unknown; hotZstd: boolean }
   | { ok: false; reason: CaptureCasReadMismatchReason; hotZstd: boolean };
 
@@ -325,8 +350,11 @@ async function loadCatalogBody(
   }
 }
 
-function countHotZstd(stored: CatalogRead): void {
+/** The counters of one resolved catalog read. Called by the resolver alone, never by `loadCatalogBody`: the
+ *  verifier's probes stay free of counters. */
+function countCatalogRead(stored: CatalogRead): void {
   if (!stored.hotZstd) {
+    if (!stored.ok) counters.catalogFailedOther += 1;
     return;
   }
   if (stored.ok) {
@@ -359,8 +387,30 @@ export async function probeCapturePayloadCatalog(
     envelopeId: number;
     ref: CapturePayloadRef;
   },
-): Promise<CatalogRead> {
+): Promise<CaptureCatalogProbe> {
   return loadCatalogBody(app.db, { ...read, inline: null });
+}
+
+/** What a catalog probe answers (the verifier reads it; no counter moves). */
+export type CaptureCatalogProbe = CatalogRead;
+
+/**
+ * The batch form of {@link probeCapturePayloadCatalog} for `capture:verify-engine-cas`: at most eight refs,
+ * one statement (`readEnvelopeCapturePayloadBatch`), the same envelope/representation boundary, NO inline
+ * fallback, NO process counters. `null` for a ref this statement did not decide — a body deferred to the
+ * single reader (> 512 KiB), or every ref when the statement itself threw — which the caller reads singly.
+ */
+export async function probeCapturePayloadCatalogBatch(
+  app: Pick<AppContext, "db">,
+  input: { envelope: CapturePayloadEnvelopeKind; refs: readonly CapturePayloadRef[] },
+): Promise<Array<CaptureCatalogProbe | null>> {
+  if (input.refs.length === 0) return [];
+  try {
+    const results = await readEnvelopeCapturePayloadBatch(app.db, input);
+    return results.map((result) => (result.status === "deferred" ? null : catalogReadResult(result)));
+  } catch {
+    return input.refs.map(() => null);
+  }
 }
 
 /**
@@ -402,7 +452,7 @@ async function resolveCapturePayloadRead(
   // A pointer-only row: the catalog holds its only copy.
   if (inlineAbsent(read.inline)) {
     const stored = pointerRead ?? await loadCatalogBody(app.db, resolvable);
-    countHotZstd(stored);
+    countCatalogRead(stored);
     if (stored.ok) {
       counters.servedNullInline += 1;
       return stored.json;
@@ -429,7 +479,7 @@ async function resolveCapturePayloadRead(
 
   // A dual-copy row: the catalog body, falling open to the inline one.
   const stored = await loadCatalogBody(app.db, resolvable);
-  countHotZstd(stored);
+  countCatalogRead(stored);
   if (stored.ok) {
     counters.served += 1;
     return stored.json;

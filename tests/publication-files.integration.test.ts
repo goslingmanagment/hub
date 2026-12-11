@@ -5,7 +5,7 @@ import path from "node:path";
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createFanslyPage, createModel, type Database } from "@agency_hub_core/db";
+import { createFanslyPage, createModel, type Database, listStoredPublicationFiles } from "@agency_hub_core/db";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
@@ -37,6 +37,7 @@ vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 const DAY_MS = 24 * 60 * 60 * 1000;
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from("a small picture, not a real one")]);
 const OTHER_JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe1]), Buffer.from("another picture")]);
+const THIRD_JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe2]), Buffer.from("a third picture")]);
 const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
 let testDb: StartedTestDatabase | null = null;
@@ -238,5 +239,26 @@ describe("publication files: retention (spec §7)", () => {
     const summary = await runPublicationFileRetention(appContext);
     expect(summary.incomingRemoved).toBe(1);
     expect(await readdir(incoming)).toEqual(["new.part"]);
+  });
+});
+
+describe("publication files: the retention walk", () => {
+  it("pages through stored files without repeating one whose stored_at shares a millisecond", async () => {
+    const ids: number[] = [];
+    for (const bytes of [JPEG, OTHER_JPEG, THIRD_JPEG]) {
+      const response = await upload(bytes, `modelId=${lillyModelId}`);
+      expect(response.statusCode).toBe(200);
+      ids.push(response.json().file.id as number);
+    }
+    // Two files landed in one millisecond, apart only in its microseconds from the third.
+    await sql(`update publication_files set stored_at = '2026-12-01 12:00:00.123456+00' where id = any($1::bigint[])`, [ids.slice(0, 2)]);
+    await sql(`update publication_files set stored_at = '2026-12-01 12:00:00.123789+00' where id = $1`, [ids[2]]);
+
+    const first = await listStoredPublicationFiles(db(), 2, null);
+    expect(first.files.map((file) => file.id)).toEqual(ids.slice(0, 2));
+    expect(first.next).toMatchObject({ id: ids[1] });
+    const second = await listStoredPublicationFiles(db(), 2, first.next);
+    expect(second.files.map((file) => file.id)).toEqual([ids[2]]);
+    expect(second.next).toBeNull();
   });
 });

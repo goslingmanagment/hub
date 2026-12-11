@@ -948,7 +948,8 @@ export async function runCanonicalization(
   let epochsSnapshot: { epochs: readonly CatalogBatchEpochValue[]; loadedAt: number } | null = null;
   const resolveCatalogBatchEpochs = async (receivedAt: Date): Promise<readonly CatalogBatchEpoch[]> => {
     if (options.catalogBatchEpochs !== undefined) return options.catalogBatchEpochs;
-    if (app.config === undefined) return [];
+    // No `config` guard: readLiveCatalogBatchEpochs reads config_settings itself, so a caller that passes only
+    // { db, logger } still canonicalizes under the live epochs (fail-closed), never as if none were set.
     const nowMs = Date.now();
     if (
       epochsSnapshot === null

@@ -268,19 +268,35 @@ export async function listPublicationFileUses(db: Database, fileIds: readonly nu
   }));
 }
 
-/** Files whose bytes are on disk, oldest landing first, after `after` (the
- *  last of the page before): the retention job's candidates, page by page. */
+/** The retention walk's keyset position: `stored_at` as Postgres prints it, microseconds kept (a JS Date drops
+ *  them, and the page's last row would come back on the next page). */
+export interface StoredPublicationFilesCursor {
+  storedAt: string;
+  id: number;
+}
+
+/** Files whose bytes are on disk, oldest landing first, after `after` (where
+ *  the page before ended): the retention job's candidates, page by page.
+ *  `next` is null once a page comes back short. */
 export async function listStoredPublicationFiles(
   db: Database,
   limit: number,
-  after: { storedAt: Date; id: number } | null = null,
-): Promise<PublicationFileRecord[]> {
+  after: StoredPublicationFilesCursor | null = null,
+): Promise<{ files: PublicationFileRecord[]; next: StoredPublicationFilesCursor | null }> {
   const result = await db.execute<Row>(sql`
-    select ${FILE_COLUMNS} from publication_files f join models m on m.id = f.model_id
+    select ${FILE_COLUMNS}, f.stored_at::text as stored_at_cursor
+      from publication_files f join models m on m.id = f.model_id
      where f.bytes_deleted_at is null
-       ${after === null ? sql`` : sql`and (f.stored_at, f.id) > (${after.storedAt}, ${after.id})`}
+       ${after === null ? sql`` : sql`and (f.stored_at, f.id) > (${after.storedAt}::timestamptz, ${after.id})`}
      order by f.stored_at, f.id
      limit ${limit}
   `);
-  return result.rows.map(fileRecord);
+  const files = result.rows.map(fileRecord);
+  const last = result.rows.at(-1);
+  return {
+    files,
+    next: last === undefined || files.length < limit
+      ? null
+      : { storedAt: String(last.stored_at_cursor), id: num(last.id) },
+  };
 }

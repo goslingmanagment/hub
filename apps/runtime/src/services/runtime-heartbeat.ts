@@ -14,7 +14,9 @@ import { buildRunningSnapshot } from "@agency_hub_core/shared";
 import type { AppContext } from "../bootstrap.ts";
 import { loadEffectiveConfig } from "./effective-config.ts";
 import {
+  drainCaptureCasCatalogFailedOtherDelta,
   drainCaptureCasHotZstdFallbackDelta,
+  restoreCaptureCasCatalogFailedOtherDelta,
   restoreCaptureCasHotZstdFallbackDelta,
 } from "./payload-reader.ts";
 
@@ -147,23 +149,47 @@ export function startRuntimeHeartbeat(
   // The memory gauge write runs beside the beats, one at a time: a slow or
   // hung insert must never hold back the next beat and its health file.
   let memoryWrite: Promise<void> | null = null;
-  let hotZstdFallbackWrite: Promise<void> | null = null;
+  let readCounterWrite: Promise<void> | null = null;
 
-  const flushHotZstdFallbacks = (): Promise<void> => {
-    if (hotZstdFallbackWrite) return hotZstdFallbackWrite;
-    const delta = drainCaptureCasHotZstdFallbackDelta();
-    if (delta <= 0) return Promise.resolve();
-    const metric = `counter_capture_read_hot_zstd_fallback{role=${role}}`;
-    const write = insertOpsMetricSamples(app.db, [{ metric, quantile: "p95", valueMs: delta }])
+  /** The payload seam's read counters since the last flush, in ONE `ops_metric_samples` write of 0–2 rows: the
+   *  `hot_zstd` fallbacks (the nightly verifier counts them) and the catalog failures with no `hot_zstd` body
+   *  involved (diagnostic). A write in flight is returned as is: it carries only what was drained before it
+   *  began (stop() drains once more after it). A failed write restores both deltas for the next beat. */
+  const flushReadCounters = (): Promise<void> => {
+    if (readCounterWrite) return readCounterWrite;
+    const fallbacks = drainCaptureCasHotZstdFallbackDelta();
+    const catalogFailed = drainCaptureCasCatalogFailedOtherDelta();
+    const samples: OpsMetricSampleInput[] = [];
+    if (fallbacks > 0) {
+      samples.push({ metric: `counter_capture_read_hot_zstd_fallback{role=${role}}`, quantile: "p95", valueMs: fallbacks });
+    }
+    if (catalogFailed > 0) {
+      samples.push({ metric: `counter_capture_read_catalog_failed{role=${role}}`, quantile: "p95", valueMs: catalogFailed });
+    }
+    if (samples.length === 0) return Promise.resolve();
+    const write = insertOpsMetricSamples(app.db, samples)
       .catch((error: unknown) => {
-        restoreCaptureCasHotZstdFallbackDelta(delta);
-        app.logger.warn({ err: error, role, delta }, "hot_zstd fallback counter write failed");
+        restoreCaptureCasHotZstdFallbackDelta(fallbacks);
+        restoreCaptureCasCatalogFailedOtherDelta(catalogFailed);
+        app.logger.warn({ err: error, role, fallbacks, catalogFailed }, "capture read counter write failed");
       })
       .finally(() => {
-        if (hotZstdFallbackWrite === write) hotZstdFallbackWrite = null;
+        if (readCounterWrite === write) readCounterWrite = null;
       });
-    hotZstdFallbackWrite = write;
+    readCounterWrite = write;
     return write;
+  };
+
+  /** stop(): a write in flight carries only what was drained before it began — wait for it, then drain once
+   *  more (a failed write restored its delta, which this pass retries). Two passes at most, inside the deadline:
+   *  with the database gone, stop() never hammers it in a loop. */
+  const flushReadCountersOnStop = async (deadlineMs: number): Promise<void> => {
+    for (let pass = 0; pass < 2; pass += 1) {
+      const timeoutMs = remainingStopMs(deadlineMs);
+      if (timeoutMs <= 0) return;
+      const wasInFlight = readCounterWrite !== null;
+      if ((await waitForShutdownStep(flushReadCounters(), timeoutMs)) === "timed-out" || !wasInFlight) return;
+    }
   };
 
   const sampleMemory = () => {
@@ -211,7 +237,7 @@ export function startRuntimeHeartbeat(
       // After liveness is recorded, and not awaited: a failed or slow gauge
       // write never costs a beat.
       sampleMemory();
-      void flushHotZstdFallbacks();
+      void flushReadCounters();
     } catch (error) {
       app.logger.warn({ err: error, role }, "runtime heartbeat upsert failed");
     }
@@ -252,10 +278,7 @@ export function startRuntimeHeartbeat(
           return;
         }
       }
-      const fallbackFlushTimeoutMs = remainingStopMs(deadlineMs);
-      if (fallbackFlushTimeoutMs > 0) {
-        await waitForShutdownStep(flushHotZstdFallbacks(), fallbackFlushTimeoutMs);
-      }
+      await flushReadCountersOnStop(deadlineMs);
       const removeTimeoutMs = remainingStopMs(deadlineMs);
       const removed = removeTimeoutMs > 0
         ? await waitForShutdownStep(removeInstance(app.db, role, instanceId), removeTimeoutMs)

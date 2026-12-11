@@ -87,7 +87,8 @@ join pg_class c on c.oid = i.inhrelid
 join pg_class parent on parent.oid = i.inhparent
 left join pg_stat_all_tables s on s.relid = c.oid
 where parent.relname in ('observations', 'domain_events', 'capture_payload_objects',
-                         'capture_json_hot_bodies', 'capture_byte_hot_bodies')
+                         'capture_json_hot_bodies', 'capture_byte_hot_bodies',
+                         'capture_json_zstd_bodies', 'capture_payload_locations')
   and pg_total_relation_size(c.oid) > 8192 * 16
 order by parent.relname, c.relname;
 

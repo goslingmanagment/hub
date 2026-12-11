@@ -1,10 +1,13 @@
 // Disk plan phase 3: `capture:verify-engine-cas` without a database.
 //
 //   1. The database half proves each row from the RAW frame: matched only when the frame proves out against
-//      its object AND equals the inline body both ways; a tampered frame is corrupt, a gone body missing.
-//   2. The run fails on any mismatch, corrupt or missing body or seam fallback, and only `autoDisable`
-//      writes — `captureEngineCasMode = off`, through the audited live-config writer.
-//   3. The backfill sampler reads a corrupt frame as that row's mismatch, not the whole sample's abort.
+//      its object AND equals the inline body both ways; a tampered frame is corrupt, a gone body missing. A
+//      jsonb body readers would be served instead must equal the frame, or prove out against the object.
+//   2. The run fails on any mismatch, corrupt or missing body, seam fallback or seam read error; only a body
+//      proved wrong, with `autoDisable`, writes — `captureEngineCasMode = off`, through the audited live-config
+//      writer. The incident resolves only on a clean night that proved rows with the writer on.
+//   3. The seam reads a page's proved rows eight to a statement, each distinct object once.
+//   4. The backfill sampler reads a corrupt frame as that row's mismatch, not the whole sample's abort.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -27,8 +30,12 @@ const live = vi.hoisted(() => ({
 }));
 
 vi.mock("../apps/runtime/src/services/live-config.ts", () => ({
+  // As production: the patch IS the mode the next run reads.
   applyLiveConfigPatches: async (_app: unknown, input: unknown) => {
     live.patches.push(input);
+    for (const patch of (input as { patches: Array<{ key: string; value: unknown }> }).patches) {
+      if (patch.key === "captureEngineCasMode") live.mode = String(patch.value);
+    }
     return [];
   },
 }));
@@ -45,10 +52,13 @@ vi.mock("../apps/runtime/src/services/notification-incidents.ts", () => ({
 }));
 
 const {
+  CAPTURE_ENGINE_CAS_VERIFY_QUEUE,
   CAPTURE_ENGINE_CAS_VERIFY_SUBKEY,
   captureEngineCasVerifyWindow,
+  ensureCaptureEngineCasVerifyQueue,
   runCaptureEngineCasVerify,
   runScheduledCaptureEngineCasVerify,
+  scheduledCaptureEngineCasVerifyWindow,
 } = await import("../apps/runtime/src/services/capture-engine-cas-verify.ts");
 const {
   drainCaptureCasHotZstdFallbackDelta,
@@ -124,15 +134,59 @@ async function row(input: {
   };
 }
 
+type StubRow = Awaited<ReturnType<typeof row>>;
+
 interface StubDbOptions {
   opsMetrics?: Array<{ metric: string; total: string }>;
+  /** The seam's answer for one object: undefined — the stored object; `{ rows: [] }` — no object; `{ rows: [row] }`
+   *  — that catalog row; a throw — the statement throws (a batch naming the object fails whole). */
   seamOverride?: (objectId: string) => unknown;
   failOnKind?: string;
+  /** Counts the seam's statements. */
+  seamStatements?: { batch: number; single: number };
+}
+
+/** The bound parameters of a Drizzle query, in order (its text chunks skipped). */
+function sqlParams(chunk: unknown, out: unknown[] = []): unknown[] {
+  if (chunk === null || typeof chunk !== "object") {
+    out.push(chunk);
+    return out;
+  }
+  const node = chunk as { queryChunks?: unknown[]; value?: unknown };
+  if (Array.isArray(node.queryChunks)) {
+    for (const child of node.queryChunks) sqlParams(child, out);
+    return out;
+  }
+  if (chunk.constructor.name === "StringChunk") return out;
+  out.push(chunk.constructor.name === "Param" ? node.value : chunk);
+  return out;
+}
+
+/** What the seam's statements select for one stored object: the zstd body joins only beside no jsonb body. */
+function catalogRowOf(target: StubRow) {
+  return {
+    representation: target.representation,
+    codec_version: target.codec_version,
+    logical_bytes: target.logical_bytes,
+    content_sha256: target.content_sha256,
+    location_tier: target.has_json ? "hot" : "hot_zstd",
+    has_json: target.has_json,
+    json_body: target.json_body,
+    has_zstd: !target.has_json && target.zstd_body !== null,
+    zstd_body: target.has_json ? null : target.zstd_body,
+  };
 }
 
 /** A handle that plays the database for the verifier. */
-function stubDb(rows: Array<Awaited<ReturnType<typeof row>>>, options: StubDbOptions = {}): Database {
+function stubDb(rows: StubRow[], options: StubDbOptions = {}): Database {
   const served = new Set<string>();
+  /** The catalog rows the seam reads for one object id (the override may throw). */
+  const seamRows = (objectId: string): Array<Record<string, unknown>> => {
+    const overridden = options.seamOverride?.(objectId) as { rows: Array<Record<string, unknown>> } | undefined;
+    if (overridden !== undefined) return overridden.rows;
+    const target = rows.find((candidate) => candidate.object_id === objectId);
+    return target === undefined || !target.has_object ? [] : [catalogRowOf(target)];
+  };
   return {
     execute: async (query: unknown) => {
       const text = JSON.stringify(query);
@@ -158,26 +212,35 @@ function stubDb(rows: Array<Awaited<ReturnType<typeof row>>>, options: StubDbOpt
         served.add(kind);
         return { rows: rows.filter((r) => r.kind === kind && r.object_id !== null) };
       }
-      // readEnvelopeCapturePayload (the payload seam): the object of the row whose object id it names.
-      const target = rows.find((candidate) => candidate.object_id !== null && text.includes(`${candidate.object_id}`));
-      if (target !== undefined && options.seamOverride) {
-        const overridden = options.seamOverride(target.object_id!);
-        if (overridden !== undefined) return overridden;
+      if (text.includes("requested(position")) {
+        // readEnvelopeCapturePayloadBatch: (position, bucket_month, object_id) per ref, one row each, by position.
+        if (options.seamStatements) options.seamStatements.batch += 1;
+        const params = sqlParams(query);
+        const answered: Array<Record<string, unknown>> = [];
+        for (let at = 0; at < params.length; at += 3) {
+          const position = Number(params[at]);
+          const found = seamRows(String(params[at + 2]))[0];
+          if (found === undefined) {
+            answered.push({
+              position, representation: null, codec_version: null, logical_bytes: null, content_sha256: null,
+              location_tier: null, has_json: null, json_body: null, has_zstd: null, zstd_body: null, deferred: null,
+            });
+            continue;
+          }
+          const deferred = Number(found.logical_bytes) > 524_288;
+          answered.push({
+            ...found,
+            position,
+            json_body: deferred ? null : found.json_body,
+            zstd_body: deferred ? null : found.zstd_body,
+            deferred,
+          });
+        }
+        return { rows: answered.sort((a, b) => Number(a.position) - Number(b.position)) };
       }
-      if (target === undefined || !target.has_object) return { rows: [] };
-      return {
-        rows: [{
-          representation: target.representation,
-          codec_version: target.codec_version,
-          logical_bytes: target.logical_bytes,
-          content_sha256: target.content_sha256,
-          location_tier: target.has_json ? "hot" : "hot_zstd",
-          has_json: target.has_json,
-          json_body: target.json_body,
-          has_zstd: target.zstd_body !== null,
-          zstd_body: target.zstd_body,
-        }],
-      };
+      // readEnvelopeCapturePayload (the payload seam): the object its last parameter names.
+      if (options.seamStatements) options.seamStatements.single += 1;
+      return { rows: seamRows(String(sqlParams(query).at(-1))) };
     },
   } as unknown as Database;
 }
@@ -233,6 +296,37 @@ describe("the database half: each row from its raw frame", () => {
     expect(page.rows[0]!.verdict).toBe("hot_zstd_corrupt");
   });
 
+  it("proves a jsonb body beside a pointer-only frame against the frame, and a frameless one against its object", async () => {
+    const { frame } = await catalogOf(BODY);
+    // Readers are served the jsonb body first: beside a proved frame it must be the very same bytes.
+    const twinDiffers = await row({ pointerOnly: true, hasJson: true, frame, jsonBody: { ...BODY, success: false } });
+    const twinSame = await row({ pointerOnly: true, hasJson: true, frame });
+    // No frame: the jsonb body is the copy, and it must prove out against the object it is referenced as.
+    const frameless = await row({ pointerOnly: true, hasJson: true });
+    const framelessWrong = await row({ pointerOnly: true, hasJson: true, jsonBody: { ...BODY, success: false } });
+    const page = await verifyCaptureEngineCasPage(
+      stubDb([twinDiffers, twinSame, frameless, framelessWrong]),
+      PAGE_INPUT,
+    );
+    expect(page.rows.map((r) => r.verdict)).toEqual([
+      "hot_zstd_mismatch",
+      "pointer_only_proved",
+      "hot_json",
+      "hot_zstd_corrupt",
+    ]);
+    expect(page.rows[0]!.detail).toMatch(/differs from the proved frame/);
+    expect(page.rows[3]!.detail).toMatch(/does not prove out against its object/);
+    // The object's identity travels for the seam's check, never its bytes.
+    expect(page.rows[2]!.object).toMatchObject({ codecVersion: CAPTURE_JSON_CODEC_VERSION });
+  });
+
+  it("never proves a frameless jsonb body under a codec this build does not write", async () => {
+    const unknownCodec = await row({ pointerOnly: true, hasJson: true });
+    unknownCodec.codec_version = CAPTURE_JSON_CODEC_VERSION + 1;
+    const page = await verifyCaptureEngineCasPage(stubDb([unknownCodec]), PAGE_INPUT);
+    expect(page.rows[0]!.verdict).toBe("hot_zstd_corrupt");
+  });
+
   it("keeps the cursor's microseconds", async () => {
     const rows = [await row({}), await row({})];
     const page = await verifyCaptureEngineCasPage(stubDb(rows), { ...PAGE_INPUT, limit: 2 });
@@ -268,7 +362,7 @@ describe("the run", () => {
     expect(live.patches).toEqual([]);
   });
 
-  it("catches seam read_error and object_missing without silent inline fallback and never double-counts matched", async () => {
+  it("keeps the mode on a seam read_error that persists, and switches it off on object_missing", async () => {
     const dual = await row({});
     const pointer = await row({ pointerOnly: true });
     const db = stubDb([dual, pointer], {
@@ -284,10 +378,102 @@ describe("the run", () => {
       totalInScope: 2,
       hotZstdMatched: 0,
       pointerOnlyProved: 0,
-      serveFellBackHotZstd: 2,
+      serveFellBackHotZstd: 1,
+      seamReadErrors: 1,
     });
-    expect(result.samples.map((s) => s.problem)).toEqual(["serve_fell_back", "serve_fell_back"]);
+    expect(result.samples.map((s) => s.problem)).toEqual(["seam_read_error", "serve_fell_back"]);
+    // object_missing proves a body wrong; the read_error alone would not have.
     expect(result.autoDisabled).toBe(true);
+  });
+
+  it("proves a row whose seam read_error clears on the retry", async () => {
+    const pointer = await row({ pointerOnly: true });
+    let reads = 0;
+    const seamStatements = { batch: 0, single: 0 };
+    const db = stubDb([pointer], {
+      seamStatements,
+      seamOverride: () => {
+        reads += 1;
+        // The batch, then the single read, fail; the retry of the single read succeeds.
+        if (reads <= 2) throw new Error("connection terminated");
+        return undefined;
+      },
+    });
+    const result = await runCaptureEngineCasVerify(appOf(db), { ...WINDOW, autoDisable: true });
+    expect(result.verdict).toBe("ok");
+    expect(result.overall).toMatchObject({ pointerOnlyProved: 1, seamReadErrors: 0, serveFellBackHotZstd: 0 });
+    expect(seamStatements).toEqual({ batch: 1, single: 2 });
+    expect(live.patches).toEqual([]);
+  });
+
+  it("fails the night on a persistent seam read_error but keeps the mode, and a later clean night resolves", async () => {
+    const unreadable = await row({ pointerOnly: true });
+    await expect(runScheduledCaptureEngineCasVerify(appOf(stubDb([unreadable], {
+      seamOverride: () => {
+        throw new Error("statement timeout");
+      },
+    })))).rejects.toThrow(/1 seam read error/);
+    expect(live.patches).toEqual([]);
+    expect(live.mode).toBe("dual");
+    expect(live.openedIncidents).toHaveLength(1);
+    expect(live.openedIncidents[0]).toMatchObject({
+      errorSummary: expect.stringContaining("captureEngineCasMode kept"),
+    });
+
+    const clean = await runScheduledCaptureEngineCasVerify(appOf(stubDb([await row({ pointerOnly: true })])));
+    expect(clean.verdict).toBe("ok");
+    expect(live.resolvedIncidents).toHaveLength(1);
+  });
+
+  it("reads a page's proved rows through the seam once per distinct object, at most eight to a statement", async () => {
+    const rows = [];
+    for (let index = 0; index < 20; index += 1) rows.push(await row({ pointerOnly: index % 2 === 0 }));
+    // Two observations, one object.
+    rows[19]!.object_id = rows[18]!.object_id;
+    const seamStatements = { batch: 0, single: 0 };
+    const result = await runCaptureEngineCasVerify(appOf(stubDb(rows, { seamStatements })), { ...WINDOW, autoDisable: true });
+    expect(result.verdict).toBe("ok");
+    expect(result.overall.hotZstdMatched + result.overall.pointerOnlyProved).toBe(20);
+    expect(seamStatements).toEqual({ batch: Math.ceil(19 / 8), single: 0 });
+  });
+
+  it("reads a body the batch defers (over 512 KiB) singly, and still proves it", async () => {
+    const large = {
+      response: Array.from({ length: 6_000 }, (_, i) => ({ id: String(i), text: "the same words again ".repeat(4) })),
+    };
+    const big = await row({ pointerOnly: true, storedJson: large });
+    expect(Number(big.logical_bytes)).toBeGreaterThan(524_288);
+    const small = await row({ pointerOnly: true });
+    const seamStatements = { batch: 0, single: 0 };
+    const result = await runCaptureEngineCasVerify(appOf(stubDb([big, small], { seamStatements })), WINDOW);
+    expect(result.verdict).toBe("ok");
+    expect(result.overall.pointerOnlyProved).toBe(2);
+    expect(seamStatements).toEqual({ batch: 1, single: 1 });
+  });
+
+  it("proves a pointer-only jsonb row through the seam, and catches the seam serving another jsonb body", async () => {
+    const twin = await row({ pointerOnly: true, hasJson: true });
+    const ok = await runCaptureEngineCasVerify(appOf(stubDb([twin])), { ...WINDOW, autoDisable: true });
+    expect(ok.verdict).toBe("ok");
+    expect(ok.overall).toMatchObject({ hotJson: 1, hotZstdMismatch: 0 });
+
+    const servedOther = await row({ pointerOnly: true, hasJson: true });
+    const mismatch = await runCaptureEngineCasVerify(appOf(stubDb([servedOther], {
+      seamOverride: (objectId) => objectId === servedOther.object_id
+        ? { rows: [{ ...catalogRowOf(servedOther), json_body: asJsonb({ ...BODY, success: false }) }] }
+        : undefined,
+    })), { ...WINDOW, autoDisable: true });
+    expect(mismatch).toMatchObject({ verdict: "failed", autoDisabled: true });
+    expect(mismatch.overall).toMatchObject({ hotJson: 0, hotZstdMismatch: 1 });
+    expect(mismatch.samples[0]).toMatchObject({ problem: "serve_mismatch" });
+  });
+
+  it("switches the mode off on a frameless jsonb body that does not prove out", async () => {
+    const wrong = await row({ pointerOnly: true, hasJson: true, jsonBody: { ...BODY, success: false } });
+    const result = await runCaptureEngineCasVerify(appOf(stubDb([wrong])), { ...WINDOW, autoDisable: true });
+    expect(result).toMatchObject({ verdict: "failed", autoDisabled: true });
+    expect(result.overall.hotZstdCorrupt).toBe(1);
+    expect(live.patches[0]).toMatchObject({ patches: [{ key: "captureEngineCasMode", value: "off" }] });
   });
 
   it("fails and auto-disables when cross-process ops_metric_samples record hot_zstd fallbacks", async () => {
@@ -315,24 +501,69 @@ describe("the run", () => {
     });
   });
 
-  it("scheduled nightly runner opens incident and throws on failure, and resolves on clean run", async () => {
-    const bad = await row({ frame: null });
-    await expect(runScheduledCaptureEngineCasVerify(appOf(stubDb([bad]))))
+  it("after an auto-disable the incident stays open until the owner turns the writer on and a night proves rows", async () => {
+    // Night 1: a body is gone — the writer goes off, the incident opens, the job throws.
+    await expect(runScheduledCaptureEngineCasVerify(appOf(stubDb([await row({ frame: null })]))))
       .rejects.toThrow(/capture:verify-engine-cas failed/);
-    expect(live.patches).toHaveLength(1);
+    expect(live.mode).toBe("off");
     expect(live.openedIncidents).toHaveLength(1);
     expect(live.openedIncidents[0]).toMatchObject({
       kind: "capture_payload_parity",
       subKey: CAPTURE_ENGINE_CAS_VERIFY_SUBKEY,
+      errorSummary: expect.stringContaining("automatically switched to off"),
     });
 
-    const clean = await runScheduledCaptureEngineCasVerify(appOf(stubDb([await row({})])));
-    expect(clean.verdict).toBe("ok");
+    // Night 2: the writer is off. New rows carry no reference; rows written before the switch, still inside the
+    // window's overlap, prove clean — and still resolve nothing while the mode is off.
+    const quiet = await runScheduledCaptureEngineCasVerify(appOf(stubDb([
+      await row({ noRef: true }),
+      await row({ pointerOnly: true }),
+    ])));
+    expect(quiet.verdict).toBe("ok");
+    expect(quiet.overall.pointerOnlyProved).toBe(1);
+    expect(live.resolvedIncidents).toEqual([]);
+
+    // The owner turns it back on; night 3 proves new rows clean.
+    live.mode = "pointer_only";
+    const proved = await runScheduledCaptureEngineCasVerify(appOf(stubDb([await row({ pointerOnly: true })])));
+    expect(proved.verdict).toBe("ok");
     expect(live.resolvedIncidents).toHaveLength(1);
     expect(live.resolvedIncidents[0]).toMatchObject({
       kind: "capture_payload_parity",
       subKey: CAPTURE_ENGINE_CAS_VERIFY_SUBKEY,
     });
+    expect(live.patches).toHaveLength(1);
+  });
+
+  it("a run of one page counts no process fallbacks and never judges the incident", async () => {
+    const result = await runCaptureEngineCasVerify(appOf(stubDb([await row({ pageId: 7 })], {
+      opsMetrics: [{ metric: "counter_capture_read_hot_zstd_fallback{role=sync}", total: "3" }],
+    })), { ...WINDOW, pageId: 7, autoDisable: true, notifyIncident: true });
+    expect(result).toMatchObject({
+      verdict: "ok",
+      processFallbacksCounted: false,
+      processFallbacksByRole: { sync: 3 },
+    });
+    expect(result.overall.serveFellBackHotZstd).toBe(0);
+    expect(live.patches).toEqual([]);
+    expect(live.openedIncidents).toEqual([]);
+    expect(live.resolvedIncidents).toEqual([]);
+
+    // A body of THIS page proved wrong still switches the (global) writer off — and still opens nothing.
+    const broken = await runCaptureEngineCasVerify(appOf(stubDb([await row({ pageId: 7, frame: null })], {
+      opsMetrics: [{ metric: "counter_capture_read_hot_zstd_fallback{role=sync}", total: "3" }],
+    })), { ...WINDOW, pageId: 7, autoDisable: true, notifyIncident: true });
+    expect(broken).toMatchObject({ verdict: "failed", autoDisabled: true });
+    expect(live.mode).toBe("off");
+    expect(live.openedIncidents).toEqual([]);
+  });
+
+  it("reports cross-process catalog read failures without failing on them", async () => {
+    const result = await runCaptureEngineCasVerify(appOf(stubDb([await row({})], {
+      opsMetrics: [{ metric: "counter_capture_read_catalog_failed{role=api}", total: "4" }],
+    })), { ...WINDOW, autoDisable: true });
+    expect(result).toMatchObject({ verdict: "ok", processCatalogFailuresByRole: { api: 4 }, processFallbacksByRole: {} });
+    expect(live.patches).toEqual([]);
   });
 
   it("fails on a corrupt frame and writes nothing without autoDisable", async () => {
@@ -370,6 +601,21 @@ describe("the run", () => {
     expect(drainCaptureCasHotZstdFallbackDelta()).toBe(0);
   });
 
+  it("ends the nightly window on the 15-minute grid and overlaps the night before by half an hour", () => {
+    expect(scheduledCaptureEngineCasVerifyWindow(new Date("2026-12-10T01:15:27Z"))).toEqual({
+      from: new Date("2026-12-09T00:30:00Z"),
+      to: new Date("2026-12-10T01:00:00Z"),
+    });
+    const previousTo = new Date("2026-12-10T01:00:00Z");
+    expect(scheduledCaptureEngineCasVerifyWindow(new Date("2026-12-11T01:15:13Z")).from.getTime())
+      .toBeLessThanOrEqual(previousTo.getTime());
+    // A start half an hour late still leaves no gap behind the night before.
+    expect(scheduledCaptureEngineCasVerifyWindow(new Date("2026-12-11T01:45:00Z"))).toEqual({
+      from: new Date("2026-12-10T01:00:00Z"),
+      to: new Date("2026-12-11T01:30:00Z"),
+    });
+  });
+
   it("reads its window from hours or an explicit span", () => {
     const now = new Date("2026-12-09T03:00:00Z");
     expect(captureEngineCasVerifyWindow({ now })).toEqual({ from: new Date("2026-12-08T03:00:00Z"), to: now });
@@ -378,6 +624,45 @@ describe("the run", () => {
       .toEqual({ from: new Date("2026-12-01T00:00:00Z"), to: new Date("2026-12-02T00:00:00Z") });
     expect(() => captureEngineCasVerifyWindow({ since: "2026-12-02T00:00:00Z", until: "2026-12-01T00:00:00Z" })).toThrow();
     expect(() => captureEngineCasVerifyWindow({ since: "yesterday" })).toThrow();
+  });
+});
+
+describe("the nightly queue", () => {
+  /** pg-boss's queue table as the lifecycle client sees it: createQueue is INSERT … ON CONFLICT DO NOTHING,
+   *  updateQueue COALESCEs what it is given. */
+  function fakeBoss(existing: { policy: string; retryLimit: number } | null, options: { swallowUpdates?: boolean } = {}) {
+    const queues = new Map<string, Record<string, unknown>>();
+    if (existing) queues.set(CAPTURE_ENGINE_CAS_VERIFY_QUEUE, { name: CAPTURE_ENGINE_CAS_VERIFY_QUEUE, ...existing });
+    return {
+      queues,
+      createQueue: async (name: string, queueOptions?: Record<string, unknown>) => {
+        if (!queues.has(name)) queues.set(name, { name, retryLimit: 2, ...queueOptions });
+      },
+      updateQueue: async (name: string, update: Record<string, unknown>) => {
+        if (options.swallowUpdates) return;
+        const queue = queues.get(name);
+        if (!queue) return;
+        for (const [key, value] of Object.entries(update)) if (value !== undefined) queue[key] = value;
+      },
+      getQueue: async (name: string) => (queues.get(name) ?? null) as never,
+    };
+  }
+
+  it("ends with retry_limit 0 on a queue production created with pg-boss's default of 2", async () => {
+    const boss = fakeBoss({ policy: "exclusive", retryLimit: 2 });
+    await ensureCaptureEngineCasVerifyQueue(boss);
+    expect(boss.queues.get(CAPTURE_ENGINE_CAS_VERIFY_QUEUE)).toMatchObject({ policy: "exclusive", retryLimit: 0 });
+  });
+
+  it("creates a new queue with retry_limit 0", async () => {
+    const boss = fakeBoss(null);
+    await ensureCaptureEngineCasVerifyQueue(boss, new Set());
+    expect(boss.queues.get(CAPTURE_ENGINE_CAS_VERIFY_QUEUE)).toMatchObject({ policy: "exclusive", retryLimit: 0 });
+  });
+
+  it("refuses to start when the retry limit did not take", async () => {
+    await expect(ensureCaptureEngineCasVerifyQueue(fakeBoss({ policy: "exclusive", retryLimit: 2 }, { swallowUpdates: true })))
+      .rejects.toThrow(/configuration drift/);
   });
 });
 

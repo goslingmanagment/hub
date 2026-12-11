@@ -9,8 +9,9 @@
 //    claimed, so a mismatch is refused rather than minting singles beside batches.
 //  - A TRUNCATE-AND-REPLAY reproduces the batched page from its ledger alone.
 //  - A CORRUPT BATCH HOLDS THE PROJECTION: the projector throws and its watermark stays below the batch.
+//  - A RUN WITHOUT `config` (a `{ db, logger }` caller) still reads the live epochs.
 
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -21,6 +22,7 @@ import {
   ensureDomainEventPartitions,
   getProjectionWatermark,
   insertObservation,
+  setConfigOverride,
 } from "@agency_hub_core/db";
 import type { CatalogBatchEpoch } from "@agency_hub_core/shared";
 
@@ -271,5 +273,27 @@ describe("catalog batch events — the projections", () => {
     await expect(runFanslyCatalogProjection(appStub(), { accountId: batches }))
       .rejects.toBeInstanceOf(CatalogBatchMalformedError);
     expect(await getProjectionWatermark(testDb.db, FANSLY_CATALOG_PROJECTION, batches)).toBe(watermark);
+  });
+});
+
+describe("catalog batch events — the live setting", () => {
+  it("a run without config reads the live epochs", async (context) => {
+    if (!testDb) {
+      context.skip();
+      return;
+    }
+    await setConfigOverride(testDb.db, {
+      key: "catalogBatchEpochs",
+      value: JSON.stringify([{ from: new Date(BASE - 3_600_000).toISOString() }]),
+      userId: null,
+      note: "test",
+      groupId: randomUUID(),
+    });
+    const pageId = await seedPage("live");
+    // `appStub()` is `{ db, logger }`: no config, no epochs passed.
+    await runCanonicalization(appStub(), { accountId: pageId });
+    const types = await eventTypes(pageId);
+    expect(types).toEqual(expect.arrayContaining([`${MEDIA_FILES_BATCH_EVENT}×3`]));
+    expect(types.some((type) => type.startsWith("media.file_observed×"))).toBe(false);
   });
 });

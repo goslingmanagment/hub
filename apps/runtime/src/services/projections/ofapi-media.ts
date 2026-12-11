@@ -5,13 +5,19 @@ import {
   tryAcquireDmArchiveWriterFenceLock,
   getProjectionWatermark,
   hashOfapiCaptureValue,
+  listDomainEventsByDedupKeys,
   listEventsSince,
   listProjectionWork,
   setProjectionWatermark,
   type Database,
 } from "@agency_hub_core/db";
+import { catalogBatchEpochCovers, type CatalogBatchEpoch } from "@agency_hub_core/shared";
 import type { AppContext } from "../../bootstrap.ts";
+// No import cycle: canonicalize-driver's imports never reach this module.
+import { readLiveCatalogBatchEpochs } from "../canonicalize-driver.ts";
+import { batchCatalogDrafts } from "../canonicalize/catalog-batches.ts";
 import { onlyFansRawMediaDrafts } from "../canonicalize/raw-media.ts";
+import type { CanonicalEventDraft, CanonicalizableObservation } from "../canonicalize/types.ts";
 import { asRecord as mediaRecord } from "../ofapi-payloads.ts";
 export const OFAPI_MEDIA_EVENT = "ofapi.media_observed",
   OFAPI_MEDIA_PROJECTION = "ofapi_media";
@@ -147,14 +153,31 @@ async function apply(db: Database, pageId: number, fact: OfapiMediaFact) {
  on conflict(page_id,account_id,material_kind,media_ref) do update set upload_job_id=coalesce(excluded.upload_job_id,ofapi_media_catalog.upload_job_id),source_id=coalesce(excluded.source_id,ofapi_media_catalog.source_id),upload_status=coalesce(excluded.upload_status,ofapi_media_catalog.upload_status),is_ready=coalesce(excluded.is_ready,ofapi_media_catalog.is_ready),provider_type=coalesce(excluded.provider_type,ofapi_media_catalog.provider_type),has_error=coalesce(excluded.has_error,ofapi_media_catalog.has_error),can_view=coalesce(excluded.can_view,ofapi_media_catalog.can_view),filename=coalesce(excluded.filename,ofapi_media_catalog.filename),mime_type=coalesce(excluded.mime_type,ofapi_media_catalog.mime_type),byte_size=coalesce(excluded.byte_size,ofapi_media_catalog.byte_size),duration=coalesce(excluded.duration,ofapi_media_catalog.duration),width=coalesce(excluded.width,ofapi_media_catalog.width),height=coalesce(excluded.height,ofapi_media_catalog.height),release_forms=case when excluded.metadata->>'releaseFormsObserved'='true' then excluded.release_forms else ofapi_media_catalog.release_forms end,metadata=excluded.metadata,observation_id=excluded.observation_id,observation_received_at=excluded.observation_received_at
  where (excluded.observation_received_at,excluded.observation_id)>(ofapi_media_catalog.observation_received_at,ofapi_media_catalog.observation_id)`);
 }
+interface PreparedFact {
+  fact: OfapiMediaFact;
+  key: string;
+  observedAt: Date;
+  observation: CanonicalizableObservation;
+  /** The fact's own catalog drafts, as singles (a vault fact's raw file; none for a CDN fact). */
+  native: CanonicalEventDraft[];
+}
+
 export async function recordOfapiMediaFacts(
   db: Database,
   pageId: number,
   facts: OfapiMediaFact[],
+  /** Tests only: the epochs to write under. Default: the live setting, read fail-closed like the driver's (a
+   *  corrupt row throws: never singles inside an epoch), and only when a vault fact could use it. */
+  options: { catalogBatchEpochs?: readonly CatalogBatchEpoch[] } = {},
 ) {
   if (!facts.length) return;
+  const epochs = options.catalogBatchEpochs === undefined
+    && facts.some((fact) => fact.materialKind === "vault")
+    ? (await readLiveCatalogBatchEpochs(db)).epochs
+    : (options.catalogBatchEpochs ?? []);
   await db.transaction(async (tx) => {
     const database = tx as unknown as Database;
+    const prepared: PreparedFact[] = [];
     for (const fact of facts) {
       if (!(await allowed(database, pageId, fact))) continue;
       // The canonical writer requires the captured envelope, including its original provenance.
@@ -179,20 +202,21 @@ export async function recordOfapiMediaFacts(
         );
       const observedAt = new Date(fact.observedAt),
         key = `ofapi-media:${fact.observationId}:${hashOfapiCaptureValue(fact)}`;
+      const observation: CanonicalizableObservation = {
+        id: fact.observationId,
+        source: capture.source as "webhook" | "ofapi_capture",
+        producer: "ofapi-media",
+        platform: "onlyfans",
+        accountId: pageId,
+        kind: fact.sourceKind,
+        payload: {},
+        observedAt,
+        receivedAt: observedAt,
+      };
       const native =
         fact.materialKind === "vault"
           ? onlyFansRawMediaDrafts(
-              {
-                id: fact.observationId,
-                source: capture.source as "webhook" | "ofapi_capture",
-                producer: "ofapi-media",
-                platform: "onlyfans",
-                accountId: pageId,
-                kind: fact.sourceKind,
-                payload: {},
-                observedAt,
-                receivedAt: observedAt,
-              },
+              observation,
               [
                 {
                   id: fact.mediaRef,
@@ -209,33 +233,69 @@ export async function recordOfapiMediaFacts(
               "vault",
             )
           : [];
+      prepared.push({ fact, key, observedAt, observation, native });
+    }
+    const catalog = await placeCatalogDrafts(database, pageId, prepared, epochs);
+    for (const [index, entry] of prepared.entries()) {
       await appendProjectionOnlyDomainEventsInTransaction(
         database,
         pageId,
         [
           {
             type: OFAPI_MEDIA_EVENT,
-            occurredAt: observedAt,
-            observationId: fact.observationId,
-            data: fact,
+            occurredAt: entry.observedAt,
+            observationId: entry.fact.observationId,
+            data: entry.fact,
             schemaVersion: 1,
-            dedupKey: key,
+            dedupKey: entry.key,
           },
-          ...native.map((draft) => ({
+          ...catalog[index]!.map((draft) => ({
             ...draft,
-            observationId: fact.observationId,
+            observationId: entry.fact.observationId,
           })),
         ],
         {
-          occurredAt: observedAt,
-          observationId: fact.observationId,
-          dedupKey: `${key}:checkpoint`,
+          occurredAt: entry.observedAt,
+          observationId: entry.fact.observationId,
+          dedupKey: `${entry.key}:checkpoint`,
         },
       );
-      await apply(database, pageId, fact);
+      await apply(database, pageId, entry.fact);
     }
   });
 }
+
+/**
+ * The catalog drafts each fact's append carries. Inside a `catalogBatchEpochs` epoch an observation's raw-file
+ * rows are batch events, as the driver mints them (canonicalize/catalog-batches.ts), and ALL of them ride the
+ * observation's first fact's append — unless the ledger already holds that observation's singles: it was
+ * materialized before this writer batched (2026-12-09 00:25 … this deploy), and its replay must re-mint exactly
+ * those keys (a no-op), never a batch beside them. Outside every epoch: the singles, as before.
+ */
+async function placeCatalogDrafts(
+  db: Database,
+  pageId: number,
+  prepared: readonly PreparedFact[],
+  epochs: readonly CatalogBatchEpoch[],
+): Promise<CanonicalEventDraft[][]> {
+  const placed = prepared.map((entry) => entry.native);
+  const groups = new Map<string, number[]>();
+  for (const [index, entry] of prepared.entries()) {
+    if (entry.native.length === 0) continue;
+    const group = `${entry.fact.observationId}|${entry.fact.observedAt}|${entry.fact.sourceKind}`;
+    groups.set(group, [...(groups.get(group) ?? []), index]);
+  }
+  for (const indices of groups.values()) {
+    const first = prepared[indices[0]!]!;
+    if (!catalogBatchEpochCovers(epochs, first.observation.receivedAt)) continue;
+    const singles = indices.flatMap((index) => prepared[index]!.native);
+    if ((await listDomainEventsByDedupKeys(db, pageId, singles.map((draft) => draft.dedupKey))).length > 0) continue;
+    for (const index of indices) placed[index] = [];
+    placed[indices[0]!] = [...batchCatalogDrafts(first.observation, singles, epochs)];
+  }
+  return placed;
+}
+
 export async function runOfapiMediaProjection(
   app: Pick<AppContext, "db" | "logger">,
   input?: { accountId?: number | null },

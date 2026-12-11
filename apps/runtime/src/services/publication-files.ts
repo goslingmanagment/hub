@@ -27,6 +27,7 @@ import {
   type Database,
   type PublicationFileRecord,
   type PublicationFileUseRecord,
+  type StoredPublicationFilesCursor,
 } from "@agency_hub_core/db";
 import {
   detectPublicationFileMime,
@@ -588,14 +589,13 @@ export async function runPublicationFileRetention(
   };
   // Page by page: files a draft or an open outcome holds never stop the pass
   // from reaching the due ones behind them.
-  let after: { storedAt: Date; id: number } | null = null;
+  let after: StoredPublicationFilesCursor | null = null;
   for (;;) {
-    const candidates = await listStoredPublicationFiles(app.db, RETENTION_BATCH, after);
-    if (candidates.length === 0) break;
-    await retainBatch(app, root, candidates, now, summary);
-    if (candidates.length < RETENTION_BATCH) break;
-    const last = candidates.at(-1)!;
-    after = { storedAt: last.storedAt, id: last.id };
+    const page = await listStoredPublicationFiles(app.db, RETENTION_BATCH, after);
+    if (page.files.length === 0) break;
+    await retainBatch(app, root, page.files, now, summary);
+    if (page.next === null) break;
+    after = page.next;
   }
   summary.incomingRemoved = await clearStaleIncoming(root, now);
   return summary;

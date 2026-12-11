@@ -1060,14 +1060,18 @@ export function buildProgram() {
     .description(
       "Disk plan phase 3: prove every Sync Engine capture with a hot_zstd catalog copy in a window — the raw "
         + "frame against its object and the inline body, and the payload seam's read. Read-only unless "
-        + "--auto-disable; exit 1 on any mismatch, corrupt or missing body, or seam fallback",
+        + "--auto-disable; exit 1 on any mismatch, corrupt or missing body, seam fallback or seam read error",
     )
     .option("--hours <n>", "window: this many hours before --until", parseStrictPositiveInt, 24)
     .option("--since <iso>", "window start (overrides --hours)")
     .option("--until <iso>", "window end (default now)")
     .option("--page-id <n>", "only this page (platform_accounts id)", parseStrictPositiveInt)
     .option("--batch <n>", "rows per keyset page (1..200)", parseStrictPositiveInt, 50)
-    .option("--auto-disable", "on any failure set captureEngineCasMode to off (audited) and open incident")
+    .option(
+      "--auto-disable",
+      "when a body is proved wrong set captureEngineCasMode to off (audited); without --page-id also open/resolve "
+        + "the incident",
+    )
     .option("--json", "print the whole report as JSON only")
     .action(async (options: {
       hours: number;
@@ -1081,6 +1085,7 @@ export function buildProgram() {
       const {
         CAPTURE_ENGINE_CAS_VERIFY_MAX_BATCH,
         captureEngineCasVerifyFailures,
+        captureEngineCasVerifyProved,
         captureEngineCasVerifyWindow,
         runCaptureEngineCasVerify,
       } = await import("./services/capture-engine-cas-verify.ts");
@@ -1095,7 +1100,8 @@ export function buildProgram() {
           pageId: options.pageId ?? null,
           batch: options.batch,
           autoDisable: options.autoDisable === true,
-          notifyIncident: options.autoDisable === true,
+          // The incident is the whole agency's: a run of one page never opens or resolves it.
+          notifyIncident: options.autoDisable === true && options.pageId === undefined,
         });
         if (options.json) {
           console.log(JSON.stringify(result, null, 2));
@@ -1106,19 +1112,26 @@ export function buildProgram() {
           console.log(
             `in scope ${o.totalInScope}: inline-only ${o.inlineOnly}, hot jsonb ${o.hotJson}, hot_zstd matched `
               + `${o.hotZstdMatched}, pointer-only proved ${o.pointerOnlyProved}; mismatch ${o.hotZstdMismatch}, `
-              + `corrupt ${o.hotZstdCorrupt}, missing ${o.hotZstdMissing}, seam fallbacks ${o.serveFellBackHotZstd}`,
+              + `corrupt ${o.hotZstdCorrupt}, missing ${o.hotZstdMissing}, seam fallbacks ${o.serveFellBackHotZstd}, `
+              + `seam read errors ${o.seamReadErrors}`,
           );
           const refusedReasons = Object.entries(w.refusedBy).map(([k, v]) => `${k}=${v}`).join(", ");
           const roleFallbacks = Object.entries(result.processFallbacksByRole).map(([k, v]) => `${k}=${v}`).join(", ");
+          const roleCatalogFailures = Object.entries(result.processCatalogFailuresByRole)
+            .map(([k, v]) => `${k}=${v}`).join(", ");
+          const fallbacksLabel = result.processFallbacksCounted
+            ? "cross-process fallbacks"
+            : "cross-process fallbacks (all pages, not counted in a --page-id run)";
           console.log(
             `writer metrics: stored_zstd ${w.storedZstd}, deduped_hot ${w.dedupedHot}, refused ${w.refusedInline}`
               + `${refusedReasons ? ` (${refusedReasons})` : ""}, failed ${w.failedInline}, ref_vanished ${w.refVanished}`
-              + `${roleFallbacks ? `; cross-process fallbacks: ${roleFallbacks}` : ""}`,
+              + `${roleFallbacks ? `; ${fallbacksLabel}: ${roleFallbacks}` : ""}`
+              + `${roleCatalogFailures ? `; cross-process catalog read failures (diagnostic): ${roleCatalogFailures}` : ""}`,
           );
           for (const [pageId, counts] of Object.entries(result.perPage)) {
             const failures = captureEngineCasVerifyFailures(counts);
             console.log(
-              `  page ${pageId}: ${counts.totalInScope} rows, ${counts.hotZstdMatched + counts.pointerOnlyProved} proved, `
+              `  page ${pageId}: ${counts.totalInScope} rows, ${captureEngineCasVerifyProved(counts)} proved, `
                 + `${counts.inlineOnly} inline-only${failures > 0 ? `, ${failures} failed` : ""}`,
             );
           }
@@ -1126,7 +1139,7 @@ export function buildProgram() {
             if (counts.totalInScope === 0) continue;
             const failures = captureEngineCasVerifyFailures(counts);
             console.log(
-              `  kind ${kind}: ${counts.totalInScope} rows, ${counts.hotZstdMatched + counts.pointerOnlyProved} proved, `
+              `  kind ${kind}: ${counts.totalInScope} rows, ${captureEngineCasVerifyProved(counts)} proved, `
                 + `${counts.inlineOnly} inline-only${failures > 0 ? `, ${failures} failed` : ""}`,
             );
           }

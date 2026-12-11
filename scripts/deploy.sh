@@ -48,6 +48,13 @@ SHA="$(git -C "$REPO" rev-parse --verify "${TARGET:-origin/main}^{commit}")" \
   || { echo "deploy: unknown commit ${TARGET}" >&2; exit 2; }
 git -C "$REPO" merge-base --is-ancestor "$SHA" refs/remotes/origin/main \
   || { echo "deploy: ${SHA:0:12} is not on origin/main" >&2; exit 2; }
+# The hot_zstd rollback floor (AGENTS.md, «Dangerous»): an image older than this cannot read pointer_only rows.
+# main is linear (squash merges), so "a descendant of the floor" is "not older than the floor".
+ROLLBACK_FLOOR="435db0063caed9b0004e1aeb754bdef062f4d647"
+git -C "$REPO" rev-parse --verify --quiet "${ROLLBACK_FLOOR}^{commit}" >/dev/null \
+  || { echo "deploy: the rollback floor ${ROLLBACK_FLOOR:0:12} is not in this clone; fetch origin" >&2; exit 2; }
+git -C "$REPO" merge-base --is-ancestor "$ROLLBACK_FLOOR" "$SHA" \
+  || { echo "deploy: ${SHA:0:12} is older than the hot_zstd rollback floor ${ROLLBACK_FLOOR:0:12}: its readers cannot read pointer_only rows" >&2; exit 2; }
 SUBJECT="$(git -C "$REPO" log -1 --format=%s "$SHA")"
 
 mkdir -p "$LOG_DIR"
