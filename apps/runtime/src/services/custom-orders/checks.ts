@@ -24,7 +24,7 @@ import { reconcileKindMatters } from "../matters.ts";
 import { ensureQueueCreated, type QueueCreationClient } from "../sync-queue.ts";
 import { applyCustomStep, burnsOfRow, factsOfRow, urgencyOfRow } from "./index.ts";
 import { CUSTOM_UNRECORDED_KIND, customsLeadOwner, unrecordedKey, unrecordedSaleOf } from "./readers.ts";
-import { deadlinePassed, dottedDay, issueOf } from "./rules.ts";
+import { deadlinePassed, dottedDay } from "./rules.ts";
 import { customLeaderContext } from "./index.ts";
 import { customMoveOf, giverOf, leaderOwner, phaseLeader } from "./leaders.ts";
 import { testPageIds } from "../sandbox/realm.ts";
@@ -403,11 +403,10 @@ export async function runCustomOrderChecks(app: Pick<AppContext, "db" | "logger"
   };
 
   // Marked given and quiet for three days: closed by itself (a revision moves it out of «given» first). From the mark
-  // (`state_at`), not the message's own time: a delivery found late or backfilled keeps a full window. Never while
-  // something stands against it — the agent's sentence of a disagreement, a sale the platform took back: it burns, the
-  // owner's move, until settled.
+  // (`state_at`), not the message's own time: a delivery found late or backfilled keeps a full window. Only a
+  // payment in conflict blocks automatic closure. The same check runs under the order lock in applyCustomStep.
   for (const order of await listCustomOrdersInStates(app.db, ["given"])) {
-    if (issueOf(order.issue) !== null || factsOfRow(order).paid.value === "conflict") continue;
+    if (factsOfRow(order).paid.value === "conflict") continue;
     if (now.getTime() - order.stateAt.getTime() >= AUTO_CLOSE_HOURS * HOUR_MS) {
       try {
         const step = { action: "close" as const, auto: { hours: AUTO_CLOSE_HOURS } };

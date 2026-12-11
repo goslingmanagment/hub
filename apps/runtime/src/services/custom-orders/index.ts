@@ -598,7 +598,7 @@ export type CustomStep =
   | { action: "ungive"; undoOf?: number | undefined; expectMessageRef?: string | undefined }
   /**
    * «Закрыт». `auto` — the checks' close of a given order quiet that long: under the lock it closes only an order whose
-   * mark is that old still, with no issue and no payment in conflict (a person may have moved it since it was read).
+   * mark is that old still, with no payment in conflict (a person may have moved it since it was read).
    */
   | { action: "close"; auto?: { hours: number } }
   | { action: "cancel"; reason?: string | undefined }
@@ -1235,7 +1235,7 @@ export async function applyCustomStep(
         case "close": {
           if (step.auto !== undefined) {
             const quiet = now.getTime() - order.stateAt.getTime() >= step.auto.hours * 3_600_000;
-            if (!quiet || issueOf(order.issue) !== null || factsOfRow(order).paid.value === "conflict") return false;
+            if (!quiet || factsOfRow(order).paid.value === "conflict") return false;
           }
           await move("closed");
           await event("closed", {});

@@ -148,7 +148,7 @@ const SCENARIOS: readonly Scenario[] = [
   { state: "at_model", page: "nova-1", due: 12, stepHours: 18, paid: 100, price: 210_000 },
   { state: "recorded", page: "mia-2", due: 9, stepHours: 3, paid: 0, price: 65_000 },
   { state: "given", page: "mia-1", due: 1, stepHours: 20, paid: 100, price: 310_000 },
-  { state: "given", page: "ivy-1", due: -1, stepHours: 50, paid: 100, price: 145_000 },
+  { state: "given", page: "ivy-1", due: -1, stepHours: 50, paid: 100, price: 145_000, issue: "У модели в карточке другой срок, чем в заказе" },
   // Given, and OnlyFans took the sale back after it: it burns, the owner's move, and does not close by itself.
   { state: "given", page: "mia-of", due: 1, stepHours: 30, paid: 100, price: 95_000, reversed: true },
   { state: "closed", page: "mia-2", due: -6, stepHours: 24 * 5, paid: 100, price: 205_000 },
@@ -323,7 +323,6 @@ function demoMove(order: DemoOrder, facts: CustomOrder["facts"], fanName: string
   const none = { userId: null, giver: null, onShift: null } as const;
   const owner = (what: string): CustomOrder["move"] => ({ who: null, whoKind: "owner", what, ...none });
   if (order.state === "given" && order.holdReason === null && facts.paid.value === "conflict") return owner("разобраться с возвратом оплаты");
-  if (order.state === "given" && order.holdReason === null && order.issue !== null) return owner("разобраться с расхождением");
   if (["given", "closed", "cancelled"].includes(order.state)) return null;
   if (order.holdReason !== null) return owner("решить, когда продолжить");
   if (order.state === "refused") return owner("решить после отказа модели");
@@ -718,7 +717,7 @@ export const wbCustomsHandlers: DemoHandlers = {
     const mine = storeOf(request).filter((order) => visible(viewer, order)).filter((order) => page === null || order.page === page || order.page === null);
     const orders = mine
       .filter((order) => (factsOn
-        // The live ones, and a given one that still burns (a sale taken back, an issue): as Hub lists them.
+        // The live ones, and a given one that still burns (a sale taken back): as Hub lists them.
         ? !["given", "closed", "cancelled"].includes(order.state) || givenStands(order, now)
         : order.state !== "cancelled" && !((order.state === "given" || order.state === "closed") && (order.givenAt ?? 0) < now - 7 * DAY)))
       .sort((left, right) => left.stateAt - right.stateAt);
