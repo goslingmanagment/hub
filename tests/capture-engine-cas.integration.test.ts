@@ -359,14 +359,34 @@ describe("the Sync Engine's compressed catalog copy", () => {
     );
     expect(openIncidents).toBe(1);
 
-    // A later clean window resolves the incident.
-    const clean = await runCaptureEngineCasVerify(appContext(), {
+    // A later clean window with the writer still off resolves nothing: the incident waits for the owner.
+    const quiet = await runCaptureEngineCasVerify(appContext(), {
       from: new Date(sampleAt.getTime() + 60_000),
       to: new Date(sampleAt.getTime() + 120_000),
       autoDisable: true,
       notifyIncident: true,
     });
-    expect(clean.verdict).toBe("ok");
+    expect(quiet.verdict).toBe("ok");
+    const stillOpen = await countRows(
+      testDb.pool,
+      "select count(*)::int as n from notification_incidents where incident_key = $1 and status = 'open'",
+      [`capture_payload_parity:global:${CAPTURE_ENGINE_CAS_VERIFY_SUBKEY}`],
+    );
+    expect(stillOpen).toBe(1);
+
+    // The owner turns the writer back on; a window that proves a new row (and leaves the fallback sample out)
+    // resolves it.
+    await setSetting("captureEngineCasMode", "dual");
+    const fresh = await captureOnce(pageId, TIPGOALS, goals("cross-proc-after"), "account_tip_goals");
+    expect(fresh.tier).toBe("hot_zstd");
+    const proved = await runCaptureEngineCasVerify(appContext(), {
+      from: new Date(sampleAt.getTime() + 1),
+      to: new Date(Date.now() + 60_000),
+      autoDisable: true,
+      notifyIncident: true,
+    });
+    expect(proved.verdict).toBe("ok");
+    expect(proved.overall.hotZstdMatched).toBe(1);
     const remainingOpen = await countRows(
       testDb.pool,
       "select count(*)::int as n from notification_incidents where incident_key = $1 and status = 'open'",

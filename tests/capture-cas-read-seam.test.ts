@@ -20,12 +20,16 @@ import {
 } from "../packages/db/src/capture-payload-codec.ts";
 import { packCaptureJsonZstd } from "../packages/db/src/capture-payload-zstd.ts";
 import {
+  drainCaptureCasCatalogFailedOtherDelta,
   getCaptureCasReadCounters,
   type CapturePayloadUnavailableError,
   isCapturePayloadUnavailable,
+  probeCapturePayloadCatalog,
+  probeCapturePayloadCatalogBatch,
   resetCaptureCasReadForTests,
   resolveCapturePayload,
   resolveCapturePayloadRow,
+  restoreCaptureCasCatalogFailedOtherDelta,
 } from "../apps/runtime/src/services/payload-reader.ts";
 
 const REF = { bucketMonth: "2026-08-01", objectId: 7 };
@@ -122,6 +126,7 @@ describe("capture CAS read seam — no reference", () => {
       nullInlineUnresolved: 0,
       servedHotZstd: 0,
       serveFellBackHotZstd: 0,
+      catalogFailedOther: 0,
     });
   });
 });
@@ -419,5 +424,76 @@ describe("capture CAS read seam — a hot_zstd body", () => {
 
     expect((error as CapturePayloadUnavailableError).detail.reason).toBe("body_missing");
     expect(getCaptureCasReadCounters().serveFellBackHotZstd).toBe(1);
+  });
+});
+
+// The diagnostic counter of catalog reads that failed with no hot_zstd body involved: what a process cannot
+// read is visible, never a reason to switch the writer off, and never moved by the verifier's probes.
+describe("capture CAS read seam — catalog failures with no hot_zstd body", () => {
+  it.each([
+    ["object_missing", { rows: [] as unknown[] }],
+    ["read_error", new Error("connection terminated")],
+  ])("counts a dual-copy row's %s apart from the hot_zstd fallbacks", async (_reason, response) => {
+    const stub = stubApp([response as { rows: unknown[] } | Error]);
+    const result = await resolveCapturePayload(stub.app, { envelope: "observation", envelopeId: 11, inline: INLINE, ref: REF });
+    expect(result).toBe(INLINE);
+    expect(getCaptureCasReadCounters()).toMatchObject({ serveFellBack: 1, serveFellBackHotZstd: 0, catalogFailedOther: 1 });
+  });
+
+  it.each([
+    ["object_missing", { rows: [] as unknown[] }],
+    ["read_error", new Error("connection terminated")],
+  ])("counts a pointer-only row's %s as it raises", async (_reason, response) => {
+    const stub = stubApp([response as { rows: unknown[] } | Error]);
+    const error = await resolveCapturePayload(stub.app, { envelope: "observation", envelopeId: 11, inline: null, ref: REF })
+      .catch((caught: unknown) => caught);
+    expect(isCapturePayloadUnavailable(error)).toBe(true);
+    expect(getCaptureCasReadCounters()).toMatchObject({ nullInlineUnresolved: 1, serveFellBackHotZstd: 0, catalogFailedOther: 1 });
+  });
+
+  it("never counts a hot_zstd frame that does not prove out", async () => {
+    const stub = stubApp([await zstdCatalogRow(LARGE, true)]);
+    await resolveCapturePayload(stub.app, { envelope: "observation", envelopeId: 11, inline: INLINE, ref: REF });
+    expect(getCaptureCasReadCounters()).toMatchObject({ serveFellBackHotZstd: 1, catalogFailedOther: 0 });
+  });
+
+  it("never moves on the verifier's probes, single or batched", async () => {
+    const stub = stubApp([
+      new Error("connection terminated"),
+      { rows: [] },
+      new Error("connection terminated"),
+      { rows: [{ representation: null }, { representation: null }] },
+    ]);
+    expect(await probeCapturePayloadCatalog(stub.app, { envelope: "observation", envelopeId: 11, ref: REF }))
+      .toMatchObject({ ok: false, reason: "read_error" });
+    expect(await probeCapturePayloadCatalog(stub.app, { envelope: "observation", envelopeId: 11, ref: REF }))
+      .toMatchObject({ ok: false, reason: "object_missing" });
+    // A batch that threw decides nothing (the caller reads each ref singly); a missing object is its own answer.
+    expect(await probeCapturePayloadCatalogBatch(stub.app, { envelope: "observation", refs: [REF, REF] }))
+      .toEqual([null, null]);
+    expect(await probeCapturePayloadCatalogBatch(stub.app, { envelope: "observation", refs: [REF, REF] }))
+      .toEqual([
+        { ok: false, reason: "object_missing", hotZstd: false },
+        { ok: false, reason: "object_missing", hotZstd: false },
+      ]);
+    expect(getCaptureCasReadCounters()).toEqual({
+      served: 0,
+      serveFellBack: 0,
+      servedNullInline: 0,
+      nullInlineUnresolved: 0,
+      servedHotZstd: 0,
+      serveFellBackHotZstd: 0,
+      catalogFailedOther: 0,
+    });
+  });
+
+  it("drains its delta once and restores an unwritten one", async () => {
+    const stub = stubApp([new Error("connection terminated"), new Error("connection terminated")]);
+    await resolveCapturePayload(stub.app, { envelope: "observation", envelopeId: 11, inline: INLINE, ref: REF });
+    await resolveCapturePayload(stub.app, { envelope: "observation", envelopeId: 12, inline: INLINE, ref: REF });
+    expect(drainCaptureCasCatalogFailedOtherDelta()).toBe(2);
+    expect(drainCaptureCasCatalogFailedOtherDelta()).toBe(0);
+    restoreCaptureCasCatalogFailedOtherDelta(2);
+    expect(drainCaptureCasCatalogFailedOtherDelta()).toBe(2);
   });
 });
