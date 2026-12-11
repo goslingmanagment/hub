@@ -51,7 +51,7 @@ import type { OperatorMode } from "../policy/operations.ts";
 import { decide as mapDecide } from "../policy/operations.ts";
 import type { OperatorToEngine, ResponseSource, SiteEnded, SiteSent } from "../rpc/protocol.ts";
 import type { BodyWriter, SealedBody } from "../buffer/bodies.ts";
-import type { GroupItem } from "../buffer/buffer.ts";
+import type { Appended, GroupItem } from "../buffer/buffer.ts";
 import { engineHeaders } from "../hub-requests/hub.ts";
 import type { RequestLine } from "../logs/journal.ts";
 import { monoMs, wallMs } from "../shared/util.ts";
@@ -121,7 +121,7 @@ export interface SiteObserverDeps {
   };
   buffer: {
     beginBody(): BodyWriter | null;
-    appendGroup(items: GroupItem[]): unknown;
+    appendGroup(items: GroupItem[]): Appended;
     removeBody(bodyId: string): void;
   };
   journal: (line: RequestLine) => void;
@@ -685,9 +685,14 @@ export class SiteObserver {
     };
     const items: GroupItem[] = [{ event, at: { mono: monoMs(), wall: wallMs() }, ...(sealed === null ? {} : { body: { bodyId: sealed.bodyId, bytes: sealed.bytes } }) } as GroupItem];
     try {
-      this.#deps.buffer.appendGroup(items);
-    } catch (error) {
+      const appended = this.#deps.buffer.appendGroup(items);
+      if (appended.ok) {
+        const durable = await appended.durable;
+        if (durable.ok || durable.indeterminate) return;
+      }
       if (sealed !== null) this.#deps.buffer.removeBody(sealed.bodyId);
+    } catch (error) {
+      // Without a definite refusal, leave the file for the next open's sweep.
       this.#deps.log("observe.response_unkept", { siteRequestId: r.id, why: error instanceof Error ? error.message : String(error) });
     }
   }

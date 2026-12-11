@@ -6,6 +6,7 @@
 #   page.sh up --page <name> --image <tag> [--socks <host:port>]
 #              [--profile <uuid> | --new-profile] [--tz <zone>] [--lang <tag>]
 #              [--screen <WxH>] [--cores <cpus> | --cores all] [--fonts <set>]
+#              [--buffer-sync <full|wal_fdatasync>]
 #              (a new page needs --socks and a profile; an existing one keeps
 #              what it had unless told otherwise; --tz and --lang are only
 #              Chrome's defaults until the engine's hello brings the page's
@@ -13,6 +14,7 @@
 #   page.sh add-profile --page <name> --image <tag> --socks <host:port>
 #              [--tz <zone>] [--lang <tag>] [--screen <WxH>]
 #              [--cores <cpus> | --cores all] [--fonts <set>]
+#              [--buffer-sync <full|wal_fdatasync>]
 #              (Project Browser PR 16: a new profile for a page that has no
 #              container here — `up --new-profile`, refused for a page that
 #              has one; its last lines name it: PB_PROFILE_ID=<uuid> and
@@ -88,7 +90,7 @@ fail() {
 command="${1:-}"
 [[ -n "$command" ]] && shift
 PAGE="" IMAGE="" SOCKS="" PROFILE="" NEW_PROFILE=0 TZ_ARG="" LANG_ARG=""
-SCREEN_ARG="" CORES_ARG="" FONTS_ARG=""
+SCREEN_ARG="" CORES_ARG="" FONTS_ARG="" BUFFER_SYNC_ARG=""
 LOG_KIND="requests" LOG_SINCE="" LOG_PATH="" LOG_METHOD=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -106,6 +108,9 @@ while [[ $# -gt 0 ]]; do
     --screen) SCREEN_ARG="$2"; shift 2 ;;
     --cores) CORES_ARG="$2"; shift 2 ;;
     --fonts) FONTS_ARG="$2"; shift 2 ;;
+    --buffer-sync)
+      [[ "${2:-}" =~ ^(full|wal_fdatasync)$ ]] || fail "--buffer-sync: full or wal_fdatasync"
+      BUFFER_SYNC_ARG="$2"; shift 2 ;;
     *) fail "unknown option $1" ;;
   esac
 done
@@ -383,6 +388,10 @@ up() {
   [[ -n "$octet" ]] || octet="$(free_octet)"
   previous="$(value PB_IMAGE "$old")"
   [[ "$previous" == "$IMAGE" ]] && previous="$(value PB_PREVIOUS_IMAGE "$old")"
+  local buffer_sync
+  buffer_sync="${BUFFER_SYNC_ARG:-$(value PB_BUFFER_SYNC "$old")}"
+  buffer_sync="${buffer_sync:-full}"
+  [[ "$buffer_sync" =~ ^(full|wal_fdatasync)$ ]] || fail "PB_BUFFER_SYNC: full or wal_fdatasync"
   time_zone="${TZ_ARG:-$(value PB_TZ "$old")}"
   lang="${LANG_ARG:-$(value PB_LANG "$old")}"
   # By the rules Chrome's run script checks them with (src/env/rules.ts).
@@ -446,6 +455,7 @@ PB_LANG=${lang:-en-US}
 PB_SCREEN=$screen
 PB_CPUSET=$cpuset
 PB_FONTS=$fonts
+PB_BUFFER_SYNC=$buffer_sync
 PB_SECCOMP_PROFILE=$PB_BASE/security/seccomp-chrome.json
 PB_APPARMOR_PROFILE=${PB_APPARMOR_PROFILE:-page-browser}
 PB_SECRETS_DIR=$dir/secrets
@@ -633,5 +643,5 @@ case "$command" in
   forget) forget ;;
   status) status ;;
   log) journal ;;
-  *) fail "usage: page.sh up|add-profile|remove-profile|rollback|down|forget|status|log [options]" ;;
+  *) fail "usage: page.sh up|add-profile|remove-profile|rollback|down|forget|status|log [options] [--buffer-sync <full|wal_fdatasync>]" ;;
 esac

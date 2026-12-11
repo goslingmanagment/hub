@@ -5,6 +5,7 @@
 
 import { readFileSync } from "node:fs";
 
+import type { BufferSync } from "../buffer/store.ts";
 import { HANDOVER_PATH } from "../env/handover.ts";
 import { screenOf, type Screen } from "../env/rules.ts";
 import { CRASH_DUMPS_PATH } from "../state/telemetry.ts";
@@ -34,6 +35,7 @@ export interface OperatorConfig {
   stateDir: string;
   /** The buffer's database (plan §4.4; buffer/), on the buffer volume. */
   bufferDir: string;
+  bufferSync?: BufferSync;
   /** The rules extension's package (extension/build.ts), served to
    *  Chrome's policy on the proxy's port. */
   extensionDir: string;
@@ -51,6 +53,8 @@ export interface OperatorConfig {
 const MIN_TOKEN_LENGTH = 32;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): OperatorConfig {
+  const bufferSync = env.PB_BUFFER_SYNC || "full";
+  if (bufferSync !== "full" && bufferSync !== "wal_fdatasync") throw new Error("PB_BUFFER_SYNC must be full or wal_fdatasync");
   const tokenFile = env.PB_RPC_TOKEN_FILE || "/run/pb/operator/rpc_token";
   let rpcToken: string;
   try {
@@ -83,6 +87,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): OperatorConfig
     logDir: envStr("PB_LOG_DIR", "/data/buffer/logs"),
     stateDir: envStr("PB_STATE_DIR", "/data/buffer/operator"),
     bufferDir: envStr("PB_BUFFER_DIR", "/data/buffer/store"),
+    bufferSync,
     extensionDir: envStr("PB_EXTENSION_DIR", "/opt/page-browser/extension/dist"),
     heartbeatPath: envStr("PB_HEARTBEAT", "/run/pb/operator/alive"),
     crashDumpsPath: envStr("PB_CRASH_DUMPS", CRASH_DUMPS_PATH),

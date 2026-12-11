@@ -776,6 +776,7 @@ export class Operator {
     // Last: its handlers use everything above.
     this.buffer = new EventBuffer({
       dir: this.config.bufferDir,
+      bufferSync: this.config.bufferSync ?? "full",
       idFile: join(this.config.stateDir, "buffer-id"),
       operatorVersion: this.config.operatorVersion,
       batchMs: DEFAULT_PARAMS.bufferBatchMs,

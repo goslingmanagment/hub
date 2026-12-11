@@ -1532,7 +1532,9 @@ export class HubRequests {
     };
     if (!put.ok) return unkept(put.reason);
     void put.durable.then((durable) => {
-      if (!durable.ok) unkept(durable.reason);
+      // An unreadable store may already hold this exact result. Leave its
+      // body for replay and never send a competing result from memory.
+      if (!durable.ok && !durable.indeterminate) unkept(durable.reason);
     });
   }
 

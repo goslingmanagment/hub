@@ -40,7 +40,7 @@
 // with a growing pause, so an acknowledgement is never lost to one failed
 // deletion.
 //
-// Fewer commits, each still synced in full (PRAGMA synchronous = FULL):
+// Fewer commits, each still synced before returning:
 //   - an acknowledgement with little behind it, while nothing else is to be
 //     written and the buffer is under half full, waits up to 5 s for a commit
 //     to ride on (the next batch, a flush, `ready`, `close`) before it takes
@@ -90,11 +90,14 @@ import { BodyFiles, type BodyReader, type BodyWriter } from "./bodies.ts";
 import type { Migration } from "./schema.ts";
 import {
   BufferStore,
+  CommitIndeterminateError,
   openFailure,
   type AttemptMark,
   type AttemptRecord,
   type AttemptStep,
+  type BufferSync,
   type Commit,
+  type Committed,
   type ConnectionChange,
   type NewEventRow,
   type StoredConnection,
@@ -128,9 +131,9 @@ export type GapReason = Extract<BufferEvent, { kind: "gap" }>["reason"];
 /** The outcomes kept until the engine's resultAck (spec §6.2). */
 export type Outcome = Result | SiteDone | WsDone;
 
-/** A write's fate once its batch is committed: the event's number (null
- *  for an outcome), or why it was not written. Never rejects. */
-export type Durable = { ok: true; seq: number | null } | { ok: false; reason: BufferRefusal };
+/** Never rejects. An indeterminate write may still name its sealed body:
+ *  only a later healthy open's sweep can decide whether to remove it. */
+export type Durable = { ok: true; seq: number | null } | { ok: false; reason: BufferRefusal; indeterminate?: true };
 export type Appended = { ok: true; durable: Promise<Durable> } | { ok: false; reason: BufferRefusal };
 
 export interface BufferAlarm {
@@ -157,6 +160,9 @@ export interface BufferOptions {
   /** stateDir/buffer-id: a copy of the id for tools. */
   idFile: string;
   operatorVersion?: string;
+  bufferSync?: BufferSync;
+  /** Tests: the sync after SQLite accepts a WAL commit. */
+  syncWal?: (fd: number) => void;
   /** Gathering writes, at most this long (plan §4.14: ≤ 20 ms). */
   batchMs?: number;
   caps?: Partial<BufferCaps>;
@@ -514,7 +520,8 @@ export class EventBuffer {
       store.raiseSentMax(store.lastSeq);
       return true;
     } catch (error) {
-      this.#storageFailed(error, "write");
+      if (error instanceof CommitIndeterminateError) this.#recover(error);
+      else this.#storageFailed(error, "write");
       return false;
     }
   }
@@ -543,10 +550,15 @@ export class EventBuffer {
     return !this.#closed && this.#store !== null;
   }
 
+  get effectiveSyncMode(): BufferSync | null {
+    return this.#store?.effectiveSyncMode ?? null;
+  }
+
   /** Why the buffer takes no writes now, or null. A site request is not
    *  admitted while it is not null (plan §4.3). */
   refusal(): BufferRefusal | null {
-    if (this.#closed || this.#store === null) return "buffer_unavailable";
+    if (this.#closed) return "buffer_unavailable";
+    if (this.#store === null) return this.#full ?? "buffer_unavailable";
     return this.#full;
   }
 
@@ -573,37 +585,41 @@ export class EventBuffer {
 
   // ── opening ────────────────────────────────────────────────────────────
 
+  #newStore(bufferSync: BufferSync): BufferStore {
+    return new BufferStore({
+      ...this.#options,
+      operatorVersion: this.#options.operatorVersion ?? "dev",
+      now: this.#now,
+      bufferSync,
+      onSyncFallback: (error) => this.#log("sync.fallback", { error: errorMessage(error) }),
+    });
+  }
+
+  #loadTotals(store: BufferStore): void {
+    const totals = store.totals();
+    this.#bytes = totals.bytes;
+    this.#events = totals.events;
+    this.#outcomes = totals.outcomes;
+    this.#firstSeq = totals.firstSeq;
+    this.#oldestEventWall = totals.oldestEventWall;
+    this.#oldestOutcomeWall = totals.oldestOutcomeWall;
+    this.#walDirty = true;
+  }
+
   #open(): boolean {
     const options = this.#options;
     let opened: BufferStore | null = null;
     try {
-      const store = new BufferStore({
-        dir: options.dir,
-        idFile: options.idFile,
-        operatorVersion: options.operatorVersion ?? "dev",
-        now: this.#now,
-        ...(options.migrations ? { migrations: options.migrations } : {}),
-        ...(options.maxPages !== undefined ? { maxPages: options.maxPages } : {}),
-        ...(options.commitFault ? { commitFault: options.commitFault } : {}),
-        ...(options.totalsFault ? { totalsFault: options.totalsFault } : {}),
-        ...(options.markFault ? { markFault: options.markFault } : {}),
-      });
+      const store = this.#newStore(options.bufferSync ?? "full");
       opened = store;
-      const totals = store.totals();
+      this.#loadTotals(store);
       this.#knownId = store.id;
       this.#unavailable = null;
-      this.#bytes = totals.bytes;
-      this.#events = totals.events;
-      this.#outcomes = totals.outcomes;
-      this.#firstSeq = totals.firstSeq;
-      this.#oldestEventWall = totals.oldestEventWall;
-      this.#oldestOutcomeWall = totals.oldestOutcomeWall;
-      this.#walDirty = true;
       // What a crash left between a body's seal and its outcome's commit, or
       // between a deletion and its file, goes now.
       const bodies = new BodyFiles(join(options.dir, "bodies"), options.bodyReadFault);
       const swept = bodies.sweep(new Set(store.bodyIds()));
-      this.#log("opened", { bufferId: store.id, schema: store.schema.version, created: store.schema.created, lastSeq: store.lastSeq, events: this.#events, outcomes: this.#outcomes, bytes: this.#bytes, bodiesSwept: swept });
+      this.#log("opened", { bufferId: store.id, schema: store.schema.version, created: store.schema.created, sync: store.effectiveSyncMode, lastSeq: store.lastSeq, events: this.#events, outcomes: this.#outcomes, bytes: this.#bytes, bodiesSwept: swept });
       this.#store = store;
       this.#bodies = bodies;
       opened = null;
@@ -626,6 +642,55 @@ export class EventBuffer {
       if (changed) this.#log("unavailable", { cause, recoverable, detail, attempts });
       if (changed && this.#started) this.#notify("unavailable", () => this.#onUnavailable({ cause, recoverable, detail, attempts }));
       return false;
+    }
+  }
+
+  /** Stop exposing the failed connection before calling any handlers. A
+   *  fresh FULL commit and a complete read must both succeed before reads
+   *  or delivery resume. Do not sweep here: other producers may still have
+   *  open part files or sealed bodies awaiting their own commit. */
+  #recover(error: CommitIndeterminateError, batch?: Commit): "present" | "absent" | "unknown" {
+    const broken = this.#store;
+    this.#store = null;
+    this.#storageFailed(error, "write");
+    try {
+      broken?.close();
+    } catch {
+      // Only a new connection can establish what survived.
+    }
+    let reopened: BufferStore | null = null;
+    try {
+      reopened = this.#newStore("full");
+      if (reopened.id !== this.#knownId) throw new Error("the buffer changed during recovery");
+      reopened.syncBarrier(this.#now());
+      reopened.reload();
+      if (broken && (reopened.lastSeq < broken.lastSeq || reopened.lastOutcomeSeq < broken.lastOutcomeSeq || reopened.sentMax < broken.sentMax)) {
+        throw new Error("the buffer lost a previously confirmed position");
+      }
+      this.#loadTotals(reopened);
+      const survived = !batch || batchPresent(reopened, batch);
+      if (survived && error.tentative?.deletedBodies.length) {
+        const kept = new Set(reopened.bodyIds());
+        for (const id of error.tentative.deletedBodies) if (!kept.has(id)) this.removeBody(id);
+      }
+      this.#store = reopened;
+      return survived ? "present" : "absent";
+    } catch (failure) {
+      try {
+        reopened?.close();
+      } catch {
+        // Stay closed until restart. No further writes or body sweep.
+      }
+      const detail = errorMessage(failure);
+      this.#unavailable = { cause: openFailure(failure).cause, recoverable: false, detail, attempts: 1 };
+      this.#log("recovery.failed", { error: detail });
+      // A sent mark or vacuum may have interrupted a batch still waiting
+      // for its first write. Those items never reached SQLite.
+      for (const item of this.#pending.splice(0)) item.resolve({ ok: false, reason: "disk_full" });
+      this.#pendingBytes = 0;
+      this.#pendingMarks.clear();
+      this.#pendingOutcomes.clear();
+      return "unknown";
     }
   }
 
@@ -815,7 +880,7 @@ export class EventBuffer {
    *  opened or its directory written. */
   beginBody(): BodyWriter | null {
     const bodies = this.#bodies;
-    if (this.#closed || bodies === null) return null;
+    if (!this.isOpen || bodies === null) return null;
     try {
       return bodies.begin({ reserve: (bytes) => this.#reserveBody(bytes), release: (bytes) => (this.#growing = Math.max(0, this.#growing - bytes)) });
     } catch (error) {
@@ -1078,7 +1143,7 @@ export class EventBuffer {
   }
 
   #enterFull(reason: FullReason, by: BufferAlarm["by"], detail: string): void {
-    if (this.#full !== null) return;
+    if (this.#full !== null && !(this.#full === "buffer_full" && reason === "disk_full")) return;
     this.#full = reason;
     this.#fullDetail = detail;
     // Deletions put off wait no more: the room is needed now.
@@ -1099,8 +1164,7 @@ export class EventBuffer {
     const reason = this.#full;
     if (reason === null) return;
     // Whatever was accepted before it filled up is in before the gap.
-    this.#flush();
-    if (this.#full !== reason) return;
+    if (!this.#flush() || this.#full !== reason) return;
     const body = JSON.stringify({ kind: "gap", fromSeq: null, fromWall: null, reason });
     this.#pending.unshift({ type: "event", kind: "gap", body, atMono: monoMs(), atWall: this.#now(), bytes: stampedBytes(body), resolve: () => undefined, gap: { reason, from: null } });
     this.#pendingBytes += stampedBytes(body);
@@ -1157,6 +1221,10 @@ export class EventBuffer {
     try {
       left = store.reclaim(this.#reclaimPages, truncate);
     } catch (error) {
+      if (error instanceof CommitIndeterminateError) {
+        this.#recover(error);
+        return;
+      }
       // A disk too full for even this: tried again after a growing pause.
       this.#reclaimFailures += 1;
       this.#log("reclaim.failed", { error: errorMessage(error), failures: this.#reclaimFailures });
@@ -1275,28 +1343,60 @@ export class EventBuffer {
     // The stream sends these events once they are committed: the sent mark
     // goes over them in the same commit, not in a commit of its own.
     const sentMaxTo = events.length > 0 && this.#sendsAtOnceNow() ? seq : undefined;
-    let committed;
+    const batch = { events, outcomes, marks, connections, siteRequests, deleteEventsUpTo: deleteTo, deleteOutcomes, purgeAttempts: purge, ...(sentMaxTo === undefined ? {} : { sentMaxTo }) };
+    let committed: Committed;
+    let recovered = false;
     try {
-      committed = store.commit({ events, outcomes, marks, connections, siteRequests, deleteEventsUpTo: deleteTo, deleteOutcomes, purgeAttempts: purge, ...(sentMaxTo === undefined ? {} : { sentMaxTo }) });
+      committed = store.commit(batch);
     } catch (error) {
       for (const attemptId of deleteOutcomes) this.#outcomeAcks.add(attemptId);
       if (purge !== null) this.#purgeDue = true;
-      for (const { item } of settled) item.resolve({ ok: false, reason: "disk_full" });
-      this.#storageFailed(error, "write");
-      this.#retryLater();
-      return false;
+      const uncertain = error instanceof CommitIndeterminateError;
+      const result = uncertain ? this.#recover(error, batch) : "absent";
+      if (!uncertain || !error.tentative || result !== "present") {
+        const failure: Durable = result === "absent" ? { ok: false, reason: "disk_full" } : { ok: false, reason: "disk_full", indeterminate: true };
+        for (const { item } of settled) item.resolve(failure);
+        if (!uncertain) this.#storageFailed(error, "write");
+        if (this.#store) this.#retryLater();
+        return false;
+      }
+      committed = error.tentative;
+      recovered = true;
+      for (const attemptId of deleteOutcomes) this.#outcomeAcks.delete(attemptId);
+      // Repeating a purge is harmless if it had no new row to prove it.
+      this.#purgeDue = purge !== null && events.length === 0 && outcomes.length === 0;
     }
     if (purge !== null) this.#lastPurge = this.#now();
-    // The bodies of acknowledged outcomes and events: their rows are gone,
-    // their files go now (a crash in between leaves them to the next open's
-    // sweep).
-    for (const bodyId of committed.deletedBodies) this.removeBody(bodyId);
+    // Recovery already re-counted the entire file and checked deletions.
+    if (!recovered) this.#applyCommit(store, events, committed);
     this.#commits += 1;
     this.#retries = 0;
     if (this.#retryTimer) clearTimeout(this.#retryTimer);
     this.#retryTimer = null;
     this.#walDirty = true;
-    const insertedOutcomes = new Set(committed.insertedOutcomes.map((outcome) => outcome.attemptId));
+    for (const { item, seq: given } of settled) item.resolve({ ok: true, seq: given });
+    this.#notify("committed", () =>
+      this.#onCommitted({
+        events: events.length,
+        outcomes: committed.insertedOutcomes.map(({ attemptId, json, bodyId }) => ({ attemptId, json, bodyId })),
+      }),
+    );
+    // The alarms as soon as a batch crosses a threshold, not at the next check.
+    this.#raiseAlarms(this.#level());
+    const deleted = committed.deletedEvents > 0 || committed.deletedOutcomes > 0;
+    // A long acknowledged backlog: schedule the next step BEFORE `#maintain()`
+    // so `#writerBusy()` sees the pending delete tail and defers reclaim by `RECLAIM_BUSY_MS`.
+    if (this.#firstSeq !== null && this.#firstSeq <= this.#ackedUpTo) this.#schedule();
+    // The space of what was deleted goes back to the disk, step by step,
+    // once it is worth one (`#reclaimDue`).
+    if (deleted && this.#store && this.#reclaimDue(this.#store)) this.#maintain();
+    // Room made by the engine's acks is seen at once, not at the next check.
+    if (!recovered && this.#full !== null && deleted) queueMicrotask(() => this.check());
+    return true;
+  }
+
+  #applyCommit(store: BufferStore, events: NewEventRow[], committed: Committed): void {
+    for (const bodyId of committed.deletedBodies) this.removeBody(bodyId);
     this.#bytes += committed.addedBytes - committed.deletedBytes;
     this.#events += events.length - committed.deletedEvents;
     this.#outcomes += committed.insertedOutcomes.length - committed.deletedOutcomes;
@@ -1304,7 +1404,6 @@ export class EventBuffer {
       this.#firstSeq = events[0]!.seq;
       this.#oldestEventWall = events[0]!.atWall;
     }
-    for (const { item, seq: given } of settled) item.resolve({ ok: true, seq: given });
     try {
       if (committed.deletedEvents > 0) {
         const first = store.first();
@@ -1316,24 +1415,6 @@ export class EventBuffer {
       // Committed all the same; the file cannot be read now.
       this.#storageFailed(error, "read");
     }
-    this.#notify("committed", () =>
-      this.#onCommitted({
-        events: events.length,
-        outcomes: outcomes.filter((outcome) => insertedOutcomes.has(outcome.attemptId)).map((outcome) => ({ attemptId: outcome.attemptId, json: outcome.json, bodyId: outcome.bodyId })),
-      }),
-    );
-    // The alarms as soon as a batch crosses a threshold, not at the next check.
-    this.#raiseAlarms(this.#level());
-    const deleted = committed.deletedEvents > 0 || committed.deletedOutcomes > 0;
-    // A long acknowledged backlog: schedule the next step BEFORE `#maintain()`
-    // so `#writerBusy()` sees the pending delete tail and defers reclaim by `RECLAIM_BUSY_MS`.
-    if (this.#firstSeq !== null && this.#firstSeq <= this.#ackedUpTo) this.#schedule();
-    // The space of what was deleted goes back to the disk, step by step,
-    // once it is worth one (`#reclaimDue`).
-    if (deleted && this.#reclaimDue(store)) this.#maintain();
-    // Room made by the engine's acks is seen at once, not at the next check.
-    if (this.#full !== null && deleted) queueMicrotask(() => this.check());
-    return true;
   }
 
   /** The stream's probe; a throw of it is a no. */
@@ -1369,6 +1450,54 @@ export class EventBuffer {
     }
     this.#enterFull("disk_full", "disk", detail);
   }
+}
+
+/** A batch is one SQLite transaction under an exclusive writer. Event
+ *  numbers are new and outcomes were absent when accepted. Contradictory
+ *  evidence cannot authorize the caller to discard any body. */
+function batchPresent(store: BufferStore, batch: Commit): boolean {
+  const evidence = new Set(batch.events.map(({ seq }) => store.lastSeq >= seq));
+  for (const { attemptId } of batch.outcomes) evidence.add(store.hasOutcome(attemptId));
+  if (evidence.size > 1) throw new Error("inconsistent buffer rows after WAL recovery");
+  if (evidence.size === 1) return evidence.has(true);
+
+  // No new event or outcome to identify the commit. Check the requested
+  // end state, including several changes of the same object in one batch.
+  for (const { attemptId, step } of batch.marks ?? []) {
+    const attempt = store.attempt(attemptId);
+    if (!attempt || (step === "issued" && !attempt.issued) || (step === "released" && !attempt.released)) return false;
+  }
+  if (batch.connections?.length) {
+    const connections = new Map(store.connections().map((entry) => [entry.connectionId, entry]));
+    const expected = new Map<string, { attemptId?: number; opened: boolean } | null>();
+    for (const change of batch.connections) {
+      const id = change.connectionId;
+      if ("gone" in change) expected.set(id, null);
+      else if ("admitted" in change) expected.set(id, { attemptId: change.admitted.attemptId, opened: false });
+      else if (expected.get(id) !== null) expected.set(id, { ...expected.get(id), opened: true });
+    }
+    for (const [id, wanted] of expected) {
+      const current = connections.get(id);
+      if (wanted === null ? current !== undefined : current?.opened !== wanted.opened) return false;
+      if (wanted?.attemptId !== undefined && current?.attemptId !== wanted.attemptId) return false;
+    }
+  }
+  if (batch.siteRequests?.length) {
+    const requests = new Map(store.siteRequests().map((entry) => [entry.siteRequestId, entry]));
+    const expected = new Map<string, SiteRequestChange>();
+    for (const change of batch.siteRequests) {
+      const previous = expected.get(change.siteRequestId);
+      if ("asked" in change && previous && "released" in previous) continue;
+      expected.set(change.siteRequestId, change);
+    }
+    for (const [id, change] of expected) {
+      const current = requests.get(id);
+      if ("gone" in change ? current !== undefined : !current) return false;
+      if ("released" in change && (!current?.released || current.attemptId !== change.released.attemptId)) return false;
+    }
+  }
+  if (batch.deleteEventsUpTo !== null && (store.first().seq ?? Infinity) <= batch.deleteEventsUpTo) return false;
+  return batch.deleteOutcomes.every((id) => !store.hasOutcome(id));
 }
 
 /** The bytes of the event's JSON once it is stamped (a number and two
