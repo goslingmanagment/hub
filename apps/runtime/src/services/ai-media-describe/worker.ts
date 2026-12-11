@@ -75,6 +75,10 @@ export const AI_MEDIA_DESCRIBE_FRESH_MS = 15 * 60 * 1000;
 export const AI_MEDIA_AWAITING_SOURCE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_TRANSIENT_ATTEMPTS = 4;
 const TRANSIENT_RETRY_MS = 10 * 60 * 1000;
+/** A download the page's browser answered unconfirmed (from its cache, no
+ *  bytes of the server's) is looked at again this much later: the cache likely
+ *  answers the same for a while, and each look is a request of the page. */
+export const AI_MEDIA_UNCONFIRMED_RETRY_MS = 60 * 60 * 1000;
 /** The row error code of a credit refusal by every account. */
 const CREDIT_WAIT_ERROR_CODE: Extract<MediaDescribeOutcome, { kind: "account_unavailable" }>["errorCode"] = "provider_billing";
 
@@ -226,6 +230,35 @@ function sha256Hex(bytes: Uint8Array) {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
+const TRANSIENT_ERROR_CODE = /^(?:internal_error|download_(?:transport|timeout|http_status))(?::(\d+))?$/;
+
+/**
+ * A real transient failure's retry, or null once it is the fourth in a row.
+ * `attempts` is the row's lifetime claim number (also the ledger event id's),
+ * so a wait in between (for credit, a source, confirmed bytes, the page's
+ * sender, a proxy) must not count: it starts a new run. While every claim was
+ * a transient failure the plain code says so; after a wait the run's length
+ * rides on the pending row's code (`download_timeout:2`), so it survives a
+ * restart without rewinding the claim number. A final failure keeps the plain
+ * code.
+ */
+function transientRetry(row: AiMediaDescriptionRow, errorCode: string, now: Date) {
+  const previous = TRANSIENT_ERROR_CODE.exec(row.errorCode ?? "");
+  let attempt = row.attempts;
+  if (previous?.[1]) {
+    attempt = Number(previous[1]) + 1;
+  } else if (row.errorCode !== null && !previous) {
+    attempt = 1;
+  }
+  if (attempt >= MAX_TRANSIENT_ATTEMPTS) {
+    return null;
+  }
+  return {
+    errorCode: attempt === row.attempts ? errorCode : `${errorCode}:${attempt}`,
+    nextAttemptAt: new Date(now.getTime() + TRANSIENT_RETRY_MS),
+  };
+}
+
 export async function runAiMediaDescribeSweep(
   app: AppContext,
   deps: AiMediaDescribeDeps,
@@ -246,7 +279,8 @@ export async function runAiMediaDescribeSweep(
   if (pages.length === 0) {
     return { ...result, skipped: "no_pages" };
   }
-  if (!deps.clientFactory) {
+  const clientFactory = deps.clientFactory;
+  if (!clientFactory) {
     return { ...result, skipped: "no_client" };
   }
   if (await isAccountStopped(app)) {
@@ -269,6 +303,21 @@ export async function runAiMediaDescribeSweep(
   for (let index = 0; index < limit; index += 1) {
     if (options.shouldContinue && !options.shouldContinue()) {
       // Shutting down: nothing new is claimed, nothing new is sent.
+      break;
+    }
+    // Before every claim, read-only: a claim counts an attempt and the
+    // download spends the file's bytes (a Fansly page's engine hands them over
+    // once), so neither happens while no account could take the send — every
+    // one out of credit with no probe due. A due probe passes; the send claims
+    // it. A run that already claimed stops here without calling itself idle.
+    if (clientFactory.canServe && !(await clientFactory.canServe())) {
+      if (result.claimed === 0) {
+        result.skipped = "account_unavailable";
+      }
+      break;
+    }
+    if (options.shouldContinue && !options.shouldContinue()) {
+      // Shutdown arrived during the look: still nothing new is claimed.
       break;
     }
     const claimAt = clock();
@@ -308,13 +357,13 @@ export async function runAiMediaDescribeSweep(
       // outcome_unknown (or carries its real result): never make it due again.
       if (!progress.sent) {
         const failedAt = clock();
+        const retry = transientRetry(row, "internal_error", failedAt);
         await finishAiMediaDescription(app.db, {
           id: row.id,
           leaseToken,
-          status: row.attempts >= MAX_TRANSIENT_ATTEMPTS ? "failed" : "pending",
+          status: retry ? "pending" : "failed",
           now: failedAt,
-          errorCode: "internal_error",
-          nextAttemptAt: new Date(failedAt.getTime() + TRANSIENT_RETRY_MS),
+          ...(retry ?? { errorCode: "internal_error" }),
         });
       }
       outcome = { status: "internal_error", sent: progress.sent };
@@ -459,14 +508,23 @@ async function processRow(
     });
     return { status: "download_retry", sent: false };
   }
+  if (!downloaded.ok && downloaded.reason === "unconfirmed") {
+    // The page's browser answered from its cache (the bytes an earlier attempt
+    // was handed are spent): no fresh bytes and nothing learned about the
+    // file, so not a failed download — it never ends the row, whatever its
+    // attempts. Look again in an hour; the signed URL's expiry ends it.
+    await finish("pending", {
+      errorCode: "download_unconfirmed",
+      nextAttemptAt: new Date(clock().getTime() + AI_MEDIA_UNCONFIRMED_RETRY_MS),
+    });
+    return { status: "download_unconfirmed", sent: false };
+  }
   if (!downloaded.ok) {
     const transient = downloaded.reason === "timeout" || downloaded.reason === "transport"
       || (downloaded.reason === "http_status" && (downloaded.httpStatus ?? 0) >= 500);
-    if (transient && row.attempts < MAX_TRANSIENT_ATTEMPTS) {
-      await finish("pending", {
-        errorCode: `download_${downloaded.reason}`,
-        nextAttemptAt: new Date(clock().getTime() + TRANSIENT_RETRY_MS),
-      });
+    const retry = transient ? transientRetry(row, `download_${downloaded.reason}`, clock()) : null;
+    if (retry) {
+      await finish("pending", retry);
       return { status: "download_retry", sent: false };
     }
     await finish(transient ? "failed" : "unavailable", {
@@ -788,6 +846,31 @@ async function processRow(
       // transient failure is final (nothing was processed or billed).
       await finish("failed", { errorCode: outcome.errorCode, usageEventId, contentSha256, source: resolution.source });
       return { status: "failed", sent: true };
+    }
+    case "pre_send_error": {
+      // The pool's own read (or probe claim) failed before any request could
+      // leave: nothing processed, nothing billed, the reservation goes back,
+      // and the row is due again like any transient failure of the worker's.
+      const usageEventId = await settleLedger({
+        outcome: "failed",
+        costMicroUsd: 0,
+        costApproximate: false,
+        errorCode: outcome.errorCode,
+      });
+      await settleAiMediaDescribeBudget(app.db, {
+        day,
+        microUsdDelta: -reserveMicroUsd,
+        releaseImage: true,
+        now: completedAt,
+      });
+      const retry = transientRetry(row, outcome.errorCode, completedAt);
+      await finish(retry ? "pending" : "failed", {
+        ...(retry ?? { errorCode: outcome.errorCode }),
+        usageEventId,
+        contentSha256,
+        source: resolution.source,
+      });
+      return { status: "internal_error", sent: false };
     }
   }
 }

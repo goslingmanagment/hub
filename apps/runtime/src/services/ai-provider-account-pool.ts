@@ -52,6 +52,15 @@ export interface AnthropicAccountPool {
   ensureRegistered(): Promise<void>;
   /** Forget this process's copy of the accounts' state (an owner change). */
   invalidate(): void;
+  /** Read-only: whether `candidates()` could offer an account now — an
+   * enabled active one, or an exhausted one whose hourly probe is due. Reads
+   * the accounts afresh (another process may have exhausted one or won its
+   * probe meanwhile) and keeps that read as this process's copy, so the
+   * call that follows uses it. Registers the configured keys once per process
+   * (a new or replaced key starts active); claims no probe and changes no
+   * account: the call that sends claims the probe in `candidates()`. False
+   * when no account is enabled. */
+  canServe(): Promise<boolean>;
   /** The accounts one call may try, in order: an exhausted account whose
    * hourly probe is due (whatever its rank, so a monthly credit landing on
    * one below the serving account is seen within the hour), then every
@@ -84,6 +93,11 @@ function anthropicKeyHint(apiKey: string) {
 
 function compareOrder(a: AiProviderAccountRow, b: AiProviderAccountRow) {
   return a.priority - b.priority || a.id - b.id;
+}
+
+/** An exhausted account whose hourly probe is due (none set: due now). */
+function isProbeDue(row: AiProviderAccountRow, now: Date) {
+  return row.status === "exhausted" && (row.nextProbeAt === null || row.nextProbeAt <= now);
 }
 
 export function aiProviderAccountIncidentSubKey(label: string) {
@@ -119,6 +133,11 @@ export function anthropicPoolNoEnabledAccountError(detail?: { providerHttpStatus
     providerErrorType: "no_enabled_account",
     providerErrorMessage: "No Anthropic account is enabled",
   });
+}
+
+/** The pool's own refusal for credit (`anthropicPoolOutOfCreditError`). */
+export function isAnthropicPoolOutOfCreditError(error: unknown): error is AiProviderFailureError {
+  return error instanceof AiProviderFailureError && error.providerErrorType === "billing_error";
 }
 
 export function isAnthropicPoolNoEnabledAccountError(error: unknown): error is AiProviderFailureError {
@@ -157,9 +176,11 @@ export function createAnthropicAccountPool(deps: {
     await synced;
   }
 
-  async function rows() {
+  /** The configured accounts' rows: this process's copy while it is fresh,
+   * else (or when `fresh`) read again, and kept as the copy. */
+  async function rows(fresh = false) {
     const now = clock().getTime();
-    if (cache && now - cache.loadedAt < ACCOUNT_STATE_TTL_MS) {
+    if (!fresh && cache && now - cache.loadedAt < ACCOUNT_STATE_TTL_MS) {
       return cache.rows;
     }
     await ensureSynced();
@@ -179,6 +200,11 @@ export function createAnthropicAccountPool(deps: {
     invalidate() {
       cache = null;
     },
+    async canServe() {
+      const rowsNow = await rows(true);
+      const now = clock();
+      return rowsNow.some((row) => row.enabled && (row.status === "active" || isProbeDue(row, now)));
+    },
     async candidates() {
       const enabled = (await rows()).filter((row) => row.enabled).sort(compareOrder);
       const active = enabled.filter((row) => row.status === "active");
@@ -190,7 +216,7 @@ export function createAnthropicAccountPool(deps: {
       // otherwise wait until everything above it runs dry. A won probe that
       // revives serves this one call; the next goes by priority again.
       for (const row of exhausted) {
-        if (row.nextProbeAt && row.nextProbeAt > now) {
+        if (!isProbeDue(row, now)) {
           continue;
         }
         const won = await claimAiProviderAccountProbe(deps.db, {

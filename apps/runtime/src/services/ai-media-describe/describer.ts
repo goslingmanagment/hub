@@ -9,6 +9,8 @@ import {
 import {
   anthropicPoolNoEnabledAccountError,
   isAnthropicPoolNoEnabledAccountError,
+  isAnthropicPoolOutOfCreditError,
+  type AiProviderAccountCandidate,
   type AnthropicAccountPool,
 } from "../ai-provider-account-pool.ts";
 import {
@@ -116,7 +118,24 @@ export interface MediaDescribeClient {
   servedAccountId?(): number | null;
 }
 
-export type MediaDescribeClientFactory = (proxy: ProxyConfig) => MediaDescribeClient;
+export interface MediaDescribeClientFactory {
+  (proxy: ProxyConfig): MediaDescribeClient;
+  /** Read-only, the sweep's look before every claim: false when no account
+   * could take a send now (every one out of credit with no probe due, or none
+   * enabled). It claims nothing; the send claims a due probe. Pool clients
+   * only: a dedicated media key (absent here) has its own stop and credit
+   * waits, and the sweep claims as before. */
+  canServe?(): Promise<boolean>;
+}
+
+/** The client failed before any request could leave (the account pool's own
+ * read of its accounts threw): proven not sent, nothing billed. */
+export class MediaDescribePreSendError extends Error {
+  constructor(cause: unknown) {
+    super("media describe failed before the provider request", { cause });
+    this.name = "MediaDescribePreSendError";
+  }
+}
 
 export interface MediaDescribeUsage {
   inputTokens: number;
@@ -152,6 +171,10 @@ export type MediaDescribeOutcome =
   /** Every account refused for credit before the model ran (nothing billed,
    * nothing wrong with the image): the row waits for a top-up or renewal. */
   | { kind: "account_unavailable"; errorCode: "provider_billing"; httpStatus: number | null }
+  /** The client failed before any request left (a database error in the
+   * account pool's read or probe claim): nothing sent, nothing billed. The
+   * worker counts it as a transient failure of its own. */
+  | { kind: "pre_send_error"; errorCode: "internal_error" }
   /** Any other definitive provider rejection (400, 404, 413, …). */
   | { kind: "failed"; errorCode: string; httpStatus: number | null };
 
@@ -239,6 +262,9 @@ export function classifyMediaDescribeFailure(error: unknown): Exclude<
   MediaDescribeOutcome,
   { kind: "described" | "refused" }
 > {
+  if (error instanceof MediaDescribePreSendError) {
+    return { kind: "pre_send_error", errorCode: "internal_error" };
+  }
   const sdk = classifyAnthropicSdkFailure(error);
   // A credit refusal is a 400 (or 402) the pool already failed over on, or
   // the pool's own "every account out, no probe due" before any request: it
@@ -300,12 +326,23 @@ export function createPageProxyMediaDescribeClientFactory(apiKey: string): Media
  * answered before the model runs, billed nothing — moves to the next account;
  * every other failure is the describer's to classify, as with one key. */
 export function createPoolMediaDescribeClientFactory(pool: AnthropicAccountPool): MediaDescribeClientFactory {
-  return (proxy) => {
+  const factory: MediaDescribeClientFactory = (proxy) => {
     const clients = new Map<number, AnthropicSingleShotClient>();
     let servedAccountId: number | null = null;
     return {
       async create(request) {
-        const accounts = await pool.candidates();
+        let accounts: AiProviderAccountCandidate[];
+        try {
+          accounts = await pool.candidates();
+        } catch (error) {
+          // The pool's own answers (every account out of credit, none enabled)
+          // are classified as before. Anything else (its database read or
+          // probe claim failing) happened before any request could leave.
+          if (isAnthropicPoolOutOfCreditError(error) || isAnthropicPoolNoEnabledAccountError(error)) {
+            throw error;
+          }
+          throw new MediaDescribePreSendError(error);
+        }
         if (accounts.length === 0) {
           throw anthropicPoolNoEnabledAccountError();
         }
@@ -346,6 +383,8 @@ export function createPoolMediaDescribeClientFactory(pool: AnthropicAccountPool)
       },
     };
   };
+  factory.canServe = () => pool.canServe();
+  return factory;
 }
 
 export const MEDIA_DESCRIBE_MAX_RETRIES = 2;

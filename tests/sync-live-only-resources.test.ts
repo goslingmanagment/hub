@@ -11,9 +11,11 @@ import { requestJsonOf } from "../apps/runtime/src/sync/engine/commit.ts";
 import {
   descriptionIdOfSubject,
   mediaDownloadHop,
+  mediaDownloadModule,
   mediaDownloadOutcome,
   mediaDownloadSubject,
 } from "../apps/runtime/src/sync/fansly/resources/media-download.ts";
+import { mediaLookModule } from "../apps/runtime/src/sync/fansly/resources/media-look.ts";
 import { parseRepairCursor } from "../apps/runtime/src/sync/fansly/resources/repair.ts";
 import type { FanslyRoute } from "../apps/runtime/src/sync/fansly/routes.ts";
 
@@ -84,6 +86,27 @@ describe("media-download.fetch", () => {
     const limited = mediaDownloadOutcome(decide("rate_limit", "media-download.fetch", 429, "cdn.media"), { ...step, httpStatus: 429, outcome: "response" });
     expect(limited.pageHold).toEqual({ action: "keep" });
     expect(limited.routeHold).toMatchObject({ action: "set", route: "cdn.media" });
+  });
+
+  it("names a hop the browser answered unconfirmed for the describer only; a media look closes it as transport", () => {
+    const step = { request: { spec: "cdn.media" as const, params: { hop: 0 } }, httpStatus: 200, outcome: "response" as const, fanslyErrorEnvelope: false };
+    const transport = { action: "close", closeReason: "download_failed", result: { failure: "transport", httpStatus: null } };
+
+    const describer = mediaDownloadModule.outcome!(decide("unconfirmed", "media-download.fetch", 200), step);
+    expect(describer.work).toEqual({ action: "close", closeReason: "download_failed", result: { failure: "unconfirmed", httpStatus: 200 } });
+    expect(describer).toMatchObject({ pageHold: { action: "keep" }, networkFailureStreak: null, alerts: [] });
+
+    const look = mediaLookModule.outcome!(decide("unconfirmed", "media-look.fetch", 200), step);
+    expect(look.work).toEqual(transport);
+    expect(look).toMatchObject({ pageHold: { action: "keep" }, networkFailureStreak: null, alerts: [] });
+
+    // Called on its own, with no sink, it closes as it always did.
+    expect(mediaDownloadOutcome(decide("unconfirmed", "media-download.fetch", 200), step).work).toEqual(transport);
+
+    // A transport failure stays one for both.
+    const lost = { ...step, httpStatus: null, outcome: "transport_error" as const };
+    expect(mediaDownloadModule.outcome!(decide("network", "media-download.fetch"), lost).work).toEqual(transport);
+    expect(mediaLookModule.outcome!(decide("network", "media-look.fetch"), lost).work).toEqual(transport);
   });
 });
 

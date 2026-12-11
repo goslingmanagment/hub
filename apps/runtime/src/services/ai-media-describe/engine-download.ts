@@ -39,6 +39,7 @@ export interface EngineDownloadContext {
 
 const RESULT_FAILURES: ReadonlySet<string> = new Set<MediaDownloadFailure>([
   "host_not_allowed", "redirect_not_allowed", "too_many_redirects", "http_status", "too_large", "timeout", "transport",
+  "unconfirmed",
 ]);
 
 function failed(reason: MediaDownloadFailure, httpStatus: number | null = null): MediaDownloadResult {

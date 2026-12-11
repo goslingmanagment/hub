@@ -47,6 +47,10 @@ function preference(row: AiMediaDescriptionRow, mediaType: string | null): Array
   return still ? ["preview", "thumb"] : ["preview", "full", "thumb"];
 }
 
+// `attempts` is the row's lifetime claim number (never reset: it is part of
+// the ledger's event id), so a row claimed before (an earlier wait or retry)
+// starts further along this schedule. A free locator recorded for the file
+// still wakes an `awaiting_source` row at once (`upsertOfapiMediaLocators`).
 function retryAt(row: AiMediaDescriptionRow, now: Date): Date {
   const step = RETRY_SCHEDULE_MS[Math.max(0, row.attempts - 1)] ?? LATE_RETRY_MS;
   return new Date(now.getTime() + step);
