@@ -879,7 +879,13 @@ export function deriveFanslyPostCommand(input: {
     throw error;
   }
   if (built.spec !== FANSLY_WRITE_STEP_ROUTES[command.step]) return { ok: false, reason: "route_not_of_step" };
-  const write = describeFanslyCommandRequest(built.spec, built.params);
+  let write: ReturnType<typeof describeFanslyCommandRequest>;
+  try {
+    write = describeFanslyCommandRequest(built.spec, built.params);
+  } catch (error) {
+    // A parameter no request may carry: never sent.
+    return { ok: false, reason: `body_invalid:${error instanceof Error ? error.message : String(error)}`.slice(0, 200) };
+  }
   const facts: WriteDerivedFacts = {
     commandId: command.id,
     dispatchId: null,

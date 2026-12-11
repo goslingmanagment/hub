@@ -842,7 +842,7 @@ function planContext(overrides: Partial<PlanContext> = {}): PlanContext {
 async function admitOnce(module: ReturnType<typeof fanslyWriteModule>, plan: StepPlan, attemptId: number): Promise<void> {
   if (plan.kind !== "request") throw new Error(`expected a request, got ${plan.kind}`);
   const fingerprint = (plan.request.step as { fingerprint: string }).fingerprint;
-  await module.onAdmit!(db, WORK, plan.request, { attemptId, writeFingerprint: fingerprint });
+  await module.onAdmit!(db, WORK, plan.request, { attemptId, writeFingerprint: fingerprint, now: NOW });
 }
 
 async function runLocal(module: ReturnType<typeof fanslyWriteModule>, plan: StepPlan) {
@@ -1507,8 +1507,8 @@ describe("the module: an upload's requests (wall posts PR 8, the contract §2)",
     expect(writeGuard({ ...input, notBefore: new Date(NOW.getTime() + 10_000) })).toMatchObject({ kind: "wait", reason: "not_before" });
   });
 
-  it("plan refuses deterministic JS bugs in derive with plan_error, and lets transient errors throw", async () => {
-    for (const err of [new RangeError("unknown step"), new TypeError("missing field"), new ReferenceError("not defined")]) {
+  it("a plan's own error leaves the plan, whatever it is: the engine logs it, the work waits and counts toward step_failing", async () => {
+    for (const err of [new RangeError("unknown step"), new TypeError("missing field"), new ReferenceError("not defined"), new Error("connection reset")]) {
       const state = fresh();
       const module = fanslyWriteModule({
         ...fakeStore(state),
@@ -1516,24 +1516,60 @@ describe("the module: an upload's requests (wall posts PR 8, the contract §2)",
           throw err;
         },
       });
-      const planned = await module.plan(WORK, planContext());
-      expect(planned).toMatchObject({
-        kind: "local",
-        detail: { action: "refuse", commandId: 100, reason: expect.stringMatching(/^plan_error:/) },
-      });
-      if (planned.kind === "local") {
-        const detail = planned.detail as { reason: string };
-        expect(detail.reason.length).toBeLessThanOrEqual(200);
-        expect(detail.reason).toContain(err.name);
-      }
+      await expect(module.plan(WORK, planContext())).rejects.toBe(err);
+      // Nothing was refused: once the bug is fixed the command goes as it is.
+      expect(state.command.state).toBe("queued");
     }
-    const transientState = fresh();
-    const transientModule = fanslyWriteModule({
-      ...fakeStore(transientState),
-      async readDeriveContext() {
-        throw new Error("connection reset");
-      },
+  });
+
+  it("a post with no publication whose post id no request may carry is refused body_invalid, never sent", () => {
+    const derived = deriveFanslyPostCommand({
+      command: command({ step: "post_delete", dispatchId: null, publicationId: null, postRef: "   " }),
+      schedule: null,
+      now: NOW,
     });
-    await expect(transientModule.plan(WORK, planContext())).rejects.toThrow("connection reset");
+    expect(derived).toMatchObject({ ok: false, reason: expect.stringMatching(/^body_invalid:.*postId/) });
+    expect(!derived.ok && derived.reason.length).toBeLessThanOrEqual(200);
+  });
+});
+
+describe("the module: a command never goes after its window, even planned before it ended", () => {
+  const NOT_AFTER = new Date(NOW.getTime() + 60_000);
+  const late = new Date(NOT_AFTER.getTime() + 1);
+
+  it("the admission refuses it, and the next plan refuses it for the window itself", async () => {
+    const state = fresh({ command: command({ notAfter: NOT_AFTER }) });
+    const module = fanslyWriteModule(fakeStore(state));
+    const plan = await module.plan(WORK, planContext());
+    if (plan.kind !== "request") throw new Error("expected a request");
+    const fingerprint = (plan.request.step as { fingerprint: string }).fingerprint;
+    await expect(module.onAdmit!(db, WORK, plan.request, { attemptId: 8, writeFingerprint: fingerprint, now: NOT_AFTER })).rejects.toThrow(/window_passed/);
+    expect(state.admitted).toBe(0);
+    expect(state.command.state).toBe("queued");
+    // Not remembered as an admission's refusal: planned before the window's end it is a request…
+    expect(await module.plan(WORK, planContext())).toMatchObject({ kind: "request" });
+    // …and after it, refused for the window itself.
+    const next = await module.plan(WORK, planContext({ now: late }));
+    expect(next).toMatchObject({ kind: "local", detail: { action: "refuse", reason: "window_passed" } });
+    await runLocal(module, next);
+    expect(state.command).toMatchObject({ state: "refused", stateReason: "window_passed" });
+    // Within its window it is admitted as before.
+    const inTime = fresh({ command: command({ notAfter: NOT_AFTER }) });
+    const inTimeModule = fanslyWriteModule(fakeStore(inTime));
+    const inTimePlan = await inTimeModule.plan(WORK, planContext());
+    if (inTimePlan.kind !== "request") throw new Error("expected a request");
+    await inTimeModule.onAdmit!(db, WORK, inTimePlan.request, { attemptId: 8, writeFingerprint: (inTimePlan.request.step as { fingerprint: string }).fingerprint, now: new Date(NOT_AFTER.getTime() - 1) });
+    expect(inTime.command).toMatchObject({ state: "sending", attemptId: 8 });
+  });
+
+  it("the page's browser is told no at its pause once the window ended", async () => {
+    const state = fresh({ command: command({ notAfter: NOT_AFTER }) });
+    const module = fanslyWriteModule(fakeStore(state));
+    await admitOnce(module, await module.plan(WORK, planContext()), 8);
+    const fingerprint = state.command.requestFingerprint!;
+    const settings = fakeSettings(() => ({ publishingEnabled: true }));
+    expect(await module.confirmWrite!(db, WORK, { attemptId: 8, writeFingerprint: fingerprint, settings, now: new Date(NOT_AFTER.getTime() - 1) })).toBeNull();
+    expect(await module.confirmWrite!(db, WORK, { attemptId: 8, writeFingerprint: fingerprint, settings, now: NOT_AFTER })).toBe("window_passed");
+    expect(await module.confirmWrite!(db, WORK, { attemptId: 8, writeFingerprint: fingerprint, settings, now: late })).toBe("window_passed");
   });
 });

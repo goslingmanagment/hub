@@ -49,7 +49,7 @@ import {
   type FanslyUploadFile,
   type FanslyUploadSettle,
 } from "../sync/fansly/publish/uploads.ts";
-import { loadEffectiveConfig } from "./effective-config.ts";
+import { loadEffectiveConfigField } from "./effective-config.ts";
 import { verifyApprovedPublication } from "./publications.ts";
 import { vaultAlbumReason } from "./publications-vault-album-reason.ts";
 import { ensureQueueCreated, type QueueCreationClient } from "./sync-queue.ts";
@@ -169,6 +169,9 @@ export const FANSLY_PUBLISHING_LOOP_STOP_WAIT_MS = 15_000;
 export const FANSLY_VAULT_ALBUM_WINDOW_MINUTES = 12 * 60;
 
 const MINUTE_MS = 60_000;
+
+/** The requests of a new file's upload (plan PR 8). */
+const FANSLY_UPLOAD_STEPS: readonly FanslyWriteStep[] = ["upload_create", "upload_part", "upload_complete", "upload_status"];
 
 export async function ensurePublicationsFanslyQueue(boss: QueueCreationClient, createdQueues?: Set<string>) {
   await ensureQueueCreated(boss, PUBLICATIONS_FANSLY_QUEUE, { policy: "exclusive" }, createdQueues);
@@ -411,7 +414,19 @@ export function fanslyCreateNext(input: {
   const failures: Array<{ item: string; settle: FanslyUploadSettle }> = [];
   let uploading = false;
   let bytesGoing = 0;
+  // Once a step of the chain is queued or went, every file had ended before
+  // it (done, or failed for itself): its uploads only name the files that
+  // failed, for a vault album's reason. Nothing of them goes again, and the
+  // clock — their window's end included — no longer settles a create whose
+  // album may already hold its files (a failed file is failed whenever it is
+  // read, so the window is read as never ending).
+  const chainStarted = input.commands.some((command) => !FANSLY_UPLOAD_STEPS.includes(command.step) && command.state !== "refused");
   for (const item of input.uploads ?? []) {
+    if (chainStarted) {
+      const ended = fanslyUploadNext(item, input.commands, input.now, new Date(8.64e15), input.files?.get(item) ?? null);
+      if (ended.kind === "failed") failures.push({ item, settle: ended.settle });
+      continue;
+    }
     const next = fanslyUploadNext(item, input.commands, input.now, input.uploadNotAfter ?? input.notAfter, input.files?.get(item) ?? null);
     if (next.kind === "window_passed") return missed(next.reason);
     if (next.kind === "failed") {
@@ -432,9 +447,9 @@ export function fanslyCreateNext(input: {
       if (bytesGoing >= (pack?.filesInFlight ?? 1)) break;
     }
   }
-  if (uploading) return items.length > 0 ? { kind: "enqueue_uploads", items } : { kind: "in_flight" };
+  if (!chainStarted && uploading) return items.length > 0 ? { kind: "enqueue_uploads", items } : { kind: "in_flight" };
   // Every file of the album failed: nothing to add, as a post's first failure.
-  if (pack !== undefined && failures.length > 0 && failures.length >= pack.members) return settleOf(failures[0]!.settle);
+  if (!chainStarted && pack !== undefined && failures.length > 0 && failures.length >= pack.members) return settleOf(failures[0]!.settle);
   for (const [index, { step, item }] of input.chain.entries()) {
     const last = index === input.chain.length - 1;
     const rows = input.commands.filter((command) => command.step === step && command.item === item);
@@ -644,14 +659,20 @@ export interface FanslyPublishingOptions {
   /** Whether a route's contract is verified (default `isFanslyWriteSendable`,
    *  the one list); integration tests pass their own. */
   isSendable?: (spec: FanslyWireId) => boolean;
+  /** Whether the pass may go on (the loop: not stopping, its lock still
+   *  held); asked before each create it follows or begins. False: the pass
+   *  ends where it is — never beginning a due create without every create in
+   *  flight followed first. Absent: always. */
+  shouldContinue?: () => boolean;
 }
 
 /** One pass: follow every create in flight (always), then begin the due ones (when the global switch is on). */
 export async function runFanslyPublishingTick(app: AppContext, options: FanslyPublishingOptions = {}): Promise<FanslyPublishingReport> {
   const now = options.now ?? new Date();
   const isSendable = options.isSendable ?? isFanslyWriteSendable;
-  const config = await loadEffectiveConfig(app.db, app.config);
-  const sending = config.publishingEnabled === true;
+  const shouldContinue = options.shouldContinue ?? (() => true);
+  const sending = await loadEffectiveConfigField(app.db, app.config, "publishingEnabled") === true;
+  const config = { publishingEnabled: sending };
   const report: FanslyPublishingReport = {
     sending, dispatched: 0, queued: 0, settled: 0, missed: 0, returnedToDraft: 0, routesUnverified: 0, refused: 0,
     wakeAt: null, inFlight: 0,
@@ -660,10 +681,12 @@ export async function runFanslyPublishingTick(app: AppContext, options: FanslyPu
   // One create of a page at a time, as a person makes posts one after another
   // — but one only waiting for its time (a story whose files went up ahead)
   // holds nothing: an earlier one goes meanwhile.
-  const { busyPages, wakeAt, inFlight } = await followAll(app, { now, config, isSendable }, report);
+  const { busyPages, wakeAt, inFlight } = await followAll(app, { now, config, isSendable }, report, shouldContinue);
   report.wakeAt = wakeAt;
   report.inFlight = inFlight;
-  if (!sending) return report;
+  // A pass cut short while following leaves pages it never looked at out of
+  // `busyPages`: nothing due begins on it.
+  if (!sending || !shouldContinue()) return report;
 
   const due = await listDueFanslyPublications(app.db, {
     now,
@@ -671,25 +694,36 @@ export async function runFanslyPublishingTick(app: AppContext, options: FanslyPu
     storiesUntil: new Date(now.getTime() + FANSLY_STORY_UPLOAD_LEAD_MINUTES * MINUTE_MS),
   });
   for (const candidate of due) {
+    if (!shouldContinue()) break;
     if (busyPages.has(candidate.pageId)) continue;
-    const uploads = candidate.kind === "story" && candidate.publishAt.getTime() > now.getTime() ? await hasUploads(app, candidate.id) : undefined;
-    const plan = fanslyDispatchPlan({ kind: candidate.kind, publishAt: candidate.publishAt, now, ...(uploads === undefined ? {} : { uploads }) });
-    if (plan.action === "wait") continue;
-    if (plan.action === "missed") {
-      if (await transitionPublication(app.db, {
-        id: candidate.id, from: "approved", to: "missed", actor: { kind: "hub" }, reason: plan.reason,
-      })) report.missed += 1;
-      continue;
-    }
-    const recent = await countPagePublicationDispatchesSince(app.db, candidate.pageId, new Date(now.getTime() - PUBLICATION_BATCH_GAP_MINUTES * MINUTE_MS));
-    if (recent >= PUBLICATION_BATCH_SIZE) {
+    try {
+      const uploads = candidate.kind === "story" && candidate.publishAt.getTime() > now.getTime() ? await hasUploads(app, candidate.id) : undefined;
+      const plan = fanslyDispatchPlan({ kind: candidate.kind, publishAt: candidate.publishAt, now, ...(uploads === undefined ? {} : { uploads }) });
+      if (plan.action === "wait") continue;
+      if (plan.action === "missed") {
+        if (await transitionPublication(app.db, {
+          id: candidate.id, from: "approved", to: "missed", actor: { kind: "hub" }, reason: plan.reason,
+        })) report.missed += 1;
+        continue;
+      }
+      const recent = await countPagePublicationDispatchesSince(app.db, candidate.pageId, new Date(now.getTime() - PUBLICATION_BATCH_GAP_MINUTES * MINUTE_MS));
+      if (recent >= PUBLICATION_BATCH_SIZE) {
+        busyPages.add(candidate.pageId);
+        continue;
+      }
+      const result = await beginCreate(app, candidate.id, plan.mode, { kind: candidate.kind, publishAt: candidate.publishAt }, { now, config, isSendable }, report);
+      if (result === "dispatched") {
+        busyPages.add(candidate.pageId);
+        report.inFlight += 1;
+      }
+    } catch (error) {
+      // One publication that breaks holds its own page for this pass (it may
+      // have begun a create before it broke), never the other pages' due ones.
       busyPages.add(candidate.pageId);
-      continue;
-    }
-    const result = await beginCreate(app, candidate.id, plan.mode, { kind: candidate.kind, publishAt: candidate.publishAt }, { now, config, isSendable }, report);
-    if (result === "dispatched") {
-      busyPages.add(candidate.pageId);
-      report.inFlight += 1;
+      app.logger?.error(
+        { component: "publications_fansly", publicationId: candidate.id, pageId: candidate.pageId, err: syncAlertFailureText(error) },
+        "publications: failed to begin Fansly create",
+      );
     }
   }
   return report;
@@ -728,9 +762,22 @@ export async function runFanslyPublishingTickExclusive(
       throw error;
     }
     if (!acquired) return null;
+    // The lock is the session's: a connection that ends or errors took it
+    // along, and another process may take it now — the pass stops at once.
+    let lockHeld = true;
+    const lockLost = () => {
+      lockHeld = false;
+    };
+    client.on("end", lockLost);
+    client.on("error", lockLost);
     try {
-      return await runFanslyPublishingTick(app, options);
+      return await runFanslyPublishingTick(app, {
+        ...options,
+        shouldContinue: () => lockHeld && (options.shouldContinue?.() ?? true),
+      });
     } finally {
+      client.off("end", lockLost);
+      client.off("error", lockLost);
       try {
         const unlocked = await client.query<{ unlocked: boolean }>(
           "select pg_advisory_unlock($1, $2) as unlocked",
@@ -762,7 +809,7 @@ export function startFanslyPublishingLoop(
       timer = null;
       if (stopped || running !== null) return;
       let nextDelay = FANSLY_PUBLISHING_LOOP_IDLE_MS;
-      running = runFanslyPublishingTickExclusive(app, options)
+      running = runFanslyPublishingTickExclusive(app, { ...options, shouldContinue: () => !stopped })
         .then((report) => {
           nextDelay = nextFanslyPublishingDelayMs(report, new Date());
           if (
@@ -796,20 +843,36 @@ export function startFanslyPublishingLoop(
         clearTimeout(timer);
         timer = null;
       }
-      await Promise.race([
-        running,
-        new Promise<void>((resolve) => setTimeout(resolve, FANSLY_PUBLISHING_LOOP_STOP_WAIT_MS).unref?.()),
-      ]);
+      if (running === null) return;
+      // The pass stops at its next create (`shouldContinue`); waited for, at most so long.
+      let wait: ReturnType<typeof setTimeout> | null = null;
+      try {
+        await Promise.race([
+          running,
+          new Promise<void>((resolve) => {
+            wait = setTimeout(resolve, FANSLY_PUBLISHING_LOOP_STOP_WAIT_MS);
+            wait.unref?.();
+          }),
+        ]);
+      } finally {
+        if (wait !== null) clearTimeout(wait);
+      }
     },
   };
 }
 
 /** Follow every create in flight: the pages one holds, and the soonest any of them may move. */
-async function followAll(app: AppContext, ctx: TickContext, report: FanslyPublishingReport): Promise<{ busyPages: Set<number>; wakeAt: Date | null; inFlight: number }> {
+async function followAll(
+  app: AppContext,
+  ctx: TickContext,
+  report: FanslyPublishingReport,
+  shouldContinue: () => boolean,
+): Promise<{ busyPages: Set<number>; wakeAt: Date | null; inFlight: number }> {
   const busyPages = new Set<number>();
   let wakeAt: Date | null = null;
   const submitting = await listSubmittingFanslyPublications(app.db);
   for (const item of submitting) {
+    if (!shouldContinue()) break;
     try {
       const followed = await followCreate(app, item.publicationId, item.dispatch, ctx, report);
       if (followed.state === "in_flight") busyPages.add(item.pageId);
@@ -826,9 +889,6 @@ async function followAll(app: AppContext, ctx: TickContext, report: FanslyPublis
   }
   return { busyPages, wakeAt, inFlight: submitting.length };
 }
-
-/** The requests of a new file's upload (plan PR 8). */
-const FANSLY_UPLOAD_STEPS: readonly FanslyWriteStep[] = ["upload_create", "upload_part", "upload_complete", "upload_status"];
 
 /** When a create's own steps may go: a story's at its time (its files went
  *  up before), a post's now. */

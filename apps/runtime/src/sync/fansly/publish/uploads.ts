@@ -11,7 +11,7 @@ import { FANSLY_UPLOAD_STATUS } from "@agency_hub_core/fansly";
 // A part is the one request of a publication that may go more than once
 // (owner, 2026-11-03): a PUT of the same bytes to the same presigned S3 URL —
 // S3 keeps the last PUT of a part, its ETag the bytes' MD5 — so a part whose
-// answer was lost (a network error, a proxy hiccup: ari-1's proxy has ~200 a
+// answer was lost (a network error, a proxy hiccup: a page's proxy has ~200 a
 // day) goes again, up to `FANSLY_PART_MAX_TRIES` in all. A later try is its
 // own command, `media:N/part:K/try:T`. Every request to Fansly itself still
 // goes once (spec §8.2): a lost create is the file that failed; a lost
@@ -65,6 +65,14 @@ export const FANSLY_PART_RETRY_GAP_MS = 3_000;
  *  request itself: the step is queued again, while its window lasts, once the
  *  guard lets it (the enqueue refuses before writing anything until then). */
 export const SWITCH_REFUSAL = /^(publishing_off|page_publishing_off|route_unverified|page_stopped:.*)$/;
+
+/** Whether a refusal counts toward `FANSLY_STEP_MAX_REFUSALS`: not one a
+ *  switch held back, not the window's end (the window decides that itself),
+ *  not a part held back because another part of its file failed (that part's
+ *  own failure decides the file). */
+export function isCountedRefusal(reason: string | null): boolean {
+  return !SWITCH_REFUSAL.test(reason ?? "") && reason !== "window_passed" && reason !== "file_failed";
+}
 
 /** A request of an upload to queue: its step, its item, not before then
  *  (null: now). */
@@ -197,9 +205,11 @@ export function fanslyStepState(step: FanslyWriteStep, item: string, commands: r
 /** Nothing of this request is queued or went: queue it, unless its window
  *  passed or it keeps being refused. */
 function queueAgain(step: FanslyWriteStep, item: string, rows: readonly FanslyWriteCommandRecord[], now: Date, notAfter: Date): StepState {
-  if (rows.some((command) => command.stateReason === "window_passed") || now.getTime() >= notAfter.getTime()) return windowPassed();
-  const counted = rows.filter((command) => command.state === "refused" && !SWITCH_REFUSAL.test(command.stateReason ?? ""));
+  // Refused for itself too often is the file's own failure, whenever it is
+  // read — before the window says anything.
+  const counted = rows.filter((command) => command.state === "refused" && isCountedRefusal(command.stateReason));
   if (counted.length >= FANSLY_STEP_MAX_REFUSALS) return failed("missed", `not_sent:${step}:${counted.at(-1)?.stateReason ?? "refused"}`);
+  if (rows.some((command) => command.stateReason === "window_passed") || now.getTime() >= notAfter.getTime()) return windowPassed();
   const notBefore = fanslyRetryNotBefore(rows, now);
   if (notBefore !== null && notBefore.getTime() >= notAfter.getTime()) return windowPassed();
   return { kind: "enqueue", item, notBefore };
@@ -262,6 +272,10 @@ export function fanslyUploadNext(
   if (typeof partCount !== "number" || !Number.isSafeInteger(partCount) || partCount < 1) return failed("missed", "not_sent:upload_create_without_parts");
   const parts: FanslyUploadEnqueue[] = [];
   let pending = false;
+  // A part whose window passed says so only once no other part failed for
+  // itself: the file's own failure comes first, in whatever order its parts
+  // are read (a vault album goes on without a failed file).
+  let expired: Extract<FanslyUploadNext, { kind: "window_passed" }> | null = null;
   for (let index = 0; index < partCount; index += 1) {
     const part = partState(item, index, commands, now, notAfter);
     switch (part.kind) {
@@ -271,8 +285,10 @@ export function fanslyUploadNext(
         // partState never answers it: a lost try goes again or fails.
         continue;
       case "failed":
-      case "window_passed":
         return part;
+      case "window_passed":
+        expired ??= part;
+        continue;
       case "in_flight":
         pending = true;
         continue;
@@ -284,6 +300,7 @@ export function fanslyUploadNext(
         continue;
     }
   }
+  if (expired !== null) return expired;
   if (pending) return { kind: "blocking", items: parts };
   const complete = fanslyStepState("upload_complete", item, commands, now, notAfter);
   switch (complete.kind) {
@@ -315,10 +332,12 @@ export function fanslyUploadNext(
     if (!processing && (neverCompleted || statuses.length >= FANSLY_COMPLETE_500_READS)) return failed("missed", "not_sent:upload_complete_500");
   }
   const lost = complete.kind === "unknown" ? `not_sent:upload_complete_unknown:${complete.row.stateReason ?? "unknown"}` : null;
-  if (now.getTime() >= notAfter.getTime()) return windowPassed(lost ?? "window_passed");
+  // Its reads spent, or refused for themselves too often: the file failed,
+  // whenever it is read — before the window says anything.
   if (live.length >= FANSLY_UPLOAD_STATUS_MAX_READS) return failed("missed", lost ?? "not_sent:upload_processing_not_done");
-  const refused = reads.filter((read) => read.state === "refused" && !SWITCH_REFUSAL.test(read.stateReason ?? ""));
+  const refused = reads.filter((read) => read.state === "refused" && isCountedRefusal(read.stateReason));
   if (refused.length >= FANSLY_STEP_MAX_REFUSALS) return failed("missed", `not_sent:upload_status:${refused.at(-1)?.stateReason ?? "refused"}`);
+  if (now.getTime() >= notAfter.getTime()) return windowPassed(lost ?? "window_passed");
   const last = Math.max(complete.row.settledAt?.getTime() ?? now.getTime(), ...live.map((read) => read.settledAt?.getTime() ?? 0));
   const at = Math.max(last + fanslyUploadStatusGapMs(live.length, file), fanslyRetryNotBefore(reads, now)?.getTime() ?? 0);
   if (at >= notAfter.getTime()) return windowPassed(lost ?? "window_passed");

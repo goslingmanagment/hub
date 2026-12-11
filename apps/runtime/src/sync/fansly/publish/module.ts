@@ -29,7 +29,7 @@ import { open } from "node:fs/promises";
 
 import { publicationFilePath, publicationFilesRoot } from "../../../services/publication-files.ts";
 import { checkApprovedPublication } from "../../../services/publications.ts";
-import { syncAlertFailureText, type OutcomeDecision } from "../../engine/errors.ts";
+import type { OutcomeDecision } from "../../engine/errors.ts";
 import type {
   AdmitInput,
   AnswerApplyInput,
@@ -344,85 +344,78 @@ export function fanslyWriteModule(store: WriteModuleStore = databaseWriteStore):
         case "derive":
           break;
       }
-      try {
-        const spec = FANSLY_WRITE_STEP_ROUTES[command.step];
-        const [config, pageSettings] = await Promise.all([
-          ctx.settings === undefined ? Promise.resolve(null) : ctx.settings.read(),
-          store.readPageSettings(ctx.db, ctx.pageId),
-        ]);
-        const verdict = writeGuard({
-          step: command.step,
-          now: ctx.now,
-          notBefore: command.notBefore,
-          notAfter: command.notAfter,
-          // Fail closed: no live settings, no publishing.
-          publishingEnabled: config?.publishingEnabled === true,
-          page: pageSettings,
-          transportWrites: ctx.transportWrites?.(fanslyStepPermission(command.step), spec) === true,
-          contractVerified: fanslyStepSendable(command.step, (route) => store.isSendable(route)),
-        });
-        if (verdict.kind === "refuse") return local({ action: "refuse", commandId: command.id, reason: verdict.reason });
-        if (verdict.kind === "wait") return { kind: "wait", reason: verdict.reason === "not_before" ? "not_due" : "dependency", until: verdict.until };
-        // An agent's new title of a vault album (0451): the row names it all, no approval.
-        if (command.publicationId === null && command.step === "album_edit") {
-          const derived = deriveFanslyAlbumEditCommand({ command });
-          if (!derived.ok) return local({ action: "refuse", commandId: command.id, reason: derived.reason });
-          return { kind: "request", request: derived.request };
-        }
-        // A post with no Hub publication (0369): its own post, no approval.
-        if (command.publicationId === null) {
-          const schedule = command.step === "post_cancel" ? await store.readPostSchedule(ctx.db, command.pageId) : null;
-          const waiting = awaitFreshSchedule(command, schedule, ctx.now);
-          if (waiting !== null) return waiting;
-          const derived = deriveFanslyPostCommand({ command, schedule, now: ctx.now });
-          if (!derived.ok) return local({ action: "refuse", commandId: command.id, reason: derived.reason });
-          return { kind: "request", request: derived.request };
-        }
-        const context = await store.readDeriveContext(ctx.db, command);
-        if (!context.ok) return local({ action: "refuse", commandId: command.id, reason: context.reason });
-        const waiting = awaitFreshSchedule(command, context.schedule ?? null, ctx.now);
-        if (waiting !== null) return waiting;
-        // An upload's part (wall posts PR 8): of the bytes on disk for its
-        // range, read and hashed now. Parts go in any order, a few at once
-        // outside the page's pause where its browser takes them (0347; S3
-        // assembles them by their numbers at the completion, as the site's
-        // own parallel parts).
-        let partBytes: { fileId: number; byteOffset: number; byteLength: number; sha256: string } | null = null;
-        if (command.step === "upload_part") {
-          const sub = subItemOf(command.item, "part");
-          if (sub !== null && fanslyUploadFailed(sub.base, context.commands, ctx.now)) {
-            return local({ action: "refuse", commandId: command.id, reason: "file_failed" });
-          }
-          const range = fanslyPartRange({ command, form: context.form, files: context.files, commands: context.commands });
-          if (!range.ok) return local({ action: "refuse", commandId: command.id, reason: range.reason });
-          const file = context.files.get(range.fileId);
-          const sha256 = file === undefined || config === null ? null : await store.readPartSha256({ file, byteOffset: range.byteOffset, byteLength: range.byteLength, root: publicationFilesRoot(config) });
-          if (sha256 === null) return local({ action: "refuse", commandId: command.id, reason: "part_bytes_unreadable" });
-          partBytes = { fileId: range.fileId, byteOffset: range.byteOffset, byteLength: range.byteLength, sha256 };
-        }
-        const derived = deriveFanslyWrite({
-          command,
-          dispatch: context.dispatch,
-          form: context.form,
-          publication: context.publication,
-          files: context.files,
-          page: context.page,
-          commands: context.commands,
-          now: ctx.now,
-          schedule: context.schedule ?? null,
-          partBytes,
-          ...(context.uploadedMedia === undefined ? {} : { uploadedMedia: context.uploadedMedia }),
-        });
+      const spec = FANSLY_WRITE_STEP_ROUTES[command.step];
+      const [config, pageSettings] = await Promise.all([
+        ctx.settings === undefined ? Promise.resolve(null) : ctx.settings.read(),
+        store.readPageSettings(ctx.db, ctx.pageId),
+      ]);
+      const verdict = writeGuard({
+        step: command.step,
+        now: ctx.now,
+        notBefore: command.notBefore,
+        notAfter: command.notAfter,
+        // Fail closed: no live settings, no publishing.
+        publishingEnabled: config?.publishingEnabled === true,
+        page: pageSettings,
+        transportWrites: ctx.transportWrites?.(fanslyStepPermission(command.step), spec) === true,
+        contractVerified: fanslyStepSendable(command.step, (route) => store.isSendable(route)),
+      });
+      if (verdict.kind === "refuse") return local({ action: "refuse", commandId: command.id, reason: verdict.reason });
+      if (verdict.kind === "wait") return { kind: "wait", reason: verdict.reason === "not_before" ? "not_due" : "dependency", until: verdict.until };
+      // An agent's new title of a vault album (0451): the row names it all, no approval.
+      if (command.publicationId === null && command.step === "album_edit") {
+        const derived = deriveFanslyAlbumEditCommand({ command });
         if (!derived.ok) return local({ action: "refuse", commandId: command.id, reason: derived.reason });
-        // The page's browser lets a body of one HTTP/2 DATA frame go, no more.
-        if (Buffer.byteLength(derived.write.body, "utf8") > FANSLY_WRITE_BODY_MAX_BYTES) return local({ action: "refuse", commandId: command.id, reason: "body_too_large" });
         return { kind: "request", request: derived.request };
-      } catch (error) {
-        if (error instanceof RangeError || error instanceof TypeError || error instanceof ReferenceError) {
-          return local({ action: "refuse", commandId: command.id, reason: `plan_error:${syncAlertFailureText(error)}`.slice(0, 200) });
-        }
-        throw error;
       }
+      // A post with no Hub publication (0369): its own post, no approval.
+      if (command.publicationId === null) {
+        const schedule = command.step === "post_cancel" ? await store.readPostSchedule(ctx.db, command.pageId) : null;
+        const waiting = awaitFreshSchedule(command, schedule, ctx.now);
+        if (waiting !== null) return waiting;
+        const derived = deriveFanslyPostCommand({ command, schedule, now: ctx.now });
+        if (!derived.ok) return local({ action: "refuse", commandId: command.id, reason: derived.reason });
+        return { kind: "request", request: derived.request };
+      }
+      const context = await store.readDeriveContext(ctx.db, command);
+      if (!context.ok) return local({ action: "refuse", commandId: command.id, reason: context.reason });
+      const waiting = awaitFreshSchedule(command, context.schedule ?? null, ctx.now);
+      if (waiting !== null) return waiting;
+      // An upload's part (wall posts PR 8): of the bytes on disk for its
+      // range, read and hashed now. Parts go in any order, a few at once
+      // outside the page's pause where its browser takes them (0347; S3
+      // assembles them by their numbers at the completion, as the site's
+      // own parallel parts).
+      let partBytes: { fileId: number; byteOffset: number; byteLength: number; sha256: string } | null = null;
+      if (command.step === "upload_part") {
+        const sub = subItemOf(command.item, "part");
+        if (sub !== null && fanslyUploadFailed(sub.base, context.commands, ctx.now)) {
+          return local({ action: "refuse", commandId: command.id, reason: "file_failed" });
+        }
+        const range = fanslyPartRange({ command, form: context.form, files: context.files, commands: context.commands });
+        if (!range.ok) return local({ action: "refuse", commandId: command.id, reason: range.reason });
+        const file = context.files.get(range.fileId);
+        const sha256 = file === undefined || config === null ? null : await store.readPartSha256({ file, byteOffset: range.byteOffset, byteLength: range.byteLength, root: publicationFilesRoot(config) });
+        if (sha256 === null) return local({ action: "refuse", commandId: command.id, reason: "part_bytes_unreadable" });
+        partBytes = { fileId: range.fileId, byteOffset: range.byteOffset, byteLength: range.byteLength, sha256 };
+      }
+      const derived = deriveFanslyWrite({
+        command,
+        dispatch: context.dispatch,
+        form: context.form,
+        publication: context.publication,
+        files: context.files,
+        page: context.page,
+        commands: context.commands,
+        now: ctx.now,
+        schedule: context.schedule ?? null,
+        partBytes,
+        ...(context.uploadedMedia === undefined ? {} : { uploadedMedia: context.uploadedMedia }),
+      });
+      if (!derived.ok) return local({ action: "refuse", commandId: command.id, reason: derived.reason });
+      // The page's browser lets a body of one HTTP/2 DATA frame go, no more.
+      if (Buffer.byteLength(derived.write.body, "utf8") > FANSLY_WRITE_BODY_MAX_BYTES) return local({ action: "refuse", commandId: command.id, reason: "body_too_large" });
+      return { kind: "request", request: derived.request };
     },
 
     async onAdmit(tx, work, request: RequestPlan, admission: AdmitInput): Promise<void> {
@@ -431,6 +424,12 @@ export function fanslyWriteModule(store: WriteModuleStore = databaseWriteStore):
       if (id === null || facts === undefined || facts.commandId !== id) throw new WriteAdmissionRefusedError(id ?? 0, "request_not_of_command");
       const command = await store.getCommand(tx, id, true);
       if (command === null || command.state !== "queued") throw new WriteAdmissionRefusedError(id, `state_${command?.state ?? "missing"}`);
+      // Its window passed between the plan and now: nothing goes. Not
+      // remembered as an admission's refusal — the next plan's guard refuses
+      // it for the window itself (`window_passed`).
+      if (command.notAfter !== null && (admission.now ?? new Date()).getTime() >= command.notAfter.getTime()) {
+        throw new WriteAdmissionRefusedError(id, "window_passed");
+      }
       if (FANSLY_WRITE_STEP_ROUTES[command.step] !== request.spec) refuseAdmission(id, "route_not_of_step");
       if (!fanslyStepSendable(command.step, (route) => store.isSendable(route))) refuseAdmission(id, "route_unverified");
       // The request that will go is the one derived: same method, path, body.
@@ -470,6 +469,8 @@ export function fanslyWriteModule(store: WriteModuleStore = databaseWriteStore):
       const command = await store.getCommand(db, id);
       if (command === null || command.state !== "sending" || command.attemptId !== input.attemptId) return `command_${command?.state ?? "missing"}`;
       if (command.requestFingerprint !== input.writeFingerprint) return "fingerprint_mismatch";
+      // Its window passed while it waited for the page's pause: it never goes late.
+      if (command.notAfter !== null && (input.now ?? new Date()).getTime() >= command.notAfter.getTime()) return "window_passed";
       const facts = command.request?.facts as Partial<WriteDerivedFacts> | undefined;
       const withdraw = FANSLY_WITHDRAW_STEPS.includes(command.step);
       const [publication, page, enabled] = await Promise.all([

@@ -3,18 +3,19 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { insertPageBrowser, upsertDemand, type Database } from "@agency_hub_core/db";
+import { insertPageBrowser, markWorkRunning, pickLaneWork, upsertDemand, type Database } from "@agency_hub_core/db";
 import type { AppConfig } from "@agency_hub_core/shared";
 
 import { readPageBrowserLinkRevision, readPageBrowserLinkSettings, sealPageBrowserSecrets } from "../apps/runtime/src/services/egress/page-browser-link.ts";
 import { PageBrowserRpcClient } from "../apps/runtime/src/services/egress/page-browser-rpc.ts";
+import { deferAfterPlanError } from "../apps/runtime/src/sync/engine/commit.ts";
 import { PART_LANE_KEY } from "../apps/runtime/src/sync/engine/part-lane.ts";
 import { createEngineRegistry, type ResourceModule } from "../apps/runtime/src/sync/engine/resource.ts";
 import { createBrowserPageTransport, readBrowserCredentialsGeneration } from "../apps/runtime/src/sync/fansly/browser-transport.ts";
 import { resetIntegrationDatabase, startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { FakeOperator, OPERATOR_TOKEN, SESSION_A } from "./helpers/page-browser-operator.ts";
 import { HARNESS_OWN_REF, harnessCdnUrlAllowed, harnessConfig, runActorUntil, seedHarnessPage, until } from "./helpers/sync-engine.ts";
-import { makeTestActor, testSpec } from "./helpers/sync-engine-host.ts";
+import { makeTestActor, testSpec, type FakeOwnershipSession } from "./helpers/sync-engine-host.ts";
 
 // The storage lane of a page's actor (vault packs, 0347): an upload's parts —
 // works of `publish.part` — go a few at once beside the page's one managed
@@ -247,5 +248,71 @@ describe("the storage lane (vault packs, 0347)", () => {
     const parts = (await attempts(page.pageId)).filter((row) => row.resource === PART_LANE_KEY);
     expect(parts).toHaveLength(3);
     expect(parts.every((row) => row.outcome === "response")).toBe(true);
+  }, 60_000);
+
+  /** Three parts held on the wire by the operator, then `end` ends the actor: whether it returns while they are still held. */
+  async function endWithPartsHeld(end: (made: Awaited<ReturnType<typeof rig>>["made"]) => void): Promise<{ returnedWhileHeld: boolean; outcomes: string[] }> {
+    const { page, operator, made } = await rig(undefined, 60_000);
+    let entered = 0;
+    let releaseParts!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseParts = resolve;
+    });
+    operator.beforeResult = async (send) => {
+      if (!isPart(send.url)) return;
+      entered += 1;
+      await gate;
+    };
+    await seedParts(page.pageId, 5);
+    const run = made.actor.run({ stop: made.stop.signal, abort: made.abort.signal });
+    let returnedWhileHeld: boolean;
+    try {
+      await until(async () => entered >= 3, 15_000, "three in-flight parts");
+      end(made);
+      returnedWhileHeld = await Promise.race([run.then(() => true), sleep(5_000).then(() => false)]);
+    } finally {
+      releaseParts();
+      made.abort.abort();
+      await run.catch(() => undefined);
+    }
+    const outcomes = (await attempts(page.pageId)).filter((row) => row.resource === PART_LANE_KEY).map((row) => row.outcome);
+    return { returnedWhileHeld, outcomes };
+  }
+
+  it("aborts in-flight parts at once on a non-shutdown stop", async (context) => {
+    if (!testDb) return context.skip();
+    // A stop that is no shutdown (a pause, a release).
+    const stopped = await endWithPartsHeld((made) => made.stop.abort());
+    expect(stopped.returnedWhileHeld).toBe(true);
+    expect(stopped.outcomes).toHaveLength(3);
+    expect(stopped.outcomes.every((outcome) => outcome !== "response")).toBe(true);
+  }, 60_000);
+
+  it("aborts in-flight parts at once when shutdown is requested after ownership loss", async (context) => {
+    if (!testDb) return context.skip();
+    // A shutdown asked as the page's ownership was lost: nothing drains for another owner.
+    const lost = await endWithPartsHeld((made) => {
+      (made.deps.ownership as FakeOwnershipSession).isAlive = false;
+      made.stop.abort("shutdown");
+    });
+    expect(lost.returnedWhileHeld).toBe(true);
+    expect(lost.outcomes).toHaveLength(3);
+    expect(lost.outcomes.every((outcome) => outcome !== "response")).toBe(true);
+  }, 60_000);
+
+  it("a part's late plan error never reopens a row another step admitted meanwhile", async (context) => {
+    if (!testDb) return context.skip();
+    const { page, made } = await rig(undefined, 60_000);
+    await seedParts(page.pageId, 1);
+    // The lane picked the row open; its plan is still running when another step admits it.
+    const picked = await pickLaneWork(db(), { pageId: page.pageId, resource: PART_LANE_KEY, now: null });
+    expect(picked).not.toBeNull();
+    expect(await markWorkRunning(db(), { workId: picked!.id, generation: made.generation })).not.toBeNull();
+    await deferAfterPlanError(made.deps, picked!, new Error("late plan error"));
+    const row = (await testDb!.pool.query<{ state: string; last_error_class: string | null; failing_since: Date | null }>(
+      "select state, last_error_class, failing_since from sync_work where id = $1", [picked!.id],
+    )).rows[0]!;
+    expect(row).toMatchObject({ state: "running", failing_since: null });
+    expect(row.last_error_class).not.toBe("plan:Error");
   }, 60_000);
 });

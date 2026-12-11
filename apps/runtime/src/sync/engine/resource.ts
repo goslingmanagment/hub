@@ -374,6 +374,8 @@ export interface AdmitInput {
   /** A write's fingerprint as its transport built the request (wall posts PR
    *  6): what will go, recorded before the send. Null for a read. */
   writeFingerprint: string | null;
+  /** The engine clock at the admission (absent: the wall clock). */
+  now?: Date;
 }
 
 /** What a write's confirmation reads against (`ResourceModule.confirmWrite`). */
@@ -384,6 +386,8 @@ export interface ConfirmWriteInput {
   writeFingerprint: string;
   /** The live settings (absent: the global switch reads off). */
   settings?: SettingsSource;
+  /** The engine clock at the confirmation (absent: the wall clock). */
+  now?: Date;
 }
 
 export interface ResourceModule<C = unknown> {

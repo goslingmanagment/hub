@@ -55,12 +55,14 @@ export const RESOURCE_HOLD_LADDER_MS = [30 * 60_000, 2 * 3_600_000, 6 * 3_600_00
  *  while the rest of their file is held (plan §9 "живые сообщения не
  *  останавливаются"). Their failures never start a resource hold either. */
 export const RESOURCE_HOLD_EXEMPT_KEYS: ReadonlySet<string> = new Set(["dm-messages.head"]);
-/** Resource keys whose failures never count toward their file's resource
- *  breaker, so they never START a hold: the hold-exempt keys, the owner's
- *  probes, and storage upload parts (`publish.part` talks to presigned S3
- *  URLs, not Fansly's API, so S3 timeouts/errors must never hold `publish`).
- *  Unlike the exempt keys, a hold already in force still stops them until it
- *  ends. */
+/** Resource keys whose answers never move their file's resource breaker:
+ *  their failures never START a hold, and their successes never CLEAR an
+ *  expired one — the hold-exempt keys, the owner's probes, and storage upload
+ *  parts (`publish.part` PUTs to presigned S3 URLs, not to Fansly's API: an
+ *  S3 4xx/5xx says nothing of Fansly, so it never trips the `publish` hold and
+ *  an S3 200 never clears it; a part's network error still counts on the
+ *  page's `networkFailureStreak`, its proxy being the page's). Unlike the
+ *  exempt keys, a hold already in force still stops them until it ends. */
 export const RESOURCE_BREAKER_UNCOUNTED_KEYS: ReadonlySet<string> = new Set([
   ...RESOURCE_HOLD_EXEMPT_KEYS,
   "probe.manual",
@@ -505,7 +507,7 @@ export function onOutcome(input: OutcomeInput): OutcomeDecision {
         subjectBreaker: breakerSet
           ? { failureCount: 0, breakerUntil: null, blockedByVendorAt: null, terminal: false }
           : null,
-        resourceHold: resourceExpired && !isResourceHoldExempt(input.resource)
+        resourceHold: resourceExpired && !RESOURCE_BREAKER_UNCOUNTED_KEYS.has(input.resource)
           ? { action: "clear", file }
           : KEEP_RESOURCE,
       };
