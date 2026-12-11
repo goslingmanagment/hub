@@ -879,6 +879,10 @@ export interface SettleWorkInput {
    *  (null). Absent: the column is left as it is (a refusal before sending, a
    *  route's deferral, a busy erasure fence). */
   stepFailed?: boolean;
+  /** A step before any admission (a plan, a local write, a route's
+   *  deferral): only a row still `open` is settled — one `running` was
+   *  admitted meanwhile by another step, and its attempt settles it. */
+  onlyOpen?: boolean;
 }
 
 export interface SettleWorkResult {
@@ -939,7 +943,7 @@ export async function settleWork(db: Database, input: SettleWorkInput): Promise<
            owner_generation = ${generationParam(input.generation)},
            updated_at = clock_timestamp()
      where w.id = ${input.workId}
-       and w.state in ('open', 'running')
+       and ${input.onlyOpen === true ? sql`w.state = 'open'` : sql`w.state in ('open', 'running')`}
     returning w.state, w.demand_revision::text as "demandRevision", w.applied_revision::text as "appliedRevision"
   `);
   const row = result.rows[0];

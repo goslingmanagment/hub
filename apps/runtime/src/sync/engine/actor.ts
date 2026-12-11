@@ -416,42 +416,51 @@ export class SyncActor {
       if (error instanceof OwnershipLostError) return { kind: "ownership_lost", foreign: true };
       throw error;
     }
-    // The storage lane runs beside the laps, after the recovery; on graceful
-    // shutdown (`signals.stop.reason === "shutdown"`) it stops admitting new
-    // parts and lets in-flight PUTs drain until `signals.abort` fires; on any
-    // other exit (ownership loss, pause, error) it aborts them immediately.
+    // The storage lane runs beside the laps, after the recovery. Only a
+    // graceful shutdown (the actor stopped for `"shutdown"`, its page still
+    // owned) lets in-flight PUTs drain until `signals.abort` fires — no new
+    // part is admitted; any other end (ownership lost, even after a shutdown
+    // was asked; a pause; an error) aborts them at once.
     const laneStop = new AbortController();
     const laneAbort = new AbortController();
     this.#lane.start({
       stop: AbortSignal.any([signals.stop, laneStop.signal]),
       abort: AbortSignal.any([signals.abort, laneAbort.signal]),
     });
+    let exit: ActorExit | null = null;
     try {
-      for (;;) {
-        if (signals.stop.aborted) return { kind: "stopped" };
-        if (!d.ownership.alive()) return { kind: "ownership_lost", foreign: false };
-        // A part's commit that kept failing ends the actor as one of its own.
-        const laneExit = this.#lane.exit;
-        if (laneExit !== null) return laneExit;
-        try {
-          const exit = await this.#lap(signals);
-          if (exit !== null) return exit;
-        } catch (error) {
-          if (error instanceof SyncCrashFault) throw error;
-          if (error instanceof OwnershipLostError) return { kind: "ownership_lost", foreign: true };
-          if (error instanceof PacerStoppedError) return { kind: "ownership_lost", foreign: false };
-          if (isAbort(error, signals.stop)) return { kind: "stopped" };
-          // Nothing was admitted on this path: log, back off, go on.
-          d.metrics.increment("sync_actor_errors", { error: errorName(error) });
-          d.logger.warn({ pageId: d.pageId, err: errorName(error) }, "Fansly sync actor: lap failed before an admission");
-          this.#phase("backoff");
-          await this.#sleep(FAILURE_BACKOFF_MS, signals.stop);
-        }
-      }
+      exit = await this.#ownedLaps(signals);
+      return exit;
     } finally {
       laneStop.abort();
-      if (signals.stop.reason !== "shutdown") laneAbort.abort();
+      if (!(exit?.kind === "stopped" && signals.stop.reason === "shutdown" && d.ownership.alive())) laneAbort.abort();
       await this.#lane.stopped();
+    }
+  }
+
+  /** The laps of an owned page until one ends the actor. */
+  async #ownedLaps(signals: ActorSignals): Promise<ActorExit> {
+    const d = this.#d;
+    for (;;) {
+      if (signals.stop.aborted) return { kind: "stopped" };
+      if (!d.ownership.alive()) return { kind: "ownership_lost", foreign: false };
+      // A part's commit that kept failing ends the actor as one of its own.
+      const laneExit = this.#lane.exit;
+      if (laneExit !== null) return laneExit;
+      try {
+        const exit = await this.#lap(signals);
+        if (exit !== null) return exit;
+      } catch (error) {
+        if (error instanceof SyncCrashFault) throw error;
+        if (error instanceof OwnershipLostError) return { kind: "ownership_lost", foreign: true };
+        if (error instanceof PacerStoppedError) return { kind: "ownership_lost", foreign: false };
+        if (isAbort(error, signals.stop)) return { kind: "stopped" };
+        // Nothing was admitted on this path: log, back off, go on.
+        d.metrics.increment("sync_actor_errors", { error: errorName(error) });
+        d.logger.warn({ pageId: d.pageId, err: errorName(error) }, "Fansly sync actor: lap failed before an admission");
+        this.#phase("backoff");
+        await this.#sleep(FAILURE_BACKOFF_MS, signals.stop);
+      }
     }
   }
 
@@ -725,7 +734,7 @@ export class SyncActor {
     const writeFingerprint = request.writeFingerprint;
     const confirmWrite = writeFingerprint === undefined || module.confirmWrite === undefined
       ? undefined
-      : () => module.confirmWrite!(d.db, picked.work, { attemptId: armed.attemptId, writeFingerprint, ...(d.settings === undefined ? {} : { settings: d.settings }) });
+      : () => module.confirmWrite!(d.db, picked.work, { attemptId: armed.attemptId, writeFingerprint, now: d.clock.wallNow(), ...(d.settings === undefined ? {} : { settings: d.settings }) });
     const outcome = await this.#send(request, armed, signals.abort, confirmWrite);
     d.pacer.complete(armed, outcome);
     this.#phase("commit");

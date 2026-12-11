@@ -89,6 +89,10 @@ export class PartLane {
   /** No new part before this (monotonic): the page's browser refused one as
    *  not sent — no room, or it could not take it now. */
   #notBeforeMono = Number.NEGATIVE_INFINITY;
+  /** Ends every part on the wire once the page is no longer this lane's (a
+   *  commit met another owner) or a crash fault (tests) ended it: they would
+   *  commit nothing; the next owner's recovery settles their attempts. */
+  readonly #peersAbort = new AbortController();
   /** Parts admitted by this lane (tests, status). */
   admissions = 0;
 
@@ -151,6 +155,7 @@ export class PartLane {
           }
           if (error instanceof OwnershipLostError) {
             this.#exit = { kind: "ownership_lost", foreign: true };
+            this.#peersAbort.abort();
             break;
           }
           d.metrics.increment("sync_part_lane_errors", { error: errorName(error) });
@@ -196,6 +201,9 @@ export class PartLane {
     const work = await pickLaneWork(d.db, { pageId: d.pageId, resource: PART_LANE_KEY, now: null, excludeResources, excludeFiles });
     if (work === null) return false;
     const module = await d.registry.module(work.resource);
+    // Stopping: nothing more of a part is planned (a late plan error would
+    // write to a row another step may take meanwhile).
+    if (signals.stop.aborted) return false;
     let plan: StepPlan;
     try {
       plan = await module.plan(work, d.planContext(page, now));
@@ -211,6 +219,7 @@ export class PartLane {
       await commitNoHttp(d, work, plan);
       return true;
     }
+    if (signals.stop.aborted) return false;
     let request: Awaited<ReturnType<PageTransport["prepare"]>>;
     try {
       request = await d.transport.prepare(plan.request, { work });
@@ -278,13 +287,13 @@ export class PartLane {
     const writeFingerprint = request.writeFingerprint;
     const confirmWrite = writeFingerprint === undefined || module.confirmWrite === undefined
       ? undefined
-      : () => module.confirmWrite!(d.db, work, { attemptId: admission.attemptId, writeFingerprint, ...(d.settings === undefined ? {} : { settings: d.settings }) });
+      : () => module.confirmWrite!(d.db, work, { attemptId: admission.attemptId, writeFingerprint, now: d.clock.wallNow(), ...(d.settings === undefined ? {} : { settings: d.settings }) });
     let outcome: TransportOutcome;
     try {
       outcome = await d.transport.send(request, {
         grant,
         ...(confirmWrite === undefined ? {} : { confirmWrite }),
-      }, signals.abort, { attemptId: admission.attemptId, ownerGeneration: d.generation, issuedMono, sendDeadlineMono });
+      }, AbortSignal.any([signals.abort, this.#peersAbort.signal]), { attemptId: admission.attemptId, ownerGeneration: d.generation, issuedMono, sendDeadlineMono });
     } catch (error) {
       outcome = { kind: "transport_error", sent: grantedMono !== null, message: errorName(error) };
     }
@@ -306,11 +315,15 @@ export class PartLane {
         if (inMemoryOnly && await this.#answerCommitted(admission.attemptId)) this.#settled(admission.attemptId);
       });
     } catch (error) {
-      if (error instanceof SyncCrashFault) throw error;
+      if (error instanceof SyncCrashFault) {
+        this.#peersAbort.abort();
+        throw error;
+      }
       // The actor ends as after any commit that kept failing: its recovery
       // closes the attempt `unknown`, and the part goes again.
       if (error instanceof OwnershipLostError) {
         this.#exit ??= { kind: "ownership_lost", foreign: true };
+        this.#peersAbort.abort();
         return;
       }
       this.#exit ??= { kind: "failed", error: errorName(error) };

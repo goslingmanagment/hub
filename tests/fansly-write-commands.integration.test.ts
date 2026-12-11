@@ -7,6 +7,9 @@ import {
   getFanslyWriteDispatch,
   insertFanslyPostCommand,
   insertFanslyWriteCommand,
+  insertPageChange,
+  insertPageChangeSet,
+  insertPageChangeStep,
   insertPublication,
   insertPublicationDispatch,
   insertPublicationRevision,
@@ -178,6 +181,25 @@ describe("refuseExpiredQueuedFanslyWriteCommands", () => {
       notBefore: new Date(now - 10 * 60_000), notAfter: new Date(now - 5 * 60_000),
     });
 
+    // A page change's step (0463): its own module settles it, never the publications' sweeper — even past a window.
+    const ownerId = Number((await testDb!.pool.query<{ id: string }>("select id::text as id from users where username = 'owner'")).rows[0]!.id);
+    const set = await insertPageChangeSet(app.db, {
+      pageId, title: null, source: "owner_ui", parentChangeSetId: null, idempotencyKey: "sweeper-manage", reason: "a tag for the sweeper test",
+      preparedByUserId: ownerId, preparedByAgentKeyId: null,
+    });
+    const change = await insertPageChange(app.db, {
+      pageId, changeSetId: set!.id, seqNo: 1, kind: "tags", entityKey: "tags", entityRef: null,
+      beforeSnapshot: { tags: [] }, desired: { tags: ["a"] }, desiredSha256: "e".repeat(64), undoOfChangeId: null,
+    });
+    const step = await insertPageChangeStep(app.db, {
+      pageId, changeId: change.id, seqNo: 1, stepKind: "manage.tag_add", targetRef: null, intent: { tag: "a" }, expectedIntermediate: undefined,
+    });
+    const manage = Number((await testDb!.pool.query<{ id: string }>(
+      `insert into fansly_write_commands (page_id, dispatch_id, publication_id, step, item, priority, not_before, not_after, page_change_step_id)
+       values ($1, null, null, 'manage_tag_add', '', 'background', $2, $3, $4) returning id::text as id`,
+      [pageId, new Date(now - 10 * 60_000), new Date(now - 5 * 60_000), step.id],
+    )).rows[0]!.id);
+
     const refused = await refuseExpiredQueuedFanslyWriteCommands(app.db, { graceMs: 60_000, limit: 200 });
     expect(refused).toBe(2);
     expect(await getFanslyWriteCommand(app.db, expired!.id)).toMatchObject({ state: "refused", stateReason: "window_passed" });
@@ -185,5 +207,6 @@ describe("refuseExpiredQueuedFanslyWriteCommands", () => {
     expect(await getFanslyWriteCommand(app.db, withinGrace!.id)).toMatchObject({ state: "queued" });
     expect(await getFanslyWriteCommand(app.db, sending!.id)).toMatchObject({ state: "sending" });
     expect(await getFanslyWriteCommand(app.db, testCmd!.id)).toMatchObject({ state: "queued" });
+    expect(await getFanslyWriteCommand(app.db, manage)).toMatchObject({ state: "queued", pageChangeStepId: step.id });
   });
 });

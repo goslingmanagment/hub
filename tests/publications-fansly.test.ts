@@ -23,6 +23,7 @@ import {
   type FanslyPack,
 } from "../apps/runtime/src/services/publications-fansly.ts";
 import type { ApprovedFormMedia } from "../apps/runtime/src/sync/fansly/publish/derive.ts";
+import { fanslyUploadFailed, fanslyUploadNext } from "../apps/runtime/src/sync/fansly/publish/uploads.ts";
 
 // Wall posts on Fansly (plan PR 9): which requests a publication's create is,
 // when it goes, and what its commands make of the publication — the post sent
@@ -564,6 +565,68 @@ describe("a vault pack (0347): many files into one album, unattended", () => {
       notAfter: soonNotAfter,
     })).toEqual({
       kind: "settle", to: "unknown", reason: "album_not_read:window_passed", platformPostRef: null, vaultAlbumRef: "al1",
+    });
+  });
+
+  describe("a file's own failure comes before its window's end (arena review, 2026-12-11)", () => {
+    const NOT_AFTER = new Date(NOW.getTime() + 60 * MIN);
+    const before = new Date(NOT_AFTER.getTime() - 45_000);
+    const after = new Date(NOT_AFTER.getTime() + 5_000);
+    /** media:0 failed for itself: its part:1 lost on every try; its part:0 held back (refused) for `held`. */
+    const failedFile = (held: "file_failed" | "window_passed", heldAt: Date) => [
+      at("upload_create", "media:0", "answered", { result: { uploadId: "u-media:0", partSize: 1_024, partCount: 2 } }),
+      at("upload_part", "media:0/part:0", "refused", { stateReason: held, settledAt: heldAt }),
+      at("upload_part", "media:0/part:1", "unknown", { stateReason: "no_answer:transport_error" }),
+      at("upload_part", "media:0/part:1/try:2", "unknown", { stateReason: "no_answer:transport_error" }),
+      at("upload_part", "media:0/part:1/try:3", "unknown", { stateReason: "no_answer:transport_error" }),
+    ];
+    const rest = ["media:1", "media:2", "media:3", "media:4"];
+    const withoutFirst = { pack: pack({ cards: pack().cards.map((card) => (card.item === "media:0" ? { ...card, mediaId: null } : card)) }) };
+    const published = {
+      kind: "settle", to: "published", platformPostRef: null, vaultAlbumRef: "al1",
+      reason: "files_failed:1/5:IMG_0.jpeg=upload_part_unknown:no_answer",
+    };
+
+    it("a vault album whose media went and were read back is published, however its failed file's part was held and whenever it is read", () => {
+      for (const held of ["file_failed", "window_passed"] as const) {
+        for (const now of [before, after]) {
+          const commands = [...failedFile(held, before), ...rest.flatMap((item) => uploaded(item)), ...album(rest), page(0, rest)];
+          expect(go(commands, { ...withoutFirst, now })).toEqual(published);
+          // As the follow loop sees it once the album is known: its create no longer in the chain.
+          expect(go(commands, { ...withoutFirst, now, chain: own(["album_media"]) })).toEqual(published);
+          // The file is failed for the album's cards as for its reason (no window).
+          expect(fanslyUploadFailed("media:0", commands, now)).toBe(true);
+          // Its media's answer lost: a person looks at the album, whenever it is read.
+          const lost = commands.map((row) => (row.step === "album_media" ? { ...row, state: "unknown" as const, stateReason: "no_answer:timeout", result: null } : row))
+            .filter((row) => row.step !== "album_read");
+          expect(go(lost, { ...withoutFirst, now })).toEqual({ kind: "settle", to: "unknown", reason: "album_media:no_answer:timeout", platformPostRef: null });
+        }
+      }
+    });
+
+    it("a file refused for itself too often, or whose reads are spent, stays failed past its window", () => {
+      const refusedCreate = [1, 2, 3].map((n) => at("upload_create", "media:0", "refused", { stateReason: "body_invalid:x", settledAt: new Date(NOW.getTime() - n * MIN) }));
+      expect(fanslyUploadNext("media:0", refusedCreate, after, NOT_AFTER)).toEqual({ kind: "failed", settle: { to: "missed", reason: "not_sent:upload_create:body_invalid:x" } });
+      const reads = [
+        at("upload_create", "media:0", "answered", { result: { uploadId: "u0", partSize: 1_024, partCount: 1 } }),
+        at("upload_part", "media:0/part:0", "answered"),
+        at("upload_complete", "media:0", "answered", { settledAt: NOW }),
+        ...Array.from({ length: FANSLY_UPLOAD_STATUS_MAX_READS }, (_, index) => at("upload_status", `media:0/poll:${index}`, "answered", { result: { status: 4, done: false }, settledAt: NOW })),
+      ];
+      expect(fanslyUploadNext("media:0", reads, after, NOT_AFTER)).toEqual({ kind: "failed", settle: { to: "missed", reason: "not_sent:upload_processing_not_done" } });
+      // A post's file: the post never left, for the file's own reason.
+      expect(go(refusedCreate, { post: true, uploads: ["media:0"], now: after }))
+        .toEqual({ kind: "settle", to: "missed", reason: "not_sent:upload_create:body_invalid:x", platformPostRef: null });
+    });
+
+    it("refusals for the window's end or for a failed file never count toward a step's few tries", () => {
+      const refused = (reason: string, minutes: number) => at("upload_create", "media:0", "refused", { stateReason: reason, settledAt: new Date(NOW.getTime() - minutes * MIN) });
+      const twiceAndWindow = [refused("body_invalid:x", 3), refused("body_invalid:x", 2), refused("window_passed", 1)];
+      expect(fanslyUploadNext("media:0", twiceAndWindow, NOW, NOT_AFTER)).toEqual({ kind: "window_passed", reason: "window_passed" });
+      expect(fanslyUploadFailed("media:0", twiceAndWindow, NOW)).toBe(false);
+      const created = at("upload_create", "media:0", "answered", { result: { uploadId: "u0", partSize: 1_024, partCount: 1 } });
+      const heldParts = [1, 2, 3].map((n) => at("upload_part", "media:0/part:0", "refused", { stateReason: "file_failed", settledAt: new Date(NOW.getTime() - n * MIN) }));
+      expect(fanslyUploadFailed("media:0", [created, ...heldParts], NOW)).toBe(false);
     });
   });
 });

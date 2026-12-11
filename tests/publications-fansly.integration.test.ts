@@ -573,4 +573,57 @@ describe("the minute's job follows its creates each second, not once a minute", 
     // Broken page stayed marked busy, so its queued second post was NOT dispatched beside it.
     expect(await publication(secondOnBrokenPage)).toMatchObject({ status: "approved" });
   });
+
+  it("isolates a due publication whose create fails to begin: its page stays busy, another page's still goes", async () => {
+    const first = await approved({ media: [], text: "first on page A", publishAt: new Date(Date.now() + 2 * DAY).toISOString() });
+    const later = await approved({ media: [], text: "later on page A", publishAt: new Date(Date.now() + 4 * DAY).toISOString() });
+    const otherPage = await seedSyncPage({ db: app.db as unknown as Database, pool: testDb!.pool }, { mode: "live", guard: "fansly_sync_engine" });
+    await sql("update sync_pages set transport = 'browser' where page_id = $1", [otherPage.pageId]);
+    await sql(
+      `insert into page_walls (page_id, platform, wall_ref, name, default_wall, main_wall, first_observed_at, last_observed_at,
+                               content_hash, source_event_id, source_observation_id, source_account_seq)
+       values ($1, 'fansly', 'wall-main', 'Main', true, true, now(), now(), $2, 1, 1, 1)`,
+      [otherPage.pageId, HASH],
+    );
+    await sql("insert into page_publishing_settings (page_id, enabled) values ($1, true)", [otherPage.pageId]);
+    const otherDraft = await createPublicationDraft(app.db, {
+      pageId: otherPage.pageId,
+      body: body({ text: "other page post", media: [], publishAt: new Date(Date.now() + 3 * DAY).toISOString() }),
+      author: { kind: "human", userId: ownerId },
+      idempotencyKey: null,
+    });
+    const [otherApproved] = await approvePublications(app.db, { items: [{ id: otherDraft.id, version: otherDraft.version }], userId: ownerId });
+    expect(otherApproved?.outcome, JSON.stringify(otherApproved)).toBe("approved");
+    expect((await listDueFanslyPublications(app.db, { now: new Date() })).map((one) => one.id)).toEqual([first, otherDraft.id, later]);
+
+    // The first create's transaction (due[0]'s) breaks before anything is written.
+    const originalTransaction = app.db.transaction.bind(app.db);
+    let broken = 0;
+    const faultApp: AppContext = {
+      ...app,
+      db: Object.assign(Object.create(Object.getPrototypeOf(app.db)), app.db, {
+        transaction: ((...args: Parameters<typeof app.db.transaction>) => {
+          if (broken === 0) {
+            broken += 1;
+            return Promise.reject(new Error("simulated begin failure"));
+          }
+          return originalTransaction(...args);
+        }) as typeof app.db.transaction,
+      }),
+    };
+
+    const report = await runFanslyPublishingTick(faultApp, { isSendable: () => true });
+    expect(broken).toBe(1);
+    expect(report.dispatched).toBe(1);
+    // Page A: the broken one left as it was, its later one not begun beside it this pass.
+    expect(await publication(first)).toMatchObject({ status: "approved" });
+    expect(await publication(later)).toMatchObject({ status: "approved" });
+    expect(await commandsOf(first)).toEqual([]);
+    // Page B went all the same.
+    expect(await publication(otherDraft.id)).toMatchObject({ status: "submitting" });
+    // The next pass begins page A's first again.
+    expect((await tick()).dispatched).toBe(1);
+    expect(await publication(first)).toMatchObject({ status: "submitting" });
+    expect(await publication(later)).toMatchObject({ status: "approved" });
+  });
 });

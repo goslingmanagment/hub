@@ -600,6 +600,7 @@ export async function admit(
       await module.onAdmit(tx, picked.work, request, {
         attemptId: admitted.attemptId,
         writeFingerprint: prepared?.writeFingerprint ?? null,
+        now: d.clock.wallNow(),
       });
     }
     return {
@@ -680,6 +681,7 @@ export async function commitNoHttp(
             ...(plan.result === undefined ? {} : { result: plan.result }),
           }, work.demandRevision, page, now),
           stepFailed: false,
+          onlyOpen: true,
         });
         await afterSettle(tx, d, work, settled, plan.reason);
         return;
@@ -695,6 +697,7 @@ export async function commitNoHttp(
           waitingReason: plan.reason,
           waitingUntil: until,
           stepFailed: false,
+          onlyOpen: true,
         });
         const upserts = upsertsOf(d, plan.enqueue ?? [], page, now);
         if (upserts.length > 0) await upsertDemands(tx, upserts);
@@ -729,6 +732,7 @@ export async function deferForRoute(d: CommitDeps, work: SyncWorkRow, until: Dat
       nextDueAt: until,
       waitingReason: "pacer",
       waitingUntil: until,
+      onlyOpen: true,
     });
   });
 }
@@ -784,6 +788,7 @@ export async function applyLocal(
           waitingReason: "dependency",
           waitingUntil: until,
           lastErrorClass: "local:erasure_busy",
+          onlyOpen: true,
         });
         return busy === null ? "nothing" : "fence_busy";
       }
@@ -797,6 +802,7 @@ export async function applyLocal(
         ...settleInputOf(d, work, spec, result.work, work.demandRevision, page, now),
         lastErrorClass: null,
         stepFailed: false,
+        onlyOpen: true,
       });
       if (done === null) throw new ApplyDeferred("work_not_open");
       const upserts = upsertsOf(d, result.followups, page, now);
@@ -856,6 +862,8 @@ async function recordLocalError(d: CommitDeps, work: SyncWorkRow, error: unknown
       waitingUntil: until,
       lastErrorClass: `local:${name}`,
       stepFailed: true,
+      // `work_not_open` lands here too: a row another step admitted meanwhile is left to its attempt.
+      onlyOpen: true,
     });
   });
   d.metrics.increment("sync_apply_errors", { kind, error: name, local: true });
@@ -975,6 +983,8 @@ export async function deferAfterPlanError(d: CommitDeps, work: SyncWorkRow, erro
       waitingUntil: until,
       lastErrorClass: `plan:${errorName(error)}`,
       stepFailed: true,
+      // A late plan error (a part lane's plan outlived its pick) never reopens a row admitted meanwhile.
+      onlyOpen: true,
     });
   });
 }

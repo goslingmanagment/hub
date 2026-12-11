@@ -680,6 +680,12 @@ describe("sync errors: resource breaker", () => {
     const publishHeld = { publish: { until: at(MIN), step: 1, since: NOW } };
     expect(activeResourceHold(publishHeld, "publish.part", NOW)).toMatchObject({ file: "publish", step: 1 });
   });
+
+  it("a storage part's success never clears the publish file's expired hold; a Fansly write's does", () => {
+    const expired = pageState({ resourceHolds: { publish: { until: at(-1), step: 1, since: at(-HOUR) } } });
+    expect(onOutcome(input("ok", { resource: "publish.part", page: expired })).resourceHold).toEqual({ action: "keep" });
+    expect(onOutcome(input("ok", { resource: "publish.background", page: expired })).resourceHold).toEqual({ action: "clear", file: "publish" });
+  });
 });
 
 describe("extractS3ErrorCode", () => {

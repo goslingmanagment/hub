@@ -47,13 +47,14 @@ import { heldByScope, holdSetOf, pageHoldsInForce, type HoldSet } from "./admiss
 import { evaluateBrowserAlerts, type SyncBrowserAlertCondition } from "./browser-alerts.ts";
 import type { SyncLogger } from "./commit.ts";
 import { NETWORK_ALERT_AFTER_MS, RESOURCE_BREAKER_SUBJECTS, RESOURCE_BREAKER_WINDOW_MS, syncAlertFailureText } from "./errors.ts";
-export { syncAlertFailureText };
 import type { AlertSink, SyncAlertInput } from "./ports.ts";
 import { effectivePeriodMs, resourceDisabled, type EngineRegistry } from "./resource.ts";
 import { routeHoldUntil } from "./route-holds.ts";
 import { effectiveRatePerMin, routeAdmissionView, RouteClocks, routeStateOfHolds } from "./route-policy.ts";
 import { auditPagePace, auditRouteIntervals } from "./send-audit.ts";
 import { noStallTracker, type StallTracker, type StallTracking } from "./watchdog.ts";
+
+export { syncAlertFailureText };
 
 // The Fansly Sync Engine's alerts 1–4 (plan §10, design §9.6). Alert 5 (the
 // `sync` process is silent) is the api watchdog's: a process cannot report
