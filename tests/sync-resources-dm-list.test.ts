@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import type { PageDmThreadListState } from "@agency_hub_core/db";
+import { listRowWriteNeeded, type PageDmConversationListFieldsInput, type PageDmThreadListState } from "@agency_hub_core/db";
 import type { FanslyAccount, FanslyMessagingAggregatedGroup, FanslyMessagingGroup } from "@agency_hub_core/fansly";
 import {
+  FANSLY_DM_MESSAGE_SYNC_EXCLUDED_REASON_KEY,
   FANSLY_DM_MESSAGE_SYNC_EXCLUDED_REASON_PARTNER_MISSING_FROM_AGGREGATION_ACCOUNTS,
   FANSLY_DM_MESSAGE_SYNC_EXCLUDED_REASON_PARTNER_UNRESOLVABLE_FROM_ACCOUNT_LOOKUP,
 } from "@agency_hub_core/shared";
@@ -21,6 +22,11 @@ import {
   type ResolvedListItem,
   type ResolveListItemInput,
 } from "../apps/runtime/src/sync/fansly/lib/conversation-list.ts";
+import {
+  DM_LIST_HEAD_SKIP_FRESH_MS,
+  dmListHeadMaySkipWrite,
+  dmListSkipsUnchanged,
+} from "../apps/runtime/src/sync/fansly/resources/dm-conversations.ts";
 import { DM_HEAD_NOT_FOUND_RETRY_MS } from "../apps/runtime/src/sync/fansly/resources/dm-messages.ts";
 
 // The conversation list's rules without I/O (design §5.3): what a listed chat
@@ -58,6 +64,7 @@ function state(overrides: Partial<PageDmThreadListState> = {}): PageDmThreadList
     newestStoredMessageId: HEAD_ID,
     headConfirmedId: null,
     headConfirmedAt: null,
+    lastSeenAt: null,
     updatedAt: new Date(HEAD_AT_MS),
     ...overrides,
   };
@@ -769,5 +776,175 @@ describe("a stale list row (Д7, prod ari-1)", () => {
     const second = pass(writtenBy(delivered, first.item));
     expect(second.needsRead).toBe(false);
     expect(second.item.unchanged).toBe(true);
+  });
+});
+
+// ── the head walk's skip of unchanged chats (disk wave 2) ────────────────────
+
+describe("listRowWriteNeeded: one comparison per expression of the writer's DO UPDATE SET", () => {
+  const EXCLUDED = FANSLY_DM_MESSAGE_SYNC_EXCLUDED_REASON_PARTNER_MISSING_FROM_AGGREGATION_ACCOUNTS;
+
+  /** The write the list makes of the stored row `state()` unchanged. */
+  function write(overrides: Partial<PageDmConversationListFieldsInput> = {}): PageDmConversationListFieldsInput {
+    return {
+      platformAccountId: 1,
+      platformConversationId: GROUP,
+      fanId: 10,
+      partnerPlatformUserId: FAN,
+      partnerUsername: "fan",
+      partnerDisplayName: "Fan",
+      list: { conversationFlags: 0, unreadCount: 0, subscriptionTierId: null, lastUnreadMessageId: null },
+      head: {
+        lastMessageId: HEAD_ID,
+        lastMessageAt: new Date(HEAD_AT_MS),
+        lastMessageSenderId: FAN,
+        lastMessageSenderRole: "fan",
+        lastMessagePreview: "hi",
+      },
+      lastSeenGeneration: null,
+      unresolvedIdentity: false,
+      messageSyncExcludedReason: null,
+      ...overrides,
+    };
+  }
+  const list = (overrides: Partial<NonNullable<PageDmConversationListFieldsInput["list"]>>) =>
+    ({ list: { ...write().list!, ...overrides } });
+  const head = (overrides: Partial<NonNullable<PageDmConversationListFieldsInput["head"]>>) =>
+    ({ head: { ...write().head!, ...overrides } });
+
+  it("the same row asks for no write", () => {
+    expect(listRowWriteNeeded(state(), write())).toBe(false);
+  });
+
+  it("fan and partner columns: a different non-null value writes, a null keeps the stored one (coalesce)", () => {
+    expect(listRowWriteNeeded(state(), write({ fanId: 11 }))).toBe(true);
+    expect(listRowWriteNeeded(state(), write({ fanId: null }))).toBe(false);
+    expect(listRowWriteNeeded(state({ fanId: null }), write({ fanId: 10 }))).toBe(true);
+    expect(listRowWriteNeeded(state(), write({ partnerPlatformUserId: OTHER }))).toBe(true);
+    expect(listRowWriteNeeded(state(), write({ partnerPlatformUserId: null }))).toBe(false);
+    expect(listRowWriteNeeded(state(), write({ partnerUsername: "renamed" }))).toBe(true);
+    expect(listRowWriteNeeded(state(), write({ partnerUsername: null }))).toBe(false);
+    expect(listRowWriteNeeded(state(), write({ partnerDisplayName: "Renamed" }))).toBe(true);
+    expect(listRowWriteNeeded(state(), write({ partnerDisplayName: null }))).toBe(false);
+    expect(listRowWriteNeeded(state({ partnerDisplayName: null }), write())).toBe(true);
+  });
+
+  it("the list's own fields, each on its own; absent (a group detail) compares none", () => {
+    expect(listRowWriteNeeded(state(), write(list({ conversationFlags: 4 })))).toBe(true);
+    expect(listRowWriteNeeded(state(), write(list({ unreadCount: 1 })))).toBe(true);
+    expect(listRowWriteNeeded(state(), write(list({ subscriptionTierId: "tier-1" })))).toBe(true);
+    expect(listRowWriteNeeded(state({ subscriptionTierId: "tier-1" }), write(list({ subscriptionTierId: null })))).toBe(true);
+    expect(listRowWriteNeeded(state(), write(list({ lastUnreadMessageId: HEAD_ID })))).toBe(true);
+    const { list: _list, ...noList } = write();
+    expect(listRowWriteNeeded(state({ conversationFlags: 4, unreadCount: 9 }), noList)).toBe(false);
+  });
+
+  it("the head block, each on its own, the time compared as an instant; absent compares none", () => {
+    expect(listRowWriteNeeded(state(), write(head({ lastMessageId: "910000000000000009" })))).toBe(true);
+    expect(listRowWriteNeeded(state(), write(head({ lastMessageAt: new Date(HEAD_AT_MS + 1) })))).toBe(true);
+    // Another Date object of the same instant is the same value.
+    expect(listRowWriteNeeded(state({ lastMessageAt: new Date(HEAD_AT_MS) }), write(head({ lastMessageAt: new Date(HEAD_AT_MS) })))).toBe(false);
+    expect(listRowWriteNeeded(state(), write(head({ lastMessageAt: null })))).toBe(true);
+    expect(listRowWriteNeeded(state({ lastMessageAt: null }), write())).toBe(true);
+    expect(listRowWriteNeeded(state({ lastMessageAt: null }), write(head({ lastMessageAt: null })))).toBe(false);
+    expect(listRowWriteNeeded(state(), write(head({ lastMessageSenderId: PAGE })))).toBe(true);
+    expect(listRowWriteNeeded(state(), write(head({ lastMessageSenderRole: "model" })))).toBe(true);
+    expect(listRowWriteNeeded(state(), write(head({ lastMessagePreview: "changed" })))).toBe(true);
+    expect(listRowWriteNeeded(state(), write(head({ lastMessagePreview: null })))).toBe(true);
+    const { head: _head, ...noHead } = write();
+    expect(listRowWriteNeeded(state({ lastMessageId: null, lastMessagePreview: "other" }), noHead)).toBe(false);
+  });
+
+  it("a hidden row is made visible", () => {
+    expect(listRowWriteNeeded(state({ isVisible: false }), write())).toBe(true);
+  });
+
+  it("the membership generation only moves up; null keeps the stamp", () => {
+    expect(listRowWriteNeeded(state({ lastSeenGeneration: 5 }), write({ lastSeenGeneration: null }))).toBe(false);
+    expect(listRowWriteNeeded(state({ lastSeenGeneration: null }), write({ lastSeenGeneration: 1 }))).toBe(true);
+    expect(listRowWriteNeeded(state({ lastSeenGeneration: 5 }), write({ lastSeenGeneration: 6 }))).toBe(true);
+    expect(listRowWriteNeeded(state({ lastSeenGeneration: 5 }), write({ lastSeenGeneration: 5 }))).toBe(false);
+    expect(listRowWriteNeeded(state({ lastSeenGeneration: 5 }), write({ lastSeenGeneration: 4 }))).toBe(false);
+  });
+
+  it("unresolvedIdentity: added, removed, a stale value; other keys never matter", () => {
+    expect(listRowWriteNeeded(state(), write({ unresolvedIdentity: true }))).toBe(true);
+    expect(listRowWriteNeeded(state({ metadata: { unresolvedIdentity: true } }), write({ unresolvedIdentity: true }))).toBe(false);
+    expect(listRowWriteNeeded(state({ metadata: { unresolvedIdentity: true } }), write())).toBe(true);
+    // A key holding anything but true is dropped and written back as true (or not at all).
+    expect(listRowWriteNeeded(state({ metadata: { unresolvedIdentity: "yes" } }), write({ unresolvedIdentity: true }))).toBe(true);
+    expect(listRowWriteNeeded(state({ metadata: { unresolvedIdentity: false } }), write())).toBe(true);
+    expect(listRowWriteNeeded(state({ metadata: { unresolvedIdentity: null } }), write())).toBe(true);
+    expect(listRowWriteNeeded(state({ metadata: { otherKey: 1, nested: { a: 1 } } }), write())).toBe(false);
+  });
+
+  it("the exclusion reason: added, removed, replaced, a stale value; other keys never matter", () => {
+    expect(listRowWriteNeeded(state(), write({ messageSyncExcludedReason: EXCLUDED }))).toBe(true);
+    expect(listRowWriteNeeded(
+      state({ metadata: { [FANSLY_DM_MESSAGE_SYNC_EXCLUDED_REASON_KEY]: EXCLUDED } }),
+      write({ messageSyncExcludedReason: EXCLUDED }),
+    )).toBe(false);
+    expect(listRowWriteNeeded(state({ metadata: { [FANSLY_DM_MESSAGE_SYNC_EXCLUDED_REASON_KEY]: EXCLUDED } }), write())).toBe(true);
+    expect(listRowWriteNeeded(
+      state({ metadata: { [FANSLY_DM_MESSAGE_SYNC_EXCLUDED_REASON_KEY]: FANSLY_DM_MESSAGE_SYNC_EXCLUDED_REASON_PARTNER_UNRESOLVABLE_FROM_ACCOUNT_LOOKUP } }),
+      write({ messageSyncExcludedReason: EXCLUDED }),
+    )).toBe(true);
+    expect(listRowWriteNeeded(state({ metadata: { [FANSLY_DM_MESSAGE_SYNC_EXCLUDED_REASON_KEY]: null } }), write())).toBe(true);
+    expect(listRowWriteNeeded(
+      state({ metadata: { [FANSLY_DM_MESSAGE_SYNC_EXCLUDED_REASON_KEY]: EXCLUDED, unresolvedIdentity: true, kept: "x" } }),
+      write({ messageSyncExcludedReason: EXCLUDED, unresolvedIdentity: true }),
+    )).toBe(false);
+  });
+});
+
+describe("dmListHeadMaySkipWrite: the head walk leaves a chat unwritten", () => {
+  const unchangedWrite = (): PageDmConversationListFieldsInput => ({
+    platformAccountId: 1,
+    platformConversationId: GROUP,
+    fanId: 10,
+    partnerPlatformUserId: FAN,
+    partnerUsername: "fan",
+    partnerDisplayName: "Fan",
+    list: { conversationFlags: 0, unreadCount: 0, subscriptionTierId: null, lastUnreadMessageId: null },
+    head: { lastMessageId: HEAD_ID, lastMessageAt: new Date(HEAD_AT_MS), lastMessageSenderId: FAN, lastMessageSenderRole: "fan", lastMessagePreview: "hi" },
+    lastSeenGeneration: null,
+    unresolvedIdentity: false,
+    messageSyncExcludedReason: null,
+  });
+  const seenAgo = (ms: number) => state({ lastSeenAt: new Date(NOW.getTime() - ms) });
+
+  it("an unchanged chat written less than 6 hours ago with no pending find", () => {
+    expect(dmListHeadMaySkipWrite({ existing: seenAgo(60_000), write: unchangedWrite(), pendingFind: false, now: NOW })).toBe(true);
+    expect(dmListHeadMaySkipWrite({ existing: seenAgo(DM_LIST_HEAD_SKIP_FRESH_MS - 1), write: unchangedWrite(), pendingFind: false, now: NOW })).toBe(true);
+  });
+
+  it("not at 6 hours or older, nor without a seen time: the stamp is renewed", () => {
+    expect(DM_LIST_HEAD_SKIP_FRESH_MS).toBe(6 * 3_600_000);
+    expect(dmListHeadMaySkipWrite({ existing: seenAgo(DM_LIST_HEAD_SKIP_FRESH_MS), write: unchangedWrite(), pendingFind: false, now: NOW })).toBe(false);
+    expect(dmListHeadMaySkipWrite({ existing: seenAgo(DM_LIST_HEAD_SKIP_FRESH_MS + 1), write: unchangedWrite(), pendingFind: false, now: NOW })).toBe(false);
+    expect(dmListHeadMaySkipWrite({ existing: state({ lastSeenAt: null }), write: unchangedWrite(), pendingFind: false, now: NOW })).toBe(false);
+  });
+
+  it("never for a chat a find waits for, a new chat, or a changed one", () => {
+    expect(dmListHeadMaySkipWrite({ existing: seenAgo(60_000), write: unchangedWrite(), pendingFind: true, now: NOW })).toBe(false);
+    expect(dmListHeadMaySkipWrite({ existing: null, write: unchangedWrite(), pendingFind: false, now: NOW })).toBe(false);
+    expect(dmListHeadMaySkipWrite({ existing: seenAgo(60_000), write: { ...unchangedWrite(), fanId: 11 }, pendingFind: false, now: NOW })).toBe(false);
+  });
+});
+
+describe("dmListSkipsUnchanged: only the head walk, only with its switch", () => {
+  it("the head with the switch on skips; off, it writes every chat", () => {
+    expect(dmListSkipsUnchanged({ key: "dm-conversations.head", generation: null, skipUnchanged: true })).toBe(true);
+    expect(dmListSkipsUnchanged({ key: "dm-conversations.head", generation: null, skipUnchanged: false })).toBe(false);
+    expect(dmListSkipsUnchanged({ key: "dm-conversations.head", generation: null })).toBe(false);
+  });
+
+  it("the full walk, the finds, the socket-down head and the repair write every chat", () => {
+    expect(dmListSkipsUnchanged({ key: "dm-conversations.full", generation: 7, skipUnchanged: true })).toBe(false);
+    expect(dmListSkipsUnchanged({ key: "dm-conversations.full", generation: null, skipUnchanged: true })).toBe(false);
+    expect(dmListSkipsUnchanged({ key: "dm-conversations.head", generation: 7, skipUnchanged: true })).toBe(false);
+    expect(dmListSkipsUnchanged({ key: "dm-conversations.find", generation: null, skipUnchanged: true })).toBe(false);
+    expect(dmListSkipsUnchanged({ key: "dm-conversations.ws-down", generation: null, skipUnchanged: true })).toBe(false);
+    expect(dmListSkipsUnchanged({ key: "repair.ws-gap", generation: null, skipUnchanged: true })).toBe(false);
   });
 });

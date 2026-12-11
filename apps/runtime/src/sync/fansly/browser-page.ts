@@ -18,6 +18,7 @@ import {
 } from "../../services/egress/page-browser-rpc.ts";
 import { errorName, type SyncLogger } from "../engine/commit.ts";
 import { TAKEOVER_FACTOR } from "../engine/pacer.ts";
+import type { LivenessCommit } from "../engine/liveness-commit.ts";
 import type { Clock, Metrics, PageTransport, SettingsSource } from "../engine/ports.ts";
 import type { DemandSignal, EngineRegistry } from "../engine/resource.ts";
 import { BrowserControl, type BrowserControlTiming } from "./browser-control.ts";
@@ -113,6 +114,8 @@ export interface BrowserPageDeps {
   /** The live settings: the global publishing switch the page's browser is
    *  told with its permissions (wall posts PR 7). Absent: it reads off. */
   settings?: SettingsSource;
+  /** The socket guard's renewal commit (H9). Absent: synchronous, as before. */
+  livenessCommit?: LivenessCommit;
   overrides?: BrowserPageOverrides;
 }
 
@@ -206,6 +209,7 @@ export async function openBrowserPage(deps: BrowserPageDeps): Promise<BrowserPag
     intake,
     socket,
     enqueue: deps.enqueue,
+    ...(deps.livenessCommit === undefined ? {} : { livenessCommit: deps.livenessCommit }),
     ...(overrides.guardTiming === undefined ? {} : { timing: overrides.guardTiming }),
   });
   // The permissions of Hub's writes, told to the operator (PR 7).

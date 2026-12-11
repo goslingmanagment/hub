@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   ensurePollRows,
   getSyncPage,
+  readDmFindSharedRead,
   upsertDemand,
   upsertFans,
   upsertPageDmMessages,
@@ -12,7 +13,7 @@ import {
   type Database,
   type ThreadChainState,
 } from "@agency_hub_core/db";
-import type { FanslyWireOutcome, FanslyWireRequest } from "@agency_hub_core/fansly";
+import type { FanslyMessagingGroupsPage, FanslyWireOutcome, FanslyWireRequest } from "@agency_hub_core/fansly";
 import { FANSLY_DM_MESSAGE_SYNC_EXCLUDED_REASON_KEY, FANSLY_WS_LIVE_FIELD } from "@agency_hub_core/shared";
 
 import { familyForObservation } from "../apps/runtime/src/services/canonicalize/index.ts";
@@ -21,6 +22,7 @@ import type { CaptureCodec, SyncFaultPoint } from "../apps/runtime/src/sync/engi
 import { createEngineRegistry, pollsFor, type EngineRegistry } from "../apps/runtime/src/sync/engine/resource.ts";
 import { fanslyCaptureCodec } from "../apps/runtime/src/sync/fansly/capture.ts";
 import { FANSLY_RESOURCE_SPECS, fanslyResourceSpec } from "../apps/runtime/src/sync/fansly/registry.ts";
+import { applyListPage, DM_LIST_READ_KEYS } from "../apps/runtime/src/sync/fansly/resources/dm-conversations.ts";
 import { getHistoryRequest, submitHistoryRequest } from "../apps/runtime/src/sync/requests/history.ts";
 import {
   resetIntegrationDatabase,
@@ -873,5 +875,141 @@ describe("dm-messages.history", () => {
     const attempts = await testDb.pool.query<{ class: string }>(
       "select class from sync_attempts where page_id = $1 and resource = 'dm-messages.history'", [pageId]);
     expect(attempts.rows.map((row) => row.class)).toEqual(["requests", "requests", "requests", "requests"]);
+  });
+});
+
+describe("dm-conversations.head leaves unchanged chats unwritten behind its switch (disk wave 2)", () => {
+  const FAN_B = "510000000000000002";
+
+  /** One list page of two direct chats (n 40 with FAN, n 41 with FAN_B), each
+   *  headed by message k. */
+  function listPage(): FanslyMessagingGroupsPage {
+    const chats = [{ n: 40, partner: FAN, k: 3 }, { n: 41, partner: FAN_B, k: 5 }];
+    return {
+      data: chats.map(({ n, partner, k }) => ({
+        groupId: groupOf(n),
+        partnerAccountId: partner,
+        partnerUsername: `fan${n}`,
+        flags: 0,
+        unreadCount: 0,
+        subscriptionTierId: null,
+        lastMessageId: msg(k),
+        lastUnreadMessageId: null,
+      })),
+      aggregationData: {
+        accounts: chats.map(({ n, partner }) => ({ id: partner, username: `fan${n}`, displayName: `Fan ${n}` })),
+        groups: chats.map(({ n, partner, k }) => ({
+          id: groupOf(n),
+          users: [OWN, partner].map((userId) => ({ groupId: groupOf(n), userId, type: 0, permissionFlags: 0 })),
+          lastMessage: { ...wireMessage(groupOf(n), k), senderId: partner },
+        })),
+      },
+    } as unknown as FanslyMessagingGroupsPage;
+  }
+
+  async function apply(pageId: number, input: { key: string; generation: number | null; skipUnchanged: boolean }) {
+    return db().transaction(async (raw) => applyListPage(raw as unknown as Database, {
+      pageId,
+      now: new Date(),
+      key: input.key,
+      page: listPage(),
+      generation: input.generation,
+      classOf: () => "planned",
+      skipUnchanged: input.skipUnchanged,
+    }));
+  }
+
+  /** Both chats written by the list, then stamped `ago` in the past. */
+  async function seenAgo(pageId: number, ago: string) {
+    await apply(pageId, { key: "dm-conversations.head", generation: null, skipUnchanged: false });
+    await testDb!.pool.query(
+      `update page_dm_threads set last_seen_at = clock_timestamp() - $2::interval, updated_at = clock_timestamp() - $2::interval
+        where platform_account_id = $1`,
+      [pageId, ago],
+    );
+    return stamps(pageId);
+  }
+
+  async function stamps(pageId: number): Promise<Map<string, { lastSeenAt: Date; generation: string | null }>> {
+    const result = await testDb!.pool.query<{ group_id: string; last_seen_at: Date; generation: string | null }>(
+      `select platform_conversation_id as group_id, last_seen_at, last_seen_generation::text as generation
+         from page_dm_threads where platform_account_id = $1`,
+      [pageId],
+    );
+    return new Map(result.rows.map((row) => [row.group_id, { lastSeenAt: row.last_seen_at, generation: row.generation }]));
+  }
+
+  async function findFor(pageId: number, n: number, state: "open" | "quarantined") {
+    await demand(pageId, "dm-conversations.find", n, []);
+    if (state === "quarantined") {
+      await testDb!.pool.query(
+        `update sync_work set state = 'quarantined', waiting_reason = 'quarantined'
+          where page_id = $1 and resource = 'dm-conversations.find' and subject = $2`,
+        [pageId, groupOf(n)],
+      );
+    }
+    const row = await workRow(pageId, "dm-conversations.find", n);
+    return Number(row!.id);
+  }
+
+  it("on: an unchanged chat stamped within 6 hours is not written; off: every chat is", async (context) => {
+    if (!testDb) return context.skip();
+    const pageId = await seedPage();
+    const before = await seenAgo(pageId, "1 hour");
+
+    const skipped = await apply(pageId, { key: "dm-conversations.head", generation: null, skipUnchanged: true });
+    expect(skipped.counters).toMatchObject({ listed_chats: 2, threads_unchanged_skipped: 2 });
+    expect(skipped.counters.threads_created).toBeUndefined();
+    const after = await stamps(pageId);
+    for (const [groupId, stamp] of before) expect(after.get(groupId)!.lastSeenAt.getTime()).toBe(stamp.lastSeenAt.getTime());
+
+    const written = await apply(pageId, { key: "dm-conversations.head", generation: null, skipUnchanged: false });
+    expect(written.counters.threads_unchanged_skipped).toBeUndefined();
+    const rewritten = await stamps(pageId);
+    for (const [groupId, stamp] of before) expect(rewritten.get(groupId)!.lastSeenAt.getTime()).toBeGreaterThan(stamp.lastSeenAt.getTime());
+    // The skipped apply asked for the same follow-ups as the written one.
+    expect(skipped.followups).toEqual(written.followups);
+  });
+
+  it("a chat a find waits for — open or quarantined — is written, so the find's shared read sees it", async (context) => {
+    if (!testDb) return context.skip();
+    for (const state of ["open", "quarantined"] as const) {
+      await resetIntegrationDatabase(testDb.pool);
+      const pageId = await seedPage();
+      await seenAgo(pageId, "1 hour");
+      const workId = await findFor(pageId, 40, state);
+      const sharedRead = () => readDmFindSharedRead(db(), {
+        workId, pageId, platformConversationId: groupOf(40), listOperation: "messaging.groups", listKeys: DM_LIST_READ_KEYS,
+      });
+      expect((await sharedRead()).found, state).toBe(false);
+
+      const outcome = await apply(pageId, { key: "dm-conversations.head", generation: null, skipUnchanged: true });
+      // The other chat, with no find, is still skipped.
+      expect(outcome.counters.threads_unchanged_skipped, state).toBe(1);
+      expect((await sharedRead()).found, state).toBe(true);
+    }
+  });
+
+  it("a chat stamped 6 hours ago or more is written again", async (context) => {
+    if (!testDb) return context.skip();
+    const pageId = await seedPage();
+    const before = await seenAgo(pageId, "6 hours 1 minute");
+    const outcome = await apply(pageId, { key: "dm-conversations.head", generation: null, skipUnchanged: true });
+    expect(outcome.counters.threads_unchanged_skipped).toBeUndefined();
+    const after = await stamps(pageId);
+    for (const [groupId, stamp] of before) expect(after.get(groupId)!.lastSeenAt.getTime()).toBeGreaterThan(stamp.lastSeenAt.getTime());
+  });
+
+  it("the full walk writes every chat and stamps its generation, whatever the switch", async (context) => {
+    if (!testDb) return context.skip();
+    const pageId = await seedPage();
+    const before = await seenAgo(pageId, "1 hour");
+    const outcome = await apply(pageId, { key: "dm-conversations.full", generation: 9, skipUnchanged: true });
+    expect(outcome.counters.threads_unchanged_skipped).toBeUndefined();
+    const after = await stamps(pageId);
+    for (const [groupId, stamp] of before) {
+      expect(after.get(groupId)!.lastSeenAt.getTime()).toBeGreaterThan(stamp.lastSeenAt.getTime());
+      expect(after.get(groupId)!.generation).toBe("9");
+    }
   });
 });

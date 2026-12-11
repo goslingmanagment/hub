@@ -1284,6 +1284,30 @@ export async function listOpenWorkSubjects(
   return new Set(result.rows.map((row) => row.subject));
 }
 
+/** The resource key a socket event in an unknown chat files. */
+const DM_FIND_RESOURCE = "dm-conversations.find";
+
+/** The chats among `groupIds` a `dm-conversations.find` still waits for —
+ *  open, running or quarantined (a quarantined find is released into the same
+ *  row and still asks a list read to stamp its chat, `readDmFindSharedRead`). */
+export async function listPendingDmFindSubjects(
+  db: Database,
+  input: { pageId: number; groupIds: readonly string[] },
+): Promise<Set<string>> {
+  const subjects = [...new Set(input.groupIds)];
+  if (subjects.length === 0) return new Set();
+  const result = await db.execute<{ subject: string }>(sql`
+    select w.subject
+      from sync_work w
+     where w.page_id = ${input.pageId}
+       and not w.shadow
+       and w.resource = ${DM_FIND_RESOURCE}
+       and w.state in ('open', 'running', 'quarantined')
+       and w.subject = any(${textArrayParam(subjects)})
+  `);
+  return new Set(result.rows.map((row) => row.subject));
+}
+
 /** The open (or running, or quarantined) row of one key, if any — plain read,
  *  no lock (`lockWorkRows` takes it before a write). */
 export async function getOpenWorkForKey(

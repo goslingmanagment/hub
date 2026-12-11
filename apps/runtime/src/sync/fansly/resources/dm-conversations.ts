@@ -7,12 +7,16 @@ import {
   listOpenWorkSubjects,
   listPageDmThreadIdsStampedWithGeneration,
   listPageDmThreadListStates,
+  listPendingDmFindSubjects,
+  listRowWriteNeeded,
   maxPageDmThreadGeneration,
   readDmFindSharedRead,
   readOpenChatUnavailability,
   upsertPageDmConversationListFields,
   type Database,
   type DmFindSharedRead,
+  type PageDmConversationListFieldsInput,
+  type PageDmThreadListState,
   type SyncPageRow,
 } from "@agency_hub_core/db";
 import {
@@ -35,6 +39,7 @@ import type {
   StepPlan,
   WorkOutcome,
 } from "../../engine/resource.ts";
+import type { SettingsSource } from "../../engine/ports.ts";
 import { routeHoldUntil } from "../../engine/route-holds.ts";
 import { routeStateOfHolds } from "../../engine/route-policy.ts";
 import type { FanslyRoute } from "../routes.ts";
@@ -127,6 +132,49 @@ export const DM_LIST_WALK_RESTART_DELAY_MS = 60_000;
 export const DM_LIST_REPEAT_ONLY_PAGE_LIMIT = 2;
 /** The list head is read this often while the socket is down. */
 export const DM_LIST_WS_DOWN_EVERY_MS = 30_000;
+/** A chat `dm-conversations.head` leaves unwritten (behind
+ *  `dmConversationsHeadSkipUnchanged`) was written by the list at most this
+ *  long ago: past it the head stamps the row again, so `last_seen_at` stays
+ *  within this of the last list read that served the chat. */
+export const DM_LIST_HEAD_SKIP_FRESH_MS = 6 * 3_600_000;
+
+/**
+ * Whether the head walk may leave a listed chat's row unwritten: the row
+ * exists, the list's writer would change none of its columns, no
+ * `dm-conversations.find` waits for the chat (its shared read is proved by
+ * the stamp, `readDmFindSharedRead`) and the list stamped it within
+ * `DM_LIST_HEAD_SKIP_FRESH_MS`. Pure.
+ */
+export function dmListHeadMaySkipWrite(input: {
+  existing: PageDmThreadListState | null;
+  write: PageDmConversationListFieldsInput;
+  pendingFind: boolean;
+  now: Date;
+}): boolean {
+  const existing = input.existing;
+  if (existing === null || input.pendingFind) return false;
+  if (existing.lastSeenAt === null) return false;
+  if (input.now.getTime() - existing.lastSeenAt.getTime() >= DM_LIST_HEAD_SKIP_FRESH_MS) return false;
+  return !listRowWriteNeeded(existing, input.write);
+}
+
+/** Whether a list page's apply may skip unchanged chats at all: only the
+ *  head walk (`dm-conversations.head`) with its switch on, never a walk that
+ *  stamps a membership generation (the full walk writes every chat). */
+export function dmListSkipsUnchanged(input: { key: string; generation: number | null; skipUnchanged?: boolean }): boolean {
+  return input.skipUnchanged === true && input.key === HEAD_KEY && input.generation === null;
+}
+
+/** `dmConversationsHeadSkipUnchanged`, read live once per list page; a
+ *  setting that cannot be read writes every chat, as before. */
+async function headSkipUnchangedOn(settings: SettingsSource | undefined): Promise<boolean> {
+  if (settings === undefined) return false;
+  try {
+    return (await settings.field("dmConversationsHeadSkipUnchanged")) === true;
+  } catch {
+    return false;
+  }
+}
 
 type FollowupClass = "planned" | "urgent";
 
@@ -296,6 +344,10 @@ export async function applyListPage(
     page: FanslyMessagingGroupsPage;
     generation: number | null;
     classOf: (groupId: string) => FollowupClass;
+    /** `dm-conversations.head` only, behind its switch: leave an unchanged,
+     *  fresh chat with no pending find unwritten (`dmListHeadMaySkipWrite`).
+     *  Never with a membership generation (a full walk writes every chat). */
+    skipUnchanged?: boolean;
   },
 ): Promise<ListPageOutcome> {
   const pageAccountId = await pageAccountIdOrQuarantine(tx, input.pageId);
@@ -348,12 +400,16 @@ export async function applyListPage(
     if (when) counters[name] = (counters[name] ?? 0) + 1;
   };
   const threads: FollowupThread[] = [];
+  const skipUnchanged = dmListSkipsUnchanged(input);
+  const pendingFinds = skipUnchanged
+    ? await listPendingDmFindSubjects(tx, { pageId: input.pageId, groupIds: items.map((item) => item.groupId) })
+    : new Set<string>();
   for (const item of items) {
     const existing = existingByGroup.get(item.groupId) ?? null;
     const fanId = item.aggregationMissing || item.partnerPlatformUserId === null
       ? null
       : fanMap.get(item.partnerPlatformUserId) ?? null;
-    const written = await upsertPageDmConversationListFields(tx, {
+    const write: PageDmConversationListFieldsInput = {
       platformAccountId: input.pageId,
       platformConversationId: item.groupId,
       fanId,
@@ -371,7 +427,15 @@ export async function applyListPage(
       lastSeenGeneration: input.generation,
       unresolvedIdentity: item.unresolvedIdentity,
       messageSyncExcludedReason: item.messageSyncExcludedReason,
-    });
+    };
+    const skipped = skipUnchanged && existing !== null
+      && dmListHeadMaySkipWrite({ existing, write, pendingFind: pendingFinds.has(item.groupId), now: input.now });
+    // A skipped chat's row already holds what the write would leave: its fan
+    // and metadata are the stored ones.
+    const written = skipped && existing !== null
+      ? { fanId: existing.fanId, metadata: existing.metadata, inserted: false }
+      : await upsertPageDmConversationListFields(tx, write);
+    bump("threads_unchanged_skipped", skipped);
     bump("threads_created", written.inserted);
     bump("head_kept_for_retry", item.head.preserveHeadForRetry);
     bump("head_time_implausible", item.head.timestampImplausible);
@@ -537,6 +601,7 @@ const headModule: ResourceModule = {
     const page = input.parsed as FanslyMessagingGroupsPage;
     const outcome = await applyListPage(tx, {
       pageId: input.pageId, now: input.now, key: HEAD_KEY, page, generation: null, classOf: () => "planned",
+      skipUnchanged: await headSkipUnchangedOn(input.settings),
     });
     const pageCount = walk.pageCount + 1;
     const short = page.data.length < LIMIT;

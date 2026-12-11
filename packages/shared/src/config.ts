@@ -143,6 +143,11 @@ const envSchema = z.object({
   CAPTURE_ENGINE_CAS_PAGES: z.string().default("").refine((value) => parseCaptureEngineCasPages(value).ok, {
     message: "CAPTURE_ENGINE_CAS_PAGES must be \"*\" or page ids separated by commas",
   }),
+  // Disk wave 2 (all off): the list head skips rewriting unchanged chats, the two liveness pulses commit
+  // asynchronously, the nightly freeze of closed append-only partitions.
+  DM_CONVERSATIONS_HEAD_SKIP_UNCHANGED: booleanSchema.default(false),
+  LIVENESS_ASYNC_COMMIT_ENABLED: booleanSchema.default(false),
+  FREEZE_CLOSED_PARTITIONS_ENABLED: booleanSchema.default(false),
   // Gengar's minutes on a dispute of two board chatters before the decider sees it (0 — the decider at once).
   SALE_ARBITER_MINUTES: z.coerce.number().int().min(0).max(1440).default(0),
   SERVICE_EGRESS_PROXY_URL: optionalTrimmedStringSchema,
@@ -533,6 +538,12 @@ export interface AppConfig {
   captureEngineCasMode?: CaptureEngineCasMode;
   /** CAPTURE_ENGINE_CAS_PAGES (live): "*" or the page ids that writer may touch; "" — none. */
   captureEngineCasPages?: string;
+  /** DM_CONVERSATIONS_HEAD_SKIP_UNCHANGED (live): `dm-conversations.head` leaves an unchanged, fresh chat's row unwritten. */
+  dmConversationsHeadSkipUnchanged?: boolean;
+  /** LIVENESS_ASYNC_COMMIT_ENABLED (live): the owner heartbeat and the browser socket guard commit with synchronous_commit off. */
+  livenessAsyncCommitEnabled?: boolean;
+  /** FREEZE_CLOSED_PARTITIONS_ENABLED (live): the nightly VACUUM (FREEZE) of closed append-only partitions. */
+  freezeClosedPartitionsEnabled?: boolean;
   /** SALE_ARBITER_MINUTES (live): how long a board dispute waits for Gengar's decision before the decider sees it; 0 — at once. */
   saleArbiterMinutes?: number;
   serviceEgressProxyUrl: string | null;
@@ -971,6 +982,9 @@ export function loadConfig(
     catalogBatchEpochs: parsed.CATALOG_BATCH_EPOCHS,
     captureEngineCasMode: parsed.CAPTURE_ENGINE_CAS_MODE,
     captureEngineCasPages: parsed.CAPTURE_ENGINE_CAS_PAGES,
+    dmConversationsHeadSkipUnchanged: parsed.DM_CONVERSATIONS_HEAD_SKIP_UNCHANGED,
+    livenessAsyncCommitEnabled: parsed.LIVENESS_ASYNC_COMMIT_ENABLED,
+    freezeClosedPartitionsEnabled: parsed.FREEZE_CLOSED_PARTITIONS_ENABLED,
     saleArbiterMinutes: parsed.SALE_ARBITER_MINUTES,
     serviceEgressProxyUrl: serviceEgressProxy.url,
     serviceEgressProxyUsername: serviceEgressProxy.username,
