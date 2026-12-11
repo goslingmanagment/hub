@@ -208,10 +208,14 @@ describe("who gives a shot order", () => {
     expect(customMoveOf(FACTS, shot(null), values, [], null)).toMatchObject({ who: { userId: 101 }, giver: "lead" });
   });
 
-  it("an issue on an open order is the owner's first: nobody is told to give it", () => {
-    const move = customMoveOf(FACTS, shot(104, { issue: { text: "другая карточка" } }), values, [104], null);
+  it("a card discrepancy needs the owner only until delivery, a reversed payment still needs them afterwards", () => {
+    const order = shot(104, { issue: { text: "другая карточка" } });
+    const move = customMoveOf(FACTS, order, values, [104], null);
     expect(move).toMatchObject({ who: { kind: "owner" }, what: "разобраться с расхождением" });
     expect(move?.giver).toBeUndefined();
+    const given = { ...order, state: "given" as const };
+    expect(customMoveOf(FACTS, given, { paid: "yes", given: "yes" }, [104], null)).toBeNull();
+    expect(customMoveOf(FACTS, given, { paid: "conflict", given: "yes" }, [104], null)?.who.kind).toBe("owner");
   });
 });
 

@@ -192,8 +192,8 @@ export interface CustomMove {
  *   money linked (or the owner's word), not at her    the check's leader: «передать модели»
  *   recorded                                          the acceptor, else the check's leader
  *
- * A given order with a payment in conflict or an issue standing is the owner's until it is settled (it burns and does
- * not close by itself). Null — nobody's move: given and waiting for the fan's word, closed, cancelled.
+ * After delivery only a payment in conflict needs the owner. Null — nobody's move: given and waiting for the fan's
+ * word, closed, cancelled.
  */
 export function customMoveOf(
   facts: TeamFacts,
@@ -207,7 +207,6 @@ export function customMoveOf(
     case "given":
       if (order.holdReason !== null) return null;
       if (values.paid === "conflict") return { who: OWNER, what: "разобраться с возвратом оплаты" };
-      if (order.issue !== undefined && order.issue !== null) return { who: OWNER, what: "разобраться с расхождением" };
       return null;
     case "closed": case "cancelled":
       return null;
@@ -217,7 +216,7 @@ export function customMoveOf(
   if (order.holdReason !== null) return { who: OWNER, what: "решить, когда продолжить" };
   if (order.state === "refused") return { who: OWNER, what: "решить после отказа модели" };
   if (values.paid === "conflict") return { who: OWNER, what: "разобраться с возвратом оплаты" };
-  // The sources disagree: the owner settles it first, on an open order as on a given one.
+  // The owner settles a disagreement while the order is open.
   if (order.issue !== undefined && order.issue !== null) return { who: OWNER, what: "разобраться с расхождением" };
   if (order.state === "revision") return { who: phaseLeader(facts, order.pageId, "shoot", fallback), what: "довести правку" };
   if (values.given === "part") return { who: { kind: "fan" }, what: "открыть присланное" };

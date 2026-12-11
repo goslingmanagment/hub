@@ -3,7 +3,9 @@ import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { createFanslyPage, createModel, findCustomOrder, findMatterByKey, upsertTransaction } from "@agency_hub_core/db";
+import {
+  countCustomOrdersDone, createFanslyPage, createModel, findCustomOrder, findMatterByKey, listCustomOrders, listCustomOrdersDone, upsertTransaction,
+} from "@agency_hub_core/db";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount } from "../apps/runtime/src/services/auth.ts";
@@ -225,14 +227,23 @@ describe("custom orders keep themselves true: the checks pass", () => {
     expect(await orderOf(order)).toEqual({ state: "shot", givenMessageRef: null, givenAt: null, sentAt: null });
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
-  it("closes a given order 72 hours after the mark, not after the message's old time", async (context) => {
+  it("moves an order with a card discrepancy to done on delivery and closes it 72 hours after the mark", async (context) => {
     if (!testDb) return context.skip();
     // Recorded eleven days ago and sent the day after: the mark is set now, and the window counts from it.
     const order = await shotOrder();
     await q("update custom_orders set created_at = $2 where id = $1", [order, ago(11 * DAY).toISOString()]);
+    await applyCustomStep(app, { orderId: order, step: { action: "issue", text: "Другой срок" }, actor: { door: "system" }, viewer: null, now: ago(DAY) });
     await send(conv.a, ago(10 * DAY), [{ offerRef: await offer(await file(order)) }]);
     await runCustomOrderChecks(on, T);
     expect(await orderOf(order)).toMatchObject({ state: "given", givenAt: ago(10 * DAY).toISOString() });
+    const scope = { pageIds: [pageId], unknownPage: false, realm: "live" as const, closedSince: ago(30 * DAY), limit: 100 };
+    const live = await listCustomOrders(app.db, { ...scope, live: true, doneSince: scope.closedSince });
+    expect(live.map((row) => row.id)).not.toContain(order);
+    const done = await listCustomOrdersDone(app.db, scope);
+    const given = done.find((row) => row.id === order)!;
+    expect(given.issue).toMatchObject({ text: "Другой срок" });
+    expect(urgencyOfRow(given, factsOfRow(given), T).burning).toBe(false);
+    expect((await countCustomOrdersDone(app.db, scope)).given).toBe(done.filter((row) => row.state === "given").length);
     await runCustomOrderChecks(on, new Date(T.getTime() + 71 * HOUR));
     expect((await orderOf(order)).state).toBe("given");
     await runCustomOrderChecks(on, new Date(T.getTime() + 73 * HOUR));

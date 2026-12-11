@@ -203,17 +203,15 @@ const ORDER_SELECT = sql`
 export const CUSTOM_ORDER_ENDED_STATES: readonly CustomOrderStateRow[] = ["given", "closed", "cancelled"];
 
 /**
- * A given order something still stands against (customs facts spec §7): the agent's sentence of a disagreement, or a sale
- * of it the platform took back (whether or not the original row still counts) with no owner's word, and no hold. It burns, so the board lists it with the live orders
- * (never in «Отдано, ждём слово фана»), and the checks do not close it while it stands. The same rule as the facts'
- * (`customOrderBurnsOf`), over the order `o`.
+ * Only an unresolved payment reversal keeps a given order on the live board. Match `customOrderBurnsOf`
+ * even when the original sale no longer counts. All other given orders belong in «Отдано, ждём слово фана».
  */
-const GIVEN_STANDS = sql`(o.state = 'given' and o.hold_reason is null and (o.issue is not null or (o.paid_word is null and exists (
+const GIVEN_STANDS = sql`(o.state = 'given' and o.hold_reason is null and o.paid_word is null and exists (
     select 1 from custom_order_payments sp
     join transactions st on st.id = sp.transaction_id
     join transactions sr on sr.platform_account_id = st.platform_account_id
       and sr.transaction_id in (st.transaction_id || ':reversal', st.transaction_id || ':chargeback')
-    where sp.order_id = o.id and sr.inactive_reason is distinct from 'missing_from_sync_window' and sr.inactive_reason is distinct from 'voided_reversal'))))`;
+    where sp.order_id = o.id and sr.inactive_reason is distinct from 'missing_from_sync_window' and sr.inactive_reason is distinct from 'voided_reversal'))`;
 
 /** Which realm's orders a board reads (0414): a test viewer's are the test pages' alone, a live one's every other order. */
 export type CustomOrderRealmRow = "live" | "test";
