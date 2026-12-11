@@ -674,7 +674,9 @@ export class EventBuffer {
         for (const id of error.tentative.deletedBodies) if (!kept.has(id)) this.removeBody(id);
       }
       this.#store = reopened;
-      return survived ? "present" : "absent";
+      const result = survived ? "present" : "absent";
+      this.#log("recovery.done", { result, lastSeq: reopened.lastSeq, sentMax: reopened.sentMax, sync: reopened.effectiveSyncMode });
+      return result;
     } catch (failure) {
       try {
         reopened?.close();
@@ -684,6 +686,7 @@ export class EventBuffer {
       const detail = errorMessage(failure);
       this.#unavailable = { cause: openFailure(failure).cause, recoverable: false, detail, attempts: 1 };
       this.#log("recovery.failed", { error: detail });
+      if (this.#started) this.#notify("unavailable", () => this.#onUnavailable({ ...this.#unavailable! }));
       // A sent mark or vacuum may have interrupted a batch still waiting
       // for its first write. Those items never reached SQLite.
       for (const item of this.#pending.splice(0)) item.resolve({ ok: false, reason: "disk_full" });

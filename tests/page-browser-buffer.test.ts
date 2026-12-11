@@ -1049,6 +1049,7 @@ describe("the site's answers and requests (PR 7; schema v5)", () => {
     expect(buffer.refusal()).toBe("disk_full");
     expect(buffer.effectiveSyncMode).toBe("full");
     expect(barrier).toHaveBeenCalledExactlyOnceWith(300);
+    expect(statSync(join(root, "store", `${DB_FILE}-wal`)).size).toBe(0);
     expect(sync).toHaveBeenCalledTimes(2);
     expect(committed).toHaveBeenCalledExactlyOnceWith({ events: 1, outcomes: [{ attemptId: 7, json: JSON.stringify(hubResult(7)), bodyId: null }] });
     expect(buffer.attempt(7)).toMatchObject({ released: true, outcome: true });
@@ -1106,15 +1107,17 @@ describe("the site's answers and requests (PR 7; schema v5)", () => {
     expect(readdirSync(join(root, "store", "bodies"))).toEqual([]);
   });
 
-  it.each(["barrier", "totals"])("keeps all sealed files and stops delivery if recovery fails at %s", async (step) => {
+  it.each(["barrier", "totals"])("keeps all sealed files, notifies unavailable, and stops delivery if recovery fails at %s", async (step) => {
     const root = dir();
     const committed = vi.fn();
+    const unavailable = vi.fn();
     let fail = false;
     const buffer = open(root, {
-      bufferSync: "wal_fdatasync", onCommitted: committed,
+      bufferSync: "wal_fdatasync", onCommitted: committed, onUnavailable: unavailable,
       syncWal: () => { fail = true; throw new Error("sync fault"); },
       totalsFault: () => fail && step === "totals" ? new Error("read fault") : null,
     });
+    buffer.start();
     if (step === "barrier") vi.spyOn(BufferStore.prototype, "syncBarrier").mockImplementationOnce(() => { throw new Error("barrier fault"); });
     const data = Buffer.from("sealed");
     const { sealed, event } = siteResponse(buffer, data);
@@ -1123,6 +1126,7 @@ describe("the site's answers and requests (PR 7; schema v5)", () => {
     const mark = buffer.markAttempt(7, "released");
     await buffer.flush();
     for (const result of [group, mark]) expect(await written(result)).toEqual({ ok: false, reason: "disk_full", indeterminate: true });
+    expect(unavailable).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ recoverable: false }));
     buffer.check();
     expect(buffer.refusal()).toBe("disk_full");
     expect(buffer.isOpen).toBe(false);

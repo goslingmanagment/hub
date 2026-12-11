@@ -432,14 +432,23 @@ export class BufferStore {
     this.#syncWal(changes);
   }
 
-  /** A fresh FULL commit before relying on any recovered rows. Dirty the
-   *  page even if the clock still reads the millisecond of the open. */
+  /** A fresh FULL commit plus a full TRUNCATE checkpoint before relying on any
+   *  recovered rows. After a Linux EIO on `-wal`, failed WAL pages stay clean
+   *  in page cache; checkpointing copies every surviving frame into fresh dirty
+   *  writes of the main database file, fsyncs it under FULL, and truncates `-wal`
+   *  to zero so subsequent commits never chain onto an un-synced WAL region. */
   syncBarrier(nowWall: number): void {
     if (this.effectiveSyncMode !== "full") throw new Error("a recovery barrier requires synchronous=FULL");
     this.#transaction(() => {
       this.#setMeta.run("", "opened_wall");
       this.#setMeta.run(String(nowWall), "opened_wall");
     });
+    const checkpoint = row(this.#db.prepare("PRAGMA wal_checkpoint(TRUNCATE)")) as
+      | { busy?: number; log?: number; checkpointed?: number }
+      | undefined;
+    if (!checkpoint || Number(checkpoint.busy) !== 0 || Number(checkpoint.log) !== Number(checkpoint.checkpointed)) {
+      throw new Error(`recovery checkpoint incomplete (busy=${String(checkpoint?.busy)}, log=${String(checkpoint?.log)}, checkpointed=${String(checkpoint?.checkpointed)})`);
+    }
   }
 
   /** The last number given (0: none yet); it never goes back. */
