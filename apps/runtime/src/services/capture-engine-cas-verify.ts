@@ -26,24 +26,22 @@
 //
 // The seam reads the proved rows of a page in batches of eight, each distinct reference once
 // (`probeCapturePayloadCatalogBatch`); a body deferred to the single reader, or a batch that threw, is read
-// singly. A `read_error` and the verifier's own reads are retried once inside the run: the nightly job runs with
-// pg-boss `retryLimit 0`, because a retry re-reads the same rows with the mode its first attempt switched off.
+// singly. A `read_error` and the verifier's own reads are retried once inside the run. The nightly job runs with
+// pg-boss `retryLimit 1`: a worker lost mid-run is retried once, over the same window. Such a retry neither
+// switches the mode off again (it reads it off) nor resolves the incident (it resolves only on a row received
+// after the last failure, and its rows came before).
 
 import type { Queue } from "pg-boss";
 
 import {
-  CAPTURE_JSON_CODEC_VERSION,
-  type CaptureEngineCasObjectIdentity,
   type CaptureEngineCasOpsMetricsSummary,
   type CaptureEngineCasRowVerdict,
   type CaptureEngineCasVerifiedRow,
   type CaptureEngineCasVerifyCursor,
   type CaptureEngineCasVerifyPage,
-  CapturePayloadCodecError,
   type CapturePayloadRef,
-  canonicalizeCaptureJson,
+  captureJsonProvesObject,
   countCaptureEngineCasInlineOnly,
-  digestCapturePayload,
   sumCaptureEngineCasOpsMetrics,
   verifyCaptureEngineCasPage,
 } from "@agency_hub_core/db";
@@ -82,10 +80,12 @@ export const CAPTURE_ENGINE_CAS_VERIFY_SAMPLE_LIMIT = 20;
 const CAPTURE_ENGINE_CAS_VERIFY_QUEUE_OPTIONS = {
   policy: "exclusive",
   expireInSeconds: 1800,
-  // A proof is deterministic: a pg-boss retry re-reads the same rows — and ran with the mode its own first
-  // attempt had just switched off, which resolved the incident that attempt opened. Transient reads are
-  // retried INSIDE the run instead (readOnceMore, probeOnceMore).
-  retryLimit: 0,
+  // A worker restart mid-run is retried once, over the SAME window (worker-services anchors it to the job's
+  // creation). A retry neither re-disables (its mode is off) nor resolves (its rows predate the incident its
+  // first attempt opened: runCaptureEngineCasVerify resolves on rows newer than the last failure). Transient
+  // reads are still retried INSIDE the run (readOnceMore, probeOnceMore).
+  retryLimit: 1,
+  retryDelay: 600,
 } as const satisfies Omit<Queue, "name">;
 
 export async function ensureCaptureEngineCasVerifyQueue(
@@ -93,20 +93,27 @@ export async function ensureCaptureEngineCasVerifyQueue(
   createdQueues?: Set<string>,
 ) {
   await ensureQueueCreated(boss, CAPTURE_ENGINE_CAS_VERIFY_QUEUE, CAPTURE_ENGINE_CAS_VERIFY_QUEUE_OPTIONS, createdQueues);
-  // createQueue is INSERT … ON CONFLICT DO NOTHING: production's queue was born with pg-boss's retry_limit 2.
+  // createQueue is INSERT … ON CONFLICT DO NOTHING: production's queue keeps the values it was born with
+  // (pg-boss's retry_limit 2, then 0) until they are written here.
   await boss.updateQueue(CAPTURE_ENGINE_CAS_VERIFY_QUEUE, {
     retryLimit: CAPTURE_ENGINE_CAS_VERIFY_QUEUE_OPTIONS.retryLimit,
+    retryDelay: CAPTURE_ENGINE_CAS_VERIFY_QUEUE_OPTIONS.retryDelay,
+    expireInSeconds: CAPTURE_ENGINE_CAS_VERIFY_QUEUE_OPTIONS.expireInSeconds,
   });
   const queue = await boss.getQueue(CAPTURE_ENGINE_CAS_VERIFY_QUEUE);
   if (
     !queue
     || queue.policy !== CAPTURE_ENGINE_CAS_VERIFY_QUEUE_OPTIONS.policy
     || queue.retryLimit !== CAPTURE_ENGINE_CAS_VERIFY_QUEUE_OPTIONS.retryLimit
+    || queue.retryDelay !== CAPTURE_ENGINE_CAS_VERIFY_QUEUE_OPTIONS.retryDelay
+    || queue.expireInSeconds !== CAPTURE_ENGINE_CAS_VERIFY_QUEUE_OPTIONS.expireInSeconds
   ) {
     throw new Error(
       `Queue ${CAPTURE_ENGINE_CAS_VERIFY_QUEUE} configuration drift: expected `
         + `policy=${CAPTURE_ENGINE_CAS_VERIFY_QUEUE_OPTIONS.policy}, `
-        + `retryLimit=${CAPTURE_ENGINE_CAS_VERIFY_QUEUE_OPTIONS.retryLimit}`,
+        + `retryLimit=${CAPTURE_ENGINE_CAS_VERIFY_QUEUE_OPTIONS.retryLimit}, `
+        + `retryDelay=${CAPTURE_ENGINE_CAS_VERIFY_QUEUE_OPTIONS.retryDelay}, `
+        + `expireInSeconds=${CAPTURE_ENGINE_CAS_VERIFY_QUEUE_OPTIONS.expireInSeconds}`,
     );
   }
 }
@@ -182,6 +189,9 @@ export interface CaptureEngineCasVerifyOptions {
   /** Open/resolve the `capture_payload_parity:global:engine_cas_verify` incident for «Система → Состояние».
    *  Only a run over every page judges the global latch: a `pageId` run never opens or resolves it. */
   notifyIncident?: boolean;
+  /** Start of the cross-process counters' window (default `from`): the nightly run counts its last 24 h only,
+   *  the half-hour overlap was counted the night before. */
+  metricsFrom?: Date;
   batch?: number;
 }
 
@@ -244,8 +254,9 @@ export function captureEngineCasVerifyWindow(input: {
 
 /** The nightly window: 24 hours (and the overlap) ending on the 15-minute UTC grid at or before `now − settle`.
  *  A start at 01:15:xx gives `to = 01:00:00`, `from = 00:30:00` of the day before; the next night begins no later
- *  than this one ended even if it starts up to 35 minutes later. A night the worker missed stays missed: fill it
- *  by hand with `capture:verify-engine-cas --since … --until …`. */
+ *  than this one ended even if it starts up to 35 minutes later. A night the scheduler never created stays
+ *  missed: fill it by hand with `capture:verify-engine-cas --since … --until …`; a run the worker lost is retried
+ *  once over the same window. */
 export function scheduledCaptureEngineCasVerifyWindow(now: Date): { from: Date; to: Date } {
   const settled = now.getTime() - CAPTURE_ENGINE_CAS_VERIFY_WINDOW_SETTLE_MS;
   const to = settled - (settled % CAPTURE_ENGINE_CAS_VERIFY_WINDOW_GRID_MS);
@@ -266,8 +277,8 @@ const SEAM_VERDICTS: ReadonlySet<CaptureEngineCasRowVerdict> = new Set([
 const SEAM_BATCH = 8;
 const refKey = (ref: CapturePayloadRef) => `${ref.bucketMonth}:${ref.objectId}`;
 
-/** One read of the verifier's own (a page, a count, the metrics), and one more if it threw: pg-boss no longer
- *  retries the nightly job. A second throw fails the run as before; the mode and the incident are not touched. */
+/** One read of the verifier's own (a page, a count, the metrics, the mode's switch-off), and one more if it
+ *  threw. A second throw is the caller's: a read fails the run, the switch-off is named in the incident. */
 async function readOnceMore<T>(app: Ctx, what: string, read: () => Promise<T>): Promise<T> {
   try {
     return await read();
@@ -311,29 +322,6 @@ async function readPageThroughSeam(app: Ctx, rows: readonly PageRow[]): Promise<
   return reads;
 }
 
-/** A jsonb body the seam served proves out against the object the row references. */
-function servedProvesObject(json: unknown, object: CaptureEngineCasObjectIdentity): boolean {
-  if (object.codecVersion !== CAPTURE_JSON_CODEC_VERSION) return false;
-  let canonical: Buffer;
-  try {
-    canonical = canonicalizeCaptureJson(json);
-  } catch (error) {
-    if (error instanceof CapturePayloadCodecError) return false;
-    throw error;
-  }
-  if (!Number.isSafeInteger(object.logicalBytes) || canonical.length !== object.logicalBytes) return false;
-  try {
-    return digestCapturePayload({
-      representation: "canonical_json",
-      codecVersion: object.codecVersion,
-      canonicalBytes: canonical,
-    }).equals(object.contentSha256);
-  } catch (error) {
-    if (error instanceof CapturePayloadCodecError) return false;
-    throw error;
-  }
-}
-
 /** What the seam's read says about one row (pure). A `hot_zstd` answer arrives proved by the repository; a
  *  jsonb answer to a row with no inline body is proved here, against the row's object. */
 function judgeSeamRead(
@@ -350,7 +338,7 @@ function judgeSeamRead(
       ? { problem: null, detail: null }
       : { problem: "serve_mismatch", detail: "the seam served another value than the inline body" };
   }
-  if (!read.hotZstd && (row.object === null || !servedProvesObject(read.json, row.object))) {
+  if (!read.hotZstd && (row.object === null || !captureJsonProvesObject(read.json, row.object))) {
     return { problem: "serve_mismatch", detail: "the seam served a jsonb body that does not prove out against its object" };
   }
   return { problem: null, detail: null };
@@ -396,29 +384,34 @@ export async function runCaptureEngineCasVerify(
 
   const modeBefore = await loadEffectiveConfigField(app.db, app.config, "captureEngineCasMode").catch(() => null);
   let autoDisabled = false;
-  let disablePromise: Promise<void> | null = null;
-  // Disable immediately on the FIRST confirmed failure so a transient DB error on a later kind cannot
-  // leave `captureEngineCasMode` turned on after corruption/fallback has already been proved.
+  // Written inside closures below: declared wide, so the reads after them are not narrowed to the initializer.
+  let autoDisableError = null as string | null;
+  /** The receipt of the newest row the run proved: what the incident may resolve on. */
+  let lastProvedAt = null as Date | null;
+  // The FIRST confirmed failure switches the writer off (one more try, as every read of the run), so a later
+  // error cannot leave it on after a body was proved wrong. A write that still fails is logged and named in
+  // the incident, never thrown: the incident must not depend on it.
   const ensureAutoDisabled = async (reason: string): Promise<void> => {
-    if (options.autoDisable !== true || modeBefore === "off" || autoDisabled) return;
-    if (disablePromise === null) {
-      disablePromise = applyLiveConfigPatches(app, {
+    if (options.autoDisable !== true || modeBefore === "off" || autoDisabled || autoDisableError !== null) return;
+    try {
+      await readOnceMore(app, "auto-disable", () => applyLiveConfigPatches(app, {
         patches: [{ key: "captureEngineCasMode", value: "off" }],
         note: `capture:verify-engine-cas --auto-disable: ${reason}`,
         actor: { userId: null, audit: { source: "cli", actorUserId: null } },
-      }).then(() => {
-        autoDisabled = true;
-        app.logger.error({ reason }, "capture:verify-engine-cas failed: captureEngineCasMode set to off");
-      });
+      }));
+      autoDisabled = true;
+      app.logger.error({ reason }, "capture:verify-engine-cas failed: captureEngineCasMode set to off");
+    } catch (error) {
+      autoDisableError = error instanceof Error ? error.message : String(error);
+      app.logger.error({ err: error, reason }, "capture:verify-engine-cas: could not set captureEngineCasMode to off");
     }
-    await disablePromise;
   };
 
   // Durable writer metrics & cross-process `hot_zstd` read fallbacks (`api`/`worker`/`sync`) over the window.
   const opsMetrics = await readOnceMore(
     app,
     "ops metrics",
-    () => sumCaptureEngineCasOpsMetrics(app.db, { from: options.from, to: options.to }),
+    () => sumCaptureEngineCasOpsMetrics(app.db, { from: options.metricsFrom ?? options.from, to: options.to }),
   );
   const countedFallbacksByRole = globalScope ? opsMetrics.processFallbacksByRole : {};
   if (globalScope && opsMetrics.processFallbacksTotal > 0) {
@@ -480,35 +473,47 @@ export async function runCaptureEngineCasVerify(
         }
         await ensureAutoDisabled(`observation ${row.id} (${row.kind}): ${verdict}${row.detail ? ` — ${row.detail}` : ""}`);
       }
+      if (SEAM_VERDICTS.has(verdict) && (lastProvedAt === null || row.receivedAt > lastProvedAt)) {
+        lastProvedAt = row.receivedAt;
+      }
       bump(VERDICT_FIELD[verdict], pageKey, row.kind);
     }
   };
 
-  // Rows with no reference: counted, never read.
-  const inlineOnly = await readOnceMore(app, "inline-only counts", () => countCaptureEngineCasInlineOnly(app.db, { ...scope, kinds }));
-  for (const counted of inlineOnly) {
-    bump("totalInScope", pageKeyOf(counted.pageId), counted.kind, counted.rows);
-    bump("inlineOnly", pageKeyOf(counted.pageId), counted.kind, counted.rows);
-  }
-
-  // Rows with one: every one of them, a kind at a time.
-  for (const kind of kinds) {
-    let after: CaptureEngineCasVerifyCursor | null = null;
-    for (;;) {
-      const cursor: CaptureEngineCasVerifyCursor | null = after;
-      const page: CaptureEngineCasVerifyPage = await readOnceMore(
-        app,
-        `page of ${kind}`,
-        () => verifyCaptureEngineCasPage(app.db, { ...scope, kind, after: cursor, limit: batch }),
-      );
-      await tally(page.rows);
-      if (page.next === null) break;
-      after = page.next;
+  // The walk. A read that still throws after its retry ends it — and when a body was already proved wrong,
+  // only after the incident below is opened: a proved corruption is never left without one.
+  let walkError: unknown = null;
+  try {
+    // Rows with no reference: counted, never read.
+    const inlineOnly = await readOnceMore(app, "inline-only counts", () => countCaptureEngineCasInlineOnly(app.db, { ...scope, kinds }));
+    for (const counted of inlineOnly) {
+      bump("totalInScope", pageKeyOf(counted.pageId), counted.kind, counted.rows);
+      bump("inlineOnly", pageKeyOf(counted.pageId), counted.kind, counted.rows);
     }
+
+    // Rows with one: every one of them, a kind at a time.
+    for (const kind of kinds) {
+      let after: CaptureEngineCasVerifyCursor | null = null;
+      for (;;) {
+        const cursor: CaptureEngineCasVerifyCursor | null = after;
+        const page: CaptureEngineCasVerifyPage = await readOnceMore(
+          app,
+          `page of ${kind}`,
+          () => verifyCaptureEngineCasPage(app.db, { ...scope, kind, after: cursor, limit: batch }),
+        );
+        await tally(page.rows);
+        if (page.next === null) break;
+        after = page.next;
+      }
+    }
+  } catch (error) {
+    walkError = error;
   }
 
   const corruption = captureEngineCasVerifyCorruption(overall) > 0;
-  const failed = corruption || overall.seamReadErrors > 0;
+  // Nothing proved wrong: the run fails as before, with no incident.
+  if (walkError !== null && !corruption) throw walkError;
+  const failed = corruption || overall.seamReadErrors > 0 || walkError !== null;
   if (corruption) {
     await ensureAutoDisabled(summarizeFailure(overall, countedFallbacksByRole, options));
   }
@@ -517,26 +522,39 @@ export async function runCaptureEngineCasVerify(
     const now = new Date();
     if (failed) {
       const summary = summarizeFailure(overall, countedFallbacksByRole, options);
-      await notifyOfapiGlobalIncident(app, {
+      const walkNote = walkError === null
+        ? ""
+        : `; the walk stopped early (${walkError instanceof Error ? walkError.message : String(walkError)}): `
+          + "rows after it are unproved";
+      const modeNote = autoDisableError !== null
+        ? `; captureEngineCasMode could NOT be switched off (${autoDisableError}): switch it off by hand`
+        : autoDisabled
+          ? "; captureEngineCasMode was automatically switched to off"
+          : corruption ? "" : "; captureEngineCasMode kept: the catalog could not be read, nothing was proved wrong";
+      const opened = await notifyOfapiGlobalIncident(app, {
         kind: "capture_payload_parity",
         subKey: CAPTURE_ENGINE_CAS_VERIFY_SUBKEY,
-        errorSummary: `Sync Engine hot_zstd verification failed: ${summary}`
-          + (autoDisabled
-            ? "; captureEngineCasMode was automatically switched to off"
-            : corruption ? "" : "; captureEngineCasMode kept: the catalog could not be read, nothing was proved wrong"),
+        errorSummary: `Sync Engine hot_zstd verification failed: ${summary}${walkNote}${modeNote}`,
         occurredAt: now,
       });
-    } else if (modeBefore !== null && modeBefore !== "off" && captureEngineCasVerifyProved(overall) > 0) {
+      // The run fails either way, and pg-boss retries the job once: no retry of the open here.
+      if (opened === false) {
+        app.logger.error({ summary, autoDisabled, autoDisableError }, "capture:verify-engine-cas: the incident could not be opened");
+      }
+    } else if (modeBefore !== null && modeBefore !== "off" && lastProvedAt !== null) {
       // The ONLY self-resolve: a clean window with real rows proved, with the writer on. After an auto-disable
       // the mode stays off, so nothing resolves until the owner turns it back on and a night proves new rows
-      // clean (or resolves it by hand).
+      // clean (or resolves it by hand). `recoveredAt` is the newest proved row's receipt: the latch resolves
+      // only on a row captured after its last failure (`last_seen_at <= recoveredAt`) — never on a historical
+      // window or on rows from before an auto-disable.
       await resolveOfapiGlobalIncident(app, {
         kind: "capture_payload_parity",
         subKey: CAPTURE_ENGINE_CAS_VERIFY_SUBKEY,
-        recoveredAt: now,
+        recoveredAt: lastProvedAt,
       });
     }
   }
+  if (walkError !== null) throw walkError;
 
   return {
     window: { from: options.from.toISOString(), to: options.to.toISOString() },
@@ -572,6 +590,8 @@ export async function runScheduledCaptureEngineCasVerify(
   const result = await runCaptureEngineCasVerify(app, {
     from,
     to,
+    // The rows overlap the night before by half an hour; the counters do not, or they would count twice.
+    metricsFrom: new Date(to.getTime() - CAPTURE_ENGINE_CAS_VERIFY_DEFAULT_HOURS * 3_600_000),
     autoDisable: true,
     notifyIncident: true,
   });

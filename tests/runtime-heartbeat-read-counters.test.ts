@@ -4,7 +4,8 @@
 //   1. One write per flush, 0–2 rows: the `hot_zstd` fallbacks (the nightly verifier counts them) and the
 //      catalog failures with no `hot_zstd` body involved (diagnostic).
 //   2. stop() waits for the write in flight, then drains once more: nothing counted during that write is lost.
-//   3. A failed write restores its deltas, and stop()'s second pass writes them with the rest.
+//   3. A failed write restores its deltas, and stop()'s second pass writes them with the rest — a write stop()
+//      started itself too.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -136,6 +137,23 @@ describe("the heartbeat's read counters", () => {
     expect(writes.calls.map((call) => call.outcome)).toEqual(["failed", "written"]);
     expect(totals(writes.calls.filter((call) => call.outcome === "written")))
       .toEqual({ hotZstdFallback: 1, catalogFailed: 1 });
+  });
+
+  it("stop() retries the write it started itself", async () => {
+    const heartbeat = startRuntimeHeartbeat(app, "worker", { intervalMs: 3_600_000 });
+    // The first beat finds nothing to write and ends (every stub settles at once).
+    await new Promise((resolve) => setImmediate(resolve));
+    await readDual(1);
+    writes.hold = 1;
+
+    const stopping = heartbeat.stop();
+    await vi.waitFor(() => expect(writes.held).toHaveLength(1));
+    writes.held[0]!.reject(new Error("the database went away"));
+    await stopping;
+
+    expect(writes.calls.map((call) => call.outcome)).toEqual(["failed", "written"]);
+    expect(totals(writes.calls.filter((call) => call.outcome === "written")))
+      .toEqual({ hotZstdFallback: 1, catalogFailed: 0 });
   });
 
   it("writes nothing at rest", async () => {

@@ -180,15 +180,14 @@ export function startRuntimeHeartbeat(
     return write;
   };
 
-  /** stop(): a write in flight carries only what was drained before it began — wait for it, then drain once
-   *  more (a failed write restored its delta, which this pass retries). Two passes at most, inside the deadline:
-   *  with the database gone, stop() never hammers it in a loop. */
+  /** stop(): two passes inside the deadline. The first waits for the write in flight or starts one; the second
+   *  writes what a failed write restored or what was counted meanwhile (with nothing left it is a no-op, no
+   *  query). Two at most: with the database gone, stop() never hammers it in a loop. */
   const flushReadCountersOnStop = async (deadlineMs: number): Promise<void> => {
     for (let pass = 0; pass < 2; pass += 1) {
       const timeoutMs = remainingStopMs(deadlineMs);
       if (timeoutMs <= 0) return;
-      const wasInFlight = readCounterWrite !== null;
-      if ((await waitForShutdownStep(flushReadCounters(), timeoutMs)) === "timed-out" || !wasInFlight) return;
+      if ((await waitForShutdownStep(flushReadCounters(), timeoutMs)) === "timed-out") return;
     }
   };
 

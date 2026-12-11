@@ -183,6 +183,13 @@ function provesObject(canonical: Buffer, expected: CaptureEngineCasObjectIdentit
   }
 }
 
+/** A JSON body proves out against its object (the codec this build writes, the exact length, the object's own
+ *  digest): the one rule of the repository's verdicts and of the seam's read. */
+export function captureJsonProvesObject(json: unknown, object: CaptureEngineCasObjectIdentity): boolean {
+  const canonical = canonicalOrNull(json);
+  return canonical !== null && provesObject(canonical, object);
+}
+
 function objectIdentityOf(row: VerifyRow): CaptureEngineCasObjectIdentity {
   return {
     codecVersion: Number(row.codec_version),

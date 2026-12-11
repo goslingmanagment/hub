@@ -243,20 +243,19 @@ describe("publication files: retention (spec §7)", () => {
 });
 
 describe("publication files: the retention walk", () => {
-  it("pages through stored files without repeating one whose stored_at shares a millisecond", async () => {
+  it("pages by id: a file whose stored_at moves mid-walk never comes twice", async () => {
     const ids: number[] = [];
     for (const bytes of [JPEG, OTHER_JPEG, THIRD_JPEG]) {
       const response = await upload(bytes, `modelId=${lillyModelId}`);
       expect(response.statusCode).toBe(200);
       ids.push(response.json().file.id as number);
     }
-    // Two files landed in one millisecond, apart only in its microseconds from the third.
-    await sql(`update publication_files set stored_at = '2026-12-01 12:00:00.123456+00' where id = any($1::bigint[])`, [ids.slice(0, 2)]);
-    await sql(`update publication_files set stored_at = '2026-12-01 12:00:00.123789+00' where id = $1`, [ids[2]]);
 
     const first = await listStoredPublicationFiles(db(), 2, null);
     expect(first.files.map((file) => file.id)).toEqual(ids.slice(0, 2));
-    expect(first.next).toMatchObject({ id: ids[1] });
+    expect(first.next).toBe(ids[1]);
+    // A re-upload of the first file between the pages lands it again: its stored_at moves to now.
+    await sql(`update publication_files set stored_at = now() where id = $1`, [ids[0]]);
     const second = await listStoredPublicationFiles(db(), 2, first.next);
     expect(second.files.map((file) => file.id)).toEqual([ids[2]]);
     expect(second.next).toBeNull();

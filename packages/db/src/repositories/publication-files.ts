@@ -268,35 +268,23 @@ export async function listPublicationFileUses(db: Database, fileIds: readonly nu
   }));
 }
 
-/** The retention walk's keyset position: `stored_at` as Postgres prints it, microseconds kept (a JS Date drops
- *  them, and the page's last row would come back on the next page). */
-export interface StoredPublicationFilesCursor {
-  storedAt: string;
-  id: number;
-}
-
-/** Files whose bytes are on disk, oldest landing first, after `after` (where
- *  the page before ended): the retention job's candidates, page by page.
- *  `next` is null once a page comes back short. */
+/** Files whose bytes are on disk, by id, after `afterId` (where the page before ended): the retention job's
+ *  candidates, page by page. By id, never by stored_at: a re-upload or a kept lookup moves stored_at mid-walk,
+ *  and the file must not come twice. `next` is null once a page comes back short. */
 export async function listStoredPublicationFiles(
   db: Database,
   limit: number,
-  after: StoredPublicationFilesCursor | null = null,
-): Promise<{ files: PublicationFileRecord[]; next: StoredPublicationFilesCursor | null }> {
+  afterId: number | null = null,
+): Promise<{ files: PublicationFileRecord[]; next: number | null }> {
   const result = await db.execute<Row>(sql`
-    select ${FILE_COLUMNS}, f.stored_at::text as stored_at_cursor
+    select ${FILE_COLUMNS}
       from publication_files f join models m on m.id = f.model_id
      where f.bytes_deleted_at is null
-       ${after === null ? sql`` : sql`and (f.stored_at, f.id) > (${after.storedAt}::timestamptz, ${after.id})`}
-     order by f.stored_at, f.id
+       ${afterId === null ? sql`` : sql`and f.id > ${afterId}`}
+     order by f.id
      limit ${limit}
   `);
   const files = result.rows.map(fileRecord);
-  const last = result.rows.at(-1);
-  return {
-    files,
-    next: last === undefined || files.length < limit
-      ? null
-      : { storedAt: String(last.stored_at_cursor), id: num(last.id) },
-  };
+  const last = files.at(-1);
+  return { files, next: last === undefined || files.length < limit ? null : last.id };
 }
