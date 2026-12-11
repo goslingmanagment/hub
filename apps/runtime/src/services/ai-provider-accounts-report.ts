@@ -200,10 +200,14 @@ export async function loadAiAccountsReport(
       gap: forecast.gap
         ? { label: forecast.gap.label, untilAt: forecast.gap.untilAt.toISOString(), shortfallMicroUsd: forecast.gap.shortfallMicroUsd }
         : null,
-      low: forecast.missing.length === 0
+      // Already at $0 is low without spend too (no pace: no runsOutAt); a
+      // pool with no account in it (all disabled or invalid) has no money to
+      // warn about.
+      low: pool.length > 0
+        && forecast.missing.length === 0
         && balanceWarnDays > 0
-        && forecast.runsOutAt !== null
-        && forecast.runsOutAt.getTime() - now.getTime() < balanceWarnDays * DAY_MS,
+        && (forecast.leftMicroUsd <= 0
+          || (forecast.runsOutAt !== null && forecast.runsOutAt.getTime() - now.getTime() < balanceWarnDays * DAY_MS)),
     },
   };
   return { report, burnWindowMs };

@@ -43,6 +43,7 @@ vi.mock("../apps/runtime/src/services/notification-incidents.ts", async (importO
 }));
 
 const { anthropicPoolOutOfCreditError, createAnthropicAccountPool } = await import("../apps/runtime/src/services/ai-provider-account-pool.ts");
+const { openMessageForIncident, resolveMessageForIncident } = await import("../apps/runtime/src/services/notification-incidents.ts");
 
 // The SDK is a runtime-package dependency (and import-banned outside the
 // gateway provider); resolve it the way the runtime does, only to build errors.
@@ -387,5 +388,75 @@ describe("the account pool's order", () => {
       at: NOW,
       nextProbeAt: new Date(NOW.getTime() + 60 * 60 * 1000),
     });
+  });
+});
+
+describe("the account pool's alerts", () => {
+  const NOW = new Date("2026-12-11T12:00:00.000Z");
+  const OAG = { id: 1, label: "oag", apiKey: "sk-oag" };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function pool() {
+    return createAnthropicAccountPool({ db: {} as never, logger: { warn: vi.fn() }, entries: [{ label: "oag", apiKey: "sk-oag" }], now: () => NOW })!;
+  }
+
+  function subKeysOf(mock: typeof incidents.openCriticalNotificationIncident | typeof incidents.resolveCriticalNotificationIncident) {
+    return (mock.mock.calls as unknown as [unknown, { subKey: string | null; errorCode?: string }][]).map(([, input]) => input.subKey);
+  }
+
+  it("an account running out of credit opens its own latch", async () => {
+    db.markAiProviderAccountUnavailable.mockResolvedValueOnce("active");
+    await pool().reportRefusal(OAG, "credit_exhausted", { providerHttpStatus: 400 });
+
+    expect(incidents.openCriticalNotificationIncident).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      kind: "ai_provider_billing",
+      subKey: "account:oag",
+      errorCode: "provider_billing",
+    }));
+  });
+
+  it("an exhausted account whose key is then rejected pages again, on the rejected-key latch", async () => {
+    db.markAiProviderAccountUnavailable.mockResolvedValueOnce("exhausted");
+    await pool().reportRefusal(OAG, "key_invalid", { providerHttpStatus: 400 });
+
+    expect(subKeysOf(incidents.openCriticalNotificationIncident)).toEqual(["account:oag:invalid"]);
+    expect(incidents.openCriticalNotificationIncident).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      errorCode: "provider_auth",
+    }));
+  });
+
+  it("a refusal repeating the account's state opens nothing", async () => {
+    db.markAiProviderAccountUnavailable.mockResolvedValueOnce("invalid");
+    await pool().reportRefusal(OAG, "key_invalid", { providerHttpStatus: 401 });
+
+    expect(incidents.openCriticalNotificationIncident).not.toHaveBeenCalled();
+  });
+
+  it.each(["invalid", "exhausted"])("an account serving again after %s resolves both of its latches", async (previous) => {
+    db.markAiProviderAccountServing.mockResolvedValueOnce(previous);
+    await pool().reportServed(OAG);
+
+    expect(subKeysOf(incidents.resolveCriticalNotificationIncident)).toEqual(["account:oag", "account:oag:invalid"]);
+  });
+
+  it("names the account, never the latch's suffix, in both languages", () => {
+    const opened = (subKey: string, language: "en" | "ru") => openMessageForIncident({
+      kind: "ai_provider_billing",
+      pageLabel: null,
+      platform: null,
+      subKey,
+      errorSummary: "x",
+    }, language).split("\n")[0]!;
+    for (const language of ["en", "ru"] as const) {
+      expect(opened("account:oag:invalid", language)).toContain(" oag");
+      expect(opened("account:oag:invalid", language)).not.toContain("invalid");
+      expect(opened("account:oag:invalid", language)).not.toBe(opened("account:oag", language));
+      expect(resolveMessageForIncident({ kind: "ai_provider_billing", pageLabel: null, platform: null, subKey: "account:oag:invalid" }, language))
+        .toBe(resolveMessageForIncident({ kind: "ai_provider_billing", pageLabel: null, platform: null, subKey: "account:oag" }, language));
+    }
+    expect(opened("account:oag:invalid", "ru")).not.toBe(opened("account:oag:invalid", "en"));
   });
 });

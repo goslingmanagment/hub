@@ -14,7 +14,7 @@ import {
 } from "@agency_hub_core/shared";
 
 import type { AiGatewayProvider, AiGatewayProviderInput } from "./ai-gateway.ts";
-import type { AnthropicAccountPool } from "./ai-provider-account-pool.ts";
+import { anthropicPoolNoEnabledAccountError, type AnthropicAccountPool } from "./ai-provider-account-pool.ts";
 import {
   SERVER_SIDE_FALLBACK_BETA,
   buildAnthropicGatewayStreamRequest,
@@ -454,12 +454,7 @@ async function openPooledAnthropicStream(
   // throws here, before any request.
   const accounts = await pool.candidates();
   if (accounts.length === 0) {
-    throw new AiProviderFailureError({
-      provider: "anthropic",
-      failurePhase: "provider_response",
-      providerErrorType: "no_enabled_account",
-      providerErrorMessage: "No Anthropic account is enabled",
-    });
+    throw anthropicPoolNoEnabledAccountError();
   }
   for (const [index, account] of accounts.entries()) {
     // Each account on its own connection: two organizations' keys never

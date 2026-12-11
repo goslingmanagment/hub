@@ -229,8 +229,15 @@ export function failureWords(item: Pick<NotificationsIncidentItem, "kind" | "inc
       if (tail.startsWith("socket")) return says("Вкладка не видит страницу.", "Откройте аккаунт в боковой панели вкладки.", null);
       return says("Вкладка не отчитывается. Лента OnlyFans остановится, когда чаттеры закроют свои вкладки.", PASS_ON, null);
     case "ai_provider_billing": {
+      if (tail.startsWith("account:") && tail.endsWith(":invalid")) {
+        return says(
+          `Anthropic отклонил ключ счёта ${tail.slice("account:".length, -":invalid".length)}: ключ отозван или организация отключена. Hub тратит следующий счёт.`,
+          "Замените ключ в ANTHROPIC_API_KEYS.",
+          AI_MONEY,
+        );
+      }
       if (tail.startsWith("account:")) {
-        return says(`У счёта Anthropic ${tail.slice("account:".length)} кончились деньги или ключ не принят. Hub тратит следующий счёт.`, "Посмотрите деньги на ИИ.", AI_MONEY);
+        return says(`У счёта Anthropic ${tail.slice("account:".length)} кончились деньги. Hub тратит следующий счёт.`, "Посмотрите деньги на ИИ.", AI_MONEY);
       }
       const byTail: Readonly<Record<string, string>> = {
         "anthropic:balance_low": "Anthropic: деньги на ИИ скоро кончатся.",

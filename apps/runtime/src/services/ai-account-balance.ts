@@ -81,6 +81,28 @@ export function burnWindowLabel(windowMs: number): string {
   return days === 1 ? "1 day" : `${days} days`;
 }
 
+/** A balance alert clears only once the money lasts this many times the warn
+ * window: a pace that wobbles around the threshold pages once, not each half
+ * hour. */
+export const BALANCE_RESOLVE_HYSTERESIS = 1.25;
+
+export type BalanceAlertAction = "open" | "resolve" | "hold";
+
+/** What the balance check does with its latch: open while low; resolve when
+ * there is no window, no runway to measure, or the runway clears the window
+ * with room; between the window and its 1.25× hold the latch as it is. */
+export function balanceAlertAction(input: {
+  low: boolean;
+  warnDays: number;
+  daysLeft: number | null;
+}): BalanceAlertAction {
+  if (input.low) return "open";
+  if (input.warnDays <= 0 || input.daysLeft === null || input.daysLeft >= input.warnDays * BALANCE_RESOLVE_HYSTERESIS) {
+    return "resolve";
+  }
+  return "hold";
+}
+
 /** Moscow midnight of `day` in the given (UTC-numbered) month; a short month
  * renews on its last day. */
 export function renewalAt(year: number, month: number, day: number): Date {

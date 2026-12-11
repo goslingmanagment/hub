@@ -36,11 +36,27 @@ export const AI_MEDIA_DESCRIBE_BREAKER_SUBKEY = "media_describe_breaker";
  * out of credit or its key was rejected while the others serve. The latch
  * without a sub-key stays the "nothing serves" one. */
 export const AI_PROVIDER_ACCOUNT_INCIDENT_SUBKEY_PREFIX = "account:";
+/** `account:<label>:invalid`: the account's key or organization was rejected.
+ * A latch of its own, so an account already out of credit still pages when
+ * its key is then refused. Labels never hold `:`. */
+export const AI_PROVIDER_ACCOUNT_INVALID_INCIDENT_SUBKEY_SUFFIX = ":invalid";
+
+/** The account a per-account sub-key names, and whether it is the rejected-key
+ * latch; null for any other sub-key. */
+export function aiProviderAccountOfIncidentSubKey(subKey: string | null | undefined) {
+  if (!subKey?.startsWith(AI_PROVIDER_ACCOUNT_INCIDENT_SUBKEY_PREFIX)) return null;
+  const tail = subKey.slice(AI_PROVIDER_ACCOUNT_INCIDENT_SUBKEY_PREFIX.length);
+  const invalid = tail.endsWith(AI_PROVIDER_ACCOUNT_INVALID_INCIDENT_SUBKEY_SUFFIX);
+  return {
+    label: invalid ? tail.slice(0, -AI_PROVIDER_ACCOUNT_INVALID_INCIDENT_SUBKEY_SUFFIX.length) : tail,
+    invalid,
+  };
+}
 /** ai_provider_billing of the Anthropic pool's money (ai-balance-watch.ts):
  * it runs out within aiBalanceWarnDays, monthly credits to come included. */
 export const AI_BALANCE_LOW_SUBKEY = "anthropic:balance_low";
 /** ai_provider_billing of OpenRouter's credits (ai-balance-watch.ts): they
- * run out within aiBalanceWarnDays at the last 3 days' pace. */
+ * run out within aiBalanceWarnDays at its current paid run's pace. */
 export const AI_OPENROUTER_BALANCE_LOW_SUBKEY = "openrouter:balance_low";
 /** ai_provider_billing of the voice-notes account at ElevenLabs
  * (voice-provider-health.ts): one global latch per condition, so each pages
@@ -478,8 +494,11 @@ function openTitleForIncident(
     case "ofapi_link_stats_reconcile_failed":
       return "🚨 OFAPI link-stats reconcile failed";
     case "ai_provider_billing": {
-      if (input.subKey?.startsWith(AI_PROVIDER_ACCOUNT_INCIDENT_SUBKEY_PREFIX)) {
-        return `🚨 Anthropic account ${input.subKey.slice(AI_PROVIDER_ACCOUNT_INCIDENT_SUBKEY_PREFIX.length)} stopped serving`;
+      const account = aiProviderAccountOfIncidentSubKey(input.subKey);
+      if (account) {
+        return account.invalid
+          ? `🚨 Anthropic account ${account.label}: key rejected`
+          : `🚨 Anthropic account ${account.label} stopped serving`;
       }
       if (input.subKey === AI_BALANCE_LOW_SUBKEY) {
         return "⚠️ Anthropic: Hub's AI money runs out soon";
@@ -657,8 +676,9 @@ function resolveDetailForIncident(
       }
       return "OFAPI link-stats reconcile recovered";
     case "ai_provider_billing": {
-      if (input.subKey?.startsWith(AI_PROVIDER_ACCOUNT_INCIDENT_SUBKEY_PREFIX)) {
-        return `Anthropic account ${input.subKey.slice(AI_PROVIDER_ACCOUNT_INCIDENT_SUBKEY_PREFIX.length)} is serving again`;
+      const account = aiProviderAccountOfIncidentSubKey(input.subKey);
+      if (account) {
+        return `Anthropic account ${account.label} is serving again`;
       }
       if (input.subKey === AI_BALANCE_LOW_SUBKEY) {
         return "Anthropic: Hub's AI money lasts past the warning window again";

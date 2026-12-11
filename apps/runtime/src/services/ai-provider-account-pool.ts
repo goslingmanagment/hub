@@ -17,6 +17,7 @@ import {
 
 import {
   AI_PROVIDER_ACCOUNT_INCIDENT_SUBKEY_PREFIX,
+  AI_PROVIDER_ACCOUNT_INVALID_INCIDENT_SUBKEY_SUFFIX,
   openCriticalNotificationIncident,
   resolveCriticalNotificationIncident,
 } from "./notification-incidents.ts";
@@ -89,6 +90,12 @@ export function aiProviderAccountIncidentSubKey(label: string) {
   return `${AI_PROVIDER_ACCOUNT_INCIDENT_SUBKEY_PREFIX}${label}`;
 }
 
+/** The rejected-key latch of one account: apart from the out-of-credit one,
+ * so an exhausted account whose key is then refused pages again. */
+export function aiProviderAccountInvalidIncidentSubKey(label: string) {
+  return `${aiProviderAccountIncidentSubKey(label)}${AI_PROVIDER_ACCOUNT_INVALID_INCIDENT_SUBKEY_SUFFIX}`;
+}
+
 /** Every enabled account is out of credit and none is due for its probe:
  * no request is sent. Classified as provider_billing (an account refusal for
  * credit), as the last account's own refusal would have been. */
@@ -99,6 +106,23 @@ export function anthropicPoolOutOfCreditError() {
     providerErrorType: "billing_error",
     providerErrorMessage: "Every enabled Anthropic account is out of credit; the next probe is not due yet",
   });
+}
+
+/** No enabled account is left to try: none is enabled at all, or the last one
+ * a call tried was just rejected for its key (the owner is paged per account).
+ * `providerHttpStatus` keeps that last refusal's status; none was sent: null. */
+export function anthropicPoolNoEnabledAccountError(detail?: { providerHttpStatus?: number | null }) {
+  return new AiProviderFailureError({
+    provider: "anthropic",
+    failurePhase: "provider_response",
+    providerHttpStatus: detail?.providerHttpStatus ?? null,
+    providerErrorType: "no_enabled_account",
+    providerErrorMessage: "No Anthropic account is enabled",
+  });
+}
+
+export function isAnthropicPoolNoEnabledAccountError(error: unknown): error is AiProviderFailureError {
+  return error instanceof AiProviderFailureError && error.providerErrorType === "no_enabled_account";
 }
 
 export function createAnthropicAccountPool(deps: {
@@ -228,7 +252,9 @@ export function createAnthropicAccountPool(deps: {
             platformAccountId: null,
             pageLabel: null,
             platform: null,
-            subKey: aiProviderAccountIncidentSubKey(account.label),
+            subKey: failure === "credit_exhausted"
+              ? aiProviderAccountIncidentSubKey(account.label)
+              : aiProviderAccountInvalidIncidentSubKey(account.label),
             errorCode: failure === "credit_exhausted" ? "provider_billing" : "provider_auth",
             errorSummary: failure === "credit_exhausted"
               ? `Anthropic account ${account.label} is out of credit${httpStatus}; Hub spends the next account in order and counts its balance from $0. A purchase: note it on the usage screen («Положил деньги»); the monthly credit is counted by itself.`
@@ -253,14 +279,16 @@ export function createAnthropicAccountPool(deps: {
         const previous = await markAiProviderAccountServing(deps.db, { id: account.id, at });
         if (previous !== null && previous !== "active") {
           cache = null;
-          await resolveCriticalNotificationIncident(incidentApp, {
-            kind: "ai_provider_billing",
-            platformAccountId: null,
-            pageLabel: null,
-            platform: null,
-            subKey: aiProviderAccountIncidentSubKey(account.label),
-            recoveredAt: at,
-          });
+          for (const subKey of [aiProviderAccountIncidentSubKey(account.label), aiProviderAccountInvalidIncidentSubKey(account.label)]) {
+            await resolveCriticalNotificationIncident(incidentApp, {
+              kind: "ai_provider_billing",
+              platformAccountId: null,
+              pageLabel: null,
+              platform: null,
+              subKey,
+              recoveredAt: at,
+            });
+          }
         }
       } catch (error) {
         deps.logger.warn({ account: account.label, err: error }, "Anthropic account success could not be recorded; continuing");

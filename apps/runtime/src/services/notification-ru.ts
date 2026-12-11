@@ -243,6 +243,7 @@ const SHAPES: ReadonlyArray<readonly [RegExp, (match: RegExpExecArray) => string
   [/^🚨 Golden-signal lag over threshold: (.+)$/u, (m) => `🚨 Отставание ключевой метрики выше порога: ${m[1]}`],
   [/^Golden-signal lag back under threshold: (.+)$/u, (m) => `Отставание ключевой метрики снова ниже порога: ${m[1]}`],
   [/^🚨 Anthropic account (.+) stopped serving$/u, (m) => `🚨 Аккаунт Anthropic ${m[1]} перестал работать`],
+  [/^🚨 Anthropic account (.+): key rejected$/u, (m) => `🚨 Аккаунт Anthropic ${m[1]}: ключ отклонён`],
   [/^Anthropic account (.+) is serving again$/u, (m) => `Аккаунт Anthropic ${m[1]} снова работает`],
   [/^Stream (.+) recovered$/u, (m) => `Поток ${m[1]} восстановился`],
   [/^Stream (.+) closed$/u, (m) => `Поток ${m[1]} закрыт`],

@@ -17,6 +17,8 @@ import { isUnknownOutcome, UNKNOWN_OUTCOME } from "@/pages/settings/settingsFeed
 import { callsWord, daysLeftLabel } from "./aiShared.js";
 
 const working = (account: AdminAiAccount) => account.enabled && account.configured && account.status === "active";
+/** In the pool's forecast (ai-provider-accounts-report.ts): an exhausted account's $0 is a known balance. */
+const inPool = (account: AdminAiAccount) => account.enabled && account.configured && account.status !== "invalid";
 
 function accountStatus(account: AdminAiAccount) {
   if (!account.configured) return AI_ACCOUNT_STATUS.missing!;
@@ -206,7 +208,7 @@ export function AiMoneyBlock() {
     const accounts = data.accounts;
     const { forecast } = data;
     const burn = data.dailyBurnMicroUsd;
-    const known = accounts.some((account) => working(account) && account.balance && !account.balance.unknownTopUp);
+    const known = accounts.some((account) => inPool(account) && account.balance && !account.balance.unknownTopUp);
     const days = forecast.runsOutAt ? Math.max(0, (Date.parse(forecast.runsOutAt) - Date.parse(data.generatedAt)) / 86_400_000) : null;
     const missing = forecast.missing.length > 0 ? `Без ${forecast.missing.join(", ")}: остаток неизвестен, укажите его в строке счёта` : null;
     content = (
@@ -234,7 +236,7 @@ export function AiMoneyBlock() {
                     </>
                   )}
             />
-            <Stat label="Уходит в день" value={formatAiUsd(burn)} meta="Среднее за 3 дня, все счета" />
+            <Stat label="Уходит в день" value={formatAiUsd(burn)} meta="Темп текущей серии (6 ч – 3 дня), все счета" />
           </StatGrid>
         </div>
         {error !== null && (

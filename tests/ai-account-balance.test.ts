@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   BURN_WINDOW_MAX_MS,
   BURN_WINDOW_MIN_MS,
+  balanceAlertAction,
   burnWindowLabel,
   dailyBurn,
   dueMonthlyCredit,
@@ -180,5 +181,24 @@ describe("dailyBurn", () => {
     expect(burnWindowLabel(24 * HOUR)).toBe("1 day");
     expect(burnWindowLabel(36 * HOUR)).toBe("1.5 days");
     expect(burnWindowLabel(60 * HOUR)).toBe("2.5 days");
+  });
+});
+
+describe("balanceAlertAction", () => {
+  it("opens while the money is low", () => {
+    expect(balanceAlertAction({ low: true, warnDays: 2, daysLeft: 0.5 })).toBe("open");
+    expect(balanceAlertAction({ low: true, warnDays: 2, daysLeft: null })).toBe("open");
+  });
+
+  it("holds the latch between the window and 1.25 times it, so a wobbling pace pages once", () => {
+    expect(balanceAlertAction({ low: false, warnDays: 2, daysLeft: 2 })).toBe("hold");
+    expect(balanceAlertAction({ low: false, warnDays: 2, daysLeft: 2.49 })).toBe("hold");
+  });
+
+  it("resolves once the money lasts 1.25 times the window, without a runway, or with no window", () => {
+    expect(balanceAlertAction({ low: false, warnDays: 2, daysLeft: 2.5 })).toBe("resolve");
+    expect(balanceAlertAction({ low: false, warnDays: 2, daysLeft: 10 })).toBe("resolve");
+    expect(balanceAlertAction({ low: false, warnDays: 2, daysLeft: null })).toBe("resolve");
+    expect(balanceAlertAction({ low: false, warnDays: 0, daysLeft: 0 })).toBe("resolve");
   });
 });
