@@ -52,18 +52,20 @@ describe("partitionClosedFor: at least 3 days after the range ended", () => {
   });
 });
 
-describe("freezeDeadline: the next 01:00 UTC, at most 90 minutes on", () => {
+describe("freezeDeadline: strictly inside 23:00–01:00 UTC, capped at 90 minutes", () => {
   it("the scheduled start at 23:30 UTC gets the 90 minutes to 01:00", () => {
     expect(freezeDeadline(utc("2026-12-12T23:30:00"))).toEqual(utc("2026-12-13T01:00:00"));
+    expect(freezeDeadline(utc("2026-12-12T23:00:00"))).toEqual(utc("2026-12-13T00:30:00"));
   });
 
-  it("a late start ends at 01:00 all the same", () => {
+  it("a late start inside the window ends at 01:00 all the same", () => {
     expect(freezeDeadline(utc("2026-12-13T00:50:00"))).toEqual(utc("2026-12-13T01:00:00"));
   });
 
-  it("a start far from the night gets 90 minutes; one at 01:00 sharp does not run to the next night", () => {
-    expect(freezeDeadline(utc("2026-12-13T05:00:00"))).toEqual(utc("2026-12-13T06:30:00"));
-    expect(freezeDeadline(utc("2026-12-13T01:00:00"))).toEqual(utc("2026-12-13T02:30:00"));
+  it("any start outside 23:00–01:00 UTC (including 01:00 sharp or noon) returns null", () => {
+    expect(freezeDeadline(utc("2026-12-13T01:00:00"))).toBeNull();
+    expect(freezeDeadline(utc("2026-12-13T12:00:00"))).toBeNull();
+    expect(freezeDeadline(utc("2026-12-13T22:59:59"))).toBeNull();
   });
 });
 
@@ -73,9 +75,10 @@ describe("nextLeafVerdict", () => {
     expect(nextLeafVerdict({ remainingMs: FREEZE_MIN_LEAF_START_MS, bytesFrozen: 0, leafBytes: 1 })).toBe("start");
   });
 
-  it("the first leaf always runs, however large; after it the 8 GiB budget holds", () => {
+  it("strict 8 GiB budget: single oversized leaf is skipped, cumulative cap holds", () => {
     expect(FREEZE_BUDGET_BYTES).toBe(8 * GIB);
-    expect(nextLeafVerdict({ remainingMs: 3_600_000, bytesFrozen: 0, leafBytes: 20 * GIB })).toBe("start");
+    expect(nextLeafVerdict({ remainingMs: 3_600_000, bytesFrozen: 0, leafBytes: 20 * GIB })).toBe("oversized");
+    expect(nextLeafVerdict({ remainingMs: 3_600_000, bytesFrozen: 0, leafBytes: 8 * GIB })).toBe("start");
     expect(nextLeafVerdict({ remainingMs: 3_600_000, bytesFrozen: 5 * GIB, leafBytes: 3 * GIB })).toBe("start");
     expect(nextLeafVerdict({ remainingMs: 3_600_000, bytesFrozen: 5 * GIB, leafBytes: 3 * GIB + 1 })).toBe("budget");
   });
@@ -140,9 +143,23 @@ describe("freezeClosedPartitions", () => {
   it("off: nothing is opened or read", async () => {
     const run = scripted([leaf("observations_2026_09")]);
     expect(await freezeClosedPartitions(run.deps(false))).toEqual({
-      enabled: false, frozen: [], skippedLocked: [], stoppedReason: "disabled", bytesFrozen: 0, candidates: 0,
+      enabled: false, frozen: [], skippedLocked: [], skippedOversized: [], skippedVacuuming: [],
+      stoppedReason: "disabled", bytesFrozen: 0, candidates: 0,
     });
     expect(run.connects()).toBe(0);
+  });
+
+  it("outside the 23:00–01:00 UTC window: exits before checking out a pool connection", async () => {
+    const daytime = scripted([leaf("observations_2026_09")], { start: utc("2026-12-13T12:00:00") });
+    expect(await freezeClosedPartitions(daytime.deps())).toEqual({
+      enabled: true, frozen: [], skippedLocked: [], skippedOversized: [], skippedVacuuming: [],
+      stoppedReason: "outside_window", bytesFrozen: 0, candidates: 0,
+    });
+    expect(daytime.connects()).toBe(0);
+
+    const sharp = scripted([leaf("observations_2026_09")], { start: utc("2026-12-13T01:00:00") });
+    expect(await freezeClosedPartitions(sharp.deps())).toMatchObject({ stoppedReason: "outside_window", frozen: [] });
+    expect(sharp.connects()).toBe(0);
   });
 
   it("freezes only closed leaves with plain names, in the database's order, each under its settings", async () => {
@@ -158,7 +175,7 @@ describe("freezeClosedPartitions", () => {
     expect(run.vacuumed()).toEqual(["observations_2026_09", "domain_events_2024", "capture_json_hot_bodies_2026_11"]);
     expect(result).toMatchObject({ enabled: true, stoppedReason: "done", candidates: 3, bytesFrozen: 3 * GIB, skippedLocked: [] });
     expect(result.frozen.map((row) => row.relname)).toEqual(run.vacuumed());
-    const firstSet = run.queries.find((text) => text.startsWith("set application_name"))!;
+    const firstSet = run.queries.find((text) => text.includes("vacuum_cost_delay"))!;
     expect(firstSet).toContain("application_name = 'agency-hub-partition-freeze'");
     expect(firstSet).toContain("lock_timeout = '2s'");
     expect(firstSet).toContain("vacuum_cost_delay = '5ms'");
@@ -166,6 +183,9 @@ describe("freezeClosedPartitions", () => {
     expect(firstSet).toContain("maintenance_work_mem = '256MB'");
     // 23:30 → 01:00 UTC: the whole 90 minutes are the first VACUUM's timeout.
     expect(firstSet).toContain("statement_timeout = 5400000");
+    // Discovery query also runs under lock_timeout and statement_timeout.
+    expect(run.queries[0]).toContain("lock_timeout = '2s'");
+    expect(run.queries[0]).toContain("statement_timeout = 30000");
     expect(run.queries.find((text) => text.startsWith("vacuum"))).toBe(
       "vacuum (freeze, index_cleanup off, truncate off, process_toast true, parallel 0, verbose) public.\"observations_2026_09\"",
     );
@@ -176,7 +196,9 @@ describe("freezeClosedPartitions", () => {
   it("each leaf's statement_timeout is what is left of the night", async () => {
     const run = scripted([leaf("observations_2026_08"), leaf("observations_2026_09")], { vacuumMs: 600_000 });
     await freezeClosedPartitions(run.deps());
-    const timeouts = run.queries.flatMap((text) => /statement_timeout = (\d+)/.exec(text)?.[1] ?? []);
+    const timeouts = run.queries
+      .filter((text) => text.includes("vacuum_cost_delay"))
+      .flatMap((text) => /statement_timeout = (\d+)/.exec(text)?.[1] ?? []);
     expect(timeouts).toEqual(["5400000", "4800000"]);
   });
 
@@ -190,15 +212,22 @@ describe("freezeClosedPartitions", () => {
     expect(run.released).toEqual([undefined]);
   });
 
-  it("the deadline's cancel (57014) ends the night cleanly, without an error", async () => {
-    const run = scripted([leaf("observations_2026_08"), leaf("observations_2026_09")], {
-      vacuum: () => ({ code: "57014" }),
+  it("the deadline's statement timeout (57014) ends cleanly, while early manual cancel propagates", async () => {
+    const timedOut = scripted([leaf("observations_2026_08"), leaf("observations_2026_09")], {
+      vacuum: () => Object.assign(new Error("canceling statement due to statement timeout"), { code: "57014" }),
     });
-    const result = await freezeClosedPartitions(run.deps());
+    const result = await freezeClosedPartitions(timedOut.deps());
     expect(result).toMatchObject({ stoppedReason: "deadline", frozen: [], bytesFrozen: 0 });
-    expect(run.vacuumed()).toEqual(["observations_2026_08"]);
-    expect(run.queries.at(-1)).toBe("RESET ALL");
-    expect(run.released).toEqual([undefined]);
+    expect(timedOut.vacuumed()).toEqual(["observations_2026_08"]);
+    expect(timedOut.queries.at(-1)).toBe("RESET ALL");
+    expect(timedOut.released).toEqual([undefined]);
+
+    const manualCancel = scripted([leaf("observations_2026_08")], {
+      vacuum: () => Object.assign(new Error("canceling statement due to user request"), { code: "57014" }),
+    });
+    await expect(freezeClosedPartitions(manualCancel.deps())).rejects.toMatchObject({ code: "57014" });
+    expect(manualCancel.queries.at(-1)).toBe("RESET ALL");
+    expect(manualCancel.released).toEqual([undefined]);
   });
 
   it("no leaf starts with under 2 minutes left", async () => {
@@ -210,16 +239,22 @@ describe("freezeClosedPartitions", () => {
     expect(result.stoppedReason).toBe("deadline");
     const late = scripted([leaf("observations_2026_08")], { start: utc("2026-12-13T00:59:00") });
     expect(await freezeClosedPartitions(late.deps())).toMatchObject({ stoppedReason: "deadline", frozen: [] });
-    expect(late.vacuumed()).toEqual([]);
+    expect(late.connects()).toBe(0);
   });
 
-  it("the budget: the first leaf always, then none that would pass 8 GiB", async () => {
+  it("the budget: oversized leaves are skipped and reported, smaller eligible ones still freeze within 8 GiB", async () => {
     const run = scripted([leaf("observations_2026_08", 90_000_000, 6 * GIB), leaf("observations_2026_09", 80_000_000, 3 * GIB)]);
     const result = await freezeClosedPartitions(run.deps());
     expect(run.vacuumed()).toEqual(["observations_2026_08"]);
-    expect(result).toMatchObject({ stoppedReason: "budget", bytesFrozen: 6 * GIB });
-    const huge = scripted([leaf("observations_2026_08", 90_000_000, 20 * GIB)]);
-    expect(await freezeClosedPartitions(huge.deps())).toMatchObject({ stoppedReason: "done", bytesFrozen: 20 * GIB });
+    expect(result).toMatchObject({ stoppedReason: "budget", bytesFrozen: 6 * GIB, skippedOversized: [] });
+    const huge = scripted([
+      leaf("observations_2026_07", 95_000_000, 20 * GIB),
+      leaf("observations_2026_08", 85_000_000, 2 * GIB),
+    ]);
+    expect(await freezeClosedPartitions(huge.deps())).toMatchObject({
+      stoppedReason: "done", bytesFrozen: 2 * GIB, skippedOversized: ["observations_2026_07"],
+    });
+    expect(huge.vacuumed()).toEqual(["observations_2026_08"]);
   });
 
   it("a session whose RESET ALL fails is destroyed, not returned to the pool", async () => {

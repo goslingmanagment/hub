@@ -131,6 +131,32 @@ describe("createLivenessCommit", () => {
     });
     expect(log).toEqual([{ on: "db", text: "pulse" }]);
   });
+
+  it("a stalled setting read never blocks pulses and a >30s-old true is discarded", async () => {
+    let clock = 1_000_000;
+    let resolveRead!: (value: boolean) => void;
+    const source = settings(() => new Promise<boolean>((resolve) => {
+      resolveRead = resolve;
+    }));
+    const commit = createLivenessCommit(source.source, { now: () => clock, refreshTimeoutMs: 5 });
+    const { db, log } = fakeDb();
+    await commit.run(db, async (handle) => {
+      await handle.execute({ queryChunks: [{ value: ["pulse-during-stall"] }] } as never);
+    });
+    expect(log).toEqual([{ on: "db", text: "pulse-during-stall" }]);
+
+    // Resolve the stalled read after more than a full refresh interval: stale true must not apply.
+    clock += LIVENESS_ASYNC_COMMIT_REFRESH_MS + 1_000;
+    resolveRead(true);
+    await new Promise((resolve) => setImmediate(resolve));
+    await commit.run(db, async (handle) => {
+      await handle.execute({ queryChunks: [{ value: ["pulse-after-stale-true"] }] } as never);
+    });
+    expect(log).toEqual([
+      { on: "db", text: "pulse-during-stall" },
+      { on: "db", text: "pulse-after-stale-true" },
+    ]);
+  });
 });
 
 describe("BrowserWsGuard: the guard's renewal is the liveness pulse", () => {

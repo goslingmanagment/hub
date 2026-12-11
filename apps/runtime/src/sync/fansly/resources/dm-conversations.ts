@@ -154,7 +154,8 @@ export function dmListHeadMaySkipWrite(input: {
   const existing = input.existing;
   if (existing === null || input.pendingFind) return false;
   if (existing.lastSeenAt === null) return false;
-  if (input.now.getTime() - existing.lastSeenAt.getTime() >= DM_LIST_HEAD_SKIP_FRESH_MS) return false;
+  const ageMs = input.now.getTime() - existing.lastSeenAt.getTime();
+  if (!Number.isFinite(ageMs) || ageMs < 0 || ageMs >= DM_LIST_HEAD_SKIP_FRESH_MS) return false;
   return !listRowWriteNeeded(existing, input.write);
 }
 
@@ -165,13 +166,25 @@ export function dmListSkipsUnchanged(input: { key: string; generation: number | 
   return input.skipUnchanged === true && input.key === HEAD_KEY && input.generation === null;
 }
 
-/** `dmConversationsHeadSkipUnchanged`, read live once per list page; a
+const HEAD_SKIP_SETTING_TTL_MS = 30_000;
+const headSkipSettingCache = new WeakMap<SettingsSource, { enabled: boolean; at: number }>();
+
+/** `dmConversationsHeadSkipUnchanged`, cached 30 s per SettingsSource so a head
+ *  apply does not check out a second pool connection on every list page; a
  *  setting that cannot be read writes every chat, as before. */
 async function headSkipUnchangedOn(settings: SettingsSource | undefined): Promise<boolean> {
   if (settings === undefined) return false;
+  const nowMs = Date.now();
+  const cached = headSkipSettingCache.get(settings);
+  if (cached !== undefined && nowMs - cached.at < HEAD_SKIP_SETTING_TTL_MS && nowMs >= cached.at) {
+    return cached.enabled;
+  }
   try {
-    return (await settings.field("dmConversationsHeadSkipUnchanged")) === true;
+    const enabled = (await settings.field("dmConversationsHeadSkipUnchanged")) === true;
+    headSkipSettingCache.set(settings, { enabled, at: Date.now() });
+    return enabled;
   } catch {
+    headSkipSettingCache.set(settings, { enabled: false, at: Date.now() });
     return false;
   }
 }
@@ -429,7 +442,7 @@ export async function applyListPage(
       messageSyncExcludedReason: item.messageSyncExcludedReason,
     };
     const skipped = skipUnchanged && existing !== null
-      && dmListHeadMaySkipWrite({ existing, write, pendingFind: pendingFinds.has(item.groupId), now: input.now });
+      && dmListHeadMaySkipWrite({ existing, write, pendingFind: pendingFinds.has(item.groupId), now: page?.dbNow ?? input.now });
     // A skipped chat's row already holds what the write would leave: its fan
     // and metadata are the stored ones.
     const written = skipped && existing !== null
@@ -601,7 +614,7 @@ const headModule: ResourceModule = {
     const page = input.parsed as FanslyMessagingGroupsPage;
     const outcome = await applyListPage(tx, {
       pageId: input.pageId, now: input.now, key: HEAD_KEY, page, generation: null, classOf: () => "planned",
-      skipUnchanged: await headSkipUnchangedOn(input.settings),
+      skipUnchanged: page.data.length > 0 && await headSkipUnchangedOn(input.settings),
     });
     const pageCount = walk.pageCount + 1;
     const short = page.data.length < LIMIT;

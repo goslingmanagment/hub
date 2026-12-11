@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import type { Client } from "pg";
+import { Pool, type Client } from "pg";
 
 import { sql } from "../packages/db/node_modules/drizzle-orm/index.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -48,14 +48,20 @@ async function setting(handle: Database): Promise<string> {
   return result.rows[0]!.value;
 }
 
-/** One pooled session of its own, so the check after the pulse reads the
- *  very session the pulse committed on. */
+/** A 1-connection pool whose session starts with `synchronous_commit = on`
+ *  (helpers/global-setup.ts starts test Postgres with `synchronous_commit=off`
+ *  for speed), so the check after the pulse reads the very session the pulse
+ *  committed on and genuinely proves `SET LOCAL` restored `'on'`. */
 async function withSession<T>(fn: (session: Database) => Promise<T>): Promise<T> {
-  const client = await testDb!.pool.connect();
+  const onePool = new Pool({
+    connectionString: testDb!.connectionString,
+    max: 1,
+    options: "-c synchronous_commit=on",
+  });
   try {
-    return await fn(createDb(client as unknown as Client) as unknown as Database);
+    return await fn(createDb(onePool) as unknown as Database);
   } finally {
-    client.release();
+    await onePool.end();
   }
 }
 
@@ -125,7 +131,7 @@ describe("runAsyncLivenessCommit", () => {
     });
   });
 
-  it("refuses a transaction handle loudly and never touches the caller's transaction", async (context) => {
+  it("refuses a transaction handle and a single checked-out client loudly", async (context) => {
     if (!testDb) return context.skip();
     let ran = false;
     await withSession(async (session) => {
@@ -138,6 +144,15 @@ describe("runAsyncLivenessCommit", () => {
       });
       expect(await setting(session)).toBe("on");
     });
+    const rawClient = await testDb.pool.connect();
+    try {
+      const clientDb = createDb(rawClient as unknown as Client) as unknown as Database;
+      await expect(runAsyncLivenessCommit(clientDb, async () => {
+        ran = true;
+      })).rejects.toBeInstanceOf(LivenessCommitNestedError);
+    } finally {
+      rawClient.release();
+    }
     expect(ran).toBe(false);
   });
 });

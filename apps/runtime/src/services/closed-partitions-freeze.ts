@@ -15,17 +15,19 @@
 //   name are never touched), whose heap or TOAST `relfrozenxid` is older than
 //   20M transactions, and which no vacuum is processing now. Oldest first,
 //   then smallest.
-// - How long: until 01:00 UTC (04:00 MSK), at most 90 minutes after the start,
-//   clear of the 01:15 UTC `capture.engine-cas.verify`. No leaf starts with
-//   under 2 minutes left, and each VACUUM runs under a `statement_timeout` of
-//   what is left: a cancel at the deadline (57014) ends the night cleanly.
-// - How much: 8 GiB of heap + TOAST a night. The first leaf always runs (a
-//   leaf larger than the budget would otherwise never be frozen and, being
-//   the oldest, would hold back every other); after it, a leaf that would take
-//   the night past the budget ends the night (the order is the priority, so a
-//   smaller younger leaf does not jump it).
-// - Locks: `lock_timeout = 2s`; a leaf whose lock is not granted (55P03) is
-//   skipped for this night.
+// - How long: ONLY inside the quiet night window 23:00–01:00 UTC (02:00–04:00
+//   MSK, intentionally ending at 01:00 UTC instead of 01:30 UTC so VACUUM stays
+//   clear of the 01:15 UTC `capture.engine-cas.verify` job). A delayed job that
+//   starts outside that window exits immediately without checking out a pool
+//   connection. No leaf starts with under 2 minutes left, and each VACUUM runs
+//   under a `statement_timeout` of what is left: a timeout cancel at the
+//   deadline ends the night cleanly, while an early manual cancel propagates.
+// - How much: strictly capped at 8 GiB of heap + TOAST a night. A single leaf
+//   larger than the budget is logged and skipped (`skippedOversized`) rather
+//   than blowing the cap or blocking smaller leaves behind it.
+// - Locks: `lock_timeout = 2s` (set BEFORE candidate discovery, since
+//   `pg_relation_size` takes `AccessShareLock`); a locked leaf (55P03) or a
+//   leaf whose autovacuum started meanwhile is skipped for this night.
 // - The session's settings are reset (`RESET ALL`) before it goes back to the
 //   pool; a session whose reset failed is destroyed instead.
 
@@ -56,11 +58,14 @@ export const FREEZE_PARENT_TABLES: readonly string[] = [
 export const FREEZE_CLOSED_AFTER_MS = 3 * 86_400_000;
 export const FREEZE_MIN_XID_AGE = 20_000_000;
 export const FREEZE_BUDGET_BYTES = 8 * 1024 ** 3;
-/** The night ends at this UTC hour (04:00 MSK). */
+/** The quiet night window starts at 23:00 UTC (02:00 MSK) and ends at 01:00 UTC
+ *  (04:00 MSK, clear of the 01:15 UTC `capture.engine-cas.verify`). */
+export const FREEZE_WINDOW_START_UTC_HOUR = 23;
 export const FREEZE_DEADLINE_UTC_HOUR = 1;
 export const FREEZE_MAX_RUN_MS = 90 * 60_000;
 /** No leaf starts with less than this left before the deadline. */
 export const FREEZE_MIN_LEAF_START_MS = 120_000;
+export const FREEZE_DISCOVERY_TIMEOUT_MS = 30_000;
 export const FREEZE_APPLICATION_NAME = "agency-hub-partition-freeze";
 
 const IDENTIFIER = /^[a-z0-9_]+$/;
@@ -121,11 +126,20 @@ export function partitionClosedFor(relname: string, now: Date): boolean {
   return end !== null && end.getTime() + FREEZE_CLOSED_AFTER_MS <= now.getTime();
 }
 
-/** The night's deadline: the next 01:00 UTC after `now`, at most 90 minutes on. */
-export function freezeDeadline(now: Date): Date {
-  const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), FREEZE_DEADLINE_UTC_HOUR));
-  if (next.getTime() <= now.getTime()) next.setUTCDate(next.getUTCDate() + 1);
-  return new Date(Math.min(next.getTime(), now.getTime() + FREEZE_MAX_RUN_MS));
+/** The night's deadline for a start inside the 23:00–01:00 UTC window, capped
+ *  at 90 minutes. Returns `null` outside that window (including 01:00:00 sharp),
+ *  so a delayed job after a worker outage never vacuums during the day. */
+export function freezeDeadline(now: Date): Date | null {
+  const hour = now.getUTCHours();
+  let endUtc: Date;
+  if (hour >= FREEZE_WINDOW_START_UTC_HOUR) {
+    endUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, FREEZE_DEADLINE_UTC_HOUR));
+  } else if (hour < FREEZE_DEADLINE_UTC_HOUR) {
+    endUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), FREEZE_DEADLINE_UTC_HOUR));
+  } else {
+    return null;
+  }
+  return new Date(Math.min(endUtc.getTime(), now.getTime() + FREEZE_MAX_RUN_MS));
 }
 
 export interface FreezeCandidate {
@@ -137,21 +151,22 @@ export interface FreezeCandidate {
   bytes: number;
 }
 
-export type FreezeStoppedReason = "disabled" | "done" | "deadline" | "budget";
+export type FreezeStoppedReason = "disabled" | "outside_window" | "locked" | "done" | "deadline" | "budget";
 
 /**
- * Whether the next leaf may start: enough time left, and within the night's
- * budget (the first leaf always is).
+ * Whether the next leaf may start: enough time left, within the single-leaf
+ * cap, and within the night's cumulative 8 GiB budget.
  */
 export function nextLeafVerdict(input: {
   remainingMs: number;
   bytesFrozen: number;
   leafBytes: number;
   budgetBytes?: number;
-}): "start" | "deadline" | "budget" {
+}): "start" | "deadline" | "oversized" | "budget" {
   if (input.remainingMs < FREEZE_MIN_LEAF_START_MS) return "deadline";
   const budget = input.budgetBytes ?? FREEZE_BUDGET_BYTES;
-  if (input.bytesFrozen > 0 && input.bytesFrozen + input.leafBytes > budget) return "budget";
+  if (input.leafBytes > budget) return "oversized";
+  if (input.bytesFrozen + input.leafBytes > budget) return "budget";
   return "start";
 }
 
@@ -181,6 +196,8 @@ export interface ClosedPartitionsFreezeResult {
   enabled: boolean;
   frozen: Array<{ relname: string; bytes: number; xidAge: number; ms: number }>;
   skippedLocked: string[];
+  skippedOversized: string[];
+  skippedVacuuming: string[];
   stoppedReason: FreezeStoppedReason;
   bytesFrozen: number;
   candidates: number;
@@ -202,14 +219,40 @@ function candidatesSql(minXidAge: number): string {
        and pn.nspname = 'public'
        and p.relname in (${parents})
        and c.relkind = 'r'
+       and c.relfrozenxid <> '0'::xid
        and greatest(age(c.relfrozenxid), coalesce(age(t.relfrozenxid), 0)) > ${minXidAge}
        and not exists (
-         select 1 from pg_stat_progress_vacuum v where v.relid = c.oid or v.relid = t.oid
+         select 1
+           from pg_stat_progress_vacuum v
+          where v.datname = current_database()
+            and (v.relid = c.oid or v.relid = t.oid)
        )
      order by greatest(age(c.relfrozenxid), coalesce(age(t.relfrozenxid), 0)) desc,
               pg_relation_size(c.oid) + coalesce(pg_relation_size(t.oid), 0) asc,
               c.relname
   `;
+}
+
+function activeVacuumSql(relname: string): string {
+  return `
+    select exists (
+      select 1
+        from pg_class c
+        join pg_namespace n on n.oid = c.relnamespace
+        left join pg_class t on t.oid = c.reltoastrelid and c.reltoastrelid <> 0
+        join pg_stat_progress_vacuum v
+          on v.datname = current_database()
+         and (v.relid = c.oid or v.relid = t.oid)
+       where n.nspname = 'public'
+         and c.relname = '${relname}'
+    ) as active
+  `;
+}
+
+function isStatementTimeoutCancel(error: unknown, deadlineMs: number, nowMs: number): boolean {
+  const message = error instanceof Error ? error.message : String((error as { message?: unknown } | null)?.message ?? "");
+  if (message.toLowerCase().includes("statement timeout")) return true;
+  return deadlineMs - nowMs <= 5_000;
 }
 
 function pgCode(error: unknown): string | null {
@@ -238,12 +281,22 @@ export async function listFreezeCandidates(
 export async function freezeClosedPartitions(deps: FreezeDeps): Promise<ClosedPartitionsFreezeResult> {
   const clock = deps.now ?? (() => new Date());
   if (!(await deps.enabled())) {
-    return { enabled: false, frozen: [], skippedLocked: [], stoppedReason: "disabled", bytesFrozen: 0, candidates: 0 };
+    return {
+      enabled: false, frozen: [], skippedLocked: [], skippedOversized: [], skippedVacuuming: [],
+      stoppedReason: "disabled", bytesFrozen: 0, candidates: 0,
+    };
   }
   const startedAt = clock();
   const deadline = freezeDeadline(startedAt);
+  if (deadline === null || deadline.getTime() - startedAt.getTime() < FREEZE_MIN_LEAF_START_MS) {
+    return {
+      enabled: true, frozen: [], skippedLocked: [], skippedOversized: [], skippedVacuuming: [],
+      stoppedReason: deadline === null ? "outside_window" : "deadline", bytesFrozen: 0, candidates: 0,
+    };
+  }
   const result: ClosedPartitionsFreezeResult = {
-    enabled: true, frozen: [], skippedLocked: [], stoppedReason: "done", bytesFrozen: 0, candidates: 0,
+    enabled: true, frozen: [], skippedLocked: [], skippedOversized: [], skippedVacuuming: [],
+    stoppedReason: "done", bytesFrozen: 0, candidates: 0,
   };
   const client = await deps.pool.connect();
   const notices: string[] = [];
@@ -252,7 +305,29 @@ export async function freezeClosedPartitions(deps: FreezeDeps): Promise<ClosedPa
   };
   client.on?.("notice", onNotice);
   try {
-    const candidates = await listFreezeCandidates(client, startedAt, deps.minXidAge);
+    // Protect candidate discovery too: pg_relation_size acquires AccessShareLock.
+    const discoveryTimeoutMs = Math.max(1, Math.min(FREEZE_DISCOVERY_TIMEOUT_MS, deadline.getTime() - clock().getTime()));
+    await client.query(
+      `set application_name = '${FREEZE_APPLICATION_NAME}'; set lock_timeout = '2s'; `
+      + `set statement_timeout = ${Math.floor(discoveryTimeoutMs)}`,
+    );
+    let candidates: FreezeCandidate[];
+    try {
+      candidates = await listFreezeCandidates(client, startedAt, deps.minXidAge);
+    } catch (error) {
+      const code = pgCode(error);
+      if (code === PG_LOCK_NOT_AVAILABLE) {
+        deps.logger.warn({}, "Closed partitions freeze: candidate discovery timed out on a lock; skipped tonight");
+        result.stoppedReason = "locked";
+        return result;
+      }
+      if (code === PG_QUERY_CANCELED && isStatementTimeoutCancel(error, deadline.getTime(), clock().getTime())) {
+        deps.logger.warn({}, "Closed partitions freeze: candidate discovery hit statement_timeout; skipped tonight");
+        result.stoppedReason = "deadline";
+        return result;
+      }
+      throw error;
+    }
     result.candidates = candidates.length;
     for (const leaf of candidates) {
       const remainingMs = deadline.getTime() - clock().getTime();
@@ -262,6 +337,14 @@ export async function freezeClosedPartitions(deps: FreezeDeps): Promise<ClosedPa
         leafBytes: leaf.bytes,
         ...(deps.budgetBytes === undefined ? {} : { budgetBytes: deps.budgetBytes }),
       });
+      if (verdict === "oversized") {
+        deps.logger.warn(
+          { relname: leaf.relname, bytes: leaf.bytes, budgetBytes: deps.budgetBytes ?? FREEZE_BUDGET_BYTES },
+          "Closed partitions freeze: leaf exceeds nightly budget; skipped",
+        );
+        result.skippedOversized.push(leaf.relname);
+        continue;
+      }
       if (verdict !== "start") {
         result.stoppedReason = verdict;
         break;
@@ -271,6 +354,12 @@ export async function freezeClosedPartitions(deps: FreezeDeps): Promise<ClosedPa
         + "set vacuum_cost_delay = '5ms'; set vacuum_cost_limit = 200; set maintenance_work_mem = '256MB'; "
         + `set statement_timeout = ${Math.max(1, Math.floor(remainingMs))}`,
       );
+      const activeCheck = await client.query<{ active: boolean }>(activeVacuumSql(leaf.relname));
+      if (activeCheck.rows[0]?.active === true) {
+        deps.logger.warn({ relname: leaf.relname }, "Closed partitions freeze: vacuum already active on leaf; skipped tonight");
+        result.skippedVacuuming.push(leaf.relname);
+        continue;
+      }
       notices.length = 0;
       const leafStartedAt = clock().getTime();
       try {
@@ -284,7 +373,7 @@ export async function freezeClosedPartitions(deps: FreezeDeps): Promise<ClosedPa
           result.skippedLocked.push(leaf.relname);
           continue;
         }
-        if (code === PG_QUERY_CANCELED) {
+        if (code === PG_QUERY_CANCELED && isStatementTimeoutCancel(error, deadline.getTime(), clock().getTime())) {
           deps.logger.info({ relname: leaf.relname, deadline: deadline.toISOString() },
             "Closed partitions freeze: the deadline cancelled the leaf; the night ends");
           result.stoppedReason = "deadline";

@@ -14,6 +14,9 @@ import type { SettingsSource } from "./ports.ts";
 /** A flip of the setting applies at most this late; a pulse never reads
  *  `config_settings` itself. */
 export const LIVENESS_ASYNC_COMMIT_REFRESH_MS = 30_000;
+/** Max time a liveness pulse will wait for an in-flight setting refresh before
+ *  falling back to synchronous commit (a slow config read never stalls pulses). */
+export const LIVENESS_ASYNC_COMMIT_WAIT_MS = 250;
 
 export interface LivenessCommit {
   /** Run one liveness pulse's write on `db` (a pool handle, never a
@@ -28,18 +31,23 @@ export const synchronousLivenessCommit: LivenessCommit = {
 
 export function createLivenessCommit(
   settings: SettingsSource | undefined,
-  options: { now?: () => number; logger?: { warn(obj: object, msg?: string): void } } = {},
+  options: { now?: () => number; refreshTimeoutMs?: number; logger?: { warn(obj: object, msg?: string): void } } = {},
 ): LivenessCommit {
   if (settings === undefined) return synchronousLivenessCommit;
   const now = options.now ?? Date.now;
+  const waitMs = options.refreshTimeoutMs ?? LIVENESS_ASYNC_COMMIT_WAIT_MS;
   let reading: { enabled: boolean; at: number } | null = null;
   let pending: Promise<boolean> | null = null;
 
-  async function load(at: number): Promise<boolean> {
+  async function load(startedAt: number): Promise<boolean> {
     try {
       const enabled = (await settings!.field("livenessAsyncCommitEnabled")) === true;
-      reading = { enabled, at };
-      return enabled;
+      const finishedAt = now();
+      // A read that stalled longer than a full refresh interval is already stale:
+      // never apply an old `true` to pulses that waited on it.
+      const effective = enabled && finishedAt - startedAt < LIVENESS_ASYNC_COMMIT_REFRESH_MS;
+      reading = { enabled: effective, at: finishedAt };
+      return effective;
     } catch (error) {
       // A setting that cannot be read is off until the next reading: the
       // pulse never waits on it and never commits asynchronously by accident.
@@ -47,7 +55,7 @@ export function createLivenessCommit(
         { err: error instanceof Error ? error.name : String(error) },
         "Liveness pulses: could not read livenessAsyncCommitEnabled; synchronous commit for this interval",
       );
-      reading = { enabled: false, at };
+      reading = { enabled: false, at: now() };
       return false;
     }
   }
@@ -58,11 +66,24 @@ export function createLivenessCommit(
     if (reading !== null && age < LIVENESS_ASYNC_COMMIT_REFRESH_MS && age > -LIVENESS_ASYNC_COMMIT_REFRESH_MS) {
       return reading.enabled;
     }
-    // One reading in flight: the pulses of every page of the process share it.
+    // One reading in flight: the pulses of every page of the process share it,
+    // bounded so a stalled read falls back to synchronous commit immediately.
     pending ??= load(at).finally(() => {
       pending = null;
     });
-    return pending;
+    if (waitMs <= 0) return false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        pending,
+        new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(false), waitMs);
+          timer.unref?.();
+        }),
+      ]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
   }
 
   return {

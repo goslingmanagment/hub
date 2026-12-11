@@ -918,10 +918,12 @@ describe("dmListHeadMaySkipWrite: the head walk leaves a chat unwritten", () => 
     expect(dmListHeadMaySkipWrite({ existing: seenAgo(DM_LIST_HEAD_SKIP_FRESH_MS - 1), write: unchangedWrite(), pendingFind: false, now: NOW })).toBe(true);
   });
 
-  it("not at 6 hours or older, nor without a seen time: the stamp is renewed", () => {
+  it("not at 6 hours or older, nor without a seen time, nor negative/NaN age: the stamp is renewed", () => {
     expect(DM_LIST_HEAD_SKIP_FRESH_MS).toBe(6 * 3_600_000);
     expect(dmListHeadMaySkipWrite({ existing: seenAgo(DM_LIST_HEAD_SKIP_FRESH_MS), write: unchangedWrite(), pendingFind: false, now: NOW })).toBe(false);
     expect(dmListHeadMaySkipWrite({ existing: seenAgo(DM_LIST_HEAD_SKIP_FRESH_MS + 1), write: unchangedWrite(), pendingFind: false, now: NOW })).toBe(false);
+    expect(dmListHeadMaySkipWrite({ existing: seenAgo(-1_000), write: unchangedWrite(), pendingFind: false, now: NOW })).toBe(false);
+    expect(dmListHeadMaySkipWrite({ existing: state({ lastSeenAt: new Date(Number.NaN) }), write: unchangedWrite(), pendingFind: false, now: NOW })).toBe(false);
     expect(dmListHeadMaySkipWrite({ existing: state({ lastSeenAt: null }), write: unchangedWrite(), pendingFind: false, now: NOW })).toBe(false);
   });
 
