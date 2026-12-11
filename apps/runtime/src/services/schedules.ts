@@ -33,6 +33,7 @@ import { ensureObservationsPartitionQueue, ensureObservationsPartitionSchedule }
 import { ensureMattersMirrorQueue, ensureMattersMirrorSchedule } from "./matters-mirror.ts";
 import { ensureCustomChecksQueue, ensureCustomChecksSchedule } from "./custom-orders/checks.ts";
 import { ensureCaptureEngineCasVerifyQueue, ensureCaptureEngineCasVerifySchedule } from "./capture-engine-cas-verify.ts";
+import { ensureClosedPartitionsFreezeQueue, ensureClosedPartitionsFreezeSchedule } from "./closed-partitions-freeze.ts";
 import { ensureCapturePayloadParityQueue, ensureCapturePayloadParitySchedule } from "./capture-payload-parity.ts";
 import { ensureOfapiChargebacksQueue, ensureOfapiChargebacksSchedule } from "./ofapi-chargebacks-sync.ts";
 import { ensurePaymentReversalAlertsQueue, ensurePaymentReversalAlertsSchedule } from "./payment-reversal-alerts.ts";
@@ -108,6 +109,7 @@ export async function ensureAllQueues(
   await ensureObservationsPartitionQueue(boss, createdQueues);
   await ensureCapturePayloadParityQueue(boss, createdQueues);
   await ensureCaptureEngineCasVerifyQueue(boss, createdQueues);
+  await ensureClosedPartitionsFreezeQueue(boss, createdQueues);
   await ensureCanonicalizeQueues(boss, createdQueues);
   await ensureMessageArchiveQueues(boss, createdQueues);
   await ensureVoiceNotesSweepQueue(boss, createdQueues);
@@ -179,6 +181,7 @@ export async function registerAllSchedules(
     ensureObservationsPartitionSchedule(boss),
     ensureCapturePayloadParitySchedule(boss),
     ensureCaptureEngineCasVerifySchedule(boss),
+    ensureClosedPartitionsFreezeSchedule(boss),
     ensureCanonicalizeSchedule(boss),
     ensureMessageArchiveSchedule(boss),
     ensureVoiceNotesSweepSchedule(boss),

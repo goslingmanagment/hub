@@ -1,6 +1,7 @@
 import { touchBrowserWsConnection, type Database } from "@agency_hub_core/db";
 
 import { errorName, type SyncLogger } from "../../engine/commit.ts";
+import { synchronousLivenessCommit, type LivenessCommit } from "../../engine/liveness-commit.ts";
 import type { Clock, Metrics } from "../../engine/ports.ts";
 import type { DemandSignal } from "../../engine/resource.ts";
 import { socketUp } from "../resources/dm-conversations.ts";
@@ -53,6 +54,9 @@ export interface BrowserWsGuardDeps {
   /** The page's demand (`dm-conversations.ws-down`), under the slot's
    *  generation. Rejects when the database refused it. */
   enqueue(signals: readonly DemandSignal[]): Promise<void>;
+  /** The renewal's commit: a pure liveness pulse, asynchronous behind
+   *  `livenessAsyncCommitEnabled` (H9). Absent: synchronous. */
+  livenessCommit?: LivenessCommit;
   /** TESTS ONLY. */
   timing?: Partial<BrowserWsGuardTiming>;
 }
@@ -104,7 +108,9 @@ export class BrowserWsGuard {
     try {
       const connection = d.socket.openConnectionId;
       if (connection !== null && d.link.up && d.intake.stopReason === null && d.intake.position !== null) {
-        await touchBrowserWsConnection(d.db, { pageId: d.pageId, browserConnectionId: connection, at: d.clock.wallNow() });
+        const at = d.clock.wallNow();
+        await (d.livenessCommit ?? synchronousLivenessCommit).run(d.db,
+          (db) => touchBrowserWsConnection(db, { pageId: d.pageId, browserConnectionId: connection, at }));
       }
       if (await socketUp(d.db, d.pageId)) {
         this.#downSince = null;

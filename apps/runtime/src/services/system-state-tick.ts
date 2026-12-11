@@ -66,6 +66,7 @@ const HUB_SCHEDULE_TITLES: Readonly<Record<string, string>> = {
   "notifications.delivery-outbox.sweep": "Отправка оповещений в Telegram",
   "notifications.paging.sweep": "Оповещения о сбоях",
   "observations.partitions.ensure": "Разделы журнала наблюдений",
+  "observations.partitions.freeze": "Заморозка закрытых разделов журнала",
   "ofapi.binding.reconcile": "OnlyFans API: привязка страниц",
   "ofapi.chargebacks.reconcile": "OnlyFans API: чарджбэки",
   "ofapi.collection.sweep": "OnlyFans API: плановые чтения",

@@ -48,6 +48,9 @@ export interface PageDmThreadListState {
    *  `head_confirmed_at`); read-only here: a list head above the chain that
    *  such a read, received late enough, did not show asks for no read. */
   headConfirmedAt: Date | null;
+  /** The list writer's last write of the row (`last_seen_at`): what a skip
+   *  of an unchanged chat is bounded by (`listRowWriteNeeded`). */
+  lastSeenAt: Date | null;
   updatedAt: Date;
 }
 
@@ -73,6 +76,7 @@ type ListStateSqlRow = {
   newestStoredMessageId: string | null;
   headConfirmedId: string | null;
   headConfirmedAt: Date | string | null;
+  lastSeenAt: Date | string | null;
   updatedAt: Date | string;
 };
 
@@ -98,6 +102,7 @@ const listStateColumns = sql`
   t.newest_stored_message_id as "newestStoredMessageId",
   t.head_confirmed_id as "headConfirmedId",
   t.head_confirmed_at as "headConfirmedAt",
+  t.last_seen_at as "lastSeenAt",
   t.updated_at as "updatedAt"
 `;
 
@@ -124,6 +129,7 @@ function normalizeListState(row: ListStateSqlRow): PageDmThreadListState {
     newestStoredMessageId: row.newestStoredMessageId,
     headConfirmedId: row.headConfirmedId,
     headConfirmedAt: toDate(row.headConfirmedAt),
+    lastSeenAt: toDate(row.lastSeenAt),
     updatedAt: toDate(row.updatedAt)!,
   };
 }
@@ -264,6 +270,65 @@ export async function upsertPageDmConversationListFields(
     metadata: row.metadata ?? {},
     inserted: row.inserted,
   };
+}
+
+/** The epoch ms of a timestamp column's value (null stays null). */
+function instantOf(value: Date | null): number | null {
+  return value === null ? null : value.getTime();
+}
+
+/** Whether a stored list metadata key holds what the writer would leave: the
+ *  writer drops the key and merges it back only when it has a value, so a key
+ *  present with any other value, or present at all when the input has none,
+ *  is a change. */
+function listMetadataKeyMatches(metadata: Record<string, unknown>, key: string, wanted: unknown): boolean {
+  const present = Object.prototype.hasOwnProperty.call(metadata, key);
+  return wanted === undefined ? !present : present && metadata[key] === wanted;
+}
+
+/**
+ * Whether `upsertPageDmConversationListFields(input)` would change a stored
+ * column of the row `existing` (the list's own fields; `last_seen_at` and
+ * `updated_at`, which every write stamps, aside): one comparison per
+ * expression of its `DO UPDATE SET`, in its order. A false answer means the
+ * write would only stamp the two times. Pure; the caller decides what a
+ * skipped stamp costs (the freshness floor, the open finds).
+ */
+export function listRowWriteNeeded(existing: PageDmThreadListState, input: PageDmConversationListFieldsInput): boolean {
+  // coalesce(excluded.x, t.x): a non-null input that differs.
+  if (input.fanId !== null && input.fanId !== existing.fanId) return true;
+  if (input.partnerPlatformUserId !== null && input.partnerPlatformUserId !== existing.partnerPlatformUserId) return true;
+  if (input.partnerUsername !== null && input.partnerUsername !== existing.partnerUsername) return true;
+  if (input.partnerDisplayName !== null && input.partnerDisplayName !== existing.partnerDisplayName) return true;
+  const list = input.list;
+  if (list !== undefined) {
+    if (list.conversationFlags !== existing.conversationFlags) return true;
+    if (list.unreadCount !== existing.unreadCount) return true;
+    if (list.subscriptionTierId !== existing.subscriptionTierId) return true;
+    if (list.lastUnreadMessageId !== existing.lastUnreadMessageId) return true;
+  }
+  const head = input.head;
+  if (head !== undefined) {
+    if (head.lastMessageId !== existing.lastMessageId) return true;
+    if (instantOf(head.lastMessageAt) !== instantOf(existing.lastMessageAt)) return true;
+    if (head.lastMessageSenderId !== existing.lastMessageSenderId) return true;
+    if (head.lastMessageSenderRole !== existing.lastMessageSenderRole) return true;
+    if (head.lastMessagePreview !== existing.lastMessagePreview) return true;
+  }
+  // is_visible = true
+  if (existing.isVisible !== true) return true;
+  // last_seen_generation: monotonic, null keeps the stamp.
+  if (input.lastSeenGeneration !== null
+    && (existing.lastSeenGeneration === null || input.lastSeenGeneration > existing.lastSeenGeneration)) return true;
+  // metadata: the two list keys dropped, then merged from the input; every
+  // other key kept.
+  if (!listMetadataKeyMatches(existing.metadata, "unresolvedIdentity", input.unresolvedIdentity ? true : undefined)) return true;
+  if (!listMetadataKeyMatches(
+    existing.metadata,
+    FANSLY_DM_MESSAGE_SYNC_EXCLUDED_REASON_KEY,
+    input.messageSyncExcludedReason ?? undefined,
+  )) return true;
+  return false;
 }
 
 /** What a page's reads of the conversation list since one `.find`'s first

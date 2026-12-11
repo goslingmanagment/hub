@@ -45,6 +45,7 @@ import {
   type WorkClosedHook,
 } from "./commit.ts";
 import { PgOwnershipSession, PgWake } from "./host-ports.ts";
+import { createLivenessCommit, type LivenessCommit } from "./liveness-commit.ts";
 import { createPacer, type Pacer, type PacerDeps } from "./pacer.ts";
 import {
   createEffectiveConfigPauseSource,
@@ -210,6 +211,8 @@ export class SyncEngineHost {
   readonly #identity: FanslySendHolderIdentity;
   readonly #pause: PauseSource;
   readonly #settings: SettingsSource;
+  /** The two liveness pulses' commit (`livenessAsyncCommitEnabled`, H9). */
+  readonly #livenessCommit: LivenessCommit;
   readonly #metrics: Metrics;
   readonly #alerts: AlertSink;
   readonly #wake: Wake & { start?(): Promise<void>; close?(): Promise<void> };
@@ -234,6 +237,7 @@ export class SyncEngineHost {
     this.#identity = buildFanslySendHolderIdentity(this.#probe, "sync");
     this.#pause = options.pause ?? createEffectiveConfigPauseSource(options.db, options.rawConfig);
     this.#settings = options.settings ?? createEffectiveConfigSettingsSource(options.db, options.rawConfig);
+    this.#livenessCommit = createLivenessCommit(this.#settings, { logger: options.logger });
     this.#metrics = options.metrics ?? noopMetrics;
     this.#alerts = options.alerts ?? createLoggingAlertSink(options.logger);
     this.#wake = options.wake ?? new PgWake({ connectionString: options.connectionString, logger: options.logger });
@@ -509,6 +513,7 @@ export class SyncEngineHost {
           enqueue: (signals) => this.#enqueueLiveDemand(pageId, generation, signals),
           login: true,
           settings: this.#settings,
+          livenessCommit: this.#livenessCommit,
           ...(this.#o.browserOverrides === undefined ? {} : { overrides: this.#o.browserOverrides }),
         });
         transport = browser.transport;
@@ -639,7 +644,9 @@ export class SyncEngineHost {
   async #heartbeat(slot: PageSlot): Promise<void> {
     if (slot.stop.signal.aborted) return;
     try {
-      const owned = await heartbeatSyncPageOwner(this.#o.db, { pageId: slot.pageId, generation: slot.generation });
+      // A pure liveness pulse: asynchronous commit behind its switch (H9).
+      const owned = await this.#livenessCommit.run(this.#o.db,
+        (db) => heartbeatSyncPageOwner(db, { pageId: slot.pageId, generation: slot.generation }));
       if (!owned) {
         this.#o.logger.error({ pageId: slot.pageId, generation: slot.generation.toString() },
           "Fansly sync host: the page has a newer owner; stopping its actor");

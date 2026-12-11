@@ -69,6 +69,7 @@ import {
   CAPTURE_ENGINE_CAS_VERIFY_QUEUE,
   runScheduledCaptureEngineCasVerify,
 } from "./services/capture-engine-cas-verify.ts";
+import { OBSERVATIONS_PARTITIONS_FREEZE_QUEUE, runClosedPartitionsFreeze } from "./services/closed-partitions-freeze.ts";
 import {
   CAPTURE_PAYLOAD_PARITY_QUEUE,
   runCapturePayloadParityCheck,
@@ -544,6 +545,22 @@ export async function startWorkerServices(
   await boss.work(OBSERVATIONS_PARTITIONS_QUEUE, CRON_SWEEP_WORK_OPTIONS, async () => {
     const result = await runObservationsPartitionCheck(app);
     app.logger.info(result, "Observations partition check complete");
+  });
+
+  // Disk wave 2 (H8): the nightly freeze of closed append-only partitions; a no-op while
+  // freezeClosedPartitionsEnabled is off or outside the 23:00-01:00 UTC night window.
+  await boss.work(OBSERVATIONS_PARTITIONS_FREEZE_QUEUE, CRON_SWEEP_WORK_OPTIONS, async () => {
+    const result = await runClosedPartitionsFreeze(app);
+    if (result.enabled) app.logger.info(result, "Closed partitions freeze complete");
+    return {
+      enabled: result.enabled,
+      stoppedReason: result.stoppedReason,
+      frozenCount: result.frozen.length,
+      bytesFrozen: result.bytesFrozen,
+      skippedLocked: result.skippedLocked.length,
+      skippedOversized: result.skippedOversized.length,
+      skippedVacuuming: result.skippedVacuuming.length,
+    };
   });
 
   // G5 slice 1: the CAS dual-write parity proof. Logs its own telemetry line
