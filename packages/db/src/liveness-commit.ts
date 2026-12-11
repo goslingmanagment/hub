@@ -1,5 +1,6 @@
 import { is, sql } from "drizzle-orm";
 import { PgTransaction } from "drizzle-orm/pg-core";
+import { Client } from "pg";
 
 import type { Database } from "./client.ts";
 
@@ -29,11 +30,12 @@ export class LivenessCommitNestedError extends Error {
 }
 
 /** Whether this handle is a transaction (or savepoint), or wraps a single
- *  checked-out `pg.Client` that may already be inside a manual `BEGIN`. */
+ *  `pg.Client` / checked-out `PoolClient` that may already be inside a manual `BEGIN`. */
 export function isTransactionHandle(db: Database): boolean {
   if (is(db, PgTransaction)) return true;
-  const client = (db as { $client?: { release?: unknown; connect?: unknown } }).$client;
-  return typeof client?.release === "function" && typeof client?.connect !== "function";
+  const client = (db as { $client?: unknown }).$client;
+  if (client instanceof Client) return true;
+  return typeof (client as { release?: unknown } | undefined)?.release === "function";
 }
 
 /**

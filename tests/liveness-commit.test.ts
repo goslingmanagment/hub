@@ -3,8 +3,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
+import { Client, Pool } from "pg";
 
-import type { Database } from "@agency_hub_core/db";
+import { createDb, isTransactionHandle, LivenessCommitNestedError, runAsyncLivenessCommit, type Database } from "@agency_hub_core/db";
 import type { AppConfig } from "@agency_hub_core/shared";
 
 import {
@@ -156,6 +157,19 @@ describe("createLivenessCommit", () => {
       { on: "db", text: "pulse-during-stall" },
       { on: "db", text: "pulse-after-stale-true" },
     ]);
+  });
+  it("rejects a single pg.Client / PoolClient handle while allowing a pg.Pool handle", async () => {
+    const pool = new Pool();
+    const client = new Client();
+    try {
+      expect(isTransactionHandle(createDb(pool) as unknown as Database)).toBe(false);
+      expect(isTransactionHandle(createDb(client) as unknown as Database)).toBe(true);
+      await expect(
+        runAsyncLivenessCommit(createDb(client) as unknown as Database, async () => undefined),
+      ).rejects.toBeInstanceOf(LivenessCommitNestedError);
+    } finally {
+      await pool.end();
+    }
   });
 });
 
