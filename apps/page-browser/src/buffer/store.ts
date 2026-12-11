@@ -2,11 +2,10 @@
 // through Node's own `node:sqlite` (no dependency; in Node 22 it is marked
 // experimental — the operator runs with --no-warnings).
 //
-// - WAL with synchronous=FULL: every commit is fsync'ed before it returns,
-//   so what a commit confirmed survives a crash of the process and of the
-//   machine; a commit cut short leaves nothing of itself (SQLite's own
-//   atomicity), never a torn row. NORMAL would skip the fsync of each commit
-//   in WAL mode and could lose the last confirmed batch on a power loss.
+// - WAL with synchronous=FULL by default and always through migration and
+//   open. In wal_fdatasync mode SQLite uses NORMAL for subsequent writes
+//   and we sync the WAL ourselves before confirming each commit. A failed
+//   sync leaves the commit's fate to a fresh FULL connection (buffer.ts).
 // - locking_mode=EXCLUSIVE: the operator holds the file while it runs; a
 //   second operator on the same volume cannot open it (it would give the
 //   same numbers twice). The wal-index lives in the process, no -shm file.
@@ -33,13 +32,14 @@
 // without the producers noticing (buffer.ts's API is already asynchronous).
 
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { closeSync, fdatasyncSync, fstatSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 
 import { BufferVersionError, MIGRATIONS, migrate, ROW_FORMAT, type Migration, type SchemaState } from "./schema.ts";
 
 export const DB_FILE = "buffer.sqlite";
+export type BufferSync = "full" | "wal_fdatasync";
 
 export interface StoredEvent {
   seq: number;
@@ -162,6 +162,19 @@ export interface Committed {
   deletedBodies: string[];
 }
 
+/** SQLite accepted the commit. The tentative changes identify exactly
+ *  which outcomes SQLite inserted and which bodies might be unreferenced.
+ *  Only a fresh connection can establish whether they survived. */
+export class CommitIndeterminateError extends Error {
+  readonly tentative: Committed | null;
+
+  constructor(cause: unknown, tentative: Committed | null = null) {
+    super(`WAL sync failed after commit: ${String(cause)}`, { cause });
+    this.name = "CommitIndeterminateError";
+    this.tentative = tentative;
+  }
+}
+
 export interface Totals {
   bytes: number;
   events: number;
@@ -198,6 +211,9 @@ export interface StoreOptions {
   idFile: string;
   operatorVersion: string;
   now: () => number;
+  bufferSync?: BufferSync;
+  onSyncFallback?: (error: unknown) => void;
+  syncWal?: (fd: number) => void;
   migrations?: readonly Migration[];
   /** Tests: SQLite's own "database or disk is full" past this many pages. */
   maxPages?: number;
@@ -229,6 +245,10 @@ export class BufferStore {
   readonly id: string;
   readonly schema: SchemaState;
   readonly #db: DatabaseSync;
+  readonly #fdatasync: (fd: number) => void;
+  #walFd: number | null = null;
+  #walIno: number | null = null;
+  #syncFailure: CommitIndeterminateError | null = null;
   readonly #insertEvent: StatementSync;
   readonly #insertOutcome: StatementSync;
   readonly #setMeta: StatementSync;
@@ -272,7 +292,9 @@ export class BufferStore {
   constructor(options: StoreOptions) {
     mkdirSync(options.dir, { recursive: true, mode: 0o700 });
     this.path = join(options.dir, DB_FILE);
+    this.#fdatasync = options.syncWal ?? fdatasyncSync;
     const db = new DatabaseSync(this.path);
+    this.#db = db;
     try {
       // The order matters: exclusive before WAL (no shared memory), auto
       // vacuum before the first table — and only then: on a file that has
@@ -292,18 +314,10 @@ export class BufferStore {
       // A database made now gets an id made now: its numbers start again,
       // so the pairs (id, number) never repeat (plan §4.4) — even when the
       // file was lost and the old id stayed behind.
-      db.exec("BEGIN IMMEDIATE");
-      db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('buffer_id', ?), ('created_wall', ?), ('last_seq', '0'), ('last_wall', ''), ('sent_max', '0')").run(randomUUID(), String(options.now()));
-      db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('opened_wall', ?)").run(String(options.now()));
-      db.exec("COMMIT");
-    } catch (error) {
-      db.close();
-      throw error;
-    }
-    // Whatever fails from here on, the connection goes with it: an open
-    // connection holds the lock and would refuse every retry.
-    try {
-      this.#db = db;
+      this.#transaction(() => {
+        db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('buffer_id', ?), ('created_wall', ?), ('last_seq', '0'), ('last_wall', ''), ('sent_max', '0')").run(randomUUID(), String(options.now()));
+        db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('opened_wall', ?)").run(String(options.now()));
+      });
       const meta = (key: string) => String(row(db.prepare("SELECT value FROM meta WHERE key = ?"), key)?.value ?? "");
       this.id = meta("buffer_id");
       this.#lastSeq = Number(meta("last_seq"));
@@ -350,9 +364,90 @@ export class BufferStore {
       this.#markFault = options.markFault;
       this.#nowWall = options.now;
       syncIdFile(options.idFile, this.id);
+      if (options.bufferSync === "wal_fdatasync") this.#enableWalSync(options.onSyncFallback);
     } catch (error) {
-      db.close();
+      this.close();
       throw error;
+    }
+  }
+
+  get effectiveSyncMode(): BufferSync {
+    return this.#walFd === null ? "full" : "wal_fdatasync";
+  }
+
+  #enableWalSync(warn: StoreOptions["onSyncFallback"]): void {
+    const db = this.#db;
+    try {
+      if (db.prepare("PRAGMA compile_options").all().some((option) => option.compile_options === "POWERSAFE_OVERWRITE=0")) throw new Error("SQLite lacks powersafe overwrite");
+      db.exec("PRAGMA synchronous = NORMAL");
+      if (row(db.prepare("PRAGMA synchronous"))?.synchronous !== 1) throw new Error("SQLite refused synchronous=NORMAL");
+      if (row(db.prepare("PRAGMA journal_mode"))?.journal_mode !== "wal") throw new Error("SQLite left WAL mode");
+      this.#walFd = openSync(`${this.path}-wal`, "r");
+      this.#walIno = fstatSync(this.#walFd).ino;
+    } catch (error) {
+      this.#closeWal();
+      db.exec("PRAGMA synchronous = FULL");
+      if (row(db.prepare("PRAGMA synchronous"))?.synchronous !== 2) throw new Error("SQLite refused synchronous=FULL", { cause: error });
+      warn?.(error);
+    }
+  }
+
+  #closeWal(): void {
+    if (this.#walFd === null) return;
+    try {
+      closeSync(this.#walFd);
+    } catch {
+      // Never retry close on a descriptor the OS may have reused.
+    }
+    this.#walFd = null;
+    this.#walIno = null;
+  }
+
+  #syncWal(changes?: Committed): void {
+    if (this.#walFd === null) return;
+    try {
+      this.#fdatasync(this.#walFd);
+    } catch (error) {
+      this.#syncFailure = new CommitIndeterminateError(error, changes);
+      throw this.#syncFailure;
+    }
+  }
+
+  #transaction(write: () => void, changes?: Committed): void {
+    if (this.#syncFailure) throw this.#syncFailure;
+    const db = this.#db;
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      write();
+      db.exec("COMMIT");
+    } catch (error) {
+      try {
+        db.exec("ROLLBACK");
+      } catch {
+        // SQLite rolled it back itself (a full disk does).
+      }
+      throw error;
+    }
+    // Outside the rollback path: the commit is already visible to SQLite.
+    this.#syncWal(changes);
+  }
+
+  /** A fresh FULL commit plus a full TRUNCATE checkpoint before relying on any
+   *  recovered rows. After a Linux EIO on `-wal`, failed WAL pages stay clean
+   *  in page cache; checkpointing copies every surviving frame into fresh dirty
+   *  writes of the main database file, fsyncs it under FULL, and truncates `-wal`
+   *  to zero so subsequent commits never chain onto an un-synced WAL region. */
+  syncBarrier(nowWall: number): void {
+    if (this.effectiveSyncMode !== "full") throw new Error("a recovery barrier requires synchronous=FULL");
+    this.#transaction(() => {
+      this.#setMeta.run("", "opened_wall");
+      this.#setMeta.run(String(nowWall), "opened_wall");
+    });
+    const checkpoint = row(this.#db.prepare("PRAGMA wal_checkpoint(TRUNCATE)")) as
+      | { busy?: number; log?: number; checkpointed?: number }
+      | undefined;
+    if (!checkpoint || Number(checkpoint.busy) !== 0 || Number(checkpoint.log) !== Number(checkpoint.checkpointed)) {
+      throw new Error(`recovery checkpoint incomplete (busy=${String(checkpoint?.busy)}, log=${String(checkpoint?.log)}, checkpointed=${String(checkpoint?.checkpointed)})`);
     }
   }
 
@@ -386,36 +481,24 @@ export class BufferStore {
    *  cannot be written: nothing past the old mark may go then. */
   raiseSentMax(upto: number): void {
     if (upto <= this.#sentMax) return;
-    const db = this.#db;
-    db.exec("BEGIN IMMEDIATE");
-    try {
+    this.#transaction(() => {
       const fault = this.#markFault?.();
       if (fault) throw fault;
       this.#setMeta.run(String(upto), "sent_max");
-      db.exec("COMMIT");
-      this.#sentMax = upto;
-    } catch (error) {
-      try {
-        db.exec("ROLLBACK");
-      } catch {
-        // SQLite rolled it back itself
-      }
-      throw error;
-    }
+    });
+    this.#sentMax = upto;
   }
 
-  /** One transaction, one fsync. Throws (and leaves nothing of itself) when
-   *  it cannot be written. */
+  /** One transaction, one sync. Only publish the new counters after both. */
   commit(batch: Commit): Committed {
-    const db = this.#db;
     const result: Committed = { insertedOutcomes: [], addedBytes: 0, deletedBytes: 0, deletedEvents: 0, deletedOutcomes: 0, deletedBodies: [] };
-    db.exec("BEGIN IMMEDIATE");
-    try {
+    let lastSeq = this.#lastSeq;
+    let lastWall = this.#lastWall;
+    let lastOutcomeSeq = this.#lastOutcomeSeq;
+    let sentMax = this.#sentMax;
+    this.#transaction(() => {
       const fault = this.#commitFault?.(batch);
       if (fault) throw fault;
-      let lastSeq = this.#lastSeq;
-      let lastWall = this.#lastWall;
-      let lastOutcomeSeq = this.#lastOutcomeSeq;
       for (const event of batch.events) {
         if (event.seq !== lastSeq + 1) throw new Error(`event ${event.seq} does not follow ${lastSeq}`);
         this.#insertEvent.run(event.seq, event.atWall, event.kind, event.bytes, event.json, event.bodyId ?? null);
@@ -465,7 +548,6 @@ export class BufferStore {
         this.#setMeta.run(String(lastSeq), "last_seq");
         this.#setMeta.run(lastWall === null ? "" : String(lastWall), "last_wall");
       }
-      let sentMax = this.#sentMax;
       if (batch.sentMaxTo !== undefined) {
         const target = Math.min(Math.floor(batch.sentMaxTo), lastSeq);
         if (target > sentMax) {
@@ -473,21 +555,12 @@ export class BufferStore {
           sentMax = target;
         }
       }
-      db.exec("COMMIT");
-      // In memory only once it is durable.
-      this.#lastSeq = lastSeq;
-      this.#lastWall = lastWall;
-      this.#lastOutcomeSeq = lastOutcomeSeq;
-      this.#sentMax = sentMax;
-      return result;
-    } catch (error) {
-      try {
-        db.exec("ROLLBACK");
-      } catch {
-        // SQLite rolled it back itself (a full disk does)
-      }
-      throw error;
-    }
+    }, result);
+    this.#lastSeq = lastSeq;
+    this.#lastWall = lastWall;
+    this.#lastOutcomeSeq = lastOutcomeSeq;
+    this.#sentMax = sentMax;
+    return result;
   }
 
   /** What a failed commit left: the numbers as the file has them. */
@@ -598,8 +671,19 @@ export class BufferStore {
    *  start; `truncate` (a full buffer) also cuts it to nothing. Returns the
    *  free pages left. */
   reclaim(pages: number, truncate: boolean): number {
+    if (this.#syncFailure) throw this.#syncFailure;
     this.#db.exec(`PRAGMA incremental_vacuum(${Math.max(1, Math.floor(pages))})`);
+    this.#syncWal();
     this.#db.prepare(`PRAGMA wal_checkpoint(${truncate ? "TRUNCATE" : "PASSIVE"})`).all();
+    if (this.#walFd !== null) {
+      try {
+        if (statSync(`${this.path}-wal`).ino !== this.#walIno) throw new Error("the WAL inode changed during checkpoint");
+      } catch (error) {
+        // SQLite may still hold the old inode. Reopen both handles together.
+        this.#syncFailure = new CommitIndeterminateError(error);
+        throw this.#syncFailure;
+      }
+    }
     return this.freePages();
   }
 
@@ -642,7 +726,14 @@ export class BufferStore {
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
-    this.#db.close();
+    try {
+      if (this.#walFd !== null) this.#db.exec("PRAGMA synchronous = FULL");
+    } catch {
+      // Even if switching back failed, release both handles and the lock.
+    } finally {
+      this.#closeWal();
+      this.#db.close();
+    }
   }
 }
 

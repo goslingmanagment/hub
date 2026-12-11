@@ -1383,7 +1383,9 @@ export class SiteRequests {
     };
     if (!appended.ok) return unkept(appended.reason);
     void appended.durable.then((durable) => {
-      if (!durable.ok) unkept(durable.reason);
+      // A restart may replay the whole answer. Keep its file and do not
+      // enqueue a second, incomplete answer while its fate is unknown.
+      if (!durable.ok && !durable.indeterminate) unkept(durable.reason);
     });
   }
 

@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { PausedRequest } from "../apps/page-browser/src/cdp/paused.ts";
-import type { GroupItem } from "../apps/page-browser/src/buffer/buffer.ts";
+import type { Durable, GroupItem } from "../apps/page-browser/src/buffer/buffer.ts";
 import {
   OBSERVED_KEPT,
   OBSERVED_RESEND_MS,
@@ -29,11 +29,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function world(options: { hub?: Set<string>; up?: boolean; probes?: Map<string, string>; confirms?: boolean } = {}) {
+function world(options: { hub?: Set<string>; up?: boolean; probes?: Map<string, string>; confirms?: boolean; durable?: Durable } = {}) {
   const cdp = new FakeCdpPort();
   const sent: OperatorToEngine[] = [];
   const notes: PausedRequest[] = [];
   const groups: GroupItem[][] = [];
+  const removed: string[] = [];
   const journal: RequestLine[] = [];
   const written: Buffer[] = [];
   const reads: Array<{ route: string; status: number | null; sent: boolean; session: string | null }> = [];
@@ -67,15 +68,15 @@ function world(options: { hub?: Set<string>; up?: boolean; probes?: Map<string, 
         seal: () => ({ bodyId: "b1", bytes: written.reduce((n, c) => n + c.length, 0), sha256: "f".repeat(64) }),
         abandon: () => undefined,
       }) as never,
-      appendGroup: (items) => { groups.push(items); return { ok: true }; },
-      removeBody: () => undefined,
+      appendGroup: (items) => { groups.push(items); return { ok: true, durable: Promise.resolve(options.durable ?? { ok: true, seq: groups.length }) }; },
+      removeBody: (id) => removed.push(id),
     },
     journal: (line) => journal.push(line),
     readEnded: (end) => reads.push(end),
     accountRead: (read) => accountReads.push(read),
     log: (event, fields) => logs.push({ event, ...(fields === undefined ? {} : { fields }) }),
   });
-  return { cdp, observer, sent, notes, groups, journal, reads, accountReads, link, logs };
+  return { cdp, observer, sent, notes, groups, removed, journal, reads, accountReads, link, logs };
 }
 
 function left(w: ReturnType<typeof world>, id: string, path = "/api/v1/account/me") {
@@ -88,6 +89,18 @@ function request(w: ReturnType<typeof world>, id: string, path: string, method =
 }
 
 describe("the site's own API traffic, observed (variant Б)", () => {
+  it("only discards a sealed answer on a definite refusal", async () => {
+    for (const indeterminate of [false, true]) {
+      const w = world({ durable: { ok: false, reason: "disk_full", ...(indeterminate ? { indeterminate: true } : {}) } });
+      left(w, "r");
+      w.cdp.emit("Network.responseReceived", { requestId: "r", response: { status: 200 } }, "S1");
+      w.cdp.emit("Network.loadingFinished", { requestId: "r" }, "S1");
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(w.groups).toHaveLength(1);
+      expect(w.removed).toEqual(indeterminate ? [] : ["b1"]);
+    }
+  });
+
   it("keeps each route's latest 429 end on the operator's clock, with an inclusive cutoff", () => {
     let now = 1_000;
     vi.spyOn(process.hrtime, "bigint").mockImplementation(() => BigInt(now) * 1_000_000n);

@@ -1,5 +1,6 @@
-import { spawn } from "node:child_process";
-import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import fs, { copyFileSync, fdatasyncSync, fstatSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
@@ -8,8 +9,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { EventBuffer, type BufferAlarm, type BufferOptions, type BufferRefusal, type BufferUnavailable, type CommittedOutcome, type Durable } from "../apps/page-browser/src/buffer/buffer.ts";
 import { BufferVersionError, MIGRATIONS, type Migration } from "../apps/page-browser/src/buffer/schema.ts";
-import { BufferStore, DB_FILE } from "../apps/page-browser/src/buffer/store.ts";
+import { BufferStore, CommitIndeterminateError, DB_FILE, type Commit, type StoreOptions } from "../apps/page-browser/src/buffer/store.ts";
 import { EventStream } from "../apps/page-browser/src/buffer/stream.ts";
+import { loadConfig } from "../apps/page-browser/src/operator/config.ts";
 import { type EventsRefused } from "../apps/page-browser/src/rpc/protocol.ts";
 import { hubResult, quiet, tempDir, wsFrame } from "./helpers/page-browser-fakes.ts";
 
@@ -24,6 +26,7 @@ import { hubResult, quiet, tempDir, wsFrame } from "./helpers/page-browser-fakes
 const opened: EventBuffer[] = [];
 const cleanups: Array<() => void> = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const buffer of opened.splice(0)) await buffer.close();
   for (const cleanup of cleanups.splice(0).reverse()) cleanup();
 });
@@ -579,6 +582,160 @@ describe("fewer commits (schema v5, synchronous FULL)", () => {
   });
 });
 
+describe("opt-in WAL sync (schema v5)", () => {
+  const empty: Commit = { events: [], outcomes: [], deleteEventsUpTo: null, deleteOutcomes: [] };
+  const event = (seq: number) => ({ seq, atWall: 10 + seq, kind: "ws.in", json: "x".repeat(12_000), bytes: 12_000 });
+  const outcome = { attemptId: 7, atWall: 1, type: "result", json: "{}", bytes: 2, bodyId: null, bodyBytes: null };
+  const syncLevel = (db: DatabaseSync) => db.prepare("PRAGMA synchronous").get()!.synchronous;
+
+  function create(options: Partial<StoreOptions> = {}) {
+    const root = dir();
+    let db!: DatabaseSync;
+    const levels: unknown[] = [];
+    const migrations = MIGRATIONS.map((migration) => ({
+      ...migration,
+      up(connection: DatabaseSync) {
+        db = connection;
+        levels.push(syncLevel(db));
+        migration.up(db);
+      },
+    }));
+    const store = new BufferStore({ dir: root, idFile: join(root, "id"), operatorVersion: "test", now: () => 1, migrations, bufferSync: "wal_fdatasync", ...options });
+    cleanups.push(() => store.close());
+    return { store, db, levels };
+  }
+
+  it("defaults to FULL, accepts only the two configured modes", () => {
+    const root = dir();
+    const env = { PB_RPC_TOKEN_FILE: join(root, "token"), PB_API_TOKEN_FILE: join(root, "absent") };
+    writeFileSync(env.PB_RPC_TOKEN_FILE, "r".repeat(32));
+    expect(loadConfig(env).bufferSync).toBe("full");
+    for (const setting of ["", "full", "wal_fdatasync"]) expect(loadConfig({ ...env, PB_BUFFER_SYNC: setting }).bufferSync).toBe(setting || "full");
+    for (const setting of ["normal", "FULL", " full", "wal_fdatasync "]) expect(() => loadConfig({ ...env, PB_BUFFER_SYNC: setting })).toThrow(/PB_BUFFER_SYNC/);
+    const { store, db } = create({ bufferSync: "full" });
+    expect(store.effectiveSyncMode).toBe("full");
+    expect(syncLevel(db)).toBe(2);
+  });
+
+  it("migrates under FULL, then syncs once per transaction and vacuum, through both checkpoints", () => {
+    const sync = vi.fn(fdatasyncSync);
+    const { store, db, levels } = create({ syncWal: sync });
+    expect(levels).toEqual([2, 2, 2, 2, 2]);
+    expect(store.effectiveSyncMode).toBe("wal_fdatasync");
+    expect(syncLevel(db)).toBe(1);
+    expect(db.prepare("PRAGMA journal_mode").get()?.journal_mode).toBe("wal");
+    expect(sync).not.toHaveBeenCalled();
+    const wal = `${store.path}-wal`;
+    const ino = statSync(wal).ino;
+    store.commit({ ...empty, events: [event(1), event(2)], sentMaxTo: 1 });
+    store.raiseSentMax(2);
+    store.raiseSentMax(2); // no advance, no commit
+    store.commit({ ...empty, marks: [{ attemptId: 7, atWall: 1, step: "issued" }], outcomes: [outcome] });
+    store.commit({ ...empty, deleteEventsUpTo: 2, deleteOutcomes: [7] });
+    expect(store.attempt(7)?.acked).toBe(true);
+    expect(store.freePages()).toBeGreaterThan(1);
+    expect(sync).toHaveBeenCalledTimes(4);
+    store.reclaim(1, false);
+    expect(statSync(wal).ino).toBe(ino);
+    expect(statSync(wal).size).toBeGreaterThan(0);
+    expect(sync).toHaveBeenCalledTimes(5);
+    store.reclaim(100, true);
+    expect(statSync(wal)).toMatchObject({ ino, size: 0 });
+    store.commit({ ...empty, events: [event(3)], sentMaxTo: 3 });
+    expect(sync).toHaveBeenCalledTimes(5 + 2);
+    expect(sync.mock.calls.every(([fd]) => fstatSync(fd).ino === ino)).toBe(true);
+    expect(store.integrity()).toBe("ok");
+  });
+
+  it("falls back to FULL when SQLite disables powersafe overwrite", () => {
+    const prepare = DatabaseSync.prototype.prepare;
+    vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(function (this: DatabaseSync, sql: string) {
+      return prepare.call(this, /^PRAGMA compile_options$/i.test(sql) ? "SELECT 'POWERSAFE_OVERWRITE=0' AS compile_options" : sql);
+    });
+    const warn = vi.fn();
+    const sync = vi.fn();
+    const { store, db } = create({ onSyncFallback: warn, syncWal: sync });
+    expect(store.effectiveSyncMode).toBe("full");
+    expect(syncLevel(db)).toBe(2);
+    expect(warn).toHaveBeenCalledOnce();
+    store.commit({ ...empty, events: [event(1)] });
+    expect(sync).not.toHaveBeenCalled();
+  });
+
+  it("restores FULL when the WAL cannot be opened after entering NORMAL", () => {
+    const openFile = fs.openSync;
+    const openSpy = vi.spyOn(fs, "openSync").mockImplementation((path, flags, mode) => {
+      if (String(path).endsWith("-wal")) throw new Error("open fault");
+      return openFile(path, flags, mode);
+    });
+    syncBuiltinESMExports();
+    try {
+      const warn = vi.fn();
+      const { store, db } = create({ onSyncFallback: warn });
+      expect(warn).toHaveBeenCalledOnce();
+      expect(store.effectiveSyncMode).toBe("full");
+      expect(syncLevel(db)).toBe(2);
+      store.commit({ ...empty, events: [event(1)] });
+      expect(store.lastSeq).toBe(1);
+    } finally {
+      openSpy.mockRestore();
+      syncBuiltinESMExports();
+    }
+  });
+
+  it("never syncs or advances counters on rollback, and never retries a failed descriptor", () => {
+    const cause = new Error("sync fault");
+    const sync = vi.fn(() => { throw cause; });
+    const { store } = create({ syncWal: sync });
+    expect(() => store.commit({ ...empty, events: [event(1), event(3)] })).toThrow();
+    expect(store.totals().events).toBe(0);
+    expect(sync).not.toHaveBeenCalled();
+    expect(() => store.commit({ ...empty, events: [event(1)], outcomes: [outcome], sentMaxTo: 1 })).toThrow(expect.objectContaining({ cause }));
+    expect([store.lastSeq, store.lastWall, store.lastOutcomeSeq, store.sentMax]).toEqual([0, null, 0, 0]);
+    expect(() => store.raiseSentMax(1)).toThrow(CommitIndeterminateError);
+    expect(() => store.reclaim(1, false)).toThrow(CommitIndeterminateError);
+    expect(sync).toHaveBeenCalledOnce();
+  });
+
+  it("refuses further writes when the checkpoint no longer has the same WAL", () => {
+    const { store } = create();
+    renameSync(`${store.path}-wal`, `${store.path}-old`);
+    writeFileSync(`${store.path}-wal`, "");
+    expect(() => store.reclaim(1, false)).toThrow(CommitIndeterminateError);
+    expect(() => store.commit({ ...empty, events: [event(1)] })).toThrow(CommitIndeterminateError);
+  });
+
+  it("releases both handles even when restoring FULL fails", () => {
+    const sync = vi.fn(fdatasyncSync);
+    const { store, db } = create({ syncWal: sync });
+    store.commit({ ...empty, events: [event(1)] });
+    const fd = sync.mock.calls[0]![0];
+    vi.spyOn(db, "exec").mockImplementationOnce(() => { throw new Error("IO"); });
+    store.close();
+    expect(() => fstatSync(fd)).toThrow(expect.objectContaining({ code: "EBADF" }));
+    expect(() => db.prepare("SELECT 1")).toThrow();
+    store.close();
+  });
+
+  it("opens the confirmed WAL immediately in FULL after SIGKILL", () => {
+    const root = dir();
+    const module = new URL("../apps/page-browser/src/buffer/store.ts", import.meta.url);
+    const child = spawnSync(process.execPath, ["--input-type=module", "-e", `
+      import { BufferStore } from ${JSON.stringify(module.href)};
+      const store = new BufferStore({dir: process.argv[1], idFile: process.argv[2], now: Date.now, operatorVersion: "test", bufferSync: "wal_fdatasync"});
+      if (store.effectiveSyncMode !== "wal_fdatasync") process.exit(1);
+      store.commit(${JSON.stringify({ ...empty, events: [{...event(1), json: "{}", bytes: 2}], outcomes: [outcome], sentMaxTo: 1 })});
+      process.kill(process.pid, "SIGKILL");
+    `, join(root, "store"), join(root, "buffer-id")]);
+    expect(child.signal, child.stderr.toString()).toBe("SIGKILL");
+    const buffer = open(root);
+    expect(buffer.effectiveSyncMode).toBe("full");
+    expect(buffer.integrity()).toBe("ok");
+    expect(buffer.stats()).toMatchObject({ events: 1, outcomes: 1, lastSeq: 1 });
+    expect(buffer.sentMax).toBe(1);
+  });
+});
+
 describe("the caps (spec §5; plan §4.14)", () => {
   /** Fills with ~1 KB frames until refused; returns how many went in. */
   async function fill(buffer: EventBuffer, upTo = 1000): Promise<{ count: number; refusal: BufferRefusal | null }> {
@@ -850,6 +1007,201 @@ describe("the site's answers and requests (PR 7; schema v5)", () => {
     };
     return { sealed, event };
   }
+
+  it("recovers a committed group under FULL, recounts the file and only removes bodies whose acks survived", async () => {
+    const root = dir();
+    const barrier = vi.spyOn(BufferStore.prototype, "syncBarrier");
+    const committed = vi.fn();
+    let now = 100;
+    let fault = false;
+    const sync = vi.fn((fd: number) => {
+      if (fault) throw new Error("sync fault");
+      fdatasyncSync(fd);
+    });
+    const full = vi.fn(() => ({ open: buffer.isOpen, events: all(buffer) }));
+    const buffer: EventBuffer = open(root, { bufferSync: "wal_fdatasync", syncWal: sync, onCommitted: committed, onFull: full, now: () => now, reclaimEveryMs: 60_000 });
+    const old = siteResponse(buffer, Buffer.from("acknowledged"));
+    buffer.append(old.event, undefined, { body: old.sealed });
+    buffer.putOutcome(hubResult(1));
+    await buffer.flush();
+    committed.mockClear();
+    const bytes = Buffer.from("the response");
+    const { sealed, event } = siteResponse(buffer, bytes);
+    // A concurrent producer's file is still in progress at recovery.
+    const writer = buffer.beginBody()!;
+    expect(writer.write(Buffer.from("later"))).toBe(true);
+    buffer.acknowledge(1);
+    buffer.acknowledgeOutcome(1);
+    buffer.setSendsAtOnce(() => true);
+    now = 300;
+    fault = true;
+    const group = buffer.appendGroup([
+      { event, body: sealed, at: { wall: 200, mono: 2 } },
+      { outcome: hubResult(7) },
+      { outcome: hubResult(7, 500) }, // INSERT OR IGNORE: only the first one can be delivered
+      { siteRequest: { siteRequestId: "s", asked: true } },
+    ]);
+    const mark = buffer.markAttempt(7, "released");
+    const duplicate = buffer.putOutcome(hubResult(7));
+    await buffer.flush();
+    expect(await Promise.all([group, mark, duplicate].map(written))).toEqual([{ ok: true, seq: 2 }, { ok: true, seq: null }, { ok: true, seq: null }]);
+    expect(full).toHaveReturnedWith({ open: false, events: [] });
+    expect(buffer.refusal()).toBe("disk_full");
+    expect(buffer.effectiveSyncMode).toBe("full");
+    expect(barrier).toHaveBeenCalledExactlyOnceWith(300);
+    expect(statSync(join(root, "store", `${DB_FILE}-wal`)).size).toBe(0);
+    expect(sync).toHaveBeenCalledTimes(2);
+    expect(committed).toHaveBeenCalledExactlyOnceWith({ events: 1, outcomes: [{ attemptId: 7, json: JSON.stringify(hubResult(7)), bodyId: null }] });
+    expect(buffer.attempt(7)).toMatchObject({ released: true, outcome: true });
+    expect(buffer.siteRequests()).toEqual([{ siteRequestId: "s", released: false, attemptId: null }]);
+    expect(buffer.sentMax).toBe(2);
+    expect(buffer.lastOutcomeSeq).toBe(2);
+    expect(buffer.bodySize(old.sealed.bodyId)).toBeNull();
+    expect(buffer.readBody(sealed.bodyId, 0, 100)).toEqual(bytes);
+    expect(writer.seal()).not.toBeNull();
+    const [stored] = buffer.readEvents(0, 10, 100_000);
+    const [outcome] = outcomesOf(buffer);
+    expect(stored).toMatchObject({ seq: 2, bodyId: sealed.bodyId });
+    expect(outcome).toMatchObject({ attemptId: 7, seq: 2 });
+    now = 400;
+    expect(buffer.stats()).toMatchObject({ events: 1, outcomes: 1, pending: 0, bytes: stored!.bytes + outcome!.bytes, oldestAgeMs: 200, lastSeq: 2, commits: 2 });
+    buffer.acknowledge(2);
+    await buffer.flush();
+    expect(buffer.bodySize(sealed.bodyId)).toBeNull();
+    expect(buffer.stats().oldestAgeMs).toBe(100);
+    expect(sync).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports a missing transaction only after reopening its pre-image, and retries the lost acknowledgements", async () => {
+    const root = dir();
+    const seed = open(root, { now: () => 10 });
+    seed.append(wsFrame(1));
+    seed.putOutcome(hubResult(1));
+    await seed.flush();
+    const before = seed.stats().bytes;
+    await seed.close();
+    const snapshot = join(root, "before");
+    copyFileSync(join(root, "store", DB_FILE), snapshot);
+    const committed = vi.fn();
+    const buffer = open(root, { bufferSync: "wal_fdatasync", now: () => 20, onCommitted: committed, syncWal: () => { throw new Error("sync fault"); } });
+    const close = BufferStore.prototype.close;
+    vi.spyOn(BufferStore.prototype, "close").mockImplementationOnce(function (this: BufferStore) {
+      close.call(this);
+      copyFileSync(snapshot, this.path);
+    });
+    const { sealed, event } = siteResponse(buffer, Buffer.from("absent"));
+    buffer.acknowledge(1);
+    buffer.acknowledgeOutcome(1);
+    const group = buffer.appendGroup([{ event, body: sealed }, { outcome: hubResult(7) }]);
+    const mark = buffer.markAttempt(7, "released");
+    await buffer.flush();
+    for (const result of [group, mark]) expect(await written(result)).toEqual({ ok: false, reason: "disk_full" });
+    expect(committed).not.toHaveBeenCalled();
+    expect(buffer.stats()).toMatchObject({ bytes: before, lastSeq: 1, events: 1, outcomes: 1, oldestAgeMs: 10, pending: 0 });
+    expect(buffer.attempt(7)).toBeNull();
+    expect(buffer.bodySize(sealed.bodyId)).toBe(sealed.bytes);
+    await buffer.flush();
+    expect(buffer.outcomes([1])).toEqual([]);
+    expect(all(buffer).some(({ seq }) => seq === 1)).toBe(false);
+    await reopen(buffer, root);
+    expect(readdirSync(join(root, "store", "bodies"))).toEqual([]);
+  });
+
+  it.each(["barrier", "totals"])("keeps all sealed files, notifies unavailable, and stops delivery if recovery fails at %s", async (step) => {
+    const root = dir();
+    const committed = vi.fn();
+    const unavailable = vi.fn();
+    let fail = false;
+    const buffer = open(root, {
+      bufferSync: "wal_fdatasync", onCommitted: committed, onUnavailable: unavailable,
+      syncWal: () => { fail = true; throw new Error("sync fault"); },
+      totalsFault: () => fail && step === "totals" ? new Error("read fault") : null,
+    });
+    buffer.start();
+    if (step === "barrier") vi.spyOn(BufferStore.prototype, "syncBarrier").mockImplementationOnce(() => { throw new Error("barrier fault"); });
+    const data = Buffer.from("sealed");
+    const { sealed, event } = siteResponse(buffer, data);
+    const other = siteResponse(buffer, Buffer.from("unreferenced"));
+    const group = buffer.appendGroup([{ event, body: sealed }, { outcome: hubResult(7) }]);
+    const mark = buffer.markAttempt(7, "released");
+    await buffer.flush();
+    for (const result of [group, mark]) expect(await written(result)).toEqual({ ok: false, reason: "disk_full", indeterminate: true });
+    expect(unavailable).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ recoverable: false }));
+    buffer.check();
+    expect(buffer.refusal()).toBe("disk_full");
+    expect(buffer.isOpen).toBe(false);
+    expect(buffer.append(wsFrame(2)).ok).toBe(false);
+    expect(buffer.readEvents(0, 10, 100_000)).toEqual([]);
+    expect(committed).not.toHaveBeenCalled();
+    expect(buffer.bodySize(other.sealed.bodyId)).toBe(other.sealed.bytes);
+    expect(buffer.readBody(sealed.bodyId, 0, 100)).toEqual(data);
+    const healthy = await reopen(buffer, root);
+    expect(healthy.bodySize(other.sealed.bodyId)).toBeNull();
+    expect(healthy.readBody(sealed.bodyId, 0, 100)).toEqual(data);
+    expect(healthy.stats()).toMatchObject({ lastSeq: 1, events: 1, outcomes: 1 });
+  });
+
+  it("checks a batch of attempt, connection and request changes without a new sequence", async () => {
+    const buffer = open(dir(), { bufferSync: "wal_fdatasync", syncWal: () => { throw new Error("sync fault"); } });
+    const changes = [
+      buffer.markAttempt(7, "issued"),
+      buffer.changeConnection({ connectionId: "c", admitted: { attemptId: 8 } }),
+      buffer.changeConnection({ connectionId: "c", opened: true }),
+      buffer.changeSiteRequest({ siteRequestId: "s", released: { attemptId: 9 } }),
+    ];
+    await buffer.flush();
+    for (const change of changes) expect(await written(change)).toEqual({ ok: true, seq: null });
+    expect(buffer.attempt(7)?.issued).toBe(true);
+    expect(buffer.connections()).toEqual([{ connectionId: "c", attemptId: 8, opened: true }]);
+    expect(buffer.siteRequests()).toEqual([{ siteRequestId: "s", attemptId: 9, released: true }]);
+  });
+
+  it("holds the stream on a failed standalone sent mark until a fresh FULL barrier", async () => {
+    let fail = false;
+    const sync = vi.fn((fd: number) => {
+      if (fail) throw new Error("sync fault");
+      fdatasyncSync(fd);
+    });
+    const { buffer, stream, seqs } = streamed(dir(), { bufferSync: "wal_fdatasync", syncWal: sync });
+    await seqOf(buffer.append(wsFrame(1)));
+    expect(stream.subscribe(subscribe(buffer.id, 1))).toMatchObject({ reason: "ahead" });
+    fail = true;
+    stream.subscribe(subscribe(buffer.id, 0));
+    expect(seqs()).toEqual([]);
+    expect(buffer.effectiveSyncMode).toBe("full");
+    expect(buffer.sentMax).toBe(1);
+    stream.pump();
+    expect(seqs()).toEqual([1]);
+    expect(sync).toHaveBeenCalledTimes(2);
+    stream.reset();
+  });
+
+  it("reopens after a vacuum sync fault without losing the batch still waiting to be written", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let fault = false;
+      const sync = vi.fn((fd: number) => {
+        if (fault) throw new Error("vacuum sync fault");
+        fdatasyncSync(fd);
+      });
+      const buffer = open(dir(), { bufferSync: "wal_fdatasync", syncWal: sync, reclaimMinPages: 1, reclaimEveryMs: 1 });
+      buffer.append(wsFrame(1, 50_000));
+      await buffer.flush();
+      buffer.acknowledge(1);
+      await buffer.flush();
+      const pending = buffer.append(wsFrame(2));
+      fault = true;
+      vi.advanceTimersByTime(1);
+      expect(buffer.effectiveSyncMode).toBe("full");
+      expect(buffer.stats()).toMatchObject({ events: 0, pending: 1, full: "disk_full" });
+      await buffer.flush();
+      expect(await written(pending)).toEqual({ ok: true, seq: 2 });
+      expect(sync).toHaveBeenCalledTimes(3);
+      await buffer.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("an event's body counts in its bytes, is kept over a restart's sweep, and goes with the engine's ack of the event", async () => {
     const root = dir();

@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, fdatasyncSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { EventBuffer } from "../apps/page-browser/src/buffer/buffer.ts";
+import { EventBuffer, type BufferOptions } from "../apps/page-browser/src/buffer/buffer.ts";
 import { PausedRequests, type PausedDecision } from "../apps/page-browser/src/cdp/paused.ts";
 import { ApiGate } from "../apps/page-browser/src/egress/gate.ts";
 import { trimPausedPostData } from "../apps/page-browser/src/holder/holder.ts";
@@ -81,7 +81,7 @@ interface World {
   now: () => number;
 }
 
-async function world(options: { timings?: Partial<HubTimings>; gateNoResponseMs?: number; slotLimitMs?: number; capBytes?: number; noSession?: boolean; dir?: string; passive?: boolean; quiet?: () => PageQuiet; siteHold?: HubDeps["siteHold"]; clock?: TestClock; memo?: ReadMemo; accountId?: string } = {}): Promise<World> {
+async function world(options: { timings?: Partial<HubTimings>; gateNoResponseMs?: number; slotLimitMs?: number; capBytes?: number; noSession?: boolean; dir?: string; passive?: boolean; quiet?: () => PageQuiet; siteHold?: HubDeps["siteHold"]; clock?: TestClock; memo?: ReadMemo; accountId?: string; buffer?: Partial<BufferOptions> } = {}): Promise<World> {
   let dir = options.dir;
   if (dir === undefined) {
     const temp = tempDir("pb-hub-");
@@ -107,6 +107,7 @@ async function world(options: { timings?: Partial<HubTimings>; gateNoResponseMs?
     idFile: join(dir, "buffer-id"),
     batchMs: 5,
     log: quiet,
+    ...options.buffer,
     ...(options.capBytes ? { caps: { bytes: options.capBytes } } : {}),
     onCommitted: ({ outcomes: committed }) => {
       for (const outcome of committed) outcomes.set(outcome.attemptId, { result: JSON.parse(outcome.json) as Result, storedAtCommit: buffer.outcomes([outcome.attemptId]).length === 1, bodyId: outcome.bodyId });
@@ -628,6 +629,34 @@ describe("ids outlive restarts (plan §4.13)", () => {
 });
 
 describe("the outcome", () => {
+  it.each([false, true])("keeps a sealed result for replay without a conflicting failure after a WAL fault (recovery fails: %s)", async (failRecovery) => {
+    let writingResult = false;
+    const w = await world({ buffer: {
+      bufferSync: "wal_fdatasync",
+      commitFault: (batch) => {
+        writingResult = batch.outcomes.length > 0;
+        return null;
+      },
+      syncWal: (fd) => {
+        if (writingResult) throw new Error("sync fault");
+        fdatasyncSync(fd);
+      },
+      totalsFault: () => writingResult && failRecovery ? new Error("recovery fault") : null,
+    } });
+    const body = Buffer.from('{"success":true}');
+    const message = send(w, {}, { chunks: [body] });
+    await until(() => !w.buffer.isOpen || w.outcomes.has(message.attemptId), 5000, "the recovery");
+    expect(w.engine.of("result")).toEqual([]);
+    expect(w.outcomes.has(message.attemptId)).toBe(!failRecovery);
+    if (!failRecovery) expect(bodyOf(w, message.attemptId)).toEqual(body);
+    await w.buffer.close();
+    const reopened = await world({ dir: w.dir });
+    const [result] = reopened.buffer.outcomes([message.attemptId]);
+    expect(result?.bodyId).toBeTruthy();
+    expect(reopened.buffer.readBody(result!.bodyId!, 0, 100)).toEqual(body);
+    expect(reopened.chrome.wire).toEqual([]);
+  });
+
   it("is durable before the engine hears; a buffer that takes nothing still answers — never with a body", async () => {
     const w = await world({ capBytes: 1024 });
     const message = send(w, {}, { chunks: [Buffer.alloc(4000, 7)] });

@@ -21,5 +21,5 @@ else
 fi
 exec env -i HOME=/home/pb-operator PATH=/usr/local/bin:/usr/bin:/bin \
   PB_OPERATOR_VERSION="${PB_OPERATOR_VERSION:-dev}" PB_RPC_HOST="${PB_CONTROL_IP:-0.0.0.0}" \
-  PB_SCREEN="${PB_SCREEN:-}" \
+  PB_SCREEN="${PB_SCREEN:-}" PB_BUFFER_SYNC="${PB_BUFFER_SYNC:-full}" \
   /command/s6-setuidgid pb-operator node --no-warnings /opt/page-browser/src/operator/main.ts
