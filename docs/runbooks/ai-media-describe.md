@@ -40,6 +40,10 @@ described; caps $1 and 150 images per UTC day for the agency.
    wait that runs out is a `download_timeout` retry, and that retry takes the
    download's bytes if it closed within the hour, with no new request. While a
    page switches (`handover`) nothing is downloaded (`download_send_guard`).
+   A hop the page's browser answered from its cache (`unconfirmed`: no bytes
+   of the server's) is no failure: the row looks again in an hour
+   (`download_unconfirmed`, never `failed`, whatever its attempts) until fresh
+   bytes come or the signed URL expires.
    The sha256 of the bytes is checked against refused content, and an
    already-described copy is reused without a call.
 4. `sharp` downscales it in memory (≤1024 px long edge, never enlarged, first
@@ -230,9 +234,26 @@ first generation or a replayed projection never starts a historical pass.
   incident in the console («Система → Сбои», `/system/failures` → «Закрыть сбой»).
 - **Out of credit:** when every Anthropic account refuses for credit, the row
   goes back to `pending` with `error_code = provider_billing` for 10 minutes,
-  and while it waits the sweep claims nothing (`skipped: account_unavailable`):
-  one file probes per 10 minutes, not every due file. A top-up or renewal is
-  picked up by the next probe; nothing to resolve by hand.
+  and while it waits the sweep claims nothing (`skipped: account_unavailable`).
+  After that the sweep looks at the account pool before every claim (a fresh
+  read, no probe taken; the first look of a process registers the configured
+  keys, so a replaced key serves at once): with every account out of credit
+  and none due for its hourly probe it claims and downloads nothing
+  (`skipped: account_unavailable`, no attempt counted, the seconds loop pauses
+  a minute), so a Fansly file's bytes are not spent on a send that cannot
+  happen. A due probe lets one file through, and its send takes the probe. A
+  top-up or renewal is picked up by the next probe; nothing to resolve by hand.
+  A separate `ANTHROPIC_MEDIA_API_KEY` skips the look (it has no pool).
+- **Retries:** `attempts` counts every claim for the row's life (never reset:
+  it is part of the ledger's `clientEventId`). A transient failure (download
+  timeout, transport, 5xx, the worker's own `internal_error` before any send,
+  e.g. the pool's database read failing: nothing billed, reservation back) is
+  retried 10 minutes later, at most 4 in a row, then `failed`. A wait
+  (`provider_billing`, `download_unconfirmed`, `download_send_guard`, a missing
+  source or proxy) starts a new run: the run's length after it rides on the
+  pending row's code as `:N` (`download_timeout:2`); a final `failed` keeps the
+  plain code. Group such codes with `split_part(error_code, ':', 1)` or
+  `error_code like 'download_%'`, never by exact match.
 - **Caps:** an exhausted day defers rows (`budget_deferred`) to the next UTC
   midnight. Ready descriptions keep working.
 - **Rollback:** switch off. The tables stay; nothing else reads them.
@@ -256,7 +277,7 @@ inside page and fan erasure, never granted to `read_only`, never in the lake.
 select day, images_reserved, micro_usd_reserved, refusals, breaker_tripped_at
 from ai_media_describe_days order by day desc limit 7;
 
-select status, error_code, count(*) from ai_media_descriptions
+select status, split_part(error_code, ':', 1) as error_code, count(*) from ai_media_descriptions
 where updated_at > now() - interval '1 day' group by 1, 2 order by 3 desc;
 
 select count(*), sum(cost_micro_usd) from ai_usage_events

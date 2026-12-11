@@ -53,6 +53,10 @@ export type MediaDownloadFailure =
   | "too_large"
   | "timeout"
   | "transport"
+  /** The Fansly Sync Engine's describer download only: the page's browser
+   *  answered from its cache or the site's service worker, so no bytes of the
+   *  server's came (an answer is never applied unconfirmed). */
+  | "unconfirmed"
   /** Not sent: a hop only the page's own sender may make (a Fansly CDN host
    *  here; in the Sync Engine's download, a page that is held or switching). */
   | "send_guard";

@@ -42,7 +42,11 @@ vi.mock("../apps/runtime/src/services/notification-incidents.ts", async (importO
   ...incidents,
 }));
 
-const { anthropicPoolOutOfCreditError, createAnthropicAccountPool } = await import("../apps/runtime/src/services/ai-provider-account-pool.ts");
+const {
+  anthropicKeyFingerprint,
+  anthropicPoolOutOfCreditError,
+  createAnthropicAccountPool,
+} = await import("../apps/runtime/src/services/ai-provider-account-pool.ts");
 const { openMessageForIncident, resolveMessageForIncident } = await import("../apps/runtime/src/services/notification-incidents.ts");
 
 // The SDK is a runtime-package dependency (and import-banned outside the
@@ -154,6 +158,7 @@ function fakePool(accounts: AiProviderAccountCandidate[]) {
     labels: accounts.map((account) => account.label),
     ensureRegistered: vi.fn(async () => undefined),
     invalidate: vi.fn(),
+    canServe: vi.fn(async () => accounts.length > 0),
     candidates: vi.fn(async () => accounts),
     reportRefusal: vi.fn(async () => undefined),
     reportServed: vi.fn(async () => undefined),
@@ -308,6 +313,69 @@ describe("the account pool's order", () => {
   function pool() {
     return createAnthropicAccountPool({ db: {} as never, logger: { warn: vi.fn() }, entries, now: () => NOW })!;
   }
+
+  it("tells whether an account could serve now from a fresh read, registering keys once and claiming no probe", async () => {
+    const accounts = pool();
+    const main = accountRow({ id: 1, label: "main", priority: 1, status: "exhausted", nextProbeAt: new Date(NOW.getTime() + 1) });
+    const others = [
+      accountRow({ id: 2, label: "second", priority: 2, enabled: false }),
+      accountRow({ id: 3, label: "third", priority: 3, status: "invalid" }),
+      // Active, but not configured here any more.
+      accountRow({ id: 4, label: "retired", priority: 0 }),
+    ];
+    const cases: Array<[string, AiProviderAccountRow, boolean]> = [
+      ["exhausted, probe in the future", main, false],
+      ["exhausted, no probe time", { ...main, nextProbeAt: null }, true],
+      ["exhausted, probe due now", { ...main, nextProbeAt: NOW }, true],
+      ["active", { ...main, status: "active", nextProbeAt: null }, true],
+      ["active but disabled", { ...main, status: "active", nextProbeAt: null, enabled: false }, false],
+      ["due but disabled", { ...main, nextProbeAt: null, enabled: false }, false],
+      ["invalid", { ...main, status: "invalid", nextProbeAt: null }, false],
+    ];
+    for (const [name, row, expected] of cases) {
+      db.listAiProviderAccounts.mockResolvedValueOnce([row, ...others]);
+      expect(await accounts.canServe(), name).toBe(expected);
+    }
+    // Every look read the table again (no 15 s copy); the keys were registered once.
+    expect(db.listAiProviderAccounts).toHaveBeenCalledTimes(cases.length);
+    expect(db.syncAiProviderAccounts).toHaveBeenCalledTimes(1);
+    expect(db.claimAiProviderAccountProbe).not.toHaveBeenCalled();
+    expect(db.markAiProviderAccountUnavailable).not.toHaveBeenCalled();
+    expect(db.markAiProviderAccountServing).not.toHaveBeenCalled();
+  });
+
+  it("registers the configured keys before its first look, so a replaced key serves at once", async () => {
+    // The table still holds the old key's refusal; registering the new key resets it.
+    let stored = [accountRow({ id: 1, label: "main", priority: 1, status: "invalid", keyFingerprint: "old" })];
+    db.syncAiProviderAccounts.mockImplementationOnce(async () => {
+      stored = [{ ...stored[0]!, status: "active", keyFingerprint: anthropicKeyFingerprint("sk-main") }];
+    });
+    db.listAiProviderAccounts.mockImplementationOnce(async () => stored);
+    const accounts = pool();
+
+    expect(await accounts.canServe()).toBe(true);
+    expect(db.syncAiProviderAccounts).toHaveBeenCalledOnce();
+    expect(db.syncAiProviderAccounts).toHaveBeenCalledBefore(db.listAiProviderAccounts);
+    expect(db.syncAiProviderAccounts).toHaveBeenCalledWith({}, expect.objectContaining({
+      provider: "anthropic",
+      accounts: expect.arrayContaining([expect.objectContaining({ label: "main", keyFingerprint: anthropicKeyFingerprint("sk-main") })]),
+    }));
+    expect(db.claimAiProviderAccountProbe).not.toHaveBeenCalled();
+  });
+
+  it("keeps its fresh read as the copy the next call uses, so a newly due probe is seen without a second read", async () => {
+    const accounts = pool();
+    const main = accountRow({ id: 1, label: "main", priority: 1, status: "exhausted", nextProbeAt: new Date(NOW.getTime() + 60_000) });
+    db.listAiProviderAccounts.mockResolvedValueOnce([main]);
+    await expect(accounts.candidates()).rejects.toMatchObject({ providerErrorType: "billing_error" });
+    // Within the copy's 15 s the probe became due (another process's clock, an owner change).
+    db.listAiProviderAccounts.mockResolvedValueOnce([{ ...main, nextProbeAt: new Date(NOW.getTime() - 1) }]);
+
+    expect(await accounts.canServe()).toBe(true);
+    expect((await accounts.candidates()).map((account) => account.label)).toEqual(["main"]);
+    expect(db.listAiProviderAccounts).toHaveBeenCalledTimes(2);
+    expect(db.claimAiProviderAccountProbe).toHaveBeenCalledOnce();
+  });
 
   it("spends active accounts by priority, exhausted ones last, never disabled, invalid or unconfigured ones", async () => {
     db.listAiProviderAccounts.mockResolvedValueOnce([

@@ -101,6 +101,11 @@ export type MediaDownloadStored =
 export interface MediaDownloadSink {
   /** The id the work's subject names (`desc:<id>` for the describer), or null: not this sink's subject. */
   subjectId(subject: string): number | null;
+  /** A hop the page's browser answered unconfirmed (its cache, the site's
+   *  service worker) closes the work `unconfirmed`, apart from a `transport`
+   *  failure: this sink's reader treats the two differently. Absent: it
+   *  closes `transport`, as it always did. */
+  readonly closesUnconfirmedApart?: boolean;
   store(tx: Database, input: {
     pageId: number;
     subjectId: number;
@@ -115,6 +120,10 @@ export interface MediaDownloadSink {
 /** The describer's sink: the transient handoff buffer (0234), consumed by the worker. */
 export const DESCRIBER_HANDOFF_SINK: MediaDownloadSink = {
   subjectId: descriptionIdOfSubject,
+  // The describer waits for fresh bytes instead of counting a failure: the
+  // handoff row of an earlier attempt is spent, so a retry is often answered
+  // from the browser's cache.
+  closesUnconfirmedApart: true,
   async store(tx, input) {
     // Rows nobody consumed within their day go first (owner decision №17).
     await deleteExpiredSyncMediaHandoff(tx, { pageId: input.pageId, maxBatches: 1 });
@@ -133,8 +142,13 @@ export const DESCRIBER_HANDOFF_SINK: MediaDownloadSink = {
   },
 };
 
-/** The download's own account of an outcome `errors.onOutcome` decided. */
-export function mediaDownloadOutcome(decision: OutcomeDecision, step: OutcomeStep): OutcomeDecision {
+/** The download's own account of an outcome `errors.onOutcome` decided, for
+ *  the sink the bytes would have gone to (none given: `transport`, as always). */
+export function mediaDownloadOutcome(
+  decision: OutcomeDecision,
+  step: OutcomeStep,
+  sink?: MediaDownloadSink,
+): OutcomeDecision {
   switch (decision.errorClass) {
     case "subject_terminal":
       // A 401/403 of the signed URL (expired, forged): the describer's answer.
@@ -147,9 +161,11 @@ export function mediaDownloadOutcome(decision: OutcomeDecision, step: OutcomeSte
         },
       };
     case "network":
-    case "unconfirmed":
+    case "unconfirmed": {
       // `unconfirmed`: a hop a page's browser answered from its cache or the
       // site's service worker — no download of the server's (Project Browser).
+      // A sink that tells it apart gets it named; every other closes as before.
+      const unconfirmed = decision.errorClass === "unconfirmed" && sink?.closesUnconfirmedApart === true;
       return {
         ...decision,
         pageHold: { action: "keep" },
@@ -158,9 +174,12 @@ export function mediaDownloadOutcome(decision: OutcomeDecision, step: OutcomeSte
         work: {
           action: "close",
           closeReason: "download_failed",
-          result: { failure: step.outcome === "timeout" ? "timeout" : "transport", httpStatus: null } satisfies MediaDownloadResultJson,
+          result: (unconfirmed
+            ? { failure: "unconfirmed", httpStatus: step.httpStatus }
+            : { failure: step.outcome === "timeout" ? "timeout" : "transport", httpStatus: null }) satisfies MediaDownloadResultJson,
         },
       };
+    }
     default:
       return decision;
   }
@@ -238,7 +257,7 @@ export function createMediaDownloadModule(
       };
     },
 
-    outcome: mediaDownloadOutcome,
+    outcome: (decision, step) => mediaDownloadOutcome(decision, step, sink),
   };
 }
 

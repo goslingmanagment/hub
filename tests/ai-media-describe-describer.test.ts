@@ -246,6 +246,7 @@ describe("media describer failure classification", () => {
       labels: ["main"],
       ensureRegistered: async () => undefined,
       invalidate: () => undefined,
+      canServe: async () => false,
       candidates: async () => [],
       reportRefusal: vi.fn(async () => undefined),
       reportServed: vi.fn(async () => undefined),
@@ -298,6 +299,7 @@ function poolOf(accounts: AiProviderAccountCandidate[]) {
     labels: accounts.map((account) => account.label),
     ensureRegistered: async () => undefined,
     invalidate: () => undefined,
+    canServe: vi.fn(async () => accounts.length > 0),
     candidates: vi.fn(async () => accounts),
     reportRefusal: vi.fn(async () => undefined),
     reportServed: vi.fn(async () => undefined),
@@ -345,6 +347,41 @@ describe("media describer over the account pool", () => {
     expect(pool.reportRefusal).toHaveBeenCalledWith(MAIN, "credit_exhausted", { providerHttpStatus: 400 });
     expect(pool.reportRefusal).toHaveBeenCalledWith(SECOND, "key_invalid", { providerHttpStatus: 401 });
     expect(outcome).toEqual({ kind: "account_unavailable", errorCode: "provider_billing", httpStatus: 401, providerAccountId: null });
+  });
+
+  it("calls a failure of the pool's own read before any request pre-send; once the request may have left it is outcome_unknown", async () => {
+    accountAnswers.clear();
+    const sent = vi.fn(() => message());
+    accountAnswers.set("sk-main", sent);
+    const pool = poolOf([MAIN]);
+    const describe = () => describeMedia({
+      model: MODEL,
+      jpegBase64: "QUJD",
+      proxy: PROXY,
+      clientFactory: createPoolMediaDescribeClientFactory(pool),
+      sleep: async () => undefined,
+    });
+    // The database behind the pool (its read, or a probe claim) is down: a
+    // refused connection must not read as the provider's proxy being down.
+    for (const dbError of [
+      Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:5432"), { code: "ECONNREFUSED" }),
+      new Error("canceling statement due to statement timeout"),
+    ]) {
+      pool.candidates.mockRejectedValueOnce(dbError);
+      expect(await describe()).toEqual({ kind: "pre_send_error", errorCode: "internal_error", providerAccountId: null });
+    }
+    expect(pool.candidates).toHaveBeenCalledTimes(2);
+    expect(sent).not.toHaveBeenCalled();
+    expect(pool.reportRefusal).not.toHaveBeenCalled();
+
+    // The pool's own answers keep their meaning.
+    pool.candidates.mockRejectedValueOnce(anthropicPoolOutOfCreditError());
+    expect(await describe()).toEqual({ kind: "account_unavailable", errorCode: "provider_billing", httpStatus: null, providerAccountId: null });
+    expect(sent).not.toHaveBeenCalled();
+
+    // The same error from the provider's call: it may have been processed.
+    accountAnswers.set("sk-main", () => { throw new Error("canceling statement due to statement timeout"); });
+    expect(await describe()).toEqual({ kind: "outcome_unknown", errorCode: "provider_unknown_failure", providerAccountId: null });
   });
 
   it("still stops the lane on a 403 that is not the account's (a model disabled for the workspace)", async () => {
