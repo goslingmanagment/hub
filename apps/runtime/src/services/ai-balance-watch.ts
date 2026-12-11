@@ -13,6 +13,7 @@ import {
 
 import type { AppContext } from "../bootstrap.ts";
 import {
+  balanceAlertAction,
   burnWindowLabel,
   DAY_MS,
   dueMonthlyCredit,
@@ -112,9 +113,9 @@ export async function runAiBalanceWatch(app: WatchApp, now = new Date(), options
 }
 
 /** Count the credits that came in, then page the owner once when the pool's
- * money runs out within aiBalanceWarnDays (and once when it no longer does).
- * A forecast that leaves an account out moves nothing: unknown is not
- * healthy. */
+ * money runs out within aiBalanceWarnDays (and once when it lasts 1.25 times
+ * as long). A forecast that leaves an account out moves nothing: unknown is
+ * not healthy. */
 async function checkAnthropicBalance(app: WatchApp, now: Date) {
   await recordMonthlyCredits(app, now);
   const { report, burnWindowMs } = await loadAiAccountsReport(app, now);
@@ -129,11 +130,25 @@ async function checkAnthropicBalance(app: WatchApp, now: Date) {
   app.logger.info({
     component: "ai_balance_watch",
     leftMicroUsd: forecast.leftMicroUsd,
+    dailyBurnMicroUsd: report.dailyBurnMicroUsd,
+    burnWindowMs,
     missing: forecast.missing.length,
     low: forecast.low,
   }, "Anthropic balance check");
   if (forecast.missing.length > 0) return;
-  if (forecast.low && forecast.runsOutAt) {
+  // No account in the pool (all disabled or invalid): no money to measure, so
+  // the latch clears rather than holds.
+  const hasPool = report.accounts.some((account) => account.enabled && account.configured && account.status !== "invalid");
+  const daysLeft = !hasPool
+    ? null
+    : forecast.runsOutAt !== null
+      ? Math.max(0, (Date.parse(forecast.runsOutAt) - now.getTime()) / DAY_MS)
+      : forecast.leftMicroUsd <= 0
+        ? 0
+        : null;
+  const action = balanceAlertAction({ low: forecast.low, warnDays: report.balanceWarnDays, daysLeft });
+  if (action === "hold") return;
+  if (action === "open") {
     const next = forecast.nextCredit;
     const gap = forecast.gap;
     const pace = `${formatUsdFromMicroUsd(report.dailyBurnMicroUsd)}/day over ${burnWindowLabel(burnWindowMs)}`;
@@ -142,8 +157,10 @@ async function checkAnthropicBalance(app: WatchApp, now: Date) {
       errorCode: "provider_billing",
       errorSummary: [
         forecast.leftMicroUsd <= 0
-          ? `Hub's AI money on the Anthropic accounts has already run out (${pace}).`
-          : `Hub's AI money on the Anthropic accounts (about ${formatUsdFromMicroUsd(forecast.leftMicroUsd)}, ${pace}) runs out about ${moscowTime(new Date(forecast.runsOutAt))}.`,
+          ? report.dailyBurnMicroUsd > 0
+            ? `Hub's AI money on the Anthropic accounts has already run out (${pace}).`
+            : "Hub's AI money on the Anthropic accounts has already run out."
+          : `Hub's AI money on the Anthropic accounts (about ${formatUsdFromMicroUsd(forecast.leftMicroUsd)}, ${pace}) runs out about ${moscowTime(new Date(forecast.runsOutAt!))}.`,
         gap
           ? `The next credit is ${gap.label} about ${moscowTime(new Date(gap.untilAt))}: top up about ${formatUsdFromMicroUsd(gap.shortfallMicroUsd)} on any account to last until it, then note it on the usage screen.`
           : next
@@ -221,7 +238,9 @@ async function checkOpenrouterBalance(app: WatchApp, now: Date, options: AiBalan
       burnWindowMs: windowMs,
       low,
     }, "OpenRouter balance check");
-    if (!low) {
+    const action = balanceAlertAction({ low, warnDays, daysLeft });
+    if (action === "hold") return;
+    if (action === "resolve") {
       await resolveCriticalNotificationIncident(app, { ...incident, recoveredAt: now });
       return;
     }
@@ -231,7 +250,9 @@ async function checkOpenrouterBalance(app: WatchApp, now: Date, options: AiBalan
       errorCode: "provider_billing",
       errorSummary: [
         leftMicroUsd <= 0
-          ? `OpenRouter credits have run out (${pace}): every OpenRouter model stops answering.`
+          ? dailyBurnMicroUsd > 0
+            ? `OpenRouter credits have run out (${pace}): every OpenRouter model stops answering.`
+            : "OpenRouter credits have run out: every OpenRouter model stops answering."
           : `OpenRouter credits (about ${formatUsdFromMicroUsd(leftMicroUsd)} left, ${pace}) run out about ${moscowTime(new Date(now.getTime() + (daysLeft ?? 0) * DAY_MS))}.`,
         "Top up on openrouter.ai (Credits); the next check sees it by itself.",
       ].join(" "),

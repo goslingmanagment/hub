@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 
 import { describe, expect, it, vi } from "vitest";
 
+import type * as AnthropicProviderModule from "../apps/runtime/src/services/ai-gateway-anthropic-provider.ts";
 import {
   MEDIA_DESCRIBE_DEFAULT_MODEL,
   MEDIA_DESCRIBE_MAX_TOKENS,
@@ -10,6 +11,7 @@ import {
   buildMediaDescribeRequest,
   classifyMediaDescribeFailure,
   classifyMediaDescribeResponse,
+  createPageProxyMediaDescribeClientFactory,
   createPoolMediaDescribeClientFactory,
   describeMedia,
   estimateImageTokens,
@@ -19,8 +21,25 @@ import {
 } from "../apps/runtime/src/services/ai-media-describe/describer.ts";
 import {
   anthropicPoolOutOfCreditError,
+  isAnthropicPoolNoEnabledAccountError,
+  type AiProviderAccountCandidate,
   type AnthropicAccountPool,
 } from "../apps/runtime/src/services/ai-provider-account-pool.ts";
+
+// Each account's single-shot client answers what a test scripts for its key;
+// nothing reaches the network.
+const accountAnswers = vi.hoisted(() => new Map<string, () => unknown>());
+vi.mock("../apps/runtime/src/services/ai-gateway-anthropic-provider.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof AnthropicProviderModule>()),
+  createPageProxyAnthropicSingleShotClient: (apiKey: string) => ({
+    async create() {
+      const answer = accountAnswers.get(apiKey);
+      if (!answer) throw new Error(`no answer scripted for ${apiKey}`);
+      return answer();
+    },
+    async release() {},
+  }),
+}));
 
 // The SDK is a runtime-package dependency (and import-banned outside the
 // gateway provider); resolve it the way the runtime does, only to build errors.
@@ -247,13 +266,116 @@ describe("media describer failure classification", () => {
   });
 
   it("stops the account lane when Anthropic disabled the organization (a 400)", () => {
-    const disabled = Anthropic.APIError.generate(
-      400,
-      { type: "error", error: { type: "invalid_request_error", message: "This organization has been disabled." } },
-      "This organization has been disabled.",
-      new Headers(),
+    expect(classifyMediaDescribeFailure(disabledOrganization())).toEqual({ kind: "account_stop", errorCode: "provider_auth", httpStatus: 400 });
+  });
+});
+
+function disabledOrganization() {
+  return Anthropic.APIError.generate(
+    400,
+    { type: "error", error: { type: "invalid_request_error", message: "This organization has been disabled." } },
+    "This organization has been disabled.",
+    new Headers(),
+  );
+}
+
+function unknownKey() {
+  return Anthropic.APIError.generate(
+    401,
+    { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } },
+    "invalid x-api-key",
+    new Headers(),
+  );
+}
+
+function modelDisabledForWorkspace() {
+  const text = "Access to this model is disabled for this workspace.";
+  return Anthropic.APIError.generate(403, { type: "error", error: { type: "permission_error", message: text } }, text, new Headers());
+}
+
+function poolOf(accounts: AiProviderAccountCandidate[]) {
+  return {
+    labels: accounts.map((account) => account.label),
+    ensureRegistered: async () => undefined,
+    invalidate: () => undefined,
+    candidates: vi.fn(async () => accounts),
+    reportRefusal: vi.fn(async () => undefined),
+    reportServed: vi.fn(async () => undefined),
+  } satisfies AnthropicAccountPool;
+}
+
+const MAIN = { id: 1, label: "main", apiKey: "sk-main" };
+const SECOND = { id: 2, label: "second", apiKey: "sk-second" };
+
+describe("media describer over the account pool", () => {
+  async function failureOf(pool: AnthropicAccountPool) {
+    const client = createPoolMediaDescribeClientFactory(pool)(PROXY);
+    return await client.create(buildMediaDescribeRequest(MODEL, "QUJD")).then(
+      () => { throw new Error("the call should fail"); },
+      (error: unknown) => error,
     );
-    expect(classifyMediaDescribeFailure(disabled)).toEqual({ kind: "account_stop", errorCode: "provider_auth", httpStatus: 400 });
+  }
+
+  it("waits for the pool, not stops the lane, when its only account's organization is disabled (a 400)", async () => {
+    accountAnswers.clear();
+    accountAnswers.set("sk-main", () => { throw disabledOrganization(); });
+    const pool = poolOf([MAIN]);
+
+    const failure = await failureOf(pool);
+
+    expect(pool.reportRefusal).toHaveBeenCalledWith(MAIN, "key_invalid", { providerHttpStatus: 400 });
+    expect(isAnthropicPoolNoEnabledAccountError(failure)).toBe(true);
+    expect(classifyMediaDescribeFailure(failure)).toEqual({ kind: "account_unavailable", errorCode: "provider_billing", httpStatus: 400 });
+  });
+
+  it("waits for the pool when the last account's key is unknown (a 401)", async () => {
+    accountAnswers.clear();
+    accountAnswers.set("sk-main", () => { throw creditRefusal(); });
+    accountAnswers.set("sk-second", () => { throw unknownKey(); });
+    const pool = poolOf([MAIN, SECOND]);
+
+    const outcome = await describeMedia({
+      model: MODEL,
+      jpegBase64: "QUJD",
+      proxy: PROXY,
+      clientFactory: createPoolMediaDescribeClientFactory(pool),
+      sleep: async () => undefined,
+    });
+
+    expect(pool.reportRefusal).toHaveBeenCalledWith(MAIN, "credit_exhausted", { providerHttpStatus: 400 });
+    expect(pool.reportRefusal).toHaveBeenCalledWith(SECOND, "key_invalid", { providerHttpStatus: 401 });
+    expect(outcome).toEqual({ kind: "account_unavailable", errorCode: "provider_billing", httpStatus: 401, providerAccountId: null });
+  });
+
+  it("still stops the lane on a 403 that is not the account's (a model disabled for the workspace)", async () => {
+    accountAnswers.clear();
+    accountAnswers.set("sk-main", () => { throw modelDisabledForWorkspace(); });
+    const pool = poolOf([MAIN, SECOND]);
+
+    const failure = await failureOf(pool);
+
+    expect(pool.reportRefusal).not.toHaveBeenCalled();
+    expect(classifyMediaDescribeFailure(failure)).toEqual({ kind: "account_stop", errorCode: "provider_permission", httpStatus: 403 });
+  });
+});
+
+describe("media describer on its own key (ANTHROPIC_MEDIA_API_KEY)", () => {
+  it.each([
+    ["a disabled organization (400)", disabledOrganization, 400],
+    ["an unknown key (401)", unknownKey, 401],
+  ])("stops the lane on %s: there is no other account to wait for", async (_name, error, httpStatus) => {
+    accountAnswers.clear();
+    accountAnswers.set("sk-media", () => { throw error(); });
+
+    const outcome = await describeMedia({
+      model: MODEL,
+      jpegBase64: "QUJD",
+      proxy: PROXY,
+      clientFactory: createPageProxyMediaDescribeClientFactory("sk-media"),
+      sleep: async () => undefined,
+    });
+
+    expect(outcome).toEqual({ kind: "account_stop", errorCode: "provider_auth", httpStatus });
   });
 });
 

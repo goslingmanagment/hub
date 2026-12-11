@@ -15,6 +15,7 @@ const incidents = vi.hoisted(() => ({
   resolveCriticalNotificationIncident: vi.fn(async () => undefined),
 }));
 const report = vi.hoisted(() => ({ loadAiAccountsReport: vi.fn() }));
+const settings = vi.hoisted(() => ({ warnDays: 2 }));
 
 vi.mock("@agency_hub_core/db", async (importOriginal) => ({
   ...(await importOriginal<typeof DbModule>()),
@@ -25,12 +26,12 @@ vi.mock("../apps/runtime/src/services/notification-incidents.ts", async (importO
   ...incidents,
 }));
 vi.mock("../apps/runtime/src/services/effective-config.ts", () => ({
-  loadEffectiveConfig: vi.fn(async (_db: unknown, config: unknown) => ({ ...(config as object), aiBalanceWarnDays: 2 })),
+  loadEffectiveConfig: vi.fn(async (_db: unknown, config: unknown) => ({ ...(config as object), aiBalanceWarnDays: settings.warnDays })),
 }));
 vi.mock("../apps/runtime/src/services/ai-provider-accounts-report.ts", () => report);
 
 const { runAiBalanceWatch } = await import("../apps/runtime/src/services/ai-balance-watch.ts");
-const { AI_OPENROUTER_BALANCE_LOW_SUBKEY } = await import("../apps/runtime/src/services/notification-incidents.ts");
+const { AI_BALANCE_LOW_SUBKEY, AI_OPENROUTER_BALANCE_LOW_SUBKEY } = await import("../apps/runtime/src/services/notification-incidents.ts");
 
 const NOW = new Date("2026-12-10T12:00:00.000Z");
 const HOUR = 60 * 60 * 1000;
@@ -49,6 +50,7 @@ function credits(total: number, used: number) {
 describe("the OpenRouter balance watch", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    settings.warnDays = 2;
   });
 
   it("reads the key's credits and pages once they run out within the warning window", async () => {
@@ -92,7 +94,7 @@ describe("the OpenRouter balance watch", () => {
     expect(incidents.resolveCriticalNotificationIncident).not.toHaveBeenCalled();
   });
 
-  it("says the credits are gone when nothing is left", async () => {
+  it("says the credits are gone when nothing is left, with no pace when nothing was spent", async () => {
     db.getAiProviderActiveRunSpend.mockResolvedValueOnce({ spentMicroUsd: 0, runStartAt: null });
     await runAiBalanceWatch(app, NOW, { fetchImpl: credits(70, 70.5) });
 
@@ -100,6 +102,44 @@ describe("the OpenRouter balance watch", () => {
       subKey: AI_OPENROUTER_BALANCE_LOW_SUBKEY,
       errorSummary: expect.stringContaining("OpenRouter credits have run out"),
     }));
+    expect(incidents.openCriticalNotificationIncident).toHaveBeenCalledWith(app, expect.objectContaining({
+      errorSummary: expect.not.stringContaining("/day"),
+    }));
+    expect(incidents.resolveCriticalNotificationIncident).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["at the window", 48],
+    ["just under 1.25 times it", 35.2],
+  ])("holds the latch %s: neither opens nor resolves", async (_name, used) => {
+    // $26/day against $52 (2 days) and $64.80 (2.49 days) left.
+    db.getAiProviderActiveRunSpend.mockResolvedValueOnce({ spentMicroUsd: 78_000_000, runStartAt: before(80 * HOUR) });
+    await runAiBalanceWatch(app, NOW, { fetchImpl: credits(100, used) });
+
+    expect(incidents.openCriticalNotificationIncident).not.toHaveBeenCalled();
+    expect(incidents.resolveCriticalNotificationIncident).not.toHaveBeenCalled();
+  });
+
+  it("resolves at 1.25 times the window", async () => {
+    // $26/day against $65: 2.5 days.
+    db.getAiProviderActiveRunSpend.mockResolvedValueOnce({ spentMicroUsd: 78_000_000, runStartAt: before(80 * HOUR) });
+    await runAiBalanceWatch(app, NOW, { fetchImpl: credits(100, 35) });
+
+    expect(incidents.resolveCriticalNotificationIncident).toHaveBeenCalledWith(app, expect.objectContaining({
+      subKey: AI_OPENROUTER_BALANCE_LOW_SUBKEY,
+    }));
+    expect(incidents.openCriticalNotificationIncident).not.toHaveBeenCalled();
+  });
+
+  it("resolves with the warning turned off, even with nothing left", async () => {
+    settings.warnDays = 0;
+    db.getAiProviderActiveRunSpend.mockResolvedValueOnce({ spentMicroUsd: 78_000_000, runStartAt: before(80 * HOUR) });
+    await runAiBalanceWatch(app, NOW, { fetchImpl: credits(70, 70) });
+
+    expect(incidents.resolveCriticalNotificationIncident).toHaveBeenCalledWith(app, expect.objectContaining({
+      subKey: AI_OPENROUTER_BALANCE_LOW_SUBKEY,
+    }));
+    expect(incidents.openCriticalNotificationIncident).not.toHaveBeenCalled();
   });
 
   it("resolves the latch once the credits last past the window", async () => {
@@ -129,5 +169,105 @@ describe("the OpenRouter balance watch", () => {
     const fetchImpl = credits(70, 66);
     await runAiBalanceWatch({ ...app, config: {} as never }, NOW, { fetchImpl });
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+type AccountsReport = {
+  dailyBurnMicroUsd: number;
+  balanceWarnDays: number;
+  accounts: Array<{ enabled: boolean; configured: boolean; status: "active" | "exhausted" | "invalid" }>;
+  forecast: {
+    leftMicroUsd: number;
+    missing: string[];
+    runsOutAt: string | null;
+    nextCredit: null;
+    gap: null;
+    low: boolean;
+  };
+};
+
+function accountsReport(overrides: { dailyBurnMicroUsd?: number; accounts?: AccountsReport["accounts"]; forecast?: Partial<AccountsReport["forecast"]> }) {
+  const value: AccountsReport = {
+    dailyBurnMicroUsd: overrides.dailyBurnMicroUsd ?? 0,
+    balanceWarnDays: 2,
+    accounts: overrides.accounts ?? [{ enabled: true, configured: true, status: "exhausted" }],
+    forecast: { leftMicroUsd: 0, missing: [], runsOutAt: null, nextCredit: null, gap: null, low: false, ...overrides.forecast },
+  };
+  return { report: value, burnWindowMs: 72 * HOUR };
+}
+
+describe("the Anthropic balance watch", () => {
+  const anthropicApp = { ...app, config: {} as never, anthropicAccountPool: {} as never };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    settings.warnDays = 2;
+  });
+
+  it("pages at $0 with nothing spent (no pace, so no run-out moment), without a $0.00/day pace", async () => {
+    report.loadAiAccountsReport.mockResolvedValueOnce(accountsReport({ forecast: { leftMicroUsd: 0, low: true } }));
+
+    await runAiBalanceWatch(anthropicApp, NOW);
+
+    expect(incidents.openCriticalNotificationIncident).toHaveBeenCalledWith(anthropicApp, expect.objectContaining({
+      kind: "ai_provider_billing",
+      subKey: AI_BALANCE_LOW_SUBKEY,
+      errorCode: "provider_billing",
+      errorSummary: expect.stringContaining("has already run out"),
+    }));
+    expect(incidents.openCriticalNotificationIncident).toHaveBeenCalledWith(anthropicApp, expect.objectContaining({
+      errorSummary: expect.not.stringContaining("/day"),
+    }));
+    expect(incidents.resolveCriticalNotificationIncident).not.toHaveBeenCalled();
+    expect(app.logger.info).toHaveBeenCalledWith(expect.objectContaining({ dailyBurnMicroUsd: 0, burnWindowMs: 72 * HOUR }), "Anthropic balance check");
+  });
+
+  it("resolves when no account is left in the pool (all disabled or invalid): nothing to measure", async () => {
+    report.loadAiAccountsReport.mockResolvedValueOnce(accountsReport({
+      accounts: [
+        { enabled: true, configured: true, status: "invalid" },
+        { enabled: false, configured: true, status: "active" },
+      ],
+      forecast: { leftMicroUsd: 0, low: false },
+    }));
+
+    await runAiBalanceWatch(anthropicApp, NOW);
+
+    expect(incidents.resolveCriticalNotificationIncident).toHaveBeenCalledWith(anthropicApp, expect.objectContaining({
+      subKey: AI_BALANCE_LOW_SUBKEY,
+      recoveredAt: NOW,
+    }));
+    expect(incidents.openCriticalNotificationIncident).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["at the window", 48],
+    ["just under 1.25 times it", 59],
+  ])("holds the latch %s: neither opens nor resolves", async (_name, hours) => {
+    report.loadAiAccountsReport.mockResolvedValueOnce(accountsReport({
+      dailyBurnMicroUsd: 26_000_000,
+      accounts: [{ enabled: true, configured: true, status: "active" }],
+      forecast: { leftMicroUsd: 60_000_000, runsOutAt: new Date(NOW.getTime() + hours * HOUR).toISOString(), low: false },
+    }));
+
+    await runAiBalanceWatch(anthropicApp, NOW);
+
+    expect(incidents.openCriticalNotificationIncident).not.toHaveBeenCalled();
+    expect(incidents.resolveCriticalNotificationIncident).not.toHaveBeenCalled();
+  });
+
+  it("resolves once the money lasts 1.25 times the window", async () => {
+    report.loadAiAccountsReport.mockResolvedValueOnce(accountsReport({
+      dailyBurnMicroUsd: 26_000_000,
+      accounts: [{ enabled: true, configured: true, status: "active" }],
+      forecast: { leftMicroUsd: 65_000_000, runsOutAt: new Date(NOW.getTime() + 60 * HOUR).toISOString(), low: false },
+    }));
+
+    await runAiBalanceWatch(anthropicApp, NOW);
+
+    expect(incidents.resolveCriticalNotificationIncident).toHaveBeenCalledWith(anthropicApp, expect.objectContaining({
+      subKey: AI_BALANCE_LOW_SUBKEY,
+    }));
+    expect(incidents.openCriticalNotificationIncident).not.toHaveBeenCalled();
   });
 });
