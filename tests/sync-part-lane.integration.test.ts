@@ -279,19 +279,24 @@ describe("the storage lane (vault packs, 0347)", () => {
     return { returnedWhileHeld, outcomes };
   }
 
-  it("aborts in-flight parts at once on any stop but a graceful shutdown of a page still owned", async (context) => {
+  it("aborts in-flight parts at once on a non-shutdown stop", async (context) => {
     if (!testDb) return context.skip();
     // A stop that is no shutdown (a pause, a release).
     const stopped = await endWithPartsHeld((made) => made.stop.abort());
     expect(stopped.returnedWhileHeld).toBe(true);
     expect(stopped.outcomes).toHaveLength(3);
     expect(stopped.outcomes.every((outcome) => outcome !== "response")).toBe(true);
+  }, 60_000);
+
+  it("aborts in-flight parts at once when shutdown is requested after ownership loss", async (context) => {
+    if (!testDb) return context.skip();
     // A shutdown asked as the page's ownership was lost: nothing drains for another owner.
     const lost = await endWithPartsHeld((made) => {
       (made.deps.ownership as FakeOwnershipSession).isAlive = false;
       made.stop.abort("shutdown");
     });
     expect(lost.returnedWhileHeld).toBe(true);
+    expect(lost.outcomes).toHaveLength(3);
     expect(lost.outcomes.every((outcome) => outcome !== "response")).toBe(true);
   }, 60_000);
 
