@@ -5,7 +5,9 @@
 //      jsonb body readers would be served instead must equal the frame, or prove out against the object.
 //   2. The run fails on any mismatch, corrupt or missing body, seam fallback or seam read error; only a body
 //      proved wrong, with `autoDisable`, writes — `captureEngineCasMode = off`, through the audited live-config
-//      writer. The incident resolves only on a clean night that proved rows with the writer on.
+//      writer. A body proved wrong opens the incident even when the walk then stops or the mode cannot be
+//      written. The incident resolves only on a clean night that proved rows received after it, with the writer
+//      on. The nightly counters cover the last 24 h only; the queue retries a lost night once.
 //   3. The seam reads a page's proved rows eight to a statement, each distinct object once.
 //   4. The backfill sampler reads a corrupt frame as that row's mismatch, not the whole sample's abort.
 
@@ -27,11 +29,17 @@ const live = vi.hoisted(() => ({
   mode: "dual" as string,
   openedIncidents: [] as unknown[],
   resolvedIncidents: [] as unknown[],
+  /** Live-config writes still to refuse (each throws, writing nothing). */
+  failPatches: 0,
 }));
 
 vi.mock("../apps/runtime/src/services/live-config.ts", () => ({
   // As production: the patch IS the mode the next run reads.
   applyLiveConfigPatches: async (_app: unknown, input: unknown) => {
+    if (live.failPatches > 0) {
+      live.failPatches -= 1;
+      throw new Error("the live config write failed");
+    }
     live.patches.push(input);
     for (const patch of (input as { patches: Array<{ key: string; value: unknown }> }).patches) {
       if (patch.key === "captureEngineCasMode") live.mode = String(patch.value);
@@ -71,6 +79,7 @@ beforeEach(() => {
   live.mode = "dual";
   live.openedIncidents = [];
   live.resolvedIncidents = [];
+  live.failPatches = 0;
   resetCaptureCasReadForTests();
 });
 
@@ -144,6 +153,8 @@ interface StubDbOptions {
   failOnKind?: string;
   /** Counts the seam's statements. */
   seamStatements?: { batch: number; single: number };
+  /** The bound parameters of each `ops_metric_samples` read. */
+  opsMetricsParams?: unknown[][];
 }
 
 /** The bound parameters of a Drizzle query, in order (its text chunks skipped). */
@@ -191,6 +202,7 @@ function stubDb(rows: StubRow[], options: StubDbOptions = {}): Database {
     execute: async (query: unknown) => {
       const text = JSON.stringify(query);
       if (text.includes("ops_metric_samples")) {
+        options.opsMetricsParams?.push(sqlParams(query));
         return { rows: options.opsMetrics ?? [] };
       }
       if (text.includes("payload_object_id is null")) {
@@ -501,6 +513,35 @@ describe("the run", () => {
     });
   });
 
+  it("opens the incident on a proved corruption even when a later kind throws", async () => {
+    const bad = await row({ kind: "earnings_transactions", frame: null });
+    const db = stubDb([bad], { failOnKind: "posts" });
+    await expect(runCaptureEngineCasVerify(appOf(db), { ...WINDOW, autoDisable: true, notifyIncident: true }))
+      .rejects.toThrow(/simulated DB error on kind posts/);
+    expect(live.patches).toHaveLength(1);
+    expect(live.openedIncidents).toHaveLength(1);
+  });
+
+  it("opens the incident on a proved corruption even when the mode cannot be switched off", async () => {
+    live.failPatches = 2;
+    await expect(runScheduledCaptureEngineCasVerify(appOf(stubDb([await row({ frame: null })]))))
+      .rejects.toThrow(/capture:verify-engine-cas failed/);
+    expect(live.mode).toBe("dual");
+    expect(live.patches).toEqual([]);
+    expect(live.openedIncidents).toHaveLength(1);
+  });
+
+  it("counts the nightly cross-process counters over the last 24 hours only", async () => {
+    const opsMetricsParams: unknown[][] = [];
+    const result = await runScheduledCaptureEngineCasVerify(
+      appOf(stubDb([await row({})], { opsMetricsParams })),
+      { now: new Date("2026-12-10T01:15:27Z") },
+    );
+    // The rows overlap the night before by half an hour; the counters start where that night's ended.
+    expect(result.window).toEqual({ from: "2026-12-09T00:30:00.000Z", to: "2026-12-10T01:00:00.000Z" });
+    expect(opsMetricsParams).toEqual([["2026-12-09T01:00:00.000Z", "2026-12-10T01:00:00.000Z"]]);
+  });
+
   it("after an auto-disable the incident stays open until the owner turns the writer on and a night proves rows", async () => {
     // Night 1: a body is gone — the writer goes off, the incident opens, the job throws.
     await expect(runScheduledCaptureEngineCasVerify(appOf(stubDb([await row({ frame: null })]))))
@@ -525,12 +566,15 @@ describe("the run", () => {
 
     // The owner turns it back on; night 3 proves new rows clean.
     live.mode = "pointer_only";
-    const proved = await runScheduledCaptureEngineCasVerify(appOf(stubDb([await row({ pointerOnly: true })])));
+    const fresh = await row({ pointerOnly: true });
+    const proved = await runScheduledCaptureEngineCasVerify(appOf(stubDb([fresh])));
     expect(proved.verdict).toBe("ok");
     expect(live.resolvedIncidents).toHaveLength(1);
+    // Recovered as of the newest proved row's receipt, never the run's clock.
     expect(live.resolvedIncidents[0]).toMatchObject({
       kind: "capture_payload_parity",
       subKey: CAPTURE_ENGINE_CAS_VERIFY_SUBKEY,
+      recoveredAt: fresh.received_at,
     });
     expect(live.patches).toHaveLength(1);
   });
@@ -630,7 +674,7 @@ describe("the run", () => {
 describe("the nightly queue", () => {
   /** pg-boss's queue table as the lifecycle client sees it: createQueue is INSERT … ON CONFLICT DO NOTHING,
    *  updateQueue COALESCEs what it is given. */
-  function fakeBoss(existing: { policy: string; retryLimit: number } | null, options: { swallowUpdates?: boolean } = {}) {
+  function fakeBoss(existing: Record<string, unknown> | null, options: { swallowUpdates?: boolean } = {}) {
     const queues = new Map<string, Record<string, unknown>>();
     if (existing) queues.set(CAPTURE_ENGINE_CAS_VERIFY_QUEUE, { name: CAPTURE_ENGINE_CAS_VERIFY_QUEUE, ...existing });
     return {
@@ -648,20 +692,23 @@ describe("the nightly queue", () => {
     };
   }
 
-  it("ends with retry_limit 0 on a queue production created with pg-boss's default of 2", async () => {
-    const boss = fakeBoss({ policy: "exclusive", retryLimit: 2 });
+  const WANTED = { policy: "exclusive", retryLimit: 1, retryDelay: 600, expireInSeconds: 1800 };
+  const PRODUCTION_BORN = { policy: "exclusive", retryLimit: 2, retryDelay: 0, expireInSeconds: 900 };
+
+  it("brings a queue production created with other values to one retry after ten minutes", async () => {
+    const boss = fakeBoss(PRODUCTION_BORN);
     await ensureCaptureEngineCasVerifyQueue(boss);
-    expect(boss.queues.get(CAPTURE_ENGINE_CAS_VERIFY_QUEUE)).toMatchObject({ policy: "exclusive", retryLimit: 0 });
+    expect(boss.queues.get(CAPTURE_ENGINE_CAS_VERIFY_QUEUE)).toMatchObject(WANTED);
   });
 
-  it("creates a new queue with retry_limit 0", async () => {
+  it("creates a new queue with one retry after ten minutes", async () => {
     const boss = fakeBoss(null);
     await ensureCaptureEngineCasVerifyQueue(boss, new Set());
-    expect(boss.queues.get(CAPTURE_ENGINE_CAS_VERIFY_QUEUE)).toMatchObject({ policy: "exclusive", retryLimit: 0 });
+    expect(boss.queues.get(CAPTURE_ENGINE_CAS_VERIFY_QUEUE)).toMatchObject(WANTED);
   });
 
-  it("refuses to start when the retry limit did not take", async () => {
-    await expect(ensureCaptureEngineCasVerifyQueue(fakeBoss({ policy: "exclusive", retryLimit: 2 }, { swallowUpdates: true })))
+  it("refuses to start when the retry settings did not take", async () => {
+    await expect(ensureCaptureEngineCasVerifyQueue(fakeBoss(PRODUCTION_BORN, { swallowUpdates: true })))
       .rejects.toThrow(/configuration drift/);
   });
 });
