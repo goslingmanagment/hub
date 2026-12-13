@@ -242,6 +242,7 @@ const envSchema = z.object({
   VOICE_NOTES_SCRIPT_MAX_CHARS: optionalPositiveIntSchema.default(600),
   VOICE_NOTES_MAX_CONCURRENT_SYNTHESES: optionalPositiveIntSchema.default(2),
   OPENROUTER_API_KEY: z.string().optional(),
+  AISTAR_API_KEY: optionalTrimmedStringSchema,
   ANTHROPIC_API_KEY: optionalTrimmedStringSchema,
   // Several Anthropic accounts, in the order they are spent: "main=sk-...,
   // second=sk-...". Set, it replaces ANTHROPIC_API_KEY (parseAnthropicApiKeys).
@@ -728,6 +729,7 @@ export interface AppConfig {
    * the bootstrap lists `draft-media-v1`. */
   aiDraftMediaEnabled?: boolean;
   openrouterApiKey?: string | null;
+  aistarApiKey?: string | null;
   // Agent Read Plane (slice 0a) — all live-wired, all inert by default.
   /** off = search 503; fts; fts_trgm (falls back to fts when pg_trgm is absent). */
   agentSearchBackend?: "off" | "fts" | "fts_trgm";
@@ -1034,6 +1036,7 @@ export function loadConfig(
     voiceNotesScriptMaxChars: parsed.VOICE_NOTES_SCRIPT_MAX_CHARS,
     voiceNotesMaxConcurrentSyntheses: parsed.VOICE_NOTES_MAX_CONCURRENT_SYNTHESES,
     openrouterApiKey: parsed.OPENROUTER_API_KEY ?? null,
+    aistarApiKey: parsed.AISTAR_API_KEY ?? null,
     anthropicApiKey: parsed.ANTHROPIC_API_KEY ?? null,
     anthropicApiKeys: parseAnthropicApiKeys(parsed.ANTHROPIC_API_KEYS),
     anthropicAdminKeys: parseAnthropicAdminKeys(parsed.ANTHROPIC_ADMIN_KEYS),

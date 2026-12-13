@@ -26,7 +26,10 @@ import { ofapiCredentialPolicy } from "./services/ofapi-credential-policy.ts";
 import { createOfapiClient } from "./services/ofapi.ts";
 import type { AiGatewayProvider } from "./services/ai-gateway.ts";
 import { createAnthropicAiGatewayProvider } from "./services/ai-gateway-anthropic-provider.ts";
-import { createOpenrouterAiGatewayProvider } from "./services/ai-gateway-openrouter-provider.ts";
+import {
+  createAistarAiGatewayProvider,
+  createOpenrouterAiGatewayProvider,
+} from "./services/ai-gateway-openrouter-provider.ts";
 import {
   createAnthropicAccountPool,
   type AnthropicAccountPool,
@@ -70,6 +73,9 @@ export interface AppContext {
   // Second provider ("openrouter:*" models route here); absent
   // when OPENROUTER_API_KEY is unset — implemented-but-unkeyed ships fine.
   aiGatewayOpenrouterProvider?: AiGatewayProvider | undefined;
+  // AI STAR proxy provider ("aistar:*" models route here); absent
+  // when AISTAR_API_KEY is unset — implemented-but-unkeyed ships fine.
+  aiGatewayAistarProvider?: AiGatewayProvider | undefined;
   // The Anthropic accounts of ANTHROPIC_API_KEYS (or the single
   // ANTHROPIC_API_KEY) that the gateway and the image describer spend in
   // order; absent without a key.
@@ -194,6 +200,9 @@ export async function createAppContext(options: CreateAppContextOptions = {}): P
     const aiGatewayOpenrouterProvider = config.chatMuseAiGatewayEnabled && config.openrouterApiKey
       ? createOpenrouterAiGatewayProvider({ apiKey: config.openrouterApiKey })
       : undefined;
+    const aiGatewayAistarProvider = config.chatMuseAiGatewayEnabled && config.aistarApiKey
+      ? createAistarAiGatewayProvider({ apiKey: config.aistarApiKey })
+      : undefined;
     // Construct on KEY + ROUTE readiness — deliberately NOT gated on
     // voiceNotesEnabled. That flag remains the live admission-time spend gate.
     const voiceTtsProvider = config.elevenLabsApiKey && hasServiceEgressProxy(config)
@@ -210,6 +219,7 @@ export async function createAppContext(options: CreateAppContextOptions = {}): P
       ofapi,
       aiGatewayProvider,
       aiGatewayOpenrouterProvider,
+      aiGatewayAistarProvider,
       anthropicAccountPool,
       voiceTtsProvider,
       fanslySendGuards,

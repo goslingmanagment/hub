@@ -25,6 +25,7 @@ export function createTestAppContext(
     ofapi?: AppContext["ofapi"];
     aiGatewayProvider?: AppContext["aiGatewayProvider"];
     aiGatewayOpenrouterProvider?: AppContext["aiGatewayOpenrouterProvider"];
+    aiGatewayAistarProvider?: AppContext["aiGatewayAistarProvider"];
     pageBrowserEndpoints?: AppContext["pageBrowserEndpoints"];
     pageBrowserScreenWatch?: AppContext["pageBrowserScreenWatch"];
     pageBrowserProxyCheck?: AppContext["pageBrowserProxyCheck"];
@@ -142,6 +143,7 @@ export function createTestAppContext(
     ofapi: overrides?.ofapi,
     aiGatewayProvider: overrides?.aiGatewayProvider,
     aiGatewayOpenrouterProvider: overrides?.aiGatewayOpenrouterProvider,
+    aiGatewayAistarProvider: overrides?.aiGatewayAistarProvider,
     pageBrowserEndpoints: overrides?.pageBrowserEndpoints,
     pageBrowserScreenWatch: overrides?.pageBrowserScreenWatch,
     pageBrowserProxyCheck: overrides?.pageBrowserProxyCheck,

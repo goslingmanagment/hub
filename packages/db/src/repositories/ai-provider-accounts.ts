@@ -409,6 +409,7 @@ export async function getAiProviderActiveRunSpend(
              completed_at - lag(completed_at) over (order by completed_at, id) as gap
       from ai_usage_events
       where provider = ${input.provider}
+        and (${input.provider === "openrouter"}::boolean is false or model not like 'aistar:%')
         and cost_micro_usd > 0
         and completed_at >= ${since}::timestamptz
         and completed_at <= ${input.now}::timestamptz

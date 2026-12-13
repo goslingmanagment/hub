@@ -151,15 +151,58 @@ const OPENROUTER_PRICING = {
   },
 } as const satisfies Record<string, GatewayModelPricing>;
 
+// AI STAR (ai.starimg.ru) token-pack catalog: 2B unit tokens for 7,462 RUB (~$90,
+// $0.045/M unit tokens). Prompt caching is disabled; every input and output
+// token (including reasoning_tokens inside completion_tokens) is billed flat at
+// the model's multiplier (Neon x10, Hydrogen x6, 3.8 Flash x2, 3.1 Pro x2).
+const AISTAR_PRICING = {
+  "aistar:gemini-4-neon": {
+    providerModelId: "gemini-4-neon",
+    inputUsdPerMillion: 0.45,
+    cacheWrite5mUsdPerMillion: 0,
+    cacheWrite1hUsdPerMillion: 0,
+    cacheReadUsdPerMillion: 0.45,
+    outputUsdPerMillion: 0.45,
+  },
+  "aistar:gemini-4-hydrogen": {
+    providerModelId: "gemini-4-hydrogen",
+    inputUsdPerMillion: 0.27,
+    cacheWrite5mUsdPerMillion: 0,
+    cacheWrite1hUsdPerMillion: 0,
+    cacheReadUsdPerMillion: 0.27,
+    outputUsdPerMillion: 0.27,
+  },
+  "aistar:gemini-3.8-flash": {
+    providerModelId: "gemini-3.8-flash",
+    inputUsdPerMillion: 0.09,
+    cacheWrite5mUsdPerMillion: 0,
+    cacheWrite1hUsdPerMillion: 0,
+    cacheReadUsdPerMillion: 0.09,
+    outputUsdPerMillion: 0.09,
+  },
+  "aistar:gemini-3.1-pro": {
+    providerModelId: "gemini-3.1-pro",
+    inputUsdPerMillion: 0.09,
+    cacheWrite5mUsdPerMillion: 0,
+    cacheWrite1hUsdPerMillion: 0,
+    cacheReadUsdPerMillion: 0.09,
+    outputUsdPerMillion: 0.09,
+  },
+} as const satisfies Record<string, GatewayModelPricing>;
+
 // The models the owner's settings offer (AI_SETTINGS_MODELS) are exactly the
 // ones priced here: `satisfies` fails the typecheck on a model missing either way.
 const _SETTINGS_MODEL_PRICING = {
   ...ANTHROPIC_PRICING,
   ...OPENROUTER_PRICING,
+  ...AISTAR_PRICING,
 } satisfies Record<(typeof AI_SETTINGS_MODELS)[number], GatewayModelPricing>;
 void _SETTINGS_MODEL_PRICING;
 const ANTHROPIC_PRICING_MAP: Readonly<Record<string, GatewayModelPricing>> = ANTHROPIC_PRICING;
-const OPENROUTER_PRICING_MAP: Readonly<Record<string, GatewayModelPricing>> = OPENROUTER_PRICING;
+const OPENROUTER_PRICING_MAP: Readonly<Record<string, GatewayModelPricing>> = {
+  ...OPENROUTER_PRICING,
+  ...AISTAR_PRICING,
+};
 
 // Models Anthropic can bill Hub for that Hub never asks for itself: the
 // targets a refusal fallback (`fallbacks: "default"`) may hand an answer to
@@ -176,8 +219,12 @@ const ANTHROPIC_BILLED_ONLY_PRICING: Record<string, GatewayModelPricing> = {
   },
 };
 
+export function isAistarModel(model: string): boolean {
+  return model.startsWith("aistar:");
+}
+
 export function aiGatewayProviderForModel(model: string): "anthropic" | "openrouter" {
-  return model.startsWith("openrouter:") ? "openrouter" : "anthropic";
+  return model.startsWith("openrouter:") || isAistarModel(model) ? "openrouter" : "anthropic";
 }
 
 function nonnegative(value: number | null | undefined) {
@@ -214,7 +261,7 @@ export function aiGatewayModelRates(model: string): {
   cacheRead: number;
   output: number;
 } | null {
-  const pricing = model.startsWith("openrouter:")
+  const pricing = model.startsWith("openrouter:") || isAistarModel(model)
     ? OPENROUTER_PRICING_MAP[model]
     : ANTHROPIC_BILLED_ONLY_PRICING[model] ?? ANTHROPIC_PRICING_MAP[model];
   if (!pricing) {

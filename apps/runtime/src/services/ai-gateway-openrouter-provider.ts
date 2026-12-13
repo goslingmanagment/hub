@@ -10,6 +10,7 @@ import {
   OPENROUTER_IN_FLIGHT_BUDGET,
   classifyTransportFailure,
   createProxyRequestDispatcher,
+  createRequestDispatcher,
   createStickyConnectFailureFetch,
   microUsdFromDollars,
   parseRetryAfterDelayMsUnclamped,
@@ -29,6 +30,7 @@ import {
 } from "./ai-gateway-anthropic.ts";
 import {
   estimateAiGatewayUsageCost,
+  isAistarModel,
   resolveOpenrouterGatewayModel,
   type AiGatewayCostEstimate,
 } from "./ai-gateway-pricing.ts";
@@ -42,19 +44,24 @@ import {
 // on the same upstream Google backend.
 
 const OPENROUTER_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions";
+const AISTAR_COMPLETIONS_URL = "https://ai.starimg.ru/v1/chat/completions";
 const APPROX_CHARS_PER_TOKEN = 4;
 /** What a remote image URL is priced at before the provider says. */
 const REMOTE_IMAGE_TOKENS = 4096;
 
-// Models on OpenRouter that always think and ignore custom sampling params:
-// omitting `reasoning` falls back to provider defaults (`high`), and `off` is
-// unsupported.
+// Models on OpenRouter / AI STAR that always think and ignore custom sampling
+// params: omitting reasoning falls back to provider defaults (`high`), and
+// `off` is unsupported.
 const OPENROUTER_MANDATORY_THINKING_MODELS = new Set([
   "google/gemini-4-argon",
   "google/gemini-4-neon",
   "google/gemini-4-hydrogen",
   "anthropic/claude-opus-5.5",
   "anthropic/claude-sonnet-5.5",
+  "gemini-4-neon",
+  "gemini-4-hydrogen",
+  "gemini-3.8-flash",
+  "gemini-3.1-pro",
 ]);
 
 // Models on OpenRouter that honor explicit Anthropic-style `cache_control`
@@ -73,6 +80,10 @@ const OPENROUTER_MAX_EFFORT: Readonly<Record<string, OpenrouterReasoningEffort>>
   "google/gemini-4-hydrogen": "xhigh",
   "anthropic/claude-opus-5.5": "max",
   "anthropic/claude-sonnet-5.5": "max",
+  "gemini-4-neon": "xhigh",
+  "gemini-4-hydrogen": "xhigh",
+  "gemini-3.8-flash": "xhigh",
+  "gemini-3.1-pro": "xhigh",
 };
 
 /** Gemini 4 through Google AI Studio first: prod's prefix cache hit ~45% there
@@ -117,17 +128,25 @@ export interface OpenrouterStreamRequest {
   max_tokens: number;
   temperature?: number;
   reasoning?: { effort: OpenrouterReasoningEffort };
+  reasoning_effort?: OpenrouterReasoningEffort;
   messages: Array<{
     role: "system" | "user";
     content: string | Array<AnthropicGatewayTextBlock | { type: "image_url"; image_url: { url: string } }>;
   }>;
-  usage: { include: true };
+  usage?: { include: true };
+  stream_options?: { include_usage: true };
   session_id?: string;
   provider?: { order: readonly string[]; allow_fallbacks: boolean };
 }
 
 function openrouterProviderModelId(model: string) {
-  return model.startsWith("openrouter:") ? model.slice("openrouter:".length) : model;
+  if (model.startsWith("openrouter:")) {
+    return model.slice("openrouter:".length);
+  }
+  if (model.startsWith("aistar:")) {
+    return model.slice("aistar:".length);
+  }
+  return model;
 }
 
 /** Accepts either the gateway model ID (`openrouter:...`) or the provider ID. */
@@ -241,11 +260,46 @@ export function buildOpenrouterGatewayStreamRequest(
   };
 }
 
-/** The effort a built OpenRouter request runs at, as the ledger records it. */
+export function buildAistarGatewayStreamRequest(
+  input: AiGatewayProviderBody,
+  options?: {
+    disableAdaptiveThinking?: boolean | undefined;
+  },
+): OpenrouterStreamRequest {
+  const model = resolveOpenrouterGatewayModel(input.model);
+  const providerModelId = model.providerModelId;
+  const effort = resolveOpenrouterGatewayEffort(providerModelId, input.reasoningEffort, options?.disableAdaptiveThinking);
+  const images = [
+    ...(input.prompt.images ?? []).map(({ url }) => url),
+    ...(input.inlineImages ?? []).map(({ mediaType, data }) => `data:${mediaType};base64,${data}`),
+  ];
+  const userContent = images.length > 0
+    ? [
+      { type: "text" as const, text: joinBlocks(input.prompt.userBlocks) },
+      ...images.map((url) => ({ type: "image_url" as const, image_url: { url } })),
+    ]
+    : joinBlocks(input.prompt.userBlocks);
+
+  return {
+    model: providerModelId,
+    stream: true,
+    stream_options: { include_usage: true },
+    max_tokens: input.maxTokens ?? openrouterMaxTokens(input.feature, effort !== null),
+    ...(effort !== null
+      ? { reasoning_effort: effort }
+      : { temperature: input.temperature ?? getAnthropicGatewayFeatureTemperature(input.feature) }),
+    messages: [
+      { role: "system", content: joinBlocks(input.prompt.systemBlocks) },
+      { role: "user", content: userContent },
+    ],
+  };
+}
+
+/** The effort a built OpenRouter/AI STAR request runs at, as the ledger records it. */
 export function openrouterGatewayRequestEffort(
-  request: Pick<OpenrouterStreamRequest, "reasoning">,
+  request: Pick<OpenrouterStreamRequest, "reasoning" | "reasoning_effort">,
 ): string {
-  return request.reasoning?.effort ?? "off";
+  return request.reasoning?.effort ?? request.reasoning_effort ?? "off";
 }
 
 /**
@@ -318,6 +372,9 @@ function extractReasoningDelta(delta: Record<string, unknown>): string | null {
   if (typeof delta.reasoning === "string" && delta.reasoning.length > 0) {
     return delta.reasoning;
   }
+  if (typeof delta.reasoning_content === "string" && delta.reasoning_content.length > 0) {
+    return delta.reasoning_content;
+  }
   if (!Array.isArray(delta.reasoning_details)) {
     return null;
   }
@@ -349,8 +406,9 @@ function usageFrame(
   const inputTokens = promptTokens - cachedTokens - cacheWriteTokens;
   const completionTokens = nonnegativeInt(usage.completion_tokens);
 
-  // OpenRouter's charge is the truth; the catalog is a guess when it is
-  // missing, and says so.
+  // OpenRouter's charge is the truth; AI STAR bills flat per token by the
+  // model's fixed multiplier (exact once token counts arrive); OpenRouter
+  // without usage.cost falls back to an approximate catalog guess.
   const reportedCost = reportedCostOf(usage);
   const cost = reportedCost !== null
     ? { costMicroUsd: microUsdFromDollars(reportedCost), costApproximate: false }
@@ -361,7 +419,7 @@ function usageFrame(
         cacheWriteTokens,
         cacheReadTokens: cachedTokens,
       }).costMicroUsd,
-      costApproximate: true,
+      costApproximate: !isAistarModel(input.body.model),
     };
 
   input.onProviderCacheWrites?.(
@@ -619,27 +677,50 @@ export interface CreateOpenrouterAiGatewayProviderOptions {
 export function createOpenrouterAiGatewayProvider(
   options: CreateOpenrouterAiGatewayProviderOptions,
 ): AiGatewayProvider {
+  return createOpenAiCompatGatewayProvider(options, "openrouter");
+}
+
+export function createAistarAiGatewayProvider(
+  options: CreateOpenrouterAiGatewayProviderOptions,
+): AiGatewayProvider {
+  return createOpenAiCompatGatewayProvider(options, "aistar");
+}
+
+function createOpenAiCompatGatewayProvider(
+  options: CreateOpenrouterAiGatewayProviderOptions,
+  mode: "openrouter" | "aistar",
+): AiGatewayProvider {
   if (!options.apiKey && !options.fetchImpl) {
-    throw new Error("OpenRouter AI gateway provider requires an API key or injected fetch");
+    throw new Error(`${mode === "aistar" ? "AI STAR" : "OpenRouter"} AI gateway provider requires an API key or injected fetch`);
   }
 
   return {
     provider: "openrouter",
     async *stream(input) {
-      const sessionId = openrouterPageSessionId(input.page.id);
-      const request = buildOpenrouterGatewayStreamRequest(input.body, {
-        disableAdaptiveThinking: input.disableAdaptiveThinking,
-        sessionId,
-      });
+      const isAistar = mode === "aistar";
+      const sessionId = isAistar ? undefined : openrouterPageSessionId(input.page.id);
+      const request = isAistar
+        ? buildAistarGatewayStreamRequest(input.body, {
+          disableAdaptiveThinking: input.disableAdaptiveThinking,
+        })
+        : buildOpenrouterGatewayStreamRequest(input.body, {
+          disableAdaptiveThinking: input.disableAdaptiveThinking,
+          sessionId,
+        });
       const requestBody = JSON.stringify(request);
+      const completionsUrl = isAistar ? AISTAR_COMPLETIONS_URL : OPENROUTER_COMPLETIONS_URL;
       let dispatcher: Dispatcher | null = null;
       let fetchImpl = options.fetchImpl;
       if (!fetchImpl) {
-        const proxy = input.page.proxy;
-        if (!proxy) {
-          throw new Error("OpenRouter AI gateway requires a configured page proxy");
+        if (isAistar) {
+          dispatcher = createRequestDispatcher();
+        } else {
+          const proxy = input.page.proxy;
+          if (!proxy) {
+            throw new Error("OpenRouter AI gateway requires a configured page proxy");
+          }
+          dispatcher = createProxyRequestDispatcher(proxy);
         }
-        dispatcher = createProxyRequestDispatcher(proxy);
         // The Anthropic provider's dispatcher-injecting fetch wrapper is the
         // shared transport choke point (raw-fetch ratchet counts it once).
         fetchImpl = createStickyConnectFailureFetch(createAnthropicGatewayProxyFetch(dispatcher));
@@ -659,12 +740,12 @@ export function createOpenrouterAiGatewayProvider(
         for (let attempt = 1; ; attempt += 1) {
           let answer: Response;
           try {
-            answer = await fetchImpl(OPENROUTER_COMPLETIONS_URL, {
+            answer = await fetchImpl(completionsUrl, {
               method: "POST",
               headers: {
                 authorization: `Bearer ${options.apiKey ?? ""}`,
                 "content-type": "application/json",
-                "x-session-id": sessionId,
+                ...(sessionId ? { "x-session-id": sessionId } : {}),
               },
               body: requestBody,
               signal: input.signal,

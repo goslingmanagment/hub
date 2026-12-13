@@ -3,9 +3,14 @@ import { describe, expect, it, vi } from "vitest";
 import type { AiGatewayStreamFrame } from "@agency_hub_core/contracts";
 import { aiProviderFailureLogFields, normalizeProviderStreamFailure } from "@agency_hub_core/shared";
 
-import type { AiGatewayProviderInput } from "../apps/runtime/src/services/ai-gateway.ts";
 import {
+  selectAiGatewayProvider,
+  type AiGatewayProviderInput,
+} from "../apps/runtime/src/services/ai-gateway.ts";
+import {
+  buildAistarGatewayStreamRequest,
   buildOpenrouterGatewayStreamRequest,
+  createAistarAiGatewayProvider,
   createOpenrouterAiGatewayProvider,
   estimateOpenrouterGatewayRequestCost,
   openrouterGatewayRequestEffort,
@@ -953,5 +958,97 @@ describe("OpenRouter gateway provider stream", () => {
         egressKey: "direct",
       },
     })))).rejects.toThrow("OpenRouter AI gateway requires a configured page proxy");
+  });
+
+  it("builds and streams AI STAR requests with reasoning_effort, reasoning_content and exact pack pricing", async () => {
+    const built = buildAistarGatewayStreamRequest(gatewayBody({
+      model: "aistar:gemini-4-neon",
+      reasoningEffort: "max",
+    }));
+    expect(built).toEqual({
+      model: "gemini-4-neon",
+      stream: true,
+      stream_options: { include_usage: true },
+      max_tokens: 8_000,
+      reasoning_effort: "xhigh",
+      messages: [
+        { role: "system", content: "System persona\n\nStyle rules" },
+        { role: "user", content: "Transcript prefix\n\nNow: reply" },
+      ],
+    });
+    expect(openrouterGatewayRequestEffort(built)).toBe("xhigh");
+    expect(requiresOpenrouterThinking("aistar:gemini-4-neon")).toBe(true);
+    expect(resolveOpenrouterGatewayEffort("aistar:gemini-4-neon", "off")).toBe("low");
+
+    let seenUrl = "";
+    let seenHeaders: Record<string, string> = {};
+    let seenBody: Record<string, unknown> = {};
+    const provider = createAistarAiGatewayProvider({
+      apiKey: "sk-star-test",
+      fetchImpl: async (url, init) => {
+        seenUrl = String(url);
+        seenHeaders = (init?.headers ?? {}) as Record<string, string>;
+        seenBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return sseResponse([
+          data({ id: "chatcmpl-1", choices: [{ delta: { role: "assistant" }, finish_reason: null }] }),
+          data({ id: "chatcmpl-1", choices: [{ delta: { reasoning_content: "Drafting reply" }, finish_reason: null }] }),
+          data({ id: "chatcmpl-1", choices: [{ delta: { content: "Hey babe" }, finish_reason: null }] }),
+          data({
+            id: "chatcmpl-1",
+            choices: [{ delta: {}, finish_reason: null }],
+            usage: { prompt_tokens: 6_000, completion_tokens: 200, prompt_tokens_details: { cached_tokens: 0 } },
+          }),
+          data({ id: "chatcmpl-1", choices: [{ delta: {}, finish_reason: "stop" }], usage: null }),
+          data({
+            id: "chatcmpl-1",
+            choices: [],
+            usage: { prompt_tokens: 6_000, completion_tokens: 200, prompt_tokens_details: { cached_tokens: 0 } },
+          }),
+          "data: [DONE]",
+        ]);
+      },
+    });
+
+    const frames = await collect(provider.stream(providerInput({
+      body: gatewayBody({ model: "aistar:gemini-4-neon", reasoningEffort: "medium" }),
+    })));
+    expect(seenUrl).toBe("https://ai.starimg.ru/v1/chat/completions");
+    expect(seenHeaders["authorization"]).toBe("Bearer sk-star-test");
+    expect(seenHeaders["x-session-id"]).toBeUndefined();
+    expect(seenBody["model"]).toBe("gemini-4-neon");
+    expect(seenBody["reasoning_effort"]).toBe("medium");
+    expect(seenBody["stream_options"]).toEqual({ include_usage: true });
+    expect(seenBody["provider"]).toBeUndefined();
+    expect(seenBody["session_id"]).toBeUndefined();
+    expect(frames).toEqual([
+      { type: "reasoning_delta", text: "Drafting reply" },
+      { type: "content_delta", text: "Hey babe" },
+      {
+        type: "usage",
+        providerResponseId: "chatcmpl-1",
+        cacheHit: false,
+        usage: {
+          inputTokens: 6_000,
+          outputTokens: 200,
+          cacheWriteTokens: 0,
+          cacheReadTokens: 0,
+          costMicroUsd: 2_790,
+          costApproximate: false,
+        },
+      },
+      { type: "done", stopReason: "stop" },
+    ]);
+
+    const openrouterStub = createOpenrouterAiGatewayProvider({ apiKey: "sk-or-test" });
+    expect(selectAiGatewayProvider({
+      aiGatewayProvider: undefined,
+      aiGatewayOpenrouterProvider: openrouterStub,
+      aiGatewayAistarProvider: provider,
+    }, "aistar:gemini-4-neon")).toBe(provider);
+    expect(selectAiGatewayProvider({
+      aiGatewayProvider: undefined,
+      aiGatewayOpenrouterProvider: openrouterStub,
+      aiGatewayAistarProvider: undefined,
+    }, "aistar:gemini-4-neon")).toBeUndefined();
   });
 });

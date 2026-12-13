@@ -98,6 +98,7 @@ describe("dev seed vendor credentials", () => {
       ANTHROPIC_API_KEYS: "main=anthropic-key-1,second=anthropic-key-2",
       ANTHROPIC_MEDIA_API_KEY: "anthropic-media-key",
       OPENROUTER_API_KEY: "openrouter-key",
+      AISTAR_API_KEY: "aistar-key",
       ELEVENLABS_API_KEY: "elevenlabs-key",
       TELEGRAM_BOT_TOKEN: "telegram-token",
       TELEGRAM_CHAT_ID: "1",
@@ -108,6 +109,7 @@ describe("dev seed vendor credentials", () => {
     expect(config.anthropicApiKey).toBeNull();
     expect(config.anthropicApiKeys).toEqual([]);
     expect(config.anthropicMediaApiKey).toBeNull();
+    expect(config.aistarApiKey).toBeNull();
     expect(config.openrouterApiKey).toBeFalsy();
     expect(config.elevenLabsApiKey).toBeUndefined();
     expect(config.telegramBotToken).toBeNull();
