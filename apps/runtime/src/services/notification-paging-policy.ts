@@ -147,8 +147,8 @@ export const NOTIFICATION_PAGING_POLICY_BY_KIND: Record<
  * measured on production 2026-10-10..24: these Sync Engine latches healed
  * inside 15 minutes in 30 of 36 cycles (a browser update or restart, a
  * reconnect), each paging twice. They page once they last 15 minutes; one
- * that keeps coming back still pages as flapping. A changed protocol, a cut
- * socket, a stopped page and a stuck queue keep paging at once — and so do
+ * that keeps coming back still pages as flapping. A changed protocol,
+ * a stopped page and a stuck queue keep paging at once — and so do
  * the reasons inside these latches that no restart heals
  * (`syncEngineHoldApplies`). */
 export const SYNC_ENGINE_HELD_SUBKEYS: readonly string[] = ["browser:cdp_lost", "browser:browser_down", "freshness", "live_degraded"];
