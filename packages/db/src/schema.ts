@@ -2066,6 +2066,10 @@ export const aiUsageEvents = pgTable(
     clientEventId: text("client_event_id").notNull(),
     feature: aiUsageFeatureEnum("feature").notNull(),
     model: text("model").notNull(),
+    // The primary model requested before fallback routing (null when unchanged or predates 0466).
+    requestedModel: text("requested_model"),
+    // Explicit model pin (raw gateway / CLI smoke): never participates in live outage streaks.
+    modelPinned: boolean("model_pinned").default(false).notNull(),
     provider: text("provider").$type<"anthropic" | "openrouter">(),
     providerAccountId: bigint("provider_account_id", { mode: "number" })
       .references(() => aiProviderAccounts.id, { onDelete: "set null" }),

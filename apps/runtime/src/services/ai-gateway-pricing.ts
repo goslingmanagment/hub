@@ -152,9 +152,9 @@ const OPENROUTER_PRICING = {
 } as const satisfies Record<string, GatewayModelPricing>;
 
 // AI STAR (ai.starimg.ru) flat token-pack catalog: $0.045/M unit tokens × model
-// multiplier (Neon x10, Hydrogen x6, 3.8 Flash x2, 3.1 Pro x2). Prompt caching
-// is disabled; every input and output token (including reasoning_tokens inside
-// completion_tokens) is billed at the same flat rate.
+// multiplier (Neon x10, Hydrogen x6, Opus 5.5 x4, 3.8 Flash x2, 3.1 Pro x2).
+// Prompt caching is disabled; every input and output token (including
+// reasoning_tokens inside completion_tokens) is billed at the same flat rate.
 function flatAistarPricing(providerModelId: string, multiplier: number): GatewayModelPricing {
   const flatUsdPerMillion = Math.round(multiplier * 45) / 1_000;
   return {
@@ -170,6 +170,7 @@ function flatAistarPricing(providerModelId: string, multiplier: number): Gateway
 const AISTAR_PRICING = {
   "aistar:gemini-4-neon": flatAistarPricing("gemini-4-neon", 10),
   "aistar:gemini-4-hydrogen": flatAistarPricing("gemini-4-hydrogen", 6),
+  "aistar:claude-opus-5-5": flatAistarPricing("claude-opus-5-5", 4),
   "aistar:gemini-3.8-flash": flatAistarPricing("gemini-3.8-flash", 2),
   "aistar:gemini-3.1-pro": flatAistarPricing("gemini-3.1-pro", 2),
 } as const satisfies Record<string, GatewayModelPricing>;
@@ -207,8 +208,24 @@ export function isAistarModel(model: string): boolean {
   return model.startsWith("aistar:");
 }
 
+export type AiGatewayVendor = "anthropic" | "openrouter" | "aistar";
+
+export function aiGatewayVendorForModel(model: string): AiGatewayVendor {
+  if (isAistarModel(model)) {
+    return "aistar";
+  }
+  return model.startsWith("openrouter:") ? "openrouter" : "anthropic";
+}
+
 export function aiGatewayProviderForModel(model: string): "anthropic" | "openrouter" {
   return model.startsWith("openrouter:") || isAistarModel(model) ? "openrouter" : "anthropic";
+}
+
+export function isSupportedAiGatewayModel(model: string): boolean {
+  if (model.startsWith("openrouter:") || isAistarModel(model)) {
+    return model in OPENROUTER_PRICING_MAP;
+  }
+  return model in ANTHROPIC_PRICING_MAP;
 }
 
 function nonnegative(value: number | null | undefined) {

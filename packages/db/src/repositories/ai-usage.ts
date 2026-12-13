@@ -7,7 +7,7 @@ import {
   type AiUsageLedgerFeature,
 } from "@agency_hub_core/shared";
 
-import { liveUserSql } from "./realm.ts";
+import { livePageSql, liveUserSql } from "./realm.ts";
 import type { Database } from "../client.ts";
 import { aiUsageEvents, users } from "../schema.ts";
 
@@ -46,6 +46,10 @@ export interface ReserveAiGatewayUsageEventInput {
   /** Ledger features include the system-only lanes (`media-describe`). */
   feature: AiUsageLedgerFeature;
   model: string;
+  /** Primary model requested before any fallback hop; null when identical or unrouted. */
+  requestedModel?: string | null;
+  /** True when the caller pinned an explicit model (raw gateway / CLI smoke). */
+  modelPinned?: boolean;
   pageId: number | null;
   /** NULL when a quota denial is recorded before provider resolution. */
   provider: AiGatewayProvider | null;
@@ -56,6 +60,10 @@ export interface ReserveAiGatewayUsageEventInput {
 
 export interface FinalizeAiGatewayUsageEventInput {
   clientEventId: string;
+  /** Served model when fallback routing switched models; left as reserved when undefined. */
+  model?: string;
+  /** Served provider when fallback routing switched providers; left as reserved when undefined. */
+  provider?: AiGatewayProvider;
   /** The Anthropic account that served the call (ai_provider_accounts); left
    * as it is when undefined. */
   providerAccountId?: number | null;
@@ -279,6 +287,8 @@ export async function reserveAiGatewayUsageEvent(
     clientEventId: input.event.clientEventId,
     feature: input.event.feature,
     model: input.event.model,
+    requestedModel: input.event.requestedModel ?? null,
+    modelPinned: input.event.modelPinned ?? false,
     pageId: input.event.pageId,
     provider: input.event.provider,
     providerResponseId: null,
@@ -321,6 +331,8 @@ export async function recordAiGatewayQuotaDenied(
     clientEventId: input.event.clientEventId,
     feature: input.event.feature,
     model: input.event.model,
+    requestedModel: input.event.requestedModel ?? null,
+    modelPinned: input.event.modelPinned ?? false,
     pageId: input.event.pageId,
     provider: input.event.provider,
     providerResponseId: null,
@@ -355,6 +367,8 @@ export async function finalizeAiGatewayUsageEvent(
   const failed = input.event.gatewayOutcome === "failed";
   const updated = await db.update(aiUsageEvents)
     .set({
+      ...(input.event.model !== undefined ? { model: input.event.model } : {}),
+      ...(input.event.provider !== undefined ? { provider: input.event.provider } : {}),
       ...(input.event.providerAccountId !== undefined
         ? { providerAccountId: input.event.providerAccountId }
         : {}),
@@ -406,7 +420,8 @@ export async function finalizeAiGatewayUsageEvent(
 export async function getAiGatewayPageConsecutiveFailureCount(
   db: Database,
   input: {
-    pageId: number;
+    /** Scope to one page, or omit/null for a global live-agency vendor streak. */
+    pageId?: number | null;
     /** One provider's streak: another provider's rows neither break nor add to it. */
     provider?: AiGatewayProvider;
     /** Separate AI STAR (`aistar:%`) from OpenRouter / page-proxy streaks when both share `provider = 'openrouter'`. */
@@ -423,15 +438,18 @@ export async function getAiGatewayPageConsecutiveFailureCount(
   })
     .from(aiUsageEvents)
     .where(and(
-      eq(aiUsageEvents.pageId, input.pageId),
+      input.pageId != null
+        ? eq(aiUsageEvents.pageId, input.pageId)
+        : livePageSql(aiUsageEvents.pageId),
       eq(aiUsageEvents.quotaAccepted, true),
+      eq(aiUsageEvents.modelPinned, false),
       inArray(aiUsageEvents.gatewayOutcome, ["completed", "failed", "cancelled"]),
       // Chatter generations only: a system lane (the AI media describer,
       // user_id NULL) has its own breaker and must not page a chatter outage.
       isNotNull(aiUsageEvents.userId),
       ...(input.provider !== undefined ? [eq(aiUsageEvents.provider, input.provider)] : []),
       ...(input.modelScope === "aistar"
-        ? [sql`${aiUsageEvents.model} like 'aistar:%'`]
+        ? [sql`(${aiUsageEvents.model} like 'aistar:%' or ${aiUsageEvents.requestedModel} like 'aistar:%')`]
         : input.modelScope === "non_aistar"
           ? [sql`${aiUsageEvents.model} not like 'aistar:%'`]
           : []),

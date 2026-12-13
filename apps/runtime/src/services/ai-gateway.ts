@@ -35,20 +35,22 @@ import type { AppContext } from "../bootstrap.ts";
 import { canAccessPage, type HumanAuthPrincipal } from "./auth.ts";
 import { evaluatePersonalAiLimit } from "./ai-chatter-limits.ts";
 import { rewriteWordsStream } from "./ai-gateway-word-rewrite.ts";
-import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, QuotaDeniedError, ServiceUnavailableError } from "./errors.ts";
+import { ConflictError, ForbiddenError, NotFoundError, QuotaDeniedError, ServiceUnavailableError } from "./errors.ts";
 import { realmOf } from "./sandbox/realm.ts";
 import {
-  anthropicGatewayRequestEffort,
-  buildAnthropicGatewayStreamRequest,
-  estimateAnthropicGatewayRequestCost,
   type AiGatewayInlineImage,
   type AiGatewayProviderBody,
   type AnthropicGatewayOutputFormat,
 } from "./ai-gateway-anthropic.ts";
 import {
-  estimateOpenrouterGatewayRequestCost,
-  resolveOpenrouterGatewayEffort,
-} from "./ai-gateway-openrouter-provider.ts";
+  estimateCandidateRequestCostMicroUsd,
+  resolveAiGatewayCandidates,
+  resolveCandidateReasoningEffort,
+  selectInitialMetaCandidate,
+  streamAiGatewayChain,
+  type AiGatewayChainOutcome,
+  type AiGatewayVendorBillingEvent,
+} from "./ai-gateway-chain.ts";
 import { reconcileAiProviderTerminalIncident } from "./ai-gateway-incidents.ts";
 import { aiGatewayProviderForModel, isAistarModel } from "./ai-gateway-pricing.ts";
 import { resolveStoredProxyConfig, resolveStoredProxyEgressKey } from "./page-context.ts";
@@ -334,6 +336,14 @@ export interface AiGatewayStreamInternalOptions {
   /** Feature-lane-only: how many chat messages the prompt's transcript holds
    * (the window), for the ledger row. */
   contextMessages?: number;
+  /** Feature-lane-only: ordered fallback models behind the primary model. */
+  fallbackModels?: readonly string[];
+  /** Explicit model pin (raw gateway / CLI smoke): disables fallbacks, circuit
+   * breaker skipping, and live outage streak counting. */
+  modelPinned?: boolean;
+  /** Optional per-candidate maxTokens resolver (e.g. short Recap switches
+   * between thinking and non-thinking caps). */
+  maxTokensFor?: (model: string) => number | undefined;
 }
 
 /** The frames a finished answer ends with, for a text that needs no model. */
@@ -424,10 +434,21 @@ export async function prepareAiGatewayStream(
     throw new NotFoundError("Page not found");
   }
   const page = storedPage.page;
-  const directRoute = isAistarModel(input.model);
-  const proxy = directRoute ? null : resolveStoredProxyConfig(app, storedPage.proxy);
-  const egressKey = directRoute ? "direct" : resolveStoredProxyEgressKey(storedPage.proxy);
-  if (!directRoute && !proxy) {
+  const modelPinned = internal?.modelPinned === true;
+  const fallbackModels = modelPinned ? [] : (internal?.fallbackModels ?? []);
+  const primaryDirect = isAistarModel(input.model);
+  const anyDirectCandidate = primaryDirect || fallbackModels.some(isAistarModel);
+  let resolvedPageProxy: { proxy: ProxyConfig | null; egressKey: string } | null = null;
+  const resolvePageProxy = () => {
+    if (resolvedPageProxy === null) {
+      resolvedPageProxy = {
+        proxy: resolveStoredProxyConfig(app, storedPage.proxy),
+        egressKey: resolveStoredProxyEgressKey(storedPage.proxy),
+      };
+    }
+    return resolvedPageProxy;
+  };
+  if (!anyDirectCandidate && !resolvePageProxy().proxy) {
     throw new ServiceUnavailableError("ChatMuse AI gateway requires a configured page proxy");
   }
 
@@ -446,13 +467,16 @@ export async function prepareAiGatewayStream(
   // Quota answers do not depend on provider config: a 429 outranks the 503
   // below (the original ordering is preserved), so the reservation carries the
   // provider only once one resolves.
-  const provider = selectAiGatewayProvider(app, input.model);
-  const reservationEvent = {
+  const primaryProvider = selectAiGatewayProvider(app, input.model);
+  const requestedModelForLedger = internal?.cannedCompletion !== undefined ? null : input.model;
+  const baseReservationEvent = {
     clientEventId: input.clientRequestId,
     feature: input.feature,
     model: input.model,
+    requestedModel: requestedModelForLedger,
+    modelPinned,
     pageId: page.id,
-    provider: provider?.provider ?? null,
+    provider: primaryProvider?.provider ?? null,
     conversationId: input.conversationId ?? null,
     isRegeneration: input.isRegeneration,
     reservedAt: now,
@@ -460,11 +484,12 @@ export async function prepareAiGatewayStream(
   async function denyQuota(
     message: string,
     options?: { reason: string; retryAfterMs: number },
+    eventOverride?: typeof baseReservationEvent,
   ): Promise<never> {
     // A denial is a ledger fact, not silence (gateway_outcome=quota_denied).
     await recordAiGatewayQuotaDenied(app.db, {
       userId: principal.user.id,
-      event: reservationEvent,
+      event: eventOverride ?? baseReservationEvent,
     });
     throw new QuotaDeniedError(message, options);
   }
@@ -493,6 +518,7 @@ export async function prepareAiGatewayStream(
     app.config.chatMuseAiGatewayFeatureDailyMicroUsdLimits,
   );
   const featureLimit = featureLimits[input.feature];
+  let featureRemainingMicroUsd: number | null = null;
   if (featureLimit !== undefined) {
     const day = utcDayBounds(now);
     const featureTotals = await getAiGatewayFeatureDailyTotals(app.db, {
@@ -503,25 +529,36 @@ export async function prepareAiGatewayStream(
     if (featureTotals.costMicroUsd >= featureLimit) {
       await denyQuota(`ChatMuse AI gateway daily budget for ${input.feature} exceeded`);
     }
+    featureRemainingMicroUsd = Math.max(0, featureLimit - featureTotals.costMicroUsd);
   }
 
-  if (!provider) {
-    throw new ServiceUnavailableError("ChatMuse AI gateway provider execution is not configured");
-  }
+  const candidates = resolveAiGatewayCandidates({
+    primaryModel: input.model,
+    fallbackModels,
+    modelPinned,
+    body: input,
+    maxTokensFor: internal?.maxTokensFor,
+    selectProvider: (model) => selectAiGatewayProvider(app, model),
+    resolvePageProxy,
+    logger: app.logger,
+  });
+  const initialCandidate = selectInitialMetaCandidate(
+    candidates,
+    app.aiGatewayResilience,
+    modelPinned,
+    now.getTime(),
+  );
   const requestMicroUsdLimit = resolveNonnegativeLimit(
     app.config.chatMuseAiGatewayRequestMicroUsdLimit,
     DEFAULT_AI_GATEWAY_REQUEST_MICRO_USD_LIMIT,
   );
-  let estimatedRequestCostMicroUsd: number;
-  try {
-    estimatedRequestCostMicroUsd = provider.provider === "openrouter"
-      ? estimateOpenrouterGatewayRequestCost(input).costMicroUsd
-      : estimateAnthropicGatewayRequestCost(input, { disableAdaptiveThinking: input.disableAdaptiveThinking }).costMicroUsd;
-  } catch {
-    throw new BadRequestError("Unsupported ChatMuse AI gateway model");
-  }
-  if (requestMicroUsdLimit <= 0 || estimatedRequestCostMicroUsd > requestMicroUsdLimit) {
-    await denyQuota("ChatMuse AI gateway request cost ceiling exceeded");
+  const reservationEvent = {
+    ...baseReservationEvent,
+    model: initialCandidate.model,
+    provider: initialCandidate.providerId,
+  };
+  if (requestMicroUsdLimit <= 0 || initialCandidate.estimatedWorstCaseMicroUsd > requestMicroUsdLimit) {
+    await denyQuota("ChatMuse AI gateway request cost ceiling exceeded", undefined, reservationEvent);
   }
   const reserved = await reserveAiGatewayUsageEvent(app.db, {
     userId: principal.user.id,
@@ -532,12 +569,16 @@ export async function prepareAiGatewayStream(
   }
 
   const requestId = randomUUID();
+  const remainingMicroUsdToday = personalLimit
+    ? Math.min(quota.remainingMicroUsdToday, personalLimit.availableMicroUsd)
+    : quota.remainingMicroUsdToday;
+  const remainingMicroUsdBudget = featureRemainingMicroUsd === null
+    ? remainingMicroUsdToday
+    : Math.min(remainingMicroUsdToday, featureRemainingMicroUsd);
   const quotaFrame: AiGatewayQuota = {
     accepted: quota.accepted,
     remainingRequestsToday: quota.remainingRequestsToday,
-    remainingMicroUsdToday: personalLimit
-      ? Math.min(quota.remainingMicroUsdToday, personalLimit.availableMicroUsd)
-      : quota.remainingMicroUsdToday,
+    remainingMicroUsdToday,
     personal: personalLimit
       ? {
         dailyLimitMicroUsd: personalLimit.limitMicroUsd,
@@ -549,30 +590,24 @@ export async function prepareAiGatewayStream(
       }
       : null,
   };
-  const providerPage = {
-    id: page.id,
-    label: page.label,
-    platform: page.platform,
-    proxy,
-    egressKey,
-  };
   // The trim pass is the same generation: same request, page, proxy and
-  // model, its own prompt and a small budget at low effort.
+  // served model, its own prompt and a small budget at low effort.
   const trimCompletion = internal?.trimCompletion;
-  const trimBody = (prompt: AiGatewayStreamBody["prompt"], maxTokens: number): AiGatewayStreamBody => ({
+  const trimBody = (model: string, prompt: AiGatewayStreamBody["prompt"], maxTokens: number): AiGatewayStreamBody => ({
     clientRequestId: input.clientRequestId,
     feature: input.feature,
     pageLabel: input.pageLabel,
     platform: input.platform,
     platformUserId: input.platformUserId,
     ...(input.conversationId !== undefined ? { conversationId: input.conversationId } : {}),
-    model: input.model,
+    model,
     reasoningEffort: "low",
     maxTokens,
     isRegeneration: input.isRegeneration,
     prompt,
   });
   let completionTrimRecord: Record<string, unknown> | undefined;
+  let trimBillingFailure: AiGatewayVendorBillingEvent | null = null;
   // The account of the answer's own call: a trim pass that a later account
   // served does not rename the row's account.
   let servedAccountId: number | null = null;
@@ -596,45 +631,53 @@ export async function prepareAiGatewayStream(
         cacheWrite1hTokens: cacheWriteSplit.cacheWrite1hTokens + split.cacheWrite1hTokens,
       };
   };
-  // The effort the provider runs the request at (what the ledger records),
-  // not the one asked for: mandatory-thinking models (Opus 5.5, Gemini 4) turn
-  // "off" into low (and OpenRouter maps "max" to each model's top effort). No
-  // model, no effort. OpenRouter's is resolved without building the request
-  // (which would copy every inline photo into a data URL a second time).
-  let reasoningEffort: string | null = internal?.cannedCompletion !== undefined ? null : input.reasoningEffort;
-  if (reasoningEffort !== null) {
-    try {
-      reasoningEffort = provider.provider === "openrouter"
-        ? resolveOpenrouterGatewayEffort(input.model, input.reasoningEffort, input.disableAdaptiveThinking) ?? "off"
-        : anthropicGatewayRequestEffort(buildAnthropicGatewayStreamRequest(input, {
-          disableAdaptiveThinking: input.disableAdaptiveThinking,
-        }));
-    } catch {
-      // The model was priced above, so it builds; a failure here only leaves
-      // the requested effort on the row.
-    }
-  }
+  const initialBody: AiGatewayProviderBody = {
+    ...input,
+    model: initialCandidate.model,
+    ...(initialCandidate.maxTokens !== undefined ? { maxTokens: initialCandidate.maxTokens } : {}),
+  };
+  let chainOutcome: AiGatewayChainOutcome = {
+    servedCandidate: initialCandidate,
+    servedEffort: internal?.cannedCompletion !== undefined
+      ? null
+      : resolveCandidateReasoningEffort(initialBody, initialCandidate.providerId, input.disableAdaptiveThinking),
+    mainAttemptStartedAt: now,
+    attempts: [],
+    abandonedCostMicroUsd: 0,
+    abandonedCostApproximate: false,
+    vendorBillingEvents: [],
+  };
 
-  // The answer's frames: the canned text, or the provider's (through the trim
-  // pass when the feature asked for one).
+  // The answer's frames: the canned text, or the routed candidate chain
+  // (through the trim pass when the feature asked for one).
   let rewrittenWords = 0;
   const answerFrames = (signal: AbortSignal): AsyncIterable<AiGatewayStreamFrame> => {
     if (internal?.cannedCompletion !== undefined) {
       return cannedCompletionFrames(internal.cannedCompletion);
     }
-    const frames = provider.stream({
+    const frames = streamAiGatewayChain({
       requestId,
       principal,
-      page: providerPage,
+      page: {
+        id: page.id,
+        label: page.label,
+        platform: page.platform,
+      },
       body: input,
       quota: quotaFrame,
+      requestMicroUsdLimit,
+      remainingMicroUsdBudget,
+      candidates,
+      modelPinned,
+      resilience: app.aiGatewayResilience,
       signal,
+      logger: app.logger,
       onProviderAccount,
       onProviderStop,
       onProviderCacheWrites,
-      ...(input.disableAdaptiveThinking
-        ? { disableAdaptiveThinking: true }
-        : {}),
+      onOutcome: (outcome) => {
+        chainOutcome = outcome;
+      },
     });
     if (trimCompletion === undefined) {
       return frames;
@@ -642,26 +685,47 @@ export async function prepareAiGatewayStream(
     return trimCompletionStream(frames, {
       trim: trimCompletion,
       signal,
-      callModel: (prompt, callSignal) => provider.stream({
-        requestId,
-        principal,
-        page: providerPage,
-        body: trimBody(prompt, trimCompletion.maxTokens),
-        quota: quotaFrame,
-        signal: callSignal,
-        onProviderAccount,
-        onProviderCacheWrites,
-        disableAdaptiveThinking: true,
-        disableRetries: true,
-      }),
+      callModel: (prompt, callSignal) => {
+        const served = chainOutcome.servedCandidate;
+        return served.provider.stream({
+          requestId,
+          principal,
+          page: {
+            id: page.id,
+            label: page.label,
+            platform: page.platform,
+            proxy: served.proxy,
+            egressKey: served.egressKey,
+          },
+          body: trimBody(served.model, prompt, trimCompletion.maxTokens),
+          quota: quotaFrame,
+          signal: callSignal,
+          onProviderAccount,
+          onProviderCacheWrites,
+          disableAdaptiveThinking: true,
+          disableRetries: true,
+        });
+      },
       estimateCostMicroUsd: (prompt) => {
-        const body = trimBody(prompt, trimCompletion.maxTokens);
+        const served = chainOutcome.servedCandidate;
+        const body = trimBody(served.model, prompt, trimCompletion.maxTokens);
         try {
-          return provider.provider === "openrouter"
-            ? estimateOpenrouterGatewayRequestCost(body).costMicroUsd
-            : estimateAnthropicGatewayRequestCost(body, { disableAdaptiveThinking: true }).costMicroUsd;
+          return estimateCandidateRequestCostMicroUsd(body, served.providerId, true);
         } catch {
           return 0;
+        }
+      },
+      onCallError: (error, at) => {
+        const served = chainOutcome.servedCandidate;
+        const failure = normalizeProviderStreamFailure(error, { provider: served.providerId });
+        if (failure.code === "provider_billing" || failure.code === "provider_auth") {
+          trimBillingFailure = {
+            vendor: served.vendor,
+            provider: served.providerId,
+            code: failure.code,
+            httpStatus: failure.providerHttpStatus,
+            at,
+          };
         }
       },
       onRecord: (record) => {
@@ -672,7 +736,9 @@ export async function prepareAiGatewayStream(
 
   return {
     requestId,
-    provider: provider.provider,
+    get provider() {
+      return chainOutcome.servedCandidate.providerId;
+    },
     page: {
       id: page.id,
       label: page.label,
@@ -684,8 +750,8 @@ export async function prepareAiGatewayStream(
       clientRequestId: input.clientRequestId,
       feature: input.feature,
       pageLabel: page.label,
-      model: input.model,
-      provider: provider.provider,
+      model: initialCandidate.model,
+      provider: initialCandidate.providerId,
       providerResponseId: null,
       ...(internal?.personaDefinitionId !== undefined
         ? { personaDefinitionId: internal.personaDefinitionId }
@@ -714,6 +780,10 @@ export async function prepareAiGatewayStream(
         });
     },
     async recordTerminal(record) {
+      const served = chainOutcome.servedCandidate;
+      const servedModel = served.model;
+      const servedProvider = served.providerId;
+      const reasoningEffort = internal?.cannedCompletion !== undefined ? null : chainOutcome.servedEffort;
       const errorCode = record.outcome === "failed"
         ? (record.errorCode ?? "provider_stream_failed")
         : null;
@@ -730,21 +800,26 @@ export async function prepareAiGatewayStream(
       // getAiGatewayDailyUsageTotals (per-user daily $ cap) and
       // getAiGatewayFeatureDailyTotals (per-feature global ceiling), which each
       // sum cost_micro_usd. Fall back to the SAME conservative request-cost
-      // estimator the pre-stream ceiling used, so the terminal record carries a
-      // non-zero, never-under charge. costApproximate stays true; the token
-      // split is left at zero because only the cost is estimable here.
+      // estimator on the SERVED model, plus any abandoned-hop cost.
       let resolvedUsage = record.usage;
       if (!resolvedUsage && record.estimateCostOnMissingUsage) {
         try {
-          const estimate = provider.provider === "openrouter"
-            ? estimateOpenrouterGatewayRequestCost(input)
-            : estimateAnthropicGatewayRequestCost(input, { disableAdaptiveThinking: input.disableAdaptiveThinking });
+          const servedBody: AiGatewayProviderBody = {
+            ...input,
+            model: servedModel,
+            ...(served.maxTokens !== undefined ? { maxTokens: served.maxTokens } : {}),
+          };
+          const estimateMicroUsd = estimateCandidateRequestCostMicroUsd(
+            servedBody,
+            servedProvider,
+            input.disableAdaptiveThinking,
+          );
           resolvedUsage = {
             inputTokens: 0,
             outputTokens: 0,
             cacheWriteTokens: 0,
             cacheReadTokens: 0,
-            costMicroUsd: estimate.costMicroUsd,
+            costMicroUsd: estimateMicroUsd + chainOutcome.abandonedCostMicroUsd,
             costApproximate: true,
           };
         } catch {
@@ -757,13 +832,15 @@ export async function prepareAiGatewayStream(
         outputTokens: 0,
         cacheWriteTokens: 0,
         cacheReadTokens: 0,
-        costMicroUsd: 0,
-        costApproximate: false,
+        costMicroUsd: chainOutcome.abandonedCostMicroUsd,
+        costApproximate: chainOutcome.abandonedCostApproximate,
       };
       const usageEventId = await finalizeAiGatewayUsageEvent(app.db, {
         userId: principal.user.id,
         event: {
           clientEventId: input.clientRequestId,
+          model: servedModel,
+          provider: servedProvider,
           providerAccountId: servedAccountId,
           providerResponseId: record.providerResponseId,
           inputTokens: usage.inputTokens,
@@ -798,6 +875,13 @@ export async function prepareAiGatewayStream(
           app.logger.warn({ requestId, err: error }, "AI gateway output structure check failed");
         }
       }
+      const modelRoute = chainOutcome.attempts.length > 1 || servedModel !== input.model
+        ? {
+          requestedModel: input.model,
+          servedModel,
+          attempts: chainOutcome.attempts,
+        }
+        : undefined;
       // DP 6-A: the restricted class stores the generation
       // VERBATIM — prompt blocks, completion, params — keyed by the
       // gateway-issued requestId (= generation_ref on the meta frame, the
@@ -807,8 +891,8 @@ export async function prepareAiGatewayStream(
         usageEventId,
         generationRef: requestId,
         feature: input.feature,
-        model: input.model,
-        provider: provider.provider,
+        model: servedModel,
+        provider: servedProvider,
         userId: principal.user.id,
         pageId: page.id,
         conversationRef: input.conversationId ?? null,
@@ -834,7 +918,7 @@ export async function prepareAiGatewayStream(
           // its client profile (the desktop-retirement metric); a full
           // token's params are unchanged.
           ...(principal.clientProfile !== undefined ? { clientProfile: principal.clientProfile } : {}),
-          maxTokens: input.maxTokens ?? null,
+          maxTokens: served.maxTokens ?? input.maxTokens ?? null,
           temperature: input.temperature ?? null,
           reasoningEffort: input.reasoningEffort,
           isRegeneration: input.isRegeneration,
@@ -843,6 +927,7 @@ export async function prepareAiGatewayStream(
           ...(rewrittenWords > 0 ? { rewrittenWords } : {}),
           ...(providerStop?.refusalCategory ? { refusalCategory: providerStop.refusalCategory } : {}),
           ...(providerStop?.fallbackModel ? { fallbackModel: providerStop.fallbackModel } : {}),
+          ...(modelRoute !== undefined ? { modelRoute } : {}),
           ...(internal?.contextManifest !== undefined
             ? { contextManifest: internal.contextManifest }
             : {}),
@@ -857,9 +942,10 @@ export async function prepareAiGatewayStream(
         // terminal ledger settlement, and restricted capture. The producer
         // guards its own query/open/resolve failures and never throws here.
         await reconcileAiProviderTerminalIncident(app, {
-          provider: provider.provider,
-          vendor: isAistarModel(input.model) ? "aistar" : provider.provider,
-          viaPageProxy: !isAistarModel(input.model),
+          provider: servedProvider,
+          vendor: served.vendor,
+          viaPageProxy: !served.direct,
+          modelPinned,
           outcome: record.outcome,
           pageId: page.id,
           pageLabel: page.label,
@@ -867,8 +953,43 @@ export async function prepareAiGatewayStream(
           errorCode,
           failurePhase,
           providerHttpStatus,
-          completedAt: record.completedAt,
+          completedAt: record.outcome === "completed" ? chainOutcome.mainAttemptStartedAt : record.completedAt,
         });
+        for (const billingEvent of chainOutcome.vendorBillingEvents) {
+          if (record.outcome === "failed" && billingEvent.vendor === served.vendor && errorCode === billingEvent.code) {
+            continue;
+          }
+          await reconcileAiProviderTerminalIncident(app, {
+            provider: billingEvent.provider,
+            vendor: billingEvent.vendor,
+            viaPageProxy: billingEvent.vendor !== "aistar",
+            modelPinned,
+            outcome: "failed",
+            pageId: page.id,
+            pageLabel: page.label,
+            platform: page.platform,
+            errorCode: billingEvent.code,
+            failurePhase: "provider_response",
+            providerHttpStatus: billingEvent.httpStatus,
+            completedAt: billingEvent.at,
+          });
+        }
+        if (trimBillingFailure !== null) {
+          await reconcileAiProviderTerminalIncident(app, {
+            provider: trimBillingFailure.provider,
+            vendor: trimBillingFailure.vendor,
+            viaPageProxy: trimBillingFailure.vendor !== "aistar",
+            modelPinned,
+            outcome: "failed",
+            pageId: page.id,
+            pageLabel: page.label,
+            platform: page.platform,
+            errorCode: trimBillingFailure.code,
+            failurePhase: "provider_response",
+            providerHttpStatus: trimBillingFailure.httpStatus,
+            completedAt: trimBillingFailure.at,
+          });
+        }
       }
       return usageEventId !== null;
     },
@@ -1169,6 +1290,7 @@ export async function* trimCompletionStream(
     signal: AbortSignal;
     callModel(prompt: AiGatewayStreamBody["prompt"], signal: AbortSignal): AsyncIterable<AiGatewayStreamFrame>;
     estimateCostMicroUsd(prompt: AiGatewayStreamBody["prompt"]): number;
+    onCallError?(error: unknown, at: Date): void;
     onRecord(record: Record<string, unknown>): void;
     now?: () => number;
   },
@@ -1287,6 +1409,7 @@ export async function* trimCompletionStream(
   } catch (error) {
     callFailed = true;
     callError = error;
+    options.onCallError?.(error, new Date(now()));
   } finally {
     clearTimeout(deadlineTimer);
     clearTimeout(keepAliveTimer);

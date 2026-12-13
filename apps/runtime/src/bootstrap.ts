@@ -31,6 +31,10 @@ import {
   createOpenrouterAiGatewayProvider,
 } from "./services/ai-gateway-openrouter-provider.ts";
 import {
+  createAiGatewayResilienceController,
+  type AiGatewayResilienceController,
+} from "./services/ai-gateway-resilience.ts";
+import {
   createAnthropicAccountPool,
   type AnthropicAccountPool,
 } from "./services/ai-provider-account-pool.ts";
@@ -76,6 +80,8 @@ export interface AppContext {
   // AI STAR proxy provider ("aistar:*" models route here); absent
   // when AISTAR_API_KEY is unset — implemented-but-unkeyed ships fine.
   aiGatewayAistarProvider?: AiGatewayProvider | undefined;
+  /** In-process per-model circuit breakers and per-vendor Retry-After gates. */
+  aiGatewayResilience?: AiGatewayResilienceController | undefined;
   // The Anthropic accounts of ANTHROPIC_API_KEYS (or the single
   // ANTHROPIC_API_KEY) that the gateway and the image describer spend in
   // order; absent without a key.
@@ -201,8 +207,13 @@ export async function createAppContext(options: CreateAppContextOptions = {}): P
       ? createOpenrouterAiGatewayProvider({ apiKey: config.openrouterApiKey })
       : undefined;
     const aiGatewayAistarProvider = config.chatMuseAiGatewayEnabled && config.aistarApiKey
-      ? createAistarAiGatewayProvider({ apiKey: config.aistarApiKey })
+      ? createAistarAiGatewayProvider({
+        apiKey: config.aistarApiKey,
+        ...(config.aistarBaseUrl !== undefined ? { baseUrl: config.aistarBaseUrl } : {}),
+        requireHttps: config.isProduction,
+      })
       : undefined;
+    const aiGatewayResilience = createAiGatewayResilienceController();
     // Construct on KEY + ROUTE readiness — deliberately NOT gated on
     // voiceNotesEnabled. That flag remains the live admission-time spend gate.
     const voiceTtsProvider = config.elevenLabsApiKey && hasServiceEgressProxy(config)
@@ -220,6 +231,7 @@ export async function createAppContext(options: CreateAppContextOptions = {}): P
       aiGatewayProvider,
       aiGatewayOpenrouterProvider,
       aiGatewayAistarProvider,
+      aiGatewayResilience,
       anthropicAccountPool,
       voiceTtsProvider,
       fanslySendGuards,

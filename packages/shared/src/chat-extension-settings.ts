@@ -15,7 +15,7 @@
 
 import type { ConfigStringFormat } from "./config-registry.ts";
 import { parseAiAccountCredits } from "./ai-account-credits.ts";
-import { parseAiFeatureEfforts, parseAiFeatureModels, parseAiFeatureWindows } from "./ai-feature-settings.ts";
+import { parseAiFeatureEfforts, parseAiFeatureModels, parseAiFeatureWindows, parseAiModelFallbacks } from "./ai-feature-settings.ts";
 import { parseCrossSpendersLists } from "./cross-spenders-lists.ts";
 import { parseCaptureEngineCasPages } from "./capture-engine-cas.ts";
 import { parseCatalogBatchEpochs } from "./catalog-batch-epochs.ts";
@@ -232,6 +232,8 @@ function parseConfigStringFormat(format: ConfigStringFormat, value: string): Cha
       return parseCrossSpendersLists(value);
     case "ai-feature-models":
       return parseAiFeatureModels(value);
+    case "ai-model-fallbacks":
+      return parseAiModelFallbacks(value);
     case "ai-feature-efforts":
       return parseAiFeatureEfforts(value);
     case "ai-feature-windows":

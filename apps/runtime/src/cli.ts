@@ -1784,6 +1784,7 @@ export function buildProgram() {
     .option("--question <text>", "coach-chat: the chatter's question (required for coach-chat)")
     .option("--fan <ref>", "canonical fan ref (Fansly: separate from the --conversation groupId)")
     .option("--model <model>", "gateway model override")
+    .option("--summary-mode <mode>", "fan-summary: full | short")
     .option("--note-fields <labels>", "fan-notes-fill: comma-separated questionnaire labels, e.g. \"Имя,Локация,Возраст\"")
     .option("--note-values <values>", "fan-notes-fill merge mode: the current value per --note-fields label, '|'-separated (values hold commas), empty for an empty field, e.g. \"Ethan|Australia, Brisbane|\"")
     .action(async (options) => {
@@ -1792,6 +1793,13 @@ export function buildProgram() {
       // This is platform-independent, so it stays ahead of the app context.
       if (options.feature === "coach-chat" && !options.question?.trim()) {
         throw new Error("coach-chat requires --question <text>");
+      }
+      let summaryMode: "full" | "short" | undefined;
+      if (options.summaryMode !== undefined) {
+        if (options.summaryMode !== "full" && options.summaryMode !== "short") {
+          throw new Error(`--summary-mode must be "full" or "short" (got ${String(options.summaryMode)})`);
+        }
+        summaryMode = options.summaryMode;
       }
       // The smoke calls the feature service directly, past the route's schema:
       // check the labels with the contract's own rules here.
@@ -1824,6 +1832,7 @@ export function buildProgram() {
       const app = await createAppContext();
       try {
         const { prepareAiFeatureStream } = await import("./modules/ai/index.ts");
+        const { principalSandboxOf } = await import("./services/sandbox/realm.ts");
         // Resolve the page BEFORE the platform-specific --fan guard: the server
         // requires fanRef only on Fansly (P1-3), where the conversation is the
         // canonical groupId. On OnlyFans the conversation IS the fan id, so a
@@ -1838,7 +1847,11 @@ export function buildProgram() {
         // the groupId, which survives fan-scope erasure). Fail fast to match the
         // server gate before any provider spend.
         if (
-          (options.feature === "coach-chat" || options.feature === "fan-notes-fill")
+          (
+            options.feature === "coach-chat"
+            || options.feature === "fan-notes-fill"
+            || (options.feature === "fan-summary" && summaryMode === "short")
+          )
           && pageRow.page.platform === "fansly"
           && !options.fan?.trim()
         ) {
@@ -1852,10 +1865,12 @@ export function buildProgram() {
         const startedAt = Date.now();
         // Operator smoke runs as the named user with owner-style page reach
         // (canAccessPage: owner role passes; others need the assignment).
+        const sandbox = await principalSandboxOf(app, user);
         const principal = {
           authMethod: "device_token" as const,
           user: { id: user.id, username: user.username, role: user.role },
           assignedPageIds: [pageRow.page.id],
+          ...(sandbox ? { sandbox } : {}),
         };
         const stream = await prepareAiFeatureStream(
           app,
@@ -1870,9 +1885,11 @@ export function buildProgram() {
             ...(options.question ? { chatterQuestion: options.question } : {}),
             ...(options.fan ? { fanRef: options.fan } : {}),
             ...(options.model ? { model: options.model } : {}),
+            ...(summaryMode === "short" ? { summaryMode: "short" as const } : {}),
             ...(noteFields ? { noteFields } : {}),
             ...(noteValues ? { noteValues } : {}),
           },
+          options.feature === "fan-summary" ? { smokeContextScope: "cli-smoke" } : undefined,
         );
         const preparedMs = Date.now() - startedAt;
         let firstTokenMs: number | null = null;
@@ -1927,6 +1944,7 @@ export function buildProgram() {
         }
         console.log(JSON.stringify({
           feature: options.feature,
+          model: stream.meta.type === "meta" ? stream.meta.model : null,
           generationRef: stream.requestId,
           outcome: consumer.outcome,
           stopReason: consumer.stopReason,

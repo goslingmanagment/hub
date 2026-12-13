@@ -16,6 +16,7 @@ import {
   openrouterGatewayRequestEffort,
   openrouterPageSessionId,
   requiresOpenrouterThinking,
+  resolveAistarCompletionsUrl,
   resolveOpenrouterGatewayEffort,
 } from "../apps/runtime/src/services/ai-gateway-openrouter-provider.ts";
 import { estimateAiGatewayUsageCost } from "../apps/runtime/src/services/ai-gateway-pricing.ts";
@@ -1248,5 +1249,107 @@ describe("OpenRouter gateway provider stream", () => {
     })));
     expect(neverCalled).not.toHaveBeenCalled();
     expect(preAbortedFrames).toEqual([]);
+  });
+
+  it("supports aistar:claude-opus-5-5 effort caps, custom base URL, delta.refusal, direct 403, and 504/524/SSE-5xx input estimates", async () => {
+    // 1) Effort caps match AI STAR catalog capabilities (Opus 5.5 conservative high until smoke; 3.8-flash/3.1-pro high).
+    expect(requiresOpenrouterThinking("aistar:claude-opus-5-5")).toBe(true);
+    expect(resolveOpenrouterGatewayEffort("aistar:claude-opus-5-5", "off")).toBe("low");
+    expect(resolveOpenrouterGatewayEffort("aistar:claude-opus-5-5", "max")).toBe("high");
+    expect(resolveOpenrouterGatewayEffort("aistar:gemini-3.8-flash", "max")).toBe("high");
+    expect(resolveOpenrouterGatewayEffort("aistar:gemini-3.1-pro", "max")).toBe("high");
+    const opusReq = buildAistarGatewayStreamRequest(gatewayBody({ model: "aistar:claude-opus-5-5", reasoningEffort: "medium" }));
+    expect(opusReq.model).toBe("claude-opus-5-5");
+    expect(opusReq.reasoning_effort).toBe("medium");
+
+    // 2) Custom AI STAR baseUrl normalization + HTTPS production enforcement.
+    expect(resolveAistarCompletionsUrl("https://backup.starimg.ru/v1/", true)).toBe("https://backup.starimg.ru/v1/chat/completions");
+    expect(() => resolveAistarCompletionsUrl("http://insecure.example/v1", true)).toThrow(/https/);
+    expect(() => resolveAistarCompletionsUrl("https://user:pass@backup.starimg.ru/v1", true)).toThrow(/credentials/);
+
+    // 3) delta.refusal maps to stopReason="refusal" without emitting content_delta.
+    let recordedStop: unknown = null;
+    const refusalProvider = createAistarAiGatewayProvider({
+      apiKey: "sk-star-test",
+      fetchImpl: async () => sseResponse([
+        data({ id: "cmpl-ref", choices: [{ delta: { refusal: "I cannot assist with that." }, finish_reason: "stop" }] }),
+        data({ id: "cmpl-ref", choices: [], usage: { prompt_tokens: 100, completion_tokens: 10 } }),
+        "data: [DONE]",
+      ]),
+    });
+    const refusalFrames = await collect(refusalProvider.stream(providerInput({
+      body: gatewayBody({ model: "aistar:claude-opus-5-5" }),
+      onProviderStop: (stop) => {
+        recordedStop = stop;
+      },
+    })));
+    expect(refusalFrames.some((f) => f.type === "content_delta")).toBe(false);
+    expect(refusalFrames.at(-1)).toEqual({ type: "done", stopReason: "refusal" });
+    expect(recordedStop).toEqual({ fallbackModel: null, refusalCategory: "refusal" });
+
+    // 4) Bare direct AI STAR 403 classifies as provider_unavailable (model-scoped), while auth 403 stays provider_auth.
+    const bare403Provider = createAistarAiGatewayProvider({
+      apiKey: "sk-star-test",
+      fetchImpl: async () => errorResponse(403, { code: "model_access_denied", message: "Route unavailable for tier" }),
+    });
+    const { error: bare403Err } = await collectFailure(bare403Provider.stream(providerInput({
+      body: gatewayBody({ model: "aistar:claude-opus-5-5" }),
+      disableRetries: true,
+    })));
+    expect(normalizeProviderStreamFailure(bare403Err)).toMatchObject({
+      code: "provider_unavailable",
+      providerHttpStatus: 403,
+    });
+    expect(aiProviderFailureLogFields(bare403Err)).toMatchObject({
+      providerErrorCode: "model_access_denied",
+    });
+
+    const auth403Provider = createAistarAiGatewayProvider({
+      apiKey: "sk-star-test",
+      fetchImpl: async () => errorResponse(403, { type: "invalid_api_key", message: "API key revoked" }),
+    });
+    const { error: auth403Err } = await collectFailure(auth403Provider.stream(providerInput({
+      body: gatewayBody({ model: "aistar:claude-opus-5-5" }),
+      disableRetries: true,
+    })));
+    expect(normalizeProviderStreamFailure(auth403Err)).toMatchObject({
+      code: "provider_auth",
+      providerHttpStatus: 403,
+    });
+
+    // 5) AI STAR 504/524 and pre-output SSE 503 emit input-only approximateUsageFrame so abandoned spend is never $0.
+    for (const status of [504, 524]) {
+      const timeoutProvider = createAistarAiGatewayProvider({
+        apiKey: "sk-star-test",
+        fetchImpl: async () => errorResponse(status, { message: "Gateway timeout" }),
+      });
+      const { frames, error } = await collectFailure(timeoutProvider.stream(providerInput({
+        body: gatewayBody({ model: "aistar:gemini-4-neon" }),
+        disableRetries: true,
+      })));
+      expect(error).toBeDefined();
+      expect(frames).toHaveLength(1);
+      expect(frames[0]).toMatchObject({
+        type: "usage",
+        usage: { outputTokens: 0, costApproximate: true },
+      });
+    }
+
+    const sse503Provider = createAistarAiGatewayProvider({
+      apiKey: "sk-star-test",
+      fetchImpl: async () => sseResponse([
+        data({ error: { code: 503, message: "Upstream dropped" } }),
+      ]),
+    });
+    const { frames: sse503Frames, error: sse503Err } = await collectFailure(sse503Provider.stream(providerInput({
+      body: gatewayBody({ model: "aistar:gemini-4-neon" }),
+      disableRetries: true,
+    })));
+    expect(sse503Err).toBeDefined();
+    expect(sse503Frames).toHaveLength(1);
+    expect(sse503Frames[0]).toMatchObject({
+      type: "usage",
+      usage: { outputTokens: 0, costApproximate: true },
+    });
   });
 });

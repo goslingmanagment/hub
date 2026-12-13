@@ -253,6 +253,7 @@ export function failureWords(item: Pick<NotificationsIncidentItem, "kind" | "inc
       return says(byTail[tail] ?? "Ни один счёт Anthropic не работает.", "Посмотрите деньги на ИИ.", AI_MONEY);
     }
     case "ai_provider_failed":
+      if (tail === "aistar") return says("AI STAR не отвечает ни на одной модели из цепочки.", BY_ITSELF, AI_MONEY);
       return says("Поставщик ИИ не отвечает.", BY_ITSELF, AI_MONEY);
     case "db_disk_usage":
       return says("На диске базы мало места.", "Посмотрите, что занимает место.", DATABASE);

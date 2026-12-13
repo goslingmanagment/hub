@@ -112,8 +112,8 @@ describe("AI provider incidents are kept per provider", () => {
     expect(subKeysOf(incidents.openCriticalNotificationIncident, "ai_provider_failed")).toEqual(["proxy"]);
   });
 
-  it("isolates AI STAR billing, page failures, and direct route from OpenRouter and page proxy latches", async () => {
-    // 1) AI STAR completion resolves only its own latches (never OpenRouter, legacy null, or page proxy).
+  it("isolates AI STAR billing, global failures, and direct route from OpenRouter and page proxy latches", async () => {
+    // 1) AI STAR completion resolves its billing latch, global outage latch, and legacy per-page latch (never OpenRouter, legacy null, or page proxy).
     await reconcileAiProviderTerminalIncident(app, terminal({
       provider: "openrouter",
       vendor: "aistar",
@@ -121,14 +121,25 @@ describe("AI provider incidents are kept per provider", () => {
       outcome: "completed",
     }));
     expect(subKeysOf(incidents.resolveCriticalNotificationIncident, "ai_provider_billing")).toEqual(["aistar"]);
-    expect(subKeysOf(incidents.resolveCriticalNotificationIncident, "ai_provider_failed")).toEqual(["aistar"]);
+    expect(subKeysOf(incidents.resolveCriticalNotificationIncident, "ai_provider_failed")).toEqual(["aistar", "aistar"]);
+    expect(incidents.resolveCriticalNotificationIncident).toHaveBeenCalledWith(
+      app,
+      expect.objectContaining({
+        kind: "ai_provider_failed",
+        platformAccountId: null,
+        pageLabel: null,
+        platform: null,
+        subKey: "aistar",
+      }),
+    );
 
     vi.clearAllMocks();
-    // 2) AI STAR billing failure opens the "aistar" latch with "AI STAR" summary.
+    // 2) AI STAR billing failure opens the "aistar" latch with "AI STAR" summary — even when modelPinned is true.
     await reconcileAiProviderTerminalIncident(app, terminal({
       provider: "openrouter",
       vendor: "aistar",
       viaPageProxy: false,
+      modelPinned: true,
       outcome: "failed",
       errorCode: "provider_billing",
       failurePhase: "provider_response",
@@ -141,22 +152,45 @@ describe("AI provider incidents are kept per provider", () => {
     );
 
     vi.clearAllMocks();
-    // 3) AI STAR direct failure counts within modelScope="aistar" and never opens the page proxy latch.
-    db.getAiGatewayPageConsecutiveFailureCount.mockResolvedValueOnce(3);
+    // 3) Pinned AI STAR non-billing failure (e.g. CLI smoke) never increments or opens global outage latch.
+    await reconcileAiProviderTerminalIncident(app, terminal({
+      provider: "openrouter",
+      vendor: "aistar",
+      viaPageProxy: false,
+      modelPinned: true,
+      outcome: "failed",
+      errorCode: "provider_unavailable",
+      failurePhase: "provider_response",
+      providerHttpStatus: 503,
+    }));
+    expect(db.getAiGatewayPageConsecutiveFailureCount).not.toHaveBeenCalled();
+    expect(incidents.openCriticalNotificationIncident).not.toHaveBeenCalled();
+
+    vi.clearAllMocks();
+    // 4) AI STAR direct failure counts globally across live pages (threshold 2, no pageId/provider filter) and opens global "aistar" latch.
+    db.getAiGatewayPageConsecutiveFailureCount.mockResolvedValueOnce(2);
     await reconcileAiProviderTerminalIncident(app, terminal({
       provider: "openrouter",
       vendor: "aistar",
       viaPageProxy: false,
       outcome: "failed",
-      errorCode: "provider_proxy_unreachable",
-      failurePhase: "connect",
+      errorCode: "provider_unavailable",
+      failurePhase: "provider_response",
+      providerHttpStatus: 503,
     }));
     expect(db.getAiGatewayPageConsecutiveFailureCount).toHaveBeenCalledWith({}, {
-      pageId: 11,
-      provider: "openrouter",
       modelScope: "aistar",
-      threshold: 3,
+      threshold: 2,
     });
-    expect(subKeysOf(incidents.openCriticalNotificationIncident, "ai_provider_failed")).toEqual(["aistar"]);
+    expect(incidents.openCriticalNotificationIncident).toHaveBeenCalledWith(
+      app,
+      expect.objectContaining({
+        kind: "ai_provider_failed",
+        platformAccountId: null,
+        pageLabel: null,
+        platform: null,
+        subKey: "aistar",
+      }),
+    );
   });
 });

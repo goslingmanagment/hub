@@ -22,6 +22,7 @@ export type AiSettingsFeature = (typeof AI_SETTINGS_FEATURES)[number];
 export const AI_SETTINGS_MODELS = [
   "aistar:gemini-4-neon",
   "aistar:gemini-4-hydrogen",
+  "aistar:claude-opus-5-5",
   "aistar:gemini-3.8-flash",
   "aistar:gemini-3.1-pro",
   "openrouter:google/gemini-4-argon",
@@ -104,5 +105,127 @@ export function parseAiFeatureWindows(text: string): Parse<number> {
 export function aiFeatureSettingsOf<T>(text: string | undefined, parse: (text: string) => Parse<T>): AiFeatureSettingsMap<T> {
   if (text === undefined) return {};
   const parsed = parse(text);
+  return parsed.ok ? parsed.value : {};
+}
+
+/** Maximum fallback models listed behind one primary model. */
+export const AI_MODEL_FALLBACKS_MAX_HOPS = 4;
+
+/** Default acyclic fallback chains strictly inside AI STAR. */
+export const DEFAULT_MODEL_FALLBACKS: Readonly<Record<string, readonly string[]>> = {
+  "aistar:gemini-4-neon": [
+    "aistar:claude-opus-5-5",
+    "aistar:gemini-3.8-flash",
+    "aistar:gemini-3.1-pro",
+  ],
+  "aistar:gemini-4-hydrogen": [
+    "aistar:claude-opus-5-5",
+    "aistar:gemini-3.8-flash",
+    "aistar:gemini-3.1-pro",
+  ],
+  "aistar:claude-opus-5-5": [
+    "aistar:gemini-3.8-flash",
+    "aistar:gemini-3.1-pro",
+  ],
+  "aistar:gemini-3.8-flash": [
+    "aistar:gemini-3.1-pro",
+  ],
+};
+
+export type AiModelFallbacksMap = Record<string, string[]>;
+type FallbacksParse = { ok: true; value: AiModelFallbacksMap } | { ok: false; error: string };
+
+const KNOWN_AI_SETTINGS_MODEL_SET: ReadonlySet<string> = new Set(AI_SETTINGS_MODELS);
+
+/**
+ * Parses `aiModelFallbacks`: JSON object mapping a known primary model to 0..4
+ * distinct known fallback models without self-references or cycles. `{}` is a
+ * valid kill-switch that turns automatic fallback off globally.
+ */
+export function parseAiModelFallbacks(text: string): FallbacksParse {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return {
+      ok: false,
+      error: `is not JSON: an object keyed by model, e.g. {"aistar:gemini-4-neon": ["aistar:claude-opus-5-5"]}`,
+    };
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return {
+      ok: false,
+      error: `is an object keyed by model, e.g. {"aistar:gemini-4-neon": ["aistar:claude-opus-5-5"]}`,
+    };
+  }
+  const graph: AiModelFallbacksMap = {};
+  for (const [primary, rawList] of Object.entries(parsed)) {
+    if (!KNOWN_AI_SETTINGS_MODEL_SET.has(primary)) {
+      return { ok: false, error: `unknown primary model "${primary}"` };
+    }
+    if (!Array.isArray(rawList)) {
+      return { ok: false, error: `"${primary}" must be an array of model IDs` };
+    }
+    if (rawList.length > AI_MODEL_FALLBACKS_MAX_HOPS) {
+      return { ok: false, error: `"${primary}" may list at most ${AI_MODEL_FALLBACKS_MAX_HOPS} fallback models` };
+    }
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const item of rawList) {
+      if (typeof item !== "string" || !KNOWN_AI_SETTINGS_MODEL_SET.has(item)) {
+        return { ok: false, error: `"${primary}" contains unknown fallback model "${String(item)}"` };
+      }
+      if (item === primary) {
+        return { ok: false, error: `"${primary}" cannot fall back to itself` };
+      }
+      if (seen.has(item)) {
+        return { ok: false, error: `"${primary}" repeats fallback model "${item}"` };
+      }
+      seen.add(item);
+      list.push(item);
+    }
+    graph[primary] = list;
+  }
+
+  // Reject any cycle across the fallback map via 3-color DFS.
+  const state = new Map<string, 1 | 2>();
+  function visit(node: string): string | null {
+    const current = state.get(node);
+    if (current === 1) return node;
+    if (current === 2) return null;
+    state.set(node, 1);
+    for (const next of graph[node] ?? []) {
+      const cycle = visit(next);
+      if (cycle !== null) return cycle;
+    }
+    state.set(node, 2);
+    return null;
+  }
+  for (const primary of Object.keys(graph)) {
+    const cycle = visit(primary);
+    if (cycle !== null) {
+      return { ok: false, error: `fallback cycle involving "${cycle}"` };
+    }
+  }
+  return { ok: true, value: graph };
+}
+
+function cloneDefaultModelFallbacks(): AiModelFallbacksMap {
+  const out: AiModelFallbacksMap = {};
+  for (const [primary, fallbacks] of Object.entries(DEFAULT_MODEL_FALLBACKS)) {
+    out[primary] = [...fallbacks];
+  }
+  return out;
+}
+
+/**
+ * The stored fallback map, parsed: undefined falls back to DEFAULT_MODEL_FALLBACKS;
+ * valid `{}` returns `{}` (kill-switch); malformed text fails safe to `{}`.
+ */
+export function aiModelFallbacksOf(text: string | undefined): AiModelFallbacksMap {
+  if (text === undefined) {
+    return cloneDefaultModelFallbacks();
+  }
+  const parsed = parseAiModelFallbacks(text);
   return parsed.ok ? parsed.value : {};
 }
