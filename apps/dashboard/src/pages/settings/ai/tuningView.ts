@@ -33,8 +33,17 @@ export const EFFORT_WORDS: Readonly<Record<(typeof AI_SETTINGS_EFFORTS)[number],
   max: "Максимальное",
 };
 
-/** `anthropic:claude-opus-5-5` → «Opus 5.5», `openrouter:google/gemini-4-argon` → «Gemini 4 Argon», `openrouter:anthropic/claude-opus-5.5` → «Opus 5.5 (OpenRouter)». */
+/** `anthropic:claude-opus-5-5` → «Opus 5.5», `openrouter:google/gemini-4-argon` → «Gemini 4 Argon», `aistar:gemini-4-neon` → «Gemini 4 Neon (AI STAR)». */
 export function modelWord(model: string): string {
+  if (model.startsWith("aistar:")) {
+    const slug = model.slice("aistar:".length);
+    const title = slug
+      .split("-")
+      .filter((part) => part.length > 0)
+      .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`)
+      .join(" ");
+    return `${title} (AI STAR)`;
+  }
   if (model.startsWith("openrouter:")) {
     const rest = model.slice("openrouter:".length);
     if (rest.startsWith("anthropic/claude-")) {

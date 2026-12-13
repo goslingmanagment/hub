@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   aiGatewayModelRates,
   estimateAiGatewayUsageCost,
+  isAistarModel,
   resolveAnthropicGatewayModel,
   resolveOpenrouterGatewayModel,
 } from "../apps/runtime/src/services/ai-gateway-pricing.ts";
@@ -174,6 +175,45 @@ describe("AI gateway pricing", () => {
       cacheWrite1h: 0,
       cacheRead: 0.15,
       output: 15,
+    });
+  });
+
+  it("prices AI STAR Gemini models flat per token at their 2B-pack multipliers", () => {
+    expect(isAistarModel("aistar:gemini-4-neon")).toBe(true);
+    expect(isAistarModel("openrouter:google/gemini-4-neon")).toBe(false);
+
+    expect(estimateAiGatewayUsageCost("aistar:gemini-4-neon", {
+      inputTokens: 6_000,
+      cacheWriteTokens: 0,
+      cacheReadTokens: 0,
+      outputTokens: 200,
+    })).toEqual({
+      provider: "openrouter",
+      providerModelId: "gemini-4-neon",
+      // 6200 × 0.45 = 2790 micro-USD ($0.00279)
+      costMicroUsd: 2_790,
+      costApproximate: false,
+    });
+
+    expect(estimateAiGatewayUsageCost("aistar:gemini-4-hydrogen", {
+      inputTokens: 5_000,
+      cacheWriteTokens: 0,
+      cacheReadTokens: 0,
+      outputTokens: 100,
+    })).toEqual({
+      provider: "openrouter",
+      providerModelId: "gemini-4-hydrogen",
+      // 5100 × 0.27 = 1377 micro-USD
+      costMicroUsd: 1_377,
+      costApproximate: false,
+    });
+
+    expect(aiGatewayModelRates("aistar:gemini-3.8-flash")).toEqual({
+      input: 0.09,
+      cacheWrite5m: 0,
+      cacheWrite1h: 0,
+      cacheRead: 0.09,
+      output: 0.09,
     });
   });
 

@@ -50,7 +50,7 @@ import {
   resolveOpenrouterGatewayEffort,
 } from "./ai-gateway-openrouter-provider.ts";
 import { reconcileAiProviderTerminalIncident } from "./ai-gateway-incidents.ts";
-import { aiGatewayProviderForModel } from "./ai-gateway-pricing.ts";
+import { aiGatewayProviderForModel, isAistarModel } from "./ai-gateway-pricing.ts";
 import { resolveStoredProxyConfig, resolveStoredProxyEgressKey } from "./page-context.ts";
 
 export const DEFAULT_AI_GATEWAY_DAILY_MICRO_USD_LIMIT = 10_000_000;
@@ -191,12 +191,15 @@ export function buildAiGatewayTerminalRecord(
   };
 }
 
-/** Model prefix routes the provider — "openrouter:*" to the
- * second provider, everything else to Anthropic. */
+/** Model prefix routes the provider — "aistar:*" to AI STAR, "openrouter:*" to
+ * OpenRouter, everything else to Anthropic. */
 export function selectAiGatewayProvider(
-  app: Pick<AppContext, "aiGatewayProvider" | "aiGatewayOpenrouterProvider">,
+  app: Pick<AppContext, "aiGatewayProvider" | "aiGatewayOpenrouterProvider" | "aiGatewayAistarProvider">,
   model: string,
 ): AiGatewayProvider | undefined {
+  if (isAistarModel(model)) {
+    return app.aiGatewayAistarProvider;
+  }
   return aiGatewayProviderForModel(model) === "openrouter"
     ? app.aiGatewayOpenrouterProvider
     : app.aiGatewayProvider;
