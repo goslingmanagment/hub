@@ -15,7 +15,7 @@ import type { Platform } from "@agency_hub_core/shared";
 import type { AppContext } from "../bootstrap.ts";
 import { incidentTitleForKind, parseIncidentSubKey } from "./notification-incidents.ts";
 import { formatDurationShort } from "./notification-paging-policy.ts";
-import { durationRu, notificationLanguage, timesRu, type NotificationLanguage } from "./notification-ru.ts";
+import { durationRu, timesRu, type NotificationLanguage } from "./notification-ru.ts";
 import { sendTelegramMessage, type TelegramSendResult } from "./telegram.ts";
 
 // The one daily line about alerting. Standing incidents that
@@ -45,6 +45,10 @@ export function subjectLabel(input: {
   platform: Platform | null;
   language?: NotificationLanguage;
 }): string {
+  if (input.kind === "fansly_sync_engine" && (input.subKey === "browser:exit_ip_unknown" || input.subKey === "browser:proxy")) {
+    const title = input.language === "ru" ? "Сбои проверки IP и прокси" : "IP check and proxy issues";
+    return input.pageLabel ? title + " · " + input.pageLabel : title;
+  }
   const title = incidentTitleForKind({ kind: input.kind, subKey: input.subKey }, input.language);
   return input.pageLabel
     ? `${title}${input.language === "ru" ? " · " : " — "}${input.pageLabel}${input.platform ? ` (${input.platform})` : ""}`
@@ -99,7 +103,7 @@ export function renderAlertDigest(input: AlertDigestInput): string | null {
   const windowMs = input.windowMs ?? ALERT_DIGEST_WINDOW_MS;
   const language = input.language ?? "en";
   const words = DIGEST_WORDS[language];
-  const quiet = input.cycles.filter((cycle) => !cycle.paged);
+  const quiet = input.cycles.filter((cycle) => !cycle.paged && cycle.resolvedAt !== null);
   const { delivered, missed, queued } = input.pageDelivery;
   const pages = delivered + missed + queued;
   if (input.open.length === 0 && input.cycles.length === 0 && pages === 0) {
@@ -125,7 +129,9 @@ export function renderAlertDigest(input: AlertDigestInput): string | null {
         language,
       });
       const age = words.age(input.now.getTime() - incident.openedAt.getTime());
-      lines.push(`• ${escapeHtml(label)} · ${age}`);
+      // Browser alarms outlast the actual pause. Their age would misstate the outage.
+      const retained = subKey === "browser:exit_ip_unknown" || subKey === "browser:proxy";
+      lines.push(`• ${escapeHtml(label)}${retained ? "" : " · " + age}`);
     }
     if (sorted.length > MAX_OPEN_LINES) {
       lines.push(words.more(sorted.length - MAX_OPEN_LINES));
@@ -165,12 +171,18 @@ export function renderAlertDigest(input: AlertDigestInput): string | null {
       const durationMs = Math.max(0, end.getTime() - cycle.openedAt.getTime());
       const group = groups.get(label) ?? { label, count: 0, longestMs: 0 };
       group.count += 1;
+      if (subKey === "browser:exit_ip_unknown" || subKey === "browser:proxy") {
+        groups.set(label, group);
+        continue;
+      }
       group.longestMs = Math.max(group.longestMs, durationMs);
       groups.set(label, group);
     }
     const ordered = [...groups.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
     for (const group of ordered.slice(0, MAX_QUIET_LINES)) {
-      lines.push(`• ${escapeHtml(group.label)}: ${words.group(group.count, group.longestMs)}`);
+      const stats = group.longestMs > 0 ? words.group(group.count, group.longestMs)
+        : language === "ru" ? "серий сбоев — " + group.count : group.count + " incident cycles";
+      lines.push(`• ${escapeHtml(group.label)} · ${stats}`);
     }
     if (ordered.length > MAX_QUIET_LINES) {
       lines.push(words.more(ordered.length - MAX_QUIET_LINES));
@@ -229,12 +241,12 @@ export async function sendScheduledAlertDigest(
     return { status: "skipped", reason: "already_sent" };
   }
 
-  const text = await buildAlertDigest(app, now, await notificationLanguage(app));
+  const text = await buildAlertDigest(app, now, "ru");
   if (text === null) {
     return { status: "skipped", reason: "empty" };
   }
 
-  const delivery = await sendTelegramMessage(app, { text, parseMode: "HTML" });
+  const delivery = await sendTelegramMessage(app, { text, parseMode: "HTML", silent: true });
   await insertDeliveryAttempt(app.db, {
     kind: "alert_digest_scheduled",
     status: delivery.status,

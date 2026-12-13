@@ -22,8 +22,8 @@ import { createTestAppContext } from "./helpers/runtime.ts";
 // verify (tests/helpers/cheap-argon2.ts).
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
-// An OnlyFans page's OFAPI login is lost: the owner is paged once and then reminded every two hours while it needs a
-// hand, on a clock of its own; an expired session that stops healing by itself is said at once. And the
+// An OnlyFans page's OFAPI login is lost: the owner is paged once without periodic repeats.
+// An expired session that stops healing by itself is escalated immediately. The
 // `accounts.disconnected` event that tells of it is base now: the retired `account_lifecycle` group keeps reading.
 
 const T0 = Date.UTC(2026, 10, 20, 21, 0);
@@ -102,7 +102,7 @@ async function otherKindReminder(kind: NotificationIncidentKind, incidentKey: st
 }
 
 describe("the reminder of a lost OFAPI login", () => {
-  it("repeats every two hours from the loss, whatever the Fansly login and the ChatSpace tab remind", async () => {
+  it("does not queue periodic reminders after a login loss", async () => {
     const page = await ofPage("of-alpha");
     await authEvent(page, "disconnected", 0);
     await sweep(1);
@@ -111,13 +111,8 @@ describe("the reminder of a lost OFAPI login", () => {
 
     await sweep(119);
     expect(await reminderTimes()).toEqual([]);
-    await sweep(120);
-    expect(await reminderTimes()).toEqual([at(120).toISOString()]);
-    expect((await ofapiReminders())[0]!.text).toContain("of-alpha");
-    await sweep(239);
-    expect(await reminderTimes()).toEqual([at(120).toISOString()]);
     await sweep(240);
-    expect(await reminderTimes()).toEqual([at(120).toISOString(), at(240).toISOString()]);
+    expect(await reminderTimes()).toEqual([]);
   });
 
   it("never reminds of an expired session that heals by itself", async () => {
@@ -127,7 +122,7 @@ describe("the reminder of a lost OFAPI login", () => {
     expect(await reminderTimes()).toEqual([]);
   });
 
-  it("says at once an expired session that stopped healing, then counts two hours from that message", async () => {
+  it("says at once an expired session that stopped healing, without repeating the escalation", async () => {
     const page = await ofPage("of-gamma");
     await authEvent(page, "session_expired", 0);
     await sweep(1);
@@ -142,7 +137,7 @@ describe("the reminder of a lost OFAPI login", () => {
     expect(await reminderTimes()).toEqual([at(31).toISOString()]);
     expect((await ofapiReminders())[0]!.text).toContain("of-gamma");
 
-    // Another state that needs a hand keeps both clocks: the next reminder is still two hours after 00:31.
+    // Another state requiring the same action does not escalate.
     await authEvent(page, "authentication_failed", 90);
     expect((await incidentOf(page)).metadata).toMatchObject({
       actionRequiredAt: at(30).toISOString(), escalatedAt: at(30).toISOString(),
@@ -150,7 +145,7 @@ describe("the reminder of a lost OFAPI login", () => {
     await sweep(150);
     expect(await reminderTimes()).toEqual([at(31).toISOString()]);
     await sweep(151);
-    expect(await reminderTimes()).toEqual([at(31).toISOString(), at(151).toISOString()]);
+    expect(await reminderTimes()).toEqual([at(31).toISOString()]);
   });
 
   it("stops when the owner closes it by hand or the page signs in again", async () => {

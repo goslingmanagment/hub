@@ -2,7 +2,6 @@ import {
   ALERT_DELIVERY_MAX_ATTEMPTS,
   enqueueNotificationDeliveryOutbox,
   getLastNotificationReminderAt,
-  getNotificationIncidentByKey,
   hasManualIncidentResolveSince,
   listNotificationPagingCandidates,
   listOpenOfapiAuthIncidents,
@@ -21,31 +20,23 @@ import {
   type SyncStream,
 } from "@agency_hub_core/db";
 import type { PgBoss, Queue } from "pg-boss";
-import { formatDateTime, formatDateTimeMsk, formatTimeOfDay, moscowDayOf, MOSCOW_LABEL } from "@agency_hub_core/look";
+import { formatDateTimeMsk } from "@agency_hub_core/look";
 
 import type { AppContext } from "../bootstrap.ts";
 import { NOTIFICATION_DELIVERY_OUTBOX_QUEUE } from "./notification-delivery-outbox.ts";
-import { subjectLabel } from "./notification-digest.ts";
+import { burnAmounts, liveAlertEvidence } from "./notification-live.ts";
 import {
-  incidentKey,
   openMessageForIncident,
   parseIncidentSubKey,
   resolveMessageForIncident,
-  syncEngineBrowserSubKey,
-  syncEngineIncidentKey,
 } from "./notification-incidents.ts";
 import {
-  CHATSPACE_TAB_REMINDED_SUBKEYS,
   NOTIFICATION_PAGING_EXCLUDED_KINDS,
-  decideChatspaceTabReminder,
-  decideLoginReminder,
   decideNotificationPaging,
   decideOfapiAuthReminder,
   formatDurationShort,
   isLoginConsequence,
   notificationPagingPolicyFor,
-  type ChatspaceTabReminderLatch,
-  type LoginReminderPage,
   type NotificationPagingDecision,
   type NotificationPagingPolicy,
   type OfapiAuthReminder,
@@ -74,10 +65,6 @@ export const NOTIFICATION_PAGING_SWEEP_LOCK_KEY = 1;
 /** Episodes that resolved earlier than this were either recorded by an
  * earlier sweep or are older than anything the digest reports. */
 const RESOLVED_LOOKBACK_MS = 7 * 24 * 60 * 60_000;
-/** Д2: a missed-alerts summary stays well under Telegram's 4 096; a line
- * that would pass it starts a new summary. */
-export const MISSED_ALERTS_SUMMARY_MAX_CHARS = 3_500;
-
 const notificationPagingSweepQueueOptions = {
   policy: "exclusive",
   expireInSeconds: 300,
@@ -114,8 +101,7 @@ export interface NotificationPagingSweepResult {
   paged: number;
   resolved: number;
   silentlyResolved: number;
-  /** Pages that resolved before their opening reached Telegram: reported in
-   *  the missed-alerts summary instead. */
+  /** Pages that resolved before their opening reached Telegram: counted in the digest. */
   missedReported: number;
   /** Recoveries left to the next sweep: the opening was being sent. */
   deferred: number;
@@ -218,161 +204,9 @@ export function renderPagingResolvedMessage(input: {
   return `${base}\nQuiet for ${quiet} · ${verb} ${span}`;
 }
 
-/** Д2: the first line of a missed-alerts summary. */
-export function renderMissedAlertsHeader(language: NotificationLanguage = "en"): string {
-  return language === "ru"
-    ? "📵 Не доставлено вовремя: эти оповещения открылись и закрылись раньше, чем их принял Telegram:"
-    : "📵 Not delivered in time — these alerts opened and resolved before Telegram accepted them:";
-}
-
 function formatUtcMinute(date: Date, withDay: boolean): string {
   const iso = date.toISOString();
   return withDay ? `${iso.slice(5, 10)} ${iso.slice(11, 16)}` : iso.slice(11, 16);
-}
-
-/** Д2: one missed episode — what, where, and the span it was open:
- * `• <title> — <page> (fansly) · 10-05 15:32 → 15:42 UTC (10 min)`; a
- * flapping page says "flapped" before its span. */
-export function renderMissedAlertsLine(input: {
-  candidate: NotificationPagingCandidate;
-  pagedOpenedAt: Date | null;
-  pagedMode: "immediate" | "sustained" | "flapping" | null;
-  resolvedAt: Date;
-  language?: NotificationLanguage;
-}): string {
-  const { candidate } = input;
-  const label = subjectLabel({
-    kind: candidate.kind,
-    subKey: subKeyOf(candidate),
-    pageLabel: candidate.pageLabel,
-    platform: candidate.platform,
-    ...(input.language === undefined ? {} : { language: input.language }),
-  });
-  const openedAt = input.pagedOpenedAt ?? candidate.openedAt;
-  if (input.language === "ru") {
-    // Moscow time, said so: «12 нояб., 18:32–18:42 по Москве (10 мин)».
-    const start = formatDateTime(openedAt.toISOString(), { yearUnlessCurrent: true });
-    const end = moscowDayOf(openedAt) === moscowDayOf(input.resolvedAt)
-      ? `–${formatTimeOfDay(input.resolvedAt)}`
-      : ` – ${formatDateTime(input.resolvedAt.toISOString(), { yearUnlessCurrent: true })}`;
-    const lasted = durationRu(input.resolvedAt.getTime() - openedAt.getTime());
-    return `• ${label} · ${input.pagedMode === "flapping" ? "мигало " : ""}${start}${end} ${MOSCOW_LABEL} (${lasted})`;
-  }
-  const sameDay = openedAt.toISOString().slice(0, 10) === input.resolvedAt.toISOString().slice(0, 10);
-  const span = `${formatUtcMinute(openedAt, true)} → ${formatUtcMinute(input.resolvedAt, !sameDay)} UTC`
-    + ` (${formatDurationShort(input.resolvedAt.getTime() - openedAt.getTime())})`;
-  return `• ${label} · ${input.pagedMode === "flapping" ? "flapped " : ""}${span}`;
-}
-
-/** The pages waiting for the owner's login, each with the link to its login screen. */
-export function renderLoginReminder(input: {
-  pages: readonly LoginReminderPage[];
-  consoleOrigin: string;
-  now: Date;
-  language?: NotificationLanguage;
-}): string {
-  const ru = input.language === "ru";
-  return [
-    ru ? "🚨 Всё ещё нужен вход в Fansly, сбор стоит:" : "🚨 Fansly login still needed, sync is stopped:",
-    ...input.pages.map((page) => {
-      const waited = input.now.getTime() - page.lostAt.getTime();
-      const since = ru
-        ? `с ${formatDateTimeMsk(page.lostAt)} (${durationRu(waited)})`
-        : `since ${formatUtcMinute(page.lostAt, true)} UTC (${formatDurationShort(waited)})`;
-      return `• ${page.pageLabel} · ${since}\n${input.consoleOrigin}/settings/pages/${encodeURIComponent(page.pageLabel)}/login`;
-    }),
-  ].join("\n");
-}
-
-/** Reminds the owner of the pages that wait for his login, when it is time. The outbox row is the only state: the next
- *  reminder is counted from it. Its few attempts last minutes: one that cannot go out is dropped for the next. */
-async function remindOfLogins(app: SweepApp, logins: readonly PageBrowserLogin[], now: Date): Promise<number> {
-  const pages = decideLoginReminder({ pages: logins, lastReminderAt: await getLastNotificationReminderAt(app.db, { incidentKind: "fansly_sync_engine" }) }, now);
-  if (pages.length === 0) return 0;
-  const subKey = syncEngineBrowserSubKey("login_required");
-  let incidentId: number | null = null;
-  for (const page of pages) {
-    incidentId ??= (await getNotificationIncidentByKey(app.db, syncEngineIncidentKey({ subKey, pageId: page.pageId })))?.id ?? null;
-  }
-  if (incidentId === null) {
-    throw new Error(`No login incident of ${pages.map((page) => page.pageLabel).join(", ")} to attach the reminder to`);
-  }
-  await enqueueNotificationDeliveryOutbox(app.db, {
-    notificationIncidentId: incidentId,
-    transition: "reminder",
-    transitionAt: now,
-    request: {
-      channel: "telegram",
-      messageText: renderLoginReminder({
-        pages,
-        consoleOrigin: ofapiUploadLinkOrigin(app.config ?? {}),
-        now,
-        language: await notificationLanguage(app),
-      }),
-      pagingPolicy: "sync_failure",
-    },
-    now,
-  });
-  return pages.length;
-}
-
-/** The ChatSpace tab's reminder, signed out or silent (0454). */
-export function renderChatspaceTabReminder(input: {
-  latches: readonly ChatspaceTabReminderLatch[];
-  consoleOrigin: string;
-  now: Date;
-  language?: NotificationLanguage;
-}): string {
-  const ru = input.language === "ru";
-  const lines = input.latches.map((latch) => {
-    const waited = input.now.getTime() - latch.openedAt.getTime();
-    const what = latch.subKey === "signed_out"
-      ? (ru ? "вкладка вне ChatSpace: вход в OnlyMonster потерян" : "the tab is off ChatSpace: OnlyMonster signed out")
-      : (ru ? "вкладка молчит: браузер, расширение или его вход в хаб упали" : "the tab is silent: the browser, the extension or its hub sign-in is down");
-    const since = ru
-      ? `с ${formatDateTimeMsk(latch.openedAt)} (${durationRu(waited)})`
-      : `since ${formatUtcMinute(latch.openedAt, true)} UTC (${formatDurationShort(waited)})`;
-    return `• ${what} · ${since}`;
-  });
-  return [
-    ru
-      ? "🚨 Серверная вкладка ChatSpace всё ещё не работает: продажи и чарджбэки OnlyFans не приходят"
-      : "🚨 The ChatSpace server tab is still down: OnlyFans sales and chargebacks are not coming in",
-    ...lines,
-    `${input.consoleOrigin}/api/v1/chatspace-browser/screen`,
-  ].join("\n");
-}
-
-/** Reminds the owner every four hours while the ChatSpace tab is signed out or silent. The outbox row is the only
- *  state; it never touches the Fansly login's reminders (each kind counts its own). */
-async function remindOfChatspaceTab(app: SweepApp, now: Date): Promise<number> {
-  const open: ChatspaceTabReminderLatch[] = [];
-  for (const subKey of CHATSPACE_TAB_REMINDED_SUBKEYS) {
-    const incident = await getNotificationIncidentByKey(app.db, incidentKey({ kind: "chatspace_tab", platformAccountId: null, subKey }));
-    if (incident !== null && incident.status === "open") open.push({ incidentId: incident.id, subKey, openedAt: incident.openedAt });
-  }
-  const latches = decideChatspaceTabReminder({
-    open,
-    lastReminderAt: open.length === 0 ? null : await getLastNotificationReminderAt(app.db, { incidentKind: "chatspace_tab" }),
-  }, now);
-  if (latches.length === 0) return 0;
-  await enqueueNotificationDeliveryOutbox(app.db, {
-    notificationIncidentId: latches[0]!.incidentId,
-    transition: "reminder",
-    transitionAt: now,
-    request: {
-      channel: "telegram",
-      messageText: renderChatspaceTabReminder({
-        latches,
-        consoleOrigin: ofapiUploadLinkOrigin(app.config ?? {}),
-        now,
-        language: await notificationLanguage(app),
-      }),
-      pagingPolicy: "sync_failure",
-    },
-    now,
-  });
-  return latches.length;
 }
 
 /** The OFAPI logins that need a hand: every such page in one message, with its state and since when. */
@@ -383,15 +217,10 @@ function renderOfapiAuthReminder(input: {
   language?: NotificationLanguage;
 }): string {
   const ru = input.language === "ru";
-  const escalated = input.reminder.reason === "escalation";
   return [
     ru
-      ? (escalated
-        ? "🚨 OnlyFans: вход OFAPI не восстановился сам, нужен вход, сбор страницы стоит:"
-        : "🚨 OnlyFans: всё ещё нужен вход OFAPI, сбор страницы стоит:")
-      : (escalated
-        ? "🚨 OnlyFans: the OFAPI login did not heal by itself, a sign-in is needed, the page's sync is stopped:"
-        : "🚨 OnlyFans: an OFAPI sign-in is still needed, the page's sync is stopped:"),
+      ? "🔴 OnlyFans · синхронизация остановлена. Войдите в OFAPI заново."
+      : "🔴 OnlyFans sync stopped. Sign in to OFAPI again.",
     ...input.reminder.pages.map((page) => {
       const waited = input.now.getTime() - page.lostAt.getTime();
       const since = ru
@@ -403,9 +232,7 @@ function renderOfapiAuthReminder(input: {
   ].join("\n");
 }
 
-/** Reminds the owner of the OnlyFans pages whose OFAPI login needs a hand: every two hours, and at once when one
- *  escalated after its page. The outbox row is the only state; `ofapi_auth` reminders count apart from every other
- *  kind's. OFAPI switched off (no key): nothing is read from it, so nothing is reminded of. */
+/** Only a genuine escalation to manual sign-in can interrupt an existing alert. */
 async function remindOfOfapiAuth(app: SweepApp, now: Date): Promise<number> {
   if (!app.config?.ofapiApiKey) return 0;
   const open = await listOpenOfapiAuthIncidents(app.db);
@@ -414,22 +241,24 @@ async function remindOfOfapiAuth(app: SweepApp, now: Date): Promise<number> {
     lastReminderAt: open.length === 0 ? null : await getLastNotificationReminderAt(app.db, { incidentKind: "ofapi_auth" }),
   }, now);
   if (reminder === null) return 0;
-  await enqueueNotificationDeliveryOutbox(app.db, {
-    notificationIncidentId: reminder.pages[0]!.incidentId,
-    transition: "reminder",
-    transitionAt: reminder.transitionAt,
-    request: {
-      channel: "telegram",
-      messageText: renderOfapiAuthReminder({
-        reminder,
-        consoleOrigin: ofapiUploadLinkOrigin(app.config),
-        now,
-        language: await notificationLanguage(app),
-      }),
-      pagingPolicy: "sync_failure",
-    },
-    now,
-  });
+  for (const page of reminder.pages) {
+    await enqueueNotificationDeliveryOutbox(app.db, {
+      notificationIncidentId: page.incidentId,
+      transition: "reminder",
+      transitionAt: reminder.transitionAt,
+      request: {
+        channel: "telegram",
+        messageText: renderOfapiAuthReminder({
+          reminder: { ...reminder, pages: [page] },
+          consoleOrigin: ofapiUploadLinkOrigin(app.config),
+          now,
+          language: await notificationLanguage(app),
+        }),
+        pagingPolicy: "sync_failure",
+      },
+      now,
+    });
+  }
   return reminder.pages.length;
 }
 
@@ -476,6 +305,21 @@ async function evaluateCandidate(
     });
   }
 
+  // Once per standing burn alert, escalate at twice the configured threshold.
+  // The stable transition time deduplicates all later sweeps of the same spike.
+  if (standing && candidate.status === "open" && candidate.kind === "ofapi_burn_rate" && paging?.pagedAt) {
+    const burn = burnAmounts(candidate.errorSummary);
+    if (burn && burn.spent >= burn.threshold * 2) {
+      const row = await enqueueNotificationDeliveryOutbox(app.db, {
+        notificationIncidentId: candidate.incidentId,
+        transition: "reminder", transitionAt: paging.pagedAt,
+        request: { channel: "telegram", messageText: "OFAPI burn escalation", pagingPolicy: "sync_failure" },
+        now,
+      });
+      if (row.createdAt.getTime() === now.getTime()) result.reminded += 1;
+    }
+  }
+
   // 2. Decide.
   const policy = notificationPagingPolicyFor(candidate.kind, subKeyOf(candidate), candidate.errorSummary);
   const window = policy.flap
@@ -509,7 +353,10 @@ async function evaluateCandidate(
   // Only the page is withheld: the episode is recorded, and a page already standing keeps its recovery.
   const withheld = decided.action === "page"
     && isLoginConsequence({ kind: candidate.kind, subKey: subKeyOf(candidate), errorSummary: candidate.errorSummary }, login, now);
-  const decision: NotificationPagingDecision = withheld ? { action: "none" } : decided;
+  const evidence = !withheld && decided.action === "page"
+    ? await liveAlertEvidence(app.db, candidate, subKeyOf(candidate), now)
+    : null;
+  const decision: NotificationPagingDecision = withheld || evidence?.actionable === false ? { action: "none" } : decided;
 
   // 3. Apply. The outbox row and the paging state commit together: a page
   //    that was enqueued is a page the state knows about, and vice versa.
@@ -542,7 +389,7 @@ async function evaluateCandidate(
       await enqueueNotificationDeliveryOutbox(txDb, {
         notificationIncidentId: candidate.incidentId,
         transition: decision.transition,
-        transitionAt: decision.transitionAt,
+        transitionAt: evidence?.since != null || candidate.kind === "ofapi_burn_rate" ? now : decision.transitionAt,
         request: {
           channel: "telegram",
           messageText,
@@ -573,13 +420,13 @@ async function evaluateCandidate(
   // A recovery is only news if the page itself reached Telegram (Д2). The
   // page's opening rows are locked and judged inside the transaction that
   // writes the outcome, so no delivery pass sends one of them meanwhile:
-  // - delivered (or no row: the 0205 seed) → the usual "✅", unless the
+  // - delivered → edit the original alert, unless the
   //   dashboard's manual resolve already said it;
   // - in flight → nothing is written, the next sweep decides;
   // - suppressed (alerts were off) → settled silently, never resurrected;
   // - otherwise it never reached Telegram: no late "🚨", no "✅" without its
   //   opening, no silence — the openings are retired and the episode is a line
-  //   of the missed-alerts summary (or, after a manual resolve, retired
+  //   of the daily digest (or, after a manual resolve, retired
   //   without one).
   const pagedAt = paging?.pagedAt;
   if (!pagedAt) {
@@ -593,19 +440,7 @@ async function evaluateCandidate(
     const settlement = await settleUndeliveredPage(txDb, {
       incidentId: candidate.incidentId,
       pagedAt,
-      mode: decision.silent ? "manual" : "missed",
-      summary: {
-        header: renderMissedAlertsHeader(language),
-        line: renderMissedAlertsLine({
-          candidate,
-          pagedOpenedAt,
-          pagedMode,
-          resolvedAt: decision.transitionAt,
-          language,
-        }),
-        transitionAt: decision.transitionAt,
-        maxChars: MISSED_ALERTS_SUMMARY_MAX_CHARS,
-      },
+      mode: decision.silent ? "manual" : "digest",
       now,
     });
     if (settlement.outcome === "deferred") {
@@ -706,18 +541,6 @@ export async function runNotificationPagingSweep(
         err: error,
       }, "Notification paging evaluation failed; continuing with the next incident");
     }
-  }
-  try {
-    result.reminded = await remindOfLogins(app, logins, now);
-  } catch (error) {
-    result.failed += 1;
-    app.logger.warn({ err: error }, "Login reminder failed; the next sweep tries again");
-  }
-  try {
-    result.reminded += await remindOfChatspaceTab(app, now);
-  } catch (error) {
-    result.failed += 1;
-    app.logger.warn({ err: error }, "ChatSpace tab reminder failed; the next sweep tries again");
   }
   try {
     result.reminded += await remindOfOfapiAuth(app, now);

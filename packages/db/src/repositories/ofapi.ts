@@ -3494,3 +3494,37 @@ export async function recordLinkStatWindowMissed(
   `);
   return result.rows.length > 0;
 }
+
+/** Only two overlapping, completed, scheduled subscriber walks can explain the routine burn alert.
+ * Reconcile every receipt on each page with its chunks. A second walk, a manual run, missing
+ * provenance or a failed request invalidates the allowance. Never changes the actual ledger. */
+export async function confirmedAudienceOverlap(db: Database, now: Date): Promise<number> {
+  const result = await db.execute<{ credits: number; pages: number }>(sql`
+    with walks as (
+      select page_id, min(occurred_at) as first_at, max(occurred_at) as last_at,
+        sum(credits) filter (where occurred_at >= ${now}::timestamptz - interval '1 hour') as recent,
+        count(*) as requests,
+        bool_and(http_status is not distinct from 200 and credits = 1) as healthy
+      from ofapi_credit_ledger
+      where operation = 'ofapi_fans_active' and source = 'rest'
+        and occurred_at >= ${now}::timestamptz - interval '20 hours' and occurred_at < ${now}::timestamptz
+      group by page_id
+    )
+    select coalesce(sum(w.recent),0)::int as credits, count(*)::int as pages
+    from walks w
+    cross join lateral (
+      select count(*) filter (where outcome = 'succeeded') as completed,
+        bool_and(source is not distinct from 'scheduled' and outcome in ('partial','succeeded')) as scheduled,
+        sum(case when stats->>'pagesFetched' ~ '^[0-9]{1,6}$' then (stats->>'pagesFetched')::int end) as fetched,
+        bool_and(coalesce(stats->>'pagesFetched', '') ~ '^[0-9]{1,6}$') as known
+      from sync_runs r
+      where r.page_id = w.page_id and r.stream = 'subscribers'
+        and r.started_at between w.first_at - interval '1 minute' and w.last_at
+        and r.finished_at <= ${now}::timestamptz
+    ) s
+    where (select count(*) from walks where recent > 0) = 2 and w.healthy and w.recent > 0 and w.last_at - w.first_at <= interval '30 minutes'
+      and s.completed = 1 and s.scheduled and s.known and s.fetched = w.requests
+  `);
+  const row = result.rows[0];
+  return row?.pages === 2 ? row.credits : 0;
+}

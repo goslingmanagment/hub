@@ -6,7 +6,6 @@ import { clientOnlyfansPollBodySchema, clientOnlyfansPollResponseSchema } from "
 
 import { deepLedgerMaxPages, deepLedgerStopBefore, deepPassFloor } from "../apps/runtime/src/services/client-onlyfans-poll.ts";
 import { feedChargebackCandidates } from "../apps/runtime/src/services/client-onlyfans-feed-money.ts";
-import { decideChatspaceTabReminder } from "../apps/runtime/src/services/notification-paging-policy.ts";
 import { normalizeChargeback, ofapiPaymentKind } from "../apps/runtime/src/services/ofapi-chargebacks-sync.ts";
 import { paymentReversalAlertRetryAt, renderPaymentReversalAlert } from "../apps/runtime/src/services/payment-reversal-alerts.ts";
 import { totalChargebacksSummary } from "../apps/runtime/src/services/payment-reversals-cli.ts";
@@ -127,21 +126,11 @@ describe("the owner's message", () => {
   });
 });
 
-describe("the switches, the reminders and the deep pass", () => {
+describe("the switches and the deep pass", () => {
   it("reads the page switch exactly, failing closed", () => {
     expect([...reversalPageLabels(" synthetic-of , synthetic-vip-of,,")]).toEqual(["synthetic-of", "synthetic-vip-of"]);
     expect(reversalPageLabels("").size).toBe(0);
     expect(reversalPageLabels(undefined).size).toBe(0);
-  });
-
-  it("reminds of the ChatSpace tab every four hours from its opening or the last reminder", () => {
-    const opened = new Date("2026-12-03T00:00:00Z");
-    const latch = { incidentId: 1, subKey: "signed_out" as const, openedAt: opened };
-    const at = (hours: number) => new Date(opened.getTime() + hours * 3_600_000);
-    expect(decideChatspaceTabReminder({ open: [latch], lastReminderAt: null }, at(3.9))).toEqual([]);
-    expect(decideChatspaceTabReminder({ open: [latch], lastReminderAt: null }, at(4))).toEqual([latch]);
-    expect(decideChatspaceTabReminder({ open: [latch], lastReminderAt: at(4) }, at(7))).toEqual([]);
-    expect(decideChatspaceTabReminder({ open: [], lastReminderAt: null }, at(10))).toEqual([]);
   });
 
   it("sizes the deep pass by the window's sales, 5 to 25 pages", () => {

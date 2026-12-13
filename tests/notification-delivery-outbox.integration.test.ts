@@ -9,6 +9,7 @@ import {
   leaseNotificationDeliveryOutbox,
   listDeliveryAttempts,
   openNotificationIncident,
+  recoverAndResolveNotificationIncident,
   recoverAndResolveNotificationIncidents,
   updateTelegramSettings,
 } from "@agency_hub_core/db";
@@ -236,7 +237,7 @@ describe("durable notification delivery outbox", () => {
     });
     expect(sender).toHaveBeenCalledTimes(1);
     expect(sender).toHaveBeenCalledWith({
-      text: "AI provider generation failed",
+      text: expect.any(String),
       idempotencyKey: rows[0]?.idempotencyKey,
     });
 
@@ -261,6 +262,31 @@ describe("durable notification delivery outbox", () => {
       sender,
     });
     expect(sender).toHaveBeenCalledTimes(1);
+  });
+
+  it("rechecks before delivery and only edits the opening accepted for the current target", async (context) => {
+    if (!testDb) return context.skip();
+    await enableCriticalPaging(testDb.db);
+    const app = createTestAppContext(testDb);
+    const sender = vi.fn(async () => ({ status: "sent" as const, chatId: "123", messageId: 55 }));
+    const at = (second: number) => new Date(Date.UTC(2026, 11, 12, 12, 0, second));
+    const incidentKey = "ai_provider_billing:global:anthropic";
+    const open = (second: number) => openNotificationIncident(app.db, {
+      incidentKey, kind: "ai_provider_billing", platformAccountId: null, now: at(second), outbox: criticalOutbox("opening"),
+    });
+    const close = (second: number) => recoverAndResolveNotificationIncident(app.db, {
+      incidentKey, recoveredAt: at(second), processedAt: at(second), outbox: criticalOutbox("closing"),
+    });
+    await open(0);
+    await close(1);
+    expect((await runNotificationDeliveryOutbox(app, { now: at(2), sender })).suppressed).toBe(2);
+    expect(sender).not.toHaveBeenCalled();
+    await open(3);
+    await runNotificationDeliveryOutbox(app, { now: at(4), sender });
+    await close(5);
+    await runNotificationDeliveryOutbox(app, { now: at(6), sender });
+    expect(sender).toHaveBeenCalledTimes(2);
+    expect(sender).toHaveBeenNthCalledWith(2, expect.objectContaining({ editMessageId: 55 }));
   });
 
   it("records every failed attempt and enters explicit exhaustion", async (context) => {

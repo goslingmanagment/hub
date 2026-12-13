@@ -5,11 +5,6 @@ import { ConfirmModal } from "@/components/shared/ConfirmModal";
 import { formatDateTime } from "@/lib/format";
 import { failureKindLabel } from "@/lib/failures";
 
-/**
- * «Закрыть сбой» asks first (added, design/screens/system.md §4, block 4): closing
- * sends a message to the Telegram chat of alerts. The request is the one it was:
- * `notificationsResolveIncident` with the row's own id, one attempt.
- */
 export function CloseFailureDialog({ item, onDone }: {
   item: NotificationsIncidentItem;
   /** `true`: the failure was closed. */
@@ -24,7 +19,7 @@ export function CloseFailureDialog({ item, onDone }: {
       message="Сбой уйдёт из открытых."
       facts={[
         { label: "Что именно", value: `${title}${where}, открыт ${formatDateTime(item.openedAt, { yearUnlessCurrent: true })}` },
-        { label: "Куда", value: "в чат оповещений Telegram уйдёт сообщение о закрытии" },
+        { label: "Telegram", value: "Если есть исходное оповещение, бот обновит его без нового сообщения." },
         { label: "Отменить", value: "нельзя. Если причина осталась, Hub откроет сбой снова" },
       ]}
       confirmLabel="Закрыть сбой"

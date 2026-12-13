@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { decideOfapiAuthReminder } from "../apps/runtime/src/services/notification-paging-policy.ts";
 
-// An OnlyFans page's OFAPI login is lost at 00:00; the owner hears of it once and then every two hours while it needs
+// An OnlyFans page's OFAPI login is lost at 00:00; the owner hears of it once without periodic reminders when it needs
 // a hand. A session that heals by itself is never reminded of; one that stops healing is said at once.
 const T0 = Date.UTC(2026, 11, 6, 0, 0);
 const at = (minutes: number) => new Date(T0 + minutes * 60_000);
@@ -21,12 +21,12 @@ const labels = (open: OpenOfapiAuthIncident[], lastReminderAt: Date | null, now:
   decide(open, lastReminderAt, now)?.pages.map((page) => page.pageLabel) ?? [];
 
 describe("the reminder of a lost OFAPI login", () => {
-  it("is due two hours after the loss and two hours after each reminder", () => {
+  it("does not repeat the same action on a timer", () => {
     const open = [incident(1)];
     expect(decide(open, null, at(119))).toBeNull();
-    expect(decide(open, null, at(120))).toMatchObject({ reason: "repeat", transitionAt: at(120) });
+    expect(decide(open, null, at(120))).toBeNull();
     expect(decide(open, at(120), at(239))).toBeNull();
-    expect(decide(open, at(120), at(240))?.reason).toBe("repeat");
+    expect(decide(open, at(120), at(240))).toBeNull();
   });
 
   it("counts a new loss from itself, not from a reminder of weeks ago", () => {
@@ -39,12 +39,12 @@ describe("the reminder of a lost OFAPI login", () => {
     expect(decide([expired, incident(2, { authStatus: null })], null, at(600))).toBeNull();
   });
 
-  it("says every page that needs a hand in one message, the longest lost first", () => {
+  it("identifies each newly escalated page in one message, the longest lost first", () => {
     const open = [
-      incident(3, { actionRequiredAt: at(30).toISOString() }),
-      incident(2, { authStatus: "otp_code_required" }),
+      incident(3, { actionRequiredAt: at(30).toISOString(), escalatedAt: at(30).toISOString() }),
+      incident(2, { authStatus: "otp_code_required", escalatedAt: at(5).toISOString() }),
       incident(1, { authStatus: "session_expired", actionRequiredAt: null }),
-      incident(4, { actionRequiredAt: "not a time", openedAt: at(10) }),
+      incident(4, { actionRequiredAt: "not a time", openedAt: at(10), escalatedAt: at(10).toISOString() }),
     ];
     const reminder = decide(open, null, at(120));
     expect(reminder?.pages.map((page) => [page.pageLabel, page.authStatus, page.lostAt])).toEqual([
@@ -55,15 +55,14 @@ describe("the reminder of a lost OFAPI login", () => {
     expect(reminder?.pages[0]?.incidentId).toBe(102);
   });
 
-  it("says at once an expired session that stopped healing after its page went out, then every two hours", () => {
+  it("says at once an expired session that stopped healing after its page went out, without repeating it", () => {
     const escalated = incident(1, { openedAt: at(0), actionRequiredAt: at(30).toISOString(), escalatedAt: at(30).toISOString(), pagedAt: at(1) });
     const other = incident(2, { openedAt: at(10), actionRequiredAt: at(10).toISOString(), pagedAt: at(11) });
     const now = decide([escalated, other], null, at(31));
     expect(now).toMatchObject({ reason: "escalation", transitionAt: at(31) });
-    expect(now?.pages.map((page) => page.pageLabel)).toEqual(["page-2", "page-1"]);
-    // Said by the reminder at 00:31: the two hours count from it.
+    expect(now?.pages.map((page) => page.pageLabel)).toEqual(["page-1"]);
     expect(decide([escalated, other], at(31), at(150))).toBeNull();
-    expect(decide([escalated, other], at(31), at(151))?.reason).toBe("repeat");
+    expect(decide([escalated, other], at(31), at(151))).toBeNull();
   });
 
   it("waits for the opening when the escalation came before its page", () => {

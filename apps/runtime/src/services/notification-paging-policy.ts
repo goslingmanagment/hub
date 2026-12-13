@@ -92,7 +92,7 @@ export const NOTIFICATION_PAGING_POLICY_BY_KIND: Record<
   // conditions already wait — a silent tab and an uncovered page count after
   // 5 minutes, a restart of Firefox takes one or two —; it pages at once then
   // and recovers after 10 clean minutes, so a tab that comes back by itself
-  // pages once and is closed by one more message.
+  // pages once. Its recovery edits that message.
   chatspace_tab: immediate(10 * MINUTE_MS),
   wrong_transactions_writer: immediate(),
   ofapi_low_credit: immediate(15 * MINUTE_MS),
@@ -184,6 +184,14 @@ export function notificationPagingPolicyFor(
   ) {
     return sustained(15 * MINUTE_MS, 15 * MINUTE_MS);
   }
+  // A socket the site reconnects or a diagnostic warning without impact belongs in the digest.
+  if (kind === "fansly_sync_engine" && (subKey === "browser:socket_cut" || subKey === "browser:browser_degraded")) {
+    return digestOnly();
+  }
+  // An expired session heals automatically. A subsequent change to a manual login pages immediately.
+  if (kind === "ofapi_auth" && errorSummary?.includes("accounts.session_expired")) {
+    return sustained(10 * MINUTE_MS, 5 * MINUTE_MS, null);
+  }
   // Plan §2.5/§10: the Fansly send guard's page latches page at once — a
   // closed page sends nothing, and a pace violation must never happen. Their
   // kind's default (a 10-minute hold) was the legacy sync deadman's.
@@ -219,13 +227,11 @@ export function notificationPagingPolicyFor(
   return NOTIFICATION_PAGING_POLICY_BY_KIND[kind];
 }
 
-/** While a page waits for the owner's login, one message about every such page goes out this often. */
-export const LOGIN_REMINDER_EVERY_MS = 2 * HOUR_MS;
 /** What the lost login broke closes by itself within minutes of the login: its alerts wait this long after it. */
 const LOGIN_SETTLE_MS = 30 * MINUTE_MS;
 
 /** What a page's lost login breaks by itself (`kind:subKey`): the page's data late, its live path down, its work
- *  stuck, the page and its publishing stopped. The login's own alert and reminders say it all. */
+ *  stuck, the page and its publishing stopped. The login's own alert says it all. */
 export const LOGIN_CONSEQUENCE_ALERTS: readonly string[] = [
   "fansly_sync_engine:freshness",
   "fansly_sync_engine:live_degraded",
@@ -240,63 +246,6 @@ function loginLostAt(page: PageBrowserLogin): Date | null {
   return page.haltReason === "login_required" ? page.haltAt : null;
 }
 
-/** The owner stopped the browser or paused the page himself. The pause an open login form puts on it is not his. */
-function ownerStoodItDown(page: PageBrowserLogin): boolean {
-  return page.ownerStopAt !== null || page.stopReason === "owner_stop" || (page.pausedAll && !page.manualLoginPaused);
-}
-
-export interface LoginReminderPage {
-  pageId: number;
-  pageLabel: string;
-  lostAt: Date;
-}
-
-/** The pages to remind the owner of now; none: nothing waits for his login, or the two hours have not passed. */
-export function decideLoginReminder(
-  input: { pages: readonly PageBrowserLogin[]; lastReminderAt: Date | null },
-  now: Date,
-): LoginReminderPage[] {
-  const waiting = input.pages.flatMap((page) => {
-    const lostAt = loginLostAt(page);
-    return lostAt === null || ownerStoodItDown(page) ? [] : [{ pageId: page.pageId, pageLabel: page.pageLabel, lostAt }];
-  });
-  const since = Math.max(
-    input.lastReminderAt?.getTime() ?? 0,
-    Math.min(...waiting.map((page) => page.lostAt.getTime())),
-  );
-  return now.getTime() - since >= LOGIN_REMINDER_EVERY_MS ? waiting : [];
-}
-
-/** While the always-on ChatSpace tab is signed out or silent, the owner is reminded this often (0454): the OnlyFans
- *  feed — sales, chargebacks — rides on that tab. */
-export const CHATSPACE_TAB_REMINDER_EVERY_MS = 4 * HOUR_MS;
-/** The tab's latches that remind (global ones: the tab as a whole). */
-export const CHATSPACE_TAB_REMINDED_SUBKEYS = ["signed_out", "silent"] as const;
-
-export interface ChatspaceTabReminderLatch {
-  incidentId: number;
-  subKey: (typeof CHATSPACE_TAB_REMINDED_SUBKEYS)[number];
-  openedAt: Date;
-}
-
-/** The open latches to remind of now; none: nothing open, or four hours have not passed since it opened or the last reminder. Pure. */
-export function decideChatspaceTabReminder(
-  input: { open: readonly ChatspaceTabReminderLatch[]; lastReminderAt: Date | null },
-  now: Date,
-): ChatspaceTabReminderLatch[] {
-  if (input.open.length === 0) return [];
-  const since = Math.max(
-    input.lastReminderAt?.getTime() ?? 0,
-    Math.min(...input.open.map((latch) => latch.openedAt.getTime())),
-  );
-  return now.getTime() - since >= CHATSPACE_TAB_REMINDER_EVERY_MS ? [...input.open] : [];
-}
-
-/** While an OnlyFans page's OFAPI login needs a hand, one message about every such page goes out this often: the
- *  page's sync stands until the owner signs it in again (owner, 2026-12-05). `session_expired` heals by itself and is
- *  never reminded of. */
-export const OFAPI_AUTH_REMINDER_EVERY_MS = 2 * HOUR_MS;
-
 export interface OfapiAuthReminderPage {
   incidentId: number;
   pageId: number;
@@ -308,7 +257,7 @@ export interface OfapiAuthReminderPage {
 
 export interface OfapiAuthReminder {
   /** `escalation`: a state that heals by itself turned into one that needs a hand after its page went out. */
-  reason: "escalation" | "repeat";
+  reason: "escalation";
   transitionAt: Date;
   pages: OfapiAuthReminderPage[];
 }
@@ -320,14 +269,17 @@ function parseValidIso(value: string | null): Date | null {
   return Number.isFinite(date.getTime()) ? date : null;
 }
 
-/** The OFAPI logins to remind the owner of now, all in one message; null: none needs a hand, or it is not time.
- *  At once when one escalated after its page went out and no reminder has said it since; else two hours after the
- *  earliest loss or the last reminder, whichever is later. Pure. */
 export function decideOfapiAuthReminder(
   input: { open: readonly OpenOfapiAuthIncident[]; lastReminderAt: Date | null },
   now: Date,
 ): OfapiAuthReminder | null {
-  const due = input.open.filter((incident) => ofapiAuthStatusNeedsAction(incident.authStatus));
+  const lastReminderMs = input.lastReminderAt?.getTime() ?? null;
+  const due = input.open.filter((incident) => {
+    const escalatedAt = parseValidIso(incident.escalatedAt)?.getTime() ?? null;
+    return ofapiAuthStatusNeedsAction(incident.authStatus)
+      && escalatedAt !== null && incident.pagedAt !== null && incident.pagedAt.getTime() < escalatedAt
+      && (lastReminderMs === null || lastReminderMs < escalatedAt);
+  });
   if (due.length === 0) return null;
   const pages = due
     .map((incident): OfapiAuthReminderPage => ({
@@ -338,15 +290,7 @@ export function decideOfapiAuthReminder(
       lostAt: parseValidIso(incident.actionRequiredAt) ?? incident.openedAt,
     }))
     .sort((a, b) => a.lostAt.getTime() - b.lostAt.getTime() || a.pageId - b.pageId);
-  const lastReminderMs = input.lastReminderAt?.getTime() ?? null;
-  const escalated = due.some((incident) => {
-    const escalatedAt = parseValidIso(incident.escalatedAt)?.getTime() ?? null;
-    return escalatedAt !== null && incident.pagedAt !== null && incident.pagedAt.getTime() < escalatedAt
-      && (lastReminderMs === null || lastReminderMs < escalatedAt);
-  });
-  if (escalated) return { reason: "escalation", transitionAt: now, pages };
-  const since = Math.max(lastReminderMs ?? 0, Math.min(...pages.map((page) => page.lostAt.getTime())));
-  return now.getTime() - since >= OFAPI_AUTH_REMINDER_EVERY_MS ? { reason: "repeat", transitionAt: now, pages } : null;
+  return { reason: "escalation", transitionAt: now, pages };
 }
 
 /** Whether an alert is only the page's lost login talking: while the login is lost and LOGIN_SETTLE_MS after it is
@@ -446,7 +390,7 @@ export function decideNotificationPaging(
       };
     }
   }
-  if (policy.flap && input.unpagedEpisodesInWindow >= policy.flap.episodes) {
+  if (input.status === "open" && policy.flap && input.unpagedEpisodesInWindow >= policy.flap.episodes) {
     return {
       action: "page",
       mode: "flapping",

@@ -35,7 +35,6 @@ import {
   resolveTelegramCredentialSources,
   resolveTelegramCredentials,
   resolveTelegramRequestOptions,
-  sendTelegramMessage,
   sendTelegramTestMessage,
   TelegramDiscoveryError,
   TelegramProxyConfigError,
@@ -89,7 +88,6 @@ import {
 } from "../../services/ofapi-export-quotes.ts";
 import { getOfapiSpendComparison } from "../../services/ofapi-spend-comparison.ts";
 import { getPageSummary } from "../../services/reporting.ts";
-import { notificationLanguage } from "../../services/notification-ru.ts";
 import { getStatusDetail } from "../../services/sync.ts";
 import {
   getPageSyncBlocks,
@@ -1157,7 +1155,7 @@ export function registerOpsRoutes(server: ApiServer, ctx: ApiModuleContext) {
   }, async (request) => {
     const { incidentId } = request.params;
     const rows = (await appContext.db.execute(
-      sql`SELECT incident_key FROM notification_incidents WHERE id = ${incidentId}`,
+      sql`SELECT incident_key, kind FROM notification_incidents WHERE id = ${incidentId}`,
     )).rows;
 
     if (!rows[0]) {
@@ -1166,33 +1164,18 @@ export function registerOpsRoutes(server: ApiServer, ctx: ApiModuleContext) {
 
     const incidentKey = (rows[0] as { incident_key: string }).incident_key;
     const resolvedAt = new Date();
-    const resolved = await recoverAndResolveNotificationIncident(appContext.db, {
+    const kind = (rows[0] as { kind: string }).kind;
+    // Manual closes follow the same target-bound edit path as automatic recovery.
+    await recoverAndResolveNotificationIncident(appContext.db, {
       incidentKey,
       recoveredAt: resolvedAt,
       processedAt: resolvedAt,
+      metadata: { resolution: "manual" },
+      outbox: {
+        channel: "telegram", messageText: "✅ Закрыто вручную",
+        pagingPolicy: kind === "ai_provider_billing" || kind === "ai_provider_failed" ? "ai_critical" : "sync_failure",
+      },
     });
-
-    if (resolved) {
-      // Best-effort send "Manually resolved" to Telegram
-      const delivery = await sendTelegramMessage(appContext, {
-        text: (await notificationLanguage(appContext)) === "ru"
-          ? `✅ Закрыто вручную\nСбой: ${incidentKey}`
-          : `✅ Manually resolved\nIncident: ${incidentKey}`,
-      });
-
-      await insertDeliveryAttempt(appContext.db, {
-        kind: "incident_manually_resolved",
-        status: delivery.status,
-        notificationIncidentId: incidentId,
-        messageId: delivery.status === "sent" ? delivery.messageId : null,
-        error: delivery.status === "failed"
-          ? delivery.error
-          : delivery.status === "skipped"
-            ? delivery.reason
-            : null,
-      });
-    }
-
     return { ok: true as const };
   });
 

@@ -1,6 +1,12 @@
+import { createHash } from "node:crypto";
+
 import {
   getTelegramSettings,
+  lastTelegramCard,
   leaseNotificationDeliveryOutbox,
+  notificationDeliveryContext,
+  type NotificationDeliveryOutboxRow,
+  type Database,
   releaseNotificationDeliveryBackoff,
   settleNotificationDeliveryOutboxAttempt,
   suppressLeasedNotificationDelivery,
@@ -15,7 +21,11 @@ import {
   type QueueCreationClient,
   type SyncQueueLifecycleClient,
 } from "./sync-queue.ts";
-import { sendTelegramMessage, type TelegramSendResult } from "./telegram.ts";
+import { ownerAlert, planCardChange, type CardChange } from "./notification-card.ts";
+import { parseIncidentSubKey } from "./notification-incidents.ts";
+import { burnAmounts, liveAlertEvidence } from "./notification-live.ts";
+import { ofapiUploadLinkOrigin } from "./ofapi-upload-links.ts";
+import { resolveTelegramCredentials, sendTelegramMessage, type TelegramSendResult } from "./telegram.ts";
 
 export const NOTIFICATION_DELIVERY_OUTBOX_QUEUE = "notifications.delivery-outbox.sweep";
 const DEFAULT_BATCH_LIMIT = 25;
@@ -45,6 +55,7 @@ const notificationDeliveryOutboxQueueOptions = {
 } satisfies Omit<Queue, "name">;
 
 export interface NotificationOutboxDelivery {
+  editMessageId?: number;
   text: string;
   idempotencyKey: string;
 }
@@ -108,6 +119,40 @@ export async function ensureNotificationDeliveryOutboxSchedule(
   });
 }
 
+type QuietReason = "already_recovered" | "superseded" | "digest_only" | "no_matching_message" | "test_realm";
+
+async function prepareAlert(db: Database, row: NotificationDeliveryOutboxRow, target: string, origin: string, now: Date):
+Promise<CardChange | QuietReason> {
+  const context = await notificationDeliveryContext(db, row.notificationIncidentId);
+  if (!context) return "test_realm";
+  const { incident, pageLabel } = context;
+  const closing = row.transition === "resolved";
+  if (closing && (incident.status !== "resolved" || incident.resolvedAt?.getTime() !== row.transitionAt.getTime())) return "superseded";
+  if (!closing && incident.status !== "open") return "already_recovered";
+  if (!closing && incident.openedAt > row.createdAt && incident.openedAt > row.transitionAt) return "superseded";
+  if (row.transition === "reminder") {
+    const burn = incident.kind === "ofapi_burn_rate" ? burnAmounts(incident.errorSummary) : null;
+    if (!(incident.kind === "ofapi_auth" && incident.metadata.escalatedAt)
+      && !(burn && burn.spent >= 2 * burn.threshold)) return "digest_only";
+  }
+  const evidence = closing ? null : await liveAlertEvidence(db, incident, parseIncidentSubKey(incident), now);
+  if (evidence && !evidence.actionable) return "digest_only";
+  const alert = ownerAlert(incident, pageLabel, origin, evidence?.since ? now.getTime() - evidence.since.getTime() : undefined);
+  // An incident's cause can change before it closes. Use the actual opening group on recovery.
+  let previous = await lastTelegramCard(db, target, alert.key, closing ? incident.id : undefined);
+  // A real reopened page after the policy recovery hold starts afresh even if an old edit failed.
+  if (row.transition === "reopened" && previous?.card.members[incident.id] && Object.keys(previous.card.members).length === 1
+    && (row.pagingPolicy === "sync_failure" || now.getTime() - previous.at.getTime() >= 30 * 60_000)) previous = null;
+  if (closing && previous) alert.key = previous.card.key;
+  if (row.transition === "reminder" && (previous?.card.peak ?? 0) >= alert.member.priority
+    && previous?.card.members[incident.id]) return "superseded";
+  if (row.transition === "reminder" && incident.kind === "ofapi_burn_rate"
+    && !previous?.card.members[incident.id]) return "superseded";
+  return planCardChange({
+    alert, target, previous, incidentId: incident.id, closing, manual: incident.metadata.resolution === "manual", now,
+  }) ?? "no_matching_message";
+}
+
 /**
  * Drains a bounded number of durable notification transitions. The database
  * lease, not the pg-boss tick, owns delivery concurrency and crash recovery.
@@ -149,14 +194,6 @@ export async function runNotificationDeliveryOutbox(
   const sweepStartedAt = Date.now();
   const maxRows = Math.max(1, Math.floor(input?.maxRows ?? DEFAULT_BATCH_LIMIT));
   const budgetMs = Math.max(0, input?.budgetMs ?? SWEEP_BUDGET_MS);
-  // A timed-out request is not repeated inside the call: the row repeats it
-  // after its backoff.
-  const sender = input?.sender ?? ((delivery: NotificationOutboxDelivery) =>
-    sendTelegramMessage(app, {
-      text: delivery.text,
-      idempotencyKey: delivery.idempotencyKey,
-      retryTimeouts: false,
-    }));
   const result = {
     leased: 0,
     delivered: 0,
@@ -187,6 +224,7 @@ export async function runNotificationDeliveryOutbox(
     }
     const row = await leaseNotificationDeliveryOutbox(app.db, {
       now: clock(),
+      serial: true,
       ...(input?.leaseMs !== undefined ? { leaseMs: input.leaseMs } : {}),
     });
     if (!row) {
@@ -226,12 +264,39 @@ export async function runNotificationDeliveryOutbox(
       continue;
     }
 
+    const credentials = resolveTelegramCredentials(app, settings);
+    // Bind to the actual bot and chat used for this call, including when settings change during a sweep.
+    const target = createHash("sha256").update(JSON.stringify(credentials)).digest("hex");
+    let plan: CardChange | QuietReason;
+    try {
+      plan = await prepareAlert(app.db, row, target, ofapiUploadLinkOrigin(app.config), clock());
+    } catch (error) {
+      // A broken evidence read must not hold the shared delivery lease or let an unchecked message through.
+      const settled = await settleNotificationDeliveryOutboxAttempt(app.db, {
+        outboxId: row.id, leaseToken: row.leaseToken, now: clock(),
+        delivery: { status: "failed", error: sanitizeError(error, { maxChars: 512 }).message },
+      });
+      if (settled?.state === "exhausted") result.exhausted += 1;
+      else result.retrying += 1;
+      continue;
+    }
+    if (typeof plan === "string") {
+      await suppressLeasedNotificationDelivery(app.db, {
+        outboxId: row.id, leaseToken: row.leaseToken, reason: plan, now: clock(),
+      });
+      result.suppressed += 1;
+      continue;
+    }
+    const request = {
+      text: plan.text,
+      idempotencyKey: row.idempotencyKey,
+      ...(plan.editMessageId === undefined ? {} : { editMessageId: plan.editMessageId }),
+    };
     let delivery: TelegramSendResult;
     try {
-      delivery = await sender({
-        text: row.messageText,
-        idempotencyKey: row.idempotencyKey,
-      });
+      delivery = input?.sender ? await input.sender(request)
+        : credentials ? await sendTelegramMessage(app, { ...request, credentials, retryTimeouts: false })
+          : { status: "skipped", reason: "unconfigured" };
     } catch (error) {
       delivery = {
         status: "failed",
@@ -246,6 +311,10 @@ export async function runNotificationDeliveryOutbox(
     const settled = await settleNotificationDeliveryOutboxAttempt(app.db, {
       outboxId: row.id,
       leaseToken: row.leaseToken,
+      sentText: plan.text,
+      ...(delivery.status === "sent" && delivery.messageId !== null
+        ? { telegramCard: { ...plan.card, messageId: delivery.messageId } } : {}),
+      editing: plan.editMessageId !== undefined,
       delivery: delivery.status === "sent"
         ? {
           status: "sent",
@@ -279,7 +348,7 @@ export async function runNotificationDeliveryOutbox(
     } else {
       result.retrying += 1;
     }
-    if (delivery.status !== "sent") {
+    if (delivery.status !== "sent" && plan.editMessageId === undefined) {
       // The channel is down (or the row cannot go out): the next due row
       // would only burn an attempt the same way. The next pass probes again.
       result.stoppedOnFailure = true;

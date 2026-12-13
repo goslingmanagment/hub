@@ -1,14 +1,47 @@
 import { randomUUID } from "node:crypto";
 
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
-import { testPageSql } from "./realm.ts";
+import { livePageSql, testPageSql } from "./realm.ts";
 import {
   notificationDeliveryOutbox,
+  notificationIncidents,
+  pages,
+  type NotificationTelegramCard,
   telegramDeliveryAttempts,
   telegramSettings,
 } from "../schema.ts";
+
+export type TelegramIncidentCard = NotificationTelegramCard;
+
+export async function notificationDeliveryContext(db: Database, incidentId: number) {
+  const [row] = await db.select({
+    incident: notificationIncidents,
+    pageLabel: pages.label,
+  }).from(notificationIncidents)
+    .leftJoin(pages, eq(pages.id, notificationIncidents.platformAccountId))
+    .where(and(eq(notificationIncidents.id, incidentId), livePageSql(notificationIncidents.platformAccountId)));
+  return row ?? null;
+}
+
+/** Target is a one-way fingerprint of the exact destination. Never edit pre-migration or other chats' messages. */
+export async function lastTelegramCard(db: Database, target: string, key: string, closingId?: number) {
+  const group = closingId === undefined ? sql`${key}` : sql`(
+    select telegram_card ->> 'key' from notification_delivery_outbox
+    where notification_incident_id = ${closingId} and telegram_card is not null
+      and telegram_card ->> 'target' = ${target}
+    order by delivered_at desc, id desc limit 1
+  )`;
+  const result = await db.execute<{ card: NotificationTelegramCard; delivered: Date | string }>(sql`
+    select telegram_card as card, delivered_at as delivered from notification_delivery_outbox
+    where telegram_card is not null and telegram_card ->> 'target' = ${target}
+      and telegram_card ->> 'key' = ${group}
+    order by delivered_at desc, id desc limit 1
+  `);
+  const row = result.rows[0];
+  return row ? { card: row.card, at: new Date(row.delivered) } : null;
+}
 
 export type NotificationDeliveryOutboxRow = typeof notificationDeliveryOutbox.$inferSelect;
 /** `reminder`: the incident still waits for the owner. It opens and resolves nothing, so it is never counted as either. */
@@ -28,12 +61,12 @@ export interface NotificationDeliveryOutboxRequest {
    * sync-failure alerts. */
   pagingPolicy: "sync_failure" | "ai_critical";
   maxAttempts?: number;
+  delayMs?: number;
 }
 
 const DEFAULT_MAX_ATTEMPTS = 5;
 /**
- * Д2: the delivery horizon of every `sync_failure` row (opening, recovery,
- * missed-alerts summary). After the four fast retries (1, 2, 4, 8 min) a row
+ * Д2: the delivery horizon of every `sync_failure` row (opening or recovery edit). After the four fast retries (1, 2, 4, 8 min) a row
  * gets at most 8 attempts an hour — one by its own 15-minute backoff ceiling
  * and at most one by a backoff release, itself at most once per
  * RELEASE_AFTER_SILENCE_MS — so 4 + 396 attempts outlast ≥ 49 h of any mix
@@ -135,7 +168,7 @@ export async function enqueueNotificationDeliveryOutbox(
       state,
       attemptCount: 0,
       maxAttempts: Math.max(1, Math.floor(input.request.maxAttempts ?? DEFAULT_MAX_ATTEMPTS)),
-      availableAt: now,
+      availableAt: new Date(now.getTime() + (input.request.delayMs ?? 0)),
       suppressionReason,
       updatedAt: now,
     })
@@ -200,15 +233,15 @@ export async function getNotificationDeliveryOutboxByIncident(
  * states (`delivered`, `suppressed`, `exhausted`) never block a successor.
  * A `reminder` stands outside the fence: it neither holds back its incident's
  * recovery nor waits behind its opening (an outage would pile them up).
- * Known consequence, deliberately left to a separate owner decision: when an
- * `opened` row ends `exhausted` or `suppressed`, its `resolved` successor is
- * released and pages on its own.
+ * Delivery can edit a recovery only if it finds an actual opening in the same chat.
  */
 export async function leaseNotificationDeliveryOutbox(
   db: Database,
   input?: {
     now?: Date;
     leaseMs?: number;
+    /** A Telegram message can now span several incident ids. Fence competing drainers across those ids. */
+    serial?: boolean;
   },
 ): Promise<NotificationDeliveryOutboxRow | null> {
   const now = input?.now ?? new Date();
@@ -216,6 +249,13 @@ export async function leaseNotificationDeliveryOutbox(
   const leaseToken = randomUUID();
 
   return db.transaction(async (tx) => {
+    if (input?.serial) {
+      // Only serialize the claim. The durable lease covers the network call, without an open transaction.
+      await tx.execute(sql`select pg_advisory_xact_lock(58214, 2)`);
+      const busy = await tx.execute(sql`select 1 from notification_delivery_outbox
+        where state = 'leased' and lease_expires_at > ${now} limit 1`);
+      if (busy.rows.length > 0) return null;
+    }
     const candidate = await tx.execute<{ id: number | string }>(sql`
       select ${notificationDeliveryOutbox.id} as id
       from ${notificationDeliveryOutbox}
@@ -271,27 +311,44 @@ export async function suppressLeasedNotificationDelivery(
     reason:
       | "notifications_disabled"
       | "sync_failure_alerts_disabled"
-      | "ai_critical_alerts_disabled";
+      | "ai_critical_alerts_disabled"
+      | "already_recovered"
+      | "no_matching_message"
+      | "superseded"
+      | "digest_only"
+      | "test_realm";
     now?: Date;
   },
 ): Promise<NotificationDeliveryOutboxRow | null> {
   const now = input.now ?? new Date();
-  const [suppressed] = await db.update(notificationDeliveryOutbox)
-    .set({
-      state: "suppressed",
-      suppressionReason: input.reason,
-      leaseToken: null,
-      leaseExpiresAt: null,
-      updatedAt: now,
-    })
-    .where(and(
-      eq(notificationDeliveryOutbox.id, input.outboxId),
-      eq(notificationDeliveryOutbox.state, "leased"),
-      eq(notificationDeliveryOutbox.leaseToken, input.leaseToken),
-    ))
-    .returning();
+  return db.transaction(async (tx) => {
+    const [suppressed] = await tx.update(notificationDeliveryOutbox)
+      .set({
+        state: "suppressed",
+        suppressionReason: input.reason,
+        leaseToken: null,
+        leaseExpiresAt: null,
+        updatedAt: now,
+      })
+      .where(and(
+        eq(notificationDeliveryOutbox.id, input.outboxId),
+        eq(notificationDeliveryOutbox.state, "leased"),
+        eq(notificationDeliveryOutbox.leaseToken, input.leaseToken),
+      ))
+      .returning();
 
-  return suppressed ?? null;
+    if (suppressed?.pagingPolicy === "sync_failure" && ["digest_only", "superseded", "already_recovered"].includes(input.reason)
+      && (suppressed.transition === "opened" || suppressed.transition === "reopened")) {
+      // The condition may qualify again while the old alarm is still latched.
+      await tx.execute(sql`update notification_incident_paging set paged_resolved_at = ${now}
+        where notification_incident_id = ${suppressed.notificationIncidentId}
+          and paged_at = ${suppressed.createdAt} and paged_resolved_at is null`);
+      await tx.execute(sql`update notification_incident_cycles set paged = false
+        where notification_incident_id = ${suppressed.notificationIncidentId}
+          and resolved_at is null`);
+    }
+    return suppressed ?? null;
+  });
 }
 
 export async function settleNotificationDeliveryOutboxAttempt(
@@ -299,6 +356,9 @@ export async function settleNotificationDeliveryOutboxAttempt(
   input: {
     outboxId: number;
     leaseToken: string;
+    telegramCard?: NotificationTelegramCard;
+    sentText?: string;
+    editing?: boolean;
     delivery:
       | { status: "sent"; messageId: number | null }
       | { status: "failed"; error: string }
@@ -337,7 +397,8 @@ export async function settleNotificationDeliveryOutboxAttempt(
     const maxAttempts = Number(locked.maxAttempts);
     const delivery = input.delivery;
     const delivered = delivery.status === "sent";
-    const exhausted = !delivered && attemptCount >= maxAttempts;
+    // A deleted message must never turn into a standalone recovery or block future incidents for days.
+    const exhausted = !delivered && attemptCount >= (input.editing ? Math.min(3, maxAttempts) : maxAttempts);
     const retryDelayMs = Math.max(
       0,
       input.retryDelayMs ?? Math.min(15 * 60_000, 60_000 * 2 ** (attemptCount - 1)),
@@ -362,6 +423,8 @@ export async function settleNotificationDeliveryOutboxAttempt(
     const [updated] = await tx.update(notificationDeliveryOutbox)
       .set({
         state: nextState,
+        ...(delivered && input.telegramCard ? { telegramCard: input.telegramCard } : {}),
+        ...(delivered && input.sentText !== undefined ? { messageText: input.sentText } : {}),
         attemptCount,
         availableAt: delivered || exhausted
           ? now
@@ -427,14 +490,6 @@ export async function releaseNotificationDeliveryBackoff(
 export const MISSED_ALERT_ERROR = "Not delivered: the page resolved before Telegram accepted it";
 export const MANUALLY_RESOLVED_ALERT_ERROR = "Not delivered: manually resolved from the dashboard";
 
-/** The summary text with one more line, or null when it would pass
- * `maxChars` (then the line starts a new summary). Counted in UTF-16 units,
- * as Telegram counts its 4 096. */
-export function appendMissedAlertsLine(text: string, line: string, maxChars: number): string | null {
-  const appended = `${text}\n${line}`;
-  return appended.length <= maxChars ? appended : null;
-}
-
 export type UndeliveredPageSettlement =
   /** An opening reached Telegram, or the page has no outbox row (the 0205
    *  seed): the recovery is announced as usual. */
@@ -444,38 +499,16 @@ export type UndeliveredPageSettlement =
   /** An opening is being sent right now: nothing was written; the next sweep
    *  decides once the send has settled. */
   | { outcome: "deferred" }
-  /** The openings never reached Telegram and are terminal now; `missed` put
-   *  the episode in a summary, `manual` retired them without one. */
-  | { outcome: "retired"; summaryOutboxId: number | null; retiredOutboxIds: number[] };
+  | { outcome: "retired" };
 
-/**
- * Д2: the paging sweep's decision about a page that resolved, made inside the
- * sweep's transaction with the page's opening rows locked (`FOR UPDATE`), so
- * no delivery pass can lease one of them while it is decided and none can
- * reach Telegram after it.
- *
- * A page whose opening never reached Telegram (`pending` or `exhausted`) gets
- * neither a late "🚨" nor a "✅" without its opening nor silence: with `mode:
- * "missed"` the openings are retired (`exhausted`, MISSED_ALERT_ERROR) and the
- * episode becomes one line of a missed-alerts summary — appended to the open
- * summary (the newest `pending` one that already reports a page) when the line
- * fits, with a full horizon on top of the attempts it has used; otherwise a new
- * summary carried by this incident under its standard recovery key. A summary
- * in flight (`leased`) is never edited: its text is already on the wire. With
- * `mode: "manual"` (the dashboard's own "Manually resolved" line went out) the
- * pending openings are retired without a summary.
- *
- * The caller renders the texts; this only stores them. Serialised against
- * other sweeps by the sweep's advisory lock; delivery leases skip the rows it
- * holds (`skip locked`).
- */
+/** Lock the opening before closing it. Never send a separate missed-alert summary.
+ * Exhausted rows remain visible in the dashboard and the daily digest. */
 export async function settleUndeliveredPage(
   tx: Database,
   input: {
     incidentId: number;
     pagedAt: Date;
-    mode: "missed" | "manual";
-    summary: { header: string; line: string; transitionAt: Date; maxChars: number };
+    mode: "manual" | "digest";
     now: Date;
   },
 ): Promise<UndeliveredPageSettlement> {
@@ -502,104 +535,31 @@ export async function settleUndeliveredPage(
     return { outcome: "suppressed" };
   }
   const pendingIds = openings.filter((row) => row.state === "pending").map((row) => row.id);
-  const exhaustedIds = openings.filter((row) => row.state === "exhausted").map((row) => row.id);
-
-  const retire = (lastError: string, summaryOutboxId: number | null) => tx.update(notificationDeliveryOutbox)
-    .set({
-      state: "exhausted",
-      availableAt: now,
-      leaseToken: null,
-      leaseExpiresAt: null,
-      lastError,
-      exhaustedAt: now,
-      reportedInOutboxId: summaryOutboxId,
-      updatedAt: now,
-    })
-    .where(and(
-      inArray(notificationDeliveryOutbox.id, pendingIds),
-      eq(notificationDeliveryOutbox.state, "pending"),
-    ));
-
-  if (input.mode === "manual") {
-    if (pendingIds.length > 0) {
-      await retire(MANUALLY_RESOLVED_ALERT_ERROR, null);
-    }
-    return { outcome: "retired", summaryOutboxId: null, retiredOutboxIds: pendingIds };
-  }
-
-  const open = await tx.execute<{ id: number | string; messageText: string }>(sql`
-    select summary.id, summary.message_text as "messageText"
-      from notification_delivery_outbox summary
-     where summary.transition = 'resolved'
-       and summary.paging_policy = 'sync_failure'
-       and summary.channel = 'telegram'
-       and summary.state = 'pending'
-       and exists (
-         select 1
-           from notification_delivery_outbox reported
-          where reported.reported_in_outbox_id = summary.id
-       )
-     order by summary.id desc
-     limit 1
-     for update of summary
-  `);
-  const current = open.rows[0];
-  const appended = current
-    ? appendMissedAlertsLine(current.messageText, input.summary.line, input.summary.maxChars)
-    : null;
-  let summaryOutboxId: number;
-  if (current && appended !== null) {
-    summaryOutboxId = Number(current.id);
-    // The new episode gets a full horizon, whatever the summary has used.
+  if (pendingIds.length > 0) {
     await tx.update(notificationDeliveryOutbox)
       .set({
-        messageText: appended,
-        maxAttempts: sql`${notificationDeliveryOutbox.attemptCount} + ${ALERT_DELIVERY_MAX_ATTEMPTS}`,
+        state: "exhausted",
+        availableAt: now,
+        lastError: input.mode === "manual" ? MANUALLY_RESOLVED_ALERT_ERROR : MISSED_ALERT_ERROR,
+        exhaustedAt: now,
         updatedAt: now,
       })
-      .where(eq(notificationDeliveryOutbox.id, summaryOutboxId));
-  } else {
-    const created = await enqueueNotificationDeliveryOutbox(tx, {
-      notificationIncidentId: input.incidentId,
-      transition: "resolved",
-      transitionAt: input.summary.transitionAt,
-      request: {
-        channel: "telegram",
-        messageText: `${input.summary.header}\n${input.summary.line}`,
-        pagingPolicy: "sync_failure",
-        maxAttempts: ALERT_DELIVERY_MAX_ATTEMPTS,
-      },
-      now,
-    });
-    summaryOutboxId = created.id;
+      .where(and(inArray(notificationDeliveryOutbox.id, pendingIds), eq(notificationDeliveryOutbox.state, "pending")));
   }
-
-  if (pendingIds.length > 0) {
-    await retire(MISSED_ALERT_ERROR, summaryOutboxId);
-  }
-  if (exhaustedIds.length > 0) {
-    await tx.update(notificationDeliveryOutbox)
-      .set({ reportedInOutboxId: summaryOutboxId, updatedAt: now })
-      .where(and(
-        inArray(notificationDeliveryOutbox.id, exhaustedIds),
-        isNull(notificationDeliveryOutbox.reportedInOutboxId),
-      ));
-  }
-  return { outcome: "retired", summaryOutboxId, retiredOutboxIds: [...pendingIds, ...exhaustedIds] };
+  return { outcome: "retired" };
 }
 
 /**
  * Д2: the digest's page counts — the `sync_failure` openings created since
  * `since` (suppressed ones were never meant to go out), by where they ended:
- * delivered, not delivered (`exhausted`, including the ones retired into a
- * missed-alerts summary) and still in the queue.
+ * delivered, retired before delivery, and still in the queue. Edits are not new messages.
  */
 export async function summarizeNotificationPageDelivery(
   db: Database,
   input: { since: Date },
 ): Promise<{ delivered: number; missed: number; queued: number }> {
   const result = await db.execute<{ delivered: number | string; missed: number | string; queued: number | string }>(sql`
-    select count(*) filter (where state = 'delivered') as delivered,
+    select count(*) filter (where state = 'delivered' and (telegram_card ->> 'edited') is distinct from 'true') as delivered,
            count(*) filter (where state = 'exhausted') as missed,
            count(*) filter (where state in ('pending', 'leased')) as queued
       from ${notificationDeliveryOutbox}
