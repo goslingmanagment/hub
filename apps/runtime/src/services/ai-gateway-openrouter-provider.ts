@@ -269,8 +269,13 @@ export function buildAistarGatewayStreamRequest(
   const model = resolveOpenrouterGatewayModel(input.model);
   const providerModelId = model.providerModelId;
   const effort = resolveOpenrouterGatewayEffort(providerModelId, input.reasoningEffort, options?.disableAdaptiveThinking);
+  // AI STAR rejects every external https:// image_url with HTTP 503, and Hub
+  // never fetches platform CDN URLs from Node (plan §2.4). Forward only inline
+  // base64 data URIs so hi-greeting falls back cleanly to text instead of 503.
   const images = [
-    ...(input.prompt.images ?? []).map(({ url }) => url),
+    ...(input.prompt.images ?? [])
+      .map(({ url }) => url)
+      .filter((url) => url.startsWith("data:")),
     ...(input.inlineImages ?? []).map(({ mediaType, data }) => `data:${mediaType};base64,${data}`),
   ];
   const userContent = images.length > 0

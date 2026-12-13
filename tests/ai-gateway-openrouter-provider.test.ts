@@ -1051,4 +1051,71 @@ describe("OpenRouter gateway provider stream", () => {
       aiGatewayAistarProvider: undefined,
     }, "aistar:gemini-4-neon")).toBeUndefined();
   });
+
+  it("omits remote https:// image_url entries for AI STAR while keeping base64 inlineImages", async () => {
+    const remoteAvatarUrl = "https://cdn3.fansly.com/avatars/fan-42.png";
+    const builtTextOnly = buildAistarGatewayStreamRequest(gatewayBody({
+      model: "aistar:gemini-4-neon",
+      feature: "hi-greeting",
+      prompt: {
+        systemBlocks: [{ text: "System", cache: "1h" }],
+        userBlocks: [{ text: "Say hi", cache: "none" }],
+        images: [{ url: remoteAvatarUrl }],
+      },
+    }));
+    expect(builtTextOnly.messages[1]?.content).toBe("Say hi");
+
+    const builtWithInline = buildAistarGatewayStreamRequest(gatewayBody({
+      model: "aistar:gemini-4-neon",
+      feature: "fast-reply",
+      prompt: {
+        systemBlocks: [{ text: "System", cache: "1h" }],
+        userBlocks: [{ text: "Reply", cache: "none" }],
+        images: [{ url: remoteAvatarUrl }],
+      },
+      inlineImages: [{
+        mediaType: "image/jpeg",
+        data: "/9j/4AAQ",
+        width: 100,
+        height: 100,
+        sha256: "abc",
+      }],
+    }));
+    expect(builtWithInline.messages[1]?.content).toEqual([
+      { type: "text", text: "Reply" },
+      { type: "image_url", image_url: { url: "data:image/jpeg;base64,/9j/4AAQ" } },
+    ]);
+
+    const seenUrls: string[] = [];
+    let capturedBody: Record<string, unknown> = {};
+    const provider = createAistarAiGatewayProvider({
+      apiKey: "sk-star-test",
+      fetchImpl: async (url, init) => {
+        seenUrls.push(String(url));
+        capturedBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return sseResponse([
+          data({ id: "chatcmpl-hi-1", choices: [{ delta: { content: "heyy :3" }, finish_reason: "stop" }] }),
+          data({ id: "chatcmpl-hi-1", choices: [], usage: { prompt_tokens: 150, completion_tokens: 10 } }),
+          "data: [DONE]",
+        ]);
+      },
+    });
+    const frames = await collect(provider.stream(providerInput({
+      body: gatewayBody({
+        model: "aistar:gemini-4-neon",
+        feature: "hi-greeting",
+        prompt: {
+          systemBlocks: [{ text: "System", cache: "1h" }],
+          userBlocks: [{ text: "Say hi", cache: "none" }],
+          images: [{ url: remoteAvatarUrl }],
+        },
+      }),
+    })));
+    expect(seenUrls).toEqual(["https://ai.starimg.ru/v1/chat/completions"]);
+    expect(capturedBody["messages"]).toEqual([
+      { role: "system", content: "System" },
+      { role: "user", content: "Say hi" },
+    ]);
+    expect(frames.at(-1)).toEqual({ type: "done", stopReason: "stop" });
+  });
 });
