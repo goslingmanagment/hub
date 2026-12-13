@@ -231,6 +231,8 @@ export class AiProviderFailureError extends Error {
   readonly providerErrorMessage: string | null;
   readonly retryAfterHeader: string | null;
   readonly sdkFailureKind: AiProviderSdkFailureKind | null;
+  /** True for direct-to-vendor adapters (e.g. AI STAR) that do not ride a page proxy. */
+  readonly direct: boolean;
 
   constructor(input: {
     provider: AiProviderId;
@@ -240,6 +242,7 @@ export class AiProviderFailureError extends Error {
     providerErrorMessage?: string | null;
     retryAfterHeader?: string | null;
     sdkFailureKind?: AiProviderSdkFailureKind | null;
+    direct?: boolean;
     cause?: unknown;
   }) {
     super(`${input.provider} provider ${input.failurePhase} failure`);
@@ -251,6 +254,7 @@ export class AiProviderFailureError extends Error {
     this.providerErrorMessage = input.providerErrorMessage ?? null;
     this.retryAfterHeader = input.retryAfterHeader ?? null;
     this.sdkFailureKind = input.sdkFailureKind ?? null;
+    this.direct = input.direct === true;
     if (input.cause !== undefined) {
       this.cause = input.cause;
     }
@@ -364,7 +368,12 @@ export function normalizeProviderStreamFailure(
     return providerFailureClassification("provider_unavailable", "provider_response", status, null);
   }
   if (isConnectFailure(error) || phaseHint === "connect") {
-    return providerFailureClassification("provider_proxy_unreachable", "connect", status, null);
+    return providerFailureClassification(
+      normalized?.direct ? "provider_unavailable" : "provider_proxy_unreachable",
+      "connect",
+      status,
+      null,
+    );
   }
 
   return providerFailureClassification(
@@ -433,12 +442,25 @@ function isOpenrouterModelBanned(provider: AiProviderId | null, metadata: Provid
     );
 }
 
+/** OpenAI / One-API / New-API error codes indicating an exhausted prepaid pack or quota. */
+export const AISTAR_QUOTA_ERROR_TYPES: ReadonlySet<string> = new Set([
+  "insufficient_quota",
+  "insufficient_user_quota",
+]);
+
 function isOpenrouterCreditExhausted(provider: AiProviderId | null, metadata: ProviderHttpMetadata) {
   if (provider !== "openrouter") {
     return false;
   }
   if (metadata.providerHttpStatus === 402) {
     return metadata.providerErrorType !== OPENROUTER_IN_FLIGHT_BUDGET;
+  }
+  if (
+    (metadata.providerHttpStatus === 403 || metadata.providerHttpStatus === 429)
+    && metadata.providerErrorType !== null
+    && AISTAR_QUOTA_ERROR_TYPES.has(metadata.providerErrorType)
+  ) {
+    return true;
   }
   return metadata.providerHttpStatus === 403
     && metadata.providerErrorType !== null

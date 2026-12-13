@@ -28,6 +28,7 @@ import { resolveAiTranscriptMaxRows } from "../../../services/ai-transcript-dept
 import { loadAiFeatureSettings } from "../feature-settings.ts";
 import { requiresAnthropicThinking } from "../../../services/ai-gateway-anthropic.ts";
 import { requiresOpenrouterThinking } from "../../../services/ai-gateway-openrouter-provider.ts";
+import { isAistarModel } from "../../../services/ai-gateway-pricing.ts";
 import { aiFeatureRunsOnPlatform } from "../../../services/ai-platform-features.ts";
 import { canAccessPage, type HumanAuthPrincipal } from "../../../services/auth.ts";
 import { isSplitAllOnForPage } from "../../../services/client-split-all.ts";
@@ -1371,11 +1372,21 @@ export async function prepareAiFeatureStream(
     transcript: promptTranscriptClock(body),
     modelLocal: personaLocalTime(persona.personality.id),
   };
+  const model = body.model
+    ?? featureSettings.model(feature, policy.modelFeature)
+    ?? DEFAULT_FEATURE_MODELS[policy.modelFeature];
   // The fan's avatar for Hi, as an image for the provider: the released Fansly
   // extension's inside `clientContext`, the new one's at the top level (R20
   // HF-5: only Hi on a Fansly page under `hi-start-proof-v1`, refused
-  // elsewhere above). Never both, never fetched.
-  const fanAvatarUrl = body.clientContext?.fanAvatarUrl ?? body.fanAvatarUrl;
+  // elsewhere above). Never both, never fetched. AI STAR rejects remote
+  // https:// URLs (#1618), so omit non-data URLs before opener selection,
+  // image numbering, cost estimation, and audit capture.
+  const rawFanAvatarUrl = body.clientContext?.fanAvatarUrl ?? body.fanAvatarUrl;
+  const fanAvatarUrl = rawFanAvatarUrl !== undefined
+    && isAistarModel(model)
+    && !rawFanAvatarUrl.startsWith("data:")
+    ? undefined
+    : rawFanAvatarUrl;
   // Hi on an empty chat starts from the persona's own openers, drawn here
   // (greeting-openers.ts, owner 2026-10-25); the record names the ids drawn.
   // Fail-open: a failed read leaves Hi as it was.
@@ -1593,9 +1604,6 @@ export async function prepareAiFeatureStream(
     };
   }
 
-  const model = body.model
-    ?? featureSettings.model(feature, policy.modelFeature)
-    ?? DEFAULT_FEATURE_MODELS[policy.modelFeature];
   // The fan's live photos first (images 1–N, the transcript's guide names
   // them), then the draft's pictures (its section numbers them after those).
   const inlineImages = [

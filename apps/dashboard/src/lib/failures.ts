@@ -243,6 +243,7 @@ export function failureWords(item: Pick<NotificationsIncidentItem, "kind" | "inc
         "anthropic:balance_low": "Anthropic: деньги на ИИ скоро кончатся.",
         "openrouter:balance_low": "OpenRouter: деньги на ИИ скоро кончатся.",
         "openrouter": "OpenRouter отказал: кончились деньги или ключ не принят.",
+        "aistar": "AI STAR отказал: кончился пакет токенов или ключ не принят.",
         "elevenlabs:key": "ElevenLabs: ключ не принят.",
         "elevenlabs:refused": "ElevenLabs: отказ в голосовых.",
         "elevenlabs:subscription": "ElevenLabs: подписка не активна.",

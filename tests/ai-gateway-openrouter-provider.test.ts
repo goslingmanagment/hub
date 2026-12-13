@@ -1117,5 +1117,136 @@ describe("OpenRouter gateway provider stream", () => {
       { role: "user", content: "Say hi" },
     ]);
     expect(frames.at(-1)).toEqual({ type: "done", stopReason: "stop" });
+
+    // Preflight cost estimate also excludes dropped https:// prompt.images for AI STAR.
+    const estWithoutAvatar = estimateOpenrouterGatewayRequestCost(gatewayBody({
+      model: "aistar:gemini-4-neon",
+      feature: "hi-greeting",
+      prompt: {
+        systemBlocks: [{ text: "System", cache: "1h" }],
+        userBlocks: [{ text: "Say hi", cache: "none" }],
+      },
+    }));
+    const estWithAvatar = estimateOpenrouterGatewayRequestCost(gatewayBody({
+      model: "aistar:gemini-4-neon",
+      feature: "hi-greeting",
+      prompt: {
+        systemBlocks: [{ text: "System", cache: "1h" }],
+        userBlocks: [{ text: "Say hi", cache: "none" }],
+        images: [{ url: remoteAvatarUrl }],
+      },
+    }));
+    expect(estWithAvatar.costMicroUsd).toBe(estWithoutAvatar.costMicroUsd);
+  });
+
+  it("handles AI STAR direct connect errors, quota errors without retries, flat pricing guards, and pre-header aborts", async () => {
+    // 1) Direct TCP failure classifies as provider_unavailable (not provider_proxy_unreachable).
+    const connErr = Object.assign(new Error("connect ECONNREFUSED 203.0.113.10:443"), { code: "ECONNREFUSED" });
+    const connectProvider = createAistarAiGatewayProvider({
+      apiKey: "sk-star-test",
+      fetchImpl: async () => {
+        throw connErr;
+      },
+    });
+    const { error: connectFailure } = await collectFailure(connectProvider.stream(providerInput({
+      body: gatewayBody({ model: "aistar:gemini-4-neon" }),
+    })));
+    expect(normalizeProviderStreamFailure(connectFailure)).toEqual({
+      code: "provider_unavailable",
+      failurePhase: "connect",
+      providerHttpStatus: null,
+      retryAfterMs: null,
+    });
+
+    // 2) New-API insufficient_user_quota on 429 classifies as provider_billing and does not retry.
+    const quotaFetch = vi.fn(async () => errorResponse(429, {
+      type: "new_api_error",
+      code: "insufficient_user_quota",
+      message: "Quota exhausted",
+    }));
+    const quotaProvider = createAistarAiGatewayProvider({ apiKey: "sk-star-test", fetchImpl: quotaFetch });
+    const { error: quotaFailure } = await collectFailure(quotaProvider.stream(providerInput({
+      body: gatewayBody({ model: "aistar:gemini-4-neon" }),
+    })));
+    expect(quotaFetch).toHaveBeenCalledTimes(1);
+    expect(normalizeProviderStreamFailure(quotaFailure)).toMatchObject({
+      code: "provider_billing",
+      failurePhase: "provider_response",
+      providerHttpStatus: 429,
+    });
+
+    // 3) Flat pricing ignores foreign usage.cost=0, bills cache_write_tokens flat, preserves tokens against cost-only chunks, and marks incomplete usage approximate.
+    const flatProvider = createAistarAiGatewayProvider({
+      apiKey: "sk-star-test",
+      fetchImpl: async () => sseResponse([
+        data({ id: "chatcmpl-flat", choices: [{ delta: { content: "hi" }, finish_reason: "stop" }] }),
+        data({
+          id: "chatcmpl-flat",
+          choices: [],
+          usage: {
+            prompt_tokens: 1_000,
+            completion_tokens: 100,
+            cost: 0,
+            prompt_tokens_details: { cached_tokens: 100, cache_write_tokens: 100 },
+          },
+        }),
+        data({ id: "chatcmpl-flat", choices: [], usage: { cost: 0 } }),
+        "data: [DONE]",
+      ]),
+    });
+    const flatFrames = await collect(flatProvider.stream(providerInput({
+      body: gatewayBody({ model: "aistar:gemini-4-neon" }),
+    })));
+    expect(flatFrames[1]).toMatchObject({
+      type: "usage",
+      usage: { costMicroUsd: 495, costApproximate: false },
+    });
+
+    const partialProvider = createAistarAiGatewayProvider({
+      apiKey: "sk-star-test",
+      fetchImpl: async () => sseResponse([
+        data({ id: "chatcmpl-partial", choices: [{ delta: { content: "hi" }, finish_reason: "stop" }] }),
+        data({ id: "chatcmpl-partial", choices: [], usage: { completion_tokens: 100 } }),
+        "data: [DONE]",
+      ]),
+    });
+    const partialFrames = await collect(partialProvider.stream(providerInput({
+      body: gatewayBody({ model: "aistar:gemini-4-neon" }),
+    })));
+    expect(partialFrames[1]).toMatchObject({
+      type: "usage",
+      usage: { costMicroUsd: 45, costApproximate: true },
+    });
+
+    // 4) Pre-header client cancel after fetch started emits approximateUsageFrame; already-aborted signal does not.
+    const abortInFlight = new AbortController();
+    const waitProvider = createAistarAiGatewayProvider({
+      apiKey: "sk-star-test",
+      fetchImpl: async (_url, init) => {
+        abortInFlight.abort(new DOMException("aborted", "AbortError"));
+        throw init?.signal?.reason;
+      },
+    });
+    const { frames: inFlightFrames } = await collectFailure(waitProvider.stream(providerInput({
+      body: gatewayBody({ model: "aistar:gemini-4-neon" }),
+      signal: abortInFlight.signal,
+    })));
+    expect(inFlightFrames).toHaveLength(1);
+    expect(inFlightFrames[0]).toMatchObject({
+      type: "usage",
+      providerResponseId: null,
+      usage: { costApproximate: true },
+    });
+
+    const alreadyAborted = new AbortController();
+    alreadyAborted.abort(new DOMException("aborted", "AbortError"));
+    const neverCalled = vi.fn();
+    const preAbortedProvider = createAistarAiGatewayProvider({ apiKey: "sk-star-test", fetchImpl: neverCalled });
+    const { frames: preAbortedFrames } = await collectFailure(preAbortedProvider.stream(providerInput({
+      body: gatewayBody({ model: "aistar:gemini-4-neon" }),
+      signal: alreadyAborted.signal,
+    })));
+    expect(neverCalled).not.toHaveBeenCalled();
+    expect(preAbortedFrames).toEqual([]);
   });
 });
