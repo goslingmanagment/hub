@@ -3,15 +3,14 @@ import { describe, expect, it } from "vitest";
 import type { PageBrowserRow } from "@agency_hub_core/db";
 
 import { incidentTitleForKind, syncEngineBrowserSubKey } from "../apps/runtime/src/services/notification-incidents.ts";
-import { notificationPagingPolicyFor } from "../apps/runtime/src/services/notification-paging-policy.ts";
+import { decideNotificationPaging, notificationPagingPolicyFor } from "../apps/runtime/src/services/notification-paging-policy.ts";
 import { evaluateBrowserAlerts, type BrowserAlertFacts } from "../apps/runtime/src/sync/engine/browser-alerts.ts";
 
 // The socket gate's refusal (page-browser ws/sockets.ts): one cuts its
 // tunnel alone — the operator's `unknown_ws_message` alarm of `scope:
 // "tunnel"`, the page goes on — and only the third within its window stops
-// the page. A latch pages once an episode, so the stop must not land in the
-// latch the cuts before it opened: the cut is `socket_cut`, the stop
-// `protocol_changed`, each its own latch and its own page.
+// the page. The cut (`socket_cut`) goes into the digest. The stop
+// (`protocol_changed`) has its own latch and pages immediately.
 
 const NOW = new Date("2026-10-22T12:00:00.000Z");
 const at = (ms: number) => new Date(NOW.getTime() + ms);
@@ -124,7 +123,12 @@ describe("a socket the gate cut is not the page it stopped (unknown_ws_message)"
     const stopLatch = syncEngineBrowserSubKey("protocol_changed");
     expect(stopLatch).not.toBe(cutLatch);
     expect(incidentTitleForKind({ kind: "fansly_sync_engine", subKey: stopLatch })).not.toBe(incidentTitleForKind({ kind: "fansly_sync_engine", subKey: cutLatch }));
-    // Both page at once (the engine's latches carry their own delays).
-    for (const subKey of [cutLatch, stopLatch]) expect(notificationPagingPolicyFor("fansly_sync_engine", subKey)).toEqual(notificationPagingPolicyFor("fansly_sync_engine", null));
+    const decide = (subKey: string, openedAt: Date) => decideNotificationPaging({
+      status: "open", openedAt, resolvedAt: null, paging: null,
+      unpagedEpisodesInWindow: 2, earliestUnpagedEpisodeInWindowAt: at(-5 * MINUTE),
+      manuallyResolvedSincePage: false,
+    }, notificationPagingPolicyFor("fansly_sync_engine", subKey), NOW);
+    expect(decide(cutLatch, at(-2 * MINUTE))).toEqual({ action: "none" });
+    expect(decide(stopLatch, NOW)).toMatchObject({ action: "page", mode: "immediate" });
   });
 });

@@ -520,6 +520,16 @@ export const telegramDeliveryAttempts = pgTable(
   }),
 );
 
+/** Snapshot after one accepted Telegram send or edit. A group can cover several live page incidents. */
+export interface NotificationTelegramCard {
+  target: string;
+  key: string;
+  messageId: number;
+  edited: boolean;
+  peak: number;
+  members: Record<string, { title: string; detail: string; action: string; priority: number }>;
+}
+
 export const notificationDeliveryOutbox = pgTable(
   "notification_delivery_outbox",
   {
@@ -545,6 +555,7 @@ export const notificationDeliveryOutbox = pgTable(
     suppressionReason: text("suppression_reason"),
     deliveredAt: timestamp("delivered_at", { withTimezone: true }),
     exhaustedAt: timestamp("exhausted_at", { withTimezone: true }),
+    telegramCard: jsonbSafe("telegram_card").$type<NotificationTelegramCard>(),
     /** Д2 (0263): the missed-alerts summary that reports this retired opening. */
     reportedInOutboxId: bigint("reported_in_outbox_id", { mode: "number" })
       .references((): AnyPgColumn => notificationDeliveryOutbox.id),

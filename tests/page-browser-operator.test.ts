@@ -1060,7 +1060,7 @@ describe("the site dropping its own session (04.12: Fansly's outage)", () => {
 
   /** The site in the work tab: its storage, and its check of the login as it
    *  loads — cleared by any end but a 200. */
-  async function siteOf(s: SetUp) {
+  async function startSite(s: SetUp) {
     let stored = STORED;
     let reads = 0;
     s.chrome.handlers.set("DOMStorage.getDOMStorageItems", () => ({ entries: [[KEY, stored]] }));
@@ -1077,6 +1077,10 @@ describe("the site dropping its own session (04.12: Fansly's outage)", () => {
     const server = await tlsLikeServer();
     cleanups.push(server.close);
     s.socks.routes.set("apiv3.fansly.com:443", server.port);
+    await started(s);
+    // The document can commit before the operator's storage read returns.
+    // Let it capture the session before the simulated site clears it.
+    await until(() => s.operator.hub.session.socketAuthorizationBytes() !== null, START_MS, "the stored session");
     return {
       stored: () => stored,
       /** Its read of the account, answered `status`. */
@@ -1106,8 +1110,7 @@ describe("the site dropping its own session (04.12: Fansly's outage)", () => {
 
   it("in an outage (502): put back, the tab blank, the site loaded again, ready only by a new identity read", async () => {
     const s = await setUp({ params: { restartBackoffMs: [500] } });
-    const site = await siteOf(s);
-    await started(s);
+    const site = await startSite(s);
     site.read(200);
     await s.engine.waitFor("state", (state) => state.sessionFingerprint === FINGERPRINT);
     await site.identityRead(9301);
@@ -1134,8 +1137,7 @@ describe("the site dropping its own session (04.12: Fansly's outage)", () => {
 
   it("by Fansly's word (401), after a 502 too: halted for the owner, nothing put back", async () => {
     const s = await setUp();
-    const site = await siteOf(s);
-    await started(s);
+    const site = await startSite(s);
     site.read(502);
     site.read(401);
     site.signOut();
@@ -1146,8 +1148,7 @@ describe("the site dropping its own session (04.12: Fansly's outage)", () => {
 
   it("the manual login while the tab is blank: the site is loaded at once, and not again", async () => {
     const s = await setUp({ params: { restartBackoffMs: [3000] } });
-    const site = await siteOf(s);
-    await started(s);
+    const site = await startSite(s);
     site.read(502);
     site.signOut();
     await until(() => s.operator.page.step === "exit_open", 5000, "the tab blank");

@@ -819,6 +819,8 @@ async function openIncidentAndNotify(
             messageText: outboxMessage,
             pagingPolicy: "ai_critical" as const,
             maxAttempts: MAX_OPEN_DELIVERY_ATTEMPTS,
+            // Give short-lived provider throttling time to recover before delivery rechecks the latch.
+            ...(input.errorCode === "provider_rate_limited" ? { delayMs: 120_000 } : {}),
           },
         }
         : {}),

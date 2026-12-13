@@ -137,6 +137,24 @@ describe("telegram service", () => {
     }
   });
 
+  it("retries an already applied recovery as an edit only and never resends a deleted alert", async () => {
+    sharedMocks.createProxyRequestDispatcher.mockReturnValue(fakeDispatcher());
+    const app = { db: {}, config: serviceProxyConfig(), logger: { warn: vi.fn() } } as never;
+    const credentials = { botToken: "123:abc", chatId: "123" };
+    const request = { text: "done", credentials, editMessageId: 55 };
+    const failure = (description: string) => new Response(JSON.stringify({ ok: false, description }), { status: 400 });
+    const wire = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(failure("Bad Request: message is not modified"))
+      .mockResolvedValueOnce(failure("Bad Request: message to edit not found"));
+    expect(await sendTelegramMessage(app, request)).toMatchObject({ status: "sent", messageId: 55 });
+    expect(await sendTelegramMessage(app, request)).toMatchObject({ status: "failed" });
+    expect(wire).toHaveBeenCalledTimes(2);
+    for (const [url, options] of wire.mock.calls) {
+      expect(String(url)).toMatch(/\/editMessageText$/);
+      expect(JSON.parse(String(options?.body))).toMatchObject({ chat_id: "123", message_id: 55 });
+    }
+  });
+
   // Д2: the notification outbox repeats a row after its backoff, so a timed-out
   // request — an indeterminate outcome — is not repeated inside its call.
   it("with retryTimeouts: false a timed-out send is not repeated inside the call; a 5xx still is", async () => {

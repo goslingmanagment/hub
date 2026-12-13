@@ -339,6 +339,8 @@ export async function sendTelegramMessage(
   app: Pick<AppContext, "config" | "logger" | "db">,
   input: {
     text: string;
+    editMessageId?: number;
+    silent?: boolean;
     parseMode?: "HTML" | "MarkdownV2";
     credentials?: ResolvedTelegramCredentials;
     /** Stable outbox identity for traceability; Telegram has no native
@@ -351,6 +353,7 @@ export async function sendTelegramMessage(
     retryTimeouts?: boolean;
   },
 ): Promise<TelegramSendResult> {
+  const method = input.editMessageId === undefined ? "sendMessage" : "editMessageText";
   const creds = input.credentials ?? resolveTelegramCredentials(
     app,
     await getTelegramSettings(app.db, {
@@ -375,7 +378,7 @@ export async function sendTelegramMessage(
       component: "telegram",
       event: "egress_resolution_failed",
       vendor: "telegram",
-      method: "sendMessage",
+      method,
       attemptCount: 0,
       egressKey: "service:unresolved",
       failureKind: classifyTransportFailure(error),
@@ -395,7 +398,7 @@ export async function sendTelegramMessage(
         const response = await fetchWithEgress(
           fetch,
           requestOptions.dispatcher,
-          buildTelegramApiUrl(creds.botToken, "sendMessage"),
+          buildTelegramApiUrl(creds.botToken, method),
           {
             method: "POST",
             headers: {
@@ -404,6 +407,7 @@ export async function sendTelegramMessage(
             body: JSON.stringify({
               chat_id: creds.chatId,
               text: input.text,
+              ...(input.editMessageId === undefined ? (input.silent ? { disable_notification: true } : {}) : { message_id: input.editMessageId }),
               ...(input.parseMode && { parse_mode: input.parseMode }),
               disable_web_page_preview: true,
             }),
@@ -421,11 +425,15 @@ export async function sendTelegramMessage(
           }
           | null;
 
+        // The edit may have succeeded before a timeout or crash. Retrying the same content is safe.
+        if (input.editMessageId !== undefined && response.status === 400 && body?.description?.includes("message is not modified")) {
+          return { status: "sent", chatId: creds.chatId, messageId: input.editMessageId };
+        }
         if (response.ok && body?.ok === true) {
           return {
             status: "sent",
             chatId: creds.chatId,
-            messageId: typeof body.result?.message_id === "number" ? body.result.message_id : null,
+            messageId: typeof body.result?.message_id === "number" ? body.result.message_id : input.editMessageId ?? null,
           };
         }
 
@@ -442,7 +450,7 @@ export async function sendTelegramMessage(
           component: "telegram",
           event: "delivery_failed",
           vendor: "telegram",
-          method: "sendMessage",
+          method,
           attemptCount: attemptNumber,
           egressKey: requestOptions.egressKey,
           httpStatus: response.status,
@@ -471,7 +479,7 @@ export async function sendTelegramMessage(
           component: "telegram",
           event: "delivery_failed",
           vendor: "telegram",
-          method: "sendMessage",
+          method,
           attemptCount: attemptNumber,
           egressKey: requestOptions.egressKey,
           failureKind,

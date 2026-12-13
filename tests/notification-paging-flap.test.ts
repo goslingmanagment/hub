@@ -18,14 +18,14 @@ const resolvedStorm = {
 };
 
 describe("flapping pages", () => {
-  it("page a storm of uncovered episodes once", () => {
+  it("keeps a recovered storm in the digest", () => {
     const decision = decideNotificationPaging({
       ...resolvedStorm,
       paging: null,
       unpagedEpisodesInWindow: 5,
       earliestUnpagedEpisodeInWindowAt: new Date("2026-10-24T06:35:01Z"),
     }, policy, now);
-    expect(decision).toMatchObject({ action: "page", mode: "flapping" });
+    expect(decision).toEqual({ action: "none" });
   });
 
   it("do not page the same storm again after its recovery", () => {

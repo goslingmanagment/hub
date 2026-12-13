@@ -315,6 +315,10 @@ export function deliveryReason(item: Pick<NotificationsIncidentItem, "outboxStat
     case "delivered": return `Оповещение доставлено в Telegram. ${attempts}`;
     case "exhausted": return `Все попытки отправки исчерпаны. ${attempts}`;
     case "suppressed":
+      if (item.outboxSuppressionReason === "already_recovered") return "Сбой прошёл до отправки.";
+      if (item.outboxSuppressionReason === "superseded") return "К моменту отправки состояние уже изменилось.";
+      if (item.outboxSuppressionReason === "digest_only") return "Сбой записан в Hub без срочного оповещения.";
+      if (item.outboxSuppressionReason === "no_matching_message") return "В этом чате нет исходного оповещения для обновления.";
       return item.outboxSuppressionReason === "ai_critical_alerts_disabled"
         ? "Критичные оповещения ИИ были выключены, когда сбой изменился."
         : item.outboxSuppressionReason === "sync_failure_alerts_disabled"
