@@ -34,7 +34,6 @@ import {
   resolveOpenrouterGatewayModel,
   type AiGatewayCostEstimate,
 } from "./ai-gateway-pricing.ts";
-import { sniffImageFormat } from "./ai-media-describe/image.ts";
 
 // The second gateway provider. OpenRouter speaks the OpenAI-compatible
 // chat/completions SSE protocol; no vendor SDK — a plain fetch through the
@@ -46,13 +45,6 @@ import { sniffImageFormat } from "./ai-media-describe/image.ts";
 
 const OPENROUTER_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions";
 const AISTAR_COMPLETIONS_URL = "https://ai.starimg.ru/v1/chat/completions";
-/** AI STAR returns HTTP 503 for any remote https:// image_url, but accepts
- * inline data:image/...;base64,... URIs. Allowlisted Fansly CDN avatars are
- * fetched through the page proxy and inlined with tight size/time bounds. */
-const AISTAR_REMOTE_IMAGE_URL_RE = /^https:\/\/[a-z0-9-]+\.fansly\.com\//;
-const AISTAR_REMOTE_IMAGE_TIMEOUT_MS = 3_000;
-const AISTAR_REMOTE_IMAGE_MAX_BYTES = 4 * 1024 * 1024;
-const AISTAR_INLINE_IMAGE_FORMATS = new Set(["jpeg", "png", "webp", "gif"]);
 const APPROX_CHARS_PER_TOKEN = 4;
 /** What a remote image URL is priced at before the provider says. */
 const REMOTE_IMAGE_TOKENS = 4096;
@@ -272,21 +264,18 @@ export function buildAistarGatewayStreamRequest(
   input: AiGatewayProviderBody,
   options?: {
     disableAdaptiveThinking?: boolean | undefined;
-    resolvedRemoteImageDataUrls?: readonly string[] | undefined;
   },
 ): OpenrouterStreamRequest {
   const model = resolveOpenrouterGatewayModel(input.model);
   const providerModelId = model.providerModelId;
   const effort = resolveOpenrouterGatewayEffort(providerModelId, input.reasoningEffort, options?.disableAdaptiveThinking);
-  // Never pass raw remote https:// URLs to AI STAR: its gateway rejects every
-  // external image_url with HTTP 503. Callers resolve remote prompt.images to
-  // data: URIs ahead of time (failing open by omitting unreadable avatars).
-  const remoteImages = options?.resolvedRemoteImageDataUrls
-    ?? (input.prompt.images ?? [])
-      .map(({ url }) => url)
-      .filter((url) => url.startsWith("data:"));
+  // AI STAR rejects every external https:// image_url with HTTP 503, and Hub
+  // never fetches platform CDN URLs from Node (plan §2.4). Forward only inline
+  // base64 data URIs so hi-greeting falls back cleanly to text instead of 503.
   const images = [
-    ...remoteImages,
+    ...(input.prompt.images ?? [])
+      .map(({ url }) => url)
+      .filter((url) => url.startsWith("data:")),
     ...(input.inlineImages ?? []).map(({ mediaType, data }) => `data:${mediaType};base64,${data}`),
   ];
   const userContent = images.length > 0
@@ -684,120 +673,10 @@ async function* sseEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<stri
   }
 }
 
-async function readBytesWithLimit(
-  response: Response,
-  maxBytes: number,
-): Promise<Uint8Array | null> {
-  const contentLength = response.headers.get("content-length");
-  if (contentLength !== null) {
-    const parsed = Number(contentLength);
-    if (Number.isFinite(parsed) && parsed > maxBytes) {
-      await response.body?.cancel().catch(() => undefined);
-      return null;
-    }
-  }
-  if (!response.body) {
-    return null;
-  }
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) {
-        break;
-      }
-      if (!value || value.byteLength === 0) {
-        continue;
-      }
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel().catch(() => undefined);
-        return null;
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const merged = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return merged;
-}
-
-async function resolveAistarRemoteImages(
-  images: ReadonlyArray<{ url: string }> | undefined,
-  options: {
-    pageProxy: AiGatewayProviderInput["page"]["proxy"];
-    signal: AbortSignal;
-    fetchImpl?: typeof fetch | undefined;
-  },
-): Promise<string[]> {
-  if (!images || images.length === 0 || options.signal.aborted) {
-    return [];
-  }
-  const resolved: string[] = [];
-  let avatarDispatcher: Dispatcher | null = null;
-  const imageFetch = options.fetchImpl ?? (() => {
-    avatarDispatcher = options.pageProxy
-      ? createProxyRequestDispatcher(options.pageProxy)
-      : createRequestDispatcher();
-    return createAnthropicGatewayProxyFetch(avatarDispatcher);
-  })();
-  try {
-    for (const { url } of images) {
-      if (options.signal.aborted) {
-        break;
-      }
-      if (url.startsWith("data:")) {
-        resolved.push(url);
-        continue;
-      }
-      if (!AISTAR_REMOTE_IMAGE_URL_RE.test(url)) {
-        continue;
-      }
-      const timeout = AbortSignal.timeout(AISTAR_REMOTE_IMAGE_TIMEOUT_MS);
-      const requestSignal = AbortSignal.any([options.signal, timeout]);
-      try {
-        const res = await imageFetch(url, {
-          method: "GET",
-          redirect: "error",
-          signal: requestSignal,
-        });
-        if (!res.ok) {
-          await res.body?.cancel().catch(() => undefined);
-          continue;
-        }
-        const bytes = await readBytesWithLimit(res, AISTAR_REMOTE_IMAGE_MAX_BYTES);
-        if (!bytes || bytes.byteLength === 0) {
-          continue;
-        }
-        const format = sniffImageFormat(bytes);
-        if (!format || !AISTAR_INLINE_IMAGE_FORMATS.has(format)) {
-          continue;
-        }
-        resolved.push(`data:image/${format};base64,${Buffer.from(bytes).toString("base64")}`);
-      } catch {
-        // Fail open: an unreachable or slow avatar must never break hi-greeting.
-      }
-    }
-  } finally {
-    await avatarDispatcher?.close().catch(() => undefined);
-  }
-  return resolved;
-}
-
 export interface CreateOpenrouterAiGatewayProviderOptions {
   apiKey?: string;
   /** Test seam: replaces fetch entirely (no proxy dispatcher). */
   fetchImpl?: typeof fetch;
-  /** Test seam: replaces remote avatar fetch for AI STAR image inlining. */
-  remoteImageFetchImpl?: typeof fetch;
 }
 
 export function createOpenrouterAiGatewayProvider(
@@ -825,17 +704,9 @@ function createOpenAiCompatGatewayProvider(
     async *stream(input) {
       const isAistar = mode === "aistar";
       const sessionId = isAistar ? undefined : openrouterPageSessionId(input.page.id);
-      const resolvedRemoteImageDataUrls = isAistar && (input.body.prompt.images?.length ?? 0) > 0
-        ? await resolveAistarRemoteImages(input.body.prompt.images, {
-          pageProxy: input.page.proxy,
-          signal: input.signal,
-          fetchImpl: options.remoteImageFetchImpl ?? options.fetchImpl,
-        })
-        : undefined;
       const request = isAistar
         ? buildAistarGatewayStreamRequest(input.body, {
           disableAdaptiveThinking: input.disableAdaptiveThinking,
-          resolvedRemoteImageDataUrls,
         })
         : buildOpenrouterGatewayStreamRequest(input.body, {
           disableAdaptiveThinking: input.disableAdaptiveThinking,

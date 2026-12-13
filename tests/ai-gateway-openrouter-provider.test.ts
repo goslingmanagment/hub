@@ -1052,132 +1052,70 @@ describe("OpenRouter gateway provider stream", () => {
     }, "aistar:gemini-4-neon")).toBeUndefined();
   });
 
-  it("inlines Fansly avatar URLs as base64 data URIs for AI STAR and fails open on unreadable avatars", async () => {
-    const avatarUrl = "https://cdn3.fansly.com/avatars/fan-42.png";
-    // Minimal valid 1x1 PNG bytes.
-    const pngBytes = Buffer.from(
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
-      "base64",
-    );
-
-    // Direct builder call never emits a raw https:// URL to AI STAR.
-    const rawBuilt = buildAistarGatewayStreamRequest(gatewayBody({
+  it("omits remote https:// image_url entries for AI STAR while keeping base64 inlineImages", async () => {
+    const remoteAvatarUrl = "https://cdn3.fansly.com/avatars/fan-42.png";
+    const builtTextOnly = buildAistarGatewayStreamRequest(gatewayBody({
       model: "aistar:gemini-4-neon",
       feature: "hi-greeting",
       prompt: {
         systemBlocks: [{ text: "System", cache: "1h" }],
         userBlocks: [{ text: "Say hi", cache: "none" }],
-        images: [{ url: avatarUrl }],
+        images: [{ url: remoteAvatarUrl }],
       },
     }));
-    expect(rawBuilt.messages[1]?.content).toBe("Say hi");
+    expect(builtTextOnly.messages[1]?.content).toBe("Say hi");
 
-    // 1) Allowlisted Fansly CDN avatar is fetched and sent as data:image/png;base64,...
-    let capturedBody: Record<string, unknown> = {};
-    const fetchedAvatarUrls: string[] = [];
-    const okProvider = createAistarAiGatewayProvider({
-      apiKey: "sk-star-test",
-      remoteImageFetchImpl: async (url) => {
-        fetchedAvatarUrls.push(String(url));
-        return new Response(pngBytes, { status: 200, headers: { "content-type": "image/png" } });
+    const builtWithInline = buildAistarGatewayStreamRequest(gatewayBody({
+      model: "aistar:gemini-4-neon",
+      feature: "fast-reply",
+      prompt: {
+        systemBlocks: [{ text: "System", cache: "1h" }],
+        userBlocks: [{ text: "Reply", cache: "none" }],
+        images: [{ url: remoteAvatarUrl }],
       },
-      fetchImpl: async (_url, init) => {
+      inlineImages: [{
+        mediaType: "image/jpeg",
+        data: "/9j/4AAQ",
+        width: 100,
+        height: 100,
+        sha256: "abc",
+      }],
+    }));
+    expect(builtWithInline.messages[1]?.content).toEqual([
+      { type: "text", text: "Reply" },
+      { type: "image_url", image_url: { url: "data:image/jpeg;base64,/9j/4AAQ" } },
+    ]);
+
+    const seenUrls: string[] = [];
+    let capturedBody: Record<string, unknown> = {};
+    const provider = createAistarAiGatewayProvider({
+      apiKey: "sk-star-test",
+      fetchImpl: async (url, init) => {
+        seenUrls.push(String(url));
         capturedBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
         return sseResponse([
           data({ id: "chatcmpl-hi-1", choices: [{ delta: { content: "heyy :3" }, finish_reason: "stop" }] }),
-          data({ id: "chatcmpl-hi-1", choices: [], usage: { prompt_tokens: 400, completion_tokens: 10 } }),
+          data({ id: "chatcmpl-hi-1", choices: [], usage: { prompt_tokens: 150, completion_tokens: 10 } }),
           "data: [DONE]",
         ]);
       },
     });
-    const okFrames = await collect(okProvider.stream(providerInput({
+    const frames = await collect(provider.stream(providerInput({
       body: gatewayBody({
         model: "aistar:gemini-4-neon",
         feature: "hi-greeting",
         prompt: {
           systemBlocks: [{ text: "System", cache: "1h" }],
           userBlocks: [{ text: "Say hi", cache: "none" }],
-          images: [{ url: avatarUrl }],
+          images: [{ url: remoteAvatarUrl }],
         },
       }),
     })));
-    expect(fetchedAvatarUrls).toEqual([avatarUrl]);
+    expect(seenUrls).toEqual(["https://ai.starimg.ru/v1/chat/completions"]);
     expect(capturedBody["messages"]).toEqual([
       { role: "system", content: "System" },
-      {
-        role: "user",
-        content: [
-          { type: "text", text: "Say hi" },
-          { type: "image_url", image_url: { url: `data:image/png;base64,${pngBytes.toString("base64")}` } },
-        ],
-      },
-    ]);
-    expect(okFrames.at(-1)).toEqual({ type: "done", stopReason: "stop" });
-
-    // 2) Failed avatar fetch (or non-image payload) fails open to text-only prompt instead of 503.
-    let failOpenBody: Record<string, unknown> = {};
-    const failOpenProvider = createAistarAiGatewayProvider({
-      apiKey: "sk-star-test",
-      remoteImageFetchImpl: async () => new Response("not found", { status: 404 }),
-      fetchImpl: async (_url, init) => {
-        failOpenBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
-        return sseResponse([
-          data({ id: "chatcmpl-hi-2", choices: [{ delta: { content: "heyy :3" }, finish_reason: "stop" }] }),
-          data({ id: "chatcmpl-hi-2", choices: [], usage: { prompt_tokens: 150, completion_tokens: 10 } }),
-          "data: [DONE]",
-        ]);
-      },
-    });
-    const failOpenFrames = await collect(failOpenProvider.stream(providerInput({
-      body: gatewayBody({
-        model: "aistar:gemini-4-neon",
-        feature: "hi-greeting",
-        prompt: {
-          systemBlocks: [{ text: "System", cache: "1h" }],
-          userBlocks: [{ text: "Say hi", cache: "none" }],
-          images: [{ url: avatarUrl }],
-        },
-      }),
-    })));
-    expect(failOpenBody["messages"]).toEqual([
-      { role: "system", content: "System" },
       { role: "user", content: "Say hi" },
     ]);
-    expect(failOpenFrames.at(-1)).toEqual({ type: "done", stopReason: "stop" });
-
-    // 3) Non-Fansly host is never fetched and never forwarded.
-    const blockedUrls: string[] = [];
-    let blockedBody: Record<string, unknown> = {};
-    const blockedProvider = createAistarAiGatewayProvider({
-      apiKey: "sk-star-test",
-      remoteImageFetchImpl: async (url) => {
-        blockedUrls.push(String(url));
-        return new Response(pngBytes, { status: 200 });
-      },
-      fetchImpl: async (_url, init) => {
-        blockedBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
-        return sseResponse([
-          data({ id: "chatcmpl-hi-3", choices: [{ delta: { content: "heyy :3" }, finish_reason: "stop" }] }),
-          data({ id: "chatcmpl-hi-3", choices: [], usage: { prompt_tokens: 150, completion_tokens: 10 } }),
-          "data: [DONE]",
-        ]);
-      },
-    });
-    await collect(blockedProvider.stream(providerInput({
-      body: gatewayBody({
-        model: "aistar:gemini-4-neon",
-        feature: "hi-greeting",
-        prompt: {
-          systemBlocks: [{ text: "System", cache: "1h" }],
-          userBlocks: [{ text: "Say hi", cache: "none" }],
-          images: [{ url: "https://evil.example.com/a.png" }],
-        },
-      }),
-    })));
-    expect(blockedUrls).toEqual([]);
-    expect(blockedBody["messages"]).toEqual([
-      { role: "system", content: "System" },
-      { role: "user", content: "Say hi" },
-    ]);
+    expect(frames.at(-1)).toEqual({ type: "done", stopReason: "stop" });
   });
 });
