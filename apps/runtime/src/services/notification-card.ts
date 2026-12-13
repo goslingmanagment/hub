@@ -65,7 +65,11 @@ export function ownerAlert(incident: Incident, page: string | null, origin: stri
   }
   if (incident.kind === "ai_provider_billing") {
     const account = aiProviderAccountOfIncidentSubKey(sub);
-    const provider = sub?.startsWith("openrouter") || summary.startsWith("OpenRouter") ? "OpenRouter" : "Anthropic";
+    const provider = sub === "aistar" || sub?.startsWith("aistar:") || summary.startsWith("AI STAR")
+      ? "AI STAR"
+      : sub?.startsWith("openrouter") || summary.startsWith("OpenRouter")
+        ? "OpenRouter"
+        : "Anthropic";
     const billing = "billing:" + provider;
     if (account?.invalid || incident.errorCode === "provider_auth") return alert(provider + " отклонил ключ",
       account ? "Недоступен аккаунт " + account.label + "." : "Запросы ИИ отклоняются.", "Проверьте доступ и ключ в кабинете провайдера.");
@@ -77,7 +81,7 @@ export function ownerAlert(incident: Incident, page: string | null, origin: stri
         deadline ? "По прогнозу, средств хватит до " + deadline + " по Москве." : "Генерация остановится, когда баланс закончится.",
         "Проверьте запас средств у провайдера.", billing, 1);
     }
-    if (sub === "anthropic" || sub === "openrouter" || sub === null) return alert(provider + " отклоняет запросы ИИ",
+    if (sub === "anthropic" || sub === "openrouter" || sub === "aistar" || sub === null) return alert(provider + " отклоняет запросы ИИ",
       "Провайдер сообщил о проблеме с оплатой.", "Проверьте баланс и ограничения аккаунта.", billing);
   }
   if (incident.kind === "ai_provider_failed" && sub === "media_describe_account_stop") {

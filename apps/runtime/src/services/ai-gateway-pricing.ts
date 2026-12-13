@@ -151,43 +151,27 @@ const OPENROUTER_PRICING = {
   },
 } as const satisfies Record<string, GatewayModelPricing>;
 
-// AI STAR (ai.starimg.ru) token-pack catalog: 2B unit tokens for 7,462 RUB (~$90,
-// $0.045/M unit tokens). Prompt caching is disabled; every input and output
-// token (including reasoning_tokens inside completion_tokens) is billed flat at
-// the model's multiplier (Neon x10, Hydrogen x6, 3.8 Flash x2, 3.1 Pro x2).
+// AI STAR (ai.starimg.ru) flat token-pack catalog: $0.045/M unit tokens × model
+// multiplier (Neon x10, Hydrogen x6, 3.8 Flash x2, 3.1 Pro x2). Prompt caching
+// is disabled; every input and output token (including reasoning_tokens inside
+// completion_tokens) is billed at the same flat rate.
+function flatAistarPricing(providerModelId: string, multiplier: number): GatewayModelPricing {
+  const flatUsdPerMillion = Math.round(multiplier * 45) / 1_000;
+  return {
+    providerModelId,
+    inputUsdPerMillion: flatUsdPerMillion,
+    cacheWrite5mUsdPerMillion: flatUsdPerMillion,
+    cacheWrite1hUsdPerMillion: flatUsdPerMillion,
+    cacheReadUsdPerMillion: flatUsdPerMillion,
+    outputUsdPerMillion: flatUsdPerMillion,
+  };
+}
+
 const AISTAR_PRICING = {
-  "aistar:gemini-4-neon": {
-    providerModelId: "gemini-4-neon",
-    inputUsdPerMillion: 0.45,
-    cacheWrite5mUsdPerMillion: 0,
-    cacheWrite1hUsdPerMillion: 0,
-    cacheReadUsdPerMillion: 0.45,
-    outputUsdPerMillion: 0.45,
-  },
-  "aistar:gemini-4-hydrogen": {
-    providerModelId: "gemini-4-hydrogen",
-    inputUsdPerMillion: 0.27,
-    cacheWrite5mUsdPerMillion: 0,
-    cacheWrite1hUsdPerMillion: 0,
-    cacheReadUsdPerMillion: 0.27,
-    outputUsdPerMillion: 0.27,
-  },
-  "aistar:gemini-3.8-flash": {
-    providerModelId: "gemini-3.8-flash",
-    inputUsdPerMillion: 0.09,
-    cacheWrite5mUsdPerMillion: 0,
-    cacheWrite1hUsdPerMillion: 0,
-    cacheReadUsdPerMillion: 0.09,
-    outputUsdPerMillion: 0.09,
-  },
-  "aistar:gemini-3.1-pro": {
-    providerModelId: "gemini-3.1-pro",
-    inputUsdPerMillion: 0.09,
-    cacheWrite5mUsdPerMillion: 0,
-    cacheWrite1hUsdPerMillion: 0,
-    cacheReadUsdPerMillion: 0.09,
-    outputUsdPerMillion: 0.09,
-  },
+  "aistar:gemini-4-neon": flatAistarPricing("gemini-4-neon", 10),
+  "aistar:gemini-4-hydrogen": flatAistarPricing("gemini-4-hydrogen", 6),
+  "aistar:gemini-3.8-flash": flatAistarPricing("gemini-3.8-flash", 2),
+  "aistar:gemini-3.1-pro": flatAistarPricing("gemini-3.1-pro", 2),
 } as const satisfies Record<string, GatewayModelPricing>;
 
 // The models the owner's settings offer (AI_SETTINGS_MODELS) are exactly the
@@ -245,7 +229,7 @@ export function resolveAnthropicGatewayModel(model: string): GatewayModelPricing
 export function resolveOpenrouterGatewayModel(model: string): GatewayModelPricing {
   const pricing = OPENROUTER_PRICING_MAP[model];
   if (!pricing) {
-    throw new Error(`Unsupported OpenRouter gateway model: ${model}`);
+    throw new Error(`Unsupported ${isAistarModel(model) ? "AI STAR" : "OpenRouter"} gateway model: ${model}`);
   }
 
   return pricing;

@@ -178,7 +178,7 @@ describe("AI gateway pricing", () => {
     });
   });
 
-  it("prices AI STAR Gemini models flat per token at their 2B-pack multipliers", () => {
+  it("prices AI STAR Gemini models flat per token at their token-pack multipliers", () => {
     expect(isAistarModel("aistar:gemini-4-neon")).toBe(true);
     expect(isAistarModel("openrouter:google/gemini-4-neon")).toBe(false);
 
@@ -210,8 +210,8 @@ describe("AI gateway pricing", () => {
 
     expect(aiGatewayModelRates("aistar:gemini-3.8-flash")).toEqual({
       input: 0.09,
-      cacheWrite5m: 0,
-      cacheWrite1h: 0,
+      cacheWrite5m: 0.09,
+      cacheWrite1h: 0.09,
       cacheRead: 0.09,
       output: 0.09,
     });

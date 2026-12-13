@@ -86,7 +86,12 @@ describe("AI provider incidents are kept per provider", () => {
       providerHttpStatus: 429,
     }));
 
-    expect(db.getAiGatewayPageConsecutiveFailureCount).toHaveBeenCalledWith({}, { pageId: 11, provider: "openrouter", threshold: 3 });
+    expect(db.getAiGatewayPageConsecutiveFailureCount).toHaveBeenCalledWith({}, {
+      pageId: 11,
+      provider: "openrouter",
+      modelScope: "non_aistar",
+      threshold: 3,
+    });
     expect(subKeysOf(incidents.openCriticalNotificationIncident, "ai_provider_failed")).toEqual(["openrouter"]);
   });
 
@@ -99,7 +104,59 @@ describe("AI provider incidents are kept per provider", () => {
       failurePhase: "connect",
     }));
 
-    expect(db.getAiGatewayPageConsecutiveFailureCount).toHaveBeenCalledWith({}, { pageId: 11, threshold: 3 });
+    expect(db.getAiGatewayPageConsecutiveFailureCount).toHaveBeenCalledWith({}, {
+      pageId: 11,
+      modelScope: "non_aistar",
+      threshold: 3,
+    });
     expect(subKeysOf(incidents.openCriticalNotificationIncident, "ai_provider_failed")).toEqual(["proxy"]);
+  });
+
+  it("isolates AI STAR billing, page failures, and direct route from OpenRouter and page proxy latches", async () => {
+    // 1) AI STAR completion resolves only its own latches (never OpenRouter, legacy null, or page proxy).
+    await reconcileAiProviderTerminalIncident(app, terminal({
+      provider: "openrouter",
+      vendor: "aistar",
+      viaPageProxy: false,
+      outcome: "completed",
+    }));
+    expect(subKeysOf(incidents.resolveCriticalNotificationIncident, "ai_provider_billing")).toEqual(["aistar"]);
+    expect(subKeysOf(incidents.resolveCriticalNotificationIncident, "ai_provider_failed")).toEqual(["aistar"]);
+
+    vi.clearAllMocks();
+    // 2) AI STAR billing failure opens the "aistar" latch with "AI STAR" summary.
+    await reconcileAiProviderTerminalIncident(app, terminal({
+      provider: "openrouter",
+      vendor: "aistar",
+      viaPageProxy: false,
+      outcome: "failed",
+      errorCode: "provider_billing",
+      failurePhase: "provider_response",
+      providerHttpStatus: 402,
+    }));
+    expect(subKeysOf(incidents.openCriticalNotificationIncident, "ai_provider_billing")).toEqual(["aistar"]);
+    expect(incidents.openCriticalNotificationIncident).toHaveBeenCalledWith(
+      app,
+      expect.objectContaining({ errorSummary: "AI STAR billing rejected AI generation (HTTP 402)" }),
+    );
+
+    vi.clearAllMocks();
+    // 3) AI STAR direct failure counts within modelScope="aistar" and never opens the page proxy latch.
+    db.getAiGatewayPageConsecutiveFailureCount.mockResolvedValueOnce(3);
+    await reconcileAiProviderTerminalIncident(app, terminal({
+      provider: "openrouter",
+      vendor: "aistar",
+      viaPageProxy: false,
+      outcome: "failed",
+      errorCode: "provider_proxy_unreachable",
+      failurePhase: "connect",
+    }));
+    expect(db.getAiGatewayPageConsecutiveFailureCount).toHaveBeenCalledWith({}, {
+      pageId: 11,
+      provider: "openrouter",
+      modelScope: "aistar",
+      threshold: 3,
+    });
+    expect(subKeysOf(incidents.openCriticalNotificationIncident, "ai_provider_failed")).toEqual(["aistar"]);
   });
 });

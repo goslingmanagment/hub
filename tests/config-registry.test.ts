@@ -51,6 +51,8 @@ describe("config registry", () => {
       "ofapiApiKey",
       "anthropicApiKey",
       "anthropicApiKeys",
+      "openrouterApiKey",
+      "aistarApiKey",
       "serviceEgressProxyUrl",
       "serviceEgressProxyUsername",
       "serviceEgressProxyPassword",

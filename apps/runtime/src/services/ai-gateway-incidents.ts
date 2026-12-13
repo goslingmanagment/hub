@@ -24,8 +24,14 @@ type AiIncidentApp = Pick<AppContext, "db"> & {
   logger: Pick<AppContext["logger"], "warn">;
 };
 
+export type AiIncidentVendor = AiGatewayProvider | "aistar";
+
 export interface AiProviderTerminalIncidentInput {
   provider: AiGatewayProvider;
+  /** Actual upstream vendor when aliased on the wire (e.g. "aistar" on "openrouter"). */
+  vendor?: AiIncidentVendor;
+  /** Whether the request traversed the page's egress proxy (false for direct vendors like AI STAR). */
+  viaPageProxy?: boolean;
   outcome: "completed" | "failed" | "cancelled";
   pageId: number | null;
   pageLabel?: string | null;
@@ -52,13 +58,18 @@ export async function reconcileAiProviderTerminalIncident(
       return;
     }
 
+    const vendor: AiIncidentVendor = input.vendor ?? input.provider;
+    const viaPageProxy = input.viaPageProxy ?? true;
+
     if (input.outcome === "completed") {
-      // Billing/auth keep one global latch per provider. Per the owner
-      // ruling, the provider's next successful generation is its recovery
-      // signal — never another provider's: an OpenRouter answer says nothing
-      // about Anthropic's money, and the reverse. Also resolve any pre-split
-      // legacy latch (`subKey: null`) so it cannot stay stranded after deploy.
-      for (const subKey of [input.provider, null]) {
+      // Billing/auth keep one global latch per vendor. Per the owner
+      // ruling, the vendor's next successful generation is its recovery
+      // signal — never another vendor's: an AI STAR answer says nothing
+      // about OpenRouter's or Anthropic's money, and the reverse.
+      const billingSubKeys: readonly (string | null)[] = vendor === "aistar"
+        ? ["aistar"]
+        : [vendor, null];
+      for (const subKey of billingSubKeys) {
         await resolveCriticalNotificationIncident(app, {
           kind: "ai_provider_billing",
           platformAccountId: null,
@@ -73,8 +84,12 @@ export async function reconcileAiProviderTerminalIncident(
         const page = await resolvePageIdentity(app, input);
         // The stable cause latches keep a dead page proxy distinct from an
         // upstream/provider failure without creating one incident per wire
-        // code. A success proves the page's proxy and this provider recovered.
-        for (const subKey of [PAGE_PROXY_SUBKEY, input.provider, LEGACY_PAGE_PROVIDER_SUBKEY]) {
+        // code. Direct vendors (viaPageProxy=false) never prove the page's
+        // proxy recovered.
+        const pageSubKeys: readonly string[] = viaPageProxy
+          ? [PAGE_PROXY_SUBKEY, vendor, LEGACY_PAGE_PROVIDER_SUBKEY]
+          : [vendor];
+        for (const subKey of pageSubKeys) {
           await resolveCriticalNotificationIncident(app, {
             kind: "ai_provider_failed",
             platformAccountId: input.pageId,
@@ -91,7 +106,7 @@ export async function reconcileAiProviderTerminalIncident(
     const errorCode = input.errorCode ?? "provider_stream_failed";
     const failurePhase = input.failurePhase ?? "stream";
     const errorSummary = aiProviderIncidentSummary({
-      provider: input.provider,
+      vendor,
       errorCode,
       failurePhase,
       providerHttpStatus: input.providerHttpStatus,
@@ -103,7 +118,7 @@ export async function reconcileAiProviderTerminalIncident(
         platformAccountId: null,
         pageLabel: null,
         platform: null,
-        subKey: input.provider,
+        subKey: vendor,
         errorCode,
         errorSummary,
         occurredAt: input.completedAt,
@@ -115,13 +130,18 @@ export async function reconcileAiProviderTerminalIncident(
       return;
     }
 
-    // A page proxy is shared across providers, so a proxy-unreachable streak
-    // counts across all providers on that page; a provider-side failure streak
-    // stays scoped to this provider alone.
-    const isProxyFailure = errorCode === "provider_proxy_unreachable";
+    // A page proxy is shared across proxied providers, so a proxy-unreachable
+    // streak counts across proxied rows on that page (excluding direct AI STAR
+    // rows); a provider-side failure streak stays scoped to this vendor alone.
+    const isProxyFailure = errorCode === "provider_proxy_unreachable" && viaPageProxy;
     const consecutiveFailures = await getAiGatewayPageConsecutiveFailureCount(app.db, {
       pageId: input.pageId,
-      ...(isProxyFailure ? {} : { provider: input.provider }),
+      ...(isProxyFailure
+        ? { modelScope: "non_aistar" as const }
+        : {
+          provider: input.provider,
+          modelScope: vendor === "aistar" ? ("aistar" as const) : ("non_aistar" as const),
+        }),
       threshold: AI_PROVIDER_FAILURE_THRESHOLD,
     });
     if (consecutiveFailures < AI_PROVIDER_FAILURE_THRESHOLD) {
@@ -134,7 +154,7 @@ export async function reconcileAiProviderTerminalIncident(
       platformAccountId: input.pageId,
       pageLabel: page.pageLabel,
       platform: page.platform,
-      subKey: isProxyFailure ? PAGE_PROXY_SUBKEY : input.provider,
+      subKey: isProxyFailure ? PAGE_PROXY_SUBKEY : vendor,
       errorCode,
       errorSummary,
       occurredAt: input.completedAt,
@@ -173,12 +193,16 @@ async function resolvePageIdentity(
 }
 
 function aiProviderIncidentSummary(input: {
-  provider: AiGatewayProvider;
+  vendor: AiIncidentVendor;
   errorCode: string;
   failurePhase: AiGatewayFailurePhase;
   providerHttpStatus: number | null;
 }) {
-  const provider = input.provider === "anthropic" ? "Anthropic" : "OpenRouter";
+  const provider = input.vendor === "anthropic"
+    ? "Anthropic"
+    : input.vendor === "aistar"
+      ? "AI STAR"
+      : "OpenRouter";
   const status = input.providerHttpStatus === null
     ? ""
     : ` (HTTP ${input.providerHttpStatus})`;

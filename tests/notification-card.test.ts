@@ -96,7 +96,12 @@ describe("one message per owner action", () => {
     expect(apply(one, null, 4, true)).toBeNull();
     expect(apply(one, previous, 5, true)).toBeNull();
     expect(apply(billing("anthropic"), previous, 4, true)).toBeNull();
+    expect(apply(billing("aistar"), previous, 4, true)).toBeNull();
     expect(apply(one, { ...previous, card: { ...previous.card, target: "other" } }, 4, true)).toBeNull();
+
+    const aistarCard = billing("aistar");
+    expect(aistarCard.member.title).toBe("AI STAR отклоняет запросы ИИ");
+    expect(aistarCard.key).toBe("billing:AI STAR");
   });
 
   it("combines affected pages without closing a remaining page or merging unrelated work", () => {

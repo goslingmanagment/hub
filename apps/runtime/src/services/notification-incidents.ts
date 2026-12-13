@@ -509,6 +509,9 @@ function openTitleForIncident(
       if (input.subKey === "openrouter") {
         return "🚨 OpenRouter refused AI generation: credits or key";
       }
+      if (input.subKey === "aistar") {
+        return "🚨 AI STAR refused AI generation: pack or key";
+      }
       const voice = voiceProviderSubKey(input.subKey);
       if (voice !== null) {
         return VOICE_PROVIDER_OPEN_TITLES[voice];
@@ -688,6 +691,9 @@ function resolveDetailForIncident(
       }
       if (input.subKey === "openrouter") {
         return "OpenRouter AI generation recovered";
+      }
+      if (input.subKey === "aistar") {
+        return "AI STAR AI generation recovered";
       }
       const voice = voiceProviderSubKey(input.subKey);
       if (voice !== null) {

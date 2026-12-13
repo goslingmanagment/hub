@@ -424,9 +424,10 @@ export async function prepareAiGatewayStream(
     throw new NotFoundError("Page not found");
   }
   const page = storedPage.page;
-  const proxy = resolveStoredProxyConfig(app, storedPage.proxy);
-  const egressKey = resolveStoredProxyEgressKey(storedPage.proxy);
-  if (!proxy) {
+  const directRoute = isAistarModel(input.model);
+  const proxy = directRoute ? null : resolveStoredProxyConfig(app, storedPage.proxy);
+  const egressKey = directRoute ? "direct" : resolveStoredProxyEgressKey(storedPage.proxy);
+  if (!directRoute && !proxy) {
     throw new ServiceUnavailableError("ChatMuse AI gateway requires a configured page proxy");
   }
 
@@ -857,6 +858,8 @@ export async function prepareAiGatewayStream(
         // guards its own query/open/resolve failures and never throws here.
         await reconcileAiProviderTerminalIncident(app, {
           provider: provider.provider,
+          vendor: isAistarModel(input.model) ? "aistar" : provider.provider,
+          viaPageProxy: !isAistarModel(input.model),
           outcome: record.outcome,
           pageId: page.id,
           pageLabel: page.label,

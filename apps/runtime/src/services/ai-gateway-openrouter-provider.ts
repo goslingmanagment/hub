@@ -6,6 +6,7 @@ import type {
   AiGatewayStreamFrame,
 } from "@agency_hub_core/contracts";
 import {
+  AISTAR_QUOTA_ERROR_TYPES,
   AiProviderFailureError,
   OPENROUTER_IN_FLIGHT_BUDGET,
   classifyTransportFailure,
@@ -206,8 +207,17 @@ function promptTextTokens(body: AiGatewayProviderBody) {
   return Math.max(1, Math.ceil(chars / APPROX_CHARS_PER_TOKEN));
 }
 
+function forwardablePromptImages(body: Pick<AiGatewayProviderBody, "model" | "prompt">): string[] {
+  const urls = (body.prompt.images ?? []).map(({ url }) => url);
+  // AI STAR rejects external https:// image_url with HTTP 503, and Hub never
+  // fetches platform CDN URLs from Node (plan §2.4).
+  return isAistarModel(body.model)
+    ? urls.filter((url) => url.startsWith("data:"))
+    : urls;
+}
+
 function promptImageTokens(body: AiGatewayProviderBody) {
-  return (body.prompt.images?.length ?? 0) * REMOTE_IMAGE_TOKENS + estimateInlineImageTokens(body.inlineImages);
+  return forwardablePromptImages(body).length * REMOTE_IMAGE_TOKENS + estimateInlineImageTokens(body.inlineImages);
 }
 
 export function buildOpenrouterGatewayStreamRequest(
@@ -269,13 +279,8 @@ export function buildAistarGatewayStreamRequest(
   const model = resolveOpenrouterGatewayModel(input.model);
   const providerModelId = model.providerModelId;
   const effort = resolveOpenrouterGatewayEffort(providerModelId, input.reasoningEffort, options?.disableAdaptiveThinking);
-  // AI STAR rejects every external https:// image_url with HTTP 503, and Hub
-  // never fetches platform CDN URLs from Node (plan §2.4). Forward only inline
-  // base64 data URIs so hi-greeting falls back cleanly to text instead of 503.
   const images = [
-    ...(input.prompt.images ?? [])
-      .map(({ url }) => url)
-      .filter((url) => url.startsWith("data:")),
+    ...forwardablePromptImages(input),
     ...(input.inlineImages ?? []).map(({ mediaType, data }) => `data:${mediaType};base64,${data}`),
   ];
   const userContent = images.length > 0
@@ -412,9 +417,11 @@ function usageFrame(
   const completionTokens = nonnegativeInt(usage.completion_tokens);
 
   // OpenRouter's charge is the truth; AI STAR bills flat per token by the
-  // model's fixed multiplier (exact once token counts arrive); OpenRouter
-  // without usage.cost falls back to an approximate catalog guess.
-  const reportedCost = reportedCostOf(usage);
+  // model's fixed multiplier (ignore any foreign usage.cost and require both
+  // prompt/completion counters to mark the flat charge exact).
+  const isAistar = isAistarModel(input.body.model);
+  const reportedCost = isAistar ? null : reportedCostOf(usage);
+  const aistarCompleteCounts = isFiniteNumber(usage.prompt_tokens) && isFiniteNumber(usage.completion_tokens);
   const cost = reportedCost !== null
     ? { costMicroUsd: microUsdFromDollars(reportedCost), costApproximate: false }
     : {
@@ -424,7 +431,7 @@ function usageFrame(
         cacheWriteTokens,
         cacheReadTokens: cachedTokens,
       }).costMicroUsd,
-      costApproximate: !isAistarModel(input.body.model),
+      costApproximate: isAistar ? !aistarCompleteCounts : true,
     };
 
   input.onProviderCacheWrites?.(
@@ -518,8 +525,11 @@ function extractOpenrouterErrorDetail(
     && ((errorType !== null && OPENROUTER_MODERATION_ERROR_TYPES.has(errorType)) || hasModerationReasons)
     ? { refusalCategory: providerCode ?? errorType ?? "moderation" }
     : null;
+  const errType = stringField(err.type);
+  const errCode = stringField(err.code);
+  const quotaCode = errCode !== null && AISTAR_QUOTA_ERROR_TYPES.has(errCode) ? errCode : null;
   return {
-    providerErrorType: limitSource ?? errorType ?? stringField(err.type) ?? stringField(err.code),
+    providerErrorType: limitSource ?? errorType ?? quotaCode ?? errType ?? errCode,
     providerErrorMessage: message === null
       ? null
       : providerName === null ? message : `${message} (upstream: ${providerName})`,
@@ -566,6 +576,9 @@ function isRetryableOpenrouterStatus(
   providerErrorType: string | null,
   retryAfterHeader: string | null,
 ) {
+  if (providerErrorType !== null && AISTAR_QUOTA_ERROR_TYPES.has(providerErrorType)) {
+    return false;
+  }
   if (OPENROUTER_RETRY_STATUSES.has(status)) {
     return true;
   }
@@ -743,6 +756,14 @@ function createOpenAiCompatGatewayProvider(
       try {
         let response: Response & { body: ReadableStream<Uint8Array> };
         for (let attempt = 1; ; attempt += 1) {
+          if (input.signal.aborted) {
+            throw new AiProviderFailureError({
+              provider: "openrouter",
+              failurePhase: "provider_response",
+              direct: isAistar,
+              cause: input.signal.reason,
+            });
+          }
           let answer: Response;
           try {
             answer = await fetchImpl(completionsUrl, {
@@ -756,11 +777,19 @@ function createOpenAiCompatGatewayProvider(
               signal: input.signal,
             });
           } catch (error) {
+            const transportFailure = classifyTransportFailure(error);
+            if (isAistar && input.signal.aborted && transportFailure !== "connect" && !usageEmitted) {
+              // AI STAR buffers HTTP response headers until reasoning/output begins,
+              // so a client cancel mid-wait may already have consumed prompt tokens.
+              usageEmitted = true;
+              yield approximateUsageFrame(input, null, 0);
+            }
             throw new AiProviderFailureError({
               provider: "openrouter",
-              failurePhase: classifyTransportFailure(error) === "connect"
+              failurePhase: transportFailure === "connect"
                 ? "connect"
                 : "provider_response",
+              direct: isAistar,
               cause: error,
             });
           }
@@ -816,7 +845,7 @@ function createOpenAiCompatGatewayProvider(
                 provider: "openrouter",
                 failurePhase: sawOutput ? "stream" : "provider_response",
                 providerErrorType: "malformed_sse_event",
-                providerErrorMessage: "OpenRouter sent a stream event that is not JSON",
+                providerErrorMessage: `${isAistar ? "AI STAR" : "OpenRouter"} sent a stream event that is not JSON`,
               });
             }
             if (!isRecord(event)) {
@@ -829,7 +858,11 @@ function createOpenAiCompatGatewayProvider(
             // same event (e.g. Zero Completion Insurance `cost: 0` attached to an
             // error frame) so the provider's own billing always wins over estimates.
             if (isOpenrouterUsage(event.usage)) {
-              lastUsage = event.usage;
+              const incomingHasTokens = isFiniteNumber(event.usage.prompt_tokens)
+                || isFiniteNumber(event.usage.completion_tokens);
+              if (!isAistar || incomingHasTokens || lastUsage === null) {
+                lastUsage = event.usage;
+              }
             }
             if (isRecord(event.error)) {
               const streamErr = openrouterStreamError(event.error, sawOutput);
