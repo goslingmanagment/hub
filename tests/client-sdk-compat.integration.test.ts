@@ -137,6 +137,7 @@ beforeAll(async () => {
   });
   appContext.aiGatewayProvider = makeCompatProvider("anthropic");
   appContext.aiGatewayOpenrouterProvider = makeCompatProvider("openrouter");
+  appContext.aiGatewayAistarProvider = makeCompatProvider("openrouter");
   const persona = createBundledPersonalities()[0]!;
   await seedBundledAiPersona(appContext.db, {
     key: persona.id,

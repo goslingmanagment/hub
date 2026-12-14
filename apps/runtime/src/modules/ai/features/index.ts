@@ -432,6 +432,8 @@ export async function prepareAiFeatureStream(
     debugPromptEcho?: boolean;
     /** Parsed `x-kernel-ai-capabilities` of the request (empty when absent). */
     capabilities?: ReadonlySet<AiStreamCapability>;
+    /** CLI-smoke-only scope tag so smoke fan-summary rows never become active recaps. */
+    smokeContextScope?: string;
   },
 ): Promise<PreparedAiGatewayStream> {
   if (!(featureKey in FEATURE_POLICIES) || !isOperationFeature(featureKey as never)) {
@@ -1372,18 +1374,22 @@ export async function prepareAiFeatureStream(
     transcript: promptTranscriptClock(body),
     modelLocal: personaLocalTime(persona.personality.id),
   };
+  const modelPinned = body.model !== undefined;
   const model = body.model
     ?? featureSettings.model(feature, policy.modelFeature)
     ?? DEFAULT_FEATURE_MODELS[policy.modelFeature];
+  const fallbackModels = modelPinned ? [] : featureSettings.fallbacks(model);
   // The fan's avatar for Hi, as an image for the provider: the released Fansly
   // extension's inside `clientContext`, the new one's at the top level (R20
   // HF-5: only Hi on a Fansly page under `hi-start-proof-v1`, refused
   // elsewhere above). Never both, never fetched. AI STAR rejects remote
-  // https:// URLs (#1618), so omit non-data URLs before opener selection,
-  // image numbering, cost estimation, and audit capture.
+  // https:// URLs (#1618), so omit non-data URLs whenever the primary or any
+  // fallback candidate uses AI STAR before opener selection, image numbering,
+  // cost estimation, and audit capture.
   const rawFanAvatarUrl = body.clientContext?.fanAvatarUrl ?? body.fanAvatarUrl;
+  const chainHasAistar = isAistarModel(model) || fallbackModels.some(isAistarModel);
   const fanAvatarUrl = rawFanAvatarUrl !== undefined
-    && isAistarModel(model)
+    && chainHasAistar
     && !rawFanAvatarUrl.startsWith("data:")
     ? undefined
     : rawFanAvatarUrl;
@@ -1697,6 +1703,8 @@ export async function prepareAiFeatureStream(
   // fresh text nothing is added and the recorded params are what they were.
   if (liveText?.contextScope !== undefined) {
     gatewayBody.featureParams = { ...gatewayBody.featureParams, contextScope: liveText.contextScope };
+  } else if (options?.smokeContextScope !== undefined) {
+    gatewayBody.featureParams = { ...gatewayBody.featureParams, contextScope: options.smokeContextScope };
   }
   let debugFrame: AiFeatureDebugInputFrame | undefined;
   if (options?.debugPromptEcho) {
@@ -1799,6 +1807,16 @@ export async function prepareAiFeatureStream(
     {
       // The window the ledger row names: chat messages the transcript holds.
       contextMessages: contextValues.messageCount,
+      fallbackModels,
+      modelPinned,
+      ...(feature === "fan-summary" && body.summaryMode === "short"
+        ? {
+          maxTokensFor: (candidateModel: string) =>
+            requiresAnthropicThinking(candidateModel) || requiresOpenrouterThinking(candidateModel)
+              ? SHORT_SUMMARY_THINKING_MAX_TOKENS
+              : SHORT_SUMMARY_MAX_TOKENS,
+        }
+        : {}),
       ...(contextManifest !== undefined ? { contextManifest } : {}),
       ...(debugFrame !== undefined ? { debugFrame } : {}),
       ...(contextFrame !== undefined ? { contextFrame } : {}),

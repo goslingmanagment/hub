@@ -78,11 +78,10 @@ export const PING_MIN_MESSAGES = 10;
 
 // ─── Model defaults ───────────────────────────────────────────────────
 
-/** All text features default to Gemini 4 Argon via OpenRouter at medium effort
- * (owner, 2026-12-10, after Anthropic account bans; OpenRouter blocks Neon on
- * fresh accounts). The background image describer keeps its own independent
- * model setting. */
-export const DEFAULT_MODEL_ID = 'openrouter:google/gemini-4-argon';
+/** All text features default to Gemini 4 Neon via AI STAR at medium effort
+ * (with automatic fallback inside AI STAR via `aiModelFallbacks`). The
+ * background image describer keeps its own independent model setting. */
+export const DEFAULT_MODEL_ID = 'aistar:gemini-4-neon';
 export const DEFAULT_FAN_SUMMARY_MODEL_ID = DEFAULT_MODEL_ID;
 /** improve-draft, hi-greeting and voice-script delegate to fast-reply. */
 export const DEFAULT_REPLY_MODEL_ID = DEFAULT_MODEL_ID;
@@ -99,8 +98,7 @@ export const DEFAULT_FEATURE_MODELS: Record<ModelSelectableFeature, string> = {
   'fan-notes-fill': DEFAULT_FAN_NOTES_FILL_MODEL_ID,
 };
 
-/** Every feature defaults to medium thinking effort on Gemini 4 Argon
- * (owner, 2026-12-10). */
+/** Every feature defaults to medium thinking effort on Gemini 4 Neon (AI STAR). */
 export const DEFAULT_FEATURE_REASONING: Record<ModelSelectableFeature, ReasoningEffort> = {
   'fast-reply': 'medium',
   'help-me': 'medium',

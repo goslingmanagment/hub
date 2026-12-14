@@ -111,6 +111,7 @@ beforeEach(async (context) => {
   app.config.chatMuseAiGatewayEnabled = true;
   app.aiGatewayProvider = scriptProvider("anthropic");
   app.aiGatewayOpenrouterProvider = scriptProvider("openrouter");
+  app.aiGatewayAistarProvider = scriptProvider("openrouter");
   provider.calls = 0;
   tts.calls = 0;
   const persona = createBundledPersonalities()[0]!;

@@ -786,6 +786,7 @@ describe("§7 — AI persona prompts are owner content", () => {
         throw new Error("the raw gateway must not reach the provider for a device token");
       },
     };
+    setup.app.aiGatewayAistarProvider = setup.app.aiGatewayOpenrouterProvider;
     try {
       const tokens = await everyDeviceToken(setup.app, setup.server);
       for (const [who, token] of Object.entries(tokens)) {
@@ -852,6 +853,7 @@ describe("§7 — AI persona prompts are owner content", () => {
       setup.app.config.chatMuseAiGatewayEnabled = false;
       setup.app.aiGatewayProvider = undefined;
       setup.app.aiGatewayOpenrouterProvider = undefined;
+      setup.app.aiGatewayAistarProvider = undefined;
     }
 
     // Nothing moved: the persona is untouched, the provider was never called
@@ -1000,6 +1002,7 @@ describe("§7 — AI persona prompts are owner content", () => {
     setup.app.config.chatMuseAiGatewayEnabled = true;
     setup.app.aiGatewayProvider = makeRightsProvider("anthropic");
     setup.app.aiGatewayOpenrouterProvider = makeRightsProvider("openrouter");
+    setup.app.aiGatewayAistarProvider = makeRightsProvider("openrouter");
     try {
       const response = await setup.server.inject({
         method: "POST",
@@ -1025,6 +1028,7 @@ describe("§7 — AI persona prompts are owner content", () => {
       setup.app.config.chatMuseAiGatewayEnabled = false;
       setup.app.aiGatewayProvider = undefined;
       setup.app.aiGatewayOpenrouterProvider = undefined;
+      setup.app.aiGatewayAistarProvider = undefined;
     }
   }, 60_000);
 });

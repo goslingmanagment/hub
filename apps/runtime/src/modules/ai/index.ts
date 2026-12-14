@@ -112,7 +112,7 @@ export function registerAiRoutes(server: ApiServer, ctx: ApiModuleContext) {
     schema: routeSchemas.aiGatewayStream,
   }, async (request, reply) => {
     const principal = await requirePrincipal(request);
-    const stream = await prepareAiGatewayStream(appContext, principal, request.body);
+    const stream = await prepareAiGatewayStream(appContext, principal, request.body, { modelPinned: true });
     await pipeAiGatewaySse(request, reply, stream);
   });
 

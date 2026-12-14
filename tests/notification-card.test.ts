@@ -102,6 +102,18 @@ describe("one message per owner action", () => {
     const aistarCard = billing("aistar");
     expect(aistarCard.member.title).toBe("AI STAR отклоняет запросы ИИ");
     expect(aistarCard.key).toBe("billing:AI STAR");
+
+    const aistarOutage = ownerAlert({
+      id: 99,
+      incidentKey: "ai_provider_failed:global:aistar",
+      kind: "ai_provider_failed",
+      errorCode: "provider_unavailable",
+      errorSummary: "AI STAR was unavailable for AI generation (HTTP 503)",
+      stream: null,
+    }, null, "https://hub.invalid");
+    expect(aistarOutage.key).toBe("ai_provider_failed:global:aistar");
+    expect(aistarOutage.member.title).toBe("AI STAR не отвечает");
+    expect(aistarOutage.member.action).toContain("/settings/ai");
   });
 
   it("combines affected pages without closing a remaining page or merging unrelated work", () => {

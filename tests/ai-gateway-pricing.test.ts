@@ -215,6 +215,26 @@ describe("AI gateway pricing", () => {
       cacheRead: 0.09,
       output: 0.09,
     });
+
+    expect(estimateAiGatewayUsageCost("aistar:claude-opus-5-5", {
+      inputTokens: 5_000,
+      cacheWriteTokens: 0,
+      cacheReadTokens: 0,
+      outputTokens: 500,
+    })).toEqual({
+      provider: "openrouter",
+      providerModelId: "claude-opus-5-5",
+      // 5500 × 0.18 = 990 micro-USD ($0.00099)
+      costMicroUsd: 990,
+      costApproximate: false,
+    });
+    expect(aiGatewayModelRates("aistar:claude-opus-5-5")).toEqual({
+      input: 0.18,
+      cacheWrite5m: 0.18,
+      cacheWrite1h: 0.18,
+      cacheRead: 0.18,
+      output: 0.18,
+    });
   });
 
   it("rejects unsupported models instead of silently underpricing them", () => {

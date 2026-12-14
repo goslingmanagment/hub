@@ -519,6 +519,9 @@ function openTitleForIncident(
       return "🚨 AI provider billing needs attention";
     }
     case "ai_provider_failed":
+      if (input.subKey === "aistar") {
+        return "🚨 AI STAR failed to answer";
+      }
       return "🚨 AI provider generation failed";
     case "capture_payload_parity":
       return "🚨 Capture payload copy disagrees with the inline fact";
@@ -710,6 +713,9 @@ function resolveDetailForIncident(
       }
       if (input.subKey === AI_MEDIA_DESCRIBE_FAST_LANE_SUBKEY) {
         return "Fansly image fast lane retired: the Sync Engine reads a fan's new media";
+      }
+      if (input.subKey === "aistar") {
+        return "AI STAR is answering again";
       }
       return "AI provider generation recovered";
     case "capture_payload_parity":

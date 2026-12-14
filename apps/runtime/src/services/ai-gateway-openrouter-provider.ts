@@ -59,6 +59,7 @@ const OPENROUTER_MANDATORY_THINKING_MODELS = new Set([
   "google/gemini-4-hydrogen",
   "anthropic/claude-opus-5.5",
   "anthropic/claude-sonnet-5.5",
+  "claude-opus-5-5",
   "gemini-4-neon",
   "gemini-4-hydrogen",
   "gemini-3.8-flash",
@@ -81,10 +82,11 @@ const OPENROUTER_MAX_EFFORT: Readonly<Record<string, OpenrouterReasoningEffort>>
   "google/gemini-4-hydrogen": "xhigh",
   "anthropic/claude-opus-5.5": "max",
   "anthropic/claude-sonnet-5.5": "max",
+  "claude-opus-5-5": "high",
   "gemini-4-neon": "xhigh",
   "gemini-4-hydrogen": "xhigh",
-  "gemini-3.8-flash": "xhigh",
-  "gemini-3.1-pro": "xhigh",
+  "gemini-3.8-flash": "high",
+  "gemini-3.1-pro": "high",
 };
 
 /** Gemini 4 through Google AI Studio first: prod's prefix cache hit ~45% there
@@ -490,6 +492,8 @@ interface OpenrouterErrorDetail {
   /** The most specific allowlisted reason: `metadata.limit_source`, then
    * `metadata.error_type`, then the error's type or string code. */
   providerErrorType: string | null;
+  /** Raw string `error.code` when present (e.g. `capacity_unavailable`, `insufficient_user_quota`). */
+  providerErrorCode: string | null;
   /** The error's message, with the upstream provider's name when given. */
   providerErrorMessage: string | null;
   /** A 403 that is the provider's moderation declining the prompt. */
@@ -498,6 +502,7 @@ interface OpenrouterErrorDetail {
 
 const NO_ERROR_DETAIL: OpenrouterErrorDetail = {
   providerErrorType: null,
+  providerErrorCode: null,
   providerErrorMessage: null,
   moderation: null,
 };
@@ -521,15 +526,22 @@ function extractOpenrouterErrorDetail(
     || (Array.isArray(metadata?.patterns) && metadata.patterns.length > 0)
     || (metadata !== null && metadata.flagged_input !== undefined);
   const message = stringField(err.message);
-  const moderation = httpStatus === 403
-    && ((errorType !== null && OPENROUTER_MODERATION_ERROR_TYPES.has(errorType)) || hasModerationReasons)
-    ? { refusalCategory: providerCode ?? errorType ?? "moderation" }
-    : null;
   const errType = stringField(err.type);
   const errCode = stringField(err.code);
-  const quotaCode = errCode !== null && AISTAR_QUOTA_ERROR_TYPES.has(errCode) ? errCode : null;
+  const topModeration = (errType !== null && OPENROUTER_MODERATION_ERROR_TYPES.has(errType))
+    || (errCode !== null && OPENROUTER_MODERATION_ERROR_TYPES.has(errCode));
+  const moderation = httpStatus === 403
+    && ((errorType !== null && OPENROUTER_MODERATION_ERROR_TYPES.has(errorType)) || hasModerationReasons || topModeration)
+    ? { refusalCategory: providerCode ?? errorType ?? errCode ?? errType ?? "moderation" }
+    : null;
+  const quotaCode = errCode !== null && AISTAR_QUOTA_ERROR_TYPES.has(errCode)
+    ? errCode
+    : errType !== null && AISTAR_QUOTA_ERROR_TYPES.has(errType)
+      ? errType
+      : null;
   return {
     providerErrorType: limitSource ?? errorType ?? quotaCode ?? errType ?? errCode,
+    providerErrorCode: errCode,
     providerErrorMessage: message === null
       ? null
       : providerName === null ? message : `${message} (upstream: ${providerName})`,
@@ -555,7 +567,7 @@ async function readOpenrouterErrorDetail(response: Response): Promise<Openrouter
 }
 
 /** An `error` object inside the stream (top-level or on the choice). */
-function openrouterStreamError(err: Record<string, unknown>, sawOutput: boolean) {
+function openrouterStreamError(err: Record<string, unknown>, sawOutput: boolean, direct: boolean) {
   const code = err.code;
   const httpStatus = typeof code === "number" && Number.isInteger(code) && code >= 100 && code <= 599 ? code : null;
   const detail = extractOpenrouterErrorDetail(err, httpStatus);
@@ -566,7 +578,10 @@ function openrouterStreamError(err: Record<string, unknown>, sawOutput: boolean)
       failurePhase: sawOutput ? "stream" : "provider_response",
       providerHttpStatus: httpStatus,
       providerErrorType: detail.providerErrorType,
+      providerErrorCode: detail.providerErrorCode,
       providerErrorMessage: detail.providerErrorMessage,
+      direct,
+      fromSse: true,
     }),
   };
 }
@@ -688,8 +703,33 @@ async function* sseEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<stri
 
 export interface CreateOpenrouterAiGatewayProviderOptions {
   apiKey?: string;
+  /** Optional base URL override for AI STAR (`/chat/completions` is appended). */
+  baseUrl?: string;
+  /** Require HTTPS for custom base URLs (production boot invariant). */
+  requireHttps?: boolean;
   /** Test seam: replaces fetch entirely (no proxy dispatcher). */
   fetchImpl?: typeof fetch;
+}
+
+export function resolveAistarCompletionsUrl(baseUrl?: string, requireHttps = false): string {
+  if (!baseUrl) {
+    return AISTAR_COMPLETIONS_URL;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(baseUrl);
+  } catch {
+    throw new Error(`Invalid AI STAR base URL: ${baseUrl}`);
+  }
+  if (parsed.protocol !== "https:" && (requireHttps || parsed.protocol !== "http:")) {
+    throw new Error(`AI STAR base URL must use ${requireHttps ? "https" : "http(s)"}`);
+  }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new Error("AI STAR base URL must not contain credentials, query, or hash");
+  }
+  const cleanPath = parsed.pathname.replace(/\/+$/, "");
+  const suffix = cleanPath.endsWith("/chat/completions") ? cleanPath : `${cleanPath}/chat/completions`;
+  return `${parsed.origin}${suffix}`;
 }
 
 export function createOpenrouterAiGatewayProvider(
@@ -711,6 +751,9 @@ function createOpenAiCompatGatewayProvider(
   if (!options.apiKey && !options.fetchImpl) {
     throw new Error(`${mode === "aistar" ? "AI STAR" : "OpenRouter"} AI gateway provider requires an API key or injected fetch`);
   }
+  const completionsUrl = mode === "aistar"
+    ? resolveAistarCompletionsUrl(options.baseUrl, options.requireHttps === true)
+    : OPENROUTER_COMPLETIONS_URL;
 
   return {
     provider: "openrouter",
@@ -726,7 +769,6 @@ function createOpenAiCompatGatewayProvider(
           sessionId,
         });
       const requestBody = JSON.stringify(request);
-      const completionsUrl = isAistar ? AISTAR_COMPLETIONS_URL : OPENROUTER_COMPLETIONS_URL;
       let dispatcher: Dispatcher | null = null;
       let fetchImpl = options.fetchImpl;
       if (!fetchImpl) {
@@ -775,12 +817,13 @@ function createOpenAiCompatGatewayProvider(
               },
               body: requestBody,
               signal: input.signal,
+              ...(isAistar ? { redirect: "error" as const } : {}),
             });
           } catch (error) {
             const transportFailure = classifyTransportFailure(error);
-            if (isAistar && input.signal.aborted && transportFailure !== "connect" && !usageEmitted) {
+            if (isAistar && transportFailure !== "connect" && !usageEmitted) {
               // AI STAR buffers HTTP response headers until reasoning/output begins,
-              // so a client cancel mid-wait may already have consumed prompt tokens.
+              // so a post-send transport reset or client cancel may already have consumed prompt tokens.
               usageEmitted = true;
               yield approximateUsageFrame(input, null, 0);
             }
@@ -812,8 +855,10 @@ function createOpenAiCompatGatewayProvider(
             failurePhase: "provider_response",
             providerHttpStatus: answer.status,
             providerErrorType: detail.providerErrorType,
+            providerErrorCode: detail.providerErrorCode,
             providerErrorMessage: detail.providerErrorMessage,
             retryAfterHeader: answer.headers.get("retry-after"),
+            direct: isAistar,
           });
           const delayMs = attempt <= OPENROUTER_PRE_STREAM_RETRIES
             && !input.disableRetries
@@ -822,6 +867,11 @@ function createOpenAiCompatGatewayProvider(
             ? openrouterRetryDelayMs(failure.retryAfterHeader, attempt)
             : null;
           if (delayMs === null) {
+            if (isAistar && (answer.status === 504 || answer.status === 524) && !usageEmitted) {
+              // Upstream gateway/edge timeout after forwarding the request: bill input estimate rather than $0.
+              usageEmitted = true;
+              yield approximateUsageFrame(input, null, 0);
+            }
             throw failure;
           }
           await sleepUnlessAborted(delayMs, input.signal);
@@ -846,6 +896,8 @@ function createOpenAiCompatGatewayProvider(
                 failurePhase: sawOutput ? "stream" : "provider_response",
                 providerErrorType: "malformed_sse_event",
                 providerErrorMessage: `${isAistar ? "AI STAR" : "OpenRouter"} sent a stream event that is not JSON`,
+                direct: isAistar,
+                fromSse: true,
               });
             }
             if (!isRecord(event)) {
@@ -865,7 +917,7 @@ function createOpenAiCompatGatewayProvider(
               }
             }
             if (isRecord(event.error)) {
-              const streamErr = openrouterStreamError(event.error, sawOutput);
+              const streamErr = openrouterStreamError(event.error, sawOutput, isAistar);
               if (streamErr.detail.moderation) {
                 input.onProviderStop?.({ fallbackModel: null, refusalCategory: streamErr.detail.moderation.refusalCategory });
                 if (!usageEmitted) {
@@ -888,7 +940,7 @@ function createOpenAiCompatGatewayProvider(
               : null;
             if (choice) {
               if (isRecord(choice.error)) {
-                const streamErr = openrouterStreamError(choice.error, sawOutput);
+                const streamErr = openrouterStreamError(choice.error, sawOutput, isAistar);
                 if (streamErr.detail.moderation) {
                   input.onProviderStop?.({ fallbackModel: null, refusalCategory: streamErr.detail.moderation.refusalCategory });
                   if (!usageEmitted) {
@@ -908,6 +960,10 @@ function createOpenAiCompatGatewayProvider(
               }
               const delta = isRecord(choice.delta) ? choice.delta : null;
               if (delta) {
+                if (typeof delta.refusal === "string" && delta.refusal.length > 0) {
+                  stopReason = "refusal";
+                  input.onProviderStop?.({ fallbackModel: null, refusalCategory: "refusal" });
+                }
                 if (typeof delta.content === "string" && delta.content.length > 0) {
                   sawOutput = true;
                   streamedChars += delta.content.length;
@@ -929,6 +985,8 @@ function createOpenAiCompatGatewayProvider(
                     failurePhase: sawOutput ? "stream" : "provider_response",
                     providerErrorType: "finish_reason_error",
                     providerErrorMessage: nativeReason === null ? null : `native finish reason ${nativeReason}`,
+                    direct: isAistar,
+                    fromSse: true,
                   });
                 }
                 if (
@@ -937,7 +995,7 @@ function createOpenAiCompatGatewayProvider(
                 ) {
                   stopReason = "refusal";
                   input.onProviderStop?.({ fallbackModel: null, refusalCategory: nativeReason ?? rawReason });
-                } else {
+                } else if (stopReason !== "refusal") {
                   stopReason = rawReason;
                 }
               }
@@ -953,10 +1011,11 @@ function createOpenAiCompatGatewayProvider(
               || input.signal.aborted
               || !(error instanceof AiProviderFailureError)
               || error.failurePhase === "stream"
+              || (isAistar && (error.providerHttpStatus === null || error.providerHttpStatus >= 500))
             ) {
-              // Emit an estimate when output already started or the stream broke
-              // mid-flight/cancelled; a pre-output provider_response error with no
-              // output falls under Zero Completion Insurance ($0).
+              // Emit an estimate when output already started, the stream broke
+              // mid-flight/cancelled, or AI STAR failed inside an opened SSE body
+              // (no Zero Completion Insurance).
               usageEmitted = true;
               yield approximateUsageFrame(input, providerResponseId, streamedChars);
             }
@@ -966,6 +1025,8 @@ function createOpenAiCompatGatewayProvider(
             : new AiProviderFailureError({
               provider: "openrouter",
               failurePhase: "stream",
+              direct: isAistar,
+              fromSse: true,
               cause: error,
             });
         }
@@ -985,6 +1046,8 @@ function createOpenAiCompatGatewayProvider(
           throw new AiProviderFailureError({
             provider: "openrouter",
             failurePhase: "stream",
+            direct: isAistar,
+            fromSse: true,
             cause: input.signal.reason,
           });
         }

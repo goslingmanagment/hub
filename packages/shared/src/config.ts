@@ -1,6 +1,7 @@
 import { config as loadDotEnv } from "dotenv";
 import { z } from "zod";
 
+import { DEFAULT_MODEL_FALLBACKS } from "./ai-feature-settings.ts";
 import {
   CAPTURE_ENGINE_CAS_MODES,
   type CaptureEngineCasMode,
@@ -243,6 +244,7 @@ const envSchema = z.object({
   VOICE_NOTES_MAX_CONCURRENT_SYNTHESES: optionalPositiveIntSchema.default(2),
   OPENROUTER_API_KEY: z.string().optional(),
   AISTAR_API_KEY: optionalTrimmedStringSchema,
+  AISTAR_BASE_URL: z.string().url().default("https://ai.starimg.ru/v1"),
   ANTHROPIC_API_KEY: optionalTrimmedStringSchema,
   // Several Anthropic accounts, in the order they are spent: "main=sk-...,
   // second=sk-...". Set, it replaces ANTHROPIC_API_KEY (parseAnthropicApiKeys).
@@ -309,6 +311,7 @@ const envSchema = z.object({
   AI_MEDIA_DESCRIBE_LIVE_CHAT_ONLY: booleanSchema.default(true),
   AI_MEDIA_DESCRIBE_MODEL_MEDIA: z.enum(["teasers", "teasers+free"]).default("teasers"),
   AI_FEATURE_MODELS: z.string().default("{}"),
+  AI_MODEL_FALLBACKS: z.string().default(JSON.stringify(DEFAULT_MODEL_FALLBACKS)),
   AI_FEATURE_EFFORTS: z.string().default("{}"),
   AI_FEATURE_WINDOWS: z.string().default("{}"),
   AI_LITE_DOSSIER_MAX_CHARS: z.coerce.number().int().min(500).max(20000).default(5000),
@@ -714,6 +717,8 @@ export interface AppConfig {
   /** The owner's per-feature AI model, effort and chat window (JSON objects
    * keyed by feature, `ai-feature-settings.ts`); `{}`: the code defaults. */
   aiFeatureModels?: string;
+  /** Acyclic fallback chain per primary model (`ai-feature-settings.ts`); `{}` disables automatic fallback. */
+  aiModelFallbacks?: string;
   aiFeatureEfforts?: string;
   aiFeatureWindows?: string;
   /** The most characters of the fan dossier Reply and Ping read (the lite dossier, `context/fan-profile.ts`). */
@@ -730,6 +735,8 @@ export interface AppConfig {
   aiDraftMediaEnabled?: boolean;
   openrouterApiKey?: string | null;
   aistarApiKey?: string | null;
+  /** Boot-only base URL for AI STAR OpenAI-compatible API (`/chat/completions` is appended). */
+  aistarBaseUrl?: string;
   // Agent Read Plane (slice 0a) — all live-wired, all inert by default.
   /** off = search 503; fts; fts_trgm (falls back to fts when pg_trgm is absent). */
   agentSearchBackend?: "off" | "fts" | "fts_trgm";
@@ -1037,6 +1044,7 @@ export function loadConfig(
     voiceNotesMaxConcurrentSyntheses: parsed.VOICE_NOTES_MAX_CONCURRENT_SYNTHESES,
     openrouterApiKey: parsed.OPENROUTER_API_KEY ?? null,
     aistarApiKey: parsed.AISTAR_API_KEY ?? null,
+    aistarBaseUrl: parsed.AISTAR_BASE_URL,
     anthropicApiKey: parsed.ANTHROPIC_API_KEY ?? null,
     anthropicApiKeys: parseAnthropicApiKeys(parsed.ANTHROPIC_API_KEYS),
     anthropicAdminKeys: parseAnthropicAdminKeys(parsed.ANTHROPIC_ADMIN_KEYS),
@@ -1078,6 +1086,7 @@ export function loadConfig(
     aiMediaDescribeLiveChatOnly: parsed.AI_MEDIA_DESCRIBE_LIVE_CHAT_ONLY,
     aiMediaDescribeModelMedia: parsed.AI_MEDIA_DESCRIBE_MODEL_MEDIA,
     aiFeatureModels: parsed.AI_FEATURE_MODELS,
+    aiModelFallbacks: parsed.AI_MODEL_FALLBACKS,
     aiFeatureEfforts: parsed.AI_FEATURE_EFFORTS,
     aiFeatureWindows: parsed.AI_FEATURE_WINDOWS,
     aiLiteDossierMaxChars: parsed.AI_LITE_DOSSIER_MAX_CHARS,

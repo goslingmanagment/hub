@@ -196,6 +196,7 @@ function capturingProvider(capture: {
 function setCapturingProviders(capture: { input?: AiGatewayProviderInput; calls?: number }) {
   appContext.aiGatewayProvider = capturingProvider(capture, "anthropic");
   appContext.aiGatewayOpenrouterProvider = capturingProvider(capture, "openrouter");
+  appContext.aiGatewayAistarProvider = capturingProvider(capture, "openrouter");
 }
 
 function aiFrames(body: string): Array<Record<string, unknown>> {

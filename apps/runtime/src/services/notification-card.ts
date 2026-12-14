@@ -88,6 +88,11 @@ export function ownerAlert(incident: Incident, page: string | null, origin: stri
     return alert("Описание изображений остановлено", "Провайдер отклонил запрос. Автоматического перезапуска не будет.",
       "Проверьте доступ к провайдеру и возобновите обработку в Hub.");
   }
+  if (incident.kind === "ai_provider_failed" && sub === "aistar") {
+    return alert("AI STAR не отвечает", "Ни одна модель из цепочки не ответила. Генерации ИИ у чаттеров падают.",
+      "Проверьте статус AI STAR и настройки моделей в Hub.\n" + origin + "/settings/ai",
+      "ai_provider_failed:global:aistar");
+  }
   if (incident.kind === "publication_not_published") {
     const id = /^Publication (\d+) /.exec(summary)?.[1];
     return alert("Публикация" + (id ? " №" + id : "") + " не вышла",

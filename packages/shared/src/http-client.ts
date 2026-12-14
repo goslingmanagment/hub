@@ -228,21 +228,26 @@ export class AiProviderFailureError extends Error {
   readonly failurePhase: AiProviderFailurePhase;
   readonly providerHttpStatus: number | null;
   readonly providerErrorType: string | null;
+  readonly providerErrorCode: string | null;
   readonly providerErrorMessage: string | null;
   readonly retryAfterHeader: string | null;
   readonly sdkFailureKind: AiProviderSdkFailureKind | null;
   /** True for direct-to-vendor adapters (e.g. AI STAR) that do not ride a page proxy. */
   readonly direct: boolean;
+  /** True when the failure arrived inside an opened SSE body (post-200). */
+  readonly fromSse: boolean;
 
   constructor(input: {
     provider: AiProviderId;
     failurePhase: AiProviderFailurePhase;
     providerHttpStatus?: number | null;
     providerErrorType?: string | null;
+    providerErrorCode?: string | null;
     providerErrorMessage?: string | null;
     retryAfterHeader?: string | null;
     sdkFailureKind?: AiProviderSdkFailureKind | null;
     direct?: boolean;
+    fromSse?: boolean;
     cause?: unknown;
   }) {
     super(`${input.provider} provider ${input.failurePhase} failure`);
@@ -251,10 +256,12 @@ export class AiProviderFailureError extends Error {
     this.failurePhase = input.failurePhase;
     this.providerHttpStatus = input.providerHttpStatus ?? null;
     this.providerErrorType = input.providerErrorType ?? null;
+    this.providerErrorCode = input.providerErrorCode ?? null;
     this.providerErrorMessage = input.providerErrorMessage ?? null;
     this.retryAfterHeader = input.retryAfterHeader ?? null;
     this.sdkFailureKind = input.sdkFailureKind ?? null;
     this.direct = input.direct === true;
+    this.fromSse = input.fromSse === true;
     if (input.cause !== undefined) {
       this.cause = input.cause;
     }
@@ -352,6 +359,12 @@ export function normalizeProviderStreamFailure(
   if (isAnthropicOrganizationDisabled(provider, metadata)) {
     return providerFailureClassification("provider_auth", "provider_response", status, null);
   }
+  if (status === 403 && normalized?.direct && !isDirectAuth403(metadata)) {
+    // AI STAR returns 401 for key/auth failures and 402/insufficient_quota for
+    // billing; an unclassified direct 403 is model/route access rather than a
+    // bad account key, so treat it as model-scoped unavailability.
+    return providerFailureClassification("provider_unavailable", "provider_response", status, null);
+  }
 
   if (status === 401 || status === 403) {
     return providerFailureClassification("provider_auth", "provider_response", status, null);
@@ -365,7 +378,12 @@ export function normalizeProviderStreamFailure(
     );
   }
   if (status === 529 || (status !== null && status >= 500 && status <= 599)) {
-    return providerFailureClassification("provider_unavailable", "provider_response", status, null);
+    return providerFailureClassification(
+      "provider_unavailable",
+      "provider_response",
+      status,
+      parseRetryAfterDelayMsUnclamped(metadata.retryAfterHeader, input?.now),
+    );
   }
   if (isConnectFailure(error) || phaseHint === "connect") {
     return providerFailureClassification(
@@ -529,9 +547,198 @@ const LOG_LONG_QUOTED_PATTERN = /"[^"]{24,}"|'[^']{24,}'/g;
 /** What a provider said about a failure, for a server log line: its typed
  * reason and a scrubbed message (secrets, URLs/signed query strings, data URIs
  * and long quoted excerpts removed). Never raw fan text or signed media URLs. */
+const AISTAR_AUTH_ERROR_TYPES: ReadonlySet<string> = new Set([
+  "invalid_api_key",
+  "unauthorized",
+  "account_disabled",
+  "account_suspended",
+  "key_revoked",
+]);
+const AISTAR_AUTH_MESSAGE_PATTERN =
+  /\b(?:api[- ]?key|invalid key|revoked|unauthorized|account\s+(?:disabled|suspended))\b/i;
+
+function isDirectAuth403(metadata: ProviderHttpMetadata): boolean {
+  if (metadata.providerErrorType !== null && AISTAR_AUTH_ERROR_TYPES.has(metadata.providerErrorType)) {
+    return true;
+  }
+  return metadata.providerErrorMessage !== null && AISTAR_AUTH_MESSAGE_PATTERN.test(metadata.providerErrorMessage);
+}
+
+export type AiProviderFallbackBreakerKind =
+  | "hard"
+  | "timeout_504"
+  | "model_unavailable_long"
+  | "soft"
+  | "none";
+
+export type AiProviderFallbackDisposition =
+  | {
+    action: "fallback_model";
+    /** True when upstream may already have accepted/billed the prompt. */
+    indeterminate: boolean;
+    breakerKind: AiProviderFallbackBreakerKind;
+    /** Single jitter retry permitted when no fallback candidate remains (or pinned). */
+    retryOnLastHop: boolean;
+    reason: string;
+  }
+  | {
+    action: "vendor_rate_limited";
+    retryAfterMs: number | null;
+    reason: string;
+  }
+  | {
+    action: "vendor_billing_or_auth";
+    code: "provider_billing" | "provider_auth";
+    reason: string;
+  }
+  | {
+    action: "proxy_unreachable";
+    reason: string;
+  }
+  | {
+    action: "stop";
+    reason: string;
+  };
+
+/**
+ * Classifies a pre-content provider failure for fallback chain routing and
+ * circuit-breaker transitions. Honors vendor-specific billing/rate-limit rules
+ * from `normalizeProviderStreamFailure` (Anthropic 400 credit balance,
+ * OpenRouter 402 in-flight budget, AI STAR quota codes and direct 403).
+ */
+export function classifyAiProviderFailureForFallback(
+  error: unknown,
+  input?: {
+    provider?: AiProviderId;
+    now?: number;
+  },
+): AiProviderFallbackDisposition {
+  const normalized = findAiProviderFailure(error);
+  const metadata = providerHttpMetadata(error, normalized);
+  const classification = normalizeProviderStreamFailure(error, input);
+  const status = classification.providerHttpStatus;
+  const fromSse = normalized?.fromSse === true;
+
+  if (classification.code === "provider_billing" || classification.code === "provider_auth") {
+    return {
+      action: "vendor_billing_or_auth",
+      code: classification.code,
+      reason: status !== null ? `http_${status}_${classification.code}` : classification.code,
+    };
+  }
+  if (classification.code === "provider_rate_limited") {
+    return {
+      action: "vendor_rate_limited",
+      retryAfterMs: classification.retryAfterMs,
+      reason: status === 402 ? "in_flight_budget" : "http_429",
+    };
+  }
+  if (classification.code === "provider_proxy_unreachable") {
+    return {
+      action: "proxy_unreachable",
+      reason: "proxy_unreachable",
+    };
+  }
+  if (classification.failurePhase === "stream") {
+    return {
+      action: "stop",
+      reason: "stream_interrupted",
+    };
+  }
+  if (status === 400 || status === 413 || status === 422) {
+    return {
+      action: "stop",
+      reason: `http_${status}`,
+    };
+  }
+  if (
+    status === 404
+    || metadata.providerErrorType === "model_not_found"
+    || normalized?.providerErrorCode === "model_not_found"
+    || isOpenrouterModelBanned(normalized?.provider ?? input?.provider ?? null, metadata)
+  ) {
+    return {
+      action: "fallback_model",
+      indeterminate: false,
+      breakerKind: "model_unavailable_long",
+      retryOnLastHop: false,
+      reason: status === 404 ? "http_404_model" : "model_banned",
+    };
+  }
+  if (status === 403 && normalized?.direct) {
+    return {
+      action: "fallback_model",
+      indeterminate: false,
+      breakerKind: "soft",
+      retryOnLastHop: false,
+      reason: "direct_http_403",
+    };
+  }
+  if (classification.failurePhase === "connect" && normalized?.direct) {
+    return {
+      action: "fallback_model",
+      indeterminate: false,
+      breakerKind: "hard",
+      retryOnLastHop: true,
+      reason: "direct_connect_failed",
+    };
+  }
+  if (status === 502 || status === 503 || status === 529) {
+    return {
+      action: "fallback_model",
+      indeterminate: fromSse,
+      breakerKind: "hard",
+      retryOnLastHop: !fromSse,
+      reason: fromSse ? `sse_${status}` : `http_${status}`,
+    };
+  }
+  if (status === 504 || status === 524) {
+    return {
+      action: "fallback_model",
+      indeterminate: true,
+      breakerKind: status === 504 ? "timeout_504" : "hard",
+      retryOnLastHop: false,
+      reason: `http_${status}`,
+    };
+  }
+  if (status !== null && status >= 500 && status <= 599) {
+    return {
+      action: "fallback_model",
+      indeterminate: true,
+      breakerKind: "hard",
+      retryOnLastHop: false,
+      reason: fromSse ? `sse_${status}` : `http_${status}`,
+    };
+  }
+  if (classification.code === "provider_unavailable") {
+    return {
+      action: "fallback_model",
+      indeterminate: fromSse,
+      breakerKind: "hard",
+      retryOnLastHop: !fromSse,
+      reason: metadata.providerErrorType ?? "provider_unavailable",
+    };
+  }
+  // Post-send transport reset / timeout or pre-output SSE error with no HTTP status.
+  if (status === null && (fromSse || classification.failurePhase === "provider_response")) {
+    return {
+      action: "fallback_model",
+      indeterminate: true,
+      breakerKind: "hard",
+      retryOnLastHop: false,
+      reason: fromSse ? (metadata.providerErrorType ?? "sse_error") : "transport_reset",
+    };
+  }
+  return {
+    action: "stop",
+    reason: status !== null ? `http_${status}` : classification.code,
+  };
+}
+
 export function aiProviderFailureLogFields(error: unknown): {
   providerErrorType: string | null;
   providerErrorMessage: string | null;
+  providerErrorCode?: string;
 } {
   const normalized = findAiProviderFailure(error);
   if (!normalized) {
@@ -545,7 +752,11 @@ export function aiProviderFailureLogFields(error: unknown): {
         .replace(LOG_URL_PATTERN, "[url]")
         .replace(LOG_LONG_QUOTED_PATTERN, '"[redacted]"'),
     ).slice(0, PROVIDER_LOG_MESSAGE_MAX_CHARS);
-  return { providerErrorType: normalized.providerErrorType, providerErrorMessage: message };
+  return {
+    providerErrorType: normalized.providerErrorType,
+    providerErrorMessage: message,
+    ...(normalized.providerErrorCode !== null ? { providerErrorCode: normalized.providerErrorCode } : {}),
+  };
 }
 
 const PROVIDER_LOG_MESSAGE_MAX_CHARS = 300;

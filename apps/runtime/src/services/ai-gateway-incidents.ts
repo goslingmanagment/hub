@@ -14,6 +14,9 @@ import {
 } from "./notification-incidents.ts";
 
 const AI_PROVIDER_FAILURE_THRESHOLD = 3;
+/** Direct vendor (AI STAR) shares one key and no page proxy: 2 consecutive
+ * full-chain failures across live pages open one global outage latch. */
+const AI_DIRECT_VENDOR_FAILURE_THRESHOLD = 2;
 /** A page's dead proxy fails every provider alike: one latch for all. */
 const PAGE_PROXY_SUBKEY = "proxy";
 /** The page's provider latch before it was kept per provider: a success of
@@ -32,6 +35,8 @@ export interface AiProviderTerminalIncidentInput {
   vendor?: AiIncidentVendor;
   /** Whether the request traversed the page's egress proxy (false for direct vendors like AI STAR). */
   viaPageProxy?: boolean;
+  /** Explicit model pin (raw gateway / CLI smoke): never opens or increments outage streaks. */
+  modelPinned?: boolean;
   outcome: "completed" | "failed" | "cancelled";
   pageId: number | null;
   pageLabel?: string | null;
@@ -80,12 +85,24 @@ export async function reconcileAiProviderTerminalIncident(
         });
       }
 
+      if (!viaPageProxy) {
+        // Direct vendors (AI STAR) own one global outage latch across all live pages.
+        await resolveCriticalNotificationIncident(app, {
+          kind: "ai_provider_failed",
+          platformAccountId: null,
+          pageLabel: null,
+          platform: null,
+          subKey: vendor,
+          recoveredAt: input.completedAt,
+        });
+      }
+
       if (input.pageId !== null) {
         const page = await resolvePageIdentity(app, input);
         // The stable cause latches keep a dead page proxy distinct from an
         // upstream/provider failure without creating one incident per wire
         // code. Direct vendors (viaPageProxy=false) never prove the page's
-        // proxy recovered.
+        // proxy recovered, but still resolve any legacy per-page vendor latch.
         const pageSubKeys: readonly string[] = viaPageProxy
           ? [PAGE_PROXY_SUBKEY, vendor, LEGACY_PAGE_PROVIDER_SUBKEY]
           : [vendor];
@@ -126,6 +143,33 @@ export async function reconcileAiProviderTerminalIncident(
       return;
     }
 
+    if (input.modelPinned === true) {
+      return;
+    }
+
+    if (!viaPageProxy) {
+      // Direct vendor (AI STAR): one global outage latch across all live pages
+      // without a provider filter so cross-vendor fallback chains stay coherent.
+      const consecutiveFailures = await getAiGatewayPageConsecutiveFailureCount(app.db, {
+        modelScope: "aistar",
+        threshold: AI_DIRECT_VENDOR_FAILURE_THRESHOLD,
+      });
+      if (consecutiveFailures < AI_DIRECT_VENDOR_FAILURE_THRESHOLD) {
+        return;
+      }
+      await openCriticalNotificationIncident(app, {
+        kind: "ai_provider_failed",
+        platformAccountId: null,
+        pageLabel: null,
+        platform: null,
+        subKey: vendor,
+        errorCode,
+        errorSummary,
+        occurredAt: input.completedAt,
+      });
+      return;
+    }
+
     if (input.pageId === null) {
       return;
     }
@@ -133,14 +177,14 @@ export async function reconcileAiProviderTerminalIncident(
     // A page proxy is shared across proxied providers, so a proxy-unreachable
     // streak counts across proxied rows on that page (excluding direct AI STAR
     // rows); a provider-side failure streak stays scoped to this vendor alone.
-    const isProxyFailure = errorCode === "provider_proxy_unreachable" && viaPageProxy;
+    const isProxyFailure = errorCode === "provider_proxy_unreachable";
     const consecutiveFailures = await getAiGatewayPageConsecutiveFailureCount(app.db, {
       pageId: input.pageId,
       ...(isProxyFailure
         ? { modelScope: "non_aistar" as const }
         : {
           provider: input.provider,
-          modelScope: vendor === "aistar" ? ("aistar" as const) : ("non_aistar" as const),
+          modelScope: "non_aistar" as const,
         }),
       threshold: AI_PROVIDER_FAILURE_THRESHOLD,
     });
