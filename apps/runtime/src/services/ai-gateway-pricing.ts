@@ -149,6 +149,14 @@ const OPENROUTER_PRICING = {
     cacheReadUsdPerMillion: 0.1,
     outputUsdPerMillion: 10,
   },
+  "openrouter:z-ai/glm-5.4": {
+    providerModelId: "z-ai/glm-5.4",
+    inputUsdPerMillion: 1.4,
+    cacheWrite5mUsdPerMillion: 0,
+    cacheWrite1hUsdPerMillion: 0,
+    cacheReadUsdPerMillion: 0.26,
+    outputUsdPerMillion: 4.4,
+  },
 } as const satisfies Record<string, GatewayModelPricing>;
 
 // AI STAR (ai.starimg.ru) flat token-pack catalog: $0.045/M unit tokens × model

@@ -59,6 +59,7 @@ const OPENROUTER_MANDATORY_THINKING_MODELS = new Set([
   "google/gemini-4-hydrogen",
   "anthropic/claude-opus-5.5",
   "anthropic/claude-sonnet-5.5",
+  "z-ai/glm-5.4",
   "claude-opus-5-5",
   "gemini-4-neon",
   "gemini-4-hydrogen",
@@ -82,6 +83,7 @@ const OPENROUTER_MAX_EFFORT: Readonly<Record<string, OpenrouterReasoningEffort>>
   "google/gemini-4-hydrogen": "xhigh",
   "anthropic/claude-opus-5.5": "max",
   "anthropic/claude-sonnet-5.5": "max",
+  "z-ai/glm-5.4": "max",
   "claude-opus-5-5": "high",
   "gemini-4-neon": "xhigh",
   "gemini-4-hydrogen": "xhigh",
@@ -175,6 +177,10 @@ export function resolveOpenrouterGatewayEffort(
   }
   if (disableAdaptiveThinking || effort === "off" || effort === "low") {
     return "low";
+  }
+  // GLM 5.4's OpenRouter catalog offers low, high and max only.
+  if (providerModelId === "z-ai/glm-5.4" && effort === "medium") {
+    return "high";
   }
   if (effort === "medium" || effort === "high") {
     return effort;

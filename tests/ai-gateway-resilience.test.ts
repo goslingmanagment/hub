@@ -14,6 +14,15 @@ import { modelWord } from "../apps/dashboard/src/pages/settings/ai/tuningView.ts
 import { createAiGatewayResilienceController } from "../apps/runtime/src/services/ai-gateway-resilience.ts";
 
 describe("aiModelFallbacks config parsing and validation", () => {
+  it("allows explicit Reply/Fix and fallback overrides for GLM 5.4 without changing defaults", () => {
+    const glm = "openrouter:z-ai/glm-5.4";
+    const models = JSON.stringify({ "fast-reply": glm, "improve-draft": glm });
+    const fallback = JSON.stringify({ [glm]: ["aistar:gemini-3.8-flash", "aistar:gemini-3.1-pro"] });
+    expect(validateConfigOverride("aiFeatureModels", models)).toEqual({ ok: true, value: models });
+    expect(validateConfigOverride("aiModelFallbacks", fallback)).toEqual({ ok: true, value: fallback });
+    expect(DEFAULT_MODEL_FALLBACKS[glm]).toBeUndefined();
+    expect(modelWord(glm)).toBe("GLM 5.4 (OpenRouter)");
+  });
   it("keeps DEFAULT_MODEL_FALLBACKS strictly inside AI STAR, acyclic, and accepted by parseAiModelFallbacks", () => {
     const raw = JSON.stringify(DEFAULT_MODEL_FALLBACKS);
     const parsed = parseAiModelFallbacks(raw);

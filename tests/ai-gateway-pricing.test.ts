@@ -9,6 +9,18 @@ import {
 } from "../apps/runtime/src/services/ai-gateway-pricing.ts";
 
 describe("AI gateway pricing", () => {
+  it("prices GLM 5.4 with the OpenRouter catalog's prompt, output and cache-read rates", () => {
+    expect(estimateAiGatewayUsageCost("openrouter:z-ai/glm-5.4", {
+      inputTokens: 1_000,
+      outputTokens: 1_000,
+      cacheWriteTokens: 0,
+      cacheReadTokens: 1_000,
+    })).toMatchObject({
+      provider: "openrouter",
+      providerModelId: "z-ai/glm-5.4",
+      costMicroUsd: 6_060,
+    });
+  });
   it("prices Opus 5.5 input, output and both cache TTLs at its published rates", () => {
     expect(estimateAiGatewayUsageCost("anthropic:claude-opus-5-5", {
       inputTokens: 1000,

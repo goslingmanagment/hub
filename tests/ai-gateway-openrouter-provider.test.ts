@@ -141,6 +141,33 @@ async function collectFailure(stream: AsyncIterable<AiGatewayStreamFrame>) {
 
 const PROMPT_CHARS = "System persona\n\n".length + "Style rules".length + "Transcript prefix\n\n".length + "Now: reply".length;
 
+describe("OpenRouter gateway request builder (GLM 5.4)", () => {
+  it.each([
+    ["off", "low"],
+    ["low", "low"],
+    ["medium", "high"],
+    ["high", "high"],
+    ["max", "max"],
+  ] as const)("maps %s to a supported effort (%s) and budgets room to reason", (reasoningEffort, effort) => {
+    const body = gatewayBody({ model: "openrouter:z-ai/glm-5.4", reasoningEffort });
+    const request = buildOpenrouterGatewayStreamRequest(body);
+    expect(request).toMatchObject({
+      model: "z-ai/glm-5.4",
+      reasoning: { effort },
+      stream: true,
+    });
+    expect(request).not.toHaveProperty("temperature");
+    expect(request).not.toHaveProperty("provider");
+    expect(request.max_tokens).toBeGreaterThan(1_000);
+    expect(openrouterGatewayRequestEffort(request)).toBe(effort);
+    expect(estimateOpenrouterGatewayRequestCost(body).costMicroUsd).toBeGreaterThan(request.max_tokens * 4.4);
+  });
+
+  it("uses low effort when disabling adaptive thinking on a mandatory model", () => {
+    expect(resolveOpenrouterGatewayEffort("openrouter:z-ai/glm-5.4", "max", true)).toBe("low");
+  });
+});
+
 describe("OpenRouter gateway request builder (Gemini 4)", () => {
   it("recognizes mandatory-thinking OpenRouter models by gateway or provider ID", () => {
     expect(requiresOpenrouterThinking("openrouter:google/gemini-4-argon")).toBe(true);

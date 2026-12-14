@@ -30,6 +30,7 @@ export const AI_SETTINGS_MODELS = [
   "openrouter:google/gemini-4-hydrogen",
   "openrouter:anthropic/claude-opus-5.5",
   "openrouter:anthropic/claude-sonnet-5.5",
+  "openrouter:z-ai/glm-5.4",
   "anthropic:claude-opus-5-5",
   "anthropic:claude-sonnet-5-5",
   "anthropic:claude-sonnet-5",
