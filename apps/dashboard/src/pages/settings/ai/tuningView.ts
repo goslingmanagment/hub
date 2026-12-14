@@ -51,6 +51,7 @@ export function modelWord(model: string): string {
   }
   if (model.startsWith("openrouter:")) {
     const rest = model.slice("openrouter:".length);
+    if (rest === "z-ai/glm-5.4") return "GLM 5.4 (OpenRouter)";
     if (rest.startsWith("anthropic/claude-")) {
       const slug = rest.slice("anthropic/claude-".length);
       const [family = slug, ...version] = slug.split("-");
