@@ -8,6 +8,7 @@ import {
   classifyAiProviderFailureForFallback,
   normalizeProviderStreamFailure,
   type ProxyConfig,
+  type VertexLocation,
 } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
@@ -98,9 +99,11 @@ export interface AiGatewayCandidate {
 export interface AiGatewayRouteAttempt {
   model: string;
   vendor: AiGatewayVendor;
+  location?: string;
   outcome: "completed" | "failed" | "refused" | "empty" | "skipped";
   reason?: string;
   httpStatus?: number | null;
+  retryAfterMs?: number | null;
   durationMs: number;
   costMicroUsd?: number;
 }
@@ -127,9 +130,10 @@ export function estimateCandidateRequestCostMicroUsd(
   body: AiGatewayProviderBody,
   providerId: "anthropic" | "openrouter",
   disableAdaptiveThinking?: boolean,
+  location?: VertexLocation,
 ): number {
   return providerId === "openrouter"
-    ? estimateOpenrouterGatewayRequestCost(body).costMicroUsd
+    ? estimateOpenrouterGatewayRequestCost(body, location).costMicroUsd
     : estimateAnthropicGatewayRequestCost(body, { disableAdaptiveThinking }).costMicroUsd;
 }
 
@@ -232,10 +236,16 @@ export function resolveAiGatewayCandidates(input: {
     };
     let estimatedWorstCaseMicroUsd: number;
     try {
+      // Regional pricing is higher. Admit the request only if the most
+      // expensive configured destination also fits the cap.
+      const budgetLocation = provider.location === "global"
+        ? provider.rateLimitRetry?.provider.location ?? provider.location
+        : provider.location;
       estimatedWorstCaseMicroUsd = estimateCandidateRequestCostMicroUsd(
         candidateBody,
         providerId,
         input.body.disableAdaptiveThinking,
+        budgetLocation,
       );
     } catch {
       if (isPrimary) {
@@ -424,6 +434,12 @@ export async function* streamAiGatewayChain(
     });
   };
 
+  const overBudget = (candidate: AiGatewayCandidate): boolean => {
+    const total = abandonedCostMicroUsd + candidate.estimatedWorstCaseMicroUsd;
+    return total > options.requestMicroUsdLimit
+      || (candidate.estimatedWorstCaseMicroUsd > primaryWorstCaseMicroUsd && total > options.remainingMicroUsdBudget);
+  };
+
   const hasRemainingEligibleCandidate = (fromIndex: number): boolean => {
     if (options.signal.aborted) return false;
     if (now() - chainStartedAt > startDeadlineMs) return false;
@@ -431,13 +447,7 @@ export async function* streamAiGatewayChain(
       const next = options.candidates[j]!;
       if (blockedVendors.has(next.vendor)) continue;
       if (blockedProxied && !next.direct) continue;
-      if (abandonedCostMicroUsd + next.estimatedWorstCaseMicroUsd > options.requestMicroUsdLimit) continue;
-      if (
-        next.estimatedWorstCaseMicroUsd > primaryWorstCaseMicroUsd
-        && abandonedCostMicroUsd + next.estimatedWorstCaseMicroUsd > options.remainingMicroUsdBudget
-      ) {
-        continue;
-      }
+      if (overBudget(next)) continue;
       if (useBreaker && !options.resilience!.peekEligibility(next.model, next.vendor, now()).allowed) {
         continue;
       }
@@ -473,34 +483,15 @@ export async function* streamAiGatewayChain(
       continue;
     }
 
-    // Extra hops check per-request and remaining budget before spending.
-    if (attempts.some((a) => a.outcome !== "skipped")) {
-      if (now() - chainStartedAt > startDeadlineMs) {
-        attempts.push({
-          model: candidate.model,
-          vendor: candidate.vendor,
-          outcome: "skipped",
-          reason: "deadline_exceeded",
-          durationMs: 0,
-        });
-        break;
-      }
-      if (
-        abandonedCostMicroUsd + candidate.estimatedWorstCaseMicroUsd > options.requestMicroUsdLimit
-        || (
-          candidate.estimatedWorstCaseMicroUsd > primaryWorstCaseMicroUsd
-          && abandonedCostMicroUsd + candidate.estimatedWorstCaseMicroUsd > options.remainingMicroUsdBudget
-        )
-      ) {
-        attempts.push({
-          model: candidate.model,
-          vendor: candidate.vendor,
-          outcome: "skipped",
-          reason: "budget_exceeded",
-          durationMs: 0,
-        });
-        continue;
-      }
+    if (attempts.some((a) => a.outcome !== "skipped") && now() - chainStartedAt > startDeadlineMs) {
+      attempts.push({
+        model: candidate.model,
+        vendor: candidate.vendor,
+        outcome: "skipped",
+        reason: "deadline_exceeded",
+        durationMs: 0,
+      });
+      break;
     }
 
     // Wait briefly if this vendor has a short active 429 Retry-After window.
@@ -556,13 +547,25 @@ export async function* streamAiGatewayChain(
     // the adapter's internal 2-retry loop never runs behind our deadline/matrix.
     const disableAdapterRetries = candidate.direct || options.candidates.length > 1;
     let rateLimitRetried = false;
+    let attemptProvider = candidate.provider;
     let lastHopRetried = false;
     let silenceRetried = false;
 
     try {
       for (;;) {
         const attemptStartMs = now();
-        servedCandidate = candidate;
+        const route = {
+          model: candidate.model,
+          vendor: candidate.vendor,
+          ...(attemptProvider.location ? { location: attemptProvider.location } : {}),
+        };
+        // Availability may have changed since reservation. Check the actual
+        // first call too, and charge abandoned work against each retry's cap.
+        if (overBudget(candidate)) {
+          attempts.push({ ...route, outcome: "skipped", reason: "budget_exceeded", durationMs: 0 });
+          break;
+        }
+        servedCandidate = attemptProvider === candidate.provider ? candidate : { ...candidate, provider: attemptProvider };
         mainAttemptStartedAt = new Date(attemptStartMs);
         publishOutcome();
 
@@ -602,7 +605,7 @@ export async function* streamAiGatewayChain(
         };
 
         try {
-          for await (const frame of candidate.provider.stream({
+          for await (const frame of attemptProvider.stream({
             requestId: options.requestId,
             principal: options.principal,
             page: {
@@ -688,8 +691,7 @@ export async function* streamAiGatewayChain(
             if (attemptStop !== null) options.onProviderStop(attemptStop);
             if (attemptCacheWrites !== undefined) options.onProviderCacheWrites(attemptCacheWrites);
             attempts.push({
-              model: candidate.model,
-              vendor: candidate.vendor,
+              ...route,
               outcome: "failed",
               reason: "mid_stream_error",
               durationMs,
@@ -714,8 +716,7 @@ export async function* streamAiGatewayChain(
           if (options.signal.aborted) {
             lease?.release();
             attempts.push({
-              model: candidate.model,
-              vendor: candidate.vendor,
+              ...route,
               outcome: "failed",
               reason: "cancelled",
               durationMs,
@@ -753,21 +754,34 @@ export async function* streamAiGatewayChain(
               && waitMs <= MAX_RATE_LIMIT_WAIT_MS
               && (now() + waitMs - chainStartedAt) <= startDeadlineMs;
             attempts.push({
-              model: candidate.model,
-              vendor: candidate.vendor,
+              ...route,
               outcome: "failed",
               reason: disposition.reason,
               httpStatus: classification.providerHttpStatus,
+              retryAfterMs: disposition.retryAfterMs,
               durationMs,
             });
             if (canRetry429) {
               rateLimitRetried = true;
+              // Reuse the existing single retry, including Retry-After and
+              // the chain deadline. Never reroute a denial or a started stream.
+              const alternate = candidate.provider.rateLimitRetry;
+              if (attemptUsageFrame === null && alternate?.accepts(error)) {
+                attemptProvider = alternate.provider;
+              }
               await sleepUnlessAborted(waitMs, options.signal);
-              if (!options.signal.aborted) {
+              const stillLimited = options.resilience?.vendorRateLimitRemainingMs(candidate.vendor, now()) ?? 0;
+              if (!options.signal.aborted && stillLimited <= 0) {
                 continue;
               }
             }
-            lease?.release();
+            // On a run of exhausted Google retries, let other chats start
+            // on the fallback while one probe later checks for recovery.
+            if (candidate.vendor === "google" && rateLimitRetried && !options.signal.aborted) {
+              lease?.fail("soft", disposition.reason);
+            } else {
+              lease?.release();
+            }
             blockedVendors.add(candidate.vendor);
             break;
           }
@@ -784,8 +798,7 @@ export async function* streamAiGatewayChain(
               at: new Date(now()),
             });
             attempts.push({
-              model: candidate.model,
-              vendor: candidate.vendor,
+              ...route,
               outcome: "failed",
               reason: disposition.reason,
               httpStatus: classification.providerHttpStatus,
@@ -798,8 +811,7 @@ export async function* streamAiGatewayChain(
             lease?.release();
             blockedProxied = true;
             attempts.push({
-              model: candidate.model,
-              vendor: candidate.vendor,
+              ...route,
               outcome: "failed",
               reason: disposition.reason,
               httpStatus: classification.providerHttpStatus,
@@ -811,8 +823,7 @@ export async function* streamAiGatewayChain(
           if (disposition.action === "stop") {
             lease?.release();
             attempts.push({
-              model: candidate.model,
-              vendor: candidate.vendor,
+              ...route,
               outcome: "failed",
               reason: disposition.reason,
               httpStatus: classification.providerHttpStatus,
@@ -828,8 +839,7 @@ export async function* streamAiGatewayChain(
 
           // disposition.action === "fallback_model"
           attempts.push({
-            model: candidate.model,
-            vendor: candidate.vendor,
+            ...route,
             outcome: "failed",
             reason: disposition.reason,
             httpStatus: classification.providerHttpStatus,
@@ -891,8 +901,7 @@ export async function* streamAiGatewayChain(
           if (canFallbackErrorFrame) {
             lease?.fail("hard", attemptErrorFrame.code);
             attempts.push({
-              model: candidate.model,
-              vendor: candidate.vendor,
+              ...route,
               outcome: "failed",
               reason: attemptErrorFrame.code,
               durationMs,
@@ -905,8 +914,7 @@ export async function* streamAiGatewayChain(
           if (attemptStop !== null) options.onProviderStop(attemptStop);
           if (attemptCacheWrites !== undefined) options.onProviderCacheWrites(attemptCacheWrites);
           attempts.push({
-            model: candidate.model,
-            vendor: candidate.vendor,
+            ...route,
             outcome: "failed",
             reason: attemptErrorFrame.code,
             durationMs,
@@ -941,8 +949,7 @@ export async function* streamAiGatewayChain(
           lease?.release();
           options.resilience?.recordVendorSuccess(candidate.vendor);
           attempts.push({
-            model: candidate.model,
-            vendor: candidate.vendor,
+            ...route,
             outcome: "refused",
             reason: (attemptStop as AiGatewayProviderStop | null)?.refusalCategory ?? "refusal",
             durationMs,
@@ -989,8 +996,7 @@ export async function* streamAiGatewayChain(
           }
           lease?.fail("soft", "provider_output_empty");
           attempts.push({
-            model: candidate.model,
-            vendor: candidate.vendor,
+            ...route,
             outcome: "empty",
             reason: "provider_output_empty",
             durationMs,
@@ -1041,8 +1047,7 @@ export async function* streamAiGatewayChain(
         if (attemptCacheWrites !== undefined) options.onProviderCacheWrites(attemptCacheWrites);
 
         attempts.push({
-          model: candidate.model,
-          vendor: candidate.vendor,
+          ...route,
           outcome: isUsableSuccess ? "completed" : "failed",
           ...(isUsableSuccess
             ? {}

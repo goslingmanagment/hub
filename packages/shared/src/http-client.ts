@@ -236,6 +236,8 @@ export class AiProviderFailureError extends Error {
   readonly direct: boolean;
   /** True when the failure arrived inside an opened SSE body (post-200). */
   readonly fromSse: boolean;
+  /** The provider explicitly does not bill this rejected HTTP request. */
+  readonly unbilledResponse: boolean;
 
   constructor(input: {
     provider: AiProviderId;
@@ -248,6 +250,7 @@ export class AiProviderFailureError extends Error {
     sdkFailureKind?: AiProviderSdkFailureKind | null;
     direct?: boolean;
     fromSse?: boolean;
+    unbilledResponse?: boolean;
     cause?: unknown;
   }) {
     super(`${input.provider} provider ${input.failurePhase} failure`);
@@ -262,6 +265,7 @@ export class AiProviderFailureError extends Error {
     this.sdkFailureKind = input.sdkFailureKind ?? null;
     this.direct = input.direct === true;
     this.fromSse = input.fromSse === true;
+    this.unbilledResponse = input.unbilledResponse === true;
     if (input.cause !== undefined) {
       this.cause = input.cause;
     }
@@ -671,7 +675,7 @@ export function classifyAiProviderFailureForFallback(
       indeterminate: false,
       breakerKind: "soft",
       retryOnLastHop: false,
-      reason: "direct_http_403",
+      reason: metadata.providerErrorType === "model_access_denied" ? "model_access_denied" : "direct_http_403",
     };
   }
   if (classification.failurePhase === "connect" && normalized?.direct) {

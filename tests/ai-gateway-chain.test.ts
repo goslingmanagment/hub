@@ -15,7 +15,11 @@ import {
   streamAiGatewayChain,
   type AiGatewayChainOutcome,
 } from "../apps/runtime/src/services/ai-gateway-chain.ts";
-import { aiGatewayFirstOutputTimeoutMs } from "../apps/runtime/src/services/ai-gateway-openrouter-provider.ts";
+import {
+  aiGatewayFirstOutputTimeoutMs,
+  createGoogleAiGatewayProvider,
+  estimateOpenrouterGatewayRequestCost,
+} from "../apps/runtime/src/services/ai-gateway-openrouter-provider.ts";
 import { createAiGatewayResilienceController } from "../apps/runtime/src/services/ai-gateway-resilience.ts";
 import { splitSpendParts } from "../apps/runtime/src/services/ai-spend-report.ts";
 
@@ -373,6 +377,80 @@ describe("streamAiGatewayChain", () => {
     expect(resilience.peekModel("aistar:gemini-4-neon")?.state).toBe("closed");
     expect(outcome.vendorBillingEvents).toHaveLength(1);
     expect(outcome.vendorBillingEvents[0]).toMatchObject({ vendor: "aistar", code: "provider_billing", httpStatus: 402 });
+  });
+
+  it("budgets the more expensive regional destination before allowing a global request with EU retry", () => {
+    const model = "google:gemini-4-neon";
+    const provider = createGoogleAiGatewayProvider({ apiKey: "test-key", projectId: "test-project", retryLocation: "eu" });
+    const [candidate] = buildCandidates(provider, [model], { openrouterProvider: provider });
+    const body = streamBody({ model });
+    expect(candidate!.estimatedWorstCaseMicroUsd).toBe(estimateOpenrouterGatewayRequestCost(body, "eu").costMicroUsd);
+    expect(candidate!.estimatedWorstCaseMicroUsd).toBeGreaterThan(estimateOpenrouterGatewayRequestCost(body).costMicroUsd);
+  });
+
+  it.each([
+    { status: 429, after: null, second: 200, winner: "google", locations: ["eu", "global"] },
+    { status: 429, after: "1", second: 429, winner: "aistar", locations: ["eu", "global"] },
+    { status: 429, after: "6", second: 200, winner: "aistar", locations: ["eu"] },
+    { status: 403, after: null, second: 200, winner: "aistar", locations: ["eu"] },
+  ])("routes Google capacity failures within the existing retry budget: %j", async ({ status, after, second, winner, locations }) => {
+    vi.useFakeTimers();
+    try {
+      const model = "google:gemini-4-neon";
+      const backup = "aistar:glm-5.4";
+      const urls: string[] = [];
+      const google = createGoogleAiGatewayProvider({
+        apiKey: "test-key", projectId: "test-project", location: "eu", retryLocation: "global",
+        fetchImpl: async (url, init) => {
+          urls.push(String(url));
+          expect(init?.redirect).toBe("error");
+          expect(new Headers(init?.headers).get("x-goog-api-key")).toBe("test-key");
+          const code = urls.length === 1 ? status : second;
+          if (code !== 200) return Response.json({ error: {
+            code, status: code === 429 ? "RESOURCE_EXHAUSTED" : "PERMISSION_DENIED",
+            message: code === 429 ? "Resource exhausted." : "Access requires an eligible paid billing account.",
+          } }, { status: code, headers: after ? { "retry-after": after } : {} });
+          return new Response(`data: ${JSON.stringify({
+            choices: [{ delta: { content: "OK" }, finish_reason: "stop" }],
+            usage: { prompt_tokens: 8, total_tokens: 11, completion_tokens: 1 },
+          })}\n\ndata: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
+        },
+      });
+      const { provider, calls } = makeProvider({
+        [backup]: async function* () {
+          yield { type: "content_delta", text: "backup" };
+          yield usageFrame(30);
+          yield { type: "done", stopReason: "stop" };
+        },
+      });
+      const outcomes: AiGatewayChainOutcome[] = [];
+      const resilience = createAiGatewayResilienceController();
+      const run = drain(streamAiGatewayChain({
+        requestId: "capacity", principal, page: { id: 1, label: "test", platform: "fansly" },
+        body: streamBody({ model }), quota, requestMicroUsdLimit: 5_000_000, remainingMicroUsdBudget: 10_000_000,
+        candidates: buildCandidates(provider, [model, backup], { openrouterProvider: google }), modelPinned: false,
+        resilience, signal: new AbortController().signal, logger,
+        onProviderAccount: vi.fn(), onProviderStop: vi.fn(), onProviderCacheWrites: vi.fn(),
+        onOutcome: (outcome) => outcomes.push(outcome),
+      }));
+      await vi.advanceTimersByTimeAsync(2_100);
+      const result = await run;
+      expect(result.error).toBeNull();
+      expect(result.frames.filter(f => f.type === "usage")).toHaveLength(1);
+      expect(urls).toEqual(locations.map(loc => `https://${loc === "eu" ? "aiplatform.eu.rep" : "aiplatform"}.googleapis.com/v1/projects/test-project/locations/${loc}/endpoints/openapi/chat/completions`));
+      expect(calls).toHaveLength(winner === "google" ? 0 : 1);
+      const outcome = outcomes.at(-1)!;
+      expect(outcome.servedCandidate.vendor).toBe(winner);
+      expect(outcome.attempts.filter(a => a.vendor === "google").map(a => a.location)).toEqual(locations);
+      expect(outcome.vendorBillingEvents).toEqual([]);
+      if (second === 429) expect(resilience.peekModel(model)?.softFailures).toBe(1);
+      if (winner === "google") {
+        expect(outcome.servedCandidate.provider.location).toBe("global");
+        expect(result.frames.find(f => f.type === "usage")).toMatchObject({ usage: { costMicroUsd: 69 } });
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("waits and retries once on 429 with Retry-After <= 2s, and stops same vendor on Retry-After > 2s", async () => {
@@ -863,6 +941,41 @@ describe("streamAiGatewayChain", () => {
     expect(res.error).toBeInstanceOf(AiProviderFailureError);
     expect(calls.map((c) => c.model)).toEqual(["aistar:gemini-4-neon"]);
     expect(resilience.peekModel("aistar:gemini-4-neon")?.state).toBe("closed");
+  });
+
+  it("enforces the cap when Neon recovers between the GLM reservation and the first call", async () => {
+    const model = "google:gemini-4-neon";
+    const backup = "aistar:glm-5.4";
+    const { provider, calls } = makeProvider({
+      [model]: async function* () {
+        yield { type: "content_delta", text: "over cap" };
+        yield usageFrame(100);
+        yield { type: "done", stopReason: "stop" };
+      },
+      [backup]: async function* () {
+        yield { type: "content_delta", text: "within cap" };
+        yield usageFrame(30);
+        yield { type: "done", stopReason: "stop" };
+      },
+    });
+    const candidates = buildCandidates(provider, [model, backup], { openrouterProvider: provider });
+    let time = 0;
+    const resilience = createAiGatewayResilienceController({ now: () => time, random: () => 0.5 });
+    resilience.recordVendorBillingOrAuth("google", "provider_billing");
+    const admitted = selectInitialMetaCandidate(candidates, resilience, false, time);
+    expect(admitted.model).toBe(backup);
+    const cap = admitted.estimatedWorstCaseMicroUsd;
+    expect(candidates[0]!.estimatedWorstCaseMicroUsd).toBeGreaterThan(cap);
+    time += 31_000;
+    expect(resilience.peekEligibility(model, "google").allowed).toBe(true);
+    const result = await drain(streamAiGatewayChain({
+      requestId: "budget-recovery", principal, page: { id: 1, label: "test", platform: "fansly" },
+      body: streamBody({ model }), quota, requestMicroUsdLimit: cap, remainingMicroUsdBudget: 10_000_000,
+      candidates, modelPinned: false, resilience, now: () => time, signal: new AbortController().signal, logger,
+      onProviderAccount: vi.fn(), onProviderStop: vi.fn(), onProviderCacheWrites: vi.fn(), onOutcome: vi.fn(),
+    }));
+    expect(result.error).toBeNull();
+    expect(calls.map(c => c.model)).toEqual([backup]);
   });
 
   it("skips a fallback candidate that exceeds the per-request cost ceiling", async () => {

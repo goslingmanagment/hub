@@ -15,6 +15,7 @@ import {
   createStickyConnectFailureFetch,
   microUsdFromDollars,
   parseRetryAfterDelayMsUnclamped,
+  type VertexLocation,
 } from "@agency_hub_core/shared";
 
 import type { AiGatewayProvider, AiGatewayProviderInput } from "./ai-gateway.ts";
@@ -361,6 +362,7 @@ export function openrouterGatewayRequestEffort(
  */
 export function estimateOpenrouterGatewayRequestCost(
   input: AiGatewayProviderBody,
+  location?: VertexLocation,
 ): AiGatewayCostEstimate {
   const model = resolveOpenrouterGatewayModel(input.model);
   const mandatoryThinking = requiresOpenrouterThinking(model.providerModelId);
@@ -374,7 +376,7 @@ export function estimateOpenrouterGatewayRequestCost(
     cacheReadTokens: 0,
     cacheWrite5mTokens: prompt.cacheWrite5mTokens,
     cacheWrite1hTokens: prompt.cacheWrite1hTokens,
-  });
+  }, location);
   return { ...estimate, costApproximate: true };
 }
 
@@ -406,7 +408,14 @@ function reportedCostOf(usage: OpenrouterUsageLike): number | null {
 
 /** A usage object that says something: token counts or a charge. An empty
  * `{}` must not pass for "$0, completed". */
-function isOpenrouterUsage(value: unknown): value is OpenrouterUsageLike {
+function isOpenrouterUsage(value: unknown, google: boolean): value is OpenrouterUsageLike {
+  if (google) {
+    // Only cumulative token counters price Google. A cost-only trailer or
+    // incomplete update must not erase the last usable token counts.
+    return isRecord(value) && isFiniteNumber(value.prompt_tokens) && value.prompt_tokens >= 0
+      && ((isFiniteNumber(value.total_tokens) && value.total_tokens >= value.prompt_tokens)
+        || (isFiniteNumber(value.completion_tokens) && value.completion_tokens >= 0));
+  }
   return isRecord(value)
     && (isFiniteNumber(value.prompt_tokens) || isFiniteNumber(value.completion_tokens) || reportedCostOf(value) !== null);
 }
@@ -449,6 +458,7 @@ function usageFrame(
   input: Pick<AiGatewayProviderInput, "body" | "onProviderCacheWrites">,
   usage: OpenrouterUsageLike,
   providerResponseId: string | null,
+  location?: VertexLocation,
 ): AiGatewayStreamFrame {
   const promptTokens = nonnegativeInt(usage.prompt_tokens);
   const cachedTokens = Math.min(promptTokens, nonnegativeInt(usage.prompt_tokens_details?.cached_tokens));
@@ -482,7 +492,7 @@ function usageFrame(
         outputTokens: completionTokens,
         cacheWriteTokens,
         cacheReadTokens: cachedTokens,
-      }).costMicroUsd,
+      }, location).costMicroUsd,
       costApproximate: isAistar ? !aistarCompleteCounts : true,
     };
 
@@ -513,6 +523,7 @@ function approximateUsageFrame(
   input: Pick<AiGatewayProviderInput, "body" | "onProviderCacheWrites">,
   providerResponseId: string | null,
   streamedChars: number,
+  location?: VertexLocation,
 ): AiGatewayStreamFrame {
   const inputTokens = promptTextTokens(input.body) + promptImageTokens(input.body);
   const outputTokens = Math.ceil(streamedChars / APPROX_CHARS_PER_TOKEN);
@@ -521,7 +532,7 @@ function approximateUsageFrame(
     outputTokens,
     cacheWriteTokens: 0,
     cacheReadTokens: 0,
-  });
+  }, location);
   input.onProviderCacheWrites?.({ cacheWrite5mTokens: 0, cacheWrite1hTokens: 0 });
   return {
     type: "usage",
@@ -575,13 +586,15 @@ function extractOpenrouterErrorDetail(
     const reason = isRecord(info) ? stringField(info.reason) : null;
     const candidate = reason ?? status;
     const code = candidate !== null && /^[A-Z_]{1,80}$/.test(candidate) ? candidate : "GOOGLE_API_ERROR";
-    const requiresPaidAccount = httpStatus === 403 && typeof err.message === "string"
-      && err.message.includes("requires an eligible paid billing account");
-    const type = requiresPaidAccount || code === "BILLING_DISABLED" || code === "BILLING_NOT_ACTIVE"
+    // Eligibility depends on the model, region and account. This can occur
+    // on a paid account: only explicit billing errors should block all models.
+    const restricted = httpStatus === 403 && !reason && status === "PERMISSION_DENIED"
+      && typeof err.message === "string" && err.message.includes("requires an eligible paid billing account");
+    const type = code === "BILLING_DISABLED" || code === "BILLING_NOT_ACTIVE"
       ? "insufficient_quota"
       : code.startsWith("API_KEY_") || code === "IAM_PERMISSION_DENIED" || status === "UNAUTHENTICATED"
         ? "authentication_error"
-        : code;
+        : restricted ? "model_access_denied" : code;
     return { ...NO_ERROR_DETAIL, providerErrorCode: code, providerErrorType: type };
   }
   const metadata = isRecord(err.metadata) ? err.metadata : null;
@@ -813,19 +826,44 @@ export function createAistarAiGatewayProvider(
 }
 
 export function createGoogleAiGatewayProvider(
-  options: Pick<CreateOpenrouterAiGatewayProviderOptions, "apiKey" | "fetchImpl"> & { projectId: string },
+  options: Pick<CreateOpenrouterAiGatewayProviderOptions, "apiKey" | "fetchImpl"> & {
+    projectId: string;
+    location?: VertexLocation | undefined;
+    retryLocation?: VertexLocation | undefined;
+  },
 ): AiGatewayProvider {
   if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(options.projectId)) {
     throw new Error("Invalid Google Cloud project ID");
   }
-  const url = `https://aiplatform.googleapis.com/v1/projects/${options.projectId}/locations/global/endpoints/openapi/chat/completions`;
-  return createOpenAiCompatGatewayProvider(options, "google", url);
+  // Never send the bound key to a configurable origin. The hostname and
+  // resource location must match, even on the optional 429 retry.
+  const at = (location: VertexLocation): AiGatewayProvider => {
+    const host = location === "global" ? "aiplatform.googleapis.com"
+      : location === "eu" ? "aiplatform.eu.rep.googleapis.com"
+        : location === "us" ? "aiplatform.us.rep.googleapis.com" : null;
+    if (!host) throw new Error("Invalid Google Cloud location");
+    const url = `https://${host}/v1/projects/${options.projectId}/locations/${location}/endpoints/openapi/chat/completions`;
+    return createOpenAiCompatGatewayProvider(options, "google", url, location);
+  };
+  const primary = at(options.location ?? "global");
+  if (!options.retryLocation || options.retryLocation === primary.location) return primary;
+  return {
+    ...primary,
+    rateLimitRetry: {
+      provider: at(options.retryLocation),
+      accepts(error) {
+        return error instanceof AiProviderFailureError && !error.fromSse
+          && error.providerHttpStatus === 429 && error.providerErrorType === "RESOURCE_EXHAUSTED";
+      },
+    },
+  };
 }
 
 function createOpenAiCompatGatewayProvider(
   options: CreateOpenrouterAiGatewayProviderOptions,
   mode: "openrouter" | "aistar" | "google",
   completionsUrl: string,
+  location?: VertexLocation,
 ): AiGatewayProvider {
   const label = mode === "google" ? "Google Cloud" : mode === "aistar" ? "AI STAR" : "OpenRouter";
   if (!options.apiKey && !options.fetchImpl) {
@@ -835,6 +873,7 @@ function createOpenAiCompatGatewayProvider(
 
   return {
     provider: "openrouter",
+    ...(location ? { location } : {}),
     async *stream(input) {
       if (aiGatewayVendorForModel(input.body.model) !== mode) {
         throw new Error("Gateway model and provider do not match");
@@ -907,7 +946,7 @@ function createOpenAiCompatGatewayProvider(
               // Direct providers may buffer HTTP headers until reasoning/output begins,
               // so a post-send transport reset or client cancel may already have consumed prompt tokens.
               usageEmitted = true;
-              yield approximateUsageFrame(input, null, 0);
+              yield approximateUsageFrame(input, null, 0, location);
             }
             throw new AiProviderFailureError({
               provider: "openrouter",
@@ -940,6 +979,9 @@ function createOpenAiCompatGatewayProvider(
             providerErrorCode: detail.providerErrorCode,
             providerErrorMessage: detail.providerErrorMessage,
             retryAfterHeader: answer.headers.get("retry-after"),
+            // Google bills successful HTTP calls. Keep the conservative
+            // timeout estimate for potentially retrievable long generations.
+            unbilledResponse: mode === "google" && !answer.ok && request.max_tokens <= 32_768,
             direct,
           });
           const delayMs = attempt <= OPENROUTER_PRE_STREAM_RETRIES
@@ -949,10 +991,10 @@ function createOpenAiCompatGatewayProvider(
             ? openrouterRetryDelayMs(failure.retryAfterHeader, attempt)
             : null;
           if (delayMs === null) {
-            if (direct && (answer.status === 504 || answer.status === 524) && !usageEmitted) {
+            if (direct && !failure.unbilledResponse && (answer.status === 504 || answer.status === 524) && !usageEmitted) {
               // Upstream gateway/edge timeout after forwarding the request: bill input estimate rather than $0.
               usageEmitted = true;
-              yield approximateUsageFrame(input, null, 0);
+              yield approximateUsageFrame(input, null, 0, location);
             }
             throw failure;
           }
@@ -991,7 +1033,7 @@ function createOpenAiCompatGatewayProvider(
             // Capture the latest cumulative usage BEFORE any error branch on the
             // same event (e.g. Zero Completion Insurance `cost: 0` attached to an
             // error frame) so the provider's own billing always wins over estimates.
-            if (isOpenrouterUsage(event.usage)) {
+            if (isOpenrouterUsage(event.usage, mode === "google")) {
               const incomingHasTokens = isFiniteNumber(event.usage.prompt_tokens)
                 || isFiniteNumber(event.usage.completion_tokens);
               if (!direct || incomingHasTokens || lastUsage === null) {
@@ -1005,10 +1047,10 @@ function createOpenAiCompatGatewayProvider(
                 if (!usageEmitted) {
                   if (lastUsage !== null) {
                     usageEmitted = true;
-                    yield usageFrame(input, lastUsage, providerResponseId);
+                    yield usageFrame(input, lastUsage, providerResponseId, location);
                   } else if (sawOutput) {
                     usageEmitted = true;
-                    yield approximateUsageFrame(input, providerResponseId, streamedChars);
+                    yield approximateUsageFrame(input, providerResponseId, streamedChars, location);
                   }
                 }
                 cleanEnd = true;
@@ -1028,10 +1070,10 @@ function createOpenAiCompatGatewayProvider(
                   if (!usageEmitted) {
                     if (lastUsage !== null) {
                       usageEmitted = true;
-                      yield usageFrame(input, lastUsage, providerResponseId);
+                      yield usageFrame(input, lastUsage, providerResponseId, location);
                     } else if (sawOutput) {
                       usageEmitted = true;
-                      yield approximateUsageFrame(input, providerResponseId, streamedChars);
+                      yield approximateUsageFrame(input, providerResponseId, streamedChars, location);
                     }
                   }
                   cleanEnd = true;
@@ -1087,7 +1129,7 @@ function createOpenAiCompatGatewayProvider(
           if (!usageEmitted) {
             if (lastUsage !== null) {
               usageEmitted = true;
-              yield usageFrame(input, lastUsage, providerResponseId);
+              yield usageFrame(input, lastUsage, providerResponseId, location);
             } else if (
               sawOutput
               || input.signal.aborted
@@ -1099,7 +1141,7 @@ function createOpenAiCompatGatewayProvider(
               // mid-flight/cancelled, or a direct vendor failed inside an opened SSE body
               // (no Zero Completion Insurance).
               usageEmitted = true;
-              yield approximateUsageFrame(input, providerResponseId, streamedChars);
+              yield approximateUsageFrame(input, providerResponseId, streamedChars, location);
             }
           }
           throw error instanceof AiProviderFailureError
@@ -1115,7 +1157,7 @@ function createOpenAiCompatGatewayProvider(
 
         if (lastUsage !== null && !usageEmitted) {
           usageEmitted = true;
-          yield usageFrame(input, lastUsage, providerResponseId);
+          yield usageFrame(input, lastUsage, providerResponseId, location);
         }
         // Our own abort that ended the body quietly (even between finish_reason
         // "stop" and the separate trailing usage chunk) is a cancel with spend,
@@ -1123,7 +1165,7 @@ function createOpenAiCompatGatewayProvider(
         if (input.signal.aborted && (!usageEmitted || stopReason === null)) {
           if (!usageEmitted) {
             usageEmitted = true;
-            yield approximateUsageFrame(input, providerResponseId, streamedChars);
+            yield approximateUsageFrame(input, providerResponseId, streamedChars, location);
           }
           throw new AiProviderFailureError({
             provider: "openrouter",
@@ -1136,7 +1178,7 @@ function createOpenAiCompatGatewayProvider(
         if (stopReason === null && !usageEmitted) {
           // Cut short quietly before both stopReason and usage arrived.
           usageEmitted = true;
-          yield approximateUsageFrame(input, providerResponseId, streamedChars);
+          yield approximateUsageFrame(input, providerResponseId, streamedChars, location);
         }
         cleanEnd = true;
         yield { type: "done", stopReason };

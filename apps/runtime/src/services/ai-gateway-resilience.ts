@@ -10,7 +10,6 @@ const MODEL_UNAVAILABLE_LONG_LADDER_MS = [900_000, 1_800_000] as const;
 const SOFT_FAILURE_OPEN_THRESHOLD = 3;
 
 const VENDOR_RATE_LIMIT_DEFAULT_MS = 2_000;
-const VENDOR_RATE_LIMIT_MAX_MS = 60_000;
 const VENDOR_BILLING_OR_AUTH_COOLDOWN_MS = 30_000;
 const PROBE_IN_FLIGHT_RETRY_AFTER_MS = 2_000;
 
@@ -302,11 +301,11 @@ export function createAiGatewayResilienceController(
 
     recordVendorRateLimit(vendor, retryAfterMs, nowMs = now()) {
       const gate = getOrCreateVendor(vendor);
-      const waitMs = retryAfterMs === null
-        ? VENDOR_RATE_LIMIT_DEFAULT_MS
-        : Math.min(VENDOR_RATE_LIMIT_MAX_MS, Math.max(0, retryAfterMs));
+      // The chain bounds how long a chat waits. The provider's deadline
+      // still applies to future calls and concurrent, shorter retry hints.
+      const waitMs = Math.max(0, retryAfterMs ?? VENDOR_RATE_LIMIT_DEFAULT_MS);
       gate.rateLimitedUntilMs = Math.max(gate.rateLimitedUntilMs, nowMs + waitMs);
-      return waitMs;
+      return gate.rateLimitedUntilMs - nowMs;
     },
 
     recordVendorBillingOrAuth(vendor, code, nowMs = now()) {

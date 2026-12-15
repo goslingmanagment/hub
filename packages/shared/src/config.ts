@@ -86,6 +86,9 @@ const trustProxySchema = z
     return value;
   });
 
+const vertexLocationSchema = z.enum(["global", "eu", "us"]);
+export type VertexLocation = z.infer<typeof vertexLocationSchema>;
+
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1),
   APP_ENCRYPTION_KEY: z.string().min(1),
@@ -245,6 +248,8 @@ const envSchema = z.object({
   OPENROUTER_API_KEY: z.string().optional(),
   HUB_VERTEX_API_KEY: optionalTrimmedStringSchema,
   HUB_VERTEX_PROJECT_ID: optionalTrimmedStringSchema,
+  HUB_VERTEX_LOCATION: vertexLocationSchema.default("global"),
+  HUB_VERTEX_RETRY_LOCATION: vertexLocationSchema.optional(),
   AISTAR_API_KEY: optionalTrimmedStringSchema,
   AISTAR_BASE_URL: z.string().url().default("https://ai.starimg.ru/v1"),
   ANTHROPIC_API_KEY: optionalTrimmedStringSchema,
@@ -738,6 +743,8 @@ export interface AppConfig {
   openrouterApiKey?: string | null;
   vertexApiKey?: string | null;
   vertexProjectId?: string | null;
+  vertexLocation?: VertexLocation;
+  vertexRetryLocation?: VertexLocation | undefined;
   aistarApiKey?: string | null;
   /** Boot-only base URL for AI STAR OpenAI-compatible API (`/chat/completions` is appended). */
   aistarBaseUrl?: string;
@@ -1049,6 +1056,8 @@ export function loadConfig(
     openrouterApiKey: parsed.OPENROUTER_API_KEY ?? null,
     vertexApiKey: parsed.HUB_VERTEX_API_KEY ?? null,
     vertexProjectId: parsed.HUB_VERTEX_PROJECT_ID ?? null,
+    vertexLocation: parsed.HUB_VERTEX_LOCATION,
+    vertexRetryLocation: parsed.HUB_VERTEX_RETRY_LOCATION,
     aistarApiKey: parsed.AISTAR_API_KEY ?? null,
     aistarBaseUrl: parsed.AISTAR_BASE_URL,
     anthropicApiKey: parsed.ANTHROPIC_API_KEY ?? null,

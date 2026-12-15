@@ -216,7 +216,12 @@ export async function createAppContext(options: CreateAppContextOptions = {}): P
       })
       : undefined;
     const aiGatewayGoogleProvider = config.chatMuseAiGatewayEnabled && config.vertexApiKey && config.vertexProjectId
-      ? createGoogleAiGatewayProvider({ apiKey: config.vertexApiKey, projectId: config.vertexProjectId })
+      ? createGoogleAiGatewayProvider({
+        apiKey: config.vertexApiKey,
+        projectId: config.vertexProjectId,
+        location: config.vertexLocation,
+        retryLocation: config.vertexRetryLocation,
+      })
       : undefined;
     const aiGatewayResilience = createAiGatewayResilienceController();
     // Construct on KEY + ROUTE readiness — deliberately NOT gated on
