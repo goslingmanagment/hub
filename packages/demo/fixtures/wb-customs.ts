@@ -531,6 +531,10 @@ function findingWire(finding: DemoFinding, now: number): CustomFinding {
     id: finding.id, source: finding.source, ref: `demo:${finding.id}`, pageLabel: finding.page,
     fan: fan && page ? { platform: page.platform, fanRef: fan.platformUserId, username: profile!.username ?? fan.username, displayName: profile!.displayName } : null,
     amountMills: finding.amount, quote: finding.quote, happenedAt: isoAt(now - finding.hoursAgo * HOUR),
+    ...(!done && finding.id === 501 && { review: {
+      verdict: "waiting" as const, at: isoAt(now - HOUR), proofAt: isoAt(now - 2 * HOUR),
+      proof: "Any update on my beach video? I sent the tip yesterday.", code: null,
+    } }),
     status: done?.status ?? "open", orderCode: done?.orderCode ?? null, dismissReason: done?.reason ?? null,
     resolvedAt: done ? isoAt(now - (done.byAgent === true ? finding.hoursAgo * HOUR - 2 * HOUR : 0)) : null,
     resolvedByAgent: done?.byAgent === true ? "Генгар" : null,

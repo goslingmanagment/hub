@@ -20,6 +20,13 @@ import { dollarsOf, dotted, millsOfDollars, moneyWords, shortDay } from "./facts
 const SOURCE_WORDS: Record<CustomFinding["source"], string> = {
   sale: "из продаж", fan_chat: "из переписки", work_chat: "из рабочего чата", model_group: "из группы модели", shift_report: "из отчёта смены",
 };
+const REVIEW_WORDS: Record<NonNullable<CustomFinding["review"]>["verdict"], string> = {
+  waiting: "Возможно, фан ждёт заказ",
+  reply: "Фан ответил на файл",
+  order: "Возможно, это заказ",
+  lead: "Пока обсуждают условия",
+  unclear: "Не хватает данных",
+};
 const DISMISS_WORDS: Record<(typeof CUSTOM_FINDING_DISMISS_REASONS)[number], string> = {
   not_custom: "Не кастом", sexting: "Выбрал секстинг", unused: "Не воспользовался", duplicate: "Дубль", test: "Тест", not_asked: "Кастом не просил",
 };
@@ -246,6 +253,8 @@ export function FindingList({ items, modelOf, orders, focus, drafts, narrow, onO
         {items.map((finding) => {
           const open = picked === finding.id;
           const name = findingFan(finding);
+          const review = finding.review;
+          const assessment = review && [REVIEW_WORDS[review.verdict], review.code].filter(Boolean).join(" ");
           const model = modelOf(finding.pageLabel);
           return (
             <li key={finding.id} className={cx("cf-find", open && "cf-find--open")} ref={finding.id === focus ? target : null}>
@@ -259,7 +268,7 @@ export function FindingList({ items, modelOf, orders, focus, drafts, narrow, onO
                 <FanLabel name={name} model={model} info={finding.pageLabel ?? "Страница не определена"} />
                 <div className="cf-stage">
                   <b>{finding.quote || "Без цитаты"}</b>
-                  <small>{SOURCE_WORDS[finding.source]}{finding.resolvedByAgent && ` · отклонил ${finding.resolvedByAgent}`}</small>
+                  <small>{SOURCE_WORDS[finding.source]}{assessment && ` · ${assessment}`}{finding.resolvedByAgent && ` · отклонил ${finding.resolvedByAgent}`}</small>
                 </div>
                 <div className="cf-price">{finding.amountMills !== null && moneyWords(finding.amountMills)}</div>
                 <ChevronDown size={16} className="cf-chev" aria-hidden />
@@ -269,10 +278,16 @@ export function FindingList({ items, modelOf, orders, focus, drafts, narrow, onO
                   <div className="cf-what">
                     <div className={cx("cf-evidence", tint(model))}>
                       {finding.quote && <div className="cf-quote"><span className="cf-msg">{finding.quote}</span><Bot size={16} aria-label="Цитата из находки" /></div>}
-                      {!narrow && finding.fan && finding.pageLabel && <FanChatLink fan={finding.fan} page={finding.pageLabel} preview />}
+                      {review?.proof && review.proof !== finding.quote && (
+                        <span className="cf-msg">{review.proof}
+                          {review.proofAt && <small>{formatDateTime(review.proofAt, { yearUnlessCurrent: true })}</small>}
+                        </span>
+                      )}
+                      {!narrow && finding.fan && finding.pageLabel && <FanChatLink fan={finding.fan} page={finding.pageLabel} preview after={review?.proofAt} />}
                     </div>
                     <div className="cf-muted">
                       {formatDateTime(finding.happenedAt, { yearUnlessCurrent: true })} · {SOURCE_WORDS[finding.source]}
+                      {review && <p><b>{assessment}</b><br />Бот проверил {formatAgo(review.at)}</p>}
                       <p>{finding.source === "sale" ? "Проверьте, за что заплатил фан и есть ли заказ."
                         : "Проверьте договорённость и оплату по переписке."}</p>
                     </div>

@@ -714,7 +714,15 @@ export const CUSTOM_FINDING_STATUSES = ["open", "recorded", "linked", "dismissed
  */
 export const CUSTOM_FINDING_DISMISS_REASONS = ["not_custom", "sexting", "unused", "duplicate", "test", "not_asked"] as const;
 
+export const customReviewVerdict = z.enum(["waiting", "reply", "order", "lead", "unclear"]);
+export type CustomReviewVerdict = z.infer<typeof customReviewVerdict>;
+
 export const customFindingSchema = z.object({
+  /** A reader's assessment, never a resolution. The evidence is read from the archive, not copied from the model. */
+  review: z.object({
+    verdict: customReviewVerdict, at: isoTimestamp, proofAt: isoTimestamp.nullable(),
+    proof: z.string().nullable(), code: z.string().nullable(),
+  }).optional(),
   id: intId,
   source: z.enum(CUSTOM_FINDING_SOURCES),
   /** The trace's reference in its source: a sale's Hub id, a message's id or link, a report line. */
@@ -1132,8 +1140,23 @@ export const agentCustomFindingsBodySchema = z.object({
     quote: z.string().trim().min(1).max(300).optional(),
     happenedAt: isoDateTime({ offset: true }),
     notCustom: z.literal(true).optional(),
+    /** For a tip, the fan's own message that explains it (unless the tip note itself is quoted). */
+    proofRef: ref.optional(),
+    /** Re-read an open finding, with the version and message ids from custom-candidates. No payment or order writes. */
+    review: z.object({
+      id: intId, revision: z.string().regex(/^[a-f0-9]{32}$/), verdict: customReviewVerdict,
+      deliveryRef: ref.optional(), code: z.string().regex(/^K-[1-9]\d{0,14}$/).optional(),
+    }).strict().optional(),
   }).strict().superRefine((item, context) => {
-    if (item.notCustom !== true && item.quote === undefined) context.addIssue({ code: "custom", path: ["quote"], message: "a finding quotes its words" });
+    if (item.review && (item.notCustom || item.quote || !item.pageLabel || !item.fanRef || item.amountMills !== undefined)) {
+      context.addIssue({ code: "custom", path: ["review"], message: "a review names its page and fan, never an action, amount or free text" });
+    }
+    if (item.review && ((item.review.verdict === "order") !== !!item.review.code
+      || (item.review.verdict === "reply") !== !!item.review.deliveryRef
+      || (item.review.verdict !== "unclear" && !item.proofRef))) {
+      context.addIssue({ code: "custom", path: ["review"], message: "name the fan message, and the order or file only for the corresponding verdict" });
+    }
+    if (!item.review && item.notCustom !== true && item.quote === undefined) context.addIssue({ code: "custom", path: ["quote"], message: "a finding quotes its words" });
     if (item.fanRef !== undefined && item.pageLabel === undefined) context.addIssue({ code: "custom", path: ["pageLabel"], message: "a fan is named on a page" });
   })).min(1).max(200),
 }).strict();
@@ -1188,9 +1211,10 @@ export const agentCustomFindingsResponseSchema = z.object({
     ref: z.string(),
     /**
      * created — a new open finding; dismissed — kept as «не кастом»; already — Hub had this one (in whatever status);
+     * reviewed — an assessment only, unverified — stale or unsupported evidence,
      * not_found — its page, fan or sale is not on the key's pages.
      */
-    outcome: z.enum(["created", "dismissed", "already", "not_found"]),
+    outcome: z.enum(["created", "dismissed", "already", "not_found", "reviewed", "unverified"]),
     /** The finding's id; null — not found. */
     id: intId.nullable(),
   })),

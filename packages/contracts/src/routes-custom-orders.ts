@@ -168,7 +168,9 @@ export const customOrderRouteSchemas = {
     auth: { kind: "agentKey" }, tags: ["agent"],
     summary: "Report the traces of a custom with no order, or a candidate that is no custom (needs write:customs, read:money and"
       + " read:messages)",
-    description: "Database only. Each once by `(source, ref)`, on the key's pages; the check's leader of the page resolves an open one.",
+    description: "Database only. Each once by `(source, ref)`, on the key's pages; the check's leader of the page resolves an open one."
+      + " A fan_chat quotes its own message, a sale a tip note or fan message (proofRef). A review names a current open"
+      + " finding and evidence by reference. It changes no order, payment or decision. Unsupported evidence returns unverified.",
     body: agentCustomFindingsBodySchema,
     response: { 200: agentCustomFindingsResponseSchema, ...agentErrors },
   },
