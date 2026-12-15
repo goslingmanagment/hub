@@ -1,122 +1,155 @@
-import type { CustomBoardOrder, CustomFact } from "@agency_hub_core/contracts";
-import { cx, Money } from "@agency_hub_core/ui";
-import { FACT_STEPS, dueWords, factWords, fanName, initialsOf, moveWords, takerWords, toneOf, type FactsOrder, type Tone } from "./facts-words";
+import { AlarmClock, Check, ChevronDown, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { CustomBoardOrder } from "@agency_hub_core/contracts";
+import { Button, cx, ErrorState, Skeleton } from "@agency_hub_core/ui";
+import { readFailure, useCustomOrder } from "./data";
+import { useQuickStep } from "./facts-actions";
+import { OrderBody } from "./facts-order";
+import { FactChain, stageOf, tint } from "./facts-steps";
+import { dueWords, fanName, initialsOf, moneyWords, priceOf, priority, toneOf } from "./facts-words";
+import { ASKS, StepModal } from "./index";
 
-/**
- * One order of the facts screen (customs facts spec §13): a row of «Сроки» and of «Расписание», on a hairline like the
- * other Workboard lists — its deadline, the fan with the order's code, the four facts as four dots on a line, whose move
- * it is and the price. The whole row opens the order's panel.
- */
-
-/** A fact as a dot: filled — proven, a ring with a halo — the step that is next, hollow — not yet, half — partly, red — a conflict. */
-function nodeClass(fact: CustomFact, tone: Tone): string {
-  return cx("cf-node", `cf-node--${fact.value}`, fact.value === "wait" && tone !== "calm" && `cf-node--${tone}`);
+export interface CardView {
+  code: string | null;
+  toggle: (code: string) => void;
+  closeCompleted: () => void;
+  now: string;
+  owner: boolean;
+  narrow: boolean;
 }
 
-export function FactChain({ order }: { order: FactsOrder }) {
-  const tone = toneOf(order);
+export function FanLabel({ name, code, info, model }: { name: string; code?: string; info: string; model: string | null }) {
   return (
-    <span className="cf-chain" role="img" aria-label={FACT_STEPS.map((step) => `${step.label}: ${factWords(step.key, order.facts[step.key], order)}`).join("; ")}>
-      {FACT_STEPS.map((step) => <i key={step.key} className={nodeClass(order.facts[step.key], tone)} />)}
-    </span>
+    <div className="cf-fan">
+      <span className={cx("cf-ava", tint(model))} aria-hidden>{initialsOf(name) || "?"}</span>
+      <div className="cf-fan__t">
+        <div><b>{name}</b>{code && <i>{code}</i>}</div>
+        <small>{info}</small>
+      </div>
+    </div>
   );
 }
 
-/** The fact as a dot alone (the order's panel lists them top to bottom). */
-export function FactNode({ fact, tone }: { fact: CustomFact; tone: Tone }) {
-  return <i className={nodeClass(fact, tone)} aria-hidden />;
-}
-
-/** The labels of the four dots, over the column. */
-export function FactChainHead() {
-  return (
-    <span className="cf-chain cf-chain--head">
-      {FACT_STEPS.map((step) => <span key={step.key}>{step.short}</span>)}
-    </span>
-  );
-}
-
-/** What the order is worth: the agreed total; while it is not named, what came, quiet; else a dash. */
-export function OrderPrice({ order }: { order: Pick<CustomBoardOrder, "priceMills" | "paidGrossMills"> }) {
-  if (order.priceMills !== null) return <Money mills={order.priceMills} />;
-  if (order.paidGrossMills > 0) return <Money mills={order.paidGrossMills} muted hint="Получено; цена заказа не названа" />;
-  return <span className="cf-muted">—</span>;
-}
-
-/**
- * «Имя: что сделать», and for a shot order why it is theirs («принявший», «ведущий») and who else on shift may give it.
- * `full` — the order's panel: the second line too.
- */
-export function MoveLine({ order, full = false }: { order: FactsOrder; full?: boolean }) {
-  const move = moveWords(order);
-  if (move.who === null) return <span className="cf-move cf-move--none">{move.what ?? "ход ни за кем"}</span>;
-  return (
-    <span className="cf-move">
-      <b>{move.who}</b>{move.why ? <span className="cf-muted"> ({move.why})</span> : null}{move.what ? `: ${move.what}` : ""}
-      {full && move.onShift !== null && <span className="cf-move__also">{move.onShift}</span>}
-    </span>
-  );
-}
-
-/** «Принял: <имя>» / «Принял: не указан» (quiet: a fact of the order, not a move). */
-export function TakerLine({ order }: { order: FactsOrder }) {
-  return <span className={cx("cf-taker", order.acceptedBy === null && "cf-taker--none")}>{takerWords(order)}</span>;
-}
-
-/** The circle of the fan's initials, its ring the order's tone. */
-export function FanCircle({ order }: { order: FactsOrder }) {
-  const tone = toneOf(order);
-  return <span className={cx("cf-ava", tone !== "calm" && `cf-ava--${tone}`)} aria-hidden>{initialsOf(fanName(order))}</span>;
-}
-
-/** The fan's nick with the order's code, and under it the page and the volume. */
-export function FanCell({ order }: { order: CustomBoardOrder }) {
-  return (
-    <span className="cf-fan">
-      <span className="cf-fan__l1">
-        <span className="cf-fan__name">{fanName(order)}</span>
-        <span className="cf-code">{order.code}</span>
-      </span>
-      <span className="cf-fan__l2">
-        {order.pageLabel ?? <span className="cf-warn-text">страница не определена</span>}
-        {order.volume ? `, ${order.volume}` : ""}
-      </span>
-    </span>
-  );
-}
-
-/** Why it burns or what it waits for, one line: Hub's reason (`customOrderUrgencyOf`). */
-export function reasonOf(order: FactsOrder): string | null {
-  return order.reason;
-}
-
-export function OrderRow({ order, onOpen, agenda = false }: { order: CustomBoardOrder; onOpen: (code: string) => void; agenda?: boolean }) {
+function OrderRow({ order, view, gap }: { order: CustomBoardOrder; view: CardView; gap: boolean }) {
+  const { code, holdReason } = order;
+  const open = view.code === code;
+  const stage = stageOf(order, view.now);
   const due = dueWords(order);
-  const reason = reasonOf(order);
-  // «Срок прошёл: был 25.11.2026» (the server's words, custom-order-rules.ts) says what the due column already says;
-  // the calendar draws no due column, so there the reason stays. Should the words change, the line simply shows again.
-  const repeatsDue = !agenda && reason !== null && order.dueLeftDays !== null && order.dueLeftDays < 0 && reason.startsWith("Срок прошёл: был");
-  // «Алекс (принявший): …» already names the taker; «Принял: Алекс» under it would say it twice.
-  const move = moveWords(order);
-  const takerNamed = move.who !== null && move.why === "принявший";
+  const danger = toneOf(order) === "danger";
+  const urgent = danger || (order.dueLeftDays !== null && order.dueLeftDays < 0 && !holdReason);
+  const next = holdReason || order.issue || order.facts.paid.value === "conflict" ? null
+    : order.move?.giver === "taker" && order.facts.given.value === "wait" ? "given"
+    : order.facts.atModel.value === "wait" ? "at_model" : null;
+  // The board does not carry per-person permissions. Never infer a teammate's write access from their role.
+  const read = useCustomOrder(code, { enabled: open || (next !== null && !view.owner) });
+  const quick = next && (view.owner || read.data?.actions.includes(next)) ? next : null;
+  const [ask, setAsk] = useState<typeof quick>(null);
+  const [busy, setBusy] = useState(false);
+  const row = useRef<HTMLLIElement>(null);
+  const animation = useRef<Animation | null>(null);
+  const step = useQuickStep(async (result) => {
+    const element = row.current;
+    if (!element || result.order.state !== "given") return;
+    if (element.animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      // Only collapse after a successful write, before the refreshed board removes the row.
+      element.classList.add("cf-card--complete");
+      animation.current = element.animate([{ height: `${element.offsetHeight}px`, opacity: 1 }, { height: "0", opacity: 0 }],
+        { delay: 240, duration: 180, easing: "ease-out", fill: "forwards" });
+      await animation.current.finished.catch(() => {});
+    }
+    if (open && row.current?.classList.contains("cf-card--open")) view.closeCompleted();
+  });
+  const { refetch, data } = read;
+  useEffect(() => {
+    if (open && data && data.order.version < order.version) void refetch();
+  }, [open, order.version, data, refetch]);
+  useEffect(() => {
+    const element = row.current;
+    if (!element || !open) return;
+    const rect = element.getBoundingClientRect();
+    if (rect.top < 72 || rect.top > window.innerHeight - 330) element.scrollIntoView({ block: "start" });
+  }, [open]);
+  const complete = async () => {
+    if (!quick || busy) return;
+    if (quick === "at_model" || order.fanAskedAt) {
+      setAsk(quick);
+      return;
+    }
+    setBusy(true);
+    await step.apply(order, { action: "given" });
+    // A failed board refresh must not leave the old row invisible.
+    animation.current?.cancel();
+    row.current?.classList.remove("cf-card--complete");
+    setBusy(false);
+  };
   return (
-    <li className="cf-item">
-      <button type="button" className={cx("cf-row", agenda && "cf-row--agenda")} onClick={() => onOpen(order.code)} aria-label={`${order.code}, ${fanName(order)}`}>
-        {!agenda && (
-          <span className={cx("cf-due", `cf-due--${due.tone}`)}>
-            <b>{due.big}</b>
-            <small>{due.small}</small>
-          </span>
-        )}
-        <span className="cf-main">
-          <FanCircle order={order} />
-          <FanCell order={order} />
-        </span>
-        {reason !== null && !repeatsDue && <span className="cf-reason">{reason}</span>}
-        <span className="cf-chain-cell"><FactChain order={order} /></span>
-        <span className="cf-move-cell"><MoveLine order={order} />{!takerNamed && <TakerLine order={order} />}</span>
-        <span className="cf-price"><OrderPrice order={order} /></span>
-      </button>
+    <li ref={row} className={cx("cf-card", urgent && "cf-card--bad", gap && "cf-card--gap", open && "cf-card--open")} data-order={code}>
+      <div className={cx("cf-row", quick && "cf-row--hot")}>
+        <button type="button" className="cf-hit" aria-expanded={open} aria-label={`${fanName(order)}, ${code}, ${stage.action}`}
+          title={[order.reason, order.move?.what].filter(Boolean).join(" · ")} onClick={() => view.toggle(code)} />
+        <div className="cf-due">
+          <b className={`cf-tone-${due.tone}`}>{due.tone === "danger" && <AlarmClock />}{due.big}</b>
+          <small>{due.small}</small>
+        </div>
+        <FanLabel name={fanName(order)} code={code} model={order.model} info={[order.volume, order.pageLabel ?? "страница не определена"].filter(Boolean).join(", ")} />
+        <FactChain order={order} Icon={stage.Icon} />
+        <div className="cf-stage">
+          <b>{stage.action}</b>
+          <small>
+            {stage.who && <>
+              <span className={cx("cf-face", order.move?.whoKind === "model" && tint(order.model))} aria-hidden>{stage.who[0]}</span>
+              <span>{stage.who}</span>
+            </>}
+            {stage.note && <span className={danger ? "cf-tone-danger" : undefined}>{stage.note}</span>}
+          </small>
+        </div>
+        <div className={cx("cf-price", order.priceMills === null && "cf-muted")}>
+          {order.priceMills === null && !order.paidGrossMills ? "—" : moneyWords(priceOf(order))}
+        </div>
+        <div className="cf-act">
+          {quick && <Button variant="primary" icon={Check} size="sm" loading={busy} onClick={() => void complete()}
+            title={quick === "given" ? "Отметить как отданный фану. Сообщение не отправляется." : "Отметить передачу модели"}>Готово</Button>}
+          <ChevronDown size={16} className="cf-chev" aria-hidden />
+        </div>
+      </div>
+      {open && (read.isPending ? <Skeleton height={160} />
+        : read.isError || !data ? <ErrorState onRetry={() => void read.refetch()}>{readFailure(read.error)}</ErrorState>
+        : <OrderBody detail={data} viewerOwner={view.owner} narrow={view.narrow} inline />)}
+      {ask && ask === quick && <StepModal ask={ASKS[ask]!} code={code} initial="" parts={[]} onClose={() => setAsk(null)} />}
     </li>
+  );
+}
+
+export function OrderList({ orders, view }: { orders: readonly CustomBoardOrder[]; view: CardView }) {
+  if (!orders.length) return null;
+  return (
+    <ul className="cf-orders">
+      {orders.map((order, i) => <OrderRow key={order.id} order={order} view={view} gap={i > 0 && priority(orders[i - 1]!) && !priority(order)} />)}
+    </ul>
+  );
+}
+
+export function Fold({ icon: Icon, label, count, hint, amount, reveal, children, warn = false }: {
+  icon: LucideIcon; label: string; count: number; hint: string; amount?: number;
+  reveal: string | null; children: ReactNode; warn?: boolean;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [hidden, setHidden] = useState<string | null>(null);
+  const open = reveal ? hidden !== reveal : expanded;
+  if (!count) return null;
+  return (
+    <section className={cx("cf-fold", warn && "cf-fold--warn")}>
+      <button type="button" className="cf-fold__h" aria-expanded={open}
+        onClick={() => {
+          if (reveal) setHidden(open ? reveal : null);
+          setExpanded(!open);
+        }}>
+        <Icon size={17} aria-hidden /><b>{label}</b><i>{count}</i>
+        <span>{!open && hint}</span>
+        <span className="cf-num">{amount !== undefined && moneyWords(amount)}</span>
+        <ChevronDown size={16} className="cf-chev" aria-hidden />
+      </button>
+      {open && children}
+    </section>
   );
 }

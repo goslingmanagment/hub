@@ -1,45 +1,28 @@
-import { Copy } from "lucide-react";
+import { Ban, CalendarClock, Copy, History, MenuSquare, Pause, Pencil, Play, ScanFace, Shirt, Undo2, User, Video } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import {
   CUSTOM_PAID_WORD_KINDS,
   customUndoOf, wantedParts,
-  type CustomOrderAction, type CustomOrderActionBody, type CustomOrderDetailResponse, type CustomOrderFacts, type CustomPaidWordKind,
+  type CustomOrderAction, type CustomOrderActionBody, type CustomOrderDetailResponse, type CustomPaidWordKind,
 } from "@agency_hub_core/contracts";
 import {
-  Button, Disclosure, Drawer, ErrorState, Field, Modal, Money, Notice, Select, Skeleton, StatusDot, TextInput, TimeMsk, toast,
+  Button, Menu, Drawer, ErrorState, Field, Modal, Money, Notice, Select, Skeleton, TextInput, TimeMsk, toast,
 } from "@agency_hub_core/ui";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
-import { copyText } from "@/shared/hub";
+import { copyText, inExtensionFrame } from "@/shared/hub";
 import {
   ASKS, Deliveries, EditCardModal, FanForm, RevisionWaits, StepModal, type Ask,
 } from "./index";
 import { DOOR_WORDS, PAYMENT_KIND_WORDS, eventWords, fanWords, stepFailure, useCustomOrder, useCustomStep, useCustomTakers } from "./data";
 import { PriceField, UndoButton } from "./facts-banners";
-import { FactNode, MoveLine, OrderPrice, TakerLine, reasonOf } from "./facts-row";
-import { FACT_STEPS, dollarsOf, dueWords, factWords, fanName, millsOfDollars, toneOf } from "./facts-words";
+import { Timeline } from "./facts-steps";
+import { FanChatLink } from "./facts-chat";
+import { DeadlineForm } from "./facts-actions";
+import { changeWords, dollarsOf, dueWords, fanName, millsOfDollars, moveWords } from "./facts-words";
 
-/**
- * The order's panel of the facts screen (customs facts spec §13), a drawer from the right over the list: the order, why
- * it burns or waits and whose move it is; the four facts, each with who set it and when (from the order's history) and
- * «Отменить» where the viewer may take back what the system or an agent did; the card's text; the history; the three
- * frequent steps. Under «Исправить» the manual steps that stay as a fallback (C4) and the owner's own.
- */
+/** Both an expanded card and an order outside the current list use the same detail, rights and corrections. */
 
 type HistoryItem = CustomOrderDetailResponse["history"][number];
-
-/**
- * The history events behind each fact: the newest says who set it and when — a record that brought its sale is the
- * payment's, «отправлен, фан не открыл» the given's, a revision and a refusal the shot's.
- */
-const FACT_EVENTS: Record<keyof CustomOrderFacts, readonly string[]> = {
-  paid: ["custom_order.payment", "custom_order.paid_word", "custom_order.payment_removed", "custom_order.recorded"],
-  atModel: ["custom_order.at_model"],
-  shot: ["custom_order.shot", "custom_order.delivery", "custom_order.partly", "custom_order.settled", "custom_order.retracted", "custom_order.revision", "custom_order.refused"],
-  given: ["custom_order.given", "custom_order.ungiven", "custom_order.sent"],
-};
-/** Whether a history event is behind the fact (a record only when it brought a sale). */
-const behindFact = (key: keyof CustomOrderFacts, item: HistoryItem) =>
-  FACT_EVENTS[key].includes(item.event) && (item.event !== "custom_order.recorded" || item.changes.transactionId !== undefined);
 
 const who = (item: HistoryItem) => item.actor ?? (item.door === "system" ? "Hub сам" : DOOR_WORDS[item.door] ?? item.door);
 
@@ -55,17 +38,6 @@ function appliedOf(detail: CustomOrderDetailResponse, item: HistoryItem): boolea
     const telegramRef = ref("telegramRef");
     return detail.messages.some((message) => message.kind === "delivery" && message.retractedAt === null
       && (eventRef !== null ? message.eventRef === eventRef : message.telegramRef === telegramRef));
-  }
-  return null;
-}
-
-/** The newest step of these events that the viewer may take back, with its undo. */
-function undoAmong(detail: CustomOrderDetailResponse, events: readonly string[]) {
-  const may = (action: CustomOrderAction) => detail.actions.includes(action);
-  for (const item of [...detail.history].reverse()) {
-    if (!events.includes(item.event)) continue;
-    const undo = customUndoOf(item, detail.order, appliedOf(detail, item), may);
-    if (undo !== null) return { undo, id: item.id };
   }
   return null;
 }
@@ -88,7 +60,6 @@ const FIX_STEPS: ReadonlyArray<{ action: CustomOrderAction; label: string }> = [
   { action: "shot", label: "Снято" },
   { action: "refused", label: "Отказ модели" },
   { action: "card", label: "Карточка в Telegram" },
-  { action: "hold", label: "На паузу" },
   { action: "close", label: "Закрыть" },
 ];
 
@@ -210,108 +181,109 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
   );
 }
 
-function OrderBody({ detail, viewerOwner }: { detail: CustomOrderDetailResponse; viewerOwner: boolean }) {
-  const { order } = detail;
+export function OrderBody({ detail, viewerOwner, narrow = inExtensionFrame(), inline = false }: {
+  detail: CustomOrderDetailResponse; viewerOwner: boolean; narrow?: boolean; inline?: boolean;
+}) {
+  const { order, history } = detail;
+  const { card } = order;
   const may = (action: CustomOrderAction) => detail.actions.includes(action);
   const step = useCustomStep(order.code);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [editing, setEditing] = useState(false);
   const [pricing, setPricing] = useState(false);
   const [paidWord, setPaidWord] = useState(false);
+  const [panel, setPanel] = useState<"history" | "fix" | "taker" | "deadline" | null>(null);
+  const toggle = (value: typeof panel) => setPanel(panel === value ? null : value);
+  const move = moveWords(order);
   const due = dueWords(order);
-  const tone = toneOf(order);
-  const reason = reasonOf(order);
   const main = MAIN_BY_STATE[order.state];
-  const deadlineUndo = undoAmong(detail, ["custom_order.deadline"]);
   const fan = fanWords(order);
   const run = (body: CustomOrderActionBody, done: string) => step.mutate(body, {
     onSuccess: () => toast.success(done),
     onError: (error) => toast.error(stepFailure(error)),
   });
-  // In the extension's frame through the extension (`copyText`): a framed page may be refused the clipboard.
   const copy = () => {
     void copyText(detail.cardText).then((copied) => {
       if (copied) toast.success("Карточка скопирована");
-      else toast.error("Не получилось скопировать: выделите текст карточки");
+      else toast.error("Не удалось скопировать. Текст доступен в разделе «Исправить».");
     });
   };
-  const fixSteps = FIX_STEPS.filter((one) => may(one.action) && one.action !== main?.action && ASKS[one.action] !== undefined);
+  const taker = order.acceptedByName ?? order.acceptedBy;
+  const more = [
+    ...(main && may(main.action) && !order.holdReason ? [{ label: main.label, icon: Video, onSelect: () => setAsk(ASKS[main.action]!) }] : []),
+    ...(may("hold") && !order.holdReason ? [{ label: "На паузу", icon: Pause, onSelect: () => setAsk(ASKS.hold!) }] : []),
+    ...(may("edit") ? [{ label: "Изменить карточку", icon: Pencil, onSelect: () => setEditing(true) },
+      { label: "Изменить сумму", onSelect: () => setPricing(true) }] : []),
+    { label: "Исправить", icon: MenuSquare, onSelect: () => toggle("fix") },
+    ...(may("cancel") ? [{ label: "Отменить заказ", icon: Ban, danger: true, onSelect: () => setAsk(ASKS.cancel!) }] : []),
+  ];
   return (
-    <div className="cf-order">
-      <div className={`cf-alert cf-alert--${tone}`}>
-        <StatusDot tone={tone === "danger" ? "danger" : tone === "warn" ? "warning" : "off"} />
-        <div className="cf-alert__text">
-          <div><b>{due.big}</b> <span className="cf-muted">{due.small}</span></div>
-          {reason !== null && <div>{reason}</div>}
+    <div className="cf-body">
+      {!inline && <p><b>{due.big}</b> {due.small} · {order.reason ?? order.stateWord}</p>}
+      <Timeline detail={detail} />
+      <div className="cf-what">
+        <div>
+          {order.burning && <p className="cf-tone-danger">{order.reason}</p>}
+          {order.state === "partly" && <p>{order.reason}</p>}
+          {order.holdReason && <p>На паузе · {order.holdReason}</p>}
+          <RevisionWaits detail={detail} />
+          <p>{card.task || order.what}</p>
+          {card.photos && <p>Фото · {card.photos}</p>}
+          {card.notes && <p>{card.notes}</p>}
+          {(card.name || card.clothes || card.face) && (
+            <ul className="cf-facts cf-spec">
+              {card.name && <li>Имя · {card.name}</li>}
+              {card.clothes && <li><Shirt />{card.clothes}</li>}
+              {card.face && <li><ScanFace />Лицо · {card.face}</li>}
+            </ul>
+          )}
+          {card.attachments?.map((link, index) => /^https?:\/\//iu.test(link) && (
+            <p key={index}><a className="cf-tg" href={link} target="_blank" rel="noreferrer">Референс {index + 1}</a></p>
+          ))}
         </div>
-        {deadlineUndo !== null && <UndoButton code={order.code} undo={deadlineUndo.undo} undoOf={deadlineUndo.id} label="Вернуть срок" />}
+        <ul className="cf-facts">
+          <li><User /><span className="cf-muted">Принял</span>{may("accepted_by")
+            ? <button className="cf-link" type="button" aria-expanded={panel === "taker"} onClick={() => toggle("taker")}>{taker ?? "указать"}</button>
+            : taker ?? "не указан"}</li>
+          {order.givenBy && <li>Отдал · {order.givenBy}</li>}
+          {move.onShift && <li>{move.onShift}</li>}
+          {card.price && <li>В карточке · {card.price}</li>}
+          {card.urgency && <li>Срочность · {card.urgency}</li>}
+          {card.deadlineNote && <li>Срок · {card.deadlineNote}</li>}
+          {!narrow && order.fan && order.pageLabel && <li><FanChatLink fan={order.fan} page={order.pageLabel} /></li>}
+        </ul>
       </div>
-
-      <div className="cf-order__move">
-        <span>
-          <MoveLine order={order} full />
-          <TakerLine order={order} />
-          {order.givenBy !== null && (order.state === "given" || order.state === "closed") && <span className="cf-taker">Отдал: {order.givenBy}</span>}
-        </span>
-        {main !== undefined && may(main.action) && ASKS[main.action] !== undefined && (
-          <Button variant="primary" onClick={() => setAsk(ASKS[main.action]!)}>{main.label}</Button>
-        )}
+      <div className="cf-foot">
+        {may("unhold") && <Button size="sm" icon={Play} loading={step.isPending} onClick={() => run({ action: "unhold" }, "Снят с паузы")}>Вернуть в работу</Button>}
+        {may("ungive") && <Button size="sm" icon={Undo2} loading={step.isPending} onClick={() => run({ action: "ungive", ...(order.givenMessageRef ? { messageRef: order.givenMessageRef } : {}) }, `${order.code} снова снят`)}>Не отдан</Button>}
+        {may("deadline") && <Button size="sm" icon={CalendarClock} aria-expanded={panel === "deadline"} onClick={() => toggle("deadline")}>Перенести срок</Button>}
+        {may("revision") && <Button size="sm" icon={Pencil} onClick={() => setAsk(ASKS.revision!)}>Нужна правка</Button>}
+        <Button size="sm" variant="ghost" icon={Copy} onClick={copy}>Скопировать</Button>
+        <Button className="cf-history" size="sm" variant="ghost" icon={History} aria-expanded={panel === "history"} onClick={() => toggle("history")}>История</Button>
+        <Menu label="Ещё" size="sm" items={more} />
       </div>
-      <RevisionWaits detail={detail} />
-
-      <Section title="Четыре факта">
-        <ol className="cf-facts">
-          {FACT_STEPS.map((stepOf) => {
-            const fact = order.facts[stepOf.key];
-            const last = [...detail.history].reverse().find((item) => behindFact(stepOf.key, item));
-            const undo = undoAmong(detail, FACT_EVENTS[stepOf.key]);
+      {panel === "deadline" && may("deadline") && <DeadlineForm detail={detail} onClose={() => setPanel(null)} />}
+      {panel === "taker" && may("accepted_by") && <div className="cf-sub"><TakerSection key={taker} detail={detail} /></div>}
+      {panel === "history" && (
+        <ol className="cf-log">
+          {[...history].reverse().map((item) => {
+            const undo = customUndoOf(item, order, appliedOf(detail, item), may);
             return (
-              <li key={stepOf.key} className={`cf-fact cf-fact--${fact.value}`}>
-                <FactNode fact={fact} tone={tone} />
-                <div className="cf-fact__text">
-                  <div className="cf-fact__label">{stepOf.label}</div>
-                  <div className="cf-fact__note">
-                    {factWords(stepOf.key, fact, order)}
-                    {last !== undefined && fact.value !== "no" && <span className="cf-tag">{who(last)}</span>}
-                  </div>
-                </div>
-                <span className="cf-fact__at">
-                  {last !== undefined && fact.value !== "no" && <TimeMsk at={last.at} show="datetime" />}
-                  {undo !== null && <UndoButton code={order.code} undo={undo.undo} undoOf={undo.id} />}
+              <li key={item.id}>
+                <TimeMsk at={item.at} show="datetime" />
+                <span>
+                  {(item.event === "custom_order.deadline" && "to" in item.changes) || item.event === "custom_order.delivery" ? changeWords(item) : eventWords(item)}
+                  <span className="cf-muted"> · {[who(item), item.onBehalfOf ? `за ${item.onBehalfOf}` : null].filter(Boolean).join(", ")}</span>
+                  {undo && <UndoButton code={order.code} undo={undo} undoOf={item.id} />}
                 </span>
               </li>
             );
           })}
         </ol>
-      </Section>
-
-      <Section title="Что заказал" aside={(
-        <span className="cf-sec__acts">
-          <Button size="sm" variant="ghost" icon={Copy} onClick={copy}>Скопировать</Button>
-          {may("edit") && <Button size="sm" variant="ghost" onClick={() => setPricing(true)}>{order.priceMills === null ? "Назвать сумму" : "Сумма"}</Button>}
-          {may("edit") && <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>Изменить</Button>}
-        </span>
-      )}>
-        <pre className="cf-card-text">{detail.cardText}</pre>
-      </Section>
-
-      <Section title="Что происходило">
-        <ol className="cf-log">
-          {[...detail.history].reverse().map((item) => (
-            <li key={item.id}>
-              <TimeMsk at={item.at} show="datetime" />
-              <span>
-                {eventWords(item)}
-                <span className="cf-muted"> · {[who(item), item.onBehalfOf ? `за ${item.onBehalfOf}` : null].filter(Boolean).join(", ")}</span>
-              </span>
-            </li>
-          ))}
-        </ol>
-      </Section>
-
-      <Disclosure size="md" summary="Исправить" hint="если Hub не увидел сам">
+      )}
+      {panel === "fix" && (
         <div className="cf-fix">
-          {may("accepted_by") && <TakerSection key={order.acceptedBy ?? ""} detail={detail} />}
+          <Section title="Карточка целиком"><pre className="cf-card-text">{detail.cardText}</pre></Section>
           <Section title="Платежи" aside={order.payments > 0 ? <Money mills={order.paidGrossMills} /> : undefined}>
             {detail.payments.length === 0 ? <p className="cf-muted">Продажи не привязаны.</p> : (
               <ul className="cf-list">
@@ -344,12 +316,11 @@ function OrderBody({ detail, viewerOwner }: { detail: CustomOrderDetailResponse;
             )}
           </Section>
 
-          {(may("given") || may("ungive")) && (
+          {may("given") && (
             <Section title="Отдали фану">
               {may("given") && <Deliveries detail={detail} onGiven={(messageRef) => run({ action: "given", messageRef }, `${order.code} отдан фану`)} pending={step.isPending} />}
               <div className="cf-fix__row">
                 {may("given") && <Button size="sm" onClick={() => setAsk(ASKS.given!)}>Отдан, без сообщения</Button>}
-                {may("ungive") && <Button size="sm" variant="ghost" onClick={() => run({ action: "ungive" }, `${order.code}: снова «снят»`)}>Не отдан</Button>}
               </div>
             </Section>
           )}
@@ -361,13 +332,12 @@ function OrderBody({ detail, viewerOwner }: { detail: CustomOrderDetailResponse;
           )}
 
           <div className="cf-fix__row">
-            {fixSteps.map((one) => <Button key={one.action} size="sm" onClick={() => setAsk(ASKS[one.action]!)}>{one.label}</Button>)}
-            {may("unhold") && <Button size="sm" onClick={() => run({ action: "unhold" }, "Снят с паузы")}>Снять с паузы</Button>}
+            {FIX_STEPS.filter((one) => may(one.action)).map((one) => <Button key={one.action} size="sm" onClick={() => setAsk(ASKS[one.action]!)}>{one.label}</Button>)}
             {may("issue_clear") && <Button size="sm" onClick={() => run({ action: "issue_clear" }, "Расхождение снято")}>Снять расхождение</Button>}
             {may("fan_asked_clear") && <Button size="sm" onClick={() => run({ action: "fan_asked_clear" }, "Отмечено: фану ответили")}>Фану ответили</Button>}
           </div>
         </div>
-      </Disclosure>
+      )}
 
       {ask && <StepModal ask={ask} code={order.code} initial={ask.action === "deadline" ? order.deadlineOn ?? "" : ""} parts={wantedParts(order.card)} onClose={() => setAsk(null)} />}
       {editing && <EditCardModal detail={detail} onClose={() => setEditing(false)} />}
@@ -377,21 +347,7 @@ function OrderBody({ detail, viewerOwner }: { detail: CustomOrderDetailResponse;
   );
 }
 
-/** The footer's three steps: the deadline, a revision, the order cancelled. */
-function Footer({ detail }: { detail: CustomOrderDetailResponse }) {
-  const [ask, setAsk] = useState<Ask | null>(null);
-  const may = (action: CustomOrderAction) => detail.actions.includes(action);
-  return (
-    <>
-      {may("deadline") && <Button onClick={() => setAsk(ASKS.deadline!)}>Перенести срок</Button>}
-      {may("revision") && <Button onClick={() => setAsk(ASKS.revision!)}>Нужна правка</Button>}
-      {may("cancel") && <Button variant="ghost" onClick={() => setAsk(ASKS.cancel!)}>Отменить заказ</Button>}
-      {ask && <StepModal ask={ask} code={detail.order.code} initial={ask.action === "deadline" ? detail.order.deadlineOn ?? "" : ""} parts={wantedParts(detail.order.card)} onClose={() => setAsk(null)} />}
-    </>
-  );
-}
-
-export function OrderDrawer({ code, viewerOwner, onClose }: { code: string; viewerOwner: boolean; onClose: () => void }) {
+export function OrderDrawer({ code, viewerOwner, narrow = inExtensionFrame(), onClose }: { code: string; viewerOwner: boolean; narrow?: boolean; onClose: () => void }) {
   const read = useCustomOrder(code);
   const detail = read.data;
   const status = read.isError ? hubErrorStatus(read.error) : null;
@@ -405,17 +361,16 @@ export function OrderDrawer({ code, viewerOwner, onClose }: { code: string; view
       subtitle={order ? [order.code, order.pageLabel ?? "страница не определена", order.card.duration].filter(Boolean).join(" · ") : undefined}
       actions={order ? (
         <span className="cf-drawer-price">
-          <b><OrderPrice order={order} /></b>
+          <b>{order.priceMills !== null || order.paidGrossMills > 0 ? <Money mills={order.priceMills ?? order.paidGrossMills} /> : "—"}</b>
           {order.card.price && <small>{order.card.price}</small>}
         </span>
       ) : undefined}
-      {...(detail && detail.actions.some((action) => action === "deadline" || action === "revision" || action === "cancel") ? { footer: <Footer key={detail.order.code} detail={detail} /> } : {})}
     >
       {/* Keyed by the order: another order opened in the same drawer starts with no modal or typed text of the one before. */}
       {read.isPending ? <Skeleton height={320} />
         : missing ? <p className="cf-muted">Заказа {code} нет, или у вас нет доступа к его странице.</p>
         : read.isError || !detail ? <ErrorState onRetry={() => void read.refetch()} retrying={read.isFetching}>Заказ не загрузился: Hub не ответил.</ErrorState>
-        : <OrderBody key={detail.order.code} detail={detail} viewerOwner={viewerOwner} />}
+        : <OrderBody key={detail.order.code} detail={detail} viewerOwner={viewerOwner} narrow={narrow} />}
     </Drawer>
   );
 }

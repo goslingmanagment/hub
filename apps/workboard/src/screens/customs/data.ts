@@ -57,17 +57,13 @@ export function useCustomOrder(code: string, options: { enabled?: boolean } = {}
   return useQuery({ queryKey: orderKey(code), queryFn: () => kernel.customOrder({ params: { code } }), enabled: options.enabled ?? true });
 }
 
-/** The facts screen's blocks, each read when it is opened: under the board's key, so a step refreshes them too. */
+/** The facts screen's groups: under the board's key, so a step refreshes them too. */
 export function useCustomDone(enabled: boolean) {
   return useQuery({ queryKey: [...BOARD_KEY, "~done"], queryFn: () => kernel.customOrdersDone({ query: { days: 30 } }), enabled, refetchInterval: 60_000 });
 }
 
 export function useCustomFindings(enabled: boolean) {
   return useQuery({ queryKey: [...BOARD_KEY, "~findings"], queryFn: () => kernel.customFindingsList(), enabled, refetchInterval: 60_000 });
-}
-
-export function useCustomChanges(enabled: boolean) {
-  return useQuery({ queryKey: [...BOARD_KEY, "~changes"], queryFn: () => kernel.customOrderChanges(), enabled, refetchInterval: 60_000 });
 }
 
 /**
@@ -94,13 +90,16 @@ export function useFindingAct() {
   });
 }
 
-/** A step of an order named by its code at the call (an undo in «изменилось само»): the order and the board refresh. */
-export function useAnyCustomStep() {
+/** A step of an order named by its code at the call: the order and the board refresh. */
+export function useAnyCustomStep(onApplied?: (detail: CustomOrderDetailResponse) => Promise<void>) {
   const qc = useQueryClient();
   return useMutation({
     meta: { suppressGlobalError: true },
     mutationFn: (input: { code: string; body: CustomOrderActionBody }) => kernel.customOrderAct({ params: { code: input.code }, body: input.body }),
-    onSuccess: (detail: CustomOrderDetailResponse) => keepAnswer(qc, detail),
+    onSuccess: async (detail: CustomOrderDetailResponse) => {
+      await onApplied?.(detail);
+      keepAnswer(qc, detail);
+    },
     onSettled: (_detail, _error, input) => refreshAfterStep(qc, input.code),
   });
 }

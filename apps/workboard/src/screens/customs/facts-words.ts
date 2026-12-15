@@ -1,31 +1,25 @@
 import type { CustomBoardOrder, CustomFact, CustomOrderFacts, CustomSelfChange } from "@agency_hub_core/contracts";
 import { millsFromDollars } from "@agency_hub_core/shared";
-import { formatMills } from "@agency_hub_core/ui/format";
-import { moscowDayOf, weekdayIndex } from "@agency_hub_core/ui/moscow";
+import { formatDay, formatWeekdayDay, formatMills } from "@agency_hub_core/ui/format";
+import { moscowDayOf } from "@agency_hub_core/ui/moscow";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 
 /**
- * The facts screen of «Кастомы» (customs facts spec §13) in words: an order's deadline, its tone, its group in «Сроки»,
+ * The facts screen of «Кастомы» (customs facts spec §13) in words: an order's deadline, its tone,
  * whose move it is, its price — what the rows, the calendar and the order's panel say alike. Everything is read from
  * what Hub answers (the facts, `burning`, `move`, `dueLeftDays`); nothing here decides a fact.
  */
 
 export const WEEKDAYS = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"] as const;
 export const MONTHS = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"] as const;
-export const MONTHS_OF = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"] as const;
-
 export const daysWord = (days: number) => `${Math.abs(days)} ${ruPlural(Math.abs(days), "день", "дня", "дней")}`;
 /** `YYYY-MM-DD` → «23.11». */
 export const dotted = (day: string) => `${day.slice(8, 10)}.${day.slice(5, 7)}`;
-export const weekdayOf = (day: string) => WEEKDAYS[weekdayIndex(day)]!;
+export const shortDay = (day: string) => formatDay(day).replace(/\.$/u, "");
+export const weekDay = (day: string) => formatWeekdayDay(day).replace(/\.$/u, "");
 
 /** The order's Moscow «today», from the server's clock. */
 export const todayOf = (serverNow: string) => moscowDayOf(serverNow);
-
-/** The days from today to a Moscow day (negative — past). */
-export function daysFrom(today: string, day: string): number {
-  return Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
-}
 
 export type Tone = "danger" | "warn" | "calm";
 
@@ -40,37 +34,30 @@ export function toneOf(order: FactsOrder): Tone {
   return "calm";
 }
 
-/** The deadline in two lines: «2 дня» / «до 23.11, пн»; «−2 дня» / «срок был 19.11»; «на паузе» / its reason. */
+/** Compact labels, with the exact Moscow date directly below the time remaining. */
 export function dueWords(order: FactsOrder): { big: string; small: string; tone: Tone } {
-  if (order.state === "given") return { big: "отдан", small: order.givenAt ? `фану ${dotted(moscowDayOf(order.givenAt))}` : "", tone: "calm" };
-  if (order.state === "closed") return { big: "закрыт", small: order.givenAt ? `отдан ${dotted(moscowDayOf(order.givenAt))}` : "", tone: "calm" };
-  if (order.holdReason !== null) return { big: "на паузе", small: order.holdReason, tone: "calm" };
+  if (order.state === "given" || order.state === "closed") {
+    return { big: shortDay(order.givenAt ?? order.stateAt), small: order.state === "given" ? "отдан" : "закрыт", tone: "calm" };
+  }
+  if (order.holdReason !== null) return { big: "на паузе", small: shortDay(order.stateAt), tone: "calm" };
   const left = order.dueLeftDays;
-  if (left === null || order.deadlineOn === null) return { big: "срок не назван", small: `заказ от ${dotted(moscowDayOf(order.createdAt))}`, tone: "calm" };
-  const about = order.deadlineDefault ? "примерно " : "";
-  const day = dotted(order.deadlineOn);
-  // Red only more than a full day past it (C2: the burn's own threshold); the day after is amber.
-  if (left < 0) return { big: `−${daysWord(left)}`, small: `${about}срок был ${day}`, tone: left <= -2 ? "danger" : "warn" };
-  if (left === 0) return { big: "сегодня", small: `${about}до конца ${day}`, tone: "warn" };
-  if (left === 1) return { big: "завтра", small: `${about}до ${day}, ${weekdayOf(order.deadlineOn)}`, tone: "warn" };
-  return { big: daysWord(left), small: `${about}до ${day}, ${weekdayOf(order.deadlineOn)}`, tone: "calm" };
+  if (left === null || order.deadlineOn === null) return { big: "без срока", small: `от ${shortDay(order.createdAt)}`, tone: "calm" };
+  const big = left === 0 ? "сегодня" : left === 1 ? "завтра" : `${left < 0 ? "−" : ""}${daysWord(left)}`;
+  const small = `${order.deadlineDefault ? "≈ " : ""}${weekDay(order.deadlineOn)}`;
+  return { big, small, tone: left < 0 ? "danger" : left <= 1 && order.state !== "shot" ? "warn" : "calm" };
 }
 
-export type GroupId = "burn" | "soon" | "week" | "later";
-export const GROUPS: ReadonlyArray<{ id: GroupId; title: string; hint?: string; dot?: "danger" | "warn" }> = [
-  { id: "burn", title: "Горит", hint: "срок прошёл, фан ждёт готовое или источники расходятся", dot: "danger" },
-  { id: "soon", title: "Сегодня и завтра", dot: "warn" },
-  { id: "week", title: "На неделе" },
-  { id: "later", title: "Позже и на паузе" },
-];
+export function elapsed(from: string, to: string) {
+  const minutes = (Date.parse(to) - Date.parse(from)) / 60_000;
+  if (minutes < 0 || !Number.isFinite(minutes)) return null;
+  if (minutes < 60) return `${Math.max(1, Math.round(minutes))} мин`;
+  return minutes < 2880 ? `${Math.floor(minutes / 60)} ч` : `${Math.floor(minutes / 1440)} дн`;
+}
 
-/** The order's group in «Сроки»: it burns; its day is near; this week; later, no deadline or on hold. */
-export function groupOf(order: FactsOrder): GroupId {
-  if (order.burning) return "burn";
-  if (order.holdReason !== null || order.dueLeftDays === null) return "later";
-  if (order.dueLeftDays <= 1) return "soon";
-  if (order.dueLeftDays <= 7) return "week";
-  return "later";
+/** A hand-off or a problem goes first. A delivered order with a returned payment still needs attention. */
+export function priority(order: FactsOrder) {
+  return order.burning || order.timer !== null || (order.dueLeftDays ?? 0) < 0
+    || order.facts.atModel.value === "wait" || order.facts.given.value === "wait";
 }
 
 /** In a group: the nearest deadline first (none last), then the dearest. */
@@ -110,25 +97,8 @@ export function moveWords(order: FactsOrder): { who: string | null; what: string
   if (move === null || move.whoKind === "none") return { who: null, what: move?.what || null, ...plain };
   const who = move.who ?? { person: "Кто-то", shift: "Смена", model: order.model ?? "Модель", fan: "Фан", owner: "Владелец" }[move.whoKind];
   const why = move.giver === "taker" ? "принявший" : move.giver === "lead" ? "ведущий" : null;
-  const onShift = move.onShift === null ? null : `на смене: ${move.onShift.name ?? "другой чаттер"} — тоже может отдать`;
+  const onShift = move.onShift === null ? null : `Также может отдать ${move.onShift.name ?? "чаттер на смене"}`;
   return { who, what: move.what || null, why, onShift };
-}
-
-/** «Принял: <имя>», or «Принял: не указан». */
-export function takerWords(order: Pick<FactsOrder, "acceptedByName" | "acceptedBy">): string {
-  return `Принял: ${order.acceptedByName ?? order.acceptedBy ?? "не указан"}`;
-}
-
-/**
- * «Только мой ход»: the move is the viewer's — a person's by the viewer's login (never a name two people may share, and
- * never a fan's or a model's), or the owner's to the owner.
- */
-export function isMine(order: FactsOrder, viewer: { userId: number | null; owner: boolean }): boolean {
-  const move = order.move;
-  if (move === null) return false;
-  if (move.whoKind === "owner") return viewer.owner;
-  if (move.whoKind !== "person") return false;
-  return viewer.userId !== null && move.userId === viewer.userId;
 }
 
 /** A sum in dollars as a person types it («120», «49.50», «1 200», «$75») in mills; null — empty; undefined — no sum. */
@@ -149,7 +119,7 @@ export function matchesSearch(order: FactsOrder, text: string): boolean {
   if (query === "") return true;
   const digits = /^#?\s*[kк]?\s*-?\s*(\d+)$/u.exec(query)?.[1];
   if (digits !== undefined && String(order.id).startsWith(digits)) return true;
-  return [order.fan?.username, order.fan?.displayName, order.buyer, order.code].some((value) => value?.toLowerCase().includes(query));
+  return [order.fan?.username, order.fan?.displayName, order.buyer, order.code, order.pageLabel, order.acceptedByName].some((value) => value?.toLowerCase().includes(query));
 }
 
 // ── The four facts ──────────────────────────────────────────────────────────
@@ -219,11 +189,6 @@ export function changeWords(change: Pick<CustomSelfChange, "event" | "changes">)
   }
 }
 
-/** Who did it: the agent's key by name, or Hub itself. */
-export function changeActor(change: Pick<CustomSelfChange, "door" | "actor">): string {
-  return change.door === "system" ? "Hub сам" : change.actor ?? "агент";
-}
-
 // ── The calendar ────────────────────────────────────────────────────────────
 
 /** «Ноябрь 2026». */
@@ -231,9 +196,5 @@ export function monthTitle(day: string): string {
   return `${MONTHS[Number(day.slice(5, 7)) - 1]} ${day.slice(0, 4)}`;
 }
 
-/** «23 ноября». */
-export function dayOfMonthWords(day: string): string {
-  return `${Number(day.slice(8, 10))} ${MONTHS_OF[Number(day.slice(5, 7)) - 1]}`;
-}
-
-export const moneyWords = (mills: number) => formatMills(mills);
+/** Keep non-zero cents, omit trailing .00 on the compact board. */
+export const moneyWords = (mills: number) => formatMills(mills).replace(/\.00$/u, "");

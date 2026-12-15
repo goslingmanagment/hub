@@ -1,0 +1,50 @@
+import { ArrowUpRight, MessageCircle } from "lucide-react";
+import { Link } from "react-router";
+import type { CustomBoardOrder } from "@agency_hub_core/contracts";
+import { normalizeDmMessageText } from "@agency_hub_core/shared";
+import { Skeleton } from "@agency_hub_core/ui";
+import { buildMessagesUrl } from "@agency_hub_core/ui/console/platformUrls";
+import { formatDateTime, formatUsdFromCents } from "@agency_hub_core/ui/format";
+import { usePageConversationPreview } from "@/screens/fans/data";
+import { useFanRow, useFollowerChat } from "@/screens/fans/fan-card/useFanRow";
+
+type Fan = NonNullable<CustomBoardOrder["fan"]>;
+
+/** Only mounted for an expanded row in a full session. The quote and recent messages have different dates. */
+export function FanChatLink({ fan, page, preview = false }: { fan: Fan; page: string; preview?: boolean }) {
+  const { platform, fanRef } = fan;
+  const row = useFanRow({ pageLabel: page, platform, platformUserId: fanRef });
+  const follower = useFollowerChat(page, fanRef, platform === "fansly" && row.isSuccess && row.data === null);
+  const id = row.data?.conversation.platformConversationId ?? follower.data?.dm.platformConversationId
+    ?? (platform === "onlyfans" && row.isSuccess ? fanRef : null);
+  const chat = usePageConversationPreview(page, preview ? id : null, { limit: 6 });
+  const url = platform === "fansly" || platform === "onlyfans" ? buildMessagesUrl(platform, id) : null;
+  const card = `/fans/${encodeURIComponent(page)}/${encodeURIComponent(platform)}/${encodeURIComponent(fanRef)}`;
+  if (row.isLoading || follower.isLoading) return <Skeleton width={112} height={18} />;
+  return (
+    <>
+      {preview && id && (
+        <div className="cf-chat">
+          <small className="cf-muted">Последние сообщения в Hub</small>
+          {chat.isPending ? <Skeleton height={48} />
+            : chat.isError ? <small>Не удалось загрузить переписку</small>
+            : !chat.data.messages.length ? <small>Нет доступных сообщений</small>
+            : chat.data.messages.map((msg) => (
+              <div key={msg.platformMessageId} className={msg.senderRole === "model" ? "cf-msg cf-msg--model" : "cf-msg"}>
+                {msg.senderRole === "system" && <small>Системное сообщение</small>}
+                {msg.senderRole === "unknown" && <small>Автор не определён</small>}
+                {normalizeDmMessageText(msg.content) || "Без текста"}
+                {msg.totalTipAmountCents > 0 && <b> {formatUsdFromCents(msg.totalTipAmountCents)}</b>}
+                <small>{formatDateTime(msg.createdAt, { yearUnlessCurrent: true })}</small>
+              </div>
+            ))}
+        </div>
+      )}
+      <span className="cf-chat-link">
+        <MessageCircle size={16} aria-hidden />
+        {url ? <a href={url} className="cf-tg" target="_blank" rel="noreferrer">Весь чат <ArrowUpRight /></a>
+          : <Link className="cf-tg" to={card}>Карточка фана</Link>}
+      </span>
+    </>
+  );
+}
