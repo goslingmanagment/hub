@@ -243,6 +243,8 @@ const envSchema = z.object({
   VOICE_NOTES_SCRIPT_MAX_CHARS: optionalPositiveIntSchema.default(600),
   VOICE_NOTES_MAX_CONCURRENT_SYNTHESES: optionalPositiveIntSchema.default(2),
   OPENROUTER_API_KEY: z.string().optional(),
+  HUB_VERTEX_API_KEY: optionalTrimmedStringSchema,
+  HUB_VERTEX_PROJECT_ID: optionalTrimmedStringSchema,
   AISTAR_API_KEY: optionalTrimmedStringSchema,
   AISTAR_BASE_URL: z.string().url().default("https://ai.starimg.ru/v1"),
   ANTHROPIC_API_KEY: optionalTrimmedStringSchema,
@@ -734,6 +736,8 @@ export interface AppConfig {
    * the bootstrap lists `draft-media-v1`. */
   aiDraftMediaEnabled?: boolean;
   openrouterApiKey?: string | null;
+  vertexApiKey?: string | null;
+  vertexProjectId?: string | null;
   aistarApiKey?: string | null;
   /** Boot-only base URL for AI STAR OpenAI-compatible API (`/chat/completions` is appended). */
   aistarBaseUrl?: string;
@@ -1043,6 +1047,8 @@ export function loadConfig(
     voiceNotesScriptMaxChars: parsed.VOICE_NOTES_SCRIPT_MAX_CHARS,
     voiceNotesMaxConcurrentSyntheses: parsed.VOICE_NOTES_MAX_CONCURRENT_SYNTHESES,
     openrouterApiKey: parsed.OPENROUTER_API_KEY ?? null,
+    vertexApiKey: parsed.HUB_VERTEX_API_KEY ?? null,
+    vertexProjectId: parsed.HUB_VERTEX_PROJECT_ID ?? null,
     aistarApiKey: parsed.AISTAR_API_KEY ?? null,
     aistarBaseUrl: parsed.AISTAR_BASE_URL,
     anthropicApiKey: parsed.ANTHROPIC_API_KEY ?? null,

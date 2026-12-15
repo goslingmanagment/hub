@@ -14,12 +14,13 @@ describe("runtime logger redaction", () => {
     });
 
     logger.info({
-      headers: { authorization: "Bearer header-secret-0123456789" },
+      headers: { authorization: "Bearer header-secret-0123456789", "x-goog-api-key": "vertex-header-secret" },
       request: {
-        headers: { Authorization: "Bearer nested-header-secret-0123456789" },
+        headers: { Authorization: "Bearer nested-header-secret-0123456789", "x-goog-api-key": "vertex-nested-header-secret" },
       },
       proxyUrl: "socks5://proxy.example.internal:1080",
       config: {
+        vertexApiKey: "vertex-config-secret",
         serviceEgressProxyUrl: "socks5://service-proxy.example.internal:1080",
       },
       botToken: "123456789:telegram-token-abcdefghijklmnopqrstuvwxyz",
@@ -33,6 +34,7 @@ describe("runtime logger redaction", () => {
     const serialized = JSON.stringify(record);
     expect(serialized).not.toContain("header-secret");
     expect(serialized).not.toContain("proxy.example.internal");
+    expect(serialized).not.toContain("vertex-config-secret");
     expect(serialized).not.toContain("telegram-token");
     expect(serialized).not.toContain("second-token");
     expect(serialized).toContain("[REDACTED]");

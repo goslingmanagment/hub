@@ -32,7 +32,7 @@ import {
 import {
   aiGatewayProviderForModel,
   aiGatewayVendorForModel,
-  isAistarModel,
+  isDirectModel,
   isSupportedAiGatewayModel,
   type AiGatewayVendor,
 } from "./ai-gateway-pricing.ts";
@@ -151,7 +151,7 @@ export function resolveCandidateReasoningEffort(
 
 /**
  * Resolves the ordered executable candidate list `[primary, ...fallbacks]`
- * with lazy page-proxy resolution: a direct primary (`aistar:*`) never requires
+ * with lazy page-proxy resolution: a direct primary never requires
  * a page proxy, while proxied fallbacks are dropped cleanly when the page has
  * no proxy. Throws the exact pre-existing gateway errors if the primary itself
  * cannot run and no executable candidate exists.
@@ -189,7 +189,7 @@ export function resolveAiGatewayCandidates(input: {
   for (let i = 0; i < orderedModels.length; i += 1) {
     const model = orderedModels[i]!;
     const isPrimary = i === 0;
-    const direct = isAistarModel(model);
+    const direct = isDirectModel(model);
     const providerId = aiGatewayProviderForModel(model);
     const vendor = aiGatewayVendorForModel(model);
 
@@ -552,7 +552,7 @@ export async function* streamAiGatewayChain(
       lease = acquired.lease;
     }
 
-    // For AI STAR or multi-hop chains, the orchestrator owns retries cleanly so
+    // For direct vendors or multi-hop chains, the orchestrator owns retries cleanly so
     // the adapter's internal 2-retry loop never runs behind our deadline/matrix.
     const disableAdapterRetries = candidate.direct || options.candidates.length > 1;
     let rateLimitRetried = false;

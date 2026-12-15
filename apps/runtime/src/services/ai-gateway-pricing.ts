@@ -187,18 +187,39 @@ const AISTAR_PRICING = {
   "aistar:deepseek-v4.1-flash-1214": flatAistarPricing("deepseek-v4.1-flash-1214", 0.19),
 } as const satisfies Record<string, GatewayModelPricing>;
 
+// Google Cloud Gemini platform, global standard rates. Costs in Hub are
+// before project credits. https://cloud.google.com/model-garden/pricing
+function googlePricing(providerModelId: string, input: number, output: number): GatewayModelPricing {
+  return {
+    providerModelId,
+    inputUsdPerMillion: input,
+    outputUsdPerMillion: output,
+    cacheReadUsdPerMillion: input / 20,
+    cacheWrite5mUsdPerMillion: input * 1.25,
+    cacheWrite1hUsdPerMillion: input * 1.25,
+  };
+}
+
+const GOOGLE_PRICING = {
+  "google:gemini-4-hydrogen": googlePricing("gemini-4-hydrogen", 1.5, 7.5),
+  "google:gemini-4-neon": googlePricing("gemini-4-neon", 3, 15),
+  "google:gemini-4-argon": googlePricing("gemini-4-argon", 4, 20),
+} as const;
+
 // The models the owner's settings offer (AI_SETTINGS_MODELS) are exactly the
 // ones priced here: `satisfies` fails the typecheck on a model missing either way.
 const _SETTINGS_MODEL_PRICING = {
   ...ANTHROPIC_PRICING,
   ...OPENROUTER_PRICING,
   ...AISTAR_PRICING,
+  ...GOOGLE_PRICING,
 } satisfies Record<(typeof AI_SETTINGS_MODELS)[number], GatewayModelPricing>;
 void _SETTINGS_MODEL_PRICING;
 const ANTHROPIC_PRICING_MAP: Readonly<Record<string, GatewayModelPricing>> = ANTHROPIC_PRICING;
 const OPENROUTER_PRICING_MAP: Readonly<Record<string, GatewayModelPricing>> = {
   ...OPENROUTER_PRICING,
   ...AISTAR_PRICING,
+  ...GOOGLE_PRICING,
 };
 
 // Models Anthropic can bill Hub for that Hub never asks for itself: the
@@ -220,9 +241,18 @@ export function isAistarModel(model: string): boolean {
   return model.startsWith("aistar:");
 }
 
-export type AiGatewayVendor = "anthropic" | "openrouter" | "aistar";
+export type AiGatewayVendor = "anthropic" | "openrouter" | "aistar" | "google";
+
+export function isDirectVendor(vendor: AiGatewayVendor): vendor is "aistar" | "google" {
+  return vendor === "aistar" || vendor === "google";
+}
+
+export function isDirectModel(model: string): boolean {
+  return isDirectVendor(aiGatewayVendorForModel(model));
+}
 
 export function aiGatewayVendorForModel(model: string): AiGatewayVendor {
+  if (model.startsWith("google:")) return "google";
   if (isAistarModel(model)) {
     return "aistar";
   }
@@ -230,11 +260,12 @@ export function aiGatewayVendorForModel(model: string): AiGatewayVendor {
 }
 
 export function aiGatewayProviderForModel(model: string): "anthropic" | "openrouter" {
-  return model.startsWith("openrouter:") || isAistarModel(model) ? "openrouter" : "anthropic";
+  // Ledger provider identifies the wire family. Vendor and model identify the biller.
+  return aiGatewayVendorForModel(model) === "anthropic" ? "anthropic" : "openrouter";
 }
 
 export function isSupportedAiGatewayModel(model: string): boolean {
-  if (model.startsWith("openrouter:") || isAistarModel(model)) {
+  if (aiGatewayProviderForModel(model) === "openrouter") {
     return model in OPENROUTER_PRICING_MAP;
   }
   return model in ANTHROPIC_PRICING_MAP;
@@ -258,7 +289,7 @@ export function resolveAnthropicGatewayModel(model: string): GatewayModelPricing
 export function resolveOpenrouterGatewayModel(model: string): GatewayModelPricing {
   const pricing = OPENROUTER_PRICING_MAP[model];
   if (!pricing) {
-    throw new Error(`Unsupported ${isAistarModel(model) ? "AI STAR" : "OpenRouter"} gateway model: ${model}`);
+    throw new Error(`Unsupported ${isAistarModel(model) ? "AI STAR" : model.startsWith("google:") ? "Google" : "OpenRouter"} gateway model: ${model}`);
   }
 
   return pricing;
@@ -274,7 +305,7 @@ export function aiGatewayModelRates(model: string): {
   cacheRead: number;
   output: number;
 } | null {
-  const pricing = model.startsWith("openrouter:") || isAistarModel(model)
+  const pricing = aiGatewayProviderForModel(model) === "openrouter"
     ? OPENROUTER_PRICING_MAP[model]
     : ANTHROPIC_BILLED_ONLY_PRICING[model] ?? ANTHROPIC_PRICING_MAP[model];
   if (!pricing) {

@@ -52,6 +52,10 @@ export function modelWord(model: string): string {
       .join(" ");
     return `${title} (AI STAR)`;
   }
+  if (model.startsWith("google:")) {
+    const slug = model.slice("google:".length);
+    return `${slug.split("-").map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(" ")} (Google Cloud)`;
+  }
   if (model.startsWith("openrouter:")) {
     const rest = model.slice("openrouter:".length);
     if (rest === "z-ai/glm-5.4") return "GLM 5.4 (OpenRouter)";

@@ -8,13 +8,14 @@ import {
 import type { Platform } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
+import { isDirectVendor, type AiGatewayVendor } from "./ai-gateway-pricing.ts";
 import {
   openCriticalNotificationIncident,
   resolveCriticalNotificationIncident,
 } from "./notification-incidents.ts";
 
 const AI_PROVIDER_FAILURE_THRESHOLD = 3;
-/** Direct vendor (AI STAR) shares one key and no page proxy: 2 consecutive
+/** Direct vendor shares one key and no page proxy: 2 consecutive
  * full-chain failures across live pages open one global outage latch. */
 const AI_DIRECT_VENDOR_FAILURE_THRESHOLD = 2;
 /** A page's dead proxy fails every provider alike: one latch for all. */
@@ -27,7 +28,7 @@ type AiIncidentApp = Pick<AppContext, "db"> & {
   logger: Pick<AppContext["logger"], "warn">;
 };
 
-export type AiIncidentVendor = AiGatewayProvider | "aistar";
+export type AiIncidentVendor = AiGatewayVendor;
 
 export interface AiProviderTerminalIncidentInput {
   provider: AiGatewayProvider;
@@ -64,15 +65,15 @@ export async function reconcileAiProviderTerminalIncident(
     }
 
     const vendor: AiIncidentVendor = input.vendor ?? input.provider;
-    const viaPageProxy = input.viaPageProxy ?? true;
+    const viaPageProxy = input.viaPageProxy ?? !isDirectVendor(vendor);
 
     if (input.outcome === "completed") {
       // Billing/auth keep one global latch per vendor. Per the owner
       // ruling, the vendor's next successful generation is its recovery
       // signal — never another vendor's: an AI STAR answer says nothing
       // about OpenRouter's or Anthropic's money, and the reverse.
-      const billingSubKeys: readonly (string | null)[] = vendor === "aistar"
-        ? ["aistar"]
+      const billingSubKeys: readonly (string | null)[] = isDirectVendor(vendor)
+        ? [vendor]
         : [vendor, null];
       for (const subKey of billingSubKeys) {
         await resolveCriticalNotificationIncident(app, {
@@ -86,7 +87,7 @@ export async function reconcileAiProviderTerminalIncident(
       }
 
       if (!viaPageProxy) {
-        // Direct vendors (AI STAR) own one global outage latch across all live pages.
+        // Direct vendors own one global outage latch across all live pages.
         await resolveCriticalNotificationIncident(app, {
           kind: "ai_provider_failed",
           platformAccountId: null,
@@ -147,11 +148,11 @@ export async function reconcileAiProviderTerminalIncident(
       return;
     }
 
-    if (!viaPageProxy) {
-      // Direct vendor (AI STAR): one global outage latch across all live pages
+    if (!viaPageProxy && isDirectVendor(vendor)) {
+      // Direct vendor: one global outage latch across all live pages
       // without a provider filter so cross-vendor fallback chains stay coherent.
       const consecutiveFailures = await getAiGatewayPageConsecutiveFailureCount(app.db, {
-        modelScope: "aistar",
+        modelScope: vendor,
         threshold: AI_DIRECT_VENDOR_FAILURE_THRESHOLD,
       });
       if (consecutiveFailures < AI_DIRECT_VENDOR_FAILURE_THRESHOLD) {
@@ -175,16 +176,16 @@ export async function reconcileAiProviderTerminalIncident(
     }
 
     // A page proxy is shared across proxied providers, so a proxy-unreachable
-    // streak counts across proxied rows on that page (excluding direct AI STAR
+    // streak counts across proxied rows on that page (excluding direct vendor
     // rows); a provider-side failure streak stays scoped to this vendor alone.
     const isProxyFailure = errorCode === "provider_proxy_unreachable";
     const consecutiveFailures = await getAiGatewayPageConsecutiveFailureCount(app.db, {
       pageId: input.pageId,
       ...(isProxyFailure
-        ? { modelScope: "non_aistar" as const }
+        ? { modelScope: "proxied" as const }
         : {
           provider: input.provider,
-          modelScope: "non_aistar" as const,
+          modelScope: "proxied" as const,
         }),
       threshold: AI_PROVIDER_FAILURE_THRESHOLD,
     });
@@ -246,7 +247,7 @@ function aiProviderIncidentSummary(input: {
     ? "Anthropic"
     : input.vendor === "aistar"
       ? "AI STAR"
-      : "OpenRouter";
+      : input.vendor === "google" ? "Google Cloud" : "OpenRouter";
   const status = input.providerHttpStatus === null
     ? ""
     : ` (HTTP ${input.providerHttpStatus})`;

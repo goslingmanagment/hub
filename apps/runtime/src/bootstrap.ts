@@ -28,6 +28,7 @@ import type { AiGatewayProvider } from "./services/ai-gateway.ts";
 import { createAnthropicAiGatewayProvider } from "./services/ai-gateway-anthropic-provider.ts";
 import {
   createAistarAiGatewayProvider,
+  createGoogleAiGatewayProvider,
   createOpenrouterAiGatewayProvider,
 } from "./services/ai-gateway-openrouter-provider.ts";
 import {
@@ -80,6 +81,7 @@ export interface AppContext {
   // AI STAR proxy provider ("aistar:*" models route here); absent
   // when AISTAR_API_KEY is unset — implemented-but-unkeyed ships fine.
   aiGatewayAistarProvider?: AiGatewayProvider | undefined;
+  aiGatewayGoogleProvider?: AiGatewayProvider | undefined;
   /** In-process per-model circuit breakers and per-vendor Retry-After gates. */
   aiGatewayResilience?: AiGatewayResilienceController | undefined;
   // The Anthropic accounts of ANTHROPIC_API_KEYS (or the single
@@ -213,6 +215,9 @@ export async function createAppContext(options: CreateAppContextOptions = {}): P
         requireHttps: config.isProduction,
       })
       : undefined;
+    const aiGatewayGoogleProvider = config.chatMuseAiGatewayEnabled && config.vertexApiKey && config.vertexProjectId
+      ? createGoogleAiGatewayProvider({ apiKey: config.vertexApiKey, projectId: config.vertexProjectId })
+      : undefined;
     const aiGatewayResilience = createAiGatewayResilienceController();
     // Construct on KEY + ROUTE readiness — deliberately NOT gated on
     // voiceNotesEnabled. That flag remains the live admission-time spend gate.
@@ -231,6 +236,7 @@ export async function createAppContext(options: CreateAppContextOptions = {}): P
       aiGatewayProvider,
       aiGatewayOpenrouterProvider,
       aiGatewayAistarProvider,
+      aiGatewayGoogleProvider,
       aiGatewayResilience,
       anthropicAccountPool,
       voiceTtsProvider,

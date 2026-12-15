@@ -89,7 +89,7 @@ describe("AI provider incidents are kept per provider", () => {
     expect(db.getAiGatewayPageConsecutiveFailureCount).toHaveBeenCalledWith({}, {
       pageId: 11,
       provider: "openrouter",
-      modelScope: "non_aistar",
+      modelScope: "proxied",
       threshold: 3,
     });
     expect(subKeysOf(incidents.openCriticalNotificationIncident, "ai_provider_failed")).toEqual(["openrouter"]);
@@ -106,10 +106,21 @@ describe("AI provider incidents are kept per provider", () => {
 
     expect(db.getAiGatewayPageConsecutiveFailureCount).toHaveBeenCalledWith({}, {
       pageId: 11,
-      modelScope: "non_aistar",
+      modelScope: "proxied",
       threshold: 3,
     });
     expect(subKeysOf(incidents.openCriticalNotificationIncident, "ai_provider_failed")).toEqual(["proxy"]);
+  });
+
+  it("keeps Google Cloud billing and outage state independent of the OpenRouter transport", async () => {
+    await reconcileAiProviderTerminalIncident(app, terminal({ vendor: "google" }));
+    expect(subKeysOf(incidents.resolveCriticalNotificationIncident, "ai_provider_billing")).toEqual(["google"]);
+    db.getAiGatewayPageConsecutiveFailureCount.mockResolvedValueOnce(2);
+    await reconcileAiProviderTerminalIncident(app, terminal({
+      vendor: "google", outcome: "failed", errorCode: "provider_unavailable", failurePhase: "provider_response",
+    }));
+    expect(db.getAiGatewayPageConsecutiveFailureCount).toHaveBeenCalledWith({}, { modelScope: "google", threshold: 2 });
+    expect(subKeysOf(incidents.openCriticalNotificationIncident, "ai_provider_failed")).toEqual(["google"]);
   });
 
   it("isolates AI STAR billing, global failures, and direct route from OpenRouter and page proxy latches", async () => {

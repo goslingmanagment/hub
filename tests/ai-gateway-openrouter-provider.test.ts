@@ -8,9 +8,10 @@ import {
   type AiGatewayProviderInput,
 } from "../apps/runtime/src/services/ai-gateway.ts";
 import {
-  buildAistarGatewayStreamRequest,
+  buildDirectGatewayStreamRequest,
   buildOpenrouterGatewayStreamRequest,
   createAistarAiGatewayProvider,
+  createGoogleAiGatewayProvider,
   createOpenrouterAiGatewayProvider,
   estimateOpenrouterGatewayRequestCost,
   openrouterGatewayRequestEffort,
@@ -371,6 +372,94 @@ describe("OpenRouter gateway request builder (Gemini 4)", () => {
       }),
       costApproximate: true,
     });
+  });
+});
+
+describe("Google Cloud Gemini direct billing and routing", () => {
+  const model = "google:gemini-4-neon";
+  const request = () => providerInput({
+    body: gatewayBody({ model, reasoningEffort: "off" }),
+    page: { ...providerInput().page, proxy: null, egressKey: "direct" },
+  });
+
+  it("isolates the key and estimates uncached, cached and generated tokens separately", async () => {
+    const google = createGoogleAiGatewayProvider({
+      apiKey: "google-test",
+      projectId: "test-project",
+      fetchImpl: async (url, init) => {
+        expect(String(url)).toBe("https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/endpoints/openapi/chat/completions");
+        expect(init?.redirect).toBe("error");
+        expect(new Headers(init?.headers).get("x-goog-api-key")).toBe("google-test");
+        expect(new Headers(init?.headers).has("authorization")).toBe(false);
+        const body = JSON.parse(String(init?.body));
+        expect(body).toMatchObject({ model: "google/gemini-4-neon", reasoning_effort: "low", stream: true });
+        expect(body).not.toHaveProperty("provider");
+        expect(body).not.toHaveProperty("session_id");
+        return sseResponse([
+          data({ id: "answer", choices: [{ delta: { content: "OK" }, finish_reason: "stop" }] }),
+          data({ choices: [], usage: {
+            prompt_tokens: 1100, prompt_tokens_details: { cached_tokens: 1000 },
+            completion_tokens: 4, completion_tokens_details: { reasoning_tokens: 16 }, total_tokens: 1120, cost: 0,
+          } }),
+          "data: [DONE]",
+        ]);
+      },
+    });
+    const app = { aiGatewayProvider: undefined, aiGatewayOpenrouterProvider: createOpenrouterAiGatewayProvider({ apiKey: "unused" }) };
+    expect(selectAiGatewayProvider(app, model)).toBeUndefined();
+    expect(selectAiGatewayProvider({ ...app, aiGatewayGoogleProvider: google }, model)).toBe(google);
+    const frames = await collect(google.stream(request()));
+    expect(frames).toMatchObject([
+      { type: "content_delta", text: "OK" },
+      { type: "usage", usage: { inputTokens: 100, cacheReadTokens: 1000, outputTokens: 20, costMicroUsd: 750, costApproximate: true } },
+      { type: "done", stopReason: "stop" },
+    ]);
+    await expect(collect(google.stream(providerInput()))).rejects.toThrow("provider do not match");
+  });
+
+  it.each([
+    { completion_tokens: 2, total_tokens: 65 },
+    { completion_tokens: 20, total_tokens: 65 },
+    { completion_tokens: 2 },
+  ])("counts reasoning only once for a Google stream with %j", async (counters) => {
+    const google = createGoogleAiGatewayProvider({
+      projectId: "test-project",
+      fetchImpl: async () => sseResponse([data({
+        choices: [{ delta: { content: "OK" }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 45, completion_tokens_details: { reasoning_tokens: 18 }, ...counters },
+      }), "data: [DONE]"]),
+    });
+    const usage = (await collect(google.stream(request()))).find((frame) => frame.type === "usage");
+    expect(usage).toMatchObject({ usage: { inputTokens: 45, outputTokens: 20, costMicroUsd: 435 } });
+  });
+
+  it("recognizes the Cloud trial billing refusal even without ErrorInfo", async () => {
+    const provider = createGoogleAiGatewayProvider({
+      projectId: "test-project",
+      fetchImpl: async () => errorResponse(403, {
+        code: 403, status: "PERMISSION_DENIED",
+        message: "Access requires an eligible paid billing account in a supported region.",
+      }),
+    });
+    const { error } = await collectFailure(provider.stream(request()));
+    expect(normalizeProviderStreamFailure(error).code).toBe("provider_billing");
+  });
+
+  it.each([
+    ["BILLING_DISABLED", "provider_billing"],
+    ["IAM_PERMISSION_DENIED", "provider_auth"],
+    ["API_KEY_SERVICE_BLOCKED", "provider_auth"],
+  ])("recognizes %s without retaining Google diagnostic text", async (reason, code) => {
+    const provider = createGoogleAiGatewayProvider({
+      projectId: "test-project",
+      fetchImpl: async () => new Response(JSON.stringify([{ error: {
+        code: 403, status: "PERMISSION_DENIED", message: "private details", details: [{ reason }],
+      } }]), { status: 403 }),
+    });
+    const { error, frames } = await collectFailure(provider.stream(request()));
+    expect(frames).toEqual([]);
+    expect(normalizeProviderStreamFailure(error).code).toBe(code);
+    expect(error).toMatchObject({ direct: true, providerErrorMessage: null });
   });
 });
 
@@ -989,7 +1078,7 @@ describe("OpenRouter gateway provider stream", () => {
   });
 
   it("builds and streams AI STAR requests with reasoning_effort, reasoning_content and exact pack pricing", async () => {
-    const built = buildAistarGatewayStreamRequest(gatewayBody({
+    const built = buildDirectGatewayStreamRequest(gatewayBody({
       model: "aistar:gemini-4-neon",
       reasoningEffort: "max",
     }));
@@ -1082,7 +1171,7 @@ describe("OpenRouter gateway provider stream", () => {
 
   it("omits remote https:// image_url entries for AI STAR while keeping base64 inlineImages", async () => {
     const remoteAvatarUrl = "https://cdn3.fansly.com/avatars/fan-42.png";
-    const builtTextOnly = buildAistarGatewayStreamRequest(gatewayBody({
+    const builtTextOnly = buildDirectGatewayStreamRequest(gatewayBody({
       model: "aistar:gemini-4-neon",
       feature: "hi-greeting",
       prompt: {
@@ -1093,7 +1182,7 @@ describe("OpenRouter gateway provider stream", () => {
     }));
     expect(builtTextOnly.messages[1]?.content).toBe("Say hi");
 
-    const builtWithInline = buildAistarGatewayStreamRequest(gatewayBody({
+    const builtWithInline = buildDirectGatewayStreamRequest(gatewayBody({
       model: "aistar:gemini-4-neon",
       feature: "fast-reply",
       prompt: {
@@ -1294,16 +1383,16 @@ describe("OpenRouter gateway provider stream", () => {
     expect(resolveOpenrouterGatewayEffort("aistar:glm-5.4", "max")).toBe("high");
     expect(resolveOpenrouterGatewayEffort("aistar:deepseek-v4-pro-0813", "max")).toBe("high");
     expect(resolveOpenrouterGatewayEffort("aistar:deepseek-v4.1-flash-1214", "max")).toBe("high");
-    const glmReq = buildAistarGatewayStreamRequest(gatewayBody({ model: "aistar:glm-5.4", reasoningEffort: "low" }));
+    const glmReq = buildDirectGatewayStreamRequest(gatewayBody({ model: "aistar:glm-5.4", reasoningEffort: "low" }));
     expect(glmReq.model).toBe("glm-5.4");
     expect(glmReq.reasoning_effort).toBe("low");
     // One AI STAR upstream of GLM 5.4 thinks at "low" anyway: the lowest effort switches thinking off outright.
     expect(glmReq.thinking).toEqual({ type: "disabled" });
-    expect(buildAistarGatewayStreamRequest(gatewayBody({ model: "aistar:glm-5.4", reasoningEffort: "medium" })).thinking).toBeUndefined();
-    const dsFlashReq = buildAistarGatewayStreamRequest(gatewayBody({ model: "aistar:deepseek-v4.1-flash-1214", reasoningEffort: "medium" }));
+    expect(buildDirectGatewayStreamRequest(gatewayBody({ model: "aistar:glm-5.4", reasoningEffort: "medium" })).thinking).toBeUndefined();
+    const dsFlashReq = buildDirectGatewayStreamRequest(gatewayBody({ model: "aistar:deepseek-v4.1-flash-1214", reasoningEffort: "medium" }));
     expect(dsFlashReq.model).toBe("deepseek-v4.1-flash-1214");
     expect(dsFlashReq.reasoning_effort).toBe("medium");
-    const opusReq = buildAistarGatewayStreamRequest(gatewayBody({ model: "aistar:claude-opus-5-5", reasoningEffort: "medium" }));
+    const opusReq = buildDirectGatewayStreamRequest(gatewayBody({ model: "aistar:claude-opus-5-5", reasoningEffort: "medium" }));
     expect(opusReq.model).toBe("claude-opus-5-5");
     expect(opusReq.reasoning_effort).toBe("medium");
 

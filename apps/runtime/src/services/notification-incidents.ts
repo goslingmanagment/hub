@@ -509,6 +509,7 @@ function openTitleForIncident(
       if (input.subKey === "openrouter") {
         return "🚨 OpenRouter refused AI generation: credits or key";
       }
+      if (input.subKey === "google") return "🚨 Google Cloud refused AI generation: billing or key";
       if (input.subKey === "aistar") {
         return "🚨 AI STAR refused AI generation: pack or key";
       }
@@ -519,6 +520,7 @@ function openTitleForIncident(
       return "🚨 AI provider billing needs attention";
     }
     case "ai_provider_failed":
+      if (input.subKey === "google") return "🚨 Google Cloud failed to answer";
       if (input.subKey === "aistar") {
         return "🚨 AI STAR failed to answer";
       }
@@ -695,6 +697,7 @@ function resolveDetailForIncident(
       if (input.subKey === "openrouter") {
         return "OpenRouter AI generation recovered";
       }
+      if (input.subKey === "google") return "Google Cloud AI generation recovered";
       if (input.subKey === "aistar") {
         return "AI STAR AI generation recovered";
       }
@@ -714,6 +717,7 @@ function resolveDetailForIncident(
       if (input.subKey === AI_MEDIA_DESCRIBE_FAST_LANE_SUBKEY) {
         return "Fansly image fast lane retired: the Sync Engine reads a fan's new media";
       }
+      if (input.subKey === "google") return "Google Cloud is answering again";
       if (input.subKey === "aistar") {
         return "AI STAR is answering again";
       }

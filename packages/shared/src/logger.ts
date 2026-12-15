@@ -4,6 +4,12 @@ import { iterateErrorChain } from "./error-sanitizer.ts";
 import { redactSensitiveText } from "./proxy.ts";
 
 const RUNTIME_LOG_REDACT_PATHS = [
+  'headers["x-goog-api-key"]',
+  '*.headers["x-goog-api-key"]',
+  "vertexApiKey",
+  "*.vertexApiKey",
+  "HUB_VERTEX_API_KEY",
+  "*.HUB_VERTEX_API_KEY",
   "headers.authorization",
   "headers.Authorization",
   "req.headers.authorization",

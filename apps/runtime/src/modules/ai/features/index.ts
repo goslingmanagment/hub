@@ -28,7 +28,7 @@ import { resolveAiTranscriptMaxRows } from "../../../services/ai-transcript-dept
 import { loadAiFeatureSettings } from "../feature-settings.ts";
 import { requiresAnthropicThinking } from "../../../services/ai-gateway-anthropic.ts";
 import { requiresOpenrouterThinking } from "../../../services/ai-gateway-openrouter-provider.ts";
-import { isAistarModel } from "../../../services/ai-gateway-pricing.ts";
+import { isDirectModel } from "../../../services/ai-gateway-pricing.ts";
 import { aiFeatureRunsOnPlatform } from "../../../services/ai-platform-features.ts";
 import { canAccessPage, type HumanAuthPrincipal } from "../../../services/auth.ts";
 import { isSplitAllOnForPage } from "../../../services/client-split-all.ts";
@@ -1382,14 +1382,14 @@ export async function prepareAiFeatureStream(
   // The fan's avatar for Hi, as an image for the provider: the released Fansly
   // extension's inside `clientContext`, the new one's at the top level (R20
   // HF-5: only Hi on a Fansly page under `hi-start-proof-v1`, refused
-  // elsewhere above). Never both, never fetched. AI STAR rejects remote
+  // elsewhere above). Never both, never fetched. Direct adapters omit remote
   // https:// URLs (#1618), so omit non-data URLs whenever the primary or any
-  // fallback candidate uses AI STAR before opener selection, image numbering,
+  // fallback candidate is direct before opener selection, image numbering,
   // cost estimation, and audit capture.
   const rawFanAvatarUrl = body.clientContext?.fanAvatarUrl ?? body.fanAvatarUrl;
-  const chainHasAistar = isAistarModel(model) || fallbackModels.some(isAistarModel);
+  const chainHasDirectModel = isDirectModel(model) || fallbackModels.some(isDirectModel);
   const fanAvatarUrl = rawFanAvatarUrl !== undefined
-    && chainHasAistar
+    && chainHasDirectModel
     && !rawFanAvatarUrl.startsWith("data:")
     ? undefined
     : rawFanAvatarUrl;
