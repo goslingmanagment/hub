@@ -125,6 +125,12 @@ const OPENROUTER_MODERATION_ERROR_TYPES = new Set(["content_policy_violation", "
 // request is asked again, at most twice, after the provider's Retry-After
 // (or a short pause). A Retry-After beyond the ceiling is not shortened: the
 // failure goes to the chatter with it.
+// AI STAR serves these from several upstreams, and one of them ignores
+// `reasoning_effort`: at "low" it still thinks for 500-1,400 tokens (10-25 s)
+// before a one-line answer. The model's own switch is the one every upstream
+// honors, so the lowest effort sends it too.
+const AISTAR_THINKING_SWITCH_MODELS = new Set(["glm-5.4"]);
+
 const OPENROUTER_PRE_STREAM_RETRIES = 2;
 const OPENROUTER_RETRY_STATUSES = new Set([429, 502, 503, 529]);
 const OPENROUTER_RETRY_MIN_DELAY_MS = 250;
@@ -140,6 +146,7 @@ export interface OpenrouterStreamRequest {
   temperature?: number;
   reasoning?: { effort: OpenrouterReasoningEffort };
   reasoning_effort?: OpenrouterReasoningEffort;
+  thinking?: { type: "disabled" };
   messages: Array<{
     role: "system" | "user";
     content: string | Array<AnthropicGatewayTextBlock | { type: "image_url"; image_url: { url: string } }>;
@@ -312,6 +319,9 @@ export function buildAistarGatewayStreamRequest(
     ...(effort !== null
       ? { reasoning_effort: effort }
       : { temperature: input.temperature ?? getAnthropicGatewayFeatureTemperature(input.feature) }),
+    ...(effort === "low" && AISTAR_THINKING_SWITCH_MODELS.has(providerModelId)
+      ? { thinking: { type: "disabled" as const } }
+      : {}),
     messages: [
       { role: "system", content: joinBlocks(input.prompt.systemBlocks) },
       { role: "user", content: userContent },
