@@ -489,6 +489,9 @@ describe("Google Cloud Gemini direct billing and routing", () => {
   it.each([
     ["BILLING_DISABLED", "provider_billing"],
     ["IAM_PERMISSION_DENIED", "provider_auth"],
+    ["SERVICE_DISABLED", "provider_auth"],
+    ["CONSUMER_SUSPENDED", "provider_auth"],
+    ["ACCESS_TOKEN_SCOPE_INSUFFICIENT", "provider_auth"],
     ["API_KEY_SERVICE_BLOCKED", "provider_auth"],
   ])("recognizes %s without retaining Google diagnostic text", async (reason, code) => {
     const provider = createGoogleAiGatewayProvider({

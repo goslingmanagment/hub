@@ -4,6 +4,9 @@ const SUPPORTED_PROXY_PROTOCOLS = new Set(["http:", "https:", "socks5:"]);
 const URL_CANDIDATE_PATTERN = /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi;
 const TELEGRAM_BOT_TOKEN_PATH_PATTERN = /^\/(?:file\/)?bot[^/]+(?=\/|$)/i;
 const SECRET_TOKEN_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\bAIza[A-Za-z0-9_-]{35,}/g, "[REDACTED]"],
+  [/\bAQ\.[A-Za-z0-9._-]{20,}/g, "[REDACTED]"],
+  [/([?&]key=)[^&#\s"'<>]+/gi, "$1[REDACTED]"],
   [/\bsk-ant-[A-Za-z0-9_-]{8,}/g, "[REDACTED]"],
   [/\bsk-or-[A-Za-z0-9_-]{8,}/g, "[REDACTED]"],
   [/\bsk_[A-Za-z0-9_-]{16,}/g, "[REDACTED]"],

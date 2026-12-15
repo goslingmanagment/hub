@@ -570,6 +570,10 @@ const NO_ERROR_DETAIL: OpenrouterErrorDetail = {
 
 const OPENROUTER_ERROR_BODY_MAX_CHARS = 65_536;
 
+const GOOGLE_ACCESS_ERRORS = new Set([
+  "IAM_PERMISSION_DENIED", "SERVICE_DISABLED", "CONSUMER_SUSPENDED", "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
+]);
+
 /** Extract allowlisted error metadata from an OpenRouter HTTP or SSE error
  * object. `flagged_input` and `metadata.raw` may quote fan text, so they are
  * never read into the failure, a log or a row. */
@@ -585,14 +589,14 @@ function extractOpenrouterErrorDetail(
     const info = Array.isArray(err.details) ? err.details.find((v) => isRecord(v) && typeof v.reason === "string") : null;
     const reason = isRecord(info) ? stringField(info.reason) : null;
     const candidate = reason ?? status;
-    const code = candidate !== null && /^[A-Z_]{1,80}$/.test(candidate) ? candidate : "GOOGLE_API_ERROR";
+    const code = candidate !== null && /^[A-Z][A-Z0-9_]{0,79}$/.test(candidate) ? candidate : "GOOGLE_API_ERROR";
     // Eligibility depends on the model, region and account. This can occur
     // on a paid account: only explicit billing errors should block all models.
     const restricted = httpStatus === 403 && !reason && status === "PERMISSION_DENIED"
       && typeof err.message === "string" && err.message.includes("requires an eligible paid billing account");
     const type = code === "BILLING_DISABLED" || code === "BILLING_NOT_ACTIVE"
       ? "insufficient_quota"
-      : code.startsWith("API_KEY_") || code === "IAM_PERMISSION_DENIED" || status === "UNAUTHENTICATED"
+      : code.startsWith("API_KEY_") || GOOGLE_ACCESS_ERRORS.has(code) || status === "UNAUTHENTICATED"
         ? "authentication_error"
         : restricted ? "model_access_denied" : code;
     return { ...NO_ERROR_DETAIL, providerErrorCode: code, providerErrorType: type };

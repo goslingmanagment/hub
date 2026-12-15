@@ -6,6 +6,10 @@ import { redactSensitiveText } from "./proxy.ts";
 const RUNTIME_LOG_REDACT_PATHS = [
   'headers["x-goog-api-key"]',
   '*.headers["x-goog-api-key"]',
+  'headers["X-Goog-Api-Key"]',
+  '*.headers["X-Goog-Api-Key"]',
+  'headers["X-Goog-API-Key"]',
+  '*.headers["X-Goog-API-Key"]',
   "vertexApiKey",
   "*.vertexApiKey",
   "HUB_VERTEX_API_KEY",

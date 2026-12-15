@@ -884,6 +884,13 @@ export async function prepareAiGatewayStream(
           app.logger.warn({ requestId, err: error }, "AI gateway output structure check failed");
         }
       }
+      const googleFailures = chainOutcome.attempts.filter((attempt) =>
+        attempt.vendor === "google" && attempt.outcome === "failed" && attempt.reason !== "cancelled");
+      if (googleFailures.length > 0) {
+        app.logger.warn({
+          requestId, feature: input.feature, servedModel, outcome: record.outcome, googleFailures,
+        }, "AI gateway Google attempt failed");
+      }
       const modelRoute = chainOutcome.attempts.length > 1 || servedModel !== input.model || served.provider.location !== undefined
         ? {
           requestedModel: input.model,

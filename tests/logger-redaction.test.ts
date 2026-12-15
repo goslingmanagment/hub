@@ -18,6 +18,7 @@ describe("runtime logger redaction", () => {
       request: {
         headers: { Authorization: "Bearer nested-header-secret-0123456789", "x-goog-api-key": "vertex-nested-header-secret" },
       },
+      response: { headers: { "X-Goog-Api-Key": "vertex-title-header-secret" } },
       proxyUrl: "socks5://proxy.example.internal:1080",
       config: {
         vertexApiKey: "vertex-config-secret",

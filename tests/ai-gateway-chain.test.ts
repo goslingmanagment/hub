@@ -453,6 +453,60 @@ describe("streamAiGatewayChain", () => {
     }
   });
 
+  it("takes a ready backup on unhinted Google 429s and backs off between single recovery probes", async () => {
+    vi.useFakeTimers();
+    try {
+      const model = "google:gemini-4-neon";
+      const backup = "aistar:glm-5.4";
+      const fetchImpl = vi.fn(async () => Response.json({ error: {
+        status: "RESOURCE_EXHAUSTED", message: "private details",
+      } }, { status: 429 }));
+      const google = createGoogleAiGatewayProvider({ projectId: "test-project", fetchImpl });
+      const { provider } = makeProvider({
+        [backup]: async function* () {
+          yield { type: "content_delta", text: "backup" };
+          yield usageFrame(30);
+          yield { type: "done", stopReason: "stop" };
+        },
+      });
+      const resilience = createAiGatewayResilienceController({ random: () => 0.5 });
+      const candidates = buildCandidates(provider, [model, backup], { openrouterProvider: google });
+      const run = async () => {
+        let outcome!: AiGatewayChainOutcome;
+        const pending = drain(streamAiGatewayChain({
+          requestId: "capacity", principal, page: { id: 1, label: "test", platform: "fansly" },
+          body: streamBody({ model }), quota, requestMicroUsdLimit: 5_000_000, remainingMicroUsdBudget: 10_000_000,
+          candidates, modelPinned: false, resilience, signal: new AbortController().signal, logger,
+          onProviderAccount: vi.fn(), onProviderStop: vi.fn(), onProviderCacheWrites: vi.fn(),
+          onOutcome: value => { outcome = value; },
+        }));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(vi.getTimerCount()).toBe(0);
+        expect((await pending).error).toBeNull();
+        expect(outcome.servedCandidate.model).toBe(backup);
+        expect(JSON.stringify(outcome.attempts)).not.toContain("private details");
+        return outcome.attempts[0];
+      };
+      expect(await run()).toMatchObject({
+        httpStatus: 429, providerErrorCode: "RESOURCE_EXHAUSTED", retryAfterMs: null, location: "global",
+      });
+      expect(await run()).toMatchObject({ outcome: "skipped", reason: "vendor_rate_limited" });
+      await vi.advanceTimersByTimeAsync(3_000);
+      await run();
+      await vi.advanceTimersByTimeAsync(3_000);
+      await run();
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(await run()).toMatchObject({ outcome: "skipped", reason: "breaker_open" });
+      expect(fetchImpl).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(27_000);
+      await run();
+      expect(resilience.peekModel(model)?.openUntilMs).toBe(Date.now() + 60_000);
+      expect(fetchImpl).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("waits and retries once on 429 with Retry-After <= 2s, and stops same vendor on Retry-After > 2s", async () => {
     vi.useFakeTimers();
     try {
