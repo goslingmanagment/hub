@@ -19,7 +19,7 @@
     "commander": "^14.0.0",
     "dotenv": "^17.2.3",
     "drizzle-orm": "^0.45.2",
-    "fastify": "^5.8.5",
+    "fastify": "^5.12.6",
     "fastify-type-provider-zod": "^6.1.0",
     "pg": "^8.20.0",
     "pg-boss": "^12.14.0",
