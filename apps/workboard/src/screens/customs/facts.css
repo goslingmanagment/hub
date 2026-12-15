@@ -506,14 +506,16 @@
     border-color: var(--ui-accent-line);
   }
   .cf-step {
+    --cf-step-size: 32px;
     position: relative;
-    padding-right: 14px;
+    padding-inline: 7px;
+    text-align: center;
   }
   .cf-step .cf-ring {
     position: relative;
-    width: 32px;
-    height: 32px;
-    margin-bottom: 9px;
+    width: var(--cf-step-size);
+    height: var(--cf-step-size);
+    margin: 0 auto 9px;
   }
   .cf-step .cf-ring svg {
     width: 16px;
@@ -522,9 +524,9 @@
   }
   .cf-way {
     position: absolute;
-    left: 32px;
-    right: 0;
-    top: 15px;
+    left: calc(50% + var(--cf-step-size) / 2);
+    width: calc(100% - var(--cf-step-size));
+    top: calc(var(--cf-step-size) / 2 - 1px);
     height: 2px;
     background: var(--ui-line-strong);
   }
