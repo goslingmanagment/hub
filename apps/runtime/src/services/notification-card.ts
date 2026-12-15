@@ -65,11 +65,13 @@ export function ownerAlert(incident: Incident, page: string | null, origin: stri
   }
   if (incident.kind === "ai_provider_billing") {
     const account = aiProviderAccountOfIncidentSubKey(sub);
-    const provider = sub === "aistar" || sub?.startsWith("aistar:") || summary.startsWith("AI STAR")
-      ? "AI STAR"
-      : sub?.startsWith("openrouter") || summary.startsWith("OpenRouter")
-        ? "OpenRouter"
-        : "Anthropic";
+    const provider = sub === "google" || summary.startsWith("Google Cloud")
+      ? "Google Cloud"
+      : sub === "aistar" || sub?.startsWith("aistar:") || summary.startsWith("AI STAR")
+        ? "AI STAR"
+        : sub?.startsWith("openrouter") || summary.startsWith("OpenRouter")
+          ? "OpenRouter"
+          : "Anthropic";
     const billing = "billing:" + provider;
     if (account?.invalid || incident.errorCode === "provider_auth") return alert(provider + " отклонил ключ",
       account ? "Недоступен аккаунт " + account.label + "." : "Запросы ИИ отклоняются.", "Проверьте доступ и ключ в кабинете провайдера.");
@@ -81,17 +83,18 @@ export function ownerAlert(incident: Incident, page: string | null, origin: stri
         deadline ? "По прогнозу, средств хватит до " + deadline + " по Москве." : "Генерация остановится, когда баланс закончится.",
         "Проверьте запас средств у провайдера.", billing, 1);
     }
-    if (sub === "anthropic" || sub === "openrouter" || sub === "aistar" || sub === null) return alert(provider + " отклоняет запросы ИИ",
+    if (sub === "anthropic" || sub === "openrouter" || sub === "aistar" || sub === "google" || sub === null) return alert(provider + " отклоняет запросы ИИ",
       "Провайдер сообщил о проблеме с оплатой.", "Проверьте баланс и ограничения аккаунта.", billing);
   }
   if (incident.kind === "ai_provider_failed" && sub === "media_describe_account_stop") {
     return alert("Описание изображений остановлено", "Провайдер отклонил запрос. Автоматического перезапуска не будет.",
       "Проверьте доступ к провайдеру и возобновите обработку в Hub.");
   }
-  if (incident.kind === "ai_provider_failed" && sub === "aistar") {
-    return alert("AI STAR не отвечает", "Ни одна модель из цепочки не ответила. Генерации ИИ у чаттеров падают.",
-      "Проверьте статус AI STAR и настройки моделей в Hub.\n" + origin + "/settings/ai",
-      "ai_provider_failed:global:aistar");
+  if (incident.kind === "ai_provider_failed" && (sub === "aistar" || sub === "google")) {
+    const provider = sub === "google" ? "Google Cloud" : "AI STAR";
+    return alert(provider + " не отвечает", "Ни одна модель из цепочки не ответила. Генерации ИИ у чаттеров падают.",
+      "Проверьте статус " + provider + " и настройки моделей в Hub.\n" + origin + "/settings/ai",
+      "ai_provider_failed:global:" + sub);
   }
   if (incident.kind === "publication_not_published") {
     const id = /^Publication (\d+) /.exec(summary)?.[1];

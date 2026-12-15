@@ -243,6 +243,7 @@ export function failureWords(item: Pick<NotificationsIncidentItem, "kind" | "inc
         "anthropic:balance_low": "Anthropic: деньги на ИИ скоро кончатся.",
         "openrouter:balance_low": "OpenRouter: деньги на ИИ скоро кончатся.",
         "openrouter": "OpenRouter отказал: кончились деньги или ключ не принят.",
+        "google": "Google Cloud отклонил запрос. Проверьте оплату и доступ к модели.",
         "aistar": "AI STAR отказал: кончился пакет токенов или ключ не принят.",
         "elevenlabs:key": "ElevenLabs: ключ не принят.",
         "elevenlabs:refused": "ElevenLabs: отказ в голосовых.",
@@ -253,6 +254,7 @@ export function failureWords(item: Pick<NotificationsIncidentItem, "kind" | "inc
       return says(byTail[tail] ?? "Ни один счёт Anthropic не работает.", "Посмотрите деньги на ИИ.", AI_MONEY);
     }
     case "ai_provider_failed":
+      if (tail === "google") return says("Google Cloud не отвечает ни на одной модели из цепочки.", BY_ITSELF, AI_MONEY);
       if (tail === "aistar") return says("AI STAR не отвечает ни на одной модели из цепочки.", BY_ITSELF, AI_MONEY);
       return says("Поставщик ИИ не отвечает.", BY_ITSELF, AI_MONEY);
     case "db_disk_usage":

@@ -30,19 +30,17 @@ import {
   type AnthropicGatewayTextBlock,
 } from "./ai-gateway-anthropic.ts";
 import {
+  aiGatewayVendorForModel,
   estimateAiGatewayUsageCost,
   isAistarModel,
+  isDirectModel,
   resolveOpenrouterGatewayModel,
   type AiGatewayCostEstimate,
 } from "./ai-gateway-pricing.ts";
 
-// The second gateway provider. OpenRouter speaks the OpenAI-compatible
-// chat/completions SSE protocol; no vendor SDK — a plain fetch through the
-// page's proxy dispatcher, mirroring the Anthropic provider's egress
-// discipline. Gemini 4 models rely on implicit prefix caching (4096+ token
-// static prefix), so blocks are joined in stable order and every request for a
-// page carries a sticky `session_id` / `x-session-id` so consecutive turns land
-// on the same upstream Google backend.
+// Shared chat/completions SSE transport. OpenRouter uses a page proxy
+// and sticky session IDs. AI STAR and Google Cloud use direct connections
+// with their own credentials, endpoints, request options and pricing.
 
 const OPENROUTER_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions";
 const AISTAR_COMPLETIONS_URL = "https://ai.starimg.ru/v1/chat/completions";
@@ -50,7 +48,7 @@ const APPROX_CHARS_PER_TOKEN = 4;
 /** What a remote image URL is priced at before the provider says. */
 const REMOTE_IMAGE_TOKENS = 4096;
 
-// Models on OpenRouter / AI STAR that always think and ignore custom sampling
+// Models on OpenRouter / AI STAR / Google that always think and ignore custom sampling
 // params: omitting reasoning falls back to provider defaults (`high`), and
 // `off` is unsupported.
 const OPENROUTER_MANDATORY_THINKING_MODELS = new Set([
@@ -61,6 +59,7 @@ const OPENROUTER_MANDATORY_THINKING_MODELS = new Set([
   "anthropic/claude-sonnet-5.5",
   "z-ai/glm-5.4",
   "claude-opus-5-5",
+  "gemini-4-argon",
   "gemini-4-neon",
   "gemini-4-hydrogen",
   "gemini-3.8-flash",
@@ -88,6 +87,7 @@ const OPENROUTER_MAX_EFFORT: Readonly<Record<string, OpenrouterReasoningEffort>>
   "anthropic/claude-sonnet-5.5": "max",
   "z-ai/glm-5.4": "max",
   "claude-opus-5-5": "high",
+  "gemini-4-argon": "high",
   "gemini-4-neon": "xhigh",
   "gemini-4-hydrogen": "xhigh",
   "gemini-3.8-flash": "high",
@@ -177,8 +177,8 @@ function openrouterProviderModelId(model: string) {
   if (model.startsWith("openrouter:")) {
     return model.slice("openrouter:".length);
   }
-  if (model.startsWith("aistar:")) {
-    return model.slice("aistar:".length);
+  if (isDirectModel(model)) {
+    return model.slice(model.indexOf(":") + 1);
   }
   return model;
 }
@@ -246,9 +246,9 @@ function promptTextTokens(body: AiGatewayProviderBody) {
 
 function forwardablePromptImages(body: Pick<AiGatewayProviderBody, "model" | "prompt">): string[] {
   const urls = (body.prompt.images ?? []).map(({ url }) => url);
-  // AI STAR rejects external https:// image_url with HTTP 503, and Hub never
+  // Direct providers get inline images only. Hub never
   // fetches platform CDN URLs from Node (plan §2.4).
-  return isAistarModel(body.model)
+  return isDirectModel(body.model)
     ? urls.filter((url) => url.startsWith("data:"))
     : urls;
 }
@@ -307,7 +307,7 @@ export function buildOpenrouterGatewayStreamRequest(
   };
 }
 
-export function buildAistarGatewayStreamRequest(
+export function buildDirectGatewayStreamRequest(
   input: AiGatewayProviderBody,
   options?: {
     disableAdaptiveThinking?: boolean | undefined;
@@ -316,6 +316,7 @@ export function buildAistarGatewayStreamRequest(
   const model = resolveOpenrouterGatewayModel(input.model);
   const providerModelId = model.providerModelId;
   const effort = resolveOpenrouterGatewayEffort(providerModelId, input.reasoningEffort, options?.disableAdaptiveThinking);
+  const google = aiGatewayVendorForModel(input.model) === "google";
   const images = [
     ...forwardablePromptImages(input),
     ...(input.inlineImages ?? []).map(({ mediaType, data }) => `data:${mediaType};base64,${data}`),
@@ -328,14 +329,14 @@ export function buildAistarGatewayStreamRequest(
     : joinBlocks(input.prompt.userBlocks);
 
   return {
-    model: providerModelId,
+    model: google ? `google/${providerModelId}` : providerModelId,
     stream: true,
     stream_options: { include_usage: true },
     max_tokens: input.maxTokens ?? openrouterMaxTokens(input.feature, effort !== null),
     ...(effort !== null
       ? { reasoning_effort: effort }
       : { temperature: input.temperature ?? getAnthropicGatewayFeatureTemperature(input.feature) }),
-    ...(effort === "low" && AISTAR_THINKING_SWITCH_MODELS.has(providerModelId)
+    ...(!google && effort === "low" && AISTAR_THINKING_SWITCH_MODELS.has(providerModelId)
       ? { thinking: { type: "disabled" as const } }
       : {}),
     messages: [
@@ -345,7 +346,7 @@ export function buildAistarGatewayStreamRequest(
   };
 }
 
-/** The effort a built OpenRouter/AI STAR request runs at, as the ledger records it. */
+/** The effort a built OpenAI-compatible request runs at, as the ledger records it. */
 export function openrouterGatewayRequestEffort(
   request: Pick<OpenrouterStreamRequest, "reasoning" | "reasoning_effort">,
 ): string {
@@ -380,6 +381,8 @@ export function estimateOpenrouterGatewayRequestCost(
 interface OpenrouterUsageLike {
   prompt_tokens?: number | null;
   completion_tokens?: number | null;
+  total_tokens?: number | null;
+  completion_tokens_details?: { reasoning_tokens?: number | null } | null;
   prompt_tokens_details?: {
     cached_tokens?: number | null;
     cache_write_tokens?: number | null;
@@ -454,13 +457,22 @@ function usageFrame(
     nonnegativeInt(usage.prompt_tokens_details?.cache_write_tokens),
   );
   const inputTokens = promptTokens - cachedTokens - cacheWriteTokens;
-  const completionTokens = nonnegativeInt(usage.completion_tokens);
+  // Vertex reports visible output in completion_tokens and bills thinking
+  // separately (e.g. 45 prompt + 2 text + 18 reasoning = 65 total). Prefer
+  // that total so reasoning isn't counted twice if the format changes.
+  const visible = nonnegativeInt(usage.completion_tokens);
+  const completionTokens = aiGatewayVendorForModel(input.body.model) === "google"
+    ? isFiniteNumber(usage.total_tokens) && isFiniteNumber(usage.prompt_tokens) && usage.total_tokens >= promptTokens + visible
+      ? nonnegativeInt(usage.total_tokens) - promptTokens
+      : visible + nonnegativeInt(usage.completion_tokens_details?.reasoning_tokens)
+    : visible;
 
   // OpenRouter's charge is the truth; AI STAR bills flat per token by the
   // model's fixed multiplier (ignore any foreign usage.cost and require both
   // prompt/completion counters to mark the flat charge exact).
   const isAistar = isAistarModel(input.body.model);
-  const reportedCost = isAistar ? null : reportedCostOf(usage);
+  // Google reports token counts, not the actual charge after Cloud credits.
+  const reportedCost = isDirectModel(input.body.model) ? null : reportedCostOf(usage);
   const aistarCompleteCounts = isFiniteNumber(usage.prompt_tokens) && isFiniteNumber(usage.completion_tokens);
   const cost = reportedCost !== null
     ? { costMicroUsd: microUsdFromDollars(reportedCost), costApproximate: false }
@@ -553,7 +565,25 @@ const OPENROUTER_ERROR_BODY_MAX_CHARS = 65_536;
 function extractOpenrouterErrorDetail(
   err: Record<string, unknown>,
   httpStatus: number | null,
+  google: boolean,
 ): OpenrouterErrorDetail {
+  // Google Cloud can include project links, request data and identifiers in
+  // its diagnostic text. Keep only the stable status and ErrorInfo reason.
+  const status = stringField(err.status);
+  if (google) {
+    const info = Array.isArray(err.details) ? err.details.find((v) => isRecord(v) && typeof v.reason === "string") : null;
+    const reason = isRecord(info) ? stringField(info.reason) : null;
+    const candidate = reason ?? status;
+    const code = candidate !== null && /^[A-Z_]{1,80}$/.test(candidate) ? candidate : "GOOGLE_API_ERROR";
+    const requiresPaidAccount = httpStatus === 403 && typeof err.message === "string"
+      && err.message.includes("requires an eligible paid billing account");
+    const type = requiresPaidAccount || code === "BILLING_DISABLED" || code === "BILLING_NOT_ACTIVE"
+      ? "insufficient_quota"
+      : code.startsWith("API_KEY_") || code === "IAM_PERMISSION_DENIED" || status === "UNAUTHENTICATED"
+        ? "authentication_error"
+        : code;
+    return { ...NO_ERROR_DETAIL, providerErrorCode: code, providerErrorType: type };
+  }
   const metadata = isRecord(err.metadata) ? err.metadata : null;
   const errorType = stringField(metadata?.error_type);
   const limitSource = stringField(metadata?.limit_source);
@@ -590,25 +620,24 @@ function extractOpenrouterErrorDetail(
 /** Reads an error answer's body. Only allowlisted fields leave here: the
  * metadata's `flagged_input` and `raw` may quote the fan's text, so they are
  * never read into the failure, a log or a row. */
-async function readOpenrouterErrorDetail(response: Response): Promise<OpenrouterErrorDetail> {
+async function readOpenrouterErrorDetail(response: Response, google: boolean): Promise<OpenrouterErrorDetail> {
   let parsed: unknown;
   try {
     parsed = JSON.parse((await response.text()).slice(0, OPENROUTER_ERROR_BODY_MAX_CHARS));
   } catch {
     return NO_ERROR_DETAIL;
   }
-  if (!isRecord(parsed)) {
-    return NO_ERROR_DETAIL;
-  }
-  const err = isRecord(parsed.error) ? parsed.error : parsed;
-  return extractOpenrouterErrorDetail(err, response.status);
+  const record = Array.isArray(parsed) ? parsed[0] : parsed;
+  if (!isRecord(record)) return NO_ERROR_DETAIL;
+  const err = isRecord(record.error) ? record.error : record;
+  return extractOpenrouterErrorDetail(err, response.status, google);
 }
 
 /** An `error` object inside the stream (top-level or on the choice). */
-function openrouterStreamError(err: Record<string, unknown>, sawOutput: boolean, direct: boolean) {
+function openrouterStreamError(err: Record<string, unknown>, sawOutput: boolean, mode: "google" | "aistar" | "openrouter") {
   const code = err.code;
   const httpStatus = typeof code === "number" && Number.isInteger(code) && code >= 100 && code <= 599 ? code : null;
-  const detail = extractOpenrouterErrorDetail(err, httpStatus);
+  const detail = extractOpenrouterErrorDetail(err, httpStatus, mode === "google");
   return {
     detail,
     failure: new AiProviderFailureError({
@@ -618,7 +647,7 @@ function openrouterStreamError(err: Record<string, unknown>, sawOutput: boolean,
       providerErrorType: detail.providerErrorType,
       providerErrorCode: detail.providerErrorCode,
       providerErrorMessage: detail.providerErrorMessage,
-      direct,
+      direct: mode !== "openrouter",
       fromSse: true,
     }),
   };
@@ -773,33 +802,46 @@ export function resolveAistarCompletionsUrl(baseUrl?: string, requireHttps = fal
 export function createOpenrouterAiGatewayProvider(
   options: CreateOpenrouterAiGatewayProviderOptions,
 ): AiGatewayProvider {
-  return createOpenAiCompatGatewayProvider(options, "openrouter");
+  return createOpenAiCompatGatewayProvider(options, "openrouter", OPENROUTER_COMPLETIONS_URL);
 }
 
 export function createAistarAiGatewayProvider(
   options: CreateOpenrouterAiGatewayProviderOptions,
 ): AiGatewayProvider {
-  return createOpenAiCompatGatewayProvider(options, "aistar");
+  const url = resolveAistarCompletionsUrl(options.baseUrl, options.requireHttps === true);
+  return createOpenAiCompatGatewayProvider(options, "aistar", url);
+}
+
+export function createGoogleAiGatewayProvider(
+  options: Pick<CreateOpenrouterAiGatewayProviderOptions, "apiKey" | "fetchImpl"> & { projectId: string },
+): AiGatewayProvider {
+  if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(options.projectId)) {
+    throw new Error("Invalid Google Cloud project ID");
+  }
+  const url = `https://aiplatform.googleapis.com/v1/projects/${options.projectId}/locations/global/endpoints/openapi/chat/completions`;
+  return createOpenAiCompatGatewayProvider(options, "google", url);
 }
 
 function createOpenAiCompatGatewayProvider(
   options: CreateOpenrouterAiGatewayProviderOptions,
-  mode: "openrouter" | "aistar",
+  mode: "openrouter" | "aistar" | "google",
+  completionsUrl: string,
 ): AiGatewayProvider {
+  const label = mode === "google" ? "Google Cloud" : mode === "aistar" ? "AI STAR" : "OpenRouter";
   if (!options.apiKey && !options.fetchImpl) {
-    throw new Error(`${mode === "aistar" ? "AI STAR" : "OpenRouter"} AI gateway provider requires an API key or injected fetch`);
+    throw new Error(`${label} AI gateway provider requires an API key or injected fetch`);
   }
-  const completionsUrl = mode === "aistar"
-    ? resolveAistarCompletionsUrl(options.baseUrl, options.requireHttps === true)
-    : OPENROUTER_COMPLETIONS_URL;
+  const direct = mode !== "openrouter";
 
   return {
     provider: "openrouter",
     async *stream(input) {
-      const isAistar = mode === "aistar";
-      const sessionId = isAistar ? undefined : openrouterPageSessionId(input.page.id);
-      const request = isAistar
-        ? buildAistarGatewayStreamRequest(input.body, {
+      if (aiGatewayVendorForModel(input.body.model) !== mode) {
+        throw new Error("Gateway model and provider do not match");
+      }
+      const sessionId = direct ? undefined : openrouterPageSessionId(input.page.id);
+      const request = direct
+        ? buildDirectGatewayStreamRequest(input.body, {
           disableAdaptiveThinking: input.disableAdaptiveThinking,
         })
         : buildOpenrouterGatewayStreamRequest(input.body, {
@@ -810,7 +852,7 @@ function createOpenAiCompatGatewayProvider(
       let dispatcher: Dispatcher | null = null;
       let fetchImpl = options.fetchImpl;
       if (!fetchImpl) {
-        if (isAistar) {
+        if (direct) {
           dispatcher = createRequestDispatcher();
         } else {
           const proxy = input.page.proxy;
@@ -840,7 +882,7 @@ function createOpenAiCompatGatewayProvider(
             throw new AiProviderFailureError({
               provider: "openrouter",
               failurePhase: "provider_response",
-              direct: isAistar,
+              direct,
               cause: input.signal.reason,
             });
           }
@@ -849,18 +891,20 @@ function createOpenAiCompatGatewayProvider(
             answer = await fetchImpl(completionsUrl, {
               method: "POST",
               headers: {
-                authorization: `Bearer ${options.apiKey ?? ""}`,
+                ...(mode === "google"
+                  ? { "x-goog-api-key": options.apiKey ?? "" }
+                  : { authorization: `Bearer ${options.apiKey ?? ""}` }),
                 "content-type": "application/json",
                 ...(sessionId ? { "x-session-id": sessionId } : {}),
               },
               body: requestBody,
               signal: input.signal,
-              ...(isAistar ? { redirect: "error" as const } : {}),
+              ...(direct ? { redirect: "error" as const } : {}),
             });
           } catch (error) {
             const transportFailure = classifyTransportFailure(error);
-            if (isAistar && transportFailure !== "connect" && !usageEmitted) {
-              // AI STAR buffers HTTP response headers until reasoning/output begins,
+            if (direct && transportFailure !== "connect" && !usageEmitted) {
+              // Direct providers may buffer HTTP headers until reasoning/output begins,
               // so a post-send transport reset or client cancel may already have consumed prompt tokens.
               usageEmitted = true;
               yield approximateUsageFrame(input, null, 0);
@@ -870,7 +914,7 @@ function createOpenAiCompatGatewayProvider(
               failurePhase: transportFailure === "connect"
                 ? "connect"
                 : "provider_response",
-              direct: isAistar,
+              direct,
               cause: error,
             });
           }
@@ -878,7 +922,7 @@ function createOpenAiCompatGatewayProvider(
             response = answer as Response & { body: ReadableStream<Uint8Array> };
             break;
           }
-          const detail = await readOpenrouterErrorDetail(answer);
+          const detail = await readOpenrouterErrorDetail(answer, mode === "google");
           await answer.body?.cancel().catch(() => undefined);
           if (detail.moderation) {
             // The provider's moderation declined the prompt before the model
@@ -896,7 +940,7 @@ function createOpenAiCompatGatewayProvider(
             providerErrorCode: detail.providerErrorCode,
             providerErrorMessage: detail.providerErrorMessage,
             retryAfterHeader: answer.headers.get("retry-after"),
-            direct: isAistar,
+            direct,
           });
           const delayMs = attempt <= OPENROUTER_PRE_STREAM_RETRIES
             && !input.disableRetries
@@ -905,7 +949,7 @@ function createOpenAiCompatGatewayProvider(
             ? openrouterRetryDelayMs(failure.retryAfterHeader, attempt)
             : null;
           if (delayMs === null) {
-            if (isAistar && (answer.status === 504 || answer.status === 524) && !usageEmitted) {
+            if (direct && (answer.status === 504 || answer.status === 524) && !usageEmitted) {
               // Upstream gateway/edge timeout after forwarding the request: bill input estimate rather than $0.
               usageEmitted = true;
               yield approximateUsageFrame(input, null, 0);
@@ -933,8 +977,8 @@ function createOpenAiCompatGatewayProvider(
                 provider: "openrouter",
                 failurePhase: sawOutput ? "stream" : "provider_response",
                 providerErrorType: "malformed_sse_event",
-                providerErrorMessage: `${isAistar ? "AI STAR" : "OpenRouter"} sent a stream event that is not JSON`,
-                direct: isAistar,
+                providerErrorMessage: `${label} sent a stream event that is not JSON`,
+                direct,
                 fromSse: true,
               });
             }
@@ -950,12 +994,12 @@ function createOpenAiCompatGatewayProvider(
             if (isOpenrouterUsage(event.usage)) {
               const incomingHasTokens = isFiniteNumber(event.usage.prompt_tokens)
                 || isFiniteNumber(event.usage.completion_tokens);
-              if (!isAistar || incomingHasTokens || lastUsage === null) {
+              if (!direct || incomingHasTokens || lastUsage === null) {
                 lastUsage = event.usage;
               }
             }
             if (isRecord(event.error)) {
-              const streamErr = openrouterStreamError(event.error, sawOutput, isAistar);
+              const streamErr = openrouterStreamError(event.error, sawOutput, mode);
               if (streamErr.detail.moderation) {
                 input.onProviderStop?.({ fallbackModel: null, refusalCategory: streamErr.detail.moderation.refusalCategory });
                 if (!usageEmitted) {
@@ -978,7 +1022,7 @@ function createOpenAiCompatGatewayProvider(
               : null;
             if (choice) {
               if (isRecord(choice.error)) {
-                const streamErr = openrouterStreamError(choice.error, sawOutput, isAistar);
+                const streamErr = openrouterStreamError(choice.error, sawOutput, mode);
                 if (streamErr.detail.moderation) {
                   input.onProviderStop?.({ fallbackModel: null, refusalCategory: streamErr.detail.moderation.refusalCategory });
                   if (!usageEmitted) {
@@ -1023,7 +1067,7 @@ function createOpenAiCompatGatewayProvider(
                     failurePhase: sawOutput ? "stream" : "provider_response",
                     providerErrorType: "finish_reason_error",
                     providerErrorMessage: nativeReason === null ? null : `native finish reason ${nativeReason}`,
-                    direct: isAistar,
+                    direct,
                     fromSse: true,
                   });
                 }
@@ -1049,10 +1093,10 @@ function createOpenAiCompatGatewayProvider(
               || input.signal.aborted
               || !(error instanceof AiProviderFailureError)
               || error.failurePhase === "stream"
-              || (isAistar && (error.providerHttpStatus === null || error.providerHttpStatus >= 500))
+              || (direct && (error.providerHttpStatus === null || error.providerHttpStatus >= 500))
             ) {
               // Emit an estimate when output already started, the stream broke
-              // mid-flight/cancelled, or AI STAR failed inside an opened SSE body
+              // mid-flight/cancelled, or a direct vendor failed inside an opened SSE body
               // (no Zero Completion Insurance).
               usageEmitted = true;
               yield approximateUsageFrame(input, providerResponseId, streamedChars);
@@ -1063,7 +1107,7 @@ function createOpenAiCompatGatewayProvider(
             : new AiProviderFailureError({
               provider: "openrouter",
               failurePhase: "stream",
-              direct: isAistar,
+              direct,
               fromSse: true,
               cause: error,
             });
@@ -1084,7 +1128,7 @@ function createOpenAiCompatGatewayProvider(
           throw new AiProviderFailureError({
             provider: "openrouter",
             failurePhase: "stream",
-            direct: isAistar,
+            direct,
             fromSse: true,
             cause: input.signal.reason,
           });

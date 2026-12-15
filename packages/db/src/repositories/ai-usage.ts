@@ -424,8 +424,8 @@ export async function getAiGatewayPageConsecutiveFailureCount(
     pageId?: number | null;
     /** One provider's streak: another provider's rows neither break nor add to it. */
     provider?: AiGatewayProvider;
-    /** Separate AI STAR (`aistar:%`) from OpenRouter / page-proxy streaks when both share `provider = 'openrouter'`. */
-    modelScope?: "aistar" | "non_aistar";
+    /** Direct vendors have separate outage streaks from traffic via page proxies. */
+    modelScope?: "aistar" | "google" | "proxied";
     threshold?: number;
   },
 ) {
@@ -448,11 +448,11 @@ export async function getAiGatewayPageConsecutiveFailureCount(
       // user_id NULL) has its own breaker and must not page a chatter outage.
       isNotNull(aiUsageEvents.userId),
       ...(input.provider !== undefined ? [eq(aiUsageEvents.provider, input.provider)] : []),
-      ...(input.modelScope === "aistar"
-        ? [sql`(${aiUsageEvents.model} like 'aistar:%' or ${aiUsageEvents.requestedModel} like 'aistar:%')`]
-        : input.modelScope === "non_aistar"
-          ? [sql`${aiUsageEvents.model} not like 'aistar:%'`]
-          : []),
+      input.modelScope === "proxied"
+        ? sql`${aiUsageEvents.model} not like 'aistar:%' and ${aiUsageEvents.model} not like 'google:%'`
+        : input.modelScope !== undefined
+          ? sql`(${aiUsageEvents.model} like ${input.modelScope + ":%"} or ${aiUsageEvents.requestedModel} like ${input.modelScope + ":%"})`
+          : undefined,
       // A row no provider answered (a canned answer: no response id, no
       // failure) proves nothing about the provider, so it ends no streak.
       or(isNotNull(aiUsageEvents.providerResponseId), eq(aiUsageEvents.gatewayOutcome, "failed")),

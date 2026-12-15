@@ -52,7 +52,7 @@ import {
   type AiGatewayVendorBillingEvent,
 } from "./ai-gateway-chain.ts";
 import { reconcileAiProviderTerminalIncident } from "./ai-gateway-incidents.ts";
-import { aiGatewayProviderForModel, isAistarModel } from "./ai-gateway-pricing.ts";
+import { aiGatewayVendorForModel, isDirectModel, isDirectVendor } from "./ai-gateway-pricing.ts";
 import { resolveStoredProxyConfig, resolveStoredProxyEgressKey } from "./page-context.ts";
 
 export const DEFAULT_AI_GATEWAY_DAILY_MICRO_USD_LIMIT = 10_000_000;
@@ -193,18 +193,17 @@ export function buildAiGatewayTerminalRecord(
   };
 }
 
-/** Model prefix routes the provider — "aistar:*" to AI STAR, "openrouter:*" to
- * OpenRouter, everything else to Anthropic. */
+/** Pick a credential by vendor, even when several share a wire protocol. */
 export function selectAiGatewayProvider(
-  app: Pick<AppContext, "aiGatewayProvider" | "aiGatewayOpenrouterProvider" | "aiGatewayAistarProvider">,
+  app: Pick<AppContext, "aiGatewayProvider" | "aiGatewayOpenrouterProvider" | "aiGatewayAistarProvider" | "aiGatewayGoogleProvider">,
   model: string,
 ): AiGatewayProvider | undefined {
-  if (isAistarModel(model)) {
-    return app.aiGatewayAistarProvider;
+  switch (aiGatewayVendorForModel(model)) {
+    case "google": return app.aiGatewayGoogleProvider;
+    case "aistar": return app.aiGatewayAistarProvider;
+    case "openrouter": return app.aiGatewayOpenrouterProvider;
+    case "anthropic": return app.aiGatewayProvider;
   }
-  return aiGatewayProviderForModel(model) === "openrouter"
-    ? app.aiGatewayOpenrouterProvider
-    : app.aiGatewayProvider;
 }
 
 export function parseAiGatewayFeatureLimits(raw: string | undefined): Record<string, number> {
@@ -436,8 +435,8 @@ export async function prepareAiGatewayStream(
   const page = storedPage.page;
   const modelPinned = internal?.modelPinned === true;
   const fallbackModels = modelPinned ? [] : (internal?.fallbackModels ?? []);
-  const primaryDirect = isAistarModel(input.model);
-  const anyDirectCandidate = primaryDirect || fallbackModels.some(isAistarModel);
+  const primaryDirect = isDirectModel(input.model);
+  const anyDirectCandidate = primaryDirect || fallbackModels.some(isDirectModel);
   let resolvedPageProxy: { proxy: ProxyConfig | null; egressKey: string } | null = null;
   const resolvePageProxy = () => {
     if (resolvedPageProxy === null) {
@@ -962,7 +961,7 @@ export async function prepareAiGatewayStream(
           await reconcileAiProviderTerminalIncident(app, {
             provider: billingEvent.provider,
             vendor: billingEvent.vendor,
-            viaPageProxy: billingEvent.vendor !== "aistar",
+            viaPageProxy: !isDirectVendor(billingEvent.vendor),
             modelPinned,
             outcome: "failed",
             pageId: page.id,
@@ -978,7 +977,7 @@ export async function prepareAiGatewayStream(
           await reconcileAiProviderTerminalIncident(app, {
             provider: trimBillingFailure.provider,
             vendor: trimBillingFailure.vendor,
-            viaPageProxy: trimBillingFailure.vendor !== "aistar",
+            viaPageProxy: !isDirectVendor(trimBillingFailure.vendor),
             modelPinned,
             outcome: "failed",
             pageId: page.id,
