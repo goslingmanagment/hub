@@ -55,15 +55,17 @@ const LAST_HOP_JITTER_MAX_MS = 1_000;
 
 /**
  * An attempt that sent nothing within its model's first-output window
- * (`aiGatewayFirstOutputTimeoutMs`): the next model takes the request. The
- * upstream may still be working on the prompt, so it counts as indeterminate;
- * one silent request says little about the model, three in a row open its breaker.
+ * (`aiGatewayFirstOutputTimeoutMs`). The same model is asked once more first
+ * (the owner, 2026-12-15: stay on the model; a second request usually lands on
+ * an upstream that answers); silent twice, it hands the request to the next
+ * model. The upstream may still be working on the prompt, so that hop counts as
+ * indeterminate; three requests silent twice in a row open the model's breaker.
  */
 const FIRST_OUTPUT_TIMEOUT_DISPOSITION = {
   action: "fallback_model",
   indeterminate: true,
   breakerKind: "soft",
-  retryOnLastHop: true,
+  retryOnLastHop: false,
   reason: "first_output_timeout",
 } as const;
 
@@ -555,6 +557,7 @@ export async function* streamAiGatewayChain(
     const disableAdapterRetries = candidate.direct || options.candidates.length > 1;
     let rateLimitRetried = false;
     let lastHopRetried = false;
+    let silenceRetried = false;
 
     try {
       for (;;) {
@@ -833,6 +836,11 @@ export async function* streamAiGatewayChain(
             durationMs,
             ...(attemptUsageFrame ? { costMicroUsd: attemptUsageFrame.usage.costMicroUsd } : {}),
           });
+
+          if (silent && !silenceRetried) {
+            silenceRetried = true;
+            continue;
+          }
 
           if (disposition.indeterminate) {
             indeterminateHops += 1;

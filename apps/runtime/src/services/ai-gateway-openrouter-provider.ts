@@ -131,9 +131,10 @@ const OPENROUTER_MODERATION_ERROR_TYPES = new Set(["content_policy_violation", "
 // honors, so the lowest effort sends it too.
 const AISTAR_THINKING_SWITCH_MODELS = new Set(["glm-5.4"]);
 
-// With thinking off such a request has its first frame in 2-7 s. AI STAR
-// sometimes accepts one and sends nothing for 30 s and more.
-const AISTAR_FIRST_OUTPUT_TIMEOUT_MS = 10_000;
+// With thinking off such a request has its first frame in 2-9 s. AI STAR
+// sometimes accepts one and sends nothing for 30 s and more. Two windows fit
+// the chain's 20 s fallback start deadline: silent twice, the next model still starts.
+const AISTAR_FIRST_OUTPUT_TIMEOUT_MS = 9_500;
 
 /**
  * How long a request for this model may stay silent before the chain gives the

@@ -607,68 +607,97 @@ describe("streamAiGatewayChain", () => {
     ]);
   });
 
-  it("gives a silent attempt up after its first-output window and serves the next model", async () => {
-    const resilience = createAiGatewayResilienceController({ random: () => 0.5 });
-    const { provider, calls } = makeProvider({
-      // AI STAR took the request and sends nothing: the adapter hears of the abort, charges the prompt and fails.
-      "aistar:glm-5.4": async function* (input) {
-        await new Promise<void>((resolve) => input.signal.addEventListener("abort", () => resolve(), { once: true }));
-        yield usageFrame(200, 4_000, 0, true);
-        throw new AiProviderFailureError({
-          provider: "openrouter",
-          failurePhase: "provider_response",
-          direct: true,
-          cause: input.signal.reason,
-        });
-      },
-      "aistar:deepseek-v4.1-flash-1214": async function* () {
-        yield { type: "content_delta", text: "hey you" };
-        yield usageFrame(40, 4_000, 20);
-        yield { type: "done", stopReason: "stop" };
-      },
+  it("asks a silent model once more, and hands the request to the next model when it is silent twice", async () => {
+    // AI STAR took the request and sends nothing: the adapter hears of the abort, charges the prompt and fails.
+    async function* silentUntilAborted(input: AiGatewayProviderInput): AsyncGenerator<AiGatewayStreamFrame> {
+      await new Promise<void>((resolve) => input.signal.addEventListener("abort", () => resolve(), { once: true }));
+      yield usageFrame(200, 4_000, 0, true);
+      throw new AiProviderFailureError({
+        provider: "openrouter",
+        failurePhase: "provider_response",
+        direct: true,
+        cause: input.signal.reason,
+      });
+    }
+    async function run(silentCalls: number) {
+      const resilience = createAiGatewayResilienceController({ random: () => 0.5 });
+      const { provider } = makeProvider({
+        "aistar:glm-5.4": async function* (input, call) {
+          if (call <= silentCalls) {
+            yield* silentUntilAborted(input);
+          }
+          yield { type: "content_delta", text: "hey from glm" };
+          yield usageFrame(40, 4_000, 20);
+          yield { type: "done", stopReason: "stop" };
+        },
+        "aistar:deepseek-v4.1-flash-1214": async function* () {
+          yield { type: "content_delta", text: "hey from deepseek" };
+          yield usageFrame(10, 4_000, 20);
+          yield { type: "done", stopReason: "stop" };
+        },
+      });
+      const caller = new AbortController();
+      let outcome!: AiGatewayChainOutcome;
+      const res = await drain(streamAiGatewayChain({
+        requestId: `r-silent-${silentCalls}`,
+        principal,
+        page: { id: 1, label: "lora-1", platform: "fansly" },
+        body: streamBody({ model: "aistar:glm-5.4", reasoningEffort: "low" }),
+        quota,
+        requestMicroUsdLimit: 5_000_000,
+        remainingMicroUsdBudget: 10_000_000,
+        candidates: buildCandidates(provider, ["aistar:glm-5.4", "aistar:deepseek-v4.1-flash-1214"]),
+        modelPinned: false,
+        resilience,
+        signal: caller.signal,
+        logger,
+        onProviderAccount: vi.fn(),
+        onProviderStop: vi.fn(),
+        onProviderCacheWrites: vi.fn(),
+        onOutcome: (o) => {
+          outcome = o;
+        },
+        random: () => 0.5,
+        firstOutputTimeoutMs: (model) => (model === "aistar:glm-5.4" ? 20 : null),
+      }));
+      const usage = res.frames.find((frame) => frame.type === "usage");
+      return {
+        error: res.error,
+        callerAborted: caller.signal.aborted,
+        route: outcome.attempts.map((a) => [a.model, a.outcome, a.reason]),
+        text: res.frames.flatMap((frame) => (frame.type === "content_delta" ? [frame.text] : [])).join(""),
+        costMicroUsd: usage?.type === "usage" ? usage.usage.costMicroUsd : null,
+        breaker: resilience.peekModel("aistar:glm-5.4"),
+      };
+    }
+
+    // Silent once: the same model answers the second request, and what the abandoned prompt cost is kept.
+    expect(await run(1)).toMatchObject({
+      error: null,
+      callerAborted: false,
+      route: [
+        ["aistar:glm-5.4", "failed", "first_output_timeout"],
+        ["aistar:glm-5.4", "completed", undefined],
+      ],
+      text: "hey from glm",
+      costMicroUsd: 240,
     });
-    const caller = new AbortController();
-
-    let outcome!: AiGatewayChainOutcome;
-    const res = await drain(streamAiGatewayChain({
-      requestId: "r-silent",
-      principal,
-      page: { id: 1, label: "lora-1", platform: "fansly" },
-      body: streamBody({ model: "aistar:glm-5.4", reasoningEffort: "low" }),
-      quota,
-      requestMicroUsdLimit: 5_000_000,
-      remainingMicroUsdBudget: 10_000_000,
-      candidates: buildCandidates(provider, ["aistar:glm-5.4", "aistar:deepseek-v4.1-flash-1214"]),
-      modelPinned: false,
-      resilience,
-      signal: caller.signal,
-      logger,
-      onProviderAccount: vi.fn(),
-      onProviderStop: vi.fn(),
-      onProviderCacheWrites: vi.fn(),
-      onOutcome: (o) => {
-        outcome = o;
-      },
-      random: () => 0.5,
-      firstOutputTimeoutMs: (model) => (model === "aistar:glm-5.4" ? 20 : null),
-    }));
-
-    expect(res.error).toBeNull();
-    expect(caller.signal.aborted).toBe(false);
-    expect(calls.map((call) => call.model)).toEqual(["aistar:glm-5.4", "aistar:deepseek-v4.1-flash-1214"]);
-    expect(outcome.attempts.map((a) => [a.model, a.outcome, a.reason])).toEqual([
-      ["aistar:glm-5.4", "failed", "first_output_timeout"],
-      ["aistar:deepseek-v4.1-flash-1214", "completed", undefined],
-    ]);
-    expect(res.frames.filter((frame) => frame.type === "content_delta")).toEqual([{ type: "content_delta", text: "hey you" }]);
-    // The served usage carries what the abandoned prompt cost.
-    const usage = res.frames.find((frame) => frame.type === "usage");
-    expect(usage?.type === "usage" ? usage.usage.costMicroUsd : null).toBe(240);
-    // One silent request does not take the model out of rotation.
-    expect(resilience.peekModel("aistar:glm-5.4")).toMatchObject({ state: "closed", softFailures: 1 });
+    // Silent twice: the next model serves; one such request does not take the model out of rotation.
+    expect(await run(2)).toMatchObject({
+      error: null,
+      callerAborted: false,
+      route: [
+        ["aistar:glm-5.4", "failed", "first_output_timeout"],
+        ["aistar:glm-5.4", "failed", "first_output_timeout"],
+        ["aistar:deepseek-v4.1-flash-1214", "completed", undefined],
+      ],
+      text: "hey from deepseek",
+      costMicroUsd: 410,
+      breaker: { state: "closed", softFailures: 1 },
+    });
 
     // Only a request that answers at once has a window: a model that thinks first is silent while it thinks.
-    expect(aiGatewayFirstOutputTimeoutMs("aistar:glm-5.4", "low")).toBe(10_000);
+    expect(aiGatewayFirstOutputTimeoutMs("aistar:glm-5.4", "low")).toBe(9_500);
     expect(aiGatewayFirstOutputTimeoutMs("aistar:glm-5.4", "medium")).toBeNull();
     expect(aiGatewayFirstOutputTimeoutMs("aistar:gemini-4-neon", "low")).toBeNull();
   });
