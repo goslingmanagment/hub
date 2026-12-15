@@ -9,10 +9,11 @@ import {
   Button, Confirm, cx, Field, Menu, Modal, Notice, Select, Textarea, TextInput, toast,
 } from "@agency_hub_core/ui";
 import { formatAgo, formatDateTime } from "@agency_hub_core/ui/format";
+import { PasswordWayIn } from "@/shared/PasswordWayIn";
+import { usePages } from "@/shared/usePages";
 import { FanChatLink } from "./facts-chat";
 import { FanLabel } from "./facts-row";
 import { tint } from "./facts-steps";
-import { usePages } from "@/shared/usePages";
 import { stepFailure, useAnyCustomStep, useCustomCreate, useCustomTakers, useFindingAct } from "./data";
 import { dollarsOf, dotted, millsOfDollars, moneyWords, shortDay } from "./facts-words";
 
@@ -210,8 +211,9 @@ function LinkFindingModal({ finding, orders, onClose }: { finding: CustomFinding
 }
 
 /** What the reader actually saved, with recent chat only for the open finding. */
-export function FindingList({ items, modelOf, orders, focus, drafts, onOpenOrder }: {
+export function FindingList({ items, modelOf, orders, focus, drafts, narrow, onOpenOrder }: {
   items: CustomFinding[];
+  narrow: boolean;
   drafts: FindingDrafts;
   modelOf: (page: string | null) => string | null;
   orders: readonly CustomBoardOrder[];
@@ -267,7 +269,7 @@ export function FindingList({ items, modelOf, orders, focus, drafts, onOpenOrder
                   <div className="cf-what">
                     <div className={cx("cf-evidence", tint(model))}>
                       {finding.quote && <div className="cf-quote"><span className="cf-msg">{finding.quote}</span><Bot size={16} aria-label="Цитата из находки" /></div>}
-                      {finding.fan && finding.pageLabel && <FanChatLink fan={finding.fan} page={finding.pageLabel} preview />}
+                      {!narrow && finding.fan && finding.pageLabel && <FanChatLink fan={finding.fan} page={finding.pageLabel} preview />}
                     </div>
                     <div className="cf-muted">
                       {formatDateTime(finding.happenedAt, { yearUnlessCurrent: true })} · {SOURCE_WORDS[finding.source]}
@@ -275,7 +277,9 @@ export function FindingList({ items, modelOf, orders, focus, drafts, onOpenOrder
                         : "Проверьте договорённость и оплату по переписке."}</p>
                     </div>
                   </div>
-                  {recording === finding.id
+                  {narrow
+                    ? <PasswordWayIn text="Находка доступна только для просмотра." />
+                    : recording === finding.id
                     ? <RecordForm key={finding.id} finding={finding} drafts={drafts} onClose={() => setRecording(null)}
                         onDone={(code) => { setRecording(null); if (code !== null) onOpenOrder(code); }} />
                     : <div className="cf-foot">
@@ -294,7 +298,7 @@ export function FindingList({ items, modelOf, orders, focus, drafts, onOpenOrder
           );
         })}
       </ul>
-      {linking && <LinkFindingModal finding={linking} orders={orders} onClose={() => setLinking(null)} />}
+      {!narrow && linking && <LinkFindingModal finding={linking} orders={orders} onClose={() => setLinking(null)} />}
     </>
   );
 }

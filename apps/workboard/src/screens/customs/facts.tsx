@@ -123,16 +123,16 @@ const withAmount = (item: CustomFinding) => item.source === "sale" || (item.amou
 
 export function CustomsFactsScreen({ frame }: { frame?: CustomsFrame } = {}) {
   const me = useMe();
-  const narrow = frame !== undefined || me.narrow;
+  const narrow = frame !== undefined || !me.data || me.narrow;
   const [params, setParams] = useSearchParams();
   const board = useCustomBoard(null);
   const refresh = useCustomsReread();
   const data = board.data;
   const hasDone = Boolean(data?.done.closed || data?.done.given);
-  const hasFindings = !narrow && Boolean(data?.findings.open || data?.findings.agentDismissed);
+  const hasFindings = Boolean(data?.findings.open || data?.findings.agentDismissed);
   const done = useCustomDone(hasDone);
   const findings = useCustomFindings(hasFindings);
-  const pages = usePages({ enabled: hasFindings });
+  const pages = usePages({ enabled: hasFindings && !frame });
   const [text, setText] = useState("");
   const [drafts] = useState<FindingDrafts>(() => new Map());
   const [recording, setRecording] = useState(() => params.get("record") === "1");
@@ -185,7 +185,7 @@ export function CustomsFactsScreen({ frame }: { frame?: CustomsFrame } = {}) {
     return (
       <Fold label={label} icon={Icon} warn={warn} count={items.length} hint={names(items.map(findingFan))} {...(amount != null && { amount })}
         reveal={selected ? String(focus) : query || null}>
-        <FindingList drafts={drafts} items={items} modelOf={modelOf} orders={data.orders} focus={selected ? focus : null}
+        <FindingList narrow={narrow} drafts={drafts} items={items} modelOf={modelOf} orders={data.orders} focus={selected ? focus : null}
           onOpenOrder={(order) => { setText(""); change({ order, model: null, sale: null, finding: null }); }} />
       </Fold>
     );
