@@ -37,6 +37,9 @@ export const EFFORT_WORDS: Readonly<Record<(typeof AI_SETTINGS_EFFORTS)[number],
 export function modelWord(model: string): string {
   if (model.startsWith("aistar:")) {
     const slug = model.slice("aistar:".length);
+    if (slug === "glm-5.4") return "GLM 5.4 (AI STAR)";
+    if (slug === "deepseek-v4-pro-0813") return "DeepSeek V4 Pro 0813 (AI STAR)";
+    if (slug === "deepseek-v4.1-flash-1214") return "DeepSeek V4.1 Flash 1214 (AI STAR)";
     if (slug.startsWith("claude-")) {
       const rest = slug.slice("claude-".length);
       const [family = rest, ...version] = rest.split("-");

@@ -247,6 +247,33 @@ describe("AI gateway pricing", () => {
       cacheRead: 0.18,
       output: 0.18,
     });
+
+    expect(estimateAiGatewayUsageCost("aistar:glm-5.4", {
+      inputTokens: 5_000,
+      cacheWriteTokens: 0,
+      cacheReadTokens: 1_000,
+      outputTokens: 200,
+    })).toEqual({
+      provider: "openrouter",
+      providerModelId: "glm-5.4",
+      // 6200 × 0.045 = 279 micro-USD ($0.000279)
+      costMicroUsd: 279,
+      costApproximate: false,
+    });
+    expect(aiGatewayModelRates("aistar:deepseek-v4-pro-0813")).toEqual({
+      input: 0.036,
+      cacheWrite5m: 0.036,
+      cacheWrite1h: 0.036,
+      cacheRead: 0.036,
+      output: 0.036,
+    });
+    expect(aiGatewayModelRates("aistar:deepseek-v4.1-flash-1214")).toEqual({
+      input: 0.00855,
+      cacheWrite5m: 0.00855,
+      cacheWrite1h: 0.00855,
+      cacheRead: 0.00855,
+      output: 0.00855,
+    });
   });
 
   it("rejects unsupported models instead of silently underpricing them", () => {
