@@ -1,25 +1,21 @@
+import { Ban, Bot, Check, ChevronDown, Link2, Plus, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   CUSTOM_FINDING_DISMISS_REASONS,
-  type CustomBoardOrder, type CustomFinding, type CustomOrderActionBody, type CustomOrdersBoardResponse, type CustomOrderTakersResponse, type CustomSelfChange,
+  type CustomBoardOrder, type CustomFinding, type CustomOrderActionBody, type CustomOrderTakersResponse,
   type CustomUndo,
 } from "@agency_hub_core/contracts";
 import {
-  Button, Confirm, cx, Disclosure, Field, Menu, Modal, Money, Notice, Select, Skeleton, StatusDot, Textarea, TextInput, toast,
+  Button, Confirm, cx, Field, Menu, Modal, Notice, Select, Textarea, TextInput, toast,
 } from "@agency_hub_core/ui";
-import { formatTimeOfDay } from "@agency_hub_core/ui/format";
-import { moscowDayOf } from "@agency_hub_core/ui/moscow";
+import { formatAgo, formatDateTime } from "@agency_hub_core/ui/format";
 import { PasswordWayIn } from "@/shared/PasswordWayIn";
 import { usePages } from "@/shared/usePages";
-import { stepFailure, useAnyCustomStep, useCustomChanges, useCustomFindings, useCustomTakers, useFindingAct } from "./data";
-import { changeActor, changeWords, dollarsOf, dotted, millsOfDollars } from "./facts-words";
-
-/**
- * The facts screen's two folded blocks (customs facts spec §8, §10): «Найдено без заказа» — the traces of a custom with no
- * order, each recorded, linked to an order there is or dismissed with a reason; «За сутки изменилось само» — what the
- * system and the agents did on the viewer's orders, with «Отменить» where the viewer may take it back. Each list is read
- * when its block is opened.
- */
+import { FanChatLink } from "./facts-chat";
+import { FanLabel } from "./facts-row";
+import { tint } from "./facts-steps";
+import { stepFailure, useAnyCustomStep, useCustomCreate, useCustomTakers, useFindingAct } from "./data";
+import { dollarsOf, dotted, millsOfDollars, moneyWords, shortDay } from "./facts-words";
 
 const SOURCE_WORDS: Record<CustomFinding["source"], string> = {
   sale: "из продаж", fan_chat: "из переписки", work_chat: "из рабочего чата", model_group: "из группы модели", shift_report: "из отчёта смены",
@@ -28,79 +24,106 @@ const DISMISS_WORDS: Record<(typeof CUSTOM_FINDING_DISMISS_REASONS)[number], str
   not_custom: "Не кастом", sexting: "Выбрал секстинг", unused: "Не воспользовался", duplicate: "Дубль", test: "Тест", not_asked: "Кастом не просил",
 };
 
-const findingFan = (finding: CustomFinding) => finding.fan?.username ?? finding.fan?.displayName ?? "фан не известен";
+export const findingFan = (finding: CustomFinding) => finding.fan?.username ?? finding.fan?.displayName ?? (finding.fan ? `фан ·${finding.fan.fanRef.slice(-4)}` : "Фан не определён");
 
-/** «Записать заказ» from a finding: the board's form, its page and fan from the finding (or given here). */
-function RecordFindingModal({ finding, onDone, onClose }: { finding: CustomFinding; onDone: (code: string | null) => void; onClose: () => void }) {
+interface Draft {
+  task: string;
+  duration: string;
+  pageLabel: string;
+  fan: string;
+  amount: string;
+  price: string;
+  taker: string | null;
+}
+
+/** One draft per finding, scoped to this board. Folding or filtering does not discard what was typed. */
+export type FindingDrafts = Map<number, Draft>;
+
+export function RecordForm({ finding, drafts, page, initialFan, onDone, onClose }: {
+  finding?: CustomFinding; drafts?: FindingDrafts; page?: string | null; initialFan?: string | null;
+  onDone: (code: string | null) => void; onClose: () => void;
+}) {
   const act = useFindingAct();
-  const pages = usePages({ enabled: finding.pageLabel === null });
-  const [task, setTask] = useState("");
-  // The finding's sum as it came, to the cent: never rounded.
-  const [price, setPrice] = useState(finding.amountMills !== null ? `${dollarsOf(finding.amountMills)}$` : "");
-  const [amount, setAmount] = useState(finding.amountMills !== null ? dollarsOf(finding.amountMills) : "");
-  const [pageLabel, setPageLabel] = useState(finding.pageLabel ?? "");
-  const [fan, setFan] = useState("");
-  const [taker, setTaker] = useState<string | null>(null);
-  const takers = useCustomTakers(pageLabel === "" ? null : pageLabel, finding.source === "sale" && /^\d+$/u.test(finding.ref) ? finding.ref : undefined);
+  const create = useCustomCreate();
+  const form = useRef<HTMLFormElement>(null);
+  const pages = usePages({ enabled: !finding?.pageLabel });
+  const [draft, setDraft] = useState<Draft>(() => {
+    const amount = finding?.amountMills ? dollarsOf(finding.amountMills) : "";
+    return (finding && drafts?.get(finding.id)) ?? {
+      task: "", duration: "", price: amount ? `${amount}$` : "", amount,
+      pageLabel: finding?.pageLabel ?? page ?? "", fan: initialFan ?? "", taker: null,
+    };
+  });
+  const change = (patch: Partial<Draft>) => {
+    const next = { ...draft, ...patch };
+    if (finding) drafts?.set(finding.id, next);
+    setDraft(next);
+  };
+  const { task, duration, pageLabel, fan, price, amount, taker } = draft;
+  const takers = useCustomTakers(pageLabel || null, finding?.source === "sale" && /^\d+$/u.test(finding.ref) ? finding.ref : undefined);
   const [failure, setFailure] = useState<string | null>(null);
   const priceMills = millsOfDollars(amount);
-  const ready = task.trim() !== "" && pageLabel !== "" && priceMills !== undefined;
-  const submit = () => {
-    if (!ready || act.isPending) return;
+  const busy = act.isPending || create.isPending;
+  const ready = !!task.trim() && !!pageLabel && priceMills !== undefined;
+  useEffect(() => {
+    const element = form.current;
+    element?.querySelector<HTMLElement>("input,textarea,select")?.focus({ preventScroll: true });
+    if (element && (element.getBoundingClientRect().top < 72 || element.getBoundingClientRect().top > window.innerHeight - 260)) {
+      element.scrollIntoView({ block: "start" });
+    }
+  }, []);
+  const submit = async () => {
+    if (!ready || busy) return;
     const acceptedBy = takerChoice(taker, takers.data);
-    act.mutate({
-      findingId: finding.id,
-      body: {
-        action: "record",
-        card: { task: task.trim(), ...(price.trim() ? { price: price.trim() } : {}) },
-        ...(priceMills !== null && priceMills !== undefined ? { priceMills } : {}),
-        ...(finding.pageLabel === null ? { pageLabel } : {}),
-        ...(finding.fan === null && fan.trim() ? { fan: fan.trim() } : {}),
-        ...(acceptedBy === null ? {} : { acceptedBy }),
-      },
-    }, {
-      onSuccess: (answer) => {
-        toast.success(answer.finding.orderCode ? `Записан ${answer.finding.orderCode}` : "Записан");
-        onDone(answer.finding.orderCode);
-      },
-      onError: (error) => setFailure(stepFailure(error)),
-    });
+    const body = {
+      card: { task: task.trim(), ...(duration.trim() && { duration: duration.trim() }), ...(price.trim() && { price: price.trim() }) },
+      ...(priceMills ? { priceMills } : {}),
+      ...(!finding?.pageLabel && { pageLabel }),
+      ...(!finding?.fan && fan.trim() && { fan: fan.trim() }),
+      ...(acceptedBy && { acceptedBy }),
+    };
+    try {
+      const code = finding
+        ? (await act.mutateAsync({ findingId: finding.id, body: { action: "record", ...body } })).finding.orderCode
+        : (await create.mutateAsync(body)).order.code;
+      if (finding) drafts?.delete(finding.id);
+      toast.success(code ? `Записан ${code}` : "Заказ записан");
+      onDone(code);
+    } catch (error) {
+      setFailure(stepFailure(error));
+    }
   };
   return (
-    <Modal
-      title="Записать заказ"
-      onClose={onClose}
-      explicitCloseOnly={act.isPending || task !== ""}
-      actions={(
-        <>
-          <Button onClick={onClose} disabled={act.isPending}>Отмена</Button>
-          <Button variant="primary" loading={act.isPending} disabled={!ready} onClick={submit}>Записать</Button>
-        </>
+    <form className={cx("cf-record", !finding && "cf-card")} ref={form} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+      <h2>{finding ? `Заказ для ${findingFan(finding)}` : "Новый кастом"}</h2>
+      {finding?.source === "sale" && <p className="cf-muted">Продажа станет оплатой заказа.</p>}
+      {!finding?.fan && (
+        <Field label="Фан" className="cf-record__fan">{(control) => <TextInput {...control} placeholder="Ник, номер или ссылка" maxLength={300} value={fan} onChange={(event) => change({ fan: event.target.value })} />}</Field>
       )}
-    >
-      <div className="cf-form">
-        <p className="cf-muted">
-          {findingFan(finding)}{finding.pageLabel ? `, ${finding.pageLabel}` : ""}{finding.quote ? `: «${finding.quote}»` : ""}
-          {finding.source === "sale" && " Продажа станет оплатой заказа."}
-        </p>
-        {finding.pageLabel === null && (
-          <Field label="Страница">{(control) => (
-            <Select {...control} value={pageLabel} onChange={(event) => setPageLabel(event.target.value)}>
-              <option value="">Выберите страницу</option>
-              {(pages.data ?? []).map((one) => <option key={one.label} value={one.label}>{one.label}</option>)}
-            </Select>
-          )}</Field>
-        )}
-        {finding.fan === null && (
-          <Field label="Фан" hint="Ссылка на профиль, ник или номер">{(control) => <TextInput {...control} value={fan} onChange={(event) => setFan(event.target.value)} />}</Field>
-        )}
-        <Field label="Что снять">{(control) => <Textarea {...control} rows={4} value={task} onChange={(event) => setTask(event.target.value)} />}</Field>
-        <Field label="Цена, как договорились" hint="Например: 100$ тир Master + 50$">{(control) => <TextInput {...control} value={price} onChange={(event) => setPrice(event.target.value)} />}</Field>
-        <PriceField value={amount} onChange={setAmount} />
-        <TakerField takers={takers.data} pending={takers.isPending && pageLabel !== ""} value={taker} onChange={setTaker} />
-        {failure && <Notice tone="danger">{failure}</Notice>}
+      {!finding?.pageLabel && (
+        <Field label="Страница">{(control) => (
+          <Select {...control} value={pageLabel} onChange={(event) => change({ pageLabel: event.target.value, taker: null })}>
+            <option value="">Выбрать</option>
+            {(pages.data ?? []).map((one) => <option key={one.label} value={one.label}>{one.label}</option>)}
+          </Select>
+        )}</Field>
+      )}
+      <Field label="Сумма заказа, $" {...(priceMills === undefined ? { error: "Укажите сумму в долларах" } : {})}>
+        {(control) => <TextInput {...control} inputMode="decimal" value={amount} onChange={(event) => change({ amount: event.target.value })} />}
+      </Field>
+      <Field label="Что снять" className="cf-record__task">{(control) =>
+        <Textarea {...control} rows={3} maxLength={3000} value={task} onChange={(event) => change({ task: event.target.value })} />}</Field>
+      <Field label="Длина">{(control) =>
+        <TextInput {...control} placeholder="5 минут" maxLength={200} value={duration} onChange={(event) => change({ duration: event.target.value })} />}</Field>
+      <Field label="Условия оплаты">{(control) =>
+        <TextInput {...control} placeholder="Тир + чаевые" maxLength={300} value={price} onChange={(event) => change({ price: event.target.value })} />}</Field>
+      <TakerField takers={takers.data} pending={takers.isPending && !!pageLabel} value={taker} onChange={(login) => change({ taker: login })} />
+      {failure && <Notice tone="danger">{failure}</Notice>}
+      <div className="cf-foot">
+        <Button type="submit" icon={Check} variant="primary" loading={busy} disabled={!ready}>Записать</Button>
+        <Button variant="ghost" disabled={busy} onClick={() => { if (finding) drafts?.delete(finding.id); onClose(); }}>Отмена</Button>
       </div>
-    </Modal>
+    </form>
   );
 }
 
@@ -119,7 +142,7 @@ export function TakerField({ takers, pending, value, onChange }: {
 }) {
   const suggested = takers?.suggested ?? null;
   return (
-    <Field label="Принял" hint="Кто принял заказ: он отвечает за то, чтобы посмотреть снятое целиком и отдать фану.">{(control) => (
+    <Field className="cf-record__taker" label="Принял" hint="Проверит снятое целиком и отдаст фану.">{(control) => (
       <Select {...control} value={value ?? suggested ?? ""} disabled={pending || takers === undefined} onChange={(event) => onChange(event.target.value)}>
         {suggested === null && <option value="">Не указан</option>}
         {(takers?.takers ?? []).map((one) => <option key={one.login} value={one.login}>{one.name}</option>)}
@@ -187,135 +210,96 @@ function LinkFindingModal({ finding, orders, onClose }: { finding: CustomFinding
   );
 }
 
-/** A finding's fan, page, source and day, then its words and its sum: one line of the block. */
-function FindingFacts({ finding }: { finding: CustomFinding }) {
-  return (
-    <>
-      <span className="cf-find__fan">
-        <b>{findingFan(finding)}</b>
-        <small>{[finding.pageLabel, SOURCE_WORDS[finding.source], dotted(moscowDayOf(finding.happenedAt))].filter(Boolean).join(", ")}</small>
-      </span>
-      <span className="cf-find__why">{finding.quote ? `«${finding.quote}»` : <span className="cf-muted">без слов</span>}</span>
-      <span className="cf-find__amount">{finding.amountMills !== null ? <Money mills={finding.amountMills} /> : null}</span>
-    </>
-  );
-}
-
-function FindingRow({ finding, narrow, orders, focused, onOpenOrder }: {
-  finding: CustomFinding; narrow: boolean; orders: readonly CustomBoardOrder[]; focused: boolean; onOpenOrder: (code: string) => void;
-}) {
-  const act = useFindingAct();
-  const [recording, setRecording] = useState(false);
-  const [linking, setLinking] = useState(false);
-  const row = useRef<HTMLLIElement>(null);
-  // The matter «Кастом без заказа» opens the board on its finding (`?finding=<id>`): it is brought into view.
-  useEffect(() => {
-    if (focused) row.current?.scrollIntoView({ block: "center" });
-  }, [focused]);
-  const dismiss = (reason: (typeof CUSTOM_FINDING_DISMISS_REASONS)[number]) => act.mutate({ findingId: finding.id, body: { action: "dismiss", reason } }, {
-    onSuccess: () => toast.success(`${findingFan(finding)}: ${DISMISS_WORDS[reason].toLowerCase()}`),
-    onError: (error) => toast.error(stepFailure(error)),
-  });
-  return (
-    <li ref={row} className={cx("cf-find", focused && "cf-find--focus")}>
-      <FindingFacts finding={finding} />
-      {!narrow && (
-        <span className="cf-find__acts">
-          <Button size="sm" onClick={() => setRecording(true)}>Записать заказ</Button>
-          <Button size="sm" variant="ghost" onClick={() => setLinking(true)}>Это уже есть</Button>
-          <Menu
-            label="Не кастом"
-            trigger="button"
-            size="sm"
-            align="end"
-            items={CUSTOM_FINDING_DISMISS_REASONS.map((reason) => ({ label: DISMISS_WORDS[reason], onSelect: () => dismiss(reason) }))}
-          />
-        </span>
-      )}
-      {recording && (
-        <RecordFindingModal
-          finding={finding}
-          onClose={() => setRecording(false)}
-          onDone={(code) => {
-            setRecording(false);
-            if (code !== null) onOpenOrder(code);
-          }}
-        />
-      )}
-      {linking && <LinkFindingModal finding={finding} orders={orders} onClose={() => setLinking(false)} />}
-    </li>
-  );
-}
-
-/** A finding the agent dismissed as «не кастом»: who did, and «Вернуть» — open again, for a person to decide. */
-function DismissedRow({ finding, narrow }: { finding: CustomFinding; narrow: boolean }) {
-  const act = useFindingAct();
-  const reopen = () => act.mutate({ findingId: finding.id, body: { action: "reopen" } }, {
-    onSuccess: () => toast.success(`${findingFan(finding)}: снова в «Найдено без заказа»`),
-    onError: (error) => toast.error(stepFailure(error)),
-  });
-  return (
-    <li className="cf-find">
-      <FindingFacts finding={finding} />
-      <span className="cf-find__acts">
-        <span className="cf-tag">{finding.resolvedByAgent ?? "агент"}: не кастом</span>
-        {!narrow && <Button size="sm" variant="ghost" loading={act.isPending} onClick={reopen}>Вернуть</Button>}
-      </span>
-    </li>
-  );
-}
-
-/**
- * «Найдено без заказа: N», folded: what came, whose; opened, every finding with its three answers, and — folded under
- * them — «Отклонено агентом»: what the reader dismissed as «не кастом» in two weeks, each with «Вернуть». `focus` — the
- * finding a matter opened the board on: the block opens on it.
- */
-export function FindingsBanner({ summary, narrow, orders, defaultOpen = false, focus = null, onOpenOrder }: {
-  summary: CustomOrdersBoardResponse["findings"];
+/** What the reader actually saved, with recent chat only for the open finding. */
+export function FindingList({ items, modelOf, orders, focus, drafts, narrow, onOpenOrder }: {
+  items: CustomFinding[];
   narrow: boolean;
+  drafts: FindingDrafts;
+  modelOf: (page: string | null) => string | null;
   orders: readonly CustomBoardOrder[];
-  defaultOpen?: boolean;
-  focus?: number | null;
+  focus: number | null;
   onOpenOrder: (code: string) => void;
 }) {
-  const [open, setOpen] = useState(defaultOpen || focus !== null);
-  const list = useCustomFindings(open);
-  if (summary.open === 0 && summary.agentDismissed === 0) return null;
-  const more = summary.open - summary.fans.length;
-  const dismissed = list.data?.dismissedByAgent ?? [];
+  const [picked, setPicked] = useState<number | null>(focus);
+  const act = useFindingAct();
+  const [recording, setRecording] = useState<number | null>(() => focus && drafts.has(focus) ? focus : null);
+  const [linking, setLinking] = useState<CustomFinding | null>(null);
+  const target = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (focus !== null) {
+      setPicked(focus);
+      target.current?.scrollIntoView({ block: "center" });
+    }
+  }, [focus]);
+  const dismiss = (finding: CustomFinding, reason: (typeof CUSTOM_FINDING_DISMISS_REASONS)[number]) =>
+    act.mutate({ findingId: finding.id, body: { action: "dismiss", reason } }, {
+      onSuccess: () => toast.success(`${findingFan(finding)} · ${DISMISS_WORDS[reason].toLowerCase()}`),
+      onError: (error) => toast.error(stepFailure(error)),
+    });
+  const reopen = (finding: CustomFinding) => act.mutate({ findingId: finding.id, body: { action: "reopen" } }, {
+    onSuccess: () => toast.success(`${findingFan(finding)} снова на проверке`),
+    onError: (error) => toast.error(stepFailure(error)),
+  });
   return (
-    <details className={cx("cf-banner", summary.open > 0 && "cf-banner--warn")} open={open} onToggle={(event) => setOpen((event.currentTarget as HTMLDetailsElement).open)}>
-      <summary className="cf-banner__head">
-        <span className="cf-banner__title">{summary.open > 0 && <StatusDot tone="warning" />}Найдено без заказа: {summary.open}</span>
-        <span className="cf-banner__sum">
-          {summary.open === 0 ? `агент отклонил за две недели: ${summary.agentDismissed}`
-            : summary.amountMills > 0 ? <>фаны заплатили <Money mills={summary.amountMills} />, а заказа нет</> : "заказа нет ни в Hub, ни в чатах"}
-        </span>
-        {!open && summary.fans.length > 0 && <span className="cf-banner__who">{summary.fans.join(", ")}{more > 0 ? ` и ещё ${more}` : ""}</span>}
-        <span className="cf-banner__toggle">{open ? "Свернуть" : "Показать"}</span>
-      </summary>
-      {open && (
-        <div className="cf-banner__body">
-          {list.isPending ? <Skeleton height={96} /> : list.isError || !list.data ? <p className="cf-muted">Находки не загрузились: Hub не ответил.</p> : (
-            <>
-              {list.data.findings.length === 0 ? <p className="cf-muted">Все находки разобраны.</p> : (
-                <ul className="cf-banner__items">
-                  {list.data.findings.map((finding) => (
-                    <FindingRow key={finding.id} finding={finding} narrow={narrow} orders={orders} focused={finding.id === focus} onOpenOrder={onOpenOrder} />
-                  ))}
-                </ul>
+    <>
+      <ul className="cf-sheet">
+        {items.map((finding) => {
+          const open = picked === finding.id;
+          const name = findingFan(finding);
+          const model = modelOf(finding.pageLabel);
+          return (
+            <li key={finding.id} className={cx("cf-find", open && "cf-find--open")} ref={finding.id === focus ? target : null}>
+              <div className="cf-row cf-row--find">
+                <button className="cf-hit" type="button" aria-expanded={open} aria-label={`${name}, ${SOURCE_WORDS[finding.source]}`}
+                  onClick={() => {
+                    setPicked(open ? null : finding.id);
+                    setRecording(drafts.has(finding.id) ? finding.id : null);
+                  }} />
+                <div className="cf-due"><b>{shortDay(finding.happenedAt)}</b><small>{formatAgo(finding.happenedAt).replace(/^1 день назад$/u, "вчера")}</small></div>
+                <FanLabel name={name} model={model} info={finding.pageLabel ?? "Страница не определена"} />
+                <div className="cf-stage">
+                  <b>{finding.quote || "Без цитаты"}</b>
+                  <small>{SOURCE_WORDS[finding.source]}{finding.resolvedByAgent && ` · отклонил ${finding.resolvedByAgent}`}</small>
+                </div>
+                <div className="cf-price">{finding.amountMills !== null && moneyWords(finding.amountMills)}</div>
+                <ChevronDown size={16} className="cf-chev" aria-hidden />
+              </div>
+              {open && (
+                <div className="cf-body">
+                  <div className="cf-what">
+                    <div className={cx("cf-evidence", tint(model))}>
+                      {finding.quote && <div className="cf-quote"><span className="cf-msg">{finding.quote}</span><Bot size={16} aria-label="Цитата из находки" /></div>}
+                      {!narrow && finding.fan && finding.pageLabel && <FanChatLink fan={finding.fan} page={finding.pageLabel} preview />}
+                    </div>
+                    <div className="cf-muted">
+                      {formatDateTime(finding.happenedAt, { yearUnlessCurrent: true })} · {SOURCE_WORDS[finding.source]}
+                      <p>{finding.source === "sale" ? "Проверьте, за что заплатил фан и есть ли заказ."
+                        : "Проверьте договорённость и оплату по переписке."}</p>
+                    </div>
+                  </div>
+                  {narrow
+                    ? <PasswordWayIn text="Находка доступна только для просмотра." />
+                    : recording === finding.id
+                    ? <RecordForm key={finding.id} finding={finding} drafts={drafts} onClose={() => setRecording(null)}
+                        onDone={(code) => { setRecording(null); if (code !== null) onOpenOrder(code); }} />
+                    : <div className="cf-foot">
+                    {finding.status === "dismissed"
+                      ? <Button size="sm" icon={Undo2} loading={act.isPending} onClick={() => reopen(finding)}>Вернуть</Button>
+                      : <>
+                        <Button size="sm" variant="primary" icon={Plus} disabled={act.isPending} onClick={() => setRecording(finding.id)}>Записать заказ</Button>
+                        <Menu label="Это не кастом" trigger="button" triggerIcon={Ban} size="sm" align="start"
+                          items={CUSTOM_FINDING_DISMISS_REASONS.map((reason) => ({ label: DISMISS_WORDS[reason], disabled: act.isPending, onSelect: () => dismiss(finding, reason) }))} />
+                        <Button size="sm" variant="ghost" icon={Link2} disabled={act.isPending} onClick={() => setLinking(finding)}>Заказ уже есть</Button>
+                      </>}
+                  </div>}
+                </div>
               )}
-              {dismissed.length > 0 && (
-                <Disclosure size="md" summary={`Отклонено агентом: ${dismissed.length}`} hint="читатель решил «не кастом»; если это кастом — верните, и находка снова ждёт решения">
-                  <ul className="cf-banner__items">{dismissed.map((finding) => <DismissedRow key={finding.id} finding={finding} narrow={narrow} />)}</ul>
-                </Disclosure>
-              )}
-            </>
-          )}
-          {narrow && <PasswordWayIn text="Чтобы записать заказ или отметить «не кастом», войдите на сайте с паролем." />}
-        </div>
-      )}
-    </details>
+            </li>
+          );
+        })}
+      </ul>
+      {!narrow && linking && <LinkFindingModal finding={linking} orders={orders} onClose={() => setLinking(null)} />}
+    </>
   );
 }
 
@@ -386,44 +370,3 @@ export function UndoButton({ code, undo, undoOf, label = "Отменить" }: {
     </>
   );
 }
-
-/** One line of «изменилось само»: «K-127 sea_breeze: модель сдала …». */
-export function changeLine(change: Pick<CustomSelfChange, "code" | "fan" | "event" | "changes">): string {
-  return `${change.code}${change.fan ? ` ${change.fan}` : ""}: ${changeWords(change)}`;
-}
-
-/** «За сутки изменилось само: N», folded with the newest line; opened, every step with its «Отменить». */
-export function ChangesBanner({ summary, onOpenOrder }: { summary: CustomOrdersBoardResponse["changes"]; onOpenOrder: (code: string) => void }) {
-  const [open, setOpen] = useState(false);
-  const list = useCustomChanges(open);
-  if (summary.count === 0 || summary.newest === null) return null;
-  return (
-    <details className="cf-banner" open={open} onToggle={(event) => setOpen((event.currentTarget as HTMLDetailsElement).open)}>
-      <summary className="cf-banner__head">
-        <span className="cf-banner__title">За сутки изменилось само: {summary.count}</span>
-        {!open && <span className="cf-banner__sum">{changeLine(summary.newest)}</span>}
-        <span className="cf-banner__toggle">{open ? "Свернуть" : "Показать"}</span>
-      </summary>
-      {open && (
-        <div className="cf-banner__body">
-          {list.isPending ? <Skeleton height={96} /> : list.isError || !list.data ? <p className="cf-muted">Изменения не загрузились: Hub не ответил.</p> : (
-            <ol className="cf-banner__items">
-              {list.data.changes.map((change) => (
-                <li key={change.id} className="cf-change">
-                  <time dateTime={change.at}>{formatTimeOfDay(change.at)}</time>
-                  <span className="cf-change__what">
-                    <button type="button" className="cf-link" onClick={() => onOpenOrder(change.code)}>{change.code}</button>
-                    {change.fan ? ` ${change.fan}` : ""}: {changeWords(change)}
-                  </span>
-                  <span className="cf-tag">{changeActor(change)}</span>
-                  <span className="cf-change__undo">{change.undo !== null && <UndoButton code={change.code} undo={change.undo} undoOf={change.id} />}</span>
-                </li>
-              ))}
-            </ol>
-          )}
-        </div>
-      )}
-    </details>
-  );
-}
-
