@@ -103,6 +103,8 @@ export interface AiGatewayRouteAttempt {
   outcome: "completed" | "failed" | "refused" | "empty" | "skipped";
   reason?: string;
   httpStatus?: number | null;
+  providerErrorCode?: string;
+  providerErrorType?: string | null;
   retryAfterMs?: number | null;
   durationMs: number;
   costMicroUsd?: number;
@@ -440,12 +442,13 @@ export async function* streamAiGatewayChain(
       || (candidate.estimatedWorstCaseMicroUsd > primaryWorstCaseMicroUsd && total > options.remainingMicroUsdBudget);
   };
 
-  const hasRemainingEligibleCandidate = (fromIndex: number): boolean => {
+  const hasRemainingEligibleCandidate = (fromIndex: number, outsideVendor?: AiGatewayVendor): boolean => {
     if (options.signal.aborted) return false;
     if (now() - chainStartedAt > startDeadlineMs) return false;
     for (let j = fromIndex + 1; j < options.candidates.length; j += 1) {
       const next = options.candidates[j]!;
-      if (blockedVendors.has(next.vendor)) continue;
+      if (next.vendor === outsideVendor || blockedVendors.has(next.vendor)) continue;
+      if (outsideVendor && (options.resilience?.vendorRateLimitRemainingMs(next.vendor, now()) ?? 0) > 0) continue;
       if (blockedProxied && !next.direct) continue;
       if (overBudget(next)) continue;
       if (useBreaker && !options.resilience!.peekEligibility(next.model, next.vendor, now()).allowed) {
@@ -494,13 +497,16 @@ export async function* streamAiGatewayChain(
       break;
     }
 
-    // Wait briefly if this vendor has a short active 429 Retry-After window.
+    // A previous Google overload should not make a new chat wait for the
+    // same endpoint when another vendor can already serve the request.
+    const hasReadyBackup = () => candidate.vendor === "google" && hasRemainingEligibleCandidate(i, candidate.vendor);
     const activeRateLimitMs = (useBreaker || candidate.direct)
       ? (options.resilience?.vendorRateLimitRemainingMs(candidate.vendor, now()) ?? 0)
       : 0;
     if (activeRateLimitMs > 0) {
       const withinBudget = activeRateLimitMs <= MAX_RATE_LIMIT_WAIT_MS
-        && (now() + activeRateLimitMs - chainStartedAt) <= startDeadlineMs;
+        && (now() + activeRateLimitMs - chainStartedAt) <= startDeadlineMs
+        && !hasReadyBackup();
       if (withinBudget) {
         await sleepUnlessAborted(activeRateLimitMs, options.signal);
         if (options.signal.aborted) {
@@ -740,6 +746,21 @@ export async function* streamAiGatewayChain(
               now: now(),
             });
           lastError = error;
+          // The Google adapter retains only the status and ErrorInfo reason.
+          // Never copy the response body or diagnostic message into the route.
+          const failure: AiGatewayRouteAttempt = {
+            ...route,
+            outcome: "failed",
+            reason: disposition.reason,
+            httpStatus: classification.providerHttpStatus,
+            durationMs,
+            ...(disposition.action === "vendor_rate_limited" ? { retryAfterMs: disposition.retryAfterMs } : {}),
+            ...(candidate.vendor === "google" && error instanceof AiProviderFailureError && error.providerErrorCode
+              ? { providerErrorCode: error.providerErrorCode, providerErrorType: error.providerErrorType }
+              : {}),
+            ...(attemptUsageFrame ? { costMicroUsd: attemptUsageFrame.usage.costMicroUsd } : {}),
+          };
+          attempts.push(failure);
 
           if (disposition.action === "vendor_rate_limited") {
             const waitMs = (useBreaker || candidate.direct)
@@ -749,35 +770,27 @@ export async function* streamAiGatewayChain(
                 now(),
               ) ?? (disposition.retryAfterMs ?? 1_000))
               : (disposition.retryAfterMs ?? 1_000);
-            const canRetry429 = disableAdapterRetries
+            const alternate = candidate.provider.rateLimitRetry;
+            const retryProvider = !rateLimitRetried && attemptUsageFrame === null && alternate?.accepts(error)
+              ? alternate.provider : null;
+            // Keep the bounded retry for an explicit delay, an approved
+            // alternate location or a request that has no ready fallback.
+            const fastFallback = disposition.retryAfterMs === null && !retryProvider && hasReadyBackup();
+            const canRetry429 = disableAdapterRetries && !fastFallback
               && !rateLimitRetried
               && waitMs <= MAX_RATE_LIMIT_WAIT_MS
               && (now() + waitMs - chainStartedAt) <= startDeadlineMs;
-            attempts.push({
-              ...route,
-              outcome: "failed",
-              reason: disposition.reason,
-              httpStatus: classification.providerHttpStatus,
-              retryAfterMs: disposition.retryAfterMs,
-              durationMs,
-            });
             if (canRetry429) {
               rateLimitRetried = true;
-              // Reuse the existing single retry, including Retry-After and
-              // the chain deadline. Never reroute a denial or a started stream.
-              const alternate = candidate.provider.rateLimitRetry;
-              if (attemptUsageFrame === null && alternate?.accepts(error)) {
-                attemptProvider = alternate.provider;
-              }
+              if (retryProvider) attemptProvider = retryProvider;
               await sleepUnlessAborted(waitMs, options.signal);
               const stillLimited = options.resilience?.vendorRateLimitRemainingMs(candidate.vendor, now()) ?? 0;
               if (!options.signal.aborted && stillLimited <= 0) {
                 continue;
               }
             }
-            // On a run of exhausted Google retries, let other chats start
-            // on the fallback while one probe later checks for recovery.
-            if (candidate.vendor === "google" && rateLimitRetried && !options.signal.aborted) {
+            // Count exhausted requests, not individual attempts.
+            if (candidate.vendor === "google" && (rateLimitRetried || fastFallback) && !options.signal.aborted) {
               lease?.fail("soft", disposition.reason);
             } else {
               lease?.release();
@@ -797,39 +810,17 @@ export async function* streamAiGatewayChain(
               httpStatus: classification.providerHttpStatus,
               at: new Date(now()),
             });
-            attempts.push({
-              ...route,
-              outcome: "failed",
-              reason: disposition.reason,
-              httpStatus: classification.providerHttpStatus,
-              durationMs,
-            });
             break;
           }
 
           if (disposition.action === "proxy_unreachable") {
             lease?.release();
             blockedProxied = true;
-            attempts.push({
-              ...route,
-              outcome: "failed",
-              reason: disposition.reason,
-              httpStatus: classification.providerHttpStatus,
-              durationMs,
-            });
             break;
           }
 
           if (disposition.action === "stop") {
             lease?.release();
-            attempts.push({
-              ...route,
-              outcome: "failed",
-              reason: disposition.reason,
-              httpStatus: classification.providerHttpStatus,
-              durationMs,
-              ...(attemptUsageFrame ? { costMicroUsd: attemptUsageFrame.usage.costMicroUsd } : {}),
-            });
             publishOutcome();
             if (abandonedCostMicroUsd > 0) {
               yield abandonedCostOnlyUsageFrame(abandonedCostMicroUsd, abandonedCostApproximate);
@@ -838,15 +829,6 @@ export async function* streamAiGatewayChain(
           }
 
           // disposition.action === "fallback_model"
-          attempts.push({
-            ...route,
-            outcome: "failed",
-            reason: disposition.reason,
-            httpStatus: classification.providerHttpStatus,
-            durationMs,
-            ...(attemptUsageFrame ? { costMicroUsd: attemptUsageFrame.usage.costMicroUsd } : {}),
-          });
-
           if (silent && !silenceRetried) {
             silenceRetried = true;
             continue;

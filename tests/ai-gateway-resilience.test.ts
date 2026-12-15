@@ -237,6 +237,20 @@ describe("classifyAiProviderFailureForFallback", () => {
 });
 
 describe("AiGatewayResilienceController", () => {
+  it("replaces an expired Google billing probe with rate limiting without clearing a newer denial", () => {
+    const controller = createAiGatewayResilienceController();
+    const model = "google:gemini-4-neon";
+    controller.recordVendorBillingOrAuth("google", "provider_billing", 0);
+    const attempt = controller.tryAcquireAttempt(model, "google", 31_000);
+    expect(attempt.ok && attempt.lease.isProbe).toBe(true);
+    controller.recordVendorRateLimit("google", null, 31_000);
+    if (attempt.ok) attempt.lease.release();
+    expect(controller.peekEligibility(model, "google", 34_000)).toEqual({ allowed: true, isProbe: false });
+    controller.recordVendorBillingOrAuth("google", "provider_auth", 35_000);
+    controller.recordVendorRateLimit("google", null, 36_000);
+    expect(controller.peekEligibility(model, "google", 39_000)).toMatchObject({ allowed: false, reason: "vendor_auth" });
+  });
+
   it("keeps a long Retry-After across overlapping calls with shorter retry hints", () => {
     const controller = createAiGatewayResilienceController();
     expect(controller.recordVendorRateLimit("google", 120_000, 0)).toBe(120_000);

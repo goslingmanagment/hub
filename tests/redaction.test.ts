@@ -23,6 +23,9 @@ describe("redactSensitiveText", () => {
 
   it("redacts vendor, bearer, and labelled secret shapes", () => {
     const input = [
+      "https://aiplatform.googleapis.com/test?key=private-query-secret&param=ok",
+      "google: AIza" + "AbCdEfGh".repeat(5),
+      "google: AQ." + "AbCdEfGh".repeat(4),
       "anthropic=sk-ant-api03-AbCdEfGhIjKlMnOpQrSt",
       "elevenlabs=sk_0123456789abcdef0123456789abcdef",
       "ofapi=ofapi_AbCdEf0123456789ghij",
@@ -33,6 +36,8 @@ describe("redactSensitiveText", () => {
     const redacted = redactSensitiveText(input);
 
     expect(redacted).not.toContain("AbCdEfGh");
+    expect(redacted).not.toContain("private-query-secret");
+    expect(redacted).toContain("&param=ok");
     expect(redacted).not.toContain("0123456789abcdef");
     expect(redacted).not.toContain("abcdef0123456789");
     expect(redacted).not.toContain("plainlabelledsecret123");

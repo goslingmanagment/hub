@@ -288,7 +288,10 @@ export function createAiGatewayResilienceController(
           if (settled) return;
           settled = true;
           clearProbes();
-          openModelBreaker(modelEntry, breakerKind, reason, now());
+          // A half-open probe already follows three failures. Making it
+          // collect three more leaves the expired breaker open to new calls.
+          const kind = claimedModelProbe && breakerKind === "soft" ? "hard" : breakerKind;
+          openModelBreaker(modelEntry, kind, reason, now());
         },
         release() {
           if (settled) return;
@@ -301,6 +304,12 @@ export function createAiGatewayResilienceController(
 
     recordVendorRateLimit(vendor, retryAfterMs, nowMs = now()) {
       const gate = getOrCreateVendor(vendor);
+      // An expired account probe that got a Google rate limit is now
+      // governed by that limit. Never cancel a newer auth/billing cooldown.
+      if (vendor === "google" && gate.billingProbeInFlight && gate.billingOrAuthUntilMs <= nowMs) {
+        gate.billingOrAuthCode = null;
+        gate.billingOrAuthUntilMs = 0;
+      }
       // The chain bounds how long a chat waits. The provider's deadline
       // still applies to future calls and concurrent, shorter retry hints.
       const waitMs = Math.max(0, retryAfterMs ?? VENDOR_RATE_LIMIT_DEFAULT_MS);
