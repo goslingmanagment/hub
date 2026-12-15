@@ -25,6 +25,7 @@ import {
   type AiGatewayProviderBody,
 } from "./ai-gateway-anthropic.ts";
 import {
+  aiGatewayFirstOutputTimeoutMs,
   estimateOpenrouterGatewayRequestCost,
   resolveOpenrouterGatewayEffort,
 } from "./ai-gateway-openrouter-provider.ts";
@@ -51,6 +52,22 @@ export const MAX_RATE_LIMIT_WAIT_MS = 2_000;
 /** Jittered single-retry band when no fallback candidate remains (or model is pinned). */
 const LAST_HOP_JITTER_MIN_MS = 500;
 const LAST_HOP_JITTER_MAX_MS = 1_000;
+
+/**
+ * An attempt that sent nothing within its model's first-output window
+ * (`aiGatewayFirstOutputTimeoutMs`). The same model is asked once more first
+ * (the owner, 2026-12-15: stay on the model; a second request usually lands on
+ * an upstream that answers); silent twice, it hands the request to the next
+ * model. The upstream may still be working on the prompt, so that hop counts as
+ * indeterminate; three requests silent twice in a row open the model's breaker.
+ */
+const FIRST_OUTPUT_TIMEOUT_DISPOSITION = {
+  action: "fallback_model",
+  indeterminate: true,
+  breakerKind: "soft",
+  retryOnLastHop: false,
+  reason: "first_output_timeout",
+} as const;
 
 const DEEP_DEADLINE_FEATURES = new Set([
   "fan-summary",
@@ -353,6 +370,8 @@ export interface StreamAiGatewayChainOptions {
   onOutcome: (outcome: AiGatewayChainOutcome) => void;
   now?: () => number;
   random?: () => number;
+  /** Test seam: the first-output window of a model at its resolved effort (default `aiGatewayFirstOutputTimeoutMs`). */
+  firstOutputTimeoutMs?: (model: string, effort: string) => number | null;
 }
 
 /**
@@ -538,6 +557,7 @@ export async function* streamAiGatewayChain(
     const disableAdapterRetries = candidate.direct || options.candidates.length > 1;
     let rateLimitRetried = false;
     let lastHopRetried = false;
+    let silenceRetried = false;
 
     try {
       for (;;) {
@@ -561,6 +581,26 @@ export async function* streamAiGatewayChain(
           ...(candidate.maxTokens !== undefined ? { maxTokens: candidate.maxTokens } : {}),
         };
 
+        // The attempt's own abort: the caller's cancel, or this attempt's silence.
+        const firstOutputMs = (options.firstOutputTimeoutMs ?? aiGatewayFirstOutputTimeoutMs)(
+          candidate.model,
+          resolveCandidateReasoningEffort(candidateBody, candidate.providerId, options.body.disableAdaptiveThinking),
+        );
+        const silence = new AbortController();
+        let silent = false;
+        let firstOutputTimer = firstOutputMs === null
+          ? null
+          : setTimeout(() => {
+            silent = true;
+            silence.abort();
+          }, firstOutputMs);
+        const heard = () => {
+          if (firstOutputTimer !== null) {
+            clearTimeout(firstOutputTimer);
+            firstOutputTimer = null;
+          }
+        };
+
         try {
           for await (const frame of candidate.provider.stream({
             requestId: options.requestId,
@@ -574,7 +614,7 @@ export async function* streamAiGatewayChain(
             },
             body: candidateBody,
             quota: options.quota,
-            signal: options.signal,
+            signal: firstOutputMs === null ? options.signal : AbortSignal.any([options.signal, silence.signal]),
             ...(options.body.disableAdaptiveThinking ? { disableAdaptiveThinking: true } : {}),
             ...(disableAdapterRetries ? { disableRetries: true } : {}),
             onProviderAccount: (accountId) => {
@@ -587,6 +627,14 @@ export async function* streamAiGatewayChain(
               attemptCacheWrites = split;
             },
           })) {
+            if (silent) {
+              // Given up already: only what the adapter charges for the abandoned prompt still counts.
+              if (frame.type === "usage") {
+                attemptUsageFrame = frame;
+              }
+              continue;
+            }
+            heard();
             if (frame.type === "usage") {
               attemptUsageFrame = frame;
               continue;
@@ -611,7 +659,22 @@ export async function* streamAiGatewayChain(
             }
             yield frame;
           }
-        } catch (error) {
+          if (silent) {
+            // The adapter returned without a word after the abort: a silent attempt all the same.
+            throw new Error("AI provider attempt ended after its first-output window");
+          }
+        } catch (caught) {
+          heard();
+          const error = silent && !options.signal.aborted
+            ? new AiProviderFailureError({
+              provider: candidate.providerId,
+              failurePhase: "provider_response",
+              providerErrorType: FIRST_OUTPUT_TIMEOUT_DISPOSITION.reason,
+              providerErrorMessage: `No output from ${candidate.model} within ${firstOutputMs} ms`,
+              direct: candidate.direct,
+              cause: caught,
+            })
+            : caught;
           const durationMs = Math.max(0, now() - attemptStartMs);
           if (attemptUsageFrame !== null) {
             abandonedCostMicroUsd += attemptUsageFrame.usage.costMicroUsd;
@@ -669,10 +732,12 @@ export async function* streamAiGatewayChain(
             provider: candidate.providerId,
             now: now(),
           });
-          const disposition = classifyAiProviderFailureForFallback(error, {
-            provider: candidate.providerId,
-            now: now(),
-          });
+          const disposition = silent
+            ? FIRST_OUTPUT_TIMEOUT_DISPOSITION
+            : classifyAiProviderFailureForFallback(error, {
+              provider: candidate.providerId,
+              now: now(),
+            });
           lastError = error;
 
           if (disposition.action === "vendor_rate_limited") {
@@ -772,6 +837,11 @@ export async function* streamAiGatewayChain(
             ...(attemptUsageFrame ? { costMicroUsd: attemptUsageFrame.usage.costMicroUsd } : {}),
           });
 
+          if (silent && !silenceRetried) {
+            silenceRetried = true;
+            continue;
+          }
+
           if (disposition.indeterminate) {
             indeterminateHops += 1;
             if (indeterminateHops > MAX_INDETERMINATE_FALLBACK_HOPS) {
@@ -803,6 +873,8 @@ export async function* streamAiGatewayChain(
 
           lease?.fail(disposition.breakerKind, disposition.reason);
           break;
+        } finally {
+          heard();
         }
 
         // Stream iteration returned cleanly (no exception thrown).

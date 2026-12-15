@@ -131,6 +131,22 @@ const OPENROUTER_MODERATION_ERROR_TYPES = new Set(["content_policy_violation", "
 // honors, so the lowest effort sends it too.
 const AISTAR_THINKING_SWITCH_MODELS = new Set(["glm-5.4"]);
 
+// With thinking off such a request has its first frame in 2-9 s. AI STAR
+// sometimes accepts one and sends nothing for 30 s and more. Two windows fit
+// the chain's 20 s fallback start deadline: silent twice, the next model still starts.
+const AISTAR_FIRST_OUTPUT_TIMEOUT_MS = 9_500;
+
+/**
+ * How long a request for this model may stay silent before the chain gives the
+ * attempt up; null — no limit: a model that thinks before its first frame is
+ * silent for as long as it thinks. `effort` is the resolved one (`low`, `off`…).
+ */
+export function aiGatewayFirstOutputTimeoutMs(model: string, effort: string): number | null {
+  return isAistarModel(model) && effort === "low" && AISTAR_THINKING_SWITCH_MODELS.has(openrouterProviderModelId(model))
+    ? AISTAR_FIRST_OUTPUT_TIMEOUT_MS
+    : null;
+}
+
 const OPENROUTER_PRE_STREAM_RETRIES = 2;
 const OPENROUTER_RETRY_STATUSES = new Set([429, 502, 503, 529]);
 const OPENROUTER_RETRY_MIN_DELAY_MS = 250;
