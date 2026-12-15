@@ -1297,6 +1297,9 @@ describe("OpenRouter gateway provider stream", () => {
     const glmReq = buildAistarGatewayStreamRequest(gatewayBody({ model: "aistar:glm-5.4", reasoningEffort: "low" }));
     expect(glmReq.model).toBe("glm-5.4");
     expect(glmReq.reasoning_effort).toBe("low");
+    // One AI STAR upstream of GLM 5.4 thinks at "low" anyway: the lowest effort switches thinking off outright.
+    expect(glmReq.thinking).toEqual({ type: "disabled" });
+    expect(buildAistarGatewayStreamRequest(gatewayBody({ model: "aistar:glm-5.4", reasoningEffort: "medium" })).thinking).toBeUndefined();
     const dsFlashReq = buildAistarGatewayStreamRequest(gatewayBody({ model: "aistar:deepseek-v4.1-flash-1214", reasoningEffort: "medium" }));
     expect(dsFlashReq.model).toBe("deepseek-v4.1-flash-1214");
     expect(dsFlashReq.reasoning_effort).toBe("medium");
