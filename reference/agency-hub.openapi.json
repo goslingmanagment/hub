@@ -119721,7 +119721,19 @@
         "tags": [
           "agent"
         ],
-        "description": "Database only, the key's pages only: tips of $40 and more of the last 14 days that pay no order and have no finding, and fans holding a tier that includes a custom whose current period's sale is no finding yet (a tier bought is no custom asked for: the reader writes the fan's chat as a finding when he asks). Hub records nothing from them.",
+        "description": "Database only, the key's pages only: tips of $40 and more of the last 14 days that pay no order and have no finding, and fans holding a tier that includes a custom whose current period's sale is no finding yet (a tier bought is no custom asked for: the reader records a request only). Includes one due follow-up key. Pass context=K-N, finding:ID, sale:ID or tier:PAGE:FAN:TIER for a bounded extract of one authorized chat, related sales and orders. No decisions are written.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 400
+            },
+            "in": "query",
+            "name": "context",
+            "required": false
+          }
+        ],
         "security": [
           {
             "agentKeyAuth": []
@@ -119735,6 +119747,321 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "nextReview": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "context": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "pageLabel": {
+                              "type": "string"
+                            },
+                            "fanRef": {
+                              "type": "string"
+                            },
+                            "from": {
+                              "type": "string"
+                            },
+                            "open": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "source": {
+                                    "type": "string",
+                                    "enum": [
+                                      "sale",
+                                      "fan_chat",
+                                      "work_chat",
+                                      "model_group",
+                                      "shift_report"
+                                    ]
+                                  },
+                                  "ref": {
+                                    "type": "string"
+                                  },
+                                  "happenedAt": {
+                                    "type": "string"
+                                  },
+                                  "quote": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "revision": {
+                                    "type": "string"
+                                  },
+                                  "reviewed": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "source",
+                                  "ref",
+                                  "happenedAt",
+                                  "quote",
+                                  "revision",
+                                  "reviewed"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "threads": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "conversation": {
+                                    "type": "string"
+                                  },
+                                  "historyState": {
+                                    "type": "string"
+                                  },
+                                  "contiguousOldestAt": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "contiguousCount": {
+                                    "type": "number"
+                                  },
+                                  "headConfirmedAt": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "conversation",
+                                  "historyState",
+                                  "contiguousOldestAt",
+                                  "contiguousCount",
+                                  "headConfirmedAt"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "chat": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "ref": {
+                                    "type": "string"
+                                  },
+                                  "at": {
+                                    "type": "string"
+                                  },
+                                  "role": {
+                                    "type": "string",
+                                    "enum": [
+                                      "fan",
+                                      "model"
+                                    ]
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  },
+                                  "replyTo": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "media": {
+                                    "type": "number"
+                                  },
+                                  "priceMills": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "tipMills": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "n": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "ref",
+                                  "at",
+                                  "role",
+                                  "text",
+                                  "replyTo",
+                                  "media",
+                                  "priceMills",
+                                  "tipMills",
+                                  "n"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "messageCount": {
+                              "type": "number"
+                            },
+                            "truncated": {
+                              "type": "boolean"
+                            },
+                            "sales": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "ref": {
+                                    "type": "string"
+                                  },
+                                  "page": {
+                                    "type": "string"
+                                  },
+                                  "at": {
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "type": "string"
+                                  },
+                                  "grossMills": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "note": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "tier": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "code": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "active": {
+                                    "type": "boolean"
+                                  },
+                                  "reversed": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "ref",
+                                  "page",
+                                  "at",
+                                  "kind",
+                                  "grossMills",
+                                  "note",
+                                  "tier",
+                                  "code",
+                                  "active",
+                                  "reversed"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "orders": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "page": {
+                                    "type": "string"
+                                  },
+                                  "state": {
+                                    "type": "string"
+                                  },
+                                  "at": {
+                                    "type": "string"
+                                  },
+                                  "givenAt": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "task": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "cards": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "priceMills": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "code",
+                                  "page",
+                                  "state",
+                                  "at",
+                                  "givenAt",
+                                  "task",
+                                  "cards",
+                                  "priceMills"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "pageLabel",
+                            "fanRef",
+                            "from",
+                            "open",
+                            "threads",
+                            "chat",
+                            "messageCount",
+                            "truncated",
+                            "sales",
+                            "orders"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "tips": {
                       "type": "array",
                       "items": {
@@ -119912,6 +120239,8 @@
                     }
                   },
                   "required": [
+                    "nextReview",
+                    "context",
                     "tips",
                     "tiers",
                     "serverNow"
@@ -120105,7 +120434,7 @@
         "tags": [
           "agent"
         ],
-        "description": "Database only. Each once by `(source, ref)`, on the key's pages; the check's leader of the page resolves an open one.",
+        "description": "Database only. Each once by `(source, ref)`, on the key's pages; the check's leader of the page resolves an open one. A fan_chat quotes its own message, a sale a tip note or fan message (proofRef). A review names a current open finding and evidence by reference. It changes no order, payment or decision. Unsupported evidence returns unverified.",
         "requestBody": {
           "required": true,
           "content": {
@@ -120166,6 +120495,52 @@
                           "enum": [
                             true
                           ]
+                        },
+                        "proofRef": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64,
+                          "pattern": "^[1-9]\\d{0,29}$"
+                        },
+                        "review": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "revision": {
+                              "type": "string",
+                              "pattern": "^[a-f0-9]{32}$"
+                            },
+                            "verdict": {
+                              "type": "string",
+                              "enum": [
+                                "waiting",
+                                "reply",
+                                "order",
+                                "lead",
+                                "unclear"
+                              ]
+                            },
+                            "deliveryRef": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 64,
+                              "pattern": "^[1-9]\\d{0,29}$"
+                            },
+                            "code": {
+                              "type": "string",
+                              "pattern": "^K-[1-9]\\d{0,14}$"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "revision",
+                            "verdict"
+                          ],
+                          "additionalProperties": false
                         }
                       },
                       "required": [
@@ -120222,7 +120597,9 @@
                               "created",
                               "dismissed",
                               "already",
-                              "not_found"
+                              "not_found",
+                              "reviewed",
+                              "unverified"
                             ]
                           },
                           "id": {
@@ -120760,6 +121137,50 @@
                     "finding": {
                       "type": "object",
                       "properties": {
+                        "review": {
+                          "type": "object",
+                          "properties": {
+                            "verdict": {
+                              "type": "string",
+                              "enum": [
+                                "waiting",
+                                "reply",
+                                "order",
+                                "lead",
+                                "unclear"
+                              ]
+                            },
+                            "at": {
+                              "type": "string"
+                            },
+                            "proofAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "proof": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "code": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "verdict",
+                            "at",
+                            "proofAt",
+                            "proof",
+                            "code"
+                          ],
+                          "additionalProperties": false
+                        },
                         "id": {
                           "type": "integer",
                           "exclusiveMinimum": 0,
@@ -271527,6 +271948,50 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "review": {
+                            "type": "object",
+                            "properties": {
+                              "verdict": {
+                                "type": "string",
+                                "enum": [
+                                  "waiting",
+                                  "reply",
+                                  "order",
+                                  "lead",
+                                  "unclear"
+                                ]
+                              },
+                              "at": {
+                                "type": "string"
+                              },
+                              "proofAt": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "proof": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "code": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "verdict",
+                              "at",
+                              "proofAt",
+                              "proof",
+                              "code"
+                            ],
+                            "additionalProperties": false
+                          },
                           "id": {
                             "type": "integer",
                             "exclusiveMinimum": 0,
@@ -271682,6 +272147,50 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "review": {
+                            "type": "object",
+                            "properties": {
+                              "verdict": {
+                                "type": "string",
+                                "enum": [
+                                  "waiting",
+                                  "reply",
+                                  "order",
+                                  "lead",
+                                  "unclear"
+                                ]
+                              },
+                              "at": {
+                                "type": "string"
+                              },
+                              "proofAt": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "proof": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "code": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "verdict",
+                              "at",
+                              "proofAt",
+                              "proof",
+                              "code"
+                            ],
+                            "additionalProperties": false
+                          },
                           "id": {
                             "type": "integer",
                             "exclusiveMinimum": 0,
@@ -272259,6 +272768,50 @@
                     "finding": {
                       "type": "object",
                       "properties": {
+                        "review": {
+                          "type": "object",
+                          "properties": {
+                            "verdict": {
+                              "type": "string",
+                              "enum": [
+                                "waiting",
+                                "reply",
+                                "order",
+                                "lead",
+                                "unclear"
+                              ]
+                            },
+                            "at": {
+                              "type": "string"
+                            },
+                            "proofAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "proof": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "code": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "verdict",
+                            "at",
+                            "proofAt",
+                            "proof",
+                            "code"
+                          ],
+                          "additionalProperties": false
+                        },
                         "id": {
                           "type": "integer",
                           "exclusiveMinimum": 0,

@@ -1,5 +1,6 @@
 import {
   customOrderCode,
+  customReviewVerdict,
   parseCustomOrderCode,
   parseTelegramRef,
   type AgentCustomFindingsBody,
@@ -10,6 +11,7 @@ import {
 import {
   closeMatter,
   copyCustomSaleDismissals,
+  customTipNote,
   findCustomFinding,
   findCustomOrder,
   findCustomSale,
@@ -25,6 +27,7 @@ import {
   findCustomPageMessage,
   listCustomFindingKeys,
   listCustomModelPages,
+  listCustomSaleFacts,
   listOpenCustomFindings,
   listOpenMattersOfKinds,
   listPersonFans,
@@ -46,6 +49,7 @@ import type { AgentCustomScope } from "./agent.ts";
 import { checkPersonSale } from "./evidence.ts";
 import { applyCustomStep, customViewerOf, recordCustomOrder, recordTakerOf, resolveFanOnPage, type CustomActor } from "./index.ts";
 import { CUSTOM_UNRECORDED_KIND, unrecordedSaleOf } from "./readers.ts";
+import { fanWordsAt, reviewFinding } from "./review.ts";
 import { mayTakeStep, seesOrder, type CustomViewer } from "./rules.ts";
 
 /**
@@ -60,7 +64,12 @@ import { mayTakeStep, seesOrder, type CustomViewer } from "./rules.ts";
 type FindingsApp = Pick<AppContext, "db">;
 
 export function findingWire(row: CustomFindingRow): CustomFinding {
+  const verdict = customReviewVerdict.safeParse(row.review?.verdict);
   return {
+    ...(row.review && verdict.success ? { review: {
+      verdict: verdict.data, at: row.review.at.toISOString(), proofAt: row.review.proofAt?.toISOString() ?? null,
+      proof: row.review.proof, code: row.review.code,
+    } } : {}),
     id: row.id,
     source: row.source,
     ref: row.ref,
@@ -106,6 +115,11 @@ export async function agentPostCustomFindings(
       answer("not_found", null);
       continue;
     }
+    if (item.review) {
+      const outcome = page ? await reviewFinding(app.db, item, page.id, scope.principal.agentKeyId, now) : "not_found";
+      answer(outcome, outcome === "reviewed" || outcome === "already" ? item.review.id : null);
+      continue;
+    }
     let pageId = page?.id ?? null;
     // A trace of no known page is the live agency's (0414): the test realm's key writes none.
     if (pageId === null && item.source !== "sale" && isTestAgent(scope.principal)) {
@@ -116,10 +130,28 @@ export async function agentPostCustomFindings(
     let amountMills = item.amountMills ?? null;
     let happenedAt = new Date(item.happenedAt);
     if (item.source === "sale") {
-      const sale = SALE_REF.test(item.ref) ? await findCustomSale(app.db, Number(item.ref)) : null;
+      const sale = SALE_REF.test(item.ref) && Number.isSafeInteger(Number(item.ref)) ? await findCustomSale(app.db, Number(item.ref)) : null;
       if (sale === null || !keyPages.has(sale.pageId) || (pageId !== null && pageId !== sale.pageId)) {
         answer("not_found", null);
         continue;
+      }
+      const facts = (await listCustomSaleFacts(app.db, { orderId: 0, transactionIds: [sale.transactionId] })).get(sale.transactionId);
+      const buyer = item.fanRef && page ? await findPageFanByInput(app.db, {
+        pageId: page.id, platform: page.platform, platformUserId: item.fanRef, username: null,
+      }) : null;
+      if (facts?.kind !== "tip" || !facts.live || facts.reversed || facts.heldBy !== null || (item.fanRef && buyer?.fanId !== sale.fanId)) {
+        answer("unverified", null);
+        continue;
+      }
+      if (!item.notCustom) {
+        const proof = item.proofRef ? await findCustomPageMessage(app.db, { pageIds: [sale.pageId], messageRef: item.proofRef }) : null;
+        const at = fanWordsAt(proof, sale.fanId, item.quote);
+        const verified = item.proofRef ? at && at <= now && at.getTime() >= sale.at.getTime() - 4 * 86_400_000
+          : item.quote && (await customTipNote(app.db, sale.transactionId))?.includes(item.quote);
+        if (!verified) {
+          answer("unverified", null);
+          continue;
+        }
       }
       pageId = sale.pageId;
       fanId = sale.fanId;
@@ -132,9 +164,18 @@ export async function agentPostCustomFindings(
         continue;
       }
       fanId = fan.fanId;
-    } else if (item.source === "fan_chat" && page !== null) {
-      // The fan's chat names its fan: the message's own chat, so his erasure finds the finding's quote (it is about him).
-      fanId = (await findCustomPageMessage(app.db, { pageIds: [page.id], messageRef: item.ref }))?.chatFanId ?? null;
+    }
+    if (item.source === "fan_chat") {
+      const message = page ? await findCustomPageMessage(app.db, { pageIds: [page.id], messageRef: item.ref }) : null;
+      const at = fanWordsAt(message, fanId ?? message?.chatFanId ?? null, item.quote);
+      if (!message || !at || at > now || Math.abs(happenedAt.getTime() - at.getTime()) >= 1000) {
+        answer("unverified", null);
+        continue;
+      }
+      fanId = message.chatFanId;
+      happenedAt = at;
+      // A price mentioned in a chat is not a payment, even if the fan agreed to it.
+      amountMills = null;
     }
     const kept = await insertCustomFinding(app.db, {
       source: item.source, ref: item.ref, pageId, fanId, amountMills, quote: item.quote ?? null, happenedAt, at: now,
@@ -146,7 +187,7 @@ export async function agentPostCustomFindings(
       const existing = await findCustomFinding(app.db, kept.id);
       tests ??= await testPageIds(app);
       const existingTest = existing?.pageId !== null && existing?.pageId !== undefined && tests.has(existing.pageId);
-      if (existingTest !== isTestAgent(scope.principal)) {
+      if (existingTest !== isTestAgent(scope.principal) || existing?.pageId !== pageId || existing.fanId !== fanId) {
         answer("not_found", null);
         continue;
       }

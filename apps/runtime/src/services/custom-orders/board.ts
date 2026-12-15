@@ -26,7 +26,7 @@ import {
 } from "@agency_hub_core/db";
 
 import type { AppContext } from "../../bootstrap.ts";
-import type { AuthPrincipal, HumanAuthPrincipal } from "../auth.ts";
+import { isNarrowPrincipal, type AuthPrincipal, type HumanAuthPrincipal } from "../auth.ts";
 import { NotFoundError } from "../errors.ts";
 import { personOfLogin } from "../teams.ts";
 import { FINDINGS_LOOK_BACK_DAYS, findingWire, mayResolveFinding } from "./findings.ts";
@@ -277,7 +277,11 @@ export async function readCustomFindings(app: BoardApp, principal: AuthPrincipal
 export async function customFindingsAs(app: BoardApp, principal: HumanAuthPrincipal, now: Date = new Date()): Promise<CustomFindingsListResponse> {
   const viewer = await customViewerOf(app, principal);
   const [open, dismissed] = await Promise.all([findingsFor(app, viewer), agentDismissedFor(app, viewer, now)]);
-  return { findings: open.map(findingWire), dismissedByAgent: dismissed.map(findingWire), serverNow: now.toISOString() };
+  const findings = open.map(findingWire);
+  if (isNarrowPrincipal(principal)) {
+    for (const finding of findings) if (finding.review) finding.review.proof = null;
+  }
+  return { findings, dismissedByAgent: dismissed.map(findingWire), serverNow: now.toISOString() };
 }
 
 /** `customOrderChanges`: the last 24 hours' steps of the system and the agents on the viewer's orders. */

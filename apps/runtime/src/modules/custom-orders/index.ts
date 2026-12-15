@@ -197,7 +197,7 @@ export function registerCustomOrderRoutes(server: ApiServer, ctx: ApiModuleConte
         verbatimText: false,
         requestSummary: {
           returned: answer.findings.length,
-          outcome: `created:${count("created")}.dismissed:${count("dismissed")}.already:${count("already")}.not_found:${count("not_found")}`,
+          outcome: `created:${count("created")}.dismissed:${count("dismissed")}.already:${count("already")}.not_found:${count("not_found")}.reviewed:${count("reviewed")}.unverified:${count("unverified")}`,
         },
       });
       return answer;

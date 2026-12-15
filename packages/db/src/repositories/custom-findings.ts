@@ -1,6 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
+import { listCustomSaleFacts } from "./custom-orders.ts";
 import { testPageSql } from "./realm.ts";
 
 // Заказ кастома, a custom with no order (customs facts spec §8; table custom_findings, 0436): one trace of a custom no
@@ -58,9 +59,10 @@ function customTiersCtes(overrides: readonly CustomTierOverrideInput[]): SQL {
  * tip's id; else, on OnlyFans, the tip message of the fan within five minutes whose amount is the sale's — its own
  * amount, or the «$15.00» its text says (OnlyFans' tip messages carry no amount of their own).
  */
+const EXACT_TIP_NOTE = sql`(select nullif(btrim(tc.tip_message_text), '') from transaction_tip_contexts tc
+    where tc.account_id = t.platform_account_id and tc.platform_tip_id = t.correlation_id limit 1)`;
 const TIP_NOTE = sql`coalesce(
-  (select nullif(btrim(tc.tip_message_text), '') from transaction_tip_contexts tc
-    where tc.account_id = t.platform_account_id and tc.platform_tip_id = t.correlation_id limit 1),
+  ${EXACT_TIP_NOTE},
   case when p.platform = 'onlyfans' then (
     select nullif(btrim(ma.tip_text_plain), '') from message_archive ma
     where ma.account_id = t.platform_account_id and ma.is_tip and ma.fan_native_id = f.platform_user_id
@@ -355,4 +357,109 @@ export async function listCustomCandidateTiers(
     pageLabel: String(row.label), fan: fanOf(row), tierRef: String(row.tier_ref), tierName: (row.tier_name as string | null) ?? null,
     endsAt: date(row.ends_at), transactionId: num(row.sale_id), grossMills: num(row.gross_amount_mills), at: date(row.occurred_at),
   }));
+}
+
+/** Only a note keyed to the transaction itself can substitute for a message reference. */
+export async function customTipNote(db: Database, transactionId: number): Promise<string | null> {
+  const result = await db.execute<Row>(sql`select ${EXACT_TIP_NOTE} as note from transactions t
+    where t.id = ${transactionId} and t.canonical_type = 'tip'`);
+  return (result.rows[0]?.note as string | null) ?? null;
+}
+
+/** One granted fan and page. Rank on the server so unrelated message bodies never leave the archive.
+ * Preserve the request, its neighbours, payment, newer handoffs and replies, and the most recent exchange. */
+export async function customReaderChat(db: Database, input: {
+  pageId: number; fanId: number; anchor: Date; from: Date; now: Date; refs: readonly string[];
+}) {
+  const threads = await db.execute<Row>(sql`
+    select platform_conversation_id, history_state, contiguous_oldest_at, contiguous_count, head_confirmed_at
+    from page_dm_threads where platform_account_id = ${input.pageId} and fan_id = ${input.fanId} order by id`);
+  const result = await db.execute<Row>(sql`
+    with chat as materialized (
+      select m.id, m.message_ref, m.in_reply_to_ref, m.occurred_at, m.sender_role, m.text_plain,
+        coalesce(m.price_mills, 0) as price, coalesce(m.tip_amount_mills, 0) as tip,
+        coalesce(jsonb_array_length(m.media_metadata), 0) as media,
+        row_number() over (order by m.occurred_at, m.id) as n,
+        count(*) over () as total
+      from page_dm_threads th join message_archive m
+        on m.account_id = th.platform_account_id and m.conversation_ref = th.platform_conversation_id
+      where th.platform_account_id = ${input.pageId} and th.fan_id = ${input.fanId}
+        and m.occurred_at between ${input.from.toISOString()}::timestamptz and ${input.now.toISOString()}::timestamptz
+        and m.sender_role in ('fan', 'model') and m.deleted_at is null and coalesce(m.message_type, 1) <> 2
+    ), ranked as (
+      select *, case
+        when message_ref = any(${texts(input.refs)}) then 100
+        when n > total - 6 then 95
+        when abs(extract(epoch from occurred_at - ${input.anchor.toISOString()}::timestamptz)) < 300 then 85
+        when tip > 0 then 80
+        when sender_role = 'model' and media > 0 and price = 0 then 78
+        when sender_role = 'fan' and in_reply_to_ref is not null then 70
+        when text_plain ~* '(custom|кастом|personali[sz]ed|your video|my video|as promised|script|refund|ready yet|still waiting|any update)' then 75
+        when sender_role = 'model' and media > 0 then 65
+        when text_plain ~* '(film|record|shoot|ready|received|sexting|outfit|made for|when will|how much|price|pay|thank|loved it|готов|спасибо)' then 40
+        else 0 end as weight
+      from chat
+    ), context as (
+      select *, greatest(weight,
+        max(weight) over (order by n rows between 2 preceding and 1 following) - 12) as score
+      from ranked
+    )
+    select c.message_ref, c.in_reply_to_ref, c.occurred_at, c.sender_role, c.media, c.tip, c.n, c.total, left(c.text_plain, 300) as words, length(c.text_plain) > 300 as clipped,
+      greatest(c.price, coalesce((select max(o.price_mills) from message_media_offers o
+        where o.page_id = ${input.pageId} and o.message_ref = c.message_ref), 0)) as price
+    from (select * from context where score > 0 order by score desc, n desc limit 56) c order by c.n`);
+  return {
+    threads: threads.rows.map((r) => ({
+      conversation: String(r.platform_conversation_id), historyState: String(r.history_state),
+      contiguousOldestAt: date(r.contiguous_oldest_at)?.toISOString() ?? null, contiguousCount: Number(r.contiguous_count ?? 0),
+      headConfirmedAt: date(r.head_confirmed_at)?.toISOString() ?? null,
+    })),
+    messageCount: Number(result.rows[0]?.total ?? 0),
+    clipped: result.rows.some((r) => r.clipped === true),
+    chat: result.rows.map((r) => ({
+      ref: String(r.message_ref), at: date(r.occurred_at)!.toISOString(), role: r.sender_role === "fan" ? "fan" as const : "model" as const,
+      text: String(r.words ?? ""), replyTo: (r.in_reply_to_ref as string | null) ?? null, media: Number(r.media), priceMills: Number(r.price), tipMills: Number(r.tip), n: Number(r.n),
+    })),
+  };
+}
+
+/** All stages, including closed orders. Never reach another model or an ungranted page through an identity link. */
+export async function customReaderHistory(db: Database, input: {
+  pageIds: readonly number[]; fanIds: readonly number[]; from: Date; now: Date;
+}) {
+  const [orders, sales] = await Promise.all([
+    db.execute<Row>(sql`
+      select o.id, p.label, o.state, o.created_at, o.given_at, o.price_mills, left(o.card->>'task', 150) as task,
+        array(select c.telegram_ref from custom_order_cards c where c.order_id = o.id order by c.telegram_ref limit 4) as cards
+      from custom_orders o join pages p on p.id = o.page_id
+      where o.page_id = any(${ids(input.pageIds)}) and o.fan_id = any(${ids(input.fanIds)})
+        and o.fan_erased_at is null and o.created_at <= ${input.now.toISOString()}::timestamptz
+      order by o.created_at desc, o.id desc limit 21`),
+    db.execute<Row>(sql`
+      select t.id, p.label, t.occurred_at, t.canonical_type, t.gross_amount_mills, t.is_active,
+        case when t.canonical_type = 'tip' then ${quoteOf(EXACT_TIP_NOTE)} end as note,
+        case when t.canonical_type = 'subscription' then
+          (select st.name from page_subscription_tiers st where st.page_id = t.platform_account_id and st.tier_ref = ${SALE_TIER} limit 1) end as tier,
+        (select cp.order_id from custom_order_payments cp join custom_orders co on co.id = cp.order_id
+          where cp.transaction_id = t.id and co.page_id = any(${ids(input.pageIds)})) as order_id
+      from transactions t join pages p on p.id = t.platform_account_id join fans f on f.id = t.fan_id
+      where t.platform_account_id = any(${ids(input.pageIds)}) and t.fan_id = any(${ids(input.fanIds)})
+        and t.occurred_at between ${input.from.toISOString()}::timestamptz - interval '30 days' and ${input.now.toISOString()}::timestamptz
+        and (t.canonical_type in ('tip', 'subscription') or t.gross_amount_mills < 0 or t.canonical_type = 'message_purchase')
+      order by (t.canonical_type <> 'message_purchase') desc, t.occurred_at desc, t.id desc limit 41`),
+  ]);
+  const charges = sales.rows.slice(0, 40);
+  const facts = await listCustomSaleFacts(db, { orderId: 0, transactionIds: charges.map((r) => Number(r.id)) });
+  return {
+    orders: orders.rows.slice(0, 20).map((r) => ({
+      code: `K-${r.id}`, page: String(r.label), state: String(r.state), at: date(r.created_at)!.toISOString(),
+      givenAt: date(r.given_at)?.toISOString() ?? null, priceMills: num(r.price_mills), task: (r.task as string | null) ?? null, cards: r.cards as string[],
+    })),
+    sales: charges.map((r) => ({
+      ref: String(r.id), page: String(r.label), kind: String(r.canonical_type), at: date(r.occurred_at)!.toISOString(),
+      grossMills: Number(r.gross_amount_mills), note: (r.note as string | null) ?? null, tier: (r.tier as string | null) ?? null,
+      code: r.order_id == null ? null : `K-${r.order_id}`, active: r.is_active === true, reversed: facts.get(Number(r.id))?.reversed ?? false,
+    })),
+    truncated: orders.rows.length > 20 || sales.rows.length > 40,
+  };
 }

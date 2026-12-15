@@ -962,6 +962,11 @@ export async function listCustomSaleFacts(
 
 /** A page's message as the agent's «отдан» and «where is it» are checked by. */
 export interface CustomPageMessageRow {
+  archiveId: number;
+  textHash: string;
+  replyTo: string | null;
+  role: string;
+  text: string | null;
   pageId: number;
   messageRef: string;
   at: Date | null;
@@ -1010,7 +1015,7 @@ export async function findCustomPageMessage(
 ): Promise<CustomPageMessageRow | null> {
   if (input.pageIds.length === 0) return null;
   const result = await db.execute<Row>(sql`
-    select m.account_id, m.message_ref, m.occurred_at, m.is_sent_by_me, jsonb_array_length(m.media_metadata) as media,
+    select m.id, m.in_reply_to_ref, m.sender_role, m.text_plain, md5(m.text_plain) as text_hash, m.account_id, m.message_ref, m.occurred_at, m.is_sent_by_me, jsonb_array_length(m.media_metadata) as media,
       greatest(coalesce(m.price_mills, 0), coalesce((
         select max(po.price_mills) from message_media_offers po where po.page_id = m.account_id and po.message_ref = m.message_ref), 0)) as price_mills,
       coalesce(
@@ -1038,6 +1043,8 @@ export async function findCustomPageMessage(
   return {
     pageId: Number(row.account_id),
     messageRef: String(row.message_ref),
+    archiveId: Number(row.id), textHash: String(row.text_hash),
+    replyTo: (row.in_reply_to_ref as string | null) ?? null, role: String(row.sender_role), text: (row.text_plain as string | null) ?? null,
     at: date(row.occurred_at),
     sentByPage: row.is_sent_by_me === true,
     media: Number(row.media ?? 0),
@@ -1163,6 +1170,9 @@ export type CustomFindingStatusRow = "open" | "recorded" | "linked" | "dismissed
 export type CustomFindingDismissRow = "not_custom" | "sexting" | "unused" | "duplicate" | "test" | "not_asked";
 
 export interface CustomFindingRow {
+  revision: string;
+  lastReviewedAt: Date | null;
+  review: { verdict: string; at: Date; proofAt: Date | null; proof: string | null; code: string | null } | null;
   id: number;
   source: CustomFindingSourceRow;
   ref: string;
@@ -1189,14 +1199,53 @@ export interface CustomFindingRow {
 const FINDING_SELECT = sql`
   select c.id, c.source, c.ref, c.page_id, p.label as page_label, p.platform, c.fan_id, f.platform_user_id as fan_ref,
     f.username as fan_username, f.display_name as fan_display_name, c.amount_mills, c.quote, c.happened_at, c.status, c.order_id,
-    c.dismiss_reason, c.resolved_at, c.resolved_by_agent_key_id, ak.name as resolved_by_agent, c.created_at
+    c.dismiss_reason, c.resolved_at, c.resolved_by_agent_key_id, ak.name as resolved_by_agent, c.created_at,
+    signal.revision, e.event, e.created_at as reviewed_at, e.changes as review,
+    proof.occurred_at as proof_at, left(proof.text_plain, 300) as proof
   from custom_findings c
   left join pages p on p.id = c.page_id
   left join fans f on f.id = c.fan_id
-  left join agent_keys ak on ak.id = c.resolved_by_agent_key_id`;
+  left join agent_keys ak on ak.id = c.resolved_by_agent_key_id
+  left join lateral (
+    select oe.event, oe.changes, oe.created_at from object_events oe
+    where oe.object_type = 'custom_finding' and oe.object_id = c.id::text
+    order by oe.id desc limit 1
+  ) e on c.status = 'open'
+  left join message_archive proof on proof.id = case when e.event = 'custom_finding.reviewed' then (e.changes->>'proofId')::bigint end
+    and proof.account_id = c.page_id and proof.deleted_at is null and proof.sender_role = 'fan'
+    and md5(proof.text_plain) = e.changes->>'proofHash' and coalesce(proof.message_type, 1) <> 2
+    and exists (select 1 from page_dm_threads pt where pt.platform_account_id = proof.account_id
+      and pt.platform_conversation_id = proof.conversation_ref and pt.fan_id = c.fan_id)
+    and (e.changes->>'verdict' <> 'reply' or exists (select 1 from message_archive sent
+      where sent.id = (e.changes->>'deliveryId')::bigint and sent.deleted_at is null and sent.account_id = proof.account_id
+        and sent.conversation_ref = proof.conversation_ref and sent.message_ref = proof.in_reply_to_ref))
+  left join lateral (
+    select md5(concat_ws('|', c.id, c.ref, c.fan_id,
+      (select string_agg(concat_ws(':', th.newest_stored_message_id, th.stored_message_count,
+         th.last_message_id, th.history_state, th.contiguous_count), ',' order by th.id)
+       from page_dm_threads th where th.platform_account_id = c.page_id and th.fan_id = c.fan_id),
+      (select string_agg(concat_ws(':', o.id, o.version), ',' order by o.id)
+       from custom_orders o where o.page_id = c.page_id and o.fan_id = c.fan_id),
+      (select concat_ws(':', max(t.id), count(*) filter (where t.is_active))
+       from transactions t where t.platform_account_id = c.page_id and t.fan_id = c.fan_id
+         and t.occurred_at >= c.happened_at - interval '3 days'),
+      (select max(other.id) from custom_findings other where other.fan_id = c.fan_id
+         and other.page_id = c.page_id and other.status = 'open'),
+      (select max(re.id) from object_events re where re.object_type = 'custom_finding' and re.object_id = c.id::text
+         and re.event = 'custom_finding.reopened')
+    )) as revision
+  ) signal on c.status = 'open' and c.fan_id is not null and c.page_id is not null`;
 
 function findingOf(row: Row): CustomFindingRow {
+  const change = row.review as Record<string, unknown> | null;
+  const current = row.status === "open" && row.event === "custom_finding.reviewed" && change?.revision === row.revision;
   return {
+    revision: String(row.revision ?? ""),
+    lastReviewedAt: row.event === "custom_finding.reviewed" ? date(row.reviewed_at) : null,
+    review: current && change && (!change.proofId || row.proof_at) ? {
+      at: date(row.reviewed_at)!, verdict: String(change.verdict), code: (change.code as string | undefined) ?? null,
+      proof: (row.proof as string | null) ?? null, proofAt: date(row.proof_at),
+    } : null,
     id: Number(row.id),
     source: row.source as CustomFindingSourceRow,
     ref: String(row.ref),

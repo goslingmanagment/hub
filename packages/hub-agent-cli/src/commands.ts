@@ -2915,14 +2915,40 @@ const CUSTOM_COMMANDS: HubCommand[] = [
     },
   },
   {
+    name: "custom context",
+    operation: "agentCustomCandidates",
+    summary: "One order, candidate or open finding, its fan's chat extract with coverage, sales and orders (including closed)."
+      + " Pass K-N, finding:ID, sale:ID or tier:PAGE:FAN:TIER. Use transcript to inspect gaps. An empty result means the item left the queue.",
+    example: "hub custom context finding:123",
+    arguments: { name: "key", describe: "An order code or a finding or candidate key from the reader", min: 1, max: 1 },
+    options: {},
+    run: async (client, _values, _deps, args) => {
+      const key = args[0]?.trim();
+      if (!key || !/^(?:K-\d+|(?:finding|sale|tier):.+)$/u.test(key)) throw new HubUsageError("Expected K-N, finding:ID, sale:ID or tier:PAGE:FAN:TIER");
+      const { context, serverNow } = await client.agentCustomCandidates({ query: { context: key } });
+      if (!context) return { context: null, serverNow };
+      const { chat, ...summary } = context;
+      return {
+        ...summary, serverNow,
+        chat: chat.map((m) => ({
+          n: m.n, ref: m.ref, at: m.at, role: m.role, text: m.text,
+          ...(m.media && { media: m.media }), ...(m.priceMills && { priceMills: m.priceMills }),
+          ...(m.tipMills && { tipMills: m.tipMills }), ...(m.replyTo && { replyTo: m.replyTo }),
+        })),
+      };
+    },
+  },
+  {
     name: "custom findings",
     operation: "agentCustomFindings",
     summary:
       "A custom with no order, as the reader found it: `post` sends --file {\"findings\": [{source, ref, pageLabel, fanRef, amountMills,"
       + " quote, happenedAt}]} — source sale (ref: Hub's id of the sale; its page, fan, sum and time are Hub's) | fan_chat | work_chat |"
-      + " model_group | shift_report, the quote verbatim (≤ 300). `dismiss` keeps one candidate you read and found no custom as «не"
+      + " model_group | shift_report, the quote verbatim (≤ 300). For a sale use a tip note or proofRef (fan message)."
+      + " To recheck, replace quote and amount with review {id, revision, verdict, deliveryRef?, code?} and name proofRef."
+      + " Verdict: waiting | reply (file) | order (code) | lead | unclear. `dismiss` keeps one candidate you read and found no custom as «не"
       + " кастом» (--source, --ref, --at, --page, --fan), so it is not offered again. Each once by (source, ref): `outcome` created,"
-      + " dismissed, already (Hub had it: a finding there stays as it is, its check's leader resolves it) or not_found (its page, fan"
+      + " dismissed, reviewed (assessment only), unverified (stale or unsupported), already (Hub had it: a finding there stays as it is, its check's leader resolves it) or not_found (its page, fan"
       + " or sale is not on this key's pages). Exit 0 — answered; 4 — refused or no answer. Needs write:customs, read:money and"
       + " read:messages.",
     example: "hub custom findings post --file findings.json",

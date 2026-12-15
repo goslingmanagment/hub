@@ -7,7 +7,7 @@
  */
 import { z } from "zod";
 
-import { customOrderFanSchema } from "./custom-orders.ts";
+import { customOrderFanSchema, CUSTOM_FINDING_SOURCES } from "./custom-orders.ts";
 import { errorResponseSchema, isoTimestamp, mills } from "./primitives.ts";
 
 /** A tip of this size or more is a candidate. */
@@ -40,7 +40,36 @@ export const agentCustomCandidateTierSchema = z.object({
   at: isoTimestamp.nullable(),
 });
 
+/** Read one bounded extract by a finding or candidate key supplied by this same route. */
+export const customReaderContextSchema = z.object({
+  pageLabel: z.string(), fanRef: z.string(), from: isoTimestamp,
+  open: z.array(z.object({
+    id: z.number().int(), source: z.enum(CUSTOM_FINDING_SOURCES), ref: z.string(), happenedAt: isoTimestamp,
+    quote: z.string().nullable(), revision: z.string(), reviewed: z.boolean(),
+  })),
+  threads: z.array(z.object({
+    conversation: z.string(), historyState: z.string(), contiguousOldestAt: isoTimestamp.nullable(),
+    contiguousCount: z.number(), headConfirmedAt: isoTimestamp.nullable(),
+  })),
+  chat: z.array(z.object({
+    ref: z.string(), at: isoTimestamp, role: z.enum(["fan", "model"]), text: z.string(), replyTo: z.string().nullable(),
+    media: z.number(), priceMills: mills, tipMills: mills, n: z.number(),
+  })),
+  messageCount: z.number(), truncated: z.boolean(),
+  sales: z.array(z.object({
+    ref: z.string(), page: z.string(), at: isoTimestamp, kind: z.string(), grossMills: mills,
+    note: z.string().nullable(), tier: z.string().nullable(), code: z.string().nullable(), active: z.boolean(), reversed: z.boolean(),
+  })),
+  orders: z.array(z.object({
+    code: z.string(), page: z.string(), state: z.string(), at: isoTimestamp, givenAt: isoTimestamp.nullable(),
+    task: z.string().nullable(), cards: z.array(z.string()), priceMills: mills.nullable(),
+  })),
+});
+export type CustomReaderContext = z.infer<typeof customReaderContextSchema>;
+
 export const agentCustomCandidatesResponseSchema = z.object({
+  nextReview: z.string().nullable(),
+  context: customReaderContextSchema.nullable(),
   /** Tips of $40 and more of the last 14 days that pay no order and have no finding, the newest first. */
   tips: z.array(agentCustomCandidateTipSchema),
   /**
@@ -56,10 +85,12 @@ export type AgentCustomCandidatesResponse = z.infer<typeof agentCustomCandidates
 export const customCandidateRouteSchemas = {
   agentCustomCandidates: {
     auth: { kind: "agentKey" }, tags: ["agent"],
+    querystring: z.object({ context: z.string().trim().min(1).max(400).optional() }).strict(),
     summary: "Sales that may be a custom with no order, for the reader to read the chat around (needs write:customs, read:money, read:messages)",
     description: "Database only, the key's pages only: tips of $40 and more of the last 14 days that pay no order and have no finding, "
       + "and fans holding a tier that includes a custom whose current period's sale is no finding yet (a tier bought is no custom asked "
-      + "for: the reader writes the fan's chat as a finding when he asks). Hub records nothing from them.",
+      + "for: the reader records a request only). Includes one due follow-up key. Pass context=K-N, finding:ID, sale:ID or "
+      + "tier:PAGE:FAN:TIER for a bounded extract of one authorized chat, related sales and orders. No decisions are written.",
     response: {
       200: agentCustomCandidatesResponseSchema,
       400: errorResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema, 429: errorResponseSchema, 503: errorResponseSchema,
