@@ -23,12 +23,14 @@ import {
   isTestPage,
 } from "@agency_hub_core/db";
 import {
+  AiProviderFailureError,
   normalizeProviderStreamFailure,
   type AiProviderFailureClassification,
   type AiProviderFailureCode,
   type AiProviderFailurePhase,
   type AiProviderId,
   type ProxyConfig,
+  type VertexLocation,
 } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
@@ -119,6 +121,13 @@ export interface AiGatewayProviderStop {
 
 export interface AiGatewayProvider {
   readonly provider: "anthropic" | "openrouter";
+  /** Server-selected service location. Only trusted, fixed location names reach the audit record. */
+  readonly location?: VertexLocation;
+  /** Same credentials, model and price. Only the chain's bounded rate-limit retry may use it. */
+  readonly rateLimitRetry?: {
+    provider: AiGatewayProvider;
+    accepts(error: unknown): boolean;
+  };
   stream(input: AiGatewayProviderInput): AsyncIterable<AiGatewayStreamFrame>;
 }
 
@@ -709,7 +718,7 @@ export async function prepareAiGatewayStream(
         const served = chainOutcome.servedCandidate;
         const body = trimBody(served.model, prompt, trimCompletion.maxTokens);
         try {
-          return estimateCandidateRequestCostMicroUsd(body, served.providerId, true);
+          return estimateCandidateRequestCostMicroUsd(body, served.providerId, true, served.provider.location);
         } catch {
           return 0;
         }
@@ -812,6 +821,7 @@ export async function prepareAiGatewayStream(
             servedBody,
             servedProvider,
             input.disableAdaptiveThinking,
+            served.provider.location,
           );
           resolvedUsage = {
             inputTokens: 0,
@@ -874,7 +884,7 @@ export async function prepareAiGatewayStream(
           app.logger.warn({ requestId, err: error }, "AI gateway output structure check failed");
         }
       }
-      const modelRoute = chainOutcome.attempts.length > 1 || servedModel !== input.model
+      const modelRoute = chainOutcome.attempts.length > 1 || servedModel !== input.model || served.provider.location !== undefined
         ? {
           requestedModel: input.model,
           servedModel,
@@ -1236,6 +1246,7 @@ const PRE_GENERATION_REFUSAL_STATUSES = new Set([400, 401, 402, 403, 429]);
 
 /** A provider failure answered before the model ran: nothing was billed. */
 function isPreGenerationRefusal(error: unknown) {
+  if (error instanceof AiProviderFailureError && error.unbilledResponse) return true;
   const failure = normalizeProviderStreamFailure(error);
   if (failure.failurePhase === "connect") {
     return true;

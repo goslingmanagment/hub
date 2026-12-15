@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { AiGatewayStreamFrame } from "@agency_hub_core/contracts";
-import { aiProviderFailureLogFields, normalizeProviderStreamFailure } from "@agency_hub_core/shared";
+import { aiProviderFailureLogFields, classifyAiProviderFailureForFallback, normalizeProviderStreamFailure } from "@agency_hub_core/shared";
 
 import {
   selectAiGatewayProvider,
@@ -382,12 +382,17 @@ describe("Google Cloud Gemini direct billing and routing", () => {
     page: { ...providerInput().page, proxy: null, egressKey: "direct" },
   });
 
-  it("isolates the key and estimates uncached, cached and generated tokens separately", async () => {
+  it.each([
+    ["global", "aiplatform.googleapis.com", 750],
+    ["eu", "aiplatform.eu.rep.googleapis.com", 825],
+    ["us", "aiplatform.us.rep.googleapis.com", 825],
+  ] as const)("isolates the key and prices uncached, cached and generated tokens in %s", async (location, host, price) => {
     const google = createGoogleAiGatewayProvider({
       apiKey: "google-test",
       projectId: "test-project",
+      ...(location === "global" ? {} : { location }),
       fetchImpl: async (url, init) => {
-        expect(String(url)).toBe("https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/endpoints/openapi/chat/completions");
+        expect(String(url)).toBe(`https://${host}/v1/projects/test-project/locations/${location}/endpoints/openapi/chat/completions`);
         expect(init?.redirect).toBe("error");
         expect(new Headers(init?.headers).get("x-goog-api-key")).toBe("google-test");
         expect(new Headers(init?.headers).has("authorization")).toBe(false);
@@ -411,10 +416,17 @@ describe("Google Cloud Gemini direct billing and routing", () => {
     const frames = await collect(google.stream(request()));
     expect(frames).toMatchObject([
       { type: "content_delta", text: "OK" },
-      { type: "usage", usage: { inputTokens: 100, cacheReadTokens: 1000, outputTokens: 20, costMicroUsd: 750, costApproximate: true } },
+      { type: "usage", usage: { inputTokens: 100, cacheReadTokens: 1000, outputTokens: 20, costMicroUsd: price, costApproximate: true } },
       { type: "done", stopReason: "stop" },
     ]);
     await expect(collect(google.stream(providerInput()))).rejects.toThrow("provider do not match");
+  });
+
+  it("does not construct a request for a non-Google destination, including on retry", () => {
+    const options = { projectId: "test-project", apiKey: "test-key" };
+    const invalid = "invalid.example/path" as "eu";
+    expect(() => createGoogleAiGatewayProvider({ ...options, location: invalid })).toThrow("location");
+    expect(() => createGoogleAiGatewayProvider({ ...options, retryLocation: invalid })).toThrow("location");
   });
 
   it.each([
@@ -433,7 +445,33 @@ describe("Google Cloud Gemini direct billing and routing", () => {
     expect(usage).toMatchObject({ usage: { inputTokens: 45, outputTokens: 20, costMicroUsd: 435 } });
   });
 
-  it("recognizes the Cloud trial billing refusal even without ErrorInfo", async () => {
+  it.each([503, 504, 524])("never charges a rejected short Google request (HTTP %i)", async (status) => {
+    const google = createGoogleAiGatewayProvider({
+      projectId: "test-project",
+      fetchImpl: async () => errorResponse(status, { code: status, status: "DEADLINE_EXCEEDED" }),
+    });
+    const { error, frames } = await collectFailure(google.stream({ ...request(), disableRetries: true }));
+    expect(error).toMatchObject({ providerHttpStatus: status, unbilledResponse: true });
+    expect(frames).toEqual([]);
+  });
+
+  it("does not price Google by a foreign cost field or lose counters to a partial trailer", async () => {
+    const google = (usage: unknown[]) => createGoogleAiGatewayProvider({
+      projectId: "test-project",
+      fetchImpl: async () => sseResponse([
+        data({ choices: [{ delta: { content: "OK" }, finish_reason: "stop" }] }),
+        ...usage.map(item => data({ choices: [], usage: item })),
+        "data: [DONE]",
+      ]),
+    });
+    const counters = { prompt_tokens: 45, total_tokens: 65 };
+    const complete = await collect(google([counters, { prompt_tokens: 45 }, { cost: 0 }]).stream(request()));
+    expect(complete.find(f => f.type === "usage")).toMatchObject({ usage: { costMicroUsd: 435 } });
+    const missing = await collect(google([{ cost: 0 }]).stream(request()));
+    expect(missing.find(f => f.type === "usage")).toBeUndefined();
+  });
+
+  it("keeps a model eligibility denial out of the account-wide billing gate", async () => {
     const provider = createGoogleAiGatewayProvider({
       projectId: "test-project",
       fetchImpl: async () => errorResponse(403, {
@@ -442,7 +480,10 @@ describe("Google Cloud Gemini direct billing and routing", () => {
       }),
     });
     const { error } = await collectFailure(provider.stream(request()));
-    expect(normalizeProviderStreamFailure(error).code).toBe("provider_billing");
+    expect(normalizeProviderStreamFailure(error).code).toBe("provider_unavailable");
+    expect(classifyAiProviderFailureForFallback(error)).toMatchObject({
+      action: "fallback_model", reason: "model_access_denied", retryOnLastHop: false,
+    });
   });
 
   it.each([

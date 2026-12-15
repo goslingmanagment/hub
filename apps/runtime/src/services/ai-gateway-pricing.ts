@@ -1,4 +1,4 @@
-import { microUsdFromDbInt, type AI_SETTINGS_MODELS, type MicroUsd } from "@agency_hub_core/shared";
+import { microUsdFromDbInt, type AI_SETTINGS_MODELS, type MicroUsd, type VertexLocation } from "@agency_hub_core/shared";
 export interface AiGatewayCostUsage {
   inputTokens: number;
   outputTokens: number;
@@ -323,6 +323,7 @@ export function aiGatewayModelRates(model: string): {
 export function estimateAiGatewayUsageCost(
   model: string,
   usage: AiGatewayCostUsage,
+  location?: VertexLocation,
 ): AiGatewayCostEstimate {
   const provider = aiGatewayProviderForModel(model);
   const pricing = provider === "openrouter"
@@ -358,10 +359,13 @@ export function estimateAiGatewayUsageCost(
     cacheReadTokens * pricing.cacheReadUsdPerMillion +
     outputTokens * pricing.outputUsdPerMillion;
 
+  // Standard PayGo Gemini 4 non-global rates are 10% higher for both
+  // input (including cache) and output. Round once, after the adjustment.
+  const regional = location && location !== "global" && aiGatewayVendorForModel(model) === "google";
   return {
     provider,
     providerModelId: pricing.providerModelId,
-    costMicroUsd: microUsdFromDbInt(Math.round(rawCostMicroUsd)),
+    costMicroUsd: microUsdFromDbInt(Math.round(regional ? rawCostMicroUsd * 11 / 10 : rawCostMicroUsd)),
     costApproximate,
   };
 }

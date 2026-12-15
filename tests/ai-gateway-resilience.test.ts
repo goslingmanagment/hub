@@ -237,6 +237,15 @@ describe("classifyAiProviderFailureForFallback", () => {
 });
 
 describe("AiGatewayResilienceController", () => {
+  it("keeps a long Retry-After across overlapping calls with shorter retry hints", () => {
+    const controller = createAiGatewayResilienceController();
+    expect(controller.recordVendorRateLimit("google", 120_000, 0)).toBe(120_000);
+    expect(controller.recordVendorRateLimit("google", 1_000, 10_000)).toBe(110_000);
+    expect(controller.vendorRateLimitRemainingMs("google", 61_000)).toBe(59_000);
+    expect(controller.vendorRateLimitRemainingMs("aistar", 61_000)).toBe(0);
+    expect(controller.vendorRateLimitRemainingMs("google", 120_000)).toBe(0);
+  });
+
   it("opens on first hard failure with escalating backoff, enforces single-flight half-open probe, and resets on success", () => {
     let nowMs = 100_000;
     // random() = 0.5 -> jitter factor 1.0 (exact base ladder values)
