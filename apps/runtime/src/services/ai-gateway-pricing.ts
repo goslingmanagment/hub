@@ -160,11 +160,12 @@ const OPENROUTER_PRICING = {
 } as const satisfies Record<string, GatewayModelPricing>;
 
 // AI STAR (ai.starimg.ru) flat token-pack catalog: $0.045/M unit tokens × model
-// multiplier (Neon x10, Hydrogen x6, Opus 5.5 x4, 3.8 Flash x2, 3.1 Pro x2).
+// multiplier (Neon x10, Hydrogen x6, Opus 5.5 x4, 3.8 Flash x2, 3.1 Pro x2,
+// GLM 5.4 x1, DeepSeek V4 Pro x0.8, DeepSeek V4.1 Flash x0.19).
 // Prompt caching is disabled; every input and output token (including
 // reasoning_tokens inside completion_tokens) is billed at the same flat rate.
 function flatAistarPricing(providerModelId: string, multiplier: number): GatewayModelPricing {
-  const flatUsdPerMillion = Math.round(multiplier * 45) / 1_000;
+  const flatUsdPerMillion = Math.round(multiplier * 45_000) / 1_000_000;
   return {
     providerModelId,
     inputUsdPerMillion: flatUsdPerMillion,
@@ -181,6 +182,9 @@ const AISTAR_PRICING = {
   "aistar:claude-opus-5-5": flatAistarPricing("claude-opus-5-5", 4),
   "aistar:gemini-3.8-flash": flatAistarPricing("gemini-3.8-flash", 2),
   "aistar:gemini-3.1-pro": flatAistarPricing("gemini-3.1-pro", 2),
+  "aistar:glm-5.4": flatAistarPricing("glm-5.4", 1),
+  "aistar:deepseek-v4-pro-0813": flatAistarPricing("deepseek-v4-pro-0813", 0.8),
+  "aistar:deepseek-v4.1-flash-1214": flatAistarPricing("deepseek-v4.1-flash-1214", 0.19),
 } as const satisfies Record<string, GatewayModelPricing>;
 
 // The models the owner's settings offer (AI_SETTINGS_MODELS) are exactly the

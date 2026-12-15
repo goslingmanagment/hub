@@ -65,6 +65,9 @@ const OPENROUTER_MANDATORY_THINKING_MODELS = new Set([
   "gemini-4-hydrogen",
   "gemini-3.8-flash",
   "gemini-3.1-pro",
+  "glm-5.4",
+  "deepseek-v4-pro-0813",
+  "deepseek-v4.1-flash-1214",
 ]);
 
 // Models on OpenRouter that honor explicit Anthropic-style `cache_control`
@@ -89,6 +92,9 @@ const OPENROUTER_MAX_EFFORT: Readonly<Record<string, OpenrouterReasoningEffort>>
   "gemini-4-hydrogen": "xhigh",
   "gemini-3.8-flash": "high",
   "gemini-3.1-pro": "high",
+  "glm-5.4": "high",
+  "deepseek-v4-pro-0813": "high",
+  "deepseek-v4.1-flash-1214": "high",
 };
 
 /** Gemini 4 through Google AI Studio first: prod's prefix cache hit ~45% there

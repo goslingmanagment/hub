@@ -25,6 +25,9 @@ export const AI_SETTINGS_MODELS = [
   "aistar:claude-opus-5-5",
   "aistar:gemini-3.8-flash",
   "aistar:gemini-3.1-pro",
+  "aistar:glm-5.4",
+  "aistar:deepseek-v4-pro-0813",
+  "aistar:deepseek-v4.1-flash-1214",
   "openrouter:google/gemini-4-argon",
   "openrouter:google/gemini-4-neon",
   "openrouter:google/gemini-4-hydrogen",
@@ -129,6 +132,18 @@ export const DEFAULT_MODEL_FALLBACKS: Readonly<Record<string, readonly string[]>
     "aistar:gemini-3.1-pro",
   ],
   "aistar:gemini-3.8-flash": [
+    "aistar:gemini-3.1-pro",
+  ],
+  "aistar:glm-5.4": [
+    "aistar:deepseek-v4.1-flash-1214",
+    "aistar:gemini-3.8-flash",
+  ],
+  "aistar:deepseek-v4-pro-0813": [
+    "aistar:deepseek-v4.1-flash-1214",
+    "aistar:gemini-3.8-flash",
+  ],
+  "aistar:deepseek-v4.1-flash-1214": [
+    "aistar:gemini-3.8-flash",
     "aistar:gemini-3.1-pro",
   ],
 };

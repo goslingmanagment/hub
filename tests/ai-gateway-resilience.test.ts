@@ -22,6 +22,16 @@ describe("aiModelFallbacks config parsing and validation", () => {
     expect(validateConfigOverride("aiModelFallbacks", fallback)).toEqual({ ok: true, value: fallback });
     expect(DEFAULT_MODEL_FALLBACKS[glm]).toBeUndefined();
     expect(modelWord(glm)).toBe("GLM 5.4 (OpenRouter)");
+
+    const aistarGlm = "aistar:glm-5.4";
+    const aistarDsPro = "aistar:deepseek-v4-pro-0813";
+    const aistarDsFlash = "aistar:deepseek-v4.1-flash-1214";
+    expect(DEFAULT_MODEL_FALLBACKS[aistarGlm]).toEqual([aistarDsFlash, "aistar:gemini-3.8-flash"]);
+    expect(DEFAULT_MODEL_FALLBACKS[aistarDsPro]).toEqual([aistarDsFlash, "aistar:gemini-3.8-flash"]);
+    expect(DEFAULT_MODEL_FALLBACKS[aistarDsFlash]).toEqual(["aistar:gemini-3.8-flash", "aistar:gemini-3.1-pro"]);
+    expect(modelWord(aistarGlm)).toBe("GLM 5.4 (AI STAR)");
+    expect(modelWord(aistarDsPro)).toBe("DeepSeek V4 Pro 0813 (AI STAR)");
+    expect(modelWord(aistarDsFlash)).toBe("DeepSeek V4.1 Flash 1214 (AI STAR)");
   });
   it("keeps DEFAULT_MODEL_FALLBACKS strictly inside AI STAR, acyclic, and accepted by parseAiModelFallbacks", () => {
     const raw = JSON.stringify(DEFAULT_MODEL_FALLBACKS);
