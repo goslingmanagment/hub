@@ -120519,6 +120519,7 @@
                               "enum": [
                                 "waiting",
                                 "reply",
+                                "delivery",
                                 "order",
                                 "lead",
                                 "unclear"
@@ -121145,6 +121146,7 @@
                               "enum": [
                                 "waiting",
                                 "reply",
+                                "delivery",
                                 "order",
                                 "lead",
                                 "unclear"
@@ -121170,6 +121172,25 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "file": {
+                              "type": "object",
+                              "properties": {
+                                "at": {
+                                  "type": "string"
+                                },
+                                "caption": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "at",
+                                "caption"
+                              ],
+                              "additionalProperties": false
                             }
                           },
                           "required": [
@@ -271956,6 +271977,7 @@
                                 "enum": [
                                   "waiting",
                                   "reply",
+                                  "delivery",
                                   "order",
                                   "lead",
                                   "unclear"
@@ -271981,6 +272003,25 @@
                                   "string",
                                   "null"
                                 ]
+                              },
+                              "file": {
+                                "type": "object",
+                                "properties": {
+                                  "at": {
+                                    "type": "string"
+                                  },
+                                  "caption": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "at",
+                                  "caption"
+                                ],
+                                "additionalProperties": false
                               }
                             },
                             "required": [
@@ -272155,6 +272196,7 @@
                                 "enum": [
                                   "waiting",
                                   "reply",
+                                  "delivery",
                                   "order",
                                   "lead",
                                   "unclear"
@@ -272180,6 +272222,25 @@
                                   "string",
                                   "null"
                                 ]
+                              },
+                              "file": {
+                                "type": "object",
+                                "properties": {
+                                  "at": {
+                                    "type": "string"
+                                  },
+                                  "caption": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "at",
+                                  "caption"
+                                ],
+                                "additionalProperties": false
                               }
                             },
                             "required": [
@@ -272776,6 +272837,7 @@
                               "enum": [
                                 "waiting",
                                 "reply",
+                                "delivery",
                                 "order",
                                 "lead",
                                 "unclear"
@@ -272801,6 +272863,25 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "file": {
+                              "type": "object",
+                              "properties": {
+                                "at": {
+                                  "type": "string"
+                                },
+                                "caption": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "at",
+                                "caption"
+                              ],
+                              "additionalProperties": false
                             }
                           },
                           "required": [

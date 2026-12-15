@@ -1148,6 +1148,7 @@
     text-align: right;
   }
   .cf-msg--model {
+    justify-self: end;
     align-self: flex-end;
     background: var(--cf-m-bg);
     border-radius: 14px 14px 4px 14px;

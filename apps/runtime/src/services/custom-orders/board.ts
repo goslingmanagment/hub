@@ -279,7 +279,11 @@ export async function customFindingsAs(app: BoardApp, principal: HumanAuthPrinci
   const [open, dismissed] = await Promise.all([findingsFor(app, viewer), agentDismissedFor(app, viewer, now)]);
   const findings = open.map(findingWire);
   if (isNarrowPrincipal(principal)) {
-    for (const finding of findings) if (finding.review) finding.review.proof = null;
+    for (const { review } of findings) {
+      if (!review) continue;
+      review.proof = null;
+      delete review.file;
+    }
   }
   return { findings, dismissedByAgent: dismissed.map(findingWire), serverNow: now.toISOString() };
 }

@@ -82,6 +82,46 @@ describe("The reader's evidence", () => {
     expect(repliedToFile({ ...base, since: now })).toBe(false);
   });
 
+  it("shows a likely handoff with an identifiable file even without a native reply, without resolving the finding", async () => {
+    const file = { ...fan, archiveId: 31, messageRef: "234", text: "your beach custom", textHash: "file-hash",
+      at: new Date("2026-11-07"), role: "model", sentByPage: true, media: 1, priceMills: 1_000, bought: true };
+    const input = { ...sale, review: { ...review, verdict: "delivery" as const, deliveryRef: file.messageRef } };
+    const valid = (item: unknown) => agentCustomFindingsBodySchema.safeParse({ findings: [item] }).success;
+    expect(valid(input)).toBe(true);
+    expect(valid({ ...input, review: { ...input.review, deliveryRef: undefined } })).toBe(false);
+    expect(valid({ ...input, review: { ...input.review, verdict: "reply" } })).toBe(false);
+    expect(valid({ ...input, review: { ...input.review, verdict: "unclear" } })).toBe(false);
+    for (const mismatch of [{ text: " " }, { text: null }, { media: 0 }, { chatFanId: 2 }, { pageId: 2 }, { sentByPage: false },
+      { role: "fan" }, { bought: false }, { at: new Date(at.getTime() - 1) }, { at: new Date(now.getTime() + 1) }]) {
+      repo.findCustomPageMessage.mockResolvedValueOnce({ ...file, ...mismatch });
+      expect(await post(input)).toBe("unverified");
+    }
+    expect(repo.insertCustomFindingEvent).not.toHaveBeenCalled();
+    repo.findCustomPageMessage.mockResolvedValueOnce(file);
+    expect(await post(input)).toBe("reviewed");
+    const event = repo.insertCustomFindingEvent.mock.calls[0]![1];
+    expect(event.changes).toMatchObject({ verdict: "delivery", deliveryId: file.archiveId, deliveryHash: file.textHash });
+    expect(JSON.stringify(event)).not.toContain(file.text);
+    expect(repo.insertCustomFinding).not.toHaveBeenCalled();
+  });
+
+  it("requires a real later reaction to support an uncaptioned file and never substitutes another reply target", async () => {
+    const file = { ...fan, archiveId: 31, messageRef: "234", at: new Date("2026-11-07"), role: "model", sentByPage: true, media: 1, text: null };
+    const reaction = { ...fan, at: now, text: "I loved the part at the beach" };
+    const input = { ...sale, review: { ...review, verdict: "delivery" as const, deliveryRef: "234" }, proofRef: fan.messageRef };
+    const messages = (reply: typeof reaction) => repo.findCustomPageMessage.mockImplementation(
+      (_db, { messageRef }) => messageRef === file.messageRef ? file : reply,
+    );
+    for (const mismatch of [{ at }, { chatFanId: 12 }, { pageId: 2 }, { replyTo: "another" }, { text: "" }]) {
+      messages({ ...reaction, ...mismatch });
+      expect(await post(input)).toBe("unverified");
+    }
+    expect(repo.insertCustomFindingEvent).not.toHaveBeenCalled();
+    messages(reaction);
+    expect(await post(input)).toBe("reviewed");
+    expect(repo.insertCustomFindingEvent.mock.calls[0]![1].changes).toMatchObject({ deliveryId: file.archiveId, proofId: fan.archiveId });
+  });
+
   it("keeps a review advisory and refuses stale versions, closed findings, duplicate and foreign evidence", async () => {
     const input = { ...sale, review, proofRef: "123" };
     expect(agentCustomFindingsBodySchema.safeParse({ findings: [input] }).success).toBe(true);
