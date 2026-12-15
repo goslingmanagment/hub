@@ -714,7 +714,7 @@ export const CUSTOM_FINDING_STATUSES = ["open", "recorded", "linked", "dismissed
  */
 export const CUSTOM_FINDING_DISMISS_REASONS = ["not_custom", "sexting", "unused", "duplicate", "test", "not_asked"] as const;
 
-export const customReviewVerdict = z.enum(["waiting", "reply", "order", "lead", "unclear"]);
+export const customReviewVerdict = z.enum(["waiting", "reply", "delivery", "order", "lead", "unclear"]);
 export type CustomReviewVerdict = z.infer<typeof customReviewVerdict>;
 
 export const customFindingSchema = z.object({
@@ -722,6 +722,7 @@ export const customFindingSchema = z.object({
   review: z.object({
     verdict: customReviewVerdict, at: isoTimestamp, proofAt: isoTimestamp.nullable(),
     proof: z.string().nullable(), code: z.string().nullable(),
+    file: z.object({ at: isoTimestamp, caption: z.string().nullable() }).optional(),
   }).optional(),
   id: intId,
   source: z.enum(CUSTOM_FINDING_SOURCES),
@@ -1152,8 +1153,8 @@ export const agentCustomFindingsBodySchema = z.object({
       context.addIssue({ code: "custom", path: ["review"], message: "a review names its page and fan, never an action, amount or free text" });
     }
     if (item.review && ((item.review.verdict === "order") !== !!item.review.code
-      || (item.review.verdict === "reply") !== !!item.review.deliveryRef
-      || (item.review.verdict !== "unclear" && !item.proofRef))) {
+      || (item.review.verdict === "reply" || item.review.verdict === "delivery") !== !!item.review.deliveryRef
+      || (!["unclear", "delivery"].includes(item.review.verdict) && !item.proofRef))) {
       context.addIssue({ code: "custom", path: ["review"], message: "name the fan message, and the order or file only for the corresponding verdict" });
     }
     if (!item.review && item.notCustom !== true && item.quote === undefined) context.addIssue({ code: "custom", path: ["quote"], message: "a finding quotes its words" });

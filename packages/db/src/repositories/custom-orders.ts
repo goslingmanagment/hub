@@ -1008,6 +1008,24 @@ const offerBoughtSql = sql`(po.purchase_state = 'purchased' or exists (
 /** The priced offers of the message `m`. */
 const pricedOffersSql = sql`from message_media_offers po where po.page_id = m.account_id and po.message_ref = m.message_ref and coalesce(po.price_mills, 0) > 0`;
 
+// Shared by the initial check and the board. A file can be edited, removed or locked after review.
+const messagePriceSql = sql`greatest(coalesce(m.price_mills, 0), coalesce((
+  select max(po.price_mills) from message_media_offers po where po.page_id = m.account_id and po.message_ref = m.message_ref), 0))`;
+const messageFanSql = sql`coalesce(
+  (select th.fan_id from page_dm_threads th
+    where th.platform_account_id = m.account_id and th.platform_conversation_id = m.conversation_ref and th.fan_id is not null
+    order by th.id limit 1),
+  (select f.id from fans f
+    where m.platform = 'onlyfans' and f.platform = 'onlyfans' and f.platform_user_id = m.conversation_ref limit 1))`;
+const messageBoughtSql = sql`case when m.platform = 'fansly' and exists (select 1 ${pricedOffersSql}) then
+    -- The custom's own offer: one priced offer — it (a purchase the platform records for the message tells it too);
+    -- several — each of them, so the one that carried the custom is bought whichever it was.
+    case when (select count(*) ${pricedOffersSql}) = 1
+      then exists (select 1 ${pricedOffersSql} and ${offerBoughtSql})
+        or exists (select 1 from media_orders mor where mor.page_id = m.account_id and mor.message_ref = m.message_ref)
+      else not exists (select 1 ${pricedOffersSql} and not ${offerBoughtSql}) end
+  else ${ppvBoughtSql({ pageId: "m.account_id", platform: "m.platform", ref: "m.message_ref", conv: "m.conversation_ref", at: "m.occurred_at" })} end`;
+
 /** One message by its platform id on one of `pageIds`, not deleted and not a mass message; null — none. */
 export async function findCustomPageMessage(
   db: Database,
@@ -1015,23 +1033,8 @@ export async function findCustomPageMessage(
 ): Promise<CustomPageMessageRow | null> {
   if (input.pageIds.length === 0) return null;
   const result = await db.execute<Row>(sql`
-    select m.id, m.in_reply_to_ref, m.sender_role, m.text_plain, md5(m.text_plain) as text_hash, m.account_id, m.message_ref, m.occurred_at, m.is_sent_by_me, jsonb_array_length(m.media_metadata) as media,
-      greatest(coalesce(m.price_mills, 0), coalesce((
-        select max(po.price_mills) from message_media_offers po where po.page_id = m.account_id and po.message_ref = m.message_ref), 0)) as price_mills,
-      coalesce(
-        (select th.fan_id from page_dm_threads th
-          where th.platform_account_id = m.account_id and th.platform_conversation_id = m.conversation_ref and th.fan_id is not null
-          order by th.id limit 1),
-        (select f.id from fans f
-          where m.platform = 'onlyfans' and f.platform = 'onlyfans' and f.platform_user_id = m.conversation_ref limit 1)) as chat_fan_id,
-      case when m.platform = 'fansly' and exists (select 1 ${pricedOffersSql}) then
-          -- The custom's own offer: one priced offer — it (a purchase the platform records for the message tells it too);
-          -- several — each of them, so the one that carried the custom is bought whichever it was.
-          case when (select count(*) ${pricedOffersSql}) = 1
-            then exists (select 1 ${pricedOffersSql} and ${offerBoughtSql})
-              or exists (select 1 from media_orders mor where mor.page_id = m.account_id and mor.message_ref = m.message_ref)
-            else not exists (select 1 ${pricedOffersSql} and not ${offerBoughtSql}) end
-        else ${ppvBoughtSql({ pageId: "m.account_id", platform: "m.platform", ref: "m.message_ref", conv: "m.conversation_ref", at: "m.occurred_at" })} end as bought
+    select m.id, m.in_reply_to_ref, m.sender_role, m.text_plain, md5(coalesce(m.text_plain, '')) as text_hash, m.account_id, m.message_ref, m.occurred_at, m.is_sent_by_me, jsonb_array_length(m.media_metadata) as media,
+      ${messagePriceSql} as price_mills, ${messageFanSql} as chat_fan_id, ${messageBoughtSql} as bought
     from message_archive m
     -- A mass message carries no custom and answers no fan (message_type 2 on Fansly).
     where m.account_id = any(${ids(input.pageIds)}) and m.message_ref = ${input.messageRef} and m.deleted_at is null
@@ -1172,7 +1175,10 @@ export type CustomFindingDismissRow = "not_custom" | "sexting" | "unused" | "dup
 export interface CustomFindingRow {
   revision: string;
   lastReviewedAt: Date | null;
-  review: { verdict: string; at: Date; proofAt: Date | null; proof: string | null; code: string | null } | null;
+  review: {
+    verdict: string; at: Date; proofAt: Date | null; proof: string | null; code: string | null;
+    file: { at: Date; caption: string | null } | null;
+  } | null;
   id: number;
   source: CustomFindingSourceRow;
   ref: string;
@@ -1201,7 +1207,8 @@ const FINDING_SELECT = sql`
     f.username as fan_username, f.display_name as fan_display_name, c.amount_mills, c.quote, c.happened_at, c.status, c.order_id,
     c.dismiss_reason, c.resolved_at, c.resolved_by_agent_key_id, ak.name as resolved_by_agent, c.created_at,
     signal.revision, e.event, e.created_at as reviewed_at, e.changes as review,
-    proof.occurred_at as proof_at, left(proof.text_plain, 300) as proof
+    proof.occurred_at as proof_at, left(proof.text_plain, 300) as proof,
+    m.occurred_at as file_at, left(m.text_plain, 300) as file_caption
   from custom_findings c
   left join pages p on p.id = c.page_id
   left join fans f on f.id = c.fan_id
@@ -1216,9 +1223,15 @@ const FINDING_SELECT = sql`
     and md5(proof.text_plain) = e.changes->>'proofHash' and coalesce(proof.message_type, 1) <> 2
     and exists (select 1 from page_dm_threads pt where pt.platform_account_id = proof.account_id
       and pt.platform_conversation_id = proof.conversation_ref and pt.fan_id = c.fan_id)
-    and (e.changes->>'verdict' <> 'reply' or exists (select 1 from message_archive sent
-      where sent.id = (e.changes->>'deliveryId')::bigint and sent.deleted_at is null and sent.account_id = proof.account_id
-        and sent.conversation_ref = proof.conversation_ref and sent.message_ref = proof.in_reply_to_ref))
+  left join message_archive m on m.id = case when e.event = 'custom_finding.reviewed' then (e.changes->>'deliveryId')::bigint end
+    and m.account_id = c.page_id and m.deleted_at is null and m.sender_role = 'model' and m.is_sent_by_me
+    and coalesce(m.message_type, 1) <> 2 and jsonb_array_length(m.media_metadata) > 0
+    and m.occurred_at between c.happened_at and e.created_at and ${messageFanSql} = c.fan_id
+    and (${messagePriceSql} = 0 or ${messageBoughtSql})
+    and (e.changes->>'deliveryHash' is null or md5(coalesce(m.text_plain, '')) = e.changes->>'deliveryHash')
+    and (proof.id is null or (m.conversation_ref = proof.conversation_ref and m.occurred_at <= proof.occurred_at))
+    and case when e.changes->>'verdict' = 'reply' then m.message_ref = proof.in_reply_to_ref
+      else proof.in_reply_to_ref is null end
   left join lateral (
     select md5(concat_ws('|', c.id, c.ref, c.fan_id,
       (select string_agg(concat_ws(':', th.newest_stored_message_id, th.stored_message_count,
@@ -1242,9 +1255,10 @@ function findingOf(row: Row): CustomFindingRow {
   return {
     revision: String(row.revision ?? ""),
     lastReviewedAt: row.event === "custom_finding.reviewed" ? date(row.reviewed_at) : null,
-    review: current && change && (!change.proofId || row.proof_at) ? {
+    review: current && change && (!change.proofId || row.proof_at) && (!change.deliveryId || row.file_at) ? {
       at: date(row.reviewed_at)!, verdict: String(change.verdict), code: (change.code as string | undefined) ?? null,
       proof: (row.proof as string | null) ?? null, proofAt: date(row.proof_at),
+      file: row.file_at ? { at: date(row.file_at)!, caption: (row.file_caption as string | null) ?? null } : null,
     } : null,
     id: Number(row.id),
     source: row.source as CustomFindingSourceRow,

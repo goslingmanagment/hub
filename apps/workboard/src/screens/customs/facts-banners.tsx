@@ -23,6 +23,7 @@ const SOURCE_WORDS: Record<CustomFinding["source"], string> = {
 const REVIEW_WORDS: Record<NonNullable<CustomFinding["review"]>["verdict"], string> = {
   waiting: "Возможно, фан ждёт заказ",
   reply: "Фан ответил на файл",
+  delivery: "Похоже, заказ отправили",
   order: "Возможно, это заказ",
   lead: "Пока обсуждают условия",
   unclear: "Не хватает данных",
@@ -278,17 +279,24 @@ export function FindingList({ items, modelOf, orders, focus, drafts, narrow, onO
                   <div className="cf-what">
                     <div className={cx("cf-evidence", tint(model))}>
                       {finding.quote && <div className="cf-quote"><span className="cf-msg">{finding.quote}</span><Bot size={16} aria-label="Цитата из находки" /></div>}
-                      {review?.proof && review.proof !== finding.quote && (
+                      {review?.file && (
+                        <span className="cf-msg cf-msg--model">
+                          {review.file.caption}
+                          <small>Файл от страницы · {formatDateTime(review.file.at, { yearUnlessCurrent: true })}</small>
+                        </span>
+                      )}
+                      {review?.proof && (review.file || review.proof !== finding.quote) && (
                         <span className="cf-msg">{review.proof}
                           {review.proofAt && <small>{formatDateTime(review.proofAt, { yearUnlessCurrent: true })}</small>}
                         </span>
                       )}
-                      {!narrow && finding.fan && finding.pageLabel && <FanChatLink fan={finding.fan} page={finding.pageLabel} preview after={review?.proofAt} />}
+                      {!narrow && finding.fan && finding.pageLabel && <FanChatLink fan={finding.fan} page={finding.pageLabel} preview after={review?.proofAt ?? review?.file?.at} />}
                     </div>
                     <div className="cf-muted">
                       {formatDateTime(finding.happenedAt, { yearUnlessCurrent: true })} · {SOURCE_WORDS[finding.source]}
                       {review && <p><b>{assessment}</b><br />Бот проверил {formatAgo(review.at)}</p>}
-                      <p>{finding.source === "sale" ? "Проверьте, за что заплатил фан и есть ли заказ."
+                      <p>{review?.file ? "Сверьте файл с заданием и проверьте, не просил ли фан переделку."
+                        : finding.source === "sale" ? "Проверьте, за что заплатил фан и есть ли заказ."
                         : "Проверьте договорённость и оплату по переписке."}</p>
                     </div>
                   </div>

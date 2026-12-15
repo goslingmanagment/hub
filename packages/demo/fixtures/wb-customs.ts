@@ -535,6 +535,11 @@ function findingWire(finding: DemoFinding, now: number): CustomFinding {
       verdict: "waiting" as const, at: isoAt(now - HOUR), proofAt: isoAt(now - 2 * HOUR),
       proof: "Any update on my beach video? I sent the tip yesterday.", code: null,
     } }),
+    ...(!done && finding.id === 502 && { review: {
+      verdict: "delivery" as const, at: isoAt(now - HOUR), proofAt: isoAt(now - 3 * HOUR),
+      proof: "I loved the part where you spun around in that dress!", code: null,
+      file: { caption: "Here’s your custom in the red dress ❤️", at: isoAt(now - 4 * HOUR) },
+    } }),
     status: done?.status ?? "open", orderCode: done?.orderCode ?? null, dismissReason: done?.reason ?? null,
     resolvedAt: done ? isoAt(now - (done.byAgent === true ? finding.hoursAgo * HOUR - 2 * HOUR : 0)) : null,
     resolvedByAgent: done?.byAgent === true ? "Генгар" : null,

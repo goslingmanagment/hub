@@ -69,6 +69,7 @@ export function findingWire(row: CustomFindingRow): CustomFinding {
     ...(row.review && verdict.success ? { review: {
       verdict: verdict.data, at: row.review.at.toISOString(), proofAt: row.review.proofAt?.toISOString() ?? null,
       proof: row.review.proof, code: row.review.code,
+      ...(row.review.file && { file: { at: row.review.file.at.toISOString(), caption: row.review.file.caption } }),
     } } : {}),
     id: row.id,
     source: row.source,
