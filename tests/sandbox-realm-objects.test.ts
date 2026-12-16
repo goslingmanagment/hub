@@ -132,6 +132,7 @@ const HANDLER_TABLES: Readonly<Record<string, string>> = {
   "customOrderAct code": "custom_orders",
   "customFindingAct code": "custom_orders",
   "agentCustomOrders code": "custom_orders",
+  "agentCustomStatuses code": "custom_orders",
   "agentCustomOrderUpdate code": "custom_orders",
   "adminPerson code": "people",
   "adminPersonUpdate code": "people",
