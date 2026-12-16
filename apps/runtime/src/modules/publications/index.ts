@@ -555,8 +555,10 @@ export function registerPublicationRoutes(server: ApiServer, ctx: ApiModuleConte
     return settled(scope, async () => {
       const page = scope.pages.find((p) => p.pageLabel === request.params.pageLabel);
       if (!page) throw staticNotFound();
-      const { from, to, limit } = request.query;
-      const rows = await listPublications(db, { pageIds: [page.id], from: new Date(from), to: new Date(to), limit: limit + 1 });
+      const { limit } = request.query;
+      const from = new Date(request.query.from);
+      const to = new Date(request.query.to);
+      const rows = await listPublications(db, { pageIds: [page.id], from, to, limit: limit + 1 });
       const publications = rows.slice(0, limit).map((item) => ({
         id: item.id, kind: item.kind, status: item.status, publishAt: item.publishAt.toISOString(),
         statusChangedAt: item.statusChangedAt.toISOString(), hasPlatformPostRef: item.platformPostRef !== null, repost: item.repost,
@@ -568,7 +570,7 @@ export function registerPublicationRoutes(server: ApiServer, ctx: ApiModuleConte
       } : null;
       await writeAgentAudit(db, {
         agentKeyId: principal.agentKeyId, operation, pageIds: [page.id], verbatimText: false,
-        requestSummary: { returned: publications.length, windowFrom: from, windowTo: to },
+        requestSummary: { returned: publications.length, windowFrom: from.toISOString(), windowTo: to.toISOString() },
       });
       return { pageLabel: page.pageLabel, serverNow: new Date().toISOString(), truncated: rows.length > limit, publications, queue };
     }, (result) => result.publications.length + (result.queue ? 1 : 0));
