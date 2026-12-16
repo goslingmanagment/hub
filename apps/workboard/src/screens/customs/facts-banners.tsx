@@ -12,6 +12,7 @@ import { formatAgo, formatDateTime } from "@agency_hub_core/ui/format";
 import { PasswordWayIn } from "@/shared/PasswordWayIn";
 import { usePages } from "@/shared/usePages";
 import { FanChatLink } from "./facts-chat";
+import { Collapse, scrollBehavior } from "./facts-motion";
 import { FanLabel } from "./facts-row";
 import { tint } from "./facts-steps";
 import { stepFailure, useAnyCustomStep, useCustomCreate, useCustomTakers, useFindingAct } from "./data";
@@ -77,7 +78,7 @@ export function RecordForm({ finding, drafts, page, initialFan, onDone, onClose 
     const element = form.current;
     element?.querySelector<HTMLElement>("input,textarea,select")?.focus({ preventScroll: true });
     if (element && (element.getBoundingClientRect().top < 72 || element.getBoundingClientRect().top > window.innerHeight - 260)) {
-      element.scrollIntoView({ block: "start" });
+      element.scrollIntoView({ block: "start", behavior: scrollBehavior() });
     }
   }, []);
   const submit = async () => {
@@ -236,7 +237,7 @@ export function FindingList({ items, modelOf, orders, focus, drafts, narrow, onO
   useEffect(() => {
     if (focus !== null) {
       setPicked(focus);
-      target.current?.scrollIntoView({ block: "center" });
+      target.current?.scrollIntoView({ block: "center", behavior: scrollBehavior() });
     }
   }, [focus]);
   const dismiss = (finding: CustomFinding, reason: (typeof CUSTOM_FINDING_DISMISS_REASONS)[number]) =>
@@ -274,7 +275,7 @@ export function FindingList({ items, modelOf, orders, focus, drafts, narrow, onO
                 <div className="cf-price">{finding.amountMills !== null && moneyWords(finding.amountMills)}</div>
                 <ChevronDown size={16} className="cf-chev" aria-hidden />
               </div>
-              {open && (
+              <Collapse open={open} contentKey={recording === finding.id ? "record" : "actions"}>
                 <div className="cf-body">
                   <div className="cf-what">
                     <div className={cx("cf-evidence", tint(model))}>
@@ -303,8 +304,8 @@ export function FindingList({ items, modelOf, orders, focus, drafts, narrow, onO
                   {narrow
                     ? <PasswordWayIn text="Находка доступна только для просмотра." />
                     : recording === finding.id
-                    ? <RecordForm key={finding.id} finding={finding} drafts={drafts} onClose={() => setRecording(null)}
-                        onDone={(code) => { setRecording(null); if (code !== null) onOpenOrder(code); }} />
+                    ? <div className="cf-swap-in"><RecordForm key={finding.id} finding={finding} drafts={drafts} onClose={() => setRecording(null)}
+                        onDone={(code) => { setRecording(null); if (code !== null) onOpenOrder(code); }} /></div>
                     : <div className="cf-foot">
                     {finding.status === "dismissed"
                       ? <Button size="sm" icon={Undo2} loading={act.isPending} onClick={() => reopen(finding)}>Вернуть</Button>
@@ -316,7 +317,7 @@ export function FindingList({ items, modelOf, orders, focus, drafts, narrow, onO
                       </>}
                   </div>}
                 </div>
-              )}
+              </Collapse>
             </li>
           );
         })}

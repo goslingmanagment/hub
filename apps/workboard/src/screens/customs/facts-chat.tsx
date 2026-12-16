@@ -7,6 +7,7 @@ import { buildMessagesUrl } from "@agency_hub_core/ui/console/platformUrls";
 import { formatDateTime, formatUsdFromCents } from "@agency_hub_core/ui/format";
 import { usePageConversationPreview } from "@/screens/fans/data";
 import { useFanRow, useFollowerChat } from "@/screens/fans/fan-card/useFanRow";
+import { Collapse } from "./facts-motion";
 
 type Fan = NonNullable<CustomBoardOrder["fan"]>;
 
@@ -21,31 +22,37 @@ export function FanChatLink({ fan, page, preview = false, after }: { fan: Fan; p
   const messages = chat.data?.messages.filter((message) => !after || Date.parse(message.createdAt) > Date.parse(after));
   const url = platform === "fansly" || platform === "onlyfans" ? buildMessagesUrl(platform, id) : null;
   const card = `/fans/${encodeURIComponent(page)}/${encodeURIComponent(platform)}/${encodeURIComponent(fanRef)}`;
-  if (row.isLoading || follower.isLoading) return <Skeleton width={112} height={18} />;
+  const resolving = row.isLoading || follower.isLoading;
+  const showPreview = Boolean(!resolving && preview && id && !(after && messages?.length === 0));
+  if (!preview && resolving) return <Skeleton width={112} height={18} />;
   return (
     <>
-      {preview && id && !(after && messages?.length === 0) && (
-        <div className="cf-chat">
-          <small className="cf-muted">{after ? "После этого в чате" : "Последние сообщения в Hub"}</small>
-          {chat.isPending ? <Skeleton height={48} />
-            : chat.isError ? <small>Не удалось загрузить переписку</small>
-            : !messages?.length ? <small>Нет доступных сообщений</small>
-            : messages.map((msg) => (
-              <div key={msg.platformMessageId} className={msg.senderRole === "model" ? "cf-msg cf-msg--model" : "cf-msg"}>
-                {msg.senderRole === "system" && <small>Системное сообщение</small>}
-                {msg.senderRole === "unknown" && <small>Автор не определён</small>}
-                {normalizeDmMessageText(msg.content) || "Без текста"}
-                {msg.totalTipAmountCents > 0 && <b> {formatUsdFromCents(msg.totalTipAmountCents)}</b>}
-                <small>{formatDateTime(msg.createdAt, { yearUnlessCurrent: true })}</small>
-              </div>
-            ))}
-        </div>
+      {preview && (
+        <Collapse open={showPreview} contentKey={chat.isPending ? "loading" : "ready"} className="cf-chat-wrap">
+          <div className="cf-chat">
+            <small className="cf-muted">{after ? "После этого в чате" : "Последние сообщения в Hub"}</small>
+            {chat.isPending ? <Skeleton height={48} />
+              : chat.isError ? <small>Не удалось загрузить переписку</small>
+              : !messages?.length ? <small>Нет доступных сообщений</small>
+              : messages.map((msg) => (
+                <div key={msg.platformMessageId} className={msg.senderRole === "model" ? "cf-msg cf-msg--model" : "cf-msg"}>
+                  {msg.senderRole === "system" && <small>Системное сообщение</small>}
+                  {msg.senderRole === "unknown" && <small>Автор не определён</small>}
+                  {normalizeDmMessageText(msg.content) || "Без текста"}
+                  {msg.totalTipAmountCents > 0 && <b> {formatUsdFromCents(msg.totalTipAmountCents)}</b>}
+                  <small>{formatDateTime(msg.createdAt, { yearUnlessCurrent: true })}</small>
+                </div>
+              ))}
+          </div>
+        </Collapse>
       )}
-      <span className="cf-chat-link">
-        <MessageCircle size={16} aria-hidden />
-        {url ? <a href={url} className="cf-tg" target="_blank" rel="noreferrer">Весь чат <ArrowUpRight /></a>
-          : <Link className="cf-tg" to={card}>Карточка фана</Link>}
-      </span>
+      {resolving ? <Skeleton width={112} height={18} /> : (
+        <span className="cf-chat-link">
+          <MessageCircle size={16} aria-hidden />
+          {url ? <a href={url} className="cf-tg" target="_blank" rel="noreferrer">Весь чат <ArrowUpRight /></a>
+            : <Link className="cf-tg" to={card}>Карточка фана</Link>}
+        </span>
+      )}
     </>
   );
 }

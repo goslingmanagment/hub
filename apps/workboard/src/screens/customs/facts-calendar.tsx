@@ -1,26 +1,48 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import type { CustomBoardOrder } from "@agency_hub_core/contracts";
 import { Button, cx, IconButton } from "@agency_hub_core/ui";
 import { addDays, mondayOf } from "@agency_hub_core/ui/moscow";
+import { prefetchCustomOrder } from "./data";
 import { useQuickStep } from "./facts-actions";
+import { CF_EASE, prefersReducedMotion } from "./facts-motion";
 import { OrderList, type CardView } from "./facts-row";
 import { stageOf, tint } from "./facts-steps";
 import { fanName, monthTitle, todayOf, toneOf, weekDay, WEEKDAYS } from "./facts-words";
 
 /** Three weeks, one week per arrow. Orders outside the grid and the selected card stay below it. */
-export function CalendarView({ orders, view, canMove }: {
-  orders: readonly CustomBoardOrder[]; view: CardView; canMove: boolean;
+export function CalendarView({ orders, view, canMove, animateEnter = false }: {
+  orders: readonly CustomBoardOrder[]; view: CardView; canMove: boolean; animateEnter?: boolean;
 }) {
+  const qc = useQueryClient();
   const today = todayOf(view.now);
   const [offset, setOffset] = useState(0);
   const [drag, setDrag] = useState<CustomBoardOrder | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const prevOffsetRef = useRef(0);
   const step = useQuickStep();
   const start = addDays(mondayOf(today), 7 * offset);
   const days = Array.from({ length: 21 }, (_, i) => addDays(start, i));
   const below = orders.filter((order) => view.code === order.code || !order.deadlineOn || !days.includes(order.deadlineOn));
+
+  useLayoutEffect(() => {
+    const prev = prevOffsetRef.current;
+    prevOffsetRef.current = offset;
+    const grid = gridRef.current;
+    if (prev === offset || !grid || !grid.animate || prefersReducedMotion()) return;
+    const dir = offset > prev ? 1 : -1;
+    grid.animate(
+      [
+        { opacity: 0.5, transform: `translate3d(${dir * 14}px, 0, 0)` },
+        { opacity: 1, transform: "translate3d(0, 0, 0)" },
+      ],
+      { duration: 200, easing: CF_EASE },
+    );
+  }, [offset]);
+
   const endDrag = () => {
     setDrag(null);
     setOver(null);
@@ -34,14 +56,14 @@ export function CalendarView({ orders, view, canMove }: {
   };
   return (
     <>
-      <section className="cf-cal" aria-label="Сроки заказов">
+      <section className={cx("cf-cal", animateEnter && "cf-view-in")} aria-label="Сроки заказов">
         <div className="cf-cal__h">
           <h2 aria-live="polite">{monthTitle(days[10]!)}</h2>
           {offset !== 0 && <Button size="sm" variant="ghost" onClick={() => setOffset(0)}>Сегодня</Button>}
           <IconButton label="Неделей раньше" icon={ChevronLeft} size="sm" variant="ghost" onClick={() => setOffset(offset - 1)} />
           <IconButton label="Неделей позже" icon={ChevronRight} size="sm" variant="ghost" onClick={() => setOffset(offset + 1)} />
         </div>
-        <div className="cf-cal__g">
+        <div ref={gridRef} className="cf-cal__g">
           {WEEKDAYS.map((day) => <div key={day} className="cf-cal__wd">{day}</div>)}
           {days.map((day, i) => (
             <div key={day} data-day={day}
@@ -71,6 +93,7 @@ export function CalendarView({ orders, view, canMove }: {
                       event.dataTransfer.setData("text/plain", order.code);
                       setDrag(order);
                     }}
+                    onPointerDown={(event) => { if (!open && event.button === 0) prefetchCustomOrder(qc, order.code); }}
                     onClick={() => view.toggle(order.code)}
                   >
                     <b>{fanName(order)}</b>
