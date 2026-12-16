@@ -19,6 +19,7 @@ import { decideGoneReport, settleGoneShifts, syncGoneMatters } from "../apps/run
 import { runShiftReportMatters } from "../apps/runtime/src/services/shift-handin-matters.ts";
 import { readHandinVersionPosts } from "../apps/runtime/src/services/shift-handins.ts";
 import { confirmShiftReport } from "../apps/runtime/src/services/shift-report-board.ts";
+import { syncShiftRowsSince } from "../apps/runtime/src/services/shift-rows.ts";
 import type { HandinPersonActor } from "../apps/runtime/src/services/shift-report-draft.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { issueDeviceTokenForUserId } from "./helpers/device-credentials.ts";
@@ -1186,6 +1187,50 @@ describe("the shift report: who reads, who writes", () => {
     await goneMerge([from], target);
     expect(await readHandinVersionPosts(app, { shiftId: from, version })).toBeNull();
     expect(await readHandinVersionPosts(app, { shiftId: target, version: targetVersion })).not.toBeNull();
+  });
+
+  it("keeps a short hand-in through its check and restores an outstanding report once, respecting an explicit cancellation", async (context) => {
+    if (!testDb) return context.skip();
+    // Isolate this sync from the other fixtures: only this shift starts after the look-back boundary.
+    const from = new Date("2090-02-01T00:00:00Z");
+    const start = "2090-02-01T18:06:00Z";
+    const now = new Date("2090-02-01T20:10:00Z");
+    const anna = await fixtureUserId(app, "anna");
+    const page = (await testDb.pool.query("select id from pages where label = 'mia-1'")).rows[0].id;
+    await testDb.pool.query(
+      `insert into chatter_activity_minutes (user_id, page_id, minute, input)
+       select $1, $2, $3::timestamptz + n * interval '1 minute', true from generate_series(0, 56) n`, [anna, page, start]);
+    await testDb.pool.query(
+      `insert into client_send_attributions (platform, page_id, platform_message_id, fan_ref, conversation_ref, user_id, source, priced, with_media, observed_at)
+       select 'fansly', $2, (910000 + n)::text, '97001', '97001', $1, 'fansly-extension', false, false,
+         $3::timestamptz + n * interval '2 minutes' from generate_series(0, 24) n`, [anna, page, start]);
+    const sync = () => syncShiftRowsSince(app.db, { from, now });
+    await syncShiftRowsSince(app.db, { from, now: new Date("2090-02-01T19:50:00Z") });
+    const shift = Number((await testDb.pool.query("select id from shifts where user_id = $1 and started_at = $2", [anna, start])).rows[0].id);
+    const row = async () => (await testDb!.pool.query("select state, worked_minutes, messages from shifts where id = $1", [shift])).rows[0];
+    await goneCandidate(shift);
+    await sync();
+    expect(await row()).toMatchObject({ state: "closed", worked_minutes: 57, messages: 25 });
+    expect(await openCandidates(shift)).toBe(1);
+
+    // The old worker had already dropped this counted shift. A sync restores the same id and report.
+    const version = await goneCounted(shift, [goneLine(await goneSale("short-shift", 60_000), 60_000)]);
+    await goneDrop(shift);
+    await settleGoneShifts(app, now);
+    expect(await goneMatter("gone_counted", shift)).toMatchObject({ state: "open" });
+    expect(await sync()).toMatchObject({ opened: 0, updated: 1, dropped: 0 });
+    expect(await sync()).toMatchObject({ opened: 0, updated: 0, dropped: 0 });
+    await syncGoneMatters(app, now);
+    expect(await row()).toMatchObject({ state: "closed" });
+    expect(await goneRow(shift)).toMatchObject({ current_version: version, phase: "counted" });
+    expect(await goneMatter("gone_counted", shift)).toMatchObject({ state: "closed", closed_how: "cause_gone" });
+    expect(await goneMatter("shift_cancelled", shift)).toMatchObject({ state: "closed", closed_how: "cause_gone" });
+
+    await goneDrop(shift);
+    await decideGoneReport(app, await ownerPrincipal(), { shiftId: shift, decision: "cancel", version }, now);
+    await sync();
+    expect(await row()).toMatchObject({ state: "dropped" });
+    expect(await goneRow(shift)).toMatchObject({ current_version: version + 1 });
   });
 
   // Last: it seeds the test team, which the tests above never see.

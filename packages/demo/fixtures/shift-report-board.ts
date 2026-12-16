@@ -934,7 +934,7 @@ function reportOf(request: DemoRequest, scenario: Scenario): Report {
       // Only the owner's full session decides, and only its read is told of overlaps and the paid day.
       canDecide: owner, overlapSales: owner ? state.gone.overlapSales : 0, dayPaid: owner ? state.dayPaid : null,
     },
-    provisional: own ? state.provisional : null,
+    provisional: own && board.phase === "draft" ? state.provisional : null,
     serverNow: request.now.toISOString(),
   };
 }
