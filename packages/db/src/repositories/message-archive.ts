@@ -19,6 +19,7 @@ import {
 
 export const MESSAGE_ARCHIVE_PROJECTION = "message_archive";
 export const MESSAGE_ARCHIVE_SHADOW_PROJECTION = "message_archive_shadow";
+const CHATSPACE_FEED_ORIGIN_CLASS = "chatspace_feed";
 
 /** W10: serializes the shadow builder and the atomic switch
  * against each other (pg_advisory_xact_lock — both run in one transaction). */
@@ -368,6 +369,10 @@ export async function applyMessageEventsToArchive(
       // 2024-01-01 clamp, so event.occurredAt becomes the receipt instant while
       // head.messageCreatedAt still carries the true message time (§3.2b).
       const occurredAt = headDate(head.messageCreatedAt) ?? event.occurredAt;
+      // A repeated ChatSpace read can fill gaps and refresh price, media and purchase state.
+      // Only a stub or a sent/received event awaiting its first material head needs the full message.
+      const kept = sql`(${head.originClass === CHATSPACE_FEED_ORIGIN_CLASS}
+        and ${target}.content_pending is not true and ${target}.material_observed_at is not null)`;
       const result = await db.execute(sql`
         insert into ${target} (
           account_id, platform, conversation_ref, message_ref, native_message_id,
@@ -409,14 +414,20 @@ export async function applyMessageEventsToArchive(
           ${markers.fieldMask}::integer
         )
         on conflict (account_id, platform, message_ref) do update set
-          conversation_ref = coalesce(excluded.conversation_ref, ${target}.conversation_ref),
+          conversation_ref = case when ${kept}
+            then coalesce(${target}.conversation_ref, excluded.conversation_ref)
+            else coalesce(excluded.conversation_ref, ${target}.conversation_ref) end,
           native_message_id = coalesce(excluded.native_message_id, ${target}.native_message_id),
-          fan_native_id = coalesce(excluded.fan_native_id, ${target}.fan_native_id),
-          sender_role = excluded.sender_role,
-          is_sent_by_me = excluded.is_sent_by_me,
-          occurred_at = excluded.occurred_at,
-          text_plain = excluded.text_plain,
-          text_html = excluded.text_html,
+          fan_native_id = case when ${kept}
+            then coalesce(${target}.fan_native_id, excluded.fan_native_id)
+            else coalesce(excluded.fan_native_id, ${target}.fan_native_id) end,
+          sender_role = case when ${kept} then ${target}.sender_role else excluded.sender_role end,
+          is_sent_by_me = case when ${kept} then ${target}.is_sent_by_me else excluded.is_sent_by_me end,
+          occurred_at = case when ${kept} then ${target}.occurred_at else excluded.occurred_at end,
+          text_plain = case when ${kept} and coalesce(${target}.text_plain, '') <> ''
+            then ${target}.text_plain else excluded.text_plain end,
+          text_html = case when ${kept} and (coalesce(${target}.text_html, '') <> '' or coalesce(${target}.text_plain, '') <> '')
+            then ${target}.text_html else excluded.text_html end,
           price_mills = case
             when ${observesPrice} then excluded.price_mills
             else ${target}.price_mills

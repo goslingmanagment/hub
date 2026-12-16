@@ -170,7 +170,7 @@ export async function listOnlyfansFeedUnsettledPendings(
 /** The page's journaled ledger records of these OnlyFans ids that settle a purchase (`done`, `undo`), since a time, oldest first. */
 export async function listOnlyfansFeedLedgerSettlementObservations(
   db: Database,
-  input: { pageId: number; ledgerRefs: readonly string[]; since: Date },
+  input: { pageId: number; actorPrincipalId: number; ledgerRefs: readonly string[]; since: Date },
 ): Promise<Array<{ id: number; receivedAt: Date; payload: unknown }>> {
   if (input.ledgerRefs.length === 0) return [];
   const result = await db.execute<{ id: string; received_at: Date | string; payload: unknown }>(sql`
@@ -179,6 +179,7 @@ export async function listOnlyfansFeedLedgerSettlementObservations(
     where source = 'client_capture'
       and kind = 'client.onlyfans_feed.v1'
       and account_id = ${input.pageId}
+      and actor_principal_id = ${input.actorPrincipalId}
       and received_at >= ${input.since}
       and payload -> 'record' ->> 'kind' = 'ledger'
       and payload -> 'record' ->> 'status' in ('done', 'undo')
@@ -290,7 +291,7 @@ export async function setOnlyfansFeedTransactionsWriter(
 /** The feed's money records of a page journaled since a time, oldest first, a page at a time. */
 export async function listOnlyfansFeedMoneyObservations(
   db: Database,
-  input: { pageId: number; since: Date; after: { receivedAt: Date; id: number } | null; limit: number },
+  input: { pageId: number; actorPrincipalId: number; since: Date; after: { receivedAt: Date; id: number } | null; limit: number },
 ): Promise<Array<{ id: number; receivedAt: Date; payload: unknown }>> {
   const result = await db.execute<{ id: string; received_at: Date | string; payload: unknown }>(sql`
     select id::text, received_at, payload
@@ -298,6 +299,7 @@ export async function listOnlyfansFeedMoneyObservations(
     where source = 'client_capture'
       and kind = 'client.onlyfans_feed.v1'
       and account_id = ${input.pageId}
+      and actor_principal_id = ${input.actorPrincipalId}
       and received_at >= ${input.since}
       and payload -> 'record' ->> 'kind' in ('ppv', 'tip', 'ledger')
       ${input.after === null ? sql`` : sql`and (received_at, id) > (${input.after.receivedAt}, ${input.after.id})`}
@@ -316,21 +318,14 @@ export interface OnlyfansFeedPollLease {
   deep: boolean;
 }
 
-/**
- * The page's poll, asked for by `userId` at `now` (0342): the agency's always-on tab (`server`) while it asked within
- * `serverHoldMs`, else the first that asks once `nextAt` passed; granted — the next one comes `everyMs` later. One
- * row a page, locked for the decision.
- *
- * `awaitedSince`: a handed-in shift report waits for this page's statement since then (the board «Отчёт» asked the
- * read at once). The poll is lent to whoever asks, out of turn, if nobody was lent it since — one read a hand-in;
- * before, the always-on tab kept it and the person watched «Ждём выписку» for up to ten minutes (19.11). Never while
- * a pass lent before the hand-in is still reading (granted within `IN_FLIGHT_MS`, not reported yet): its report comes
- * after the hand-in and covers it, and two tabs never read ChatSpace at once. The out-of-turn grant is stamped no
- * earlier than the hand-in, so a hand-in that landed between the ask's clock and this decision is not lent twice.
- */
 /** A pass lent this recently and not reported yet is still reading (a pass takes seconds: two lists, a page or a few). */
 const IN_FLIGHT_MS = 2 * 60_000;
 
+/**
+ * Only the always-on tab may poll, even if its previous lease expired. Lock one row per page.
+ * A hand-in waiting for a statement can bring that tab's next read forward once, unless a pass
+ * is still in flight. Stamp the grant no earlier than the hand-in to avoid lending it twice.
+ */
 export async function takeOnlyfansFeedPoll(
   db: Database,
   input: {
@@ -343,22 +338,23 @@ export async function takeOnlyfansFeedPoll(
     deepEveryMs?: number | null;
   },
 ): Promise<OnlyfansFeedPollLease> {
+  if (!input.server) {
+    return { granted: false, holder: null, nextAt: input.now, cursors: { subscribers: null, ledger: null }, deep: false };
+  }
   await db.execute(sql`
     insert into onlyfans_feed_poll_leases (platform_account_id, next_at) values (${input.pageId}, ${input.now})
     on conflict (platform_account_id) do nothing
   `);
   const [row] = (await db.execute<{
-    user_id: string | null; server: boolean; next_at: Date | string; server_seen_at: Date | string | null;
+    user_id: string | null; server: boolean; next_at: Date | string;
     granted_at: Date | string | null; ledger_passed_at: Date | string | null; failed_at: Date | string | null;
     subscribers_cursor: string | null; ledger_cursor: string | null; deep_ledger_granted_at: Date | string | null;
   }>(sql`
-    select user_id::text, server, next_at, server_seen_at, granted_at, ledger_passed_at, failed_at, subscribers_cursor, ledger_cursor,
+    select user_id::text, server, next_at, granted_at, ledger_passed_at, failed_at, subscribers_cursor, ledger_cursor,
       deep_ledger_granted_at
     from onlyfans_feed_poll_leases where platform_account_id = ${input.pageId} for update
   `)).rows;
   const nextAt = new Date(row!.next_at);
-  const serverSeen = row!.server_seen_at === null ? null : new Date(row!.server_seen_at);
-  const serverPresent = serverSeen !== null && input.now.getTime() - serverSeen.getTime() <= input.serverHoldMs;
   const due = input.now.getTime() >= nextAt.getTime();
   const at = (value: Date | string | null) => (value === null ? null : new Date(value).getTime());
   const grantedAt = at(row!.granted_at);
@@ -366,13 +362,11 @@ export async function takeOnlyfansFeedPoll(
   const inFlight = grantedAt !== null && reportedAt < grantedAt && input.now.getTime() - grantedAt < IN_FLIGHT_MS;
   const awaited = input.awaitedSince?.getTime() ?? null;
   const outOfTurn = awaited !== null && !inFlight && (grantedAt === null || grantedAt < awaited);
-  const granted = (due && (input.server || !serverPresent)) || outOfTurn;
+  const granted = input.server && (due || outOfTurn);
   const grantAt = outOfTurn && awaited !== null && awaited > input.now.getTime() ? new Date(awaited) : input.now;
   const cursors = { subscribers: row!.subscribers_cursor, ledger: row!.ledger_cursor };
   if (!granted) {
-    if (input.server) {
-      await db.execute(sql`update onlyfans_feed_poll_leases set server_seen_at = ${input.now}, updated_at = now() where platform_account_id = ${input.pageId}`);
-    }
+    await db.execute(sql`update onlyfans_feed_poll_leases set server_seen_at = ${input.now}, updated_at = now() where platform_account_id = ${input.pageId}`);
     return { granted: false, holder: row!.user_id === null ? null : row!.server ? "server" : "tab", nextAt, cursors, deep: false };
   }
   const lastDeep = at(row!.deep_ledger_granted_at);
@@ -381,15 +375,15 @@ export async function takeOnlyfansFeedPoll(
   const next = new Date(input.now.getTime() + input.everyMs);
   await db.execute(sql`
     update onlyfans_feed_poll_leases set
-      user_id = ${input.userId}, server = ${input.server}, granted_at = ${grantAt}, next_at = ${next},
-      server_seen_at = case when ${input.server} then ${input.now} else server_seen_at end,
+      user_id = ${input.userId}, server = true, granted_at = ${grantAt}, next_at = ${next},
+      server_seen_at = ${input.now},
       deep_ledger_granted_at = case when ${deep} then ${grantAt} else deep_ledger_granted_at end,
       updated_at = now()
     where platform_account_id = ${input.pageId}
   `);
   return {
     granted: true,
-    holder: input.server ? "server" : "tab",
+    holder: "server",
     nextAt: next,
     // The deep pass reads the ledger from its newest row; the subscribers' cursor stays (one page of them).
     cursors: deep ? { subscribers: cursors.subscribers, ledger: null } : cursors,
@@ -411,6 +405,7 @@ export async function recordOnlyfansFeedDeepPass(
     update onlyfans_feed_poll_leases set deep_ledger_passed_at = ${input.now}${floor}, updated_at = now()
     where platform_account_id = ${input.pageId}
       and user_id = ${input.userId}
+      and server is true
       and granted_at is not null and granted_at = deep_ledger_granted_at
       and granted_at >= ${new Date(input.now.getTime() - input.holdMs)}
     returning platform_account_id
@@ -450,6 +445,7 @@ export async function recordOnlyfansFeedPollPass(
       updated_at = now()
     where platform_account_id = ${input.pageId}
       and user_id = ${input.userId}
+      and server is true
       and granted_at >= ${new Date(input.now.getTime() - input.holdMs)}
     returning platform_account_id
   `);

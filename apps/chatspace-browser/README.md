@@ -11,6 +11,8 @@
   из фида обновлений (`https://ext.gosling-agency.ru/chat-extension/firefox/updates.json`) и дальше обновляет само,
   раз в час. Код захвата тот же, что у чаттеров.
 - Политика сообщает расширению, что это серверная вкладка: `browser.storage.managed` → `{ serverTab: true }`.
+- Хаб принимает деньги, выписку, «Новые», удаления и запросы на опрос ChatSpace только от этой вкладки.
+  Каждую новую страницу OnlyFans выдайте пользователю из `CHATSPACE_SERVER_USERNAME` (по умолчанию `chatspace-server`).
 - KasmVNC: X-сервер Firefox и экран для владельца (как у браузеров страниц), s6-overlay запускает службы, matchbox
   держит окно развёрнутым.
 - Профиль на томе `csb-profile`: вход в OnlyMonster, вход расширения в хаб и открытые аккаунты ChatSpace (его
