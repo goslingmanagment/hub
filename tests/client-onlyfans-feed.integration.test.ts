@@ -1,13 +1,26 @@
+import { createHash } from "node:crypto";
+
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { clientOnlyfansFeedResponseSchema, errorResponseSchema, type ClientOnlyfansFeedResponse } from "@agency_hub_core/contracts";
-import { createModel, createOnlyFansPage, listStalePendingOfapiTransactions, takeOnlyfansFeedPoll, upsertCaptureCoverage, upsertFans } from "@agency_hub_core/db";
+import { clientOnlyfansFeedResponseSchema, clientOnlyfansPollResponseSchema, errorResponseSchema, type ClientOnlyfansFeedResponse } from "@agency_hub_core/contracts";
+import {
+  createModel,
+  createOnlyFansPage,
+  insertObservation,
+  listOnlyfansFeedMoneyObservations,
+  listStalePendingOfapiTransactions,
+  recordOnlyfansFeedDeepPass,
+  recordOnlyfansFeedPollPass,
+  takeOnlyfansFeedPoll,
+  upsertCaptureCoverage,
+  upsertFans,
+} from "@agency_hub_core/db";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { assignPageToUser, createUserAccount, setUserPassword } from "../apps/runtime/src/services/auth.ts";
 import { runCanonicalization } from "../apps/runtime/src/services/canonicalize-driver.ts";
-import { takeOnlyfansFeedMoney } from "../apps/runtime/src/services/client-onlyfans-feed.ts";
+import { settleOnlyfansFeedPendings, takeOnlyfansFeedMoney } from "../apps/runtime/src/services/client-onlyfans-feed.ts";
 import { runOfapiPendingReconcile } from "../apps/runtime/src/services/ofapi-pending-reconcile.ts";
 import { runMessageArchiveProjection } from "../apps/runtime/src/services/projections/message-archive.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
@@ -16,7 +29,7 @@ import { fixtureUserId } from "./helpers/user-identity.ts";
 
 // onlyfans-feed-v1: what a chatter's ChatSpace already received, as a route.
 //   POST /api/v1/client/pages/:pageLabel/onlyfans-feed   (clientOnlyfansFeed)
-// On real rows: every record is journaled under the person, a repeat writes
+// On real rows: each accepted record is journaled under the person, a repeat writes
 // nothing, a socket message is news for the page's chats and a history page's
 // is not, and money — held until the page's writer is `chatspace`, then
 // replayed — counts one purchase once however many ways it was seen.
@@ -46,20 +59,39 @@ const now = () => new Date().toISOString();
 const query = <Row extends Record<string, unknown>>(text: string, values: unknown[] = []) =>
   testDb!.pool.query<Row>(text, values).then((result) => result.rows);
 
-function report(records: readonly Record<string, unknown>[], body: { creatorRef?: string; hostAccountRef?: string } = {}) {
+function report(records: readonly Record<string, unknown>[], token = grishaToken, creatorRef = CREATOR) {
   return server!.inject({
     method: "POST",
     url: "/api/v1/client/pages/lora-of/onlyfans-feed",
-    headers: { authorization: `Bearer ${grishaToken}`, "x-client-version": EXTENSION_VERSION },
-    payload: { hostAccountRef: body.hostAccountRef ?? HOST, creatorRef: body.creatorRef ?? CREATOR, records },
+    headers: { authorization: `Bearer ${token}`, "x-client-version": EXTENSION_VERSION },
+    payload: { hostAccountRef: HOST, creatorRef, records },
   });
 }
 
-async function ok(records: readonly Record<string, unknown>[]): Promise<ClientOnlyfansFeedResponse> {
-  const response = await report(records);
+async function ok(records: readonly Record<string, unknown>[], token = grishaToken): Promise<ClientOnlyfansFeedResponse> {
+  const response = await report(records, token);
   expect(response.statusCode, response.body).toBe(200);
   return clientOnlyfansFeedResponseSchema.parse(response.json());
 }
+
+const serverOk = (records: readonly Record<string, unknown>[]) => ok(records, serverToken);
+
+function poll(token: string, passed?: Record<string, unknown>) {
+  return server!.inject({
+    method: "POST",
+    url: "/api/v1/client/pages/lora-of/onlyfans-feed/poll",
+    headers: { authorization: `Bearer ${token}`, "x-client-version": EXTENSION_VERSION },
+    payload: { hostAccountRef: HOST, creatorRef: CREATOR, ...(passed === undefined ? {} : { passed }) },
+  });
+}
+
+async function serverPoll(passed?: Record<string, unknown>) {
+  const response = await poll(serverToken, passed);
+  expect(response.statusCode, response.body).toBe(200);
+  return clientOnlyfansPollResponseSchema.parse(response.json());
+}
+
+const leases = () => query("select * from onlyfans_feed_poll_leases where platform_account_id = $1", [pageId]);
 
 const message = (over: Record<string, unknown> = {}) => ({
   kind: "message", messageRef: nextId(), fanRef: FAN, fromFan: true, sentAt: now(), observedAt: now(), via: "socket",
@@ -180,7 +212,7 @@ describe("the OnlyFans feed route", () => {
     expect(keys.map((row) => row.dedup_key)).toContain(`msg:sent:${sent.messageRef}`);
 
     // The fan bought it: the archive and the page's chats know.
-    expect(await ok([{ kind: "ppv", fanRef: FAN, contentType: "message", contentRef: sent.messageRef, priceGross: 12.5, observedAt: now() }])).toMatchObject({ taken: 0, held: 1 });
+    expect(await serverOk([{ kind: "ppv", fanRef: FAN, contentType: "message", contentRef: sent.messageRef, priceGross: 12.5, observedAt: now() }])).toMatchObject({ taken: 0, held: 1 });
     await runCanonicalization(app, {});
     await runMessageArchiveProjection(app, { accountId: pageId });
     const [opened] = await query<{ is_opened: boolean }>("select is_opened from message_archive where account_id = $1 and message_ref = $2", [pageId, sent.messageRef]);
@@ -233,29 +265,32 @@ describe("the OnlyFans feed route", () => {
     expect(await prices()).toEqual({ price: "0", renew: "14990" });
   });
 
-  it("lends the page's poll to one tab at a time, the always-on tab first, and reads back to what the feed brought", async () => {
-    const poll = (token: string) => server!.inject({
-      method: "POST",
-      url: "/api/v1/client/pages/lora-of/onlyfans-feed/poll",
-      headers: { authorization: `Bearer ${token}`, "x-client-version": EXTENSION_VERSION },
-      payload: { hostAccountRef: HOST, creatorRef: CREATOR },
-    }).then((response) => {
-      expect(response.statusCode, response.body).toBe(200);
-      return response.json<{ granted: boolean; holder: string | null; cursors: { subscribers: string | null; ledger: string | null } }>();
-    });
-    // The always-on tab asks first: it holds the poll; a chatter's tab is not lent it, now or once it is due again.
-    expect(await poll(serverToken)).toMatchObject({ granted: true, holder: "server", cursors: { subscribers: null } });
-    expect(await poll(grishaToken)).toMatchObject({ granted: false, holder: "server" });
-    await testDb!.pool.query("update onlyfans_feed_poll_leases set next_at = now() - interval '1 second' where platform_account_id = $1", [pageId]);
-    expect(await poll(grishaToken)).toMatchObject({ granted: false });
-    // The always-on tab is gone for a while: a chatter's tab takes over.
-    await testDb!.pool.query("update onlyfans_feed_poll_leases set server_seen_at = now() - interval '20 minutes' where platform_account_id = $1", [pageId]);
-    expect(await poll(grishaToken)).toMatchObject({ granted: true, holder: "tab" });
-    expect(await poll(grishaToken)).toMatchObject({ granted: false });
+  it("refuses a chatter before creating a lease, even for an out-of-turn read", async () => {
+    expect((await poll(grishaToken)).statusCode).toBe(403);
+    const at = new Date();
+    expect(await takeOnlyfansFeedPoll(app.db, {
+      pageId, userId: await fixtureUserId(app, "grisha"), server: false, now: at, everyMs: 600_000, serverHoldMs: 900_000, awaitedSince: at,
+    })).toEqual({ granted: false, holder: null, cursors: { subscribers: null, ledger: null }, nextAt: at, deep: false });
+    expect(await leases()).toEqual([]);
+  });
+
+  it("keeps polling and reports server-only even after the last server sighting expires", async () => {
+    expect(await serverPoll()).toMatchObject({ granted: true, holder: "server", cursors: { subscribers: null } });
+    await testDb!.pool.query(
+      `update onlyfans_feed_poll_leases set next_at = now() - interval '1 second', server_seen_at = now() - interval '20 minutes'
+       where platform_account_id = $1`, [pageId],
+    );
+    const before = await leases();
+    const passed = { subscribers: true, ledger: true };
+    expect((await poll(grishaToken)).statusCode).toBe(403);
+    expect((await poll(grishaToken, passed)).statusCode).toBe(403);
+    expect((await poll(grishaToken, { ...passed, deep: { ledgerOldestAt: now(), ledgerPages: 1 } })).statusCode).toBe(403);
+    expect(await leases()).toEqual(before);
+    expect(await serverPoll()).toMatchObject({ granted: true, holder: "server" });
 
     // What the poll read reaches «Новые» under OFAPI's own key, and the hub's cursor moves to it.
     const createdAt = "2026-10-31T21:05:00.000Z";
-    expect(await ok([{ kind: "subscriber", notificationRef: "88001", fanRef: FAN, subType: "new_subscriber", createdAt, observedAt: now() }])).toMatchObject({ taken: 1 });
+    expect(await serverOk([{ kind: "subscriber", notificationRef: "88001", fanRef: FAN, subType: "new_subscriber", createdAt, observedAt: now() }])).toMatchObject({ taken: 1 });
     await runCanonicalization(app, {});
     const [event] = await query<{ type: string; sub_type: string }>(
       "select e.type, e.data->>'subType' as sub_type from domain_events e join domain_event_keys k on k.account_id = e.account_id and k.dedup_key = $2 where e.account_id = $1 and e.id = k.event_id",
@@ -263,26 +298,25 @@ describe("the OnlyFans feed route", () => {
     );
     expect(event).toEqual({ type: "subscription.started", sub_type: "new_subscriber" });
     await testDb!.pool.query("update onlyfans_feed_poll_leases set next_at = now() - interval '1 second' where platform_account_id = $1", [pageId]);
-    expect((await poll(grishaToken)).cursors.subscribers).toBe("88001");
+    expect((await serverPoll()).cursors.subscribers).toBe("88001");
   });
 
   it("lends the read a handed-in report waits for out of turn, once a hand-in", async () => {
-    const userId = async (username: string) => Number((await query<{ id: string }>("select id from users where username = $1", [username]))[0]!.id);
-    const [grisha, always] = [await userId("grisha"), await userId("chatspace-server")];
+    const always = await fixtureUserId(app, "chatspace-server");
     const take = (awaitedSince: Date | null) =>
-      takeOnlyfansFeedPoll(app.db, { pageId, userId: grisha, server: false, now: new Date(), everyMs: 600_000, serverHoldMs: 15 * 60_000, awaitedSince });
+      takeOnlyfansFeedPoll(app.db, { pageId, userId: always, server: true, now: new Date(), everyMs: 600_000, serverHoldMs: 15 * 60_000, awaitedSince });
     const lease = (granted: string, passed: string | null) => testDb!.pool.query(
       `update onlyfans_feed_poll_leases set user_id = $2, server = true, granted_at = now() - interval '${granted}',
          ledger_passed_at = ${passed === null ? "null" : `now() - interval '${passed}'`}, failed_at = null,
          next_at = now() + interval '9 minutes', server_seen_at = now() where platform_account_id = $1`,
       [pageId, always],
     );
-    // The always-on tab read the page a minute ago and is here: a chatter's tab waits its turn.
+    // The always-on tab read the page a minute ago and waits its turn.
     await lease("1 minute", "58 seconds");
     expect((await take(null)).granted).toBe(false);
     // A report handed in now waits for the page's statement: the board's ask is lent at once (19.11: ten minutes of «Ждём выписку»).
     const handedIn = new Date();
-    expect(await take(handedIn)).toMatchObject({ granted: true, holder: "tab" });
+    expect(await take(handedIn)).toMatchObject({ granted: true, holder: "server" });
     // One read a hand-in: the same wait does not lend it again.
     expect((await take(handedIn)).granted).toBe(false);
 
@@ -298,16 +332,6 @@ describe("the OnlyFans feed route", () => {
   });
 
   it("names the ledger's deep pass in the answer and takes its depth from the report; an old report leaves the depth unknown", async () => {
-    type PollAnswer = { granted: boolean; maxPages: number; cursors: { ledger: string | null }; deep?: { ledgerStopBeforeAt: string; ledgerMaxPages: number } };
-    const poll = (passed?: Record<string, unknown>) => server!.inject({
-      method: "POST",
-      url: "/api/v1/client/pages/lora-of/onlyfans-feed/poll",
-      headers: { authorization: `Bearer ${serverToken}`, "x-client-version": EXTENSION_VERSION },
-      payload: { hostAccountRef: HOST, creatorRef: CREATOR, ...(passed === undefined ? {} : { passed }) },
-    }).then((response) => {
-      expect(response.statusCode, response.body).toBe(200);
-      return response.json<PollAnswer>();
-    });
     const lease = async () => (await query<{ floor: Date | null; passed: Date | null }>(
       "select deep_ledger_floor_at as floor, deep_ledger_passed_at as passed from onlyfans_feed_poll_leases where platform_account_id = $1", [pageId],
     ))[0]!;
@@ -325,20 +349,20 @@ describe("the OnlyFans feed route", () => {
     });
 
     await dueDeep();
-    const first = await poll();
+    const first = await serverPoll();
     expect(first).toMatchObject({ granted: true, cursors: { ledger: null } });
     expect(first.deep).toEqual({ ledgerStopBeforeAt: expect.any(String), ledgerMaxPages: first.maxPages });
     expect(Date.parse(first.deep!.ledgerStopBeforeAt)).toBeLessThan(Date.now());
     // An extension of stage 1 reports without the depth: the pass is fresh, its depth stays unknown.
-    await poll({ subscribers: true, ledger: true });
+    await serverPoll({ subscribers: true, ledger: true });
     expect((await lease()).floor).toBeNull();
     expect(await receipt()).toMatchObject({ status: "sampled", oldest: null });
 
     // Stage 2: the report says how deep it read; that is the pass's floor and the receipt's window.
     await dueDeep();
-    expect((await poll()).deep).toBeDefined();
+    expect((await serverPoll()).deep).toBeDefined();
     const floor = new Date(Date.now() - 20 * 86_400_000);
-    await poll({ subscribers: true, ledger: true, deep: { ledgerOldestAt: floor.toISOString(), ledgerPages: 4 } });
+    await serverPoll({ subscribers: true, ledger: true, deep: { ledgerOldestAt: floor.toISOString(), ledgerPages: 4 } });
     expect((await lease()).floor?.toISOString()).toBe(floor.toISOString());
     const proven = await receipt();
     expect(proven).toMatchObject({ status: "window_captured" });
@@ -346,11 +370,40 @@ describe("the OnlyFans feed route", () => {
 
     // An ordinary poll names no deep pass.
     await testDb!.pool.query("update onlyfans_feed_poll_leases set next_at = now() - interval '1 second' where platform_account_id = $1", [pageId]);
-    expect((await poll()).deep).toBeUndefined();
+    expect((await serverPoll()).deep).toBeUndefined();
+  });
+
+  it("rejects reports on a legacy tab lease and grants a waiting statement only to the server", async () => {
+    const userId = await fixtureUserId(app, "grisha");
+    await testDb!.pool.query(
+      `insert into onlyfans_feed_poll_leases (platform_account_id, user_id, server, next_at, granted_at, deep_ledger_granted_at)
+       values ($1, $2, false, now() + interval '5 minutes', now() - interval '3 minutes', now() - interval '3 minutes')
+       on conflict (platform_account_id) do update set user_id = excluded.user_id, server = false,
+         next_at = excluded.next_at, granted_at = excluded.granted_at, deep_ledger_granted_at = excluded.deep_ledger_granted_at`,
+      [pageId, userId],
+    );
+    await testDb!.pool.query(
+      `with shift as (
+         insert into shifts (user_id, state, started_at, ended_at, worked_minutes, messages, report_date)
+         values ($1, 'closed', now() - interval '1 hour', now(), 60, 2, current_date) returning id
+       ), handin as (
+         insert into shift_handins (shift_id, user_id, report_date) select id, $1, current_date from shift returning id
+       )
+       insert into shift_handin_candidates (handin_id, number, door, actor_user_id, cutoff_at, total_mills, rule_version, hub_check)
+       select id, 1, 'extension', $1, now(), 0, 'test', '[{"pageLabel":"lora-of","state":"statement"}]' from handin`, [userId],
+    );
+    const before = await leases();
+    const pass = { pageId, userId, now: new Date(), holdMs: 900_000, passed: { subscribers: true, ledger: true } };
+    expect(await recordOnlyfansFeedPollPass(app.db, pass)).toBe(false);
+    expect(await recordOnlyfansFeedDeepPass(app.db, pass)).toBe(false);
+    expect((await poll(grishaToken)).statusCode).toBe(403);
+    expect(await leases()).toEqual(before);
+    expect(await serverPoll()).toMatchObject({ granted: true, holder: "server" });
+    expect((await serverPoll()).granted).toBe(false);
   });
 
   it("refuses a report whose account is not the page's", async () => {
-    const response = await report([message()], { creatorRef: "999" });
+    const response = await report([message()], grishaToken, "999");
     expect(response.statusCode, response.body).toBe(409);
     expect(errorResponseSchema.parse(response.json()).reason).toBe("binding_mismatch");
   });
@@ -358,7 +411,7 @@ describe("the OnlyFans feed route", () => {
   it("holds money while OFAPI writes, then the cutoff applies it once", async () => {
     await setWriter("ofapi");
     const held = tip();
-    expect(await ok([held])).toMatchObject({ held: 1, taken: 0 });
+    expect(await serverOk([held])).toMatchObject({ held: 1, taken: 0 });
     expect(await money()).toEqual([]);
 
     const first = await takeOnlyfansFeedMoney(app, { pageLabel: "lora-of", since: new Date(Date.now() - 3_600_000), dryRun: false });
@@ -374,17 +427,49 @@ describe("the OnlyFans feed route", () => {
     expect(rows.find((row) => row.canonical_type === "message_purchase")).toMatchObject({ source: "chatspace:ws", gross: "12500", net: "10000" });
   });
 
-  it("counts a purchase the socket and the ledger both saw once, two equal tips twice, and a chargeback beside it", async () => {
+  async function startWithEmptyFeedMoney() {
     await testDb!.pool.query("delete from onlyfans_feed_money_claims where platform_account_id = $1", [pageId]);
     await testDb!.pool.query("delete from transactions where platform_account_id = $1", [pageId]);
     await setWriter("chatspace");
+  }
+
+  it("keeps a chatter's message without claiming any of the server's five journal keys", async () => {
+    await startWithEmptyFeedMoney();
+    await testDb!.pool.query("delete from onlyfans_feed_poll_leases where platform_account_id = $1", [pageId]);
+    const sent = message({ fromFan: false, fan: null, price: 12, isFree: false });
+    const sale = ledger({ description: "Subscription from Mike", amountGross: 10, amountNet: 8 });
+    const sub = { kind: "subscriber", notificationRef: nextId(), fanRef: FAN, subType: "new_subscriber", createdAt: now(), observedAt: now() };
+    const restricted = [
+      tip(), sale, { kind: "ppv", fanRef: FAN, contentType: "message", contentRef: sent.messageRef, priceGross: 12, observedAt: now() },
+      sub, { kind: "deleted", messageRef: nextId(), observedAt: now() },
+    ];
+    const journal = () => query(
+      "select payload->'record'->>'kind' as kind from observations where account_id = $1 and kind = 'client.onlyfans_feed.v1' order by id",
+      [pageId],
+    );
+    const purchase = () => query("select purchased_at from page_dm_messages where platform_account_id = $1 and platform_message_id = $2", [pageId, sent.messageRef]);
+    const before = (await journal()).length;
+    expect(await ok([...restricted, sent])).toMatchObject({ held: 5, taken: 1, duplicates: 0 });
+    expect((await journal()).slice(before)).toEqual([{ kind: "message" }]);
+    expect(await money()).toEqual([]);
+    expect(await leases()).toEqual([]);
+    expect(await purchase()).toEqual([{ purchased_at: null }]);
+
+    expect(await serverOk(restricted)).toMatchObject({ held: 0, taken: 5, duplicates: 0 });
+    expect(await money()).toHaveLength(3);
+    expect(await leases()).toMatchObject([{ ledger_cursor: sale.transactionRef, subscribers_cursor: sub.notificationRef }]);
+    expect(await purchase()).toEqual([{ purchased_at: expect.any(Date) }]);
+  });
+
+  it("counts a purchase the socket and the ledger both saw once, two equal tips twice, and a chargeback beside it", async () => {
+    await startWithEmptyFeedMoney();
 
     const one = tip();
     const two = tip();
-    expect(await ok([one, two])).toMatchObject({ taken: 2 });
+    expect(await serverOk([one, two])).toMatchObject({ taken: 2 });
     await testDb!.pool.query("delete from sale_home_refresh_due");
     // The ledger lists both under its own ids, with their nets: each claims one row, none is added.
-    expect(await ok([ledger({ amountNet: 4.1 }), ledger({ amountNet: 4.1 })])).toMatchObject({ taken: 2 });
+    expect(await serverOk([ledger({ amountNet: 4.1 }), ledger({ amountNet: 4.1 })])).toMatchObject({ taken: 2 });
     const due = await testDb!.pool.query("select 1 from sale_home_refresh_due where day = ($1::timestamptz at time zone 'Europe/Moscow')::date", [one.observedAt]);
     expect(due.rowCount).toBe(1);
     let rows = await money();
@@ -400,12 +485,12 @@ describe("the OnlyFans feed route", () => {
        values ($1, 'e940b5fb905ba0815d5842a7bde1118c', 'ofapi:message', 'message_purchase', 'posted', 'done', 25000, 25000, 20000, $2, now(), 'ofapi:webhook')`,
       [pageId, FAN],
     );
-    expect(await ok([{ kind: "ppv", fanRef: FAN, contentType: "message", contentRef: nextId(), priceGross: 25, observedAt: now() }])).toMatchObject({ taken: 1 });
+    expect(await serverOk([{ kind: "ppv", fanRef: FAN, contentType: "message", contentRef: nextId(), priceGross: 25, observedAt: now() }])).toMatchObject({ taken: 1 });
     rows = await money();
     expect(rows).toHaveLength(3);
 
     // The ledger shows that purchase charged back, under OnlyFans' own id: the reversal is written beside it.
-    expect(await ok([ledger({
+    expect(await serverOk([ledger({
       transactionRef: "e940b5fb905ba0815d5842a7bde1118c", amountGross: 25, amountNet: 20, description: "Payment for message from Mike", status: "undo",
     })])).toMatchObject({ taken: 1 });
     rows = await money();
@@ -417,13 +502,13 @@ describe("the OnlyFans feed route", () => {
   // OFAPI wrote its purchases `pending` until its own rescan settled them; on a page the feed writes that rescan never
   // runs. A row of another writer is never changed: the ledger's `done` settles it on the feed's own claim, and the
   // money readers count it posted.
-  const ofapiPending = async (transactionId: string, occurredAt: Date) => {
+  const ofapiPending = async (transactionId: string, occurredAt: Date, accountId = pageId) => {
     const [fan] = await upsertFans(app.db, [{ platform: "onlyfans", platformUserId: FAN }]);
     await testDb!.pool.query(
       `insert into transactions (platform_account_id, fan_id, transaction_id, raw_type, canonical_type, transaction_state, raw_status,
          gross_amount_mills, source_destination_amount_mills, creator_net_amount_mills, correlation_account_id, sender_id, occurred_at, source)
        values ($1, $2, $3, 'ofapi:message', 'message_purchase', 'pending', 'pending', 30000, 30000, 24000, $4, $4, $5, 'ofapi:webhook')`,
-      [pageId, fan!.id, transactionId, FAN, occurredAt],
+      [accountId, fan!.id, transactionId, FAN, occurredAt],
     );
   };
   const counted = (transactionId: string) => query<{ writer_state: string; raw_status: string; source: string; fan_spend: string; revenue: string }>(
@@ -440,21 +525,19 @@ describe("the OnlyFans feed route", () => {
   });
 
   it("settles an OFAPI pending purchase by the ledger's done, leaves the row as OFAPI wrote it, and subtracts a later chargeback", async () => {
-    await testDb!.pool.query("delete from onlyfans_feed_money_claims where platform_account_id = $1", [pageId]);
-    await testDb!.pool.query("delete from transactions where platform_account_id = $1", [pageId]);
-    await setWriter("chatspace");
+    await startWithEmptyFeedMoney();
     const id = "f3c1a2b4d5e6f7a8b9c0d1e2f3a4b5c6";
     const occurredAt = new Date(Date.now() - 3_600_000);
     await ofapiPending(id, occurredAt);
 
     // OnlyFans' hold: the ledger lists it `loading` — claimed, still pending.
-    expect(await ok([purchaseLedger(id, occurredAt, "loading")])).toMatchObject({ taken: 1 });
+    expect(await serverOk([purchaseLedger(id, occurredAt, "loading")])).toMatchObject({ taken: 1 });
     expect((await counted(id))!.writer_state).toBe("pending");
     const [unsettled] = await query<{ settled_at: Date | null }>("select settled_at from onlyfans_feed_money_claims where platform_account_id = $1", [pageId]);
     expect(unsettled!.settled_at).toBeNull();
 
     // Paid out: OFAPI's row is unchanged, the feed's claim holds the ledger's reading, the readers count it posted.
-    expect(await ok([purchaseLedger(id, occurredAt, "done")])).toMatchObject({ taken: 1 });
+    expect(await serverOk([purchaseLedger(id, occurredAt, "done")])).toMatchObject({ taken: 1 });
     expect(await counted(id)).toEqual({ writer_state: "pending", raw_status: "pending", source: "ofapi:webhook", fan_spend: "posted:30000", revenue: "posted:30000" });
     const [claim] = await query<{ settled: boolean; ledger_obs: boolean }>(
       `select c.settled_at is not null as settled,
@@ -467,7 +550,7 @@ describe("the OnlyFans feed route", () => {
     expect((await listStalePendingOfapiTransactions(app.db, { olderThan: new Date(Date.now() + 86_400_000) })).map((row) => row.transactionId)).not.toContain(id);
 
     // Charged back later: the reversal counts — its original is settled — and the purchase nets to zero.
-    expect(await ok([purchaseLedger(id, occurredAt, "undo")])).toMatchObject({ taken: 1 });
+    expect(await serverOk([purchaseLedger(id, occurredAt, "undo")])).toMatchObject({ taken: 1 });
     const [reversal] = await query<{ is_active: boolean; inactive_reason: string | null; gross: string }>(
       "select is_active, inactive_reason, gross_amount_mills::text as gross from transactions where platform_account_id = $1 and transaction_id = $2",
       [pageId, `${id}:reversal`],
@@ -484,16 +567,21 @@ describe("the OnlyFans feed route", () => {
     const occurredAt = new Date(Date.now() - 3_600_000);
     await ofapiPending(id, occurredAt);
     const done = purchaseLedger(id, occurredAt, "done");
-    expect(await ok([done])).toMatchObject({ taken: 1 });
-    expect(await ok([purchaseLedger(id, occurredAt, "undo")])).toMatchObject({ taken: 1 });
+    expect(await serverOk([done])).toMatchObject({ taken: 1 });
+    expect(await serverOk([purchaseLedger(id, occurredAt, "undo")])).toMatchObject({ taken: 1 });
     const [event] = await query<{ id: string; state: string; telegram_state: string }>(
       "select id::text, state, telegram_state from payment_reversals where platform_account_id = $1", [pageId],
     );
     expect(event).toMatchObject({ state: "linked", telegram_state: "pending" });
     await testDb!.pool.query("update payment_reversals set telegram_state = 'sent' where id = $1", [event!.id]);
 
+    // A chatter's copy cannot mark the reversal restored, even before deduplication.
+    expect(await ok([{ ...done, observedAt: now() }])).toMatchObject({ held: 1, duplicates: 0 });
+    expect(await query("select telegram_state, metadata->>'restoredSeenAt' as restored_at from payment_reversals where id = $1", [event!.id]))
+      .toEqual([{ telegram_state: "sent", restored_at: null }]);
+
     // OnlyFans lists it paid again: the same `done` the journal already holds — a duplicate, yet the event marks it.
-    expect(await ok([{ ...done, observedAt: now() }])).toMatchObject({ duplicates: 1 });
+    expect(await serverOk([{ ...done, observedAt: now() }])).toMatchObject({ duplicates: 1 });
     const [restored] = await query<{ telegram_state: string; alert: string | null; reversal_active: boolean }>(
       `select r.telegram_state, r.metadata ->> 'alert' as alert,
               (select t.is_active from transactions t where t.id = r.reversal_transaction_row_id) as reversal_active
@@ -504,7 +592,7 @@ describe("the OnlyFans feed route", () => {
     expect(restored).toEqual({ telegram_state: "pending", alert: "restored", reversal_active: true });
     // Said again: nothing new.
     await testDb!.pool.query("update payment_reversals set telegram_state = 'sent' where id = $1", [event!.id]);
-    expect(await ok([{ ...done, observedAt: now() }])).toMatchObject({ duplicates: 1 });
+    expect(await serverOk([{ ...done, observedAt: now() }])).toMatchObject({ duplicates: 1 });
     expect((await query<{ telegram_state: string }>("select telegram_state from payment_reversals where id = $1", [event!.id]))[0]!.telegram_state).toBe("sent");
   });
 
@@ -516,7 +604,7 @@ describe("the OnlyFans feed route", () => {
     await ofapiPending(id, occurredAt);
     // The ledger's `done` came while OFAPI still wrote the page: journaled, held.
     await setWriter("ofapi");
-    expect(await ok([purchaseLedger(id, occurredAt, "done")])).toMatchObject({ held: 1 });
+    expect(await serverOk([purchaseLedger(id, occurredAt, "done")])).toMatchObject({ held: 1 });
     await setWriter("chatspace");
     expect((await counted(id))!.writer_state).toBe("pending");
 
@@ -525,5 +613,45 @@ describe("the OnlyFans feed route", () => {
     expect(await counted(id)).toMatchObject({ writer_state: "pending", source: "ofapi:webhook", fan_spend: "posted:30000" });
     // Idempotent: nothing is left to settle.
     expect(await runOfapiPendingReconcile(app)).toMatchObject({ stalePendings: 0, settledByLedger: 0 });
+  });
+
+  it("replays only the active server login's journal, before pagination and pending settlement", async () => {
+    const model = await createModel(app.db, { slug: "replay", name: "Replay" });
+    const page = await createOnlyFansPage(app.db, { modelId: model.id, label: "replay-of" });
+    const actorPrincipalId = await fixtureUserId(app, "chatspace-server");
+    const receivedAt = new Date(Date.now() - 2 * 3_600_000);
+    const cutoff = { pageLabel: page.label, since: receivedAt, dryRun: false };
+    const seed = async (actor: number | null) => {
+      const ref = nextId();
+      await ofapiPending(ref, receivedAt, page.id);
+      const payload = { record: { ...purchaseLedger(ref, receivedAt, "done"), observedAt: receivedAt.toISOString() } };
+      return insertObservation(app.db, {
+        source: "client_capture", producer: "chat-extension@3.15.0", platform: "onlyfans", accountId: page.id,
+        kind: "client.onlyfans_feed.v1", payload, payloadHash: createHash("sha256").update(JSON.stringify(payload)).digest(),
+        idempotencyKey: `legacy:${ref}`, actorPrincipalId: actor, receivedAt,
+      });
+    };
+    await seed(await fixtureUserId(app, "grisha"));
+    await seed(null);
+    const valid = await seed(actorPrincipalId);
+    const first = await listOnlyfansFeedMoneyObservations(app.db, { pageId: page.id, actorPrincipalId, since: receivedAt, after: null, limit: 1 });
+    expect(first.map((row) => row.id)).toEqual([valid.observationId]);
+
+    await testDb!.pool.query("insert into users (username, role, disabled_at) values ('retired-server', 'chatter', now())");
+    const unavailable = ["retired-server", "missing-server"].map((chatspaceServerUsername) => ({
+      ...app, config: { ...app.config, chatspaceServerUsername },
+    }));
+    for (const context of unavailable) {
+      await expect(takeOnlyfansFeedMoney(context, cutoff)).rejects.toThrow(/active live ChatSpace/);
+    }
+    expect(await query("select transactions_writer from pages where id = $1", [page.id])).toEqual([{ transactions_writer: null }]);
+    await testDb!.pool.query("update pages set transactions_writer = 'chatspace' where id = $1", [page.id]);
+    for (const context of unavailable) {
+      expect(await settleOnlyfansFeedPendings(context, page.id)).toEqual({ pending: 0, records: 0, settled: 0 });
+    }
+    expect(await settleOnlyfansFeedPendings(app, page.id)).toEqual({ pending: 3, records: 1, settled: 1 });
+    expect(await takeOnlyfansFeedMoney(app, cutoff)).toMatchObject({ records: 1, known: 1, written: 0, claimed: 0, settled: 0 });
+    expect(await query("select settled_observation_id::text as id from onlyfans_feed_money_claims where platform_account_id = $1", [page.id]))
+      .toEqual([{ id: String(valid.observationId) }]);
   });
 });

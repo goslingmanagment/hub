@@ -39,6 +39,7 @@ import { dollarsToMills, millsFromDollars, millsToWholeCents, normalizeDmMessage
 import type { AppContext } from "../bootstrap.ts";
 import { requireApiKeyUser, type HumanAuthPrincipal } from "./auth.ts";
 import { CLIENT_ONLYFANS_FEED_OBSERVATION_KIND } from "./canonicalize/client-onlyfans-feed.ts";
+import { chatspaceServerUsernameOf, isChatspaceServer, resolveChatspaceServerUserId } from "./chatspace-server.ts";
 import {
   applyFeedMoneySighting,
   feedDollarsToMills,
@@ -78,7 +79,10 @@ import { assertPageTransactionsWriter } from "./transactions-writer-gate.ts";
  * own account, or the owner bound that host account to the page — else 409
  * `binding_mismatch`. The person is the token's user, never a field of the body.
  *
- * JOURNAL FIRST. Every record is one `observations` row of kind
+ * Only the always-on server tab reports money, new subscribers and deletions.
+ * Other tabs' copies are counted as held and dropped before deduplication.
+ *
+ * JOURNAL FIRST. Every accepted record is one `observations` row of kind
  * `client.onlyfans_feed.v1` under the reporting person, keyed by the page,
  * OnlyFans' id of the thing and the record's content: the same thing reported
  * again by any tab, with nothing changed, is a `duplicate` and writes nothing.
@@ -110,6 +114,7 @@ import { assertPageTransactionsWriter } from "./transactions-writer-gate.ts";
 export const ONLYFANS_FEED_FEATURE = "onlyfans-feed-v1";
 
 const MONEY_KINDS: ReadonlySet<ClientOnlyfansFeedRecord["kind"]> = new Set(["ppv", "tip", "ledger"]);
+const SERVER_ONLY_KINDS: ReadonlySet<ClientOnlyfansFeedRecord["kind"]> = new Set([...MONEY_KINDS, "subscriber", "deleted"]);
 
 /** OnlyFans' id of what a record is about: the stable part of its journal key. Pure. */
 export function onlyfansFeedRecordKey(record: ClientOnlyfansFeedRecord): string {
@@ -444,10 +449,18 @@ export async function applyClientOnlyfansFeed(
   const now = new Date();
   const writer = (await getPageTransactionsWriterInfo(app.db, page.id))?.transactionsWriter ?? null;
   const counts = { taken: 0, duplicates: 0, held: 0, outOfRange: 0 };
+  const isServer = isChatspaceServer(app, principal);
+  let notServer = 0;
   const userId = principal.user.id;
 
   for (const record of input.body.records) {
     const inRange = onlyfansFeedObservedInRange(new Date(record.observedAt), now);
+    // The journal key is shared across tabs. A chatter must never claim the server's copy.
+    if (SERVER_ONLY_KINDS.has(record.kind) && !isServer) {
+      counts.held += 1;
+      notServer += 1;
+      continue;
+    }
     const money = MONEY_KINDS.has(record.kind);
     if (money && writer === "chatspace" && inRange) {
       // Money commits with its journal entry and the rollups, under the page's one money lock.
@@ -491,8 +504,8 @@ export async function applyClientOnlyfansFeed(
   if (counts.held > 0 || counts.outOfRange > 0) {
     // One line per report, counts only: never a text, an amount or a fan.
     app.logger?.info(
-      { pageId: page.id, userId, records: input.body.records.length, ...counts, writer },
-      "OnlyFans feed: records journaled only (money held for its writer, or observed out of range)",
+      { pageId: page.id, userId, records: input.body.records.length, ...counts, notServer, writer },
+      "OnlyFans feed: records held or out of range",
     );
   }
   return { pageLabel: page.label, ...counts, serverNow: now.toISOString() };
@@ -562,7 +575,7 @@ export interface TakeOnlyfansFeedMoneyResult {
 
 /**
  * The cutoff of one OnlyFans page: its transactions writer moves to `chatspace`
- * and every purchase, tip and ledger row the feed journaled for it since
+ * and every purchase, tip and ledger row the server tab journaled for it since
  * `since` — `held` while OFAPI still wrote — is applied, oldest first, through
  * the same sighting rule, so what OFAPI already counted is claimed, never
  * counted twice. Idempotent: run again, it finds every sighting known.
@@ -574,6 +587,8 @@ export async function takeOnlyfansFeedMoney(
 ): Promise<TakeOnlyfansFeedMoneyResult> {
   const page = await findPageSummaryByLabel(app.db, input.pageLabel);
   if (!page || page.platform !== "onlyfans") throw new Error(`No OnlyFans page "${input.pageLabel}"`);
+  const serverUserId = await resolveChatspaceServerUserId(app.db, chatspaceServerUsernameOf(app));
+  if (serverUserId === null) throw new Error("Cannot replay OnlyFans feed money without an active live ChatSpace server user");
   const writerBefore = (await getPageTransactionsWriterInfo(app.db, page.id))?.transactionsWriter ?? null;
   const result: TakeOnlyfansFeedMoneyResult = {
     pageLabel: page.label, previousWriter: writerBefore, records: 0, written: 0, claimed: 0, known: 0, settled: 0,
@@ -586,7 +601,9 @@ export async function takeOnlyfansFeedMoney(
 
   let after: { receivedAt: Date; id: number } | null = null;
   for (;;) {
-    const rows = await listOnlyfansFeedMoneyObservations(app.db, { pageId: page.id, since: input.since, after, limit: TAKE_MONEY_PAGE });
+    const rows = await listOnlyfansFeedMoneyObservations(app.db, {
+      pageId: page.id, actorPrincipalId: serverUserId, since: input.since, after, limit: TAKE_MONEY_PAGE,
+    });
     if (rows.length === 0) break;
     after = { receivedAt: rows.at(-1)!.receivedAt, id: rows.at(-1)!.id };
     result.records += rows.length;
@@ -626,6 +643,8 @@ export async function settleOnlyfansFeedPendings(app: AppContext, pageId: number
   const result: SettleOnlyfansFeedPendingsResult = { pending: 0, records: 0, settled: 0 };
   const writer = (await getPageTransactionsWriterInfo(app.db, pageId))?.transactionsWriter ?? null;
   if (writer !== "chatspace") return result;
+  const serverUserId = await resolveChatspaceServerUserId(app.db, chatspaceServerUsernameOf(app));
+  if (serverUserId === null) return result;
   const pendings = await listOnlyfansFeedUnsettledPendings(app.db, pageId);
   result.pending = pendings.length;
   if (pendings.length === 0) return result;
@@ -633,6 +652,7 @@ export async function settleOnlyfansFeedPendings(app: AppContext, pageId: number
   const earliest = pendings.reduce((min, row) => Math.min(min, row.occurredAt.getTime()), Number.POSITIVE_INFINITY);
   const rows = await listOnlyfansFeedLedgerSettlementObservations(app.db, {
     pageId,
+    actorPrincipalId: serverUserId,
     ledgerRefs: [...new Set(pendings.map((row) => row.ledgerRef))],
     since: new Date(earliest - 86_400_000),
   });

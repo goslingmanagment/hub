@@ -19,9 +19,13 @@ import { CAPTURE_COVERAGE_PLANES } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { requireApiKeyUser, type HumanAuthPrincipal } from "./auth.ts";
+import { isChatspaceServer } from "./chatspace-server.ts";
 import { requireBoundAccount } from "./client-onlyfans-feed.ts";
 import { requireClientFeatureOnLabel, type ClientFeatureRequest } from "./client-switches.ts";
+import { ForbiddenError } from "./errors.ts";
 import { REFUNDS_COVERAGE_SCOPES, REVERSALS_LIVE_FROM } from "./payment-reversals.ts";
+
+export { CHATSPACE_SERVER_USERNAME } from "./chatspace-server.ts";
 
 /**
  * The page's poll of ChatSpace for the OnlyFans feed (`clientOnlyfansPoll`,
@@ -31,19 +35,15 @@ import { REFUNDS_COVERAGE_SCOPES, REVERSALS_LIVE_FROM } from "./payment-reversal
  * ChatSpace's own requests at its own pace — the page's notifications of new
  * subscribers and its sales ledger, which its socket does not carry — the
  * first page of each every CLIENT_ONLYFANS_POLL_EVERY_SECONDS, read back to the
- * newest item the hub holds, never retried. ONE poller a page for the whole
- * team: the hub lends the poll to one tab at a time. The agency's always-on
- * ChatSpace tab (the hub user CHATSPACE_SERVER_USERNAME) is the steady poller:
- * while it asked within SERVER_HOLD_MS only it is lent the poll; when it is
- * gone a chatter's tab takes over. What the poll reads goes through the feed
+ * newest item the hub holds, never retried. Only the agency's always-on
+ * ChatSpace tab (the hub user CHATSPACE_SERVER_USERNAME) may poll or report
+ * a pass. What the poll reads goes through the feed
  * (`clientOnlyfansFeed`), which dedups it with every other sighting.
  *
  * Database only: nothing here asks a platform.
  */
 
-/** The agency's always-on ChatSpace tab's hub user (its own task adds the config; this is its default). */
-export const CHATSPACE_SERVER_USERNAME = "chatspace-server";
-/** While the always-on tab asked this recently, the page's poll is its alone. */
+/** How long after a grant the server may report its pass. */
 export const SERVER_HOLD_MS = 15 * 60_000;
 /** A hand-in this recent that waits for the page's statement is lent its read out of turn (the check waits 10 minutes). */
 const AWAITED_WINDOW_MS = 30 * 60_000;
@@ -98,7 +98,7 @@ export async function applyClientOnlyfansPoll(
   await requireClientFeatureOnLabel(app, request, principal, input.pageLabel, "ofFeed");
   const page = await requireClientFeatureOnLabel(app, request, principal, input.pageLabel, "ofPoll");
   await requireBoundAccount(app, page, input.body);
-  const server = principal.user.username === CHATSPACE_SERVER_USERNAME;
+  if (!isChatspaceServer(app, principal)) throw new ForbiddenError("Only the always-on ChatSpace tab may poll OnlyFans lists");
   const now = new Date();
   const passed = input.body.passed;
   if (passed !== undefined) {
@@ -145,7 +145,7 @@ export async function applyClientOnlyfansPoll(
   const lease = await app.db.transaction(async (tx) => passed !== undefined ? readOnlyfansFeedPoll(tx as unknown as Database, page.id, now) : takeOnlyfansFeedPoll(tx as unknown as Database, {
     pageId: page.id,
     userId: principal.user.id,
-    server,
+    server: true,
     now,
     everyMs: CLIENT_ONLYFANS_POLL_EVERY_SECONDS * 1000,
     serverHoldMs: SERVER_HOLD_MS,
