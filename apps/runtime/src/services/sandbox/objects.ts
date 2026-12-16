@@ -119,6 +119,7 @@ export const ROUTE_OBJECTS: Readonly<Record<string, Readonly<Record<string, Fiel
   // The agent key's door (write:customs): the order a list is cut to and the order a step is taken on. A test key's
   // order of the live agency answers as missing; an order of no known page is the live agency's (custom-orders/agent.ts).
   agentCustomOrders: { code: "order" },
+  agentCustomStatuses: { code: "order" },
   agentCustomOrderUpdate: { code: "order" },
   adminPerson: { code: "personCode" },
   adminPersonUpdate: { code: "personCode" },

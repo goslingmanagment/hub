@@ -28,6 +28,7 @@ const AUDIT = { source: "cli" } as const;
 const PASSWORDS = { boss: "boss-secret", alice: "alice-secret", dave: "dave-secret", carol: "carol-secret" } as const;
 const WRITER = `${AGENT_KEY_TOKEN_PREFIX}customs-writer-00`;
 const OTHER = `${AGENT_KEY_TOKEN_PREFIX}customs-other-000`;
+const STATUS = `${AGENT_KEY_TOKEN_PREFIX}customs-status-00`;
 let testDb: StartedTestDatabase | null = null;
 let app: AppContext;
 let server: Awaited<ReturnType<typeof buildApiServer>> | null = null;
@@ -89,9 +90,9 @@ describe("custom orders: who sees and moves what", () => {
     await record("daves", "lora-1", await fanOn("lora-1", "7400000002", "fan_two"), "dave");
     await record("elsewhere", "lora-2", await fanOn("lora-2", "7400000003", "fan_three"), "boss");
 
-    for (const [token, capabilities] of [[WRITER, ["write:customs"]], [OTHER, ["write:matters"]]] as const) {
+    for (const [token, capabilities] of [[WRITER, ["write:customs"]], [OTHER, ["write:matters"]], [STATUS, ["read:work_status"]]] as const) {
       await insertAgentKey(app.db, {
-        name: token === WRITER ? "gengar" : "other",
+        name: token === WRITER ? "gengar" : token === STATUS ? "status" : "other",
         keyPrefix: token.slice(0, AGENT_KEY_TOKEN_PREFIX.length + 6),
         keyDigest: sha256Hex(token),
         capabilities: [...capabilities] as never,
@@ -108,6 +109,25 @@ describe("custom orders: who sees and moves what", () => {
   afterAll(async () => {
     await server?.close();
     await testDb?.stop();
+  });
+
+  it("keeps a status reader on granted pages, without money, cards, contacts, message references or updates", async (context) => {
+    if (!testDb || !server) return context.skip();
+    const read = (url: string, key = STATUS) => server!.inject({ method: "GET", url, headers: { authorization: `Bearer ${key}` } });
+    const path = "/api/v1/agent/custom-statuses";
+    const list = await read(path);
+    expect(list.statusCode, list.body).toBe(200);
+    const rows = list.json().orders as Array<{ code: string }>;
+    expect(rows.map((row) => row.code).sort()).toEqual([orders.alices, orders.daves].sort());
+    expect(Object.keys(rows[0]!).sort()).toEqual([
+      "code", "pageLabel", "state", "deadlineOn", "deadlineDefault", "shot", "given", "sentAt", "givenAt", "hasGivingMessage",
+    ].sort());
+    expect((await read(`${path}?limit=1`)).json()).toMatchObject({ truncated: true });
+    expect((await read(`${path}?code=${orders.elsewhere}`)).json()).toMatchObject({ orders: [] });
+    expect((await read(`${path}?pageLabel=lora-2`)).statusCode).toBe(404);
+    expect((await read(path, OTHER)).statusCode).toBe(403);
+    expect((await read("/api/v1/agent/custom-orders")).statusCode).toBe(403);
+    expect((await agent(`/api/v1/agent/custom-orders/${orders.alices}`, { action: "shot", ref: "tg:2600000001/3/101" }, STATUS)).statusCode).toBe(403);
   });
 
   it("gives a chatter no order of a page they do not work: not on the board, not by its code, not to move", async (context) => {

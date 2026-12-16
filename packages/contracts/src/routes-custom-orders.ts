@@ -11,6 +11,8 @@ import {
   agentCustomOrdersQuerySchema,
   agentCustomOrdersResponseSchema,
   agentCustomOrderUpdateBodySchema,
+  agentCustomStatusesQuerySchema,
+  agentCustomStatusesResponseSchema,
   customFindingActionBodySchema,
   customFindingActionResponseSchema,
   customFindingParamsSchema,
@@ -133,6 +135,12 @@ export const customOrderRouteSchemas = {
     summary: "«Не кастом»: a sale the custom check pointed at is not a custom; its matter closes",
     params: customSaleParamsSchema,
     response: { 200: customSaleDismissResponseSchema, ...sessionErrors },
+  },
+  agentCustomStatuses: {
+    auth: { kind: "agentKey" }, tags: ["agent"],
+    summary: "Live custom statuses or one by code on granted pages (read:work_status, plus read:money for payment and urgency)",
+    querystring: agentCustomStatusesQuerySchema,
+    response: { 200: agentCustomStatusesResponseSchema, ...agentErrors },
   },
   agentCustomOrders: {
     auth: { kind: "agentKey" }, tags: ["agent"],

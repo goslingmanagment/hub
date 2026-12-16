@@ -826,6 +826,33 @@ export const agentCustomOrderSchema = customOrderSchema.omit({ paidGrossMills: t
     })).optional(),
   });
 
+/** A status reader has no cards, contacts, message references or edit rights. */
+export const agentCustomStatusesQuerySchema = z.strictObject({
+  code: customOrderCodeSchema.optional(),
+  pageLabel: z.string().min(1).max(100).optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(200),
+});
+export const agentCustomStatusesResponseSchema = z.strictObject({
+  serverNow: isoTimestamp,
+  truncated: z.boolean(),
+  orders: z.array(z.strictObject({
+    code: z.string(),
+    pageLabel: z.string(),
+    state: z.enum(CUSTOM_ORDER_STATES),
+    deadlineOn: day.nullable(),
+    deadlineDefault: z.boolean(),
+    // The "wait" fact depends on a payment having been linked.
+    atModel: customFactSchema.shape.value.optional(),
+    shot: customFactSchema.shape.value,
+    given: customFactSchema.shape.value,
+    paid: customFactSchema.shape.value.optional(),
+    burning: z.boolean().optional(),
+    sentAt: isoTimestamp.nullable(),
+    givenAt: isoTimestamp.nullable(),
+    hasGivingMessage: z.boolean(),
+  })),
+});
+
 export const agentCustomOrdersQuerySchema = z.object({
   /**
    * open (default): not given and not ended; live: open and the given ones not closed yet (the reader watches them

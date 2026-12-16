@@ -1,9 +1,12 @@
-import { routeSchemas } from "@agency_hub_core/contracts";
+import { customOrderCode, parseCustomOrderCode, routeSchemas } from "@agency_hub_core/contracts";
+import { listAgentCustomOrders } from "@agency_hub_core/db";
 
 import {
   actOnCustomOrder,
+  urgencyOfRow,
   createCustomOrderOnBoard,
   dismissCustomLookalike,
+  factsOfRow,
   readCustomOrder,
   readCustomOrderTakers,
 } from "../../services/custom-orders/index.ts";
@@ -26,7 +29,7 @@ import { customFindingsAudit } from "../../services/custom-orders/findings-audit
 import { actOnCustomFinding, agentPostCustomFindings } from "../../services/custom-orders/findings.ts";
 import { personCustomOrders, personCustomOrderStep } from "../../services/custom-orders/person.ts";
 import { doorPerson, type PersonDoorOperation } from "../../services/person-door.ts";
-import { beginAgentRequest, settleAgentRequest as settled, writeAgentAudit } from "../agent-read/index.ts";
+import { beginAgentRequest, settleAgentRequest as settled, staticNotFound, writeAgentAudit } from "../agent-read/index.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 import { registerCustomCandidateRoutes } from "./candidates.ts";
 
@@ -105,6 +108,41 @@ export function registerCustomOrderRoutes(server: ApiServer, ctx: ApiModuleConte
   server.post("/api/v1/custom-orders/findings/:findingId", { schema: routeSchemas.customFindingAct }, async (request) => {
     const principal = await requirePrincipal(request);
     return actOnCustomFinding(appContext, principal, { findingId: request.params.findingId, body: request.body });
+  });
+
+  // A separate projection. Never fall through to the writer's cards, including cards of no known page.
+  server.get("/api/v1/agent/custom-statuses", { schema: routeSchemas.agentCustomStatuses }, async (request) => {
+    const principal = await requireAgentKeyPrincipal(request);
+    const operation = "agentCustomStatuses";
+    const scope = await beginAgentRequest(appContext, principal, { operation, requiredCapabilities: ["read:work_status"] });
+    return settled(scope, async () => {
+      const { code, pageLabel, limit } = request.query;
+      const pages = scope.pages.filter((p) => pageLabel === undefined || p.pageLabel === pageLabel);
+      if (pageLabel !== undefined && !pages.length) throw staticNotFound();
+      const pageIds = pages.map((p) => p.id);
+      const now = new Date();
+      const rows = await listAgentCustomOrders(db, {
+        pageIds, noPage: false, open: false, live: code === undefined,
+        orderId: code === undefined ? null : parseCustomOrderCode(code), limit: limit + 1,
+      });
+      const orders = rows.slice(0, limit).map((row) => {
+        const facts = factsOfRow(row);
+        return {
+          code: customOrderCode(row.id), pageLabel: row.pageLabel!, state: row.state,
+          deadlineOn: row.deadlineOn, deadlineDefault: row.deadlineDefault,
+          shot: facts.shot.value, given: facts.given.value,
+          ...(scope.has("read:money") ? {
+            atModel: facts.atModel.value, paid: facts.paid.value, burning: urgencyOfRow(row, facts, now).burning,
+          } : {}),
+          sentAt: row.sentAt?.toISOString() ?? null, givenAt: row.givenAt?.toISOString() ?? null,
+          hasGivingMessage: row.givenMessageRef !== null,
+        };
+      });
+      await writeAgentAudit(db, {
+        agentKeyId: principal.agentKeyId, operation, pageIds, verbatimText: false, requestSummary: { returned: orders.length },
+      });
+      return { serverNow: now.toISOString(), truncated: rows.length > limit, orders };
+    }, (result) => result.orders.length);
   });
 
   // --- Agent keys (write:customs) -------------------------------------------

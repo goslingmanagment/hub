@@ -27,7 +27,7 @@ for at password sign-in (`client: "chat-extension"`): it reaches only the
 96 routes marked "yes", and every route marked "no" refuses it with 403.
 A full device token is not affected.
 
-## Routes (622)
+## Routes (624)
 
 | Method | Path | Route key | Kind | Roles | Page scope | chat-extension token |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -236,6 +236,7 @@ A full device token is not affected.
 | POST | `/api/v1/agent/custom-orders/:code` | `agentCustomOrderUpdate` | `agentKey` | — | — | no |
 | POST | `/api/v1/agent/custom-orders/cards` | `agentCustomCards` | `agentKey` | — | — | no |
 | GET | `/api/v1/agent/custom-orders/events` | `agentCustomEvents` | `agentKey` | — | — | no |
+| GET | `/api/v1/agent/custom-statuses` | `agentCustomStatuses` | `agentKey` | — | — | no |
 | GET | `/api/v1/agent/erasures` | `agentErasuresFeed` | `agentKey` | — | — | no |
 | GET | `/api/v1/agent/fan-queues` | `agentFanQueueList` | `agentKey` | — | — | no |
 | GET | `/api/v1/agent/fan-queues/:queueId` | `agentFanQueueGet` | `agentKey` | — | — | no |
@@ -280,6 +281,7 @@ A full device token is not affected.
 | GET | `/api/v1/agent/pages/:pageLabel/publication-media` | `agentPublicationMedia` | `agentKey` | — | page | no |
 | GET | `/api/v1/agent/pages/:pageLabel/publication-queue` | `agentPublicationQueue` | `agentKey` | — | page | no |
 | POST | `/api/v1/agent/pages/:pageLabel/publication-queue/refresh` | `agentPublicationQueueRefresh` | `agentKey` | — | page | no |
+| GET | `/api/v1/agent/pages/:pageLabel/publication-statuses` | `agentPublicationStatuses` | `agentKey` | — | page | no |
 | GET | `/api/v1/agent/pages/:pageLabel/publication-targets` | `agentPublicationTargets` | `agentKey` | — | page | no |
 | GET | `/api/v1/agent/pages/:pageLabel/publications` | `agentPublicationList` | `agentKey` | — | page | no |
 | POST | `/api/v1/agent/pages/:pageLabel/publications` | `agentPublicationCreate` | `agentKey` | — | page | no |
