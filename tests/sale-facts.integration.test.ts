@@ -55,8 +55,9 @@ describe("the facts of a sale", () => {
       await q(`insert into page_dm_messages (conversation_id, platform_account_id, platform_message_id, sender_platform_user_id, sender_role, created_at,
                  content, purchased_at)
                values ($1, $2, $3, '1', 'model', $4, 'ppv', $5)`, [thread, page, ref, new Date(unlockAt - 2 * HOUR), new Date(unlockAt + offset)]);
-      await q(`insert into client_send_attributions (platform, page_id, platform_message_id, fan_ref, user_id, source, priced, with_media, observed_at)
-               values ('onlyfans', $1, $2, '600001', $3, 'chatspace-extension', true, true, $4)`, [page, ref, users[author], new Date(unlockAt - 2 * HOUR)]);
+      await q(`insert into client_send_attributions (platform, page_id, platform_message_id, fan_ref, user_id, source, priced, with_media, observed_at, recorded_at)
+               values ('onlyfans', $1, $2, '600001', $3, 'chatspace-extension', true, true, $4, $4::timestamptz + interval '10 seconds')`,
+        [page, ref, users[author], new Date(unlockAt - 2 * HOUR)]);
     }
     const ids: number[] = [];
     for (const [id, offset] of [["of-pair-1", 20_000], ["of-pair-2", 25_000]] as const) {
@@ -69,6 +70,10 @@ describe("the facts of a sale", () => {
     }
     const facts = await listSaleFacts(app.db, { transactionIds: ids });
     expect(ids.map((id) => facts.find((fact) => fact.transactionId === id)?.ppvSender?.username)).toEqual(["vanya", "nikita"]);
+    for (const fact of facts) {
+      expect(fact.writers.map((writer) => writer.username).sort()).toEqual(["nikita", "vanya"]);
+      expect(fact.withoutAuthor).toBe(0);
+    }
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("passes over the owner's chatter login: the chatter who wrote before the owner stepped in wrote last", async (context) => {
@@ -80,9 +85,16 @@ describe("the facts of a sale", () => {
     const model = await createModel(app.db, { slug: "owner-steps-in", name: "Owner steps in" });
     const page = (await createFanslyPage(app.db, { modelId: model!.id, label: "owner-steps-in" }))!.id;
     const tipAt = Date.now() - HOUR;
+    await q(`insert into page_dm_threads (platform_account_id, platform_conversation_id, partner_platform_user_id)
+             values ($1, '8300000001', '7300000001')`, [page]);
     for (const [ref, author, before] of [["7200000001", "vanya", 20], ["7200000002", "dima", 3]] as const) {
-      await q(`insert into client_send_attributions (platform, page_id, platform_message_id, fan_ref, user_id, source, priced, with_media, observed_at)
-               values ('fansly', $1, $2, '7300000001', $3, 'fansly-extension', false, false, $4)`, [page, ref, users[author], new Date(tipAt - before * 60_000)]);
+      const sentAt = new Date(tipAt - before * 60_000);
+      await q(`insert into message_archive (account_id, platform, conversation_ref, message_ref, sender_role, is_sent_by_me, occurred_at)
+               values ($1, 'fansly', '8300000001', $2, 'model', true, $3)`, [page, ref, sentAt]);
+      await q(`insert into client_send_attributions (platform, page_id, platform_message_id, fan_ref, conversation_ref, user_id,
+                 source, priced, with_media, observed_at, recorded_at)
+               values ('fansly', $1, $2, '7300000001', '8300000001', $3, 'fansly-extension', false, false, $4, $4::timestamptz + interval '10 seconds')`,
+        [page, ref, users[author], sentAt]);
     }
     const writers = await listSaleLastWriters(app.db, { hours: 48, sales: [{ transactionId: 1, pageId: page, fanRef: "7300000001", at: new Date(tipAt) }] });
     expect(writers.get(1)).toBe(users.vanya);

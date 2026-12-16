@@ -51,12 +51,16 @@ async function message(pageId: number, fanRef: string, when: Date, userId: numbe
   ref += 1;
   const messageRef = String(ref);
   if (userId !== null) {
-    await q(`insert into client_send_attributions (platform, page_id, platform_message_id, fan_ref, user_id, source, priced, with_media, observed_at)
-             values ('fansly', $1, $2, $3, $4, 'fansly-extension', $5, false, $6)`, [pageId, messageRef, fanRef, userId, priceMills !== null, when]);
+    await q(`insert into page_dm_threads (platform_account_id, platform_conversation_id, partner_platform_user_id)
+             values ($1, $2, $2) on conflict (platform_account_id, platform_conversation_id) do nothing`, [pageId, fanRef]);
+    await q(`insert into client_send_attributions (platform, page_id, platform_message_id, fan_ref, conversation_ref, user_id,
+               source, priced, with_media, observed_at, recorded_at)
+             values ('fansly', $1, $2, $3, $3, $4, 'fansly-extension', $5, false, $6, $6::timestamptz + interval '10 seconds')`,
+      [pageId, messageRef, fanRef, userId, priceMills !== null, when]);
   }
   await q(`insert into message_archive (account_id, platform, conversation_ref, message_ref, fan_native_id, sender_role, is_sent_by_me, occurred_at,
              text_plain, price_mills, media_metadata, message_type, is_tip, tip_amount_mills)
-           values ($1, 'fansly', $2, $3, $2, $4, $5, $6, 'hey', $7, '[]'::jsonb, 1, false, 0)`,
+           values ($1, 'fansly', $2, $3, case when $5::boolean then null else $2 end, $4, $5, $6, 'hey', $7, '[]'::jsonb, 1, false, 0)`,
   [pageId, fanRef, messageRef, userId === null ? "fan" : "model", userId !== null, when, priceMills]);
 }
 

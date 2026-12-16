@@ -468,10 +468,21 @@ describe("expected reviewer snapshot at hand-in (OA-002)", () => {
       [users.anna, pageMia],
     );
     await q(
-      `insert into client_send_attributions (platform, page_id, platform_message_id, fan_ref, user_id, source, priced, with_media, observed_at, composed_with)
-       select 'fansly', $1, (9900000440 + n)::text, '7700000440', $2, 'fansly-extension', false, false, now() - interval '5 hours' + interval '3 minutes' * n, 'hand'
-       from generate_series(0, 39) n
-       on conflict do nothing`,
+      `insert into page_dm_threads (platform_account_id, platform_conversation_id, partner_platform_user_id)
+       values ($1, '8700000440', '7700000440')`,
+      [pageMia],
+    );
+    await q(
+      `with sends as (
+         insert into client_send_attributions (platform, page_id, platform_message_id, fan_ref, conversation_ref, user_id,
+           source, priced, with_media, observed_at, recorded_at, composed_with)
+         select 'fansly', $1, (9900000440 + n)::text, '7700000440', '8700000440', $2,
+           'fansly-extension', false, false, sent_at, sent_at + interval '10 seconds', 'hand'
+         from (select n, now() - interval '5 hours' + interval '3 minutes' * n as sent_at from generate_series(0, 39) n) times
+         returning page_id, platform, conversation_ref, platform_message_id, observed_at
+       )
+       insert into message_archive (account_id, platform, conversation_ref, message_ref, sender_role, is_sent_by_me, occurred_at)
+       select page_id, platform, conversation_ref, platform_message_id, 'model', true, observed_at from sends`,
       [pageMia, users.anna],
     );
     const handedAt = new Date();
