@@ -1,9 +1,11 @@
 import { AlarmClock, Check, ChevronDown, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import type { CustomBoardOrder } from "@agency_hub_core/contracts";
 import { Button, cx, ErrorState, Skeleton } from "@agency_hub_core/ui";
-import { readFailure, useCustomOrder } from "./data";
+import { prefetchCustomOrder, readFailure, useCustomOrder } from "./data";
 import { useQuickStep } from "./facts-actions";
+import { CF_EASE, Collapse, prefersReducedMotion, scrollBehavior } from "./facts-motion";
 import { OrderBody } from "./facts-order";
 import { FactChain, stageOf, tint } from "./facts-steps";
 import { dueWords, fanName, initialsOf, moneyWords, priceOf, priority, toneOf } from "./facts-words";
@@ -30,8 +32,19 @@ export function FanLabel({ name, code, info, model }: { name: string; code?: str
   );
 }
 
+function OrderSkeleton() {
+  return (
+    <div className="cf-body cf-body--skel" aria-busy="true">
+      <Skeleton height={54} />
+      <Skeleton height={88} />
+      <Skeleton width="55%" height={30} />
+    </div>
+  );
+}
+
 function OrderRow({ order, view, gap }: { order: CustomBoardOrder; view: CardView; gap: boolean }) {
   const { code, holdReason } = order;
+  const qc = useQueryClient();
   const open = view.code === code;
   const stage = stageOf(order, view.now);
   const due = dueWords(order);
@@ -47,14 +60,42 @@ function OrderRow({ order, view, gap }: { order: CustomBoardOrder; view: CardVie
   const [busy, setBusy] = useState(false);
   const row = useRef<HTMLLIElement>(null);
   const animation = useRef<Animation | null>(null);
+  const showedSkeletonRef = useRef(false);
+  if (!open) showedSkeletonRef.current = false;
+  else if (read.isPending) showedSkeletonRef.current = true;
   const step = useQuickStep(async (result) => {
     const element = row.current;
     if (!element || result.order.state !== "given") return;
-    if (element.animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (element.animate && !prefersReducedMotion()) {
       // Only collapse after a successful write, before the refreshed board removes the row.
+      // Collapse margin, borders and the 8px flex gap together so nothing snaps when React unmounts the row.
       element.classList.add("cf-card--complete");
-      animation.current = element.animate([{ height: `${element.offsetHeight}px`, opacity: 1 }, { height: "0", opacity: 0 }],
-        { delay: 240, duration: 180, easing: "ease-out", fill: "forwards" });
+      const height = element.offsetHeight;
+      const mt = parseFloat(getComputedStyle(element).marginTop) || 0;
+      const hasSibling = Boolean(element.nextElementSibling || element.previousElementSibling);
+      animation.current = element.animate(
+        [
+          {
+            height: `${height}px`,
+            marginTop: `${mt}px`,
+            marginBottom: "0px",
+            borderTopWidth: "1px",
+            borderBottomWidth: "1px",
+            opacity: 1,
+            transform: "scale(1)",
+          },
+          {
+            height: "0px",
+            marginTop: "0px",
+            marginBottom: hasSibling ? "-8px" : "0px",
+            borderTopWidth: "0px",
+            borderBottomWidth: "0px",
+            opacity: 0,
+            transform: "scale(0.985)",
+          },
+        ],
+        { delay: 220, duration: 240, easing: CF_EASE, fill: "forwards" },
+      );
       await animation.current.finished.catch(() => {});
     }
     if (open && row.current?.classList.contains("cf-card--open")) view.closeCompleted();
@@ -66,8 +107,27 @@ function OrderRow({ order, view, gap }: { order: CustomBoardOrder; view: CardVie
   useEffect(() => {
     const element = row.current;
     if (!element || !open) return;
+    const scrollIfNeeded = () => {
+      const rect = element.getBoundingClientRect();
+      if (rect.top < 72 || rect.top > window.innerHeight - 330) {
+        element.scrollIntoView({ block: "start", behavior: scrollBehavior() });
+      }
+    };
     const rect = element.getBoundingClientRect();
-    if (rect.top < 72 || rect.top > window.innerHeight - 330) element.scrollIntoView({ block: "start" });
+    let closingAbove = false;
+    for (const el of document.querySelectorAll<HTMLElement>('.cf-collapse[data-phase="closing"]')) {
+      if (el.getBoundingClientRect().bottom <= rect.top + 4) {
+        closingAbove = true;
+        break;
+      }
+    }
+    if (!closingAbove) {
+      scrollIfNeeded();
+      return;
+    }
+    // Wait for a collapsing card above to finish before deciding whether to scroll, avoiding scroll tug-of-war.
+    const timer = window.setTimeout(scrollIfNeeded, 280);
+    return () => window.clearTimeout(timer);
   }, [open]);
   const complete = async () => {
     if (!quick || busy) return;
@@ -82,11 +142,14 @@ function OrderRow({ order, view, gap }: { order: CustomBoardOrder; view: CardVie
     row.current?.classList.remove("cf-card--complete");
     setBusy(false);
   };
+  const bodyKey = read.isPending ? "loading" : read.isError || !data ? "error" : "ready";
   return (
     <li ref={row} className={cx("cf-card", urgent && "cf-card--bad", gap && "cf-card--gap", open && "cf-card--open")} data-order={code}>
       <div className={cx("cf-row", quick && "cf-row--hot")}>
         <button type="button" className="cf-hit" aria-expanded={open} aria-label={`${fanName(order)}, ${code}, ${stage.action}`}
-          title={[order.reason, order.move?.what].filter(Boolean).join(" · ")} onClick={() => view.toggle(code)} />
+          title={[order.reason, order.move?.what].filter(Boolean).join(" · ")}
+          onPointerDown={(event) => { if (!open && event.button === 0) prefetchCustomOrder(qc, code); }}
+          onClick={() => view.toggle(code)} />
         <div className="cf-due">
           <b className={`cf-tone-${due.tone}`}>{due.tone === "danger" && <AlarmClock />}{due.big}</b>
           <small>{due.small}</small>
@@ -112,18 +175,20 @@ function OrderRow({ order, view, gap }: { order: CustomBoardOrder; view: CardVie
           <ChevronDown size={16} className="cf-chev" aria-hidden />
         </div>
       </div>
-      {open && (read.isPending ? <Skeleton height={160} />
-        : read.isError || !data ? <ErrorState onRetry={() => void read.refetch()}>{readFailure(read.error)}</ErrorState>
-        : <OrderBody detail={data} viewerOwner={view.owner} narrow={view.narrow} inline />)}
+      <Collapse open={open} contentKey={bodyKey}>
+        {read.isPending ? <OrderSkeleton />
+          : read.isError || !data ? <div className="cf-body"><ErrorState onRetry={() => void read.refetch()}>{readFailure(read.error)}</ErrorState></div>
+          : <div className={showedSkeletonRef.current ? "cf-swap-in" : undefined}><OrderBody detail={data} viewerOwner={view.owner} narrow={view.narrow} inline /></div>}
+      </Collapse>
       {ask && ask === quick && <StepModal ask={ASKS[ask]!} code={code} initial="" parts={[]} onClose={() => setAsk(null)} />}
     </li>
   );
 }
 
-export function OrderList({ orders, view }: { orders: readonly CustomBoardOrder[]; view: CardView }) {
+export function OrderList({ orders, view, className }: { orders: readonly CustomBoardOrder[]; view: CardView; className?: string }) {
   if (!orders.length) return null;
   return (
-    <ul className="cf-orders">
+    <ul className={cx("cf-orders", className)}>
       {orders.map((order, i) => <OrderRow key={order.id} order={order} view={view} gap={i > 0 && priority(orders[i - 1]!) && !priority(order)} />)}
     </ul>
   );
@@ -145,11 +210,13 @@ export function Fold({ icon: Icon, label, count, hint, amount, reveal, children,
           setExpanded(!open);
         }}>
         <Icon size={17} aria-hidden /><b>{label}</b><i>{count}</i>
-        <span>{!open && hint}</span>
+        <span className={cx("cf-fold__hint", open && "cf-fold__hint--hide")} aria-hidden={open || undefined}>{hint}</span>
         <span className="cf-num">{amount !== undefined && moneyWords(amount)}</span>
         <ChevronDown size={16} className="cf-chev" aria-hidden />
       </button>
-      {open && children}
+      <Collapse open={open} className="cf-fold__wrap">
+        <div className="cf-fold__body">{children}</div>
+      </Collapse>
     </section>
   );
 }

@@ -12,6 +12,7 @@ import { usePages } from "@/shared/usePages";
 import { readFailure, telegramHref, useCustomBoard, useCustomDone, useCustomFindings, useCustomsReread } from "./data";
 import { FindingList, RecordForm, findingFan, type FindingDrafts } from "./facts-banners";
 import { CalendarView } from "./facts-calendar";
+import { Collapse, Segmented, scrollBehavior, useBoardFlip } from "./facts-motion";
 import { OrderDrawer } from "./facts-order";
 import { Fold, OrderList, type CardView } from "./facts-row";
 import { tint } from "./facts-steps";
@@ -63,16 +64,17 @@ function Toolbar({ model, models, orders, query, calendar, select, search }: {
     return models.some((other) => name !== other && other.split(" ")[0] === first) ? name : first;
   };
   const ofModel = (name: string | null) => orders.filter((order) => !name || order.model === name);
+  const modelMeasureKey = `${orders.length}|${models.map((name) => `${name}:${ofModel(name).length}`).join("|")}`;
   return (
     <div className="cf-bar">
-      <div className="cf-seg" role="group" aria-label="Модель">
+      <Segmented label="Модель" activeKey={model ?? ""} measureKey={modelMeasureKey}>
         {[null, ...models].map((name) => (
           <button key={name ?? ""} type="button" title={name ?? "Все модели"} aria-pressed={name === model} onClick={() => select("model", name === model ? null : name)}>
             {name && <span className={cx("cf-face", tint(name))} aria-hidden>{name[0]}</span>}
             {name ? modelLabel(name) : "Все"}<span className="cf-num">{ofModel(name).length}</span>
           </button>
         ))}
-      </div>
+      </Segmented>
       <span className="cf-bar__sum" title="Договорённая сумма активных заказов. Если цены нет, учитывается полученная оплата.">
         в работе <b>{moneyWords(sumOf(ofModel(model)))}</b>
       </span>
@@ -81,16 +83,16 @@ function Toolbar({ model, models, orders, query, calendar, select, search }: {
           <Search size={16} aria-hidden />
           <input ref={input} type="search" aria-label="Поиск по фану или коду" placeholder="Фан или код" autoComplete="off"
             value={query} onChange={(event) => search(event.target.value)} />
-          {!query && <kbd aria-hidden>/</kbd>}
+          <kbd aria-hidden>/</kbd>
         </label>
-        <div className="cf-seg" role="group" aria-label="Вид">
+        <Segmented label="Вид" activeKey={calendar ? "cal" : "list"}>
           <button type="button" aria-pressed={!calendar} aria-label="Список" onClick={() => select("view", null)}>
             <List size={16} /><span className="cf-lbl">Список</span>
           </button>
           <button type="button" aria-pressed={calendar} aria-label="Календарь" onClick={() => select("view", "calendar")}>
             <CalendarDays size={16} /><span className="cf-lbl">Календарь</span>
           </button>
-        </div>
+        </Segmented>
       </div>
     </div>
   );
@@ -136,11 +138,24 @@ export function CustomsFactsScreen({ frame }: { frame?: CustomsFrame } = {}) {
   const [text, setText] = useState("");
   const [drafts] = useState<FindingDrafts>(() => new Map());
   const [recording, setRecording] = useState(() => params.get("record") === "1");
+  const boardRef = useRef<HTMLDivElement>(null);
   const model = params.get("model");
   const calendar = params.get("view") === "calendar";
+  const prevCalendarRef = useRef(calendar);
+  const viewSwitchedRef = useRef(false);
+  if (calendar !== prevCalendarRef.current) {
+    prevCalendarRef.current = calendar;
+    viewSwitchedRef.current = true;
+  }
   const code = params.get("order");
   const card = params.get("card");
   const query = text.trim().toLowerCase();
+  const keep = (order: CustomBoardOrder) => (!model || model === order.model) && matchesSearch(order, text);
+  const active = data ? data.orders.filter((order) => order.holdReason === null) : [];
+  const orders = active.filter(keep).sort((a, b) => Number(priority(b)) - Number(priority(a)) || byDue(a, b));
+  const listKey = orders.map((order) => order.id).join(",");
+  useBoardFlip(boardRef, calendar ? "cal" : "list", listKey, Boolean(data));
+
   const change = (values: Record<string, string | null>, replace = false) => {
     const next = new URLSearchParams(params);
     for (const [key, value] of Object.entries(values)) {
@@ -149,7 +164,6 @@ export function CustomsFactsScreen({ frame }: { frame?: CustomsFrame } = {}) {
     }
     setParams(next, {
       replace, preventScrollReset: true, flushSync: replace && !!code,
-      viewTransition: !replace && "order" in values && !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
     });
   };
   if (!data) return <div className="wb-content">{board.isPending ? <Skeleton height={400} />
@@ -160,9 +174,6 @@ export function CustomsFactsScreen({ frame }: { frame?: CustomsFrame } = {}) {
     closeCompleted: () => change({ order: null }, true),
     toggle: (next) => change({ order: code === next ? null : next, finding: null, sale: null }),
   };
-  const keep = (order: CustomBoardOrder) => (!model || model === order.model) && matchesSearch(order, text);
-  const active = data.orders.filter((order) => order.holdReason === null);
-  const orders = active.filter(keep).sort((a, b) => Number(priority(b)) - Number(priority(a)) || byDue(a, b));
   const held = data.orders.filter((order) => order.holdReason !== null && keep(order));
   const given = hasDone ? done.data?.given.filter(keep) ?? [] : [];
   const closed = hasDone ? done.data?.closed.filter(keep) ?? [] : [];
@@ -207,10 +218,10 @@ export function CustomsFactsScreen({ frame }: { frame?: CustomsFrame } = {}) {
           ? <Button icon={Minimize2} onClick={frame.collapse}>Свернуть</Button>
           : <Button variant="primary" icon={Plus} onClick={() => {
               setRecording(true);
-              if (recording) document.querySelector(".cf > .cf-record")?.scrollIntoView({ block: "start" });
+              if (recording) document.querySelector(".cf-record-wrap .cf-record")?.scrollIntoView({ block: "start", behavior: scrollBehavior() });
             }}>Записать кастом</Button>}
       />
-      <div className="wb-content cf" onKeyDown={(event) => {
+      <div ref={boardRef} className="wb-content cf" onKeyDown={(event) => {
         if (event.key !== "Escape" || event.defaultPrevented || !code || frame || outside) return;
         if (event.target instanceof HTMLElement && event.target.closest("input,textarea,select,form,[role=dialog],[role=menu]")) return;
         change({ order: null });
@@ -218,14 +229,20 @@ export function CustomsFactsScreen({ frame }: { frame?: CustomsFrame } = {}) {
         <Toolbar model={model} models={models} orders={active} query={text} calendar={calendar}
           select={(key, value) => change({ [key]: value, order: null, finding: null, sale: null })}
           search={(value) => { setText(value); if (code || focus) change({ order: null, finding: null, sale: null }, true); }} />
-        {recording && !frame && <RecordForm page={params.get("page")} initialFan={params.get("fan")} onDone={finish} onClose={() => finish(null)} />}
+        {!frame && (
+          <Collapse open={recording} className="cf-record-wrap">
+            <div className="cf-record-pad">
+              <RecordForm page={params.get("page")} initialFan={params.get("fan")} onDone={finish} onClose={() => finish(null)} />
+            </div>
+          </Collapse>
+        )}
         {card && (
           <Notice tone="warning" title="Карточка из Telegram без заказа">
             <a href={telegramHref(card)} target="_blank" rel="noreferrer">Открыть карточку</a>. Найдите заказ и привяжите карточку через «Ещё» → «Исправить» или запишите заказ.
           </Notice>
         )}
-        {calendar && <CalendarView orders={orders} view={view} canMove={data.viewer.owner || data.viewer.lead} />}
-        {!calendar && <OrderList orders={orders} view={view} />}
+        {calendar && <CalendarView orders={orders} view={view} canMove={data.viewer.owner || data.viewer.lead} animateEnter={viewSwitchedRef.current} />}
+        {!calendar && <OrderList orders={orders} view={view} className={viewSwitchedRef.current ? "cf-view-in" : undefined} />}
         {loading && <Skeleton height={48} />}
         {hasDone && done.isError && <ErrorState onRetry={() => void done.refetch()}>Не удалось обновить отданные и закрытые заказы.</ErrorState>}
         {hasFindings && findings.isError && <ErrorState onRetry={() => void findings.refetch()}>Не удалось обновить находки.</ErrorState>}

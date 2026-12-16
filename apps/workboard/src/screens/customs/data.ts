@@ -57,6 +57,15 @@ export function useCustomOrder(code: string, options: { enabled?: boolean } = {}
   return useQuery({ queryKey: orderKey(code), queryFn: () => kernel.customOrder({ params: { code } }), enabled: options.enabled ?? true });
 }
 
+/** Start fetching an order's detail on pointer-down so the card usually opens straight to its body without a skeleton jump. */
+export function prefetchCustomOrder(qc: QueryClient, code: string) {
+  void qc.prefetchQuery({
+    queryKey: orderKey(code),
+    queryFn: () => kernel.customOrder({ params: { code } }),
+    staleTime: 10_000,
+  });
+}
+
 /** The facts screen's groups: under the board's key, so a step refreshes them too. */
 export function useCustomDone(enabled: boolean) {
   return useQuery({ queryKey: [...BOARD_KEY, "~done"], queryFn: () => kernel.customOrdersDone({ query: { days: 30 } }), enabled, refetchInterval: 60_000 });

@@ -18,6 +18,7 @@ import { PriceField, UndoButton } from "./facts-banners";
 import { Timeline } from "./facts-steps";
 import { FanChatLink } from "./facts-chat";
 import { DeadlineForm } from "./facts-actions";
+import { Collapse } from "./facts-motion";
 import { changeWords, dollarsOf, dueWords, fanName, millsOfDollars, moveWords } from "./facts-words";
 
 /** Both an expanded card and an order outside the current list use the same detail, rights and corrections. */
@@ -262,9 +263,13 @@ export function OrderBody({ detail, viewerOwner, narrow = inExtensionFrame(), in
         <Button className="cf-history" size="sm" variant="ghost" icon={History} aria-expanded={panel === "history"} onClick={() => toggle("history")}>История</Button>
         <Menu label="Ещё" size="sm" items={more} />
       </div>
-      {panel === "deadline" && may("deadline") && <DeadlineForm detail={detail} onClose={() => setPanel(null)} />}
-      {panel === "taker" && may("accepted_by") && <div className="cf-sub"><TakerSection key={taker} detail={detail} /></div>}
-      {panel === "history" && (
+      <Collapse open={panel === "deadline" && may("deadline")}>
+        <DeadlineForm detail={detail} onClose={() => setPanel(null)} />
+      </Collapse>
+      <Collapse open={panel === "taker" && may("accepted_by")}>
+        <div className="cf-sub"><TakerSection key={taker} detail={detail} /></div>
+      </Collapse>
+      <Collapse open={panel === "history"}>
         <ol className="cf-log">
           {[...history].reverse().map((item) => {
             const undo = customUndoOf(item, order, appliedOf(detail, item), may);
@@ -280,8 +285,8 @@ export function OrderBody({ detail, viewerOwner, narrow = inExtensionFrame(), in
             );
           })}
         </ol>
-      )}
-      {panel === "fix" && (
+      </Collapse>
+      <Collapse open={panel === "fix"}>
         <div className="cf-fix">
           <Section title="Карточка целиком"><pre className="cf-card-text">{detail.cardText}</pre></Section>
           <Section title="Платежи" aside={order.payments > 0 ? <Money mills={order.paidGrossMills} /> : undefined}>
@@ -337,7 +342,7 @@ export function OrderBody({ detail, viewerOwner, narrow = inExtensionFrame(), in
             {may("fan_asked_clear") && <Button size="sm" onClick={() => run({ action: "fan_asked_clear" }, "Отмечено: фану ответили")}>Фану ответили</Button>}
           </div>
         </div>
-      )}
+      </Collapse>
 
       {ask && <StepModal ask={ask} code={order.code} initial={ask.action === "deadline" ? order.deadlineOn ?? "" : ""} parts={wantedParts(order.card)} onClose={() => setAsk(null)} />}
       {editing && <EditCardModal detail={detail} onClose={() => setEditing(false)} />}
