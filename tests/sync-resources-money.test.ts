@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { FanslyEarningsTransaction } from "@agency_hub_core/fansly";
 
@@ -29,6 +29,8 @@ import {
   TRANSACTIONS_HEAD_ESCALATE_OFFSET,
   TRANSACTIONS_LOOKBACK_MS,
   TRANSACTIONS_RESCAN_CAP_MS,
+  transactionsModule,
+  transactionsPageShift,
 } from "../apps/runtime/src/sync/fansly/resources/transactions.ts";
 
 // The pure parts of the money resources (design §5.6–§5.10): the ledger row a
@@ -103,6 +105,25 @@ describe("a served transaction as its ledger row", () => {
 });
 
 describe("offset pages of the ledger", () => {
+  it.each([
+    { previous: ["a", "b", "c"], page: ["c", "d", "e"], shift: 1 },
+    { previous: ["a", "b", "c"], page: ["b", "c", "d"], shift: 2 },
+    { previous: ["a", "b"], page: ["a", "b", "c"], shift: 2 },
+    { previous: [], page: ["a"], shift: 0 },
+    { previous: ["a"], page: [], shift: 0 },
+    { previous: ["a", "b"], page: ["a", "b"], shift: 0 },
+    { previous: ["a", "b"], page: ["b"], shift: 0 },
+    { previous: ["a", "b"], page: ["b", "c", "d", "e"], shift: 0 },
+    { previous: ["a", "b"], page: ["a", "c"], shift: 0 },
+    { previous: ["a", "b"], page: ["c", "b"], shift: 0 },
+    { previous: ["a", "b"], page: ["b", "c", "a"], shift: 0 },
+    { previous: ["a", "b"], page: ["b", "a", "c"], shift: 0 },
+    { previous: ["a", "a", "b"], page: ["b", "c"], shift: 0 },
+    { previous: ["a", "b"], page: ["b", "c", "c"], shift: 0 },
+  ])("recognizes only an ordered boundary with progress from $previous to $page", ({ previous, page, shift }) => {
+    expect(transactionsPageShift(previous, page, 3)).toBe(shift);
+  });
+
   it("name the rows served on two pages", () => {
     expect(findTransactionPageOverlap(undefined, [item()])).toEqual([]);
     expect(findTransactionPageOverlap(["tx-0", "tx-1"], [item(), item({ transactionId: "tx-2" })])).toEqual(["tx-1"]);
@@ -162,7 +183,125 @@ describe("transactions walks", () => {
     expect(parseTransactionsCursor({ cursorTimestamp: "nope", walk: { offset: -1 }, restartCount: "2", shadow: { steps: 3, done: 1 } }))
       .toEqual({ cursorTimestamp: null, walk: null, restartCount: 0, last: null });
     const walk = { startedAt: NOW.toISOString(), offset: 40, pages: 2, fetched: 40, total: 99, lastPageIds: ["a", 1], after: null, newestSeenAt: null, seenDemanded: [] };
-    expect(parseTransactionsCursor({ walk, restartCount: 1 }).walk).toMatchObject({ offset: 40, total: 99, lastPageIds: ["a"] });
+    expect(parseTransactionsCursor({ walk, restartCount: 1 }).walk).toMatchObject({ offset: 40, total: 99, grown: 0, lastPageIds: ["a"] });
+  });
+});
+
+// Exercise the real plan, apply and row mapping, substituting only the database.
+const writes = vi.hoisted(() => new Map<string, number>());
+vi.mock("@agency_hub_core/db", async (original) => ({
+  ...await original<Record<string, unknown>>(),
+  getPageTransactionsWriterInfo: async () => ({ transactionsWriter: "fansly" }),
+  getOldestPendingTransactionAt: async () => null,
+  countTransactionsBySource: async () => writes.size,
+  upsertFanslyTransactionWithEarningsDirty: async (_db: unknown, row: { transactionId: string; rawStatus: number }) => {
+    writes.set(row.transactionId, row.rawStatus);
+  },
+  rebuildSpenderProjections: async () => undefined,
+  rebuildRevenueRollups: async () => undefined,
+}));
+
+describe.each(["rescan", "backfill"] as const)("transactions.%s snapshot coverage", (variant) => {
+  const resource = transactionsModule(variant);
+  const db = { execute: async () => ({ rows: [] }) } as never;
+  const initial = { cursorTimestamp: new Date(NOW.getTime() - 2 * DAY).toISOString() };
+  const rows = Array.from({ length: 250 }, (_, i) => item({
+    transactionId: "tx-" + i, correlationAccountId: null, createdAt: NOW.getTime() - i * 60_000,
+  }));
+  beforeEach(() => { writes.clear(); });
+
+  async function step(cursor: unknown, offset: number, total: number, data: FanslyEarningsTransaction[]) {
+    const work = { cursor } as never;
+    const plan = await resource.plan(work, { db, now: NOW, pageId: 1 } as never);
+    expect(plan).toMatchObject({ kind: "request", request: { params: { offset, limit: 100 } } });
+    if (plan.kind !== "request") throw new Error("expected a transactions page");
+    return resource.apply(db, {
+      pageId: 1, now: NOW, work, request: plan.request, attempt: { admittedAt: NOW },
+      observation: { id: offset + 1, receivedAt: NOW }, parsed: { total, data },
+    } as never);
+  }
+
+  it.each([
+    { total: 150, growth: [0] },
+    { total: 150, growth: [1] },
+    { total: 200, growth: [2, 0] },
+    { total: 250, growth: [1, 1] },
+  ])("covers the original $total rows through growth $growth and upserts changed boundary rows", async ({ total, growth }) => {
+    const original = rows.slice(0, total);
+    const listing = [...original];
+    let result = await step(initial, 0, total, listing.slice(0, 100));
+    const cursor = parseTransactionsCursor(result.work.cursor);
+    // The first page may have been stored before the cursor gained a growth counter.
+    const legacy = { ...cursor, walk: { ...cursor.walk, grown: undefined } };
+    for (const [index, added] of growth.entries()) {
+      const offset = (index + 1) * 100;
+      for (let i = 0; i < added; i++) listing.unshift(item({ transactionId: "new-" + listing.length }));
+      const page = listing.slice(offset, offset + 100);
+      if (added > 0) page[0] = { ...page[0]!, status: 1, createdAt: NOW.getTime() + DAY };
+      result = await step(index === 0 ? legacy : result.work.cursor, offset, listing.length, page);
+      if (added > 0) expect(writes.get(page[0]!.transactionId)).toBe(1);
+      if (index + 1 < growth.length) {
+        expect(result.work.cursor).toMatchObject({ walk: {
+          total, offset: offset + 100, fetched: offset + 100 - added, grown: added,
+          lastPageIds: page.map((row) => row.transactionId), newestSeenAt: NOW.toISOString(),
+        } });
+      }
+    }
+    expect([...writes.keys()]).toEqual(original.map((row) => row.transactionId));
+    expect(result.work.closeReason).toBe(variant === "rescan" ? "end" : "backfill_complete");
+    expect(result.work.proof).toMatchObject({ total, fetched: total, pages: growth.length + 1 });
+    if (variant === "rescan") {
+      expect(result.work.cursor).toMatchObject({ cursorTimestamp: NOW.toISOString() });
+      expect(result.work.proof).toMatchObject({ ledgerRows: total, earlyStopped: false });
+      expect(result.work.proof).not.toHaveProperty("ledgerIncomplete");
+    }
+  });
+
+  it("restarts before writing a changed total without an exact shift or an overlap without growth", async () => {
+    const first = await step(initial, 0, 150, rows.slice(0, 100));
+    const cursor = first.work.cursor;
+    const late = await step(cursor, 100, 151, [item({ transactionId: "tx-late" })]);
+    expect(late.work).toMatchObject({ cursor: { walk: null, restartCount: 1 }, result: { restartReason: "total_changed" } });
+    const mismatch = await step(cursor, 100, 152, rows.slice(99, 150));
+    expect(mismatch.work.result).toMatchObject({ restartReason: "total_changed" });
+    const incomplete = { walk: { ...parseTransactionsCursor(cursor).walk, fetched: undefined } };
+    const unproven = await step(incomplete, 100, 151, rows.slice(99, 150));
+    expect(unproven.work.result).toMatchObject({ restartReason: "total_changed" });
+    const overlap = await step(cursor, 100, 150, rows.slice(99, 149));
+    expect(overlap.work.result).toMatchObject({ restartReason: "offset_overlap" });
+    expect(writes.size).toBe(100);
+  });
+
+  it("rejects shrinkage after growth and withholds an incomplete last page", async () => {
+    const first = await step(initial, 0, 250, rows.slice(0, 100));
+    const second = await step(first.work.cursor, 100, 252, rows.slice(98, 198));
+    const shrink = await step(second.work.cursor, 200, 251, rows.slice(198));
+    expect(shrink.work.result).toMatchObject({ restartReason: "total_changed", previousTotal: 252 });
+    const lastAttempt = { ...parseTransactionsCursor(second.work.cursor), restartCount: 2 };
+    const withheld = await step(lastAttempt, 200, 251, rows.slice(198));
+    expect(withheld.work.closeReason).toBe("walk_withheld");
+    if (variant === "rescan") expect(withheld.work.proof).toBeUndefined();
+    else expect(withheld.work.proof).toMatchObject({ withheld: "total_changed", total: 250, previousTotal: 252, observedTotal: 251 });
+    expect(writes.size).toBe(198);
+    const short = await step(lastAttempt, 200, 252, rows.slice(198, 249));
+    expect(short.work.closeReason).toBe("walk_withheld");
+    expect(variant === "rescan" ? short.work.result : short.work.proof).toMatchObject({ withheld: "total_mismatch", fetched: 249, total: 250 });
+    if (variant === "rescan") expect(short.work.proof).toBeUndefined();
+  });
+
+  it("only stops a rescan early, and only for fresh rows below the window", async () => {
+    const first = await step(initial, 0, 400, rows.slice(0, 100));
+    const old = { ...rows[99]!, createdAt: NOW.getTime() - 15 * DAY };
+    const second = await step(first.work.cursor, 100, 401, [old, ...rows.slice(100, 199)]);
+    expect(second.work).toMatchObject({ satisfiesRevision: false, cursor: { walk: { offset: 200, fetched: 199 } } });
+    expect(second.counters).not.toHaveProperty("listing_unordered");
+    const older = Array.from({ length: 100 }, (_, i) => ({ ...old, transactionId: "old-" + i }));
+    const third = await step(second.work.cursor, 200, 401, older);
+    if (variant === "rescan") {
+      expect(third.work).toMatchObject({ closeReason: "early_stop", proof: { total: 400, fetched: 299, earlyStopped: true } });
+    } else {
+      expect(third.work).toMatchObject({ satisfiesRevision: false, cursor: { walk: { offset: 300, fetched: 299 } } });
+    }
   });
 });
 
