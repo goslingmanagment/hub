@@ -353,19 +353,24 @@ interface RawSseFrame {
   data: string;
 }
 
-async function* parseSseStream(body: ReadableStream<Uint8Array>): AsyncGenerator<RawSseFrame> {
+async function* parseSseStream(body: ReadableStream<Uint8Array>, signal: AbortSignal): AsyncGenerator<RawSseFrame> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let finished = false;
+  // A custom fetch may not connect its response body to the request signal.
+  const cancel = () => { void reader.cancel().catch(() => undefined); };
+  signal.addEventListener("abort", cancel, { once: true });
   try {
-    for (;;) {
+    while (!signal.aborted) {
       const { done, value } = await reader.read();
       if (done) {
+        finished = true;
         return;
       }
       buffer += decoder.decode(value, { stream: true });
       let boundary: number;
-      while ((boundary = buffer.indexOf("\n\n")) >= 0) {
+      while (!signal.aborted && (boundary = buffer.indexOf("\n\n")) >= 0) {
         const raw = buffer.slice(0, boundary);
         buffer = buffer.slice(boundary + 2);
         const frame: RawSseFrame = { id: null, event: null, data: "" };
@@ -387,6 +392,8 @@ async function* parseSseStream(body: ReadableStream<Uint8Array>): AsyncGenerator
       }
     }
   } finally {
+    signal.removeEventListener("abort", cancel);
+    if (!finished) await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
 }
@@ -395,6 +402,29 @@ export interface KernelStreamHandle {
   /** Resolves when the stream ends (server bound, snapshot-required, or close()). */
   done: Promise<void>;
   close: () => void;
+}
+
+function runSseStream(signal: AbortSignal | undefined, run: (inner: AbortSignal) => Promise<void>): KernelStreamHandle {
+  if (signal?.aborted) return { done: Promise.resolve(), close: () => undefined };
+
+  const controller = new AbortController();
+  const close = () => {
+    signal?.removeEventListener("abort", close);
+    controller.abort();
+  };
+  signal?.addEventListener("abort", close, { once: true });
+  const done = (async () => {
+    try {
+      await run(controller.signal);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      controller.abort();
+      throw error;
+    } finally {
+      signal?.removeEventListener("abort", close);
+    }
+  })();
+  return { done, close };
 }
 
 async function openSseResponse(input: {
@@ -425,8 +455,15 @@ async function openSseResponse(input: {
     headers["content-type"] = "application/json";
     init.body = JSON.stringify(input.body);
   }
+  // The caller can close while the bearer token is pending.
+  input.signal.throwIfAborted();
   try {
-    return await fetchImpl(`${options.baseUrl}${input.path}`, init);
+    const response = await fetchImpl(`${options.baseUrl}${input.path}`, init);
+    if (input.signal.aborted) {
+      void response.body?.cancel().catch(() => undefined);
+      input.signal.throwIfAborted();
+    }
+    return response;
   } catch (error) {
     throw new KernelApiError(
       `Network error opening ${input.path}: ${error instanceof Error ? error.message : "unknown"}`,
@@ -492,11 +529,8 @@ export function streamAiFeature(options: KernelClientOptions, input: {
   capabilities?: readonly AiStreamCapability[];
   signal?: AbortSignal;
 }): KernelStreamHandle {
-  const abort = new AbortController();
-  input.signal?.addEventListener("abort", () => abort.abort(), { once: true });
-  const capabilitiesHeader = aiStreamCapabilitiesHeader(input);
-
-  const done = (async () => {
+  return runSseStream(input.signal, async (signal) => {
+    const capabilitiesHeader = aiStreamCapabilitiesHeader(input);
     const response = await openSseResponse({
       options,
       method: "POST",
@@ -505,7 +539,7 @@ export function streamAiFeature(options: KernelClientOptions, input: {
         ? { "x-kernel-ai-capabilities": capabilitiesHeader }
         : undefined,
       body: input.body,
-      signal: abort.signal,
+      signal,
     });
     if (!response.ok || !response.body) {
       let body: unknown;
@@ -528,7 +562,8 @@ export function streamAiFeature(options: KernelClientOptions, input: {
       notifyAuthError(options, error);
       throw error;
     }
-    for await (const frame of parseSseStream(response.body)) {
+    for await (const frame of parseSseStream(response.body, signal)) {
+      if (signal.aborted) return;
       if (frame.event !== "ai" || frame.data === "") {
         continue;
       }
@@ -544,17 +579,7 @@ export function streamAiFeature(options: KernelClientOptions, input: {
       }
       input.onFrame(parsed.data);
     }
-  })().catch((error: unknown) => {
-    if (abort.signal.aborted) {
-      return;
-    }
-    throw error;
   });
-
-  return {
-    done,
-    close: () => abort.abort(),
-  };
 }
 
 export function streamAiGateway(options: KernelClientOptions, input: {
@@ -562,16 +587,13 @@ export function streamAiGateway(options: KernelClientOptions, input: {
   onFrame: (frame: AiGatewayStreamFrame) => void;
   signal?: AbortSignal;
 }): KernelStreamHandle {
-  const abort = new AbortController();
-  input.signal?.addEventListener("abort", () => abort.abort(), { once: true });
-
-  const done = (async () => {
+  return runSseStream(input.signal, async (signal) => {
     const response = await openSseResponse({
       options,
       method: "POST",
       path: "/api/v1/ai/gateway/stream",
       body: input.body,
-      signal: abort.signal,
+      signal,
     });
     if (!response.ok || !response.body) {
       let body: unknown;
@@ -592,7 +614,8 @@ export function streamAiGateway(options: KernelClientOptions, input: {
       notifyAuthError(options, error);
       throw error;
     }
-    for await (const frame of parseSseStream(response.body)) {
+    for await (const frame of parseSseStream(response.body, signal)) {
+      if (signal.aborted) return;
       if (frame.event !== "ai" || frame.data === "") {
         continue;
       }
@@ -608,14 +631,7 @@ export function streamAiGateway(options: KernelClientOptions, input: {
       }
       input.onFrame(parsed.data);
     }
-  })().catch((error: unknown) => {
-    if (abort.signal.aborted) {
-      return;
-    }
-    throw error;
   });
-
-  return { done, close: () => abort.abort() };
 }
 
 /**
