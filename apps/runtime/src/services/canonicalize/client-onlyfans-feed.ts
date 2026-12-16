@@ -38,6 +38,8 @@ export const CLIENT_ONLYFANS_FEED_CANONICALIZER_VERSION = 1;
 export const CLIENT_ONLYFANS_FEED_ORIGIN_CLASS = "chatspace_feed";
 
 const PRODUCER = /^chat-extension@/;
+// Match CLIENT_ONLYFANS_FEED_MAX_AHEAD_MS at the original receipt, including on replay.
+const MAX_AHEAD_MS = 5 * 60_000;
 
 function date(value: unknown): Date | null {
   if (typeof value !== "string") return null;
@@ -78,6 +80,9 @@ function messageEvents(
   const sentAt = date(record.sentAt);
   const fromFan = bool(record.fromFan);
   if (!messageId || !fanId || !sentAt || fromFan === null) return [];
+  const latest = observation.receivedAt.getTime() + MAX_AHEAD_MS;
+  if (sentAt.getTime() > latest) return [];
+  const changedAt = date(record.changedAt);
   const direction = fromFan ? "received" : "sent";
   const textHtml = typeof record.textHtml === "string" ? record.textHtml : "";
   const isTip = record.isTip === true;
@@ -110,7 +115,7 @@ function messageEvents(
     fieldPresence: { media: !listed, price: !listed, reply: false, tipText: record.tipText !== null && record.tipText !== undefined },
     // The message's own time: the archive dates the row by it even where the driver clamps the event's.
     messageCreatedAt: sentAt.toISOString(),
-    vendorChangedAt: date(record.changedAt)?.toISOString() ?? null,
+    vendorChangedAt: changedAt !== null && changedAt.getTime() <= latest ? changedAt.toISOString() : null,
     materialObservedAt: observation.receivedAt.toISOString(),
     originClass: CLIENT_ONLYFANS_FEED_ORIGIN_CLASS,
   };
@@ -187,7 +192,7 @@ export function canonicalizeClientOnlyfansFeedObservation(
       // (`sub:started:<fan>:<the notification's time>`), so a subscription the frozen archive holds is not news again.
       const fanId = asString(record.fanRef);
       const at = date(record.createdAt);
-      if (!fanId || !at) return [];
+      if (!fanId || !at || at.getTime() > observation.receivedAt.getTime() + MAX_AHEAD_MS) return [];
       return [{
         type: "subscription.started",
         occurredAt: at,

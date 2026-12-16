@@ -107,7 +107,8 @@ import { assertPageTransactionsWriter } from "./transactions-writer-gate.ts";
  * - A chat: its unread count as OnlyFans counts it.
  * A record observed more than CLIENT_ONLYFANS_FEED_MAX_AHEAD_MS ahead of the
  * hub's clock or more than CLIENT_ONLYFANS_FEED_MAX_AGE_DAYS old is journaled
- * only (`outOfRange`).
+ * only (`outOfRange`). The same upper bound applies to creation and send
+ * times, which may be arbitrarily old on a history or deep ledger read.
  */
 
 /** How a refusal names the route. */
@@ -162,6 +163,24 @@ export function onlyfansFeedObservedInRange(observedAt: Date, now: Date): boolea
   return !Number.isNaN(at)
     && at <= now.getTime() + CLIENT_ONLYFANS_FEED_MAX_AHEAD_MS
     && at >= now.getTime() - CLIENT_ONLYFANS_FEED_MAX_AGE_DAYS * 24 * 60 * 60_000;
+}
+
+/** A historical record may predate the observation window. Only its upper bound applies. */
+export function onlyfansFeedTimeAhead(at: string, now: Date): boolean {
+  const time = new Date(at).getTime();
+  return Number.isNaN(time) || time > now.getTime() + CLIENT_ONLYFANS_FEED_MAX_AHEAD_MS;
+}
+
+export function onlyfansFeedRecordTimeAhead(record: ClientOnlyfansFeedRecord, now: Date): boolean {
+  switch (record.kind) {
+    case "ledger":
+    case "subscriber":
+      return onlyfansFeedTimeAhead(record.createdAt, now);
+    case "message":
+      return onlyfansFeedTimeAhead(record.sentAt, now);
+    default:
+      return false;
+  }
 }
 
 /** The message as the page's chats store it. Pure. */
@@ -239,6 +258,7 @@ export function onlyfansFeedSighting(
       };
     }
     case "ledger": {
+      if (onlyfansFeedTimeAhead(record.createdAt, seenAt)) return null;
       const gross = feedDollarsToMills(Math.abs(record.amountGross));
       const net = feedDollarsToMills(Math.abs(record.amountNet));
       if (gross === null || net === null || gross <= 0n) return null;
@@ -375,10 +395,12 @@ async function writeRecord(db: Database, page: ClientBootstrapPageRow, creatorRe
       return;
     case "ledger":
       // The poll reads the ledger back to the newest row the hub holds.
+      if (onlyfansFeedTimeAhead(record.createdAt, receivedAt)) return;
       await advanceOnlyfansFeedPollCursor(db, { pageId: page.id, list: "ledger", ref: record.transactionRef, at: new Date(record.createdAt) });
       return;
     case "subscriber":
       // The row of «Новые» comes from its event (the canonicalizer); the poll reads back to the newest notification.
+      if (onlyfansFeedTimeAhead(record.createdAt, receivedAt)) return;
       await advanceOnlyfansFeedPollCursor(db, { pageId: page.id, list: "subscribers", ref: record.notificationRef, at: new Date(record.createdAt) });
       return;
   }
@@ -461,8 +483,9 @@ export async function applyClientOnlyfansFeed(
       notServer += 1;
       continue;
     }
+    const recordInRange = inRange && !onlyfansFeedRecordTimeAhead(record, now);
     const money = MONEY_KINDS.has(record.kind);
-    if (money && writer === "chatspace" && inRange) {
+    if (money && writer === "chatspace" && recordInRange) {
       // Money commits with its journal entry and the rollups, under the page's one money lock.
       const outcome = await withOfapiSpendTransactionPageLock(app.db, page.id, async (db) => {
         // Before the journal's dedup: a `done` of a charged-back sale (a won dispute) repeats a fingerprint seen before.
@@ -494,7 +517,7 @@ export async function applyClientOnlyfansFeed(
       const db = tx as unknown as Database;
       const journaled = await journal(db, { producer, page, body: input.body, record, userId });
       if (!journaled.inserted) return "duplicates" as const;
-      if (!inRange) return "outOfRange" as const;
+      if (!recordInRange) return "outOfRange" as const;
       await writeRecord(db, page, input.body.creatorRef, record, journaled.receivedAt);
       return money ? ("held" as const) : ("taken" as const);
     });
@@ -537,7 +560,7 @@ async function applyJournaledMoney(
     let dirtyFrom = null as Date | null;
     for (const row of rows) {
       const parsed = clientOnlyfansFeedRecordSchema.safeParse((row.payload as { record?: unknown } | null)?.record);
-      if (!parsed.success) continue;
+      if (!parsed.success || onlyfansFeedRecordTimeAhead(parsed.data, row.receivedAt)) continue;
       const record = parsed.data;
       if (!onlyfansFeedObservedInRange(new Date(record.observedAt), row.receivedAt)) continue;
       const fanRef = fanRefOf(record);

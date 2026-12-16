@@ -461,6 +461,24 @@ describe("the OnlyFans feed route", () => {
     expect(await purchase()).toEqual([{ purchased_at: expect.any(Date) }]);
   });
 
+  it("keeps future ledger, subscriber and message times out of money, cursors, chats and events", async () => {
+    await startWithEmptyFeedMoney();
+    const before = await leases();
+    const future = new Date(Date.now() + 3_600_000).toISOString();
+    const sent = message({ sentAt: future });
+    const sub = { kind: "subscriber", notificationRef: nextId(), fanRef: FAN, subType: null, createdAt: future, observedAt: now() };
+    expect(await serverOk([ledger({ createdAt: future }), sub])).toMatchObject({ outOfRange: 2, taken: 0 });
+    expect(await ok([sent])).toMatchObject({ outOfRange: 1, taken: 0 });
+    expect(await money()).toEqual([]);
+    expect(await leases()).toEqual(before);
+    expect(await query("select 1 from page_dm_messages where platform_account_id = $1 and platform_message_id = $2", [pageId, sent.messageRef])).toEqual([]);
+    await runCanonicalization(app, {});
+    expect(await query(
+      "select 1 from domain_event_keys where account_id = $1 and (dedup_key like $2 or dedup_key = $3)",
+      [pageId, `%${sent.messageRef}%`, `sub:started:${FAN}:${future}`],
+    )).toEqual([]);
+  });
+
   it("counts a purchase the socket and the ledger both saw once, two equal tips twice, and a chargeback beside it", async () => {
     await startWithEmptyFeedMoney();
 
@@ -621,10 +639,10 @@ describe("the OnlyFans feed route", () => {
     const actorPrincipalId = await fixtureUserId(app, "chatspace-server");
     const receivedAt = new Date(Date.now() - 2 * 3_600_000);
     const cutoff = { pageLabel: page.label, since: receivedAt, dryRun: false };
-    const seed = async (actor: number | null) => {
+    const seed = async (actor: number | null, createdAt = receivedAt) => {
       const ref = nextId();
       await ofapiPending(ref, receivedAt, page.id);
-      const payload = { record: { ...purchaseLedger(ref, receivedAt, "done"), observedAt: receivedAt.toISOString() } };
+      const payload = { record: { ...purchaseLedger(ref, createdAt, "done"), observedAt: receivedAt.toISOString() } };
       return insertObservation(app.db, {
         source: "client_capture", producer: "chat-extension@3.15.0", platform: "onlyfans", accountId: page.id,
         kind: "client.onlyfans_feed.v1", payload, payloadHash: createHash("sha256").update(JSON.stringify(payload)).digest(),
@@ -634,6 +652,8 @@ describe("the OnlyFans feed route", () => {
     await seed(await fixtureUserId(app, "grisha"));
     await seed(null);
     const valid = await seed(actorPrincipalId);
+    // Already in the past at replay, but an hour ahead at receipt. This last row must still advance the page cursor.
+    await seed(actorPrincipalId, new Date(receivedAt.getTime() + 3_600_000));
     const first = await listOnlyfansFeedMoneyObservations(app.db, { pageId: page.id, actorPrincipalId, since: receivedAt, after: null, limit: 1 });
     expect(first.map((row) => row.id)).toEqual([valid.observationId]);
 
@@ -649,8 +669,8 @@ describe("the OnlyFans feed route", () => {
     for (const context of unavailable) {
       expect(await settleOnlyfansFeedPendings(context, page.id)).toEqual({ pending: 0, records: 0, settled: 0 });
     }
-    expect(await settleOnlyfansFeedPendings(app, page.id)).toEqual({ pending: 3, records: 1, settled: 1 });
-    expect(await takeOnlyfansFeedMoney(app, cutoff)).toMatchObject({ records: 1, known: 1, written: 0, claimed: 0, settled: 0 });
+    expect(await settleOnlyfansFeedPendings(app, page.id)).toEqual({ pending: 4, records: 2, settled: 1 });
+    expect(await takeOnlyfansFeedMoney(app, cutoff)).toMatchObject({ records: 2, known: 1, written: 0, claimed: 0, settled: 0 });
     expect(await query("select settled_observation_id::text as id from onlyfans_feed_money_claims where platform_account_id = $1", [page.id]))
       .toEqual([{ id: String(valid.observationId) }]);
   });
