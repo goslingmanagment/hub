@@ -7,6 +7,7 @@ import {
   insertObservation,
   quarantineMalformedOfapiWebhookRaw,
 } from "@agency_hub_core/db";
+import { countPostgresUnstorableDeep, sanitizePostgresTextDeep } from "@agency_hub_core/shared";
 import { sql } from "drizzle-orm";
 
 import type { AppContext } from "../bootstrap.ts";
@@ -82,6 +83,14 @@ export async function finalizeOfapiWebhookRaw(
   } catch {
     parsedBody = null;
     malformedReason = "signed_webhook_invalid_json";
+  }
+  // Only repair the parsed copy. The signed bytes and their hash identify this delivery.
+  if (malformedReason === null) {
+    const { loneSurrogates, nul } = countPostgresUnstorableDeep(parsedBody);
+    if (loneSurrogates > 0 || nul > 0) {
+      parsedBody = sanitizePostgresTextDeep(parsedBody);
+      app.logger.warn({ loneSurrogates, nul }, "OFAPI webhook: replaced characters unsupported by Postgres");
+    }
   }
   const envelope = malformedReason === null
     ? ofapiWebhookEnvelopeSchema.safeParse(parsedBody)
