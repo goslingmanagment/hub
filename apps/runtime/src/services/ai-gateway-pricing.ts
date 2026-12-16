@@ -161,7 +161,8 @@ const OPENROUTER_PRICING = {
 
 // AI STAR (ai.starimg.ru) flat token-pack catalog: $0.045/M unit tokens × model
 // multiplier (Neon x10, Hydrogen x6, Opus 5.5 x4, 3.8 Flash x2, 3.1 Pro x2,
-// GLM 5.4 x1, DeepSeek V4 Pro x0.8, DeepSeek V4.1 Flash x0.19).
+// GLM 5.4 x1, DeepSeek V4 Pro x0.8, DeepSeek V4.1 Flash x0.19,
+// GPT 6.3 Astra x6, GPT 6.3 Astra Fast/Priority x15).
 // Prompt caching is disabled; every input and output token (including
 // reasoning_tokens inside completion_tokens) is billed at the same flat rate.
 function flatAistarPricing(providerModelId: string, multiplier: number): GatewayModelPricing {
@@ -185,6 +186,8 @@ const AISTAR_PRICING = {
   "aistar:glm-5.4": flatAistarPricing("glm-5.4", 1),
   "aistar:deepseek-v4-pro-0813": flatAistarPricing("deepseek-v4-pro-0813", 0.8),
   "aistar:deepseek-v4.1-flash-1214": flatAistarPricing("deepseek-v4.1-flash-1214", 0.19),
+  "aistar:gpt-6.3-astra": flatAistarPricing("gpt-6.3-astra", 6),
+  "aistar:gpt-6.3-astra-fast": flatAistarPricing("gpt-6.3-astra", 15),
 } as const satisfies Record<string, GatewayModelPricing>;
 
 // Google Cloud Gemini platform, global standard rates. Costs in Hub are

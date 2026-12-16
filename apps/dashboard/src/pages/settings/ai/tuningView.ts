@@ -40,6 +40,8 @@ export function modelWord(model: string): string {
     if (slug === "glm-5.4") return "GLM 5.4 (AI STAR)";
     if (slug === "deepseek-v4-pro-0813") return "DeepSeek V4 Pro 0813 (AI STAR)";
     if (slug === "deepseek-v4.1-flash-1214") return "DeepSeek V4.1 Flash 1214 (AI STAR)";
+    if (slug === "gpt-6.3-astra") return "GPT 6.3 Astra (AI STAR)";
+    if (slug === "gpt-6.3-astra-fast") return "GPT 6.3 Astra Fast / Priority (AI STAR)";
     if (slug.startsWith("claude-")) {
       const rest = slug.slice("claude-".length);
       const [family = rest, ...version] = rest.split("-");

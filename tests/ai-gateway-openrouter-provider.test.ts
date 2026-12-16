@@ -8,6 +8,7 @@ import {
   type AiGatewayProviderInput,
 } from "../apps/runtime/src/services/ai-gateway.ts";
 import {
+  aiGatewayFirstOutputTimeoutMs,
   buildDirectGatewayStreamRequest,
   buildOpenrouterGatewayStreamRequest,
   createAistarAiGatewayProvider,
@@ -1439,6 +1440,61 @@ describe("OpenRouter gateway provider stream", () => {
     const opusReq = buildDirectGatewayStreamRequest(gatewayBody({ model: "aistar:claude-opus-5-5", reasoningEffort: "medium" }));
     expect(opusReq.model).toBe("claude-opus-5-5");
     expect(opusReq.reasoning_effort).toBe("medium");
+
+    for (const astraModel of ["aistar:gpt-6.3-astra", "aistar:gpt-6.3-astra-fast"] as const) {
+      expect(requiresOpenrouterThinking(astraModel)).toBe(true);
+      expect(resolveOpenrouterGatewayEffort(astraModel, "off")).toBe("low");
+      expect(resolveOpenrouterGatewayEffort(astraModel, "low")).toBe("low");
+      expect(resolveOpenrouterGatewayEffort(astraModel, "medium")).toBe("medium");
+      expect(resolveOpenrouterGatewayEffort(astraModel, "high")).toBe("high");
+      expect(resolveOpenrouterGatewayEffort(astraModel, "max")).toBe("xhigh");
+      expect(aiGatewayFirstOutputTimeoutMs(astraModel, "low")).toBeNull();
+    }
+    const astraLowReq = buildDirectGatewayStreamRequest(gatewayBody({ model: "aistar:gpt-6.3-astra", reasoningEffort: "low" }));
+    expect(astraLowReq.model).toBe("gpt-6.3-astra");
+    expect(astraLowReq.reasoning_effort).toBe("low");
+    expect(astraLowReq.service_tier).toBeUndefined();
+    expect(astraLowReq.thinking).toBeUndefined();
+    const astraMedReq = buildDirectGatewayStreamRequest(gatewayBody({ model: "aistar:gpt-6.3-astra", reasoningEffort: "medium" }));
+    expect(astraMedReq.model).toBe("gpt-6.3-astra");
+    expect(astraMedReq.reasoning_effort).toBe("medium");
+    expect(astraMedReq.service_tier).toBeUndefined();
+    expect(astraMedReq.thinking).toBeUndefined();
+    const astraFastLowReq = buildDirectGatewayStreamRequest(gatewayBody({ model: "aistar:gpt-6.3-astra-fast", reasoningEffort: "low" }));
+    expect(astraFastLowReq.model).toBe("gpt-6.3-astra");
+    expect(astraFastLowReq.reasoning_effort).toBe("low");
+    expect(astraFastLowReq.service_tier).toBe("priority");
+    expect(astraFastLowReq.thinking).toBeUndefined();
+    const astraFastMedReq = buildDirectGatewayStreamRequest(gatewayBody({ model: "aistar:gpt-6.3-astra-fast", reasoningEffort: "medium" }));
+    expect(astraFastMedReq.model).toBe("gpt-6.3-astra");
+    expect(astraFastMedReq.reasoning_effort).toBe("medium");
+    expect(astraFastMedReq.service_tier).toBe("priority");
+    expect(astraFastMedReq.thinking).toBeUndefined();
+
+    // End-to-end wire payload + priority billing for aistar:gpt-6.3-astra-fast.
+    let capturedAstraFastBody: Record<string, unknown> = {};
+    const astraFastProvider = createAistarAiGatewayProvider({
+      apiKey: "sk-star-test",
+      fetchImpl: async (_url, init) => {
+        capturedAstraFastBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        return sseResponse([
+          data({ id: "cmpl-astra-fast", choices: [{ delta: { content: "hey" }, finish_reason: "stop" }] }),
+          data({ id: "cmpl-astra-fast", choices: [], usage: { prompt_tokens: 9_000, completion_tokens: 1_000 } }),
+          "data: [DONE]",
+        ]);
+      },
+    });
+    const astraFastFrames = await collect(astraFastProvider.stream(providerInput({
+      body: gatewayBody({ model: "aistar:gpt-6.3-astra-fast", reasoningEffort: "medium" }),
+    })));
+    expect(capturedAstraFastBody["model"]).toBe("gpt-6.3-astra");
+    expect(capturedAstraFastBody["service_tier"]).toBe("priority");
+    expect(capturedAstraFastBody["reasoning_effort"]).toBe("medium");
+    expect(capturedAstraFastBody["thinking"]).toBeUndefined();
+    expect(astraFastFrames[1]).toMatchObject({
+      type: "usage",
+      usage: { costMicroUsd: 6_750, costApproximate: false },
+    });
 
     // 2) Custom AI STAR baseUrl normalization + HTTPS production enforcement.
     expect(resolveAistarCompletionsUrl("https://backup.starimg.ru/v1/", true)).toBe("https://backup.starimg.ru/v1/chat/completions");
