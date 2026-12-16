@@ -53,13 +53,13 @@ import { count, DAY_MS, iso, recordOf } from "../lib/values.ts";
 // - rescan (planned, hourly): the legacy incremental window — from the
 //   checkpoint minus 7 days, or the oldest pending row if older, never past 30
 //   days — in pages of 100, early-stopped by the first page reaching below
-//   the window; `total` stable and no row served twice, else the walk starts
-//   over (bounded); a full read must fetch `total` rows. A certified round's
+//   the window; a full read must cover the first page's total. Only exact
+//   boundary repeats accounting for growth are allowed. A certified round's
 //   receipt (`ledgerRows`, `walkStartedAt`) is the row's `proof`, kept until
 //   the next certified round: a withheld round's receipt goes to `result`
 //   alone, so alert 4 reads the last round that proved something.
 // - backfill (owner, a new page's birth): the whole list in pages of 100,
-//   `total` stable, fetched = total.
+//   fetched = initial total, with the same boundary check as a rescan.
 //
 // Every page is one apply transaction: the erasure fence (registry fence
 // `dm`: the writer below takes it again, re-entrantly), the fans of the page
@@ -89,8 +89,7 @@ export const TRANSACTIONS_HEAD_ESCALATE_OFFSET = 200;
  *  legacy engine ran with in production when it was retired). */
 export const TRANSACTIONS_LOOKBACK_MS = 7 * DAY_MS;
 export const TRANSACTIONS_RESCAN_CAP_MS = 30 * DAY_MS;
-/** Restarts of an unstable scan (total moved, rows served twice, fetched ≠
- *  total) before the walk closes withheld. */
+/** Restarts of an unstable scan before the walk closes withheld. */
 export const TRANSACTIONS_MAX_WALK_RESTARTS = 2;
 export const TRANSACTIONS_WALK_RESTART_DELAY_MS = 60_000;
 /** A page whose ledger has another writer re-checks this often. */
@@ -104,6 +103,8 @@ interface TransactionsWalk {
   offset: number;
   pages: number;
   fetched: number;
+  /** Confirmed boundary repeats: offset counts these positions, fetched does not. */
+  grown: number;
   /** `total` as the first page stated it. */
   total: number | null;
   lastPageIds: string[];
@@ -139,6 +140,7 @@ function parseWalk(value: unknown): TransactionsWalk | null {
     offset,
     pages: count(record.pages) ?? 0,
     fetched: count(record.fetched) ?? 0,
+    grown: count(record.grown) ?? 0,
     total: count(record.total),
     lastPageIds: strings(record.lastPageIds),
     after: iso(record.after),
@@ -165,6 +167,66 @@ function maxIso(a: string | null, b: Date | null): string | null {
   if (b === null) return a;
   if (a === null) return b.toISOString();
   return Date.parse(a) >= b.getTime() ? a : b.toISOString();
+}
+
+/** An exact suffix repeated at the start of the next page, followed only by new IDs. */
+export function transactionsPageShift(lastPageIds: readonly string[], pageIds: readonly string[], limit: number): number {
+  if (!lastPageIds.length || !pageIds.length || pageIds.length > limit) return 0;
+  const previous = new Set(lastPageIds);
+  if (previous.size !== lastPageIds.length || new Set(pageIds).size !== pageIds.length) return 0;
+  // With unique IDs the first ID identifies the only possible suffix.
+  const start = lastPageIds.indexOf(pageIds[0]!);
+  if (start < 0) return 0;
+  const shift = lastPageIds.length - start;
+  if (shift >= pageIds.length) return 0;
+  for (const [index, id] of pageIds.entries()) {
+    if (index < shift ? id !== lastPageIds[start + index] : previous.has(id)) return 0;
+  }
+  return shift;
+}
+
+/** Both money scans certify the initial total. A larger listing is evidence of
+ * head growth only when the boundary moved by precisely the same number of rows. */
+function advanceScan(walk: TransactionsWalk, page: FanslyTransactionsPageContract, limit: number):
+  | { reason: RestartReason; detail: Record<string, unknown> }
+  | { next: TransactionsWalk; freshItems: FanslyEarningsTransaction[]; done: boolean } {
+  const items = page.data;
+  const pageIds = items.map((item) => item.transactionId);
+  const total = walk.total ?? page.total;
+  const previousTotal = total + walk.grown;
+  const offset = walk.offset + items.length;
+  let shift = 0;
+  if (page.total !== previousTotal) {
+    shift = transactionsPageShift(walk.lastPageIds, pageIds, limit);
+    if (shift === 0 || page.total - previousTotal !== shift || !Number.isSafeInteger(page.total) ||
+        walk.lastPageIds.length !== limit || walk.offset !== walk.pages * limit ||
+        walk.fetched < limit || walk.offset !== walk.fetched + walk.grown || offset > page.total) {
+      return { reason: "total_changed", detail: { previousTotal, total: page.total } };
+    }
+  } else {
+    const overlap = findTransactionPageOverlap(walk.lastPageIds, items);
+    if (overlap.length > 0) return { reason: "offset_overlap", detail: { overlap: overlap.slice(0, 10) } };
+  }
+
+  const freshItems = shift > 0 ? items.slice(shift) : items;
+  const newest = freshItems.reduce<Date | null>((latest, item) => {
+    const at = new Date(item.createdAt);
+    return latest === null || at > latest ? at : latest;
+  }, null);
+  return {
+    next: {
+      ...walk,
+      offset,
+      pages: walk.pages + 1,
+      fetched: walk.fetched + freshItems.length,
+      grown: walk.grown + shift,
+      total,
+      lastPageIds: pageIds,
+      newestSeenAt: maxIso(walk.newestSeenAt, newest),
+    },
+    freshItems,
+    done: offsetPageDone({ offset: walk.offset, itemCount: items.length, limit, total: page.total }),
+  };
 }
 
 /**
@@ -354,7 +416,11 @@ function withheldOutcome(
   detail: Record<string, unknown>,
   receiptIn: WithheldReceipt,
 ): WorkOutcome {
-  const receipt = { withheld: reason, pages: walk.pages, fetched: walk.fetched, total: walk.total, ...detail };
+  // A rejected page's total is diagnostic only. Even a withheld backfill names its initial snapshot.
+  const receipt = {
+    withheld: reason, pages: walk.pages, fetched: walk.fetched, total: walk.total, ...detail,
+    ...(receiptIn === "proof" && reason === "total_changed" ? { observedTotal: detail.total, total: walk.total } : {}),
+  };
   return {
     satisfiesRevision: true,
     close: "done",
@@ -388,6 +454,7 @@ export function transactionsModule(variant: TransactionsVariant): ResourceModule
       offset: 0,
       pages: 0,
       fetched: 0,
+      grown: 0,
       total: null,
       lastPageIds: [],
       after: null,
@@ -467,6 +534,7 @@ export function transactionsModule(variant: TransactionsVariant): ResourceModule
         offset: 0,
         pages: 0,
         fetched: 0,
+        grown: 0,
         total: null,
         lastPageIds: [],
         after: bound.after?.toISOString() ?? null,
@@ -474,35 +542,14 @@ export function transactionsModule(variant: TransactionsVariant): ResourceModule
         seenDemanded: [],
       };
     }
-    // Offsets index one provider snapshot: a moved total or a row served on
-    // two pages means this walk can no longer be certified (the page is not
-    // written; its observation stays journaled).
-    if (walk.total !== null && page.total !== walk.total) {
-      return unstable(cursor, walk, "total_changed", input.now, { previousTotal: walk.total, total: page.total }, "result");
-    }
-    const overlap = findTransactionPageOverlap(walk.lastPageIds, items);
-    if (overlap.length > 0) {
-      return unstable(cursor, walk, "offset_overlap", input.now, { overlap: overlap.slice(0, 10) }, "result");
-    }
+    const scan = advanceScan(walk, page, limit);
+    if ("reason" in scan) return unstable(cursor, walk, scan.reason, input.now, scan.detail, "result");
+    const { next, freshItems, done } = scan;
+    // Repeated rows may have changed status, so upsert the full physical page.
     const write = await writeTransactionsPage(tx, input, key, items);
     const after = walk.after === null ? null : new Date(walk.after);
-    if (after !== null && inWindowItemsAfterOlder(items, after).length > 0) counters.listing_unordered = 1;
-    const olderInPage = after === null ? 0 : items.filter((item) => item.createdAt < after.getTime()).length;
-    const done = offsetPageDone({ offset: walk.offset, itemCount: items.length, limit, total: page.total });
-    const earlyStopped = olderInPage > 0 && !done;
-    const newest = items.reduce<Date | null>((latest, item) => {
-      const at = new Date(item.createdAt);
-      return latest === null || at > latest ? at : latest;
-    }, null);
-    const next: TransactionsWalk = {
-      ...walk,
-      offset: walk.offset + items.length,
-      pages: walk.pages + 1,
-      fetched: walk.fetched + items.length,
-      total: walk.total ?? page.total,
-      lastPageIds: items.map((item) => item.transactionId),
-      newestSeenAt: maxIso(walk.newestSeenAt, newest),
-    };
+    if (after !== null && inWindowItemsAfterOlder(freshItems, after).length > 0) counters.listing_unordered = 1;
+    const earlyStopped = !done && after !== null && freshItems.some((item) => item.createdAt < after.getTime());
     const allCounters = { ...write.counters, ...counters };
     if (!done && !earlyStopped) {
       return {
@@ -511,7 +558,7 @@ export function transactionsModule(variant: TransactionsVariant): ResourceModule
         counters: allCounters,
       };
     }
-    if (!earlyStopped && next.total !== null && next.fetched !== next.total) {
+    if (!earlyStopped && (next.fetched !== next.total || next.offset !== page.total)) {
       const result = unstable(cursor, next, "total_mismatch", input.now, { total: next.total, fetched: next.fetched }, "result");
       return { ...result, followups: write.followups, counters: { ...allCounters, ...result.counters } };
     }
@@ -554,37 +601,20 @@ export function transactionsModule(variant: TransactionsVariant): ResourceModule
       offset: 0,
       pages: 0,
       fetched: 0,
+      grown: 0,
       total: null,
       lastPageIds: [],
       after: null,
       newestSeenAt: null,
       seenDemanded: [],
     };
-    if (walk.total !== null && page.total !== walk.total) {
-      return unstable(cursor, walk, "total_changed", input.now, { previousTotal: walk.total, total: page.total }, "proof");
-    }
-    const done = offsetPageDone({ offset: walk.offset, itemCount: items.length, limit, total: page.total });
+    const scan = advanceScan(walk, page, limit);
+    if ("reason" in scan) return unstable(cursor, walk, scan.reason, input.now, scan.detail, "proof");
+    const { next, done } = scan;
     if (items.length === 0 && (!done || (walk.offset === 0 && page.total > 0))) {
       return unstable(cursor, walk, "empty_page_before_done", input.now, { total: page.total, offset: walk.offset }, "proof");
     }
-    const overlap = findTransactionPageOverlap(walk.lastPageIds, items);
-    if (overlap.length > 0) {
-      return unstable(cursor, walk, "offset_overlap", input.now, { overlap: overlap.slice(0, 10) }, "proof");
-    }
     const write = await writeTransactionsPage(tx, input, key, items);
-    const newest = items.reduce<Date | null>((latest, item) => {
-      const at = new Date(item.createdAt);
-      return latest === null || at > latest ? at : latest;
-    }, null);
-    const next: TransactionsWalk = {
-      ...walk,
-      offset: walk.offset + items.length,
-      pages: walk.pages + 1,
-      fetched: walk.fetched + items.length,
-      total: walk.total ?? page.total,
-      lastPageIds: items.map((item) => item.transactionId),
-      newestSeenAt: maxIso(walk.newestSeenAt, newest),
-    };
     if (!done) {
       return {
         work: { satisfiesRevision: false, nextDueAt: input.now, cursor: { ...cursor, walk: next } },
@@ -592,9 +622,8 @@ export function transactionsModule(variant: TransactionsVariant): ResourceModule
         counters: write.counters,
       };
     }
-    // A short last page with a stable total is no drift; a fetched count that
-    // still differs from it closes the backfill withheld for the owner.
-    if (next.total !== null && next.fetched !== next.total) {
+    // Cover the initial snapshot and reach the physical end of the current list.
+    if (next.fetched !== next.total || next.offset !== page.total) {
       return {
         work: withheldOutcome(cursor, next, "total_mismatch", { total: next.total, fetched: next.fetched }, "proof"),
         followups: write.followups,
