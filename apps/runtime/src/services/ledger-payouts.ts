@@ -44,13 +44,18 @@ export const micros = z.number().int();
 /** Go writes an empty slice as null. */
 export const list = <T extends z.ZodTypeAny>(item: T) => z.array(item).nullable().transform((value): Array<z.output<T>> => value ?? []);
 
-const PENDING_CHANGE_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const BUSINESS_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** A paid day whose report changed since: the ledger's `date`/`reasonText` camelCase or legacy `day`/snake_case. */
-const pendingChange = z.object({
+const pendingChange = z.preprocess((value) => {
+  // Only an absent day can be supplied by date. A malformed explicit day must fail the entire read.
+  if (value && typeof value === "object" && !Array.isArray(value) && !("day" in value) && "date" in value) {
+    return { ...value, day: value.date };
+  }
+  return value;
+}, z.object({
   id: z.number().int().positive(),
-  date: z.string().regex(PENDING_CHANGE_DAY).optional(),
-  day: z.string().regex(PENDING_CHANGE_DAY).optional(),
+  day: z.string().regex(BUSINESS_DAY),
   model: z.string().nullish(),
   postedMicros: micros.optional(),
   posted_micros: micros.optional(),
@@ -58,12 +63,7 @@ const pendingChange = z.object({
   new_micros: micros.optional(),
   reason: z.string().nullish(),
   reasonText: z.string().nullish(),
-}).transform((change, context) => {
-  const day = change.date ?? change.day;
-  if (day === undefined) {
-    context.addIssue({ code: "custom", message: "a pending change without its date" });
-    return z.NEVER;
-  }
+})).transform((change, context) => {
   const posted = change.postedMicros ?? change.posted_micros;
   const fresh = change.newMicros ?? change.new_micros;
   if (posted === undefined || fresh === undefined) {
@@ -71,7 +71,7 @@ const pendingChange = z.object({
     return z.NEVER;
   }
   const reason = (change.reasonText?.trim() || change.reason?.trim() || "");
-  return { id: change.id, day, model: change.model ?? "", postedMicros: posted, newMicros: fresh, reason };
+  return { id: change.id, day: change.day, model: change.model ?? "", postedMicros: posted, newMicros: fresh, reason };
 });
 
 const ledgerPayoutsSchema = z.object({
@@ -161,8 +161,6 @@ export function checkWindow(from: string, to: string, maxDays: number = TEAM_LED
 }
 
 type LedgerApp = Pick<AppContext, "db" | "config" | "logger">;
-
-const BUSINESS_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * Which Hub user a ledger person is: the Hub user id the ledger gives, when that user exists; else the user whose

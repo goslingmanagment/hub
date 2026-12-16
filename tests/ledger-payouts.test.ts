@@ -160,6 +160,31 @@ describe("readLedgerPayouts", () => {
     ]);
   });
 
+  it("uses date only when day is absent, even on a change outside the payout window", async () => {
+    const change = { postedMicros: 48_795_000, newMicros: 0 };
+    const pendingChanges = [
+      { ...change, id: 1, date: "2026-10-12", reason: "changed" },
+      { ...change, id: 2, day: "2026-10-13" },
+      { ...change, id: 3, day: "2026-10-14", date: "2026-10-15" },
+      { ...change, id: 4, day: "2026-10-16", date: "bad" },
+    ];
+    const [alex, kate] = ledgerAnswer().people;
+    const body = ledgerAnswer({ people: [{ ...alex, pendingChanges }, kate] });
+    const result = await readLedgerPayouts(app(), body, { fetchImpl: fetchReturning(200, body) });
+    expect(result.people.map((person) => person.pendingChanges)).toEqual([[
+      { id: 1, day: "2026-10-12", model: "", postedMills: 48_800, newMills: 0, reason: "changed" },
+      { id: 2, day: "2026-10-13", model: "", postedMills: 48_800, newMills: 0, reason: "" },
+      { id: 3, day: "2026-10-14", model: "", postedMills: 48_800, newMills: 0, reason: "" },
+      { id: 4, day: "2026-10-16", model: "", postedMills: 48_800, newMills: 0, reason: "" },
+    ], []]);
+  });
+
+  it.each([{ day: "bad" }, { day: null }, { date: "bad" }])("refuses a malformed pending change %j", async (fields) => {
+    const change = { id: 1, date: "2026-10-12", postedMicros: 100, newMicros: 150 };
+    const body = ledgerAnswer({ people: [{ ...ledgerAnswer().people[0], pendingChanges: [change, { ...change, id: 2, ...fields }] }] });
+    await expect(readLedgerPayouts(app(), body, { fetchImpl: fetchReturning(200, body) })).rejects.toMatchObject({ statusCode: 503 });
+  });
+
   it("says which switches price the days: the terms and the basis from Hub, null while off or not said", async () => {
     const window = { from: "2026-11-02", to: "2026-11-08" };
     // A ledger of today says nothing: the payout sheets price the days, the posts are the reports.
