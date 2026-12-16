@@ -14,22 +14,49 @@ export const SALE_FACTS_FIX_FROM = "2026-12-10";
 /** The cut's first instant, Moscow midnight. */
 export const SALE_FACTS_FIX_FROM_ISO = `${SALE_FACTS_FIX_FROM}T00:00:00+03:00`;
 
+/** First Moscow sale day on which a client report needs a matching outgoing message and a timely receipt. */
+export const SALE_SEND_ARCHIVED_FROM = "2026-12-17";
+export const SALE_SEND_ARCHIVED_FROM_ISO = `${SALE_SEND_ARCHIVED_FROM}T00:00:00+03:00`;
+export const SALE_SEND_REPORT_LAG_MINUTES = 30;
+export const SALE_SEND_REPORT_LEAD_MINUTES = 5;
+
 /**
- * A send `a` (`client_send_attributions`) to a sale's fan before the sale `s` (`page_id`, `fan_ref`, `at`), within
- * `window`, for a lateral read: `from` joins the message's archived row `m`, `sentAt` is the moment to order by. From
- * `SALE_FACTS_FIX_FROM` the moment is the message's own time in the archive (else the client's clock, searched 5 minutes
- * wider: a client's clock runs a minute or so off); before that day the client's clock alone, as it was computed, and the
- * archive is not read at all.
+ * A send `a` to the fan of sale `s` within `window`. Both cuts follow the sale's time, so earlier sales keep their
+ * writers. The first era uses the client's clock alone, the second prefers the archive with a client fallback.
+ * From SALE_SEND_ARCHIVED_FROM only the archive sets the moment. The wider observed_at range is an index prefilter.
  */
 export function sendBeforeSale(window: SQL): { from: SQL; where: SQL; sentAt: SQL } {
   const fixed = sql`s.at >= ${SALE_FACTS_FIX_FROM_ISO}::timestamptz`;
-  const slack = sql`(case when ${fixed} then interval '5 minutes' else interval '0' end)`;
-  const sentAt = sql`(case when ${fixed} then coalesce(m.occurred_at, a.observed_at) else a.observed_at end)`;
+  const archived = sql`s.at >= ${SALE_SEND_ARCHIVED_FROM_ISO}::timestamptz`;
+  const slack = sql`(case when ${archived} then make_interval(mins => ${SALE_SEND_REPORT_LAG_MINUTES})
+    when ${fixed} then interval '5 minutes' else interval '0' end)`;
+  const sentAt = sql`(case when ${archived} then m.occurred_at
+    when ${fixed} then coalesce(m.occurred_at, a.observed_at) else a.observed_at end)`;
+  // Outgoing Fansly messages have no fan_native_id. Only the page's thread can tie their conversation to the fan.
+  const fanMatchesArchive = sql`(
+    m.fan_native_id = a.fan_ref
+    or (m.fan_native_id is null and m.conversation_ref is not null and (
+      (a.platform = 'onlyfans' and m.conversation_ref = a.fan_ref)
+      or (a.platform = 'fansly' and a.conversation_ref = m.conversation_ref and exists (
+        select 1 from page_dm_threads th
+        where th.platform_account_id = m.account_id
+          and th.platform_conversation_id = m.conversation_ref
+          and th.partner_platform_user_id = a.fan_ref
+      ))
+    ))
+  )`;
   return {
     from: sql`client_send_attributions a
       left join message_archive m on ${fixed} and m.account_id = a.page_id and m.platform = a.platform and m.message_ref = a.platform_message_id`,
     where: sql`a.page_id = s.page_id and a.fan_ref = s.fan_ref
       and a.observed_at <= s.at + ${slack} and a.observed_at > s.at - ${window} - ${slack}
+      and (not ${archived} or (
+        m.id is not null and m.content_pending is not true and m.is_sent_by_me is true
+        and m.occurred_at is not null and coalesce(m.message_type, 1) <> 2
+        and ${fanMatchesArchive}
+        and a.recorded_at <= m.occurred_at + make_interval(mins => ${SALE_SEND_REPORT_LAG_MINUTES})
+        and a.recorded_at >= m.occurred_at - make_interval(mins => ${SALE_SEND_REPORT_LEAD_MINUTES})
+      ))
       and ${sentAt} <= s.at and ${sentAt} > s.at - ${window}`,
     sentAt,
   };
