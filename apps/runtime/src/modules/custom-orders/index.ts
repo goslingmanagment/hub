@@ -22,6 +22,7 @@ import {
   agentUpdateCustomOrder,
   type AgentCustomScope,
 } from "../../services/custom-orders/agent.ts";
+import { customFindingsAudit } from "../../services/custom-orders/findings-audit.ts";
 import { actOnCustomFinding, agentPostCustomFindings } from "../../services/custom-orders/findings.ts";
 import { personCustomOrders, personCustomOrderStep } from "../../services/custom-orders/person.ts";
 import { doorPerson, type PersonDoorOperation } from "../../services/person-door.ts";
@@ -190,15 +191,11 @@ export function registerCustomOrderRoutes(server: ApiServer, ctx: ApiModuleConte
     const { principal, scope, customScope } = await agentScope(request, "agentCustomFindings", ["read:money", "read:messages"]);
     return settled(scope, async () => {
       const answer = await agentPostCustomFindings(appContext, customScope, request.body);
-      const count = (outcome: string) => answer.findings.filter((one) => one.outcome === outcome).length;
       await writeAgentAudit(db, {
         agentKeyId: principal.agentKeyId, operation: "agentCustomFindings",
         pageIds: customScope.pages.filter((page) => request.body.findings.some((one) => one.pageLabel === page.pageLabel)).map((page) => page.id),
         verbatimText: false,
-        requestSummary: {
-          returned: answer.findings.length,
-          outcome: `created:${count("created")}.dismissed:${count("dismissed")}.already:${count("already")}.not_found:${count("not_found")}.reviewed:${count("reviewed")}.unverified:${count("unverified")}`,
-        },
+        requestSummary: customFindingsAudit(answer),
       });
       return answer;
     });
