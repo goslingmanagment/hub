@@ -31,10 +31,12 @@ import {
   type AnthropicGatewayTextBlock,
 } from "./ai-gateway-anthropic.ts";
 import {
+  aiGatewayProviderForModel,
   aiGatewayVendorForModel,
   estimateAiGatewayUsageCost,
   isAistarModel,
   isDirectModel,
+  isSupportedAiGatewayModel,
   resolveOpenrouterGatewayModel,
   type AiGatewayCostEstimate,
 } from "./ai-gateway-pricing.ts";
@@ -68,6 +70,7 @@ const OPENROUTER_MANDATORY_THINKING_MODELS = new Set([
   "glm-5.4",
   "deepseek-v4-pro-0813",
   "deepseek-v4.1-flash-1214",
+  "gpt-6.3-astra",
 ]);
 
 // Models on OpenRouter that honor explicit Anthropic-style `cache_control`
@@ -96,6 +99,7 @@ const OPENROUTER_MAX_EFFORT: Readonly<Record<string, OpenrouterReasoningEffort>>
   "glm-5.4": "high",
   "deepseek-v4-pro-0813": "high",
   "deepseek-v4.1-flash-1214": "high",
+  "gpt-6.3-astra": "xhigh",
 };
 
 /** Gemini 4 through Google AI Studio first: prod's prefix cache hit ~45% there
@@ -131,6 +135,8 @@ const OPENROUTER_MODERATION_ERROR_TYPES = new Set(["content_policy_violation", "
 // before a one-line answer. The model's own switch is the one every upstream
 // honors, so the lowest effort sends it too.
 const AISTAR_THINKING_SWITCH_MODELS = new Set(["glm-5.4"]);
+// AI STAR fast-tier aliases: same upstream model ID with `service_tier: "priority"` (billed at fast_multiplier).
+const AISTAR_PRIORITY_TIER_MODELS = new Set(["aistar:gpt-6.3-astra-fast"]);
 
 // With thinking off such a request has its first frame in 2-9 s. AI STAR
 // sometimes accepts one and sends nothing for 30 s and more. Two windows fit
@@ -164,6 +170,7 @@ export interface OpenrouterStreamRequest {
   reasoning?: { effort: OpenrouterReasoningEffort };
   reasoning_effort?: OpenrouterReasoningEffort;
   thinking?: { type: "disabled" };
+  service_tier?: "priority";
   messages: Array<{
     role: "system" | "user";
     content: string | Array<AnthropicGatewayTextBlock | { type: "image_url"; image_url: { url: string } }>;
@@ -175,6 +182,9 @@ export interface OpenrouterStreamRequest {
 }
 
 function openrouterProviderModelId(model: string) {
+  if (aiGatewayProviderForModel(model) === "openrouter" && isSupportedAiGatewayModel(model)) {
+    return resolveOpenrouterGatewayModel(model).providerModelId;
+  }
   if (model.startsWith("openrouter:")) {
     return model.slice("openrouter:".length);
   }
@@ -339,6 +349,9 @@ export function buildDirectGatewayStreamRequest(
       : { temperature: input.temperature ?? getAnthropicGatewayFeatureTemperature(input.feature) }),
     ...(!google && effort === "low" && AISTAR_THINKING_SWITCH_MODELS.has(providerModelId)
       ? { thinking: { type: "disabled" as const } }
+      : {}),
+    ...(!google && AISTAR_PRIORITY_TIER_MODELS.has(input.model)
+      ? { service_tier: "priority" as const }
       : {}),
     messages: [
       { role: "system", content: joinBlocks(input.prompt.systemBlocks) },

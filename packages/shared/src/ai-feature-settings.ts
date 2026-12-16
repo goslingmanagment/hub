@@ -28,6 +28,8 @@ export const AI_SETTINGS_MODELS = [
   "aistar:glm-5.4",
   "aistar:deepseek-v4-pro-0813",
   "aistar:deepseek-v4.1-flash-1214",
+  "aistar:gpt-6.3-astra",
+  "aistar:gpt-6.3-astra-fast",
   "google:gemini-4-hydrogen",
   "google:gemini-4-neon",
   "google:gemini-4-argon",
@@ -148,6 +150,16 @@ export const DEFAULT_MODEL_FALLBACKS: Readonly<Record<string, readonly string[]>
   "aistar:deepseek-v4.1-flash-1214": [
     "aistar:gemini-3.8-flash",
     "aistar:gemini-3.1-pro",
+  ],
+  "aistar:gpt-6.3-astra": [
+    "aistar:glm-5.4",
+    "aistar:deepseek-v4.1-flash-1214",
+    "aistar:gemini-3.8-flash",
+  ],
+  "aistar:gpt-6.3-astra-fast": [
+    "aistar:glm-5.4",
+    "aistar:deepseek-v4.1-flash-1214",
+    "aistar:gemini-3.8-flash",
   ],
 };
 

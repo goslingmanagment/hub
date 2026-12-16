@@ -32,6 +32,16 @@ describe("aiModelFallbacks config parsing and validation", () => {
     expect(modelWord(aistarGlm)).toBe("GLM 5.4 (AI STAR)");
     expect(modelWord(aistarDsPro)).toBe("DeepSeek V4 Pro 0813 (AI STAR)");
     expect(modelWord(aistarDsFlash)).toBe("DeepSeek V4.1 Flash 1214 (AI STAR)");
+
+    const aistarAstra = "aistar:gpt-6.3-astra";
+    const aistarAstraFast = "aistar:gpt-6.3-astra-fast";
+    const astraFallbacks = [aistarGlm, aistarDsFlash, "aistar:gemini-3.8-flash"];
+    expect(DEFAULT_MODEL_FALLBACKS[aistarAstra]).toEqual(astraFallbacks);
+    expect(DEFAULT_MODEL_FALLBACKS[aistarAstraFast]).toEqual(astraFallbacks);
+    expect(validateConfigOverride("aiFeatureModels", JSON.stringify({ "fast-reply": aistarAstra, "improve-draft": aistarAstraFast })).ok).toBe(true);
+    expect(validateConfigOverride("aiModelFallbacks", JSON.stringify({ [aistarAstra]: astraFallbacks, [aistarAstraFast]: astraFallbacks })).ok).toBe(true);
+    expect(modelWord(aistarAstra)).toBe("GPT 6.3 Astra (AI STAR)");
+    expect(modelWord(aistarAstraFast)).toBe("GPT 6.3 Astra Fast / Priority (AI STAR)");
   });
   it("keeps DEFAULT_MODEL_FALLBACKS strictly inside AI STAR, acyclic, and accepted by parseAiModelFallbacks", () => {
     const raw = JSON.stringify(DEFAULT_MODEL_FALLBACKS);

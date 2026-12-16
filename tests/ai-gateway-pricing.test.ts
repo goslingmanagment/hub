@@ -274,6 +274,45 @@ describe("AI gateway pricing", () => {
       cacheRead: 0.00855,
       output: 0.00855,
     });
+
+    expect(estimateAiGatewayUsageCost("aistar:gpt-6.3-astra", {
+      inputTokens: 9_000,
+      cacheWriteTokens: 0,
+      cacheReadTokens: 500,
+      outputTokens: 500,
+    })).toEqual({
+      provider: "openrouter",
+      providerModelId: "gpt-6.3-astra",
+      // 10_000 × 0.27 = 2_700 micro-USD ($0.0027)
+      costMicroUsd: 2_700,
+      costApproximate: false,
+    });
+    expect(aiGatewayModelRates("aistar:gpt-6.3-astra")).toEqual({
+      input: 0.27,
+      cacheWrite5m: 0.27,
+      cacheWrite1h: 0.27,
+      cacheRead: 0.27,
+      output: 0.27,
+    });
+    expect(estimateAiGatewayUsageCost("aistar:gpt-6.3-astra-fast", {
+      inputTokens: 9_000,
+      cacheWriteTokens: 0,
+      cacheReadTokens: 500,
+      outputTokens: 500,
+    })).toEqual({
+      provider: "openrouter",
+      providerModelId: "gpt-6.3-astra",
+      // 10_000 × 0.675 = 6_750 micro-USD ($0.00675)
+      costMicroUsd: 6_750,
+      costApproximate: false,
+    });
+    expect(aiGatewayModelRates("aistar:gpt-6.3-astra-fast")).toEqual({
+      input: 0.675,
+      cacheWrite5m: 0.675,
+      cacheWrite1h: 0.675,
+      cacheRead: 0.675,
+      output: 0.675,
+    });
   });
 
   it("rejects unsupported models instead of silently underpricing them", () => {
