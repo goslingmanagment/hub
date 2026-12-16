@@ -193,6 +193,99 @@ function sseFetch(chunks: string[], init?: { status?: number }) {
   return impl;
 }
 
+describe.each(["feature", "gateway"])("%s SSE lifecycle", (route) => {
+  const delta = 'event: ai\ndata: {"type":"content_delta","text":"ok"}\n\n';
+
+  function open(signal: AbortSignal, fetch: typeof globalThis.fetch, onFrame = () => {}, token?: () => Promise<string>) {
+    const options = { baseUrl: "http://hub", fetch, ...(token ? { auth: { mode: "bearer" as const, token } } : {}) };
+    const input = { signal, body: {} as never, onFrame };
+    return route === "feature" ? streamAiFeature(options, { ...input, feature: "fast-reply" }) : streamAiGateway(options, input);
+  }
+
+  it("does no work for an already aborted caller", async () => {
+    const signal = AbortSignal.abort();
+    const add = vi.spyOn(signal, "addEventListener");
+    const token = vi.fn(async () => "token");
+    const fetch = vi.fn(sseFetch([]));
+    const handle = open(signal, fetch, vi.fn(), token);
+    handle.close();
+    await expect(handle.done).resolves.toBeUndefined();
+    expect(token).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(add).not.toHaveBeenCalled();
+  });
+
+  it("never fetches when aborted while awaiting the token", async () => {
+    const caller = new AbortController();
+    let provide!: (value: string) => void;
+    const token = vi.fn(() => new Promise<string>((resolve) => { provide = resolve; }));
+    const fetch = vi.fn(sseFetch([]));
+    const handle = open(caller.signal, fetch, vi.fn(), token);
+    expect(token).toHaveBeenCalledOnce();
+    caller.abort();
+    provide("late");
+    await expect(handle.done).resolves.toBeUndefined();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("detaches the caller's listener at EOF without aborting the completed request", async () => {
+    const caller = new AbortController();
+    const add = vi.spyOn(caller.signal, "addEventListener");
+    const remove = vi.spyOn(caller.signal, "removeEventListener");
+    const fetch = vi.fn(sseFetch([delta]));
+    await open(caller.signal, fetch).done;
+    expect(remove).toHaveBeenCalledExactlyOnceWith("abort", add.mock.calls[0]![1]);
+    caller.abort();
+    expect(fetch.mock.calls[0]![1]!.signal!.aborted).toBe(false);
+  });
+
+  it.each(["json", "contract", "callback"])("cancels the reader and aborts upstream on a %s failure", async (failure) => {
+    const caller = new AbortController();
+    const remove = vi.spyOn(caller.signal, "removeEventListener");
+    const cancel = vi.fn(async () => { throw new Error("cancel failed"); });
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const chunk = failure === "callback" ? delta : "event: ai\ndata: " + (failure === "json" ? "{" : "{}") + "\n\n";
+        controller.enqueue(new TextEncoder().encode(chunk));
+      },
+      cancel,
+    });
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(body));
+    const error = new Error("callback failed");
+    const handle = open(caller.signal, fetch, () => { throw error; });
+    if (failure === "json") await expect(handle.done).rejects.toBeInstanceOf(SyntaxError);
+    if (failure === "contract") await expect(handle.done).rejects.toMatchObject({ category: "contract", code: "frame_validation_failed" });
+    if (failure === "callback") await expect(handle.done).rejects.toBe(error);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(body.locked).toBe(false);
+    expect(fetch.mock.calls[0]![1]!.signal!.aborted).toBe(true);
+    expect(remove).toHaveBeenCalledWith("abort", handle.close);
+  });
+
+  it.each(["close", "abort"])("unblocks a pending read on %s even when fetch ignores the signal", async (method) => {
+    const caller = new AbortController();
+    let reading!: () => void;
+    const started = new Promise<void>((resolve) => { reading = resolve; });
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({ pull: reading, cancel }, { highWaterMark: 0 });
+    const handle = open(caller.signal, async () => new Response(body));
+    await started;
+    if (method === "close") handle.close();
+    else caller.abort();
+    await expect(handle.done).resolves.toBeUndefined();
+    handle.close();
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(body.locked).toBe(false);
+  });
+
+  it("stops dispatching buffered frames on close", async () => {
+    const onFrame = vi.fn(() => handle.close());
+    const handle = open(new AbortController().signal, sseFetch([delta + delta]), onFrame);
+    await handle.done;
+    expect(onFrame).toHaveBeenCalledOnce();
+  });
+});
+
 describe("AI gateway stream helper (protocol conformance on a fake stream)", () => {
   it("feature stream advertises capability and accepts debug_input_v1", async () => {
     const frames: unknown[] = [];

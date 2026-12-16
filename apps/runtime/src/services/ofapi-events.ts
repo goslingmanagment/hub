@@ -1,5 +1,5 @@
 import { syncEventSchema, type SyncEvent } from "@agency_hub_core/contracts";
-import { sanitizeLoneSurrogatesDeep } from "@agency_hub_core/shared";
+import { sanitizePostgresTextDeep } from "@agency_hub_core/shared";
 import {
   findActiveOfapiPageForLiveConsumer,
   findPageById,
@@ -8,7 +8,7 @@ import {
   listPendingOfapiWebhookEventIds,
   settleOfapiWebhookEvent,
 } from "@agency_hub_core/db";
-import type { PgBoss } from "pg-boss";
+import type { Job, PgBoss } from "pg-boss";
 
 import type { AppContext } from "../bootstrap.ts";
 import {
@@ -374,9 +374,8 @@ export async function processOfapiWebhookEvent(app: AppContext, eventId: number)
     id: row.id,
     status: "processed",
     platformAccountId: page.id,
-    // Belt for the truncation fix: vendor strings can carry their own
-    // unpaired surrogates — never let a derived frame wedge the settle.
-    syncEvent: sanitizeLoneSurrogatesDeep(frame.data),
+    // Decoding entities in tip text or replies can reintroduce NUL or a lone surrogate.
+    syncEvent: sanitizePostgresTextDeep(frame.data),
     processedAt,
   });
   await runPostSettleOfapiProjections(app, row);
@@ -398,7 +397,35 @@ export async function sweepPendingOfapiEvents(
   return ids.length;
 }
 
-type OfapiWorkerBoss = Pick<PgBoss, "send" | "work">;
+type OfapiWorkerBoss = Pick<PgBoss, "send" | "work" | "fail">;
+type OfapiEventJob = Pick<Job<OfapiEventProcessPayload>, "id" | "data">;
+
+export async function processOfapiEventJobs(
+  jobs: readonly OfapiEventJob[],
+  processOne: (job: OfapiEventJob) => Promise<void>,
+  failJobs: PgBoss["fail"],
+  logger: Pick<AppContext["logger"], "error">,
+) {
+  // pg-boss does not promise journal order. Settle sequentially to assign fanout_seq.
+  const ordered = sortOfapiEventJobs(jobs);
+  if (ordered.length === 1) {
+    await processOne(ordered[0]!);
+    return;
+  }
+  const failedIds: string[] = [];
+  for (const job of ordered) {
+    try {
+      await processOne(job);
+    } catch {
+      failedIds.push(job.id);
+      logger.error({ jobId: job.id, eventId: job.data.eventId }, "OFAPI event processing failed");
+    }
+  }
+  // pg-boss 12 completes only active jobs on return. Leave retries to its queue policy.
+  if (failedIds.length > 0) {
+    await failJobs(OFAPI_EVENT_PROCESS_QUEUE, failedIds, { code: "ofapi_event_processing_failed" });
+  }
+}
 
 // Besides preserving settle-order fanout, the snapshot cursor barrier relies
 // on this singleton: no later sequence may commit while an earlier one remains
@@ -473,13 +500,12 @@ export async function startOfapiEventWorker(app: AppContext, boss: OfapiWorkerBo
       // fanout-order invariant. Fetching a batch avoids pg-boss's idle poll delay between
       // every event and keeps sustained webhook traffic from outrunning the worker.
       { batchSize: OFAPI_EVENT_PROCESS_BATCH_SIZE },
-      async (jobs) => {
-        // pg-boss does not promise the returned batch array is journal-ordered.
-        // Restore receive order explicitly before assigning settle-order fanout_seq.
-        for (const job of sortOfapiEventJobs(jobs)) {
-          await processOfapiWebhookEvent(app, job.data.eventId);
-        }
-      },
+      (jobs) => processOfapiEventJobs(
+        jobs,
+        (job) => processOfapiWebhookEvent(app, job.data.eventId),
+        boss.fail.bind(boss),
+        app.logger,
+      ),
     );
 
     await boss.work(OFAPI_EVENT_SWEEP_QUEUE, CRON_SWEEP_WORK_OPTIONS, async () => {
