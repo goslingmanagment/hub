@@ -29,6 +29,8 @@ import {
 import {
   normalizeDmMessageText,
   OFAPI_EXTERNAL_PRESENCE_SOURCE_LAST_SEEN,
+  sanitizePostgresText,
+  truncateUtf16Safe,
 } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
@@ -88,7 +90,7 @@ export function truncatePreview(content: string) {
 
   return content.length <= DM_PREVIEW_MAX_LENGTH
     ? content
-    : `${content.slice(0, DM_PREVIEW_MAX_LENGTH - 1).trimEnd()}…`;
+    : `${truncateUtf16Safe(content, DM_PREVIEW_MAX_LENGTH - 1).trimEnd()}…`;
 }
 
 function usdToCents(value: unknown): number {
@@ -148,7 +150,7 @@ export function parseOfapiDmMessagePayload(
     return null;
   }
 
-  const content = normalizeDmMessageText(typeof payload.text === "string" ? payload.text : "");
+  const content = sanitizePostgresText(normalizeDmMessageText(typeof payload.text === "string" ? payload.text : ""));
   const senderId = idToString(asRecord(payload.fromUser)?.id);
   return {
     direction,

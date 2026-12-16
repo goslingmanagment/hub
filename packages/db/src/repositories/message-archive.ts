@@ -5,7 +5,7 @@
 // OFAPI-only dm_message_archive and the hot table are idempotent via the
 // (account_id, platform, message_ref) unique key.
 
-import { FANSLY_WS_LIVE_FIELD, normalizeDmMessageText } from "@agency_hub_core/shared";
+import { FANSLY_WS_LIVE_FIELD, normalizeDmMessageText, sanitizePostgresText } from "@agency_hub_core/shared";
 import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
@@ -387,7 +387,7 @@ export async function applyMessageEventsToArchive(
           ${head.isSentByMe ? "model" : "fan"},
           ${head.isSentByMe},
           ${occurredAt},
-          ${normalizeDmMessageText(textHtml)},
+          ${sanitizePostgresText(normalizeDmMessageText(textHtml))},
           ${textHtml},
           ${headMills(head.priceMills)},
           ${isOpened},
@@ -518,7 +518,7 @@ export async function applyMessageEventsToArchive(
             ${typeof head.senderRole === "string" ? head.senderRole : "unknown"},
             ${head.isSentByMe === true},
             ${headDate(head.createdAt) ?? event.occurredAt},
-            ${normalizeDmMessageText(typeof head.text === "string" ? head.text : "")},
+            ${sanitizePostgresText(normalizeDmMessageText(typeof head.text === "string" ? head.text : ""))},
             ${headMills(head.priceMills)},
             ${head.isTip === true},
             ${headMills(head.tipAmountMills) ?? 0n},
@@ -578,7 +578,7 @@ export async function applyMessageEventsToArchive(
           ${event.type === "message.received" ? "fan" : "model"},
           ${event.type === "message.sent"},
           ${event.occurredAt},
-          ${normalizeDmMessageText(typeof text === "string" ? text : "")},
+          ${sanitizePostgresText(normalizeDmMessageText(typeof text === "string" ? text : ""))},
           ${price},
           ${isTip},
           ${tipMills},

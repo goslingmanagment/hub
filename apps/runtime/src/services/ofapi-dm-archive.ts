@@ -8,7 +8,7 @@ import {
   upsertDmMessageArchive,
   type DmMessageArchiveMediaItem,
 } from "@agency_hub_core/db";
-import { millsFromDollars, normalizeDmMessageText } from "@agency_hub_core/shared";
+import { millsFromDollars, normalizeDmMessageText, sanitizePostgresText } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { loadEffectiveConfig } from "./effective-config.ts";
@@ -156,7 +156,7 @@ function parseArchiveMessage(
     senderRole: isSentByMe ? "model" : "fan",
     isSentByMe,
     messageCreatedAt,
-    textPlain: normalizeDmMessageText(typeof payload.text === "string" ? payload.text : ""),
+    textPlain: sanitizePostgresText(normalizeDmMessageText(typeof payload.text === "string" ? payload.text : "")),
     priceMills,
     isOpened: typeof payload.isOpened === "boolean" || payload.isOpened === null
       ? payload.isOpened

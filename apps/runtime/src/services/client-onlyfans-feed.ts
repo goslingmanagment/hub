@@ -34,7 +34,15 @@ import {
   type ClientBootstrapPageRow,
   type Database,
 } from "@agency_hub_core/db";
-import { dollarsToMills, millsFromDollars, millsToWholeCents, normalizeDmMessageText } from "@agency_hub_core/shared";
+import {
+  countPostgresUnstorableDeep,
+  dollarsToMills,
+  millsFromDollars,
+  millsToWholeCents,
+  normalizeDmMessageText,
+  sanitizePostgresText,
+  sanitizePostgresTextDeep,
+} from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { requireApiKeyUser, type HumanAuthPrincipal } from "./auth.ts";
@@ -161,7 +169,7 @@ export function onlyfansFeedObservedInRange(observedAt: Date, now: Date): boolea
 
 /** The message as the page's chats store it. Pure. */
 export function onlyfansFeedProjectedMessage(record: ClientOnlyfansFeedMessage, creatorRef: string): OfapiProjectedDmMessage {
-  const content = normalizeDmMessageText(record.textHtml);
+  const content = sanitizePostgresText(normalizeDmMessageText(record.textHtml));
   const fan = record.fromFan ? record.fan : null;
   const nonEmpty = (value: string | null | undefined) => (typeof value === "string" && value.trim() !== "" ? value : null);
   return {
@@ -446,7 +454,14 @@ export async function applyClientOnlyfansFeed(
   const counts = { taken: 0, duplicates: 0, held: 0, outOfRange: 0 };
   const userId = principal.user.id;
 
-  for (const record of input.body.records) {
+  for (const rawRecord of input.body.records) {
+    // The journal, its fingerprint and every writer must see the same record.
+    const { loneSurrogates, nul } = countPostgresUnstorableDeep(rawRecord);
+    const dirty = loneSurrogates > 0 || nul > 0;
+    const record = dirty ? sanitizePostgresTextDeep(rawRecord) : rawRecord;
+    if (dirty) {
+      app.logger?.warn({ pageId: page.id, loneSurrogates, nul }, "OnlyFans feed: replaced characters unsupported by Postgres");
+    }
     const inRange = onlyfansFeedObservedInRange(new Date(record.observedAt), now);
     const money = MONEY_KINDS.has(record.kind);
     if (money && writer === "chatspace" && inRange) {
