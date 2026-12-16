@@ -2477,9 +2477,9 @@ export const clientFanNoteAttributionsResponseSchema = z.object({
 //   with no action before its end it ends at its last action, as any other. A
 //   gap begun before CHATTER_SHIFT_SLOT_PAUSE_SINCE cuts as before.
 // - A stretch with CHATTER_SHIFT_MIN_WORKED_MINUTES of work and
-//   CHATTER_SHIFT_MIN_MESSAGES messages is a SHIFT; anything less is a VISIT, a
-//   look-in that is not counted as a shift. A stretch still going is a shift
-//   once it has CHATTER_SHIFT_PIECE_MIN_MESSAGES messages.
+//   CHATTER_SHIFT_MIN_MESSAGES messages is a SHIFT; otherwise a VISIT. A stretch
+//   still going is a shift once it has CHATTER_SHIFT_PIECE_MIN_MESSAGES messages.
+//   Handing it in keeps that same threshold when it closes.
 // - A shift's edges. The piece of work (between two pauses) next to it at its
 //   start or end, under CHATTER_SHIFT_EDGE_NEAR_MINUTES from it, is the shift
 //   with one of the person's messages at least. The pieces beyond, in blocks
@@ -2524,9 +2524,9 @@ export const CHATTER_SHIFT_SLOT_PAUSE_SINCE = "2026-11-19T00:00:00+03:00";
  * (fixes return-minute / missed-beat false pauses without retroactively moving historical shifts).
  */
 export const CHATTER_SHIFT_SEND_ACTIVE_SINCE = "2026-11-26T00:00:00+03:00";
-/** Less work than this is a visit, not a shift. */
+/** Minutes required for automatic recognition without a hand-in. */
 export const CHATTER_SHIFT_MIN_WORKED_MINUTES = 120;
-/** Fewer messages than this is a visit, not a shift, however long the extension was in use. */
+/** Messages required for automatic recognition without a hand-in. */
 export const CHATTER_SHIFT_MIN_MESSAGES = 50;
 /** A piece of work (between two pauses) with fewer messages is a look-in: at a shift's start or end it is not the shift. */
 export const CHATTER_SHIFT_PIECE_MIN_MESSAGES = 5;

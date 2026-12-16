@@ -10,14 +10,14 @@ import {
 import { shiftReportDay } from "@agency_hub_core/look";
 
 import type { AppContext } from "../bootstrap.ts";
-import { readPeopleWork, type ComputedWork } from "./chatter-shifts.ts";
+import { preparePeopleWork, type ComputedWork } from "./chatter-shifts.ts";
 import { landPendingDeliveries, landingPagesOf } from "./sale-landing.ts";
 import { ensureQueueCreated, type QueueCreationClient } from "./sync-queue.ts";
 
 /**
  * A chatter's shift as a row with a stable id (0379 `shifts`). What a shift is
  * stays chatter-shifts.ts's: this job computes everyone's work as every screen
- * does (`readPeopleWork`, every page) and writes each shift it finds, going or
+ * does (`preparePeopleWork`, every page) and writes each shift it finds, going or
  * over. A shift keeps its id while its start moves (a look-in before it joins
  * it) and when two pieces merge (the older id stays, the other row is
  * `merged` into it); a row late activity unmade is `dropped`, never deleted.
@@ -157,14 +157,17 @@ export function planShiftRows(input: { existing: readonly ShiftRowRecord[]; comp
 export async function syncShiftRowsSince(db: Database, input: { from: Date; now: Date }): Promise<ShiftRowsSyncResult> {
   const { from, now } = input;
   // Every page's shifts, the test team's too (sandbox/realm.ts): a test shift is a row the test team works with.
-  const people = await readPeopleWork(db, { from: new Date(from.getTime() - DAY_MS), to: now, now, pages: "all", realm: "both" });
-  const computed = [...people].flatMap(([userId, person]) => person.work
-    .filter((work) => work.kind === "shift")
-    .map((work) => shiftRowFactsOf(userId, work)));
+  const compute = await preparePeopleWork(db, { from: new Date(from.getTime() - DAY_MS), to: now, now, pages: "all", realm: "both" });
   return syncShiftRows(db, {
     endedAfter: new Date(from.getTime() - DAY_MS),
     now,
-    plan: (existing) => planShiftRows({ existing, computed, from }),
+    plan: async (existing, tx) => {
+      const people = await compute(tx);
+      const computed = [...people].flatMap(([userId, person]) => person.work
+        .filter((work) => work.kind === "shift")
+        .map((work) => shiftRowFactsOf(userId, work)));
+      return planShiftRows({ existing, computed, from });
+    },
     // A shift that opened or moved takes the shares waiting for its person (sale-landing.ts), in the sync's transaction.
     landing: async (tx, changed) => {
       const pages = await landingPagesOf(tx);

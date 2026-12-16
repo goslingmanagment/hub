@@ -1,9 +1,10 @@
 import { sql } from "drizzle-orm";
+import { moscowDayOfMs } from "@agency_hub_core/shared";
 
 import type { Database } from "../client.ts";
 import { lockSaleSettlements, unbindPendingDeliveriesOfShifts } from "./sale-claims.ts";
 import { clearHandinGoneKeptVersion } from "./shift-handin-check.ts";
-import { SALE_RULE_SINCE_DAY, enqueueSaleHomeRefreshForSales } from "./sale-homes.ts";
+import { SALE_RULE_SINCE_DAY, enqueueSaleHomeRefreshDays, enqueueSaleHomeRefreshForSales } from "./sale-homes.ts";
 
 // A chatter's shift as a row with a stable id (0379): what chatter-shifts.ts
 // computes, written by the shift-rows job (apps/runtime services/shift-rows.ts
@@ -167,7 +168,8 @@ export async function findShiftRowAt(db: Database, input: { userId: number; at: 
 export async function syncShiftRows(
   db: Database,
   input: {
-    endedAfter: Date; now: Date; plan: (existing: ShiftRowRecord[]) => ShiftRowsPlan;
+    endedAfter: Date; now: Date;
+    plan: (existing: ShiftRowRecord[], tx: Database) => ShiftRowsPlan | Promise<ShiftRowsPlan>;
     /**
      * Run in the sync's transaction after the rows are written, under the settlements' turn when anything a share may
      * land in changed (`ShiftRowsLanding`): it binds the pending deliveries that now land in a shift and unbinds the ones
@@ -179,7 +181,10 @@ export async function syncShiftRows(
   return db.transaction(async (raw) => {
     const tx = raw as unknown as Database;
     await tx.execute(sql`select pg_advisory_xact_lock(${SHIFT_ROWS_LOCK})`);
-    const plan = input.plan(await listShiftRowsEndingAfter(tx, input.endedAfter));
+    // The plan now reads hand-ins. Take the same turn as a submit or a gone-report decision before reading
+    // them, in the usual order (shift rows, settlements, then individual shifts).
+    await lockSaleSettlements(tx);
+    const plan = await input.plan(await listShiftRowsEndingAfter(tx, input.endedAfter), tx);
     const now = input.now.toISOString();
     const result: ShiftRowsSyncResult = { opened: 0, updated: 0, traced: 0, merged: 0, dropped: 0 };
     const trace = async (shiftId: number, change: ShiftChangeKind, before: unknown, after: unknown) => {
@@ -188,12 +193,6 @@ export async function syncShiftRows(
       result.traced += 1;
     };
     const retiredIds = [...plan.merge, ...plan.drop].map((shift) => shift.id);
-    // A share lands in a shift that opened, that moved its report date, or whose working pages changed: the settlements'
-    // turn first (shift rows, then settlements), as every writer of a delivery takes it.
-    const landingChanged = plan.open.length > 0 || plan.update.some((one) => one.before.reportDate !== one.after.reportDate
-      || workingPagesOf(one.before.pages).join("\u0000") !== workingPagesOf(one.after.pages).join("\u0000")
-      || one.before.state !== one.after.state);
-    if (retiredIds.length > 0 || (landingChanged && input.landing !== undefined)) await lockSaleSettlements(tx);
     // A retired shift's pending deliveries wait unbound (the feed hears of each by the deliveries' trigger, 0452).
     if (retiredIds.length > 0) await unbindPendingDeliveriesOfShifts(tx, retiredIds);
     for (const one of plan.merge) {
@@ -251,6 +250,10 @@ export async function syncShiftRows(
     // A share waiting in a shift whose report date moved now lands on that date: the feed and `sale_homes` hear of it.
     const moved = plan.update.filter((one) => one.before.reportDate !== one.after.reportDate).map((one) => one.id);
     if (moved.length > 0) await touchPendingDeliveriesOfShifts(tx, moved);
+    // A visit's sale has no shift id. Recompute the days of a restored shift even if its working pages stayed
+    // the same, so the existing share points back at its shift without writing another report version.
+    await enqueueSaleHomeRefreshDays(tx, plan.update.flatMap(({ change, after }) => change === "restored"
+      ? [moscowDayOfMs(after.startedAt.getTime()), moscowDayOfMs(after.endedAt.getTime() - 1)] : []));
     // A PPV waiting for its sender takes the shift that just began on a page of its model: its day is computed again
     // within the due pass (minutes), not at the hourly job.
     if (newPages.length > 0) await enqueueWaitingPpvDays(tx, { pageLabels: [...new Set(newPages)], now: input.now });

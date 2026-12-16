@@ -15,8 +15,8 @@ import {
 /**
  * A shift still going, as it would stand were it closed now: the rules of a shift that is over (the tail of pieces with
  * too few messages cut, apps/runtime chatter-shifts.ts `workOfMinutes`), applied at this minute. A going shift is a shift
- * by a few messages; closed, it is one only with CHATTER_SHIFT_MIN_WORKED_MINUTES of work and CHATTER_SHIFT_MIN_MESSAGES
- * messages, else a visit that is counted as none.
+ * by a few messages. Without a hand-in it needs CHATTER_SHIFT_MIN_WORKED_MINUTES of work and CHATTER_SHIFT_MIN_MESSAGES
+ * messages to count at close. Already handed in: no remaining threshold is shown.
  */
 export interface ShiftIfClosedNow {
   workedMinutes: number;

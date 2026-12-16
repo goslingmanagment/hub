@@ -24,11 +24,13 @@ import {
   findPageSummaryByLabel,
   listChatterActivityMinutes,
   listOwnerLoginIds,
+  listReportedShiftWindows,
   listSaleLastWriters,
   listShiftSales,
   listTestUserIds,
   recordChatterActivityBeat,
   type Database,
+  type ReportedShiftWindow,
   type ShiftSale,
 } from "@agency_hub_core/db";
 import { moscowDayOfMs as moscowDayOf } from "@agency_hub_core/shared";
@@ -77,8 +79,8 @@ import { BadRequestError, ForbiddenError, NotFoundError } from "./errors.ts";
  * - With CHATTER_SHIFT_MIN_WORKED_MINUTES of work and
  *   CHATTER_SHIFT_MIN_MESSAGES messages it is a SHIFT; else a VISIT, a look-in
  *   that is not counted as one. A stretch still going is a shift once it has
- *   CHATTER_SHIFT_PIECE_MIN_MESSAGES messages: a glance at the extension is no
- *   «смена идёт».
+ *   CHATTER_SHIFT_PIECE_MIN_MESSAGES messages. Handing it in keeps that
+ *   threshold at close too: a short shift is work the person reported.
  * - Its edges. Its body runs from the first to the last piece of work (between
  *   two pauses) with CHATTER_SHIFT_PIECE_MIN_MESSAGES messages. The piece next
  *   to the body at its start or end, under CHATTER_SHIFT_EDGE_NEAR_MINUTES from
@@ -178,7 +180,7 @@ export interface ComputedWork {
    * too few messages cut, its edges kept as at a close), its work and the person's messages. A going shift is a shift by
    * a few messages; closed it needs CHATTER_SHIFT_MIN_WORKED_MINUTES and CHATTER_SHIFT_MIN_MESSAGES (contracts
    * `shiftThresholdLeft`). The body alone, as a close judges it: the look-ins before it join only a shift that passes
-   * the threshold, so they never count towards it. Absent — over, or a visit.
+   * the threshold, so they never count towards it. Absent — over, already handed in, or a visit.
    */
   ifClosedNow?: { workedMinutes: number; messages: number };
 }
@@ -231,6 +233,7 @@ export function workOfMinutes(
   sent: readonly SentMinute[],
   now: number,
   schedule: readonly ScheduleSpan[] = [],
+  reported: readonly ReportedShiftWindow[] = [],
 ): ComputedWork[] {
   const activeAt = new Map<number, string[]>();
   const openAt = new Set<number>();
@@ -392,7 +395,11 @@ export function workOfMinutes(
     const { first, last } = bodyOf(pieces, sentOf(pieces, going), going);
     const body = pieces.slice(first, last).flat();
     const core = workOf(body, going ? now : endOf(body.at(-1)!), going);
-    const shift = going ? messagesOf(core) >= CHATTER_SHIFT_PIECE_MIN_MESSAGES : isShift(core);
+    // A row can include earlier look-ins that joined it. Only its last overlapping stretch gets the report;
+    // the others still join below. A going row's end can be well into an idle break, so never use it as work.
+    const nextStart = stretches[index + 1]?.[0] ?? Infinity;
+    const handedIn = reported.some((row) => row.startedAt < core.endedAt && core.startedAt < row.endedAt && row.endedAt <= nextStart);
+    const shift = going || handedIn ? messagesOf(core) >= CHATTER_SHIFT_PIECE_MIN_MESSAGES : isShift(core);
     if (!shift) {
       segments.push({ kind: "visit", part: stretch, end: going ? now : endOf(lastInput), ongoing: going });
       return;
@@ -403,7 +410,7 @@ export function workOfMinutes(
     }
     // Going: the same stretch closed now, by the rules of a shift that is over.
     let closed: Segment["closed"];
-    if (going) {
+    if (going && !handedIn) {
       const shape = bodyOf(pieces, sentOf(pieces, false), false);
       const part = pieces.slice(shape.first, shape.last).flat();
       closed = { part, end: endOf(part.at(-1)!) };
@@ -538,7 +545,19 @@ export function workOnPages(work: ComputedWork, labels: ReadonlySet<string>): Co
   const messages = only(work.messages);
   if (pages.size === 0 && messages.size === 0) return null;
   const salesSince = only(work.salesSince);
-  return { ...work, kind: work.ongoing || salesSince.size > 0 ? work.kind : "visit", pages, messages, salesSince };
+  // A short shift can be handed in before any single page earns the sales threshold. Keep it in the person's
+  // full view without making a page it only glanced at hold sales.
+  const allMessages = work.salesSince.size === 0 && messages.size > 0 && messages.size === work.messages.size;
+  return { ...work, kind: work.ongoing || salesSince.size > 0 || allMessages ? work.kind : "visit", pages, messages, salesSince };
+}
+
+interface PeopleWorkQuery {
+  from: Date; to: Date; now: Date; pages: "all" | readonly number[]; userId?: number;
+  /**
+   * Whose work "all" pages hold (0414, sandbox/realm.ts): the live agency's (the default), the test team's, or both
+   * (the jobs that write shift rows for every page). Named pages decide by themselves: a person works pages of one realm.
+   */
+  realm?: "live" | "test" | "both";
 }
 
 /**
@@ -549,16 +568,22 @@ export function workOnPages(work: ComputedWork, labels: ReadonlySet<string>): Co
  */
 export async function readPeopleWork(
   db: Database,
-  input: {
-    from: Date; to: Date; now: Date; pages: "all" | readonly number[]; userId?: number;
-    /**
-     * Whose work "all" pages hold (0414, sandbox/realm.ts): the live agency's (the default), the test team's, or both
-     * (the jobs that write shift rows for every page). Named pages decide by themselves: a person works pages of one realm.
-     */
-    realm?: "live" | "test" | "both";
-  },
+  input: PeopleWorkQuery,
   options?: { inTurn?: boolean },
 ): Promise<Map<number, PersonWork>> {
+  const compute = await preparePeopleWork(db, input, options);
+  return compute(db);
+}
+
+/**
+ * The shift sync loads the expensive activity and schedule reads ahead of its transaction. The reports are read
+ * in the settlements' turn, so a hand-in just committed while loading the minutes cannot lose its shift.
+ */
+export async function preparePeopleWork(
+  db: Database,
+  input: PeopleWorkQuery,
+  options?: { inTurn?: boolean },
+): Promise<(reader: Database) => Promise<Map<number, PersonWork>>> {
   const person = input.userId === undefined ? {} : { userId: input.userId };
   const readMinutes = () => listChatterActivityMinutes(db, { from: input.from, to: input.to, pages: "all", ...person });
   const readSends = () => countAuthoredSendsByMinute(db, { from: input.from, to: input.to, pages: "all", ...person });
@@ -584,16 +609,19 @@ export async function readPeopleWork(
   }
   for (const send of sends) people.get(send.userId)?.sent.push({ at: send.minute.getTime(), pageLabel: send.pageLabel, messages: send.sends });
 
-  const out = new Map<number, PersonWork>();
-  for (const [userId, known] of people) {
-    const all = workOfMinutes(known.minutes, known.sent, input.now.getTime(), schedule.get(userId));
-    const cut = scope === null ? all : all.flatMap((one) => workOnPages(one, labels) ?? []);
-    // The owner is not a chatter: their work stays work, but holds no sale (owner, 2026-11-12).
-    const work = owners.has(userId) ? cut.map((one) => ({ ...one, salesSince: new Map<string, number>() })) : cut;
-    const inputMinutes = known.minutes.flatMap((minute) => (minute.input ? [minute.at] : []));
-    if (work.length > 0) out.set(userId, { username: known.username, pageIds: known.pageIds, work, sent: known.sent, inputMinutes });
-  }
-  return out;
+  return async (reader) => {
+    const reports = await listReportedShiftWindows(reader, { userIds: [...people.keys()], from: input.from, to: input.to });
+    const out = new Map<number, PersonWork>();
+    for (const [userId, known] of people) {
+      const all = workOfMinutes(known.minutes, known.sent, input.now.getTime(), schedule.get(userId), reports.get(userId));
+      const cut = scope === null ? all : all.flatMap((one) => workOnPages(one, labels) ?? []);
+      // The owner is not a chatter: their work stays work, but holds no sale (owner, 2026-11-12).
+      const work = owners.has(userId) ? cut.map((one) => ({ ...one, salesSince: new Map<string, number>() })) : cut;
+      const inputMinutes = known.minutes.flatMap((minute) => (minute.input ? [minute.at] : []));
+      if (work.length > 0) out.set(userId, { username: known.username, pageIds: known.pageIds, work, sent: known.sent, inputMinutes });
+    }
+    return out;
+  };
 }
 
 /** The window of a read: [from, to), at most CHATTER_SHIFTS_MAX_WINDOW_DAYS. Pure. */

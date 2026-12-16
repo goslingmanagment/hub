@@ -147,7 +147,7 @@ function Below({ card }: { card: PersonCard }) {
     const minutes = card.visits.reduce((sum, visit) => sum + visit.workedMinutes, 0);
     lines.push(
       <p key="visits" className="people-note">
-        <Tooltip content={`Работа меньше смены (от ${formatDuration(CHATTER_SHIFT_MIN_WORKED_MINUTES)} и ${CHATTER_SHIFT_MIN_MESSAGES} сообщений): в таблицу и в продажи не входит. На ленте это тонкая линия.`} align="start">
+        <Tooltip content="Короткие заходы без сданного отчёта. На ленте это тонкая линия. В таблицу смен они не входят." align="start">
           <span>Вне смен: {card.visits.length} {ruPlural(card.visits.length, "раз", "раза", "раз")}, {formatDuration(minutes)}</span>
         </Tooltip>
       </p>,
@@ -171,8 +171,8 @@ function HowItCounts() {
     <Disclosure summary="Как это считается">
       <div className="people-help">
         <p>
-          Смена: работа в расширении под своим входом, от {formatDuration(CHATTER_SHIFT_MIN_WORKED_MINUTES)} и {CHATTER_SHIFT_MIN_MESSAGES} сообщений,
-          конец после часа без действий. Ночная смена подписана обоими днями («вс, 1–2 нояб. 21:00–05:49»), а в сетке «Смен» и в
+          Hub засчитывает работу в расширении от {formatDuration(CHATTER_SHIFT_MIN_WORKED_MINUTES)} и {CHATTER_SHIFT_MIN_MESSAGES} сообщений
+          или короткую смену со сданным отчётом. Ночная смена подписана обоими днями («вс, 1–2 нояб. 21:00–05:49»), а в сетке «Смен» и в
           выплатах стоит в дне, где прошла большая её часть. Длительность: время работы без пауз.
         </p>
         <p>Продажи: деньги после комиссии площадки на страницах, где человек писал в смене. Это ориентир, а не основание для оплаты.</p>
@@ -206,7 +206,7 @@ function NoShifts({ card }: { card: PersonCard }) {
   }
   const earlier = before && before.shifts > 0
     ? `До этого, ${period.previousLabel}: ${before.shifts} ${ruPlural(before.shifts, "смена", "смены", "смен")}, продажи ${formatMills(before.salesNetMills)}.`
-    : `Смена: работа в расширении под своим входом, от ${formatDuration(CHATTER_SHIFT_MIN_WORKED_MINUTES)} и ${CHATTER_SHIFT_MIN_MESSAGES} сообщений.`;
+    : `Hub засчитывает смену от ${formatDuration(CHATTER_SHIFT_MIN_WORKED_MINUTES)} и ${CHATTER_SHIFT_MIN_MESSAGES} сообщений или короткую смену со сданным отчётом.`;
   if (person.state === "disabled") {
     return (
       <Card>

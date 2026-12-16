@@ -64,6 +64,42 @@ const versionCountsMoneySql = sql`(jsonb_array_length(v.lines) > 0 or jsonb_arra
 const GONE_SETTLED_PHASES = ["checking", "confirm", "fixing"] as const;
 const goneSettledPhasesSql = sql.raw(GONE_SETTLED_PHASES.map((phase) => `'${phase}'`).join(", "));
 
+/** The stored bounds of work the person has handed in, in milliseconds. They identify a stretch, never its duration. */
+export interface ReportedShiftWindow {
+  startedAt: number;
+  endedAt: number;
+}
+
+/**
+ * Handing in a short shift keeps it through checking, confirmation and counting, even with no sales. A draft alone
+ * says nothing. A dropped row may come back for an outstanding counted report, never a cancelled one or a merge.
+ * The caller has already selected the logins of the realm whose minutes it read.
+ */
+export async function listReportedShiftWindows(
+  db: Database,
+  input: { userIds: readonly number[]; from: Date; to: Date },
+): Promise<Map<number, ReportedShiftWindow[]>> {
+  const windows = new Map<number, ReportedShiftWindow[]>();
+  if (input.userIds.length === 0) return windows;
+  const result = await db.execute<Row>(sql`
+    select s.user_id, s.started_at, s.ended_at
+    from shifts s join shift_handins h on h.shift_id = s.id and h.user_id = s.user_id
+    where s.user_id = any(${ids(input.userIds)})
+      and s.started_at < ${input.to.toISOString()}::timestamptz and s.ended_at > ${input.from.toISOString()}::timestamptz
+      and (
+        (s.state in ('going', 'closed') and (h.current_version is not null or h.phase in (${goneSettledPhasesSql})))
+        or (s.state = 'dropped' and h.gone_kept_version is distinct from h.current_version
+          and exists (select 1 from shift_handin_versions v where v.handin_id = h.id and v.version = h.current_version and ${versionCountsMoneySql}))
+      )`);
+  for (const row of result.rows) {
+    const userId = num(row.user_id);
+    const list = windows.get(userId) ?? [];
+    list.push({ startedAt: date(row.started_at).getTime(), endedAt: date(row.ended_at).getTime() });
+    windows.set(userId, list);
+  }
+  return windows;
+}
+
 /**
  * Whether the minute pass still settles a gone shift's report — the TS twin of `listHandinsOfGoneShifts`' selection: a
  * hand-in in its check, to confirm or in «Правка», or a newest version that counts money and is not kept in force. False

@@ -65,6 +65,38 @@ describe("workOfMinutes", () => {
     expect(bounds(work)).toEqual([["visit", at(0), at(400)]]);
   });
 
+  it("keeps a short handed-in shift at its real close, without counting the idle tail or promoting another visit", () => {
+    const open = [...minutes(0, 180, range(0, 180)), ...minutes(390, 447, range(390, 447))];
+    const sent = [...sends(0, 180, 90), ...sends(390, 447, 25)];
+    const reported = [{ startedAt: at(390), endedAt: at(494) }];
+    const live = workOfMinutes(open, sent, at(495), [], reported).at(-1)!;
+    expect(live.ongoing).toBe(true);
+    expect(shiftThresholdLeft(live.ifClosedNow)).toBeNull();
+    expect(workOfMinutes(open, sent, FAR_LATER).at(-1)!.kind).toBe("visit");
+    const work = workOfMinutes(open, sent, FAR_LATER, [], reported);
+    expect(bounds(work)).toEqual([["shift", at(0), at(180)], ["shift", at(390), at(447)]]);
+    expect(work[1]).toMatchObject({ ongoing: false, workedMinutes: 57, pauses: [] });
+    expect(workHoldsSale(work[1]!, { pageLabel: "ari-1", at: at(430) })).toBe(true);
+    expect(workHoldsSale(work[1]!, { pageLabel: "ari-1", at: at(470) })).toBe(false);
+    expect(workOfMinutes(open, sent, FAR_LATER, [], [{ startedAt: at(0), endedAt: at(180) }]).at(-1)!.kind).toBe("visit");
+  });
+
+  it("keeps one report on a shift that began with a joined visit and separates later work", () => {
+    const open = [...minutes(0, 30, range(0, 30)), ...minutes(100, 145, range(100, 145)), ...minutes(215, 415, range(215, 415))];
+    const sent = [...sends(0, 30, 12), ...sends(100, 145, 20), ...sends(215, 415, 90)];
+    const work = workOfMinutes(open, sent, FAR_LATER, [], [{ startedAt: at(0), endedAt: at(185) }]);
+    expect(bounds(work)).toEqual([["shift", at(0), at(145)], ["shift", at(215), at(415)]]);
+  });
+
+  it("still requires evidence of a shift and leaves the page sales threshold alone", () => {
+    const open = minutes(0, 20, range(0, 20));
+    const reported = [{ startedAt: at(0), endedAt: at(25) }];
+    expect(workOfMinutes(open, sends(0, 20, 4), FAR_LATER, [], reported)[0]!.kind).toBe("visit");
+    const work = workOfMinutes(open, sends(0, 20, 5), FAR_LATER, [], reported)[0]!;
+    expect(workOnPages(work, new Set(["ari-1"]))?.kind).toBe("shift");
+    expect(work.salesSince.size).toBe(0);
+  });
+
   it("pauses from the 10th idle minute to the next activity; the first idle minutes are work", () => {
     const active = [...range(0, 100), ...range(125, 300)];
     const [shift] = workOfMinutes(minutes(0, 300, active), sends(0, 300, 100), FAR_LATER);

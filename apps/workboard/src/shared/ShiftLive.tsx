@@ -140,7 +140,7 @@ export function ShiftLiveView({ shift, compact = false, asOf = null }: { shift: 
   const pace = paceWords(shift.pace);
   if (compact) {
     const marks: Array<{ tone: "warning" | "danger" | "info"; words: string }> = [];
-    if (shift.threshold !== null) marks.push({ tone: "info", words: `до смены ${thresholdWords(shift.threshold)}` });
+    if (shift.threshold !== null) marks.push({ tone: "info", words: `до автоматического зачёта ${thresholdWords(shift.threshold)}` });
     for (const page of shift.stalePages) marks.push({ tone: "warning", words: `${page.pageLabel}: данные опаздывают на ${minutesText(page.lagMinutes)}` });
     if (shift.paid.count > 0) marks.push({ tone: "danger", words: `оплатили и ждут: ${shift.paid.count}` });
     if (shift.waiting.over > 0) marks.push({ tone: "warning", words: `ждут больше 20 мин: ${shift.waiting.over}` });
@@ -168,8 +168,8 @@ export function ShiftLiveView({ shift, compact = false, asOf = null }: { shift: 
   return (
     <div className="shl" aria-label="Сейчас">
       {shift.threshold !== null && (
-        <Line tone="info" title={`До зачёта смены: ${thresholdWords(shift.threshold)}`}
-          hint="Если закончить сейчас, Hub засчитает не смену, а заход: не хватит времени работы или сообщений." />
+        <Line tone="info" title={`До автоматического зачёта смены осталось ${thresholdWords(shift.threshold)}`}
+          hint="Заканчиваете раньше? Сдайте отчёт, и короткая смена сохранится." />
       )}
       {shift.stalePages.map((page) => (
         <Line key={page.pageLabel} tone="warning" title={`${page.pageLabel}: данные опаздывают на ${minutesText(page.lagMinutes)}`}

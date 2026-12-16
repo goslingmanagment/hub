@@ -61,7 +61,7 @@ export function Header({ api }: { api: BoardApi }) {
           )}
         </div>
       </header>
-      {own && report.provisional != null && <ProvisionalBar left={report.provisional} draft={api.board.phase === "draft"} />}
+      {own && !preview && api.board.phase === "draft" && report.provisional != null && <ProvisionalBar left={report.provisional} />}
       {gone !== null && !gone.canDecide && <GoneBanner gone={gone} />}
       {gone !== null && gone.canDecide && (
         <Suspense fallback={null}>
@@ -84,21 +84,18 @@ export function minutesWords(minutes: number): string {
 export function lackWords(left: ShiftThresholdLeft): string {
   const parts = [
     ...(left.leftMinutes > 0 ? [`${minutesWords(left.leftMinutes)} работы`] : []),
-    ...(left.leftMessages > 0 ? [`${left.leftMessages}\u00a0${plural(left.leftMessages, "сообщения", "сообщений", "сообщений")}`] : []),
+    ...(left.leftMessages > 0 ? [`${left.leftMessages}\u00a0${plural(left.leftMessages, "сообщение", "сообщения", "сообщений")}`] : []),
   ];
   return parts.join(" и ");
 }
 
-/**
- * The person's own shift still going that would not be counted were it closed now: what it lacks. «Сдать смену» stays
- * open: it is told, never held (said only in a draft, where the press is).
- */
-function ProvisionalBar({ left, draft }: { left: ShiftThresholdLeft; draft: boolean }) {
+/** Handing in the draft keeps a short shift even before it meets the automatic threshold. */
+function ProvisionalBar({ left }: { left: ShiftThresholdLeft }) {
   return (
     <div className="top-bar" role="status">
       <div className="top-bar-in">
         <Ico name="clock" size={18} />
-        <span className="t">Смена пока предварительная: до засчитанной смены не хватает {lackWords(left)}.{draft ? " Сдать смену можно и сейчас." : ""}</span>
+        <span className="t">Если закончили, нажмите «Сдать смену», и короткая смена сохранится. До автоматического зачёта осталось {lackWords(left)}.</span>
       </div>
     </div>
   );
