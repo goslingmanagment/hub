@@ -62,7 +62,7 @@ import {
   type AuthFailureReason,
 } from "./errors.ts";
 import { findPageSummaryByLabel, isTestUser, listTestPageIds } from "@agency_hub_core/db";
-import { ownerCanAccessPage, principalSandboxOf, type PrincipalSandbox } from "./sandbox/realm.ts";
+import { ownerCanAccessPage, principalSandboxOf, realmOf, type PrincipalSandbox } from "./sandbox/realm.ts";
 
 export const SESSION_COOKIE_NAME = "agency_hub_core_session";
 
@@ -1283,14 +1283,13 @@ export async function readSessionIdentity(app: AppContext, sessionToken: string)
     : { sessionId: live.session.id, expiresAt: live.session.expiresAt, user: { id: live.user.id, username: live.user.username, role: live.user.role } };
 }
 
-/** The session is still an owner's — not revoked, not expired, not narrow, its
- *  user an active owner: when it expires (a session's expiry is fixed at its
- *  login), or null when it is not. Reads only (no touch): for a check that
- *  repeats while a connection the session opened lives (the page browser's
- *  screen). */
+/** The fixed expiry of an active live owner's full session, or null.
+ *  An open screen repeats this read without refreshing the session. */
 export async function ownerSessionExpiry(app: AppContext, sessionToken: string): Promise<Date | null> {
   const live = await liveFullSession(app, sessionToken);
-  return live !== null && live.user.role === "owner" ? live.session.expiresAt : null;
+  if (live === null || live.user.role !== "owner") return null;
+  if (await isTestUser(app.db, live.user.id)) return null;
+  return live.session.expiresAt;
 }
 
 export async function logoutSessionToken(app: AppContext, sessionToken: string) {
@@ -1368,6 +1367,14 @@ export function requireOwner(principal: AuthPrincipal): asserts principal is Hum
   requireDashboardUser(principal);
   if (principal.user.role !== "owner") {
     throw new ForbiddenError("Owner access required");
+  }
+}
+
+/** For resources outside the sandbox owner's operation table, including raw screen upgrades. */
+export function requireLiveOwner(principal: AuthPrincipal): asserts principal is HumanAuthPrincipal {
+  requireOwner(principal);
+  if (realmOf(principal) === "test") {
+    throw new ForbiddenError("Этого в тестовой команде нет");
   }
 }
 

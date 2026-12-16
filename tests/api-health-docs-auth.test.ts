@@ -75,7 +75,7 @@ function createRouteTestContext(input?: {
   } satisfies AppContext;
 }
 
-const ownerPrincipal = {
+const liveOwnerPrincipal = {
   authMethod: "session" as const,
   user: {
     id: 1,
@@ -85,6 +85,13 @@ const ownerPrincipal = {
     assignedPages: [],
   },
   assignedPageIds: [],
+  sandbox: { test: false, testPageIds: [2], livePageIds: [1] },
+};
+
+const testOwnerPrincipal = {
+  ...liveOwnerPrincipal,
+  user: { ...liveOwnerPrincipal.user, id: 3, username: "t-owner" },
+  sandbox: { test: true, testPageIds: [2], livePageIds: null },
 };
 
 const leadPrincipal = {
@@ -129,10 +136,13 @@ describe("health and docs route auth", () => {
     }
   });
 
-  it("requires owner auth for OpenAPI JSON and Swagger UI", async () => {
+  it("requires a live owner for OpenAPI, Swagger UI and its static assets, leaving health public", async () => {
     routeMocks.authenticateSessionToken.mockImplementation(async (_app, token: string) => {
       if (token === "owner-token") {
-        return ownerPrincipal;
+        return liveOwnerPrincipal;
+      }
+      if (token === "test-owner-token") {
+        return testOwnerPrincipal;
       }
       if (token === "lead-token") {
         return leadPrincipal;
@@ -140,50 +150,46 @@ describe("health and docs route auth", () => {
       return null;
     });
     const server = await buildApiServer(createRouteTestContext());
+    const get = (url: string, token?: string) => server.inject({
+      method: "GET",
+      url,
+      headers: token ? { cookie: `${SESSION_COOKIE_NAME}=${token}` } : {},
+    });
 
     try {
-      const anonymousSpec = await server.inject({
-        method: "GET",
-        url: "/api/v1/openapi.json",
-      });
-      expect(anonymousSpec.statusCode).toBe(401);
+      for (const url of [
+        "/documentation",
+        "/documentation/",
+        "/documentation/json",
+        "/documentation/yaml",
+        "/documentation/static/swagger-initializer.js",
+        "/documentation/static/swagger-ui.css",
+        "/api/v1/openapi.json",
+      ]) {
+        expect((await get(url)).statusCode, `anonymous ${url}`).toBe(401);
+        expect((await get(url, "lead-token")).statusCode, `lead ${url}`).toBe(403);
+        expect((await get(url, "test-owner-token")).statusCode, `test owner ${url}`).toBe(403);
+        const owner = await get(url, "owner-token");
+        expect(owner.statusCode, `live owner ${url}`).toBe(200);
+        if (url === "/api/v1/openapi.json") {
+          expect(owner.json().components.securitySchemes.monitoringTokenAuth).toMatchObject({
+            in: "header",
+            name: "x-monitoring-token",
+          });
+        }
+      }
 
-      const leadSpec = await server.inject({
-        method: "GET",
-        url: "/api/v1/openapi.json",
-        headers: {
-          cookie: `${SESSION_COOKIE_NAME}=lead-token`,
+      routeMocks.getSystemHealth.mockResolvedValueOnce({
+        statusCode: 200,
+        body: {
+          status: "ok",
+          timestamp: new Date().toISOString(),
+          contractHash: "a".repeat(64),
+          capabilities: [],
+          checks: { api: { status: "ok" }, database: { status: "ok", latencyMs: 1, error: null } },
         },
       });
-      expect(leadSpec.statusCode).toBe(403);
-
-      const ownerSpec = await server.inject({
-        method: "GET",
-        url: "/api/v1/openapi.json",
-        headers: {
-          cookie: `${SESSION_COOKIE_NAME}=owner-token`,
-        },
-      });
-      expect(ownerSpec.statusCode).toBe(200);
-      expect(ownerSpec.json().components.securitySchemes.monitoringTokenAuth).toMatchObject({
-        in: "header",
-        name: "x-monitoring-token",
-      });
-
-      const anonymousDocs = await server.inject({
-        method: "GET",
-        url: "/documentation/",
-      });
-      expect(anonymousDocs.statusCode).toBe(401);
-
-      const ownerDocs = await server.inject({
-        method: "GET",
-        url: "/documentation/",
-        headers: {
-          cookie: `${SESSION_COOKIE_NAME}=owner-token`,
-        },
-      });
-      expect(ownerDocs.statusCode).toBe(200);
+      expect((await get("/api/v1/health")).statusCode).toBe(200);
     } finally {
       await server.close();
     }

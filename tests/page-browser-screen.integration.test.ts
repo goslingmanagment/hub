@@ -4,12 +4,13 @@ import { connect as tcpConnect, type AddressInfo, type Socket } from "node:net";
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getSyncPageManualLogin, insertPageBrowser, setPageBrowserSettings, type Database } from "@agency_hub_core/db";
+import { getSyncPageManualLogin, insertPageBrowser, insertPersonLogin, setPageBrowserSettings, type Database } from "@agency_hub_core/db";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
-import { createUserAccount } from "../apps/runtime/src/services/auth.ts";
+import { createUserAccount, ownerSessionExpiry, SESSION_COOKIE_NAME } from "../apps/runtime/src/services/auth.ts";
 import type * as Auth from "../apps/runtime/src/services/auth.ts";
 import { sealPageBrowserSecrets } from "../apps/runtime/src/services/egress/page-browser-link.ts";
+import { seedSandbox } from "../apps/runtime/src/services/sandbox/seed.ts";
 import { resetIntegrationDatabase, startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { ensureHarnessSettingTable, harnessConfig, seedHarnessPage, until } from "./helpers/sync-engine.ts";
@@ -45,6 +46,7 @@ vi.mock("../apps/runtime/src/services/auth.ts", async (importOriginal) => {
 });
 
 const S = 300;
+const PASSWORD = "synthetic-password";
 const API_TOKEN = "api-token-screen-test-0f1e2d3c4b5a6978";
 const VNC_PASSWORD = "vnc-password-of-the-screen-test-9d1a";
 const RPC_TOKEN = "rpc-token-screen-test-a1b2c3d4e5f60718293a";
@@ -86,10 +88,12 @@ function db(): Database {
  *  connection of it closed. Like KasmVNC 1.5 it refuses a WebSocket with no
  *  `Origin` (404, "missing Sec-WebSocket-Origin header"; the pilot's first
  *  screen, 2026-10-15), and keeps the origins it was given. */
-async function fakeScreen(): Promise<{ port: number; open: Set<Socket>; origins: string[]; close: () => Promise<void> }> {
+async function fakeScreen() {
   const open = new Set<Socket>();
   const origins: string[] = [];
+  let connections = 0;
   const server: Server = createHttpServer((_req, res) => void res.writeHead(200).end("kasm"));
+  server.on("connection", () => { connections += 1; });
   server.on("upgrade", (req: IncomingMessage, socket: Socket) => {
     const origin = req.headers.origin ?? req.headers["sec-websocket-origin"];
     if (typeof origin !== "string" || origin === "") {
@@ -106,6 +110,7 @@ async function fakeScreen(): Promise<{ port: number; open: Set<Socket>; origins:
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
   return {
     port: (server.address() as AddressInfo).port,
+    get connections() { return connections; },
     open,
     origins,
     close: () => new Promise<void>((resolve) => {
@@ -117,16 +122,18 @@ async function fakeScreen(): Promise<{ port: number; open: Set<Socket>; origins:
 }
 
 interface Rig {
+  app: ReturnType<typeof createTestAppContext>;
+  ownerId: number;
   pageId: number;
   label: string;
   server: Awaited<ReturnType<typeof buildApiServer>>;
   port: number;
   screen: Awaited<ReturnType<typeof fakeScreen>>;
-  login(): Promise<string>;
+  login(username?: string): Promise<string>;
 }
 
 async function rig(watch: { everyMs?: number; deadlineMs?: number } = {}): Promise<Rig> {
-  const label = `screen-${randomUUID().slice(0, 8)}`;
+  const label = "live-1";
   const page = await seedHarnessPage({ db: db(), pool: testDb!.pool }, { mode: "live", proxyUrl: "http://127.0.0.1:9", label });
   const config = harnessConfig(testDb!.connectionString, "http://127.0.0.1:9/api/v1");
   const profileId = randomUUID();
@@ -144,21 +151,26 @@ async function rig(watch: { everyMs?: number; deadlineMs?: number } = {}): Promi
     pageBrowserScreenWatch: { everyMs: WATCH_MS, deadlineMs: 1_000, ...watch },
   });
   // The console's name here: a change signed in by a cookie is taken only from Hub's own names (origin-check.ts).
-  Object.assign(app.config, { webConsoleOrigin: ORIGIN });
-  await createUserAccount(app, { username: "owner-screen", role: "owner", password: "synthetic-password" }, { source: "cli" });
+  Object.assign(app.config, { webConsoleOrigin: ORIGIN, chatspaceBrowserScreenPassword: VNC_PASSWORD });
+  const owner = await createUserAccount(app, { username: "owner-screen", role: "owner", password: PASSWORD }, { source: "cli" });
   const server = await buildApiServer(app);
   cleanups.push(() => server.close());
   const address = await server.listen({ port: 0, host: "127.0.0.1" });
   return {
+    app,
+    ownerId: owner.id,
     pageId: page.pageId,
     label: page.pageLabel,
     server,
     port: Number(new URL(address).port),
     screen,
-    login: async () => {
-      const response = await server.inject({ method: "POST", url: "/api/v1/auth/login", payload: { username: "owner-screen", password: "synthetic-password" } });
+    login: async (username = "owner-screen") => {
+      const response = await server.inject({ method: "POST", url: "/api/v1/auth/login", payload: { username, password: PASSWORD } });
+      expect(response.statusCode, `login ${username}`).toBe(200);
       const header = response.headers["set-cookie"];
-      return (Array.isArray(header) ? header[0]! : String(header)).split(";")[0]!;
+      const cookie = (Array.isArray(header) ? header[0]! : String(header)).split(";")[0]!;
+      expect(cookie.startsWith(`${SESSION_COOKIE_NAME}=`)).toBe(true);
+      return cookie;
     },
   };
 }
@@ -175,25 +187,26 @@ function change(r: Rig, cookie: string, what: "start" | "finish", origin: string
 }
 
 /** The screen's WebSocket opened by the owner's page; it echoes. */
-async function openScreen(r: Rig, cookie: string): Promise<{ socket: Socket; closed: () => boolean; echo: (text: string) => Promise<string> }> {
+async function openScreen(r: Rig, cookie: string, path = `/api/v1/page-browser/pages/${r.label}/screen/websockify`) {
   let closed = false;
   let got = "";
   const socket = await new Promise<Socket>((resolve, reject) => {
     const s = tcpConnect({ host: "127.0.0.1", port: r.port }, () => {
-      s.write(`GET /api/v1/page-browser/pages/${r.label}/screen/websockify HTTP/1.1\r\nHost: 127.0.0.1:${r.port}\r\nOrigin: http://127.0.0.1:${r.port}\r\nCookie: ${cookie}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`);
+      s.write(`GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${r.port}\r\nOrigin: http://127.0.0.1:${r.port}\r\nCookie: ${cookie}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`);
     });
+    cleanups.push(() => { s.destroy(); });
     s.on("data", (data) => {
       got += data.toString();
       if (got.startsWith("HTTP/1.1 101") && got.includes("\r\n\r\n")) resolve(s);
       else if (got.includes("\r\n\r\n")) reject(new Error(`no screen: ${got.split("\r\n")[0]}`));
     });
     s.on("close", () => (closed = true));
-    s.on("error", () => undefined);
+    s.on("error", reject);
   });
   return {
     socket,
     closed: () => closed,
-    echo: async (text) => {
+    echo: async (text: string) => {
       const before = got.length;
       socket.write(text);
       await until(async () => got.length > before || closed, WAIT_MS, "the echo");
@@ -201,6 +214,41 @@ async function openScreen(r: Rig, cookie: string): Promise<{ socket: Socket; clo
     },
   };
 }
+
+describe("screen access across realms", () => {
+  it("refuses test owners before session revalidation and hides test pages from live owners", async (context) => {
+    if (!testDb) return context.skip();
+    const r = await rig();
+    const { people } = await seedSandbox(r.app, { scenarios: [], env: { SANDBOX_PASSWORD_T_OWNER: PASSWORD } });
+    const live = await r.login();
+    const sandbox = await r.login("t-owner");
+    expect((await change(r, live, "start")).json()).toMatchObject({ state: "wanted" });
+
+    for (const path of [
+      "/api/v1/chatspace-browser/screen/websockify",
+      `/api/v1/page-browser/pages/${r.label}/screen/websockify`,
+      `/api/v1/page-browser/profiles/${randomUUID()}/screen/websockify`,
+    ]) {
+      await expect(openScreen(r, sandbox, path), path).rejects.toThrow("HTTP/1.1 403 Forbidden");
+    }
+    expect(looks.asked).toHaveLength(0);
+    const token = (cookie: string) => cookie.slice(SESSION_COOKIE_NAME.length + 1);
+    expect(await ownerSessionExpiry(r.app, token(sandbox))).toBeNull();
+    expect(await ownerSessionExpiry(r.app, token(live))).toBeInstanceOf(Date);
+    await expect(openScreen(r, live, "/api/v1/page-browser/pages/test-1/screen/websockify"))
+      .rejects.toThrow("HTTP/1.1 404 Not Found");
+    expect(r.screen.connections).toBe(0);
+
+    const screen = await openScreen(r, live);
+    expect(await screen.echo("live")).toBe("echo:live");
+    expect(r.screen.connections).toBe(1);
+
+    // The unlinked owner login becomes a test person's login while its screen is open.
+    const testOwner = people.find((person) => person.login === "t-owner")!;
+    await insertPersonLogin(db(), { personId: testOwner.personId, userId: r.ownerId, linkedByUserId: null });
+    await until(async () => screen.closed() && r.screen.open.size === 0, WAIT_MS, "screen closed on realm change");
+  }, LONG_TEST_MS);
+});
 
 describe("the browser's screen once open (Astra's review of PR 15, item 2)", () => {
   it("closes when its session is revoked or expired, or its login is no longer the open one", async (context) => {

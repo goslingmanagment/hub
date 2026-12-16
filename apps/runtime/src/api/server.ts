@@ -32,7 +32,7 @@ import {
   authenticateSessionToken,
   canAccessPage,
   isAgentPrincipal,
-  requireOwner,
+  requireLiveOwner,
   SESSION_COOKIE_NAME,
   type AuthFailure,
   type AuthPrincipal,
@@ -391,14 +391,13 @@ export async function buildApiServer(appContext: AppContext) {
     cookies: Record<string, string | undefined>;
   }) {
     const principal = await requirePrincipal(request);
-    requireOwner(principal);
+    requireLiveOwner(principal);
   }
 
-  await server.register(swaggerUi, {
-    routePrefix: "/documentation",
-    uiHooks: {
-      onRequest: requireOpenApiDocsOwner,
-    },
+  // Swagger UI's uiHooks do not cover the routes it registers through @fastify/static.
+  await server.register(async function openApiDocsPlugin(docs) {
+    docs.addHook("onRequest", requireOpenApiDocsOwner);
+    await docs.register(swaggerUi, { routePrefix: "/documentation" });
   });
 
   // --- Declarative route authorization ---
