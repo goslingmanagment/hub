@@ -109,6 +109,14 @@ import { BadRequestError, ForbiddenError, NotFoundError } from "./errors.ts";
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
 
+// Older clients may report up to a day of idle time. Only recent input can mark a past minute active.
+export const CLIENT_ACTIVITY_INPUT_MAX_IDLE_MS = 5 * 60_000;
+
+export function activityInputAt(idleMs: number | null, now: Date): Date | null {
+  if (idleMs === null || idleMs < 0 || idleMs > CLIENT_ACTIVITY_INPUT_MAX_IDLE_MS) return null;
+  return new Date(now.getTime() - idleMs);
+}
+
 export async function recordClientActivity(
   app: AppContext,
   principal: HumanAuthPrincipal,
@@ -121,7 +129,7 @@ export async function recordClientActivity(
   for (const entry of body.pages) {
     const page = await findPageSummaryByLabel(app.db, entry.pageLabel);
     if (!page || !canAccessPage(principal, page.id) || pages.some((known) => known.pageId === page.id)) continue;
-    pages.push({ pageId: page.id, inputAt: entry.idleMs === null ? null : new Date(now.getTime() - entry.idleMs) });
+    pages.push({ pageId: page.id, inputAt: activityInputAt(entry.idleMs, now) });
   }
   await recordChatterActivityBeat(app.db, {
     userId: principal.user.id,

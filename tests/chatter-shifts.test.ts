@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { CHATTER_SHIFT_MIN_MESSAGES, CHATTER_SHIFT_MIN_WORKED_MINUTES, shiftThresholdLeft } from "@agency_hub_core/contracts";
 
 import {
+  activityInputAt,
   dayOfWork,
   workHoldsSale,
   workOfMinutes,
@@ -35,6 +36,16 @@ function sends(from: number, to: number, count: number, pageLabel = "ari-1"): Se
 const FAR_LATER = at(10 * 24 * 60);
 const bounds = (work: readonly ComputedWork[]) => work.map((one) => [one.kind, one.startedAt, one.endedAt]);
 const totalMessages = (work: ComputedWork) => [...work.messages.values()].reduce((sum, count) => sum + count, 0);
+
+describe("activityInputAt", () => {
+  it.each([null, -1, 300_001, 86_400_000])("leaves the tab open without marking input for idleMs=%s", (idleMs) => {
+    expect(activityInputAt(idleMs, new Date(T0))).toBeNull();
+  });
+
+  it.each([0, 300_000])("uses the server clock for idleMs=%i, including the five-minute limit", (idleMs) => {
+    expect(activityInputAt(idleMs, new Date(T0))).toEqual(new Date(T0 - idleMs));
+  });
+});
 
 describe("workOfMinutes", () => {
   it("is a shift from two hours of work and fifty messages, and nothing before the first activity counts", () => {
