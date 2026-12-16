@@ -9,6 +9,8 @@ import {
   agentPublicationListQuerySchema,
   agentPublicationMediaQuerySchema,
   agentPublicationMediaResponseSchema,
+  agentPublicationStatusesQuerySchema,
+  agentPublicationStatusesResponseSchema,
   agentPublicationTargetsResponseSchema,
   agentVaultAlbumQuoteBodySchema,
   agentVaultAlbumQuoteResponseSchema,
@@ -268,6 +270,13 @@ export const publicationRouteSchemas = {
       + " rename). Reads only",
     params: agentVaultAlbumRenameParamsSchema,
     response: { 200: agentVaultAlbumRenameResponseSchema, ...agentErrors },
+  },
+  agentPublicationStatuses: {
+    auth: { kind: "agentKey", scope: "page" }, tags: ["agent"],
+    summary: "Publications in [from, to) and the last stored queue counts for the page (read:work_status). Never requests a refresh",
+    params: publicationPageParamsSchema,
+    querystring: agentPublicationStatusesQuerySchema,
+    response: { 200: agentPublicationStatusesResponseSchema, ...agentErrors },
   },
   agentPublicationTargets: {
     auth: { kind: "agentKey", scope: "page" }, tags: ["agent"],

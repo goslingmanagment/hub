@@ -67,6 +67,8 @@ export const AGENT_CAPABILITIES = [
    * what anyone is paid stays the ledger's.
    */
   "read:team",
+  /** Granted pages only. Custom fulfillment and publication/queue status, without cards, captions or controls. */
+  "read:work_status",
   /**
    * Taking a Hub post off the platform's schedule on the key's pages, any Hub
    * post there, not only this key's drafts (owner 2026-11-11: an agent may take

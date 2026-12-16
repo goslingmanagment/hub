@@ -40,6 +40,7 @@ vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 const DAY_MS = 24 * 60 * 60 * 1000;
 const AGENT = `${AGENT_KEY_TOKEN_PREFIX}publications-drafts`;
 const READER = `${AGENT_KEY_TOKEN_PREFIX}publications-reader`;
+const STATUS = `${AGENT_KEY_TOKEN_PREFIX}publications-status`;
 /** A second drafting key on the same page: its publications are not the first's. */
 const OTHER_AGENT = `${AGENT_KEY_TOKEN_PREFIX}publications-other`;
 /** ContentOps' key: exactly its scopes (owner 2026-10-29). */
@@ -127,6 +128,7 @@ beforeEach(async (context) => {
   for (const [token, name, capabilities] of [
     [AGENT, "publications-drafts", ["write:publication_drafts"]],
     [READER, "publications-reader", ["read:datasets"]],
+    [STATUS, "publications-status", ["read:work_status"]],
     [OTHER_AGENT, "publications-other", ["write:publication_drafts"]],
     [CONTENTOPS, "publications-contentops", ["read:content", "write:publication_drafts", "approve:publications"]],
     [ALBUMS_ONLY, "publications-albums", ["write:publication_drafts", "approve:vault_albums"]],
@@ -279,6 +281,25 @@ describe("publications: an agent drafts, a person approves", () => {
 });
 
 describe("publications: who may call what", () => {
+  it("shows a draft separately from the stored platform queue, without captions, draft or refresh rights", async () => {
+    const created = await ownerDraft({ publishAt: tomorrow(1) });
+    const base = "/api/v1/agent/pages/lilly-1";
+    const path = `${base}/publication-statuses?from=${tomorrow()}&to=${tomorrow(2)}`;
+    const list = await agent("GET", path, undefined, STATUS);
+    expect(list.statusCode, list.body).toBe(200);
+    expect(list.json()).toMatchObject({
+      truncated: false, publications: [{ id: created.id, status: "draft", hasPlatformPostRef: false }],
+    });
+    expect(list.json().publications[0]).not.toHaveProperty("text");
+    expect(list.json().publications[0]).not.toHaveProperty("media");
+    expect(list.json().queue?.entries).toBeUndefined();
+    expect((await agent("GET", path, undefined, READER)).statusCode).toBe(403);
+    expect((await agent("GET", path.replace("lilly-1", "lora-of"), undefined, STATUS)).statusCode).toBe(404);
+    expect((await agent("GET", `${base}/publications`, undefined, STATUS)).statusCode).toBe(403);
+    expect((await agent("POST", `${base}/publications`, { ...draft(), idempotencyKey: "denied-draft" }, STATUS)).statusCode).toBe(403);
+    expect((await agent("POST", `${base}/publication-queue/refresh`, {}, STATUS)).statusCode).toBe(403);
+  });
+
   it("a key without the capability is 403, a page outside the grant 404, a team lead's session 403", async () => {
     const reader = await agent("POST", "/api/v1/agent/pages/lilly-1/publications", { ...draft(), idempotencyKey: "r-1" }, READER);
     expect(reader.statusCode).toBe(403);

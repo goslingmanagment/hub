@@ -514,6 +514,39 @@ export const publicationQueueSnapshotSchema = z.object({
   entries: z.array(publicationQueueEntrySchema),
 });
 export type PublicationQueueSnapshotWire = z.infer<typeof publicationQueueSnapshotSchema>;
+
+/** Hub's planned work and the platform's last saved queue are two different observations. */
+export const agentPublicationStatusesQuerySchema = z.strictObject({
+  from: isoDateTime({ offset: true }),
+  to: isoDateTime({ offset: true }),
+  limit: z.coerce.number().int().min(1).max(500).default(200),
+}).refine(({ from, to }) => {
+  const ms = Date.parse(to) - Date.parse(from);
+  return ms > 0 && ms <= 31 * 86_400_000;
+}, "Provide a positive publish-time window of at most 31 days");
+export const agentPublicationStatusesResponseSchema = z.strictObject({
+  pageLabel: z.string(),
+  serverNow: z.string(),
+  truncated: z.boolean(),
+  publications: z.array(z.strictObject({
+    id: intId,
+    kind: publicationKindSchema,
+    status: publicationStatusSchema,
+    publishAt: z.string(),
+    statusChangedAt: z.string(),
+    hasPlatformPostRef: z.boolean(),
+    repost: z.boolean(),
+  })),
+  queue: z.strictObject({
+    readAt: z.string().nullable(),
+    windowFrom: z.string().nullable(),
+    windowTo: z.string().nullable(),
+    complete: z.boolean(),
+    stale: z.boolean(),
+    lastFailedAt: z.string().nullable(),
+    postsPerDay: publicationQueueSnapshotSchema.shape.postsPerDay,
+  }).nullable(),
+});
 export const publicationQueueListResponseSchema = z.object({ pages: z.array(publicationQueueSnapshotSchema) });
 export const publicationQueueRefreshBodySchema = z.strictObject({ pageLabel: z.string().min(1) });
 export const publicationQueueRefreshResponseSchema = z.object({ requestedAt: z.string() });

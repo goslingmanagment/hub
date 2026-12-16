@@ -23,6 +23,7 @@ import {
   listModelPageIds,
   listPublicationPages,
   listPublicationActorNames,
+  listPublications,
   listPublicationPageTargets,
   requestPublicationQueueRefresh,
 } from "@agency_hub_core/db";
@@ -546,6 +547,33 @@ export function registerPublicationRoutes(server: ApiServer, ctx: ApiModuleConte
     }, () => 1);
   });
 
+  // Read only what Hub already holds. A queue refresh is a separate, potentially billable operation.
+  server.get("/api/v1/agent/pages/:pageLabel/publication-statuses", { schema: routeSchemas.agentPublicationStatuses }, async (request) => {
+    const principal = await requireAgentKeyPrincipal(request);
+    const operation = "agentPublicationStatuses";
+    const scope = await beginAgentRequest(appContext, principal, { operation, requiredCapabilities: ["read:work_status"] });
+    return settled(scope, async () => {
+      const page = scope.pages.find((p) => p.pageLabel === request.params.pageLabel);
+      if (!page) throw staticNotFound();
+      const { from, to, limit } = request.query;
+      const rows = await listPublications(db, { pageIds: [page.id], from: new Date(from), to: new Date(to), limit: limit + 1 });
+      const publications = rows.slice(0, limit).map((item) => ({
+        id: item.id, kind: item.kind, status: item.status, publishAt: item.publishAt.toISOString(),
+        statusChangedAt: item.statusChangedAt.toISOString(), hasPlatformPostRef: item.platformPostRef !== null, repost: item.repost,
+      }));
+      const snapshot = await storedQueue(page.platform, page.pageLabel);
+      const queue = snapshot ? {
+        readAt: snapshot.readAt, windowFrom: snapshot.windowFrom, windowTo: snapshot.windowTo, complete: snapshot.complete,
+        stale: snapshot.stale, lastFailedAt: snapshot.lastFailedAt, postsPerDay: snapshot.postsPerDay,
+      } : null;
+      await writeAgentAudit(db, {
+        agentKeyId: principal.agentKeyId, operation, pageIds: [page.id], verbatimText: false,
+        requestSummary: { returned: publications.length, windowFrom: from, windowTo: to },
+      });
+      return { pageLabel: page.pageLabel, serverNow: new Date().toISOString(), truncated: rows.length > limit, publications, queue };
+    }, (result) => result.publications.length + (result.queue ? 1 : 0));
+  });
+
   server.get("/api/v1/agent/pages/:pageLabel/publications", { schema: routeSchemas.agentPublicationList }, async (request) => {
     const { scope } = await agentScope(request, "agentPublicationList");
     return settled(scope, async () => {
@@ -825,16 +853,20 @@ export function registerPublicationRoutes(server: ApiServer, ctx: ApiModuleConte
     return agentScope(request, operation, [withdrawOnly ? "withdraw:publications" : "write:publication_drafts"]);
   }
 
+  async function storedQueue(platform: string, pageLabel: string) {
+    const listed = platform === "fansly"
+      ? await listFanslyQueueWire(appContext)
+      : platform === "onlyfans" ? await listOnlyfansQueueWire(appContext) : [];
+    return listed.find((candidate) => candidate.pageLabel === pageLabel);
+  }
+
   server.get("/api/v1/agent/pages/:pageLabel/publication-queue", { schema: routeSchemas.agentPublicationQueue }, async (request) => {
     const { scope } = await queueScope(request, "agentPublicationQueue");
     return settled(scope, async () => {
       const page = scope.pages.find((candidate) => candidate.pageLabel === request.params.pageLabel);
       if (!page) throw staticNotFound();
       // The owner's own listing of the page's platform, this page's entry.
-      const listed = page.platform === "fansly"
-        ? await listFanslyQueueWire(appContext)
-        : page.platform === "onlyfans" ? await listOnlyfansQueueWire(appContext) : [];
-      const snapshot = listed.find((candidate) => candidate.pageLabel === page.pageLabel);
+      const snapshot = await storedQueue(page.platform, page.pageLabel);
       // A page Hub reads no schedule of (no engine, no OnlyFansAPI account).
       if (snapshot === undefined) throw staticNotFound();
       return snapshot;

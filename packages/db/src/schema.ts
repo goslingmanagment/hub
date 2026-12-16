@@ -3544,6 +3544,7 @@ export const agentKeys = pgTable(
         'write:fan_queues',
         'read:content',
         'read:team',
+        'read:work_status',
         'withdraw:publications',
         'delete:posts',
         'look:media',
@@ -3559,6 +3560,8 @@ export const agentKeys = pgTable(
         'write:customs',
         'write:shift_reports',
         'review:shift_reports',
+        'write:page_changes',
+        'approve:page_changes',
         'act:owner'
       ]::text[]
     `),
