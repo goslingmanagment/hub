@@ -284,7 +284,9 @@ describe("publications: who may call what", () => {
   it("shows a draft separately from the stored platform queue, without captions, draft or refresh rights", async () => {
     const created = await ownerDraft({ publishAt: tomorrow(1) });
     const base = "/api/v1/agent/pages/lilly-1";
-    const path = `${base}/publication-statuses?from=${tomorrow()}&to=${tomorrow(2)}`;
+    // The audit stores UTC instants even when a caller asks for a local calendar window.
+    const moscow = (hour: number) => tomorrow(hour + 3).replace(/\.\d{3}Z$/, "+03:00");
+    const path = `${base}/publication-statuses?${new URLSearchParams({ from: moscow(0), to: moscow(2) })}`;
     const list = await agent("GET", path, undefined, STATUS);
     expect(list.statusCode, list.body).toBe(200);
     expect(list.json()).toMatchObject({
