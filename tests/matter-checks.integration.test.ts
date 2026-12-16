@@ -6,7 +6,7 @@ import {
   mattersListResponseSchema,
   mattersWaitingResponseSchema,
 } from "@agency_hub_core/contracts";
-import { createFanslyPage, createModel, insertAgentKey, listMatterChecks, openMatter, type MatterOpenInput } from "@agency_hub_core/db";
+import { activityMinuteOf, createFanslyPage, createModel, insertAgentKey, listMatterChecks, openMatter, type MatterOpenInput } from "@agency_hub_core/db";
 import { sha256Hex } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
@@ -315,5 +315,29 @@ describe("matter checks (package K)", () => {
     const last = new Date(later.getTime() + 2 * HOUR);
     await runMatterChecks(app, { now: last, fetchImpl: ledger(last) });
     expect(await openKeys("people.proposal_open:")).toEqual([]);
+  });
+
+  it("accepts long-idle client beats but only marks recent input active", async (context) => {
+    if (!testDb) return context.skip();
+    const { token } = await issueDeviceTokenForUserId(app, { userId: users.bob!, label: "bob client" });
+    const beat = async (idleMs: number) => {
+      const response = await server!.inject({
+        method: "POST", url: "/api/v1/client/activity", headers: { authorization: `Bearer ${token}` },
+        payload: { instanceId: "bob-install-01", pages: [{ pageLabel: "lora-2", idleMs }] },
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      const body = clientActivityResponseSchema.parse(response.json());
+      expect(body.recorded).toBe(1);
+      return Date.parse(body.serverNow);
+    };
+    const minutes = async () => (await testDb!.pool.query(
+      "select minute, input from chatter_activity_minutes where user_id = $1 and page_id = $2 order by minute",
+      [users.bob, pages["lora-2"]],
+    )).rows;
+
+    const idle = await beat(12 * HOUR);
+    expect(await minutes()).toEqual([{ minute: activityMinuteOf(new Date(idle)), input: false }]);
+    const recent = await beat(120_000);
+    expect(await minutes()).toContainEqual({ minute: activityMinuteOf(new Date(recent - 120_000)), input: true });
   });
 });
