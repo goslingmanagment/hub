@@ -223,6 +223,49 @@ describe("the OnlyFans feed route", () => {
     expect(bought!.purchased_at).not.toBeNull();
   });
 
+  it("keeps materialized text, identity and time when a later ChatSpace read changes price and opened state", async () => {
+    const sent = message({ fromFan: false, fan: null, textHtml: "<p>original</p>", price: 10, isOpened: false, isFree: false });
+    const archived = async () => {
+      await runCanonicalization(app, {});
+      await runMessageArchiveProjection(app, { accountId: pageId });
+      return query(
+        `select conversation_ref, fan_native_id, sender_role, is_sent_by_me, occurred_at, text_plain, text_html,
+                price_mills::text, is_opened, jsonb_array_length(media_metadata) as media, is_tip
+         from message_archive where account_id = $1 and message_ref = $2`, [pageId, sent.messageRef],
+      );
+    };
+    const original = {
+      conversation_ref: FAN, fan_native_id: FAN, sender_role: "model", is_sent_by_me: true,
+      occurred_at: new Date(sent.sentAt), text_plain: "original", text_html: sent.textHtml,
+    };
+    expect(await ok([sent])).toMatchObject({ taken: 1 });
+    expect(await archived()).toEqual([{ ...original, price_mills: "10000", is_opened: false, media: 0, is_tip: false }]);
+    expect(await ok([{
+      ...sent, via: "history", fanRef: nextId(), fromFan: true, textHtml: "<p>replacement</p>",
+      sentAt: new Date(Date.now() - 3_600_000).toISOString(), observedAt: now(), changedAt: now(),
+      price: 15, isOpened: true, isTip: true, mediaCount: 1, media: [{ ref: "78", type: "photo", canView: true, duration: null }],
+    }])).toMatchObject({ taken: 1 });
+    expect(await archived()).toEqual([{ ...original, price_mills: "15000", is_opened: true, media: 1, is_tip: true }]);
+  });
+
+  it("hydrates a deletion stub and accepts the first material reading after message.sent", async () => {
+    const sent = message({ fromFan: false, fan: null, via: "history", sentAt: new Date(Date.now() - 3_600_000).toISOString() });
+    const project = async () => {
+      await runCanonicalization(app, {});
+      await runMessageArchiveProjection(app, { accountId: pageId });
+      return query(
+        `select content_pending, deleted_at is not null as deleted, text_html, is_sent_by_me, occurred_at
+         from message_archive where account_id = $1 and message_ref = $2`, [pageId, sent.messageRef],
+      );
+    };
+    expect(await serverOk([{ kind: "deleted", messageRef: sent.messageRef, observedAt: now() }])).toMatchObject({ taken: 1 });
+    expect(await project()).toMatchObject([{ content_pending: true, deleted: true }]);
+    expect(await ok([sent])).toMatchObject({ taken: 1 });
+    expect(await project()).toEqual([{
+      content_pending: false, deleted: true, text_html: sent.textHtml, is_sent_by_me: true, occurred_at: new Date(sent.sentAt),
+    }]);
+  });
+
   it("keeps the price and the media of a PPV when the chat list then shows it as the chat's last message", async () => {
     // 31.10: a chat list's head (no price, no media) overwrote 7 PPV prices of lora-vip-of in one batch.
     const sent = message({ fromFan: false, fan: null, textHtml: "<p>just for you</p>", price: 25, isFree: false, isOpened: false, mediaCount: 1,

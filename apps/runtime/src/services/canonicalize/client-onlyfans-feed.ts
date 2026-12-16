@@ -8,8 +8,8 @@
 //   (`msg:<direction>:<id>`: a message the frozen archive holds is not news
 //   again) and `message.material_observed` (`msg-material:<id>:<fingerprint>`,
 //   as the OFAPI lanes and the export import write it): the full head — text,
-//   price, opened, the tip, media — for message_archive, where the newer
-//   reading wins;
+//   price, opened, the tip, media — for message_archive, where a newer read
+//   can refresh the price and media while preserving known text and identity;
 // - a `deleted` → `message.deleted` (`msg:deleted:<id>`);
 // - a `ppv` of a message → `message.ppv_unlocked` (`ppv:chatspace:<msg>:<fan>`):
 //   the archive marks it opened;
