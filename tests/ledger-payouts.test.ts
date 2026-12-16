@@ -137,7 +137,13 @@ describe("readLedgerPayouts", () => {
             hub_user_id: 5,
             pending_changes: [{ id: 7, day: "2026-11-03", model: "Mia", posted_micros: 45_670_000, new_micros: 48_795_000, reason: "пост изменён после выплаты" }],
           },
-          { ...kate, pendingChanges: [{ id: 8, day: "2026-11-01", postedMicros: 10_000_000, newMicros: 9_000_000 }] },
+          {
+            ...kate,
+            pendingChanges: [
+              { id: 8, day: "2026-11-01", postedMicros: 10_000_000, newMicros: 9_000_000 },
+              { id: 9, date: "2026-11-04", model: "Mia", postedMicros: 5_000_000, newMicros: 20_000_000, reason: "post_edited", reasonText: "пост изменён после выплаты" },
+            ],
+          },
         ],
       })),
     });
@@ -148,7 +154,10 @@ describe("readLedgerPayouts", () => {
       // Pay reads as the ledger prints it, to its cent (half to even): 48.795 → 48.80, never Hub's truncated 48.79.
       pendingChanges: [{ id: 7, day: "2026-11-03", model: "Mia", postedMills: 45_670, newMills: 48_800, reason: "пост изменён после выплаты" }],
     });
-    expect(after.people[1]!.pendingChanges).toEqual([{ id: 8, day: "2026-11-01", model: "", postedMills: 10_000, newMills: 9_000, reason: "" }]);
+    expect(after.people[1]!.pendingChanges).toEqual([
+      { id: 8, day: "2026-11-01", model: "", postedMills: 10_000, newMills: 9_000, reason: "" },
+      { id: 9, day: "2026-11-04", model: "Mia", postedMills: 5_000, newMills: 20_000, reason: "пост изменён после выплаты" },
+    ]);
   });
 
   it("says which switches price the days: the terms and the basis from Hub, null while off or not said", async () => {
@@ -164,8 +173,10 @@ describe("readLedgerPayouts", () => {
 
   it("is a 503 on a pending change it cannot read in full: a decision about money is never half-shown", async () => {
     const [alex] = ledgerAnswer().people;
-    const broken = ledgerAnswer({ people: [{ ...alex, pending_changes: [{ id: 7, day: "2026-11-03", posted_micros: 45_670_000 }] }] });
-    await expect(readLedgerPayouts(app(), { from: "2026-11-02", to: "2026-11-08" }, { fetchImpl: fetchReturning(200, broken) })).rejects.toMatchObject({ statusCode: 503 });
+    const missingAmount = ledgerAnswer({ people: [{ ...alex, pending_changes: [{ id: 7, day: "2026-11-03", posted_micros: 45_670_000 }] }] });
+    await expect(readLedgerPayouts(app(), { from: "2026-11-02", to: "2026-11-08" }, { fetchImpl: fetchReturning(200, missingAmount) })).rejects.toMatchObject({ statusCode: 503 });
+    const missingDate = ledgerAnswer({ people: [{ ...alex, pendingChanges: [{ id: 10, postedMicros: 5_000_000, newMicros: 20_000_000 }] }] });
+    await expect(readLedgerPayouts(app(), { from: "2026-11-02", to: "2026-11-08" }, { fetchImpl: fetchReturning(200, missingDate) })).rejects.toMatchObject({ statusCode: 503 });
   });
 });
 

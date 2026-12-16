@@ -44,24 +44,34 @@ export const micros = z.number().int();
 /** Go writes an empty slice as null. */
 export const list = <T extends z.ZodTypeAny>(item: T) => z.array(item).nullable().transform((value): Array<z.output<T>> => value ?? []);
 
-/** A paid day whose report changed since: the ledger's camelCase or the reports' snake_case. */
+const PENDING_CHANGE_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A paid day whose report changed since: the ledger's `date`/`reasonText` camelCase or legacy `day`/snake_case. */
 const pendingChange = z.object({
   id: z.number().int().positive(),
-  day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  date: z.string().regex(PENDING_CHANGE_DAY).optional(),
+  day: z.string().regex(PENDING_CHANGE_DAY).optional(),
   model: z.string().nullish(),
   postedMicros: micros.optional(),
   posted_micros: micros.optional(),
   newMicros: micros.optional(),
   new_micros: micros.optional(),
   reason: z.string().nullish(),
+  reasonText: z.string().nullish(),
 }).transform((change, context) => {
+  const day = change.date ?? change.day;
+  if (day === undefined) {
+    context.addIssue({ code: "custom", message: "a pending change without its date" });
+    return z.NEVER;
+  }
   const posted = change.postedMicros ?? change.posted_micros;
   const fresh = change.newMicros ?? change.new_micros;
   if (posted === undefined || fresh === undefined) {
     context.addIssue({ code: "custom", message: "a pending change without its amounts" });
     return z.NEVER;
   }
-  return { id: change.id, day: change.day, model: change.model ?? "", postedMicros: posted, newMicros: fresh, reason: change.reason ?? "" };
+  const reason = (change.reasonText?.trim() || change.reason?.trim() || "");
+  return { id: change.id, day, model: change.model ?? "", postedMicros: posted, newMicros: fresh, reason };
 });
 
 const ledgerPayoutsSchema = z.object({
