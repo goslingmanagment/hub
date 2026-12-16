@@ -15,9 +15,9 @@ import {
 } from "@agency_hub_core/contracts";
 import {
   endSyncPageManualLogin,
+  findActivePageRealmByLabel,
   findOnboardingProfile,
   findPageBrowserByPage,
-  findPageByLabel,
   getPagePublishingSettings,
   getSyncPageManualLogin,
   getSyncPageTransport,
@@ -33,7 +33,14 @@ import {
 } from "@agency_hub_core/db";
 
 import { auditCtx } from "../../api/request-auth.ts";
-import { authenticateSessionToken, ownerSessionExpiry, recordAudit, requireOwner, SESSION_COOKIE_NAME } from "../../services/auth.ts";
+import {
+  authenticateSessionToken,
+  ownerSessionExpiry,
+  recordAudit,
+  requireLiveOwner,
+  SESSION_COOKIE_NAME,
+  type HumanAuthPrincipal,
+} from "../../services/auth.ts";
 import {
   onboardingLinkProblem,
   openPageBrowserSecret,
@@ -174,10 +181,11 @@ export function registerPageBrowserRoutes(server: ApiServer, ctx: ApiModuleConte
   // The owner's proxy checks a save may name (in memory, a few minutes).
   const checks = new ProxyCheckLedger({ now: appContext.pageBrowserProxyCheck?.now });
 
-  async function pageOf(label: string): Promise<{ pageId: number; label: string }> {
-    const found = await findPageByLabel(appContext.db, label);
-    if (found === null) throw new NotFoundError(`No active page ${label}`);
-    return { pageId: found.page.id, label };
+  async function pageOf(label: string, principal: HumanAuthPrincipal): Promise<{ pageId: number; label: string }> {
+    requireLiveOwner(principal);
+    const found = await findActivePageRealmByLabel(appContext.db, label);
+    if (found === null || found.test) throw new NotFoundError(`No active page ${label}`);
+    return { pageId: found.id, label };
   }
 
   function pageTarget(page: { pageId: number; label: string }): Target {
@@ -394,7 +402,7 @@ export function registerPageBrowserRoutes(server: ApiServer, ctx: ApiModuleConte
     // Polled by the open login page every second.
     logLevel: "warn",
   }, async (request): Promise<PageBrowserLoginResponse> => {
-    const page = await pageOf(request.params.pageLabel);
+    const page = await pageOf(request.params.pageLabel, await requirePrincipal(request));
     const target = pageTarget(page);
     const [transport, login, browser, profile, publishing] = await Promise.all([
       getSyncPageTransport(appContext.db, page.pageId),
@@ -421,7 +429,7 @@ export function registerPageBrowserRoutes(server: ApiServer, ctx: ApiModuleConte
   });
 
   async function change(request: { params: { pageLabel: string } }, principal: Awaited<ReturnType<typeof requirePrincipal>>, to: "wanted" | "ending"): Promise<PageBrowserLoginChangeResponse> {
-    const page = await pageOf(request.params.pageLabel);
+    const page = await pageOf(request.params.pageLabel, principal);
     const target = pageTarget(page);
     const browser = await browserOf(target);
     if (to === "wanted" && "problem" in browser) throw new AppError(`The page's browser is not ready: ${browser.problem}`, 409, "browser_not_ready");
@@ -494,7 +502,7 @@ export function registerPageBrowserRoutes(server: ApiServer, ctx: ApiModuleConte
   }, async (request): Promise<PageBrowserLoginStepResponse> => {
     requireThisOrigin(request.headers);
     const principal = await requirePrincipal(request);
-    const target = pageTarget(await pageOf(request.params.pageLabel));
+    const target = pageTarget(await pageOf(request.params.pageLabel, principal));
     return step(target, principal, { type: "login.open" });
   });
 
@@ -504,7 +512,7 @@ export function registerPageBrowserRoutes(server: ApiServer, ctx: ApiModuleConte
   }, async (request): Promise<PageBrowserLoginStepResponse> => {
     requireThisOrigin(request.headers);
     const principal = await requirePrincipal(request);
-    const target = pageTarget(await pageOf(request.params.pageLabel));
+    const target = pageTarget(await pageOf(request.params.pageLabel, principal));
     return step(target, principal, { type: "login.submit", login: request.body.login, password: request.body.password });
   });
 
@@ -514,7 +522,7 @@ export function registerPageBrowserRoutes(server: ApiServer, ctx: ApiModuleConte
   }, async (request): Promise<PageBrowserLoginStepResponse> => {
     requireThisOrigin(request.headers);
     const principal = await requirePrincipal(request);
-    const target = pageTarget(await pageOf(request.params.pageLabel));
+    const target = pageTarget(await pageOf(request.params.pageLabel, principal));
     return step(target, principal, { type: "login.code", code: request.body.code });
   });
 
@@ -538,7 +546,8 @@ export function registerPageBrowserRoutes(server: ApiServer, ctx: ApiModuleConte
     schema: routeSchemas.pageBrowserLoginScreenshot,
     logLevel: "warn",
   }, async (request, reply) => {
-    await screenshot(pageTarget(await pageOf(request.params.pageLabel)), reply);
+    const page = await pageOf(request.params.pageLabel, await requirePrincipal(request));
+    await screenshot(pageTarget(page), reply);
   });
 
   /** The target's screen may be opened now: its login open, its browser
@@ -572,7 +581,8 @@ export function registerPageBrowserRoutes(server: ApiServer, ctx: ApiModuleConte
     schema: routeSchemas.pageBrowserScreen,
     logLevel: "warn",
   }, async (request, reply) => {
-    const screen = await screenOf(pageTarget(await pageOf(request.params.pageLabel)));
+    const page = await pageOf(request.params.pageLabel, await requirePrincipal(request));
+    const screen = await screenOf(pageTarget(page));
     const query = request.url.includes("?") ? request.url.slice(request.url.indexOf("?")) : "";
     reply.hijack();
     proxyScreenRequest({ req: request.raw, res: reply.raw, target: screen.target, path: `/${request.params["*"]}${query}`, password: screen.password });
@@ -870,13 +880,13 @@ export function registerPageBrowserRoutes(server: ApiServer, ctx: ApiModuleConte
     const token = cookieOf(req.headers.cookie, SESSION_COOKIE_NAME);
     const principal = token === null ? null : await authenticateSessionToken(appContext, token);
     if (principal === null || token === null) return refuseUpgrade(socket, 401);
-    requireOwner(principal);
+    requireLiveOwner(principal);
     // When the session expires: the screen closes then whatever else happens.
     const expiry = await ownerSessionExpiry(appContext, token);
     if (expiry === null) return refuseUpgrade(socket, 401);
     let target: ScreenTarget;
     if (pageMatch !== null) {
-      target = pageTarget(await pageOf(decodeURIComponent(pageMatch[1]!)));
+      target = pageTarget(await pageOf(decodeURIComponent(pageMatch[1]!), principal));
     } else if (profileMatch !== null) {
       await profileOf(profileMatch[1]!);
       target = profileTarget(profileMatch[1]!);
