@@ -7,6 +7,7 @@ import {
   insertSaleClaim,
   insertSaleDecision,
   isOwnerTelegramUser,
+  saleDecisionOwnerId,
   isTestPage,
   listActiveSaleDecisions,
   listCurrentReportsOfSales,
@@ -85,7 +86,8 @@ export { isOwnersWord };
 /**
  * The owner's word (`isOwnersWord`: a decision made in Workboard, or recorded from his message) is changed only on the
  * owner's own word: the write is recorded from his message — its sender is the Telegram account the people registry
- * gives a person whose role is owner (`isOwnerTelegramUser`; an owner with no Telegram id there has no such message).
+ * gives a person whose role is owner. A confirmed second account counts only for a new decision (saleOwner),
+ * never to cancel one or write a receipt. Neither sender can override line 3 or a signed-in decision.
  * Anyone else's message changes nothing, and the refusal says how it is changed.
  */
 async function refuseOwners(
@@ -97,7 +99,7 @@ async function refuseOwners(
    * decider's word of line 3. False — a receipt only («учтено» in a post-based report): the owner's own message may
    * still write it, as before the lines.
    */
-  options: { final?: boolean } = {},
+  options: { final?: boolean; saleOwner?: boolean } = {},
 ): Promise<void> {
   // A decision a signed-in owner made (Workboard, or the owner's agent door: `decided_by_user_id`) is changed only by
   // the owner's own principal, never through this door — not even with the owner's Telegram id (payouts plan §11,
@@ -112,7 +114,7 @@ async function refuseOwners(
   if (decision.line === 3 && options.final !== false) {
     throw new ConflictError(`Решение ${decision.id}: решение владельца или тимлида окончательное, его меняет только он сам в Workboard, не через эту дверь`, { reason: "owner_decision" });
   }
-  if (!(await isOwnersWord(db, decision)) || (await isOwnerTelegramUser(db, actor.telegramUserId))) return;
+  if (!(await isOwnersWord(db, decision)) || options.saleOwner || (await isOwnerTelegramUser(db, actor.telegramUserId))) return;
   throw new ConflictError(
     `Решение ${decision.id}: решение владельца меняет только он сам: запишите его слова с его сообщением (--sender — Telegram id владельца, --message — его сообщение)`,
     { reason: "owner_decision" },
@@ -236,7 +238,8 @@ export async function recordSaleDecision(
     : await saleOf(db, actor.pageIds, input);
   // Whose message it is decides what it may write (the sale game): the pot, «никому», «мимо площадки» are the owner's
   // word alone — refused before anything else is asked (the pot's coverage, the ledger).
-  const fromOwner = await isOwnerTelegramUser(db, actor.telegramUserId);
+  const ownerId = await saleDecisionOwnerId(db, actor.telegramUserId);
+  const fromOwner = ownerId !== null;
   // A move asked for is never the owner's word: his message is a decision of his own (line 3), not a chatters' move.
   if (input.move === true && fromOwner) {
     throw new ConflictError("The owner's message is his decision, not a move: record it with hub sale decide", { reason: "owner_sender" });
@@ -287,11 +290,15 @@ export async function recordSaleDecision(
    * so nothing changes between this read and the write) and refused before any write.
    */
   const named = async (txDb: Database): Promise<{ supersedes: number | null; answers: number | null }> => {
+    // A revocation or reassignment while waiting for the ledger/settlement lock must win.
+    if (fromOwner && (await saleDecisionOwnerId(txDb, actor.telegramUserId, true)) !== ownerId) {
+      throw new ConflictError("The owner's Telegram changed", { reason: "owner_only" });
+    }
     let supersedes: number | null = null;
     const active = knownSale === null ? null : (await listActiveSaleDecisions(txDb, [knownSale.transactionId])).get(knownSale.transactionId) ?? null;
     if (active !== null) {
       // A sale with an active decision: the owner's own is replaced only on his own message; any is replaced only when named.
-      await refuseOwners(txDb, actor, active);
+      await refuseOwners(txDb, actor, active, { saleOwner: fromOwner });
       if (input.supersedes !== active.id) {
         throw new ConflictError(`The sale has an active decision ${active.id}: name it in supersedes (--supersedes ${active.id})`, { reason: "decision_exists" });
       }
@@ -300,7 +307,7 @@ export async function recordSaleDecision(
       if (replaced === null || replaced.state !== "active" || !ofKeysPages(actor, replaced.pageId)) {
         throw new ConflictError("The decision it replaces is not active", { reason: "not_active" });
       }
-      await refuseOwners(txDb, actor, replaced);
+      await refuseOwners(txDb, actor, replaced, { saleOwner: fromOwner });
       // The sale's own active decision is the one a decision of a sale replaces; with no sale, one of the same page and fan.
       if (knownSale !== null || !sameSaleOf(about, replaced)) {
         throw new ConflictError(`Decision ${replaced.id} is about another sale: a decision replaces the active one of its own sale`, { reason: "other_sale" });

@@ -59,9 +59,13 @@ export async function findUserByUsername(db: Database, username: string) {
 /** True for a PostgreSQL unique-violation (23505) anywhere in the cause chain —
  * the concurrent-create race the lower(username) index turns into a 400. */
 export function isUniqueViolation(error: unknown, constraint?: string) {
+  return isConstraintViolation(error, "23505", constraint);
+}
+
+export function isConstraintViolation(error: unknown, code: "23505" | "23P01", constraint?: string) {
   let current: unknown = error;
   while (typeof current === "object" && current !== null) {
-    if ("code" in current && current.code === "23505") {
+    if ("code" in current && current.code === code) {
       if (constraint === undefined) return true;
       const named = "constraint" in current ? current.constraint : undefined;
       return named === constraint;

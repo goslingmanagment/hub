@@ -163,6 +163,36 @@ export async function isOwnerTelegramUser(db: Database, telegramUserId: number):
   return result.rows.length > 0;
 }
 
+/** Only the sale-decision writer accepts the second id. Lock the very same owner through commit. */
+export async function saleDecisionOwnerId(db: Database, sender: number, lock = false): Promise<number | null> {
+  if (!Number.isSafeInteger(sender) || sender <= 0) return null;
+  const result = await db.execute<Row>(sql`
+    select id from people where role = 'owner' and kind = 'human' and state <> 'left' and not is_test
+      and (telegram_user_id = ${sender} or sale_telegram_id = ${sender})
+    ${lock ? sql`for share` : sql``}`);
+  return nullableNumber(result.rows[0]?.id);
+}
+
+/** Not part of PersonRow: only the owner's own card may carry this field. */
+export async function ownSaleTelegram(db: Database, personId: number, userId: number, lock = false) {
+  const result = await db.execute<Row>(sql`
+    select p.telegram_user_id, p.sale_telegram_id from people p
+      join person_logins l on l.person_id = p.id join users u on u.id = l.user_id
+     where p.id = ${personId} and p.role = 'owner' and p.kind = 'human' and p.state <> 'left' and not p.is_test
+       and p.telegram_user_id is not null and u.id = ${userId} and u.role = 'owner'
+       and u.disabled_at is null and u.deleted_at is null
+    ${lock ? sql`for update of p for share of l, u` : sql``}`);
+  const row = result.rows[0];
+  return row ? { primaryId: Number(row.telegram_user_id), userId: nullableNumber(row.sale_telegram_id) } : null;
+}
+
+export async function setSaleTelegram(db: Database, personId: number, sender: number | null): Promise<PersonRow> {
+  const result = await db.execute<Row>(sql`
+    update people as p set sale_telegram_id = ${sender}, updated_at = now() where p.id = ${personId}
+    returning ${PERSON_COLUMNS}`);
+  return personOf(result.rows[0]!);
+}
+
 /** The people any of whose parts changed at or after `since`: the record, a login's row, a key's revocation. */
 export async function listPersonRowsChangedSince(db: Database, since: Date, realm: PeopleRealm = "live"): Promise<PersonRow[]> {
   const result = await db.execute<Row>(sql`

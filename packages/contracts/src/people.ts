@@ -301,7 +301,7 @@ export const adminPersonCreateBodySchema = z.object({
   leadModelSlugs: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
 });
 
-export const adminPersonUpdateBodySchema = z.object({
+const personEdits = z.object({
   displayName: personFields.displayName.optional(),
   role: personFields.role.optional(),
   state: personFields.state.optional(),
@@ -314,7 +314,22 @@ export const adminPersonUpdateBodySchema = z.object({
   note: personFields.note.optional(),
   logins: personFields.logins.optional(),
   agentKeys: personFields.agentKeys.optional(),
-}).refine((body) => Object.values(body).some((value) => value !== undefined), "nothing to change");
+});
+
+const telegramId = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+const saleTelegram = z.object({
+  primaryId: telegramId,
+  expectedId: telegramId.nullable(),
+  userId: telegramId.nullable(),
+  confirmed: z.literal(true),
+}).strict();
+
+const hasEdits = (body: object) => Object.values(body).some((value) => value !== undefined);
+export const adminPersonUpdateBodySchema = personEdits.extend({
+  /** A separate, explicitly confirmed change by the owner on their own card. Never in a proposal. */
+  saleTelegram: saleTelegram.optional(),
+}).refine(hasEdits, "nothing to change")
+  .refine((body) => !body.saleTelegram || Object.keys(body).length === 1, "confirm the sale sender separately");
 
 /** «Сверено» on one import note of a person (or taken back): the note by its place in the list and its code. */
 export const adminPersonImportNoteSettleBodySchema = z.object({
@@ -334,7 +349,7 @@ const proposalWords = {
   sourceRef: z.string().trim().min(1).max(500).optional(),
 };
 
-const proposalUpdate = z.object({ kind: z.literal("update"), personCode: personCodeSchema, change: adminPersonUpdateBodySchema });
+const proposalUpdate = z.object({ kind: z.literal("update"), personCode: personCodeSchema, change: personEdits.extend({ saleTelegram: z.never().optional() }).refine(hasEdits, "nothing to change") });
 const proposalCreate = z.object({ kind: z.literal("create"), person: adminPersonCreateBodySchema.omit({ invite: true, payTerms: true, leadModelSlugs: true }) });
 
 /** What a proposal changes: the owner's edit of an existing person, or a new person (never an invitation, never pay terms). */
@@ -386,6 +401,8 @@ export const teamPeopleResponseSchema = z.object({
 
 export const adminPersonResponseSchema = z.object({
   person: personSchema,
+  /** Own full-session card only. Null: not linked; absent: unavailable. */
+  saleTelegramId: telegramId.nullable().optional(),
   /** Every slot, oldest first. */
   scheduleSlots: z.array(personScheduleSlotSchema),
   /** By model, oldest first. Money: the owner's only. */

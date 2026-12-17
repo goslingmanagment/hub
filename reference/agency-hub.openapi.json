@@ -86170,6 +86170,18 @@
                       ],
                       "additionalProperties": false
                     },
+                    "saleTelegramId": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "scheduleSlots": {
                       "type": "array",
                       "items": {
@@ -88669,6 +88681,18 @@
                       ],
                       "additionalProperties": false
                     },
+                    "saleTelegramId": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "scheduleSlots": {
                       "type": "array",
                       "items": {
@@ -89333,7 +89357,7 @@
         "tags": [
           "admin"
         ],
-        "description": "Only the fields given change; lists (working pages, rights, onboarding) are replaced whole. A schedule change ends the slot holding on `from` the day before. Audited.",
+        "description": "Only the fields given change; lists (working pages, rights, onboarding) are replaced whole. A schedule change ends the slot holding on `from` the day before. Audited. The owner's own full session alone may confirm saleTelegram as a standalone change, naming the primary and previous ids. Null userId revokes it.",
         "requestBody": {
           "required": true,
           "content": {
@@ -89613,6 +89637,53 @@
                         }
                       }
                     }
+                  },
+                  "saleTelegram": {
+                    "type": "object",
+                    "properties": {
+                      "primaryId": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "expectedId": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "userId": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "confirmed": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "primaryId",
+                      "expectedId",
+                      "userId",
+                      "confirmed"
+                    ],
+                    "additionalProperties": false
                   }
                 }
               }
@@ -90197,6 +90268,18 @@
                         "updatedAt"
                       ],
                       "additionalProperties": false
+                    },
+                    "saleTelegramId": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "scheduleSlots": {
                       "type": "array",
@@ -91473,6 +91556,18 @@
                         "updatedAt"
                       ],
                       "additionalProperties": false
+                    },
+                    "saleTelegramId": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "scheduleSlots": {
                       "type": "array",
@@ -92766,6 +92861,18 @@
                         "updatedAt"
                       ],
                       "additionalProperties": false
+                    },
+                    "saleTelegramId": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "scheduleSlots": {
                       "type": "array",
@@ -184246,6 +184353,9 @@
                                 }
                               }
                             }
+                          },
+                          "saleTelegram": {
+                            "not": {}
                           }
                         }
                       },

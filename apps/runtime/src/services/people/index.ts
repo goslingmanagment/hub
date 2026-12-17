@@ -51,7 +51,10 @@ import {
   insertPersonProposal,
   insertPersonRow,
   insertPersonScheduleSlot,
+  isConstraintViolation,
   isUniqueViolation,
+  ownSaleTelegram,
+  setSaleTelegram,
   listPeopleCatalogAgentKeys,
   listPeopleCatalogModels,
   listPeopleCatalogPages,
@@ -85,11 +88,11 @@ import { millsFromInteger, millsToNumber, toBusinessDate } from "@agency_hub_cor
 
 import type { AppContext } from "../../bootstrap.ts";
 import { createInvite } from "../account-links.ts";
-import { assignPageToUserTx, recordAudit, withAuditTransaction, type AuditContext, type AuthPrincipal, type HumanAuthPrincipal } from "../auth.ts";
+import { assignPageToUserTx, recordAudit, requireLiveOwner, requireSessionUser, withAuditTransaction, type AuditContext, type AuthPrincipal, type HumanAuthPrincipal } from "../auth.ts";
 import { findModelBySlug, findPageSummaryByLabel, grantTeamRole } from "@agency_hub_core/db";
 import { realmOf, requireSameRealm } from "../sandbox/realm.ts";
 import { pagesOfModels, personOfLogin, readModelsOf, teamFactsFor, teamsOfPerson } from "../teams.ts";
-import { BadRequestError, ConflictError, NotFoundError } from "../errors.ts";
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "../errors.ts";
 import { readStartForOwner } from "./start.ts";
 
 type Db = AppContext["db"];
@@ -373,12 +376,22 @@ async function requirePerson(db: Db, code: string, options: { lock?: boolean } =
 export async function readPersonForOwner(app: Pick<AppContext, "db">, code: string, now = new Date(), principal?: AuthPrincipal): Promise<AdminPersonResponse> {
   const row = await requirePerson(app.db, code);
   if (principal !== undefined) requireSameRealm(principal, row.isTest, () => new NotFoundError(`No person «${code}»`));
-  return personDetail(app.db, row, now);
+  return sessionCard(app.db, row, now, principal);
+}
+
+async function sessionCard(db: Db, row: PersonRow, now: Date, principal?: AuthPrincipal): Promise<AdminPersonResponse> {
+  const card = await personDetail(db, row, now);
+  if (row.role === "owner" && principal?.authMethod === "session" && principal.authSessionId !== undefined
+    && principal.narrowDeviceTokenId === undefined && principal.user.role === "owner" && realmOf(principal) === "live") {
+    const current = await ownSaleTelegram(db, row.id, principal.user.id);
+    if (current && current.primaryId === row.telegramUserId) card.saleTelegramId = current.userId;
+  }
+  return card;
 }
 
 // ── resolving a change ───────────────────────────────────────────────────────
 
-type ChangeFields = Omit<AdminPersonUpdateBody, never>;
+type ChangeFields = Omit<AdminPersonUpdateBody, "saleTelegram">;
 
 interface ResolvedChange {
   patch: PersonRowPatch;
@@ -555,7 +568,7 @@ function conflictOf(error: unknown): never {
   // One live key per agent (people.ts insertPersonAgentKey): the services give a key its agent's rights.
   if (error instanceof AgentHoldsLiveKeyError) throw new ConflictError(error.message, { reason: "agent_holds_live_key" });
   if (isUniqueViolation(error, "people_code_key")) throw new ConflictError("Another person has this code", { reason: "code_taken" });
-  if (isUniqueViolation(error, "people_telegram_user_id_uidx")) {
+  if (isUniqueViolation(error, "people_telegram_user_id_uidx") || isConstraintViolation(error, "23P01", "people_telegram_ids_excl")) {
     throw new ConflictError("Another person has this Telegram id", { reason: "telegram_taken" });
   }
   if (isUniqueViolation(error, "people_report_tag_uidx")) throw new ConflictError("Another person has this report tag", { reason: "tag_taken" });
@@ -670,7 +683,28 @@ export async function updatePerson(app: Pick<AppContext, "db">, code: string, bo
     const row = await requirePerson(app.db, code);
     requireSameRealm(principal, row.isTest, () => new NotFoundError(`No person «${code}»`));
   }
-  return withAuditTransaction(app, async (db) => personDetail(db, await updatePersonTx(db, code, body, audit, now), now));
+  const change = body.saleTelegram;
+  if (!change) return withAuditTransaction(app, async (db) => sessionCard(db, await updatePersonTx(db, code, body, audit, now), now, principal));
+
+  // Never reached through proposal acceptance (updatePersonTx), CLI, a device or an agent acting as an owner.
+  if (!principal || audit.source !== "api" || !change.confirmed || Object.keys(body).length !== 1) throw new ForbiddenError("Confirm in Hub");
+  requireSessionUser(principal);
+  requireLiveOwner(principal);
+  if (audit.actorUserId !== principal.user.id) throw new ForbiddenError("Own card only");
+  return withAuditTransaction(app, async (db) => {
+    const person = await requirePerson(db, code, { lock: true });
+    const current = await ownSaleTelegram(db, person.id, principal.user.id, true);
+    if (!current) throw new ForbiddenError("Only on the owner's own card with a primary Telegram");
+    if (current.primaryId !== change.primaryId || current.userId !== change.expectedId) {
+      throw new ConflictError("Telegram changed; reload the card", { reason: "telegram_stale" });
+    }
+    if (change.userId === current.primaryId) throw new ConflictError("Already the primary Telegram", { reason: "telegram_taken" });
+    const updated = await setSaleTelegram(db, person.id, change.userId).catch(conflictOf);
+    await recordAudit({ db }, { ...audit, eventType: "person.updated", metadata: {
+      code, changed: ["saleTelegramId"], action: change.userId === null ? "remove" : current.userId === null ? "add" : "replace",
+    } });
+    return sessionCard(db, updated, now, principal);
+  });
 }
 
 interface CreatedPerson {

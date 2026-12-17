@@ -317,6 +317,14 @@ What a decision does:
   the owner's or the deciding lead's — and «никому» of a week) or by the owner's agent door (below), all of them
   `decided_by_user_id`, is changed only there: 409 `owner_decision` here, whatever the sender — the owner's own
   Telegram id included (payouts plan §11, «Защита слова владельца»).
+- **A second Telegram for sale decisions only.** In Hub → Люди → your own card → Человек → «Второй Telegram
+  для решений по продажам», enter your other numeric account id, choose «Привязать» and verify it before
+  «Подтвердить». Replace or unlink there. Only the live owner's own full Hub session can do this (not a proposal,
+  agent key or login from the extension). Neither account can be someone else's, even a departed person's.
+  Changing the primary, leaving or losing the owner role revokes the extra sender. Only `hub sale decide` accepts
+  that sender as the owner. Always pass the **actual** author's id and message; never substitute the primary id.
+  The original sender stays on the decision after unlinking. Line 3 stays final, including for both accounts.
+  No new login, notification address, move, cancellation or receipt rights.
 - **To change the owner's word recorded from his message, record his own words with his own message.** A decision a
   key recorded from the owner's own message (its sender, kept as `said_by_telegram_id`, is the owner's Telegram id in
   the people registry) is his word: `--sender` is the owner's Telegram id (the one the people registry holds for the
