@@ -1838,6 +1838,7 @@ export async function prepareAiFeatureStream(
       ...(trimCompletion !== undefined ? { trimCompletion } : {}),
       ...(cannedCompletion !== undefined ? { cannedCompletion } : {}),
       ...(rewriteWord !== null ? { rewriteWord } : {}),
+      ...(feature === "fast-reply" || feature === "ping" ? { splitBlankLines: true } : {}),
     },
   );
 }
