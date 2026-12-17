@@ -36,6 +36,7 @@ import {
 import type { AppContext } from "../bootstrap.ts";
 import { canAccessPage, type HumanAuthPrincipal } from "./auth.ts";
 import { evaluatePersonalAiLimit } from "./ai-chatter-limits.ts";
+import { splitBlankLinesStream } from "./ai-gateway-blank-line-split.ts";
 import { rewriteWordsStream } from "./ai-gateway-word-rewrite.ts";
 import { ConflictError, ForbiddenError, NotFoundError, QuotaDeniedError, ServiceUnavailableError } from "./errors.ts";
 import { realmOf } from "./sandbox/realm.ts";
@@ -341,6 +342,12 @@ export interface AiGatewayStreamInternalOptions {
    * record get the rewritten text; the record counts the words it changed as
    * the ADDITIVE params.rewrittenWords key. */
   rewriteWord?: (word: string) => string;
+  /** Feature-lane-only: the prompt lets the answer be several messages parted
+   * by [NEXT], so a blank line in it is read as that marker
+   * (splitBlankLinesStream). Not for Claude: it writes the marker, and a blank
+   * line of its may part a draft from the reply, which the sanitizer tells
+   * apart only within one part (reply-output.ts stripPlanNotes). */
+  splitBlankLines?: boolean;
   /** Feature-lane-only: how many chat messages the prompt's transcript holds
    * (the window), for the ledger row. */
   contextMessages?: number;
@@ -781,9 +788,12 @@ export async function prepareAiGatewayStream(
       : {}),
     stream(signal) {
       const rewriteWord = internal?.rewriteWord;
+      const frames = internal?.splitBlankLines === true && !initialCandidate.model.includes("claude")
+        ? splitBlankLinesStream(answerFrames(signal))
+        : answerFrames(signal);
       return rewriteWord === undefined
-        ? answerFrames(signal)
-        : rewriteWordsStream(answerFrames(signal), rewriteWord, (count) => {
+        ? frames
+        : rewriteWordsStream(frames, rewriteWord, (count) => {
           rewrittenWords = count;
         });
     },
