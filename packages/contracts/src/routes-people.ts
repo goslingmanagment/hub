@@ -88,7 +88,8 @@ export const peopleRouteSchemas = {
     auth: { kind: "owner-session" }, tags: ["admin"],
     summary: "Change a person: the record, logins and keys linked, working pages, a new schedule from a day, rights, onboarding",
     description: "Only the fields given change; lists (working pages, rights, onboarding) are replaced whole. A schedule change "
-      + "ends the slot holding on `from` the day before. Audited.",
+      + "ends the slot holding on `from` the day before. Audited. The owner's own full session alone may confirm "
+      + "saleTelegram as a standalone change, naming the primary and previous ids. Null userId revokes it.",
     params: personCodeParamsSchema,
     body: adminPersonUpdateBodySchema,
     response: { 200: adminPersonResponseSchema, ...ownerErrors },

@@ -166,6 +166,7 @@ interface Rec {
   pages: string[];
   slots: SlotRec[];
   telegram: Person["telegram"];
+  saleTelegramId?: number | null;
   rights: { right: "customs_lead" | "records_customs" | "submits_shift" | "sees_own_pay" | "reviews_shift_reports"; grantedAt: string }[];
   note: string | null;
   notes: PersonImportNote[];
@@ -369,6 +370,7 @@ function cardOf(rec: Rec, reg: Registry, request: DemoRequest): AdminPerson {
   const start = demoStartForCard({ code: rec.code, kind: rec.kind, state: rec.state, pages, hasLogin: rec.logins.length > 0 }, request);
   return {
     person: personOf(rec, reg, now, request.scenario),
+    ...(rec.role === "owner" && rec.telegram.userId !== null ? { saleTelegramId: rec.saleTelegramId ?? null } : {}),
     scheduleSlots: rec.slots.map((slot) => slotView(rec, slot)),
     payTerms: termsOf(rec),
     proposals: reg.proposals.filter((one) => one.personCode === rec.code),
@@ -421,6 +423,7 @@ function applyUpdate(rec: Rec, body: AdminPersonUpdateBody, now: Date): DemoRepl
   if (body.state !== undefined) rec.state = body.state;
   if (body.leftOn !== undefined) rec.leftOn = body.leftOn;
   else if (rec.state !== "left") rec.leftOn = null;
+  if (body.saleTelegram && rec.role === "owner" && body.saleTelegram.confirmed) rec.saleTelegramId = body.saleTelegram.userId;
   if (body.telegram) {
     const { userId, handle, reportTag } = body.telegram;
     rec.telegram = {

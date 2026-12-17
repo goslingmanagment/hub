@@ -9,6 +9,7 @@ import { TeamRolesCard } from "@agency_hub_core/ui/people/TeamRoles";
 import { formatDay } from "@agency_hub_core/ui/format";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { workboardHere } from "@/lib/navigation";
+import { SaleTelegramCard } from "./SaleTelegramCard";
 import { AccessTab, TestRealmNote } from "./AccessTab";
 import { PersonAccess } from "./PersonAccess";
 import { DecidedBlock, PersonBlock, PersonModal, RightsBlock, WaitingBlock } from "./PersonBlocks";
@@ -113,6 +114,10 @@ function PersonCard({ code, tab }: { code: string; tab: HubPersonTab }) {
                 <div className="people-grid">
                   <PersonBlock person={person} onEdit={() => setEditing(true)} />
                   <WorkPagesNote person={person} />
+                  {owner.data?.saleTelegramId !== undefined && person.telegram.userId !== null && (
+                    <SaleTelegramCard key={`${code}:${person.telegram.userId}:${owner.data.saleTelegramId}`}
+                      code={code} primaryId={person.telegram.userId} current={owner.data.saleTelegramId} />
+                  )}
                 </div>
               </div>
             )}
