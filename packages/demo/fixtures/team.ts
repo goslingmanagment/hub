@@ -7,7 +7,7 @@ import { demoError, isDemoReply, queryNumber, queryString, type DemoHandlers, ty
 import { DEMO_CHATTERS, DEMO_DATA_PAGES, demoFans, demoPage, demoUserByRole } from "../world.ts";
 import { teamGreetings, teamWinBackApproaches, teamWinBackResults } from "./team-extra.ts";
 import { adminModelApplication, adminModelApplications } from "./team-applications.ts";
-import { teamChatterStats, teamShiftSales } from "./team-stats.ts";
+import { teamChatterStats, teamPeopleSummary, teamPersonShifts, teamShiftSales, type DemoShiftNumbers } from "./team-stats.ts";
 import { teamDisputes } from "./team-disputes.ts";
 import { shiftReviewNumbers, teamShiftReview } from "./team-review.ts";
 import {
@@ -438,6 +438,35 @@ function parseInstant(value: string | undefined): number | null | undefined {
 }
 
 
+/** A shift's numbers as Hub stores them (the review's three and its replies), of the demo's review. */
+function shiftNumbersFor(request: DemoRequest): (shift: DemoShift) => DemoShiftNumbers {
+  const disputed = new Set(teamDisputes(request.now).filter((dispute) => dispute.resolution === null).map((dispute) => dispute.sale.ref));
+  return (shift) => {
+    const { numbers } = numbersOf(shift, disputed, request.now);
+    return { ...shiftQualityOf(numbers), messages: numbers.messages, replies: numbers.replies, repliesWithinHour: numbers.repliesWithinHour };
+  };
+}
+
+/**
+ * The period of «Команда»'s reads (`from`…`to`, Moscow days, both included), as Hub checks it: at most 31 days, beginning
+ * today at the latest; its pages (one asked, or the viewer's).
+ */
+function teamPeriodOf(request: DemoRequest, scope: readonly string[]): { days: number; until: string; labels: readonly string[] } | DemoReply {
+  const from = queryString(request, "from");
+  const to = queryString(request, "to");
+  if (from === undefined || to === undefined || !isValidBusinessDateString(from) || !isValidBusinessDateString(to)) {
+    return demoError(400, "Bad Request", "from и to — дни в формате YYYY-MM-DD.");
+  }
+  const days = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY) + 1;
+  if (from > to || days > 31 || from > mskDay(request.now.getTime())) return demoError(400, "Bad Request", "Период — от 1 до 31 дня, не позже сегодня.");
+  const pageLabel = queryString(request, "pageLabel");
+  if (pageLabel !== undefined) {
+    if (!demoPage(pageLabel)) return demoError(404, "Not Found", `Страницы «${pageLabel}» нет.`);
+    if (!scope.includes(pageLabel)) return demoError(403, "Forbidden", `Страница «${pageLabel}» вам не назначена.`);
+  }
+  return { days, until: to, labels: pageLabel === undefined ? scope : [pageLabel] };
+}
+
 export const teamHandlers: DemoHandlers = {
   teamShiftReview,
   teamShifts: (request) => {
@@ -493,6 +522,26 @@ export const teamHandlers: DemoHandlers = {
     const until = queryString(request, "until");
     if (until !== undefined && !isValidBusinessDateString(until)) return demoError(400, "Bad Request", "until — день в формате YYYY-MM-DD.");
     return teamShiftSales(request, pageLabel === undefined ? scope : [pageLabel], days, until);
+  },
+
+  teamPersonShifts: (request) => {
+    const scope = teamViewerPages(request);
+    if (!scope) return FORBIDDEN();
+    const period = teamPeriodOf(request, scope);
+    if (isDemoReply(period)) return period;
+    const userId = queryNumber(request, "userId", Number.NaN);
+    const answer = Number.isInteger(userId) && userId > 0
+      ? teamPersonShifts(request, period.labels, scope, period.days, period.until, userId, shiftNumbersFor(request))
+      : null;
+    return answer ?? demoError(404, "Not Found", "Такого человека на ваших страницах нет.");
+  },
+
+  teamPeopleSummary: (request) => {
+    const scope = teamViewerPages(request);
+    if (!scope) return FORBIDDEN();
+    const period = teamPeriodOf(request, scope);
+    if (isDemoReply(period)) return period;
+    return teamPeopleSummary(request, period.labels, period.days, period.until, shiftNumbersFor(request));
   },
 
   teamAuthorship: (request) => {

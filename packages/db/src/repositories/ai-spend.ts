@@ -399,3 +399,27 @@ export async function sumAiSpendBetween(
   const [row] = rowsOf<{ cost: NumericValue }>(result);
   return toNumber(row?.cost);
 }
+
+/**
+ * The AI spend of each person's login (`user_id`) in [from, toExclusive), as the report's «Чаттер» cut sums it (the
+ * calls that completed, failed or were cancelled): Workboard «Команда»'s column, without the report's other cuts.
+ * `userIds` — only these logins; absent — every login with spend. A login with no call is absent.
+ */
+export async function sumAiSpendByUser(
+  db: Database,
+  input: { from: Date; toExclusive: Date; userIds?: readonly number[] },
+): Promise<Map<number, number>> {
+  if (input.userIds !== undefined && input.userIds.length === 0) return new Map();
+  const logins = input.userIds === undefined
+    ? sql`event.user_id is not null`
+    : sql`event.user_id = any(${sql.param(input.userIds.map(String))}::bigint[])`;
+  const result = await db.execute<{ user_id: string | number; cost: NumericValue }>(sql`
+    select event.user_id, coalesce(sum(event.cost_micro_usd), 0) as cost
+    from ai_usage_events event
+    where event.completed_at >= ${input.from}
+      and event.completed_at < ${input.toExclusive}
+      and event.gateway_outcome in ('completed', 'failed', 'cancelled')
+      and ${logins}
+    group by event.user_id`);
+  return new Map(rowsOf<{ user_id: string | number; cost: NumericValue }>(result).map((row) => [Number(row.user_id), toNumber(row.cost)]));
+}

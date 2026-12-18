@@ -104,6 +104,9 @@ export const NARROW_WEB_SESSION_OPERATIONS = [
   "teamPeople",
   "teamShifts",
   "teamShiftSales",
+  // «Команда»'s list and a card's «Работа»: the same window, read once, cut by person on the server.
+  "teamPersonShifts",
+  "teamPeopleSummary",
   // «Смены → Отчёты»: the reports of the teams' shifts, each cut to the reader's pages on the server.
   "teamShiftReports",
   "teamChatterStats",

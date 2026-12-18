@@ -230,17 +230,22 @@ export async function listReplyDelayCounts(
       where r.mine and r.prev_g = r.g - 1 and r.waited_from is not null
         and r.at >= ${from} and r.waited_from > r.at - make_interval(days => ${REPLY_DELAY_LOOKBACK_DAYS})
     ),
+    -- The fan by the page's platform and id (fans_platform_user_uniq: one row at most), then their purchases on the page
+    -- within a day after the reply (transactions (fan_id, platform_account_id, occurred_at)): never a scan of every fan of
+    -- the id per reply. A reply with no fan, or a fan Hub does not know, bought nothing.
     facts as (
       select x.page_id, x.platform, a.user_id,
         width_bucket(extract(epoch from x.at - x.waited_from)::bigint, ${sql.param(input.delayBounds.map(String))}::bigint[]) as bucket,
-        exists (
-          select 1 from transactions t join fans fp on fp.id = t.fan_id
-          where t.platform_account_id = x.page_id and fp.platform_user_id = x.fan_ref
+        fp.id is not null and exists (
+          select 1 from transactions t
+          where t.fan_id = fp.id and t.platform_account_id = x.page_id
             and t.is_active and t.gross_amount_mills > 0
             and t.canonical_type in ('tip', 'message_purchase', 'post_purchase', 'stream_tip')
             and t.occurred_at > x.at and t.occurred_at <= x.at + interval '24 hours'
         ) as bought
       from replies x
+      join pages xp on xp.id = x.page_id
+      left join fans fp on fp.platform = xp.platform and fp.platform_user_id = x.fan_ref
       left join client_send_attributions a on a.platform = x.platform and a.page_id = x.page_id and a.platform_message_id = x.message_ref
     )
     select f.page_id, p.label as page_label, p.platform, f.user_id, u.username, f.bucket,

@@ -640,6 +640,49 @@ export async function readPeopleWorkViews(
   return { everyone, scoped, realm };
 }
 
+/**
+ * Several cuts of everyone's work in [from, to) from ONE read of the minutes and ONE computation of each person's work:
+ * `scoped[i]` — cut to `scopes[i]` exactly as `readPeopleWork` with those pages cuts it (named pages decide the realm by
+ * themselves; "all" — `realm`'s), and `everyone` — every page, of `realm` (the colleagues of the shifts' numbers). The
+ * team window of Workboard «Команда» (team-shift-sales.ts `loadTeamWindow`): the money's pages, the viewer's pages and
+ * the colleagues, read once.
+ */
+export async function readPeopleWorkScopes(
+  db: Database,
+  input: { from: Date; to: Date; now: Date; scopes: ReadonlyArray<"all" | readonly number[]>; realm: "live" | "test" },
+): Promise<{ scoped: Array<Map<number, PersonWork>>; everyone: Map<number, PersonWork> }> {
+  const loaded = await loadPeopleActivity(db, input, false);
+  const { people } = peopleOfMinutes(loaded.minutes, loaded.sends, null);
+  const reports = await listReportedShiftWindows(db, { userIds: [...people.keys()], from: input.from, to: input.to });
+  const inRealm = (userId: number) => loaded.test.has(userId) === (input.realm === "test");
+  const whole = new Map<number, ComputedWork[]>();
+  for (const [userId, known] of people) {
+    whole.set(userId, workOfMinutes(known.minutes, known.sent, input.now.getTime(), loaded.schedule.get(userId), reports.get(userId)));
+  }
+  const scoped = input.scopes.map((pages) => {
+    const scope = pages === "all" ? null : new Set(pages);
+    // The labels of the scope's pages the minutes name, as `peopleOfMinutes` finds them for that scope.
+    const labels = new Set<string>();
+    if (scope !== null) for (const minute of loaded.minutes) if (scope.has(minute.pageId)) labels.add(minute.pageLabel);
+    const out = new Map<number, PersonWork>();
+    for (const [userId, known] of people) {
+      // "all" is the realm's; named pages decide by themselves (`preparePeopleWork`).
+      if (scope === null && !inRealm(userId)) continue;
+      const all = whole.get(userId)!;
+      const entry = personWorkOf(known, scope === null ? all : all.flatMap((one) => workOnPages(one, labels) ?? []), loaded.owners.has(userId));
+      if (entry !== null) out.set(userId, entry);
+    }
+    return out;
+  });
+  const everyone = new Map<number, PersonWork>();
+  for (const [userId, known] of people) {
+    if (!inRealm(userId)) continue;
+    const entry = personWorkOf(known, whole.get(userId)!, loaded.owners.has(userId));
+    if (entry !== null) everyone.set(userId, entry);
+  }
+  return { scoped, everyone };
+}
+
 interface KnownPerson {
   username: string;
   pageIds: Map<string, number>;

@@ -2,79 +2,59 @@
  * Люди and Человек — the data layer (spec §4.3, §4.4). The screens read only
  * this file; query keys start with "people", except the shared reads of src/shared/reads.ts.
  *
- * ── The future contract (phase 2, spec §2.7) ───────────────────────────────
- * `teamPeopleSummary { from, to, pageLabel? }` → `{ people: PersonSummary[],
- * team: TeamQuality }`: everyone of the period in ONE request — the state of
- * their access, now (on shift since / last seen), the period's work against the
- * window before, the quality numbers (reply median, unanswered at the end of a
- * shift, AI share) and the AI spend, with the page filter applied by Hub; an
- * unknown `userId` is a 404. And `teamPersonShifts { userId, from, to,
- * pageLabel? }` → `PersonShift[]` with the slow numbers already in each row.
- *
- * ── The phase-1 adapter over today's operations ────────────────────────────
- *   - `teamShiftSales` { days, until?, pageLabel? } — everyone's shifts of the
- *     period with money and the window before, cut at the same point: the
- *     table's money and the card's shifts. One request for the whole team.
- *   - `teamChatterNumbers` { from, to, userId? } — reply median, unanswered at
- *     the end, AI share, per shift and per period. Without `userId` it is one
- *     request for everyone, but slow on production (up to most of a minute):
- *     the quality columns fill in when it answers. All pages: Hub does not cut
- *     it by page.
- *   - `teamChatterStats` { days, userId } — the card only: every sale of the
- *     shifts (the ribbon's beads), the visits, price and reply-speed buckets
- *     against the team, best fans. It counts `days` back from TODAY, so the
- *     card reads from the period's first day to today and keeps the period's
- *     days; the price and speed buckets cannot be cut and say so. Hub answers an
- *     unknown `userId` with the FIRST person: every answer is checked.
- *   - `teamShifts` { from } — the last 7 days (the longest it reads): who is
- *     on shift NOW and when each person's last shift ended (the status does
- *     not follow the period, and never the extension's last use).
- *   - `adminListUsers` (owner) — role, access state, pages;
- *     `adminAiSpend` (owner) — AI spend by person for the period.
+ * ── The reads (contracts chatter-stats.ts) ────────────────────────────────
+ *   - `teamPeopleSummary` { from, to, pageLabel? } — «Команда» in ONE request:
+ *     every person of the period over all of their logins (Hub joins them),
+ *     who is on shift now, the period's work against the window before, the
+ *     review's three numbers (from Hub's stored table: «считаются» until a
+ *     finished shift has them, never a zero) and, for the owner, the AI spend.
+ *   - `teamPersonShifts` { userId, from, to, pageLabel? } — a card's «Работа»
+ *     and its header's status in ONE request: the login's row of «Смены» to the
+ *     mill, every shift with its sales and numbers, the visits, who of the
+ *     person is on shift now; for a login no person holds, its name, role,
+ *     pages and the owner's AI spend too. An unknown login is a 404.
+ *     Hub reads the window once for every card and the list asking it at once.
+ *   - `teamChatterStats` { days, until?, userId } — «Продажи» only: every sale of
+ *     the period's shifts, the fans, the pages, over every login of the person;
+ *     the period's own window (both in the key). Hub answers an unknown `userId`
+ *     with the FIRST person: every answer is checked.
  *   - «Продажи → Цена, Скорость» read exactly what «Что продаёт» reads for its
  *     chatter panel — `teamSalesPpv` / `teamSalesReplies` through the sales
  *     group's data layer (`useSalesPpv`, `priceView`, `MIN_SAMPLE`…): one
  *     window, one comparison (everyone together), one small-sample rule, so
  *     one chatter shows the same shares on both screens (X1).
  *
- * The three quality numbers (D1) come only through `qualityOfChatterNumbers`
- * (a shift) and `averageQuality` (a period: «…, в среднем за смену») of the
- * review's rules — never `week.*` or `composed.reply / messages`.
+ * The three quality numbers (D1) are Hub's, by the review's rules
+ * (`shiftQualityOf` of a shift, `averageShiftQuality` of a period: «…, в среднем
+ * за смену») — never `week.*` or `composed.reply / messages`.
  */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
-import { millsToNumber, sumMills } from "@agency_hub_core/shared";
-import { daysInRange, moscowDayOf } from "@agency_hub_core/ui/moscow";
+import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
+import { moscowDayOf } from "@agency_hub_core/ui/moscow";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
-import { median } from "@agency_hub_core/ui/shiftReview";
-import { CHATTER_SHIFTS_MAX_WINDOW_DAYS } from "@agency_hub_core/contracts";
 import { kernel } from "@/shared/hub";
-import { READ_MAX_DAYS, chatterNumbersQuery, numbersWindow, shiftSalesQuery } from "@/shared/reads";
 import { SHIFT_READS_MAX_DAYS, shiftsWindow } from "@/shared/shiftsWindow";
-import { usersQuery } from "@/shared/usersQuery";
 import { MAX_DAYS, MIN_SAMPLE, priceView, readWindow, speedView, useSalesPpv, useSalesReplies, type ReadWindow } from "@/screens/sales/data";
-import { averageQuality, perHourMills, qualityOfChatterNumbers, type PeriodQuality as AveragedQuality, type ShiftQuality } from "@/shared/metrics";
+import type { PeriodQuality as AveragedQuality, ShiftQuality } from "@/shared/metrics";
 import { useMe } from "@/shared/useMe";
 import type { PersonNow, PersonRole, PersonState, SaleKind } from "@agency_hub_core/ui/people/words";
-import type { PersonNumbersRead } from "./personSales.js";
 
 const MINUTE = 60_000;
 
-type ShiftSales = KernelOperationResponse<"teamShiftSales">;
-type ChatterNumbersAnswer = KernelOperationResponse<"teamChatterNumbers">;
+type PersonShiftsAnswer = KernelOperationResponse<"teamPersonShifts">;
+type PeopleSummaryAnswer = KernelOperationResponse<"teamPeopleSummary">;
 type ChatterStatsAnswer = KernelOperationResponse<"teamChatterStats">;
-type AdminUser = KernelOperationResponse<"adminListUsers">[number];
-type NumbersBlock = ChatterNumbersAnswer["chatters"][number]["shifts"][number]["numbers"];
 export type Stats = NonNullable<ChatterStatsAnswer["stats"]>;
 export type { PersonNow, PersonRole, PersonState, SaleKind };
 
-// ─────────────────────────────────────────────── The future contract's shapes
+// ─────────────────────────────────────────────── The screens' shapes
 
 export interface WorkTotals {
   shifts: number;
   workedMinutes: number;
   salesNetMills: number;
-  /** Per worked hour; null without worked time. */
+  /** Per worked hour of the shifts (their own money); null without worked time. */
   perHourMills: number | null;
 }
 
@@ -97,21 +77,23 @@ export interface PeriodQuality extends AveragedQuality {
   repliesWithinHour: number;
 }
 
-/** One row of «Люди»: the future `teamPeopleSummary.people[]`. */
+/** One person of a card's header: who it is now and the period's numbers. */
 export interface PersonSummary {
   userId: number;
   username: string;
-  /** null — not known to this viewer (a team lead does not read the accounts). */
+  /** null — not known. */
   role: PersonRole | null;
   state: PersonState | null;
   disabledAt: string | null;
   pages: string[];
   now: PersonNow;
-  /** null — no shift in the period nor in the window before. */
+  /** null — not here yet. */
   work: PeriodWork | null;
-  /** undefined — not here (still being read, or Hub did not answer: see the list's `quality` state); null — none (no finished shift). */
+  /** undefined — still being read (or Hub did not answer: see the card's `quality`); null — none (no finished shift). */
   quality: PeriodQuality | null | undefined;
-  /** undefined — still being read or not the viewer's to see; null — none. */
+  /** A finished shift's numbers are still being counted by Hub: the period's average waits for them (not a zero). */
+  qualityPending: boolean;
+  /** undefined — still being read, not the viewer's to see, or Hub did not read it; null — none. */
   aiSpendMicroUsd: number | null | undefined;
 }
 
@@ -126,19 +108,19 @@ export interface ShiftSale {
   overlap: boolean;
 }
 
-/** The per-shift numbers that take long to count: the review's three (D1), and the replies within an hour. */
+/** The per-shift numbers: the review's three (D1), and the replies within an hour. */
 export interface ShiftNumbers extends ShiftQuality {
   messages: number;
   replies: number;
   repliesWithinHour: number;
 }
 
-/** One shift of the person: the future `teamPersonShifts[]`. */
+/** One shift of the person (`teamPersonShifts.shifts[]`). */
 export interface PersonShift {
   startedAt: string;
   endedAt: string;
   ongoing: boolean;
-  /** The Moscow day holding most of the shift. */
+  /** The Moscow day the shift counts on. */
   date: string;
   workedMinutes: number;
   pauses: { from: string; to: string }[];
@@ -148,9 +130,11 @@ export interface PersonShift {
   overlapNetMills: number;
   sales: number;
   perHourMills: number | null;
-  /** undefined — not here (still being read, or Hub did not answer); null — none for this shift (it goes on). */
+  /** undefined — not here (still being read, or Hub did not answer); null — Hub is still counting them (`numbersPending`). */
   numbers: ShiftNumbers | null | undefined;
-  /** Every sale, for the ribbon; undefined — not read (the period is older than Hub reads). */
+  /** Hub has not counted this shift's numbers yet: «считаются», never a zero. */
+  numbersPending: boolean;
+  /** Every sale, for the ribbon; undefined — not read. */
   saleList: ShiftSale[] | undefined;
 }
 
@@ -162,44 +146,26 @@ export interface PersonVisit {
   messages: number;
 }
 
-// ─────────────────────────────────────────────── Windows of today's operations
+// ─────────────────────────────────────────────── Windows
 
-/** The period as `teamShiftSales` takes it (Смены' `shiftsWindow`): `days` up to `until`. null — longer than Hub reads. */
+/** The period as `teamChatterStats` takes it (Смены' `shiftsWindow`): `days` up to `until`. null — longer than Hub reads. */
 export function salesWindow(period: ResolvedPeriod): { days: number; until?: string } | null {
   if (period.days > SHIFT_READS_MAX_DAYS) return null;
   const { days, until } = shiftsWindow(period);
   return until === undefined ? { days } : { days, until };
 }
 
-/** `teamChatterStats` counts days back from today: from the period's first day to today. null — further back than Hub reads. */
-export function statsDays(period: ResolvedPeriod, today: string): number | null {
-  const days = daysInRange(period.from, today);
-  return days > READ_MAX_DAYS ? null : days;
+/**
+ * The period as `teamPeopleSummary` and `teamPersonShifts` take it: its Moscow days, both included (a week going on —
+ * to its Sunday). null — longer than Hub reads.
+ */
+export function periodWindow(period: ResolvedPeriod): { from: string; to: string } | null {
+  if (period.days > SHIFT_READS_MAX_DAYS) return null;
+  const { from, to } = shiftsWindow(period);
+  return { from, to };
 }
 
 // ─────────────────────────────────────────────── Small pure helpers
-
-function shiftNumbersOf(block: NumbersBlock): ShiftNumbers {
-  return {
-    ...qualityOfChatterNumbers(block),
-    messages: block.messages,
-    replies: block.replies,
-    repliesWithinHour: block.repliesWithinHour,
-  };
-}
-
-type CountedShift = ChatterNumbersAnswer["chatters"][number]["shifts"][number];
-
-/** The period's quality: the average over its finished shifts (a shift going on is not counted yet); null — none finished. */
-function qualityOf(shifts: readonly CountedShift[]): PeriodQuality | null {
-  const done = shifts.filter((shift) => !shift.ongoing);
-  if (done.length === 0) return null;
-  return {
-    ...averageQuality(done.map((shift) => qualityOfChatterNumbers(shift.numbers))),
-    replies: done.reduce((sum, shift) => sum + shift.numbers.replies, 0),
-    repliesWithinHour: done.reduce((sum, shift) => sum + shift.numbers.repliesWithinHour, 0),
-  };
-}
 
 const ROLES: ReadonlySet<string> = new Set(["owner", "team_lead", "chatter"]);
 
@@ -207,136 +173,33 @@ function roleOf(role: string | undefined): PersonRole | null {
   return role !== undefined && ROLES.has(role) ? (role as PersonRole) : null;
 }
 
-function stateOf(user: AdminUser): PersonState {
-  if (user.disabledAt) return "disabled";
-  return user.registrationState === "invited" ? "invited" : "active";
-}
+const NOBODY_NOW: PersonNow = { onShiftSince: null, lastShiftEnd: null, quietDays: 0 };
 
-function latest(...values: (string | null | undefined)[]): string | null {
-  let best: string | null = null;
-  for (const value of values) if (value && (best === null || value > best)) best = value;
-  return best;
-}
+type WorkOf = PeopleSummaryAnswer["people"][number]["work"];
 
-/** One person's now from their logins': the earliest shift going on, the latest end, the longest reach. */
-function mergeNows(nows: readonly PersonNow[]): PersonNow {
-  const going = nows.map((one) => one.onShiftSince).filter((at): at is string => at !== null).sort()[0] ?? null;
-  return { onShiftSince: going, lastShiftEnd: latest(...nows.map((one) => one.lastShiftEnd)), quietDays: Math.max(0, ...nows.map((one) => one.quietDays)) };
-}
-
-type NowShifts = KernelOperationResponse<"teamShifts">["shifts"];
-
-/**
- * Now, from the shifts only: the last 7 days of every page (`recent`) and,
- * when the period runs to today on all pages, its shifts too (they reach
- * further back). Not the extension's last use: an open tab is not work (Л1).
- */
-function nowOf(
-  userId: number,
-  recent: NowShifts | undefined,
-  periodShifts: readonly ShiftSales["shifts"][number][],
-  reach: { periodToday: boolean; periodDays: number },
-): PersonNow {
-  if (recent === undefined) return { onShiftSince: null, lastShiftEnd: null, quietDays: 0 };
-  const mine = recent.filter((shift) => shift.userId === userId);
-  const going = mine.find((shift) => shift.ongoing) ?? null;
-  const fromPeriod = reach.periodToday ? periodShifts.filter((shift) => shift.userId === userId && !shift.ongoing) : [];
-  const lastShiftEnd = latest(
-    ...mine.filter((shift) => !shift.ongoing).map((shift) => shift.endedAt),
-    ...fromPeriod.map((shift) => shift.endedAt),
-  );
-  const quietDays = Math.max(NOW_DAYS, reach.periodToday ? reach.periodDays : 0);
-  return { onShiftSince: going?.startedAt ?? null, lastShiftEnd, quietDays };
-}
-
-// ─────────────────────────────────────────────── Reads (one place each)
-
-/**
- * The period's money of everyone (`teamShiftSales`): the table's and the card's. `keepPrevious` — the table keeps the
- * old period's rows while the new one comes; a card shows nothing of another period as this one's.
- */
-function useShiftSales(period: ResolvedPeriod, page: string | null, keepPrevious: boolean) {
-  const window = salesWindow(period);
-  // A period Hub reads is the entry Смены and Выплаты share for the same request; a longer one is never read
-  // by itself and keeps its own key (only «Обновлено» asks for it, as before).
-  const shared = window === null ? null : shiftSalesQuery({ ...window, ...(page ? { pageLabel: page } : {}) });
-  return useQuery<ShiftSales, Error, ShiftSales, readonly unknown[]>({
-    queryKey: shared?.queryKey ?? ["people", "sales", window, page],
-    queryFn: ({ signal }) => kernel.teamShiftSales({ query: { ...window!, ...(page ? { pageLabel: page } : {}) } }, { signal }),
-    enabled: window !== null,
-    // A period going on moves: a shift earns. A closed one does not change.
-    refetchInterval: period.current ? 2 * MINUTE : false,
-    ...(keepPrevious ? { placeholderData: keepPreviousData } : {}),
-  });
-}
-
-/** The slow numbers (`teamChatterNumbers`): everyone, or one person. */
-function useNumbers(period: ResolvedPeriod, userId?: number) {
-  const window = numbersWindow(period);
-  // A period Hub reads is the entry Смены shares for the same request; a longer one is never read by itself and keeps
-  // its own key (only «Обновлено» asks for it, as before).
-  const shared = window === null ? null : chatterNumbersQuery({ ...window, userId });
-  return useQuery<ChatterNumbersAnswer, Error, ChatterNumbersAnswer, readonly unknown[]>({
-    ...(shared ?? {
-      queryKey: ["people", "numbers", window, userId ?? null],
-      queryFn: ({ signal }) => kernel.teamChatterNumbers({ query: { ...window!, ...(userId === undefined ? {} : { userId }) } }, { signal }),
-    }),
-    enabled: window !== null,
-    staleTime: 5 * MINUTE,
-    // One person's numbers take seconds and follow a period going on; everyone's take up to a
-    // minute on production, so they are read again only on «Обновлено…» or a new period.
-    refetchInterval: period.current && userId !== undefined ? 5 * MINUTE : false,
-  });
-}
-
-/** How far back `teamShifts` reads: the person's last shift is known this far. */
-const NOW_DAYS = CHATTER_SHIFTS_MAX_WINDOW_DAYS;
-
-/**
- * The start of `useNow`'s read: a minute short of the longest window, so the clocks of Hub and the browser never make it
- * too long, on a whole minute, so every tab asking within the same minute asks the same (Hub then reads it once). Pure.
- */
-export function nowReadFrom(nowMs: number): string {
-  return new Date(Math.ceil((nowMs - NOW_DAYS * 24 * 60 * MINUTE + MINUTE) / MINUTE) * MINUTE).toISOString();
-}
-
-/** Who is on shift now and when each person's last shift ended: the last 7 days of `teamShifts`, every page. Read every minute while the tab is seen. */
-function useNow() {
-  return useQuery({
-    queryKey: ["people", "now"] as const,
-    queryFn: ({ signal }) => kernel.teamShifts({ query: { from: nowReadFrom(Date.now()) } }, { signal }),
-    staleTime: 30_000,
-    refetchInterval: MINUTE,
-  });
-}
-
-/** Who of these logins is on a shift now, and when their last shift ended (the shifts of the last 7 days, every page). */
-export function usePeopleNow(userIds: readonly number[]): { now: PersonNow; known: boolean } {
-  const now = useNow();
+function workOf(work: NonNullable<WorkOf>, previous: PeopleSummaryAnswer["people"][number]["previous"]): PeriodWork {
   return {
-    now: mergeNows(userIds.map((id) => nowOf(id, now.data?.shifts, [], { periodToday: false, periodDays: 0 }))),
-    known: now.data !== undefined || now.isError,
+    shifts: work.shifts,
+    workedMinutes: work.workedMinutes,
+    salesNetMills: work.salesNetMills,
+    perHourMills: work.perHourMills,
+    overlapNetMills: work.overlapNetMills,
+    previous,
   };
 }
 
-/** The accounts (`adminListUsers`): the owner's only. */
-function useAccounts(enabled: boolean) {
-  return useQuery({
-    ...usersQuery,
-    enabled,
-    staleTime: MINUTE,
-  });
+type QualityOf = PeopleSummaryAnswer["people"][number]["quality"];
+
+/** A period's numbers as the screens take them: null — no finished shift, or Hub still counts one (`pending`). */
+function qualityOf(quality: QualityOf): PeriodQuality | null {
+  return quality.value === null ? null : { ...quality.value };
 }
 
-/** AI spend by person for the period's days (`adminAiSpend`): the owner's only. */
-function useAiSpend(period: ResolvedPeriod, enabled: boolean) {
-  return useQuery({
-    queryKey: ["people", "ai", period.from, period.to] as const,
-    queryFn: ({ signal }) => kernel.adminAiSpend({ query: { from: period.from, to: period.to } }, { signal }),
-    enabled,
-    staleTime: 5 * MINUTE,
-    select: (answer) => new Map(answer.breakdowns.chatter.map((row) => [row.key, row.costMicroUsd])),
-  });
+type AiOf = PeopleSummaryAnswer["people"][number]["ai"];
+
+/** The AI spend as the screens take it: undefined — not read or not the viewer's; null — no request. */
+function aiOf(ai: AiOf): number | null | undefined {
+  return ai?.status === "ready" ? ai.microUsd : undefined;
 }
 
 /** A read's state for the screen: still coming, here, or failed (not a zero). */
@@ -349,36 +212,27 @@ function stateOfRead(query: { isPending: boolean; isError: boolean; data?: unkno
   return "loading";
 }
 
-/** How far the period's own shifts tell the last shift: only a period that runs to today, on every page. */
-function reachOf(period: ResolvedPeriod, page: string | null): { periodToday: boolean; periodDays: number } {
-  return { periodToday: period.current && page === null, periodDays: period.shownDays };
-}
-
-function workOf(chatter: ShiftSales["chatters"][number]): PeriodWork {
-  return {
-    shifts: chatter.shifts,
-    workedMinutes: chatter.workedMinutes,
-    salesNetMills: chatter.salesNetMills,
-    perHourMills: chatter.perHourMills,
-    overlapNetMills: chatter.overlapNetMills,
-    previous: chatter.previous,
-  };
-}
-
 // ─────────────────────────────────────────────── «Люди»
 
-/** A login of the list: its work of the period and its quality, as a card's `PersonSummary` has them. */
-interface ListedLogin {
-  userId: number;
-  work: PeriodWork;
-  quality: PeriodQuality | null | undefined;
+/** «Команда»'s numbers of everyone (`teamPeopleSummary`): one request; the table keeps the old period's rows while the new one comes. */
+function usePeopleSummary(period: ResolvedPeriod, page: string | null) {
+  const window = periodWindow(period);
+  const query = { ...window!, ...(page ? { pageLabel: page } : {}) };
+  return useQuery({
+    queryKey: ["people", "summary", window?.from ?? null, window?.to ?? null, page] as const,
+    queryFn: ({ signal }) => kernel.teamPeopleSummary({ query }, { signal }),
+    enabled: window !== null,
+    // A period going on moves: a shift earns, a shift's numbers arrive. A closed one does not change.
+    refetchInterval: period.current ? 2 * MINUTE : false,
+    placeholderData: keepPreviousData,
+  });
 }
 
 export interface PeopleList {
-  /** Everyone with a shift in the period or the window before (and not switched off without one now). */
-  rows: ListedLogin[];
   /** The team's middle, for the outliers: the median of the people's averages. */
   team: { replyMedianSeconds: number | null; unansweredAtEnd: number | null };
+  /** How many people have the review's numbers (the outliers are marked among three or more). */
+  withQuality: number;
   /** Someone has a whole window before to compare with; false — nobody (Hub has not counted shifts that long). */
   comparable: boolean;
   /** The first day Hub has anyone's activity. */
@@ -395,116 +249,55 @@ export interface PeopleList {
   refresh: () => void;
   retryQuality: () => void;
   /**
-   * One person's numbers over all of their logins (the registry's person,
-   * registry.ts): the period's work summed, the quality the average over every
-   * finished shift of every login, the AI spend summed, now from the shifts of
-   * any of them. `work` null — no login of theirs worked the period or the window before.
+   * One person's numbers (the registry's person, registry.ts), as Hub summed them over every login of theirs: found by
+   * the person's code, else by any of their logins. `work` null — none of them worked the period or the window before.
    */
-  combine: (userIds: readonly number[]) => PersonNumbers;
+  of: (person: { code: string; userIds: readonly number[] }) => PersonNumbers;
 }
 
-/** A person's numbers of the period, whatever logins they hold (`PeopleList.combine`). */
+/** A person's numbers of the period, whatever logins they hold (`PeopleList.of`). */
 export interface PersonNumbers {
   now: PersonNow;
   work: PeriodWork | null;
   quality: PeriodQuality | null | undefined;
+  /** A finished shift's numbers are still being counted by Hub. */
+  qualityPending: boolean;
   aiSpendMicroUsd: number | null | undefined;
-}
-
-function totalsOf(parts: readonly WorkTotals[]): WorkTotals {
-  const salesNetMills = millsToNumber(sumMills(parts.map((part) => part.salesNetMills)));
-  const workedMinutes = parts.reduce((sum, part) => sum + part.workedMinutes, 0);
-  return {
-    shifts: parts.reduce((sum, part) => sum + part.shifts, 0),
-    workedMinutes,
-    salesNetMills,
-    perHourMills: perHourMills(salesNetMills, workedMinutes),
-  };
-}
-
-/** The work of several logins as one: summed; the window before is known when any login's is. */
-function sumWork(parts: readonly PeriodWork[]): PeriodWork {
-  if (parts.length === 1) return parts[0]!;
-  const previous = parts.flatMap((part) => (part.previous ? [part.previous] : []));
-  return {
-    ...totalsOf(parts),
-    overlapNetMills: millsToNumber(sumMills(parts.map((part) => part.overlapNetMills))),
-    previous: previous.length === 0 ? null : totalsOf(previous),
-  };
 }
 
 export function usePeopleList(period: ResolvedPeriod, page: string | null): PeopleList {
   const { fullOwner } = useMe();
-  const sales = useShiftSales(period, page, true);
-  const numbers = useNumbers(period);
-  const now = useNow();
-  const accounts = useAccounts(fullOwner);
-  const spend = useAiSpend(period, fullOwner);
-
-  const users = accounts.data ?? [];
-  const byId = new Map(users.map((user) => [user.id, user]));
-  const periodShifts = sales.data?.shifts ?? [];
-  const reach = reachOf(period, page);
-  // Hub's lines are people; a login's row here takes its own shifts of its person's line.
-  const numbersOfLogin = (userId: number) => numbers.data?.chatters.find((one) => one.userIds.includes(userId))?.shifts.filter((shift) => shift.userId === userId);
-  const qualityState = stateOfRead(numbers, numbersWindow(period) !== null);
-  const spendState = stateOfRead(spend, fullOwner);
-
-  const rows: ListedLogin[] = [];
-  for (const chatter of sales.data?.chatters ?? []) {
-    const user = byId.get(chatter.userId);
-    // A login switched off, without a shift in the period, is not a row (the owner's accounts tell it).
-    if (user && stateOf(user) === "disabled" && chatter.shifts === 0) continue;
-    const counted = numbersOfLogin(chatter.userId);
-    rows.push({
-      userId: chatter.userId,
-      work: workOf(chatter),
-      quality: qualityState !== "ready" ? undefined : counted && counted.length > 0 ? qualityOf(counted) : null,
-    });
-  }
-
-  const working = rows.filter((row) => row.quality);
-  const team = {
-    replyMedianSeconds: median(working.map((row) => row.quality!.replyMedianSeconds).filter((value): value is number => value !== null)),
-    unansweredAtEnd: median(working.map((row) => row.quality!.unansweredAtEnd).filter((value): value is number => value !== null)),
-  };
+  const summary = usePeopleSummary(period, page);
+  const data = summary.data;
+  const main = stateOfRead(summary, periodWindow(period) !== null);
+  const people = data?.people ?? [];
+  const spendFailed = people.some((one) => one.ai?.status === "unavailable");
 
   return {
-    rows,
-    team,
-    comparable: sales.data === undefined || (sales.data.previous !== null && rows.some((row) => row.work.previous)),
-    knownSince: sales.data?.knownSince ? moscowDayOf(sales.data.knownSince) : null,
-    main: stateOfRead(sales, salesWindow(period) !== null),
-    quality: qualityState,
-    spend: spendState,
-    tooLong: salesWindow(period) === null,
-    refreshing: sales.isPlaceholderData || (sales.isFetching && sales.data !== undefined),
-    updatedAt: sales.dataUpdatedAt,
-    stale: sales.isRefetchError,
-    refresh: () => {
-      void sales.refetch();
-      void numbers.refetch();
-      void now.refetch();
-      if (fullOwner) {
-        void accounts.refetch();
-        void spend.refetch();
-      }
-    },
-    retryQuality: () => void numbers.refetch(),
-    combine: (userIds) => {
-      const chatters = sales.data?.chatters ?? [];
-      const mine = userIds.flatMap((id) => {
-        const chatter = chatters.find((one) => one.userId === id);
-        return chatter ? [workOf(chatter)] : [];
-      });
-      // Hub joins a person's logins itself: the line that holds any of them is the person's.
-      const counted = (numbers.data?.chatters ?? []).find((one) => one.userIds.some((id) => userIds.includes(id)))?.shifts ?? [];
-      const spent = spendState === "ready" ? userIds.map((id) => spend.data!.get(String(id))).filter((value): value is number => typeof value === "number") : [];
+    team: data?.team ?? { replyMedianSeconds: null, unansweredAtEnd: null },
+    withQuality: people.filter((one) => one.quality.value !== null).length,
+    comparable: data === undefined || data.comparable,
+    knownSince: data?.meta.knownSince ? moscowDayOf(data.meta.knownSince) : null,
+    main,
+    quality: main,
+    spend: !fullOwner ? "off" : main === "ready" ? (spendFailed ? "failed" : "ready") : main,
+    tooLong: periodWindow(period) === null,
+    refreshing: summary.isPlaceholderData || (summary.isFetching && data !== undefined),
+    updatedAt: summary.dataUpdatedAt,
+    stale: summary.isRefetchError,
+    refresh: () => void summary.refetch(),
+    retryQuality: () => void summary.refetch(),
+    of: ({ code, userIds }) => {
+      const found = people.find((one) => one.personCode === code) ?? people.find((one) => one.userIds.some((id) => userIds.includes(id)));
+      if (data === undefined) return { now: NOBODY_NOW, work: null, quality: undefined, qualityPending: false, aiSpendMicroUsd: undefined };
+      // Not in Hub's list: no shift in the period nor the window before, not on shift now, no AI spend of the period.
+      if (found === undefined) return { now: NOBODY_NOW, work: null, quality: null, qualityPending: false, aiSpendMicroUsd: fullOwner && !spendFailed ? null : undefined };
       return {
-        now: mergeNows(userIds.map((id) => nowOf(id, now.data?.shifts, periodShifts, reach))),
-        work: mine.length === 0 ? null : sumWork(mine),
-        quality: qualityState !== "ready" ? undefined : mine.length === 0 ? null : qualityOf(counted),
-        aiSpendMicroUsd: spendState !== "ready" ? undefined : spent.length === 0 ? null : spent.reduce((sum, value) => sum + value, 0),
+        now: found.now,
+        work: found.work === null ? null : workOf(found.work, found.previous),
+        quality: qualityOf(found.quality),
+        qualityPending: found.quality.status === "pending",
+        aiSpendMicroUsd: aiOf(found.ai),
       };
     },
   };
@@ -524,6 +317,8 @@ export interface PersonCard {
   salesRead: ReadState;
   /** Who is on shift now is known (the header's status): until then the status is a placeholder, so the line never moves. */
   nowKnown: boolean;
+  /** The login working the shift going on now (its review is that login's). */
+  onShiftUserId: number | null;
   main: ReadState;
   quality: ReadState;
   tooLong: boolean;
@@ -536,145 +331,121 @@ export interface PersonCard {
 }
 
 /**
- * One person's statistics (`teamChatterStats`), checked to be theirs. Shared by the card's tabs. A new period shows its
- * own numbers only: never the period before's under the new one's name.
+ * One login's «Работа» (`teamPersonShifts`): ONE request for the card's numbers, shifts, sales, visits and its header's
+ * status. A new period shows its own numbers only: never the period before's under the new one's name.
  */
-export function usePersonStats(userId: number, period: ResolvedPeriod, today: string) {
-  const days = statsDays(period, today);
+export function usePersonShifts(userId: number, period: ResolvedPeriod, page: string | null, enabled = true) {
+  const window = periodWindow(period);
+  const query = { userId, ...window!, ...(page ? { pageLabel: page } : {}) };
+  return useQuery({
+    queryKey: ["people", "person-shifts", userId, window?.from ?? null, window?.to ?? null, page] as const,
+    queryFn: ({ signal }) => kernel.teamPersonShifts({ query }, { signal }),
+    enabled: enabled && window !== null && Number.isInteger(userId) && userId > 0,
+    staleTime: 30_000,
+    // A period going on moves: a shift earns, a shift's numbers arrive.
+    refetchInterval: period.current ? 2 * MINUTE : false,
+    // A login Hub does not know (or the viewer does not see) is a 404: asked again it stays one.
+    retry: (count, error) => hubErrorStatus(error) !== 404 && count < 2,
+  });
+}
+
+/**
+ * One person's statistics (`teamChatterStats`) of the period's own window, checked to be theirs: «Продажи». A new period
+ * shows its own numbers only: never the period before's under the new one's name.
+ */
+export function usePersonStats(userId: number, period: ResolvedPeriod) {
+  const window = salesWindow(period);
   const query = useQuery({
-    queryKey: ["people", "stats", userId, days] as const,
-    queryFn: ({ signal }) => kernel.teamChatterStats({ query: { days: days!, userId } }, { signal }),
-    enabled: days !== null && Number.isInteger(userId) && userId > 0,
+    queryKey: ["people", "stats", userId, window?.days ?? null, window?.until ?? null] as const,
+    queryFn: ({ signal }) => kernel.teamChatterStats({ query: { ...window!, userId } }, { signal }),
+    enabled: window !== null && Number.isInteger(userId) && userId > 0,
     staleTime: MINUTE,
     refetchInterval: period.current ? 5 * MINUTE : false,
   });
   const answer = query.data?.stats ?? null;
   // Hub answers an unknown id with the first person it knows: only the asked one's numbers count.
   const stats = answer && answer.user.userId === userId ? answer : null;
-  const inPeriod = (date: string) => date >= period.from && date <= period.to;
   return {
     query,
-    days,
+    /** null — the period is longer than Hub reads. */
+    window,
     stats,
     /** The answer came and is someone else's (or nobody's). */
     stranger: query.data !== undefined && stats === null,
-    inPeriod,
   };
 }
 
-/** A login as the people registry gives it (a person's card): who it is without the owner's account list. */
+/** A login as the people registry gives it (a person's card): who it is without asking Hub for the login. */
 export interface KnownLogin {
   username: string;
   role: string;
   state: "active" | "invited" | "disabled" | "deleted";
 }
 
-/**
- * The card of one login (`WorkTab`). `login` — the people registry's (a person's card, `PersonCard`): its role and state
- * come from there, and the owner's account list and AI spend are not read; absent — a login no person holds
- * (`LoginCard`), read from the owner's account list with its AI spend.
- */
-export function usePersonCard(userId: number, period: ResolvedPeriod, page: string | null, today: string, login?: KnownLogin): PersonCard {
-  const { fullOwner } = useMe();
-  const admin = fullOwner && login === undefined;
-  const sales = useShiftSales(period, page, false);
-  const numbers = useNumbers(period, userId);
-  const now = useNow();
-  const accounts = useAccounts(admin);
-  const spend = useAiSpend(period, admin);
-  const statsRead = usePersonStats(userId, period, today);
-  const { stats } = statsRead;
+type CardShift = PersonShiftsAnswer["shifts"][number];
 
-  const user = login !== undefined ? undefined : accounts.data?.find((one) => one.id === userId && !one.deletedAt);
-  const chatter = sales.data?.chatters.find((one) => one.userId === userId);
-  const periodShifts = sales.data?.shifts ?? [];
-  const reach = reachOf(period, page);
-  const counted = numbers.data?.chatters.find((one) => one.userIds.includes(userId));
-  const qualityState = stateOfRead(numbers, numbersWindow(period) !== null);
-  const spendState = stateOfRead(spend, admin);
-
-  const username = login?.username ?? user?.username ?? chatter?.username ?? stats?.user.username ?? null;
-  const known = username !== null;
-  const settled = sales.data !== undefined && (!admin || accounts.data !== undefined) && (statsRead.days === null || !statsRead.query.isPending);
-  const missing = settled && !known;
-
-  const person: PersonSummary | null = username === null ? null : {
-    userId,
-    username,
-    role: roleOf(login?.role ?? user?.role),
-    // A deleted login of the registry reads as switched off (it signs in no more).
-    state: login !== undefined ? (login.state === "deleted" ? "disabled" : login.state) : user ? stateOf(user) : null,
-    disabledAt: user?.disabledAt ?? null,
-    pages: user ? user.assignedPages.map((ref) => ref.label) : (stats?.pages.map((one) => one.pageLabel) ?? []),
-    now: nowOf(userId, now.data?.shifts, periodShifts, reach),
-    work: chatter ? workOf(chatter) : sales.data ? { shifts: 0, workedMinutes: 0, salesNetMills: 0, perHourMills: null, overlapNetMills: 0, previous: null } : null,
-    quality: qualityState !== "ready" ? undefined : counted ? qualityOf(counted.shifts) : null,
-    aiSpendMicroUsd: spendState === "ready" ? (spend.data!.get(String(userId)) ?? null) : undefined,
+function shiftOf(shift: CardShift): PersonShift {
+  return {
+    startedAt: shift.startedAt,
+    endedAt: shift.endedAt,
+    ongoing: shift.ongoing,
+    date: shift.date,
+    workedMinutes: shift.workedMinutes,
+    pauses: shift.pauses,
+    pages: shift.pages,
+    salesNetMills: shift.salesNetMills,
+    overlapNetMills: shift.overlapNetMills,
+    sales: shift.sales,
+    perHourMills: shift.perHourMills,
+    numbers: shift.quality.value,
+    numbersPending: shift.quality.status === "pending",
+    saleList: shift.saleList,
   };
+}
 
-  // The sales of each shift, from the statistics (matched by the login and the start: the statistics are the person's,
-  // every login of theirs; a page filter keeps that page's).
-  const statsShifts = new Map((stats?.shifts ?? []).map((shift) => [`${shift.userId ?? stats!.user.userId}:${shift.startedAt}`, shift]));
-  const numbersByStart = new Map((counted?.shifts ?? []).filter((shift) => shift.userId === userId).map((shift) => [shift.startedAt, shift.numbers]));
-  const salesRead: ReadState = statsRead.days === null ? "off" : stats ? "ready" : statsRead.query.isError ? "failed" : statsRead.query.isPending ? "loading" : "failed";
+/**
+ * The card of one login (`WorkTab`), from `teamPersonShifts`. `login` — the people registry's (a person's card,
+ * `PersonCard`): its name, role and state come from there; absent — a login no person holds (`LoginCard`): Hub's answer
+ * names it, with the owner's AI spend.
+ */
+export function usePersonCard(userId: number, period: ResolvedPeriod, page: string | null, login?: KnownLogin): PersonCard {
+  const read = usePersonShifts(userId, period, page);
+  const data = read.data;
+  const missing = read.isError && hubErrorStatus(read.error) === 404;
+  const main = stateOfRead(read, periodWindow(period) !== null);
 
-  const shifts: PersonShift[] = periodShifts
-    .filter((shift) => shift.userId === userId)
-    .map((shift) => {
-      const fromStats = statsShifts.get(`${shift.userId}:${shift.startedAt}`);
-      const block = numbersByStart.get(shift.startedAt);
-      const saleList = salesRead === "ready"
-        ? (fromStats?.sales ?? []).filter((sale) => page === null || sale.pageLabel === page)
-        : undefined;
-      return {
-        startedAt: shift.startedAt,
-        endedAt: shift.endedAt,
-        ongoing: shift.ongoing,
-        date: shift.date,
-        workedMinutes: shift.workedMinutes,
-        pauses: shift.pauses,
-        pages: shift.pages.map((one) => one.pageLabel),
-        salesNetMills: shift.salesNetMills,
-        overlapNetMills: shift.overlapNetMills,
-        sales: shift.sales,
-        perHourMills: perHourMills(shift.salesNetMills, shift.workedMinutes),
-        numbers: qualityState !== "ready" ? undefined : block ? shiftNumbersOf(block) : null,
-        saleList,
-      };
-    })
-    .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-
-  const visits: PersonVisit[] = (stats?.visits ?? [])
-    .filter((visit) => statsRead.inPeriod(visit.date))
-    .map((visit) => ({ startedAt: visit.startedAt, endedAt: visit.endedAt, workedMinutes: visit.workedMinutes, messages: visit.messages }));
-
-  const knownSince = stats?.activitySince ?? sales.data?.knownSince ?? null;
+  const person: PersonSummary | null = data === undefined ? null : {
+    userId,
+    username: login?.username ?? data.person.username,
+    role: roleOf(login?.role ?? data.person.role),
+    // A deleted login of the registry reads as switched off (it signs in no more).
+    state: login !== undefined ? (login.state === "deleted" ? "disabled" : login.state) : data.person.state,
+    disabledAt: data.person.disabledAt,
+    pages: data.person.pages,
+    now: data.now,
+    work: workOf(data.work, data.previous),
+    quality: qualityOf(data.quality),
+    qualityPending: data.quality.status === "pending",
+    aiSpendMicroUsd: aiOf(data.ai),
+  };
 
   return {
     person,
     missing,
-    shifts,
-    visits,
-    knownSince: knownSince ? moscowDayOf(knownSince) : null,
-    salesRead,
-    nowKnown: now.data !== undefined || now.isError,
-    main: stateOfRead(sales, salesWindow(period) !== null),
-    quality: qualityState,
-    tooLong: salesWindow(period) === null,
-    refreshing: sales.isPlaceholderData || (sales.isFetching && sales.data !== undefined),
-    updatedAt: sales.dataUpdatedAt,
-    stale: sales.isRefetchError,
-    refresh: () => {
-      void sales.refetch();
-      void numbers.refetch();
-      void now.refetch();
-      void statsRead.query.refetch();
-      if (admin) {
-        void accounts.refetch();
-        void spend.refetch();
-      }
-    },
-    retryQuality: () => void numbers.refetch(),
+    shifts: (data?.shifts ?? []).map(shiftOf),
+    visits: (data?.visits ?? []).map((visit) => ({ startedAt: visit.startedAt, endedAt: visit.endedAt, workedMinutes: visit.workedMinutes, messages: visit.messages })),
+    knownSince: data?.meta.knownSince ? moscowDayOf(data.meta.knownSince) : null,
+    salesRead: main,
+    nowKnown: data !== undefined || read.isError,
+    onShiftUserId: data?.now.onShiftUserId ?? null,
+    main: missing ? "failed" : main,
+    quality: main,
+    tooLong: periodWindow(period) === null,
+    refreshing: read.isFetching && data !== undefined,
+    updatedAt: read.dataUpdatedAt,
+    stale: read.isRefetchError,
+    refresh: () => void read.refetch(),
+    retryQuality: () => void read.refetch(),
   };
 }
 
@@ -691,16 +462,7 @@ export interface RateRow {
   netMills: number | null;
 }
 
-export { personFansOf, personSalesOf, type PersonNumbersRead, type PersonSales } from "./personSales.js";
-
-/**
- * The person's `teamChatterNumbers` read, as «Продажи» takes its fans from it (`personFansOf`): the answer and the period
- * the screen asked it for. The same entry as the card's quality numbers (`useNumbers`): one request.
- */
-export function usePersonNumbers(userId: number, period: ResolvedPeriod): PersonNumbersRead {
-  const numbers = useNumbers(period, userId);
-  return { answer: numbers.data, asked: numbersWindow(period) };
-}
+export { personSalesOf, type PersonSales } from "./personSales.js";
 
 // ─────────────────────────────────────────────── «Продажи → Цена, Скорость» of a person
 

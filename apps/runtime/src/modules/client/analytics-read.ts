@@ -44,3 +44,22 @@ export async function analyticsRead<T>(
     abort.dispose();
   }
 }
+
+/**
+ * A heavy statistics GET whose service keys its own shared reads (services/team-shift-sales.ts `loadTeamWindow`: one
+ * read for every viewer and person asking the same window): the request's signal for the budget's wait, and the 503's
+ * `Retry-After`. The service checks who asks before any budgeted read.
+ */
+export async function analyticsReadShared<T>(reply: Reply, read: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const abort = replyAbortSignal(reply);
+  try {
+    return await read(abort.signal);
+  } catch (error) {
+    if (error instanceof ServiceUnavailableError && error.reason === ANALYTICS_BUSY_REASON) {
+      reply.header("retry-after", String(ANALYTICS_RETRY_AFTER_SECONDS));
+    }
+    throw error;
+  } finally {
+    abort.dispose();
+  }
+}

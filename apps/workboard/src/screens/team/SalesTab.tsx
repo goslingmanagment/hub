@@ -4,7 +4,7 @@ import { ruPlural } from "@agency_hub_core/ui/plural";
 import { SaleKinds, TopFans } from "@/shared/SalesParts";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
-import { personSalesOf, usePersonNumbers, usePersonRates, usePersonStats, type RateRow, type ReadState } from "./data.js";
+import { personSalesOf, usePersonRates, usePersonStats, type RateRow, type ReadState } from "./data.js";
 import { capitalized, DELAY_WORDS, periodWords, PRICE_WORDS, shareOf, shareText } from "@agency_hub_core/ui/people/words";
 
 /**
@@ -22,14 +22,13 @@ export function SalesTab({ userId, userIds, name }: {
 }) {
   const { period, today } = usePeriod();
   const { page } = usePageFilter();
-  const { query, days, stats, stranger } = usePersonStats(userId, period, today);
+  const { query, window, stats, stranger } = usePersonStats(userId, period);
   const rates = usePersonRates(userIds ?? [userId], period, today, page);
-  const numbers = usePersonNumbers(userId, period);
 
-  if (days === null) {
+  if (window === null) {
     return (
       <Card>
-        <EmptyState title="Слишком давно">Продажи по фанам, ценам и скорости ответа Hub отдаёт только за последний 31 день.</EmptyState>
+        <EmptyState title="Период длиннее 31 дня">Продажи по фанам, ценам и скорости ответа Hub считает не больше чем за 31 день. Выберите период короче.</EmptyState>
       </Card>
     );
   }
@@ -38,12 +37,12 @@ export function SalesTab({ userId, userIds, name }: {
   if (stranger || !stats) {
     return (
       <Card>
-        <EmptyState title="Продаж не найдено">За последний 31 день у {name} не было смен на ваших страницах.</EmptyState>
+        <EmptyState title="Продаж не найдено">{capitalized(periodWords(period))} у {name} не было смен на ваших страницах.</EmptyState>
       </Card>
     );
   }
 
-  const sales = personSalesOf(stats, period, page, numbers, userIds ?? [stats.user.userId]);
+  const sales = personSalesOf(stats, period, page);
   const sent = (rates.byPrice ?? []).reduce((sum, row) => sum + row.base, 0);
   const replied = (rates.byDelay ?? []).reduce((sum, row) => sum + row.base, 0);
   if (sales.totalNetMills === 0 && rates.byPrice !== null && rates.byDelay !== null && sent === 0 && replied === 0) {

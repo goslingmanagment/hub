@@ -43,6 +43,7 @@ export function ShiftTable({ card, userId, canOpen }: { card: PersonCard; userId
   const pagesVary = new Set(card.shifts.map((row) => pagesInOrder(row.pages).join(","))).size > 1;
 
   const slow = (row: PersonShift, show: (numbers: NonNullable<PersonShift["numbers"]>) => ReactNode) => {
+    if (row.numbersPending) return <Tooltip content="Числа смены ещё считаются: появятся через несколько минут" align="end"><span className="people-dash">—</span></Tooltip>;
     if (row.numbers === undefined) {
       return numbersFailed
         ? <Tooltip content="Hub не ответил" align="end"><span className="people-dash">—</span></Tooltip>

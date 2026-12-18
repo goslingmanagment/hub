@@ -46,7 +46,7 @@ export function TeamScreen() {
   const leadPages = isOwner ? null : new Set((visible.data ?? []).map((one) => one.label));
   const shown = people.filter((person) => {
     if (person.kind !== "human") return false;
-    const own = numbers.combine(liveLogins(person).map((login) => login.userId));
+    const own = numbers.of({ code: person.code, userIds: liveLogins(person).map((login) => login.userId) });
     const worked = own.work !== null && own.work.shifts + (own.work.previous?.shifts ?? 0) > 0;
     if (!onPagesOf(person, leadPages, worked)) return false;
     // The chat team (contracts chat-team.ts): chatters and team leads, and whoever had shifts; a content manager with
@@ -59,7 +59,7 @@ export function TeamScreen() {
   // who had a shift in the period. The rest of the chat team (team leads without shifts) folds below.
   const team: Row[] = shown
     .filter((person) => person.state === "working" || person.state === "set_up")
-    .map((person) => ({ person, numbers: numbers.combine(liveLogins(person).map((login) => login.userId)) }));
+    .map((person) => ({ person, numbers: numbers.of({ code: person.code, userIds: liveLogins(person).map((login) => login.userId) }) }));
   const rows = team.filter((row) => row.person.role === "chatter" || (row.numbers.work?.shifts ?? 0) > 0);
   const others = team.filter((row) => !rows.includes(row)).map((row) => row.person)
     .sort((a, b) => (OTHERS_ORDER[a.role] ?? 9) - (OTHERS_ORDER[b.role] ?? 9) || a.displayName.localeCompare(b.displayName, "ru"));
@@ -281,7 +281,7 @@ function useColumns(list: PeopleList, isOwner: boolean, page: string | null): Co
   const { team, comparable } = list;
   const loading = list.main === "loading";
   // Outliers are marked only among three or more people with numbers (as before the registry).
-  const crowd = list.rows.filter((row) => row.quality).length >= 3;
+  const crowd = list.withQuality >= 3;
   return useMemo(() => {
     /**
      * The change against the window before, by the one rule of Delta (D13): calm better / worse colours as on «Смены»,
@@ -296,6 +296,7 @@ function useColumns(list: PeopleList, isOwner: boolean, page: string | null): Co
       if (loading) return <Pending />;
       if (!row.numbers.work || row.numbers.work.shifts === 0) return <Dash hint="Смен не было" />;
       if (row.numbers.quality === undefined) return list.quality === "failed" ? <Dash hint="Hub не ответил" /> : <Pending />;
+      if (row.numbers.qualityPending) return <Dash hint="Числа смен ещё считаются: появятся через несколько минут" />;
       if (row.numbers.quality === null) return <Dash hint="Смена ещё идёт: числа будут после её конца" />;
       return show(row.numbers.quality);
     };
