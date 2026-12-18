@@ -20,10 +20,23 @@ export async function findFirstChatterActivity(db: Database, userIds: readonly n
   return first === null ? null : new Date(first);
 }
 
-/** Everyone's first minute Hub has in the extension, by user id. */
+/**
+ * Everyone's first minute Hub has in the extension, by user id. One probe of the primary key (user_id, page_id, minute)
+ * per login and page — its first minute there — instead of reading every minute ever kept: the earliest of a login's
+ * pages is its first. A login with no minute is not in the map.
+ */
 export async function listFirstChatterActivities(db: Database): Promise<Map<number, Date>> {
   const result = await db.execute<{ user_id: string | number; first: Date | string }>(sql`
-    select user_id, min(minute) as first from chatter_activity_minutes group by user_id`);
+    select u.id as user_id, min(f.minute) as first
+    from users u
+    cross join pages p
+    cross join lateral (
+      select m.minute from chatter_activity_minutes m
+      where m.user_id = u.id and m.page_id = p.id
+      order by m.minute
+      limit 1
+    ) f
+    group by u.id`);
   return new Map(result.rows.map((row) => [Number(row.user_id), new Date(row.first)]));
 }
 

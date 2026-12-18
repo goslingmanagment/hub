@@ -20,6 +20,8 @@ import { shiftReportHandlers } from "./shift-reports.ts";
 import { teamWorld } from "./team-world.ts";
 
 type Shifts = KernelOperationResponse<"accountShifts">;
+type Journal = KernelOperationResponse<"accountShiftJournal">;
+type CurrentShift = KernelOperationResponse<"accountCurrentShift">;
 type Today = KernelOperationResponse<"workboardToday">;
 
 const HOUR_MS = 3_600_000;
@@ -107,6 +109,19 @@ function workboardToday(request: DemoRequest): Today {
     team: { firstDay: (request.scenario === "today-first" || request.scenario === "today-noteam") && user.role !== "owner", teams, reviews },
     serverNow: request.now.toISOString(),
   };
+}
+
+/** `accountShiftJournal`: `accountShifts` without the statistics' comparisons, as Hub answers it. */
+function accountShiftJournal(request: DemoRequest): Journal {
+  const { stats, ...rest } = accountShifts(request);
+  const { ppv: _ppv, replies: _replies, ...journal } = stats;
+  return { ...rest, stats: journal };
+}
+
+/** `accountCurrentShift`: the demo person's shift going on, of the last two days' statistics. */
+function accountCurrentShift(request: DemoRequest): CurrentShift {
+  const stats = accountHandlers.accountChatterStats!({ ...request, query: { days: "2" } });
+  return { serverNow: request.now.toISOString(), shift: isDemoReply(stats) ? null : stats.shifts.find((shift) => shift.ongoing) ?? null };
 }
 
 type ShiftLiveAnswer = KernelOperationResponse<"accountShiftLive">;
@@ -213,4 +228,4 @@ function teamNewcomers(request: DemoRequest): Newcomers | ReturnType<typeof demo
   };
 }
 
-export const todayHandlers: DemoHandlers = { accountShifts, accountShiftLive, workboardToday, teamNewcomers };
+export const todayHandlers: DemoHandlers = { accountShifts, accountShiftJournal, accountCurrentShift, accountShiftLive, workboardToday, teamNewcomers };

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { monitorEventLoopDelay, type IntervalHistogram } from "node:perf_hooks";
 
 import {
   insertOpsMetricSamples,
@@ -58,6 +59,24 @@ export function runtimeMemorySamples(
     { metric: `process_rss_bytes_${role}`, quantile: "p50", valueMs: usage.rss },
     { metric: `process_heap_used_bytes_${role}`, quantile: "p50", valueMs: usage.heapUsed },
     { metric: `process_external_bytes_${role}`, quantile: "p50", valueMs: usage.external },
+  ];
+}
+
+/** A pool as the heartbeat reads it: how many checkouts wait for a connection now. */
+export interface WaitingPool {
+  readonly waitingCount: number;
+}
+
+/**
+ * The api's load as single readings beside its memory (`process_*`/`db_*`, quantile 'p50'; skipped by the sampler
+ * deadman): the event loop's delay, p99 in ms over the 5 minutes, and the most checkouts seen waiting for a connection
+ * of the main pool and of the statistics pool (services/analytics-budget.ts) at any beat of them. Pure.
+ */
+export function apiLoadSamples(input: { eventLoopP99Ms: number | null; poolWaiting: number; analyticsPoolWaiting: number | null }): OpsMetricSampleInput[] {
+  return [
+    ...(input.eventLoopP99Ms === null ? [] : [{ metric: "process_event_loop_p99_ms_api", quantile: "p50" as const, valueMs: input.eventLoopP99Ms }]),
+    { metric: "db_pool_waiting_api", quantile: "p50", valueMs: input.poolWaiting },
+    ...(input.analyticsPoolWaiting === null ? [] : [{ metric: "db_analytics_pool_waiting_api", quantile: "p50" as const, valueMs: input.analyticsPoolWaiting }]),
   ];
 }
 
@@ -131,6 +150,8 @@ export function startRuntimeHeartbeat(
      *  has settled, upserted or failed (the `sync` role's stall watchdog:
      *  a beat that never settles is a stall, a failed one is not). */
     watchBeat?: (() => { done(): void }) | undefined;
+    /** The api's pools (`apiLoadSamples`): given, the role also records its event loop delay and their waits. */
+    pools?: { main: WaitingPool; analytics?: WaitingPool | undefined } | undefined;
   } = {},
 ): RuntimeHeartbeat {
   const instanceId = randomUUID();
@@ -150,6 +171,34 @@ export function startRuntimeHeartbeat(
   // hung insert must never hold back the next beat and its health file.
   let memoryWrite: Promise<void> | null = null;
   let readCounterWrite: Promise<void> | null = null;
+  // The api's load (`apiLoadSamples`): the event loop's delay since the last sample, the most waits seen at a beat.
+  const pools = options.pools;
+  let eventLoop: IntervalHistogram | null = null;
+  if (pools !== undefined) {
+    eventLoop = monitorEventLoopDelay({ resolution: 20 });
+    eventLoop.enable();
+  }
+  let poolWaitingMax = 0;
+  let analyticsPoolWaitingMax = 0;
+  const notePoolWaits = () => {
+    if (pools === undefined) return;
+    poolWaitingMax = Math.max(poolWaitingMax, pools.main.waitingCount);
+    analyticsPoolWaitingMax = Math.max(analyticsPoolWaitingMax, pools.analytics?.waitingCount ?? 0);
+  };
+  const loadSamples = (): OpsMetricSampleInput[] => {
+    if (pools === undefined) return [];
+    notePoolWaits();
+    const p99 = eventLoop !== null && eventLoop.count > 0 ? eventLoop.percentile(99) / 1e6 : null;
+    const samples = apiLoadSamples({
+      eventLoopP99Ms: p99,
+      poolWaiting: poolWaitingMax,
+      analyticsPoolWaiting: pools.analytics === undefined ? null : analyticsPoolWaitingMax,
+    });
+    eventLoop?.reset();
+    poolWaitingMax = 0;
+    analyticsPoolWaitingMax = 0;
+    return samples;
+  };
 
   /** The payload seam's read counters since the last flush, in ONE `ops_metric_samples` write of 0–2 rows: the
    *  `hot_zstd` fallbacks (the nightly verifier counts them) and the catalog failures with no `hot_zstd` body
@@ -196,7 +245,7 @@ export function startRuntimeHeartbeat(
     if (stopped || memoryWrite) return;
     if (lastMemorySampleAtMs !== null && nowMs - lastMemorySampleAtMs < RUNTIME_MEMORY_SAMPLE_INTERVAL_MS) return;
     lastMemorySampleAtMs = nowMs;
-    memoryWrite = insertOpsMetricSamples(app.db, runtimeMemorySamples(role))
+    memoryWrite = insertOpsMetricSamples(app.db, [...runtimeMemorySamples(role), ...loadSamples()])
       .catch((error: unknown) => {
         app.logger.warn({ err: error, role }, "runtime memory gauge write failed");
       })
@@ -206,6 +255,7 @@ export function startRuntimeHeartbeat(
   };
 
   const beat = async () => {
+    notePoolWaits();
     try {
       // Report the EFFECTIVE config this process actually consumes: loadEffectiveConfig
       // overlays only wired live (editable + reload) overrides, so `running` matches the
@@ -263,6 +313,7 @@ export function startRuntimeHeartbeat(
     async stop() {
       stopped = true;
       clearInterval(timer);
+      eventLoop?.disable();
       const deadlineMs = Date.now() + stopTimeoutMs;
       // Prefer removeInstance after the beat settles: its `stopped` check skips an upsert that
       // has not started yet, and a finished upsert cannot resurrect a removed row. If the beat

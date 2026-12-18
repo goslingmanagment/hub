@@ -11,6 +11,10 @@
  *   teams: who is on a shift, who the schedule names and is not on one, the schedule's gaps of the next three days,
  *   yesterday's shifts without a lead's note. Cut to the viewer's teams on the server (services/teams.ts). No money of
  *   people anywhere.
+ * - `accountShiftJournal` — `accountShifts` as «Мои смены», «Сегодня» and the review's own report read it: the same
+ *   rows, the statistics without the PPV and reply comparisons nobody of them shows (their reads are the slowest part).
+ * - `accountCurrentShift` — the person's own shift going on now, from the last two days' shifts alone (no reports, no
+ *   comparisons): the minute's poll of «Мои смены» for a period that does not hold it.
  */
 import { z } from "zod";
 
@@ -78,6 +82,17 @@ export const accountShiftsResponseSchema = z.object({
    */
   previous: z.object({ startsAt: isoTimestamp, endsAt: isoTimestamp, sameTime: z.boolean(), reportedMills: mills.nullable() }),
   serverNow: isoTimestamp,
+});
+
+/** `accountShifts`' statistics without the PPV and reply comparisons (`accountShiftJournal`). */
+export const journalStatsSchema = chatterStatsSchema.omit({ ppv: true, replies: true });
+
+export const accountShiftJournalResponseSchema = accountShiftsResponseSchema.extend({ stats: journalStatsSchema });
+
+export const accountCurrentShiftResponseSchema = z.object({
+  serverNow: isoTimestamp,
+  /** The person's shift going on now (any login of theirs); null — none. */
+  shift: chatterStatsSchema.shape.shifts.element.nullable(),
 });
 
 const todayPersonSchema = z.object({ userId: intId, name: z.string() });
@@ -174,6 +189,9 @@ export type TeamNewcomersResponse = z.infer<typeof teamNewcomersResponseSchema>;
 export type AccountShiftsQuery = z.infer<typeof accountShiftsQuerySchema>;
 export type AccountShiftsResponse = z.infer<typeof accountShiftsResponseSchema>;
 export type OwnShiftRow = z.infer<typeof ownShiftRowSchema>;
+export type JournalStats = z.infer<typeof journalStatsSchema>;
+export type AccountShiftJournalResponse = z.infer<typeof accountShiftJournalResponseSchema>;
+export type AccountCurrentShiftResponse = z.infer<typeof accountCurrentShiftResponseSchema>;
 export type OwnShiftRowState = (typeof OWN_SHIFT_ROW_STATES)[number];
 export type WorkboardTodayResponse = z.infer<typeof workboardTodayResponseSchema>;
 
@@ -185,6 +203,21 @@ export const workboardTodayRouteSchemas = {
       + "place. Sales only, no pay. The ledger not answering leaves `reportsRead` false and the shifts still come.",
     querystring: accountShiftsQuerySchema,
     response: { 200: accountShiftsResponseSchema, 400: errorResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema },
+  },
+  accountShiftJournal: {
+    auth: { kind: "any-session" }, tags: ["client"],
+    summary: "The caller's own shifts of a window with their reports, as «Мои смены» and «Сегодня» show them",
+    description: "`accountShifts` without the statistics' PPV and reply comparisons (no screen of the journal shows them); "
+      + "the same rows, paired in the same place. Read-only; sales only, no pay.",
+    querystring: accountShiftsQuerySchema,
+    response: { 200: accountShiftJournalResponseSchema, 400: errorResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema },
+  },
+  accountCurrentShift: {
+    auth: { kind: "any-session" }, tags: ["client"],
+    summary: "The caller's own shift going on now, if any",
+    description: "From the last two days' shifts (a night begun before yesterday's midnight is in), any login of the "
+      + "person's; no reports and no comparisons. Read-only; sales only, no pay.",
+    response: { 200: accountCurrentShiftResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema },
   },
   workboardToday: {
     auth: { kind: "any-session" }, tags: ["client"],

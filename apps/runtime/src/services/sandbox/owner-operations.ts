@@ -65,6 +65,8 @@ export const SANDBOX_OWNER_OPERATIONS: ReadonlySet<string> = new Set([
   // owner works none), the teams of the test realm (the models of its realm, `workboardToday`), the test realm's newcomers.
   "workboardToday",
   "accountShifts",
+  "accountShiftJournal",
+  "accountCurrentShift",
   "teamNewcomers",
   // What waits for it: the test realm's matters.
   "mattersList",

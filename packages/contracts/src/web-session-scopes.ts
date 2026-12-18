@@ -40,6 +40,9 @@ export const NARROW_WEB_SESSION_OPERATIONS = [
   // «Сегодня» and «Мои смены» (products package W): the person's shifts with their reports, paired on the server; the
   // previous shift's comment and the customs to give (the team part is never a narrow session's).
   "accountShifts",
+  // The same rows as «Мои смены» and «Сегодня» read them (without the statistics' comparisons), and the shift going on.
+  "accountShiftJournal",
+  "accountCurrentShift",
   "workboardToday",
   // Отчёт смены (ecosystem package F): the shift screen the extension opens, «Сдать смену» on it.
   "shiftReport",

@@ -136,6 +136,8 @@ export function createTestAppContext(
   return {
     db: testDb.db,
     pool: testDb.pool,
+    // The heavy statistics reads run on a read-only pool, as on the api (bootstrap.ts).
+    analyticsDb: testDb.readOnlyDb,
     logger,
     config,
     // Tests apply no boot overrides, so the raw env baseline equals the effective config.

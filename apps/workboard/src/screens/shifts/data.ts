@@ -439,7 +439,7 @@ export function useShiftsPeriod({ window, period, page, current }: ShiftsParams)
   const numbers = useQuery<NumbersResponse, Error, NumbersResponse, readonly unknown[]>({
     ...(shared === null ? {
       queryKey: ["shifts", "numbers", numbersFrom, numbersTo ?? "now"],
-      queryFn: () => kernel.teamChatterNumbers({ query: numbersTo === undefined ? { from: numbersFrom } : { from: numbersFrom, to: numbersTo } }),
+      queryFn: ({ signal }) => kernel.teamChatterNumbers({ query: numbersTo === undefined ? { from: numbersFrom } : { from: numbersFrom, to: numbersTo } }, { signal }),
     } : chatterNumbersQuery(shared)),
     staleTime: 5 * MINUTE,
     refetchInterval: current ? 5 * MINUTE : false,
@@ -461,7 +461,7 @@ export function useShiftNotes(window: ShiftsWindow, page: string | null, enabled
   };
   const query = useQuery({
     queryKey: ["shifts", "report-notes", params] as const,
-    queryFn: () => kernel.shiftReportNotes({ query: params }),
+    queryFn: ({ signal }) => kernel.shiftReportNotes({ query: params }, { signal }),
     enabled,
     staleTime: MINUTE,
     retry: false,
@@ -478,14 +478,14 @@ export function useNowOnShift(page: string | null) {
   const query = { days: 2, ...(page === null ? {} : { pageLabel: page }) };
   const sales = useQuery({
     queryKey: ["shifts", "now", query] as const,
-    queryFn: () => kernel.teamShiftSales({ query }),
+    queryFn: ({ signal }) => kernel.teamShiftSales({ query }, { signal }),
     refetchInterval: MINUTE,
   });
   const running = sales.data?.shifts.filter((shift) => shift.ongoing) ?? [];
   const earliest = running.reduce<string | null>((first, shift) => (first === null || shift.startedAt < first ? shift.startedAt : first), null);
   const waiting = useQuery({
     queryKey: ["shifts", "now-numbers", earliest] as const,
-    queryFn: () => kernel.teamChatterNumbers({ query: { from: earliest! } }),
+    queryFn: ({ signal }) => kernel.teamChatterNumbers({ query: { from: earliest! } }, { signal }),
     enabled: earliest !== null,
     refetchInterval: 2 * MINUTE,
   });
@@ -557,7 +557,7 @@ export function aboveGoal(counts: { inShift: number; inShiftAuthored: number }):
 export function useAuthorship(days: number, page: string | null, enabled: boolean) {
   const query = useQuery({
     queryKey: ["shifts", "authorship", days] as const,
-    queryFn: () => kernel.teamAuthorship({ query: { days } }),
+    queryFn: ({ signal }) => kernel.teamAuthorship({ query: { days } }, { signal }),
     enabled,
     staleTime: 5 * MINUTE,
     refetchInterval: enabled ? 5 * MINUTE : false,

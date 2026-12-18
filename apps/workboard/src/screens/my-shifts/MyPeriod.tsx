@@ -1,4 +1,4 @@
-import type { ChatterStats, KernelOperationResponse } from "@agency_hub_core/contracts";
+import type { JournalStats, KernelOperationResponse } from "@agency_hub_core/contracts";
 import { Card, Hint, Money, Skeleton, Tooltip } from "@agency_hub_core/ui";
 import { formatCount, formatDuration, formatMills, formatWeekdayDay } from "@agency_hub_core/ui/format";
 import { KINDS, KIND_OF, capitalized, shareOf, shareText } from "@agency_hub_core/ui/people/words";
@@ -12,7 +12,7 @@ import { KIND_SHORT } from "./model";
  * the person's own reads, drawn by the same blocks (shared/Tiles.tsx, shared/SalesParts.tsx):
  *   - above the shifts, the tiles: PPV sent and bought and their average prices (sent, bought), the fans who paid
  *     (`accountShiftNumbers`, the person's, all pages: the same read as each card's numbers); the best shift, the
- *     biggest sale and the days in a row (`accountShifts` → `stats.records`) — `MyPeriod`;
+ *     biggest sale and the days in a row (`accountShiftJournal` → `stats.records`) — `MyPeriod`;
  *   - under the shifts, so a card with a step to take is on the first screen: the sales by day and what they are made
  *     of, and the best fans (`stats.daily`, `stats.totals.byKind`, `stats.topFans`): the shifts' sales by the rule,
  *     Hub's sums, never added up here — `MyPeriodSheets`.
@@ -44,7 +44,7 @@ function ppvBoughtPrice(own: PeriodNumbers): string | undefined {
   return own.ppvAveragePriceMills === null ? "купл.: цена уточняется" : `купл. ${formatMills(own.ppvAveragePriceMills)}`;
 }
 
-function tilesOf(stats: ChatterStats, numbers: Numbers | undefined, numbersFailed: boolean): Tile[] {
+function tilesOf(stats: JournalStats, numbers: Numbers | undefined, numbersFailed: boolean): Tile[] {
   const pending = numbers === undefined && !numbersFailed;
   const wait = (value: () => Tile["value"]) => (pending ? <Skeleton width={72} height={24} radius={6} /> : numbers === undefined ? <span className="mys-tile-away">не пришли</span> : value());
   const own = numbers?.period.numbers;
@@ -97,7 +97,7 @@ function tilesOf(stats: ChatterStats, numbers: Numbers | undefined, numbersFaile
  * The period's sales by day, a column a day in one ink, the best day at the top of the scale. What a day is made of is
  * in its hint: the numbers stand beside the bar, a stack of colours would say it twice.
  */
-function DailyBars({ daily, today }: { daily: ChatterStats["daily"]; today: string }) {
+function DailyBars({ daily, today }: { daily: JournalStats["daily"]; today: string }) {
   const max = Math.max(0, ...daily.map((day) => day.salesNetMills));
   // A long period labels every few days, so the labels never touch.
   const every = daily.length <= 10 ? 1 : daily.length <= 16 ? 2 : 4;
@@ -171,7 +171,7 @@ function DailyBars({ daily, today }: { daily: ChatterStats["daily"]; today: stri
 
 /** The period's title and its tiles, above the shifts. */
 export function MyPeriod({ stats, numbers, numbersFailed, words }: {
-  stats: ChatterStats;
+  stats: JournalStats;
   numbers: Numbers | undefined;
   numbersFailed: boolean;
   /** «за эту неделю», «за 14 дней». */
@@ -187,7 +187,7 @@ export function MyPeriod({ stats, numbers, numbersFailed, words }: {
 
 /** The period's three sheets, under the shifts: the sales by day, what they are made of, the best fans. */
 export function MyPeriodSheets({ stats, today, words }: {
-  stats: ChatterStats;
+  stats: JournalStats;
   today: string;
   /** «за эту неделю», «за 14 дней». */
   words: string;

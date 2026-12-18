@@ -91,12 +91,12 @@ function millsMinus(a: number, b: number): number {
  * earlier one, the read from its first day and the read of the days after it,
  * fetched together (one moment, one answer), the second taken away.
  */
-function useWindowRead<T>(name: string, window: ReadWindow, read: (days: number) => Promise<T>, minus: (whole: T, after: T) => T, enabled = true) {
+function useWindowRead<T>(name: string, window: ReadWindow, read: (days: number, signal: AbortSignal) => Promise<T>, minus: (whole: T, after: T) => T, enabled = true) {
   return useQuery({
     queryKey: ["sales", name, window.days, window.minusDays] as const,
-    queryFn: async () => {
-      if (window.minusDays === null) return read(window.days);
-      const [whole, after] = await Promise.all([read(window.days), read(window.minusDays)]);
+    queryFn: async ({ signal }) => {
+      if (window.minusDays === null) return read(window.days, signal);
+      const [whole, after] = await Promise.all([read(window.days, signal), read(window.minusDays, signal)]);
       return minus(whole, after);
     },
     placeholderData: keepPreviousData,
@@ -302,7 +302,7 @@ export function ppvMinusAfter(whole: PpvResponse, after: PpvResponse): PpvRespon
 }
 
 export function useSalesPpv(window: ReadWindow) {
-  return useWindowRead("ppv", window, (days) => kernel.teamSalesPpv({ query: { days } }), ppvMinusAfter);
+  return useWindowRead("ppv", window, (days, signal) => kernel.teamSalesPpv({ query: { days } }, { signal }), ppvMinusAfter);
 }
 
 // --------------------------------------------------------------------- Speed
@@ -419,7 +419,7 @@ export function repliesMinusAfter(whole: RepliesResponse, after: RepliesResponse
 }
 
 export function useSalesReplies(window: ReadWindow) {
-  return useWindowRead("replies", window, (days) => kernel.teamSalesReplies({ query: { days } }), repliesMinusAfter);
+  return useWindowRead("replies", window, (days, signal) => kernel.teamSalesReplies({ query: { days } }, { signal }), repliesMinusAfter);
 }
 
 // ------------------------------------------------------------------ Win-back
@@ -603,7 +603,7 @@ export function winBackMinusAfter(whole: WinBackResponse, after: WinBackResponse
 type WinBackResponse = KernelOperationResponse<"teamWinBackResults">;
 
 export function useWinBackResults(window: ReadWindow, enabled = true) {
-  return useWindowRead("win-back", window, (days) => kernel.teamWinBackResults({ query: { days } }), winBackMinusAfter, enabled);
+  return useWindowRead("win-back", window, (days, signal) => kernel.teamWinBackResults({ query: { days } }, { signal }), winBackMinusAfter, enabled);
 }
 
 // --------------------------------------------------- Greetings and coverage
@@ -772,9 +772,9 @@ export function coverageView(data: EmptyHoursRead, page: string | null): Coverag
 }
 
 export function useGreetings(window: ReadWindow) {
-  return useWindowRead<GreetingsRead>("greetings", window, (days) => kernel.teamGreetings({ query: { days } }), greetingsMinusAfter);
+  return useWindowRead<GreetingsRead>("greetings", window, (days, signal) => kernel.teamGreetings({ query: { days } }, { signal }), greetingsMinusAfter);
 }
 
 export function useEmptyHours(window: ReadWindow) {
-  return useWindowRead<EmptyHoursRead>("empty-hours", window, (days) => kernel.teamEmptyHours({ query: { days } }), emptyHoursMinusAfter);
+  return useWindowRead<EmptyHoursRead>("empty-hours", window, (days, signal) => kernel.teamEmptyHours({ query: { days } }, { signal }), emptyHoursMinusAfter);
 }

@@ -34,7 +34,7 @@ export async function runApiRuntime() {
       port: appContext.config.apiPort,
     }, "API server started");
     // Advertise as live only once the server is actually accepting connections.
-    heartbeat = startRuntimeHeartbeat(appContext, "api");
+    heartbeat = startRuntimeHeartbeat(appContext, "api", { pools: { main: appContext.pool, analytics: appContext.analyticsPool } });
     // W5.2 (A53): the api is the deadman for the scheduler + sampler — the
     // one long-lived process independent of both — and delivers the pages
     // itself while either is down. The whole context: Telegram egress needs it.

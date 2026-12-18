@@ -1,9 +1,11 @@
-import type { AccountShiftsQuery, AccountShiftsResponse } from "@agency_hub_core/contracts";
+import type {
+  AccountCurrentShiftResponse, AccountShiftJournalResponse, AccountShiftsQuery, AccountShiftsResponse,
+} from "@agency_hub_core/contracts";
 import { comparisonOf, ownShiftsWindow, pairShiftsWithReports, previousReportedMills } from "@agency_hub_core/contracts";
 
 import type { AppContext } from "../bootstrap.ts";
 import { requireSessionUser, type HumanAuthPrincipal } from "./auth.ts";
-import { readAccountChatterStats } from "./chatter-stats.ts";
+import { readAccountChatterStats, readAccountChatterStatsCore, type ChatterStatsCore } from "./chatter-stats.ts";
 import { readAccountReports } from "./ledger-reports.ts";
 import { handinActorOf, listShiftReports } from "./shift-handins.ts";
 
@@ -27,10 +29,37 @@ type OwnShiftsApp = AppContext;
 
 /** `accountShifts`: the caller's own shifts of the window with their reports. Any cookie session, the narrow one too. */
 export async function readAccountShifts(app: OwnShiftsApp, principal: HumanAuthPrincipal, query: AccountShiftsQuery, now: Date = new Date()): Promise<AccountShiftsResponse> {
+  return readOwnShifts(app, principal, query, now, readAccountChatterStats);
+}
+
+/**
+ * `accountShiftJournal`: `accountShifts` as the journal reads it — the same rows, paired here, the statistics without
+ * the PPV and reply comparisons («Мои смены», «Сегодня» and the review's own report show none of them).
+ */
+export async function readAccountShiftJournal(app: OwnShiftsApp, principal: HumanAuthPrincipal, query: AccountShiftsQuery, now: Date = new Date()): Promise<AccountShiftJournalResponse> {
+  return readOwnShifts(app, principal, query, now, readAccountChatterStatsCore);
+}
+
+/** The days `accountCurrentShift` reads back: a night begun before yesterday's midnight is in (as «Мои смены» asked). */
+const CURRENT_SHIFT_DAYS = 2;
+
+/** `accountCurrentShift`: the caller's own shift going on now (any login of their person), from the last two days' shifts. */
+export async function readAccountCurrentShift(app: OwnShiftsApp, principal: HumanAuthPrincipal, now: Date = new Date()): Promise<AccountCurrentShiftResponse> {
+  const stats = await readAccountChatterStatsCore(app, principal, { days: CURRENT_SHIFT_DAYS });
+  return { serverNow: now.toISOString(), shift: stats.shifts.find((shift) => shift.ongoing) ?? null };
+}
+
+async function readOwnShifts<S extends ChatterStatsCore>(
+  app: OwnShiftsApp,
+  principal: HumanAuthPrincipal,
+  query: AccountShiftsQuery,
+  now: Date,
+  readStats: (app: OwnShiftsApp, principal: HumanAuthPrincipal, input: { days: number; until?: string | undefined }) => Promise<S>,
+): Promise<Omit<AccountShiftsResponse, "stats"> & { stats: S }> {
   requireSessionUser(principal);
   const window = ownShiftsWindow({ days: query.days, until: query.until, now: now.getTime() });
   const [stats, reports, previousReports, hub, previousHub] = await Promise.allSettled([
-    readAccountChatterStats(app, principal, { days: query.days, until: query.until }),
+    readStats(app, principal, { days: query.days, until: query.until }),
     readAccountReports(app, principal, { from: window.reportsFrom, to: window.reportsTo }, { now }),
     readAccountReports(app, principal, { from: window.previous.reportsFrom, to: window.previous.reportsTo }, { now }),
     listShiftReports(app, handinActorOf(principal), { from: addDays(window.from, -1), to: window.to }, now),

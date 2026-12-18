@@ -66,10 +66,19 @@ type HasRequestFields<K extends KernelOperationKey> =
       : Schemas[K] extends { body: unknown } ? true
         : false;
 
+/**
+ * One call's options. `signal` cuts off a READ (GET, HEAD) whose answer nobody waits for any more (a screen left, a
+ * query superseded): the request is aborted and the call rejects with a `network` error of code `aborted`. A write
+ * ignores it: once sent, a write is never cut off halfway by the client.
+ */
+export interface KernelCallOptions {
+  signal?: AbortSignal | undefined;
+}
+
 export type KernelClient = {
   [K in KernelSdkMethodKey]: HasRequestFields<K> extends true
-    ? (input: KernelOperationRequest<K>) => Promise<KernelOperationResponse<K>>
-    : () => Promise<KernelOperationResponse<K>>;
+    ? (input: KernelOperationRequest<K>, options?: KernelCallOptions) => Promise<KernelOperationResponse<K>>
+    : (options?: KernelCallOptions) => Promise<KernelOperationResponse<K>>;
 } & {
   /**
    * Escape hatch: send any operation (including the excluded ones) with the
@@ -180,6 +189,8 @@ export async function executeKernelRequest(input: {
   query?: Record<string, unknown> | undefined;
   body?: unknown;
   headers?: Record<string, string> | undefined;
+  /** Aborts the request (a read's `KernelCallOptions.signal`). */
+  signal?: AbortSignal | undefined;
 }): Promise<Response> {
   const { def, options } = input;
   const fetchImpl = options.fetch ?? fetch;
@@ -193,6 +204,7 @@ export async function executeKernelRequest(input: {
     method: def.method,
     headers,
     ...(options.auth?.mode === "cookie" ? { credentials: "include" as const } : {}),
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
   };
   if (input.body !== undefined) {
     headers["content-type"] = "application/json";
@@ -259,6 +271,18 @@ function notifyAuthError(options: KernelClientOptions, error: KernelApiError) {
   }
 }
 
+function isRead(def: KernelOperationDef): boolean {
+  const method = def.method.toUpperCase();
+  return method === "GET" || method === "HEAD";
+}
+
+/** An operation the contracts do not know (a manifest of its own) takes its input first, as every one did. */
+function hasRequestFields(key: KernelOperationKey): boolean {
+  const schema = (routeSchemas as Record<string, unknown>)[key];
+  if (typeof schema !== "object" || schema === null) return true;
+  return "params" in schema || "querystring" in schema || "body" in schema;
+}
+
 export function createKernelClient(
   operations: Record<KernelOperationKey, KernelOperationDef>,
   options: KernelClientOptions,
@@ -269,9 +293,11 @@ export function createKernelClient(
     params?: Record<string, string | number>;
     query?: Record<string, unknown>;
     body?: unknown;
-  }): Promise<unknown> {
+  }, callOptions: KernelCallOptions | undefined): Promise<unknown> {
     const def = operations[key];
-    const response = await executeKernelRequest({ def, options, ...input });
+    // Only a read is ever cut off (`KernelCallOptions`).
+    const signal = isRead(def) ? callOptions?.signal : undefined;
+    const response = await executeKernelRequest({ def, options, ...input, ...(signal === undefined ? {} : { signal }) });
     if (!response.ok) {
       await throwForErrorResponse(def, response, options, key);
     }
@@ -327,11 +353,14 @@ export function createKernelClient(
     if (excluded.has(key)) {
       continue;
     }
-    client[key] = (input?: {
-      params?: Record<string, string | number>;
-      query?: Record<string, unknown>;
-      body?: unknown;
-    }) => call(key, input ?? {});
+    // An operation without params, query or body takes its call options first (`KernelClient`).
+    client[key] = hasRequestFields(key)
+      ? (input?: {
+        params?: Record<string, string | number>;
+        query?: Record<string, unknown>;
+        body?: unknown;
+      }, callOptions?: KernelCallOptions) => call(key, input ?? {}, callOptions)
+      : (callOptions?: KernelCallOptions) => call(key, {}, callOptions);
   }
 
   return client as unknown as KernelClient;

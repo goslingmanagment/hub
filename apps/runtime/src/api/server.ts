@@ -618,6 +618,16 @@ export async function buildApiServer(appContext: AppContext) {
     if (typeof payload !== "string" || request.auth === null || request.auth === undefined) return payload;
     return restoreHidden([request.params, request.query, request.body], payload);
   });
+  // A read of someone signed in is theirs and of now: no cache on the way or in the browser keeps it (the browser's
+  // cache also makes identical reads of several tabs wait for one another). A route that says its own caching
+  // (`cache-control`, an `etag` for a 304) keeps it.
+  server.addHook("onSend", async (request, reply, payload) => {
+    if ((request.method === "GET" || request.method === "HEAD") && request.auth !== null && request.auth !== undefined
+      && !reply.hasHeader("cache-control") && !reply.hasHeader("etag")) {
+      reply.header("cache-control", "private, no-store");
+    }
+    return payload;
+  });
 
   // pg-boss for enqueuing sync trigger jobs (skip when no DB, e.g. contract
   // generation). Created before any route registers so the module context below

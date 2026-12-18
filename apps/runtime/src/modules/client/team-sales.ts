@@ -1,8 +1,9 @@
 import { routeSchemas, type TeamSalesPpvResponse, type TeamSalesRepliesResponse } from "@agency_hub_core/contracts";
 
 import { readTeamSalesPpv, readTeamSalesReplies } from "../../services/team-sales.ts";
-import { teamPagesFor } from "../../services/teams.ts";
+import { requireTeamReader, teamPagesFor } from "../../services/teams.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
+import { analyticsRead } from "./analytics-read.ts";
 
 /**
  * Chat Memory week 6 «Продажи»: PPV conversion by page, chatter and price
@@ -16,15 +17,21 @@ export function registerTeamSalesRoutes(server: ApiServer, ctx: ApiModuleContext
 
   server.get("/api/v1/team/sales/ppv", {
     schema: routeSchemas.teamSalesPpv,
-  }, async (request): Promise<TeamSalesPpvResponse> => {
+  }, async (request, reply): Promise<TeamSalesPpvResponse> => {
     const principal = await requirePrincipal(request);
-    return readTeamSalesPpv(appContext, principal, { query: request.query, pageScope: await teamPagesFor(appContext, principal) });
+    requireTeamReader(principal);
+    const pageScope = await teamPagesFor(appContext, principal);
+    return analyticsRead(appContext, reply, { op: "teamSalesPpv", principal, pageScope: pageScope ?? "all", query: request.query },
+      (app) => readTeamSalesPpv(app, principal, { query: request.query, pageScope }));
   });
 
   server.get("/api/v1/team/sales/replies", {
     schema: routeSchemas.teamSalesReplies,
-  }, async (request): Promise<TeamSalesRepliesResponse> => {
+  }, async (request, reply): Promise<TeamSalesRepliesResponse> => {
     const principal = await requirePrincipal(request);
-    return readTeamSalesReplies(appContext, principal, { query: request.query, pageScope: await teamPagesFor(appContext, principal) });
+    requireTeamReader(principal);
+    const pageScope = await teamPagesFor(appContext, principal);
+    return analyticsRead(appContext, reply, { op: "teamSalesReplies", principal, pageScope: pageScope ?? "all", query: request.query },
+      (app) => readTeamSalesReplies(app, principal, { query: request.query, pageScope }));
   });
 }

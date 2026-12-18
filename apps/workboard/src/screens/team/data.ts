@@ -203,6 +203,10 @@ function qualityOf(shifts: readonly CountedShift[]): PeriodQuality | null {
 
 const ROLES: ReadonlySet<string> = new Set(["owner", "team_lead", "chatter"]);
 
+function roleOf(role: string | undefined): PersonRole | null {
+  return role !== undefined && ROLES.has(role) ? (role as PersonRole) : null;
+}
+
 function stateOf(user: AdminUser): PersonState {
   if (user.disabledAt) return "disabled";
   return user.registrationState === "invited" ? "invited" : "active";
@@ -247,19 +251,22 @@ function nowOf(
 
 // ─────────────────────────────────────────────── Reads (one place each)
 
-/** The period's money of everyone (`teamShiftSales`): the table's and the card's. */
-function useShiftSales(period: ResolvedPeriod, page: string | null) {
+/**
+ * The period's money of everyone (`teamShiftSales`): the table's and the card's. `keepPrevious` — the table keeps the
+ * old period's rows while the new one comes; a card shows nothing of another period as this one's.
+ */
+function useShiftSales(period: ResolvedPeriod, page: string | null, keepPrevious: boolean) {
   const window = salesWindow(period);
   // A period Hub reads is the entry Смены and Выплаты share for the same request; a longer one is never read
   // by itself and keeps its own key (only «Обновлено» asks for it, as before).
   const shared = window === null ? null : shiftSalesQuery({ ...window, ...(page ? { pageLabel: page } : {}) });
   return useQuery<ShiftSales, Error, ShiftSales, readonly unknown[]>({
     queryKey: shared?.queryKey ?? ["people", "sales", window, page],
-    queryFn: () => kernel.teamShiftSales({ query: { ...window!, ...(page ? { pageLabel: page } : {}) } }),
+    queryFn: ({ signal }) => kernel.teamShiftSales({ query: { ...window!, ...(page ? { pageLabel: page } : {}) } }, { signal }),
     enabled: window !== null,
     // A period going on moves: a shift earns. A closed one does not change.
     refetchInterval: period.current ? 2 * MINUTE : false,
-    placeholderData: keepPreviousData,
+    ...(keepPrevious ? { placeholderData: keepPreviousData } : {}),
   });
 }
 
@@ -272,7 +279,7 @@ function useNumbers(period: ResolvedPeriod, userId?: number) {
   return useQuery<ChatterNumbersAnswer, Error, ChatterNumbersAnswer, readonly unknown[]>({
     ...(shared ?? {
       queryKey: ["people", "numbers", window, userId ?? null],
-      queryFn: () => kernel.teamChatterNumbers({ query: { ...window!, ...(userId === undefined ? {} : { userId }) } }),
+      queryFn: ({ signal }) => kernel.teamChatterNumbers({ query: { ...window!, ...(userId === undefined ? {} : { userId }) } }, { signal }),
     }),
     enabled: window !== null,
     staleTime: 5 * MINUTE,
@@ -285,12 +292,19 @@ function useNumbers(period: ResolvedPeriod, userId?: number) {
 /** How far back `teamShifts` reads: the person's last shift is known this far. */
 const NOW_DAYS = CHATTER_SHIFTS_MAX_WINDOW_DAYS;
 
+/**
+ * The start of `useNow`'s read: a minute short of the longest window, so the clocks of Hub and the browser never make it
+ * too long, on a whole minute, so every tab asking within the same minute asks the same (Hub then reads it once). Pure.
+ */
+export function nowReadFrom(nowMs: number): string {
+  return new Date(Math.ceil((nowMs - NOW_DAYS * 24 * 60 * MINUTE + MINUTE) / MINUTE) * MINUTE).toISOString();
+}
+
 /** Who is on shift now and when each person's last shift ended: the last 7 days of `teamShifts`, every page. Read every minute while the tab is seen. */
 function useNow() {
   return useQuery({
     queryKey: ["people", "now"] as const,
-    // A minute short of the longest window, so the clocks of Hub and the browser never make it too long.
-    queryFn: () => kernel.teamShifts({ query: { from: new Date(Date.now() - NOW_DAYS * 24 * 60 * MINUTE + MINUTE).toISOString() } }),
+    queryFn: ({ signal }) => kernel.teamShifts({ query: { from: nowReadFrom(Date.now()) } }, { signal }),
     staleTime: 30_000,
     refetchInterval: MINUTE,
   });
@@ -318,7 +332,7 @@ function useAccounts(enabled: boolean) {
 function useAiSpend(period: ResolvedPeriod, enabled: boolean) {
   return useQuery({
     queryKey: ["people", "ai", period.from, period.to] as const,
-    queryFn: () => kernel.adminAiSpend({ query: { from: period.from, to: period.to } }),
+    queryFn: ({ signal }) => kernel.adminAiSpend({ query: { from: period.from, to: period.to } }, { signal }),
     enabled,
     staleTime: 5 * MINUTE,
     select: (answer) => new Map(answer.breakdowns.chatter.map((row) => [row.key, row.costMicroUsd])),
@@ -421,7 +435,7 @@ function sumWork(parts: readonly PeriodWork[]): PeriodWork {
 
 export function usePeopleList(period: ResolvedPeriod, page: string | null): PeopleList {
   const { fullOwner } = useMe();
-  const sales = useShiftSales(period, page);
+  const sales = useShiftSales(period, page, true);
   const numbers = useNumbers(period);
   const now = useNow();
   const accounts = useAccounts(fullOwner);
@@ -521,17 +535,18 @@ export interface PersonCard {
   retryQuality: () => void;
 }
 
-/** One person's statistics (`teamChatterStats`), checked to be theirs. Shared by the card's tabs. */
+/**
+ * One person's statistics (`teamChatterStats`), checked to be theirs. Shared by the card's tabs. A new period shows its
+ * own numbers only: never the period before's under the new one's name.
+ */
 export function usePersonStats(userId: number, period: ResolvedPeriod, today: string) {
   const days = statsDays(period, today);
   const query = useQuery({
     queryKey: ["people", "stats", userId, days] as const,
-    queryFn: () => kernel.teamChatterStats({ query: { days: days!, userId } }),
+    queryFn: ({ signal }) => kernel.teamChatterStats({ query: { days: days!, userId } }, { signal }),
     enabled: days !== null && Number.isInteger(userId) && userId > 0,
     staleTime: MINUTE,
     refetchInterval: period.current ? 5 * MINUTE : false,
-    // A new period keeps the same person's numbers until theirs come; never a neighbour's (the key holds the id).
-    placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[2] === userId ? previous : undefined),
   });
   const answer = query.data?.stats ?? null;
   // Hub answers an unknown id with the first person it knows: only the asked one's numbers count.
@@ -547,34 +562,48 @@ export function usePersonStats(userId: number, period: ResolvedPeriod, today: st
   };
 }
 
-export function usePersonCard(userId: number, period: ResolvedPeriod, page: string | null, today: string): PersonCard {
+/** A login as the people registry gives it (a person's card): who it is without the owner's account list. */
+export interface KnownLogin {
+  username: string;
+  role: string;
+  state: "active" | "invited" | "disabled" | "deleted";
+}
+
+/**
+ * The card of one login (`WorkTab`). `login` — the people registry's (a person's card, `PersonCard`): its role and state
+ * come from there, and the owner's account list and AI spend are not read; absent — a login no person holds
+ * (`LoginCard`), read from the owner's account list with its AI spend.
+ */
+export function usePersonCard(userId: number, period: ResolvedPeriod, page: string | null, today: string, login?: KnownLogin): PersonCard {
   const { fullOwner } = useMe();
-  const sales = useShiftSales(period, page);
+  const admin = fullOwner && login === undefined;
+  const sales = useShiftSales(period, page, false);
   const numbers = useNumbers(period, userId);
   const now = useNow();
-  const accounts = useAccounts(fullOwner);
-  const spend = useAiSpend(period, fullOwner);
+  const accounts = useAccounts(admin);
+  const spend = useAiSpend(period, admin);
   const statsRead = usePersonStats(userId, period, today);
   const { stats } = statsRead;
 
-  const user = accounts.data?.find((one) => one.id === userId && !one.deletedAt);
+  const user = login !== undefined ? undefined : accounts.data?.find((one) => one.id === userId && !one.deletedAt);
   const chatter = sales.data?.chatters.find((one) => one.userId === userId);
   const periodShifts = sales.data?.shifts ?? [];
   const reach = reachOf(period, page);
   const counted = numbers.data?.chatters.find((one) => one.userIds.includes(userId));
   const qualityState = stateOfRead(numbers, numbersWindow(period) !== null);
-  const spendState = stateOfRead(spend, fullOwner);
+  const spendState = stateOfRead(spend, admin);
 
-  const username = user?.username ?? chatter?.username ?? stats?.user.username ?? null;
+  const username = login?.username ?? user?.username ?? chatter?.username ?? stats?.user.username ?? null;
   const known = username !== null;
-  const settled = sales.data !== undefined && (!fullOwner || accounts.data !== undefined) && (statsRead.days === null || !statsRead.query.isPending);
+  const settled = sales.data !== undefined && (!admin || accounts.data !== undefined) && (statsRead.days === null || !statsRead.query.isPending);
   const missing = settled && !known;
 
   const person: PersonSummary | null = username === null ? null : {
     userId,
     username,
-    role: user && ROLES.has(user.role) ? (user.role as PersonRole) : null,
-    state: user ? stateOf(user) : null,
+    role: roleOf(login?.role ?? user?.role),
+    // A deleted login of the registry reads as switched off (it signs in no more).
+    state: login !== undefined ? (login.state === "deleted" ? "disabled" : login.state) : user ? stateOf(user) : null,
     disabledAt: user?.disabledAt ?? null,
     pages: user ? user.assignedPages.map((ref) => ref.label) : (stats?.pages.map((one) => one.pageLabel) ?? []),
     now: nowOf(userId, now.data?.shifts, periodShifts, reach),
@@ -640,7 +669,7 @@ export function usePersonCard(userId: number, period: ResolvedPeriod, page: stri
       void numbers.refetch();
       void now.refetch();
       void statsRead.query.refetch();
-      if (fullOwner) {
+      if (admin) {
         void accounts.refetch();
         void spend.refetch();
       }

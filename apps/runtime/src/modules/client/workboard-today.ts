@@ -1,27 +1,56 @@
 import {
-  routeSchemas, type AccountShiftLiveResponse, type AccountShiftsResponse, type TeamNewcomersResponse, type WorkboardTodayResponse,
+  routeSchemas,
+  type AccountCurrentShiftResponse,
+  type AccountShiftJournalResponse,
+  type AccountShiftLiveResponse,
+  type AccountShiftsResponse,
+  type TeamNewcomersResponse,
+  type WorkboardTodayResponse,
 } from "@agency_hub_core/contracts";
 
-import { requireHumanPrincipal } from "../../services/auth.ts";
-import { readAccountShifts } from "../../services/own-shift-rows.ts";
+import { requireHumanPrincipal, requireSessionUser } from "../../services/auth.ts";
+import { readAccountCurrentShift, readAccountShiftJournal, readAccountShifts } from "../../services/own-shift-rows.ts";
 import { readAccountShiftLive } from "../../services/shift-live.ts";
 import { readTeamNewcomers } from "../../services/team-newcomers.ts";
 import { readWorkboardToday } from "../../services/workboard-today.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
+import { analyticsRead } from "./analytics-read.ts";
 
 /**
  * Workboard «Сегодня» and the person's own shifts with their reports (products package W): the caller's own, any
  * cookie session (the narrow one too); the team part of «Сегодня» only for whoever leads a team. Beside them the live
- * numbers of the person's shift going on (`accountShiftLive`, services/shift-live.ts). Nothing is written.
+ * numbers of the person's shift going on (`accountShiftLive`, services/shift-live.ts). Nothing is written. The reads of
+ * shifts run through the api's statistics budget (modules/client/analytics-read.ts); the live numbers do not.
  */
 export function registerWorkboardTodayRoutes(server: ApiServer, ctx: ApiModuleContext) {
   const { appContext } = ctx;
   const { requirePrincipal } = ctx.auth;
 
-  server.get("/api/v1/account/shifts", { schema: routeSchemas.accountShifts }, async (request): Promise<AccountShiftsResponse> => {
+  server.get("/api/v1/account/shifts", { schema: routeSchemas.accountShifts }, async (request, reply): Promise<AccountShiftsResponse> => {
     const principal = await requirePrincipal(request);
     requireHumanPrincipal(principal);
-    return readAccountShifts(appContext, principal, request.query);
+    requireSessionUser(principal);
+    return analyticsRead(appContext, reply, { op: "accountShifts", principal, query: request.query },
+      (app) => readAccountShifts(app, principal, request.query));
+  });
+
+  // «Мои смены», «Сегодня»: the same rows without the statistics' comparisons nobody of them shows.
+  server.get("/api/v1/account/shift-journal", { schema: routeSchemas.accountShiftJournal }, async (request, reply): Promise<AccountShiftJournalResponse> => {
+    const principal = await requirePrincipal(request);
+    requireHumanPrincipal(principal);
+    requireSessionUser(principal);
+    return analyticsRead(appContext, reply, { op: "accountShiftJournal", principal, query: request.query },
+      (app) => readAccountShiftJournal(app, principal, request.query));
+  });
+
+  // «Сейчас на смене» of «Мои смены»: the shift going on, polled each minute; never kept by a cache on the way.
+  server.get("/api/v1/account/current-shift", { schema: routeSchemas.accountCurrentShift }, async (request, reply): Promise<AccountCurrentShiftResponse> => {
+    const principal = await requirePrincipal(request);
+    requireHumanPrincipal(principal);
+    requireSessionUser(principal);
+    reply.header("cache-control", "private, no-store");
+    return analyticsRead(appContext, reply, { op: "accountCurrentShift", principal },
+      (app) => readAccountCurrentShift(app, principal));
   });
 
   // «Моя смена» live: the person's own shift going on, five numbers, polled each minute; never kept by a cache on the way.
@@ -32,15 +61,19 @@ export function registerWorkboardTodayRoutes(server: ApiServer, ctx: ApiModuleCo
     return readAccountShiftLive(appContext, principal);
   });
 
-  server.get("/api/v1/workboard/today", { schema: routeSchemas.workboardToday }, async (request): Promise<WorkboardTodayResponse> => {
+  server.get("/api/v1/workboard/today", { schema: routeSchemas.workboardToday }, async (request, reply): Promise<WorkboardTodayResponse> => {
     const principal = await requirePrincipal(request);
     requireHumanPrincipal(principal);
-    return readWorkboardToday(appContext, principal);
+    requireSessionUser(principal);
+    return analyticsRead(appContext, reply, { op: "workboardToday", principal },
+      (app) => readWorkboardToday(app, principal));
   });
 
-  server.get("/api/v1/team/newcomers", { schema: routeSchemas.teamNewcomers }, async (request): Promise<TeamNewcomersResponse> => {
+  server.get("/api/v1/team/newcomers", { schema: routeSchemas.teamNewcomers }, async (request, reply): Promise<TeamNewcomersResponse> => {
     const principal = await requirePrincipal(request);
     requireHumanPrincipal(principal);
-    return readTeamNewcomers(appContext, principal);
+    requireSessionUser(principal);
+    return analyticsRead(appContext, reply, { op: "teamNewcomers", principal },
+      (app) => readTeamNewcomers(app, principal));
   });
 }

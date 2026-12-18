@@ -34,7 +34,7 @@ import {
 import type { AppContext } from "../bootstrap.ts";
 import { type AuthPrincipal } from "./auth.ts";
 import { requireTeamReader } from "./teams.ts";
-import { middleOfWork, readPeopleWork, type ComputedWork, type PersonWork } from "./chatter-shifts.ts";
+import { middleOfWork, readPeopleWork, readPeopleWorkViews, type ComputedWork, type PersonWork } from "./chatter-shifts.ts";
 import { loadEffectiveConfigField } from "./effective-config.ts";
 import { groupLoginsByPerson, loginsOfPersonOf } from "./person-logins.ts";
 import { isTestPrincipal } from "./sandbox/realm.ts";
@@ -377,24 +377,30 @@ export async function teamShiftJobs(
   // A day more on each side, so the shifts of the window are whole.
   const around = { from: new Date(from.getTime() - DAY_MS), to: new Date(Math.min(to.getTime() + DAY_MS, now.getTime())), now };
   const holds = input.holds ?? ((shift: ComputedWork) => middleOfWork(shift) >= from.getTime() && middleOfWork(shift) < to.getTime());
-  const whole = scope === "all" && input.userIds === undefined;
-  const readPeople = async (): Promise<Map<number, PersonWork>> => {
-    if (input.userIds === undefined) return readPeopleWork(app.db, { ...around, pages: scope, ...(input.realm === undefined ? {} : { realm: input.realm }) });
-    const each = await Promise.all(input.userIds.map((userId) => readPeopleWork(app.db, { ...around, pages: scope, userId })));
-    return new Map(each.flatMap((one) => [...one]));
-  };
-  const people = await readPeople();
-  const found = [...people].flatMap(([userId, person]) => person.work
+  const foundOf = (people: ReadonlyMap<number, PersonWork>) => [...people].flatMap(([userId, person]) => person.work
     .filter((shift) => shift.kind === "shift" && holds(shift))
     .map((shift) => ({ userId, username: person.username, shift })));
+
+  if (input.userIds === undefined) {
+    // Everyone's: the shifts on the pages asked and their colleagues on every page, from ONE read of the window. Each
+    // piece is cut to the pages before the owner's logins' sales are taken from it (`readPeopleWorkViews`).
+    const views = await readPeopleWorkViews(app.db, { ...around, scope, realm: input.realm });
+    const found = foundOf(views.scoped);
+    if (found.length === 0) return { jobs: [], openings: [] };
+    // Colleagues stay strictly within the shifts' own realm (0414 sandbox wall): never mix live and test people.
+    return shiftJobsOf(app, { found, everyone: views.everyone, realm: views.realm, around, now });
+  }
+
+  const each = await Promise.all(input.userIds.map((userId) => readPeopleWork(app.db, { ...around, pages: scope, userId })));
+  const people = new Map(each.flatMap((one) => [...one]));
+  const found = foundOf(people);
   if (found.length === 0) return { jobs: [], openings: [] };
 
   // Colleagues stay strictly within the shifts' own realm (0414 sandbox wall): never mix live and test people.
-  const effectiveRealm: "live" | "test" = input.realm
-    ?? (whole ? "live" : ((await listTestUserIds(app.db)).some((id) => people.has(id)) ? "test" : "live"));
+  const effectiveRealm: "live" | "test" = input.realm ?? ((await listTestUserIds(app.db)).some((id) => people.has(id)) ? "test" : "live");
   return shiftJobsOf(app, {
     found,
-    everyone: whole ? people : readPeopleWork(app.db, { ...around, pages: "all", realm: effectiveRealm }),
+    everyone: readPeopleWork(app.db, { ...around, pages: "all", realm: effectiveRealm }),
     realm: effectiveRealm,
     around,
     now,

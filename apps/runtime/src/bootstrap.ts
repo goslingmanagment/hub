@@ -67,6 +67,11 @@ export interface AppContext {
   logger: ReturnType<typeof createLogger>;
   pool: ReturnType<typeof createPool>;
   db: Database;
+  /** The api's own small read-only pool for the heavy statistics reads (services/analytics-budget.ts): a burst of
+   *  them waits there, never for `pool`'s connections the extension's beats, sign-ins and writes need. Only the api
+   *  role builds it; absent elsewhere (and in AppContext literals), where `analyticsDbOf` falls back to `db`. */
+  analyticsPool?: ReturnType<typeof createPool> | undefined;
+  analyticsDb?: Database | undefined;
   // onlyfansapi.com management client; absent when OFAPI_API_KEY is not set
   // (admin webhook registration then 503s). Optional so existing AppContext
   // literals (tests, codegen) need not provide it.
@@ -138,6 +143,14 @@ export interface CreateAppContextOptions {
 
 const LONG_LIVED_ROLES: ReadonlySet<FanslySendHolderRole> = new Set(["api", "worker", "scheduler", "sync"]);
 
+/** The api's statistics pool: a few read-only sessions, bounded so a stuck read fails instead of holding one. */
+export const ANALYTICS_POOL_MAX = 4;
+
+/** Where the heavy statistics reads run: the api's analytics pool, else the main one. */
+export function analyticsDbOf(app: Pick<AppContext, "db" | "analyticsDb">): Database {
+  return app.analyticsDb ?? app.db;
+}
+
 /** A long-lived role keeps its idle connections; anything else closes them fast. */
 export function poolLifetimeForRole(role: FanslySendHolderRole | undefined): PoolLifetime | undefined {
   return role !== undefined && LONG_LIVED_ROLES.has(role) ? RUNTIME_POOL_LIFETIME : undefined;
@@ -166,6 +179,21 @@ export async function createAppContext(options: CreateAppContextOptions = {}): P
     applicationName: `hub-${options.processRole ?? "cli"}`,
     ...(poolLifetime === undefined ? {} : { lifetime: poolLifetime }),
   });
+  // The api alone serves the statistics screens: their reads get a pool of their own (the main one stays as it is).
+  const analyticsPool = options.processRole === "api"
+    ? createPool(rawConfig.databaseUrl, {
+      applicationName: "hub-api-analytics",
+      max: ANALYTICS_POOL_MAX,
+      readOnly: true,
+      ...(poolLifetime === undefined ? {} : { lifetime: poolLifetime }),
+      timeouts: {
+        connectionTimeoutMillis: 15_000,
+        statementTimeoutMs: 120_000,
+        lockTimeoutMs: 5_000,
+        idleInTransactionSessionTimeoutMs: 30_000,
+      },
+    })
+    : undefined;
   try {
     await assertRuntimeSchemaReady(pool);
 
@@ -237,6 +265,8 @@ export async function createAppContext(options: CreateAppContextOptions = {}): P
       logger,
       pool,
       db,
+      analyticsPool,
+      analyticsDb: analyticsPool === undefined ? undefined : createDb(analyticsPool),
       ofapi,
       aiGatewayProvider,
       aiGatewayOpenrouterProvider,
@@ -252,10 +282,12 @@ export async function createAppContext(options: CreateAppContextOptions = {}): P
         // lease still held (none at run time since step 4) its completion.
         await ofapiPreflight.catch(() => undefined);
         await fanslySendGuards.close();
+        await analyticsPool?.end().catch(() => undefined);
         await pool.end();
       },
     };
   } catch (error) {
+    await analyticsPool?.end().catch(() => undefined);
     await pool.end().catch(() => undefined);
     throw error;
   }

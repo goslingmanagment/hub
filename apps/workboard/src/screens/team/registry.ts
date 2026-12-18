@@ -16,7 +16,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import type { AdminPersonPayTermBody, AdminPersonUpdateBody } from "@agency_hub_core/contracts";
 import { moscowToday } from "@agency_hub_core/ui/moscow";
 import { PEOPLE_REGISTRY_KEY } from "@agency_hub_core/ui/people";
-import type { OwnerCard, TeamPeople } from "@agency_hub_core/ui/people/registry";
+import type { OwnerCard, RegistryPerson, TeamPeople } from "@agency_hub_core/ui/people/registry";
 import { kernel } from "@/shared/hub";
 
 export {
@@ -29,6 +29,14 @@ export const REGISTRY_KEY = PEOPLE_REGISTRY_KEY;
 const cardKey = (code: string) => ["people", "person", code] as const;
 
 export { useTeamPeople } from "./teamPeople";
+
+/**
+ * A person «Ввод» is shown for (the owner's card, `start.newcomer`): a chatter not working yet — invited, or set up for
+ * the first shift. As Hub decides it (services/people/start.ts `isNewcomerRow`). Pure.
+ */
+export function isNewcomerRow(person: Pick<RegistryPerson, "kind" | "role" | "state">): boolean {
+  return person.kind === "human" && person.role === "chatter" && (person.state === "invited" || person.state === "set_up");
+}
 
 /** The owner's card of one person (`adminPerson`): never enabled for anyone else. */
 export function useOwnerCard(code: string, enabled: boolean) {
