@@ -34,11 +34,12 @@ import {
 import type { AppContext } from "../bootstrap.ts";
 import { type AuthPrincipal } from "./auth.ts";
 import { requireTeamReader } from "./teams.ts";
-import { middleOfWork, readPeopleWork, readPeopleWorkViews, type ComputedWork, type PersonWork } from "./chatter-shifts.ts";
+import { middleOfWork, readPeopleWork, type ComputedWork, type PersonWork } from "./chatter-shifts.ts";
 import { loadEffectiveConfigField } from "./effective-config.ts";
 import { groupLoginsByPerson, loginsOfPersonOf } from "./person-logins.ts";
 import { isTestPrincipal } from "./sandbox/realm.ts";
 import { registrySlotOccurrences } from "./schedule-slots.ts";
+import { readPeopleWorkBookViews, shiftsFromBook } from "./shift-book.ts";
 import { storedRowsFor, type ShiftNumbersStore } from "./shift-numbers.ts";
 import { BadRequestError } from "./errors.ts";
 import {
@@ -371,6 +372,11 @@ export async function teamShiftJobs(
      * two hours before its midnight) and ends no later than a day after `to`: the read's margins.
      */
     holds?: ((shift: ComputedWork) => boolean) | undefined;
+    /**
+     * Everyone's (no `userIds`) of the live agency with the owner's switch on (`teamShiftsFromTable`): the old closed
+     * work from the shift book (`readPeopleWorkBookViews`). The team's read alone passes it.
+     */
+    fromBook?: boolean | undefined;
   },
 ): Promise<TeamShiftJobs> {
   const { from, to, now, scope } = input;
@@ -384,7 +390,7 @@ export async function teamShiftJobs(
   if (input.userIds === undefined) {
     // Everyone's: the shifts on the pages asked and their colleagues on every page, from ONE read of the window. Each
     // piece is cut to the pages before the owner's logins' sales are taken from it (`readPeopleWorkViews`).
-    const views = await readPeopleWorkViews(app.db, { ...around, scope, realm: input.realm });
+    const views = await readPeopleWorkBookViews(app.db, { ...around, scope, realm: input.realm }, { book: input.fromBook === true && input.realm === "live" });
     const found = foundOf(views.scoped);
     if (found.length === 0) return { jobs: [], openings: [] };
     // Colleagues stay strictly within the shifts' own realm (0414 sandbox wall): never mix live and test people.
@@ -543,7 +549,10 @@ export async function readTeamChatterNumbers(
   const { from, to } = numbersWindowOf(input, now);
   // One person: every login of theirs (person-logins.ts), on the viewer's pages.
   const userIds = input.userId === undefined ? undefined : (await loginsOfPersonOf(app.db, input.userId)).userIds;
-  const found = await teamShiftJobs(app, { from, to, now, scope: input.pageScope ?? "all", userIds, realm: isTestPrincipal(principal) ? "test" : "live" });
+  const realm = isTestPrincipal(principal) ? "test" : "live";
+  // Everyone's of the live agency: the old closed work from the shift book when the owner's switch says so.
+  const fromBook = userIds === undefined && realm === "live" && await shiftsFromBook(app);
+  const found = await teamShiftJobs(app, { from, to, now, scope: input.pageScope ?? "all", userIds, realm, fromBook });
   if (found.jobs.length === 0) return { from: from.toISOString(), to: to.toISOString(), chatters: [], serverNow: now.toISOString() };
   const rows = await shiftRowsOf(app, found, { fromTable: await numbersFromTable(app) });
   const chatters = await chattersByPerson(app, found.jobs, rows.map((row) => row!));

@@ -252,6 +252,9 @@ const SANCTIONED_DELETER_FILES = [
   // Computed sale homes and refresh-due queue (0380, 0441): refresh removes vanished sales from the derived `sale_homes`
   // projection (emitting `retract` on the feed) and clears completed `sale_home_refresh_due` day markers by generation.
   "packages/db/src/repositories/sale-homes.ts",
+  // The shift book (0469): the shift-rows job replaces its window's derived look-ins (`chatter_visits`), a cache of the
+  // work it computes from the minutes, never a captured fact.
+  "packages/db/src/repositories/shift-book.ts",
   "packages/db/src/repositories/top-spenders.ts",
   "packages/db/src/repositories/transactions.ts",
   "packages/db/src/repositories/voice-profiles.ts",

@@ -314,6 +314,8 @@ export * from "./repositories/sale-facts-cut.ts";
 export * from "./repositories/sale-home-feed.ts";
 // Whose each sale is by the one rule and the screens' switch to it (0380, 0381).
 export * from "./repositories/sale-homes.ts";
+// Everyone's closed work as the shift-rows job computed it, for the team's long reads (0469).
+export * from "./repositories/shift-book.ts";
 export * from "./repositories/shift-handin-check.ts";
 // The shift report as an object (0400): one per shift row, its draft edits, its versions, «мимо площадки».
 export * from "./repositories/shift-handins.ts";

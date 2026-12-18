@@ -16,6 +16,7 @@ import {
   answerTeamQuestion,
   closeMatter,
   enqueueSaleHomeRefreshDays,
+  markShiftBookDirtyDays,
   findPersonRowByCode,
   insertPersonDayLine,
   listApprovedSwaps,
@@ -492,6 +493,14 @@ async function writeSwapLines(db: Parameters<typeof insertPersonDayLine>[0], que
     await insertPersonDayLine(db, { ...line, personId: swap.absentPersonId, kind: "off" });
   }
   await enqueueSaleHomeRefreshDays(db, swapAffectedDays(swap));
+  // A swap of a past day is the people's schedule of that day: the shift book computes it live (a coming day is no mark).
+  await markShiftBookDirtyDays(db, swapBookDays(swap), "schedule swap");
+}
+
+/** The days a swap's lines can change a shift of: its own, the night into the next, and the evening before. Pure. */
+function swapBookDays(swap: TeamQuestionSwapRow): string[] {
+  const before = new Date(Date.parse(`${swap.date}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  return [before, ...swapAffectedDays(swap)];
 }
 
 /**
@@ -529,7 +538,10 @@ export async function revokeSwap(
   if (row.swap.date <= moscowDayOf(now.getTime())) throw new ConflictError("The swap's day has come: it stays");
   const taken = await app.db.transaction(async (tx) => {
     const count = await revokePersonDayLines(tx, { questionId: id, byUserId: principal.user.id, at: now });
-    if (count > 0) await enqueueSaleHomeRefreshDays(tx, swapAffectedDays(row.swap!));
+    if (count > 0) {
+      await enqueueSaleHomeRefreshDays(tx, swapAffectedDays(row.swap!));
+      await markShiftBookDirtyDays(tx, swapBookDays(row.swap!), "schedule swap revoked");
+    }
     return count;
   });
   if (taken === 0) throw new ConflictError("Nothing to take back: the swap is not standing");

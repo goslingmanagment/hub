@@ -53,6 +53,7 @@ import {
 import { runShiftReportMatters } from "./services/shift-handin-matters.ts";
 import { runSaleClaims } from "./services/sale-claims.ts";
 import { runShiftReportBoardPass } from "./services/shift-report-board.ts";
+import { SHIFT_BOOK_CHECK_QUEUE, runShiftBookCheck } from "./services/shift-book-check.ts";
 import { SHIFT_ROWS_QUEUE, runShiftRowsTick } from "./services/shift-rows.ts";
 import { SHIFT_NUMBERS_CHECK_QUEUE, SHIFT_NUMBERS_QUEUE, runShiftNumbersCheck, runShiftNumbersTick } from "./services/shift-numbers.ts";
 import { SYSTEM_STATE_QUEUE, runSystemStateTick } from "./services/system-state-tick.ts";
@@ -484,7 +485,8 @@ export async function startWorkerServices(
   await boss.work(SHIFT_NUMBERS_CHECK_QUEUE, CRON_SWEEP_WORK_OPTIONS, async () => runShiftNumbersCheck(app));
   // Shifts as rows with a stable id, and whose each sale is by the one rule: in shadow, no screen reads them yet.
   await boss.work(SHIFT_ROWS_QUEUE, CRON_SWEEP_WORK_OPTIONS, async () => {
-    await runShiftRowsTick(app);
+    // The shift book's warning (a hole, a stop's days marked) is the routine's line in «Система → Состояние».
+    const { detail } = await runShiftRowsTick(app);
     // Отчёт смены: «Сдайте смену» to the person two hours after the shift closed, one line to the owner a day later.
     await runShiftReportMatters(app).catch((error: unknown) => {
       app.logger.warn({ err: error instanceof Error ? error.message : String(error) }, "shift report matters failed; the rows are synced");
@@ -498,7 +500,10 @@ export async function startWorkerServices(
     await runShiftReportBoardPass(app).catch((error: unknown) => {
       app.logger.warn({ err: error instanceof Error ? error.message : String(error) }, "shift report board pass failed; the rows are synced");
     });
+    return detail === null ? undefined : { detail };
   });
+  // The shift book against the live count (shift-book-check.ts): the switch `teamShiftsFromTable` waits for zero.
+  await boss.work(SHIFT_BOOK_CHECK_QUEUE, CRON_SWEEP_WORK_OPTIONS, async () => runShiftBookCheck(app));
   await boss.work(SALE_HOMES_QUEUE, CRON_SWEEP_WORK_OPTIONS, async () => {
     await runSaleHomesTick(app);
   });

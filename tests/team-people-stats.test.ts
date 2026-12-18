@@ -27,6 +27,8 @@ describe("the team window's key", () => {
     expect(teamWindowKey(input)).toBe("from=2026-12-05|to=2026-12-18|realm=live|pages=[1,3]|scope=[1,3]|hideNobody=false");
     expect(teamWindowKey({ ...input, pages: "all", scope: "all" })).not.toBe(teamWindowKey({ ...input, pages: [], scope: [] }));
     expect(teamWindowKey({ ...input, hideNobody: true })).not.toBe(teamWindowKey(input));
+    // A read from the shift book is never shared with one computed live (the owner's switch moved meanwhile).
+    expect(teamWindowKey({ ...input, fromBook: true })).not.toBe(teamWindowKey(input));
   });
 });
 

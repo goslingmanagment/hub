@@ -1406,6 +1406,18 @@ async function fanHotTargets(app: Db, scope: ResolvedScope, _lineage: LedgerLine
   // Who sent each outgoing message (0286): a fan's sends name the fan, and on a
   // platform whose chats have ids of their own, the chat.
   const sendAttributionPred = sql`page_id in ${scope.pageIds} and (fan_ref = ${ref} or conversation_ref = ${ref})`;
+  // The shift book (0469) counted those sends in its sender's work: each of their days of the sender is computed live
+  // from now on (the days are marked before the sends go).
+  const sendDays = sql`select distinct d.day, a.user_id from client_send_attributions a
+    cross join lateral (values (((a.observed_at - interval '2 hours') at time zone 'Europe/Moscow')::date),
+      ((a.observed_at at time zone 'Europe/Moscow')::date), (((a.observed_at + interval '1 hour') at time zone 'Europe/Moscow')::date)) as d(day)
+    where a.page_id in ${scope.pageIds} and (a.fan_ref = ${ref} or a.conversation_ref = ${ref})`;
+  targets.push({
+    plane: "hot", target: "shift_book_dirty_days", action: "rewrite",
+    rows: await countOf(app, sql`select count(*)::text as n from (${sendDays}) x`),
+    run: tx => execCount(tx, sql`insert into shift_book_dirty_days (day, user_id, reason)
+      select day, user_id, 'erasure' from (${sendDays}) x on conflict (day, user_id) do nothing`),
+  });
   targets.push({
     plane: "hot", target: "client_send_attributions", action: "delete",
     rows: await countOf(app, sql`select count(*)::text as n from client_send_attributions where ${sendAttributionPred}`),
@@ -2711,6 +2723,32 @@ async function pageHotTargets(app: Db, scope: ResolvedScope): Promise<WorkTarget
     rows: await countOf(app, sql`
       select count(*)::text as n from page_dm_messages
       where platform_account_id in ${pageIds}`),
+  });
+
+  // The shift book (0469) is computed from the page's minutes and sends, deleted below: every day of a login on the page
+  // is computed live from now on (marked first), and the book's pieces that name the page go — a look-in's row, a
+  // shift's cached work (the shift row itself stays, as it is).
+  const bookDays = sql`select distinct (m.minute at time zone 'Europe/Moscow')::date as day, m.user_id from chatter_activity_minutes m
+      where m.page_id in ${pageIds}
+    union
+    select distinct (a.observed_at at time zone 'Europe/Moscow')::date, a.user_id from client_send_attributions a where a.page_id in ${pageIds}`;
+  const namesPage = sql`exists (select 1 from jsonb_array_elements(coalesce(work -> 'pages', '[]'::jsonb) || coalesce(work -> 'messages', '[]'::jsonb)) as e
+      where e ->> 0 in (select label from pages where id in ${pageIds}))`;
+  targets.push({
+    plane: "hot", target: "shift_book_dirty_days", action: "rewrite",
+    rows: await countOf(app, sql`select count(*)::text as n from (${bookDays}) x`),
+    run: tx => execCount(tx, sql`insert into shift_book_dirty_days (day, user_id, reason)
+      select day, user_id, 'erasure' from (${bookDays}) x on conflict (day, user_id) do nothing`),
+  });
+  targets.push({
+    plane: "hot", target: "chatter_visits", action: "delete",
+    rows: await countOf(app, sql`select count(*)::text as n from chatter_visits where ${namesPage}`),
+    run: tx => execCount(tx, sql`delete from chatter_visits where ${namesPage}`),
+  });
+  targets.push({
+    plane: "hot", target: "shifts.work", action: "rewrite",
+    rows: await countOf(app, sql`select count(*)::text as n from shifts where work is not null and ${namesPage}`),
+    run: tx => execCount(tx, sql`update shifts set work = null, work_revision = null where work is not null and ${namesPage}`),
   });
 
   for (const [table, column] of deletions) {
