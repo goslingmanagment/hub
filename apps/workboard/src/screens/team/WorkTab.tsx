@@ -45,7 +45,7 @@ export function WorkTab({ card, userId }: { card: PersonCard; userId: number }) 
   return (
     <>
       {card.quality === "failed" && <SlowFailed onRetry={card.retryQuality} />}
-      <Verdict work={work} quality={person.quality} failed={card.quality === "failed"} username={person.username} />
+      <Verdict work={work} quality={person.quality} pending={person.qualityPending} failed={card.quality === "failed"} username={person.username} />
       <Section title="Смены по часам" description="Время московское.">
         <Card>
           <ShiftRibbon
@@ -77,7 +77,14 @@ export function WorkTab({ card, userId }: { card: PersonCard; userId: number }) 
  * review's rules. Each definition, what the change is against and the page
  * filter's caveat are in the tile's hint, not on the page.
  */
-function Verdict({ work, quality, failed, username }: { work: PeriodWork; quality: PeriodQuality | null | undefined; failed: boolean; username: string }) {
+function Verdict({ work, quality, pending: counting, failed, username }: {
+  work: PeriodWork;
+  quality: PeriodQuality | null | undefined;
+  /** Hub still counts a finished shift's numbers: «—», not a zero, with why. */
+  pending: boolean;
+  failed: boolean;
+  username: string;
+}) {
   const { period } = usePeriod();
   const { page } = usePageFilter();
   const versus = versusTitle(period);
@@ -89,6 +96,7 @@ function Verdict({ work, quality, failed, username }: { work: PeriodWork; qualit
   };
   const pending = quality === undefined && !failed;
   const number = (text: string) => (pending ? <Skeleton width={72} height={24} radius={6} /> : text);
+  const later = counting ? "Числа смен ещё считаются: появятся через несколько минут." : "";
   const within = quality && quality.replies > 0 ? quality.repliesWithinHour / quality.replies : null;
   const against = work.previous === null ? `Сравнить не с чем: за ${period.previousLabel} у Hub нет всей работы ${username}.` : `Под числом изменение ${versus}.`;
   const allPages = page ? " По всей смене, на всех её страницах." : "";
@@ -118,17 +126,17 @@ function Verdict({ work, quality, failed, username }: { work: PeriodWork; qualit
     {
       label: METRICS.reply.label,
       value: number(quality ? formatReplyMedian(quality.replyMedianSeconds) : "—"),
-      hint: [METRICS.reply.hint, PER_SHIFT_HINT, within !== null && within < 0.95 ? `${formatPercent(within * 100)} ответов быстрее часа.` : "", allPages].filter(Boolean).join(" "),
+      hint: [later, METRICS.reply.hint, PER_SHIFT_HINT, within !== null && within < 0.95 ? `${formatPercent(within * 100)} ответов быстрее часа.` : "", allPages].filter(Boolean).join(" "),
     },
     {
       label: METRICS.unanswered.label,
       value: number(quality ? formatUnanswered(quality.unansweredAtEnd, { average: true }) : "—"),
-      hint: [METRICS.unanswered.hint, PER_SHIFT_HINT, allPages].filter(Boolean).join(" "),
+      hint: [later, METRICS.unanswered.hint, PER_SHIFT_HINT, allPages].filter(Boolean).join(" "),
     },
     {
       label: METRICS.aiUnedited.label,
       value: number(quality ? formatAiUnedited(quality.aiUneditedShare) : "—"),
-      hint: [METRICS.aiUnedited.hint, PER_SHIFT_HINT, allPages].filter(Boolean).join(" "),
+      hint: [later, METRICS.aiUnedited.hint, PER_SHIFT_HINT, allPages].filter(Boolean).join(" "),
     },
   ];
   return (

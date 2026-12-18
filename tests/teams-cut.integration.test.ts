@@ -69,6 +69,7 @@ function expectedRefusal(_who: string, status: number, key: string): string | nu
     "404 crossPageFanTransactions": "the sampled fan does not exist",
     "404 learnPage": "the sampled slug does not exist",
     "404 publicVaultUploadFile": "the sampled upload does not exist",
+    "404 teamPersonShifts": "the sampled login is team B's: a login the viewer does not see is not found",
     "404 teamShiftReview": "the sampled moment is not inside a shift",
     "503 accountReports": "no ledger in this test",
   };
@@ -373,6 +374,16 @@ describe("teams: who sees whom (package T)", () => {
     }
     const review = await get(`/api/v1/team/shift-review?userId=${ids.chatterA}&at=${encodeURIComponent(new Date(shiftStart + 60 * 60_000).toISOString())}`, "lena");
     expect(review.statusCode, review.body).toBe(200);
+    const days = `from=${dayOf(today.getTime() - 2 * DAY_MS)}&to=${dayOf(today.getTime())}`;
+    for (const who of ["anna", "lena"]) {
+      const own = await get(`/api/v1/team/person-shifts?userId=${ids.chatterA}&${days}`, who);
+      expect(own.statusCode, own.body).toBe(200);
+      expect((own.json() as { shifts: Array<{ userId: number }> }).shifts.length).toBeGreaterThan(0);
+      expect((await get(`/api/v1/team/person-shifts?userId=${ids.chatterB}&${days}`, who)).statusCode).toBe(404);
+    }
+    const summary = await get(`/api/v1/team/people-summary?${days}`, "anna");
+    expect(summary.statusCode, summary.body).toBe(200);
+    expect((summary.json() as { people: Array<{ personCode: string | null }> }).people.map((one) => one.personCode).sort()).toEqual(["anna-a", "lena-a"]);
     const people = await get("/api/v1/team/people", "anna");
     expect(people.statusCode).toBe(200);
     expect((people.json() as { people: Array<{ code: string }> }).people.map((one) => one.code).sort()).toEqual(["anna-a", "lena-a"]);

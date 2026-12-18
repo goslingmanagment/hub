@@ -34,13 +34,13 @@ export function LoginCard({ userId: id }: { userId: number }) {
   const { tab } = useParams();
   const { isOwner } = useMe();
   const location = useLocation();
-  const { period, today } = usePeriod();
+  const { period } = usePeriod();
   const { page } = usePageFilter();
   const valid = Number.isInteger(id) && id > 0;
   const current = TABS.find((item) => item.tab === tab)?.tab ?? "work";
   const fallbackSearch = carryParams(location.search).toString();
   const back = useBackTarget({ to: `/team${fallbackSearch ? `?${fallbackSearch}` : ""}`, label: "Команда" });
-  const card = usePersonCard(valid ? id : 0, period, page, today);
+  const card = usePersonCard(valid ? id : 0, period, page);
   const person = card.person;
 
   if (!valid || (card.missing && !person)) {

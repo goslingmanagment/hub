@@ -33,6 +33,8 @@ export const SANDBOX_OWNER_OPERATIONS: ReadonlySet<string> = new Set([
   "teamChatterStats",
   "teamChatterNumbers",
   "teamShiftSales",
+  "teamPersonShifts",
+  "teamPeopleSummary",
   "teamSalesPpv",
   "teamSalesReplies",
   "teamSalesList",

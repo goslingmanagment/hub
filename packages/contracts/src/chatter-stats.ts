@@ -322,3 +322,208 @@ export const teamShiftSalesResponseSchema = z.object({
 
 export type TeamShiftSalesQuery = z.infer<typeof teamShiftSalesQuerySchema>;
 export type TeamShiftSalesResponse = z.infer<typeof teamShiftSalesResponseSchema>;
+
+// ── Workboard «Команда»: a person's shifts and the team's people (teamPersonShifts, teamPeopleSummary) ─────────────
+//
+// The same window and money as `teamShiftSales` (Hub reads it once for every card and the list asking the same at
+// once), cut to one login (`teamPersonShifts`: a card's «Работа») or summed by person over every login of theirs
+// (`teamPeopleSummary`: the list), with the review's three numbers of each shift and who is on shift now. A guide, not a
+// basis for pay.
+
+/** A period of Moscow days, both included: at most CHATTER_STATS_MAX_DAYS, its first day today at the latest. */
+const teamPeriodQuery = {
+  from: businessDate,
+  to: businessDate,
+  /** One page only: the shifts made of the work on it, its sales. The shifts' numbers stay the whole shift's. */
+  pageLabel: z.string().min(1).max(120).optional(),
+};
+
+/** Moscow days from `from` to `to`, both included. Pure. */
+export function teamPeriodDays(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
+}
+
+const periodRefine = (value: { from: string; to: string }) => value.from <= value.to && teamPeriodDays(value.from, value.to) <= CHATTER_STATS_MAX_DAYS;
+const periodMessage = { message: `from must be on or before to, at most ${CHATTER_STATS_MAX_DAYS} days` };
+
+export const teamPersonShiftsQuerySchema = z.object({
+  ...teamPeriodQuery,
+  /** The login whose shifts to show. */
+  userId: z.coerce.number().int().positive(),
+}).refine(periodRefine, periodMessage);
+
+export const teamPeopleSummaryQuerySchema = z.object(teamPeriodQuery).refine(periodRefine, periodMessage);
+
+/** Where a shift's numbers (or a period's) come from: the stored table, counted now, or not yet (never a zero). */
+export const TEAM_QUALITY_STATUSES = ["stored", "live", "pending"] as const;
+
+/** The window an answer counts: the period, and the one of the same length right before it, cut at the same point. */
+const teamPeriodMetaSchema = z.object({
+  /** When the answer was counted. */
+  asOf: isoTimestamp,
+  /** The start of the first day, and the end of the last one or now while it goes on. */
+  window: z.object({ from: isoTimestamp, to: isoTimestamp }),
+  previous: z.object({
+    startsAt: isoTimestamp,
+    endsAt: isoTimestamp,
+    /** The period goes on: the one before is cut at the same point of it. */
+    sameTime: z.boolean(),
+  }),
+  /** As `teamShiftSales`: the first day the one rule of whose a sale is counts; null — off. */
+  ruleFrom: businessDate.nullable(),
+  /** The first minute of activity Hub has (of the person's logins on a card, anyone's on the list); null — none. */
+  knownSince: isoTimestamp.nullable(),
+});
+
+/** Who of a person is on shift now and when their last shift ended: from the shifts only (never an open tab). */
+const personNowSchema = z.object({
+  /** The start of a shift going on now; null — none. */
+  onShiftSince: isoTimestamp.nullable(),
+  /** The login working it (its review is that login's). */
+  onShiftUserId: intId.nullable(),
+  lastShiftEnd: isoTimestamp.nullable(),
+  /** How far back the last shift is known, days: «не было смен N дней» says at most this. */
+  quietDays: count,
+});
+
+const workTotalsSchema = z.object({
+  shifts: count,
+  workedMinutes: count,
+  /** The shifts' sales and the money with no shift. */
+  salesNetMills: mills,
+  /** The shifts' sales per hour of the shifts: the money with no shift had no hour. Null without worked time. */
+  perHourMills: mills.nullable(),
+});
+
+const periodWorkSchema = workTotalsSchema.extend({
+  /** Of `salesNetMills`: the shifts' alone (`perHourMills` is of it). */
+  shiftSalesNetMills: mills,
+  /** Of `salesNetMills`: the money the rule gives with no shift to hold it. */
+  withoutShiftNetMills: mills,
+  /** Of `salesNetMills`: sales another person's shift holds too and neither wrote last. */
+  overlapNetMills: mills,
+});
+
+/** A shift's numbers of the review's rules (`shiftQualityOf`), and its replies. */
+const shiftNumbersSchema = z.object({
+  replyMedianSeconds: count.nullable(),
+  unansweredAtEnd: count,
+  aiUneditedShare: z.number().min(0).max(1).nullable(),
+  messages: count,
+  replies: count,
+  repliesWithinHour: count,
+});
+
+const shiftQualitySchema = z.object({
+  status: z.enum(TEAM_QUALITY_STATUSES),
+  /** null — pending. */
+  value: shiftNumbersSchema.nullable(),
+});
+
+/**
+ * A period's numbers: the average over its finished shifts («…, в среднем за смену»), `averageShiftQuality`. `value`
+ * null — no finished shift, or one of them still has no numbers (`pending`): an incomplete set is never averaged.
+ */
+const periodQualitySchema = z.object({
+  status: z.enum(TEAM_QUALITY_STATUSES),
+  value: z.object({
+    shifts: count,
+    replyMedianSeconds: count.nullable(),
+    unansweredAtEnd: z.number().nonnegative().nullable(),
+    aiUneditedShare: z.number().min(0).max(1).nullable(),
+    replies: count,
+    repliesWithinHour: count,
+  }).nullable(),
+});
+
+/** The AI spend of the period's days (the owner's only): `microUsd` null — no request; `unavailable` — not read, never $0. */
+const teamAiSpendSchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("ready"), microUsd: z.number().int().nonnegative().nullable() }),
+  z.object({ status: z.literal("unavailable") }),
+]);
+
+const personSaleSchema = statsSaleSchema;
+
+export const teamPersonShiftsResponseSchema = z.object({
+  meta: teamPeriodMetaSchema,
+  /** The login asked: its name, role and state now, its pages the viewer reaches. */
+  person: z.object({
+    userId: intId,
+    username: z.string(),
+    role: z.string(),
+    state: z.enum(["active", "invited", "disabled"]),
+    disabledAt: isoTimestamp.nullable(),
+    pages: z.array(z.string()),
+  }),
+  /** Who of the login's person (every login of theirs) is on shift now, on the viewer's pages. */
+  now: personNowSchema,
+  /** The login's period: the same as its row of `teamShiftSales`, to the mill. */
+  work: periodWorkSchema,
+  /** The window before; null — Hub did not have the login's activity for all of it. */
+  previous: workTotalsSchema.nullable(),
+  quality: periodQualitySchema,
+  /** The period's shifts, the newest first. */
+  shifts: z.array(z.object({
+    userId: intId,
+    /** The Moscow day it counts on. */
+    date: businessDate,
+    startedAt: isoTimestamp,
+    endedAt: isoTimestamp,
+    ongoing: z.boolean(),
+    workedMinutes: count,
+    pauses: z.array(z.object({ from: isoTimestamp, to: isoTimestamp })),
+    /** The pages it worked, the most messages first. */
+    pages: z.array(z.string()),
+    salesNetMills: mills,
+    overlapNetMills: mills,
+    sales: count,
+    perHourMills: mills.nullable(),
+    quality: shiftQualitySchema,
+    /** Every sale it counts (a split's part as its net), the oldest first. */
+    saleList: z.array(personSaleSchema),
+  })),
+  /** The period's look-ins, the newest first: not shifts, and not in the money above. */
+  visits: z.array(z.object({
+    date: businessDate,
+    startedAt: isoTimestamp,
+    endedAt: isoTimestamp,
+    workedMinutes: count,
+    messages: count,
+    salesNetMills: mills,
+    sales: count,
+  })),
+  /** The money the rule gives the login's person with no work to hold it, on the sale's report day: in `work`, in no shift. */
+  withoutShift: z.array(statsSaleSchema.omit({ overlap: true }).extend({ date: businessDate })),
+  /** The owner's only (a full session of the live agency): the login's AI spend of the period's days. */
+  ai: teamAiSpendSchema.optional(),
+});
+
+export const teamPeopleSummaryResponseSchema = z.object({
+  meta: teamPeriodMetaSchema,
+  /** Someone has a whole window before to compare with; false — nobody. */
+  comparable: z.boolean(),
+  /** The team's middle: the median of the people's averages (`quality.value`). */
+  team: z.object({ replyMedianSeconds: count.nullable(), unansweredAtEnd: z.number().nonnegative().nullable() }),
+  /**
+   * Everyone with a shift (or money) in the period or the one before, or on shift now, summed over every login of their
+   * person — a deleted login's work too; a login no person holds is a line of its own (`personId` null).
+   */
+  people: z.array(z.object({
+    personId: intId.nullable(),
+    personCode: z.string().nullable(),
+    userIds: z.array(intId),
+    now: personNowSchema,
+    /** null — no shift nor money in the period or the one before. */
+    work: periodWorkSchema.nullable(),
+    previous: workTotalsSchema.nullable(),
+    /** From the stored table only: a finished shift with no stored numbers yet makes it `pending`. */
+    quality: periodQualitySchema,
+    ai: teamAiSpendSchema.optional(),
+  })),
+});
+
+export type TeamPersonShiftsQuery = z.infer<typeof teamPersonShiftsQuerySchema>;
+export type TeamPersonShiftsResponse = z.infer<typeof teamPersonShiftsResponseSchema>;
+export type TeamPeopleSummaryQuery = z.infer<typeof teamPeopleSummaryQuerySchema>;
+export type TeamPeopleSummaryResponse = z.infer<typeof teamPeopleSummaryResponseSchema>;
+export type TeamQualityStatus = (typeof TEAM_QUALITY_STATUSES)[number];

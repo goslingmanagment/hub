@@ -14,7 +14,7 @@ import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
 import { useMe } from "@/shared/useMe";
 import { IntakeCard } from "./Intake.js";
-import { salesWindow, usePeopleNow, usePersonCard, usePersonStats } from "./data.js";
+import { usePersonCard, usePersonShifts, usePersonStats } from "./data.js";
 import { isNewcomerRow, liveLogins, useOwnerCard, useTeamPeople, type RegistryLogin, type RegistryPerson } from "./registry.js";
 import { SalesTab } from "./SalesTab.js";
 import { ScheduleTab } from "./ScheduleTab.js";
@@ -261,11 +261,11 @@ function TooLong() {
   return <Card><EmptyState title="Период длиннее 31 дня">Hub считает смены не больше чем за 31 день. Выберите период короче.</EmptyState></Card>;
 }
 
-/** «Работа» of one login: the login's card (`usePersonCard`), its role and state from the registry. */
+/** «Работа» of one login: the login's card (`usePersonCard`, one request), its role and state from the registry. */
 function WorkTabHost({ login, ...status }: { login: RegistryLogin } & TabStatusProps) {
-  const { period, today } = usePeriod();
+  const { period } = usePeriod();
   const { page } = usePageFilter();
-  const card = usePersonCard(login.userId, period, page, today, { username: login.username, role: login.role, state: login.state });
+  const card = usePersonCard(login.userId, period, page, { username: login.username, role: login.role, state: login.state });
   useTabStatus(status, { updatedAt: card.updatedAt, refreshing: card.refreshing }, card.refresh);
   if (card.tooLong) return <TooLong />;
   if (card.main === "failed") return <Card><ErrorState onRetry={card.refresh} /></Card>;
@@ -274,10 +274,10 @@ function WorkTabHost({ login, ...status }: { login: RegistryLogin } & TabStatusP
 
 /** «Продажи» of the person: their statistics alone (`usePersonStats`, the same read `SalesTab` takes), no card of shifts. */
 function SalesTabHost({ userId, userIds, name, ...status }: { userId: number; userIds: readonly number[]; name: string } & TabStatusProps) {
-  const { period, today } = usePeriod();
-  const { query } = usePersonStats(userId, period, today);
+  const { period } = usePeriod();
+  const { query, window } = usePersonStats(userId, period);
   useTabStatus(status, { updatedAt: query.dataUpdatedAt, refreshing: query.isFetching && query.data !== undefined }, () => void query.refetch());
-  if (salesWindow(period) === null) return <TooLong />;
+  if (window === null) return <TooLong />;
   return <SalesTab userId={userId} userIds={userIds} name={name} />;
 }
 
@@ -287,14 +287,23 @@ function SalesTabHost({ userId, userIds, name, ...status }: { userId: number; us
  */
 function PersonMeta({ person }: { person: RegistryPerson }) {
   const { isOwner } = useMe();
+  const { period } = usePeriod();
+  const { page } = usePageFilter();
+  const [search] = useSearchParams();
   const logins = liveLogins(person);
-  const { now, known } = usePeopleNow(logins.map((login) => login.userId));
-  const shiftLogin = now.onShiftSince ? logins.find((login) => login.role === "chatter") ?? logins[0] : undefined;
+  // Who of the person is on shift now comes with «Работа»'s own read (`teamPersonShifts` of the login it shows): on that
+  // tab one request answers both, on the others it is the status's alone.
+  const asked = Number(search.get("login"));
+  const login = logins.find((one) => one.userId === asked) ?? defaultLogin(logins);
+  const read = usePersonShifts(login?.userId ?? 0, period, page, login !== null);
+  const now = read.data?.now ?? { onShiftSince: null, onShiftUserId: null, lastShiftEnd: null, quietDays: 0 };
+  const known = read.data !== undefined || read.isError || read.fetchStatus === "idle";
+  const shiftLogin = now.onShiftSince ? now.onShiftUserId : null;
   let status;
-  if (now.onShiftSince && shiftLogin && isOwner) {
+  if (now.onShiftSince && shiftLogin !== null && isOwner) {
     const { words } = statusOf({ state: "active", disabledAt: null, now });
     status = (
-      <ShiftLink key="status" userId={shiftLogin.userId} startedAt={now.onShiftSince} backLabel={person.displayName} className="people-meta__live" title="Открыть разбор идущей смены">
+      <ShiftLink key="status" userId={shiftLogin} startedAt={now.onShiftSince} backLabel={person.displayName} className="people-meta__live" title="Открыть разбор идущей смены">
         <StatusDot tone="success" />
         {capitalized(words)}
       </ShiftLink>

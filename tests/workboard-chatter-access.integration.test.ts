@@ -52,6 +52,9 @@ function teamReads(chatterId: number): Array<[string, string]> {
     ["teamShiftSales", "/api/v1/team/shift-sales?days=2"],
     ["teamChatterNumbers", "/api/v1/team/chatter-numbers?from=2026-11-02&to=2026-11-08"],
     ["teamAuthorship", "/api/v1/team/authorship?days=7"],
+    // Команда: the list and a card's «Работа»
+    ["teamPeopleSummary", "/api/v1/team/people-summary?from=2026-11-02&to=2026-11-08"],
+    ["teamPersonShifts", `/api/v1/team/person-shifts?userId=${chatterId}&from=2026-11-02&to=2026-11-08`],
     // Люди
     ["adminListUsers", "/api/v1/admin/users"],
     ["teamChatterStats", `/api/v1/team/chatter-stats?days=14&userId=${chatterId}`],
@@ -85,7 +88,7 @@ function teamReads(chatterId: number): Array<[string, string]> {
 /** The team reads a chatter may call since products package T: cut to their teams, never refused by role. */
 const TEAM_READS = new Set([
   "teamShifts", "teamShiftSales", "teamChatterNumbers", "teamAuthorship", "teamChatterStats", "teamSalesPpv", "teamSalesReplies",
-  "teamGreetings", "teamWinBackResults", "mattersWaiting", "teamShiftReview",
+  "teamGreetings", "teamWinBackResults", "mattersWaiting", "teamShiftReview", "teamPeopleSummary", "teamPersonShifts",
 ]);
 
 /** And what they write. */

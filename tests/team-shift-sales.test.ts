@@ -83,6 +83,18 @@ describe("teamShiftMoney", () => {
     expect(money.shifts.map((one) => one.overlapNetMills)).toEqual([30_000, 30_000]);
   });
 
+  it("counts a sale two logins of one person held at once once, on the writer's shift, else the earlier: never twice", () => {
+    const shared = sale("2026-11-04T08:00:00Z", 30_000);
+    const shifts = [held(1, work("2026-11-04T06:00:00Z", "2026-11-04T10:00:00Z"), [shared]), held(2, work("2026-11-04T07:30:00Z", "2026-11-04T11:00:00Z"), [shared])];
+    // Logins 1 and 2 are one person's.
+    const personOf = (userId: number) => (userId === 1 || userId === 2 ? "person:7" : `login:${userId}`);
+    const nobodyWrote = teamShiftMoney({ days: 7, now: NOW, shifts, lastWriters: new Map(), firstActivity: LONG_AGO, personOf });
+    expect(nobodyWrote.chatters.map((one) => [one.userId, one.salesNetMills, one.overlapNetMills]).sort()).toEqual([[1, 30_000, 0], [2, 0, 0]]);
+    const secondWrote = teamShiftMoney({ days: 7, now: NOW, shifts, lastWriters: new Map([[shared.transactionId, 2]]), firstActivity: LONG_AGO, personOf });
+    expect(secondWrote.chatters.map((one) => [one.userId, one.salesNetMills]).sort()).toEqual([[1, 0], [2, 30_000]]);
+    expect(secondWrote.team.salesNetMills).toBe(30_000);
+  });
+
   it("puts the week before in `previous`, and none for whom Hub did not watch all of it", () => {
     const sales = [sale("2026-10-30T08:00:00Z", 5_000), sale("2026-11-03T08:00:00Z", 8_000)];
     const thisWeek = work("2026-11-03T06:00:00Z", "2026-11-03T10:00:00Z");

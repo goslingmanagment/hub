@@ -2,7 +2,9 @@ import { ownShiftsWindow, type TeamShiftSalesQuery, type TeamShiftSalesResponse 
 import { listFirstChatterActivities, listSaleLastWriters, listShiftSales, type Database, type ShiftSale } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
+import { analyticsAppOf, runAnalytics, type AnalyticsApp } from "./analytics-budget.ts";
 import { type AuthPrincipal } from "./auth.ts";
+import { shiftJobsOf, type ShiftJob, type ShiftNumbersRow } from "./chatter-numbers.ts";
 import { requireTeamReader } from "./teams.ts";
 import {
   SALE_LAST_WRITER_HOURS,
@@ -12,13 +14,15 @@ import {
   moscowDayOf,
   netOf,
   readPeopleWork,
+  readPeopleWorkScopes,
   teamReadPages,
   teamShiftOf,
   workHoldsShiftSale,
   type ComputedWork,
   type PersonPiece,
+  type PersonWork,
 } from "./chatter-shifts.ts";
-import { perHour, saleKindOf, settleSale } from "./chatter-stats.ts";
+import { oldSettlementOf, perHour, saleKindOf } from "./chatter-stats.ts";
 import {
   LOGINS_ALONE,
   RULED_SALES_LEAD_MS,
@@ -40,6 +44,7 @@ import {
   type ScreensRule,
 } from "./sale-rule-screens.ts";
 import { isTeamHiddenSaleHome } from "./sale-rule.ts";
+import { storedRowsFor } from "./shift-numbers.ts";
 import { reportDateOfShift } from "./shift-rows.ts";
 
 /**
@@ -227,11 +232,13 @@ export interface ShiftMoney extends HeldShift {
   own: ShiftSale[];
   salesNetMills: number;
   overlapNetMills: number;
+  /** Of `own`, the sales that count for another person's shift too (neither wrote last): the old count only. */
+  overlapIds: ReadonlySet<number>;
 }
 
 /** What the rule credits for «Смены» (`ruledCredits`). */
 export interface RuledCredits {
-  /** The sales an old shift counts (`settleSale` not a colleague's): the rule credits nothing of them. */
+  /** The sales an old shift counts (`oldSettlementOf`: an old shift is its person's keeper): the rule credits nothing of them. */
   oldCounted: Set<number>;
   /** Each ruled shift's credits, each sale with its share of the net. */
   credits: Map<HeldShift, ShiftSale[]>;
@@ -242,19 +249,20 @@ export interface RuledCredits {
 }
 
 /**
- * Of the old shifts' sales, the ones they count (`settleSale` not a colleague's), and of the rule's homes whom and what
- * each credits (`homeCredit`, on everyone's ruled shifts and look-ins) — the sales an old shift counts aside. Pure.
+ * Of the old shifts' sales, the ones they count (`oldCounts`: an old shift is its person's keeper, `oldSettlementOf`), and
+ * of the rule's homes whom and what each credits (`homeCredit`, on everyone's ruled shifts and look-ins) — the sales an
+ * old shift counts aside. Pure.
  */
 export function ruledCredits(input: {
   shifts: readonly HeldShift[];
   ruled: (shift: HeldShift) => boolean;
-  settled: (userId: number, sale: ShiftSale) => "mine" | "theirs" | "both";
+  oldCounts: (sale: ShiftSale) => boolean;
   rule: RuledShiftsInput;
 }): RuledCredits {
   const oldCounted = new Set<number>();
   for (const shift of input.shifts) {
     if (input.ruled(shift)) continue;
-    for (const sale of shift.held) if (input.settled(shift.userId, sale) !== "theirs") oldCounted.add(sale.transactionId);
+    for (const sale of shift.held) if (input.oldCounts(sale)) oldCounted.add(sale.transactionId);
   }
   const pieces = piecesByUser<PersonPiece>([...input.shifts, ...input.rule.visits]);
   const shifts = new Set<PersonPiece>(input.shifts);
@@ -317,6 +325,11 @@ export interface TeamShiftMoneyInput {
   lastWriters: ReadonlyMap<number, number>;
   firstActivity: ReadonlyMap<number, Date>;
   rule?: RuledShiftsInput | undefined;
+  /**
+   * Whose each login is (`PeopleLogins.personOf`): a sale two logins of one person hold (both on a page at once, before
+   * the rule) is that person's once (`oldSettlementOf`). Absent — the rule's logins, else each login its own person.
+   */
+  personOf?: ((userId: number) => string) | undefined;
 }
 
 /** `teamShiftMoney` and each shift's money behind it, and what the rule credits. Pure. */
@@ -329,12 +342,33 @@ export function teamShiftMoneyOf(input: TeamShiftMoneyInput): {
 } {
   const window = shiftSalesWindow(input);
   const { previousFrom, previousTo, dates } = window;
-  const holders = holdersOf(input.shifts);
-  const settled = (userId: number, sale: ShiftSale) => settleSale(
-    userId,
-    [...(holders.get(sale.transactionId) ?? [])].filter((other) => other !== userId),
-    input.lastWriters.get(sale.transactionId) ?? null,
-  );
+  const ruleInput = input.rule;
+  const ruled = (shift: HeldShift) => ruledWork(ruleInput?.rule, shift.work);
+  // One decision per sale, by PERSON (`oldSettlementOf`, as a person's statistics decide it): two logins of one person
+  // holding a sale (both on a page at once) count it once, on the shift of the login that wrote last, else the earliest
+  // old one; another person wrote last — theirs; nobody of the holders — both people's (`overlap`).
+  const personOf = input.personOf ?? ruleInput?.logins?.personOf ?? LOGINS_ALONE.personOf;
+  const holderShifts = new Map<number, HeldShift[]>();
+  for (const shift of input.shifts) {
+    for (const sale of shift.held) {
+      const known = holderShifts.get(sale.transactionId);
+      if (known === undefined) holderShifts.set(sale.transactionId, [shift]);
+      else known.push(shift);
+    }
+  }
+  type Holder = { userId: number; ruled: boolean; startedAt: number; shift: HeldShift };
+  const settlements = new Map<number, ReturnType<typeof oldSettlementOf<Holder>>>();
+  const settlementOf = (sale: ShiftSale) => {
+    let known = settlements.get(sale.transactionId);
+    if (known === undefined) {
+      const holders = (holderShifts.get(sale.transactionId) ?? []).map((shift) => ({ userId: shift.userId, ruled: ruled(shift), startedAt: shift.work.startedAt, shift }));
+      known = oldSettlementOf(holders, input.lastWriters.get(sale.transactionId) ?? null, personOf);
+      settlements.set(sale.transactionId, known);
+    }
+    return known;
+  };
+  const settled = (userId: number, sale: ShiftSale) => settlementOf(sale).of(userId);
+  const keeps = (shift: HeldShift, sale: ShiftSale) => settlementOf(sale).keeperOf(shift.userId)?.shift === shift;
   const dayOf = (userId: number, work: ComputedWork) => dayOfShift(work, input.firstActivity.get(userId)?.getTime());
 
   const inWindow = (work: ComputedWork) => middleOfWork(work) >= window.from && middleOfWork(work) < window.to;
@@ -342,14 +376,12 @@ export function teamShiftMoneyOf(input: TeamShiftMoneyInput): {
   // By the rule: a shift of a report date of the window, begun before its end (the window before: before the same point).
   const previousDates = new Set(dates.map((date) => moscowDayOf(Date.parse(`${date}T00:00:00+03:00`) - input.days * DAY_MS)));
   const currentDates = new Set(dates);
-  const ruleInput = input.rule;
-  const ruled = (shift: HeldShift) => ruledWork(ruleInput?.rule, shift.work);
   const ruledIn = (shift: HeldShift, days: ReadonlySet<string>, to: number) => days.has(reportDateOfShift(shift.work)) && shift.work.startedAt < to;
   const isCurrent = (shift: HeldShift) => (ruled(shift) ? ruledIn(shift, currentDates, window.to) : inWindow(shift.work));
   const isPrevious = (shift: HeldShift) => (ruled(shift) ? ruledIn(shift, previousDates, previousTo) : inPrevious(shift.work));
   const byRule: RuledCredits = ruleInput === undefined
     ? { oldCounted: new Set<number>(), credits: new Map<HeldShift, ShiftSale[]>(), credited: new Set<number>(), homes: new Map() }
-    : ruledCredits({ shifts: input.shifts, ruled, settled, rule: ruleInput });
+    : ruledCredits({ shifts: input.shifts, ruled, oldCounts: (sale) => settlementOf(sale).oldCounts, rule: ruleInput });
   // A share no work of its person counts: the login's own money of the sale's day, in its row, never a shift's.
   const withoutShift = ruleInput === undefined ? [] : withoutShiftCredits(byRule.homes, ruleInput);
   // A share is its report day's (a night sale after midnight a report of the day before counts is that day's), and it
@@ -366,9 +398,12 @@ export function teamShiftMoneyOf(input: TeamShiftMoneyInput): {
         const own = byRule.credits.get(shift) ?? [];
         return {
           ...shift, current: isCurrent(shift), date: reportDateOfShift(shift.work), ruled: true, own, salesNetMills: netOf(own), overlapNetMills: 0,
+          overlapIds: new Set<number>(),
         };
       }
-      const own = shift.held.filter((sale) => settled(shift.userId, sale) !== "theirs");
+      // An old shift counts a sale when it is its person's one keeper of it (`keeperOf`).
+      const own = shift.held.filter((sale) => keeps(shift, sale));
+      const overlap = own.filter((sale) => settled(shift.userId, sale) === "both");
       return {
         ...shift,
         current: inWindow(shift.work),
@@ -376,7 +411,8 @@ export function teamShiftMoneyOf(input: TeamShiftMoneyInput): {
         ruled: false,
         own,
         salesNetMills: netOf(own),
-        overlapNetMills: netOf(own.filter((sale) => settled(shift.userId, sale) === "both")),
+        overlapNetMills: netOf(overlap),
+        overlapIds: new Set(overlap.map((sale) => sale.transactionId)),
       };
     });
   type Money = ShiftMoney;
@@ -464,6 +500,8 @@ export interface OutsideSale {
   home: OutsideHome;
   /** A look-in's person; a person's with no work to hold it: their name. */
   visitBy: string | null;
+  /** With `home` `visit`: the look-in that holds it. */
+  visit?: PersonPiece | undefined;
 }
 
 /**
@@ -495,7 +533,9 @@ export function outsideByRule(input: {
     const credit = input.credits.homes.get(id);
     if (credit === undefined || !(ruledSale(input.rule.rule, sale) || input.heldByRuled.has(id) || input.credits.credited.has(id))) {
       const old = oldWay.get(id);
-      if (old !== undefined) out.push({ sale, home: old.visit === null ? "nobody" : "visit", visitBy: old.visit?.username ?? null });
+      if (old !== undefined) {
+        out.push(old.visit === null ? { sale, home: "nobody", visitBy: null } : { sale, home: "visit", visitBy: old.visit.username, visit: old.visit });
+      }
       // No home for it (its page is not one the rule reads): a ruled shift that holds it counts only homes — nobody's.
       else if (credit === undefined && input.heldByRuled.has(id)) out.push({ sale, home: "nobody", visitBy: null });
       continue;
@@ -503,7 +543,7 @@ export function outsideByRule(input: {
     for (const share of credit.shares) {
       const part = { ...sale, netMills: share.mills };
       if (share.piece !== null) {
-        if (share.piece.work.kind === "visit") out.push({ sale: part, home: "visit", visitBy: share.piece.username });
+        if (share.piece.work.kind === "visit") out.push({ sale: part, home: "visit", visitBy: share.piece.username, visit: share.piece });
       } else if (!share.elsewhere) {
         out.push({ sale: part, home: "person", visitBy: logins.nameOf(share.userId) });
       }
@@ -577,26 +617,46 @@ export interface TeamShiftSalesRead {
   withoutShift: WithoutShiftCredit[];
   rule: ScreensRule | null;
   homes: ReadonlyMap<number, ScreenHome>;
+  /** Everyone's look-ins of the read, on its pages. */
+  visits: PersonPiece[];
+  /** Whose each login is, of both realms. */
+  logins: PeopleLogins;
+  /** Everyone's first minute Hub has. */
+  firstActivity: ReadonlyMap<number, Date>;
+}
+
+/**
+ * What `teamShiftSales` reads around its window (`shiftSalesWindow`): a day on each side of it and of the one before, so
+ * a shift the window's edge cuts is whole. Pure.
+ */
+export function shiftSalesReadRange(input: { days: number; now: Date; until?: string | undefined }) {
+  const window = shiftSalesWindow(input);
+  return { window, readFrom: new Date(window.previousFrom - DAY_MS), readTo: new Date(Math.min(input.now.getTime(), window.to + DAY_MS)) };
 }
 
 /**
  * `teamShiftSales`, with the screens' switch as stored (`rule` absent) or as given (null — off; the comparison's
- * «было» and «стало»). Off, every number is the old count, byte for byte.
+ * «было» and «стало»). Off, every number is the old count, byte for byte. `people` — everyone's work on `pages` read
+ * over `shiftSalesReadRange` already (`loadTeamWindow`), as `readPeopleWork` reads it; `firstActivity` and `logins` —
+ * read already.
  */
 export async function teamShiftSalesRead(
   db: Database,
-  input: { days: number; until?: string | undefined; now: Date; pages: "all" | readonly number[]; rule?: ScreensRule | null; hideNobody?: boolean },
+  input: {
+    days: number; until?: string | undefined; now: Date; pages: "all" | readonly number[]; rule?: ScreensRule | null; hideNobody?: boolean;
+    people?: ReadonlyMap<number, PersonWork>; firstActivity?: ReadonlyMap<number, Date>; logins?: PeopleLogins;
+  },
 ): Promise<TeamShiftSalesRead> {
   const { days, until, now, pages } = input;
   const rule = input.rule !== undefined ? input.rule : await readScreensRule(db);
-  const window = shiftSalesWindow({ days, now, until });
-  // A day on each side, so a shift the window's edge cuts is whole.
-  const readFrom = new Date(window.previousFrom - DAY_MS);
-  const readTo = new Date(Math.min(now.getTime(), window.to + DAY_MS));
+  const { window, readFrom, readTo } = shiftSalesReadRange({ days, now, until });
 
-  const [people, firstActivity] = await Promise.all([
-    readPeopleWork(db, { from: readFrom, to: readTo, now, pages }),
-    listFirstChatterActivities(db),
+  const [people, firstActivity, logins] = await Promise.all([
+    input.people ?? readPeopleWork(db, { from: readFrom, to: readTo, now, pages }),
+    input.firstActivity ?? listFirstChatterActivities(db),
+    // Whose each login is, of both realms (the pages read are of one realm already): a person's two logins settle a
+    // sale once (`teamShiftMoneyOf`), and the rule's shares are a person's.
+    input.logins ?? readPeopleLogins(db, "both"),
   ]);
   const pieces = (kind: ComputedWork["kind"]) => [...people].flatMap(([userId, person]) => person.work
     .filter((work) => work.kind === kind)
@@ -620,14 +680,19 @@ export async function teamShiftSalesRead(
   const settled = settleOutsideShifts(outside, visits, lastWriters);
   const oldWay = input.hideNobody && rule === null ? settled.filter((one) => one.visit !== null) : settled;
   if (rule === null) {
-    const { result, money } = teamShiftMoneyOf({ days, now, until, shifts: held, lastWriters, firstActivity });
+    const { result, money } = teamShiftMoneyOf({ days, now, until, shifts: held, lastWriters, firstActivity, personOf: logins.personOf });
     return {
       response: { ...result, outside: outsideMoney(oldWay, window.dates), serverNow: now.toISOString() },
       money,
-      outside: oldWay.map((one) => ({ sale: one.sale, home: one.visit === null ? "nobody" : "visit", visitBy: one.visit?.username ?? null })),
+      outside: oldWay.map((one): OutsideSale => (one.visit === null
+        ? { sale: one.sale, home: "nobody", visitBy: null }
+        : { sale: one.sale, home: "visit", visitBy: one.visit.username, visit: one.visit })),
       withoutShift: [],
       rule,
       homes: new Map(),
+      visits,
+      logins,
+      firstActivity,
     };
   }
 
@@ -641,7 +706,7 @@ export async function teamShiftSalesRead(
   });
   const ruleInput: RuledShiftsInput = {
     // Whose each login is, of both realms: the pages read are of one realm already.
-    rule, homes, sales: new Map(allSales.map((sale) => [sale.transactionId, sale])), visits, logins: await readPeopleLogins(db, "both"),
+    rule, homes, sales: new Map(allSales.map((sale) => [sale.transactionId, sale])), visits, logins,
   };
   const { result, money, credits, withoutShift } = teamShiftMoneyOf({ days, now, until, shifts: held, lastWriters, firstActivity, rule: ruleInput });
   const outsideSales = outsideByRule({
@@ -660,5 +725,120 @@ export async function teamShiftSalesRead(
     withoutShift,
     rule,
     homes,
+    visits,
+    logins,
+    firstActivity,
   };
+}
+
+// ── The team's window, read once for «Команда» and its people's cards ───────────────────────────────────────────────
+
+/** What a team window is read for: its days, the money's pages, the viewer's pages, the realm. */
+export interface TeamWindowInput {
+  days: number;
+  /** The window's last Moscow day (`ownShiftsWindow`'s `until`). */
+  until: string;
+  now: Date;
+  /** The money's pages (`teamReadPages`): the viewer's, or the one page asked. */
+  pages: "all" | readonly number[];
+  /** The viewer's pages (`teamPagesFor`, "all" — no cut): the shifts' numbers and who is on shift now are of them. */
+  scope: "all" | readonly number[];
+  realm: "live" | "test";
+  /** As `teamShiftSales` for anyone but the owner: nobody's sales are not listed. */
+  hideNobody: boolean;
+}
+
+/** How far back «who is on shift now» and «the last shift» read, days (as `teamShifts` from Workboard). */
+export const TEAM_NOW_DAYS = 7;
+
+/** One current shift's numbers: what they are read from, and its stored row (null — none fresh: counted live or pending). */
+export interface WindowShiftNumbers {
+  job: ShiftJob;
+  row: ShiftNumbersRow | null;
+}
+
+/**
+ * Everything «Команда» and a person's card read of one window, once for every viewer and person asking the same at once
+ * (`loadTeamWindow`): the window's money as `teamShiftSales` counts it, the numbers of each current shift from the stored
+ * table, and the shifts of the last days on the viewer's pages (who is on shift now). Each person's answer is cut from it
+ * in memory (team-people-stats.ts).
+ */
+export interface TeamWindow {
+  now: Date;
+  input: TeamWindowInput;
+  window: ReturnType<typeof shiftSalesWindow>;
+  read: TeamShiftSalesRead;
+  /** Each current shift's numbers, by `numbersKey(userId, startedAt)`. */
+  numbers: ReadonlyMap<string, WindowShiftNumbers>;
+  /** The automated openings the numbers leave out. */
+  openings: readonly string[];
+  /** Everyone's work on the viewer's pages over the last TEAM_NOW_DAYS days and more. */
+  recent: ReadonlyMap<number, PersonWork>;
+}
+
+export const numbersKey = (userId: number, startedAt: number) => `${userId}:${startedAt}`;
+
+/** Pages as a key: "all", or the ids in order. Pure. */
+export const pagesKey = (pages: "all" | readonly number[]) => (pages === "all" ? "all" : `[${[...pages].sort((a, b) => a - b).join(",")}]`);
+
+/**
+ * The single-flight key of a team window: what the window's answer depends on — its Moscow days, the money's pages, the
+ * viewer's pages, the realm, whether nobody's sales are hidden. Never the person asked about: four cards of four people
+ * of one window and the team's list are one read. Pure.
+ */
+export function teamWindowKey(input: Omit<TeamWindowInput, "now">): string {
+  const from = moscowDayOf(Date.parse(`${input.until}T00:00:00+03:00`) - (input.days - 1) * DAY_MS);
+  return [`from=${from}`, `to=${input.until}`, `realm=${input.realm}`, `pages=${pagesKey(input.pages)}`, `scope=${pagesKey(input.scope)}`,
+    `hideNobody=${input.hideNobody}`].join("|");
+}
+
+/** The budget's name of the team window's read: one for every caller, so a card and the list share it. */
+export const TEAM_WINDOW_OP = "teamWindow";
+
+/**
+ * The team window (`TeamWindow`) through the api's statistics budget (`runAnalytics`), keyed by `teamWindowKey` under
+ * one name (`TEAM_WINDOW_OP`): callers asking the same at once — the list and every card — share one read. Never called
+ * from inside another budgeted read. `app.db` — the main pool's (the budget runs the read on the analytics pool).
+ */
+export function loadTeamWindow(
+  app: AnalyticsApp,
+  input: Omit<TeamWindowInput, "now">,
+  options: { signal?: AbortSignal | undefined } = {},
+): Promise<TeamWindow> {
+  const reader = analyticsAppOf(app);
+  return runAnalytics(app, teamWindowKey(input), { op: TEAM_WINDOW_OP, signal: options.signal },
+    () => readTeamWindow(reader.db, { ...input, now: new Date() }));
+}
+
+/** The team window, read now on `db` (no budget: `loadTeamWindow`'s). */
+export async function readTeamWindow(db: Database, input: TeamWindowInput): Promise<TeamWindow> {
+  const { days, until, now } = input;
+  const { window, readFrom, readTo } = shiftSalesReadRange({ days, now, until });
+  // ONE read of everyone's minutes for the money's pages, the viewer's pages and their colleagues on every page.
+  const [views, firstActivity, logins] = await Promise.all([
+    readPeopleWorkScopes(db, { from: readFrom, to: readTo, now, scopes: [input.pages, input.scope], realm: input.realm }),
+    listFirstChatterActivities(db),
+    readPeopleLogins(db, "both"),
+  ]);
+  const [money, scoped] = views.scoped as [Map<number, PersonWork>, Map<number, PersonWork>];
+  const read = await teamShiftSalesRead(db, {
+    days, until, now, pages: input.pages, hideNobody: input.hideNobody, people: money, firstActivity, logins,
+  });
+
+  // Each current shift's numbers, as the team's numbers read them: the whole shift on the viewer's pages (a page asked
+  // narrows the money, never the numbers), its colleagues of the realm on every page; a closed one's stored row.
+  const found = read.money.filter((one) => one.current).map((one) => ({
+    userId: one.userId,
+    username: one.username,
+    shift: scoped.get(one.userId)?.work.find((work) => work.kind === "shift" && work.startedAt === one.work.startedAt) ?? one.work,
+  }));
+  const jobs = await shiftJobsOf({ db }, { found, everyone: views.everyone, realm: input.realm, around: { from: readFrom, to: readTo }, now });
+  const stored = await storedRowsFor({ db }, jobs);
+  const numbers = new Map(jobs.jobs.map((job) => [numbersKey(job.userId, job.shift.startedAt), { job, row: stored.get(job) ?? null }]));
+
+  // Who is on shift now: the viewer's pages over the last days; the window's own read when it holds them.
+  const recentFrom = now.getTime() - (TEAM_NOW_DAYS + 1) * DAY_MS;
+  const covered = pagesKey(input.pages) === pagesKey(input.scope) && readTo.getTime() === now.getTime() && readFrom.getTime() <= recentFrom;
+  const recent = covered ? scoped : await readPeopleWork(db, { from: new Date(recentFrom), to: now, now, pages: input.scope, realm: input.realm });
+  return { now, input, window, read, numbers, openings: jobs.openings, recent };
 }

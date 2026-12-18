@@ -606,6 +606,8 @@ export const kernelOperations = {
   teamLedgerReports: { method: "GET", path: "/api/v1/team/ledger-reports" },
   teamNewcomers: { method: "GET", path: "/api/v1/team/newcomers" },
   teamPeople: { method: "GET", path: "/api/v1/team/people" },
+  teamPeopleSummary: { method: "GET", path: "/api/v1/team/people-summary" },
+  teamPersonShifts: { method: "GET", path: "/api/v1/team/person-shifts" },
   teamQuestionAnswer: { method: "POST", path: "/api/v1/team/questions/:id/answer" },
   teamQuestionAsk: { method: "POST", path: "/api/v1/team/questions" },
   teamQuestionClose: { method: "POST", path: "/api/v1/team/questions/:id/close" },
