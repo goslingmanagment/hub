@@ -3,8 +3,9 @@ import { kernel } from "@/shared/hub";
 
 /**
  * «Сегодня» (products package W) — its reads, each the session person's own (Hub takes the person from the session):
- *   - `accountShifts` { days: 7 } — the last seven days' shifts with their reports, paired by Hub: «Моя смена» is the one
- *     going on or the last, «Неделя» their sums (the sales by the rule; the reports' sums stay the reports');
+ *   - `accountShiftJournal` { days: 7 } — the last seven days' shifts with their reports, paired by Hub (`accountShifts`
+ *     without the statistics' comparisons): «Моя смена» is the one going on or the last, «Неделя» their sums (the sales by
+ *     the rule; the reports' sums stay the reports');
  *   - `accountShiftNumbers` { days: 7 } — the same days' and the same shifts' quality numbers beside the team's average
  *     (package N): Hub picks the shifts of both reads by their report day;
  *   - `workboardToday` — the previous shift's comment, the customs to give; the teams the person leads;
@@ -20,7 +21,7 @@ export const WEEK_DAYS = 7;
 export function useTodayShifts() {
   return useQuery({
     queryKey: ["today", "shifts"],
-    queryFn: () => kernel.accountShifts({ query: { days: WEEK_DAYS } }),
+    queryFn: ({ signal }) => kernel.accountShiftJournal({ query: { days: WEEK_DAYS } }, { signal }),
     staleTime: MINUTE,
     refetchInterval: MINUTE,
   });
@@ -29,7 +30,7 @@ export function useTodayShifts() {
 export function useTodayNumbers() {
   return useQuery({
     queryKey: ["today", "numbers"],
-    queryFn: () => kernel.accountShiftNumbers({ query: { days: WEEK_DAYS } }),
+    queryFn: ({ signal }) => kernel.accountShiftNumbers({ query: { days: WEEK_DAYS } }, { signal }),
     staleTime: 5 * MINUTE,
     refetchInterval: 5 * MINUTE,
   });
@@ -38,7 +39,7 @@ export function useTodayNumbers() {
 export function useToday() {
   return useQuery({
     queryKey: ["today", "day"],
-    queryFn: () => kernel.workboardToday(),
+    queryFn: ({ signal }) => kernel.workboardToday({ signal }),
     staleTime: MINUTE,
     refetchInterval: MINUTE,
   });
@@ -47,7 +48,7 @@ export function useToday() {
 export function useTodayPots(window: { from: string; to: string }) {
   return useQuery({
     queryKey: ["today", "pots", window.from, window.to],
-    queryFn: () => kernel.accountPots({ query: window }),
+    queryFn: ({ signal }) => kernel.accountPots({ query: window }, { signal }),
     staleTime: 5 * MINUTE,
     refetchInterval: 5 * MINUTE,
     retry: false,

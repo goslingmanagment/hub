@@ -82,6 +82,8 @@ export type CreatePoolOptions = {
   applicationName?: string;
   /** Every session starts read-only (`default_transaction_read_only = on`): a write fails in the database itself. */
   readOnly?: boolean;
+  /** At most this many connections (a positive integer). Absent: node-postgres' default (10). */
+  max?: number;
 };
 
 /** The server-side timeouts a pooled session runs with, as Postgres reports
@@ -137,8 +139,12 @@ function warnBackgroundError(event: PoolBackgroundErrorEvent) {
  */
 export function createPool(connectionString: string, options: CreatePoolOptions = {}) {
   const timeouts = options.timeouts;
+  if (options.max !== undefined && (!Number.isInteger(options.max) || options.max < 1)) {
+    throw new Error(`createPool: max must be a positive integer, got ${options.max}`);
+  }
   const pool = new Pool({
     connectionString,
+    ...(options.max === undefined ? {} : { max: options.max }),
     ...(options.applicationName === undefined ? {} : { application_name: options.applicationName }),
     ...(options.readOnly === true ? { options: "-c default_transaction_read_only=on" } : {}),
     ...(timeouts === undefined ? {} : {

@@ -17,15 +17,18 @@ import { readTeamChatterNumbers } from "../../services/chatter-numbers.ts";
 import { readAccountShiftNumbers } from "../../services/account-shift-numbers.ts";
 import { readTeamAuthorship } from "../../services/team-authorship.ts";
 import { readTeamShiftReview } from "../../services/shift-review.ts";
-import { teamPagesFor } from "../../services/teams.ts";
+import { requireSessionUser } from "../../services/auth.ts";
+import { requireTeamReader, teamPagesFor } from "../../services/teams.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
+import { analyticsRead } from "./analytics-read.ts";
 
 /**
  * Chat Memory: the extension's beat (`clientActivity`, a device token's) and
  * the team's actual shifts computed from it (`teamShifts`, the owner's and a
  * team lead's cabinet). The rules are services/chatter-shifts.ts. Beside them,
  * the share of each page's messages with an author (`teamAuthorship`,
- * services/team-authorship.ts).
+ * services/team-authorship.ts). The reads run through the api's statistics budget once the caller is checked
+ * (modules/client/analytics-read.ts); the beat does not.
  */
 export function registerClientActivityRoutes(server: ApiServer, ctx: ApiModuleContext) {
   const { appContext } = ctx;
@@ -61,41 +64,53 @@ export function registerClientActivityRoutes(server: ApiServer, ctx: ApiModuleCo
 
   server.get("/api/v1/team/shifts", {
     schema: routeSchemas.teamShifts,
-  }, async (request): Promise<TeamShiftsResponse> => {
+  }, async (request, reply): Promise<TeamShiftsResponse> => {
     const principal = await requirePrincipal(request);
-    return listTeamShifts(appContext, principal, { query: request.query, pageScope: await teamPagesFor(appContext, principal) });
+    requireTeamReader(principal);
+    const pageScope = await teamPagesFor(appContext, principal);
+    return analyticsRead(appContext, reply, { op: "teamShifts", principal, pageScope: pageScope ?? "all", query: request.query },
+      (app) => listTeamShifts(app, principal, { query: request.query, pageScope }));
   });
 
   // Команда → «Разбор смены»: one shift opened up (the owner only).
   server.get("/api/v1/team/shift-review", {
     schema: routeSchemas.teamShiftReview,
-  }, async (request): Promise<TeamShiftReviewResponse> => {
+  }, async (request, reply): Promise<TeamShiftReviewResponse> => {
     const principal = await requirePrincipal(request);
-    return readTeamShiftReview(appContext, principal, request.query);
+    requireTeamReader(principal);
+    return analyticsRead(appContext, reply, { op: "teamShiftReview", principal, query: request.query },
+      (app) => readTeamShiftReview(app, principal, request.query));
   });
 
   server.get("/api/v1/team/authorship", {
     schema: routeSchemas.teamAuthorship,
-  }, async (request): Promise<TeamAuthorshipResponse> => {
+  }, async (request, reply): Promise<TeamAuthorshipResponse> => {
     const principal = await requirePrincipal(request);
-    return readTeamAuthorship(appContext, principal, { query: request.query, pageScope: await teamPagesFor(appContext, principal) });
+    requireTeamReader(principal);
+    const pageScope = await teamPagesFor(appContext, principal);
+    return analyticsRead(appContext, reply, { op: "teamAuthorship", principal, pageScope: pageScope ?? "all", query: request.query },
+      (app) => readTeamAuthorship(app, principal, { query: request.query, pageScope }));
   });
 
   server.get("/api/v1/team/chatter-numbers", {
     schema: routeSchemas.teamChatterNumbers,
-  }, async (request): Promise<TeamChatterNumbersResponse> => {
+  }, async (request, reply): Promise<TeamChatterNumbersResponse> => {
     const principal = await requirePrincipal(request);
-    return readTeamChatterNumbers(appContext, principal, {
-      from: request.query.from, to: request.query.to, userId: request.query.userId, pageScope: await teamPagesFor(appContext, principal),
-    });
+    requireTeamReader(principal);
+    const pageScope = await teamPagesFor(appContext, principal);
+    const { from, to, userId } = request.query;
+    return analyticsRead(appContext, reply, { op: "teamChatterNumbers", principal, pageScope: pageScope ?? "all", query: { from, to, userId } },
+      (app) => readTeamChatterNumbers(app, principal, { from, to, userId, pageScope }));
   });
 
   // «Мои смены»: the person's own shift numbers, the team's average beside them (package N); a narrow session too.
   server.get("/api/v1/account/shift-numbers", {
     schema: routeSchemas.accountShiftNumbers,
-  }, async (request): Promise<AccountShiftNumbersResponse> => {
+  }, async (request, reply): Promise<AccountShiftNumbersResponse> => {
     const principal = await requirePrincipal(request);
+    requireSessionUser(principal);
     const { from, to, days, until } = request.query;
-    return readAccountShiftNumbers(appContext, principal, { from, to, days, until });
+    return analyticsRead(appContext, reply, { op: "accountShiftNumbers", principal, query: { from, to, days, until } },
+      (app) => readAccountShiftNumbers(app, principal, { from, to, days, until }));
   });
 }

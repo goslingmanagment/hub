@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
@@ -14,8 +14,8 @@ import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
 import { useMe } from "@/shared/useMe";
 import { IntakeCard } from "./Intake.js";
-import { usePeopleNow, usePersonCard } from "./data.js";
-import { liveLogins, useOwnerCard, useTeamPeople, type RegistryLogin, type RegistryPerson } from "./registry.js";
+import { salesWindow, usePeopleNow, usePersonCard, usePersonStats } from "./data.js";
+import { isNewcomerRow, liveLogins, useOwnerCard, useTeamPeople, type RegistryLogin, type RegistryPerson } from "./registry.js";
 import { SalesTab } from "./SalesTab.js";
 import { ScheduleTab } from "./ScheduleTab.js";
 import { WorkTab } from "./WorkTab.js";
@@ -44,17 +44,24 @@ export function PersonCard({ code }: { code: string }) {
   const { isOwner } = useMe();
   const location = useLocation();
   const list = useTeamPeople();
-  const owner = useOwnerCard(code, isOwner);
+  const current: PersonTab = TABS.find((item) => item.tab === tab)?.tab ?? "work";
+  const fromList = list.data?.people.find((one) => one.code === code) ?? null;
+  // The owner's card of the person (every slot, the pay terms, «Ввод») only where it is shown: «График и условия», a
+  // newcomer's «Ввод», and a person the team's list does not have (or could not read).
+  const needOwnerCard = isOwner && (current === "schedule" || list.isError || (fromList !== null && isNewcomerRow(fromList)) || (list.data !== undefined && fromList === null));
+  const owner = useOwnerCard(code, needOwnerCard);
   const fallbackSearch = carryParams(location.search).toString();
   const back = useBackTarget({ to: `/team${fallbackSearch ? `?${fallbackSearch}` : ""}`, label: "Команда" });
-  const fromList = list.data?.people.find((one) => one.code === code) ?? null;
   const person = owner.data?.person ?? fromList;
   // «Команда» is the team at work: agents and service records are Hub's (the registry), never here.
   const hidden = person !== null && person.kind !== "human";
-  const current: PersonTab = TABS.find((item) => item.tab === tab)?.tab ?? "work";
   useOpenFirst(hidden ? null : person, tab === undefined);
+  // The open tab's reads say when its numbers are of and refresh with the header (`TabStatus`).
+  const [tabStatus, setTabStatus] = useState<TabStatus | null>(null);
+  const tabRefresh = useRef<(() => void) | null>(null);
 
-  const missing = !person && list.data !== undefined && (!isOwner || owner.isError || owner.data !== undefined);
+  // A card not asked for is no answer to wait for: an unknown code is «Нет такого человека» once the list has come.
+  const missing = !person && list.data !== undefined && (!needOwnerCard || owner.isError || owner.data !== undefined);
   if (missing || hidden) {
     return (
       <>
@@ -69,7 +76,7 @@ export function PersonCard({ code }: { code: string }) {
       </>
     );
   }
-  if (!person && list.isError && (!isOwner || owner.isError)) {
+  if (!person && list.isError && (!needOwnerCard || owner.isError)) {
     return (
       <>
         <ScreenHeader title="Человек" back={back} />
@@ -80,8 +87,10 @@ export function PersonCard({ code }: { code: string }) {
 
   const refresh = () => {
     void list.refetch();
-    if (isOwner) void owner.refetch();
+    if (needOwnerCard) void owner.refetch();
+    tabRefresh.current?.();
   };
+  const listUpdatedAt = needOwnerCard ? owner.dataUpdatedAt || list.dataUpdatedAt : list.dataUpdatedAt;
 
   return (
     <>
@@ -97,9 +106,9 @@ export function PersonCard({ code }: { code: string }) {
             Доступ и входы в Hub <ExternalLink size={14} strokeWidth={1.75} aria-hidden />
           </a>
         ) : undefined}
-        updatedAt={isOwner ? owner.dataUpdatedAt || list.dataUpdatedAt : list.dataUpdatedAt}
+        updatedAt={current === "schedule" ? listUpdatedAt : tabStatus?.updatedAt ?? 0}
         onRefresh={refresh}
-        refreshing={list.isFetching || owner.isFetching}
+        refreshing={list.isFetching || owner.isFetching || (tabStatus?.refreshing ?? false)}
         tabs={(
           <Tabs
             label="Разделы карточки"
@@ -115,7 +124,7 @@ export function PersonCard({ code }: { code: string }) {
         {isOwner && owner.data && <IntakeCard card={owner.data} />}
         {!person ? <Card><Skeleton height={240} /></Card>
           : current === "schedule" ? <ScheduleTab person={person} card={owner.data} cardFailed={owner.isError} onRetry={() => void owner.refetch()} isOwner={isOwner} />
-            : <Work person={person} tab={current} />}
+            : <Work person={person} tab={current} onStatus={setTabStatus} refreshRef={tabRefresh} />}
         {person && current === "schedule" && !isOwner && <LeadTeamRoles person={person} />}
       </div>
     </>
@@ -175,7 +184,34 @@ function defaultLogin(logins: readonly RegistryLogin[]): RegistryLogin | null {
   return [...logins].sort((a, b) => rank(a) - rank(b) || a.userId - b.userId)[0] ?? null;
 }
 
-function Work({ person, tab }: { person: RegistryPerson; tab: "work" | "sales" }) {
+/** What the open tab's reads say to the header: when its numbers are of, whether they are read again now. */
+interface TabStatus {
+  updatedAt: number;
+  refreshing: boolean;
+}
+
+interface TabStatusProps {
+  onStatus: (status: TabStatus | null) => void;
+  /** The open tab's own refresh, called by the header's «Обновить». */
+  refreshRef: { current: (() => void) | null };
+}
+
+/** The tab says its status to the card's header while it is open, and nothing once it closes. */
+function useTabStatus({ onStatus, refreshRef }: TabStatusProps, status: TabStatus, refresh: () => void) {
+  const { updatedAt, refreshing } = status;
+  useEffect(() => {
+    refreshRef.current = refresh;
+  });
+  useEffect(() => {
+    onStatus({ updatedAt, refreshing });
+  }, [onStatus, updatedAt, refreshing]);
+  useEffect(() => () => {
+    onStatus(null);
+    refreshRef.current = null;
+  }, [onStatus, refreshRef]);
+}
+
+function Work({ person, tab, ...status }: { person: RegistryPerson; tab: "work" | "sales" } & TabStatusProps) {
   const [search, setSearch] = useSearchParams();
   const logins = liveLogins(person);
   const asked = Number(search.get("login"));
@@ -211,7 +247,9 @@ function Work({ person, tab }: { person: RegistryPerson; tab: "work" | "sales" }
           />
         </div>
       )}
-      <LoginWork key={login.userId} userId={login.userId} userIds={person.logins.map((one) => one.userId)} name={person.displayName} tab={tab} />
+      {tab === "work"
+        ? <WorkTabHost key={login.userId} login={login} {...status} />
+        : <SalesTabHost key={login.userId} userId={login.userId} userIds={person.logins.map((one) => one.userId)} name={person.displayName} {...status} />}
     </>
   );
 }
@@ -219,15 +257,28 @@ function Work({ person, tab }: { person: RegistryPerson; tab: "work" | "sales" }
 const ROLE_OF: Readonly<Record<string, string>> = { owner: "вход владельца", team_lead: "тимлид", chatter: "чаттер" };
 const LOGIN_STATE: Readonly<Record<string, string>> = { invited: "ждёт регистрации", disabled: "отключён", deleted: "удалён" };
 
-function LoginWork({ userId, userIds, name, tab }: { userId: number; userIds: readonly number[]; name: string; tab: "work" | "sales" }) {
+function TooLong() {
+  return <Card><EmptyState title="Период длиннее 31 дня">Hub считает смены не больше чем за 31 день. Выберите период короче.</EmptyState></Card>;
+}
+
+/** «Работа» of one login: the login's card (`usePersonCard`), its role and state from the registry. */
+function WorkTabHost({ login, ...status }: { login: RegistryLogin } & TabStatusProps) {
   const { period, today } = usePeriod();
   const { page } = usePageFilter();
-  const card = usePersonCard(userId, period, page, today);
-  if (card.tooLong) {
-    return <Card><EmptyState title="Период длиннее 31 дня">Hub считает смены не больше чем за 31 день. Выберите период короче.</EmptyState></Card>;
-  }
+  const card = usePersonCard(login.userId, period, page, today, { username: login.username, role: login.role, state: login.state });
+  useTabStatus(status, { updatedAt: card.updatedAt, refreshing: card.refreshing }, card.refresh);
+  if (card.tooLong) return <TooLong />;
   if (card.main === "failed") return <Card><ErrorState onRetry={card.refresh} /></Card>;
-  return tab === "sales" ? <SalesTab userId={userId} userIds={userIds} name={name} /> : <WorkTab card={card} userId={userId} />;
+  return <WorkTab card={card} userId={login.userId} />;
+}
+
+/** «Продажи» of the person: their statistics alone (`usePersonStats`, the same read `SalesTab` takes), no card of shifts. */
+function SalesTabHost({ userId, userIds, name, ...status }: { userId: number; userIds: readonly number[]; name: string } & TabStatusProps) {
+  const { period, today } = usePeriod();
+  const { query } = usePersonStats(userId, period, today);
+  useTabStatus(status, { updatedAt: query.dataUpdatedAt, refreshing: query.isFetching && query.data !== undefined }, () => void query.refetch());
+  if (salesWindow(period) === null) return <TooLong />;
+  return <SalesTab userId={userId} userIds={userIds} name={name} />;
 }
 
 /**

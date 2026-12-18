@@ -8,6 +8,7 @@ export {
   KernelApiError,
   SDK_EXCLUDED_OPERATIONS,
   createKernelClient,
+  type KernelCallOptions,
   type KernelClient,
   type KernelClientOptions,
   type KernelErrorCategory,

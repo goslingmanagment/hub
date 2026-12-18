@@ -12,10 +12,34 @@ import { KernelApiError, createClient, type KernelClient } from "@kernel/sdk";
  */
 export const AUTH_FORM_OPERATIONS: ReadonlySet<string> = new Set(["login", "authChangePassword"]);
 
+/** The reads of a person's own and their team's numbers: of now, never the browser's cache's. */
+const NO_STORE_READS = /^\/api\/v1\/(account|team|workboard)\//;
+
+function pathOf(input: RequestInfo | URL): string {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  try {
+    return new URL(url, "http://hub.invalid").pathname;
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * `fetch` with the browser's HTTP cache out of the way for the statistics' reads: two tabs asking the same address at
+ * once otherwise wait one for the other at the cache (Chromium lets one request write an entry at a time), and Hub
+ * never wants them kept anyway (`Cache-Control: private, no-store`). Every other request goes as it was.
+ */
+export const hubFetch: typeof fetch = (input, init) => {
+  const method = (init?.method ?? (typeof input === "object" && "method" in input ? input.method : "GET")).toUpperCase();
+  if (method === "GET" && NO_STORE_READS.test(pathOf(input))) return globalThis.fetch(input, { ...init, cache: "no-store" });
+  return globalThis.fetch(input, init);
+};
+
 export function createHubClient(options: { onSessionExpired: () => void }): KernelClient {
   return createClient({
     baseUrl: "",
     auth: { mode: "cookie" },
+    fetch: hubFetch,
     onAuthError: (error, operation) => {
       // A failed login is a normal form error, not an expired session. So is a
       // mistyped current password in the cabinet: the kernel answers 401 there

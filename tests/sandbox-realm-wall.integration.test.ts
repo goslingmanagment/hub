@@ -508,7 +508,7 @@ describe("the wall of the test realm", () => {
     const today = await get("/api/v1/workboard/today", tOwnerCookie);
     expect(today.statusCode, today.body).toBe(200);
     expect((today.json() as { team: { teams: Array<{ name: string }> } | null }).team?.teams.map((one) => one.name)).toEqual([SANDBOX_MODEL.name]);
-    for (const url of ["/api/v1/workboard/today", "/api/v1/account/shifts", "/api/v1/team/newcomers"]) {
+    for (const url of ["/api/v1/workboard/today", "/api/v1/account/shifts", "/api/v1/account/shift-journal", "/api/v1/account/current-shift", "/api/v1/team/newcomers"]) {
       const answer = await get(url, tOwnerCookie);
       expect(answer.statusCode, `${url}: ${answer.body}`).toBe(200);
       expect(liveWords.filter((word) => answer.body.includes(`"${word}"`)), url).toEqual([]);

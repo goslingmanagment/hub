@@ -29,6 +29,7 @@ import {
   listShiftSales,
   listTestUserIds,
   recordChatterActivityBeat,
+  type ChatterActivityMinuteRow,
   type Database,
   type ReportedShiftWindow,
   type ShiftSale,
@@ -584,22 +585,90 @@ export async function preparePeopleWork(
   input: PeopleWorkQuery,
   options?: { inTurn?: boolean },
 ): Promise<(reader: Database) => Promise<Map<number, PersonWork>>> {
+  const loaded = await loadPeopleActivity(db, input, options?.inTurn === true);
+  // One person's work, or named pages, decide by themselves: a person works pages of one realm.
+  const realm = input.pages === "all" && input.userId === undefined ? input.realm ?? "live" : "both";
+  const minutes = realm === "both" ? loaded.minutes : loaded.minutes.filter((minute) => loaded.test.has(minute.userId) === (realm === "test"));
+  const scope = input.pages === "all" ? null : new Set(input.pages);
+  const { people, labels } = peopleOfMinutes(minutes, loaded.sends, scope);
+
+  return async (reader) => {
+    const reports = await listReportedShiftWindows(reader, { userIds: [...people.keys()], from: input.from, to: input.to });
+    const out = new Map<number, PersonWork>();
+    for (const [userId, known] of people) {
+      const all = workOfMinutes(known.minutes, known.sent, input.now.getTime(), loaded.schedule.get(userId), reports.get(userId));
+      const entry = personWorkOf(known, scope === null ? all : all.flatMap((one) => workOnPages(one, labels) ?? []), loaded.owners.has(userId));
+      if (entry !== null) out.set(userId, entry);
+    }
+    return out;
+  };
+}
+
+/**
+ * Two views of everyone's work in [from, to) from ONE read of the minutes and ONE computation of each person's work:
+ * `scoped` — cut to `scope` as `readPeopleWork` with those pages cuts it (named pages decide the realm by themselves;
+ * "all" — the realm's), and `everyone` — every page, of the realm (their colleagues: `teamShiftJobs`). `realm` absent:
+ * the test realm when anyone of `scoped` is a test login, else the live one. A piece is cut to the pages (`workOnPages`)
+ * before the owner's logins' sales are taken from it, as `preparePeopleWork` does.
+ */
+export async function readPeopleWorkViews(
+  db: Database,
+  input: { from: Date; to: Date; now: Date; scope: "all" | readonly number[]; realm?: "live" | "test" | undefined },
+): Promise<{ everyone: Map<number, PersonWork>; scoped: Map<number, PersonWork>; realm: "live" | "test" }> {
+  const loaded = await loadPeopleActivity(db, input, false);
+  const scope = input.scope === "all" ? null : new Set(input.scope);
+  const { people, labels } = peopleOfMinutes(loaded.minutes, loaded.sends, scope);
+  const reports = await listReportedShiftWindows(db, { userIds: [...people.keys()], from: input.from, to: input.to });
+  const scopedRealm = scope === null ? input.realm ?? "live" : "both";
+  const inRealm = (userId: number, realm: "live" | "test") => loaded.test.has(userId) === (realm === "test");
+  const whole = new Map<number, ComputedWork[]>();
+  const scoped = new Map<number, PersonWork>();
+  for (const [userId, known] of people) {
+    const all = workOfMinutes(known.minutes, known.sent, input.now.getTime(), loaded.schedule.get(userId), reports.get(userId));
+    whole.set(userId, all);
+    if (scopedRealm !== "both" && !inRealm(userId, scopedRealm)) continue;
+    const entry = personWorkOf(known, scope === null ? all : all.flatMap((one) => workOnPages(one, labels) ?? []), loaded.owners.has(userId));
+    if (entry !== null) scoped.set(userId, entry);
+  }
+  const realm = input.realm ?? ([...scoped.keys()].some((userId) => loaded.test.has(userId)) ? "test" : "live");
+  const everyone = new Map<number, PersonWork>();
+  for (const [userId, known] of people) {
+    if (!inRealm(userId, realm)) continue;
+    const entry = personWorkOf(known, whole.get(userId)!, loaded.owners.has(userId));
+    if (entry !== null) everyone.set(userId, entry);
+  }
+  return { everyone, scoped, realm };
+}
+
+interface KnownPerson {
+  username: string;
+  pageIds: Map<string, number>;
+  minutes: ActivityMinute[];
+  sent: SentMinute[];
+}
+
+/** Everyone's minutes and messages of the window (or one person's), every page, both realms, and what decides on them. */
+async function loadPeopleActivity(db: Database, input: { from: Date; to: Date; userId?: number | undefined }, inTurn: boolean) {
   const person = input.userId === undefined ? {} : { userId: input.userId };
   const readMinutes = () => listChatterActivityMinutes(db, { from: input.from, to: input.to, pages: "all", ...person });
   const readSends = () => countAuthoredSendsByMinute(db, { from: input.from, to: input.to, pages: "all", ...person });
   // The people's schedule around the window: a break inside a person's own slot is a pause of the shift.
   const readSchedule = () => registryScheduleSpans(db, { from: new Date(input.from.getTime() - DAY_MS), to: new Date(input.to.getTime() + DAY_MS) });
   // `inTurn`: `db` is the caller's transaction, one connection — no Promise.all on it.
-  const [allMinutes, sends, owners, testLogins, schedule] = options?.inTurn === true
+  const [minutes, sends, owners, testLogins, schedule] = inTurn
     ? [await readMinutes(), await readSends(), await listOwnerLoginIds(db), await listTestUserIds(db), await readSchedule()]
     : await Promise.all([readMinutes(), readSends(), listOwnerLoginIds(db), listTestUserIds(db), readSchedule()]);
-  // One person's work, or named pages, decide by themselves: a person works pages of one realm.
-  const realm = input.pages === "all" && input.userId === undefined ? input.realm ?? "live" : "both";
-  const test = new Set(testLogins);
-  const minutes = realm === "both" ? allMinutes : allMinutes.filter((minute) => test.has(minute.userId) === (realm === "test"));
-  const scope = input.pages === "all" ? null : new Set(input.pages);
+  return { minutes, sends, owners, test: new Set(testLogins), schedule };
+}
+
+/** The minutes and messages by person; `labels` — the labels of the pages of `scope` they name. Pure. */
+function peopleOfMinutes(
+  minutes: readonly ChatterActivityMinuteRow[],
+  sends: ReadonlyArray<{ userId: number; pageLabel: string; minute: Date; sends: number }>,
+  scope: ReadonlySet<number> | null,
+): { people: Map<number, KnownPerson>; labels: Set<string> } {
   const labels = new Set<string>();
-  const people = new Map<number, { username: string; pageIds: Map<string, number>; minutes: ActivityMinute[]; sent: SentMinute[] }>();
+  const people = new Map<number, KnownPerson>();
   for (const minute of minutes) {
     const known = people.get(minute.userId) ?? { username: minute.username, pageIds: new Map<string, number>(), minutes: [], sent: [] };
     known.pageIds.set(minute.pageLabel, minute.pageId);
@@ -608,20 +677,16 @@ export async function preparePeopleWork(
     if (scope?.has(minute.pageId)) labels.add(minute.pageLabel);
   }
   for (const send of sends) people.get(send.userId)?.sent.push({ at: send.minute.getTime(), pageLabel: send.pageLabel, messages: send.sends });
+  return { people, labels };
+}
 
-  return async (reader) => {
-    const reports = await listReportedShiftWindows(reader, { userIds: [...people.keys()], from: input.from, to: input.to });
-    const out = new Map<number, PersonWork>();
-    for (const [userId, known] of people) {
-      const all = workOfMinutes(known.minutes, known.sent, input.now.getTime(), schedule.get(userId), reports.get(userId));
-      const cut = scope === null ? all : all.flatMap((one) => workOnPages(one, labels) ?? []);
-      // The owner is not a chatter: their work stays work, but holds no sale (owner, 2026-11-12).
-      const work = owners.has(userId) ? cut.map((one) => ({ ...one, salesSince: new Map<string, number>() })) : cut;
-      const inputMinutes = known.minutes.flatMap((minute) => (minute.input ? [minute.at] : []));
-      if (work.length > 0) out.set(userId, { username: known.username, pageIds: known.pageIds, work, sent: known.sent, inputMinutes });
-    }
-    return out;
-  };
+/** A person's entry of a read, its pieces already cut to the read's pages; null — none left. Pure. */
+function personWorkOf(known: KnownPerson, cut: ComputedWork[], owner: boolean): PersonWork | null {
+  // The owner is not a chatter: their work stays work, but holds no sale (owner, 2026-11-12).
+  const work = owner ? cut.map((one) => ({ ...one, salesSince: new Map<string, number>() })) : cut;
+  if (work.length === 0) return null;
+  const inputMinutes = known.minutes.flatMap((minute) => (minute.input ? [minute.at] : []));
+  return { username: known.username, pageIds: known.pageIds, work, sent: known.sent, inputMinutes };
 }
 
 /** The window of a read: [from, to), at most CHATTER_SHIFTS_MAX_WINDOW_DAYS. Pure. */

@@ -241,14 +241,14 @@ function HubReport({ report, label }: { report: Report; label: string }) {
 }
 
 /**
- * One's own shift reported the old way: its row of «Мои смены» (`accountShifts`, paired by Hub), opened. `self` — the
+ * One's own shift reported the old way: its row of «Мои смены» (`accountShiftJournal`, paired by Hub), opened. `self` — the
  * shift is the reader's own login's; else it may be another login of the reader's person, and only a row naming it is.
  */
 function OldWayReport({ userId, self, start, end, startedAt }: { userId: number; self: boolean; start: number; end: number; startedAt: string }) {
   const until = moscowDayOf(end);
   const read = useQuery({
     queryKey: ["review", "own-report", until],
-    queryFn: () => kernel.accountShifts({ query: { days: 3, until } }),
+    queryFn: ({ signal }) => kernel.accountShiftJournal({ query: { days: 3, until } }, { signal }),
     staleTime: 60_000,
   });
   if (read.isPending) return <section className="review-report"><Skeleton width="40%" /></section>;

@@ -191,6 +191,27 @@ describe("a chatter in Workboard", () => {
     }
   });
 
+  it("reads its journal as `accountShifts` without the comparisons, and the shift going on: none", async (context) => {
+    if (!testDb || !server) return context.skip();
+    const get = (url: string) => server!.inject({ method: "GET", url, headers: { cookie: cookies.nikita! } });
+    const whole = await get("/api/v1/account/shifts?days=7&until=2026-11-08");
+    const journal = await get("/api/v1/account/shift-journal?days=7&until=2026-11-08");
+    expect(whole.statusCode, whole.body).toBe(200);
+    expect(journal.statusCode, journal.body).toBe(200);
+    expect(journal.headers["cache-control"]).toBe("private, no-store");
+    type Answer = { serverNow: string; stats: Record<string, unknown> & { serverNow: string } };
+    const { serverNow: _wholeNow, stats: { ppv, replies, serverNow: _wholeStatsNow, ...wholeStats }, ...wholeRest } = whole.json<Answer>();
+    const { serverNow: _journalNow, stats: { serverNow: _journalStatsNow, ...journalStats }, ...journalRest } = journal.json<Answer>();
+    expect([ppv, replies].every((one) => one !== undefined)).toBe(true);
+    expect(journalStats).toEqual(wholeStats);
+    expect(journalRest).toEqual(wholeRest);
+
+    const current = await get("/api/v1/account/current-shift");
+    expect(current.statusCode, current.body).toBe(200);
+    expect(current.headers["cache-control"]).toBe("private, no-store");
+    expect(current.json()).toMatchObject({ shift: null });
+  });
+
   it("reads the chatter's own shifts, of a past week too", async (context) => {
     if (!testDb || !server) return context.skip();
     const response = await server.inject({ method: "GET", url: "/api/v1/account/stats?days=7&until=2026-11-08", headers: { cookie: cookies.nikita! } });

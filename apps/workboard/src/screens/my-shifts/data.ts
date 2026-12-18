@@ -10,9 +10,10 @@ export * from "./model.js";
  *
  * Every read is the session's user's own (`any-session`; Hub takes the user from the session, never from the query)
  * and carries sales only — no rates, pay, payouts or debts, nothing of anyone else:
- *   - `accountShifts` { days, until? } — the window's shifts, each with its report, paired by Hub
+ *   - `accountShiftJournal` { days, until? } — the window's shifts, each with its report, paired by Hub
  *     (services/own-shift-rows.ts): Hub's shift and its sales by the rule, the ledger's report, the report handed in in
- *     Hub; and the window before's reports' sum to compare with;
+ *     Hub; and the window before's reports' sum to compare with (`accountShifts` without the statistics' comparisons);
+ *   - `accountCurrentShift` — the shift going on now, when the period's read does not hold it;
  *   - `shiftReportNotes` { days, until? } — what stands between the person's own shifts of a day and their reports
  *     (shared/reportNotes.ts), read apart: the journal never waits for it.
  * Query keys start with "my-shifts".
@@ -25,7 +26,7 @@ export * from "./model.js";
 export function useMyShifts(window: MyShiftsWindow, current: boolean) {
   return useQuery({
     queryKey: ["my-shifts", "period", window.days, window.until ?? null],
-    queryFn: () => kernel.accountShifts({ query: { days: window.days, ...(window.until ? { until: window.until } : {}) } }),
+    queryFn: ({ signal }) => kernel.accountShiftJournal({ query: { days: window.days, ...(window.until ? { until: window.until } : {}) } }, { signal }),
     placeholderData: keepPreviousData,
     staleTime: 60_000,
     // While a shift goes on, its worked time and sales move: a fresh read every minute (only while the tab is seen).
@@ -42,7 +43,7 @@ export function useMyShiftNotes(window: MyShiftsWindow) {
   const params = { days: window.days, ...(window.until ? { until: window.until } : {}) };
   const query = useQuery({
     queryKey: ["my-shifts", "report-notes", params.days, params.until ?? null],
-    queryFn: () => kernel.shiftReportNotes({ query: params }),
+    queryFn: ({ signal }) => kernel.shiftReportNotes({ query: params }, { signal }),
     staleTime: 60_000,
     retry: false,
   });
@@ -51,16 +52,14 @@ export function useMyShiftNotes(window: MyShiftsWindow) {
 
 /**
  * «Сейчас на смене» when the period's read does not hold it (a past period, or
- * a night begun before the period's first day): the last two days, so a night
- * still before its middle is in. Polled every minute while the tab is seen.
+ * a night begun before the period's first day): `accountCurrentShift`, the last
+ * two days' shifts, so a night still before its middle is in. Polled every
+ * minute while the tab is seen.
  */
 export function useShiftNow(enabled: boolean) {
   return useQuery({
     queryKey: ["my-shifts", "now"],
-    queryFn: async (): Promise<StatsShift | null> => {
-      const stats = await kernel.accountChatterStats({ query: { days: 2 } });
-      return stats.shifts.find((shift) => shift.ongoing) ?? null;
-    },
+    queryFn: async ({ signal }): Promise<StatsShift | null> => (await kernel.accountCurrentShift({ signal })).shift,
     enabled,
     staleTime: 30_000,
     refetchInterval: 60_000,
@@ -76,7 +75,7 @@ export function useShiftNow(enabled: boolean) {
 export function useMyNumbers(window: MyShiftsWindow, current: boolean) {
   return useQuery({
     queryKey: ["my-shifts", "numbers", window.days, window.until ?? null],
-    queryFn: () => kernel.accountShiftNumbers({ query: { days: window.days, ...(window.until ? { until: window.until } : {}) } }),
+    queryFn: ({ signal }) => kernel.accountShiftNumbers({ query: { days: window.days, ...(window.until ? { until: window.until } : {}) } }, { signal }),
     placeholderData: keepPreviousData,
     staleTime: 5 * 60_000,
     refetchInterval: current ? 5 * 60_000 : false,

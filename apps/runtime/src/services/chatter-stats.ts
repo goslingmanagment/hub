@@ -407,23 +407,74 @@ export function ownSharesByDay<O extends { day: string; sale: { occurredAt: Date
   };
 }
 
-export async function computeChatterStats(
-  db: Database,
-  input: {
-    userId: number; username: string; pages: readonly StatsPage[]; days: number; until?: string | undefined; now: Date;
-    /** Every login of the person (`loginsOfPersonOf`), `userId` among them; absent — `userId` alone. */
-    userIds?: readonly number[];
-    /**
-     * The pages whose sales may name their fans and whose colleagues the team's comparisons read (the reader's access
-     * now); null or absent — every page of `pages`.
-     */
-    detailPageIds?: ReadonlySet<number> | null;
-    /** The person's realm (sandbox/realm.ts): whose logins are whose; absent — the live agency's. */
-    realm?: "live" | "test";
-    /** The screens' switch as given (null — off); absent — as stored. */
-    rule?: ScreensRule | null;
-  },
-): Promise<ChatterStats> {
+export interface ChatterStatsInput {
+  userId: number; username: string; pages: readonly StatsPage[]; days: number; until?: string | undefined; now: Date;
+  /** Every login of the person (`loginsOfPersonOf`), `userId` among them; absent — `userId` alone. */
+  userIds?: readonly number[];
+  /**
+   * The pages whose sales may name their fans and whose colleagues the team's comparisons read (the reader's access
+   * now); null or absent — every page of `pages`.
+   */
+  detailPageIds?: ReadonlySet<number> | null;
+  /** The person's realm (sandbox/realm.ts): whose logins are whose; absent — the live agency's. */
+  realm?: "live" | "test";
+  /** The screens' switch as given (null — off); absent — as stored. */
+  rule?: ScreensRule | null;
+}
+
+/** A person's statistics without the PPV and reply comparisons (`computeChatterStatsCore`). */
+export type ChatterStatsCore = Omit<ChatterStats, "ppv" | "replies">;
+
+/** The person's statistics, whole: the core (`computeChatterStatsCore`) and the comparisons (`readChatterRates`), read side by side. */
+export async function computeChatterStats(db: Database, input: ChatterStatsInput): Promise<ChatterStats> {
+  const [core, rates] = await Promise.all([computeChatterStatsCore(db, input), readChatterRates(db, input)]);
+  return { ...core, ...rates };
+}
+
+/**
+ * The person's PPVs by price and replies by delay against purchases, the team's beside each (`teamRowsOf`): the
+ * slowest reads of the statistics, read apart from the core so a screen that shows none of them never waits for them.
+ */
+export async function readChatterRates(db: Database, input: ChatterStatsInput): Promise<Pick<ChatterStats, "ppv" | "replies">> {
+  const { userId, now } = input;
+  const mine = new Set([userId, ...(input.userIds ?? [])]);
+  const detail = input.detailPageIds ?? null;
+  const shown = (pageId: number) => detail === null || detail.has(pageId);
+  const { from, to } = statsWindow(input);
+  // A reply's day for a purchase must be over (as «Продажи»).
+  const repliesTo = new Date(Math.max(Math.min(to.getTime(), now.getTime() - DAY_MS), from.getTime()));
+  const pageIds = input.pages.map((page) => page.pageId);
+  const [ppvRows, replyRows] = await Promise.all([
+    listPpvFacts(db, { from, to, pages: pageIds, burstMinFans: MASS_SEND_MIN_CHATS }),
+    repliesTo <= from
+      ? Promise.resolve([])
+      : readReplyDelayCounts(db, { from, to: repliesTo, pages: pageIds, burstMinFans: MASS_SEND_MIN_CHATS, delayBounds: DELAY_BOUNDS }),
+  ]);
+  // The person's own on every page of the statistics; the team's beside them only on the reader's pages (`teamRowsOf`).
+  const mineRows = ppvRows.filter((row) => row.userId !== null && mine.has(row.userId));
+  const mineBought = mineRows.filter((row) => row.bought);
+  const mineByPrice = byPriceOf(mineRows);
+  const teamByPrice = byPriceOf(teamRowsOf(ppvRows, mine, shown));
+  const mineByDelay = byDelayOf(replyRows.filter((row) => row.userId !== null && mine.has(row.userId)));
+  const teamByDelay = byDelayOf(teamRowsOf(replyRows, mine, shown));
+  return {
+    ppv: {
+      sent: mineRows.length,
+      bought: mineBought.length,
+      netMills: mineBought.reduce((total, row) => total + row.netMills, 0),
+      byPrice: mineByPrice.map((cell, index) => ({ ...cell, teamSent: teamByPrice[index]!.sent, teamBought: teamByPrice[index]!.bought })),
+    },
+    replies: {
+      to: repliesTo.toISOString(),
+      replies: mineByDelay.reduce((total, cell) => total + cell.replies, 0),
+      bought: mineByDelay.reduce((total, cell) => total + cell.bought, 0),
+      byDelay: mineByDelay.map((cell, index) => ({ ...cell, teamReplies: teamByDelay[index]!.replies, teamBought: teamByDelay[index]!.bought })),
+    },
+  };
+}
+
+/** A person's statistics without the PPV and reply comparisons: the shifts, the visits, the days, the money. */
+export async function computeChatterStatsCore(db: Database, input: ChatterStatsInput): Promise<ChatterStatsCore> {
   const { userId, now } = input;
   // The person's every login: their shifts, sends and shares are one person's numbers.
   const logins = [...new Set([userId, ...(input.userIds ?? [])])];
@@ -435,8 +486,6 @@ export async function computeChatterStats(
   const shown = (pageId: number) => detail === null || detail.has(pageId);
   const rule = input.rule !== undefined ? input.rule : await readScreensRule(db);
   const { from, to, previousFrom, previousTo } = statsWindow(input);
-  // A reply's day for a purchase must be over (as «Продажи»).
-  const repliesTo = new Date(Math.max(Math.min(to.getTime(), now.getTime() - DAY_MS), from.getTime()));
   const pageIds = input.pages.map((page) => page.pageId);
   // A day more on each side, so a shift the window's edge cuts is whole.
   const readFrom = new Date(previousFrom.getTime() - DAY_MS);
@@ -468,16 +517,12 @@ export async function computeChatterStats(
   const heldSales = held.flatMap((one) => one.sales);
   const creditedSales = ruledHeld === null ? [] : [...[...ruledHeld.credits.values()].flat(), ...ruledHeld.withoutShift.map((one) => one.sale)];
 
-  const [team, sendsRead, ppvRows, replyRows] = await Promise.all([
+  const [team, sendsRead] = await Promise.all([
     // Whose shifts hold these sales too.
     heldSales.length === 0 && creditedSales.length === 0
       ? Promise.resolve(new Map<number, PersonWork>())
       : readPeopleWork(db, { from: ruledHeld === null ? readFrom : new Date(Math.min(readFrom.getTime(), ...creditedSales.map((sale) => sale.occurredAt.getTime() - DAY_MS))), to: readTo, now, pages: pageIds }),
     listAuthoredSends(db, { userIds: logins, pageIds, from: new Date(from.getTime() - DAY_MS), to: readTo }),
-    listPpvFacts(db, { from, to, pages: pageIds, burstMinFans: MASS_SEND_MIN_CHATS }),
-    repliesTo <= from
-      ? Promise.resolve([])
-      : readReplyDelayCounts(db, { from, to: repliesTo, pages: pageIds, burstMinFans: MASS_SEND_MIN_CHATS, delayBounds: DELAY_BOUNDS }),
   ]);
   const othersOf = new Map<number, number[]>();
   const usernames = new Map<number, string>();
@@ -661,14 +706,6 @@ export async function computeChatterStats(
   for (const [label, total] of money.pages) Object.assign(pageTotal(label), total);
   const platformOf = new Map(input.pages.map((page) => [page.label, page.platform]));
 
-  // The person's own on every page of the statistics; the team's beside them only on the reader's pages (`teamRowsOf`).
-  const mineRows = ppvRows.filter((row) => row.userId !== null && mine.has(row.userId));
-  const mineBought = mineRows.filter((row) => row.bought);
-  const mineByPrice = byPriceOf(mineRows);
-  const teamByPrice = byPriceOf(teamRowsOf(ppvRows, mine, shown));
-  const mineByDelay = byDelayOf(replyRows.filter((row) => row.userId !== null && mine.has(row.userId)));
-  const teamByDelay = byDelayOf(teamRowsOf(replyRows, mine, shown));
-
   const composed = { hand: 0, reply: 0, fix: 0, greet: 0, other: 0 };
   for (const send of sends) composed[composedGroupOf(send.composedWith)] += 1;
 
@@ -720,18 +757,6 @@ export async function computeChatterStats(
     pages: [...pageTotals.entries()]
       .map(([pageLabel, total]) => ({ pageLabel, platform: platformOf.get(pageLabel) ?? "", ...total }))
       .sort((a, b) => b.salesNetMills - a.salesNetMills || b.activeMinutes - a.activeMinutes || a.pageLabel.localeCompare(b.pageLabel)),
-    ppv: {
-      sent: mineRows.length,
-      bought: mineBought.length,
-      netMills: mineBought.reduce((total, row) => total + row.netMills, 0),
-      byPrice: mineByPrice.map((cell, index) => ({ ...cell, teamSent: teamByPrice[index]!.sent, teamBought: teamByPrice[index]!.bought })),
-    },
-    replies: {
-      to: repliesTo.toISOString(),
-      replies: mineByDelay.reduce((total, cell) => total + cell.replies, 0),
-      bought: mineByDelay.reduce((total, cell) => total + cell.bought, 0),
-      byDelay: mineByDelay.map((cell, index) => ({ ...cell, teamReplies: teamByDelay[index]!.replies, teamBought: teamByDelay[index]!.bought })),
-    },
     composed,
     topFans: money.topFans,
     records: {
@@ -824,6 +849,16 @@ export async function personStatsPages(
  * the window; a page taken from them names no fan. Any cookie session.
  */
 export async function readAccountChatterStats(app: AppContext, principal: AuthPrincipal, input: { days: number; until?: string | undefined }): Promise<ChatterStats> {
+  return computeChatterStats(app.db, await accountStatsInput(app, principal, input));
+}
+
+/** The caller's own statistics without the PPV and reply comparisons (`computeChatterStatsCore`): the journal's. */
+export async function readAccountChatterStatsCore(app: AppContext, principal: AuthPrincipal, input: { days: number; until?: string | undefined }): Promise<ChatterStatsCore> {
+  return computeChatterStatsCore(app.db, await accountStatsInput(app, principal, input));
+}
+
+/** What the caller's own statistics read: every login of their person, their pages and the ones of the window. */
+async function accountStatsInput(app: AppContext, principal: AuthPrincipal, input: { days: number; until?: string | undefined }): Promise<ChatterStatsInput> {
   requireSessionUser(principal);
   const now = new Date();
   const assigned = principal.user.assignedPages.map((page) => ({ pageId: page.id, label: page.label, platform: page.platform }));
@@ -831,10 +866,10 @@ export async function readAccountChatterStats(app: AppContext, principal: AuthPr
   const { pages, detail } = await personStatsPages(app, {
     userIds, assigned, days: input.days, until: input.until, now, realm: realmOf(principal), access: assigned.map((page) => page.pageId),
   });
-  return computeChatterStats(app.db, {
+  return {
     userId: principal.user.id, username: principal.user.username, userIds, pages, detailPageIds: detail, days: input.days, until: input.until, now,
     realm: realmOf(principal),
-  });
+  };
 }
 
 /** A chatter's statistics for the owner and team leads: the chatter's pages the viewer reaches. */

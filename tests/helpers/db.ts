@@ -97,6 +97,9 @@ export async function startTestDatabase(input?: {
   }
 
   const pool = createPool(connectionString.toString());
+  // The api's statistics pool as production builds it (bootstrap.ts): every session read-only, so a read routed
+  // there (services/analytics-budget.ts) that writes fails in the tests too. Dials nothing until a read asks.
+  const readOnlyPool = createPool(connectionString.toString(), { readOnly: true, max: 4 });
   currentPool = pool;
   try {
     await waitForDatabaseReady(pool);
@@ -127,8 +130,11 @@ export async function startTestDatabase(input?: {
       connectionString: connectionString.toString(),
       pool,
       db,
+      /** Over the read-only pool: the test app's `analyticsDb` (helpers/runtime.ts). */
+      readOnlyDb: createDb(readOnlyPool),
       logger: createLogger("silent"),
       async stop() {
+        await readOnlyPool.end().catch(() => undefined);
         await pool.end().catch(() => undefined);
         // FORCE: a test that leaked a runtime pool would otherwise block the
         // drop and leave the clone behind for the rest of the run. The 57P01
@@ -156,6 +162,7 @@ export async function startTestDatabase(input?: {
       },
     };
   } catch (error) {
+    await readOnlyPool.end().catch(() => undefined);
     await pool.end().catch(() => undefined);
     await adminPool.query(`drop database if exists "${databaseName}"`)
       .catch(() => undefined);

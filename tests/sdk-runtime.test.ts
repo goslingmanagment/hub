@@ -135,6 +135,29 @@ describe("kernel SDK runtime", () => {
     await expect(client.logout()).rejects.toMatchObject({ category: "network" });
   });
 
+  it("cuts off a read by the caller's signal, and never a write", async () => {
+    const { impl, calls } = fakeFetch([{ status: 200, body: { ok: true } }]);
+    const client = createKernelClient(kernelOperations, { baseUrl: "http://hub", fetch: impl });
+    const caller = new AbortController();
+    // A read with a query takes its options second; one without request fields takes them first.
+    await client.pageSubscribers({ params: { pageLabel: "lana" }, query: { limit: 1 } }, { signal: caller.signal }).catch(() => undefined);
+    await client.me({ signal: caller.signal }).catch(() => undefined);
+    // A write: the signal is not passed on.
+    await client.logout().catch(() => undefined);
+    const logoutWithSignal = client.logout as unknown as (options: { signal: AbortSignal }) => Promise<unknown>;
+    await logoutWithSignal({ signal: caller.signal }).catch(() => undefined);
+    expect(calls.map((call) => [call.init.method, call.init.signal === caller.signal])).toEqual([
+      ["GET", true], ["GET", true], ["POST", false], ["POST", false],
+    ]);
+
+    const aborted = (async (_url: string | URL | Request, init?: RequestInit) => {
+      init?.signal?.throwIfAborted();
+      return new Response("{}", { status: 200 });
+    }) as unknown as typeof fetch;
+    const cut = createKernelClient(kernelOperations, { baseUrl: "http://hub", fetch: aborted });
+    await expect(cut.me({ signal: AbortSignal.abort() })).rejects.toMatchObject({ category: "network", code: "aborted" });
+  });
+
   it("validates the response against the contract and returns the parsed value", async () => {
     const { impl } = fakeFetch([{ status: 200, body: { ok: true } }]);
     const client = createKernelClient(kernelOperations, { baseUrl: "http://hub", fetch: impl });

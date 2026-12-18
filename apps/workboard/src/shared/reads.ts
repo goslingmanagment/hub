@@ -32,7 +32,7 @@ export function shiftSalesQuery(params: ShiftSalesParams) {
   };
   return queryOptions({
     queryKey: [...SHIFT_SALES_KEY, query] as const,
-    queryFn: () => kernel.teamShiftSales({ query }),
+    queryFn: ({ signal }) => kernel.teamShiftSales({ query }, { signal }),
   });
 }
 
@@ -69,6 +69,6 @@ export function chatterNumbersQuery(params: ChatterNumbersParams) {
   };
   return queryOptions<ChatterNumbers, Error, ChatterNumbers, readonly unknown[]>({
     queryKey: [...CHATTER_NUMBERS_KEY, query],
-    queryFn: () => kernel.teamChatterNumbers({ query }),
+    queryFn: ({ signal }) => kernel.teamChatterNumbers({ query }, { signal }),
   });
 }
