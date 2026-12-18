@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
+import { markShiftBookDirtyDaysOfHandin } from "./shift-book.ts";
 import { modelCommentsOf } from "./shift-handins.ts";
 
 // The «Отчёт» board's check after a hand-in and «нет в Hub» (products plan 2026-11-13, package R §5): what the sync
@@ -176,7 +177,10 @@ export async function setHandinGoneKeptVersion(db: Database, input: { handinId: 
   const result = await db.execute(sql`
     update shift_handins set gone_kept_version = ${input.version}, updated_at = clock_timestamp()
     where id = ${input.handinId} and current_version = ${input.version} and gone_kept_version is distinct from ${input.version}::integer`);
-  return (result.rowCount ?? 0) > 0;
+  const kept = (result.rowCount ?? 0) > 0;
+  // A gone shift's report kept or not is whether the shift was handed in (`listReportedShiftWindows`): its old days live.
+  if (kept) await markShiftBookDirtyDaysOfHandin(db, { handinId: input.handinId, reason: "hand-in kept" });
+  return kept;
 }
 
 /** The shift came back (going or closed again): its report's kept mark is gone with the cause (0459). */
@@ -227,10 +231,14 @@ export async function countMergeGroupSharedSales(db: Database, input: { handinId
 
 /** A merge: the report moves to the shift that remains, when that shift has none of its own. False — it has one. */
 export async function moveHandinToShift(db: Database, input: { handinId: number; shiftId: number }): Promise<boolean> {
+  // The report leaves one shift for another: both are handed in or not anew (the shift book's old days of each live).
+  await markShiftBookDirtyDaysOfHandin(db, { handinId: input.handinId, reason: "hand-in moved" });
   const result = await db.execute(sql`
     update shift_handins set shift_id = ${input.shiftId}, updated_at = clock_timestamp()
     where id = ${input.handinId} and not exists (select 1 from shift_handins other where other.shift_id = ${input.shiftId})`);
-  return (result.rowCount ?? 0) > 0;
+  const moved = (result.rowCount ?? 0) > 0;
+  if (moved) await markShiftBookDirtyDaysOfHandin(db, { handinId: input.handinId, reason: "hand-in moved" });
+  return moved;
 }
 
 /** Every open candidate of a report is superseded (its shift is gone). */

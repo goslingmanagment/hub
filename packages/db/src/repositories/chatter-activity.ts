@@ -106,6 +106,13 @@ async function usernames(db: Database): Promise<Map<number, string>> {
   return new Map(result.rows.map((row) => [Number(row.id), row.username]));
 }
 
+/** A read's condition on its logins: one (`userId`), some (`userIds`), or everyone's. */
+function personOf(column: SQL, input: { userId?: number; userIds?: readonly number[] | undefined }): SQL {
+  const one = input.userId === undefined ? sql`` : sql`and ${column} = ${input.userId}`;
+  const some = input.userIds === undefined ? sql`` : sql`and ${column} = any(${sql.param(input.userIds.map(String))}::bigint[])`;
+  return sql`${one} ${some}`;
+}
+
 /**
  * The pages a read names, as ids: "all" is every page there is (`pageLabels`), so the statement keeps to the
  * (page_id, minute) indexes instead of scanning the window of everyone's rows.
@@ -120,13 +127,14 @@ function pageIdsOf(pages: "all" | readonly number[], labels: ReadonlyMap<number,
  */
 export async function listChatterActivityMinutes(
   db: Database,
-  input: { from: Date; to: Date; pages: "all" | readonly number[]; userId?: number },
+  input: { from: Date; to: Date; pages: "all" | readonly number[]; userId?: number; userIds?: readonly number[] | undefined },
 ): Promise<ChatterActivityMinuteRow[]> {
   if (input.pages !== "all" && input.pages.length === 0) return [];
+  if (input.userIds !== undefined && input.userIds.length === 0) return [];
   // One after the other: `db` may be a caller's transaction, one connection (preparePeopleWork's `inTurn`).
   const labels = await pageLabels(db);
   const names = await usernames(db);
-  const person = input.userId === undefined ? sql`` : sql`and m.user_id = ${input.userId}`;
+  const person = personOf(sql`m.user_id`, input);
   const result = await db.execute<{ user_id: string | number; page_id: string | number; minute: Date | string; input: boolean }>(sql`
     select m.user_id, m.page_id, m.minute, m.input
     from chatter_activity_minutes m
@@ -151,14 +159,34 @@ export async function listChatterActivityMinutes(
   return rows.sort((a, b) => a.userId - b.userId || a.minute.getTime() - b.minute.getTime() || a.pageId - b.pageId);
 }
 
+/**
+ * Of these pages, the ones with a minute of anyone in [from, to), with their labels: the pages a read of the window's
+ * minutes would name (`listChatterActivityMinutes`). One index probe a page.
+ */
+export async function listPagesActiveIn(
+  db: Database,
+  input: { pageIds: readonly number[]; from: Date; to: Date },
+): Promise<Map<number, string>> {
+  if (input.pageIds.length === 0) return new Map();
+  const result = await db.execute<{ id: string | number; label: string }>(sql`
+    select p.id, p.label from pages p
+     where p.id = any(${sql.param(input.pageIds.map(String))}::bigint[])
+       and exists (
+         select 1 from chatter_activity_minutes m
+          where m.page_id = p.id
+            and m.minute >= ${input.from.toISOString()}::timestamptz and m.minute < ${input.to.toISOString()}::timestamptz)`);
+  return new Map(result.rows.map((row) => [Number(row.id), row.label]));
+}
+
 /** Messages with an author per person, page and minute, on the pages in scope, in [from, to). */
 export async function countAuthoredSendsByMinute(
   db: Database,
-  input: { from: Date; to: Date; pages: "all" | readonly number[]; userId?: number },
+  input: { from: Date; to: Date; pages: "all" | readonly number[]; userId?: number; userIds?: readonly number[] | undefined },
 ): Promise<Array<{ userId: number; pageLabel: string; minute: Date; sends: number }>> {
   if (input.pages !== "all" && input.pages.length === 0) return [];
+  if (input.userIds !== undefined && input.userIds.length === 0) return [];
   const labels = await pageLabels(db);
-  const person = input.userId === undefined ? sql`` : sql`and a.user_id = ${input.userId}`;
+  const person = personOf(sql`a.user_id`, input);
   const result = await db.execute<{ user_id: string | number; page_id: string | number; minute: Date | string; sends: string | number }>(sql`
     select a.user_id, a.page_id, date_trunc('minute', a.observed_at) as minute, count(*) as sends
     from client_send_attributions a

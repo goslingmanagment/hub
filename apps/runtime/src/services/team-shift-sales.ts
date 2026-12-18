@@ -14,7 +14,6 @@ import {
   moscowDayOf,
   netOf,
   readPeopleWork,
-  readPeopleWorkScopes,
   teamReadPages,
   teamShiftOf,
   workHoldsShiftSale,
@@ -44,6 +43,8 @@ import {
   type ScreensRule,
 } from "./sale-rule-screens.ts";
 import { isTeamHiddenSaleHome } from "./sale-rule.ts";
+import { isTestPrincipal } from "./sandbox/realm.ts";
+import { readPeopleWorkBook, readPeopleWorkBookScopes, shiftsFromBook } from "./shift-book.ts";
 import { storedRowsFor } from "./shift-numbers.ts";
 import { reportDateOfShift } from "./shift-rows.ts";
 
@@ -597,7 +598,11 @@ export async function readTeamShiftSales(
   const now = new Date();
   const { days, until } = input.query;
   const pages = await teamReadPages(app, principal, { pageLabel: input.query.pageLabel, pageScope: input.pageScope });
-  return (await teamShiftSalesRead(app.db, { days, until, now, pages, hideNobody: principal.user.role !== "owner" || principal.narrowDeviceTokenId !== undefined })).response;
+  // The live agency's closed shifts from the shift book when the owner's switch says so (shift-book.ts).
+  const book = !isTestPrincipal(principal) && await shiftsFromBook(app);
+  return (await teamShiftSalesRead(app.db, {
+    days, until, now, pages, hideNobody: principal.user.role !== "owner" || principal.narrowDeviceTokenId !== undefined, book,
+  })).response;
 }
 
 /** `teamShiftSales` of the pages, read as the screen reads it, for whoever may (the route above, the comparison tool). */
@@ -645,6 +650,8 @@ export async function teamShiftSalesRead(
   input: {
     days: number; until?: string | undefined; now: Date; pages: "all" | readonly number[]; rule?: ScreensRule | null; hideNobody?: boolean;
     people?: ReadonlyMap<number, PersonWork>; firstActivity?: ReadonlyMap<number, Date>; logins?: PeopleLogins;
+    /** The live agency's read with the owner's switch on: its old closed work from the shift book (`readPeopleWorkBook`). */
+    book?: boolean;
   },
 ): Promise<TeamShiftSalesRead> {
   const { days, until, now, pages } = input;
@@ -652,7 +659,7 @@ export async function teamShiftSalesRead(
   const { window, readFrom, readTo } = shiftSalesReadRange({ days, now, until });
 
   const [people, firstActivity, logins] = await Promise.all([
-    input.people ?? readPeopleWork(db, { from: readFrom, to: readTo, now, pages }),
+    input.people ?? readPeopleWorkBook(db, { from: readFrom, to: readTo, now, pages }, { book: input.book === true }),
     input.firstActivity ?? listFirstChatterActivities(db),
     // Whose each login is, of both realms (the pages read are of one realm already): a person's two logins settle a
     // sale once (`teamShiftMoneyOf`), and the rule's shares are a person's.
@@ -746,6 +753,11 @@ export interface TeamWindowInput {
   realm: "live" | "test";
   /** As `teamShiftSales` for anyone but the owner: nobody's sales are not listed. */
   hideNobody: boolean;
+  /**
+   * The old closed work from the shift book (the owner's switch `teamShiftsFromTable`, the live agency): part of the key,
+   * so a read begun before the switch moved is never shared with one after.
+   */
+  fromBook?: boolean | undefined;
 }
 
 /** How far back «who is on shift now» and «the last shift» read, days (as `teamShifts` from Workboard). */
@@ -789,7 +801,7 @@ export const pagesKey = (pages: "all" | readonly number[]) => (pages === "all" ?
 export function teamWindowKey(input: Omit<TeamWindowInput, "now">): string {
   const from = moscowDayOf(Date.parse(`${input.until}T00:00:00+03:00`) - (input.days - 1) * DAY_MS);
   return [`from=${from}`, `to=${input.until}`, `realm=${input.realm}`, `pages=${pagesKey(input.pages)}`, `scope=${pagesKey(input.scope)}`,
-    `hideNobody=${input.hideNobody}`].join("|");
+    `hideNobody=${input.hideNobody}`, ...(input.fromBook === true ? ["book"] : [])].join("|");
 }
 
 /** The budget's name of the team window's read: one for every caller, so a card and the list share it. */
@@ -815,8 +827,9 @@ export async function readTeamWindow(db: Database, input: TeamWindowInput): Prom
   const { days, until, now } = input;
   const { window, readFrom, readTo } = shiftSalesReadRange({ days, now, until });
   // ONE read of everyone's minutes for the money's pages, the viewer's pages and their colleagues on every page.
+  const book = input.fromBook === true && input.realm === "live";
   const [views, firstActivity, logins] = await Promise.all([
-    readPeopleWorkScopes(db, { from: readFrom, to: readTo, now, scopes: [input.pages, input.scope], realm: input.realm }),
+    readPeopleWorkBookScopes(db, { from: readFrom, to: readTo, now, scopes: [input.pages, input.scope], realm: input.realm }, { book }),
     listFirstChatterActivities(db),
     readPeopleLogins(db, "both"),
   ]);
@@ -839,6 +852,7 @@ export async function readTeamWindow(db: Database, input: TeamWindowInput): Prom
   // Who is on shift now: the viewer's pages over the last days; the window's own read when it holds them.
   const recentFrom = now.getTime() - (TEAM_NOW_DAYS + 1) * DAY_MS;
   const covered = pagesKey(input.pages) === pagesKey(input.scope) && readTo.getTime() === now.getTime() && readFrom.getTime() <= recentFrom;
+  // Live: the last days are computed live whatever the switch.
   const recent = covered ? scoped : await readPeopleWork(db, { from: new Date(recentFrom), to: now, now, pages: input.scope, realm: input.realm });
   return { now, input, window, read, numbers, openings: jobs.openings, recent };
 }

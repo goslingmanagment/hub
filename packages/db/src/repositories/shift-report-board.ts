@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
 import { liveUserSql, testUserSql } from "./realm.ts";
+import { markShiftBookDirtyDaysOfHandin } from "./shift-book.ts";
 import { modelCommentsOf, type HandinDoor, type HandinPhase, type HandinVersionLine, type HandinVersionOffPlatform, type HandinVersionPage } from "./shift-handins.ts";
 
 // The «Отчёт» board (0412; products plan 2026-11-13, package R): a report's phase, the candidates «Сдать смену»
@@ -39,7 +40,10 @@ export async function setHandinPhase(
   const result = await db.execute(sql`
     update shift_handins set phase = ${input.phase}, phase_at = ${input.at.toISOString()}::timestamptz, updated_at = clock_timestamp()
     where id = ${input.handinId}${only}`);
-  return (result.rowCount ?? 0) > 0;
+  const set = (result.rowCount ?? 0) > 0;
+  // A report with no version is a handed-in one by its phase alone (`listReportedShiftWindows`): an old shift's days live.
+  if (set) await markShiftBookDirtyDaysOfHandin(db, { handinId: input.handinId, reason: "hand-in phase", versionless: true });
+  return set;
 }
 
 /** Reports in `checking` (the timer's and the check's work), oldest first. */

@@ -89,6 +89,7 @@ import { buildFanslySendGuardReport } from "./services/fansly-send-guard/report.
 import { registerSyncAlertsCommands } from "./sync/cli/alerts.ts";
 import { registerSyncChainCommands } from "./sync/cli/chain.ts";
 import { registerSaleRuleCommands } from "./services/sale-rule-cli.ts";
+import { registerShiftBookCommands } from "./services/shift-book-check.ts";
 import { registerShiftNumbersCommands } from "./services/shift-numbers-cli.ts";
 import { registerSaleClaimCommands } from "./services/sale-claims-cli.ts";
 import { registerPaymentReversalCommands } from "./services/payment-reversals-cli.ts";
@@ -4450,6 +4451,8 @@ export function buildProgram() {
   registerSaleRuleCommands(program);
   // The stored shift numbers' shadow check (shift-numbers-cli.ts).
   registerShiftNumbersCommands(program);
+  // The shift book: the owner's fill of its old days and its check against the live count (shift-book-check.ts).
+  registerShiftBookCommands(program);
   // Claims and agreements: the one-off carry-over of the ledger's decisions and questions, the pass (sale-claims-cli.ts).
   registerSaleClaimCommands(program);
   // Workboard pots: the cutover switch `pots:from` (pots-cli.ts).

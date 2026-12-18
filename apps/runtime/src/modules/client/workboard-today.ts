@@ -8,6 +8,7 @@ import {
   type WorkboardTodayResponse,
 } from "@agency_hub_core/contracts";
 
+import { analyticsAppOf } from "../../services/analytics-budget.ts";
 import { requireHumanPrincipal, requireSessionUser } from "../../services/auth.ts";
 import { readAccountCurrentShift, readAccountShiftJournal, readAccountShifts } from "../../services/own-shift-rows.ts";
 import { readAccountShiftLive } from "../../services/shift-live.ts";
@@ -20,7 +21,8 @@ import { analyticsRead } from "./analytics-read.ts";
  * Workboard «Сегодня» and the person's own shifts with their reports (products package W): the caller's own, any
  * cookie session (the narrow one too); the team part of «Сегодня» only for whoever leads a team. Beside them the live
  * numbers of the person's shift going on (`accountShiftLive`, services/shift-live.ts). Nothing is written. The reads of
- * shifts run through the api's statistics budget (modules/client/analytics-read.ts); the live numbers do not.
+ * shifts run through the api's statistics budget (modules/client/analytics-read.ts); «Сегодня» and the live numbers do
+ * not.
  */
 export function registerWorkboardTodayRoutes(server: ApiServer, ctx: ApiModuleContext) {
   const { appContext } = ctx;
@@ -61,12 +63,13 @@ export function registerWorkboardTodayRoutes(server: ApiServer, ctx: ApiModuleCo
     return readAccountShiftLive(appContext, principal);
   });
 
-  server.get("/api/v1/workboard/today", { schema: routeSchemas.workboardToday }, async (request, reply): Promise<WorkboardTodayResponse> => {
+  // «Сегодня» reads what is going on now from the shared recent read (recent-work.ts) in tens of milliseconds: on the
+  // read-only pool, never waiting behind the heavy reads' two turns.
+  server.get("/api/v1/workboard/today", { schema: routeSchemas.workboardToday }, async (request): Promise<WorkboardTodayResponse> => {
     const principal = await requirePrincipal(request);
     requireHumanPrincipal(principal);
     requireSessionUser(principal);
-    return analyticsRead(appContext, reply, { op: "workboardToday", principal },
-      (app) => readWorkboardToday(app, principal));
+    return readWorkboardToday(analyticsAppOf(appContext), principal);
   });
 
   server.get("/api/v1/team/newcomers", { schema: routeSchemas.teamNewcomers }, async (request, reply): Promise<TeamNewcomersResponse> => {

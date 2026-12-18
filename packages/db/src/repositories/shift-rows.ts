@@ -176,6 +176,11 @@ export async function syncShiftRows(
      * whose shift no longer takes them. Absent — nothing lands here (a test of the rows alone).
      */
     landing?: (tx: Database, changed: ShiftRowsLanding) => Promise<void>;
+    /**
+     * Run last in the sync's transaction, after the rows and their landing: the derived cache of the work computed for
+     * the plan (runtime shift-book.ts `writeShiftBook`) — it writes only its own columns and tables. Absent — none.
+     */
+    cache?: (tx: Database) => Promise<void>;
   },
 ): Promise<ShiftRowsSyncResult> {
   return db.transaction(async (raw) => {
@@ -260,6 +265,7 @@ export async function syncShiftRows(
     if (input.landing !== undefined && landed.userIds.length > 0) {
       await input.landing(tx, { shiftIds: [...new Set(landed.shiftIds)], userIds: [...new Set(landed.userIds)] });
     }
+    if (input.cache !== undefined) await input.cache(tx);
     return result;
   });
 }

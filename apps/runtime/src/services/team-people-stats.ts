@@ -22,6 +22,7 @@ import { resolveAiSpendRange } from "./ai-spend-report.ts";
 import { BadRequestError, NotFoundError } from "./errors.ts";
 import { realmOf } from "./sandbox/realm.ts";
 import { ruledWork } from "./sale-rule-screens.ts";
+import { shiftsFromBook } from "./shift-book.ts";
 import {
   TEAM_NOW_DAYS,
   loadTeamWindow,
@@ -84,9 +85,12 @@ async function windowInputOf(
 ): Promise<Omit<TeamWindowInput, "now">> {
   const { days, until } = teamPeriodOf(query, new Date());
   const pages = await teamReadPages(app, principal, { pageLabel: query.pageLabel, pageScope });
+  const realm = realmOf(principal);
   return {
-    days, until, pages, scope: pageScope ?? "all", realm: realmOf(principal),
+    days, until, pages, scope: pageScope ?? "all", realm,
     hideNobody: principal.user.role !== "owner" || principal.narrowDeviceTokenId !== undefined,
+    // The live agency's old closed work from the shift book when the owner's switch says so (shift-book.ts).
+    fromBook: realm === "live" && await shiftsFromBook(app),
   };
 }
 

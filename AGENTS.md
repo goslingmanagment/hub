@@ -98,6 +98,10 @@ the owner's machine (outside this repository); a change that moves a home or add
   lands (the person's work by any of their logins, or their own money of the sale's day) is ONE pure function,
   `landShare` (`sale-rule-screens.ts`), shared by `homeCredit` on every screen and `saleHomeRowOf` in `sale_homes`.
 - **Shifts**: rows with a stable id in `shifts` (`shift-rows.ts`); what a shift IS stays `chatter-shifts.ts`.
+  The shift book (0469, `shift-book.ts`) is a cache of the same computation for the team's long reads (`shifts.work`,
+  `chatter_visits`, written only by the shift-rows job and `cli.js shift-book:fill`), read behind `teamShiftsFromTable`.
+  A writer of a fact a computed piece depends on (sends, hand-ins, the registry's schedule, logins, pages) marks the
+  old days it changes (`markShiftBookDirtyDays*`): those days are computed live; old shifts are never re-planned.
 - **What waits for a person**: a matter (`services/matters.ts`, table `matters`): opened and closed by its reason
   key, one writer per kind, closes itself when the cause is gone. No new list, counter or inbox beside it. An
   object's history goes to `object_events`.
