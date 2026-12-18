@@ -48,7 +48,7 @@ describe("everyone's work from one read", () => {
     pages.a = (await createFanslyPage(app.db, { modelId: model!.id, label: "views-a" }))!.id;
     pages.b = (await createFanslyPage(app.db, { modelId: model!.id, label: "views-b" }))!.id;
     for (const [key, username, role] of [["owner", "views-owner", "owner"], ["twin", "views-twin", "chatter"], ["other", "views-other", "chatter"]] as const) {
-      await createUserAccount(app, { username, role }, { source: "cli" });
+      await createUserAccount(app, { username, role, ...(role === "owner" ? { password: "views-owner-password" } : {}) }, { source: "cli" });
       users[key] = await fixtureUserId(app, username);
     }
     // Four closed hours on both pages, the owner's login and a chatter alike; another chatter on page b alone.
