@@ -2,6 +2,7 @@ import { millsFromDollars, millsFromInteger, type MillsLike } from "@agency_hub_
 import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
+import { tryAcquireDmArchiveWriterFenceLock } from "./erasure-fence.ts";
 import { findPotByCode, lockWorkboardPots, readPotsSwitch } from "./pots.ts";
 import { enqueueSaleHomeRefreshDays } from "./sale-homes.ts";
 
@@ -20,6 +21,10 @@ export async function bindPotPosts(db: Database, code: string, posts: readonly P
     const { potsFrom } = await readPotsSwitch(tx);
     if (!pot || pot.isTest || pot.state !== "open" || pot.code === "obshak" || !pot.autoPost || pot.intakeReasons.length ||
       potsFrom === null || pot.opensOn < potsFrom) throw new Error("Expected an open, automatic, dedicated Workboard pot");
+    // Protect the post lookup through insertion. A day refresh takes the page fence before the pot lock, so never wait here.
+    for (const pageId of pot.pageIds) {
+      if (!await tryAcquireDmArchiveWriterFenceLock(tx, pageId)) throw new Error("Page erasure in progress, retry later");
+    }
     const rows = await tx.execute<{ page_id: bigint; ref: string; day: string; bound: bigint | null }>(sql`
       select distinct pg.id as page_id, cp.platform_post_id as ref,
         to_char(statement_timestamp() at time zone 'Europe/Moscow', 'YYYY-MM-DD') as day, b.pot_id as bound
