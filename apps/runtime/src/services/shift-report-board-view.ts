@@ -476,7 +476,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
 
   /** What the person may do with a row of their own board, and how its shares stand (`ShiftReportGame`). */
   const gameOf = (line: HandinVersionLine, isLate: boolean): ShiftReportGame | undefined => {
-    if (!playing || line.transactionId === null) return undefined;
+    if (!playing || line.transactionId === null || line.rule.reason === "authors_pending") return undefined;
     const id = line.transactionId;
     const sale = gameSales.get(id);
     if (sale === undefined) return undefined;
@@ -793,12 +793,12 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       // A sale a colleague wrote to themself: the reader's own words on it change nothing while the take stands (it
       // counts as written); «Не согласен» under the row is their word.
       // A decision that stands in a draft: no word of the draft over it (the card's presses instead, 409 `decided` else).
-      editable: editable && !isLate && !takenFromMe && !(phase === "draft" && decisions.has(id)),
+      editable: line.rule.reason !== "authors_pending" && editable && !isLate && !takenFromMe && !(phase === "draft" && decisions.has(id)),
       canNote: canNote && !isLate,
       attention,
       // A sale the person's own word settled (a take that stands, an agreement) has no menu either: the home is theirs
       // by that word, and the owner's menu of their own sale would say another thing over it — «Отменить» takes a take back.
-      choices: editable && !isLate && !takenFromMe && !(ask !== null && ask.state === "agreed") && !(phase === "draft" && decisions.has(id)) ? choicesOf(line, current) : [],
+      choices: line.rule.reason !== "authors_pending" && editable && !isLate && !takenFromMe && !(ask !== null && ask.state === "agreed") && !(phase === "draft" && decisions.has(id)) ? choicesOf(line, current) : [],
       foundByHub: foundIds.has(id),
       decider: rowDecider,
       ...(game === undefined ? {} : { game }),

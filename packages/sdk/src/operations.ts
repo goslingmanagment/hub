@@ -243,6 +243,7 @@ export const kernelOperations = {
   agentSaleVerdictAnnounce: { method: "POST", path: "/api/v1/agent/sale-disputes/:decisionId/announce" },
   agentSaleVerdictsUnannounced: { method: "GET", path: "/api/v1/agent/sale-disputes/unannounced" },
   agentSearchMessages: { method: "POST", path: "/api/v1/agent/search/messages" },
+  agentSendCoverage: { method: "GET", path: "/api/v1/agent/team/send-coverage" },
   agentShiftReport: { method: "GET", path: "/api/v1/agent/shift-reports/draft" },
   agentShiftReportCheckAnswer: { method: "POST", path: "/api/v1/agent/shift-reports/checks/:candidateId" },
   agentShiftReportChecks: { method: "GET", path: "/api/v1/agent/shift-reports/checks" },

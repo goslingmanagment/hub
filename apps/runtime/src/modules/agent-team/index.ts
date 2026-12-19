@@ -1,6 +1,7 @@
 import { routeSchemas } from "@agency_hub_core/contracts";
 
 import { readAgentFanWatch, readAgentSaleContext, readAgentShiftReview } from "../../services/agent-doors.ts";
+import { sendCoverage } from "../../services/send-coverage.ts";
 import { readAgentTeamSales } from "../../services/agent-team-sales.ts";
 import { beginAgentRequest, staticNotFound, withAgentTimeout, writeAgentAudit } from "../agent-read/index.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
@@ -22,6 +23,25 @@ const AGENT_DOOR_TIMEOUT_MS = 30_000;
 export function registerAgentTeamRoutes(server: ApiServer, ctx: ApiModuleContext) {
   const { appContext } = ctx;
   const { requireAgentKeyPrincipal } = ctx.auth;
+
+  server.get("/api/v1/agent/team/send-coverage", { schema: routeSchemas.agentSendCoverage }, async (request) => {
+    const principal = await requireAgentKeyPrincipal(request);
+    const operation = "agentSendCoverage";
+    const scope = await beginAgentRequest(appContext, principal, { operation, requiredCapabilities: ["read:team"] });
+    let delivered = 0;
+    try {
+      const result = await withAgentTimeout(appContext.db, AGENT_DOOR_TIMEOUT_MS,
+        (db) => sendCoverage(db, scope.pages, request.query.minutes), "agent_send_coverage");
+      await writeAgentAudit(appContext.db, {
+        agentKeyId: principal.agentKeyId, operation, pageIds: scope.pages.map((p) => p.id), verbatimText: false,
+        requestSummary: { windowFrom: result.from, windowTo: result.to, returned: result.pages.length },
+      });
+      delivered = result.pages.length;
+      return { minutes: request.query.minutes, pages: result.pages };
+    } finally {
+      await scope.finish(delivered);
+    }
+  });
 
   server.post("/api/v1/agent/team/sales", { schema: routeSchemas.agentTeamSales }, async (request) => {
     const principal = await requireAgentKeyPrincipal(request);

@@ -948,6 +948,7 @@ export async function setShiftReportLine(
     // A new word: the sale must be a line of the draft that takes it — or, «моё», a sale the person may add by hand.
     const facts = await draftFacts(app.db, subject, existing, catalog, now, marks, [], agentGrant);
     const line = facts.classified.find((one) => one.sale.transactionId === input.transactionId);
+    if (line?.sale.home.reason === "authors_pending") throw new BadRequestError("Проверяем: автор уточняется", { reason: "authors_pending" });
     if (line === undefined) {
       if (statement !== "mine") throw new NotFoundError("This sale is not in the shift's draft");
       const claimable = await claimableSales(app.db, subject, actor, existing, now);
@@ -1143,6 +1144,7 @@ async function claimableSales(db: Database, subject: Subject, actor: HandinActor
   });
   const reported = await listReportedSales(db, { userIds: subject.userIds, since: new Date(now.getTime() - (CLAIMABLE_DAYS + 3) * DAY_MS).toISOString().slice(0, 10) });
   return rows.filter((row) => {
+    if (row.home?.reason === "authors_pending") return false;
     const held = reported.get(row.transactionId);
     return held === undefined || held.handinId === handin?.id;
   });

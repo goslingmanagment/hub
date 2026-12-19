@@ -242,6 +242,7 @@ function gameStamp(board: Board, row: Row, game: Game): Pill | null {
 const holdersWords = (game: Game) => game.shares.filter((share) => share.percent > 0).map((share) => `${share.mine ? "Вы" : share.name} ${share.percent}%`).join(", ");
 
 export function pillOf(board: Board, row: Row): Pill | null {
+  if (row.rule.reason === "authors_pending") return pillOfWords("Проверяем: автор уточняется", "wait");
   if (row.before !== null) return null;
   if (isLost(row)) return pillOfWords("нет в Hub", "wait");
   if (isLateOpen(row)) return pillOfWords("после сдачи", "wait");

@@ -108,6 +108,87 @@ export async function listAutomatedTextCandidates(
   return result.rows.map((row) => row.text);
 }
 
+type DirectWindow = { from: Date; to: Date; pages: readonly number[]; burstMinFans: number; automatedTexts?: readonly string[] };
+
+// Read whole clock hours for burst classification even on a short sliding window.
+function directOutgoing(input: Omit<DirectWindow, "pages">, pageFilter: SQL): SQL {
+  return sql`
+    with outgoing as (
+      select m.account_id as page_id, m.platform, m.message_ref, m.fan_native_id, m.occurred_at, m.conversation_ref,
+        md5(coalesce(m.text_plain, '') || '|' || coalesce(m.price_mills, 0)::text || '|'
+          || jsonb_array_length(m.media_metadata)::text) as shape,
+        ${automatedMessageSql("m", input.automatedTexts)} as automated
+      from message_archive m
+      where m.is_sent_by_me
+        and m.occurred_at >= date_trunc('hour', ${input.from.toISOString()}::timestamptz)
+        and m.occurred_at < date_trunc('hour', ${input.to.toISOString()}::timestamptz - interval '1 microsecond') + interval '1 hour'
+        and coalesce(m.message_type, 1) <> 2
+        and ${pageFilter}
+    ),
+    bursts as (
+      select page_id, shape, date_trunc('hour', occurred_at) as hour
+      from outgoing
+      group by 1, 2, 3
+      having count(distinct conversation_ref) >= ${input.burstMinFans}
+    ),
+    candidates as (
+      select o.*,
+        exists (
+          select 1 from client_send_attributions a
+          where a.platform = o.platform and a.page_id = o.page_id and a.platform_message_id = o.message_ref
+        ) as authored,
+        exists (
+          select 1 from chatter_activity_minutes c
+          where c.page_id = o.page_id and c.minute = date_trunc('minute', o.occurred_at)
+        ) as in_shift
+      from outgoing o
+      where o.occurred_at >= ${input.from.toISOString()}::timestamptz and o.occurred_at < ${input.to.toISOString()}::timestamptz
+        and not o.automated and not exists (
+        select 1 from bursts b
+        where b.page_id = o.page_id and b.shape = o.shape and b.hour = date_trunc('hour', o.occurred_at)
+      )
+    ),
+    personal as (
+      select c.* from candidates c
+      where not exists (
+        select 1 from ofapi_commands cmd where c.platform = 'onlyfans' and cmd.page_id = c.page_id
+          and cmd.platform_message_id = c.message_ref and cmd.kind in ('send_text_message_v1','send_media_message_v1','send_message_v2')
+      ) and (c.authored or not exists (
+        select 1 from page_dm_threads th join page_subscriptions sub
+          on sub.platform_account_id = th.platform_account_id and sub.fan_id = th.fan_id
+        where th.platform_account_id = c.page_id and th.platform_conversation_id = c.conversation_ref
+          and sub.source_created_at > c.occurred_at - interval '2 minutes'
+          and sub.source_created_at <= c.occurred_at + interval '10 seconds'
+      ))
+    )`;
+}
+
+export async function listDirectSends(db: Database, input: DirectWindow) {
+  if (!input.pages.length) return [];
+  const messages = await db.execute<{ page_id: string; message_ref: string; fan_native_id: string | null; occurred_at: Date; authored: boolean }>(sql`
+    ${directOutgoing(input, sql`m.account_id = any(${sql.param(input.pages.map(String))}::bigint[])`)}
+    select page_id, message_ref, fan_native_id, occurred_at, authored from personal order by occurred_at, message_ref`);
+  return messages.rows.map((row) => ({
+    pageId: Number(row.page_id), id: row.message_ref, fan: row.fan_native_id, at: new Date(row.occurred_at).getTime(), authored: row.authored,
+  }));
+}
+
+export async function listInputMinutes(db: Database, input: Pick<DirectWindow, "from" | "to" | "pages">) {
+  if (!input.pages.length) return [];
+  const active = await db.execute<{ page_id: string; minute: Date; user_id: string; person_id: string | null; code: string | null; name: string }>(sql`
+    select a.page_id, a.minute, a.user_id, p.id as person_id, p.code, coalesce(p.display_name, u.username) as name
+    from chatter_activity_minutes a join users u on u.id = a.user_id
+    left join person_logins l on l.user_id = u.id left join people p on p.id = l.person_id
+    where a.input and a.page_id = any(${sql.param(input.pages.map(String))}::bigint[])
+      and a.minute >= date_trunc('minute', ${input.from.toISOString()}::timestamptz)
+      and a.minute < ${input.to.toISOString()}::timestamptz
+    order by a.minute, a.user_id`);
+  return active.rows.map((row) => ({
+    pageId: Number(row.page_id), at: new Date(row.minute).getTime(), userId: Number(row.user_id),
+    personId: row.person_id === null ? null : Number(row.person_id), code: row.code, name: row.name,
+  }));
+}
+
 export interface PageAuthorshipDayRow {
   pageId: number;
   pageLabel: string;
@@ -139,39 +220,7 @@ export async function listPageAuthorshipDays(
     page_id: string | number; page_label: string; platform: string; day: string; personal: string | number; authored: string | number;
     in_shift: string | number; in_shift_authored: string | number;
   }>(sql`
-    with outgoing as (
-      select m.account_id as page_id, m.platform, m.message_ref, m.occurred_at, m.conversation_ref,
-        md5(coalesce(m.text_plain, '') || '|' || coalesce(m.price_mills, 0)::text || '|'
-          || jsonb_array_length(m.media_metadata)::text) as shape,
-        ${automatedMessageSql("m", input.automatedTexts)} as automated
-      from message_archive m
-      where m.is_sent_by_me
-        and m.occurred_at >= ${input.from.toISOString()}::timestamptz and m.occurred_at < ${input.to.toISOString()}::timestamptz
-        and coalesce(m.message_type, 1) <> 2
-        and ${pageFilter}
-    ),
-    bursts as (
-      select page_id, shape, date_trunc('hour', occurred_at) as hour
-      from outgoing
-      group by 1, 2, 3
-      having count(distinct conversation_ref) >= ${input.burstMinFans}
-    ),
-    personal as (
-      select o.*,
-        exists (
-          select 1 from client_send_attributions a
-          where a.platform = o.platform and a.page_id = o.page_id and a.platform_message_id = o.message_ref
-        ) as authored,
-        exists (
-          select 1 from chatter_activity_minutes c
-          where c.page_id = o.page_id and c.minute = date_trunc('minute', o.occurred_at)
-        ) as in_shift
-      from outgoing o
-      where not o.automated and not exists (
-        select 1 from bursts b
-        where b.page_id = o.page_id and b.shape = o.shape and b.hour = date_trunc('hour', o.occurred_at)
-      )
-    )
+    ${directOutgoing(input, pageFilter)}
     select x.*, p.label as page_label, p.platform
     from (
       select page_id, to_char(occurred_at at time zone 'Europe/Moscow', 'YYYY-MM-DD') as day,

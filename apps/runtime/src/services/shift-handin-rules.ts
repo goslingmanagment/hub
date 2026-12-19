@@ -354,7 +354,7 @@ export function reasonWords(input: {
     case "before_rule":
       return "продажа до правила";
     case "unknown":
-      return "факты неполны: правило не решило";
+      return input.reason === "authors_pending" ? "Проверяем: автор уточняется" : "факты неполны: правило не решило";
     default:
       break;
   }
