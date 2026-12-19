@@ -235374,11 +235374,10 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "from": {
-                      "type": "string"
-                    },
-                    "to": {
-                      "type": "string"
+                    "minutes": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
                     },
                     "pages": {
                       "type": "array",
@@ -235438,8 +235437,7 @@
                     }
                   },
                   "required": [
-                    "from",
-                    "to",
+                    "minutes",
                     "pages"
                   ],
                   "additionalProperties": false

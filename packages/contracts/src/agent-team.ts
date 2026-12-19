@@ -136,7 +136,7 @@ export const agentTeamRouteSchemas = {
     auth: { kind: "agentKey" }, tags: ["agent"], summary: "Direct outgoing messages and input activity on the key's pages",
     querystring: z.object({ minutes: z.coerce.number().int().min(1).max(1440).default(15) }),
     response: { 200: z.object({
-      from: isoTimestamp, to: isoTimestamp,
+      minutes: z.number().int().positive(),
       pages: z.array(z.object({
         pageLabel: z.string(), direct: count, attributed: count, missing: count,
         active: z.array(z.object({ code: z.string().nullable(), name: z.string() })),

@@ -37,7 +37,7 @@ export function registerAgentTeamRoutes(server: ApiServer, ctx: ApiModuleContext
         requestSummary: { windowFrom: result.from, windowTo: result.to, returned: result.pages.length },
       });
       delivered = result.pages.length;
-      return result;
+      return { minutes: request.query.minutes, pages: result.pages };
     } finally {
       await scope.finish(delivered);
     }
