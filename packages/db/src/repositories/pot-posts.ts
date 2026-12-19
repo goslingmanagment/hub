@@ -20,7 +20,7 @@ export async function bindPotPosts(db: Database, code: string, posts: readonly P
     const { potsFrom } = await readPotsSwitch(tx);
     if (!pot || pot.isTest || pot.state !== "open" || pot.code === "obshak" || !pot.autoPost || pot.intakeReasons.length ||
       potsFrom === null || pot.opensOn < potsFrom) throw new Error("Expected an open, automatic, dedicated Workboard pot");
-    const rows = await tx.execute<{ page_id: string; ref: string; day: string; bound: string | null }>(sql`
+    const rows = await tx.execute<{ page_id: bigint; ref: string; day: string; bound: bigint | null }>(sql`
       select distinct pg.id as page_id, cp.platform_post_id as ref,
         to_char(statement_timestamp() at time zone 'Europe/Moscow', 'YYYY-MM-DD') as day, b.pot_id as bound
       from jsonb_to_recordset(${JSON.stringify(posts)}::jsonb) i("pageLabel" text, "postRef" text)
@@ -29,13 +29,13 @@ export async function bindPotPosts(db: Database, code: string, posts: readonly P
       left join pot_post_bindings b on b.page_id = pg.id and b.platform_post_id = cp.platform_post_id
       where pg.id = any(${sql.param(pot.pageIds.map(String))}::bigint[])`);
     if (rows.rows.length !== posts.length) throw new Error("Duplicate, unknown or out-of-scope post");
-    if (rows.rows.some((r) => r.bound !== null && Number(r.bound) !== pot.id)) throw new Error("Post already bound to another pot");
+    if (rows.rows.some((r) => r.bound !== null && r.bound !== BigInt(pot.id))) throw new Error("Post already bound to another pot");
     const fresh = rows.rows.filter((r) => r.bound === null);
     if (!fresh.length) return;
     if (pot.closesOn !== null && pot.closesOn < fresh[0]!.day) throw new Error("Pot has ended");
     await tx.execute(sql`
       insert into pot_post_bindings (page_id, platform_post_id, pot_id)
-      select page_id, ref, ${pot.id} from jsonb_to_recordset(${JSON.stringify(fresh)}::jsonb) i(page_id bigint, ref text)`);
+      values ${sql.join(fresh.map((r) => sql`(${String(r.page_id)}, ${r.ref}, ${pot.id})`), sql`, `)}`);
     await enqueueSaleHomeRefreshDays(tx, [fresh[0]!.day]);
   });
 }
@@ -61,7 +61,7 @@ export async function listPostPotCodes(
   const result = new Map<number, string>();
   if (!transactionIds.length) return result;
   const matches = await db.execute<{
-    id: string; code: string; platform: string; post: string; gross: string; receipt: string | null;
+    id: bigint; code: string; platform: string; post: string; gross: bigint; receipt: string | null;
   }>(sql`
     with candidates as (
       select t.id, t.platform_account_id as page_id, pg.platform, t.fan_id, f.platform_user_id as fan,
