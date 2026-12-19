@@ -94,7 +94,7 @@ async function seedPostTipsObservation(input: {
 }
 
 describe("creator posts domain projection", () => {
-  it("groups two early post targets into one scoped read and credits only confirmed tips (9098236, 9098437)", async (context) => {
+  it("groups two early post targets into one scoped read and credits only confirmed tips", async (context) => {
     if (!testDb) return context.skip();
     const model = await createModel(testDb.db, { slug: "tips", name: "Tips" });
     const page = await createFanslyPage(testDb.db, { modelId: model!.id, label: "tips-page" });
@@ -105,11 +105,11 @@ describe("creator posts domain projection", () => {
     await seedPostsObservation({ accountId, key: "posts", receivedAt: at, posts: [{ id: "808", createdAt: createdAt - 60, content: "post" }] });
     await runCanonicalization(appStub());
     await runCreatorPostsProjection(appStub());
-    const tips = Array.from({ length: 83 }, (_, index) => ({
-      id: String(100 + index), senderId: "500", receiverId: "700", amount: index === 1 ? 25_000 : 10_000, createdAt,
+    const tips = Array.from({ length: 80 }, (_, index) => ({
+      id: String(100 + index), senderId: "500", receiverId: "700", amount: index === 1 ? 30_000 : 12_000, createdAt,
       targets: [
         { targetType: 12000, targetId: "700" },
-        ...(index < 2 ? [{ targetType: 1000, targetId: "808" }] : index < 69 ? [{ targetType: 4000, targetId: "22" }] : []),
+        ...(index < 2 ? [{ targetType: 1000, targetId: "808" }] : index < 60 ? [{ targetType: 4000, targetId: "22" }] : []),
       ],
     }));
     const payload = { messages: [], tips };
@@ -136,7 +136,7 @@ describe("creator posts domain projection", () => {
     expect(confirmed.rows.map((row) => row.platform_tip_id)).toEqual(["100", "101"]);
     for (const [index, row] of confirmed.rows.entries()) {
       expect(homeOfSale({
-        ref: row.platform_tip_id, pageId: accountId, kind: "tip", netMills: index === 0 ? 8_000 : 20_000,
+        ref: row.platform_tip_id, pageId: accountId, kind: "tip", netMills: index === 0 ? 9_600 : 24_000,
         occurredAt: at.getTime(), holders: [], ppvSender: null, postTip: true, campaign: false, lastWriter: null,
         marks: [], resolution: null, claimedBy: null,
       }, [], [], seen.getTime())).toMatchObject({ kind: "pot", reason: "post_tip" });

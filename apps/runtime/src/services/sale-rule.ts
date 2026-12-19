@@ -31,8 +31,8 @@ import { standingLinesOn, weekdayOfDay, type DatedLine, type RuleWeekday } from 
  *  4. A sale before the rule, or one the old rule gives to work of a Moscow day
  *     before it (the night of 1 November past midnight), is before the rule.
  *  5. A nobody's sale the owner gave to a person who claimed it is theirs whole,
- *     on no work. A claim moves no other home: when later facts find a holder,
- *     the claim stops applying.
+ *     on no work; so is one a gap in the page's authors holds. A claim moves no
+ *     other home: when later facts find a holder, the claim stops applying.
  *
  * Before all of it but 4: the owner's decision of a sale — his split, «никому»,
  * a pot — and the statements of the people the rule gives it to agreeing to give
@@ -52,7 +52,7 @@ const DAY_MS = 86_400_000;
  * is one line here, and `version` names it on every home written.
  */
 export const SALE_RULE = {
-  version: "2026-12-19.1",
+  version: "2026-12-19.2",
   /** A lone page worker is an owner suggestion. Only a decision gives them the sale. */
   soloPageToChatter: false,
   /** The first instant the rule settles; its Moscow date is the first day of work it pays (owner, 2026-11-08). */
@@ -64,6 +64,11 @@ export const SALE_RULE = {
    * (chatter-shifts.ts SALE_LAST_WRITER_HOURS): the screens read the same one.
    */
   lastWriterHours: SALE_LAST_WRITER_HOURS,
+  /**
+   * The first instant a gap in the authors of a page's sends holds a sale (`authors_pending`): ChatSpace 0.449's
+   * release. Before it the sends were never reported whole, so a gap there says nothing.
+   */
+  authorsPendingFrom: Date.parse("2026-12-18T14:57:00+03:00"),
 } as const;
 
 export type SaleRuleConfig = {
@@ -376,15 +381,15 @@ function home(rule: SaleRuleConfig, sale: RuleSale, ix: Index, now: number): Sal
     const first = ownerOrAgreed(sale, found, ix);
     if (first !== null) return first;
   }
-  if (found.kind === "nobody" && sale.claimedBy !== null) {
+  // A gap in the authors makes the holder found unsure, so the owner's claim stands over it as over a nobody's sale.
+  const gapProtected = Boolean(sale.authorsPending && (found.kind === "decide"
+    || ["holder", "last_writer", "look_in_last_writer", "slot_owner", "no_holder", "no_last_writer"].includes(found.reason)));
+  if ((found.kind === "nobody" || gapProtected) && sale.claimedBy !== null) {
     return homeOf("shift", "owner_claim", {
       shares: [{ workRef: null, userId: sale.claimedBy, percent: 100, mills: sale.netMills }], slotJunction: found.slotJunction,
     });
   }
-  if (sale.authorsPending && (found.kind === "decide"
-    || ["holder", "last_writer", "look_in_last_writer", "slot_owner", "no_holder", "no_last_writer"].includes(found.reason))) {
-    return homeOf("unknown", "authors_pending");
-  }
+  if (gapProtected) return homeOf("unknown", "authors_pending");
   return found;
 }
 

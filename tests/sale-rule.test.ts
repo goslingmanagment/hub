@@ -308,6 +308,26 @@ describe("the owner's claim of a nobody's sale", () => {
     expectHome(homeOfSale(waiting, [], [], msk("2026-11-06 12:00")), "waiting", "ppv_sender_waiting");
     expectHome(homeOfSale({ ...sale("tip", "2026-11-05 11:00", 30_000, a), postTip: true, claimedBy: 103 }, [a], [], later), "pot", "post_tip");
   });
+
+  it("stands over a gap in the authors, where the holder found is unsure; the gap still moves no PPV sender nor the pot", () => {
+    const holder = shift(101, "2026-11-11 01:00", "2026-11-11 09:00");
+    const one = { ...sale("tip", "2026-11-11 03:00", 50_000, holder), claimedBy: 102, authorsPending: true };
+    const claimed = [{ workRef: null, userId: 102, percent: 100, mills: 50_000 }];
+    expectHome(homeOfSale(one, [holder], [], later), "shift", "owner_claim", claimed);
+    expectHome(homeOfSale({ ...one, holders: [] }, [], [], later), "shift", "owner_claim", claimed);
+    // Without the claim the gap holds it; without the gap the holder keeps it (rule 5).
+    expectHome(homeOfSale({ ...one, claimedBy: null }, [holder], [], later), "unknown", "authors_pending");
+    expectHome(homeOfSale({ ...one, authorsPending: false }, [holder], [], later), "shift", "holder", whole100(holder, 50_000));
+    // A disputed sale in the gap is the claimer's too.
+    const a = shift(101, "2026-11-05 09:00", "2026-11-05 13:00");
+    const b = shift(102, "2026-11-05 10:30", "2026-11-05 14:00");
+    const disputed = { ...sale("tip", "2026-11-05 11:00", 30_000, a, b), claimedBy: 103, authorsPending: true };
+    expectHome(homeOfSale(disputed, [a, b], [], later), "shift", "owner_claim", [{ workRef: null, userId: 103, percent: 100, mills: 30_000 }]);
+    const mine = shift(102, "2026-11-05 10:00", "2026-11-05 18:00");
+    const ppv = { ...ppvBy(sale("ppv", "2026-11-05 14:00", 20_000, mine), 102, "chatter"), claimedBy: 103, authorsPending: true };
+    expectHome(homeOfSale(ppv, [mine], [], later), "shift", "ppv_sender", whole100(mine, 20_000));
+    expectHome(homeOfSale({ ...disputed, postTip: true }, [a, b], [], later), "pot", "post_tip");
+  });
 });
 
 // Left sender and slot junction rules (owner, 2026-11-12).

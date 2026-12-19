@@ -459,7 +459,8 @@ export async function computeSaleHomes(
       if (code !== undefined) sale.postPot = code;
     }
   }
-  const gaps = await saleGaps(db, sales, new Set(testIds));
+  // A gap holds only a sale after ChatSpace 0.449's release: before it the sends' authors were never reported whole.
+  const gaps = await saleGaps(db, sales.filter((s) => s.occurredAt >= SALE_RULE.authorsPendingFrom), new Set(testIds));
   for (const sale of sales) sale.authorsPending = gaps.has(Number(sale.ref));
   const homes = homesOfSales(
     sales, ruleWorksOf(answer.works, pageIds), slots, ruleNowOf(answer), rule,

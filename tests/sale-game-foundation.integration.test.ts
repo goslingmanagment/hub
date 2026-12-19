@@ -505,7 +505,7 @@ describe("the sale game's foundation: landing, closed reports, deliveries and th
     expect(own).toEqual([{ transactionId: halfCounted, where: "report", netMills: 20_000 }, { transactionId: half, where: "arriving", netMills: 15_000 }]);
     await q("update shifts set state = 'closed' where id = $1", [current]);
   });
-  it("keeps a missing half open until both shares land, including on another login (8612026)", async (context) => {
+  it("keeps a missing half open until both shares land, including on another login", async (context) => {
     if (!testDb) return context.skip();
     const at = Date.now() - 12 * DAY_MS;
     const sale = await insertSale("mia-1", 40_000, new Date(at));
