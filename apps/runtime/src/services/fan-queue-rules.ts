@@ -263,26 +263,30 @@ function fanQueueCannotWrite(row: OnlineCandidateRow, platform: string, now: Dat
  * personally or bought since he was queued; he waits while another chatter
  * talks to him, for 48 hours after the page's last personal message, and for
  * 21 days after a send from «Онлайн», a queue or an outreach he did not answer.
+ * A queue whose scenario says `chatterDecides` leaves a live conversation to the
+ * chatter: he wrote or was written to since, or the page wrote to him in the
+ * last 48 hours, and he still goes out.
  */
 export function judgeFanQueueItem(
   item: { createdAt: Date },
   row: OnlineCandidateRow | undefined,
-  context: { now: Date; others: OthersTalking | null; platform: string },
+  context: { now: Date; others: OthersTalking | null; platform: string; chatterDecides?: boolean },
 ): FanQueueJudgement {
   // No row: the fan is gone from the page or deleted (the read skips deleted fans).
   if (row === undefined) return { kind: "drop", reason: "unreachable" };
   if (fanQueueCannotWrite(row, context.platform, context.now)) return { kind: "drop", reason: "unreachable" };
   if (row.mark?.action === "dismissed") return { kind: "drop", reason: "dismissed" };
+  const live = context.chatterDecides === true;
   const since = item.createdAt.getTime();
-  if (row.anyFanMessageAt !== null && row.anyFanMessageAt.getTime() > since) return { kind: "drop", reason: "fan_wrote" };
+  if (!live && row.anyFanMessageAt !== null && row.anyFanMessageAt.getTime() > since) return { kind: "drop", reason: "fan_wrote" };
   const personal = [row.personalAt, row.lastAttributionAt].reduce<Date | null>(
     (latest, at) => (at === null ? latest : latest === null || at > latest ? at : latest), null,
   );
-  if (personal !== null && personal.getTime() > since) return { kind: "drop", reason: "messaged" };
+  if (!live && personal !== null && personal.getTime() > since) return { kind: "drop", reason: "messaged" };
   if (row.lastTransactionAt !== null && row.lastTransactionAt.getTime() > since) return { kind: "drop", reason: "bought" };
   const now = context.now.getTime();
   if (context.others !== null) return { kind: "wait", until: new Date(now + FAN_QUEUE_TALKING_WAIT_MINUTES * MINUTE) };
-  if (personal !== null && personal.getTime() > now - ONLINE_RULES.wroteRecentlyHours * 60 * MINUTE) {
+  if (!live && personal !== null && personal.getTime() > now - ONLINE_RULES.wroteRecentlyHours * 60 * MINUTE) {
     return { kind: "wait", until: new Date(personal.getTime() + ONLINE_RULES.wroteRecentlyHours * 60 * MINUTE) };
   }
   const tried = row.lastSentAttemptAt;

@@ -130,6 +130,12 @@ export const fanQueueScenarioSchema = z.strictObject({
   texts: z.array(z.string().trim().min(1).max(1000)).min(1).max(20).optional(),
   /** A hint for the AI: Hi and Ping of a fan the person holds in a portion read it. */
   hint: z.string().trim().min(1).max(600).optional(),
+  /**
+   * A live conversation is the chatter's call: the 48 hours after the page's personal message do not hold a fan back,
+   * and a fan who wrote or was written to since he was queued stays. The rest holds: a purchase since, another chatter
+   * talking to him, a send he did not answer, «Не предлагать», a page that cannot reach him.
+   */
+  chatterDecides: z.boolean().optional(),
 }).superRefine((value, ctx) => {
   if (value.sendMode === "batch" && value.action !== "template") {
     ctx.addIssue({ code: "custom", path: ["sendMode"], message: "batch sends templates only" });
@@ -150,6 +156,7 @@ export const fanQueueScenarioWireSchema = z.object({
   templates: clientOpenToken.nullable(),
   texts: z.array(z.string()).nullable(),
   hint: z.string().nullable(),
+  chatterDecides: z.boolean(),
 });
 
 // ── agent routes ────────────────────────────────────────────────────────────

@@ -131194,6 +131194,9 @@
                                   "string",
                                   "null"
                                 ]
+                              },
+                              "chatterDecides": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -131201,7 +131204,8 @@
                               "sendMode",
                               "templates",
                               "texts",
-                              "hint"
+                              "hint",
+                              "chatterDecides"
                             ],
                             "additionalProperties": false
                           },
@@ -131795,6 +131799,9 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "chatterDecides": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -131802,7 +131809,8 @@
                         "sendMode",
                         "templates",
                         "texts",
-                        "hint"
+                        "hint",
+                        "chatterDecides"
                       ],
                       "additionalProperties": false
                     },
@@ -132466,6 +132474,9 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 600
+                      },
+                      "chatterDecides": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -132692,6 +132703,9 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "chatterDecides": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -132699,7 +132713,8 @@
                         "sendMode",
                         "templates",
                         "texts",
-                        "hint"
+                        "hint",
+                        "chatterDecides"
                       ],
                       "additionalProperties": false
                     },
@@ -133618,6 +133633,9 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "chatterDecides": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -133625,7 +133643,8 @@
                             "sendMode",
                             "templates",
                             "texts",
-                            "hint"
+                            "hint",
+                            "chatterDecides"
                           ],
                           "additionalProperties": false
                         },
@@ -157302,6 +157321,9 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 600
+                      },
+                      "chatterDecides": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -157511,6 +157533,9 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "chatterDecides": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -157518,7 +157543,8 @@
                         "sendMode",
                         "templates",
                         "texts",
-                        "hint"
+                        "hint",
+                        "chatterDecides"
                       ],
                       "additionalProperties": false
                     },
@@ -253649,6 +253675,9 @@
                                   "string",
                                   "null"
                                 ]
+                              },
+                              "chatterDecides": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -253656,7 +253685,8 @@
                               "sendMode",
                               "templates",
                               "texts",
-                              "hint"
+                              "hint",
+                              "chatterDecides"
                             ],
                             "additionalProperties": false
                           },
