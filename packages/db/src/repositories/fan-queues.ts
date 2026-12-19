@@ -70,6 +70,8 @@ export interface FanQueueCandidate {
   historyComplete: boolean;
   /** A list's own why. */
   listWhy: string | null;
+  /** A list's own message for the fan, sent as it is (line breaks kept); null: none. */
+  listText: string | null;
 }
 
 export interface FanQueueSelection {
@@ -123,7 +125,7 @@ export async function selectFanQueueFans(
     now: Date;
     filter: FanQueueFilter;
     siblingPageIds: readonly number[];
-    list: ReadonlyArray<{ fanId: number; why: string | null }> | null;
+    list: ReadonlyArray<{ fanId: number; why: string | null; text?: string | null }> | null;
     exceptQueueId: number | null;
   },
 ): Promise<FanQueueSelection> {
@@ -163,12 +165,12 @@ export async function selectFanQueueFans(
   const order = list === null ? ORDERS[filter.order] : sql`list_ord, fan_id`;
   const listJoin = list === null
     ? sql``
-    : sql`join unnest(${ids(list.map((one) => one.fanId))}, ${sql.param(list.map((one) => one.why ?? ""))}::text[]) with ordinality as lst(fan_id, why, ord) on lst.fan_id = pf.fan_id`;
+    : sql`join unnest(${ids(list.map((one) => one.fanId))}, ${sql.param(list.map((one) => one.why ?? ""))}::text[], ${sql.param(list.map((one) => one.text ?? ""))}::text[]) with ordinality as lst(fan_id, why, text, ord) on lst.fan_id = pf.fan_id`;
   const result = await db.execute<{
     fan_id: string | number; fan_ref: string; username: string | null; display_name: string | null; alias: string | null;
     is_follower: boolean; follower_since: Date | string | null; is_subscriber: boolean; subscriber_since: Date | string | null;
     gross: string | number; last_tx: Date | string | null; seen_at: Date | string | null; last_fan_at: Date | string | null;
-    last_page_at: Date | string | null; history_complete: boolean; list_why: string | null; excluded_by: string | null;
+    last_page_at: Date | string | null; history_complete: boolean; list_why: string | null; list_text: string | null; excluded_by: string | null;
   }>(sql`
     with base as (
       select pf.fan_id, f.platform_user_id as fan_ref, f.username, f.display_name, pf.page_alias as alias,
@@ -185,7 +187,7 @@ export async function selectFanQueueFans(
             ? sql`or not (pf.is_follower or (pf.is_subscriber and coalesce(pf.subscription_expires_at > ${ts(input.now)}, true)))`
             : sql``}) as unreachable,
         coalesce(l.gross_amount_mills, 0)::bigint as gross, l.last_transaction_at as last_tx,
-        ${list === null ? sql`null::text as list_why, 0::bigint as list_ord` : sql`nullif(lst.why, '') as list_why, lst.ord as list_ord`}
+        ${list === null ? sql`null::text as list_why, null::text as list_text, 0::bigint as list_ord` : sql`nullif(lst.why, '') as list_why, nullif(lst.text, '') as list_text, lst.ord as list_ord`}
       from page_fans pf
       join fans f on f.id = pf.fan_id
       left join fan_spend_lifetime l on l.platform_account_id = pf.platform_account_id and l.fan_id = pf.fan_id
@@ -278,7 +280,7 @@ export async function selectFanQueueFans(
       left join notes nt on nt.fan_id = b.fan_id
     )
     select fan_id, fan_ref, username, display_name, alias, is_follower, follower_since, is_subscriber, subscriber_since,
-      gross, last_tx, seen_at, last_fan_at, greatest(last_personal_at, last_model_at) as last_page_at, history_complete, list_why,
+      gross, last_tx, seen_at, last_fan_at, greatest(last_personal_at, last_model_at) as last_page_at, history_complete, list_why, list_text,
       case
         when unreachable then 'unreachable'
         when dismissed then 'dismissed'
@@ -317,6 +319,7 @@ export async function selectFanQueueFans(
       lastPageMessageAt: toDate(row.last_page_at),
       historyComplete: row.history_complete,
       listWhy: row.list_why,
+      listText: row.list_text,
     });
   }
   return { fans, excluded };
@@ -525,21 +528,22 @@ export async function insertFanQueueItems(
   db: Database,
   input: {
     queueId: number; pageId: number; now: Date;
-    items: ReadonlyArray<{ fanId: number; fanRef: string; why: string | null; assigneeUserId: number | null }>;
+    items: ReadonlyArray<{ fanId: number; fanRef: string; why: string | null; text?: string | null; assigneeUserId: number | null }>;
   },
 ): Promise<number> {
   if (input.items.length === 0) return 0;
   const result = await db.execute<{ n: string | number }>(sql`
     with start as (select coalesce(max(rank), 0) as r from fan_queue_items where queue_id = ${input.queueId}),
     rows as (
-      select x.fan_id, x.fan_ref, nullif(x.why, '') as why, nullif(x.assignee, 0) as assignee, x.ord
+      select x.fan_id, x.fan_ref, nullif(x.why, '') as why, nullif(x.text, '') as text, nullif(x.assignee, 0) as assignee, x.ord
       from unnest(${ids(input.items.map((item) => item.fanId))}, ${sql.param(input.items.map((item) => item.fanRef))}::text[],
-        ${sql.param(input.items.map((item) => item.why ?? ""))}::text[], ${ids(input.items.map((item) => item.assigneeUserId ?? 0))})
-        with ordinality as x(fan_id, fan_ref, why, assignee, ord)
+        ${sql.param(input.items.map((item) => item.why ?? ""))}::text[], ${sql.param(input.items.map((item) => item.text ?? ""))}::text[],
+        ${ids(input.items.map((item) => item.assigneeUserId ?? 0))})
+        with ordinality as x(fan_id, fan_ref, why, text, assignee, ord)
     ),
     added as (
-      insert into fan_queue_items (queue_id, page_id, fan_id, fan_ref, rank, why, assignee_user_id, state, created_at, updated_at)
-      select ${input.queueId}, ${input.pageId}, r.fan_id, r.fan_ref, (select r from start) + r.ord::int, r.why, r.assignee, 'pending',
+      insert into fan_queue_items (queue_id, page_id, fan_id, fan_ref, rank, why, text, assignee_user_id, state, created_at, updated_at)
+      select ${input.queueId}, ${input.pageId}, r.fan_id, r.fan_ref, (select r from start) + r.ord::int, r.why, r.text, r.assignee, 'pending',
         ${ts(input.now)}, ${ts(input.now)}
       from rows r
       order by r.ord
@@ -654,6 +658,8 @@ export interface FanQueueItemRow {
   fanRef: string;
   rank: number;
   why: string | null;
+  /** The asker's message for the fan, sent as it is; null: none. */
+  text: string | null;
   assigneeUserId: number | null;
   state: "pending" | "leased" | "sent" | "skipped" | "dropped";
   leasedToUserId: number | null;
@@ -663,7 +669,7 @@ export interface FanQueueItemRow {
 
 type ItemDbRow = {
   id: string | number; queue_id: string | number; page_id: string | number; fan_id: string | number; fan_ref: string; rank: number;
-  why: string | null; assignee_user_id: string | number | null; state: string; leased_to_user_id: string | number | null;
+  why: string | null; text: string | null; assignee_user_id: string | number | null; state: string; leased_to_user_id: string | number | null;
   lease_until: Date | string | null; created_at: Date | string;
 };
 
@@ -676,6 +682,7 @@ function itemOf(row: ItemDbRow): FanQueueItemRow {
     fanRef: row.fan_ref,
     rank: Number(row.rank),
     why: row.why,
+    text: row.text ?? null,
     assigneeUserId: row.assignee_user_id === null ? null : Number(row.assignee_user_id),
     state: row.state as FanQueueItemRow["state"],
     leasedToUserId: row.leased_to_user_id === null ? null : Number(row.leased_to_user_id),
@@ -684,7 +691,7 @@ function itemOf(row: ItemDbRow): FanQueueItemRow {
   };
 }
 
-const ITEM_COLUMNS = sql`id, queue_id, page_id, fan_id, fan_ref, rank, why, assignee_user_id, state, leased_to_user_id, lease_until, created_at`;
+const ITEM_COLUMNS = sql`id, queue_id, page_id, fan_id, fan_ref, rank, why, text, assignee_user_id, state, leased_to_user_id, lease_until, created_at`;
 
 /** Portions nobody touched for their lease go back to the queue (the lazy expiry). */
 export async function expireFanQueueLeases(db: Database, input: { queueId: number; now: Date }): Promise<number> {
@@ -828,7 +835,7 @@ export async function findFanQueueItemsForOwnSends(
   if (input.fanRefs.length === 0) return [];
   const me = input.userId;
   const result = await db.execute<ItemDbRow & { done_at: Date | string | null }>(sql`
-    select i.id, i.queue_id, i.page_id, i.fan_id, i.fan_ref, i.rank, i.why, i.assignee_user_id, i.state, i.leased_to_user_id, i.lease_until, i.created_at, i.done_at
+    select i.id, i.queue_id, i.page_id, i.fan_id, i.fan_ref, i.rank, i.why, i.text, i.assignee_user_id, i.state, i.leased_to_user_id, i.lease_until, i.created_at, i.done_at
     from fan_queue_items i
     join fan_queues q on q.id = i.queue_id
     where i.page_id = ${input.pageId} and i.fan_ref = any(${sql.param([...input.fanRefs])}::text[]) and q.status <> 'done'

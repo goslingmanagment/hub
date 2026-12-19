@@ -387,4 +387,26 @@ describe("fan queues", () => {
     expect(listed.queues.map((one) => one.queueId)).not.toContain(queueId);
     expect(agentFanQueueDetailSchema.parse((await agent("GET", `/api/v1/agent/fan-queues/${queueId}`)).json())).toMatchObject({ status: "done" });
   });
+
+  it("carries the asker's own message for a fan of a list to the chatter as it is", async (context) => {
+    if (!testDb) return context.skip();
+    for (const ref of ["8401", "8402"]) await follower(ref, { seenMinutesAgo: 60 });
+    const message = "hey Mark 🙃 little christmas favor to ask\nyou're one of the first people I thought of\n\nhttps://fansly.com/post/1";
+    const tooLong = await agent("POST", "/api/v1/agent/pages/lora-1/fan-queues/preview", { fans: [{ ref: "8401", text: "x".repeat(2001) }] });
+    expect(tooLong.statusCode).toBe(400);
+    const preview = agentFanQueuePreviewResponseSchema.parse((await agent("POST", "/api/v1/agent/pages/lora-1/fan-queues/preview", {
+      fans: [{ ref: "8401", why: "Писал про собак", text: message }, { ref: "8402" }],
+    })).json());
+    expect(preview.count).toBe(2);
+
+    const queue = await create({
+      name: "Санта лично", goal: "Отправить готовый текст", fans: [{ ref: "8401", why: "Писал про собак", text: `  ${message}  ` }, { ref: "8402" }],
+      scenario: { action: "own" }, requestedBy: "dima", idempotencyKey: "santa-text-0001",
+    });
+    expect(queue.counts.pending).toBe(2);
+    const portion = await take("vanya", queue.queueId, { count: 2 });
+    const byRef = new Map(portion.items.map((item) => [item.fanRef, item]));
+    expect(byRef.get("8401")).toMatchObject({ why: "Писал про собак", text: message });
+    expect(byRef.get("8402")).toMatchObject({ text: null });
+  });
 });
