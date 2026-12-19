@@ -123,6 +123,9 @@ function directOutgoing(input: Omit<DirectWindow, "pages">, pageFilter: SQL): SQ
         and m.occurred_at >= date_trunc('hour', ${input.from.toISOString()}::timestamptz)
         and m.occurred_at < date_trunc('hour', ${input.to.toISOString()}::timestamptz - interval '1 microsecond') + interval '1 hour'
         and coalesce(m.message_type, 1) <> 2
+        -- A deleted Fansly stub that never got its content (no text, media or price) is not a send of anyone.
+        and not (m.deleted_at is not null and m.content_pending and coalesce(m.text_plain, '') = ''
+          and jsonb_array_length(m.media_metadata) = 0 and coalesce(m.price_mills, 0) = 0)
         and ${pageFilter}
     ),
     bursts as (

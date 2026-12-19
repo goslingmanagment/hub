@@ -648,8 +648,8 @@ function boardOf(state: State, own: boolean, nowMs: number): ShiftReportBoard {
       : undefined,
     previous: own ? { user: person(OLEG), comment: PREVIOUS.comment, at: at(12, PREVIOUS.at) } : null,
     movedShares: own && state.arriving !== null ? [
-      { transactionId: 9110001, fan: "Tristan", model: "Ари", mills: m(40), landedShiftId: null },
-      { transactionId: 9110002, fan: "Lou", model: "Ари", mills: m(18), landedShiftId: DEMO_BOARD_SHIFTS.counted },
+      { transactionId: 9110001, fan: "Leo", model: "Mia", mills: m(35), landedShiftId: null },
+      { transactionId: 9110002, fan: "Sam", model: "Mia", mills: m(18), landedShiftId: DEMO_BOARD_SHIFTS.counted },
     ] : [],
     arriving: own ? state.arriving : null,
     openShiftId: own ? state.openShiftId : null,

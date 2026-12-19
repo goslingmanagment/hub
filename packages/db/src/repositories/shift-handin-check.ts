@@ -466,7 +466,8 @@ export async function countLateSales(db: Database, input: { since: Date }): Prom
       left join sale_decision_deliveries x on x.decision_id = d.id and x.recipient_user_id = (expected->>'userId')::bigint
       left join landed a on a.sale = o.transaction_id::text and
         (a.user_id = (expected->>'userId')::bigint or a.person_id = pl.person_id)
-      where (expected->>'mills')::bigint > 0
+      -- A share whose decision is still being delivered is not late yet (the stuck ones are listStuckDeliveries').
+      where (expected->>'mills')::bigint > 0 and coalesce(x.state, '') <> 'pending'
       group by o.id, o.transaction_id, expected
       having count(a.sale) <> 1 or not bool_and(
         a.mills = (expected->>'mills')::bigint and (x.shift_id is null or a.shift_id = x.shift_id)

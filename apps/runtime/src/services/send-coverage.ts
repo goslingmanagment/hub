@@ -30,7 +30,8 @@ export async function sendCoverage(db: Database, pages: readonly { id: number; p
   };
 }
 
-// A gap is page-wide. Neither a minute nor a suggested person is evidence of a message's author.
+// A gap is page-wide: more than half of the page's direct sends in the two hours before the sale have no author.
+// Neither a minute nor a suggested person is evidence of a message's author.
 export async function saleGaps(db: Database, sales: readonly Pick<RuleSale, "ref" | "occurredAt" | "pageId">[], testIds: Set<number>) {
   const gaps = new Map<number, { missing: Send[]; active: Minute[]; suggestion: Minute | null }>();
   for (const test of [false, true]) {
@@ -39,11 +40,11 @@ export async function saleGaps(db: Database, sales: readonly Pick<RuleSale, "ref
     const pages = [...new Set(scoped.map((s) => s.pageId!))];
     const times = scoped.map((s) => s.occurredAt);
     const { messages, activity } = await facts(db, { pages, from: new Date(Math.min(...times) - LOOKBACK), to: new Date(Math.max(...times) + 1) });
-    const unknown = messages.filter((m) => !m.authored);
     for (const { pageId, occurredAt, ref } of scoped) {
       const start = occurredAt - LOOKBACK;
-      const missing = unknown.filter((m) => m.pageId === pageId && m.at >= start && m.at <= occurredAt);
-      if (!missing.length) continue;
+      const sent = messages.filter((m) => m.pageId === pageId && m.at >= start && m.at <= occurredAt);
+      const missing = sent.filter((m) => !m.authored);
+      if (missing.length * 2 <= sent.length) continue;
       const active = activity.filter((m) => m.pageId === pageId && m.at >= Math.floor(start / MINUTE) * MINUTE && m.at <= occurredAt);
       const candidates = people(active);
       gaps.set(Number(ref), { missing, active, suggestion: candidates.length === 1 ? candidates[0]! : null });
