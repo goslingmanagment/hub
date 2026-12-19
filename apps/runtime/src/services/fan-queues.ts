@@ -151,14 +151,14 @@ async function select(
   if (input.fans !== undefined) {
     const found = await resolveFanQueueRefs(db, { pageId: page.id, platform: page.platform, refs: input.fans.map((one) => one.ref) });
     const seen = new Set<number>();
-    const list: Array<{ fanId: number; why: string | null }> = [];
+    const list: Array<{ fanId: number; why: string | null; text: string | null }> = [];
     let notFound = 0;
     for (const one of input.fans) {
       const fanId = found.get(one.ref);
       if (fanId === undefined) { notFound += 1; continue; }
       if (seen.has(fanId)) continue;
       seen.add(fanId);
-      list.push({ fanId, why: one.why ?? null });
+      list.push({ fanId, why: one.why ?? null, text: one.text ?? null });
     }
     const selection = await selectFanQueueFans(db, {
       pageId: page.id, platform: page.platform, now, filter: fanQueueListFilter(), siblingPageIds: [], list, exceptQueueId: input.exceptQueueId,
@@ -254,7 +254,7 @@ export async function createFanQueue(
   const who = body.distribution === "people" ? assignees(fans.length, people, split) : fans.map(() => null);
   const added = await insertFanQueueItems(db, {
     queueId, pageId: page.id, now,
-    items: fans.map((fan, i) => ({ fanId: fan.fanId, fanRef: fan.fanRef, why: fanQueueWhy(fan, now, page.platform), assigneeUserId: who[i] ?? null })),
+    items: fans.map((fan, i) => ({ fanId: fan.fanId, fanRef: fan.fanRef, why: fanQueueWhy(fan, now, page.platform), text: fan.listText, assigneeUserId: who[i] ?? null })),
   });
   const queue = await getFanQueue(db, queueId);
   return { queue: (await queuesWire(app, db, [queue!], now))[0]!, replayed: false, added };
@@ -412,7 +412,7 @@ export async function appendFanQueueForAgent(
   const who = queue.distribution === "people" ? assignees(selection.fans.length, people, null) : selection.fans.map(() => null);
   const added = await insertFanQueueItems(db, {
     queueId: queue.id, pageId: queue.pageId, now,
-    items: selection.fans.map((fan, i) => ({ fanId: fan.fanId, fanRef: fan.fanRef, why: fanQueueWhy(fan, now, page.platform), assigneeUserId: who[i] ?? null })),
+    items: selection.fans.map((fan, i) => ({ fanId: fan.fanId, fanRef: fan.fanRef, why: fanQueueWhy(fan, now, page.platform), text: fan.listText, assigneeUserId: who[i] ?? null })),
   });
   const [wire] = await queuesWire(app, db, [(await getFanQueue(db, queue.id))!], now);
   return { added, excluded: excludedOf(selection, notFound), queue: wire! };
@@ -457,7 +457,7 @@ async function upkeep(db: Database, queue: FanQueueRow, now: Date): Promise<FanQ
       await dropPendingFanQueueItems(tx, { queueId: locked.id, keepFanIds: keep, reason: "no_longer_fits", now });
       await insertFanQueueItems(tx, {
         queueId: locked.id, pageId: locked.pageId, now,
-        items: selection.fans.map((fan) => ({ fanId: fan.fanId, fanRef: fan.fanRef, why: fanQueueWhy(fan, now, page.platform), assigneeUserId: null })),
+        items: selection.fans.map((fan) => ({ fanId: fan.fanId, fanRef: fan.fanRef, why: fanQueueWhy(fan, now, page.platform), text: fan.listText, assigneeUserId: null })),
       });
       await updateFanQueue(tx, { queueId: locked.id, refilledOn: today, now });
     });
@@ -577,6 +577,7 @@ function itemWire(
     itemId: item.id,
     queueId: item.queueId,
     why: item.why,
+    text: item.text,
     leaseUntil: context.until.toISOString(),
     templateId,
     followedAt: iso(row.followerSince),

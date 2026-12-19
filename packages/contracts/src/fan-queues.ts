@@ -23,6 +23,8 @@ const username = z.string().trim().min(1).max(64);
 
 /** Fans one queue holds at most, and one preview or append names at most. */
 export const FAN_QUEUE_MAX_ITEMS = 20_000;
+/** The asker's message for one fan of a list, sent as it is: characters at most. */
+export const FAN_QUEUE_TEXT_MAX = 2000;
 /** Fans one portion holds at most. */
 export const FAN_QUEUE_PORTION_MAX = 10;
 /** How long a portion stays a person's without a touch. */
@@ -113,6 +115,8 @@ export type FanQueueRule = z.infer<typeof fanQueueRuleSchema>;
 export const fanQueueFansSchema = z.array(z.strictObject({
   ref: z.string().trim().min(1).max(120),
   why: z.string().trim().min(1).max(300).optional(),
+  /** The message the asker wrote for this fan: the chatter's extension puts it in the message box as it is, line breaks kept. */
+  text: z.string().trim().min(1).max(FAN_QUEUE_TEXT_MAX).optional(),
 })).min(1).max(FAN_QUEUE_MAX_ITEMS);
 
 // ── the scenario (spec §6) ──────────────────────────────────────────────────
@@ -410,6 +414,8 @@ export const clientFanQueueItemSchema = clientOnlineItemSchema.extend({
   queueId: intId,
   /** Why the fan is in the queue, as the asker or Hub put it. */
   why: z.string().nullable(),
+  /** The asker's message for this fan, to be sent as it is (line breaks kept); null: none. */
+  text: z.string().nullable(),
   leaseUntil: isoTimestamp,
   /** With a template: the text Hub picked for this fan (neighbours get different ones). */
   templateId: z.string().nullable(),

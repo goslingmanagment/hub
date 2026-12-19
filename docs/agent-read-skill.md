@@ -1276,6 +1276,10 @@ The path of one queue:
    lastPurchase: {olderThanDays: 30}, fanLastMessage: {olderThanDays: 30}`;
    «без спендеров других страниц» → `otherPagesSpend: {max: 0}`. A group the
    rule cannot say goes as a list: `{"fans": [{"ref": "<id or username>", "why": "…"}]}`.
+   A list may also carry, per fan, the message to send as it is: `"text": "…"`
+   (up to 2000 characters, line breaks kept). `why` stays the short note on the
+   card (300); `text` is what the chatter's extension puts in the message box,
+   and the chatter can edit it before sending (scenario `own`).
 2. **Preview.** `hub queue-preview --page-label lora-1 --rule '{…}'
    --daily-limit 150`. Show the person, in your words: `ruleText` (Hub's own
    words for the rule), `count`, `excluded` (unreachable, «Не предлагать», already
