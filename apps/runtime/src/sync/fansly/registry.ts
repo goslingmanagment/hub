@@ -104,7 +104,7 @@ const dmLiveDeletionsModule = async (): Promise<ResourceModule> =>
   (await import("./resources/dm-live.ts")).dmLiveDeletionsModule;
 const notificationsModule = (variant: "forward" | "backfill") => async (): Promise<ResourceModule> =>
   (await import("./resources/notifications.ts")).notificationsModule(variant);
-const postsModule = (variant: "refresh" | "backfill" | "engagement") => async (): Promise<ResourceModule> =>
+const postsModule = (variant: "tip-targets" | "refresh" | "backfill" | "engagement") => async (): Promise<ResourceModule> =>
   (await import("./resources/posts.ts")).postsModule(variant);
 const postRepliesModule = (variant: "walk" | "authors") => async (): Promise<ResourceModule> =>
   (await import("./resources/post-replies.ts")).postRepliesModule(variant);
@@ -492,6 +492,13 @@ export const FANSLY_RESOURCE_SPECS: readonly ResourceSpec[] = [
   },
 
   // ── posts (S2-09a) ────────────────────────────────────────────────────────
+  {
+    key: "posts.tip-targets", file: "posts", subject: "page", kind: "trigger", class: "planned",
+    triggers: ["apply:dm-messages.*"], coalesce: { quietMs: 2 * SECOND, maxMs: 2 * SECOND, extendOnSignal: false }, slo: {},
+    proof: "snapshot", walk: "single", http: true, evidence: false, fence: "none",
+    operations: ["posts.tips"],
+    module: postsModule("tip-targets"),
+  },
   {
     key: "posts.refresh", file: "posts", subject: "page", kind: "poll", class: "planned",
     triggers: ["poll"], period: { everyMs: 6 * HOUR }, slo: { staleAfterMs: 18 * HOUR },

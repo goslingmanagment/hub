@@ -647,6 +647,10 @@ function boardOf(state: State, own: boolean, nowMs: number): ShiftReportBoard {
       ? [{ shiftId: MORNING.shiftId, startedAt: MORNING.from, endedAt: MORNING.to, ongoing: false, phase: "draft", count: 1, mills: m(40) }]
       : undefined,
     previous: own ? { user: person(OLEG), comment: PREVIOUS.comment, at: at(12, PREVIOUS.at) } : null,
+    movedShares: own && state.arriving !== null ? [
+      { transactionId: 9110001, fan: "Tristan", model: "Ари", mills: m(40), landedShiftId: null },
+      { transactionId: 9110002, fan: "Lou", model: "Ари", mills: m(18), landedShiftId: DEMO_BOARD_SHIFTS.counted },
+    ] : [],
     arriving: own ? state.arriving : null,
     openShiftId: own ? state.openShiftId : null,
     collectionStops: state.collectionStoppedMs === null ? [] : [{ pageLabel: "Mia-2", since: new Date(state.collectionStoppedMs).toISOString(), reason: "login" }],

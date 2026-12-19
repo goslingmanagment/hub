@@ -1,6 +1,8 @@
 import {
   FANSLY_DM_TIP_SIDECAR_PROVENANCE,
   type Database,
+  type TipTarget,
+  postTipReads,
   resolveTransactionTipContextLineage,
   type TransactionTipContextLineageInput,
   upsertTransactionTipContext,
@@ -24,6 +26,7 @@ export interface FanslyDmTipItemRejection {
 
 export interface ParsedFanslyDmTipContext {
   platformTipId: string;
+  targets: TipTarget[];
   capturedConversationRef: string;
   tipMessageText: string | null;
   tipAmountMills: bigint | null;
@@ -182,7 +185,13 @@ export function parseFanslyDmTipSidecar(input: {
       receiverPlatformUserId,
     ].filter((member) => member.dropped).length;
 
+    const targets = Array.isArray(item.targets) ? item.targets.flatMap((entry): TipTarget[] => {
+      if (!isRecord(entry) || typeof entry.targetType !== "number" || !Number.isSafeInteger(entry.targetType)
+        || typeof entry.targetId !== "string" || !/^[0-9]+$/.test(entry.targetId)) return [];
+      return [{ targetType: entry.targetType, targetId: entry.targetId }];
+    }) : [];
     contexts.push({
+      targets,
       platformTipId,
       capturedConversationRef,
       tipMessageText,
@@ -203,6 +212,7 @@ export function parseFanslyDmTipSidecar(input: {
 }
 
 export interface MaterializeFanslyDmTipContextsResult extends FanslyDmTipSidecarParseResult {
+  postReads: string[];
   upserted: number;
   unchanged: number;
   conversationConflicts: number;
@@ -233,6 +243,7 @@ export async function materializeFanslyDmTipContexts(
 ): Promise<MaterializeFanslyDmTipContextsResult> {
   const parsed = parseFanslyDmTipSidecar(input);
   const lineage = resolveTransactionTipContextLineage(input);
+  const postContexts: number[] = [];
   let upserted = 0;
   let unchanged = 0;
   let conversationConflicts = 0;
@@ -249,6 +260,7 @@ export async function materializeFanslyDmTipContexts(
     });
     if (result.status === "applied") {
       upserted += 1;
+      if (context.targets.some((target) => target.targetType === 1000)) postContexts.push(result.id);
     } else if (result.status === "conversation_conflict") {
       conversationConflicts += 1;
     } else if (result.status === "deferred") {
@@ -261,6 +273,7 @@ export async function materializeFanslyDmTipContexts(
   }
   return {
     ...parsed,
+    postReads: await postTipReads(db, input.accountId, postContexts),
     upserted,
     unchanged,
     conversationConflicts,

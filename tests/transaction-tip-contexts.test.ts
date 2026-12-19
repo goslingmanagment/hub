@@ -18,6 +18,7 @@ describe("Fansly DM tip sidecar parser", () => {
           {
             id: "123",
             message: "observed string id",
+            targets: [null, { targetType: 1000, targetId: 123 }, { targetType: 4000, targetId: "321", extra: "drop" }],
             senderId: "fan-1",
             createdAt: 1_770_000_000,
           },
@@ -26,7 +27,7 @@ describe("Fansly DM tip sidecar parser", () => {
     });
     expect(result.rejectedItems).toEqual([{ index: 0, reason: "invalid_tip_id" }]);
     expect(result.contexts).toEqual([
-      expect.objectContaining({ platformTipId: "123", tipMessageText: "observed string id" }),
+      expect.objectContaining({ platformTipId: "123", tipMessageText: "observed string id", targets: [{ targetType: 4000, targetId: "321" }] }),
     ]);
   });
 

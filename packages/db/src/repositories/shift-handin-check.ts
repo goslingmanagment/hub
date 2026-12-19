@@ -420,6 +420,11 @@ export async function listOpenPotOffers(db: Database): Promise<Array<{ handinId:
     join transactions t on t.id = m.transaction_id
     where m.statement = 'pot'
       and not exists (select 1 from sale_owner_decisions d where d.transaction_id = m.transaction_id and d.state = 'active')
+      and not exists (
+        select 1 from sale_homes s
+        join pot_distribution_parts part on part.transaction_id = s.transaction_id
+        join pot_distributions posted on posted.id = part.distribution_id and posted.reversed_at is null
+        where s.transaction_id = m.transaction_id and s.home = 'pot')
     order by m.transaction_id`);
   return result.rows.map((row) => ({
     handinId: num(row.handin_id), shiftId: num(row.shift_id), userId: num(row.user_id), transactionId: num(row.transaction_id),
@@ -428,24 +433,48 @@ export async function listOpenPotOffers(db: Database): Promise<Array<{ handinId:
 }
 
 /**
- * «После сдачи», cheaply: for each counted report, how many sales the rule gives the person on that shift (`sale_homes`
- * shares naming the shift) that its newest version does not hold (no line, or a $0 line with nothing on it).
+ * A later hand-in can receive a share under any login of the same person. Every positive part must
+ * have landed exactly once, in the right model and (when bound) the exact destination shift.
  */
 export async function countLateSales(db: Database, input: { since: Date }): Promise<Array<{ handinId: number; lateSales: number; current: number }>> {
   const result = await db.execute<Row>(sql`
-    select h.id as handin_id, h.late_sales as current, count(s.transaction_id)::int as n
-    from shift_handins h
-    join shifts sh on sh.id = h.shift_id
-    join shift_handin_versions v on v.handin_id = h.id and v.version = h.current_version
-    left join sale_homes s on s.occurred_at >= sh.started_at - interval '1 day'
-      and s.occurred_at < sh.ended_at + interval '7 days'
-      and exists (select 1 from jsonb_array_elements(s.shares) as share
-        where (share ->> 'shiftId') = h.shift_id::text and coalesce((share ->> 'mills')::bigint, 0) > 0)
-      -- A line holds its sale when it counts it or says something of it (runtime shift-report-phases.ts, holdsSale).
-      and not exists (select 1 from jsonb_array_elements(v.lines) as line where (line ->> 'transactionId') = s.transaction_id::text
-        and (coalesce((line ->> 'amountMills')::bigint, 0) > 0 or (line ->> 'statement') is not null
-          or coalesce((line ->> 'disputed')::boolean, false) or (line ->> 'settled') is not null))
-    where h.state = 'submitted' and sh.started_at >= ${input.since.toISOString()}::timestamptz
+    with landed as materialized (
+      select l->>'transactionId' as sale, (l->>'amountMills')::bigint as mills, h.shift_id, h.user_id,
+        coalesce(h.person_id, pl.person_id) as person_id, sh.pages
+      from shift_handins h
+      join shifts sh on sh.id = h.shift_id
+      join shift_handin_versions v on v.handin_id = h.id and v.version = h.current_version
+      left join person_logins pl on pl.user_id = h.user_id
+      cross join lateral jsonb_array_elements(v.lines) l
+      where h.state = 'submitted' and l->>'transactionId' is not null and (l->>'amountMills')::bigint > 0
+    ), reports as materialized (
+      select h.id, h.shift_id, h.late_sales, sh.started_at, sh.ended_at
+      from shift_handins h join shifts sh on sh.id = h.shift_id
+      where h.state = 'submitted' and sh.started_at >= ${input.since.toISOString()}::timestamptz
+    ), origins as materialized (
+      select distinct h.id, s.transaction_id, s.page_id, s.shares
+      from reports h join sale_homes s on s.occurred_at >= h.started_at - interval '1 day'
+        and s.occurred_at < h.ended_at + interval '7 days'
+      join lateral jsonb_array_elements(s.shares) share on share->>'shiftId' = h.shift_id::text
+      where (share->>'mills')::bigint > 0
+    ), missing as (
+      select o.id, o.transaction_id from origins o
+      cross join lateral jsonb_array_elements(o.shares) expected
+      join pages src on src.id = o.page_id
+      left join person_logins pl on pl.user_id = (expected->>'userId')::bigint
+      left join sale_owner_decisions d on d.transaction_id = o.transaction_id and d.state = 'active'
+      left join sale_decision_deliveries x on x.decision_id = d.id and x.recipient_user_id = (expected->>'userId')::bigint
+      left join landed a on a.sale = o.transaction_id::text and
+        (a.user_id = (expected->>'userId')::bigint or a.person_id = pl.person_id)
+      where (expected->>'mills')::bigint > 0
+      group by o.id, o.transaction_id, expected
+      having count(a.sale) <> 1 or not bool_and(
+        a.mills = (expected->>'mills')::bigint and (x.shift_id is null or a.shift_id = x.shift_id)
+        and exists (select 1 from jsonb_array_elements(a.pages) pg
+          join pages p on p.label = pg->>'pageLabel' where p.model_id = src.model_id))
+    )
+    select h.id as handin_id, h.late_sales as current, count(distinct m.transaction_id)::int as n
+    from reports h left join missing m on m.id = h.id
     group by h.id, h.late_sales`);
   return result.rows.map((row) => ({ handinId: num(row.handin_id), lateSales: num(row.n), current: num(row.current) }));
 }

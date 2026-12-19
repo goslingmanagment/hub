@@ -13,6 +13,9 @@ import {
   upsertCreatorPost,
 } from "@agency_hub_core/db";
 
+import { homeOfSale } from "../apps/runtime/src/services/sale-rule.ts";
+import { materializeFanslyDmTipContexts } from "../apps/runtime/src/sync/fansly/lib/tip-contexts.ts";
+import { postsModule } from "../apps/runtime/src/sync/fansly/resources/posts.ts";
 import { POSTS_CANONICALIZER_VERSION } from "../apps/runtime/src/services/canonicalize/posts.ts";
 import { runCanonicalization } from "../apps/runtime/src/services/canonicalize-driver.ts";
 import {
@@ -91,6 +94,55 @@ async function seedPostTipsObservation(input: {
 }
 
 describe("creator posts domain projection", () => {
+  it("groups two early post targets into one scoped read and credits only confirmed tips (9098236, 9098437)", async (context) => {
+    if (!testDb) return context.skip();
+    const model = await createModel(testDb.db, { slug: "tips", name: "Tips" });
+    const page = await createFanslyPage(testDb.db, { modelId: model!.id, label: "tips-page" });
+    const accountId = page!.id;
+    const at = new Date(Date.now() - 3_600_000);
+    const createdAt = Math.floor(at.getTime() / 1000);
+    await testDb.pool.query("update pages set external_page_id = '700' where id = $1", [accountId]);
+    await seedPostsObservation({ accountId, key: "posts", receivedAt: at, posts: [{ id: "808", createdAt: createdAt - 60, content: "post" }] });
+    await runCanonicalization(appStub());
+    await runCreatorPostsProjection(appStub());
+    const tips = Array.from({ length: 83 }, (_, index) => ({
+      id: String(100 + index), senderId: "500", receiverId: "700", amount: index === 1 ? 25_000 : 10_000, createdAt,
+      targets: [
+        { targetType: 12000, targetId: "700" },
+        ...(index < 2 ? [{ targetType: 1000, targetId: "808" }] : index < 69 ? [{ targetType: 4000, targetId: "22" }] : []),
+      ],
+    }));
+    const payload = { messages: [], tips };
+    const obs = await insertObservation(testDb.db, {
+      source: "pull", producer: "fansly-sync:dm-messages", platform: "fansly", accountId, kind: "dm_messages", payload,
+      payloadHash: createHash("sha256").update(JSON.stringify(payload)).digest(), idempotencyKey: "dm-tips", receivedAt: new Date(at.getTime() + 8_704),
+    });
+    const read = () => materializeFanslyDmTipContexts(testDb!.db, {
+      accountId, requestParams: { groupId: "22" }, responsePayload: payload, capturedAt: obs.receivedAt,
+      lineage: { kind: "observation", sourceObservationId: obs.observationId, sourceObservationReceivedAt: obs.receivedAt },
+    });
+    const { postReads } = await read();
+    expect(postReads.sort()).toEqual(["808:100", "808:101"]);
+    expect((await read()).postReads).toEqual([]);
+    const plan = await postsModule("tip-targets").plan({ params: { ids: postReads }, cursor: null } as never, {} as never);
+    expect(plan).toMatchObject({ kind: "request", request: { spec: "posts.tips", params: { targetIds: ["808"] } } });
+    const seen = new Date(at.getTime() + 30_000);
+    await seedPostTipsObservation({ accountId, key: "confirmed", receivedAt: seen, tips: tips.slice(0, 2).map(
+      ({ id, senderId, receiverId, amount }) => ({ id, senderId, receiverId, amount, createdAt, targetId: "808" }),
+    ) });
+    await runCanonicalization(appStub());
+    await runCreatorPostsProjection(appStub());
+    const confirmed = await testDb.pool.query("select platform_tip_id from creator_post_tips where account_id = $1 order by platform_tip_id", [accountId]);
+    expect(confirmed.rows.map((row) => row.platform_tip_id)).toEqual(["100", "101"]);
+    for (const [index, row] of confirmed.rows.entries()) {
+      expect(homeOfSale({
+        ref: row.platform_tip_id, pageId: accountId, kind: "tip", netMills: index === 0 ? 8_000 : 20_000,
+        occurredAt: at.getTime(), holders: [], ppvSender: null, postTip: true, campaign: false, lastWriter: null,
+        marks: [], resolution: null, claimedBy: null,
+      }, [], [], seen.getTime())).toMatchObject({ kind: "pot", reason: "post_tip" });
+    }
+  });
+
   it("keeps raw sightings and events, advances current lineage, never deletes on absence, and rebuilds", async (context) => {
     if (!testDb) {
       context.skip();

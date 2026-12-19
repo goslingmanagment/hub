@@ -880,6 +880,9 @@ async function applyMessagesPage(variant: DmMessagesVariant, tx: Database, input
     reason: `apply:${key}`,
   });
   bump(counters, "followup_purchase_targets", followups.length);
+  if (tips.postReads.length) {
+    followups.push({ resource: "posts.tip-targets", ids: tips.postReads, demand: { reason: `apply:${key}` } });
+  }
 
   // 7. The inline canonicalization (family pull/sync) and the archive feed:
   //    REST confirmation reaches message_archive in this commit even when the
