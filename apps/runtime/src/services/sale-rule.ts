@@ -17,8 +17,8 @@ import { standingLinesOn, weekdayOfDay, type DatedLine, type RuleWeekday } from 
  *     within SALE_RULE.ppvWaitMs (till then it waits, later nobody's). A PPV of
  *     a team lead or the owner has no sender here. When no shift of a sender who
  *     has left the team takes it, it goes by the shifts that held it, as 3.
- *  2. A tip under a wall post and an OnlyFans Campaign contribution are the
- *     page's pot (общак), no shift's.
+ *  2. Wall tips and OnlyFans Campaign contributions go to the post's dedicated
+ *     pot when bound, otherwise to the page's pot (общак).
  *  3. The rest by the shifts that hold the sale (H): one person's — theirs;
  *     several — the one whose person last wrote to the fan (48 h, Hub's fact);
  *     none of them — the one person of H whose schedule slot on the page runs at
@@ -85,7 +85,7 @@ export function isTeamHiddenSaleHome(home: string | null | undefined): boolean {
   return home === "nobody";
 }
 
-/** The one pot of the rule: tips under wall posts and Campaign contributions. */
+/** Default page pot for wall tips and Campaign contributions without a dedicated post binding. */
 export const POT_OBSHAK = "obshak";
 
 /** Why a sale's home is what it is: ledger's reasons, and the two of the owner's newer answers. */
@@ -217,6 +217,8 @@ export interface RuleSale {
   ppvSender: { userId: number; role: RuleRole; leftAt: number | null } | null;
   postTip: boolean;
   campaign: boolean;
+  /** Dedicated pot of the exact post this contribution paid into, when known. */
+  postPot?: string;
   /** Who last wrote to the fan on the page within the last-writer hours before the sale; null — nobody known. */
   lastWriter: number | null;
   marks: readonly RuleMark[];
@@ -405,8 +407,8 @@ function ruleHome(rule: SaleRuleConfig, sale: RuleSale, ix: Index, now: number):
   const old = oldHolders(shifts, sale.lastWriter, ix);
   if (old.some((work) => beforeRule(rule, work))) return homeOf("before_rule", "work_before_rule");
   if (sale.kind === "ppv" || sale.kind === "tip") {
-    if (sale.postTip) return homeOf("pot", "post_tip", { pot: POT_OBSHAK });
-    if (sale.campaign) return homeOf("pot", "campaign", { pot: POT_OBSHAK });
+    if (sale.postTip) return homeOf("pot", "post_tip", { pot: sale.postPot ?? POT_OBSHAK });
+    if (sale.campaign) return homeOf("pot", "campaign", { pot: sale.postPot ?? POT_OBSHAK });
     if (sale.ppvSender !== null && sale.ppvSender.role === "chatter") {
       const sender = sale.ppvSender;
       const own = homeOfSender(rule, sale, sender.userId, [...shifts, ...visits], ix, now);

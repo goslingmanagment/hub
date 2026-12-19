@@ -2588,6 +2588,8 @@ async function pageHotTargets(app: Db, scope: ResolvedScope): Promise<WorkTarget
 
     // Pre-existing projections and operational surfaces that also own page
     // data. The schema ratchet makes this list fail closed on future tables.
+    // Drop the page's post references with its posts. Posted distribution parts remain accounting history.
+    ["pot_post_bindings", "page_id"],
     ["creator_posts", "account_id"],
     ["fan_profiles", "platform_account_id"],
     ["fan_summaries", "platform_account_id"],
