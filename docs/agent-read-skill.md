@@ -1291,7 +1291,10 @@ The path of one queue:
    `name`, `goal` (what the chatter reads), `rule` or `fans`, `scenario`
    (`action`: `auto` | `hi` | `ping` | `reply` | `template` | `own`;
    `template` takes `templates: "a" | "b"` (the team guide) or `texts`;
-   `sendMode: "batch"` sends a portion with one click, templates only),
+   `sendMode: "batch"` sends a portion with one click, templates only;
+   `chatterDecides: true` leaves a live conversation to the chatter: the 48
+   hours after the page's personal message do not hold a fan back, and one who
+   wrote or was written to since he was queued stays),
    `kind` (`campaign`, or `standing`: refilled from its rule once a day),
    `distribution` (`pool`, or `people` with `people` / `split`), `perPerson`
    (a person's portion per day), `dailyLimit` (the page's sends per day),

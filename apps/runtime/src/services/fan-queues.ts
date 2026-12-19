@@ -138,6 +138,7 @@ function scenarioWire(scenario: Record<string, unknown>): AgentFanQueue["scenari
     templates: typeof scenario.templates === "string" ? scenario.templates : null,
     texts,
     hint: typeof scenario.hint === "string" ? scenario.hint : null,
+    chatterDecides: scenario.chatterDecides === true,
   };
 }
 
@@ -638,6 +639,8 @@ export async function takeClientFanQueue(
   const until = new Date(now.getTime() + FAN_QUEUE_LEASE_MINUTES * 60_000);
   const queue = await workable(app, page, input.queueId, me, now);
   const others = await othersTalking(app, page.id, me, now);
+  // A live conversation is the chatter's call in a queue that says so (scenario.chatterDecides).
+  const chatterDecides = queue.scenario.chatterDecides === true;
   const result = await app.db.transaction(async (transaction) => {
     const tx = transaction as unknown as Database;
     await expireFanQueueLeases(tx, { queueId: queue.id, now });
@@ -654,7 +657,7 @@ export async function takeClientFanQueue(
       const waits: Array<{ id: number; until: Date }> = [];
       for (const item of held) {
         const talking = others.get(item.fanRef) ?? null;
-        const judged = judgeFanQueueItem(item, byFan.get(item.fanId), { now, others: talking, platform: page.platform });
+        const judged = judgeFanQueueItem(item, byFan.get(item.fanId), { now, others: talking, platform: page.platform, chatterDecides });
         if (judged.kind === "go") mine.push(item);
         else if (judged.kind === "drop") {
           drops.push({ id: item.id, reason: judged.reason });
@@ -702,7 +705,7 @@ export async function takeClientFanQueue(
       const go: FanQueueItemRow[] = [];
       for (const item of picked) {
         looked.push(item.id);
-        const judged = judgeFanQueueItem(item, byFan.get(item.fanId), { now, others: others.get(item.fanRef) ?? null, platform: page.platform });
+        const judged = judgeFanQueueItem(item, byFan.get(item.fanId), { now, others: others.get(item.fanRef) ?? null, platform: page.platform, chatterDecides });
         if (judged.kind === "drop") drops.push({ id: item.id, reason: judged.reason });
         else if (judged.kind === "wait") waits.push({ id: item.id, until: judged.until });
         else go.push(item);

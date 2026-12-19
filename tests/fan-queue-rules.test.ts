@@ -103,6 +103,19 @@ describe("a fan of a portion", () => {
     expect(judgeFanQueueItem(QUEUED, row(), { now: NOW, others: null, platform: "fansly" })).toEqual({ kind: "go" });
   });
 
+  it("leaves a live conversation to the chatter in a queue that says so, and holds the rest", () => {
+    const decides = { now: NOW, others: null, platform: "fansly", chatterDecides: true };
+    // He wrote, was written to since he was queued, the page wrote to him an hour ago: he goes out all the same.
+    expect(judgeFanQueueItem(QUEUED, row({ anyFanMessageAt: minutesAgo(10), personalAt: minutesAgo(60) }), decides)).toEqual({ kind: "go" });
+    expect(judgeFanQueueItem({ createdAt: minutesAgo(5) }, row({ personalAt: minutesAgo(60) }), decides)).toEqual({ kind: "go" });
+    expect(judgeFanQueueItem({ createdAt: minutesAgo(5) }, row({ personalAt: minutesAgo(60) }), { ...decides, chatterDecides: false }))
+      .toEqual({ kind: "wait", until: new Date(minutesAgo(60).getTime() + 48 * 60 * 60_000) });
+    expect(judgeFanQueueItem(QUEUED, row({ lastTransactionAt: minutesAgo(10) }), decides)).toEqual({ kind: "drop", reason: "bought" });
+    expect(judgeFanQueueItem(QUEUED, row({ contactability: "blocked" }), decides)).toEqual({ kind: "drop", reason: "unreachable" });
+    expect(judgeFanQueueItem(QUEUED, row(), { ...decides, others: { names: ["Ваня"], lastSentAt: minutesAgo(3) } }).kind).toBe("wait");
+    expect(fanQueueScenarioSchema.parse({ action: "own", chatterDecides: true }).chatterDecides).toBe(true);
+  });
+
   it("gets the queue's act, and neighbours different guide texts", () => {
     const b = fanQueueScenarioSchema.parse({ action: "template", templates: "b", sendMode: "batch" });
     const texts = [0, 1, 2, 3, 4].map((rank) => fanQueueItemAct(b, row(), { now: NOW, rank, others: null }).templateId);
