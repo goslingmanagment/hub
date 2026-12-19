@@ -10,7 +10,7 @@ import {
   type ShiftReportPhase,
   type ShiftReportRow,
 } from "@agency_hub_core/contracts";
-import { millsRoundedTo, millsToNumber } from "@agency_hub_core/shared";
+import { millsPercentOf, millsRoundedTo, millsToNumber } from "@agency_hub_core/shared";
 import { formatDay, formatMills, formatSignedMills, formatTimeOfDay, unbreakable } from "@agency_hub_core/ui/format";
 import { moscowDayOf, moscowToday } from "@agency_hub_core/ui/moscow";
 import { ruPlural } from "@agency_hub_core/ui/plural";
@@ -446,8 +446,9 @@ export function footOf(board: Board, row: Row, choice: Choice): string {
   const hint = choiceEffect(board, row, choice);
   if (choice.asks?.to === "decider" && choice.question !== null) return hint;
   const target = choice.owner;
-  const after = target.kind === "me" ? row.netMills : target.kind === "share" ? Math.round(row.netMills / 2) : 0;
-  return [changeWords(row, target, after - row.amountMills), hint].filter(Boolean).join(". ");
+  const after = target.kind === "me" ? row.netMills : target.kind === "share" ? millsToNumber(millsPercentOf(row.netMills, 50)) : 0;
+  const effect = choice.asks?.to === "decider" ? `Вы −${usd(row.amountMills - after)}` : changeWords(row, target, after - row.amountMills);
+  return [effect, hint].filter(Boolean).join(". ");
 }
 
 export function changeWords(row: Row, target: Row["owner"] | null, delta: number): string {
