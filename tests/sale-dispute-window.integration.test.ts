@@ -432,7 +432,7 @@ describe("the decider's window of a disputed sale", () => {
   // Round 3 (1), the other order: the person said «Не согласен» to Gengar's card, her line waited and was counted at $0;
   // «Оставить по правилу» gives her what the rule gives — the sale whole — in her counted report. (Last: a reviewing key
   // makes every later hand-in wait for its check.)
-  it("gives the person her sale back in her counted report after «Оставить по правилу» of a card she disagreed with (round 3, 1)", async (context) => {
+  it("just leaves the sale with its holder on declining a give card", async (context) => {
     if (!testDb) return context.skip();
     const reviewer = `${AGENT_KEY_TOKEN_PREFIX}window-gengar-key`;
     await insertReviewerAgentKey(testDb.db, {
@@ -455,15 +455,8 @@ describe("the decider's window of a disputed sale", () => {
     expect(board.phase).toBe("confirm");
     const confirmed = await rawSession("cora", "POST", `/api/v1/shift-reports/${coras}/confirm`, { candidateId, seenTotalMills: board.totals.nowMills, seenCount: board.totals.count });
     expect(confirmed.statusCode, confirmed.body).toBe(200);
-    expect(await counted(coras, own)).toBe(0);
-    // The decider: «Оставить по правилу» — the rule gives it to cora whole.
-    const shown = await windowOf(own);
-    const rule = shown.outcomes.find((one) => one.label === "Оставить по правилу");
-    expect(rule).toBeDefined();
-    expect(rule!.gives.find((one) => one.userId === users.cora)?.mills).toBe(NET);
-    await press(own, shown, rule!);
     expect(await counted(coras, own)).toBe(NET);
-    expect((await q("select state from sale_claims where transaction_id = $1 and claimant_user_id = $2", [own, users.cora])).rows.map((row) => row.state)).toEqual(["decided"]);
+    expect((await q("select id from sale_claims where transaction_id = $1", [own])).rows).toEqual([]);
   });
 });
 

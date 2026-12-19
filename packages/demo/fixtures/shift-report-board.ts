@@ -493,8 +493,8 @@ function rowOf(state: State, row: Base, own: boolean): ShiftReportRow {
     reasonWords = "по правилу ваша";
   } else if (incoming) {
     reasonWords = `${WHO[incoming.from].name} оспаривает`;
-  } else if (proposal && (proposal.state === "proposed" || proposal.state === "accepted")) {
-    reasonWords = "поменял Генгар";
+  } else if (proposal?.state === "accepted") {
+    reasonWords = "Вы приняли предложение Генгара";
   } else if (state.ok.has(row.id)) {
     reasonWords = state.ok.get(row.id)!;
   } else if (word !== row.rule && !row.lost) {
@@ -682,7 +682,7 @@ function postOf(state: State, board: ShiftReportBoard, model: ModelId): string {
   return `🗓 Дата: 12.11.2026\n👤 Чаттер: #lev\n\n📌 Аккаунты:\n${accounts}\n\n💰 Общий доход: ${money(total)}\n\n📈 Основные продажи:\n${lines.join("\n")}\n\n📝 Комментарий:\n${commentOf(state, model).trim() || "-"}\n\nОтчёт № 2318`;
 }
 
-/** Gengar reads the candidate (the prototype's `gengarRun`): his proposals stand applied, a card under each. */
+/** Gengar reads the candidate (the prototype's `gengarRun`): his proposals await a choice, a card under each. */
 function gengarAnswers(state: State) {
   if (state.mode === "silent") {
     state.gengar = "silent";
@@ -697,7 +697,6 @@ function gengarAnswers(state: State) {
     const row = rows.find((one) => one.id === edit.id);
     if (!row || state.asks.has(row.id) || ownNow(state, row) !== edit.from) return;
     state.proposals.set(edit.id, { id: 5_101 + index, from: edit.from, to: edit.to, why: edit.why, state: "proposed" });
-    setOwn(state, row, edit.to);
   });
   const noted = rows.find((one) => one.id === 8);
   if (noted && !state.notes.has(8) && shareOf(state, noted) > 0) state.gNote = { id: 8, text: G_NOTES[8]!, state: "proposed" };
@@ -721,7 +720,7 @@ function handIn(state: State, nowMs: number, signed = false) {
   // A second hand-in is checked again and comes back clean, as in the prototype.
   if (again) state.mode = "clean";
   // Gengar's edits taken earlier stay the row's reason (the prototype's `settleGengar`).
-  for (const [id, proposal] of state.proposals) if (proposal.state === "accepted") state.ok.set(id, "поменял Генгар");
+  for (const [id, proposal] of state.proposals) if (proposal.state === "accepted") state.ok.set(id, "Вы приняли предложение Генгара");
   state.proposals.clear();
   state.gNote = null;
 }
@@ -749,11 +748,7 @@ function advance(state: State, nowMs: number) {
 /** «Подтверждаю» (the prototype's `confirmNow` with `settleGengar`). */
 function confirm(state: State, nowMs: number) {
   for (const [id, proposal] of state.proposals) {
-    if (proposal.state === "proposed") proposal.state = "accepted";
-    else if (proposal.state === "declined") {
-      state.proposals.delete(id);
-      state.ok.set(id, "Генгар предлагал иначе, решит владелец");
-    }
+    if (proposal.state !== "accepted") state.proposals.delete(id);
   }
   if (state.gNote) {
     state.notes.set(state.gNote.id, { text: state.gNote.text, by: "agent" });
@@ -1215,9 +1210,11 @@ export const shiftReportBoardHandlers: DemoHandlers = {
     if (answer === "decline") {
       proposal.state = "declined";
       setOwn(state, row, proposal.from);
-    } else {
-      proposal.state = "proposed";
+    } else if (answer === "accept" && proposal.state === "proposed" && cut(proposal.to, row.net) < cut(proposal.from, row.net)) {
+      proposal.state = "accepted";
       setOwn(state, row, proposal.to);
+    } else if (answer === "restore" && proposal.state === "declined") {
+      proposal.state = "proposed";
     }
     return null;
   }) ?? noBoard(),

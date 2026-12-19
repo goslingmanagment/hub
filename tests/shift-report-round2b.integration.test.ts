@@ -221,7 +221,7 @@ describe("the board «Отчёт», round 2, the second reader", () => {
     expect((await q("select count(*)::int as n from shift_handin_versions v, jsonb_array_elements(v.lines) line where (line ->> 'transactionId')::bigint = $1 and line ? 'settled'", [pot])).rows[0].n).toBe(0);
   });
 
-  it("files «не моё» with the reason when the person says «Не согласен» to Gengar's «это ваше» (B2)", async (context) => {
+  it("keeps a proposed gain as a hint only, without an acceptance or a claim", async (context) => {
     if (!testDb) return context.skip();
     await insertReviewerAgentKey(testDb.db, {
       name: "round2b-gengar", token: REVIEWER, pageIds: [pageOne], createdBy: users.boss!,
@@ -237,14 +237,12 @@ describe("the board «Отчёт», round 2, the second reader", () => {
     });
     expect(card.statusCode, card.body).toBe(200);
     const proposal = Number((await q("select id from shift_handin_proposals where candidate_id = $1", [candidateId])).rows[0].id);
+    const accept = await rawSession("anna", "POST", `/api/v1/shift-reports/${annas}/proposals/${proposal}/answer`, { answer: "accept" });
+    expect(accept.statusCode, accept.body).toBe(409);
     const declined = await rawSession("anna", "POST", `/api/v1/shift-reports/${annas}/proposals/${proposal}/answer`, { answer: "decline", note: "это фан bella, я только ответила" });
     expect(declined.statusCode, declined.body).toBe(200);
     await runSaleClaims(app);
-    // anna refuses the sale Gengar gives her: her word to the decider is «не моё», never «моё», and the reason is there.
-    const claims = await claimOf(theirs, users.anna!);
-    expect(claims.map((one) => one.statement)).not.toContain("mine");
-    expect(claims.map((one) => one.claimant_note)).toContain("это фан bella, я только ответила");
-    const matter = (await q("select evidence from matters where state = 'open' and kind = 'sale.dispute' and (evidence ->> 'transactionId')::bigint = $1", [theirs])).rows[0];
-    expect(JSON.stringify(matter?.evidence ?? {})).toContain("это фан bella, я только ответила");
+    expect(await claimOf(theirs, users.anna!)).toEqual([]);
+    expect((await q("select id from matters where state = 'open' and kind = 'sale.dispute' and (evidence ->> 'transactionId')::bigint = $1", [theirs])).rows).toEqual([]);
   });
 });

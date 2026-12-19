@@ -1000,6 +1000,36 @@ describe("Gengar's line of a sale's dispute, his decision, its announcement and 
     expect(await countedLineOf(bellaShift, sale)).toMatchObject({ amountMills: 5_100 });
   });
 
+  it.each(["both", "paid", "third"] as const)("settles matching halves only for the unpaid holders (%s)", async (mode) => {
+    if (!testDb) return;
+    const { sale, annaShift, at } = await annaSale(8_000, mode === "both" ? 114 : mode === "paid" ? 118 : 122);
+    const sides = [users.bella!, mode === "third" ? users.cora! : users.anna!];
+    const now = new Date();
+    const paid = new Map<number, boolean | null>([[annaShift, mode === "paid"]]);
+    let first = 0;
+    for (const [i, userId] of sides.entries()) {
+      const shiftId = userId === users.anna ? annaShift : await insertShift(userId, ["mia-1"], new Date(at.getTime() - 30 * MINUTE_MS), new Date(at.getTime() + 30 * MINUTE_MS), "closed");
+      if (userId !== users.anna) paid.set(shiftId, false);
+      const handin = await ensureHandin(app.db, { shiftId, userId, personId: null, reportDate: await reportDateOf(shiftId) });
+      const side = sides[1 - i]!;
+      const row = (await insertSaleClaim(app.db, {
+        transactionId: sale, pageId: pages["mia-1"]!, kind: "claim", claimantUserId: userId, claimantHandinId: handin.id, claimantVersion: null,
+        statement: "share", shareWithUserId: side, claimantNote: "пополам", claimedAt: now, sideUserId: side, sideShiftId: null, state: "asked", origin: "draft",
+      }, now))!;
+      if (i === 0) first = row.id;
+    }
+    const result = await app.db.transaction(async (tx) => {
+      const db = tx as unknown as Database;
+      await lockSaleSettlements(db);
+      return settleTakeWithin(db, { claimId: first, paid, now,
+        by: { door: "workboard", actorUserId: users.bella!, agentKeyId: null, telegramMessageRef: null, telegramSenderId: null },
+      });
+    });
+    expect(result?.outcome).toBe(mode === "both" ? "settled" : "decider");
+    expect((await countedLineOf(annaShift, sale))?.amountMills).toBe(mode === "both" ? 4_000 : 8_000);
+    if (mode === "both") expect((await q("select state from sale_claims where transaction_id = $1", [sale])).rows).toEqual([{ state: "agreed" }, { state: "agreed" }]);
+  });
+
   // Review 2026-12 (R08, e): «По правилу» of any claim of whose the sale is (a double count too) blocks a new «Спор»,
   // Gengar's line and another person's take; the one the rule left the sale to still gives a share.
   it("«По правилу» of a double count is final for a new «Спор» and another's take; the one the rule left it to still gives a share", async (context) => {
@@ -1022,6 +1052,9 @@ describe("Gengar's line of a sale's dispute, his decision, its announcement and 
     const take = await call("bella", "POST", `/api/v1/shift-reports/${bellaShift}/asks`, { transactionId: sale, statement: "mine", note: "мой фан" });
     expect(take.statusCode, take.body).toBe(409);
     expect(take.json()).toMatchObject({ reason: "owner_decision" });
+    const word = await call("bella", "PUT", `/api/v1/shift-reports/${bellaShift}/lines/${sale}`, { statement: "mine", note: "всё же моя" });
+    expect(word.statusCode, word.body).toBe(409);
+    expect(word.json()).toMatchObject({ reason: "owner_decision" });
     const row = (await rowOf("anna", annaShift, sale))!;
     expect(row.game?.actions).toContain("give");
     expect(row.game?.actions).not.toContain("dispute");

@@ -45,9 +45,8 @@ import { disagreedToastOf, stripToastOf, type StripAct } from "./words";
 export type Host = "tab" | "frame";
 
 /** The form of why under a row: the word chosen; the line itself is the form's own. */
-export interface AskOpen { key: string; choice: Choice; initial: string }
+export interface AskOpen { key: string; choice: Choice; initial: string; preview?: boolean }
 /** «Не согласен» with Gengar's card. */
-export interface RefuseOpen { key: string; proposalId: number }
 /** «Отдать…» under a row: to whom first (the form keeps what is typed itself). */
 export interface GiveOpen { key: string; toUserId: number | null }
 /** The toast's one press («Отменить» a move just made, «Открыть» a shift), alive while the toast is; `undo` — ⌘Z too. */
@@ -100,7 +99,6 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   /** The sale whose comment is being written; its text is the field's (`noteDraft`). */
   const [edit, setEdit] = useState<string | null>(null);
   const noteDraft = useRef("");
-  const [refuse, setRefuse] = useState<RefuseOpen | null>(null);
   /** The sale game's forms under a row: «Отдать…», «Спор», and the open «Почему» of a verdict. */
   const [give, setGive] = useState<GiveOpen | null>(null);
   const [disputeOpen, setDisputeOpen] = useState<string | null>(null);
@@ -334,7 +332,6 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     setGive(null);
     setDisputeOpen(null);
     setAppealOpen(null);
-    if (board.phase !== "confirm") setRefuse(null);
     // «Было …» lives while the board waits for the second press.
     if (board.phase !== "confirm") setSeenMills(null);
   }, [board.phase]);
@@ -416,9 +413,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
       setAsk({ key: row.key, choice, initial: choice.asks?.to === "decider" && choice.question === null ? note ?? "" : "" });
       return;
     }
-    setAsk((one) => (one?.key === row.key ? null : one));
-    // The word alone: Hub keeps the sale's comment as it stands.
-    await run({ op: "line", transactionId: row.transactionId, body: { ...choice.line } }, choiceToast(board, row, choice));
+    setAsk({ key: row.key, choice, initial: "", preview: true });
   };
 
   const tick = async (row: Row) => {
@@ -439,7 +434,12 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     if (ask === null) return;
     const row = rowByKey(board, ask.key);
     const why = text.trim();
-    if (!row || row.transactionId === null || why === "") return;
+    if (!row || row.transactionId === null) return;
+    if (ask.preview) {
+      if (await run({ op: "line", transactionId: row.transactionId, body: { ...ask.choice.line } }, choiceToast(board, row, ask.choice))) setAsk(null);
+      return;
+    }
+    if (why === "") return;
     const question = ask.choice.question;
     if (question === null) {
       if (await run({ op: "line", transactionId: row.transactionId, body: { ...ask.choice.line, note: why } }, choiceToast(board, row, ask.choice))) setAsk(null);
@@ -472,15 +472,6 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
     // «Не согласен» is said as Hub routed it (Gengar's line, or the decider): by the claim it answered.
     void run({ op: "claim", claimId, answer: act === "disagree" ? "disagree" : "agree" }, act !== "disagree" ? stripToastOf(board, row, act)
       : (answer) => disagreedToastOf(board, row, arbiterUntilOf(answer)));
-  };
-
-  /** «Не согласен» with Gengar's card: the one line of why, for whoever decides the sale. */
-  const sendRefuse = async (text: string) => {
-    if (refuse === null) return;
-    const row = rowByKey(board, refuse.key);
-    const why = text.trim();
-    if (!row || why === "") return;
-    if (await run({ op: "proposal", proposalId: refuse.proposalId, answer: "decline", note: why }, `Спор решит ${deciderOf(board, row).words}`)) setRefuse(null);
   };
 
   // ── the site ──
@@ -763,10 +754,10 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
 
   return {
     board, report, host, own, preview, editing, pending: write.isPending, seenMills, mainRef,
-    menu, menuRow, setMenu, panel, setPanel, ask, setAsk, edit, noteDraft, cancelNote, refuse, setRefuse, beforeOpen, setBeforeOpen,
+    menu, menuRow, setMenu, panel, setPanel, ask, setAsk, edit, noteDraft, cancelNote, beforeOpen, setBeforeOpen,
     lit, selected, setSelected, miss,
     toastText, toast, run, show, showLater, showMany, reveal,
-    commitNote, openNote, unask, apply, tick, sendAsk, answer, sendRefuse, find, findsNull, collapse, submit, confirm, reopen, openFind, copyPost, addSighting,
+    commitNote, openNote, unask, apply, tick, sendAsk, answer, find, findsNull, collapse, submit, confirm, reopen, openFind, copyPost, addSighting,
     give, setGive, openGive, sendGive, gameWord, withdraw, disputeOpen, setDisputeOpen, sendDispute, appealOpen, setAppealOpen, sendAppeal, goOpenShift, paidOf, railOpen, setRailOpen,
     holdToast, pressToast, memoFlushes, saveComment, flushMemos, leave,
   };

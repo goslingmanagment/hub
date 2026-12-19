@@ -84,8 +84,8 @@ import { ledgerGet } from "./ledger-payouts.ts";
 import { parseLedgerReportDays } from "./ledger-reports.ts";
 import { saleArbiterMinutesNow } from "./sale-arbiter.ts";
 import { pagesWithLines, reportSums } from "./sale-claim-rules.ts";
-import { claimsOfReport, personSettleBy, runSaleClaims, SALE_DELIVERY_DECLINED_KIND, saleDeliveryDeclinedKey, settleAskedTakes, type SettleBy } from "./sale-claims.ts";
-import { receivedMoveOf, undoMove } from "./sale-moves.ts";
+import { afterTakeSettled, countsOrDisputes, paidDaysOfSale, refuseUnaskedReports, wordTakenBackWithin, type MadeVersion, claimsOfReport, personSettleBy, runSaleClaims, SALE_DELIVERY_DECLINED_KIND, saleDeliveryDeclinedKey, settleAskedTakes, type SettleBy } from "./sale-claims.ts";
+import { receivedMoveOf, saleFinalized, undoMove } from "./sale-moves.ts";
 import { readPeopleWork } from "./chatter-shifts.ts";
 import { checkReportNow, goneReportView, moveWhenDue, syncCheckMatters } from "./shift-handin-check.ts";
 import { arrivingShares, boardOn, nobodysNearLine, phaseOf, readBoard } from "./shift-report-board-view.ts";
@@ -943,12 +943,14 @@ export async function setShiftReportLine(
   }
   // «Пополам» or «отдать» with a colleague who hands shifts in the old way (no board): the decider decides — a Telegram
   // post knows decisions, not agreements (arena round 3) — and no day of silence runs.
+  let claiming = false;
   let oldWayTo: { userId: number; pageId: number | null } | null = null;
   if (statement !== null && wordChanged) {
     // A new word: the sale must be a line of the draft that takes it — or, «моё», a sale the person may add by hand.
     const facts = await draftFacts(app.db, subject, existing, catalog, now, marks, [], agentGrant);
     const line = facts.classified.find((one) => one.sale.transactionId === input.transactionId);
     if (line?.sale.home.reason === "authors_pending") throw new BadRequestError("Проверяем: автор уточняется", { reason: "authors_pending" });
+    claiming = statement === "mine" || (statement === "share" && line?.group !== "mine");
     if (line === undefined) {
       if (statement !== "mine") throw new NotFoundError("This sale is not in the shift's draft");
       const claimable = await claimableSales(app.db, subject, actor, existing, now);
@@ -985,6 +987,12 @@ export async function setShiftReportLine(
   }
 
   const who = writer(actor);
+  const by: SettleBy = actor.kind === "person" ? personSettleBy(actor)
+    : { door: who.door, actorUserId: null, agentKeyId: actor.agentKeyId, telegramMessageRef: null, telegramSenderId: null };
+  const withdrawing = wordChanged && existing && (await listSaleClaims(app.db, { transactionIds: [input.transactionId], states: ["asked", "owner"] }))
+    .some((claim) => claim.claimantHandinId === existing.id && claim.origin === "draft");
+  const paid = withdrawing ? await paidDaysOfSale(app, input.transactionId) : new Map<number, boolean | null>();
+  let released: MadeVersion[] | undefined;
   const isTest = await userIsTest(app, subject.shift.userId);
   await app.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
@@ -999,6 +1007,9 @@ export async function setShiftReportLine(
     // draft's words never say one thing while the decision counts another. Only the recipient's «Не моя» of a chatters'
     // move (above) and the decline of the owner's delivery to this person («не моё» of line 3, and taking it back) remain;
     // anything else is 409 `decided` (the card: «Отдать…», «Отменить передачу», «Спор»).
+    if ((claiming || oldWayTo !== null) && await saleFinalized(db, input.transactionId)) {
+      throw new ConflictError("Владелец уже решил, кому записана продажа", { reason: "owner_decision" });
+    }
     if (boardOn(subject) && wordChanged) {
       const decided = (await listActiveSaleDecisions(db, [input.transactionId])).get(input.transactionId);
       if (decided !== undefined) {
@@ -1074,7 +1085,9 @@ export async function setShiftReportLine(
       for (const claim of (await listSaleClaims(db, { transactionIds: [input.transactionId], states: ["asked", "owner"] }))) {
         // Not a disagreement with Gengar's card: that one is the decider's, whatever the word (review round 2).
         if (claim.claimantHandinId === handin.id && claim.origin === "draft" && !(claim.escalatedWhy === "disagree" && claim.answer === null)) {
+          await refuseUnaskedReports(db, input.transactionId, paid, (line) => line.settled === "agreed" || countsOrDisputes(line));
           await updateSaleClaim(db, claim.id, { state: "withdrawn", closedAt: now }, now, { ifState: claim.state });
+          released ??= await wordTakenBackWithin(db, { claimId: claim.id, transactionId: input.transactionId, by, paid, now });
         }
       }
     }
@@ -1093,7 +1106,8 @@ export async function setShiftReportLine(
       }
     }
   });
-  if (oldWayTo !== null) await runSaleClaims(app, now).catch(() => undefined);
+  if (released) await afterTakeSettled(app, released, input.transactionId, now);
+  if (released || oldWayTo !== null) await runSaleClaims(app, now).catch(() => undefined);
   // «Общак» said or taken back: the owner's matter opens or closes now, not at the next pass.
   if (statement === "pot" || before?.statement === "pot") {
     await syncCheckMatters(app, now).catch((error: unknown) => {

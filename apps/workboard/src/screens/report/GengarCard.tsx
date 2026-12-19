@@ -5,24 +5,19 @@ import { cardWordsOf } from "./words";
 
 type Card = NonNullable<Row["proposal"]>;
 
-/**
- * Gengar's proposal of whose a sale is, inside its page's card under the row (words.ts `cardWordsOf`): «Было «…», стало
- * «…»», the change of the person's sum, why; «Не согласен» (applied unless declined), «Вернуть правку» after a refusal,
- * «Принять» on a card that came after the report was counted; a card a decision outranked since.
- */
 export function GengarCard({ api, row, card }: { api: BoardApi; row: Row; card: Card }) {
   const words = cardWordsOf(api.board, row, card);
   if (words === null) return null;
   const { own, pending, run } = api;
   const proposalId = card.id;
-  const who = <span className="gc-who"><Ico name="spark" size={14} />{card.by}</span>;
+  const who = <span className="gc-who"><Ico name="spark" size={14} />{card.by}{words.state === "open" || words.state === "late" ? " предлагает" : ""}</span>;
   if (words.state === "superseded" || words.state === "declined") {
     return (
       <div className="gc is-no">
         <div className="gc-h">{who}<span className="gc-ch">{words.head}</span></div>
         <div className="gc-a">
           <span>{words.note}</span>
-          {own && words.state === "declined" && (
+          {own && api.board.phase === "confirm" && !card.afterCounted && words.state === "declined" && (
             <button type="button" className="lk" disabled={pending} onClick={() => void run({ op: "proposal", proposalId, answer: "restore" })}>Вернуть правку</button>
           )}
         </div>
@@ -37,11 +32,18 @@ export function GengarCard({ api, row, card }: { api: BoardApi; row: Row; card: 
       </div>
       {words.why !== null && <p className="gc-t">{words.why}</p>}
       <div className="gc-a">
-        {own && words.state === "late" && (
+        {own && card.deltaMills < 0 && (
           <button type="button" className="btn btn--sec btn--xs" disabled={pending}
-            onClick={() => void run({ op: "proposal", proposalId, answer: "accept" }, "Правка принята: продажа изменилась в отчёте")}>Принять</button>
+            onClick={() => void run({ op: "proposal", proposalId, answer: "accept" }, "Предложение принято")}>Принять</button>
         )}
-        {own && <button type="button" className="btn btn--sec btn--xs" disabled={pending} onClick={() => api.setRefuse({ key: row.key, proposalId })}>Не согласен</button>}
+        {own && card.deltaMills >= 0 && (
+          <button type="button" className="btn btn--sec btn--xs" disabled={pending} onClick={async () => {
+            if (api.board.phase === "counted") api.goOpenShift(true);
+            else if (await api.reopen()) { api.setSelected(row.key); api.setMenu(row.key); }
+          }}>Записать себе / пополам</button>
+        )}
+        {own && <button type="button" className="btn btn--sec btn--xs" disabled={pending}
+          onClick={() => void run({ op: "proposal", proposalId, answer: "decline" }, "Продажа осталась как была")}>Оставить как есть</button>}
         <span>{words.note}</span>
       </div>
     </div>

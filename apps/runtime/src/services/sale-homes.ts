@@ -429,7 +429,7 @@ export async function readHandedInReportDates(db: Database, shiftRows: readonly 
  */
 export async function computeSaleHomes(
   db: Database,
-  input: { from: Date; to: Date; now: Date; rule?: SaleRuleConfig; slots?: SaleSlotProvider; ignoreDecisionsOf?: readonly number[] },
+  input: { from: Date; to: Date; now: Date; rule?: SaleRuleConfig; slots?: SaleSlotProvider; ignoreDecisionsOf?: readonly number[]; ignoreWordsOf?: number | undefined },
 ): Promise<{ answer: AgentTeamSalesResponse; homes: SaleHome[]; pageIds: Map<string, number>; logins: PeopleLogins; reports: CurrentReport[]; gaps: Awaited<ReturnType<typeof saleGaps>> }> {
   const rule = input.rule ?? SALE_RULE;
   // Every page of both realms (sandbox/realm.ts): a test sale has its home like any other; the realms never meet in
@@ -445,6 +445,7 @@ export async function computeSaleHomes(
   // What people said in their handed-in reports and what the owner decided, instead of the old shift-report tables.
   const { inputs, reports } = await saleRuleInputs(db, answer.sales.map((sale) => Number(sale.transactionRef)).filter(Number.isSafeInteger),
     input.ignoreDecisionsOf === undefined ? {} : { ignoreDecisionsOf: input.ignoreDecisionsOf });
+  if (input.ignoreWordsOf !== undefined) inputs.delete(String(input.ignoreWordsOf));
   const sales = ruleSalesOf(answer.sales, { pageIds, leftAt, inputs });
   const gaps = await saleGaps(db, sales, new Set(testIds));
   for (const sale of sales) sale.authorsPending = gaps.has(Number(sale.ref));
@@ -460,13 +461,13 @@ export async function computeSaleHomes(
  * over a chatters' move or Gengar's decision gives (the stored home is the decision's): the day's facts read now, nothing
  * written. Null — no home (a sale before the rule's first day, one not among the day's sales).
  */
-export async function ruleHomeWithoutDecision(db: Database, input: { transactionId: number; occurredAt: Date; now: Date }): Promise<SaleHome | null> {
+export async function ruleHomeWithoutDecision(db: Database, input: { transactionId: number; occurredAt: Date; now: Date; ignoreWords?: boolean }): Promise<SaleHome | null> {
   const day = moscowDayOf(input.occurredAt.getTime());
   if (day < moscowDayOf(SALE_RULE.since)) return null;
   const dayStart = new Date(`${day}T00:00:00+03:00`);
   const dayEnd = new Date(Math.min(input.now.getTime(), dayStart.getTime() + DAY_MS));
   if (!(dayStart.getTime() < dayEnd.getTime())) return null;
-  const { answer, homes } = await computeSaleHomes(db, { from: dayStart, to: dayEnd, now: input.now, slots: registrySlots(db), ignoreDecisionsOf: [input.transactionId] });
+  const { answer, homes } = await computeSaleHomes(db, { from: dayStart, to: dayEnd, now: input.now, slots: registrySlots(db), ignoreDecisionsOf: [input.transactionId], ignoreWordsOf: input.ignoreWords ? input.transactionId : undefined });
   const at = answer.sales.findIndex((sale) => sale.transactionRef === String(input.transactionId));
   return at < 0 ? null : homes[at] ?? null;
 }

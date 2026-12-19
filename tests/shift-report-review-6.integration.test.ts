@@ -234,7 +234,7 @@ describe("the board «Отчёт», the final review's third reader", () => {
     expect(answer.confirmed).toBe(true);
   });
 
-  it("takes «Не согласен» with Gengar's card to whoever decides the sale, and the sale waits meanwhile (6)", async (context) => {
+  it("leaves a declined pot card in the report, without a dispute or a payment hold", async (context) => {
     if (!testDb) return context.skip();
     const own = await sale(26 * 60);
     expect(await homeOf(own)).toMatchObject({ users: [users.anna] });
@@ -250,16 +250,11 @@ describe("the board «Отчёт», the final review's third reader", () => {
     expect((await board("anna", shift)).phase).toBe("confirm");
     const declined = await rawSession("anna", "POST", `/api/v1/shift-reports/${shift}/proposals/${proposal}/answer`, { answer: "decline", note: "это мой фан, писал в личку" });
     expect(declined.statusCode, declined.body).toBe(200);
-    // The pot is the owner's: his matter opens with the card and anna's reason.
-    const matters = (await q("select kind, owner_role, evidence from matters where state = 'open' and (evidence ->> 'transactionId')::bigint = $1", [own])).rows as
-      Array<{ kind: string; owner_role: string | null; evidence: Record<string, unknown> }>;
-    expect(matters.map((one) => ({ kind: one.kind, owner_role: one.owner_role }))).toContainEqual({ kind: "sale.dispute", owner_role: "owner" });
-    expect(JSON.stringify(matters)).toContain("это мой фан, писал в личку");
-    // Until it is decided the sale waits: «Подтверждаю» counts the rest.
+    expect((await q("select id from sale_claims where transaction_id = $1", [own])).rows).toEqual([]);
     const shown = await board("anna", shift);
-    expect(rowOf(shown, own)?.amountMills).toBe(0);
+    expect(rowOf(shown, own)?.amountMills).toBe(NET);
     const confirmed = await rawSession("anna", "POST", `/api/v1/shift-reports/${shift}/confirm`, { candidateId, seenTotalMills: shown.totals.nowMills, seenCount: shown.totals.count });
     expect(confirmed.statusCode, confirmed.body).toBe(200);
-    expect(await counted(shift, own)).toBe(0);
+    expect(await counted(shift, own)).toBe(NET);
   });
 });

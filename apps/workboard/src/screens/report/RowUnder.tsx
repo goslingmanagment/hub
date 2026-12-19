@@ -32,7 +32,6 @@ export function RowUnder({ api, row }: { api: BoardApi; row: Row }) {
     if (row.proposal !== null && row.proposal.kind === "owner_change" && (api.board.phase === "confirm" || row.proposal.state === "late")) {
       parts.push(<GengarCard api={api} row={row} card={row.proposal} key="card" />);
     }
-    if (api.refuse?.key === row.key) parts.push(<RefuseForm api={api} row={row} key="refuse" />);
     // The sale game's forms, opened from the card of the sale or the draft's menu.
     // Another colleague named from the menu while the form is open: the form starts again for them.
     if (api.give?.key === row.key && row.game !== undefined) parts.push(<GiveForm api={api} row={row} open={api.give} key={`give-${api.give.toUserId ?? ""}`} />);
@@ -173,14 +172,14 @@ function GiveForm({ api, row, open }: { api: BoardApi; row: Row; open: GiveOpen 
           return [
             <span className={`nm${same ? " is-same" : ""}`} key={`${one.id}-n`}><i className={one.swatch} />{one.name}</span>,
             <span className={`r${same ? " is-same" : ""}`} key={`${one.id}-b`}>{one.before}%</span>,
-            <span className="ar" key={`${one.id}-a`}>→</span>,
+            <span className="ar" key={`${one.id}-a`}>·</span>,
             <span className={`l now${tone}`} key={`${one.id}-p`}>{ok && one.after !== null ? `${one.after}%` : "?%"}</span>,
             <span className={`r now${tone}`} key={`${one.id}-m`}>{ok && one.mills !== null ? usd(one.mills) : "?"}</span>,
           ];
         })}
       </div>
       <div className="gv-f">
-        <div className={`gv-hint${error !== null || gone ? " is-bad" : ""}`} id={hintId}>{hint}</div>
+        <div className={`gv-hint${error !== null || gone ? " is-bad" : ""}`} id={hintId}>{ok && person ? `Вы −${usd(delta)} · ${person.forms.nom} +${usd(delta)}. ` : ""}{hint}</div>
         <button type="button" className="btn btn--quiet btn--sm" onClick={cancel}>Отмена</button>
         <button type="button" className="btn btn--main btn--sm is-live" disabled={!ok || to === null || person === null || api.pending} onClick={send}>{label}</button>
       </div>
@@ -271,6 +270,15 @@ function AskForm({ api, row, ask }: { api: BoardApi; row: Row; ask: AskOpen }) {
     api.setAsk(null);
     focusRow(row.key);
   };
+  if (ask.preview) return (
+    <div className="form">
+      <div className="hint">{words.hint}</div>
+      <div className="form-r">
+        <button type="button" className="btn btn--quiet btn--sm" onClick={cancel}>Отмена</button>
+        <button type="button" className="btn btn--main btn--sm" disabled={api.pending} onClick={() => void api.sendAsk("")}>Подтвердить</button>
+      </div>
+    </div>
+  );
   return (
     <div className="form">
       <label htmlFor={id}>{words.label}</label>
@@ -288,31 +296,6 @@ function AskForm({ api, row, ask }: { api: BoardApi; row: Row; ask: AskOpen }) {
         <button type="button" className="btn btn--main btn--sm" disabled={text.trim() === "" || api.pending} onClick={() => void api.sendAsk(text)}>{words.send}</button>
       </div>
       <div className="hint">{words.hint}</div>
-    </div>
-  );
-}
-
-/** «Не согласен» with Gengar's card: why, in one line, for whoever decides the sale. */
-function RefuseForm({ api, row }: { api: BoardApi; row: Row }) {
-  const [text, setText] = useState("");
-  const id = `refuse-${row.key}`;
-  const cancel = () => {
-    api.setRefuse(null);
-    focusRow(row.key);
-  };
-  return (
-    <div className="form">
-      <label htmlFor={id}>Почему вы не согласны?</label>
-      <div className="form-r">
-        <input className="fld" id={id} ref={focusField} value={text} placeholder="Одной строкой" autoComplete="off" maxLength={300}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => onField(event, () => {
-            if (text.trim() !== "" && !api.pending) void api.sendRefuse(text);
-          }, cancel)} />
-        <button type="button" className="btn btn--quiet btn--sm" onClick={cancel}>Отмена</button>
-        <button type="button" className="btn btn--main btn--sm" disabled={text.trim() === "" || api.pending} onClick={() => void api.sendRefuse(text)}>Не согласен</button>
-      </div>
-      <div className="hint">Решит {deciderOf(api.board, row).words}: Генгар предложил, вы объясните.</div>
     </div>
   );
 }

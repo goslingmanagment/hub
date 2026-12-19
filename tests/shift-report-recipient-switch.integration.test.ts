@@ -101,6 +101,7 @@ describe("a word that changes only its colleague", () => {
       });
       expect(created.statusCode, created.body).toBe(200);
     }
+    await q("insert into person_working_pages (person_id, page_id, position) select id, $1, 0 from people where code in ('bella','dina')", [pageOne]);
     await q("update person_rights set granted_at = now() - interval '30 days'");
     // anna's work on mia-1: every minute of 30–25 hours ago, a message every three minutes.
     await q(

@@ -262,6 +262,7 @@ describe("the shift report: who reads, who writes", () => {
     await person("bella", ["submits_shift"]);
     await person("cora", ["submits_shift"]);
     await person("dina", []);
+    await testDb.pool.query("insert into person_working_pages (person_id, page_id, position) select id, $1, 0 from people where code in ('anna','bella','dina')", [one]);
     // The switch was turned on before the shifts.
     await testDb.pool.query("update person_rights set granted_at = '2026-11-01T00:00:00Z'");
     shiftA = await insertShift(await fixtureUserId(app, "anna"), "mia-1", "2026-11-10T15:00:00Z", "2026-11-10T23:00:00Z");
@@ -536,7 +537,13 @@ describe("the shift report: who reads, who writes", () => {
     if (!testDb) return context.skip();
     const sale = Number((await testDb.pool.query("select id from transactions where transaction_id = 'tx-claim-open'")).rows[0].id);
     const { runShiftReportBoardPass } = await import("../apps/runtime/src/services/shift-report-board.ts");
-    // A hand-in, Gengar's one card on the sale, «Подтверждаю» without «Не согласен».
+    // A proposed loss needs a share to give. The prior fixture only claimed the sale at zero.
+    const giveAnna = async (id: number, mills: number) => {
+      await testDb!.pool.query("update sale_homes set shares = $2::jsonb where transaction_id = $1", [
+        id, JSON.stringify([{ userId: await fixtureUserId(app, "anna"), workRef: "shift:anna", shiftId: shiftA, mills, percent: 100 }]),
+      ]);
+    };
+    await giveAnna(sale, 16_000);
     const keepCard = async (on: number, to: Record<string, unknown>) => {
       const phase = shiftReportResponseSchema.parse((await asSession("anna", "GET", `/api/v1/shift-reports/${shiftA}`)).json()).board?.phase;
       if (phase === "counted" || phase === "confirm") await draftAgainForTest(shiftA);
@@ -547,6 +554,8 @@ describe("the shift report: who reads, who writes", () => {
       });
       expect(card.statusCode, card.body).toBe(200);
       const proposal = Number((await testDb!.pool.query("select id from shift_handin_proposals where candidate_id = $1", [candidateId])).rows[0].id);
+      const accepted = await asSession("anna", "POST", `/api/v1/shift-reports/${shiftA}/proposals/${proposal}/answer`, { answer: "accept" });
+      expect(accepted.statusCode, accepted.body).toBe(200);
       const confirmed = shiftReportConfirmResponseSchema.parse((await asSession("anna", "POST", `/api/v1/shift-reports/${shiftA}/confirm`, { candidateId })).json());
       expect(confirmed.confirmed, JSON.stringify(confirmed.refused)).toBe(true);
       return proposal;
@@ -615,6 +624,7 @@ describe("the shift report: who reads, who writes", () => {
     );
     expect((await asSession("anna", "PUT", `/api/v1/shift-reports/${shiftA}/lines/${gift}`, { statement: "mine", note: "мой фан" })).statusCode).toBe(200);
     const dina = await fixtureUserId(app, "dina");
+    await giveAnna(gift, 8_000);
     const give = await keepCard(gift, { word: "give", userId: dina });
     expect(await markOf(gift)).toMatchObject({ statement: "not_mine", to_user_id: null, by_proposal_id: give });
     const claims = await testDb.pool.query("select state, escalated_why, origin from sale_claims where transaction_id = $1 and side_user_id = $2", [gift, dina]);

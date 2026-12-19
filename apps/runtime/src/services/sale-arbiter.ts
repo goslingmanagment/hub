@@ -20,7 +20,7 @@ import {
   listHandinSalesByIds,
   listSaleClaims,
   listSaleDecisions,
-  listShiftReportReviewers,
+  hasSaleProposal, listShiftReportReviewers,
   lockSaleSettlements,
   type Database,
   type HandinPerson,
@@ -96,6 +96,7 @@ export async function arbiterUntilFor(
   // Gengar never judges his own card of the report check.
   if (isCardDispute(claim)) return null;
   if (claim.transactionId === null || claim.claimantUserId === null || claim.sideUserId === null) return null;
+  if (await hasSaleProposal(db, claim.transactionId)) return null;
   const claims = await listSaleClaims(db, { transactionIds: [claim.transactionId], limit: null });
   // Any other open claim of the sale not on Gengar's line (a question still asked, one the decider has): the decider's.
   const others = claims.filter((one) => one.id !== claim.id && (one.state === "asked" || one.state === "owner"));

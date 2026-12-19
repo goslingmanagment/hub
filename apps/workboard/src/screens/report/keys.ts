@@ -94,7 +94,6 @@ export function useBoardKeys(api: BoardApi): void {
 const ESC: ReadonlyArray<{ open: (api: BoardApi) => boolean; close: (api: BoardApi) => void }> = [
   { open: (api) => api.edit !== null, close: (api) => api.cancelNote() },
   { open: (api) => api.ask !== null, close: (api) => { const key = api.ask!.key; api.setAsk(null); focusRow(key); } },
-  { open: (api) => api.refuse !== null, close: (api) => { const key = api.refuse!.key; api.setRefuse(null); focusRow(key); } },
   { open: (api) => api.give !== null, close: (api) => { const key = api.give!.key; api.setGive(null); focusRow(key); } },
   { open: (api) => api.disputeOpen !== null, close: (api) => { const key = api.disputeOpen!; api.setDisputeOpen(null); focusRow(key); } },
   { open: (api) => api.appealOpen !== null, close: (api) => { const key = api.appealOpen!; api.setAppealOpen(null); focusRow(key); } },

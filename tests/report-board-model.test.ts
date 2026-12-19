@@ -75,10 +75,10 @@ describe("ownerMenu", () => {
     expect(timur.give?.choice.question).toBeNull();
     expect(timur.give?.choice.line).toEqual({ statement: "give", toUserId: 3 });
     expect(timur.give?.choice.needsWhy).toBe(true);
-    expect(timur.give?.foot).toBe("Отдать Тимуру. Тимур сдаёт смену по-старому, решит владелец: продажа сразу уйдёт из отчёта.");
-    expect(timur.share?.foot).toBe("Пополам с Тимуром. Тимур сдаёт смену по-старому, решит владелец: ваша половина в отчёте сразу.");
+    expect(timur.give?.foot).toContain("−$48.00");
+    expect(timur.share?.foot).toContain("−$24.00");
     expect(whyFormOf(board([own]), own, timur.give!.choice)).toMatchObject({ label: "Почему продажа Тимура?", send: "Записать", reasons: false });
-    expect(menu.colleagues[0]!.share?.foot).toBe("Пополам с Олегом. Продажа сразу станет пополам, Олег увидит.");
+    expect(menu.colleagues[0]!.share?.foot).toContain("Олег +$24.00");
     expect(menu.colleagues[0]!.share?.choice.needsWhy).toBe(false);
   });
 
