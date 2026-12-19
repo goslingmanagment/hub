@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { saleDisputeResponseSchema, shiftReportResponseSchema, type ShiftReportRow } from "@agency_hub_core/contracts";
+import { shiftReportResponseSchema, type ShiftReportRow } from "@agency_hub_core/contracts";
 import { assignUserToPage, createFanslyPage, createModel } from "@agency_hub_core/db";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
@@ -171,7 +171,7 @@ describe("the board «Отчёт», round 2, the third reader", () => {
     expect(row?.owner.kind).not.toBe("me");
   });
 
-  it("shows the decider Gengar's card, keeps the owner's question the owner's, and gives nothing back without the decider (N5, «Не проверено»)", async (context) => {
+  it("replays a declined card then a colleague's half without an owner dispute", async (context) => {
     if (!testDb) return context.skip();
     await insertReviewerAgentKey(testDb.db, {
       name: "round2c-gengar", token: REVIEWER, pageIds: [pageOne], createdBy: users.boss!,
@@ -187,29 +187,22 @@ describe("the board «Отчёт», round 2, the third reader", () => {
     });
     expect(card.statusCode, card.body).toBe(200);
     const proposal = Number((await q("select id from shift_handin_proposals where candidate_id = $1", [candidateId])).rows[0].id);
-    const declined = await rawSession("bella", "POST", `/api/v1/shift-reports/${bellas}/proposals/${proposal}/answer`, { answer: "decline", note: "фан писал в личку" });
+    const declined = await rawSession("bella", "POST", `/api/v1/shift-reports/${bellas}/proposals/${proposal}/answer`, { answer: "decline", note: "попил" });
     expect(declined.statusCode, declined.body).toBe(200);
-    // The decider's window carries the card and the reason.
-    const window = await rawSession("boss", "GET", `/api/v1/sale-disputes/${own}`);
-    expect(window.statusCode, window.body).toBe(200);
-    expect(window.body).toContain("Фан писал anna, это её продажа.");
-    expect(saleDisputeResponseSchema.parse(window.json()).outcomes.length).toBeGreaterThan(0);
-    // The row: the decider's question (no colleague was asked).
-    expect((await rowOf("bella", bellas, own))?.ask?.to).toBe("owner");
-    // «Отменить» does not take the disagreement back silently; «Подтверждаю», «Исправить», «Сдать заново» keep it waiting.
-    expect((await rawSession("bella", "DELETE", `/api/v1/shift-reports/${bellas}/asks/${own}`)).statusCode).toBe(409);
+    expect(await claimsOf(own)).toEqual([]);
+    expect((await rowOf("bella", bellas, own))?.ask).toBeNull();
     const shown = shiftReportResponseSchema.parse((await rawSession("bella", "GET", `/api/v1/shift-reports/${bellas}`)).json()).board!;
     const confirmed = await rawSession("bella", "POST", `/api/v1/shift-reports/${bellas}/confirm`, { candidateId, seenTotalMills: shown.totals.nowMills, seenCount: shown.totals.count });
     expect(confirmed.statusCode, confirmed.body).toBe(200);
     await runSaleClaims(app);
-    expect(await counted(bellas, own)).toBe(0);
-    await draftAgainForTest(bellas);
-    expect((await rawSession("bella", "POST", `/api/v1/shift-reports/${bellas}/submit`)).statusCode).toBe(200);
-    await runSaleClaims(app);
-    expect(await claimsOf(own)).toEqual(["owner"]);
-    const newest = (await q(
-      `select c.lines from shift_handin_candidates c join shift_handins h on h.id = c.handin_id where h.shift_id = $1 order by c.id desc limit 1`, [bellas],
-    )).rows[0].lines as Array<{ transactionId: number; amountMills: number }>;
-    expect(newest.find((line) => line.transactionId === own)?.amountMills).toBe(0);
+    expect(await counted(bellas, own)).toBe(100_000);
+    const annas = await shiftRow("anna", 28, 26);
+    const half = await rawSession("anna", "POST", `/api/v1/shift-reports/${annas}/asks`, {
+      transactionId: own, statement: "share", shareWithUserId: users.bella, note: "договорились пополам",
+    });
+    expect(half.statusCode, half.body).toBe(200);
+    expect(await claimsOf(own)).toEqual(["agreed"]);
+    expect(await counted(bellas, own)).toBe(50_000);
+    expect((await rowOf("anna", annas, own))?.amountMills).toBe(50_000);
   });
 });

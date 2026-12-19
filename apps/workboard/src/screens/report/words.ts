@@ -2,6 +2,7 @@ import type { ShiftReportResponse } from "@agency_hub_core/contracts";
 import {
   allRows,
   bareRows,
+  changeWords,
   clock,
   day,
   deciderForms,
@@ -261,7 +262,7 @@ export function stripToastOf(board: Board, row: Row, act: StripAct): string {
 
 /** Gengar's card under a row, in words. */
 export interface CardWords {
-  /** `open` — applied unless refused; `late` — after the report was counted; `declined`; `superseded` — decided otherwise. */
+  /** `open` — awaiting explicit acceptance; `late` — after the report was counted; `declined`; `superseded` — decided otherwise. */
   state: "open" | "late" | "declined" | "superseded";
   head: string;
   /** What it changes in the person's sum: «−$24.00»; null — nothing. */
@@ -277,16 +278,17 @@ export function cardWordsOf(board: Board, row: Row, card: NonNullable<Row["propo
   const to = upper(card.to?.words ?? "");
   if (card.superseded === true) return { state: "superseded", head: `предлагал «${to}»`, delta: null, why: null, note: `Решено иначе: ${row.reasonWords}.` };
   if (card.state === "declined") {
-    return { state: "declined", head: `предлагал «${to}»`, delta: null, why: null, note: `Вы не согласны: осталось «${from}», решит ${deciderOf(board, row).words}.` };
+    return { state: "declined", head: `предлагал «${to}»`, delta: null, why: null, note: `Оставили «${from}». Сумма не изменилась.` };
   }
   if (card.state !== "proposed" && card.state !== "late") return null;
   const late = card.state === "late";
   return {
     state: late ? "late" : "open",
-    head: `Было «${from}», стало «${to}»`,
-    delta: card.deltaMills === 0 ? null : (card.deltaMills > 0 ? "+" : "−") + usd(Math.abs(card.deltaMills)),
+    head: `вместо «${from}» записать «${to}»`,
+    delta: changeWords(row, card.to, card.deltaMills) || null,
     why: card.why,
-    note: late ? "Пришла после подтверждения: само ничего не меняется" : "Если согласны, ничего не нажимайте",
+    note: card.deltaMills < 0 ? "Сумма изменится только после принятия."
+      : board.phase === "confirm" ? "Вернитесь в черновик и выберите, как записать продажу." : "Запишите продажу в открытой смене.",
   };
 }
 

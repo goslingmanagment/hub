@@ -922,14 +922,19 @@ export async function listHandinColleagues(
   if (input.pageIds.length === 0) return [];
   const result = await db.execute<Row>(sql`
     select distinct u.id, coalesce(p.display_name, u.username) as name
-    from user_page_assignments a
-    join users u on u.id = a.user_id
-    left join person_logins l on l.user_id = u.id
-    left join people p on p.id = l.person_id
-    where a.platform_account_id = any(${ids(input.pageIds)})
-      and u.deleted_at is null and u.disabled_at is null and u.role in ('chatter', 'team_lead')
+    from users u
+    join person_logins l on l.user_id = u.id
+    join people p on p.id = l.person_id
+    where u.deleted_at is null and u.disabled_at is null and u.role in ('chatter', 'team_lead')
       and not (u.id = any(${ids(input.exceptUserIds)}))
-      and (p.id is null or (p.kind = 'human' and p.state <> 'left'))
+      and p.kind = 'human' and p.state <> 'left' and p.role <> 'owner'
+      and exists (select 1 from pages pg join models m on m.id = pg.model_id
+        where pg.id = any(${ids(input.pageIds)}) and m.is_test = p.is_test and (
+          exists (select 1 from person_working_pages w where w.person_id = p.id and w.page_id = pg.id)
+          or exists (select 1 from shifts s join person_logins sl on sl.user_id = s.user_id
+            where sl.person_id = p.id and s.state in ('going', 'closed')
+              and s.ended_at >= now() - interval '30 days' and s.started_at <= now()
+              and s.pages @> jsonb_build_array(jsonb_build_object('pageLabel', pg.label)))))
     order by name`);
   return result.rows.map((row) => ({ userId: num(row.id), name: String(row.name) }));
 }

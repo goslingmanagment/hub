@@ -1022,6 +1022,9 @@ describe("Gengar's line of a sale's dispute, his decision, its announcement and 
     const take = await call("bella", "POST", `/api/v1/shift-reports/${bellaShift}/asks`, { transactionId: sale, statement: "mine", note: "мой фан" });
     expect(take.statusCode, take.body).toBe(409);
     expect(take.json()).toMatchObject({ reason: "owner_decision" });
+    const word = await call("bella", "PUT", `/api/v1/shift-reports/${bellaShift}/lines/${sale}`, { statement: "mine", note: "всё же моя" });
+    expect(word.statusCode, word.body).toBe(409);
+    expect(word.json()).toMatchObject({ reason: "owner_decision" });
     const row = (await rowOf("anna", annaShift, sale))!;
     expect(row.game?.actions).toContain("give");
     expect(row.game?.actions).not.toContain("dispute");

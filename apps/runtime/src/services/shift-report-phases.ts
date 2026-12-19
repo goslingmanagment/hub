@@ -175,11 +175,12 @@ export function proposalDelta(line: HandinVersionLine, proposal: Pick<ProposalRo
   return lineWithProposal(line, proposal).amountMills - line.amountMills;
 }
 
-/**
- * The lines a version is made of at «Подтверждаю»: the candidate's, each with its proposal applied unless the person
- * declined it. A late proposal (after the report was counted) is never applied here: «Принять» applies it to its one
- * line as a move or a word (the sale game). Pure.
- */
+/** A money card needs an explicit yes and can only reduce the signer's own amount. */
+export function appliesToLine(line: HandinVersionLine, proposal: Pick<ProposalRow, "kind" | "toWord" | "toUserId" | "note" | "state">): boolean {
+  if (proposal.kind === "note") return proposal.state === "proposed";
+  return proposal.state === "accepted" && !cardSuperseded(proposal, line) && proposalDelta(line, proposal) < 0;
+}
+
 export function confirmedLines(
   lines: readonly HandinVersionLine[],
   proposals: ReadonlyArray<Pick<ProposalRow, "transactionId" | "kind" | "toWord" | "toUserId" | "note" | "state">>,
@@ -187,9 +188,7 @@ export function confirmedLines(
   return lines.map((line) => {
     let out = line;
     for (const proposal of proposals) {
-      if (proposal.transactionId !== line.transactionId || proposal.state !== "proposed") continue;
-      // A decision or an agreement on the sale outranks a card: it changes nothing of whose the sale is (`cardSuperseded`).
-      if (cardSuperseded(proposal, out)) continue;
+      if (proposal.transactionId !== line.transactionId || !appliesToLine(out, proposal)) continue;
       out = lineWithProposal(out, proposal);
     }
     return out;

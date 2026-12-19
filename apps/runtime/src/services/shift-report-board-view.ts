@@ -60,7 +60,7 @@ import { arbiterHolds, closedByRule, moscowClock } from "./sale-arbiter.ts";
 import { currentSharesOf, isOwnersWord, moveWordsOf } from "./sale-moves.ts";
 import { commentText, dayWords, HANDOVER_MS, modelComment, shiftWords } from "./shift-handin-rules.ts";
 import {
-  SHIFT_REPORT_SIGNATURE_DECLINED_EVENT, cardSuperseded, gengarState, holdsSale, isTake, mayAct, signedLines, takeNoticeOpen, withSettlementsNow, type BoardActor,
+  SHIFT_REPORT_SIGNATURE_DECLINED_EVENT, appliesToLine, cardSuperseded, gengarState, holdsSale, isTake, mayAct, signedLines, takeNoticeOpen, withSettlementsNow, type BoardActor,
 } from "./shift-report-phases.ts";
 
 /**
@@ -665,7 +665,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
     const rowDecider = ask !== null && (ask.sideUserId === null || paidDay) ? ownerDecider
       : boardDispute !== null && ask === null ? claimDeciderOf(line, boardDispute) : deciderOfLine(line);
     // A card of whose the sale is, outranked by a decision or an agreement made since: «решено иначе», it changes nothing.
-    const superseded = proposal !== null && (proposal.state === "proposed" || proposal.state === "late") && cardSuperseded(proposal, line);
+    const superseded = proposal !== null && proposal.state !== "declined" && cardSuperseded(proposal, line);
     let current = lineOwner(line, people, me);
     // Someone else's verdict or decision at $0 (S-5): whose the sale is now, never who decided it nor that it was disputed.
     const decidedBySomeone = (decisions.get(id)?.line ?? 3) !== 1 && decisions.has(id);
@@ -701,10 +701,8 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       // Whose it counts as now: the colleague's, or half with them.
       current = owner(incoming.statement === "share" ? "share" : "user", incoming.claimantUserId, people, me);
       reason = "по правилу ваша";
-    } else if (proposal !== null && !superseded && (proposal.state === "accepted" || (proposal.state === "proposed" && phase === "confirm"))) {
-      reason = "поменял Генгар";
-    } else if (proposal !== null && proposal.state === "declined" && counted) {
-      reason = `Генгар предлагал иначе, решит ${rowDecider.words}`;
+    } else if (proposal?.state === "accepted" && line.settled === undefined) {
+      reason = "Вы приняли предложение Генгара";
     } else if (line.settled === "owner" && ours) {
       // Decided by the decider («отдано владельцем» when delivered/given by the owner; else «решил владелец»).
       reason = amount > 0 && (line.rule.reason === "owner_claim" || (line.added && line.statement === null))
@@ -1194,7 +1192,7 @@ export async function signableOf(db: Database, input: { subject: Subject; catalo
   const settledNow = new Map(withSettlementsNow(candidateLines, draft).flatMap((line) => (line.transactionId === null ? [] : [[line.transactionId, line] as const])));
   const applied = proposals.filter((one) => {
     const line = settledNow.get(one.transactionId);
-    return one.state === "proposed" && (line === undefined || !cardSuperseded(one, line));
+    return line !== undefined && appliesToLine(line, one);
   });
   const oldWay = await oldWayGives(db, applied);
   // The sales a dispute holds now: the draft's, and the candidate's the draft has not (a sale it no longer offers).

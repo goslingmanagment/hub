@@ -578,3 +578,9 @@ export async function listShiftReportReviewers(
     order by p.code, p.id`);
   return result.rows.map((row) => ({ personId: num(row.id), code: String(row.code) }));
 }
+
+/** A suggestion is a conflict of interest even when declined. */
+export async function hasSaleProposal(db: Database, transactionId: number): Promise<boolean> {
+  const result = await db.execute(sql`select 1 from shift_handin_proposals where transaction_id = ${transactionId} and kind = 'owner_change' limit 1`);
+  return result.rows.length > 0;
+}

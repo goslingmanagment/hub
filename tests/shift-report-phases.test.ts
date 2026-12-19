@@ -112,20 +112,14 @@ describe("a version made at «Подтверждаю»", () => {
   const share = { transactionId: 3, kind: "owner_change" as const, toWord: "share" as const, toUserId: 77, note: null };
   const mine = { transactionId: 20, kind: "owner_change" as const, toWord: "mine" as const, toUserId: null, note: null };
 
-  it("counts the proposals the person did not decline", () => {
-    const lines = confirmedLines([viggo, quill, dario], [{ ...share, state: "proposed" }, { ...mine, state: "proposed" }]);
-    expect(lines.map((one) => one.amountMills)).toEqual([24_000, 8_000, 40_000]);
-    expect(reportSums(lines, ["mia-2"]).totalMills).toBe(72_000);
-    expect(lines[0]).toMatchObject({ statement: "share", shareWithUserId: 77 });
-    expect(lines[1]).toMatchObject({ statement: "mine", disputed: false });
-    expect(lines[1]!.claimedMills).toBeUndefined();
-  });
-
-  it("leaves a declined proposal's line as the person had it", () => {
-    const lines = confirmedLines([viggo, quill, dario], [{ ...share, state: "declined" }, { ...mine, state: "proposed" }]);
-    expect(lines.map((one) => one.amountMills)).toEqual([48_000, 8_000, 40_000]);
-    expect(lines[0]!.statement).toBeNull();
-    expect(reportSums(lines, ["mia-2"]).totalMills).toBe(96_000);
+  it("only accepts a loss on an explicit yes and never turns a gain into the person's word", () => {
+    for (const state of ["accepted", "proposed", "declined"] as const) {
+      const lines = confirmedLines([viggo, quill, dario], [{ ...share, state }, { ...mine, state }]);
+      expect(lines.map((one) => one.amountMills)).toEqual([state === "accepted" ? 24_000 : 48_000, 0, 40_000]);
+      expect(reportSums(lines, ["mia-2"]).totalMills).toBe(state === "accepted" ? 64_000 : 88_000);
+      expect(lines[0]!.statement).toBe(state === "accepted" ? "share" : null);
+      expect(lines[1]!.statement).toBeNull();
+    }
   });
 
   it("never applies a late proposal (it waits for «Принять»)", () => {
@@ -243,7 +237,7 @@ describe("what «Подтверждаю» signs is what «Подтвердите
     const sale = line(45, { netMills: 10_000 });
     const [given] = signedLines({
       candidate: [sale], draft: [sale], notes: new Map(), oldWay: new Map([[45, 7]]), held: free,
-      proposals: [{ transactionId: 45, kind: "owner_change", toWord: "give", toUserId: 7, note: null, state: "proposed" }],
+      proposals: [{ transactionId: 45, kind: "owner_change", toWord: "give", toUserId: 7, note: null, state: "accepted" }],
     });
     expect(given).toMatchObject({ statement: "not_mine" });
   });
@@ -252,7 +246,7 @@ describe("what «Подтверждаю» signs is what «Подтвердите
     const own = line(46, { netMills: 10_000 });
     const [signed] = signedLines({
       candidate: [own], draft: [{ ...own, disputed: true }], notes: new Map(), oldWay: none, held: new Set([46]),
-      proposals: [{ transactionId: 46, kind: "owner_change", toWord: "share", toUserId: 7, note: null, state: "proposed" }],
+      proposals: [{ transactionId: 46, kind: "owner_change", toWord: "share", toUserId: 7, note: null, state: "accepted" }],
     });
     expect(signed).toMatchObject({ statement: "share", amountMills: 5_000, disputed: true });
   });
@@ -307,7 +301,7 @@ describe("the sites' words of a row (third reader, 8)", () => {
 
 describe("a settlement outranks Gengar's card (round 2, N3)", () => {
   const free = new Set<number>();
-  const share = { transactionId: 70, kind: "owner_change" as const, toWord: "share" as const, toUserId: 9, note: null, state: "proposed" as const };
+  const share = { transactionId: 70, kind: "owner_change" as const, toWord: "share" as const, toUserId: 9, note: null, state: "accepted" as const };
 
   it("signs the decision made after the card: «пополам» on a sale decided away changes nothing", () => {
     const own = line(70, { netMills: 10_000 });

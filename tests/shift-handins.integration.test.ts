@@ -262,6 +262,7 @@ describe("the shift report: who reads, who writes", () => {
     await person("bella", ["submits_shift"]);
     await person("cora", ["submits_shift"]);
     await person("dina", []);
+    await testDb.pool.query("insert into person_working_pages (person_id, page_id, position) select id, $1, 0 from people where code in ('anna','bella','dina')", [one]);
     // The switch was turned on before the shifts.
     await testDb.pool.query("update person_rights set granted_at = '2026-11-01T00:00:00Z'");
     shiftA = await insertShift(await fixtureUserId(app, "anna"), "mia-1", "2026-11-10T15:00:00Z", "2026-11-10T23:00:00Z");
@@ -547,6 +548,8 @@ describe("the shift report: who reads, who writes", () => {
       });
       expect(card.statusCode, card.body).toBe(200);
       const proposal = Number((await testDb!.pool.query("select id from shift_handin_proposals where candidate_id = $1", [candidateId])).rows[0].id);
+      const accepted = await asSession("anna", "POST", `/api/v1/shift-reports/${shiftA}/proposals/${proposal}/answer`, { answer: "accept" });
+      expect(accepted.statusCode, accepted.body).toBe(200);
       const confirmed = shiftReportConfirmResponseSchema.parse((await asSession("anna", "POST", `/api/v1/shift-reports/${shiftA}/confirm`, { candidateId })).json());
       expect(confirmed.confirmed, JSON.stringify(confirmed.refused)).toBe(true);
       return proposal;

@@ -103,6 +103,7 @@ import {
 } from "./sale-claim-rules.ts";
 import { POT_OBSHAK, SALE_RULE, SALE_HOME_REASON_TEXT, splitShares, validateShares, type SaleHomeReason } from "./sale-rule.ts";
 import { draftHoldersOf, keepHoldersInDraft, landPendingDeliveries, modelOfCatalog } from "./sale-landing.ts";
+import { saleFinalized } from "./sale-moves.ts";
 import { arbiterHolds, arbiterUntilFor, inArbiter, moscowClock, saleArbiterMinutesNow } from "./sale-arbiter.ts";
 import { soloPageSuggestions } from "./page-workers.ts";
 import { realmOf, testUserIds } from "./sandbox/realm.ts";
@@ -272,26 +273,31 @@ export async function runSaleClaims(app: Pick<AppContext, "db" | "config" | "log
       claimedAt: new Date(claim.claimedAt),
       sideShiftId: await sideShiftOf(db, claim, sale),
     };
-    if (existing !== undefined) {
-      // Withdrawn — its report had stopped counting the sale — and made again: there is one row per report, sale and
-      // side, so the same row is the claim again, asked as a new one is (`reopenSaleClaim`). Not a word the side already
-      // said «Не согласен» to: taken back and said again it is no new take but the same dispute, the decider's at once
-      // with their answer kept — never «wrote it, disputed, wrote it again».
-      const again = why === null && existing.answer === "disagree"
-        ? { state: "owner" as const, escalatedAt: now, escalatedWhy: "disagree" as const, keepAnswer: true }
-        : asked;
-      if (await reopenSaleClaim(db, existing.id, { ...said, pageId: said.pageId ?? existing.pageId, ...again }, now)) tally.opened += 1;
-      continue;
-    }
-    const inserted = await insertSaleClaim(db, {
-      ...said,
-      transactionId: claim.transactionId,
-      claimantUserId: claim.claimantUserId,
-      claimantHandinId: claim.claimantHandinId,
-      sideUserId: claim.sideUserId,
-      ...asked,
-    }, now);
-    if (inserted !== null) tally.opened += 1;
+    await db.transaction(async (tx) => {
+      const locked = tx as unknown as Database;
+      await lockSaleSettlements(locked);
+      if (await saleFinalized(locked, claim.transactionId)) return;
+      if (existing !== undefined) {
+        // Withdrawn — its report had stopped counting the sale — and made again: there is one row per report, sale and
+        // side, so the same row is the claim again, asked as a new one is (`reopenSaleClaim`). Not a word the side already
+        // said «Не согласен» to: taken back and said again it is no new take but the same dispute, the decider's at once
+        // with their answer kept — never «wrote it, disputed, wrote it again».
+        const again = why === null && existing.answer === "disagree"
+          ? { state: "owner" as const, escalatedAt: now, escalatedWhy: "disagree" as const, keepAnswer: true }
+          : asked;
+        if (await reopenSaleClaim(locked, existing.id, { ...said, pageId: said.pageId ?? existing.pageId, ...again }, now)) tally.opened += 1;
+        return;
+      }
+      const inserted = await insertSaleClaim(locked, {
+        ...said,
+        transactionId: claim.transactionId,
+        claimantUserId: claim.claimantUserId,
+        claimantHandinId: claim.claimantHandinId,
+        sideUserId: claim.sideUserId,
+        ...asked,
+      }, now);
+      if (inserted !== null) tally.opened += 1;
+    });
   }
 
   // The open claims: withdrawn when the report no longer counts the sale, a take settled at once. The pass is outside
@@ -1292,6 +1298,11 @@ export async function settleTakeWithin(
   const claim = await findSaleClaim(txDb, input.claimId, { lock: true });
   if (claim === null || !takeSettles(claim) || claim.answer !== null || claim.transactionId === null || claim.claimantUserId === null || claim.sideUserId === null) return null;
   const transactionId = claim.transactionId;
+  const decision = (await listActiveSaleDecisions(txDb, [transactionId])).get(transactionId);
+  if (await saleFinalized(txDb, transactionId, decision ?? null)) {
+    await updateSaleClaim(txDb, claim.id, { state: "withdrawn", closedAt: now }, now, { ifState: "asked" });
+    return null;
+  }
   const claimantIds = (await findHandinPersonOfUser(txDb, claim.claimantUserId))?.userIds ?? [claim.claimantUserId];
   const sideIds = (await findHandinPersonOfUser(txDb, claim.sideUserId))?.userIds ?? [claim.sideUserId];
   // A report the take may write that appeared since the ledger was asked (its day not known): read it again (review
@@ -1313,9 +1324,40 @@ export async function settleTakeWithin(
   // from another shift or login, is the decider's like anyone's: never written over an open dispute.
   const sameTake = (one: SaleClaimRow) => one.state === "agreed" && one.statement === claim.statement
     && one.claimantUserId !== null && claimantIds.includes(one.claimantUserId) && one.sideUserId !== null && sideIds.includes(one.sideUserId);
-  const before = (await listSaleClaims(txDb, { transactionIds: [transactionId], states: ["agreed", "owner"] }))
-    .filter((one) => one.id !== claim.id && !sameTake(one));
-  if (before.length > 0 || (await listActiveSaleDecisions(txDb, [transactionId])).has(transactionId)) {
+  const other = (await listSaleClaims(txDb, { transactionIds: [transactionId], states: ["asked", "agreed", "owner"], limit: null }))
+    .filter((one) => !same.some((mine) => mine.id === one.id) && !sameTake(one));
+  const before = other.filter((one) => one.state !== "asked");
+  // The first half may already be a take, or both reports may be waiting in the same pass.
+  const mutual = claim.statement === "share" && claim.shareWithUserId !== null && sideIds.includes(claim.shareWithUserId)
+    && other.length > 0 && other.every((one) => one.kind === "claim" && one.statement === "share"
+      && one.state !== "owner" && one.answer !== "disagree" && one.claimantUserId !== null && sideIds.includes(one.claimantUserId)
+      && one.sideUserId !== null && claimantIds.includes(one.sideUserId) && one.shareWithUserId !== null && claimantIds.includes(one.shareWithUserId));
+  if (mutual && !decision) {
+    const sale = (await listHandinSalesByIds(txDb, [transactionId]))[0];
+    const home = sale && await ruleHomeWithoutDecision(txDb, { transactionId, occurredAt: sale.occurredAt, now, ignoreWords: true });
+    const theirs = home && (home.kind === "nobody" || (home.shares.length > 0
+      && home.shares.every((share) => claimantIds.includes(share.userId) || sideIds.includes(share.userId))));
+    const paid = [...input.paid.values()].some((value) => value === true);
+    if (theirs && !paid && !(await othersCount(txDb, claim, sideIds)) && !(await isPotSale(txDb, transactionId, now))) {
+      await refuseUnaskedReports(txDb, transactionId, input.paid, (line, report) =>
+        line.alreadyIn == null && (claimantIds.includes(report.userId) || sideIds.includes(report.userId)));
+      for (const one of [...same, ...other]) {
+        if (!await updateSaleClaim(txDb, one.id, {
+          state: "agreed", closedAt: now, silenceAt: null,
+        }, now, { ifState: one.state })) throw new ConflictError("Доли изменились", { reason: "stale" });
+      }
+      made.push(...await settleAgreedReports(txDb, {
+        claim: { ...claim, transactionId, claimantUserId: claim.claimantUserId }, sideIds, netIfNone: sale?.netMills ?? 0, by: input.by, paid: input.paid, at: now,
+      }));
+      return { outcome: "settled", made };
+    }
+    if (before.length === 0) {
+      await toDecider(paid ? "paid" : "double");
+      await othersToDecider(txDb, claim, now);
+      return { outcome: "decider", made };
+    }
+  }
+  if (before.length > 0 || decision) {
     // A counter take — the side of an unanswered take of the person takes it back — is their «Не согласен» to it: on a
     // day the ledger paid by that take, the paid report is never taken back by a word (review 2026-12, d) — the owner
     // decides (`paid`), as «Не согласен» to it would.

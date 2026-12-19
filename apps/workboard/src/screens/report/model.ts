@@ -443,6 +443,26 @@ function ruleFoot(board: Board, row: Row): string {
 
 /** What choosing a word does, in full: the menu's footer and the hint of the form of why. */
 export function footOf(board: Board, row: Row, choice: Choice): string {
+  const hint = choiceEffect(board, row, choice);
+  if (choice.asks?.to === "decider" && choice.question !== null) return hint;
+  const target = choice.owner;
+  const after = target.kind === "me" ? row.netMills : target.kind === "share" ? Math.round(row.netMills / 2) : 0;
+  return [changeWords(row, target, after - row.amountMills), hint].filter(Boolean).join(". ");
+}
+
+export function changeWords(row: Row, target: Row["owner"] | null, delta: number): string {
+  const amounts = new Map<string, number>();
+  const add = (name: string, value: number) => amounts.set(name, (amounts.get(name) ?? 0) + value);
+  add("Вы", delta);
+  const partner = (owner: Row["owner"] | null) => owner?.kind === "user" || owner?.kind === "share" || owner?.kind === "waiting" ? owner.name : null;
+  const before = partner(row.owner);
+  const after = partner(target);
+  if (before) add(before, row.amountMills - row.netMills);
+  if (after) add(after, row.netMills - row.amountMills - delta);
+  return [...amounts].filter(([, value]) => value !== 0).map(([name, value]) => `${name} ${value < 0 ? "−" : "+"}${usd(Math.abs(value))}`).join(" · ");
+}
+
+function choiceEffect(board: Board, row: Row, choice: Choice): string {
   if (choice.key === keyOfOwner(row.rule.owner)) return ruleFoot(board, row);
   const kind = kindOfKey(choice.key);
   const decides = `решит ${deciderOf(board, row).words}`;
