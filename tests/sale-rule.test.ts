@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { PersonScheduleSlotRow } from "@agency_hub_core/db";
+import { campaignPostRef, type PersonScheduleSlotRow } from "@agency_hub_core/db";
 
 import { leftAtOf, ruleSlotsOf } from "../apps/runtime/src/services/sale-homes.ts";
 import {
@@ -122,6 +122,28 @@ describe("ledger split_test.go, case by case", () => {
       { kind: "pot", reason: "post_tip", pot: POT_OBSHAK, shares: [], waitsUntil: null, slotJunction: false },
       { kind: "pot", reason: "campaign", pot: POT_OBSHAK, shares: [], waitsUntil: null, slotJunction: false },
     ]);
+  });
+
+  it("uses the bound post only for a contribution and keeps owner decisions ahead of the binding", () => {
+    const holder = shift(101, "2026-11-05 13:00", "2026-11-05 20:00");
+    const tip = { ...sale("tip", "2026-11-05 14:00", 17_000, holder), postPot: "winter" };
+    expect(homeOfSale(tip, [holder], [], later).kind).toBe("shift");
+    for (const contribution of [{ ...tip, postTip: true }, { ...tip, campaign: true }]) {
+      expect(homeOfSale(contribution, [holder], [], later)).toMatchObject({ kind: "pot", pot: "winter" });
+      expect(homeOfSale({ ...contribution, ownerPot: "other" }, [holder], [], later).pot).toBe("other");
+      expect(homeOfSale({ ...contribution, ownerNobody: true }, [holder], [], later).kind).toBe("nobody");
+    }
+  });
+
+  it("reads only an exact Campaign receipt for the gross amount, including localized prefixes", () => {
+    const receipt = "I've contributed $25.00 to your <a class='text-link' href='/9876543210/creator'>Campaign</a>";
+    expect(campaignPostRef(receipt, 25_000)).toBe("9876543210");
+    expect(campaignPostRef(receipt.replace("I've contributed", "He contribuido") + ".", "25000")).toBe("9876543210");
+    expect(campaignPostRef(receipt.replace("/987", "https://onlyfans.com/987"), "25000")).toBe("9876543210");
+    expect(campaignPostRef(receipt, 20_000)).toBeNull();
+    expect(campaignPostRef(receipt.replace("/987", "https://other.invalid/987"), 25_000)).toBeNull();
+    expect(campaignPostRef("I sent you a $25.00 tip", 25_000)).toBeNull();
+    expect(campaignPostRef(receipt + receipt, 25_000)).toBeNull();
   });
 
   it("a renewal and a chat tip stay with the one shift that holds them whoever wrote last", () => {

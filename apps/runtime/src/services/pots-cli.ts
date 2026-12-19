@@ -1,6 +1,6 @@
 import { InvalidArgumentError, type Command } from "commander";
 
-import { readPotsSwitch } from "@agency_hub_core/db";
+import { bindPotPosts, readPotsSwitch } from "@agency_hub_core/db";
 
 import { createAppContext } from "../bootstrap.ts";
 import { setPotsFromSwitch } from "./pots.ts";
@@ -22,6 +22,24 @@ function parseDay(value: string): string {
 }
 
 export function registerPotsCommands(program: Command): void {
+  program
+    .command("pots:bind-posts <pot> <posts...>")
+    .description("Route new contributions on specific posts to an event pot (page-label:post-id ...)")
+    .action(async (pot: string, posts: string[]) => {
+      const bindings = posts.map((post) => {
+        const [pageLabel, postRef, extra] = post.split(":");
+        if (!pageLabel || !postRef || extra !== undefined) throw new InvalidArgumentError("Expected page-label:post-id");
+        return { pageLabel, postRef };
+      });
+      const app = await createAppContext();
+      try {
+        await bindPotPosts(app.db, pot, bindings);
+        console.log(`Bound to ${pot}: ${posts.join(", ")}`);
+      } finally {
+        await app.close();
+      }
+    });
+
   program
     .command("pots:from [day]")
     .description("Show or set the Moscow day from which pots live in Workboard (refuses --off once any non-reversed Hub distribution exists)")

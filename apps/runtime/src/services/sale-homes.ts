@@ -9,6 +9,7 @@ import {
   listCurrentReportsOfSales,
   listHandinsOfShifts,
   listLoginPeople,
+  listPostPotCodes,
   listSaleClaims,
   listSaleHomeRefreshDue,
   listShiftRows,
@@ -447,6 +448,17 @@ export async function computeSaleHomes(
     input.ignoreDecisionsOf === undefined ? {} : { ignoreDecisionsOf: input.ignoreDecisionsOf });
   if (input.ignoreWordsOf !== undefined) inputs.delete(String(input.ignoreWordsOf));
   const sales = ruleSalesOf(answer.sales, { pageIds, leftAt, inputs });
+  const contributions = sales.filter((s) => s.kind === "tip" && (s.postTip || s.campaign));
+  if (contributions.length) {
+    const claimed = reports.flatMap((report) => report.lines.flatMap((line) =>
+      line.transactionId !== null && (line.amountMills > 0 || line.disputed || line.claimedMills || line.statement)
+        ? [line.transactionId] : []));
+    const postPots = await listPostPotCodes(db, contributions.map((s) => Number(s.ref)), claimed);
+    for (const sale of contributions) {
+      const code = postPots.get(Number(sale.ref));
+      if (code !== undefined) sale.postPot = code;
+    }
+  }
   const gaps = await saleGaps(db, sales, new Set(testIds));
   for (const sale of sales) sale.authorsPending = gaps.has(Number(sale.ref));
   const homes = homesOfSales(

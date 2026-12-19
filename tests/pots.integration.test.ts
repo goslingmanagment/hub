@@ -4,8 +4,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   assignUserToPage,
+  bindPotPosts,
   createFanslyPage,
   createModel,
+  createOnlyFansPage,
   insertAgentKey,
   insertSaleDecision,
   listOpenMattersOfKinds,
@@ -96,6 +98,8 @@ async function insertSale(input: {
   netMills: number;
   canonicalType?: string;
   postTip?: boolean;
+  postRef?: string;
+  fanId?: number;
 }): Promise<number> {
   txSeq += 1;
   const canonical = input.canonicalType ?? "tip";
@@ -103,10 +107,10 @@ async function insertSale(input: {
   const res = await testDb!.pool.query(
     `insert into transactions (platform_account_id, transaction_id, raw_type, canonical_type, transaction_state, raw_status,
        gross_amount_mills, source_destination_amount_mills, creator_net_amount_mills, platform_fee_mills, occurred_at,
-       source, currency, correlation_id)
-     values ($1, $2, $3::text, $3::transaction_type, 'posted', 'ok', $4, $4, $4, 0, $5, 'fansly:rest', 'USD', $6)
+       source, currency, correlation_id, fan_id)
+     values ($1, $2, $3::text, $3::transaction_type, 'posted', 'ok', $4, $4, $4, 0, $5, 'fansly:rest', 'USD', $6, $7)
      returning id`,
-    [input.pageId, `tx-pots-${txSeq}`, canonical, input.netMills, input.occurredAt, correlationId],
+    [input.pageId, `tx-pots-${txSeq}`, canonical, input.netMills, input.occurredAt, correlationId, input.fanId ?? null],
   );
   if (input.postTip && correlationId !== null) {
     await testDb!.pool.query(
@@ -114,7 +118,7 @@ async function insertSale(input: {
          post_tip_amount_mills, occurred_at, first_observed_at, last_observed_at, content_hash, source_event_id,
          source_observation_id, source_account_seq)
        values ($1, 'fansly', $2, $3, 'fan-synth-1', $4, $5, $5, $5, $6, 1, 1, $7)`,
-      [input.pageId, `post-${txSeq}`, correlationId, input.netMills, input.occurredAt, sha256Hex(correlationId), txSeq],
+      [input.pageId, input.postRef ?? `post-${txSeq}`, correlationId, input.netMills, input.occurredAt, sha256Hex(correlationId), txSeq],
     );
   }
   return Number(res.rows[0].id);
@@ -677,6 +681,50 @@ describe("Workboard pots (0443, H11)", () => {
     expect(releasedFeed.changes[0]!.distribution.inflows[0]!.transactionId).toBe(novaSale);
     expect(releasedFeed.changes[0]!.seq).toBeGreaterThan(heldSeq);
   }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("posts new tips on bound posts directly to the event across both platforms, exactly once", async (context) => {
+    if (!testDb) return context.skip();
+    const f = await fixturePot("posts");
+    const of = await createOnlyFansPage(app.db, { modelId: f.pot.modelId, label: "posts-of" });
+    const { pot } = await createPot(app, f.owner, {
+      code: "winter", name: "Winter", modelId: f.pot.modelId, pageIds: [f.page.id, of.id], opensOn: "2026-12-01",
+      closesOn: null, participantsMode: "listed", participants: ["alex", "kate"].map((personCode) =>
+        ({ personCode, fromDay: "2026-12-01", toDay: null })),
+      intakeReasons: [], formula: { kind: "equal", params: {} }, autoPost: true,
+    }, f.now);
+    const day = "2026-12-16";
+    const at = msk(`${day} 12:00`);
+    const bindings = [{ pageLabel: f.page.label, postRef: "900000000000000123" }, { pageLabel: of.label, postRef: "555" }];
+    for (const { pageLabel, postRef } of bindings) {
+      await testDb.pool.query(`insert into creator_posts (account_id, platform, platform_post_id, published_at,
+        first_observed_at, last_observed_at, content_hash, source_event_id, source_observation_id, source_account_seq)
+        select id, platform, $2, $3, $3, $3, $4, 1, 1, 1 from pages where label=$1`, [pageLabel, postRef, at, sha256Hex(postRef)]);
+    }
+    await expect(bindPotPosts(app.db, pot.code, [...bindings, { pageLabel: of.label, postRef: "404" }])).rejects.toThrow("unknown");
+    await bindPotPosts(app.db, pot.code, bindings);
+    // Pin the prospective start in this synthetic calendar. Rebinding must not reset it.
+    await testDb.pool.query("update pot_post_bindings set starts_at=$1 where pot_id=$2", [msk(`${day} 11:00`), pot.id]);
+    await bindPotPosts(app.db, pot.code, bindings);
+    const fs = { pageId: f.page.id, postTip: true, postRef: bindings[0]!.postRef, netMills: 17 };
+    const before = await insertSale({ ...fs, occurredAt: msk(`${day} 10:00`) });
+    const other = await f.sale(day);
+    const tip = await insertSale({ ...fs, occurredAt: at });
+    const fanId = Number((await testDb.pool.query("insert into fans (platform, platform_user_id, username) values ('onlyfans','604321','winter') returning id")).rows[0].id);
+    const contribution = await insertSale({ pageId: of.id, occurredAt: at, netMills: 25_000, fanId });
+    await testDb.pool.query(`insert into message_archive (account_id, platform, conversation_ref, message_ref, sender_role,
+      is_sent_by_me, occurred_at, is_tip, text_plain, text_html, content_pending)
+      values ($1, 'onlyfans', '604321', '123456', 'fan', false, $2, true, $3, $4, false)`,
+    [of.id, new Date(at.getTime() - 1020), "I've contributed $25.00 to your Campaign",
+      "I've contributed $25.00 to your <a class='text-link' href='/555/creator'>Campaign</a>"]);
+    await f.refresh(day);
+    await f.refresh(day);
+    const event = await listPotDistributions(app.db, pot.id);
+    expect(event.map((d) => d.parts[0]!.transactionId).sort()).toEqual([tip, contribution].sort());
+    expect(event.every((d) => d.reversedAt === null)).toBe(true);
+    expect(event.find((d) => d.parts[0]!.transactionId === tip)?.lines.map((l) => [l.personCode, l.baseMills]))
+      .toEqual([["alex", 9], ["kate", 8]]);
+    expect((await f.distributions()).map((d) => d.parts[0]!.transactionId).sort()).toEqual([before, other].sort());
+  });
 
   it("keeps historical parts through closure and rejects edits that remove their coverage", async (context) => {
     if (!testDb) return context.skip();
