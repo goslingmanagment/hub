@@ -133422,6 +133422,11 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 300
+                        },
+                        "text": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000
                         }
                       },
                       "required": [
@@ -157241,6 +157246,11 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 300
+                        },
+                        "text": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000
                         }
                       },
                       "required": [
@@ -158226,6 +158236,11 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 300
+                        },
+                        "text": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000
                         }
                       },
                       "required": [
@@ -254653,6 +254668,12 @@
                               "null"
                             ]
                           },
+                          "text": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "leaseUntil": {
                             "type": "string"
                           },
@@ -254715,6 +254736,7 @@
                           "itemId",
                           "queueId",
                           "why",
+                          "text",
                           "leaseUntil",
                           "templateId",
                           "followedAt",
