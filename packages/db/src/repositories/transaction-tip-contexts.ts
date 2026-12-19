@@ -25,7 +25,10 @@ export type TransactionTipContextLineageInput =
   | { lineage: TransactionTipContextLineage; sourceRawPayloadId?: never }
   | { sourceRawPayloadId: number; lineage?: never };
 
+export type TipTarget = { targetType: number; targetId: string };
+
 export type UpsertTransactionTipContextInput = {
+  targets?: readonly TipTarget[];
   accountId: number;
   platform: "fansly";
   platformTipId: string;
@@ -137,6 +140,7 @@ async function upsertTransactionTipContextUnfenced(
     and excluded.tip_message_text = transaction_tip_contexts.tip_message_text
   )`;
   const enrichmentApplies = sql`(
+    (transaction_tip_contexts.targets is null and excluded.targets is not null) or
     (
       transaction_tip_contexts.tip_amount_mills is null
       and excluded.tip_amount_mills is not null
@@ -166,6 +170,7 @@ async function upsertTransactionTipContextUnfenced(
       platform,
       platform_tip_id,
       captured_conversation_ref,
+      targets,
       tip_message_text,
       tip_message_source_raw_payload_id,
       tip_message_captured_at,
@@ -187,6 +192,7 @@ async function upsertTransactionTipContextUnfenced(
       ${input.platform},
       ${input.platformTipId},
       ${input.capturedConversationRef},
+      ${input.targets?.length ? JSON.stringify(input.targets) : null}::jsonb,
       ${input.tipMessageText},
       ${noteLineage ? sourceRawPayloadId : null},
       ${noteLineage ? input.capturedAt : null},
@@ -205,6 +211,7 @@ async function upsertTransactionTipContextUnfenced(
       ${noteLineage ? sourceObservationReceivedAt : null}
       )
       on conflict (account_id, platform_tip_id) do update set
+      targets = coalesce(transaction_tip_contexts.targets, excluded.targets),
       tip_message_text = case
         when transaction_tip_contexts.tip_message_text is null
           then excluded.tip_message_text
@@ -371,4 +378,25 @@ export async function listTransactionTipContextRawPayloadsAfterId(
       ? row.capturedAt
       : new Date(String(row.capturedAt)),
   }));
+}
+
+/** Only a post already published by this page warrants a read. No attribution until /tips confirms it. */
+export async function postTipReads(db: Database, pageId: number, contextIds: number[]): Promise<string[]> {
+  if (!contextIds.length) return [];
+  const result = await db.execute<{ post: string; tip: string }>(sql`
+    select p.platform_post_id as post, c.platform_tip_id as tip
+    from transaction_tip_contexts c
+    join pages page on page.id = c.account_id
+    cross join lateral jsonb_array_elements(c.targets) t
+    join creator_posts p on p.account_id = c.account_id and p.platform_post_id = t->>'targetId'
+    where c.account_id = ${pageId} and c.id = any(${sql.param(contextIds)}::bigint[])
+      and t->>'targetType' = '1000' and p.published_at <= c.occurred_at
+      and (c.receiver_platform_user_id is null or c.receiver_platform_user_id = page.external_page_id)
+      and not exists (select 1 from jsonb_array_elements(c.targets) x
+        where (x->>'targetType' = '12000' and x->>'targetId' is distinct from page.external_page_id)
+           or (x->>'targetType' = '1000' and x->>'targetId' <> p.platform_post_id))
+      and not exists (select 1 from creator_post_tips got
+        where got.account_id = c.account_id and got.platform_tip_id = c.platform_tip_id)`);
+  // Another tip on a post already in flight is fresh demand. The wire batch deduplicates by post.
+  return result.rows.map((row) => `${row.post}:${row.tip}`);
 }

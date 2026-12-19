@@ -563,6 +563,9 @@ export const shiftReportBoardSchema = z.object({
    * Shares given to the person that wait for a shift of theirs to land in, while they have no open one (own board only):
    * «Придёт в вашу следующую смену: 2 продажи, $40.00». Null or absent — none.
    */
+  movedShares: z.array(z.object({
+    transactionId: intId, fan: z.string(), model: z.string(), mills, landedShiftId: intId.nullable(),
+  })).optional(),
   arriving: z.object({ count: z.number().int().positive(), mills }).nullable().optional(),
   /**
    * The person's own shift a sale may be taken into now (going, or closed with its report still a draft): «Взять в

@@ -34,6 +34,14 @@ export function Receipt({ api }: { api: BoardApi }) {
         </div>
       ))}
       {off !== "" && <div className="rc-off">{off}</div>}
+      {board.movedShares?.map((share) => (
+        <div className="rc-off" key={share.transactionId}>
+          <b>{share.fan} · ваша доля {usd(share.mills)}</b> · {share.landedShiftId === null
+            ? <>ждёт следующей смены {share.model}</>
+            : <Link className="lk" to={`/report/${share.landedShiftId}`}>учтена в №{share.landedShiftId}</Link>}
+          {" · "}в №{report.shift.id} не включена
+        </div>
+      ))}
       {hint !== null && <div className="rc-off">{hint}</div>}
       <div className="perf" />
       <div className="rl is-tot"><span>Итого, {salesCount(board.totals.count)}</span><i /><b>{usd(board.totals.nowMills)}</b></div>

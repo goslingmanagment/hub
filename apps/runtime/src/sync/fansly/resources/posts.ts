@@ -78,7 +78,7 @@ import { count, DAY_MS, recordOf, text } from "../lib/values.ts";
 // an HTTP failure opens the queue rows' breaker. The legacy daily cap and
 // continuations are retired.
 
-export type PostsVariant = "refresh" | "backfill" | "engagement";
+export type PostsVariant = "tip-targets" | "refresh" | "backfill" | "engagement";
 /** The engagement walk looks at its queue again this long after it found
  *  nothing due (the legacy phase ran once per 6-hour posts cadence). */
 export const POST_ENGAGEMENT_RECHECK_MS = 6 * 60 * 60 * 1000;
@@ -516,8 +516,36 @@ const engagementModule: ResourceModule = {
   },
 };
 
+// A page trigger, separate from the six-hour timeline cursor. Like the companion read, the
+// scoped journal entry is the whole result: only the post-tip projector may credit the pot.
+function tipBatch(work: { params: unknown; cursor: unknown }) {
+  const ids = stringList(recordOf(work.params).ids) ?? [];
+  const start = Number(recordOf(work.cursor).asked ?? 0);
+  const batch = ids.slice(start, start + POST_BATCH_SIZE);
+  const targets = [...new Set(batch.map((id) => id.split(":")[0]!))];
+  return { targets, asked: start + batch.length, total: ids.length };
+}
+
+const tipTargetsModule: ResourceModule = {
+  async plan(work) {
+    const { targets } = tipBatch(work);
+    return targets.length === 0 ? { kind: "done", reason: "tips_read" } : { kind: "request", request: tipsRequest(targets) };
+  },
+  async apply(_tx, input) {
+    const { targets, asked, total } = tipBatch(input.work);
+    if (!sameIds(requestedTargetIds(input.request), targets)) throw new ApplyQuarantine("post_tips_cursor_mismatch", { asked });
+    return {
+      work: asked < total ? { satisfiesRevision: false, nextDueAt: input.now, cursor: { asked } }
+        : { satisfiesRevision: true, close: "done", closeReason: "tips_read", cursor: { asked } },
+      followups: [],
+    };
+  },
+};
+
 export function postsModule(variant: PostsVariant): ResourceModule {
   switch (variant) {
+    case "tip-targets":
+      return tipTargetsModule;
     case "refresh":
       return walkModule("refresh");
     case "backfill":

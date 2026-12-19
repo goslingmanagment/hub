@@ -312,6 +312,29 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   const sightings = gone ? [] : (await listOpenSaleSightings(db, { pageIds, from: subject.shift.startedAt, to: windowEnd }))
     .filter((one) => one.addedHandinId === null || one.addedHandinId === handin?.id);
 
+  // The counted version may contain no trace of a sale once a decision moves its share. Keep
+  // the original report's evidence, never adding the moved money to the draft or receipt.
+  const source = new Map<number, HandinVersionLine>();
+  if (own && !preview && !gone && phase === "counted") {
+    for (const version of [...candidates, ...input.versions]) {
+      for (const line of version.lines) {
+        if (line.transactionId !== null && line.amountMills > 0 && visible(line.pageLabel)) source.set(line.transactionId, line);
+      }
+    }
+    for (const line of base) if (line.transactionId !== null && line.amountMills > 0) source.delete(line.transactionId);
+  }
+  const moving = source.size === 0 ? [] : await listSaleDeliveries(db, { userIds: subject.userIds, transactionIds: [...source.keys()] });
+  const shifted = moving.flatMap((row) => {
+    const id = row.decision.transactionId;
+    if (id === null || row.decision.kind !== "split" || row.shiftId === subject.shift.id || row.ownerSince !== null
+      || (row.state !== "pending" && row.state !== "applied")) return [];
+    const line = source.get(id);
+    if (!line || line.pageLabel === null) return [];
+    const share = splitShares(line.netMills, decisionShares(row.decision)).find((part) => part.userId === row.recipient);
+    if (!share?.mills) return [];
+    return [{ transactionId: id, mills: share.mills, model: catalog.info.get(line.pageLabel)?.modelName ?? line.pageLabel,
+      landedShiftId: row.state === "applied" ? row.shiftId : null }];
+  });
   const ids = [...baseIds, ...late.map((line) => line.transactionId!), ...before.map((sale) => sale.transactionId)];
   const claims = ids.length === 0 ? [] : await listSaleClaims(db, { transactionIds: ids, kinds: ["claim"] });
   // The sales someone else's word settled or took to the decider (a take, an agreement, a dispute): one take per sale, a
@@ -319,7 +342,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   const settledElsewhere = new Set((ids.length === 0 ? [] : await listSaleClaims(db, { transactionIds: ids, states: ["agreed", "owner"] }))
     .filter((claim) => claim.transactionId !== null && claim.claimantHandinId !== handin?.id && !(claim.claimantUserId !== null && subject.userIds.includes(claim.claimantUserId)))
     .map((claim) => claim.transactionId!));
-  const fans = await listHandinSaleFans(db, ids);
+  const fans = await listHandinSaleFans(db, [...ids, ...shifted.map((item) => item.transactionId)]);
   const refs = await listTransactionPlatformRefs(db, ids);
   const colleagues = own ? await listHandinColleagues(db, { pageIds, exceptUserIds: subject.userIds }) : [];
   // A word names only a colleague of the sale's own page (the write checks it there): one read a page of the shift.
@@ -1071,6 +1094,10 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       count: othersSums.get(shift.id)?.count ?? 0,
       mills: othersSums.get(shift.id)?.mills ?? 0,
     })),
+    movedShares: shifted.map((item) => {
+      const fan = fans.get(item.transactionId);
+      return { ...item, fan: fan?.alias || fan?.name || fan?.username || "Фан без имени" };
+    }),
     arriving: own && !preview && openShift === null ? await arrivingOf(db, subject.userIds) : null,
     openShiftId: openShift?.id ?? null,
     collectionStops: await collectionStopsOf(db, shiftLabels.flatMap((label) => catalog.idOf.get(label) ?? []), subject.shift.state === "going" ? now : subject.shift.endedAt, now),

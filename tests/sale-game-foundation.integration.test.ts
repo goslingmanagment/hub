@@ -505,4 +505,25 @@ describe("the sale game's foundation: landing, closed reports, deliveries and th
     expect(own).toEqual([{ transactionId: halfCounted, where: "report", netMills: 20_000 }, { transactionId: half, where: "arriving", netMills: 15_000 }]);
     await q("update shifts set state = 'closed' where id = $1", [current]);
   });
+  it("keeps a missing half open until both shares land, including on another login (8612026)", async (context) => {
+    if (!testDb) return context.skip();
+    const at = Date.now() - 12 * DAY_MS;
+    const sale = await insertSale("mia-1", 40_000, new Date(at));
+    const shift = (userId: number, days: number) => insertShift(userId, ["mia-1"], new Date(at + days * DAY_MS), new Date(at + days * DAY_MS + HOUR_MS), "closed");
+    const first = await shift(users.anna!, 0);
+    const origin = await countedReport(users.anna!, first, []);
+    const half = line(sale, "mia-1", 40_000, { group: "mine", amountMills: 20_000 });
+    await countedReport(users.anna2!, await shift(users.anna2!, 1), [half]);
+    await q("update sale_homes set home = 'shift', reason = 'agreed', shares = $2::jsonb where transaction_id = $1", [sale, JSON.stringify([
+      { userId: users.anna, shiftId: first, mills: 20_000, percent: 50 },
+      { userId: users.bella, shiftId: null, mills: 20_000, percent: 50 },
+    ])]);
+    const state = async () => {
+      await runSaleClaims(app, new Date());
+      return (await q("select state from matters where reason_key = $1", [`sale.delivery_stuck:late:${origin}`])).rows;
+    };
+    expect(await state()).toEqual([{ state: "open" }]);
+    await countedReport(users.bella!, await shift(users.bella!, 2), [half]);
+    expect(await state()).toEqual([{ state: "closed" }]);
+  });
 });

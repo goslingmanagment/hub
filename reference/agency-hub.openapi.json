@@ -222519,6 +222519,50 @@
                                 }
                               ]
                             },
+                            "movedShares": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "transactionId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "fan": {
+                                    "type": "string"
+                                  },
+                                  "model": {
+                                    "type": "string"
+                                  },
+                                  "mills": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "landedShiftId": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "transactionId",
+                                  "fan",
+                                  "model",
+                                  "mills",
+                                  "landedShiftId"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
                             "arriving": {
                               "anyOf": [
                                 {
@@ -228740,6 +228784,50 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "movedShares": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "transactionId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "fan": {
+                                    "type": "string"
+                                  },
+                                  "model": {
+                                    "type": "string"
+                                  },
+                                  "mills": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "landedShiftId": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "transactionId",
+                                  "fan",
+                                  "model",
+                                  "mills",
+                                  "landedShiftId"
+                                ],
+                                "additionalProperties": false
+                              }
                             },
                             "arriving": {
                               "anyOf": [
@@ -353096,6 +353184,50 @@
                                         }
                                       ]
                                     },
+                                    "movedShares": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "transactionId": {
+                                            "type": "integer",
+                                            "exclusiveMinimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "fan": {
+                                            "type": "string"
+                                          },
+                                          "model": {
+                                            "type": "string"
+                                          },
+                                          "mills": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "landedShiftId": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer",
+                                                "exclusiveMinimum": 0,
+                                                "maximum": 9007199254740991
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "transactionId",
+                                          "fan",
+                                          "model",
+                                          "mills",
+                                          "landedShiftId"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    },
                                     "arriving": {
                                       "anyOf": [
                                         {
@@ -358345,6 +358477,50 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "movedShares": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "transactionId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "fan": {
+                                    "type": "string"
+                                  },
+                                  "model": {
+                                    "type": "string"
+                                  },
+                                  "mills": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "landedShiftId": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "transactionId",
+                                  "fan",
+                                  "model",
+                                  "mills",
+                                  "landedShiftId"
+                                ],
+                                "additionalProperties": false
+                              }
                             },
                             "arriving": {
                               "anyOf": [
@@ -363600,6 +363776,50 @@
                                 }
                               ]
                             },
+                            "movedShares": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "transactionId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "fan": {
+                                    "type": "string"
+                                  },
+                                  "model": {
+                                    "type": "string"
+                                  },
+                                  "mills": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "landedShiftId": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "transactionId",
+                                  "fan",
+                                  "model",
+                                  "mills",
+                                  "landedShiftId"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
                             "arriving": {
                               "anyOf": [
                                 {
@@ -368735,6 +368955,50 @@
                                       "type": "null"
                                     }
                                   ]
+                                },
+                                "movedShares": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "transactionId": {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "fan": {
+                                        "type": "string"
+                                      },
+                                      "model": {
+                                        "type": "string"
+                                      },
+                                      "mills": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "landedShiftId": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "exclusiveMinimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "transactionId",
+                                      "fan",
+                                      "model",
+                                      "mills",
+                                      "landedShiftId"
+                                    ],
+                                    "additionalProperties": false
+                                  }
                                 },
                                 "arriving": {
                                   "anyOf": [
@@ -373841,6 +374105,50 @@
                                 }
                               ]
                             },
+                            "movedShares": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "transactionId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "fan": {
+                                    "type": "string"
+                                  },
+                                  "model": {
+                                    "type": "string"
+                                  },
+                                  "mills": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "landedShiftId": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "transactionId",
+                                  "fan",
+                                  "model",
+                                  "mills",
+                                  "landedShiftId"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
                             "arriving": {
                               "anyOf": [
                                 {
@@ -378976,6 +379284,50 @@
                                       "type": "null"
                                     }
                                   ]
+                                },
+                                "movedShares": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "transactionId": {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "fan": {
+                                        "type": "string"
+                                      },
+                                      "model": {
+                                        "type": "string"
+                                      },
+                                      "mills": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "landedShiftId": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "exclusiveMinimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "transactionId",
+                                      "fan",
+                                      "model",
+                                      "mills",
+                                      "landedShiftId"
+                                    ],
+                                    "additionalProperties": false
+                                  }
                                 },
                                 "arriving": {
                                   "anyOf": [
@@ -384046,6 +384398,50 @@
                                 }
                               ]
                             },
+                            "movedShares": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "transactionId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "fan": {
+                                    "type": "string"
+                                  },
+                                  "model": {
+                                    "type": "string"
+                                  },
+                                  "mills": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "landedShiftId": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "transactionId",
+                                  "fan",
+                                  "model",
+                                  "mills",
+                                  "landedShiftId"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
                             "arriving": {
                               "anyOf": [
                                 {
@@ -389181,6 +389577,50 @@
                                       "type": "null"
                                     }
                                   ]
+                                },
+                                "movedShares": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "transactionId": {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "fan": {
+                                        "type": "string"
+                                      },
+                                      "model": {
+                                        "type": "string"
+                                      },
+                                      "mills": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "landedShiftId": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "exclusiveMinimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "transactionId",
+                                      "fan",
+                                      "model",
+                                      "mills",
+                                      "landedShiftId"
+                                    ],
+                                    "additionalProperties": false
+                                  }
                                 },
                                 "arriving": {
                                   "anyOf": [
@@ -394902,6 +395342,50 @@
                                     }
                                   ]
                                 },
+                                "movedShares": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "transactionId": {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "fan": {
+                                        "type": "string"
+                                      },
+                                      "model": {
+                                        "type": "string"
+                                      },
+                                      "mills": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "landedShiftId": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "exclusiveMinimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "transactionId",
+                                      "fan",
+                                      "model",
+                                      "mills",
+                                      "landedShiftId"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
                                 "arriving": {
                                   "anyOf": [
                                     {
@@ -400011,6 +400495,50 @@
                                       "type": "null"
                                     }
                                   ]
+                                },
+                                "movedShares": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "transactionId": {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "fan": {
+                                        "type": "string"
+                                      },
+                                      "model": {
+                                        "type": "string"
+                                      },
+                                      "mills": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "landedShiftId": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "exclusiveMinimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "transactionId",
+                                      "fan",
+                                      "model",
+                                      "mills",
+                                      "landedShiftId"
+                                    ],
+                                    "additionalProperties": false
+                                  }
                                 },
                                 "arriving": {
                                   "anyOf": [
@@ -405269,6 +405797,50 @@
                                 }
                               ]
                             },
+                            "movedShares": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "transactionId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "fan": {
+                                    "type": "string"
+                                  },
+                                  "model": {
+                                    "type": "string"
+                                  },
+                                  "mills": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "landedShiftId": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "transactionId",
+                                  "fan",
+                                  "model",
+                                  "mills",
+                                  "landedShiftId"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
                             "arriving": {
                               "anyOf": [
                                 {
@@ -410404,6 +410976,50 @@
                                       "type": "null"
                                     }
                                   ]
+                                },
+                                "movedShares": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "transactionId": {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "fan": {
+                                        "type": "string"
+                                      },
+                                      "model": {
+                                        "type": "string"
+                                      },
+                                      "mills": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "landedShiftId": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "exclusiveMinimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "transactionId",
+                                      "fan",
+                                      "model",
+                                      "mills",
+                                      "landedShiftId"
+                                    ],
+                                    "additionalProperties": false
+                                  }
                                 },
                                 "arriving": {
                                   "anyOf": [
@@ -415729,6 +416345,50 @@
                                     }
                                   ]
                                 },
+                                "movedShares": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "transactionId": {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "fan": {
+                                        "type": "string"
+                                      },
+                                      "model": {
+                                        "type": "string"
+                                      },
+                                      "mills": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "landedShiftId": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "exclusiveMinimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "transactionId",
+                                      "fan",
+                                      "model",
+                                      "mills",
+                                      "landedShiftId"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
                                 "arriving": {
                                   "anyOf": [
                                     {
@@ -420854,6 +421514,50 @@
                                 }
                               ]
                             },
+                            "movedShares": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "transactionId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "fan": {
+                                    "type": "string"
+                                  },
+                                  "model": {
+                                    "type": "string"
+                                  },
+                                  "mills": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "landedShiftId": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "transactionId",
+                                  "fan",
+                                  "model",
+                                  "mills",
+                                  "landedShiftId"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
                             "arriving": {
                               "anyOf": [
                                 {
@@ -425989,6 +426693,50 @@
                                       "type": "null"
                                     }
                                   ]
+                                },
+                                "movedShares": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "transactionId": {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "fan": {
+                                        "type": "string"
+                                      },
+                                      "model": {
+                                        "type": "string"
+                                      },
+                                      "mills": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "landedShiftId": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "exclusiveMinimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "transactionId",
+                                      "fan",
+                                      "model",
+                                      "mills",
+                                      "landedShiftId"
+                                    ],
+                                    "additionalProperties": false
+                                  }
                                 },
                                 "arriving": {
                                   "anyOf": [
@@ -431069,6 +431817,50 @@
                                 }
                               ]
                             },
+                            "movedShares": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "transactionId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "fan": {
+                                    "type": "string"
+                                  },
+                                  "model": {
+                                    "type": "string"
+                                  },
+                                  "mills": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "landedShiftId": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "transactionId",
+                                  "fan",
+                                  "model",
+                                  "mills",
+                                  "landedShiftId"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
                             "arriving": {
                               "anyOf": [
                                 {
@@ -436204,6 +436996,50 @@
                                       "type": "null"
                                     }
                                   ]
+                                },
+                                "movedShares": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "transactionId": {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "fan": {
+                                        "type": "string"
+                                      },
+                                      "model": {
+                                        "type": "string"
+                                      },
+                                      "mills": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "landedShiftId": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "exclusiveMinimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "transactionId",
+                                      "fan",
+                                      "model",
+                                      "mills",
+                                      "landedShiftId"
+                                    ],
+                                    "additionalProperties": false
+                                  }
                                 },
                                 "arriving": {
                                   "anyOf": [
@@ -441892,6 +442728,50 @@
                                 }
                               ]
                             },
+                            "movedShares": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "transactionId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "fan": {
+                                    "type": "string"
+                                  },
+                                  "model": {
+                                    "type": "string"
+                                  },
+                                  "mills": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "landedShiftId": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "transactionId",
+                                  "fan",
+                                  "model",
+                                  "mills",
+                                  "landedShiftId"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
                             "arriving": {
                               "anyOf": [
                                 {
@@ -447153,6 +448033,50 @@
                                 }
                               ]
                             },
+                            "movedShares": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "transactionId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "fan": {
+                                    "type": "string"
+                                  },
+                                  "model": {
+                                    "type": "string"
+                                  },
+                                  "mills": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "landedShiftId": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "transactionId",
+                                  "fan",
+                                  "model",
+                                  "mills",
+                                  "landedShiftId"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
                             "arriving": {
                               "anyOf": [
                                 {
@@ -452370,6 +453294,50 @@
                                 }
                               ]
                             },
+                            "movedShares": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "transactionId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "fan": {
+                                    "type": "string"
+                                  },
+                                  "model": {
+                                    "type": "string"
+                                  },
+                                  "mills": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "landedShiftId": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "transactionId",
+                                  "fan",
+                                  "model",
+                                  "mills",
+                                  "landedShiftId"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
                             "arriving": {
                               "anyOf": [
                                 {
@@ -457586,6 +458554,50 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "movedShares": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "transactionId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "fan": {
+                                    "type": "string"
+                                  },
+                                  "model": {
+                                    "type": "string"
+                                  },
+                                  "mills": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "landedShiftId": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "transactionId",
+                                  "fan",
+                                  "model",
+                                  "mills",
+                                  "landedShiftId"
+                                ],
+                                "additionalProperties": false
+                              }
                             },
                             "arriving": {
                               "anyOf": [
@@ -463024,6 +464036,50 @@
                                     }
                                   ]
                                 },
+                                "movedShares": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "transactionId": {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "fan": {
+                                        "type": "string"
+                                      },
+                                      "model": {
+                                        "type": "string"
+                                      },
+                                      "mills": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "landedShiftId": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "exclusiveMinimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "transactionId",
+                                      "fan",
+                                      "model",
+                                      "mills",
+                                      "landedShiftId"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
                                 "arriving": {
                                   "anyOf": [
                                     {
@@ -468107,6 +469163,50 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "movedShares": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "transactionId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "fan": {
+                                    "type": "string"
+                                  },
+                                  "model": {
+                                    "type": "string"
+                                  },
+                                  "mills": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "landedShiftId": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "transactionId",
+                                  "fan",
+                                  "model",
+                                  "mills",
+                                  "landedShiftId"
+                                ],
+                                "additionalProperties": false
+                              }
                             },
                             "arriving": {
                               "anyOf": [
@@ -473335,6 +474435,50 @@
                                 }
                               ]
                             },
+                            "movedShares": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "transactionId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "fan": {
+                                    "type": "string"
+                                  },
+                                  "model": {
+                                    "type": "string"
+                                  },
+                                  "mills": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "landedShiftId": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "transactionId",
+                                  "fan",
+                                  "model",
+                                  "mills",
+                                  "landedShiftId"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
                             "arriving": {
                               "anyOf": [
                                 {
@@ -478471,6 +479615,50 @@
                                     }
                                   ]
                                 },
+                                "movedShares": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "transactionId": {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "fan": {
+                                        "type": "string"
+                                      },
+                                      "model": {
+                                        "type": "string"
+                                      },
+                                      "mills": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "landedShiftId": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "exclusiveMinimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "transactionId",
+                                      "fan",
+                                      "model",
+                                      "mills",
+                                      "landedShiftId"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
                                 "arriving": {
                                   "anyOf": [
                                     {
@@ -483559,6 +484747,50 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "movedShares": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "transactionId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "fan": {
+                                    "type": "string"
+                                  },
+                                  "model": {
+                                    "type": "string"
+                                  },
+                                  "mills": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "landedShiftId": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "transactionId",
+                                  "fan",
+                                  "model",
+                                  "mills",
+                                  "landedShiftId"
+                                ],
+                                "additionalProperties": false
+                              }
                             },
                             "arriving": {
                               "anyOf": [
@@ -515036,6 +516268,50 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "movedShares": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "transactionId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "fan": {
+                                    "type": "string"
+                                  },
+                                  "model": {
+                                    "type": "string"
+                                  },
+                                  "mills": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "landedShiftId": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "transactionId",
+                                  "fan",
+                                  "model",
+                                  "mills",
+                                  "landedShiftId"
+                                ],
+                                "additionalProperties": false
+                              }
                             },
                             "arriving": {
                               "anyOf": [
