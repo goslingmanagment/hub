@@ -383,6 +383,8 @@ export async function draftFacts(
     if (allowedLabels !== null && !allowedLabels.has(sale.pageLabel)) return [];
     const home = live.homes[index]!;
     const at = Date.parse(sale.occurredAt);
+    const activeDuringGap = home.reason === "authors_pending" && at >= window.from && at < window.to
+      && live.gaps.get(Number(sale.transactionRef))?.active.some((minute) => subject.userIds.includes(minute.userId)) === true;
     const isDayNobody = home.kind === "nobody" && home.reason !== "owner_nobody"
       && candidatePageLabels.has(sale.pageLabel) && !Number.isNaN(reportDayStart) && at >= reportDayStart && at < reportDayEnd;
     return [{
@@ -409,7 +411,7 @@ export async function draftFacts(
       heldByShift: workRef !== null && sale.holders.includes(workRef),
       // Strict report window only (plus same-day unclaimed nobody for messaged-fan lookup); solo-page 24h visibility
       // is enforced separately in `classifySale` strictly for unclaimed `nobody` sales inside `[reportDayStart, reportDayEnd)`.
-      inReportWindow: (window.pages.has(sale.pageLabel) && at >= window.from && at < window.to) || isDayNobody,
+      inReportWindow: activeDuringGap || (window.pages.has(sale.pageLabel) && at >= window.from && at < window.to) || isDayNobody,
     }];
   });
 
@@ -790,7 +792,7 @@ export function draftLines(facts: Pick<DraftFacts, "classified" | "senders"> & P
     const mark = markOf.get(one.sale.transactionId);
     // A word the line no longer takes (the rule moved the sale) is set aside, not applied.
     const takes = (word: Statement) => (one.claimed === true ? word === "mine" : statementAllowed(one.group, word));
-    const statement = mark?.statement != null && takes(mark.statement) ? mark.statement : null;
+    const statement = one.sale.home.reason !== "authors_pending" && mark?.statement != null && takes(mark.statement) ? mark.statement : null;
     const plain = lineAmount({
       group: one.group, netMills: one.sale.netMills, shareMills: one.shareMills, homeKind: one.sale.home.kind, homeReason: one.sale.home.reason,
       statement, alreadyIn: one.alreadyIn !== null, claimed: one.claimed === true, otherReport: one.otherReport === true,

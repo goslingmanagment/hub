@@ -27,7 +27,7 @@ for at password sign-in (`client: "chat-extension"`): it reaches only the
 96 routes marked "yes", and every route marked "no" refuses it with 403.
 A full device token is not affected.
 
-## Routes (628)
+## Routes (629)
 
 | Method | Path | Route key | Kind | Roles | Page scope | chat-extension token |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -346,6 +346,7 @@ A full device token is not affected.
 | GET | `/api/v1/agent/team/sale-chain` | `agentSaleChain` | `agentKey` | — | — | no |
 | POST | `/api/v1/agent/team/sale-context` | `agentSaleContext` | `agentKey` | — | — | no |
 | POST | `/api/v1/agent/team/sales` | `agentTeamSales` | `agentKey` | — | — | no |
+| GET | `/api/v1/agent/team/send-coverage` | `agentSendCoverage` | `agentKey` | — | — | no |
 | GET | `/api/v1/agent/team/shift-review` | `agentShiftReview` | `agentKey` | — | — | no |
 | GET | `/api/v1/agent/threads` | `agentThreads` | `agentKey` | — | — | no |
 | POST | `/api/v1/ai/features/:feature` | `aiFeatureStream` | `apiKey` | — | — | yes |

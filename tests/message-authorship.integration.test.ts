@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createFanslyPage, createModel, listAllAutomatedTexts, listFanAuthorshipShifts, listPageAuthorshipDays, listShiftReviewMessages } from "@agency_hub_core/db";
 
+import { homeOfSale, type RuleSale } from "../apps/runtime/src/services/sale-rule.ts";
+import { saleGaps } from "../apps/runtime/src/services/send-coverage.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount } from "../apps/runtime/src/services/auth.ts";
 import { autoOpenings, isAutomatedText, readAutomatedSentTexts } from "../apps/runtime/src/services/automated-texts.ts";
@@ -215,5 +217,21 @@ describe("listPageAuthorshipDays", () => {
       [pageId, userId, at(50), at(55)],
     );
     expect(await listFanAuthorshipShifts(app.db, { pageId, fanRef: "7300000001" })).toMatchObject([{ messages: 2, priced: 1 }]);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+  it("holds the colleague's sale in a gap but preserves a PPV sender", async (context) => {
+    if (!testDb) return context.skip();
+    const saleAt = new Date("2026-12-01T10:00:00Z");
+    await testDb.pool.query(
+      `insert into message_archive (account_id, platform, conversation_ref, message_ref, sender_role, is_sent_by_me, occurred_at, text_plain, message_type)
+       values ($1, 'fansly', '8123', '991123', 'model', true, $2, 'personal', null)`, [pageId, saleAt]);
+    const now = saleAt.getTime();
+    const works = [{ ref: "held", userId, kind: "shift" as const, startedAt: now - 60_000, endedAt: now + 60_000 }];
+    const sale: RuleSale = { ref: "123", pageId, occurredAt: now, netMills: 1000, kind: "tip", holders: ["held"],
+      ppvSender: null, postTip: false, campaign: false, lastWriter: null, marks: [], resolution: null, claimedBy: null };
+    expect(homeOfSale(sale, works, [], now).reason).toBe("holder");
+    sale.authorsPending = (await saleGaps(app.db, [sale], new Set())).has(123);
+    expect(homeOfSale(sale, works, [], now)).toMatchObject({ kind: "unknown", reason: "authors_pending", shares: [] });
+    expect(homeOfSale({ ...sale, kind: "ppv", ppvSender: { userId, role: "chatter", leftAt: null } }, works, [], now))
+      .toMatchObject({ kind: "shift", reason: "ppv_sender" });
   }, INTEGRATION_TEST_TIMEOUT_MS);
 });

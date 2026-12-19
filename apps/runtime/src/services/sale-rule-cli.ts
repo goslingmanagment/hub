@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { sendGapReport } from "./send-gap-report.ts";
 import { InvalidArgumentError, type Command } from "commander";
 
 import { createDb, createPool, readSaleRuleSwitch, setSaleRuleSwitch } from "@agency_hub_core/db";
@@ -41,6 +43,27 @@ export function readOnlyConnectionString(url: string): string {
 }
 
 export function registerSaleRuleCommands(program: Command): void {
+  program.command("send-gap:report")
+    .description("Sales during gaps in client authorship, read only")
+    .requiredOption("--page <label>").requiredOption("--from <iso>").requiredOption("--to <iso>")
+    .option("--session-log <path>", "ChatSpace session export").option("--account <id>", "ChatSpace account of this page")
+    .action(async (options: { page: string; from: string; to: string; sessionLog?: string; account?: string }) => {
+      const url = process.env.DATABASE_URL;
+      if (!url) throw new Error("DATABASE_URL is not set");
+      const from = new Date(options.from);
+      const to = new Date(options.to);
+      if (!(from < to)) throw new Error("Invalid window");
+      if (options.sessionLog && !options.account) throw new Error("Supply --account with --session-log");
+      const log = options.sessionLog ? await readFile(options.sessionLog, "utf8") : "";
+      const pool = createPool(readOnlyConnectionString(url), { applicationName: "hub-send-gap-report" });
+      try {
+        const result = await sendGapReport(createDb(pool), options.page, from, to, log, options.account);
+        console.log(JSON.stringify(result));
+      } finally {
+        await pool.end();
+      }
+    });
+
   program
     .command("sale-rule:compare")
     .description("«Было и стало» of the screens' switch: «Смены» off and on, per person and day (read-only)")

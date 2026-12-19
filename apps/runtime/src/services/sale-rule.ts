@@ -52,7 +52,7 @@ const DAY_MS = 86_400_000;
  * is one line here, and `version` names it on every home written.
  */
 export const SALE_RULE = {
-  version: "2026-11-12.1",
+  version: "2026-12-19.1",
   /** A lone page worker is an owner suggestion. Only a decision gives them the sale. */
   soloPageToChatter: false,
   /** The first instant the rule settles; its Moscow date is the first day of work it pays (owner, 2026-11-08). */
@@ -93,6 +93,7 @@ export const SALE_HOME_REASONS = [
   "sale_before_rule",
   "work_before_rule",
   "holder_not_in_works",
+  "authors_pending",
   "ppv_sender",
   "ppv_sender_other_page",
   "ppv_sender_next_shift",
@@ -123,6 +124,7 @@ const waitDays = SALE_RULE.ppvWaitMs / DAY_MS;
 export const SALE_HOME_REASON_TEXT: Readonly<Record<SaleHomeReason, string>> = {
   sale_before_rule: "продажа до правила",
   work_before_rule: "по-старому: смена дня до правила",
+  authors_pending: "Проверяем: автор уточняется",
   holder_not_in_works: "факты неполны: смены держателя нет",
   ppv_sender: "PPV отправителя, его смена",
   ppv_sender_other_page: "PPV отправителя, его смена на другой странице",
@@ -202,6 +204,7 @@ export interface RuleMark {
 
 /** One sale with the facts the rule reads. */
 export interface RuleSale {
+  authorsPending?: boolean;
   ref: string;
   /** The page of the sale: the schedule slots it is read against; null — unknown, no slot runs. */
   pageId: number | null;
@@ -375,6 +378,10 @@ function home(rule: SaleRuleConfig, sale: RuleSale, ix: Index, now: number): Sal
     return homeOf("shift", "owner_claim", {
       shares: [{ workRef: null, userId: sale.claimedBy, percent: 100, mills: sale.netMills }], slotJunction: found.slotJunction,
     });
+  }
+  if (sale.authorsPending && (found.kind === "decide"
+    || ["holder", "last_writer", "look_in_last_writer", "slot_owner", "no_holder", "no_last_writer"].includes(found.reason))) {
+    return homeOf("unknown", "authors_pending");
   }
   return found;
 }

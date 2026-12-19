@@ -1,3 +1,4 @@
+import { saleGaps } from "./send-coverage.ts";
 import type { AgentTeamSale, AgentTeamSalesResponse, AgentTeamWork } from "@agency_hub_core/contracts";
 import {
   acquireErasureFenceSharedLock,
@@ -429,11 +430,12 @@ export async function readHandedInReportDates(db: Database, shiftRows: readonly 
 export async function computeSaleHomes(
   db: Database,
   input: { from: Date; to: Date; now: Date; rule?: SaleRuleConfig; slots?: SaleSlotProvider; ignoreDecisionsOf?: readonly number[] },
-): Promise<{ answer: AgentTeamSalesResponse; homes: SaleHome[]; pageIds: Map<string, number>; logins: PeopleLogins; reports: CurrentReport[] }> {
+): Promise<{ answer: AgentTeamSalesResponse; homes: SaleHome[]; pageIds: Map<string, number>; logins: PeopleLogins; reports: CurrentReport[]; gaps: Awaited<ReturnType<typeof saleGaps>> }> {
   const rule = input.rule ?? SALE_RULE;
   // Every page of both realms (sandbox/realm.ts): a test sale has its home like any other; the realms never meet in
   // one sale (a person works pages of one realm).
-  const pages = [...await listVisiblePages(db), ...await listVisiblePages(db, await listTestPageIds(db))];
+  const testIds = await listTestPageIds(db);
+  const pages = [...await listVisiblePages(db), ...await listVisiblePages(db, testIds)];
   const pageIds = new Map(pages.map((page) => [page.label, page.id]));
   const modelOfPage = new Map(pages.map((page) => [page.id, page.modelSlug ?? `page:${page.id}`]));
   const logins = peopleLoginsOf(await listLoginPeople(db, "both"));
@@ -443,11 +445,14 @@ export async function computeSaleHomes(
   // What people said in their handed-in reports and what the owner decided, instead of the old shift-report tables.
   const { inputs, reports } = await saleRuleInputs(db, answer.sales.map((sale) => Number(sale.transactionRef)).filter(Number.isSafeInteger),
     input.ignoreDecisionsOf === undefined ? {} : { ignoreDecisionsOf: input.ignoreDecisionsOf });
+  const sales = ruleSalesOf(answer.sales, { pageIds, leftAt, inputs });
+  const gaps = await saleGaps(db, sales, new Set(testIds));
+  for (const sale of sales) sale.authorsPending = gaps.has(Number(sale.ref));
   const homes = homesOfSales(
-    ruleSalesOf(answer.sales, { pageIds, leftAt, inputs }), ruleWorksOf(answer.works, pageIds), slots, ruleNowOf(answer), rule,
+    sales, ruleWorksOf(answer.works, pageIds), slots, ruleNowOf(answer), rule,
     { personOf: logins.personOf, modelOf: (pageId) => modelOfPage.get(pageId) ?? `page:${pageId}` },
   );
-  return { answer, homes, pageIds, logins, reports };
+  return { answer, homes, pageIds, logins, reports, gaps };
 }
 
 /**
@@ -515,7 +520,7 @@ export async function refreshSaleHomesForDay(
     for (const pageId of sortedPageIds) {
       await acquireErasureFenceSharedLock(tx, pageId);
     }
-    const { answer, homes, pageIds, logins, reports } = await computeSaleHomes(tx, { from: dayStart, to: dayEnd, now: effectiveNow, slots: registrySlots(tx) });
+    const { answer, homes, pageIds, logins, reports, gaps } = await computeSaleHomes(tx, { from: dayStart, to: dayEnd, now: effectiveNow, slots: registrySlots(tx) });
     const counted = countedLinesOf(reports);
     const pieces = workPiecesOf(answer.works);
     const shiftRows = await listShiftRows(tx, { from: new Date(Date.parse(answer.workFrom) - DAY_MS), to: new Date(Date.parse(answer.workTo) + DAY_MS) });
@@ -532,7 +537,8 @@ export async function refreshSaleHomesForDay(
     for (const realm of ["live", "test"] as const) {
       const scoped = rows.filter((row) => testPages.has(row.pageId) === (realm === "test"));
       const suggestions = await soloPageSuggestions(tx, realm, scoped.map((row) => ({ ...row, day })));
-      for (const row of scoped) row.suggestedPersonId = suggestions.get(row.transactionId)?.personId ?? null;
+      for (const row of scoped) row.suggestedPersonId = row.reason === "authors_pending"
+        ? gaps.get(row.transactionId)?.suggestion?.personId ?? null : suggestions.get(row.transactionId)?.personId ?? null;
     }
     const written = await upsertSaleHomes(tx, rows, effectiveNow);
     const retracted = await deleteVanishedSaleHomesInWindow(tx, {
