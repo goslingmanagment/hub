@@ -328,6 +328,11 @@ export interface ShiftReviewCounts {
   replies: Array<{ at: number; seconds: number }>;
 }
 
+/** Number of buckets on the review timeline, including breaks and both partial minutes. */
+export function shiftPulseMinutes(start: number, end: number): number {
+  return Math.max(1, Math.ceil(end / 60_000) - Math.floor(start / 60_000));
+}
+
 /** The shift's numbers, as «Разбор смены» shows them and «Смены» counts them. */
 export function shiftReviewCounts(data: Pick<ShiftReviewRuleData, "chats">, waits: readonly ShiftReviewWait[]): ShiftReviewCounts {
   const silentTailAnswers = silentTailAnswerKeys(waits);

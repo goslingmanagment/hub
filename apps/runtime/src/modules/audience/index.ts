@@ -23,6 +23,8 @@ import { readPageFanCard } from "../../services/fan-card.ts";
 import { readPageFanWorkedWith } from "../../services/fan-worked-with.ts";
 import { searchVisibleFans } from "../../services/spenders.ts";
 import { fanSourceHistory, fanSourceHold, fanSourceList, fanSources, saveFanSourceView } from "../../services/fan-sources.ts";
+import { pulseHistory, pulseList, pulsePageFor, pulsePages } from "../../services/fan-pulse.ts";
+import { analyticsRead } from "../analytics-read.ts";
 import { asFanReader } from "../../services/fan-reads.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
@@ -32,6 +34,29 @@ import type { ApiModuleContext, ApiServer } from "../context.ts";
 export function registerAudienceRoutes(server: ApiServer, ctx: ApiModuleContext) {
   const { appContext } = ctx;
   const { requirePrincipal } = ctx.auth;
+
+  server.get("/api/v1/fan-pulse", { schema: routeSchemas.fanPulsePages }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    return pulsePages(appContext, await requirePrincipal(request));
+  });
+
+  server.get("/api/v1/fan-pulse/:pageLabel", { schema: routeSchemas.fanPulseList }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const principal = await requirePrincipal(request);
+    const { page, user, related } = await pulsePageFor(appContext, principal, request.params.pageLabel);
+    return analyticsRead(appContext, reply, { op: "fanPulseList", principal, pageScope: related, query: { page: page.id } },
+      (app) => pulseList(app, page, user, related));
+  });
+
+  server.get("/api/v1/fan-pulse/:pageLabel/members/:member", { schema: routeSchemas.fanPulseHistory }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const principal = await requirePrincipal(request);
+    const { page } = await pulsePageFor(appContext, principal, request.params.pageLabel);
+    const member = Number(request.params.member);
+    const { before } = request.query;
+    return analyticsRead(appContext, reply, { op: "fanPulseHistory", principal, pageScope: [page.id], query: { member, before } },
+      (app) => pulseHistory(app, page, member, before));
+  });
 
   server.get("/api/v1/fan-sources", { schema: routeSchemas.fanSources }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");

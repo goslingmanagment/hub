@@ -7,8 +7,7 @@ import { NotFoundScreen } from "./NotFound.js";
 import { RoleGate, TeamGate } from "./RoleGate.js";
 import { Shell } from "./Shell.js";
 
-/** The router's basename: Vite's `base` without its last slash (src/base.ts is the one constant). */
-export const BASENAME = import.meta.env.BASE_URL.replace(/\/$/, "") || "/";
+import { beta, routerBase } from "./edition.js";
 
 /**
  * A route's `handle`: what makes a new instance of its screen besides the route
@@ -105,7 +104,9 @@ function OldAddress() {
  */
 const everyoneScreens: RouteObject[] = [
   // The source itself checks full login, page grants and a live working assignment.
-  { path: "reactivation", lazy: () => import("../screens/fans/sources/index.js").then((m) => ({ Component: m.ReactivationScreen })) },
+  { path: "reactivation", lazy: () => beta
+    ? import("../screens/fans/pulse/index.js").then((m) => ({ Component: m.PulseScreen }))
+    : import("../screens/fans/sources/index.js").then((m) => ({ Component: m.ReactivationScreen })) },
   // «Сегодня» (products package W): the home of every role — the person's own day, and the teams they lead.
   { path: "today", lazy: () => import("../screens/today/index.js").then((m) => ({ Component: m.TodayScreen })) },
   // «Ждут вас» (it was Решения at `/decisions`, which leads here): every role's; whoever leads a team gets the team's
@@ -182,8 +183,7 @@ const screens: RouteObject[] = [
   { path: "*", element: <NotFoundScreen /> },
 ];
 
-export const router = createBrowserRouter(
-  [
+const frameScreens: RouteObject[] = [
     // The extension's frame: no sign-in gate, never `me`; its requests go over the extension's port.
     { path: "frame/report", lazy: () => import("../screens/report/index.js").then((m) => ({ Component: m.FrameReportScreen })) },
     // Package R5: «Записать кастом» and «Спросить» from the extension's fan panel, in the same frame, the same way.
@@ -191,6 +191,11 @@ export const router = createBrowserRouter(
     { path: "frame/ask", lazy: () => import("../screens/waiting/frame.js").then((m) => ({ Component: m.FrameAskScreen })) },
     // The launcher's «Кастомы»: Workboard's customs facts screen over the site, the same way.
     { path: "frame/customs", lazy: () => import("../screens/customs/frame.js").then((m) => ({ Component: m.FrameCustomsScreen })) },
+];
+
+export function createWorkboardRouter() {
+  return createBrowserRouter([
+    ...(beta ? [] : frameScreens),
     // Old addresses lead to new ones, whoever opens them (packages/ui/src/old-addresses.ts, one table).
     ...WORKBOARD_OLD_PATHS.map((path) => ({ path, element: <OldAddress /> })),
     // The board's demo pages (scenarios, the extension's part): the demo and dev servers only, never a production build.
@@ -216,6 +221,5 @@ export const router = createBrowserRouter(
       ),
       children: screens,
     },
-  ],
-  { basename: BASENAME },
-);
+  ], { basename: routerBase || "/" });
+}

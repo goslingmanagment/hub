@@ -326,6 +326,11 @@ export function statsWindow(input: { days: number; now: Date; until?: string | u
   };
 }
 
+/** Day of an own shift on both the journal and its optional daily numbers. */
+export function ownShiftDay(rule: ScreensRule | null, shift: ComputedWork, first?: Date | null): string {
+  return ruledWork(rule, shift) ? reportDateOfShift(shift) : dayOfShift(shift, first?.getTime());
+}
+
 /**
  * Whether a person's own window `[from, to)` holds a piece of work, as `accountShifts` lists it: one the rule counts
  * (`ruledWork`) by its report day (a shift's `shiftReportDay`, a look-in's day), one of the window's days, begun before
@@ -573,7 +578,7 @@ export async function computeChatterStatsCore(db: Database, input: ChatterStatsI
   const oldCounts = (sale: ShiftSale) => settlementOf(sale).oldCounts;
   const settled = (sale: ShiftSale, work: ComputedWork) => settlementOf(sale).of(loginOf.get(work) ?? userId);
 
-  const dayOf = (shift: ComputedWork) => (ruled(shift) ? reportDateOfShift(shift) : dayOfShift(shift, activitySince?.getTime()));
+  const dayOf = (shift: ComputedWork) => ownShiftDay(rule, shift, activitySince);
   // An old shift counts a sale when it is the person's one keeper of it (`keeperOf`): before any shift, day, page or
   // record is summed. A ruled one — what the rule credits it, but a sale an old shift counts.
   const withSales = held.map((one) => ({

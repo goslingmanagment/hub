@@ -195,14 +195,16 @@ export function useShiftReview(userId: number, at: string, enabled = true) {
     if (!data) return null;
     const waits = reviewWaits(data);
     const index = indexOf(data, waits);
+    const transcripts = new Map<string, ReviewTranscript>(data.chats.map((chat) => [chat.key, { chat, waits: [] }]));
+    for (const wait of waits) transcripts.get(wait.chat)?.waits.push(wait);
     return {
       index,
       waits,
-      transcript: (key) => transcriptOf(data, waits, key),
-      busyIn: (from, to) => new Set(data.chats.filter((chat) => chatBusyIn(chat, waits, from, to)).map((chat) => chat.key)),
+      transcript: (key) => transcripts.get(key) ?? null,
+      busyIn: (from, to) => new Set(data.chats.filter((chat) => chatBusyIn(chat, transcripts.get(chat.key)!.waits, from, to)).map((chat) => chat.key)),
       matching: (needle) => (needle.trim() === "" ? null : new Set(data.chats.filter((chat) => chatMatches(chat, needle)).map((chat) => chat.key))),
       snippet: (key, needle) => {
-        const chat = data.chats.find((one) => one.key === key);
+        const chat = transcripts.get(key)?.chat;
         return chat ? snippetIn(chat, needle) : null;
       },
     };

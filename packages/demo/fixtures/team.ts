@@ -1,4 +1,4 @@
-import { averagePriceMills, averageShiftQuality, ownShiftsWindow, shiftQualityOf, type KernelOperationResponse } from "@agency_hub_core/contracts";
+import { shiftPulseMinutes, averagePriceMills, averageShiftQuality, ownShiftsWindow, shiftQualityOf, type KernelOperationResponse } from "@agency_hub_core/contracts";
 import { isValidBusinessDateString } from "@agency_hub_core/shared";
 import { moscowDayOf, shiftReportDay } from "@agency_hub_core/ui/moscow";
 import { averageQuality, type ShiftQuality } from "@agency_hub_core/ui/shiftReview";
@@ -358,6 +358,8 @@ function numbersOf(shift: DemoShift, disputed: ReadonlySet<string>, now: Date): 
     fansPaid: review.paidFans.length,
     // The review's personal messages, as the PPV share's: the card and a period of this one shift say one share.
     messages: review.messages,
+    paceMessages: review.paceMessages,
+    paceMinutes: shiftPulseMinutes(shift.startedAt, shift.endedAt),
     // The PPV numbers all the review's (its totals, by Hub's rules): the counts, both average prices and «Брошенные PPV»
     // agree with one another and with the shift's «Разбор смены».
     ppvSent: review.ppvSent,
@@ -407,6 +409,8 @@ function weekOf(rows: ReadonlyArray<{ numbers: Numbers; confirmed: boolean; qual
     fansWritten: new Set(rows.flatMap((row) => row.fans.written)).size,
     fansPaid: new Set(rows.flatMap((row) => row.fans.paid)).size,
     messages,
+    paceMessages: sum((numbers) => numbers.paceMessages!),
+    paceMinutes: sum((numbers) => numbers.paceMinutes!),
     ppvSent,
     ppvBought,
     // Of every known price of the period, as Hub's (`averagePriceMills`): never an average of the shifts' averages.
@@ -648,6 +652,14 @@ export const teamHandlers: DemoHandlers = {
       from: isoAt(from),
       to: isoAt(to),
       personId: me.id,
+      ...(queryString(request, "groupBy") === "day" && {
+        daily: [...new Set(mine.map(({ shift }) => shiftReportDay(shift.startedAt, shift.endedAt)))].map((date) => {
+          const group = mine.filter(({ shift }) => shiftReportDay(shift.startedAt, shift.endedAt) === date);
+          const { shifts: _count, unconfirmedShifts: _pending, ...numbers } =
+            weekOf(group.map((item) => ({ ...item, confirmed: false })));
+          return { date, numbers, quality: averageShiftQuality(group.filter(({ shift }) => !shift.ongoing).map(({ numbers }) => shiftQualityOf(numbers))) };
+        }),
+      }),
       period: {
         shifts: mine.length,
         workedMinutes: week.workedMinutes,

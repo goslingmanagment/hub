@@ -101,6 +101,8 @@ export interface PlaceSidebarProps {
   products: readonly ProductLink[];
   /** The search field and ⌘K (absent: true). A chatter's two items need none. */
   search?: boolean;
+  /** Optional product controls between navigation and account. */
+  tools?: ReactNode;
   menu: { upper: readonly MenuItem[]; lower: readonly MenuItem[] };
   /** The item the address lights (screens.ts `menuItemAt`). */
   current: string | null;
@@ -111,7 +113,7 @@ export interface PlaceSidebarProps {
 }
 
 /** A link of the frame: to an address of the app drawing it a router link, to the other app a page load. */
-function PlaceLink({ here, app, href, className, current, label, children }: {
+function PlaceLink({ here, app, href, className, current, label, title, children }: {
   here: PlaceHere;
   /** The app at `href`. */
   app: ScreenApp;
@@ -119,9 +121,10 @@ function PlaceLink({ here, app, href, className, current, label, children }: {
   className: string;
   current?: boolean;
   label?: string;
+  title?: string;
   children: ReactNode;
 }) {
-  const aria = { "aria-current": current ? ("page" as const) : undefined, "aria-label": label };
+  const aria = { title, "aria-current": current ? ("page" as const) : undefined, "aria-label": label };
   if (app === here.app) {
     const to = here.basename && (href === here.basename || href.startsWith(`${here.basename}/`)) ? href.slice(here.basename.length) || "/" : href;
     return <Link to={to} className={className} {...aria}>{children}</Link>;
@@ -200,7 +203,7 @@ function Items({ items, props }: { items: readonly MenuItem[]; props: PlaceSideb
   for (const item of items) {
     const Icon = ICONS[item.icon];
     rows.push(
-      <PlaceLink key={item.id} here={props.here} app={item.app} href={props.hrefOf(item)} className="ui-side__item" current={props.current === item.id}>
+      <PlaceLink key={item.id} here={props.here} app={item.app} title={props.tools ? item.label : undefined} href={props.hrefOf(item)} className="ui-side__item" current={props.current === item.id}>
         <Icon size={18} strokeWidth={1.75} aria-hidden className="ui-side__icon" />
         <span className="ui-side__label">{item.label}</span>
         {item.count && <ItemCount view={props.counts[item.count]} label={item.label} />}
@@ -269,6 +272,7 @@ export function PlaceSidebar(props: PlaceSidebarProps & { onSearch: () => void }
           </>
         )}
       </nav>
+      {props.tools}
       <Account account={props.account} />
     </aside>
   );

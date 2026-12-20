@@ -22,13 +22,15 @@ const goodbye = /\b(?:never mind|nevermind|no need to (?:answer|reply)|i(?:'ll|l
 const optOut = /\b(?:stop (?:messaging|texting|sending|contacting)|(?:do not|don'?t) (?:message|text|contact|write to) me|leave me alone|unsubscribe me)\b|(?:^|\s)(?:не (?:пиши|пишите|надо писать|надо мне писать)|перестаньте писать|оставь(?:те)? меня в покое)(?:\s|[.!]|$)/iu;
 const trust = /\b(?:who (?:is|am i) (?:really )?(?:replying|talking to)|are you (?:a |an )?(?:bot|agency|manager)|managing your chats|is (?:it|this) (?:really )?you|your (?:agency|manager) (?:texts?|writes?|replies))\b|(?:^|\s)(?:ты бот|кто (?:мне )?отвечает|тут менеджер|ты сама пишешь)(?:\s|[?!.]|$)/iu;
 
-function content(m: Line) {
+type ContactLine = Pick<Line, "kind" | "text" | "tipText">;
+
+function content(m: ContactLine) {
   return [m.text, m.tipText].map((s) => s.slice(0, 2000).replace(/<[^>]{1,120}>/gu, " ")).join(" ")
     .replace(/[’‘]/gu, "'").replace(/\s+/gu, " ").trim();
 }
 
 /** A prior stop request still matters after a renewal, even with a saved editorial review. */
-export function contactBoundary(history: Line[], conversation: Line[]) {
+export function contactBoundary(history: readonly ContactLine[], conversation: readonly ContactLine[]) {
   if (history.some((m) => m.kind === "fan" && optOut.test(content(m)))) return "opt_out";
   const lastFan = conversation.findLast((m) => m.kind === "fan");
   if (lastFan && (trust.test(content(lastFan)) || (goodbye.test(content(lastFan)) && !question.test(content(lastFan))))) return "end";

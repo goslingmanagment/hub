@@ -17,6 +17,7 @@ export * from "./client-token-scopes.ts";
 export * from "./contract-hash.ts";
 export * from "./custom-order-rules.ts";
 export * from "./custom-orders.ts";
+export * from "./fan-pulse.ts";
 export * from "./fan-queues.ts";
 export * from "./fan-sources.ts";
 // Where an invitation's link opens (package C4).

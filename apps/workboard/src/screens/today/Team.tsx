@@ -1,4 +1,7 @@
+import { useState } from "react";
 import { Link } from "react-router";
+import { addDays, moscowDayOf } from "@agency_hub_core/ui/moscow";
+import { beta } from "@/app/edition";
 import { useQuery } from "@tanstack/react-query";
 import { isMatterInfoKind, waitingGroupOf, type KernelOperationResponse } from "@agency_hub_core/contracts";
 import { Duration, Hint, Skeleton } from "@agency_hub_core/ui";
@@ -221,6 +224,61 @@ function Newcomers() {
   );
 }
 
+const percentOfDay = (hhmm: string) => {
+  const [h, min] = hhmm.split(":");
+  return (Number(h) * 60 + Number(min)) / 1440 * 100;
+};
+
+/** Draw the gaps returned by Today. Future coverage is a schedule, the people at left are live. */
+function Coverage({ team, now, owner }: { team: Team; now: string; owner: boolean }) {
+  const [offset, set] = useState(0);
+  const day = addDays(moscowDayOf(now), offset);
+  const clock = formatTimeOfDay(now);
+  return (
+    <section className="today-card today-card--wide wb-coverage" id="home-schedule">
+      <header>
+        <h2>Смены команды</h2>
+        <div role="group" aria-label="День графика">
+          {["Сегодня", "Завтра", formatWeekdayDay(addDays(moscowDayOf(now), 2))].map((label, index) =>
+            <button key={index} type="button" aria-pressed={offset === index} onClick={() => set(index)}>{label}</button>)}
+        </div>
+        <Link to="/shifts/schedule" className="wt-link">Весь график →</Link>
+      </header>
+      <div className="wb-cover-row wb-cover-legend">
+        <span>Команда</span><span>Сейчас на смене</span>
+        <div>{["00", "04", "08", "12", "16", "20", "24"].map((hr) => <span key={hr}>{hr}</span>)}</div>
+        <span>Свободно · МСК</span>
+      </div>
+      {team.teams.map((one) => {
+        const gaps = one.gaps.filter((g) => g.day === day);
+        return (
+          <div className="wb-cover-row" key={one.modelId}>
+            <div><b>{one.name}</b>{owner && <small>{one.leadName ? "Тимлид · " + one.leadName : "Без тимлида"}</small>}</div>
+            <div className="wb-live-names">
+              {!one.onShift.length && <span>Сейчас никого</span>}
+              {one.onShift.map((s) => {
+                const pause = shiftPauseText({ ...s, ongoing: true });
+                return <ShiftLink key={s.userId} userId={s.userId} startedAt={s.startedAt} backLabel="Сегодня">
+                  <b>{s.name}</b> · {pause ?? "с " + formatTimeOfDay(s.startedAt)}
+                  <small>{s.pages.join(", ")}</small>
+                </ShiftLink>;
+              })}
+              {one.absent.map((s) => <span key={s.userId + s.start} className="wb-absent">Не вышел · {s.name} {s.start}–{s.end}</span>)}
+            </div>
+            <div className="wb-cover-day" data-empty={one.noSchedule || undefined} aria-hidden>
+              {gaps.map((gap) => <i key={gap.start} title={gap.start + "–" + gap.end}
+                style={{ left: percentOfDay(gap.start) + "%", right: 100 - percentOfDay(gap.end) + "%" }} />)}
+              {!offset && <b title={clock + " МСК"} style={{ left: percentOfDay(clock) + "%" }} />}
+            </div>
+            <div className="wb-gap-list">{one.noSchedule ? "Нет графика" : gaps.length
+              ? gaps.map((gap) => <span key={gap.start}>{gap.start}–{gap.end}</span>) : "День закрыт"}</div>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
 export function TeamToday() {
   const today = useToday();
   const { isOwner } = useMe();
@@ -231,12 +289,14 @@ export function TeamToday() {
   return (
     <div className="today-grid">
       {team.firstDay && <FirstDay team={team} />}
-      {unled.length > 0 && (
+      {!beta && unled.length > 0 && (
         <p className="today-unled today-card--wide">
           <Hint content="Их дела решаете вы.">Без тимлида</Hint>: {unled.map((one) => one.name).join(", ")}
         </p>
       )}
-      {team.teams.map((one) => <TeamCard key={one.modelId} team={one} owner={isOwner} />)}
+      {beta && team.teams.length > 0 && today.data
+        ? <Coverage team={team} now={today.data.serverNow} owner={isOwner} />
+        : team.teams.map((one) => <TeamCard key={one.modelId} team={one} owner={isOwner} />)}
       <div className="today-card"><MyMatters title="Решить" workboardOnly={isOwner} /></div>
       <Reports />
       <Reviews reviews={team.reviews} />

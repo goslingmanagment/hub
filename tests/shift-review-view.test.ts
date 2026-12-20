@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { buildMinutes, intervalOf, MIN } from "../apps/workboard/src/screens/review/interval.ts";
+import { translate } from "../apps/workboard/src/screens/review/useBrush.ts";
 import { shiftAuditNumbers, shiftReviewCounts, type ShiftReviewChat, type ShiftReviewMessage, type TeamShiftReviewResponse } from "@agency_hub_core/contracts";
 import { chatBusyIn, fanReturnOf, myMessages, pulseOf, reviewWaits, salesByOrigin, salesSplit, summariesOf, totalsOf } from "@agency_hub_core/ui/shiftReview";
 
@@ -66,6 +68,35 @@ const data: TeamShiftReviewResponse = {
   deleted: 0,
   serverNow: at("12:00"),
 };
+
+describe("shift review: moving a selection through a second wait", () => {
+  const thread = chat("same", [
+    mine("09:00", null), message("09:01", "fan", null), mine("09:16", 900),
+    message("09:18", "fan", null), mine("09:21", 180),
+  ]);
+  const sample = { ...data, chats: [thread], waits: [
+    wait("same", "09:01", "09:16", "me"), wait("same", "09:18", "09:21", "me"),
+  ] };
+  const waits = reviewWaits(sample);
+  const minutes = pulseOf(sample, waits);
+  const { index } = buildMinutes({ index: { minutes, chats: [thread] }, transcript: () => ({ chat: thread, waits }) });
+  const start = Date.parse(sample.shift.startedAt);
+  const select = (span: { from: number; to: number }) =>
+    intervalOf(index, span, { from: start + span.from * MIN, to: start + span.to * MIN });
+
+  it("keeps a short open wait in sight after a longer resolved one, then follows the answer", () => {
+    const first = { from: 0, to: 20 };
+    const earlier = select(first);
+    expect(earlier).toMatchObject({ open: 1, median: 900, sent: 2, incoming: 2, pace: 1 });
+    expect(earlier.rows.get("same")?.focus).toBe(thread.messages[3]!.ref);
+    const later = select(translate(first, "move", 3, minutes.length));
+    expect(later).toMatchObject({ open: 0, replies: 2, median: 540 });
+    const quiet = { from: 19, to: 21 };
+    expect(select(quiet)).toMatchObject({ incoming: 0, sent: 0, replies: 0, open: 1 });
+    expect(select(translate(quiet, "right", 1, minutes.length))).toMatchObject({ open: 0, replies: 1, median: 180 });
+    expect(select(translate(quiet, "move", 3, minutes.length)).rows.size).toBe(0);
+  });
+});
 
 describe("shift review: whose a wait is", () => {
   const waits = reviewWaits(data);

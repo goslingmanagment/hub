@@ -12,6 +12,8 @@ import {
   shiftReviewMedian,
   shiftPpvWithoutFollowUp,
   shiftReviewMine,
+  shiftReviewHi,
+  shiftPulseMinutes,
   shiftReviewWaits,
   type ChatterNumbers,
   type TeamChatterNumbersResponse,
@@ -86,6 +88,9 @@ const HOUR_SECONDS = 3600;
 const SHIFT_READS_AT_ONCE = 6;
 
 export interface ShiftNumbersRow {
+  /** Personal sends except Hi, over elapsed timeline buckets including breaks. Older stored rows have neither. */
+  paceMessages?: number;
+  paceMinutes?: number;
   /** The chatter's personal messages of the shift the fans could see. */
   messages: number;
   /** The chatter's mass messages of the shift: in the share of how the messages were written, not in `messages` or the PPVs. */
@@ -121,6 +126,10 @@ export interface ShiftNumbersCounted extends ShiftNumbersRow {
   byPage: Record<string, ShiftNumbersRow>;
 }
 
+function hasPace(row: ShiftNumbersRow): boolean {
+  return row.paceMessages !== undefined && row.paceMinutes !== undefined;
+}
+
 interface ShiftInput {
   workedMinutes: number;
   row: ShiftNumbersRow;
@@ -134,6 +143,8 @@ export function mergeShiftNumbersParts(parts: readonly ShiftNumbersRow[]): Shift
   const sum = (pick: (part: ShiftNumbersRow) => number) => parts.reduce((total, part) => total + pick(part), 0);
   return {
     messages: sum((part) => part.messages),
+    // Pages of one shift share the same timeline; count those minutes just once.
+    ...(parts.every(hasPace) ? { paceMessages: sum((part) => part.paceMessages!), paceMinutes: parts[0]?.paceMinutes ?? 0 } : {}),
     massMessages: sum((part) => part.massMessages),
     ppvSent: sum((part) => part.ppvSent),
     ppvBought: sum((part) => part.ppvBought),
@@ -219,6 +230,8 @@ export function shiftNumbersOf(input: {
     const ofPage = (fan: string) => fan.startsWith(`${pageId}:`);
     byPage[String(pageId)] = {
       messages: counts.messages,
+      paceMessages: counts.messages - personal.filter(shiftReviewHi).length,
+      paceMinutes: shiftPulseMinutes(start, end),
       massMessages: counts.massMessages,
       ppvSent: counts.ppvSent,
       ppvBought: counts.ppvBought,
@@ -297,6 +310,7 @@ export function numbersOf(shifts: readonly ShiftInput[]): ChatterNumbers {
     fansWritten: new Set(rows.flatMap((row) => row.writtenFans)).size,
     fansPaid: new Set(rows.flatMap((row) => row.paidFans)).size,
     messages,
+    ...(rows.every(hasPace) ? { paceMessages: sum((row) => row.paceMessages!), paceMinutes: sum((row) => row.paceMinutes!) } : {}),
     ppvSent,
     ppvBought: sum((row) => row.ppvBought),
     ppvAveragePriceMills: averagePriceMills(rows.flatMap((row) => row.boughtPrices)),

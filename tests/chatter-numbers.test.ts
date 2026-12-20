@@ -127,6 +127,6 @@ describe("«ИИ без правки» of a shift, by the review's rule", () => 
       rows, sends, fans: { writtenFans: [], paidFans: [] }, userId: USER, username: "Мирон", labelOf: new Map([[2, "lora-2"]]), openings: [],
       start: START, end: END, generations, links: new Map(),
     });
-    expect(result).toMatchObject({ messages: 3, textMessages: 2, aiUnedited: 1, composed: { hand: 1, reply: 1, fix: 0, other: 1 } });
+    expect(result).toMatchObject({ messages: 3, paceMessages: 2, textMessages: 2, aiUnedited: 1, composed: { hand: 1, reply: 1, fix: 0, other: 1 } });
   });
 });

@@ -18,21 +18,22 @@ const MINUTE = 60_000;
 
 export const WEEK_DAYS = 7;
 
-export function useTodayShifts() {
+export function useTodayShifts(days = WEEK_DAYS, until?: string) {
   return useQuery({
-    queryKey: ["today", "shifts"],
-    queryFn: ({ signal }) => kernel.accountShiftJournal({ query: { days: WEEK_DAYS } }, { signal }),
+    queryKey: ["today", "shifts", days, until ?? null],
+    queryFn: ({ signal }) => kernel.accountShiftJournal({ query: { days, ...(until && { until }) } }, { signal }),
     staleTime: MINUTE,
-    refetchInterval: MINUTE,
+    refetchInterval: until ? false : MINUTE,
   });
 }
 
-export function useTodayNumbers() {
+export function useTodayNumbers(days = WEEK_DAYS, until?: string, daily = false, enabled = true) {
   return useQuery({
-    queryKey: ["today", "numbers"],
-    queryFn: ({ signal }) => kernel.accountShiftNumbers({ query: { days: WEEK_DAYS } }, { signal }),
+    queryKey: ["today", "numbers", days, until ?? null, daily],
+    enabled,
+    queryFn: ({ signal }) => kernel.accountShiftNumbers({ query: { days, ...(until && { until }), ...(daily && { groupBy: "day" }) } }, { signal }),
     staleTime: 5 * MINUTE,
-    refetchInterval: 5 * MINUTE,
+    refetchInterval: until ? false : 5 * MINUTE,
   });
 }
 

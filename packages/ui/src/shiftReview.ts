@@ -7,6 +7,7 @@ import {
   shiftReviewCounts,
   shiftReviewFansMessage,
   shiftReviewHi,
+  shiftPulseMinutes,
   shiftReviewMedian,
   shiftReviewMine,
   shiftReviewMinePpv,
@@ -261,7 +262,7 @@ export const waitingSilently = shiftReviewWaitingSilently;
 export function pulseOf(data: TeamShiftReviewResponse, waits: readonly ReviewWait[]): PulseMinute[] {
   const start = Math.floor(Date.parse(data.shift.startedAt) / MINUTE_MS) * MINUTE_MS;
   const end = Date.parse(data.shift.endedAt);
-  const count = Math.max(1, Math.ceil((end - start) / MINUTE_MS));
+  const count = shiftPulseMinutes(start, end);
   const index = (at: number) => Math.min(count - 1, Math.max(0, Math.floor((at - start) / MINUTE_MS)));
 
   const silentTailAnswers = silentTailAnswerKeys(waits);

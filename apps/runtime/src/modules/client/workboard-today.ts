@@ -15,13 +15,13 @@ import { readAccountShiftLive } from "../../services/shift-live.ts";
 import { readTeamNewcomers } from "../../services/team-newcomers.ts";
 import { readWorkboardToday } from "../../services/workboard-today.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
-import { analyticsRead } from "./analytics-read.ts";
+import { analyticsRead } from "../analytics-read.ts";
 
 /**
  * Workboard «Сегодня» and the person's own shifts with their reports (products package W): the caller's own, any
  * cookie session (the narrow one too); the team part of «Сегодня» only for whoever leads a team. Beside them the live
  * numbers of the person's shift going on (`accountShiftLive`, services/shift-live.ts). Nothing is written. The reads of
- * shifts run through the api's statistics budget (modules/client/analytics-read.ts); «Сегодня» and the live numbers do
+ * shifts run through the api's statistics budget (modules/analytics-read.ts); «Сегодня» and the live numbers do
  * not.
  */
 export function registerWorkboardTodayRoutes(server: ApiServer, ctx: ApiModuleContext) {

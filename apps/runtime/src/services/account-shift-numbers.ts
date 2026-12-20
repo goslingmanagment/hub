@@ -1,13 +1,14 @@
 import { averageShiftQuality, isChatTeamRole, shiftQualityOf, type AccountShiftNumbersResponse } from "@agency_hub_core/contracts";
 
+import { findFirstChatterActivity } from "@agency_hub_core/db";
 import type { AppContext } from "../bootstrap.ts";
 import { requireSessionUser, type AuthPrincipal } from "./auth.ts";
 import type { ComputedWork } from "./chatter-shifts.ts";
 import { numbersFromTable, numbersOf, numbersWindowOf, readJobNumbers, shiftRowsOf, teamShiftJobs } from "./chatter-numbers.ts";
-import { ownWindowHolds, statsWindow } from "./chatter-stats.ts";
+import { ownShiftDay, ownWindowHolds, statsWindow } from "./chatter-stats.ts";
 import { BadRequestError } from "./errors.ts";
 import { loginsOfPeople, loginsOfPersonOf } from "./person-logins.ts";
-import { readScreensRule } from "./sale-rule-screens.ts";
+import { readScreensRule, ruledWork, type ScreensRule } from "./sale-rule-screens.ts";
 import { pagesOfModels, teamFactsFor, teamsOfPerson } from "./teams.ts";
 
 /**
@@ -33,11 +34,12 @@ import { pagesOfModels, teamFactsFor, teamsOfPerson } from "./teams.ts";
 export async function readAccountShiftNumbers(
   app: AppContext,
   principal: AuthPrincipal,
-  input: { from?: string | undefined; to?: string | undefined; days?: number | undefined; until?: string | undefined },
+  input: { from?: string | undefined; to?: string | undefined; days?: number | undefined; until?: string | undefined; groupBy?: "day" | undefined },
   now: Date = new Date(),
 ): Promise<AccountShiftNumbersResponse> {
   requireSessionUser(principal);
-  const { from, to, holds } = await accountNumbersWindow(app, input, now);
+  if (input.groupBy && input.days === undefined && input.until === undefined) throw new BadRequestError("Daily numbers need days or until");
+  const { from, to, holds, rule } = await accountNumbersWindow(app, input, now);
   const me = await loginsOfPersonOf(app.db, principal.user.id);
 
   const own = await teamShiftJobs(app, { from, to, now, scope: "all", userIds: me.userIds, realm: principal.sandbox?.test === true ? "test" : "live", holds });
@@ -45,12 +47,30 @@ export async function readAccountShiftNumbers(
   const shifts = own.jobs.map((job, index) => ({ job, row: rows[index]!, workedMinutes: job.shift.workedMinutes }));
   const perShift = shifts.map((one) => ({ ...one, numbers: numbersOf([one]) }));
   // A shift going on is not averaged in: its reply median and its waiting fans still move (as `teamAverage`).
-  const quality = averageShiftQuality(perShift.filter((one) => !one.job.shift.ongoing).map((one) => shiftQualityOf(one.numbers)));
+  const qualityOf = (group: typeof perShift) =>
+    averageShiftQuality(group.filter((one) => !one.job.shift.ongoing).map((one) => shiftQualityOf(one.numbers)));
+  const quality = qualityOf(perShift);
+  let daily: AccountShiftNumbersResponse["daily"];
+  if (input.groupBy === "day") {
+    const first = perShift.some(({ job }) => !ruledWork(rule, job.shift))
+      ? await findFirstChatterActivity(app.db, me.userIds) : null;
+    const byDate = new Map<string, typeof perShift>();
+    for (const one of perShift) {
+      const date = ownShiftDay(rule, one.job.shift, first);
+      const group = byDate.get(date) ?? [];
+      group.push(one);
+      byDate.set(date, group);
+    }
+    daily = [...byDate].map(([date, group]) => ({
+      date, numbers: group.length === 1 ? group[0]!.numbers : numbersOf(group), quality: qualityOf(group),
+    }));
+  }
 
   return {
     from: from.toISOString(),
     to: to.toISOString(),
     personId: me.personId,
+    ...(daily && { daily }),
     period: {
       shifts: shifts.length,
       workedMinutes: shifts.reduce((sum, one) => sum + one.workedMinutes, 0),
@@ -83,12 +103,12 @@ async function accountNumbersWindow(
   app: Pick<AppContext, "db">,
   input: { from?: string | undefined; to?: string | undefined; days?: number | undefined; until?: string | undefined },
   now: Date,
-): Promise<{ from: Date; to: Date; holds: ((shift: ComputedWork) => boolean) | undefined }> {
-  if (input.days === undefined && input.until === undefined) return { ...numbersWindowOf(input, now), holds: undefined };
+): Promise<{ from: Date; to: Date; rule: ScreensRule | null; holds: ((shift: ComputedWork) => boolean) | undefined }> {
+  if (input.days === undefined && input.until === undefined) return { ...numbersWindowOf(input, now), rule: null, holds: undefined };
   if (input.from !== undefined || input.to !== undefined) throw new BadRequestError("Ask either `days`/`until` or `from`/`to`");
   const { from, to } = statsWindow({ days: input.days ?? 7, until: input.until, now });
   const rule = await readScreensRule(app.db);
-  return { from, to, holds: (shift) => ownWindowHolds(rule, shift, { from, to }) };
+  return { from, to, rule, holds: (shift) => ownWindowHolds(rule, shift, { from, to }) };
 }
 
 /** Shifts of the team's average without a fresh stored row counted live; more — no average. */

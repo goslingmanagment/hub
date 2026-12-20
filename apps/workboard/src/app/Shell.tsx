@@ -1,16 +1,15 @@
 import { Suspense, useState, type ReactNode } from "react";
 import { Navigate, Outlet, useLocation, useMatches, useNavigate, type UIMatch } from "react-router";
-import { useQuery } from "@tanstack/react-query";
 import { ErrorState, Skeleton } from "@agency_hub_core/ui";
 import { PlaceFrame } from "@agency_hub_core/ui/components/Place";
-import { crossHref, productHome, productLinks, productName, waitingCount, waitingQuery, type MenuCountView } from "@agency_hub_core/ui/place";
+import { crossHref, productHome, productLinks, productName } from "@agency_hub_core/ui/place";
 import { menuItemAt, productMenu, type MenuItem } from "@agency_hub_core/ui/screens";
 import { NO_SILENT_SIGNIN } from "@agency_hub_core/ui/sites";
 import { kernel, queryClient, signInHref } from "@/shared/hub";
 import { carryParams } from "@/shared/links";
-import { usePeopleIndex } from "@/shared/people";
+import { useOwnName, useWaitingCount } from "@/shared/identity";
 import { startOpen, useAccountStart } from "@/shared/start";
-import { useSourceLinks } from "@/shared/reactivation";
+import { usePulsePages, useSourceLinks } from "@/shared/reactivation";
 import { useHasLearn } from "@/shared/learn";
 import { useOwnPayOn } from "@/shared/ownPay";
 import { useMe } from "@/shared/useMe";
@@ -18,19 +17,9 @@ import { useRestoredPeriod } from "@/shared/usePeriod";
 import { useScrollMemory } from "@/shared/scroll";
 import { ErrorBoundary } from "./ErrorBoundary.js";
 import { WorkboardPalette } from "./Palette.js";
-import { BASENAME, type ScreenHandle } from "./routes.js";
-
-/** The router's basename as a prefix of the host's addresses: "" when Workboard is served at the root. */
-function base(): string {
-  return BASENAME === "/" ? "" : BASENAME;
-}
-
-/** «Ждут вас»: the one read both products show (packages/ui/src/place.ts). */
-function useWaitingCount(enabled: boolean, owner: boolean): MenuCountView | null {
-  const read = useQuery({ ...waitingQuery(kernel), enabled });
-  // The owner's Workboard list is Workboard's cut of everything (the rest is Hub's «Ждут вас»); anyone else's is whole.
-  return enabled ? waitingCount(read, owner ? "workboard" : undefined) : null;
-}
+import type { ScreenHandle } from "./routes.js";
+import { BETA_ENABLED, PRODUCT_BASE, beta } from "./edition.js";
+import { EditionSwitch } from "./EditionSwitch.js";
 
 /**
  * What makes a new instance of the screen: its route, and for a deep page the
@@ -42,20 +31,6 @@ function useScreenKey(): string {
   const leaf = matches.at(-1);
   if (!leaf) return "";
   return `${leaf.id}:${leaf.handle?.screenKey?.(leaf.params) ?? ""}`;
-}
-
-/**
- * The signed-in person's name, as every screen names people: the registry's display name of the person holding the
- * login (the team's registry; a chatter's own «Начало» read), the login itself only when no person holds it. The
- * login stays the subject of the account screen.
- */
-function useOwnName(): string | null {
-  const { user, role } = useMe();
-  const people = usePeopleIndex();
-  const start = useAccountStart();
-  if (!user) return null;
-  if (role === "chatter") return start.data?.person?.displayName ?? user.username;
-  return people.nameOf(user.id, user.username);
 }
 
 /** A screen's place while its code loads: the header's height and a sheet. */
@@ -88,7 +63,9 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
   // «Обучение»: listed while the viewer has a page there (the owner, a published one; anyone else, an approved one).
   const learn = useHasLearn();
   const sources = useSourceLinks(user?.id, me.canReactivate);
-  const menu: { upper: MenuItem[]; lower: MenuItem[] } = role === null ? { upper: [], lower: [] } : productMenu("workboard", role, { newcomer: startOpen(start.data), leads: me.leadsTeam, reactivation: me.canReactivate && !!sources.data?.sources.length, money: me.fullOwner || ownPay, learn });
+  const pulse = usePulsePages(user?.id, beta && me.canReactivate);
+  const reactivation = me.canReactivate && (!!sources.data?.sources.length || (beta && !pulse.isError && !!pulse.data?.pages.length));
+  const menu: { upper: MenuItem[]; lower: MenuItem[] } = role === null ? { upper: [], lower: [] } : productMenu("workboard", role, { newcomer: startOpen(start.data), leads: me.leadsTeam, reactivation, money: me.fullOwner || ownPay, learn });
   const waiting = useWaitingCount(menu.upper.some((item) => item.count === "waiting"), role === "owner");
   const ownName = useOwnName();
   const own = carryParams(location.search).toString();
@@ -101,13 +78,14 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
     <div className="wb-frame" data-part={chatter ? "chatter" : undefined}>
       {searchOpen && <WorkboardPalette role={role} onClose={() => setSearchOpen(false)} />}
       <PlaceFrame
-        here={{ app: "workboard", basename: base() }}
+        here={{ app: "workboard", basename: PRODUCT_BASE }}
         brand={productName("workboard")}
         home={productHome("workboard")}
         products={productLinks(me.data?.products, "workboard", origin)}
         search={!chatter}
+        tools={BETA_ENABLED && (!me.narrow || beta) && <EditionSwitch hasSources={!!sources.data?.sources.length} />}
         menu={menu}
-        current={menuItemAt(`${base()}${location.pathname}`)}
+        current={menuItemAt(`${PRODUCT_BASE}${location.pathname}`)}
         hrefOf={hrefOf}
         counts={{ waiting }}
         account={{ name: ownName ?? user.username, role: accountRole, signOut, onAccount: () => navigate("/account") }}

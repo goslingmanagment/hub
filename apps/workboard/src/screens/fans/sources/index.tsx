@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -33,7 +33,10 @@ function SyncClock({ label, at, sync, asOf }: {
 
 const automatic = { retry: false, gcTime: 0, refetchOnWindowFocus: "always", refetchOnReconnect: "always" } as const;
 
-export function ReactivationScreen() {
+export function ReactivationScreen({ modes, privacy }: {
+  modes?: ReactNode;
+  privacy?: { mask: boolean; toggle: () => void };
+} = {}) {
   const { user, narrow, canReactivate: allowed } = useMe();
   const client = useQueryClient();
   const [params, setParams] = useSearchParams();
@@ -57,9 +60,10 @@ export function ReactivationScreen() {
   const error = links.isError || board.isError || links.isPaused || board.isPaused;
   const unavailable = accessLost(links.error) || accessLost(board.error);
   const data = allowed && !unavailable ? board.data : undefined;
-  const [mask, setMask] = useState(false);
+  const [ownMask, setMask] = useState(false);
+  const mask = privacy?.mask ?? ownMask;
   return <>
-    <ScreenHeader title="Реактивация" fill
+    <ScreenHeader title="Реактивация" fill tabs={modes}
       meta={data ? <span className="sf-sync">
         <b>{data.source.title}</b><span>Сверка</span>
         <SyncClock label="Подписчики" at={data.walkedAt} sync={data.roster} asOf={data.asOf} />
@@ -69,13 +73,13 @@ export function ReactivationScreen() {
       actions={<div className="sf-head-actions">
         {!unavailable && sources.length > 1 && <select aria-label="Источник" value={binding} onChange={(e) => setParams({ source: e.target.value })}>
           {sources.map((s) => <option key={s.binding} value={s.binding}>{s.title}</option>)}</select>}
-        <button title={mask ? "Показать имена и текст" : "Скрыть имена и текст"} aria-pressed={mask} onClick={() => setMask(!mask)}>
+        <button title={mask ? "Показать имена и текст" : "Скрыть имена и текст"} aria-pressed={mask} onClick={privacy?.toggle ?? (() => setMask(!mask))}>
           {mask ? <EyeOff size={17} /> : <Eye size={17} />}</button>
       </div>} />
     <div className="wb-content sf-wrap">
       {narrow ? <PasswordWayIn text="Для просмотра переписки войдите на сайте с паролем." />
         : !allowed || unavailable || (!links.isPending && !error && !source) ? <div className="sf-empty">
-          {allowed && params.has("source") ? <>Источник недоступен<button onClick={() => setParams({})}>К доступным источникам</button></>
+          {allowed && params.has("source") ? <>Источник недоступен<button onClick={() => setParams(modes ? { mode: "sources" } : {})}>К доступным источникам</button></>
             : "Нет доступных источников"}</div>
         : error && !data ? <div className="sf-empty">Не удалось загрузить источник<button onClick={refresh}>Повторить</button></div>
         : !data || !user ? <div className="sf-empty">Загружаем список…</div>

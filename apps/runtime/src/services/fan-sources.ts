@@ -32,7 +32,8 @@ function describe(link: ReviewedLink): FanSource {
   return { binding, title, pageLabel, account };
 }
 
-async function access(app: AppContext, principal: AuthPrincipal) {
+/** Direct page access only. A reviewed source can separately grant access to one binding. */
+export async function reactivationAccess(app: AppContext, principal: AuthPrincipal) {
   requireSessionUser(principal);
   if (isNarrowPrincipal(principal) || isTestPrincipal(principal)) throw new ForbiddenError("Full live session required");
   const pages = await teamPagesFor(app, principal);
@@ -50,7 +51,12 @@ async function access(app: AppContext, principal: AuthPrincipal) {
     const led = await ledPagesFor(app, principal);
     scope = principal.user.role === "content_manager" ? [] : pages?.filter((id) => led.includes(id) || working.includes(id)) ?? [];
   }
-  return { user: principal.user.id, links: await reviewedLinks(app.db, scope, reader) };
+  return { user: principal.user.id, scope, reader };
+}
+
+async function access(app: AppContext, principal: AuthPrincipal) {
+  const { user, scope, reader } = await reactivationAccess(app, principal);
+  return { user, links: await reviewedLinks(app.db, scope, reader) };
 }
 
 async function resolve(app: AppContext, principal: AuthPrincipal, binding: number) {
