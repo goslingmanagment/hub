@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ArchivedLine, SourceMember } from "@agency_hub_core/db";
+import { sourceMembers, sourceSyncState, type ArchivedLine, type Database, type SourceMember } from "@agency_hub_core/db";
 import { evidenceVersion, sourceRow } from "../apps/runtime/src/services/fan-sources.ts";
 
 function line(ref: string, at: string, kind: ArchivedLine["kind"]): ArchivedLine {
@@ -18,6 +18,21 @@ function sample(): SourceMember {
 }
 
 describe("source subscription and archive", () => {
+  it("decodes timestamps from raw Drizzle reads before building a live card and both freshness clocks", async () => {
+    const link = { binding: 1, page: 2, pageLabel: "demo", account: "studio", title: "Test", link: "123" };
+    const db = (record: unknown) => ({ execute: async () => ({ rows: [record] }) }) as unknown as Database;
+    const at = "2026-03-16 13:03:00.123456+03";
+    const iso = "2026-03-16T10:03:00.123Z";
+    const raw = { ...sample(), linked: at, walked: at, online: at, reviewed: at, headAt: at, headRef: "3" };
+    const [row] = await sourceMembers(db(raw), link, []);
+    expect(sourceRow(row!, 12)).toMatchObject({ linked: iso, online: iso, reviewedAt: iso, archiveBehind: true });
+    const [empty] = await sourceMembers(db({ ...raw, online: null, reviewed: null, headAt: null }), link, [], raw.id);
+    expect(sourceRow(empty!, 12)).toMatchObject({ online: null, reviewedAt: null, archiveBehind: false });
+    const sync = await sourceSyncState(db({ complete: at, conversations: at, pending: false, checking: false }), link);
+    expect(sync.complete?.toISOString()).toBe(iso);
+    expect(sync.conversations?.toISOString()).toBe(iso);
+  });
+
   it("keeps older messages visible without attributing them or a welcome to the current period", () => {
     const row = sample();
     expect(sourceRow(row, 12)).toMatchObject({ messages: 2, before: 1, incoming: 0, outgoing: 0, side: null });
