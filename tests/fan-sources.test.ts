@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { sourceMembers, sourceSyncState, type ArchivedLine, type Database, type SourceMember } from "@agency_hub_core/db";
+import { sourceMembers, sourceSyncState, type ArchivedLine, type ChatspaceTabReport, type Database, type OnlineCandidateRow, type SourceMember } from "@agency_hub_core/db";
+import { canTake, chatAccount, type WorkContext } from "../apps/runtime/src/services/fan-source-work.ts";
 import { evidenceVersion, sourceRow } from "../apps/runtime/src/services/fan-sources.ts";
 
 function line(ref: string, at: string, kind: ArchivedLine["kind"]): ArchivedLine {
@@ -10,7 +11,7 @@ const later = "2026-03-16T10:03:00Z";
 const closed = "2026-03-17T10:00:00Z";
 function sample(): SourceMember {
   return {
-    id: 21, ref: "1", name: "One", handle: "one", status: null, linked: new Date(started), walked: new Date(later),
+    id: 21, fanId: 5, inFlight: false, pendingArchive: false, hold: null, ref: "1", name: "One", handle: "one", status: null, linked: new Date(started), walked: new Date(later),
     periods: [{ started, closed: null }], arrival: [], next: [], prior: false, multi: false, number: 12, online: null,
     messages: [line("1", "2026-01-08T12:00:00Z", "fan"), line("2", started, "bulk")],
     headAt: null, headRef: null, payments: [], reviewed: null, analysis: null, evidence: null,
@@ -126,5 +127,103 @@ describe("source subscription and archive", () => {
     expect(sourceRow(row, 12).analysis).toMatchObject({ group: "check", rank: 10, evidence: [{ ref: "3" }] });
     row.messages.push(line("4", closed, "us"));
     expect(sourceRow(row, 12)).toMatchObject({ side: "us", analysis: { group: "rest", rank: 0 }, waitingSince: null });
+  });
+});
+
+const now = new Date("2026-03-25T21:12:00Z");
+function boardRow(row: SourceMember, overrides: Partial<OnlineCandidateRow> = {}, ctx: Partial<WorkContext> = {}) {
+  const candidate: OnlineCandidateRow = {
+    fanId: row.fanId, fanRef: row.ref, conversationRef: row.ref, username: row.handle, displayName: row.name,
+    alias: null, seenAt: null, seenSource: null, contactability: null, probeResolved: null,
+    isSubscriber: true, isFollower: false, subscriptionExpiresAt: null, publicFound: null,
+    lifetimeGrossMills: 0, last30GrossMills: 0, lastFanMessageAt: null, anyFanMessageAt: null, answeredAt: null,
+    personalAt: null, messageCount: 0, subscribedAt: new Date(started), subscriptionEndsAt: null,
+    autoRenew: null, lastAttributionAt: null, lastSentAttemptAt: null, lastTransactionAt: null,
+    followerSince: null, mark: null, ...overrides,
+  };
+  return sourceRow(row, 12, { now, user: 7, others: null, candidate, ...ctx });
+}
+
+describe("source contact queue", () => {
+  it("counts unique coverage on the Moscow day only from archived sends, keeping a Hi separate from a personal follow-up", () => {
+    const row = sample();
+    const beforeMidnight = "2026-03-25T20:59:59Z";
+    const afterMidnight = "2026-03-25T21:00:00Z";
+    row.messages.push({ ...line("3", beforeMidnight, "hi"), author: 7 },
+      { ...line("4", afterMidnight, "bulk"), author: 7 });
+    expect(boardRow(row)).toMatchObject({ work: { kind: "wait" }, outgoing: 1, personal: 0, lastHi: true, today: false, mineToday: false });
+    row.messages.push({ ...line("5", afterMidnight, "us"), author: 8, sender: "Eight" });
+    expect(boardRow(row)).toMatchObject({ personal: 1, today: true, mineToday: false, lastSender: "Eight" });
+    row.messages.push({ ...line("6", now.toISOString(), "us"), author: 7, sender: "Seven" });
+    expect(boardRow(row)).toMatchObject({ personal: 2, today: true, mineToday: true, lastSender: "Seven", work: { reason: "recent" } });
+  });
+
+  it("reserves only an unchanged conversation, even after a broadcast, without turning a click into a send", () => {
+    const row = sample();
+    const first = boardRow(row);
+    expect(first.work.kind).toBe("first");
+    row.hold = { revision: 1, version: first.version, action: "open", by: "Seven", user: 7, until: new Date(+now + 600_000).toISOString() };
+    row.messages.push(line("3", closed, "bulk"));
+    const mine = boardRow(row);
+    expect(mine).toMatchObject({ work: { hold: { mine: true } }, outgoing: 0, today: false, mineToday: false });
+    for (const action of ["open", "release", "later"] as const) {
+      expect(canTake(mine.work, action)).toBe(true);
+      expect(canTake(boardRow(row, {}, { user: 8 }).work, action)).toBe(false);
+    }
+    row.hold.action = "later";
+    expect(canTake(boardRow(row).work, "open")).toBe(false);
+    expect(boardRow(row, {}, { now: new Date(row.hold.until) }).work).toMatchObject({ revision: 1, hold: null });
+    row.messages.push({ ...line("4", now.toISOString(), "fan"), text: "Which set would you recommend?" });
+    row.hold.action = "open";
+    expect(canTake(boardRow(row, {}, { user: 8 }).work, "open")).toBe(false);
+    row.hold.action = "later";
+    const replied = boardRow(row, { lastSentAttemptAt: new Date(later) }, { user: 8 });
+    expect(replied.work).toMatchObject({ kind: "reply", hold: null, revision: 1 });
+    expect(canTake(replied.work, "open")).toBe(true);
+    expect(canTake(replied.work, "release")).toBe(false);
+    row.messages.push(line("5", now.toISOString(), "us"));
+    expect(boardRow(row)).toMatchObject({ today: true, work: { kind: "wait" }, waitingSince: null });
+  });
+
+  it("holds back a missing archive entry, a live handoff, a recent outreach and repeated manual attempts", () => {
+    const row = sample();
+    row.messages.push(line("3", later, "hi"));
+    expect(boardRow(row).work).toMatchObject({ kind: "follow", reason: "after_hi" });
+    expect(boardRow({ ...row, headAt: now, headRef: "4" }).work.reason).toBe("catching_up");
+    expect(boardRow({ ...row, pendingArchive: true })).toMatchObject({ archiveBehind: true, work: { reason: "catching_up" } });
+    expect(boardRow({ ...row, inFlight: true }).work.reason).toBe("busy");
+    expect(boardRow(row, {}, { others: { names: ["Eight"], lastSentAt: now } }).work).toMatchObject({ reason: "busy", colleague: "Eight" });
+    expect(boardRow(row, { lastSentAttemptAt: new Date(closed) }).work.reason).toBe("attempt");
+    row.messages.push(line("4", "2026-03-19T13:00:00Z", "us"));
+    expect(boardRow(row).work).toMatchObject({ kind: "wait", reason: "attempt", until: "2026-04-09T13:00:00.000Z" });
+    expect(boardRow(row, {}, { now: new Date("2026-04-09T13:00:00Z") }).work.reason).toBe("quiet");
+  });
+
+  it("does not override a prior stop request, live restriction or dismissal with a review or a new subscription", () => {
+    const row = sample();
+    expect(boardRow(row, { isSubscriber: false }).work.kind).toBe("stop");
+    expect(boardRow(row, { probeResolved: false }).work.reason).toBe("restricted");
+    expect(boardRow(row, { mark: { at: now, action: "dismissed", by: null } }).work.reason).toBe("dismissed");
+    row.messages[0]!.text = "Please don’t message me";
+    row.analysis = { title: "Test", reason: "", action: "", rank: 1, group: "reply", evidence: [] };
+    row.evidence = evidenceVersion(row);
+    expect(boardRow(row).work.reason).toBe("opt_out");
+    row.periods.push({ started: later, closed: null });
+    expect(canTake(boardRow(row).work, "open")).toBe(false);
+  });
+
+  it("requires a fresh, unique server account and matching bindings before exposing a chat link", () => {
+    const account = { pageLabel: "studio", hostAccountId: "123", covered: true, since: started };
+    const report: ChatspaceTabReport = { userId: 7, instanceId: "test", reportedAt: now, extensionVersion: "1",
+      route: "/", accounts: [account], socket: null };
+    const target = (fields: Partial<ChatspaceTabReport>, bindings = {}) => chatAccount("studio", { ...report, ...fields }, bindings, +now);
+    expect(target({})).toBe("123");
+    expect(target({ reportedAt: new Date(later) })).toBeNull();
+    expect(target({ reportedAt: new Date(NaN) })).toBeNull();
+    expect(target({ accounts: [{ ...account, subscribed: false }] })).toBeNull();
+    expect(target({ accounts: [account, { ...account, hostAccountId: "456" }] })).toBeNull();
+    expect(target({ accounts: [account, { ...account, pageLabel: "other" }] })).toBeNull();
+    expect(target({}, { "onlymonster:123": "other" })).toBeNull();
+    expect(target({}, { "onlymonster:456": "studio" })).toBeNull();
   });
 });

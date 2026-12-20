@@ -176,10 +176,11 @@ export const NARROW_WEB_SESSION_PASSWORD_ONLY = [
   "teamSwapRevoke",
   // «Фаны» (products package M): a note on a fan's card.
   "createFanNote",
-  // The source board, including its conversations and the lead's private lists, needs a full session.
+  // The source board, including its conversations and each reader's private lists, needs a full session.
   "fanSources",
   "fanSourceList",
   "fanSourceHistory",
+  "fanSourceHold",
   "fanSourceSaveView",
   // A question's answer is a decision (products plan §4.6).
   "teamQuestionAnswer",

@@ -19,7 +19,7 @@ export async function reviewedLinks(db: Database, pages: number[] | undefined, i
       select name from page_link_stat_snapshots ss where ss.platform_account_id=p.id
         and ss.link_kind=b.link_kind and ss.platform_link_id=b.platform_link_id order by ss.created_at desc limit 1
     ) s on true
-    where p.platform='onlyfans' and p.deleted_at is null and ${livePageSql(sql`p.id`)}
+    where p.platform='onlyfans' and p.status='active' and p.deleted_at is null and ${livePageSql(sql`p.id`)}
       and b.link_kind='trial' and b.valid_from<=now() and (b.valid_to is null or b.valid_to>now())
       and ${pages === undefined ? sql`true` : sql`p.id = any(${sql.param(pages)}::bigint[])`}
       and ${importing === undefined
@@ -31,12 +31,15 @@ export async function reviewedLinks(db: Database, pages: number[] | undefined, i
 
 export type ArchivedLine = {
   ref: string; at: string; fingerprint: string; kind: "fan" | "hi" | "us" | "deleted" | "service" | "bulk";
-  sender: string | null; text: string; tipText: string; reply: string | null; tipMills: number | null;
+  author?: number | null; sender: string | null; text: string; tipText: string; reply: string | null; tipMills: number | null;
   priceMills: number | null; media: string[];
 };
 type MoneyLine = { at: string; netMills: number; tip: boolean };
 type Period = { started: string | null; closed: string | null };
 export type SourceMember = {
+  fanId: number;
+  hold: null | { revision: number; version: string | null; action: "open" | "later" | "release"; until: string; user: number; by: string };
+  inFlight: boolean; pendingArchive: boolean;
   id: number; ref: string; handle: string; name: string; linked: Date; walked: Date; online: Date | null;
   status: string | null; prior: boolean; multi: boolean; periods: Period[]; payments: MoneyLine[]; messages: ArchivedLine[];
   number: number | null; reviewed: Date | null; evidence: string | null; analysis: unknown;
@@ -53,7 +56,7 @@ const dateOrNull = (value: Timestamp) => value === null ? null : new Date(value)
 
 function memberFromRecord(row: MemberRecord): SourceMember {
   return {
-    ...row, linked: new Date(row.linked), walked: new Date(row.walked), online: dateOrNull(row.online),
+    ...row, fanId: Number(row.fanId), linked: new Date(row.linked), walked: new Date(row.walked), online: dateOrNull(row.online),
     reviewed: dateOrNull(row.reviewed), headAt: dateOrNull(row.headAt),
   };
 }
@@ -131,7 +134,19 @@ export async function sourceMembers(db: Database, source: ReviewedLink, frequent
         and s.ended_at >= (select min(started) from members)
         and s.pages @> jsonb_build_array(jsonb_build_object('pageLabel',${source.pageLabel}::text))
     )
-    select c.id::int,c.ref,c.handle,c.name,c.status,c.linked,c.walked,c.online,c."headRef",c."headAt",
+    select c.id::int,c.fan_id as "fanId",c.ref,c.handle,c.name,c.status,c.linked,c.walked,c.online,c."headRef",c."headAt",
+      case when hold.link_fan_id is not null then jsonb_build_object(
+        'revision',hold.revision,'version',case when hold.binding_id=${binding} then hold.evidence_version end,
+        'user',hold.user_id,'by',coalesce(holder.display_name,'Коллега'),'action',hold.action,'until',hold.until_at) end as hold,
+      (exists(select 1 from client_fan_leases g where g.page_id=${page} and g.fan_ref=c.ref and g.state='active' and g.expires_at>now())
+        or exists(select 1 from client_send_custody s where s.page_id=${page} and s.fan_ref=c.ref and s.state='dispatching')
+        or exists(select 1 from fan_queue_items i where i.page_id=${page} and i.fan_id=c.fan_id and i.state='leased' and i.lease_until>now())
+        or exists(select 1 from client_outreach_fans o where o.page_id=${page} and o.fan_ref=c.ref and o.send_state in ('sending','uncertain')
+          and o.clicked_at>now()-interval '48 hours')) as "inFlight",
+      exists(select 1 from client_send_attributions a where a.page_id=${page} and a.fan_ref=c.ref and a.platform='onlyfans'
+          and a.observed_at>now()-interval '48 hours' and not exists(
+            select 1 from message_archive m where m.account_id=${page} and m.conversation_ref=c.ref
+              and m.platform='onlyfans' and m.message_ref=a.platform_message_id)) as "pendingArchive",
       coalesce(c.vendor_subscribed_at<c.started-interval '1 minute',false) as prior,
       exists(select 1 from page_link_fan_periods p where p.platform_account_id=${page}
         and p.link_kind='trial' and p.platform_link_id<>${source.link} and p.fan_id=c.fan_id and p.period_start_at=c.started) as multi,
@@ -157,6 +172,7 @@ export async function sourceMembers(db: Database, source: ReviewedLink, frequent
               or ${clockHourTextBurstSql("m", AWAITING_MASS_MIN_CHATS)} >= ${AWAITING_MASS_MIN_CHATS} then 'bulk'
             else 'us' end
           when m.sender_role='fan' then 'fan' else 'service' end,
+        'author',case when m.deleted_at is null and m.is_sent_by_me then a.user_id end,
         'sender',case when m.deleted_at is null and m.is_sent_by_me then pe.display_name end,
         'text',case when m.deleted_at is not null then ''
           when ${details}::boolean then coalesce(m.text_plain,'')
@@ -173,7 +189,11 @@ export async function sourceMembers(db: Database, source: ReviewedLink, frequent
           and a.platform_message_id=m.message_ref and a.fan_ref=c.ref
         left join person_logins pl on pl.user_id=a.user_id left join people pe on pe.id=pl.person_id and not pe.is_test
         where m.account_id=${page} and m.platform='onlyfans' and m.conversation_ref=c.ref and m.occurred_at<=now()),'[]') as messages
-    from members c left join source_fan_reviews r on r.binding_id=${binding} and r.link_fan_id=c.id
+    from members c
+    left join source_fan_holds hold on hold.link_fan_id=c.id
+    left join person_logins hl on hl.user_id=hold.user_id
+    left join people holder on holder.id=hl.person_id and not holder.is_test
+    left join source_fan_reviews r on r.binding_id=${binding} and r.link_fan_id=c.id
     order by c.linked,c.id`);
   return rows.rows.map(memberFromRecord);
 }
@@ -206,4 +226,29 @@ export async function storeSourceAnalyses(db: Database, binding: number, at: str
       reviewed_at=excluded.reviewed_at,evidence_version=excluded.evidence_version,analysis=excluded.analysis
     where source_fan_reviews.reviewed_at < excluded.reviewed_at`);
   return result.rowCount;
+}
+
+// Compare-and-swap a single turn. A stale tab cannot extend, release or steal another reader's hold.
+// Re-check the binding at the write boundary. An expired or superseded row retains its revision.
+export async function writeSourceHold(db: Database, link: ReviewedLink, member: number, user: number,
+  input: { revision: number; version: string; action: "open" | "later" | "release"; until: string }) {
+  const result = await db.execute<{ revision: number }>(sql`
+    insert into source_fan_holds as h (link_fan_id, binding_id, user_id, revision, evidence_version, action, until_at)
+    select l.id, b.id, ${user}, 1, ${input.version}, ${input.action}, ${input.until}::timestamptz
+    from traffic_link_bindings b
+    join page_link_fans l on l.platform_account_id=b.platform_account_id and l.platform_link_id=b.platform_link_id
+      and l.link_kind=b.link_kind and l.first_seen_at>=b.valid_from
+    where l.id=${member} and b.id=${link.binding} and b.platform_account_id=${link.page}
+      and b.link_kind='trial' and b.platform_link_id=${link.link} and ${livePageSql(sql`b.platform_account_id`)}
+      and b.valid_from<=now() and (b.valid_to is null or b.valid_to>now())
+      and (${input.revision}::int=0 or exists (select 1 from source_fan_holds old where old.link_fan_id=l.id))
+    on conflict (link_fan_id) do update set
+      binding_id=excluded.binding_id, user_id=excluded.user_id, revision=h.revision+1,
+      evidence_version=excluded.evidence_version, action=excluded.action, until_at=excluded.until_at
+    where h.revision=${input.revision}
+      and (h.user_id=excluded.user_id or h.binding_id<>excluded.binding_id
+        or (h.action='later' and h.evidence_version<>excluded.evidence_version)
+        or h.until_at<=now() or h.action='release')
+    returning revision`);
+  return result.rows[0]?.revision;
 }

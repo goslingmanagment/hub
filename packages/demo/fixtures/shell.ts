@@ -15,7 +15,8 @@ function principal(request: DemoRequest) {
       username: user.username,
       role: user.role,
       mustChangePassword: false,
-      assignedPages: DEMO_PAGES.filter((page) => user.pages.includes(page.label)).map(pageRef),
+      assignedPages: DEMO_PAGES.filter((page) => user.pages.includes(page.label)
+        || (request.scenario === "source-chatter" && user.role === "chatter" && page.label === "mia-vip-of")).map(pageRef),
     },
     // The products' switcher, as the server answers (a narrow session: Workboard alone).
     products: productsOf({ role: user.role, narrow: request.narrow === true }),

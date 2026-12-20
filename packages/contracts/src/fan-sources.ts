@@ -19,6 +19,26 @@ export const fanSourcePreferencesSchema = z.object({
   lists: z.array(z.object({ name: z.string().trim().min(1).max(48), members: z.array(intId).max(5000) }).strict()).max(50),
 }).strict().refine((p) => JSON.stringify(p).length <= 200_000);
 export const fanSourceViewSchema = z.object({ revision: counter, preferences: fanSourcePreferencesSchema }).strict();
+export const fanSourceHoldSchema = z.object({
+  action: z.enum(["open", "later"]), mine: z.boolean(), by: z.string(), until: isoTimestamp,
+});
+export const fanSourceHoldBodySchema = z.strictObject({
+  version, revision: counter, action: z.enum(["open", "later", "release"]),
+});
+export const fanSourceHoldResultSchema = z.object({
+  revision: counter, hold: fanSourceHoldSchema.nullable(),
+  chat: z.object({ account: z.string().regex(/^[1-9]\d{0,29}$/), fan: z.string().regex(/^[1-9]\d{0,29}$/) }).nullable(),
+});
+const sourceWorkSchema = z.object({
+  kind: z.enum(["reply", "first", "follow", "check", "wait", "stop", "closed"]),
+  reason: z.enum(["incoming", "no_contact", "after_hi", "quiet", "review", "ended", "restricted",
+    "opt_out", "dismissed", "unknown", "catching_up", "busy", "recent", "attempt", "handoff", "no_request"]),
+  until: isoTimestamp.nullable(), colleague: z.string().nullable(),
+  revision: counter, hold: fanSourceHoldSchema.nullable(),
+});
+export type FanSourceWork = z.infer<typeof sourceWorkSchema>;
+export type FanSourceHoldBody = z.infer<typeof fanSourceHoldBodySchema>;
+export type FanSourceHoldResult = z.infer<typeof fanSourceHoldResultSchema>;
 export const fanSourceRowSchema = z.object({
   id: intId, number: intId, ref: z.string(), name: z.string(), handle: z.string(),
   started: isoTimestamp.nullable(), linked: isoTimestamp, closed: isoTimestamp.nullable(),
@@ -26,6 +46,8 @@ export const fanSourceRowSchema = z.object({
   status: z.string().nullable(), incoming: counter, outgoing: counter, messages: counter, before: counter,
   last: isoTimestamp.nullable(), side: z.enum(["fan", "us", "hi"]).nullable(), sender: z.string().nullable(),
   lastIn: isoTimestamp.nullable(), firstOut: isoTimestamp.nullable(), firstSender: z.string().nullable(),
+  lastOut: isoTimestamp.nullable(), lastSender: z.string().nullable(), lastHi: z.boolean(),
+  personal: counter, today: z.boolean(), mineToday: z.boolean(), work: sourceWorkSchema,
   firstHi: z.boolean(), payments: counter, netMills: mills, lastPaid: isoTimestamp.nullable(),
   arrival: z.array(z.string()), next: z.array(z.string()), version,
   reviewedAt: isoTimestamp.nullable(), analysis: fanSourceAnalysisSchema.nullable(),
@@ -41,7 +63,7 @@ const fanSourceSyncSchema = z.object({
   state: z.enum(["ready", "waiting", "late", "unknown"]),
 });
 export const fanSourceBoardSchema = z.object({
-  source: fanSourceSchema, asOf: isoTimestamp, walkedAt: isoTimestamp.nullable(),
+  source: fanSourceSchema, chatReady: z.boolean(), asOf: isoTimestamp, walkedAt: isoTimestamp.nullable(),
   roster: fanSourceSyncSchema, dialogs: fanSourceSyncSchema.extend({ at: isoTimestamp.nullable() }),
   rows: z.array(fanSourceRowSchema), view: fanSourceViewSchema,
 });

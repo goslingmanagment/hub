@@ -63,7 +63,7 @@ const coveredSeen = new Set<number>();
 const SERVER_USER_TTL_MS = 5 * 60_000;
 
 /** The server's hub user's id; null — no such user (the tab is not set up). */
-async function serverUserId(app: WatchApp, now: number): Promise<number | null> {
+export async function serverUserId(app: WatchApp, now: number): Promise<number | null> {
   const username = app.config.chatspaceServerUsername ?? "chatspace-server";
   if (serverUser !== null && serverUser.username === username && now - serverUser.readAt < SERVER_USER_TTL_MS) return serverUser.id;
   const user = await findUserByUsername(app.db, username);
