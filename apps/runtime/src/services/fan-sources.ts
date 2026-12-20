@@ -6,7 +6,8 @@ import {
   type FanSource, type FanSourceBoard, type FanSourceHistory, type FanSourceRow, type FanSourceView,
 } from "@agency_hub_core/contracts";
 import {
-  listAllAutomatedTexts, readSourceView, reviewedLinks, sourceMembers, storeSourceAnalyses, writeSourceView,
+  listAllAutomatedTexts, readSourceView, reviewedLinks, sourceMembers, sourceSyncState, sourceTemplateFingerprints,
+  storeSourceAnalyses, SYNC_STREAM_POLICY, writeSourceView,
   type Database, type ReviewedLink, type SourceMember,
 } from "@agency_hub_core/db";
 import { millsToNumber, sumMills } from "@agency_hub_core/shared";
@@ -14,7 +15,9 @@ import { millsToNumber, sumMills } from "@agency_hub_core/shared";
 import type { AppContext } from "../bootstrap.ts";
 import { isNarrowPrincipal, requireSessionUser, type AuthPrincipal } from "./auth.ts";
 import { autoOpenings, isAutomatedText } from "./automated-texts.ts";
+import { loadEffectiveConfigField } from "./effective-config.ts";
 import { ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
+import { automaticReview } from "./fan-source-review.ts";
 import { isTestPrincipal } from "./sandbox/realm.ts";
 import { ledPagesFor, teamPagesFor } from "./teams.ts";
 
@@ -48,8 +51,26 @@ const time = (at: string) => new Date(at).getTime();
 const personal = (kind: string) => kind === "fan" || kind === "us" || kind === "hi";
 const absent = { revision: 0, preferences: { stars: [], seen: {}, notes: {}, lists: [] } };
 
+// Looking up page-wide recurring templates is the expensive part of opening a single conversation.
+// Share just these short-lived digests across readers. Access, roster, attributions, messages and
+// preferences are always read afresh, including when a second reader is already on this page.
+const digests = new WeakMap<Database, Map<number, { until: number; value: Promise<string[]> }>>();
+function frequentOn(db: Database, page: number) {
+  const cached = digests.get(db) ?? new Map<number, { until: number; value: Promise<string[]> }>();
+  const hit = cached.get(page);
+  if (hit && hit.until > Date.now()) return hit.value;
+  const value = sourceTemplateFingerprints(db, page);
+  cached.set(page, { until: Date.now() + 60_000, value });
+  digests.set(db, cached);
+  void value.catch(() => { if (cached.get(page)?.value === value) cached.delete(page); });
+  return value;
+}
+
 async function members(db: Database, link: ReviewedLink, member?: number) {
-  const [rows, templates] = await Promise.all([sourceMembers(db, link, member), listAllAutomatedTexts(db)]);
+  const [rows, templates] = await Promise.all([
+    frequentOn(db, link.page).then((frequent) => sourceMembers(db, link, frequent, member)),
+    listAllAutomatedTexts(db),
+  ]);
   const openings = autoOpenings(templates);
   for (const row of rows) {
     for (const m of row.messages) {
@@ -79,31 +100,59 @@ export function sourceRow(row: SourceMember, number: number): FanSourceRow {
   const first = outgoing[0];
   const last = conversation.at(-1);
   const version = evidenceVersion(row);
+  // A webhook can advance the conversation before the body reaches the archive. Suppress stale
+  // advice but keep the evidence signature intact: the missing message might be a broadcast.
+  const latest = row.messages.at(-1);
+  const archiveBehind = !!row.headAt && (!latest || row.headAt.getTime() > time(latest.at))
+    && !row.messages.some((m) => m.ref === row.headRef);
+  const review = !archiveBehind && row.evidence === version ? fanSourceAnalysisSchema.parse(row.analysis) : null;
+  const before = visible.filter((m) => started && time(m.at) < time(started)).length;
+  const payments = row.payments.filter((p) => p.netMills > 0).length;
+  const waitingSince = !archiveBehind && !closed && last?.kind === "fan"
+    ? conversation[conversation.findLastIndex((m) => m.kind !== "fan") + 1]!.at : null;
   return {
     id, ref, name, handle, number, started, closed, status, arrival, next, version,
     linked: row.linked.toISOString(), online: row.online?.toISOString() ?? null,
     basis: !started ? "unknown" : row.multi ? "multi" : row.prior ? "prior" : "single",
-    messages: visible.length, before: visible.filter((m) => started && time(m.at) < time(started)).length,
+    messages: visible.length, before, waitingSince, archiveBehind,
     incoming: conversation.length - outgoing.length, outgoing: outgoing.length,
     last: last?.at ?? null, lastIn: conversation.findLast((m) => m.kind === "fan")?.at ?? null,
     side: !last ? null : last.kind === "fan" ? "fan" : last.kind === "hi" ? "hi" : "us",
     sender: last?.sender ?? null, firstSender: first?.sender ?? null, firstHi: first?.kind === "hi", firstOut: first?.at ?? null,
     netMills: millsToNumber(sumMills(row.payments.map((p) => p.netMills))),
-    payments: row.payments.filter((p) => p.netMills > 0).length, lastPaid: row.payments.at(-1)?.at ?? null,
+    payments, lastPaid: row.payments.at(-1)?.at ?? null,
     reviewedAt: row.reviewed?.toISOString() ?? null,
-    analysis: row.evidence === version ? fanSourceAnalysisSchema.parse(row.analysis) : null,
+    analysisOrigin: review ? "review" : "automatic",
+    analysis: review ?? automaticReview({ status, started, closed, before, archiveBehind, paid: payments > 0, conversation }),
   };
+}
+
+function freshness(stream: "dm_conversations" | "fan_identities", at: Date | null, running: boolean, now: number,
+  reconcileMinutes = 0): FanSourceBoard["roster"] {
+  const policy = SYNC_STREAM_POLICY[stream];
+  // A reconciliation may fall on the first scheduler tick after the configured interval.
+  const cadenceSeconds = Math.max(policy.cadenceSeconds, Math.ceil(reconcileMinutes * 60));
+  const tolerance = policy.queueDelayThresholdMs + (reconcileMinutes ? policy.cadenceSeconds * 1000 : 0);
+  const late = at && now - at.getTime() > cadenceSeconds * 1000 + tolerance;
+  return { cadenceSeconds, state: late ? "late" : running ? "waiting" : at ? "ready" : "unknown" };
 }
 
 export async function fanSourceList(app: AppContext, principal: AuthPrincipal, binding: number): Promise<FanSourceBoard> {
   const { link, user } = await resolve(app, principal, binding);
   const asOf = new Date().toISOString();
-  const [records, view] = await Promise.all([members(app.db, link), readSourceView(app.db, binding, user)]);
+  const [records, view, sync, reconcileMinutes] = await Promise.all([
+    members(app.db, link), readSourceView(app.db, binding, user), sourceSyncState(app.db, link),
+    loadEffectiveConfigField(app.db, app.config, "ofapiDmReconcileIntervalMinutes"),
+  ]);
   let last = records.reduce((n, r) => Math.max(n, r.number ?? 0), 0);
-  const walked = records.reduce((t, r) => Math.max(t, r.walked.getTime()), 0);
+  // Late arrivals can predate visible rows. Their membership ids, unlike subscription dates, only grow.
+  const numbers = new Map(records.filter((r) => !r.number).sort((a, b) => a.id - b.id).map((r) => [r.id, ++last]));
   return {
-    source: describe(link), asOf, walkedAt: walked ? new Date(walked).toISOString() : null,
-    rows: records.map((row) => sourceRow(row, row.number ?? ++last)),
+    source: describe(link), asOf, walkedAt: sync.complete?.toISOString() ?? null,
+    roster: freshness("fan_identities", sync.complete, sync.pending, time(asOf)),
+    dialogs: { ...freshness("dm_conversations", sync.conversations, sync.checking, time(asOf), reconcileMinutes),
+      at: sync.conversations?.toISOString() ?? null },
+    rows: records.map((row) => sourceRow(row, row.number ?? numbers.get(row.id)!)),
     view: fanSourceViewSchema.parse(view ?? absent),
   };
 }

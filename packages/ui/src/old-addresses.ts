@@ -24,6 +24,7 @@ export interface RouterAddress {
 export function workboardOldAddress(at: RouterAddress): RouterAddress | null {
   const path = at.pathname.replace(/\/+$/, "") || "/";
   // «Ждут вас» was «Решения» (matters written before the rename, bookmarks, agents' links).
+  if (path === "/fans/sources") return { ...at, pathname: "/reactivation" };
   if (path === "/decisions") return { ...at, pathname: "/waiting" };
   // The old screen «Смена» is the «Отчёт» board: a chatter's address (the extension, Telegram reminders) and the team's.
   const shift = /^\/(?:my\/shifts|shifts\/report)\/([^/]+)$/.exec(path);
@@ -77,7 +78,7 @@ export function registryTabLanding(at: RouterAddress, owner: boolean): { hub: st
 
 /** Workboard's router paths of its old addresses (routes.tsx registers `OldAddress` on each). */
 export const WORKBOARD_OLD_PATHS: readonly string[] = [
-  "decisions", "my/shifts", "my/shifts/:shiftId", "shifts/report/:shiftId", "my/reports", "sales", "people", "people/:ref", "people/:ref/:tab", "access", "payouts",
+  "fans/sources", "decisions", "my/shifts", "my/shifts/:shiftId", "shifts/report/:shiftId", "my/reports", "sales", "people", "people/:ref", "people/:ref/:tab", "access", "payouts",
 ];
 
 /** One address opened today and where it lands: both absolute, as a browser shows them. */
@@ -109,6 +110,7 @@ export const OLD_ADDRESSES: readonly OldAddressRow[] = [
   { who: "extension 3.29.1", from: `${CHATGOOSE}/workboard/`, to: `${TEAM}/workboard/` },
   { who: "extension 3.29.1, matter", from: `${CHATGOOSE}/workboard/my/shifts/812`, to: `${TEAM}/workboard/report/812` },
   { who: "extension, matter", from: `${CHATGOOSE}/workboard/report/812`, to: `${TEAM}/workboard/report/812` },
+  { who: "source fans bookmark", from: `${TEAM}/workboard/fans/sources`, to: `${TEAM}/workboard/reactivation` },
   // The agents' skills.
   { who: "agents' skills", from: `${CHATGOOSE}/workboard/customs`, to: `${TEAM}/workboard/customs` },
   { who: "agents' skills", from: `${HUB}/workboard/customs`, to: `${TEAM}/workboard/customs` },

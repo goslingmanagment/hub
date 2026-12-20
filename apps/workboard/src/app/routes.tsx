@@ -57,6 +57,7 @@ const teamScreens: RouteObject[] = [
  * person's code, or a login's number that lands on its person.
  */
 const leadScreens: RouteObject[] = [
+  { path: "reactivation", lazy: () => import("../screens/fans/sources/index.js").then((m) => ({ Component: m.ReactivationScreen })) },
   { path: "team", lazy: () => import("../screens/team/index.js").then((m) => ({ Component: m.TeamScreen })) },
   // «Новички» (products package W): each newcomer's first week; a static path before a person's card.
   { path: "team/newcomers", lazy: () => import("../screens/team/Newcomers.js").then((m) => ({ Component: m.NewcomersScreen })) },
@@ -139,7 +140,6 @@ const everyoneScreens: RouteObject[] = [
   },
   // «Фаны» (products package M): moved from the console; Hub answers by the viewer's teams.
   { path: "fans", lazy: () => import("../screens/fans/index.js").then((m) => ({ Component: m.FansScreen })) },
-  { path: "fans/sources", lazy: () => import("../screens/fans/sources/index.js").then((m) => ({ Component: m.FanSourcesScreen })) },
   { path: "fans/subscribers", lazy: () => import("../screens/fans/index.js").then((m) => ({ Component: m.FansSubscribersScreen })) },
   { path: "fans/followers", lazy: () => import("../screens/fans/index.js").then((m) => ({ Component: m.FansFollowersScreen })) },
   { path: "fans/gone", lazy: () => import("../screens/fans/index.js").then((m) => ({ Component: m.FansGoneScreen })) },

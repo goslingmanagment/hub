@@ -1,49 +1,82 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router";
+import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, Archive, ArrowDown, ArrowDownLeft, ArrowUp, ArrowUpRight, Check, ChevronDown, CircleDashed, Eye, EyeOff, Folder, ListFilter, ListPlus, MessageCircle, MessageSquareDashed, MessagesSquare, PanelRight, Radio, Search, Sparkles, Star, UsersRound, Wallet, X, type LucideIcon } from "lucide-react";
+import { Activity, Archive, ArrowDown, ArrowDownLeft, ArrowUp, ArrowUpRight, Check, ChevronDown, CircleDashed, Eye, EyeOff, Folder, ListFilter, ListPlus, MessageCircle, MessageSquareDashed, MessagesSquare, PanelRight, Radio, Search, Sparkles, Star, MousePointer2, UserRoundPlus, UsersRound, Wallet, X, type LucideIcon } from "lucide-react";
 import type { FanSourceBoard, FanSourceView } from "@agency_hub_core/contracts";
 import { kernel } from "@/shared/hub";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { useMe } from "@/shared/useMe";
 import { PasswordWayIn } from "@/shared/PasswordWayIn";
-import { FansTabs, useSourceAccess } from "../frame.js";
 import { Avatar, Card } from "./Card.js";
 import { Reader } from "./Reader.js";
-import { compareRows, day, isQuiet, lastName, nameOf, needsReview, orderFor, returned, shortId, sortLabels, total, unpaid, usd, when, type Order, type Prefs, type Row, type Sort } from "./model.js";
+import { accessLost, clock, compareRows, day, isQuiet, lastName, nameOf, needsReview, orderFor, restricted, returned, shortId, sortLabels, total, unpaid, usd, when, type Order, type Prefs, type Row, type Sort } from "./model.js";
 import "./sources.css";
 
-export function FanSourcesScreen() {
-  const { user, narrow } = useMe();
-  const allowed = useSourceAccess();
-  const links = useQuery({ queryKey: ["fanSources", user?.id], queryFn: () => kernel.fanSources(), enabled: allowed, retry: false, gcTime: 0 });
-  const [picked, setPicked] = useState<number>();
-  const sources = links.data?.sources ?? [];
-  const source = sources.find((s) => s.binding === picked) ?? sources[0];
-  const binding = source?.binding;
-  const queryKey = ["fanSourceList", user?.id, binding] as const;
-  const board = useQuery({
-    queryKey, queryFn: () => kernel.fanSourceList({ params: { binding: String(binding) } }),
-    enabled: allowed && !!binding, retry: false, refetchInterval: 120_000, refetchOnWindowFocus: false, gcTime: 0,
+function SyncClock({ label, at, sync, asOf }: {
+  label: string; at: string | null; sync: FanSourceBoard["roster"]; asOf: string;
+}) {
+  const { cadenceSeconds, state } = sync;
+  const period = cadenceSeconds % 3600 ? `${cadenceSeconds / 60} мин` : `${cadenceSeconds / 3600} ч`;
+  const time = at && day(at) === day(asOf) ? clock(at) : when(at);
+  const scope = label === "Чаты" ? "Сверка последних чатов страницы. Новые реплики поступают в архив отдельно."
+    : "Полная сверка подписчиков по этой ссылке.";
+  return <span data-state={state} title={`${scope} ${when(at)} МСК. По графику каждые ${period}.`}>
+    {label} {state === "waiting" ? "обновляются" : at ? time : "нет данных"}{state === "late" && " · задержка"}
+  </span>;
+}
+
+const automatic = { retry: false, gcTime: 0, refetchOnWindowFocus: "always", refetchOnReconnect: "always" } as const;
+
+export function ReactivationScreen() {
+  const { user, narrow, canReactivate: allowed } = useMe();
+  const client = useQueryClient();
+  const [params, setParams] = useSearchParams();
+  const links = useQuery({
+    ...automatic, queryKey: ["fanSources", user?.id], queryFn: () => kernel.fanSources(), enabled: allowed, refetchInterval: 60_000,
   });
-  const refresh = () => { if (!allowed) return; void links.refetch(); if (binding) void board.refetch(); };
-  const error = links.isError || board.isError;
+  const sources = links.data?.sources ?? [];
+  const source = params.has("source") ? sources.find((s) => String(s.binding) === params.get("source")) : sources[0];
+  const binding = source?.binding;
+  const queryKey = useMemo(() => ["fanSourceList", user?.id, binding] as const, [user?.id, binding]);
+  const board = useQuery({
+    ...automatic, queryKey, queryFn: () => kernel.fanSourceList({ params: { binding: String(binding) } }),
+    enabled: allowed && !!binding && !accessLost(links.error), refetchInterval: 30_000,
+  });
+  const refresh = () => {
+    if (!allowed) return;
+    void links.refetch();
+    if (binding) {
+      void board.refetch();
+      void client.invalidateQueries({ queryKey: ["fanSourceHistory", user?.id, binding] });
+    }
+  };
+  const error = links.isError || board.isError || links.isPaused || board.isPaused;
+  const unavailable = accessLost(links.error) || accessLost(board.error);
+  const data = allowed && !unavailable ? board.data : undefined;
   const [mask, setMask] = useState(false);
   return <>
-    <ScreenHeader title="Фаны по источникам" fill tabs={<FansTabs />}
-      meta={source ? <span>{source.title} · @{source.account} · OnlyFans{board.data?.walkedAt ? ` · Список от ${when(board.data.walkedAt)} МСК` : ""}</span> : null}
-      updatedAt={board.dataUpdatedAt} refreshing={board.isFetching} onRefresh={refresh}
+    <ScreenHeader title="Реактивация" fill
+      meta={data ? <span className="sf-sync">
+        <b>{data.source.title}</b><span>Сверка</span>
+        <SyncClock label="Подписчики" at={data.walkedAt} sync={data.roster} asOf={data.asOf} />
+        <SyncClock label="Чаты" at={data.dialogs.at} sync={data.dialogs} asOf={data.asOf} /> МСК
+      </span> : null}
+      updatedAt={data ? Date.parse(data.asOf) : 0} stale={error} refreshing={board.isFetching || links.isFetching} onRefresh={refresh}
       actions={<div className="sf-head-actions">
-        {sources.length > 1 && <select aria-label="Источник" value={binding} onChange={(e) => setPicked(Number(e.target.value))}>
+        {!unavailable && sources.length > 1 && <select aria-label="Источник" value={binding} onChange={(e) => setParams({ source: e.target.value })}>
           {sources.map((s) => <option key={s.binding} value={s.binding}>{s.title}</option>)}</select>}
         <button title={mask ? "Показать имена и текст" : "Скрыть имена и текст"} aria-pressed={mask} onClick={() => setMask(!mask)}>
           {mask ? <EyeOff size={17} /> : <Eye size={17} />}</button>
       </div>} />
     <div className="wb-content sf-wrap">
       {narrow ? <PasswordWayIn text="Для просмотра переписки войдите на сайте с паролем." />
-        : !allowed || (!links.isPending && !error && !source) ? <div className="sf-empty">Нет доступных источников</div>
-        : error ? <div className="sf-empty">Не удалось загрузить источник<button onClick={refresh}>Повторить</button></div>
-        : !board.data ? <div className="sf-empty">Загружаем список…</div>
-        : <Workspace key={binding} queryKey={queryKey} board={board.data} mask={mask} refresh={refresh} />}
+        : !allowed || unavailable || (!links.isPending && !error && !source) ? <div className="sf-empty">
+          {allowed && params.has("source") ? <>Источник недоступен<button onClick={() => setParams({})}>К доступным источникам</button></>
+            : "Нет доступных источников"}</div>
+        : error && !data ? <div className="sf-empty">Не удалось загрузить источник<button onClick={refresh}>Повторить</button></div>
+        : !data || !user ? <div className="sf-empty">Загружаем список…</div>
+        : <Workspace key={`${user.id}:${binding}`} queryKey={queryKey} board={data} user={user.id} offline={error} mask={mask} refresh={refresh} />}
     </div>
   </>;
 }
@@ -56,13 +89,13 @@ function filters(p: Prefs, asOf: string): Filter[] {
     { key: "day", label: "Изменения за сутки", icon: Activity, match: (r) => [r.started, r.linked, r.last, r.lastPaid, r.closed].some((t) => t && Date.parse(t) >= since), sort: "last" },
     { key: "stars", label: "Избранное", icon: Star, match: (r) => p.stars.includes(r.id) },
     { key: "review", label: "На разбор", icon: Sparkles, match: needsReview },
-    { key: "fresh", label: "Без разбора", icon: MessagesSquare, match: (r) => !r.analysis && !r.closed && r.incoming > 0, sort: "last" },
-    { key: "last", label: "Фан писал последним", icon: MessageCircle, match: (r) => r.side === "fan" && !r.closed, sort: "last" },
+    { key: "fresh", label: "Новые за сутки", icon: UserRoundPlus, match: (r) => Date.parse(r.linked) >= since, sort: "linked" },
+    { key: "last", label: "Фан писал последним", icon: MessageCircle, match: (r) => r.side === "fan" && !r.archiveBehind && !r.closed, sort: "last" },
     { key: "five", label: "5+ входящих · $0", icon: MessagesSquare, match: unpaid, sort: "incoming" },
     { key: "hi", label: "Только приветствие", icon: MessageSquareDashed, match: isQuiet, sort: "started" },
     { key: "back", label: "Онлайн через 48 ч", icon: Radio, match: returned, sort: "online" },
-    { key: "empty", label: "Без личных сообщений", icon: CircleDashed, match: (r) => !!r.started && !r.last, sort: "started" },
-    { key: "no-contact", label: "Не писали лично", icon: ArrowUpRight, match: (r) => !!r.started && !r.closed && !r.firstOut, sort: "arrival" },
+    { key: "empty", label: "Без личных сообщений", icon: CircleDashed, match: (r) => !!r.started && !r.archiveBehind && !r.last, sort: "started" },
+    { key: "no-contact", label: "Не писали лично", icon: ArrowUpRight, match: (r) => !!r.started && !r.closed && !restricted(r) && !r.archiveBehind && r.analysis?.group !== "rest" && !r.firstOut, sort: "arrival" },
     { key: "paid", label: "С оплатой", icon: Wallet, match: (r) => r.payments > 0, sort: "netMills" },
     { key: "closed", label: "Период завершён", icon: Archive, match: (r) => !!r.closed },
     { key: "unclear", label: "Уточнить источник", icon: ListFilter, match: (r) => r.basis !== "single" },
@@ -71,10 +104,10 @@ function filters(p: Prefs, asOf: string): Filter[] {
 }
 
 const cols: Sort[] = ["name", "side", "started", "incoming", "netMills", "online"];
-const topics = [["", "Все"], ["reply", "Вопрос"], ["check", "Уточнить"], ["lead", "Тимлиду"]] as const;
-type Editing = { ids: number[]; mode: "list" | "note"; text: string };
-type Props = { board: FanSourceBoard; queryKey: readonly unknown[]; mask: boolean; refresh: () => void };
-function Workspace({ board, queryKey, mask, refresh }: Props) {
+const topics = [["", "Все"], ["reply", "Ответить"], ["check", "Уточнить"], ["lead", "Тимлиду"]] as const;
+type Editing = { ids: number[]; mode: "list" | "note"; text: string; initial?: string };
+type Props = { board: FanSourceBoard; user: number; offline: boolean; queryKey: readonly unknown[]; mask: boolean; refresh: () => void };
+function Workspace({ board, user, offline, queryKey, mask, refresh }: Props) {
   const { rows, source, view } = board;
   const prefs = view.preferences;
   const client = useQueryClient();
@@ -83,15 +116,24 @@ function Workspace({ board, queryKey, mask, refresh }: Props) {
   const [selected, select] = useState<number | null>(null);
   const [picked, pick] = useState<number[]>([]);
   const [preview, peek] = useState<number | null>(null);
-  const [hover, setHover] = useState(true);
+  const [hover, setHover] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [skip, setSkip] = useState(false);
-  const [reading, read] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const reading = params.has("member");
+  const member = Number(params.get("member"));
+  function read(id: number | null) {
+    if (!reading && !id) return;
+    const updated = new URLSearchParams(params);
+    updated.set("source", String(source.binding));
+    if (id) updated.set("member", String(id)); else updated.delete("member");
+    setParams(updated, { replace: true, preventScrollReset: true });
+  }
   const [target, setTarget] = useState<{ ref: string } | null>(null);
   const [mobileCard, showCard] = useState(false);
   const [rail, showRail] = useState(false);
-  const [changed, setChanged] = useState<string | null>(null);
+  const [chatVersion, setChatVersion] = useState<string | null>(null);
   const [editing, edit] = useState<Editing | null>(null);
   const [find, search] = useState("");
   const [order, sort] = useState<Order[]>([orderFor("priority")]);
@@ -101,7 +143,7 @@ function Workspace({ board, queryKey, mask, refresh }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const controls = useMemo(() => filters(prefs, board.asOf), [prefs, board.asOf]);
   const current = controls.find((f) => f.key === list) ?? controls[0]!;
-  const checked = useCallback((r: Row) => prefs.seen[r.id] === r.version, [prefs]);
+  const checked = useCallback((r: Row) => !r.archiveBehind && prefs.seen[r.id] === r.version, [prefs]);
   const visible = useMemo(() => {
     const q = find.trim().replace(/^@/, "").toLowerCase().replace("–", "-");
     return rows.filter((r) => current.match(r) && (!topic || topic === r.analysis?.group) && (!skip || !checked(r))
@@ -109,16 +151,20 @@ function Workspace({ board, queryKey, mask, refresh }: Props) {
       .sort(compareRows(order, mask));
   }, [checked, current, find, mask, order, rows, skip, topic]);
   const match = visible.find((r) => r.id === selected);
-  const focused = reading && !match ? rows.find((r) => r.id === selected) : match ?? visible[0];
+  const focused = reading ? rows.find((r) => r.id === member) : match ?? visible[0];
   const row = (!reading && hover && !pinned && visible.find((r) => r.id === preview)) || focused;
   const index = row ? visible.indexOf(row) : -1;
-  useEffect(() => { if (reading && !row) read(false); }, [reading, row]);
+  const stale = offline || (reading && !!chatVersion && chatVersion !== row?.version);
+  const locked = stale || !!row?.archiveBehind || (reading && !chatVersion);
   const active = picked.filter((id) => visible.some((r) => r.id === id));
   const pending = useMutation({
     mutationFn: (updated: FanSourceView) => kernel.fanSourceSaveView({ params: { binding: String(source.binding) }, body: updated }),
     onSuccess: async (saved) => {
       await client.cancelQueries({ queryKey });
-      client.setQueryData<FanSourceBoard>(queryKey, (old) => old ? { ...old, view: saved } : old);
+      client.setQueryData<FanSourceBoard>(queryKey, (old) => old && old.view.revision < saved.revision ? { ...old, view: saved } : old);
+    },
+    onError: (error) => {
+      if (hubErrorStatus(error) === 409 || accessLost(error)) void client.invalidateQueries({ queryKey });
     },
     retry: false,
   });
@@ -134,28 +180,28 @@ function Workspace({ board, queryKey, mask, refresh }: Props) {
   useEffect(() => { if (mask) { edit(null); search(""); } }, [mask]);
   function clearPeek() { stop(); peek(null); }
   function reset() {
-    clearPeek(); pick([]); select(null); read(false); setTarget(null); showCard(false); showRail(false);
+    clearPeek(); pick([]); select(null); read(null); setTarget(null); showCard(false); showRail(false);
     anchor.current = null;
     if (scroller.current) scroller.current.scrollTop = 0;
   }
   function open(r: Row, ref?: string) {
-    clearPeek(); select(r.id); read(true); setTarget(ref ? { ref } : null); showCard(false); setHidden(false);
+    clearPeek(); select(r.id); read(r.id); setTarget(ref ? { ref } : null); showCard(false); setHidden(false);
   }
   function step(delta: number) {
     const next = visible[index + delta];
     if (!next) return;
-    clearPeek(); select(next.id); setTarget(null);
+    clearPeek(); select(next.id); if (reading) read(next.id); setTarget(null);
     scroller.current?.querySelector(`[data-member="${next.id}"]`)?.scrollIntoView({ block: "nearest" });
   }
   function mark() {
-    if (!row || changed === row.version) return;
+    if (!row || locked) return;
     const seen = { ...prefs.seen };
     if (checked(row)) delete seen[row.id]; else seen[row.id] = row.version;
     void save({ ...prefs, seen }).then((ok) => {
       if (!ok) return;
       if (checked(row)) return;
       if (index + 1 < visible.length) step(1);
-      else if (skip) { clearPeek(); select(null); read(false); }
+      else if (skip) { clearPeek(); select(null); read(null); }
     });
   }
   function toggleStar() {
@@ -166,10 +212,14 @@ function Workspace({ board, queryKey, mask, refresh }: Props) {
   function add(ids: number[]) { clearPeek(); edit({ ids, mode: "list", text: "" }); }
   function note() {
     if (!row || mask) return;
-    clearPeek(); select(row.id); edit({ ids: [row.id], mode: "note", text: prefs.notes[row.id] ?? "" });
+    const text = prefs.notes[row.id] ?? "";
+    clearPeek(); select(row.id); edit({ ids: [row.id], mode: "note", text, initial: text });
   }
+  // An open editor must not silently overwrite a note refreshed from another window.
+  const currentNote = editing?.mode === "note" ? prefs.notes[editing.ids[0]!] ?? "" : undefined;
+  const conflict = editing?.mode === "note" && editing.initial !== currentNote;
   async function submit(name?: string) {
-    if (!editing) return;
+    if (!editing || conflict) return;
     const text = editing.text.trim();
     const next = { ...prefs };
     if (editing.mode === "list") {
@@ -190,7 +240,7 @@ function Workspace({ board, queryKey, mask, refresh }: Props) {
     sort(multi ? [...order.filter((o) => o.key !== key).slice(0, 2), item] : [item]);
     clearPeek(); if (scroller.current) scroller.current.scrollTop = 0;
   }
-  function closeReader() { read(false); showCard(false); setTarget(null); }
+  function closeReader() { read(null); showCard(false); setTarget(null); }
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (editing || e.ctrlKey || e.metaKey || e.altKey || !(e.target instanceof Element) || e.target.closest("input,textarea,select,dialog,[contenteditable=true]")) return;
@@ -207,9 +257,8 @@ function Workspace({ board, queryKey, mask, refresh }: Props) {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   });
-  const notifyChange = useCallback(() => setChanged(row?.version ?? null), [row?.version]);
-  const stale = changed === row?.version;
-  function reload() { setChanged(null); pending.reset(); refresh(); }
+  function reload() { pending.reset(); refresh(); }
+  if (reading && !row) return <div className="sf-empty">Фан недоступен в этом источнике<button onClick={closeReader}>К списку</button></div>;
   const done = rows.filter(checked).length;
   return <section className="sf" data-read={reading && !!row} data-side={!hidden && !!row} data-rail={rail} data-card={mobileCard} aria-label="Фаны источника">
     {(rail || mobileCard) && <button className="sf-shade" aria-label="Закрыть панель" onClick={() => { showRail(false); showCard(false); }} />}
@@ -239,7 +288,7 @@ function Workspace({ board, queryKey, mask, refresh }: Props) {
         <button className="sf-menu" onClick={() => showRail(true)}><ListFilter />Списки</button>
         <strong className="sf-truncate">{mask && list.startsWith("list-") ? "Мой список" : current.label}</strong><small>{visible.length}</small>
         <div className="sf-right sf-tools-right">
-          <button title="Карточка при наведении" aria-pressed={hover} onClick={() => { clearPeek(); setHover(!hover); }}><Eye /></button>
+          <button title="Карточка при наведении" aria-pressed={hover} onClick={() => { clearPeek(); setHover(!hover); }}><MousePointer2 /></button>
           <button className="sf-side-toggle" title="Карточка фана" aria-pressed={!hidden && !!row}
             onClick={() => { clearPeek(); setHidden(!hidden); }}><PanelRight /></button>
         </div>
@@ -292,9 +341,12 @@ function Workspace({ board, queryKey, mask, refresh }: Props) {
             <Avatar row={r} mask={mask} /><span><b>{nameOf(r, mask)}{prefs.stars.includes(r.id) && <Star />}{checked(r) && <Check />}</b>
               <small>{!mask && !r.closed && needsReview(r) ? r.analysis?.title : !mask && r.handle ? `@${r.handle.replace(/^@/, "")}` : shortId(r)}</small></span>
           </button>
-          <div className="sf-last" data-col="side" data-who={r.side} title={when(r.last)}>
-            {r.side && (r.side === "fan" ? <ArrowDownLeft /> : <ArrowUpRight />)}
-            <span className="sf-truncate">{mask && !r.side ? "—" : lastName(r, mask)}</span>
+          <div className="sf-last" data-col="side" data-who={r.archiveBehind ? null : r.side} title={when(r.last)}>
+            <div>{!r.archiveBehind && r.side && (r.side === "fan" ? <ArrowDownLeft /> : <ArrowUpRight />)}
+              <span className="sf-truncate">{mask && !r.side ? "—" : lastName(r, mask)}</span>
+            </div>
+            {r.last && !r.archiveBehind && <small>{order[0]?.key === "waitingSince" && r.waitingSince
+              ? `с ${when(r.waitingSince)}` : when(r.last)}</small>}
           </div>
           <span data-col="started" title={when(r.started)}>{day(r.started)}</span>
           <span data-col="incoming">{r.started ? r.incoming : "—"}</span>
@@ -306,14 +358,15 @@ function Workspace({ board, queryKey, mask, refresh }: Props) {
       </div>
       {reading && row ? <>
         <button className="sf-mobile-card" onClick={() => showCard(true)}><PanelRight /> Карточка · {shortId(row)}</button>
-        <Reader key={row.id} binding={source.binding} row={row} target={target} mask={mask} close={closeReader} onChanged={notifyChange} refresh={reload} />
+        <Reader key={row.id} user={user} binding={source.binding} boardKey={queryKey} row={row} target={target} mask={mask}
+          close={closeReader} onVersion={setChatVersion} refresh={reload} />
       </> : <div className="sf-footer"><span>В списке <b>{visible.length}</b></span><span>Писали <b>{visible.filter((r) => r.incoming).length}</b></span>
         <span>С оплатой <b>{visible.filter((r) => r.payments).length}</b></span><b className="sf-profit">{total(visible)}</b></div>}
     </div>
     {row && !hidden && <Card row={row} mask={mask} reading={reading} preview={preview === row.id && preview !== focused?.id}
       pin={pinned} pinned={() => { select(row.id); setPinned(!pinned); clearPeek(); }} index={index} count={visible.length}
-      pageLabel={source.pageLabel} star={prefs.stars.includes(row.id)} toggle={toggleStar} check={mark} checked={checked(row)}
-      stale={stale} busy={pending.isPending} note={prefs.notes[row.id] ?? ""} edit={note} add={() => add([row.id])}
+      binding={source.binding} pageLabel={source.pageLabel} star={prefs.stars.includes(row.id)} toggle={toggleStar} check={mark} checked={checked(row)}
+      stale={stale} busy={pending.isPending} locked={locked} note={prefs.notes[row.id] ?? ""} edit={note} add={() => add([row.id])}
       close={() => { if (mobileCard) showCard(false); else if (reading) closeReader(); else { clearPeek(); setHidden(true); } }}
       step={step} read={(ref) => open(row, ref)} />}
     {editing && <dialog className="sf-edit" ref={(el) => { if (el && !el.open) el.showModal(); }} onCancel={() => edit(null)}>
@@ -326,8 +379,13 @@ function Workspace({ board, queryKey, mask, refresh }: Props) {
             {mask ? `Список ${i + 1}` : l.name} <ChevronDown /></button>)}
           <input autoFocus maxLength={48} aria-label="Новый список" placeholder="Название нового списка" value={editing.text} onChange={(e) => edit({ ...editing, text: e.target.value })} />
         </>}
-        {pending.isError && <small role="alert">Изменения не сохранены. Обновите список и повторите.</small>}
-        <button className="sf-primary" disabled={pending.isPending || (editing.mode === "list" && !editing.text.trim())}>Сохранить</button>
+        {conflict && <div className="sf-conflict" role="alert">
+          <strong>Заметка изменена в другом окне</strong><p>{currentNote || "Заметку удалили"}</p>
+          <button type="button" onClick={() => edit({ ...editing, initial: currentNote ?? "" })}>Оставить мой вариант</button>
+          <button type="button" onClick={() => edit(null)}>Закрыть без сохранения</button>
+        </div>}
+        {pending.isError && !conflict && <small role="alert">Изменения не сохранены. Повторите после обновления.</small>}
+        <button className="sf-primary" disabled={pending.isPending || conflict || (editing.mode === "list" && !editing.text.trim())}>Сохранить</button>
       </form>
     </dialog>}
   </section>;

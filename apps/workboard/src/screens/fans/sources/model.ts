@@ -1,4 +1,5 @@
 import type { FanSourceRow, FanSourceView } from "@agency_hub_core/contracts";
+import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { millsToDollarsNumber, sumMills } from "@agency_hub_core/shared";
 
 export type Row = FanSourceRow;
@@ -13,11 +14,12 @@ export const clock = (t: string) => timeFormat.format(Date.parse(t));
 export const when = (t: string | null) => t ? `${day(t)} · ${clock(t)}` : "—";
 export const usd = (n: number | bigint) => "$" + millsToDollarsNumber(n).toLocaleString("ru-RU", { maximumFractionDigits: 3 });
 export const total = (rows: Row[]) => usd(sumMills(rows.map((r) => r.netMills)));
-export const isQuiet = (r: Row) => r.firstHi && r.incoming === 0 && r.outgoing === 1;
+export const accessLost = (error: unknown) => [401, 403, 404].includes(hubErrorStatus(error) ?? 0);
+export const isQuiet = (r: Row) => !r.archiveBehind && r.firstHi && r.incoming === 0 && r.outgoing === 1;
 export const returned = (r: Row) => isQuiet(r) && !!r.online && !!r.firstOut
-  && Date.parse(r.online) >= Date.parse(r.firstOut) + 48 * 3600000 && !r.closed;
+  && Date.parse(r.online) >= Date.parse(r.firstOut) + 48 * 3600000 && !r.closed && !restricted(r);
 export const unpaid = (r: Row) => r.payments === 0 && r.incoming >= 5;
-export const needsReview = (r: Row) => !r.closed && !!r.analysis?.rank;
+export const needsReview = (r: Row) => !!r.started && !r.closed && !r.archiveBehind && !restricted(r) && !!r.analysis?.rank;
 export const restricted = (r: Row) => ["unavailable", "blocked", "restricted", "gone"].includes(r.status ?? "");
 export const sourceWords = { single: "Одна ссылка", multi: "Несколько ссылок при подписке", prior: "Подписывался раньше", unknown: "Нет даты подписки" };
 export function situation(r: Row) {
@@ -32,16 +34,16 @@ export function situation(r: Row) {
   if (r.side === "fan") return "Фан писал последним";
   return isQuiet(r) ? "Только приветствие" : "Ответ со страницы";
 }
-export const lastName = (r: Row, mask: boolean) => r.side === "fan" ? "Фан" : !r.last ? situation(r)
+export const lastName = (r: Row, mask: boolean) => r.archiveBehind ? "Чат обновляется" : r.side === "fan" ? "Фан" : !r.last ? situation(r)
   : (mask ? "Мы" : r.sender ?? "Без подписи") + (r.side === "hi" ? " · Hi" : "");
 export const sortLabels = {
-  priority: "По приоритету", name: "Фан", side: "Кто писал последним", started: "Подписка",
+  priority: "По приоритету", linked: "Добавлен в источник", waitingSince: "Без ответа с", name: "Фан", side: "Кто писал последним", started: "Подписка",
   incoming: "Входящие", netMills: "Оплаты", online: "Онлайн", last: "Активность",
   arrival: "Смена", firstOut: "Первый контакт",
 };
 export type Sort = keyof typeof sortLabels;
 export type Order = { key: Sort; sign: number };
-export const orderFor = (key: Sort): Order => ({ key, sign: ["priority", "name", "arrival", "side"].includes(key) ? 1 : -1 });
+export const orderFor = (key: Sort): Order => ({ key, sign: ["priority", "name", "arrival", "side", "waitingSince"].includes(key) ? 1 : -1 });
 const collator = new Intl.Collator("ru", { sensitivity: "base", numeric: true });
 function value(r: Row, sort: Sort, mask: boolean) {
   switch (sort) {
