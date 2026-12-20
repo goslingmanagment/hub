@@ -1,9 +1,9 @@
-import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowLeft, ArrowUp, ChevronDown, ChevronUp, Link2, LockKeyhole, MessageSquare, Search, X } from "lucide-react";
 import type { FanSourceHistory, FanSourceMessage } from "@agency_hub_core/contracts";
 import { kernel } from "@/shared/hub";
-import { clock, day, nameOf, usd, when, type Row } from "./model.js";
+import { accessLost, clock, day, nameOf, usd, when, type Row } from "./model.js";
 
 type Entry = { ref: string; at: string; label?: string; message?: FanSourceMessage };
 function timeline(history: FanSourceHistory) {
@@ -30,22 +30,38 @@ function author(m: FanSourceMessage, row: Row, mask: boolean) {
 
 type Props = {
   binding: number; row: Row; mask: boolean; target: { ref: string } | null; close: () => void;
-  onChanged: () => void; refresh: () => void;
+  user: number; boardKey: readonly unknown[]; onVersion: (version: string | null) => void; refresh: () => void;
 };
 export function Reader(props: Props) {
-  const { row, binding, onChanged } = props;
+  const { row, binding, boardKey, onVersion } = props;
+  const client = useQueryClient();
+  // Keep the reader mounted across edits and new replies. Its version belongs to the result, not the key.
   const history = useQuery({
-    queryKey: ["fanSourceHistory", binding, row.id, row.version], gcTime: 0, retry: false, refetchInterval: 60_000,
+    queryKey: ["fanSourceHistory", props.user, binding, row.id], gcTime: 0, retry: false, refetchInterval: 15_000,
+    refetchOnWindowFocus: "always", refetchOnReconnect: "always",
     queryFn: () => kernel.fanSourceHistory({ params: { binding: String(binding), member: String(row.id) } }),
   });
-  const changed = !!history.data && history.data.version !== row.version;
-  useLayoutEffect(() => { if (changed) onChanged(); }, [changed, onChanged]);
-  if (history.isError || !history.data) return <div className="sf-reader"><button onClick={props.close}><ArrowLeft /> К списку</button>
-    <div className="sf-empty">{history.isError ? <><span>Чат недоступен</span><button onClick={() => void history.refetch()}>Повторить</button></> : "Загружаем переписку…"}</div></div>;
-  return <Transcript {...props} history={history.data} changed={changed} />;
+  const version = history.data?.version;
+  const lost = accessLost(history.error);
+  const retry = history.refetch;
+  const failed = history.isError || history.isPaused;
+  useLayoutEffect(() => {
+    onVersion(failed ? "unavailable" : version ?? null);
+    return () => onVersion(null);
+  }, [failed, version, onVersion]);
+  // The list and the reader can each be the first to observe a change. Reconcile once per
+  // mismatched pair, coalescing any reads already in flight; regular polls handle a failed retry.
+  useEffect(() => {
+    if (!lost && (!version || version === row.version)) return;
+    void client.invalidateQueries({ queryKey: boardKey, exact: true }, { cancelRefetch: false });
+    if (!lost) void retry({ cancelRefetch: false });
+  }, [boardKey, client, lost, retry, row.version, version]);
+  if (lost || !history.data) return <div className="sf-reader"><button onClick={props.close}><ArrowLeft /> К списку</button>
+    <div className="sf-empty">{failed ? <><span>Чат недоступен</span><button onClick={() => void history.refetch()}>Повторить</button></> : "Загружаем переписку…"}</div></div>;
+  return <Transcript {...props} history={history.data} changed={version !== row.version} failed={failed} />;
 }
 
-function Transcript({ history, row, close, mask, target, changed, refresh }: Props & { history: FanSourceHistory; changed: boolean }) {
+function Transcript({ history, row, close, mask, target, changed, failed, refresh }: Props & { history: FanSourceHistory; changed: boolean; failed: boolean }) {
   const entries = useMemo(() => timeline(history), [history]);
   const refs = useRef(new Map<string, HTMLDivElement>());
   const [query, setQuery] = useState<string | null>(null);
@@ -63,7 +79,18 @@ function Transcript({ history, row, close, mask, target, changed, refresh }: Pro
     element?.scrollIntoView({ block: "center", behavior: instant || !motion ? "instant" : "smooth" });
     if (motion && (!instant || id !== last)) element?.animate([{ opacity: 0.48 }, { opacity: 1 }], { duration: 420 });
   }
-  useLayoutEffect(() => { jump(target?.ref ?? last, true); }, [target, last]);
+  const atEnd = useRef(true);
+  const previous = useRef<{ target: Props["target"]; last: string | undefined } | null>(null);
+  const [unread, setUnread] = useState(false);
+  useLayoutEffect(() => {
+    const prev = previous.current;
+    previous.current = { target, last };
+    if (!prev || target !== prev.target) jump(target?.ref ?? last, true);
+    else if (prev.last !== last && last) {
+      if (atEnd.current && !needle) jump(last, true);
+      else setUnread(true);
+    }
+  }, [target, last, needle]);
   useLayoutEffect(() => { if (found) jump(found); }, [found]);
   const seek = (delta: number) => matches.length && setMatch((match + matches.length + delta) % matches.length);
   const dict = new Map(history.messages.map((m) => [m.ref, m]));
@@ -83,8 +110,14 @@ function Transcript({ history, row, close, mask, target, changed, refresh }: Pro
         <button title="Закрыть поиск" onClick={() => setQuery(null)}><X /></button>
       </>}
     </div>
-    {changed && <button className="sf-alert" onClick={refresh}>История изменилась · обновить список</button>}
-    <div className="sf-chat" tabIndex={0} aria-label="Архив переписки">
+    {failed ? <button className="sf-alert" onClick={refresh}>Не удалось обновить чат · повторить</button>
+      : row.archiveBehind ? <div className="sf-syncing" role="status">Новое сообщение ещё не попало в архив</div>
+      : changed && <div className="sf-syncing" role="status">Обновляем переписку и карточку…</div>}
+    <div className="sf-chat" tabIndex={0} aria-label="Архив переписки" onScroll={(e) => {
+      const area = e.currentTarget;
+      atEnd.current = area.scrollHeight - area.clientHeight - area.scrollTop < 36;
+      if (atEnd.current && unread) setUnread(false);
+    }}>
       {entries.length === 0 && <div className="sf-empty">В архиве нет сообщений</div>}
       {entries.map(({ ref, at, label, message: m }, i) => {
         const previous = entries[i - 1], reply = m?.reply ? dict.get(m.reply) : null;
@@ -118,7 +151,9 @@ function Transcript({ history, row, close, mask, target, changed, refresh }: Pro
       <button title="В начало" onClick={() => jump(entries[0]?.ref)}><ArrowUp /><span>В начало</span></button>
       <button disabled={!start} title="К подписке" onClick={() => jump(start)}><Link2 /><span>К подписке</span></button>
       <button disabled={!lastIn} className="sf-accent" title="Последнее от фана" onClick={() => jump(lastIn)}><MessageSquare />От фана</button>
-      <button title="В конец" onClick={() => jump(last)}><ArrowDown /><span>В конец</span></button>
+      <button title={unread ? "Новые события" : "В конец"} className={unread ? "sf-new" : ""} onClick={() => jump(last)}>
+        <ArrowDown />{unread ? "Новое" : <span>В конец</span>}
+      </button>
       <small className="sf-right" title="Только доступный архив"><LockKeyhole /> Только чтение</small>
     </div>
   </div>;

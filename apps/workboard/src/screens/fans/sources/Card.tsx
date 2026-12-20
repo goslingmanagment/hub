@@ -10,7 +10,7 @@ export function Avatar({ row, mask }: { row: Row; mask: boolean }) {
 
 type Props = {
   row: Row; mask: boolean; reading: boolean; pin: boolean; pinned: () => void;
-  pageLabel: string; index: number; count: number; preview: boolean; stale: boolean;
+  binding: number; locked: boolean; pageLabel: string; index: number; count: number; preview: boolean; stale: boolean;
   note: string; checked: boolean; star: boolean; busy: boolean;
   close: () => void; toggle: () => void; check: () => void;
   step: (delta: number) => void; edit: () => void; add: () => void;
@@ -21,7 +21,7 @@ export function Card(p: Props) {
   const { row: r, mask, reading } = p;
   const analysis = p.stale ? null : r.analysis;
   const who = (a: string[]) => !a.length ? "Не установлена" : mask ? "Скрыто" : a.join(", ");
-  const profile = buildFanProfileNavigation(p.pageLabel, "onlyfans", r.ref, "/fans/sources");
+  const profile = buildFanProfileNavigation(p.pageLabel, "onlyfans", r.ref, `/reactivation?source=${p.binding}&member=${r.id}`);
   return <aside className="sf-card" aria-label="Карточка фана">
     <div className="sf-bar">
       <button title="Предыдущий фан" disabled={p.index <= 0} onClick={() => p.step(-1)}><ChevronLeft /></button>
@@ -52,17 +52,21 @@ export function Card(p: Props) {
       </div>
       {p.note && !mask && <button className="sf-note" onClick={p.edit}>{p.note}</button>}
       {analysis && !restricted(r) && !r.closed && !mask ? <section className="sf-analysis">
-        <div><Sparkles /> Разбор<small className="sf-right">{day(r.reviewedAt)}</small></div>
+        <div><Sparkles />{r.analysisOrigin === "review" ? "Разбор" : "Авторазбор"}
+          {r.analysisOrigin === "review" ? <small className="sf-right" title={when(r.reviewedAt)}>{day(r.reviewedAt)}</small>
+            : <small className="sf-right" title="По доступной истории за период подписки">По правилам</small>}
+        </div>
         <strong>{analysis.title}</strong>
         <p>{analysis.reason}</p>
         <p><ArrowRight />{analysis.action}</p>
+        {!!analysis.rank && r.waitingSince && <small className="sf-waiting">Без ответа с {when(r.waitingSince)}</small>}
         {analysis.evidence.length > 0 && <details>
           <summary>К сообщениям · {analysis.evidence.length}</summary>
           {analysis.evidence.map((a) => <button key={a.ref} onClick={() => p.read(a.ref)}>{a.label}<ChevronRight /></button>)}
         </details>}
       </section> : <section className="sf-summary">
-        <strong>{p.stale ? "История изменилась" : mask ? "Данные скрыты" : situation(r)}</strong>
-        {!mask && <p>{p.stale || (r.reviewedAt && !analysis) ? `После разбора ${day(r.reviewedAt)} данные изменились. Проверьте переписку.`
+        <strong>{p.stale ? "Данные требуют обновления" : mask ? "Данные скрыты" : situation(r)}</strong>
+        {!mask && <p>{p.stale ? "Сверяем список с перепиской. Отметка временно недоступна."
           : r.before > 0 ? `До подписки в архиве ${r.before} сообщ.` : r.last ? `Последняя реплика · ${when(r.last)}` : "За этот период в архиве нет личных реплик."}</p>}
       </section>}
       {!reading && <button className="sf-open" onClick={() => p.read()}>Открыть переписку · {r.messages}<ArrowRight /></button>}
@@ -81,7 +85,7 @@ export function Card(p: Props) {
       </section>
     </div>
     <div className="sf-bar sf-bottom">
-      <button className="sf-primary" disabled={p.busy || p.stale} onClick={p.check}><Check />{p.checked ? "Снять отметку" : "Проверено"}</button>
+      <button className="sf-primary" disabled={p.busy || p.locked} onClick={p.check}><Check />{p.checked ? "Снять отметку" : "Проверено"}</button>
       <button disabled={p.index >= p.count - 1} onClick={() => p.step(1)}>Пропустить</button>
     </div>
   </aside>;

@@ -40,11 +40,45 @@ export type SourceMember = {
   id: number; ref: string; handle: string; name: string; linked: Date; walked: Date; online: Date | null;
   status: string | null; prior: boolean; multi: boolean; periods: Period[]; payments: MoneyLine[]; messages: ArchivedLine[];
   number: number | null; reviewed: Date | null; evidence: string | null; analysis: unknown;
-  arrival: string[]; next: string[];
+  arrival: string[]; next: string[]; headAt: Date | null; headRef: string | null;
 };
 
+/** A completed subscriber walk of this link is the roster clock. Neither seeing a single
+ * member nor reading the board says the walk finished. Conversations are page-wide. */
+export async function sourceSyncState(db: Database, source: ReviewedLink) {
+  const result = await db.execute<{
+    complete: Date | null; pending: boolean; conversations: Date | null; checking: boolean;
+  }>(sql`
+    with walks as (
+      select started_at,finished_at,broken_reason,evidential from page_link_fan_walks
+      where platform_account_id=${source.page} and platform_link_id=${source.link}
+        and link_kind='trial' and list_kind='subscribers'
+    )
+    select (select max(finished_at) from walks where evidential) as complete,
+      coalesce((select finished_at is null and broken_reason is null from walks order by started_at desc limit 1),false) as pending,
+      -- A scheduler tick may be a no-op. Only a completed OFAPI reconciliation advances this cursor.
+      (select (state->>'lastReconcileAt')::timestamptz from page_sync_cursors
+        where page_id=${source.page} and stream='dm_conversations' and state->>'mode'='ofapi') as conversations,
+      exists(select 1 from page_sync_states where page_id=${source.page} and stream='dm_conversations'
+        and started_at>coalesce(finished_at,'-infinity'::timestamptz) and status::text not in ('idle','paused','blocked')) as checking`);
+  return result.rows[0]!;
+}
+
+/** Some welcomes recur over weeks without a burst in a single hour. Only cache
+ * fingerprints of frequent unsigned templates, never a page of message bodies. */
+export async function sourceTemplateFingerprints(db: Database, page: number) {
+  const result = await db.execute<{ digest: string }>(sql`
+    select md5(m.text_plain) as digest from message_archive m
+    where m.account_id=${page} and m.platform='onlyfans' and m.is_sent_by_me
+      and m.deleted_at is null and length(m.text_plain)>=40 and not exists (
+        select 1 from client_send_attributions a where a.page_id=m.account_id and a.platform=m.platform
+          and a.fan_ref=m.conversation_ref and a.platform_message_id=m.message_ref)
+    group by m.text_plain having count(distinct m.conversation_ref)>=100`);
+  return result.rows.map((r) => r.digest);
+}
+
 /** Membership is checked again for the history read. Never select by a client-supplied conversation id. */
-export async function sourceMembers(db: Database, source: ReviewedLink, member?: number) {
+export async function sourceMembers(db: Database, source: ReviewedLink, frequent: readonly string[], member?: number) {
   const { page, binding } = source;
   const details = member !== undefined;
   const rows = await db.execute<SourceMember>(sql`
@@ -53,12 +87,14 @@ export async function sourceMembers(db: Database, source: ReviewedLink, member?:
         coalesce(nullif(f.display_name,''), nullif(f.username,''), f.platform_user_id) as name,
         l.first_seen_at as linked, l.last_seen_at as walked, l.vendor_subscribed_at,
         ph.external_presence_at as online, ph.account_contactability as status,
+        t.last_message_id as "headRef", t.last_message_at as "headAt",
         h.period_start_at as started, h.closed_at as closed, h.periods
       from traffic_link_bindings b
       join page_link_fans l on l.platform_account_id=b.platform_account_id and l.link_kind=b.link_kind
         and l.platform_link_id=b.platform_link_id and l.first_seen_at>=b.valid_from
       join fans f on f.id=l.fan_id and f.platform='onlyfans'
       left join page_fans ph on ph.platform_account_id=l.platform_account_id and ph.fan_id=l.fan_id
+      left join page_dm_threads t on t.platform_account_id=l.platform_account_id and t.platform_conversation_id=f.platform_user_id
       left join lateral (
         select p.period_start_at,p.closed_at,jsonb_agg(jsonb_build_object(
           'started',p.period_start_at,'closed',p.closed_at)) over (order by p.opened_at,p.id
@@ -70,15 +106,6 @@ export async function sourceMembers(db: Database, source: ReviewedLink, member?:
         and b.valid_from<=now() and (b.valid_to is null or b.valid_to>now())
         and ${livePageSql(sql`b.platform_account_id`)}
         ${details ? sql`and l.id=${member}` : sql``}
-    ), frequent as materialized (
-      -- A welcome can recur across weeks, with no cluster within any one hour.
-      -- Count only unsigned, nonempty templates. A signature always takes priority.
-      select m.text_plain from message_archive m
-      where m.account_id=${page} and m.platform='onlyfans' and m.is_sent_by_me
-        and m.deleted_at is null and length(m.text_plain)>=40 and not exists (
-          select 1 from client_send_attributions a where a.page_id=m.account_id and a.platform=m.platform
-            and a.fan_ref=m.conversation_ref and a.platform_message_id=m.message_ref)
-      group by m.text_plain having count(distinct m.conversation_ref)>=100
     ), duty as materialized (
       select s.started_at,s.ended_at,pe.display_name as person,s.pauses
       from shifts s join person_logins pl on pl.user_id=s.user_id join people pe on pe.id=pl.person_id
@@ -86,7 +113,7 @@ export async function sourceMembers(db: Database, source: ReviewedLink, member?:
         and s.ended_at >= (select min(started) from members)
         and s.pages @> jsonb_build_array(jsonb_build_object('pageLabel',${source.pageLabel}::text))
     )
-    select c.id::int,c.ref,c.handle,c.name,c.status,c.linked,c.walked,c.online,
+    select c.id::int,c.ref,c.handle,c.name,c.status,c.linked,c.walked,c.online,c."headRef",c."headAt",
       coalesce(c.vendor_subscribed_at<c.started-interval '1 minute',false) as prior,
       exists(select 1 from page_link_fan_periods p where p.platform_account_id=${page}
         and p.link_kind='trial' and p.platform_link_id<>${source.link} and p.fan_id=c.fan_id and p.period_start_at=c.started) as multi,
@@ -108,15 +135,16 @@ export async function sourceMembers(db: Database, source: ReviewedLink, member?:
           m.price_mills,m.tip_amount_mills,m.media_metadata->0->>'id',jsonb_array_length(m.media_metadata))::text) else '' end,
         'kind',case when m.deleted_at is not null then 'deleted'
           when m.is_sent_by_me then case when a.user_id is not null then case when a.composed_with='hi' then 'hi' else 'us' end
-            when m.message_type=2 or m.text_plain in (select text_plain from frequent)
+            when m.message_type=2 or md5(m.text_plain) = any(${sql.param(frequent)}::text[])
               or ${clockHourTextBurstSql("m", AWAITING_MASS_MIN_CHATS)} >= ${AWAITING_MASS_MIN_CHATS} then 'bulk'
             else 'us' end
           when m.sender_role='fan' then 'fan' else 'service' end,
         'sender',case when m.deleted_at is null and m.is_sent_by_me then pe.display_name end,
         'text',case when m.deleted_at is not null then ''
           when ${details}::boolean then coalesce(m.text_plain,'')
-          when m.is_sent_by_me and a.user_id is null then left(coalesce(m.text_plain,''),2000) else '' end,
-        'tipText',case when ${details}::boolean and m.deleted_at is null then coalesce(m.tip_text_plain,'') else '' end,
+          when not m.is_sent_by_me or a.user_id is null then left(coalesce(m.text_plain,''),2000) else '' end,
+        'tipText',case when m.deleted_at is not null then '' when ${details}::boolean then coalesce(m.tip_text_plain,'')
+          when not m.is_sent_by_me then left(coalesce(m.tip_text_plain,''),2000) else '' end,
         'reply',case when m.deleted_at is null then m.in_reply_to_ref end,
         'tipMills',case when m.deleted_at is null then m.tip_amount_mills end,
         'priceMills',case when m.deleted_at is null then m.price_mills end,

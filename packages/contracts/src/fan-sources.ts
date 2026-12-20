@@ -29,14 +29,20 @@ export const fanSourceRowSchema = z.object({
   firstHi: z.boolean(), payments: counter, netMills: mills, lastPaid: isoTimestamp.nullable(),
   arrival: z.array(z.string()), next: z.array(z.string()), version,
   reviewedAt: isoTimestamp.nullable(), analysis: fanSourceAnalysisSchema.nullable(),
+  analysisOrigin: z.enum(["review", "automatic"]), waitingSince: isoTimestamp.nullable(), archiveBehind: z.boolean(),
 });
 export const fanSourceMessageSchema = z.object({
   ref: z.string(), at: isoTimestamp, kind: z.enum(["fan", "us", "hi", "bulk", "deleted", "service"]),
   sender: z.string().nullable(), text: z.string(), tipText: z.string(), reply: z.string().nullable(),
   tipMills: mills.nullable(), priceMills: mills.nullable(), media: z.array(z.string()),
 });
+const fanSourceSyncSchema = z.object({
+  cadenceSeconds: z.number().int().positive(),
+  state: z.enum(["ready", "waiting", "late", "unknown"]),
+});
 export const fanSourceBoardSchema = z.object({
   source: fanSourceSchema, asOf: isoTimestamp, walkedAt: isoTimestamp.nullable(),
+  roster: fanSourceSyncSchema, dialogs: fanSourceSyncSchema.extend({ at: isoTimestamp.nullable() }),
   rows: z.array(fanSourceRowSchema), view: fanSourceViewSchema,
 });
 export const fanSourceHistorySchema = z.object({

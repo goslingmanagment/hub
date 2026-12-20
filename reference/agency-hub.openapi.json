@@ -280794,6 +280794,61 @@
                         "null"
                       ]
                     },
+                    "roster": {
+                      "type": "object",
+                      "properties": {
+                        "cadenceSeconds": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "ready",
+                            "waiting",
+                            "late",
+                            "unknown"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "cadenceSeconds",
+                        "state"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "dialogs": {
+                      "type": "object",
+                      "properties": {
+                        "cadenceSeconds": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "ready",
+                            "waiting",
+                            "late",
+                            "unknown"
+                          ]
+                        },
+                        "at": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "cadenceSeconds",
+                        "state",
+                        "at"
+                      ],
+                      "additionalProperties": false
+                    },
                     "rows": {
                       "type": "array",
                       "items": {
@@ -281034,6 +281089,22 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "analysisOrigin": {
+                            "type": "string",
+                            "enum": [
+                              "review",
+                              "automatic"
+                            ]
+                          },
+                          "waitingSince": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "archiveBehind": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -281066,7 +281137,10 @@
                           "next",
                           "version",
                           "reviewedAt",
-                          "analysis"
+                          "analysis",
+                          "analysisOrigin",
+                          "waitingSince",
+                          "archiveBehind"
                         ],
                         "additionalProperties": false
                       }
@@ -281162,6 +281236,8 @@
                     "source",
                     "asOf",
                     "walkedAt",
+                    "roster",
+                    "dialogs",
                     "rows",
                     "view"
                   ],

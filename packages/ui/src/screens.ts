@@ -35,7 +35,7 @@ export const WORKBOARD_PATH = "/workboard/";
 /** The icons of the menu (lucide-react names; components/Place.tsx draws them). */
 export type MenuIcon =
   | "House" | "Inbox" | "Wallet" | "Heart" | "ChartColumn" | "Newspaper" | "Megaphone" | "ClipboardList"
-  | "CalendarClock" | "Users" | "TrendingUp" | "Banknote" | "Package" | "Flag" | "Settings" | "Wrench" | "BookOpen";
+  | "CalendarClock" | "Users" | "TrendingUp" | "Banknote" | "RotateCcw" | "Package" | "Flag" | "Settings" | "Wrench" | "BookOpen";
 
 /** Where a menu item's number comes from: one read for both apps (place.ts). */
 export type MenuCount = "waiting";
@@ -45,10 +45,11 @@ export type MenuCount = "waiting";
  * that draws the menu answers it (absent: listed whenever the role may open it):
  * - `newcomer` — a newcomer with a step of «Начало» still open (Workboard's `accountStart`);
  * - `leads` — the owner, a team lead, or anyone who leads a team by its records (products package T, `me.teams.lead`);
+ * - `reactivation` — a full live owner session or a recorded lead of a model, never a narrow session.
  * - `money` — the owner, or a person whose right «видит свои деньги» is on (Workboard's `accountPay` says `enabled`);
  * - `learn` — a page of «Обучение» the viewer reads: the owner, one published; anyone else, one the owner approved.
  */
-export type MenuWhen = "newcomer" | "leads" | "money" | "learn";
+export type MenuWhen = "newcomer" | "leads" | "reactivation" | "money" | "learn";
 
 /**
  * What the page filter does on a screen:
@@ -388,9 +389,9 @@ export const SCREENS: readonly Screen[] = [
     keywords: "топ фанов спендеры",
   },
   {
-    id: "fans-sources", tabOf: "fans", pageFilter: "none", path: "/workboard/fans/sources", label: "По источникам", title: "Фаны по источникам",
-    section: "team", product: "workboard", roles: ["owner", "team_lead", "chatter"], when: "leads",
-    why: "Переписка, первые ответы и разбор по ссылке подписки.", keywords: "источник трафик подписка переписка",
+    id: "reactivation", path: "/workboard/reactivation", label: "Реактивация", title: "Реактивация", icon: "RotateCcw",
+    section: "team", product: "workboard", roles: ["owner", "team_lead", "chatter"], when: "reactivation", pageFilter: "none",
+    why: "Фаны по источникам, первые обращения и переписка.", keywords: "фаны по источникам реактивация reddit трафик подписка переписка",
   },
   {
     id: "fans-subscribers", tabOf: "fans", path: "/workboard/fans/subscribers", label: "Подписчики", title: "Подписчики", section: "team", product: "workboard", roles: ["owner", "team_lead", "chatter"],

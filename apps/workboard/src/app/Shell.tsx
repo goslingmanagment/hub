@@ -86,7 +86,7 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
   const ownPay = useOwnPayOn(role !== null && !me.isOwner);
   // «Обучение»: listed while the viewer has a page there (the owner, a published one; anyone else, an approved one).
   const learn = useHasLearn();
-  const menu: { upper: MenuItem[]; lower: MenuItem[] } = role === null ? { upper: [], lower: [] } : productMenu("workboard", role, { newcomer: startOpen(start.data), leads: me.leadsTeam, money: me.fullOwner || ownPay, learn });
+  const menu: { upper: MenuItem[]; lower: MenuItem[] } = role === null ? { upper: [], lower: [] } : productMenu("workboard", role, { newcomer: startOpen(start.data), leads: me.leadsTeam, reactivation: me.canReactivate, money: me.fullOwner || ownPay, learn });
   const waiting = useWaitingCount(menu.upper.some((item) => item.count === "waiting"), role === "owner");
   const ownName = useOwnName();
   const own = carryParams(location.search).toString();
