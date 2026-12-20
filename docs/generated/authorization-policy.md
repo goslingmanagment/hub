@@ -27,7 +27,7 @@ for at password sign-in (`client: "chat-extension"`): it reaches only the
 96 routes marked "yes", and every route marked "no" refuses it with 403.
 A full device token is not affected.
 
-## Routes (629)
+## Routes (633)
 
 | Method | Path | Route key | Kind | Roles | Page scope | chat-extension token |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -443,6 +443,10 @@ A full device token is not affected.
 | POST | `/api/v1/custom-orders/findings/:findingId` | `customFindingAct` | `any-session` | — | — | no |
 | POST | `/api/v1/custom-orders/sales/:transactionRef/dismiss` | `customSaleDismiss` | `any-session` | — | — | no |
 | GET | `/api/v1/custom-orders/takers` | `customOrderTakers` | `any` | — | — | yes |
+| GET | `/api/v1/fan-sources` | `fanSources` | `any-session` | — | — | no |
+| GET | `/api/v1/fan-sources/:binding` | `fanSourceList` | `any-session` | — | — | no |
+| GET | `/api/v1/fan-sources/:binding/members/:member` | `fanSourceHistory` | `any-session` | — | — | no |
+| PUT | `/api/v1/fan-sources/:binding/view` | `fanSourceSaveView` | `any-session` | — | — | no |
 | GET | `/api/v1/fans/:platform/:platformUserId` | `crossPageFanDetail` | `any-session` | — | — | no |
 | GET | `/api/v1/fans/:platform/:platformUserId/transactions` | `crossPageFanTransactions` | `any-session` | — | — | no |
 | GET | `/api/v1/fans/pages` | `fanPages` | `any-session` | — | — | no |

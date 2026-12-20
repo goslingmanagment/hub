@@ -388,6 +388,11 @@ export const SCREENS: readonly Screen[] = [
     keywords: "топ фанов спендеры",
   },
   {
+    id: "fans-sources", tabOf: "fans", pageFilter: "none", path: "/workboard/fans/sources", label: "По источникам", title: "Фаны по источникам",
+    section: "team", product: "workboard", roles: ["owner", "team_lead", "chatter"], when: "leads",
+    why: "Переписка, первые ответы и разбор по ссылке подписки.", keywords: "источник трафик подписка переписка",
+  },
+  {
     id: "fans-subscribers", tabOf: "fans", path: "/workboard/fans/subscribers", label: "Подписчики", title: "Подписчики", section: "team", product: "workboard", roles: ["owner", "team_lead", "chatter"],
     why: "Кто подписан сейчас, у кого кончается, кто без автопродления.",
     pageFilter: "one", onePageWay: "picker", platforms: REPORTED,
