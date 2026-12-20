@@ -34,7 +34,7 @@ import { clientPageParamsSchema } from "./routes-client.ts";
 
 const agentErrors = {
   400: errorResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema, 404: errorResponseSchema,
-  // fan_queue_not_editable | requester_not_granted | person_not_granted
+  // fan_queue_not_editable | requester_not_granted | person_not_granted | fan_queue_draft_conflict
   409: errorResponseSchema, 429: errorResponseSchema, 503: errorResponseSchema,
 } as const;
 const clientErrors = {
@@ -77,7 +77,8 @@ export const fanQueueRouteSchemas = {
   agentFanQueueUpdate: {
     auth: { kind: "agentKey" }, tags: ["agent"],
     summary: "Change a fan queue on the word of `requestedBy` (its asker, the owner or a team lead): pause, resume or finish it,"
-      + " its limits, people, goal or scenario, or hand one person's untouched fans to another (needs write:fan_queues)",
+      + " its limits, people, goal or scenario, hand one person's untouched fans to another, or replace pending manual drafts"
+      + " if every previous message and note still match (needs write:fan_queues)",
     params: agentFanQueueParamsSchema,
     body: agentFanQueueUpdateBodySchema,
     response: { 200: agentFanQueueSchema, ...agentErrors },

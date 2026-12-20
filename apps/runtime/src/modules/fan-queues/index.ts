@@ -113,7 +113,11 @@ export function registerFanQueueRoutes(server: ApiServer, ctx: ApiModuleContext)
         operation: "agentFanQueueUpdate",
         pageIds: page === undefined ? [] : [page.id],
         verbatimText: false,
-        requestSummary: { queueId: queue.queueId, ...(request.body.status === undefined ? {} : { queueStatus: request.body.status }) },
+        requestSummary: {
+          queueId: queue.queueId,
+          ...(request.body.status === undefined ? {} : { queueStatus: request.body.status }),
+          ...(request.body.replaceDrafts === undefined ? {} : { fans: request.body.replaceDrafts.length, ruleSha256: digest(request.body.replaceDrafts) }),
+        },
       });
       return queue;
     }, () => 1);

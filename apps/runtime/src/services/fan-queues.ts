@@ -60,6 +60,7 @@ import {
   pickPendingFanQueueItems,
   releaseFanQueueLeases,
   renewFanQueueLeases,
+  replacePendingFanQueueDrafts,
   resolveFanQueueRefs,
   selectFanQueueFans,
   updateFanQueue,
@@ -362,6 +363,15 @@ export async function updateFanQueueForAgent(
   const who = await changer(db, queue, body.requestedBy);
   if (queue.status === "done" && body.status !== "active") {
     throw new ConflictError("The queue is finished", { reason: "fan_queue_not_editable" });
+  }
+  if (body.replaceDrafts !== undefined) {
+    if (queue.scenario.action !== "own" || queue.scenario.sendMode === "batch") {
+      throw new ConflictError("Only manual own-message queues accept draft replacements", { reason: "fan_queue_not_editable" });
+    }
+    const changed = await replacePendingFanQueueDrafts(db, { queueId: queue.id, drafts: body.replaceDrafts, now });
+    if (changed !== body.replaceDrafts.length) {
+      throw new ConflictError("A draft changed or is no longer pending. No drafts were replaced.", { reason: "fan_queue_draft_conflict" });
+    }
   }
   let people: number[] | undefined;
   if (body.addPeople !== undefined || body.removePeople !== undefined) {

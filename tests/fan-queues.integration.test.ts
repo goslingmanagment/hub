@@ -404,9 +404,24 @@ describe("fan queues", () => {
       scenario: { action: "own" }, requestedBy: "dima", idempotencyKey: "santa-text-0001",
     });
     expect(queue.counts.pending).toBe(2);
+    const edit = (replaceDrafts: object[]) =>
+      agent("PATCH", `/api/v1/agent/fan-queues/${queue.queueId}`, { requestedBy: "dima", replaceDrafts });
+    const draft = { fanRef: "8401", expectedText: message, expectedWhy: "Писал про собак", text: "shorter\nreply", why: "Check first" };
+    expect((await edit([draft, draft])).statusCode).toBe(400);
+    expect((await edit([{ ...draft, expectedWhy: null }])).statusCode).toBe(409);
+    // The second fan has no draft. A conflict must roll back the first edit too.
+    const conflict = await edit([draft, { ...draft, fanRef: "8402" }]);
+    expect(conflict.statusCode).toBe(409);
+    expect(conflict.json()).toMatchObject({ reason: "fan_queue_draft_conflict" });
+    const edited = await edit([draft]);
+    expect(edited.statusCode, edited.body).toBe(200);
+    expect(edited.json().counts.pending).toBe(2);
+    const next = { ...draft, expectedWhy: draft.why, text: "another" };
+    expect((await edit([next])).statusCode).toBe(409); // stale message
     const portion = await take("vanya", queue.queueId, { count: 2 });
     const byRef = new Map(portion.items.map((item) => [item.fanRef, item]));
-    expect(byRef.get("8401")).toMatchObject({ why: "Писал про собак", text: message });
+    expect(byRef.get("8401")).toMatchObject({ why: draft.why, text: draft.text });
     expect(byRef.get("8402")).toMatchObject({ text: null });
+    expect((await edit([{ ...next, expectedText: draft.text }])).statusCode).toBe(409); // now leased
   });
 });

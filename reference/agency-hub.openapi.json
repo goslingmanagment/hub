@@ -132390,7 +132390,7 @@
         }
       },
       "patch": {
-        "summary": "Change a fan queue on the word of `requestedBy` (its asker, the owner or a team lead): pause, resume or finish it, its limits, people, goal or scenario, or hand one person's untouched fans to another (needs write:fan_queues)",
+        "summary": "Change a fan queue on the word of `requestedBy` (its asker, the owner or a team lead): pause, resume or finish it, its limits, people, goal or scenario, hand one person's untouched fans to another, or replace pending manual drafts if every previous message and note still match (needs write:fan_queues)",
         "tags": [
           "agent"
         ],
@@ -132405,6 +132405,53 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 64
+                  },
+                  "replaceDrafts": {
+                    "minItems": 1,
+                    "maxItems": 20000,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "fanRef": {
+                          "type": "string",
+                          "pattern": "^[1-9]\\d{0,29}$"
+                        },
+                        "expectedText": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000
+                        },
+                        "expectedWhy": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 300
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "text": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000
+                        },
+                        "why": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        }
+                      },
+                      "required": [
+                        "fanRef",
+                        "expectedText",
+                        "expectedWhy",
+                        "text"
+                      ],
+                      "additionalProperties": false
+                    }
                   },
                   "status": {
                     "type": "string",

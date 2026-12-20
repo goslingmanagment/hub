@@ -519,6 +519,29 @@ export async function updateFanQueue(
   await db.execute(sql`update fan_queues set ${sql.join(sets, sql`, `)} where id = ${input.queueId}`);
 }
 
+/** The caller holds the queue lock and must roll back on a short count. Never change a portion in someone's hands. */
+export async function replacePendingFanQueueDrafts(
+  db: Database,
+  input: {
+    queueId: number;
+    drafts: ReadonlyArray<{ fanRef: string; expectedText: string; expectedWhy: string | null; text: string; why?: string | undefined }>;
+    now: Date;
+  },
+): Promise<number> {
+  const result = await db.execute<{ n: string | number }>(sql`
+    with changed as (
+      update fan_queue_items i
+      set text = d.text, why = coalesce(d.why, i.why), updated_at = ${ts(input.now)}
+      from jsonb_to_recordset(${JSON.stringify(input.drafts)}::jsonb)
+        as d("fanRef" text, "expectedText" text, "expectedWhy" text, text text, why text)
+      where i.queue_id = ${input.queueId} and i.fan_ref = d."fanRef"
+        and i.state = 'pending' and i.text = d."expectedText" and i.why is not distinct from d."expectedWhy"
+      returning 1
+    )
+    select count(*) as n from changed`);
+  return Number(result.rows[0]!.n);
+}
+
 /**
  * Adds items at the end of a queue, in order. A fan already in an open item of
  * the page is skipped (the partial unique index decides, so two writers never
