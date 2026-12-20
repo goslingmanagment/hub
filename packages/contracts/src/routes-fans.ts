@@ -56,20 +56,20 @@ const readErrors = { 400: errorResponseSchema, 401: errorResponseSchema, 403: er
 
 export const fanRouteSchemas = {
   fanSources: {
-    auth: { kind: "session" }, tags: ["fans"], summary: "Reviewed traffic links on pages the reader leads",
+    auth: { kind: "any-session" }, tags: ["fans"], summary: "Reviewed traffic links on pages the reader leads",
     response: { 200: z.object({ sources: z.array(fanSourceSchema) }), ...readErrors },
   },
   fanSourceList: {
-    auth: { kind: "session" }, tags: ["fans"], summary: "Current membership and activity on one reviewed link, without message bodies",
+    auth: { kind: "any-session" }, tags: ["fans"], summary: "Current membership and activity on one reviewed link, without message bodies",
     params: binding, response: { 200: fanSourceBoardSchema, ...readErrors },
   },
   fanSourceHistory: {
-    auth: { kind: "session" }, tags: ["fans"], summary: "The archived conversation of one member of a reviewed link",
+    auth: { kind: "any-session" }, tags: ["fans"], summary: "The archived conversation of one member of a reviewed link",
     params: binding.extend({ member: z.string().regex(/^[1-9]\d{0,14}$/) }),
     response: { 200: fanSourceHistorySchema, ...readErrors },
   },
   fanSourceSaveView: {
-    auth: { kind: "session" }, tags: ["fans"], summary: "Save the reader’s own lists, notes and checked versions for one traffic link",
+    auth: { kind: "any-session" }, tags: ["fans"], summary: "Save the reader’s own lists, notes and checked versions for one traffic link",
     params: binding, body: fanSourceViewSchema,
     response: { 200: fanSourceViewSchema, ...readErrors, 409: errorResponseSchema },
   },
