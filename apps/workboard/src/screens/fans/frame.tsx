@@ -79,11 +79,14 @@ const FAN_TABS = [
 ] as const;
 
 /** The tabs of «Фаны», carrying the page. */
-function FansTabs() {
+export function FansTabs() {
+  const { fullOwner, role, test, teams } = useMe();
+  const showSources = fullOwner || (!test && role === "team_lead" && !!teams?.lead.length);
   const [search] = useSearchParams();
   const page = search.get("page");
   const query = page ? `?${new URLSearchParams({ page }).toString()}` : "";
-  return <Tabs label="Фаны" items={FAN_TABS.map((tab) => ({ to: { pathname: tab.to, search: query }, label: tab.label, end: tab.to === "/fans" }))} />;
+  const tabs = showSources ? [...FAN_TABS, { to: "/fans/sources", label: "По источникам" }] : FAN_TABS;
+  return <Tabs label="Фаны" items={tabs.map((tab) => ({ to: { pathname: tab.to, search: tab.to === "/fans/sources" ? "" : query }, label: tab.label, end: tab.to === "/fans" }))} />;
 }
 
 export interface PageFreshness {

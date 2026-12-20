@@ -1,3 +1,4 @@
+import { fanSourceHandlers } from "./fan-sources.ts";
 /**
  * A page's fans: the subscriber and follower lists, the deleted accounts, the
  * spender lists, the top fans, one fan's card, dossier, history and chat.
@@ -552,6 +553,7 @@ export function demoChargebackRisk(page: DemoPage, fanRef: string, now: Date): K
 }
 
 export const pageFanHandlers: DemoHandlers = {
+  ...fanSourceHandlers,
   pageSubscribers: (request) => {
     const page = resolvePage(request);
     if (isReply(page)) return page;

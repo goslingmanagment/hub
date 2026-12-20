@@ -187,6 +187,7 @@ export * from "./repositories/fan-metadata.ts";
 export * from "./repositories/fan-page-identity.ts";
 export * from "./repositories/fan-profiles.ts";
 export * from "./repositories/fan-queues.ts";
+export * from "./repositories/fan-sources.ts";
 export * from "./repositories/fans.ts";
 // Fan marks: the FANSLY BLOCKLIST posts (0325).
 export * from "./repositories/fansly-blocklist.ts";

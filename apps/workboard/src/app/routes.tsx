@@ -139,6 +139,7 @@ const everyoneScreens: RouteObject[] = [
   },
   // «Фаны» (products package M): moved from the console; Hub answers by the viewer's teams.
   { path: "fans", lazy: () => import("../screens/fans/index.js").then((m) => ({ Component: m.FansScreen })) },
+  { path: "fans/sources", lazy: () => import("../screens/fans/sources/index.js").then((m) => ({ Component: m.FanSourcesScreen })) },
   { path: "fans/subscribers", lazy: () => import("../screens/fans/index.js").then((m) => ({ Component: m.FansSubscribersScreen })) },
   { path: "fans/followers", lazy: () => import("../screens/fans/index.js").then((m) => ({ Component: m.FansFollowersScreen })) },
   { path: "fans/gone", lazy: () => import("../screens/fans/index.js").then((m) => ({ Component: m.FansGoneScreen })) },

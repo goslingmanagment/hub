@@ -22,6 +22,7 @@ import { chargebackRiskForFanRef } from "../../services/chargeback-risk.ts";
 import { readPageFanCard } from "../../services/fan-card.ts";
 import { readPageFanWorkedWith } from "../../services/fan-worked-with.ts";
 import { searchVisibleFans } from "../../services/spenders.ts";
+import { fanSourceHistory, fanSourceList, fanSources, saveFanSourceView } from "../../services/fan-sources.ts";
 import { asFanReader } from "../../services/fan-reads.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
@@ -31,6 +32,26 @@ import type { ApiModuleContext, ApiServer } from "../context.ts";
 export function registerAudienceRoutes(server: ApiServer, ctx: ApiModuleContext) {
   const { appContext } = ctx;
   const { requirePrincipal } = ctx.auth;
+
+  server.get("/api/v1/fan-sources", { schema: routeSchemas.fanSources }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    return fanSources(appContext, await requirePrincipal(request));
+  });
+
+  server.get("/api/v1/fan-sources/:binding", { schema: routeSchemas.fanSourceList }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    return fanSourceList(appContext, await requirePrincipal(request), Number(request.params.binding));
+  });
+
+  server.get("/api/v1/fan-sources/:binding/members/:member", { schema: routeSchemas.fanSourceHistory }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    return fanSourceHistory(appContext, await requirePrincipal(request), Number(request.params.binding), Number(request.params.member));
+  });
+
+  server.put("/api/v1/fan-sources/:binding/view", { schema: routeSchemas.fanSourceSaveView }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    return saveFanSourceView(appContext, await requirePrincipal(request), Number(request.params.binding), request.body);
+  });
 
   server.get("/api/v1/pages/:pageLabel/subscribers", {
     schema: routeSchemas.pageSubscribers,

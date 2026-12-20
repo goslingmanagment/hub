@@ -1480,6 +1480,20 @@ export function buildProgram() {
       }
     });
 
+  program.command("source-fans:review")
+    .description("Check a private batch of reviewed link members from stdin. --apply saves only the versioned annotations.")
+    .option("--apply", "Import this batch after checking the binding, identities and evidence")
+    .action(async (options: { apply?: boolean }) => {
+      const input: unknown = JSON.parse(await readStdinText());
+      const pool = createPool(loadConfig().databaseUrl, { applicationName: "source-fans-review", readOnly: !options.apply });
+      try {
+        const { importFanSourceReviews } = await import("./services/fan-sources.ts");
+        console.log(JSON.stringify(await importFanSourceReviews(createDb(pool), input, !!options.apply)));
+      } finally {
+        await pool.end();
+      }
+    });
+
   // Model questionnaires from the agency site (POST /api/v1/model-applications).
   // Sensitive personal data: read on the server, never copied anywhere else.
   program
