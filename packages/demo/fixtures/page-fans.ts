@@ -1,3 +1,4 @@
+import { fanPulseHandlers } from "./fan-pulse.ts";
 import { fanSourceHandlers } from "./fan-sources.ts";
 /**
  * A page's fans: the subscriber and follower lists, the deleted accounts, the
@@ -553,6 +554,7 @@ export function demoChargebackRisk(page: DemoPage, fanRef: string, now: Date): K
 }
 
 export const pageFanHandlers: DemoHandlers = {
+  ...fanPulseHandlers,
   ...fanSourceHandlers,
   pageSubscribers: (request) => {
     const page = resolvePage(request);

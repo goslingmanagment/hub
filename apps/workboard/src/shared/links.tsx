@@ -1,3 +1,4 @@
+import { routerBase } from "@/app/edition";
 import { ArrowLeft } from "lucide-react";
 import { useCallback, useMemo, type ReactNode } from "react";
 import { Link, useLocation, type To } from "react-router";
@@ -235,5 +236,5 @@ export function consoleHref(path: string): string {
 
 /** A fan's card: Workboard's «Фаны» since products package M (a plain href, as the shared `Fan` takes it). */
 export function fanCardHref(pageLabel: string, platform: string, fanRef: string): string {
-  return `${import.meta.env.BASE_URL}fans/${encodeURIComponent(pageLabel)}/${encodeURIComponent(platform)}/${encodeURIComponent(fanRef)}`;
+  return `${routerBase}/fans/${encodeURIComponent(pageLabel)}/${encodeURIComponent(platform)}/${encodeURIComponent(fanRef)}`;
 }

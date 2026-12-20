@@ -243,7 +243,8 @@ export async function refreshShiftNumbers(
       // The mark before the count: a fact landing between them leaves the old mark, and the next pass counts again.
       const mark = await markOf(app, job);
       const row = byShift.get(lookupKey(job.userId, job.shift.startedAt));
-      if (row && row.revision === SHIFT_NUMBERS_REVISION && row.endedAt.getTime() === job.end && row.key === key && row.inputsMark === mark) {
+      if (row && row.revision === SHIFT_NUMBERS_REVISION && row.endedAt.getTime() === job.end && row.key === key && row.inputsMark === mark
+        && row.numbers.paceMessages !== undefined && row.numbers.paceMinutes !== undefined) {
         tally.kept += 1;
         return;
       }
@@ -296,6 +297,8 @@ export function firstDifference(a: Record<string, unknown>, b: Record<string, un
   for (const field of Object.keys(a)) {
     const left = a[field];
     const right = b[field];
+    // During the additive rollout old rows are still usable for all the original measures.
+    if ((field === "paceMessages" || field === "paceMinutes") && right === undefined) continue;
     if (JSON.stringify(left) === JSON.stringify(right)) continue;
     if (Array.isArray(left) && Array.isArray(right)) {
       const at = left.findIndex((value, index) => JSON.stringify(value) !== JSON.stringify(right[index]));

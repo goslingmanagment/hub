@@ -7,6 +7,7 @@ import { ofapiConfigQuery, ofapiStatusOf } from "@agency_hub_core/ui/console/ofa
 import { PeriodControl, PeriodMissingNote } from "@agency_hub_core/ui/console/PeriodControl";
 import type { OfapiStatus } from "@agency_hub_core/ui/console/statusWords";
 import { matchScreen, pageFilterOf, type Screen } from "@agency_hub_core/ui/screens";
+import { PRODUCT_BASE } from "@/app/edition";
 import { kernel } from "@/shared/hub";
 import type { BackTarget } from "@/shared/links";
 import { PageFilter } from "@/shared/PageFilter";
@@ -48,7 +49,7 @@ export function useDashboardShell() {
 /** The screen's row in the one table (Workboard's router path without its base). */
 function useScreenRow(): Screen | null {
   const location = useLocation();
-  return (matchScreen(location.pathname) ?? matchScreen(window.location.pathname))?.screen ?? null;
+  return (matchScreen(location.pathname) ?? matchScreen(PRODUCT_BASE + location.pathname))?.screen ?? null;
 }
 
 /** The page filter as the moved screens read it: `?page=` when it is a page of the viewer's list. */

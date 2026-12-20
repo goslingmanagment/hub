@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { Fan, Tooltip, cx, fanNameCollides, fanText } from "@agency_hub_core/ui";
 import { formatTimeOfDay } from "@agency_hub_core/ui/format";
 import type { ChatReason, ReasonKind, ReviewChatRow, ReviewFilter, Snippet } from "./data.js";
+import type { IntervalChat } from "./interval.js";
 import { momentText } from "./words.js";
 
 /**
@@ -68,7 +69,7 @@ function Why({ row, show }: { row: ReviewChatRow; show: ReviewFilter }) {
   );
 }
 
-function ChatCard({ row, show, active, outside, ongoing, shiftStart, showLogin, snippet, onPick }: {
+function ChatCard({ row, show, active, outside, ongoing, shiftStart, showLogin, snippet, detail, onPick }: {
   row: ReviewChatRow;
   show: ReviewFilter;
   shiftStart: number;
@@ -76,10 +77,11 @@ function ChatCard({ row, show, active, outside, ongoing, shiftStart, showLogin, 
   outside: boolean;
   ongoing: boolean;
   showLogin: boolean;
+  detail: IntervalChat | undefined;
   snippet: Snippet | null;
   onPick: () => void;
 }) {
-  const when = whenOf(row, ongoing, shiftStart);
+  const when = detail ? formatTimeOfDay(detail.at) : whenOf(row, ongoing, shiftStart);
   return (
     <li>
       <button
@@ -100,15 +102,16 @@ function ChatCard({ row, show, active, outside, ongoing, shiftStart, showLogin, 
           {outside && <span className="review-chat__outside">не в списке · </span>}
           {snippet
             ? <span className="review-chat__line review-chat__snippet">{snippet.before}<mark className="review-hit">{snippet.hit}</mark>{snippet.after}</span>
-            : <Why row={row} show={show} />}
+            : detail ? <span className="review-chat__line">{detail.note}</span> : <Why row={row} show={show} />}
         </span>
       </button>
     </li>
   );
 }
 
-export function ChatList({ rows, show, activeKey, outsideKey, ongoing, shiftStart, colliding, query, snippet, onPick }: {
+export function ChatList({ rows, show, activeKey, outsideKey, ongoing, shiftStart, colliding, query, snippet, details, onPick }: {
   rows: readonly ReviewChatRow[];
+  details?: ReadonlyMap<string, IntervalChat> | undefined;
   /** The list shown: its own reasons come first on the cards. */
   show: ReviewFilter;
   shiftStart: number;
@@ -130,10 +133,13 @@ export function ChatList({ rows, show, activeKey, outsideKey, ongoing, shiftStar
     if (!box || !row) return;
     if (box.contains(document.activeElement) && document.activeElement !== row) row.focus({ preventScroll: true });
     // The list is the rows' offset parent (position: relative).
+    const left = row.offsetLeft;
+    if (left < box.scrollLeft) box.scrollLeft = left - 8;
+    else if (left + row.offsetWidth > box.scrollLeft + box.clientWidth) box.scrollLeft = left + row.offsetWidth - box.clientWidth + 8;
     const top = row.offsetTop;
     if (top < box.scrollTop) box.scrollTop = top - 8;
     else if (top + row.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = top + row.offsetHeight - box.clientHeight + 8;
-  }, [activeKey]);
+  }, [activeKey, details]);
   const needle = query.trim();
   return (
     <ul ref={list} className="review-chats" aria-label="Чаты смены">
@@ -141,6 +147,7 @@ export function ChatList({ rows, show, activeKey, outsideKey, ongoing, shiftStar
         <ChatCard
           key={row.key}
           row={row}
+          detail={details?.get(row.key)}
           show={show}
           active={row.key === activeKey}
           outside={row.key === outsideKey}

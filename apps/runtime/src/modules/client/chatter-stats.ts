@@ -15,14 +15,14 @@ import { readTeamShiftReports } from "../../services/team-shift-reports.ts";
 import { readTeamShiftSales } from "../../services/team-shift-sales.ts";
 import { requireTeamReader, teamPagesFor } from "../../services/teams.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
-import { analyticsRead, analyticsReadShared } from "./analytics-read.ts";
+import { analyticsRead, analyticsReadShared } from "../analytics-read.ts";
 
 /**
  * A chatter's statistics: their own in the cabinet (any cookie session) and a
  * chatter's for the owner and team leads, and the whole team's shifts with their
  * money, and the team's shift reports («Смены → Отчёты»), and «Команда»'s list and a card's «Работа». The rules are
  * services/chatter-stats.ts, team-shift-sales.ts, team-shift-reports.ts and team-people-stats.ts. Each read runs through
- * the api's statistics budget once the caller is checked (modules/client/analytics-read.ts); «Команда»'s two share one
+ * the api's statistics budget once the caller is checked (modules/analytics-read.ts); «Команда»'s two share one
  * window read by its own key (`loadTeamWindow`).
  */
 export function registerChatterStatsRoutes(server: ApiServer, ctx: ApiModuleContext) {

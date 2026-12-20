@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useHomeDays } from "./HomeDays.js";
 import { Link, useLocation, useNavigate } from "react-router";
 import { Delta, Menu, Money, Person, Section, Table, Tooltip, type Column, type MenuEntry } from "@agency_hub_core/ui";
 import { formatDay, formatDayRange, formatDuration, formatMills, formatWeekdayDay } from "@agency_hub_core/ui/format";
@@ -186,7 +187,7 @@ function PerHourCell({ row, comparable, versus }: { row: GridRow; comparable: bo
  * longer period has a column per 7 days back from today (D4), which opens
  * those days. The chatter's name opens their card for the same period.
  */
-export function WeekGrid({ model, versus, loading = false, refreshing = false, weekly, page, columns, mine = false }: {
+export function WeekGrid({ model, home = false, versus, loading = false, refreshing = false, weekly, page, columns, mine = false }: {
   model: ShiftsModel | undefined;
   /** «Сравнение с 26 окт. – 1 нояб.»: what a change compares with, on its hover. */
   versus: string;
@@ -199,9 +200,11 @@ export function WeekGrid({ model, versus, loading = false, refreshing = false, w
   columns: readonly GridColumn[];
   /** Only the viewer's own rows («Мои смены» of the owner): no team row. */
   mine?: boolean;
+  home?: boolean;
 }) {
-  const { back } = useBackState("Смены");
-  const shown = model?.columns ?? columns;
+  const { back } = useBackState(home ? "Сегодня" : "Смены");
+  const { shown, pager } = useHomeDays(model?.columns ?? columns, home);
+  const peak = home && model ? Math.max(0, ...model.team.cells.map((cell) => cell.salesNetMills)) : 0;
   const byChunk = shown[0]?.kind === "chunk";
   const comparable = model?.comparable ?? false;
   const working = useMemo(() => new Set(model?.journal.filter((shift) => shift.ongoing).map((shift) => shift.userId) ?? []), [model]);
@@ -226,7 +229,7 @@ export function WeekGrid({ model, versus, loading = false, refreshing = false, w
             name={row.username}
             status={working.has(row.userId) ? "working" : "away"}
             hint={row.gone ? "смен не было" : madeOf(row.totals.shifts, row.totals.workedMinutes)}
-            backLabel="Смены"
+            backLabel={home ? "Сегодня" : "Смены"}
           />
         ) : (
           // A chatter reads the team's shifts, not people's cards: the name is no link (the cells open the reviews).
@@ -246,7 +249,17 @@ export function WeekGrid({ model, versus, loading = false, refreshing = false, w
       ...(column.future ? { width: FUTURE_COLUMN_WIDTH } : {}),
       cell: (row) => {
         const cell = row.cells.find((one) => one.column.key === column.key);
-        return cell ? <CellView row={row} cell={cell} back={back} /> : null;
+        if (!cell) return null;
+        const value = <CellView row={row} cell={cell} back={back} />;
+        if (!home) return value;
+        return (
+          <span className="wb-day" data-current={column.today || undefined}>
+            {value}
+            {row.userId === null && peak > 0 && !column.future && !column.unknown && (
+              <span className="wb-day-bar" aria-hidden><i style={{ width: Math.max(0, cell.salesNetMills / peak * 100) + "%" }} /></span>
+            )}
+          </span>
+        );
       },
     })),
     {
@@ -274,7 +287,7 @@ export function WeekGrid({ model, versus, loading = false, refreshing = false, w
   ].filter(Boolean).join(" ") || undefined;
 
   return (
-    <Section title={byChunk ? "Продажи по 7 дней" : "Продажи по дням"} description={description} actions={model ? <Outside outside={model.outside} /> : undefined}>
+    <Section title={byChunk ? "Продажи по 7 дней" : "Продажи по дням"} description={description} actions={model || pager ? <>{pager}{model && <Outside outside={model.outside} />}</> : undefined}>
       <Table
         label={byChunk ? "Продажи за смены по 7 дней" : "Продажи за смены по дням"}
         className="shifts-grid"

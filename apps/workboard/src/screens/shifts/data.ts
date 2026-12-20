@@ -35,7 +35,7 @@ import { loginsByPerson } from "./byPerson.js";
 import { kernel } from "@/shared/hub";
 import { chatterNumbersQuery, numbersWindow, shiftSalesQuery } from "@/shared/reads";
 import { SHIFT_READS_MAX_DAYS, type ShiftsWindow } from "@/shared/shiftsWindow";
-import { perHourMills, qualityOfChatterNumbers, type ShiftQuality } from "@/shared/metrics";
+import { perHourMills, shiftPace, qualityOfChatterNumbers, type ShiftQuality } from "@/shared/metrics";
 
 type SalesResponse = KernelOperationResponse<"teamShiftSales">;
 type SalesShift = SalesResponse["shifts"][number];
@@ -91,6 +91,7 @@ export interface JournalShift {
   perHourMills: number | null;
   /** null: not known (not read yet, Hub did not answer, or no numbers for this shift). */
   quality: ShiftQuality | null;
+  pace?: number | null;
 }
 
 export interface Totals {
@@ -246,6 +247,7 @@ function journalOf(sales: SalesResponse, numbers: NumbersResponse | undefined): 
         overlapNetMills: shift.overlapNetMills,
         perHourMills: perHourMills(shift.salesNetMills, shift.workedMinutes),
         quality: found ? qualityOfChatterNumbers(found.numbers) : null,
+        pace: shiftPace(found?.numbers),
       };
     })
     .sort((left, right) => Number(right.ongoing) - Number(left.ongoing) || right.startedAt.localeCompare(left.startedAt));
@@ -256,7 +258,7 @@ function journalOf(sales: SalesResponse, numbers: NumbersResponse | undefined): 
  * period in chunks of 7 days back from its last day (D4: the last chunk is
  * full, the first holds the rest — 14 days are 7 + 7, 30 are 2 + 7 + 7 + 7 + 7).
  */
-export function columnsOf(days: readonly string[], today: MoscowDay, knownSince: MoscowDay | null): GridColumn[] {
+export function columnsOf(days: readonly string[], today: MoscowDay, knownSince: MoscowDay | null, daily = false): GridColumn[] {
   const make = (kind: "day" | "chunk", from: MoscowDay, to: MoscowDay): GridColumn => ({
     key: from,
     kind,
@@ -267,7 +269,7 @@ export function columnsOf(days: readonly string[], today: MoscowDay, knownSince:
     future: from > today,
     unknown: knownSince !== null && to < knownSince,
   });
-  if (days.length <= GRID_DAY_COLUMNS_MAX) return days.map((day) => make("day", day, day));
+  if (daily || days.length <= GRID_DAY_COLUMNS_MAX) return days.map((day) => make("day", day, day));
   return periodChunks({ from: days[0]!, to: days.at(-1)! }, GRID_CHUNK_DAYS).map((chunk) => make("chunk", chunk.from, chunk.to));
 }
 
@@ -362,12 +364,12 @@ export function muchAi(quality: ShiftQuality, norms: TeamNorms): boolean {
 
 // ─────────────────────────────────────────────────────────── The period's model
 
-export function buildModel(sales: SalesResponse, numbers: NumbersResponse | undefined, window: ShiftsWindow, people: PeopleIndex = LOGINS_ONLY): ShiftsModel {
+export function buildModel(sales: SalesResponse, numbers: NumbersResponse | undefined, window: ShiftsWindow, people: PeopleIndex = LOGINS_ONLY, daily = false): ShiftsModel {
   const today = moscowDayOf(sales.serverNow);
   const knownSince = sales.knownSince === null ? null : moscowDayOf(sales.knownSince);
   // A shift is a login's (its review, its link); its name is the person's.
   const journal = journalOf(sales, numbers).map((shift) => ({ ...shift, username: people.nameOf(shift.userId, shift.username) }));
-  const columns = columnsOf(sales.team.daily.map((day) => day.date), today, knownSince);
+  const columns = columnsOf(sales.team.daily.map((day) => day.date), today, knownSince, daily);
   const comparable = sales.previous !== null;
   const team: GridRow = {
     userId: null,

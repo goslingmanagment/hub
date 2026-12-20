@@ -20,7 +20,7 @@ import { readTeamShiftReview } from "../../services/shift-review.ts";
 import { requireSessionUser } from "../../services/auth.ts";
 import { requireTeamReader, teamPagesFor } from "../../services/teams.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
-import { analyticsRead } from "./analytics-read.ts";
+import { analyticsRead } from "../analytics-read.ts";
 
 /**
  * Chat Memory: the extension's beat (`clientActivity`, a device token's) and
@@ -28,7 +28,7 @@ import { analyticsRead } from "./analytics-read.ts";
  * team lead's cabinet). The rules are services/chatter-shifts.ts. Beside them,
  * the share of each page's messages with an author (`teamAuthorship`,
  * services/team-authorship.ts). The reads run through the api's statistics budget once the caller is checked
- * (modules/client/analytics-read.ts); the beat does not.
+ * (modules/analytics-read.ts); the beat does not.
  */
 export function registerClientActivityRoutes(server: ApiServer, ctx: ApiModuleContext) {
   const { appContext } = ctx;
@@ -109,8 +109,9 @@ export function registerClientActivityRoutes(server: ApiServer, ctx: ApiModuleCo
   }, async (request, reply): Promise<AccountShiftNumbersResponse> => {
     const principal = await requirePrincipal(request);
     requireSessionUser(principal);
-    const { from, to, days, until } = request.query;
-    return analyticsRead(appContext, reply, { op: "accountShiftNumbers", principal, query: { from, to, days, until } },
-      (app) => readAccountShiftNumbers(app, principal, { from, to, days, until }));
+    const { from, to, days, until, groupBy } = request.query;
+    const query = { from, to, days, until, groupBy };
+    return analyticsRead(appContext, reply, { op: "accountShiftNumbers", principal, query },
+      (app) => readAccountShiftNumbers(app, principal, query));
   });
 }

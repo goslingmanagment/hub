@@ -31,6 +31,9 @@ const FAN_READS: readonly KernelOperationKey[] = [
   "pageFanProfileVersion",
   "pageFanTransactions",
   "pageFanWorkedWith",
+  // The page gate admits a lead's team pages. Pulse also requires a lead or a direct working grant in its service.
+  "fanPulseList",
+  "fanPulseHistory",
   "crossPageFanDetail",
   "crossPageFanTransactions",
   "pageConversationPreview",

@@ -177,6 +177,9 @@ export const NARROW_WEB_SESSION_PASSWORD_ONLY = [
   // «Фаны» (products package M): a note on a fan's card.
   "createFanNote",
   // The source board, including its conversations and each reader's private lists, needs a full session.
+  "fanPulsePages",
+  "fanPulseList",
+  "fanPulseHistory",
   "fanSources",
   "fanSourceList",
   "fanSourceHistory",

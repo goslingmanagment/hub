@@ -158,7 +158,8 @@ describe("a person's own numbers by `days`/`until`", () => {
     await shift(users.edge, at(base, "22:00"), at(first, "06:00"));
     const me = principalOf(users.edge, "numbers-edge");
 
-    const numbers = await readAccountShiftNumbers(app, me, { days: 3, until });
+    const numbers = await readAccountShiftNumbers(app, me, { days: 3, until, groupBy: "day" });
+    expect(numbers.daily).toEqual([{ date: first, numbers: numbers.period.numbers, quality: numbers.period.quality }]);
     const stats = await readAccountChatterStats(app, me, { days: 3, until });
     expect(numbers.shifts.map((one) => [one.startedAt, shiftReportDay(one.startedAt, one.endedAt)])).toEqual([[at(base, "22:00").toISOString(), first]]);
     expect(stats.shifts.map((one) => one.startedAt)).toEqual([at(base, "22:00").toISOString()]);

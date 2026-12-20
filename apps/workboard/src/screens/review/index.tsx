@@ -1,5 +1,5 @@
 import { ChevronDown, RotateCw, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { Button, EmptyState, ErrorState, LinkButton, Menu, Money, SearchInput, Segmented, Skeleton, Spinner, Tooltip, collidingFanNames, cx, type MenuEntry } from "@agency_hub_core/ui";
@@ -20,6 +20,8 @@ import { usePeriod } from "@/shared/usePeriod";
 import { useMe } from "@/shared/useMe";
 import { ChatList } from "./ChatList.js";
 import { useShiftReview, useShiftsAround, type ReviewFilter, type ReviewIndex, type ReviewModel, type ReviewPausePolicy, type ReviewShift } from "./data.js";
+import { beta } from "@/app/edition";
+import { absoluteSpan, buildMinutes, clip, intervalOf, type Span } from "./interval.js";
 import { Evidence } from "./Evidence.js";
 import { LOOK, focusOf, ordered } from "./look.js";
 import { Pulse } from "./Pulse.js";
@@ -46,6 +48,7 @@ import { usePeopleIndex } from "@/shared/people";
  */
 
 const MINUTE_MS = 60_000;
+const ShiftDesk = lazy(() => import("./ShiftDesk.js").then(({ ShiftDesk }) => ({ default: ShiftDesk })));
 
 const FILTER_WORDS: Record<ReviewFilter, string> = {
   look: "Стоит посмотреть",
@@ -410,7 +413,7 @@ function Review({ userId, at, back }: { userId: number; at: string; back: BackTa
   return <Loaded model={model} params={params} update={update} back={back} updatedAt={query.dataUpdatedAt} refreshing={query.isFetching} onRefresh={() => void query.refetch()} />;
 }
 
-function Loaded({ model, params, update, back, updatedAt, refreshing, onRefresh }: {
+function Loaded({ model, params: saved, update, back, updatedAt, refreshing, onRefresh }: {
   model: ReviewModel;
   params: ReviewParams;
   update: (change: ReviewChange) => void;
@@ -420,6 +423,16 @@ function Loaded({ model, params, update, back, updatedAt, refreshing, onRefresh 
   onRefresh: () => void;
 }) {
   const { index } = model;
+  const location = useLocation();
+  const [preview, setPreview] = useState<Span | null>(null);
+  const section = saved.section ?? (saved.span || saved.chat || saved.q || saved.show !== "look" ? "chats" : "overview");
+  const span = useMemo(() => {
+    const next = preview ?? saved.span;
+    return beta && next && next.from < index.minutes.length ? clip(next, index.minutes.length) : null;
+  }, [index.minutes.length, saved.span, preview]);
+  const activity = useMemo(() => beta ? buildMinutes(model) : null, [model]);
+  const segment = useMemo(() => span && activity ? intervalOf(activity.index, span, absoluteSpan(index, span)) : null, [index, span, activity]);
+  const params = preview ? { ...saved, span, chat: null, msg: null, show: saved.show === "look" ? "all" as const : saved.show } : saved;
   const people = usePeopleIndex();
   // The shift is a login's; its name is the person's (packages/ui/src/people.ts).
   const shift = useMemo(() => ({ ...index.shift, username: people.nameOf(index.shift.userId, index.shift.username) }), [index.shift, people]);
@@ -428,13 +441,14 @@ function Loaded({ model, params, update, back, updatedAt, refreshing, onRefresh 
   // The page narrows the chats only where the shift has more than one page.
   const pageOn = params.page !== null && shift.pages.length > 1 && shift.pages.some((one) => one.pageLabel === params.page);
 
-  const spanMs = params.span === null ? null : {
+  const spanMs = beta ? span && absoluteSpan(index, span) : params.span === null ? null : {
     from: Math.max(shift.start, shift.start + params.span.from * MINUTE_MS),
     to: Math.min(shift.end, shift.start + params.span.to * MINUTE_MS),
   };
   const spanFrom = spanMs?.from ?? null;
   const spanTo = spanMs?.to ?? null;
-  const busy = useMemo(() => (spanFrom === null || spanTo === null ? null : model.busyIn(spanFrom, spanTo)), [model, spanFrom, spanTo]);
+  const busy = useMemo(() => segment?.rows ?? (spanFrom === null || spanTo === null ? null : model.busyIn(spanFrom, spanTo)),
+    [segment, model, spanFrom, spanTo]);
   // The search field types into its own state at once and writes the address after it: the
   // address catches up a moment later, and a fast typist must not lose letters to it.
   const [query, setQuery] = useState(params.q);
@@ -474,9 +488,13 @@ function Loaded({ model, params, update, back, updatedAt, refreshing, onRefresh 
   }, [base]);
   // «Стоит посмотреть» with nothing in it opens on «Все».
   const show: ReviewFilter = params.show === "look" && counts.look === 0 && params.chat === null ? "all" : params.show;
-  const shown = useMemo(() => ordered(base.filter((row) => row.in[show]), show), [base, show]);
+  const shown = useMemo(() => {
+    const rows = ordered(base.filter((row) => row.in[show]), show);
+    if (segment && show === "all") rows.sort((a, b) => segment.rows.get(b.key)!.priority - segment.rows.get(a.key)!.priority);
+    return rows;
+  }, [base, show, segment]);
   // A chat named in the address that the list does not hold stays open, on top, said so.
-  const outside = params.chat !== null && !shown.some((row) => row.key === params.chat)
+  const outside = !segment && params.chat !== null && !shown.some((row) => row.key === params.chat)
     ? index.chats.find((row) => row.key === params.chat) ?? null
     : null;
   const list = outside ? [outside, ...shown] : shown;
@@ -484,7 +502,7 @@ function Loaded({ model, params, update, back, updatedAt, refreshing, onRefresh 
   const activeIndex = found >= 0 ? found : 0;
   const active = list[activeIndex] ?? null;
   const transcript = active ? model.transcript(active.key) : null;
-  const evidenceMessage = transcript && params.msg !== null
+  const evidenceMessage = transcript && (!beta || (section === "chats" && active?.key === params.chat)) && params.msg !== null
     ? transcript.chat.messages.find((message) => message.ref === params.msg && message.mine !== null) ?? null
     : null;
   // Two fans of one name in this shift: their logins go beside the names (D6).
@@ -518,6 +536,7 @@ function Loaded({ model, params, update, back, updatedAt, refreshing, onRefresh 
   // ↑ ↓, J K and ← → walk the chats, unless the keys are typing somewhere or a menu holds them.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (beta && section !== "chats") return;
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       const delta = event.key === "ArrowDown" || event.key === "ArrowRight" || event.key === "j" || event.key === "J" || event.key === "о" ? 1
         : event.key === "ArrowUp" || event.key === "ArrowLeft" || event.key === "k" || event.key === "K" || event.key === "л" ? -1
@@ -530,7 +549,7 @@ function Loaded({ model, params, update, back, updatedAt, refreshing, onRefresh 
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, []);
+  }, [section]);
 
   const closeEvidence = () => {
     const ref = cursor.current.msg;
@@ -547,7 +566,11 @@ function Loaded({ model, params, update, back, updatedAt, refreshing, onRefresh 
     chat: null,
     msg: null,
   });
-  const narrowed = query.trim() !== "" || params.span !== null || pageOn;
+  const commit = (next: Span | null) => {
+    setPreview(null);
+    update({ section: "chats", span: next, chat: null, msg: null, show: saved.show === "look" ? "all" : saved.show });
+  };
+  const narrowed = query.trim() !== "" || spanMs !== null || pageOn;
   const showAll = () => {
     search("");
     update({ span: null, page: null, show: "all", chat: null, msg: null });
@@ -578,10 +601,86 @@ function Loaded({ model, params, update, back, updatedAt, refreshing, onRefresh 
   if (shift.unarchived > 0) notes.push(`${formatCount(shift.unarchived)} сообщ. ещё нет в архиве`);
   if (shift.deleted > 0) notes.push(deletedNote(model, shift.deleted));
 
+  const report = <ReportBlock userId={shift.userId} start={shift.start} end={shift.end} startedAt={shift.startedAt} label={`${shift.username}, ${when.days}`} />;
+  const tiles = <Tiles tiles={tilesOf(index, when)} label="Смена в цифрах" />;
+  const reviewNotes = <>
+    {notes.length > 0 && <p className="review-notes">{notes.join(" · ")}</p>}
+    <ReviewNotes userId={shift.userId} at={new Date(Math.round((shift.start + shift.end) / 2)).toISOString()} />
+  </>;
+  const conversations = (
+    <div ref={sheet} className="review-sheet">
+      <div className="review-toolbar">
+        <Segmented
+          label="Какие чаты"
+          value={show}
+          onChange={(value) => update({ show: value, chat: null, msg: null })}
+          options={(Object.keys(FILTER_WORDS) as ReviewFilter[]).map((value) => ({ value, label: FILTER_WORDS[value], count: counts[value], hint: FILTER_HINTS[value] }))}
+        />
+        {shift.pages.length > 1 && <PageMenu shift={shift} page={pageOn ? params.page : null} onPage={(page) => update({ page, chat: null, msg: null })} />}
+        {!beta && spanMs && (
+          <span className="ui-chip ui-chip--md ui-chip--selected review-pick review-span">
+            <span className="ui-chip__text">{formatTimeOfDay(spanMs.from)}–{formatTimeOfDay(spanMs.to)}</span>
+            <button type="button" className="ui-chip__remove" aria-label="Вся смена" onClick={() => setSpan(null)}>
+              <X size={14} strokeWidth={2} aria-hidden />
+            </button>
+          </span>
+        )}
+        <span className="review-toolbar__search">
+          <SearchInput value={query} onChange={search} placeholder="Фан или слово" slashShortcut width={200} />
+        </span>
+      </div>
+      {list.length === 0 || !active || !transcript ? (
+        <div className="review-split review-split--empty">
+          <EmptyState title={empty.title} action={empty.action}>{empty.text}</EmptyState>
+        </div>
+      ) : (
+        <div className={cx("review-split", evidenceMessage && "has-evidence")}>
+          <ChatList
+            rows={list}
+            details={segment?.rows}
+            show={show}
+            activeKey={active.key}
+            outsideKey={outside?.key ?? null}
+            ongoing={shift.ongoing}
+            shiftStart={shift.start}
+            colliding={colliding}
+            query={query}
+            snippet={model.snippet}
+            onPick={(key) => update({ chat: key, msg: null })}
+          />
+          <Transcript
+            shift={shift}
+            transcript={transcript}
+            row={active}
+            colliding={colliding}
+            position={{ index: activeIndex, count: list.length }}
+            onStep={step}
+            span={spanMs}
+            focus={segment ? segment.rows.get(active.key)?.focus ?? null : focusOf(active, show)}
+            query={query}
+            openMessage={evidenceMessage?.ref ?? null}
+            onEvidence={(ref) => go(active.key, cursor.current.msg === ref ? null : ref)}
+          />
+          {evidenceMessage && (
+            <Evidence
+              transcript={transcript}
+              message={evidenceMessage}
+              shiftStart={shift.start}
+              position={{ index: ownMessages.findIndex((message) => message.ref === evidenceMessage.ref), count: ownMessages.length }}
+              onStep={stepMessage}
+              onClose={closeEvidence}
+            />
+          )}
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <>
       <ScreenHeader
         title={title}
+        fill={beta && section === "chats"}
         documentTitle={`${shift.username}, ${formatDay(shift.start)} — Разбор смены`}
         back={back}
         actions={(
@@ -591,91 +690,31 @@ function Loaded({ model, params, update, back, updatedAt, refreshing, onRefresh 
           </span>
         )}
       />
-      <div className={cx("wb-content review-content", font)}>
-        {/* The shift's report first: its state, its sums and the way to the board (a chatter lands here from «Мои смены»). */}
-        <ReportBlock userId={shift.userId} start={shift.start} end={shift.end} startedAt={shift.startedAt} label={`${shift.username}, ${when.days}`} />
-        <section className="review-overview" aria-label="Вся смена">
-          <Tiles tiles={tilesOf(index, when)} label="Смена в цифрах" />
-          {notes.length > 0 && <p className="review-notes">{notes.join(" · ")}</p>}
-          <ReviewNotes userId={shift.userId} at={new Date(Math.round((shift.start + shift.end) / 2)).toISOString()} />
-          <Pulse
-            minutes={index.minutes}
-            sales={index.sales}
-            pauses={shift.pauses}
-            breaks={shift.pausePolicy?.breaks ?? []}
-            breaksPreliminary={shift.pausePolicy?.preliminary ?? false}
-            start={shift.start}
-            end={shift.end}
-            ongoing={shift.ongoing}
-            span={spanMs}
-            onSpan={setSpan}
-          />
-        </section>
-        <div ref={sheet} className="review-sheet">
-          <div className="review-toolbar">
-            <Segmented
-              label="Какие чаты"
-              value={show}
-              onChange={(value) => update({ show: value, chat: null, msg: null })}
-              options={(Object.keys(FILTER_WORDS) as ReviewFilter[]).map((value) => ({ value, label: FILTER_WORDS[value], count: counts[value], hint: FILTER_HINTS[value] }))}
+      <div className={cx("wb-content review-content", beta && "sw-desk", font)} data-section={beta ? section : undefined}>
+        {beta && activity ? (
+          <ShiftDesk index={index} section={section} update={update} activity={activity} segment={segment}
+            span={span} preview={setPreview} commit={commit} sheet={conversations} notes={reviewNotes}
+            tiles={tiles} report={report} description={salesHint(index)} />
+        ) : <>
+          {report}
+          <section className="review-overview" aria-label="Вся смена">
+            {tiles}
+            {reviewNotes}
+            <Pulse
+              minutes={index.minutes}
+              sales={index.sales}
+              pauses={shift.pauses}
+              breaks={shift.pausePolicy?.breaks ?? []}
+              breaksPreliminary={shift.pausePolicy?.preliminary ?? false}
+              start={shift.start}
+              end={shift.end}
+              ongoing={shift.ongoing}
+              span={spanMs}
+              onSpan={setSpan}
             />
-            {shift.pages.length > 1 && <PageMenu shift={shift} page={pageOn ? params.page : null} onPage={(page) => update({ page, chat: null, msg: null })} />}
-            {spanMs && (
-              <span className="ui-chip ui-chip--md ui-chip--selected review-pick review-span">
-                <span className="ui-chip__text">{formatTimeOfDay(spanMs.from)}–{formatTimeOfDay(spanMs.to)}</span>
-                <button type="button" className="ui-chip__remove" aria-label="Вся смена" onClick={() => setSpan(null)}>
-                  <X size={14} strokeWidth={2} aria-hidden />
-                </button>
-              </span>
-            )}
-            <span className="review-toolbar__search">
-              <SearchInput value={query} onChange={search} placeholder="Фан или слово" slashShortcut width={200} />
-            </span>
-          </div>
-          {list.length === 0 || !active || !transcript ? (
-            <div className="review-split review-split--empty">
-              <EmptyState title={empty.title} action={empty.action}>{empty.text}</EmptyState>
-            </div>
-          ) : (
-            <div className={cx("review-split", evidenceMessage && "has-evidence")}>
-              <ChatList
-                rows={list}
-                show={show}
-                activeKey={active.key}
-                outsideKey={outside?.key ?? null}
-                ongoing={shift.ongoing}
-                shiftStart={shift.start}
-                colliding={colliding}
-                query={query}
-                snippet={model.snippet}
-                onPick={(key) => update({ chat: key, msg: null })}
-              />
-              <Transcript
-                shift={shift}
-                transcript={transcript}
-                row={active}
-                colliding={colliding}
-                position={{ index: activeIndex, count: list.length }}
-                onStep={step}
-                span={spanMs}
-                focus={focusOf(active, show)}
-                query={query}
-                openMessage={evidenceMessage?.ref ?? null}
-                onEvidence={(ref) => go(active.key, cursor.current.msg === ref ? null : ref)}
-              />
-              {evidenceMessage && (
-                <Evidence
-                  transcript={transcript}
-                  message={evidenceMessage}
-                  shiftStart={shift.start}
-                  position={{ index: ownMessages.findIndex((message) => message.ref === evidenceMessage.ref), count: ownMessages.length }}
-                  onStep={stepMessage}
-                  onClose={closeEvidence}
-                />
-              )}
-            </div>
-          )}
-        </div>
+          </section>
+          {conversations}
+        </>}
       </div>
     </>
   );
@@ -689,7 +728,7 @@ function useDockingSheet() {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const sheet = ref.current;
-    if (!sheet) return undefined;
+    if (beta || !sheet) return undefined;
     const onWheel = (event: WheelEvent) => {
       if (event.deltaY <= 0 || event.ctrlKey || window.innerWidth <= 1100) return;
       const bar = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--wb-bar")) || 72;

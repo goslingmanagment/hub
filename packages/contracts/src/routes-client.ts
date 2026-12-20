@@ -3497,6 +3497,9 @@ export const chatterNumbersSchema = z.object({
   fansPaid: count,
   /** The chatter's personal messages the fans could see; mass ones are not among them. */
   messages: count,
+  /** Pace on the review timeline. Both absent while an older stored row awaits its normal refresh. */
+  paceMessages: count.optional(),
+  paceMinutes: count.optional(),
   /** The chatter's personal PPVs (a mass mailing's are not the chatter's: never here), and of them the bought ones. */
   ppvSent: count,
   ppvBought: count,
@@ -3553,6 +3556,8 @@ export const periodQualitySchema = z.object({
 });
 
 export const accountShiftNumbersQuerySchema = z.object({
+  /** With days/until only: also pool the same shifts by their journal day. */
+  groupBy: z.literal("day").optional(),
   /** [from, to): the shifts whose middle falls in it; default the last 7 days, at most 31. Not with `days`/`until`. */
   from: isoTimestamp.optional(),
   to: isoTimestamp.optional(),
@@ -3572,6 +3577,8 @@ export const accountShiftNumbersQuerySchema = z.object({
  * rule only: the reports' sums stay the reports' (`accountReports`). No pay here.
  */
 export const accountShiftNumbersResponseSchema = z.object({
+  /** Only on request. Medians use individual replies, unique fans use the union across the day's shifts. */
+  daily: z.array(z.object({ date: businessDate, numbers: chatterNumbersSchema, quality: periodQualitySchema })).optional(),
   from: isoTimestamp,
   to: isoTimestamp,
   personId: intId.nullable(),

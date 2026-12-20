@@ -4,7 +4,7 @@ import { pageScopeFor } from "../../api/request-auth.ts";
 import { requireSessionUser } from "../../services/auth.ts";
 import { readShiftReportNotes } from "../../services/shift-report-notes.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
-import { analyticsRead } from "./analytics-read.ts";
+import { analyticsRead } from "../analytics-read.ts";
 
 /**
  * «Смены» and «Мои смены»: what stands between a person's shifts of a day and the report it is paid by

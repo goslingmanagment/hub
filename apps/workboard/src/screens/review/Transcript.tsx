@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useLayoutEffect, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { beta } from "@/app/edition";
 import { Fan, IconButton, Money, Tooltip, fanNameCollides } from "@agency_hub_core/ui";
 import { formatCount, formatDateTime, formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { KIND_OF } from "@agency_hub_core/ui/people/words";
@@ -180,13 +181,18 @@ export function Transcript({ shift, transcript, row, colliding, position, onStep
 
   // A new chat opens at the words searched, at its reason (lit for a moment), at the span's first message, or at the shift's start.
   const searching = query.trim() !== "";
-  useEffect(() => {
+  useLayoutEffect(() => {
     const box = scroller.current;
     if (!box) return;
     const hits = searching ? [...box.querySelectorAll<HTMLElement>(".review-hit")].map((hit) => hit.closest<HTMLElement>("[data-ref]")).filter((node) => node !== null) : [];
     const hit = hits.find((node) => !node.classList.contains("review-msg--before")) ?? hits[0] ?? null;
     const reason = hit ?? (span === null && focus !== null ? box.querySelector<HTMLElement>(`[data-ref="${CSS.escape(focus)}"]`) : null);
-    const target = reason
+    // Keep a wait that began before the brush in view, even when nobody sent anything inside it.
+    const anchor = span && beta
+      ? focus !== null ? box.querySelector<HTMLElement>(`[data-ref="${CSS.escape(focus)}"]`)
+        : [...box.querySelectorAll<HTMLElement>("[data-at]")].findLast((node) => Date.parse(node.dataset.at!) <= span.from)
+      : null;
+    const target = anchor ?? reason
       ?? (span === null
         ? box.querySelector<HTMLElement>(".review-divider--start")
         : [...box.querySelectorAll<HTMLElement>("[data-at]")].find((node) => Date.parse(node.dataset.at!) >= span.from) ?? null);
@@ -196,7 +202,7 @@ export function Transcript({ shift, transcript, row, colliding, position, onStep
     }
     // The reason near the top, the message that led to it in sight above (the sheet may still be half under the fold).
     box.scrollTop = Math.max(0, target.offsetTop - (reason ? Math.min(REASON_OFFSET, seenHeight(box) / 4) : 16));
-    if (!reason) return;
+    if (!reason || anchor) return;
     reason.classList.add("is-focus");
     const timer = window.setTimeout(() => reason.classList.remove("is-focus"), FOCUS_MS);
     return () => {

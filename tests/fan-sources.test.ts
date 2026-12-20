@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import type { PulseAccount, PulseEvent, PulseTalk } from "@agency_hub_core/db";
+import { pulseRow, restarts } from "../apps/runtime/src/services/fan-pulse-rules.ts";
 import { sourceMembers, sourceSyncState, type ArchivedLine, type ChatspaceTabReport, type Database, type OnlineCandidateRow, type SourceMember } from "@agency_hub_core/db";
 import { canTake, chatAccount, type WorkContext } from "../apps/runtime/src/services/fan-source-work.ts";
 import { evidenceVersion, sourceRow } from "../apps/runtime/src/services/fan-sources.ts";
@@ -225,5 +227,67 @@ describe("source contact queue", () => {
     expect(target({ accounts: [account, { ...account, pageLabel: "other" }] })).toBeNull();
     expect(target({}, { "onlymonster:123": "other" })).toBeNull();
     expect(target({}, { "onlymonster:456": "studio" })).toBeNull();
+  });
+});
+
+describe("spender review windows", () => {
+  const hour = 3_600_000;
+  const day = hour * 24;
+  const now = Date.parse("2026-04-10T12:00Z");
+  const account: PulseAccount = {
+    platform: "fansly", accountProbeResolved: true, accountProbeAt: new Date(now), accountMissSince: null,
+    publicFound: null, publicCheckedAt: null, accountContactability: null, member: 1, ref: "11",
+    name: "One", handle: null, rank: 1, total: 1, legacy: false, service: false, award: false,
+    gross: "600000", subscribed: true, seen: null, conversation: "22", visible: true, history: "complete",
+    head: null, unavailable: false, incomplete: false, queue: null, lastTask: null, held: false,
+    dispatched: false, reversal: false, custom: false, elsewhere: false, lastPaid: null, paidDays: [], lastTip: null,
+  };
+  const incoming = (at: number): PulseEvent => [at, "in", null, false, false, false, false, false];
+  const sent = (at: number, question = false, paid = false, who: string | null = "A"): PulseEvent =>
+    [at, "out", who, question, paid, false, false, false];
+  const talk = (gap: number): PulseTalk => ({
+    conversation: "22", partial: false, last: new Date(now - gap + hour), incoming: ["hello"],
+    events: [...[3, 2, 1, 0].map((n) => incoming(now - gap - n * day)), sent(now - gap + hour)],
+  });
+
+  it("uses gross mills for the early and personal thresholds and waits two full days after the team", () => {
+    const recent = talk(2 * day + hour);
+    expect(pulseRow({ ...account, gross: "249999" }, recent, now)).toMatchObject({ important: false, reviewAt: null, lane: "wait" });
+    expect(pulseRow({ ...account, gross: "250000" }, recent, now)).toMatchObject({ important: true, lane: "return", reviewAt: new Date(now).toISOString() });
+    expect(pulseRow({ ...account, gross: "599999" }, recent, now).lane).toBe("return");
+    expect(pulseRow(account, recent, now).lane).toBe("personal");
+    expect(pulseRow(account, recent, now - 1).lane).toBe("wait");
+    expect(pulseRow({ ...account, lastPaid: new Date(now - day) }, recent, now).reason).toBe("paid");
+  });
+
+  it("invalidates earlier advice when there is a hold, fresh dispatch, payment concern, peer contact or a pending question", () => {
+    const regular = talk(4 * day);
+    const base = pulseRow(account, regular, now);
+    for (const change of [{ held: true }, { dispatched: true }, { lastTask: new Date(now - hour) },
+      { custom: true }, { elsewhere: true }, { reversal: true }, { incomplete: true }, { unavailable: true },
+      { queue: { by: "A", mine: true, name: "pending", leased: false } }]) {
+      const updated = pulseRow({ ...account, ...change }, regular, now);
+      expect(["hold", "check", "archive"]).toContain(updated.lane);
+      expect(updated.version).not.toBe(base.version);
+    }
+    const asked = { ...regular, events: [...regular.events.slice(0, -1), sent(now - 4 * day + hour, true)] };
+    expect(pulseRow(account, asked, now)).toMatchObject({ lane: "hold", reason: "question" });
+    expect(pulseRow(account, { ...asked, events: [...asked.events, sent(now - 3 * day, true)] }, now).reason).toBe("repeat");
+    expect(pulseRow(account, { ...regular, incoming: ["Please stop messaging me"] }, now).reason).toBe("boundary");
+    expect(pulseRow(account, { ...regular, events: [...regular.events, incoming(now - hour)] }, now).lane).toBe("answer");
+  });
+
+  it("never credits a second reminder, a paid opener, competing sender or an incomplete reply window", () => {
+    const first = incoming(now - 8 * day);
+    const open = sent(now - 4 * day);
+    const reply = incoming(now - 3 * day);
+    expect(restarts([first, open, reply], now)).toEqual({ restarts: 1, answered: 1 });
+    expect(restarts([first, open], now)).toEqual({ restarts: 1, answered: 0 });
+    for (const events of [
+      [first, sent(now - 6 * day, false, true), open, reply],
+      [first, open, sent(now - 4 * day + hour, false, false, "B"), reply],
+      [first, open, sent(now - 4 * day + 7 * hour), reply],
+      [first, sent(now - 3 * hour), incoming(now - hour)],
+    ]) expect(restarts(events, now)).toEqual({ restarts: 0, answered: 0 });
   });
 });

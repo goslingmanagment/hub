@@ -1,0 +1,97 @@
+/* The switch is the only new element in the default edition. */
+.wb-edition {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: auto 0 10px;
+  padding-top: 20px;
+  flex: none;
+}
+.wb-edition + .ui-side__foot { margin-top: 0; }
+.wb-edition :is(a,button) {
+  display: flex; align-items: center; justify-content: center;
+  gap: 8px; height: 38px; padding: 0 8px;
+  border-radius: 9px; color: var(--ui-text-2);
+  font-size: 13px; font-weight: 500; text-decoration: none; cursor: pointer;
+}
+.wb-edition a { flex: 1; background: var(--ui-accent-soft); color: var(--ui-accent); }
+.wb-edition a:hover { box-shadow: inset 0 0 0 1px var(--ui-accent-line); }
+.wb-edition button:hover { color: var(--ui-text); background: var(--ui-hover); }
+:root[data-wb-edition="beta"] {
+  --ui-bg: light-dark(#f5f5f7, #111113);
+  --ui-surface: light-dark(#fff, #1c1c1f);
+  --ui-raised: light-dark(#fff, #26262b);
+  --ui-hover: light-dark(#f0f0f4, #26262a);
+  --ui-hover-soft: light-dark(#f9f9fb, #202023);
+  --ui-active: light-dark(#e9e9ef, #303036);
+  --ui-line: light-dark(#e2e2e8, #303034);
+  --ui-line-soft: light-dark(#ededf1, #2b2b30);
+  --ui-line-strong: light-dark(#d5d6df, #434349);
+  --ui-text: light-dark(#19191c, #f6f5f4);
+  --ui-text-2: light-dark(#474851, #c6c6cd);
+  --ui-text-3: light-dark(#666875, #a4a4b0);
+  --ui-accent: light-dark(#b74720, #ff996e);
+  --ui-accent-fill: light-dark(#b84923, #ff9467);
+  --ui-accent-fill-hover: light-dark(#a93a16, #ffac89);
+  --ui-accent-soft: light-dark(#fceae2, #392922);
+  --ui-accent-line: light-dark(#efc9b8, #684231);
+  --ui-good: light-dark(#14744b, #65d6a5);
+  --ui-bad: light-dark(#ba3746, #ff858e);
+  --ui-side-width: 232px;
+  --wb-on-accent: light-dark(#fff, #26150e);
+  --wb-side: light-dark(#fafafc, #161618);
+  --wb-purple: light-dark(#7244b9, #bc9aff);
+  --wb-blue: light-dark(#2d62b6, #86b1ff);
+  --wb-track: light-dark(#eeeef3, #303035);
+  --wb-wash: color-mix(in srgb, var(--ui-accent) 11%, transparent);
+  --wb-radius: 16px;
+  --wb-gap: 20px;
+  --wb-pad: 24px;
+  --wb-gutter: clamp(24px, 3vw, 54px);
+  font-variant-numeric: tabular-nums;
+}
+[data-wb-edition] .ui-btn--primary { color: var(--wb-on-accent); }
+[data-wb-edition] .ui-side { background: var(--wb-side); padding-inline: 14px; }
+[data-wb-edition] .ui-side__brand { font-weight: 650; letter-spacing: -.025em; }
+[data-wb-edition] .ui-side__brand span::after {
+  content: "β"; margin-left: 6px; color: var(--ui-accent); font-size: 14px; font-weight: 600;
+}
+[data-wb-edition] .ui-side__search { background: var(--ui-bg); border-radius: 10px; height: 36px; }
+[data-wb-edition] .ui-side__nav { gap: 3px; margin-block: 20px; }
+[data-wb-edition][data-product="workboard"] .ui-side__item {
+  height: 39px; border-radius: 10px; font-size: 14px; font-weight: 500;
+}
+[data-wb-edition][data-product="workboard"] .ui-side__item[aria-current="page"] {
+  background: var(--wb-wash); color: var(--ui-accent); font-weight: 600;
+}
+[data-wb-edition] .ui-side__avatar { background: var(--ui-accent-soft); color: var(--ui-accent); }
+[data-wb-edition] .wb-edition a { background: transparent; color: var(--ui-text-3); font-size: 13px; padding: 0 4px; gap: 6px; }
+[data-wb-edition] .wb-edition a:hover { background: var(--ui-hover); color: var(--ui-text); box-shadow: none; }
+[data-wb-edition] .wb-header__title { letter-spacing: -.03em; }
+[data-wb-edition] .wb-content { gap: var(--wb-gap); }
+@media (min-width: 768px) {
+  .ui-place:has(> .ui-side .wb-edition[data-compact]) {
+    --ui-side-width: 74px;
+    & > .ui-side {
+      padding-inline: 10px;
+      & :is(.ui-side__brand,.ui-side__search,.ui-side__item,.ui-side__account) { justify-content: center; padding-inline: 0; position: relative; }
+      & :is(.ui-side__brand span,.ui-side__label,.ui-side__search span,.ui-side__who) {
+        position: absolute; clip-path: inset(50%); overflow: hidden; width: 1px; height: 1px;
+      }
+      & :is(.ui-side__chevron, .ui-kbd, .wb-edition span, .wb-edition a svg:last-child) { display: none; }
+      & .ui-side__count { position: absolute; right: 0; top: -4px; transform: scale(.8); }
+      & .wb-edition { flex-direction: column; }
+      & .wb-edition a { flex: none; }
+    }
+  }
+}
+@media (max-width: 1099px) {
+  :root[data-wb-edition] { --ui-side-width: 205px; --wb-gutter: 20px; --wb-pad: 18px; --wb-gap: 16px; }
+  [data-wb-edition] .ui-side { padding-inline: 10px; }
+  [data-wb-edition] .wb-edition a svg:last-child { display: none; }
+}
+@media (max-width: 767px) {
+  :root[data-wb-edition] { --wb-gutter: 14px; --wb-pad: 16px; --wb-gap: 14px; --wb-radius: 14px; }
+  .wb-edition button { display: none; }
+  .wb-edition a { height: 44px; }
+}

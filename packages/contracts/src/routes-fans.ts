@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { fanPulsePagesSchema, fanPulseListSchema, fanPulseHistorySchema } from "./fan-pulse.ts";
 import { fanSourceBoardSchema, fanSourceHoldBodySchema, fanSourceHoldResultSchema, fanSourceHistorySchema, fanSourceSchema, fanSourceViewSchema } from "./fan-sources.ts";
 import { errorResponseSchema, intId, isoTimestamp, pageParamsSchema } from "./primitives.ts";
 
@@ -55,6 +56,20 @@ const binding = z.object({ binding: z.string().regex(/^[1-9]\d{0,14}$/) });
 const readErrors = { 400: errorResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema, 404: errorResponseSchema } as const;
 
 export const fanRouteSchemas = {
+  fanPulsePages: {
+    auth: { kind: "any-session" }, tags: ["fans"], summary: "Active pages the reader can review directly",
+    response: { 200: fanPulsePagesSchema, ...readErrors },
+  },
+  fanPulseList: {
+    auth: { kind: "any-session", scope: "page" }, tags: ["fans"], summary: "One page’s lifetime spenders and conversation signals, without message text",
+    params: pageParamsSchema, response: { 200: fanPulseListSchema, ...readErrors, 503: errorResponseSchema },
+  },
+  fanPulseHistory: {
+    auth: { kind: "any-session", scope: "page" }, tags: ["fans"], summary: "One authorized spender’s archived conversation, newest slice first",
+    params: pageParamsSchema.extend({ member: z.string().regex(/^[1-9]\d{0,14}$/) }),
+    querystring: z.object({ before: z.string().regex(/^[1-9]\d{0,17}$/).optional() }),
+    response: { 200: fanPulseHistorySchema, ...readErrors, 503: errorResponseSchema },
+  },
   fanSources: {
     auth: { kind: "any-session" }, tags: ["fans"], summary: "Reviewed traffic links on pages the reader leads or works with an explicit grant",
     response: { 200: z.object({ sources: z.array(fanSourceSchema) }), ...readErrors },

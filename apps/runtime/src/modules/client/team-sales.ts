@@ -3,7 +3,7 @@ import { routeSchemas, type TeamSalesPpvResponse, type TeamSalesRepliesResponse 
 import { readTeamSalesPpv, readTeamSalesReplies } from "../../services/team-sales.ts";
 import { requireTeamReader, teamPagesFor } from "../../services/teams.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
-import { analyticsRead } from "./analytics-read.ts";
+import { analyticsRead } from "../analytics-read.ts";
 
 /**
  * Chat Memory week 6 «Продажи»: PPV conversion by page, chatter and price

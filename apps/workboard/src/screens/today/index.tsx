@@ -1,6 +1,8 @@
-import { Suspense } from "react";
+import { lazy, Suspense } from "react";
+import { useSearchParams } from "react-router";
 import { Skeleton } from "@agency_hub_core/ui";
 import { formatWeekdayDay } from "@agency_hub_core/ui/format";
+import { beta } from "@/app/edition";
 import { leadOnly } from "@/shared/leadOnly";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { useMe } from "@/shared/useMe";
@@ -14,18 +16,35 @@ import "./today.css";
  */
 const TeamToday = leadOnly(() => import("./Team.js").then((module) => ({ default: module.TeamToday })));
 
+const TeamSales = leadOnly(() => import("../shifts/index.js").then(({ ShiftsScreen }) => ({ default: ShiftsScreen })));
+const HomeHeader = lazy(() => import("./HomeHeader.js"));
+const Personal = lazy(() => import("./Personal.js"));
+
 export function TodayScreen() {
-  const { leadsTeam } = useMe();
+  const { leadsTeam, role } = useMe();
+  const [params] = useSearchParams();
+  const both = beta && leadsTeam && role !== "owner";
+  const personal = both && (params.get("home") === "mine" || (role === "chatter" && !params.has("home")));
+  const team = leadsTeam && !personal;
   return (
     <>
-      <ScreenHeader title="Сегодня" meta={<span>{formatWeekdayDay(new Date())}</span>} />
+      {
+        beta
+          ? <Suspense fallback={<Skeleton height={68} />}><HomeHeader team={team} both={both} /></Suspense>
+          : <ScreenHeader title="Сегодня" meta={<span>{formatWeekdayDay(new Date())}</span>} />
+      }
       <div className="wb-content today">
-        {leadsTeam && (
+        {beta && (
+          <Suspense fallback={<Skeleton height={350} radius={16} />}>
+            {leadsTeam && team ? <TeamSales home /> : <Personal />}
+          </Suspense>
+        )}
+        {leadsTeam && team && (
           <Suspense fallback={<Skeleton height={160} radius={12} />}>
             <TeamToday />
           </Suspense>
         )}
-        <OwnToday leader={leadsTeam} />
+        <OwnToday leader={team} />
       </div>
     </>
   );

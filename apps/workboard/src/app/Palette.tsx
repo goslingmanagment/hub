@@ -4,7 +4,7 @@ import { CommandPalette } from "@agency_hub_core/ui/components/Palette";
 import { groupCommands, screenCommands, searchCommands, themeCommands, type Command } from "@agency_hub_core/ui/palette";
 import { addressApp } from "@agency_hub_core/ui/screens";
 import { useThemeStore } from "@agency_hub_core/ui/theme";
-import { BASENAME } from "./routes.js";
+import { PRODUCT_BASE } from "./edition.js";
 
 /**
  * Workboard's search (Ctrl/⌘K, the frame's field): the same window as Hub's —
@@ -22,7 +22,7 @@ export function WorkboardPalette({ role, onClose }: { role: string; onClose: () 
   function open(command: Command) {
     onClose();
     if (command.theme) setTheme(command.theme);
-    else if (addressApp(command.to) === "workboard" && BASENAME !== "/") navigate(command.to.slice(BASENAME.length));
+    else if (addressApp(command.to) === "workboard") navigate(command.to.slice(PRODUCT_BASE.length) || "/");
     else window.location.assign(command.to);
   }
 

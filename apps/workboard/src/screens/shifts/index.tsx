@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo, type ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
-import { Button, EmptyState, ErrorState, LinkButton, Notice } from "@agency_hub_core/ui";
+import { Button, EmptyState, ErrorState, LinkButton, Notice, PeriodControl } from "@agency_hub_core/ui";
 import { formatDay, formatDayRange } from "@agency_hub_core/ui/format";
 import { addDays, daysInRange } from "@agency_hub_core/ui/moscow";
 import { currentWeek, stepWeek, withPeriod } from "@agency_hub_core/ui/period";
@@ -10,6 +10,8 @@ import { usePeopleIndex } from "@/shared/people";
 import { CHATTER_NUMBERS_KEY, SHIFT_SALES_KEY } from "@/shared/reads";
 import { placeNotes } from "@/shared/reportNotes";
 import { liveLogins, personOfLogin, useTeamPeople } from "@/screens/team/teamPeople";
+import { PageFilter } from "@/shared/PageFilter";
+import { Freshness } from "@/shared/Freshness";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { ShiftsTabs } from "@/shared/ShiftsTabs";
 import { usePageFilter } from "@/shared/usePageFilter";
@@ -45,8 +47,8 @@ function useOwnLogins(mine: boolean): ReadonlySet<number> | null {
  * Every shift (a row, a cell, the «now» row) opens its review. Read-only.
  * `?mine=1`: only the viewer's own shifts (their «Мои смены», one screen).
  */
-export function ShiftsScreen() {
-  const { spec, period, today } = usePeriod();
+export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
+  const { spec, period, today, setPeriod } = usePeriod();
   const { page, setPage } = usePageFilter();
   const { isOwner } = useMe();
   const location = useLocation();
@@ -54,10 +56,10 @@ export function ShiftsScreen() {
   const queryClient = useQueryClient();
   const window = useMemo(() => shiftsWindow(period), [period]);
   const { sales, numbers } = useShiftsPeriod({ window, period, page, current: period.current });
-  const mine = search.get("mine") === "1";
+  const mine = !home && search.get("mine") === "1";
   const own = useOwnLogins(mine);
   const people = usePeopleIndex();
-  const full = useMemo(() => (sales.data ? buildModel(sales.data, numbers.data, window, people) : undefined), [sales.data, numbers.data, window, people]);
+  const full = useMemo(() => (sales.data ? buildModel(sales.data, numbers.data, window, people, home) : undefined), [sales.data, numbers.data, window, people, home]);
   const model = useMemo(() => (full && own ? {
     ...full,
     chatters: full.chatters.filter((row) => row.userId !== null && own.has(row.userId)),
@@ -137,6 +139,7 @@ export function ShiftsScreen() {
     body = (
       <>
         <WeekGrid
+          home={home}
           model={model}
           versus={versus}
           loading={!model}
@@ -147,6 +150,7 @@ export function ShiftsScreen() {
           mine={mine}
         />
         <Journal
+          home={home}
           model={model}
           isOwner={isOwner}
           quality={quality}
@@ -163,6 +167,23 @@ export function ShiftsScreen() {
     );
   }
 
+  if (home) {
+    return (
+      <div className="shifts wb-home-team">
+        <div className="wb-home-period">
+          <div className="wb-home-filters">
+            <PeriodControl value={spec} today={today} onChange={setPeriod} />
+            <PageFilter />
+          </div>
+          <Freshness updatedAt={sales.dataUpdatedAt} stale={sales.isRefetchError} onRefresh={refresh} refreshing={sales.isFetching} />
+        </div>
+        {window.clipped && !cutBeforeCounting && (
+          <Notice title={`Продажи и смены за последние ${SHIFTS_MAX_DAYS} дн. периода`}>{formatDayRange(window.from, window.to)}</Notice>
+        )}
+        {body}
+      </div>
+    );
+  }
   return (
     <>
       <ScreenHeader

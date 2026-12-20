@@ -6,6 +6,7 @@ import { ruPlural } from "@agency_hub_core/ui/plural";
 import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
 import { shiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
+import { beta } from "@/app/edition";
 import { perHourMills } from "@/shared/metrics";
 import { ShiftLive } from "@/shared/ShiftLive";
 import { useMe } from "@/shared/useMe";
@@ -221,7 +222,7 @@ export function OwnToday({ leader }: { leader: boolean }) {
       <FromLastShift today={today.data} />
       <MyShift rows={rows} loading={shifts.isPending} failed={failed} />
       {!leader && <div className="today-card today-card--waiting"><MyMatters /></div>}
-      <Week rows={rows} totals={shifts.data?.stats.totals} loading={shifts.isPending} failed={failed} />
+      {(!beta || leader) && <Week rows={rows} totals={shifts.data?.stats.totals} loading={shifts.isPending} failed={failed} />}
       <div className="today-money"><MyMoneyBlock window={week} accruedLabel={`Начислено за ${WEEK_DAYS} дней`} /></div>
       <div className="today-money"><MyPotsBlock window={week} /></div>
     </div>

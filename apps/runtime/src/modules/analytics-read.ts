@@ -1,6 +1,6 @@
 import { moscowDayOfMs } from "@agency_hub_core/shared";
 
-import type { AppContext } from "../../bootstrap.ts";
+import type { AppContext } from "../bootstrap.ts";
 import {
   ANALYTICS_BUSY_REASON,
   ANALYTICS_RETRY_AFTER_SECONDS,
@@ -8,9 +8,9 @@ import {
   analyticsKey,
   replyAbortSignal,
   runAnalytics,
-} from "../../services/analytics-budget.ts";
-import type { AuthPrincipal } from "../../services/auth.ts";
-import { ServiceUnavailableError } from "../../services/errors.ts";
+} from "../services/analytics-budget.ts";
+import type { AuthPrincipal } from "../services/auth.ts";
+import { ServiceUnavailableError } from "../services/errors.ts";
 
 type Reply = Parameters<typeof replyAbortSignal>[0] & { header(name: string, value: string): unknown };
 
