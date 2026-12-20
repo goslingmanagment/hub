@@ -40,9 +40,9 @@ export function useMe() {
     /** The agency's owner, not the test team's: accounts, AI spend and agents' proposals are read by him alone (Hub
      *  refuses the test owner them, so the screens leave those blocks out, as for a team lead). */
     fullOwner: !narrow && user?.role === "owner" && query.data?.test !== true,
-    // The menu asks Hub for actual sources. A login's assignment alone does not grant a source.
+    // A chatter can have one source without access to its page. Only the server knows which links to show.
     canReactivate: !narrow && query.data?.test !== true && (user?.role === "owner"
-      || (query.data?.teams?.lead.length ?? 0) > 0 || !!user?.assignedPages.some((p) => p.platform === "onlyfans")),
+      || user?.role === "chatter" || (query.data?.teams?.lead.length ?? 0) > 0),
     /** A person of the test team: the ledger is never asked about it, so its reports and money are none, not «away». */
     test: query.data?.test === true,
     /** The person's teams by model id (products package T): in, given «видит», leading; null — the owner, or not read. */

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { Database } from "../client.ts";
+import { insertAuditEvent } from "./auth.ts";
 import { livePageSql } from "./realm.ts";
 import { AWAITING_MASS_MIN_CHATS, clockHourTextBurstSql } from "./spender-stats.ts";
 
@@ -7,9 +8,26 @@ export type ReviewedLink = {
   binding: number; page: number; pageLabel: string; account: string; title: string; link: string;
 };
 
+// A source-only assignment belongs to one current person/login pair. A replacement login,
+// a relink, leaving the team or moving into the test realm cannot carry it into another session.
+const workingChatter = sql`staff.kind='human' and staff.role='chatter' and staff.state='working'
+  and not staff.is_test and account.role='chatter' and account.deleted_at is null and account.disabled_at is null`;
+
+function grantedSource(user: number) {
+  return sql`exists (
+    select 1 from source_fan_grants g
+    join person_logins pl on pl.person_id=g.person_id and pl.user_id=g.user_id and pl.linked_at=g.login_linked_at
+    join people staff on staff.id=pl.person_id
+    join users account on account.id=pl.user_id
+    where g.binding_id=b.id and g.user_id=${user} and g.revoked_at is null and ${workingChatter}
+  )`;
+}
+
 // A first reviewed batch opts in just this binding, never its entire channel or page.
 // Reassigning the link or ending its binding does not transfer a review to a different source.
-export async function reviewedLinks(db: Database, pages: number[] | undefined, importing?: number) {
+export async function reviewedLinks(db: Database, pages: number[] | undefined, mode?: { importing: number } | { chatter: number }) {
+  const grant = mode && "chatter" in mode ? grantedSource(mode.chatter) : sql`false`;
+  const importing = mode && "importing" in mode ? mode.importing : undefined;
   const result = await db.execute<ReviewedLink>(sql`
     select b.id::int as binding, p.id::int as page, p.label as "pageLabel", coalesce(p.username, p.label) as account,
       b.platform_link_id as link, coalesce(nullif(s.name,''), c.title) as title
@@ -21,12 +39,58 @@ export async function reviewedLinks(db: Database, pages: number[] | undefined, i
     ) s on true
     where p.platform='onlyfans' and p.status='active' and p.deleted_at is null and ${livePageSql(sql`p.id`)}
       and b.link_kind='trial' and b.valid_from<=now() and (b.valid_to is null or b.valid_to>now())
-      and ${pages === undefined ? sql`true` : sql`p.id = any(${sql.param(pages)}::bigint[])`}
+      and ${pages === undefined ? sql`true` : sql`(p.id = any(${sql.param(pages)}::bigint[]) or ${grant})`}
       and ${importing === undefined
         ? sql`exists (select 1 from source_fan_reviews r where r.binding_id=b.id)`
         : sql`b.id=${importing}`}
     order by b.id`);
   return result.rows;
+}
+
+/** The owner's CLI changes exactly one Reactivation assignment, never team membership or a page grant.
+ * Revocation remains possible after a departure, login change or the end of a binding. */
+export async function setSourceAccess(db: Database, input: {
+  action: "grant" | "revoke"; userId: number; person: string; binding: number; page: string; actor: string; apply: boolean;
+}) {
+  const { action, userId, person, binding, page, actor, apply } = input;
+  return db.transaction(async (tx) => {
+    const target = await tx.execute<{
+      personId: number; pageId: number; eligible: boolean; linkedAt: string | null; granted: boolean; current: boolean;
+    }>(sql`
+      select staff.id::int as "personId", pg.id::int as "pageId", ${workingChatter} as eligible,
+        pl.linked_at::text as "linkedAt", g.user_id is not null as granted, coalesce(g.login_linked_at=pl.linked_at,false) as current
+      from people staff join users account on account.id=${userId}
+      join traffic_link_bindings b on b.id=${binding} join pages pg on pg.id=b.platform_account_id
+      left join person_logins pl on pl.person_id=staff.id and pl.user_id=account.id
+      left join source_fan_grants g on g.binding_id=b.id and g.person_id=staff.id and g.user_id=account.id and g.revoked_at is null
+      where staff.code=${person} and pg.label=${page}`);
+    const match = target.rows[0];
+    if (!match) throw new Error("Unknown person, login or page/binding pair");
+    const { personId, pageId, eligible, linkedAt, granted, current } = match;
+    const grant = action === "grant";
+    if (grant && (!eligible || !linkedAt)) throw new Error("Expected the current login of a working live chatter");
+    const source = (await reviewedLinks(tx, [pageId])).find((s) => s.binding === binding);
+    if (grant && !source) throw new Error("Expected an active reviewed source on that page");
+    const change = grant ? !current : granted;
+    const plan = { action, userId, person, binding, page, title: source?.title ?? null, change };
+    if (!apply || !change) return { ...plan, written: false };
+    if (grant) {
+      await tx.execute(sql`
+        insert into source_fan_grants (user_id, person_id, binding_id, login_linked_at)
+        values (${userId}, ${personId}, ${binding}, ${linkedAt}::timestamptz)
+        on conflict (user_id, person_id, binding_id) do update
+          set revoked_at=null, granted_at=now(), login_linked_at=excluded.login_linked_at`);
+    } else {
+      await tx.execute(sql`update source_fan_grants set revoked_at=now()
+        where user_id=${userId} and person_id=${personId} and binding_id=${binding} and revoked_at is null`);
+    }
+    await insertAuditEvent(tx, {
+      source: "cli", targetUserId: userId, platformAccountId: pageId,
+      eventType: grant ? "admin.source_access_granted" : "admin.source_access_revoked",
+      metadata: { actor, personId, binding },
+    });
+    return { ...plan, written: true };
+  }, { isolationLevel: "repeatable read", accessMode: apply ? "read write" : "read only" });
 }
 
 export type ArchivedLine = {

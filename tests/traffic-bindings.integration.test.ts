@@ -10,14 +10,21 @@ import {
   createModel,
   createOnlyFansPage,
   createUser,
+  insertPersonLogin,
+  insertPersonRow,
   reviewedLinks,
+  setSourceAccess,
   sourceMembers,
+  storeSourceAnalyses,
   writeSourceHold,
   TrafficBindingsConflictError,
   TrafficLinkAlreadyBoundError,
   type TrafficBindingsChangeSet,
 } from "@agency_hub_core/db";
 
+import { ForbiddenError, NotFoundError } from "../apps/runtime/src/services/errors.ts";
+import { fanSourceHistory, fanSources, saveFanSourceView } from "../apps/runtime/src/services/fan-sources.ts";
+import { teamPagesFor } from "../apps/runtime/src/services/teams.ts";
 import { bindNewTrafficLink, TRAFFIC_BINDINGS_FILE_FORMAT } from "../apps/runtime/src/services/traffic-bindings.ts";
 import {
   resetIntegrationDatabase,
@@ -232,15 +239,14 @@ describe("two writers at once (П9.6)", () => {
     bindings: [],
   };
 
-  it("awards one turn to two readers of the same source member and rejects stale releases", async () => {
+  async function sourceMember(link: string) {
     const { db, pool } = testDb!;
-    const link = "11670001";
     await applyTrafficBindingsChange(db, { ...base, bindings: [{
       pageLabel: "lora-vip-of", linkKind: "trial", linkId: link, channelKey: "lora.a",
       validFromBasis: "confirmed", validFrom: new Date(Date.now() - 86400_000), validTo: null,
     }] }, { write: true, actor: "test", command: "import" });
     const data = await pool.query<{ member: number; binding: number }>(`
-      with fan as (insert into fans (platform,platform_user_id) values ('onlyfans','111') returning id),
+      with fan as (insert into fans (platform,platform_user_id) values ('onlyfans',$2) returning id),
         pf as (insert into page_fans (fan_id,platform_account_id) select id,$1 from fan returning fan_id),
         walk as (insert into page_link_fan_walks (platform_account_id,link_kind,platform_link_id,list_kind,
           request_seq,started_at,finished_at,last_offset,last_page_items,evidential,first_raw_payload_id,last_raw_payload_id)
@@ -249,8 +255,58 @@ describe("two writers at once (П9.6)", () => {
           in_subscriber_list,first_seen_at,last_seen_at,last_seen_walk_id,last_seen_active,first_raw_payload_id,last_raw_payload_id)
           select $1,'trial',$2,pf.fan_id,true,now(),now(),walk.id,true,1,1 from pf,walk returning id)
       select m.id::int member, b.id::int binding from member m,traffic_link_bindings b where b.platform_link_id=$2`, [vipPageId, link]);
-    const { member, binding } = data.rows[0]!;
-    const [source] = await reviewedLinks(db, [vipPageId], binding);
+    return data.rows[0]!;
+  }
+
+  it("opens one reviewed source to one working login without granting the page, and checks access again on reads and writes", async () => {
+    const { db, pool } = testDb!;
+    const app = createTestAppContext(testDb!);
+    const { binding, member } = await sourceMember("11670001");
+    const sibling = await sourceMember("11670002");
+    const user = await createUser(db, { username: "reader", role: "chatter" });
+    const otherLogin = await createUser(db, { username: "other-login", role: "chatter" });
+    const person = await insertPersonRow(db, {
+      code: "reader", displayName: "Reader", role: "chatter", kind: "human", state: "working", leftOn: null,
+      telegramUserId: null, telegramHandle: null, reportTag: null, onboarding: [], note: "", importNotes: [], origin: "owner", createdByUserId: null,
+    });
+    for (const login of [user, otherLogin]) await insertPersonLogin(db, { personId: person.id, userId: login.id, linkedByUserId: null });
+    const reader = (login = user) => ({
+      authMethod: "session" as const, authSessionId: 1, assignedPageIds: [],
+      user: { id: login.id, username: login.username, role: "chatter" as const, mustChangePassword: false as const, assignedPages: [] },
+    });
+    const access = { userId: user.id, person: person.code, binding, page: "lora-vip-of", actor: "test", apply: true, action: "grant" as const };
+    await expect(setSourceAccess(db, access)).rejects.toThrow();
+    for (const item of [{ binding, member }, sibling]) {
+      await storeSourceAnalyses(db, item.binding, new Date().toISOString(), [{ id: item.member, number: 1, version: "historical", analysis: {} }]);
+    }
+    expect(await setSourceAccess(db, { ...access, apply: false })).toMatchObject({ change: true, written: false });
+    expect((await fanSources(app, reader())).sources).toEqual([]);
+    expect(await setSourceAccess(db, access)).toMatchObject({ written: true });
+    expect(await setSourceAccess(db, access)).toMatchObject({ change: false, written: false });
+    expect((await fanSources(app, reader())).sources.map((s) => s.binding)).toEqual([binding]);
+    expect(await teamPagesFor(app, reader())).toEqual([]);
+    expect((await fanSources(app, reader(otherLogin))).sources).toEqual([]);
+    await expect(fanSources(app, { ...reader(), narrowDeviceTokenId: 1 })).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(fanSources(app, { ...reader(), sandbox: { test: true, testPageIds: [], livePageIds: null } })).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(fanSourceHistory(app, reader(), binding, member)).resolves.toMatchObject({ member });
+    await expect(fanSourceHistory(app, reader(), binding, sibling.member)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(fanSourceHistory(app, reader(), sibling.binding, sibling.member)).rejects.toBeInstanceOf(NotFoundError);
+    await pool.query("update person_logins set linked_at=linked_at+interval '1 second' where user_id=$1", [user.id]);
+    expect((await fanSources(app, reader())).sources).toEqual([]);
+    expect(await setSourceAccess(db, access)).toMatchObject({ written: true });
+    expect(await setSourceAccess(db, { ...access, action: "revoke" })).toMatchObject({ written: true });
+    expect((await fanSources(app, reader())).sources).toEqual([]);
+    await expect(fanSourceHistory(app, reader(), binding, member)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(saveFanSourceView(app, reader(), binding, {
+      revision: 0, preferences: { stars: [member], seen: {}, notes: {}, lists: [] },
+    })).rejects.toBeInstanceOf(NotFoundError);
+    expect(await count("audit_events where event_type in ('admin.source_access_granted','admin.source_access_revoked')")).toBe(3);
+  });
+
+  it("awards one turn to two readers of the same source member and rejects stale releases", async () => {
+    const { db } = testDb!;
+    const { member, binding } = await sourceMember("11670001");
+    const [source] = await reviewedLinks(db, [vipPageId], { importing: binding });
     const readers = await Promise.all(["first", "second"].map((username) => createUser(db, { username, role: "chatter" })));
     const write = (reader: number, revision: number, action: "open" | "release") => writeSourceHold(db, source!, member, reader,
       { revision, action, version: "a".repeat(32), until: new Date(Date.now() + 600_000).toISOString() });

@@ -45,7 +45,7 @@ export type MenuCount = "waiting";
  * that draws the menu answers it (absent: listed whenever the role may open it):
  * - `newcomer` — a newcomer with a step of «Начало» still open (Workboard's `accountStart`);
  * - `leads` — the owner, a team lead, or anyone who leads a team by its records (products package T, `me.teams.lead`);
- * - `reactivation` — a full live session with a source on a page the reader leads or works.
+ * - `reactivation` — a full live session with an available source, including a direct grant to that link.
  * - `money` — the owner, or a person whose right «видит свои деньги» is on (Workboard's `accountPay` says `enabled`);
  * - `learn` — a page of «Обучение» the viewer reads: the owner, one published; anyone else, one the owner approved.
  */
