@@ -57,7 +57,6 @@ const teamScreens: RouteObject[] = [
  * person's code, or a login's number that lands on its person.
  */
 const leadScreens: RouteObject[] = [
-  { path: "reactivation", lazy: () => import("../screens/fans/sources/index.js").then((m) => ({ Component: m.ReactivationScreen })) },
   { path: "team", lazy: () => import("../screens/team/index.js").then((m) => ({ Component: m.TeamScreen })) },
   // «Новички» (products package W): each newcomer's first week; a static path before a person's card.
   { path: "team/newcomers", lazy: () => import("../screens/team/Newcomers.js").then((m) => ({ Component: m.NewcomersScreen })) },
@@ -105,6 +104,8 @@ function OldAddress() {
  * team lead and a chatter the orders of their pages (Hub decides).
  */
 const everyoneScreens: RouteObject[] = [
+  // The source itself checks full login, page grants and a live working assignment.
+  { path: "reactivation", lazy: () => import("../screens/fans/sources/index.js").then((m) => ({ Component: m.ReactivationScreen })) },
   // «Сегодня» (products package W): the home of every role — the person's own day, and the teams they lead.
   { path: "today", lazy: () => import("../screens/today/index.js").then((m) => ({ Component: m.TodayScreen })) },
   // «Ждут вас» (it was Решения at `/decisions`, which leads here): every role's; whoever leads a team gets the team's

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { fanSourceBoardSchema, fanSourceHistorySchema, fanSourceSchema, fanSourceViewSchema } from "./fan-sources.ts";
+import { fanSourceBoardSchema, fanSourceHoldBodySchema, fanSourceHoldResultSchema, fanSourceHistorySchema, fanSourceSchema, fanSourceViewSchema } from "./fan-sources.ts";
 import { errorResponseSchema, intId, isoTimestamp, pageParamsSchema } from "./primitives.ts";
 
 /**
@@ -56,7 +56,7 @@ const readErrors = { 400: errorResponseSchema, 401: errorResponseSchema, 403: er
 
 export const fanRouteSchemas = {
   fanSources: {
-    auth: { kind: "any-session" }, tags: ["fans"], summary: "Reviewed traffic links on pages the reader leads",
+    auth: { kind: "any-session" }, tags: ["fans"], summary: "Reviewed traffic links on pages the reader leads or works with an explicit grant",
     response: { 200: z.object({ sources: z.array(fanSourceSchema) }), ...readErrors },
   },
   fanSourceList: {
@@ -67,6 +67,11 @@ export const fanRouteSchemas = {
     auth: { kind: "any-session" }, tags: ["fans"], summary: "The archived conversation of one member of a reviewed link",
     params: binding.extend({ member: z.string().regex(/^[1-9]\d{0,14}$/) }),
     response: { 200: fanSourceHistorySchema, ...readErrors },
+  },
+  fanSourceHold: {
+    auth: { kind: "any-session" }, tags: ["fans"], summary: "Take a short turn on a source chat, set it aside or return it. No platform action.",
+    params: binding.extend({ member: z.string().regex(/^[1-9]\d{0,14}$/) }),
+    body: fanSourceHoldBodySchema, response: { 200: fanSourceHoldResultSchema, ...readErrors, 409: errorResponseSchema },
   },
   fanSourceSaveView: {
     auth: { kind: "any-session" }, tags: ["fans"], summary: "Save the reader’s own lists, notes and checked versions for one traffic link",

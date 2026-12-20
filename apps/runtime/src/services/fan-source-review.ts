@@ -27,6 +27,14 @@ function content(m: Line) {
     .replace(/[’‘]/gu, "'").replace(/\s+/gu, " ").trim();
 }
 
+/** A prior stop request still matters after a renewal, even with a saved editorial review. */
+export function contactBoundary(history: Line[], conversation: Line[]) {
+  if (history.some((m) => m.kind === "fan" && optOut.test(content(m)))) return "opt_out";
+  const lastFan = conversation.findLast((m) => m.kind === "fan");
+  if (lastFan && (trust.test(content(lastFan)) || (goodbye.test(content(lastFan)) && !question.test(content(lastFan))))) return "end";
+  return null;
+}
+
 function review(group: Review["group"], rank: number, title: string, reason: string, action: string,
   ...references: [Line, string][]): Review {
   const evidence = references.map(([m, label]) => ({ ref: m.ref, label }));

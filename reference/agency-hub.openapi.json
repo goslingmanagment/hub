@@ -280531,7 +280531,7 @@
     },
     "/api/v1/fan-sources": {
       "get": {
-        "summary": "Reviewed traffic links on pages the reader leads",
+        "summary": "Reviewed traffic links on pages the reader leads or works with an explicit grant",
         "tags": [
           "fans"
         ],
@@ -280785,6 +280785,9 @@
                       ],
                       "additionalProperties": false
                     },
+                    "chatReady": {
+                      "type": "boolean"
+                    },
                     "asOf": {
                       "type": "string"
                     },
@@ -280974,6 +280977,131 @@
                               "null"
                             ]
                           },
+                          "lastOut": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "lastSender": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "lastHi": {
+                            "type": "boolean"
+                          },
+                          "personal": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "today": {
+                            "type": "boolean"
+                          },
+                          "mineToday": {
+                            "type": "boolean"
+                          },
+                          "work": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "reply",
+                                  "first",
+                                  "follow",
+                                  "check",
+                                  "wait",
+                                  "stop",
+                                  "closed"
+                                ]
+                              },
+                              "reason": {
+                                "type": "string",
+                                "enum": [
+                                  "incoming",
+                                  "no_contact",
+                                  "after_hi",
+                                  "quiet",
+                                  "review",
+                                  "ended",
+                                  "restricted",
+                                  "opt_out",
+                                  "dismissed",
+                                  "unknown",
+                                  "catching_up",
+                                  "busy",
+                                  "recent",
+                                  "attempt",
+                                  "handoff",
+                                  "no_request"
+                                ]
+                              },
+                              "until": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "colleague": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "revision": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "hold": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "action": {
+                                        "type": "string",
+                                        "enum": [
+                                          "open",
+                                          "later"
+                                        ]
+                                      },
+                                      "mine": {
+                                        "type": "boolean"
+                                      },
+                                      "by": {
+                                        "type": "string"
+                                      },
+                                      "until": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "action",
+                                      "mine",
+                                      "by",
+                                      "until"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "reason",
+                              "until",
+                              "colleague",
+                              "revision",
+                              "hold"
+                            ],
+                            "additionalProperties": false
+                          },
                           "firstHi": {
                             "type": "boolean"
                           },
@@ -281129,6 +281257,13 @@
                           "lastIn",
                           "firstOut",
                           "firstSender",
+                          "lastOut",
+                          "lastSender",
+                          "lastHi",
+                          "personal",
+                          "today",
+                          "mineToday",
+                          "work",
                           "firstHi",
                           "payments",
                           "netMills",
@@ -281234,6 +281369,7 @@
                   },
                   "required": [
                     "source",
+                    "chatReady",
                     "asOf",
                     "walkedAt",
                     "roster",
@@ -281692,6 +281828,334 @@
             }
           },
           "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/fan-sources/{binding}/members/{member}/hold": {
+      "put": {
+        "summary": "Take a short turn on a source chat, set it aside or return it. No platform action.",
+        "tags": [
+          "fans"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{32}$"
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "open",
+                      "later",
+                      "release"
+                    ]
+                  }
+                },
+                "required": [
+                  "version",
+                  "revision",
+                  "action"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9]\\d{0,14}$"
+            },
+            "in": "path",
+            "name": "binding",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9]\\d{0,14}$"
+            },
+            "in": "path",
+            "name": "member",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "hold": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "action": {
+                              "type": "string",
+                              "enum": [
+                                "open",
+                                "later"
+                              ]
+                            },
+                            "mine": {
+                              "type": "boolean"
+                            },
+                            "by": {
+                              "type": "string"
+                            },
+                            "until": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "action",
+                            "mine",
+                            "by",
+                            "until"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "chat": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "account": {
+                              "type": "string",
+                              "pattern": "^[1-9]\\d{0,29}$"
+                            },
+                            "fan": {
+                              "type": "string",
+                              "pattern": "^[1-9]\\d{0,29}$"
+                            }
+                          },
+                          "required": [
+                            "account",
+                            "fan"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "revision",
+                    "hold",
+                    "chat"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
             "description": "Default Response",
             "content": {
               "application/json": {

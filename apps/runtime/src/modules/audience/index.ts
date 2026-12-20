@@ -22,7 +22,7 @@ import { chargebackRiskForFanRef } from "../../services/chargeback-risk.ts";
 import { readPageFanCard } from "../../services/fan-card.ts";
 import { readPageFanWorkedWith } from "../../services/fan-worked-with.ts";
 import { searchVisibleFans } from "../../services/spenders.ts";
-import { fanSourceHistory, fanSourceList, fanSources, saveFanSourceView } from "../../services/fan-sources.ts";
+import { fanSourceHistory, fanSourceHold, fanSourceList, fanSources, saveFanSourceView } from "../../services/fan-sources.ts";
 import { asFanReader } from "../../services/fan-reads.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
@@ -46,6 +46,11 @@ export function registerAudienceRoutes(server: ApiServer, ctx: ApiModuleContext)
   server.get("/api/v1/fan-sources/:binding/members/:member", { schema: routeSchemas.fanSourceHistory }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
     return fanSourceHistory(appContext, await requirePrincipal(request), Number(request.params.binding), Number(request.params.member));
+  });
+
+  server.put("/api/v1/fan-sources/:binding/members/:member/hold", { schema: routeSchemas.fanSourceHold }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    return fanSourceHold(appContext, await requirePrincipal(request), Number(request.params.binding), Number(request.params.member), request.body);
   });
 
   server.put("/api/v1/fan-sources/:binding/view", { schema: routeSchemas.fanSourceSaveView }, async (request, reply) => {

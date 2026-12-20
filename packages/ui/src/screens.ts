@@ -45,7 +45,7 @@ export type MenuCount = "waiting";
  * that draws the menu answers it (absent: listed whenever the role may open it):
  * - `newcomer` — a newcomer with a step of «Начало» still open (Workboard's `accountStart`);
  * - `leads` — the owner, a team lead, or anyone who leads a team by its records (products package T, `me.teams.lead`);
- * - `reactivation` — a full live owner session or a recorded lead of a model, never a narrow session.
+ * - `reactivation` — a full live session with a source on a page the reader leads or works.
  * - `money` — the owner, or a person whose right «видит свои деньги» is on (Workboard's `accountPay` says `enabled`);
  * - `learn` — a page of «Обучение» the viewer reads: the owner, one published; anyone else, one the owner approved.
  */
@@ -391,7 +391,7 @@ export const SCREENS: readonly Screen[] = [
   {
     id: "reactivation", path: "/workboard/reactivation", label: "Реактивация", title: "Реактивация", icon: "RotateCcw",
     section: "team", product: "workboard", roles: ["owner", "team_lead", "chatter"], when: "reactivation", pageFilter: "none",
-    why: "Фаны по источникам, первые обращения и переписка.", keywords: "фаны по источникам реактивация reddit трафик подписка переписка",
+    why: "Кому ответить, с кем начать диалог и кому уже писали на странице.", keywords: "фаны по источникам реактивация reddit трафик касания чат chatspace переписка",
   },
   {
     id: "fans-subscribers", tabOf: "fans", path: "/workboard/fans/subscribers", label: "Подписчики", title: "Подписчики", section: "team", product: "workboard", roles: ["owner", "team_lead", "chatter"],

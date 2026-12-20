@@ -2,24 +2,30 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 
 import {
-  fanSourceAnalysisSchema, fanSourceViewSchema,
+  CLIENT_ACTIVITY_LOST_MINUTES, IN_CONVERSATION_MINUTES, fanSourceAnalysisSchema, fanSourceViewSchema,
+  type FanSourceHoldBody, type FanSourceHoldResult,
   type FanSource, type FanSourceBoard, type FanSourceHistory, type FanSourceRow, type FanSourceView,
 } from "@agency_hub_core/contracts";
 import {
+  chatspaceTabPagesOf, latestChatspaceTabReport, listOnlineCandidates, listRecentPageAuthors, writeSourceHold,
   listAllAutomatedTexts, readSourceView, reviewedLinks, sourceMembers, sourceSyncState, sourceTemplateFingerprints,
   storeSourceAnalyses, SYNC_STREAM_POLICY, writeSourceView,
   type Database, type ReviewedLink, type SourceMember,
 } from "@agency_hub_core/db";
-import { millsToNumber, sumMills } from "@agency_hub_core/shared";
+import { millsToNumber, moscowDayOfMs, sumMills } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { isNarrowPrincipal, requireSessionUser, type AuthPrincipal } from "./auth.ts";
 import { autoOpenings, isAutomatedText } from "./automated-texts.ts";
+import { serverUserId } from "./chatspace-tab-watch.ts";
+import { inConversationOf } from "./client-in-conversation.ts";
+import { loadClientSwitches } from "./client-switches.ts";
 import { loadEffectiveConfigField } from "./effective-config.ts";
 import { ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
 import { automaticReview } from "./fan-source-review.ts";
+import { canTake, chatAccount, contactWork, type WorkContext } from "./fan-source-work.ts";
 import { isTestPrincipal } from "./sandbox/realm.ts";
-import { ledPagesFor, teamPagesFor } from "./teams.ts";
+import { ledPagesFor, personOfLogin, teamFactsFor, teamPagesFor } from "./teams.ts";
 
 function describe(link: ReviewedLink): FanSource {
   const { binding, title, pageLabel, account } = link;
@@ -30,8 +36,16 @@ async function access(app: AppContext, principal: AuthPrincipal) {
   requireSessionUser(principal);
   if (isNarrowPrincipal(principal) || isTestPrincipal(principal)) throw new ForbiddenError("Full live session required");
   const pages = await teamPagesFor(app, principal);
-  const scope = principal.user.role === "owner" ? pages
-    : (await ledPagesFor(app, principal)).filter((id) => pages?.includes(id));
+  let scope = pages;
+  if (principal.user.role !== "owner") {
+    const facts = await teamFactsFor(app, principal);
+    const person = personOfLogin(facts, principal.user.id);
+    // A view grant or work on another page of the model is not a grant to read these conversations.
+    const working = principal.user.role === "chatter" && facts.people.some((p) => p.personId === person && !p.test && p.role === "chatter")
+      ? facts.working.filter((w) => w.personId === person && principal.assignedPageIds.includes(w.pageId)).map((w) => w.pageId) : [];
+    const led = await ledPagesFor(app, principal);
+    scope = principal.user.role === "content_manager" ? [] : pages?.filter((id) => led.includes(id) || working.includes(id)) ?? [];
+  }
   return { user: principal.user.id, links: scope?.length === 0 ? [] : await reviewedLinks(app.db, scope) };
 }
 
@@ -90,7 +104,8 @@ export function evidenceVersion(row: SourceMember) {
   return createHash("sha256").update(JSON.stringify([row.id, periods, payments, messages, row.status])).digest("hex").slice(0, 32);
 }
 
-export function sourceRow(row: SourceMember, number: number): FanSourceRow {
+export function sourceRow(row: SourceMember, number: number,
+  ctx: WorkContext = { now: new Date(), user: 0, candidate: null, others: null }): FanSourceRow {
   const { id, ref, name, handle, status, arrival, next } = row;
   const { started, closed } = row.periods.at(-1) ?? { started: null, closed: null };
   const visible = row.messages.filter((m) => m.kind !== "deleted");
@@ -98,20 +113,28 @@ export function sourceRow(row: SourceMember, number: number): FanSourceRow {
     && (!closed || time(m.at) < time(closed)) && personal(m.kind));
   const outgoing = conversation.filter((m) => m.kind !== "fan");
   const first = outgoing[0];
+  const lastOut = outgoing.at(-1);
+  const day = moscowDayOfMs(ctx.now.getTime());
+  const today = outgoing.filter((m) => moscowDayOfMs(time(m.at)) === day);
   const last = conversation.at(-1);
   const version = evidenceVersion(row);
   // A webhook can advance the conversation before the body reaches the archive. Suppress stale
   // advice but keep the evidence signature intact: the missing message might be a broadcast.
   const latest = row.messages.at(-1);
-  const archiveBehind = !!row.headAt && (!latest || row.headAt.getTime() > time(latest.at))
-    && !row.messages.some((m) => m.ref === row.headRef);
+  const archiveBehind = row.pendingArchive || (!!row.headAt && (!latest || row.headAt.getTime() > time(latest.at))
+    && !row.messages.some((m) => m.ref === row.headRef));
   const review = !archiveBehind && row.evidence === version ? fanSourceAnalysisSchema.parse(row.analysis) : null;
   const before = visible.filter((m) => started && time(m.at) < time(started)).length;
   const payments = row.payments.filter((p) => p.netMills > 0).length;
   const waitingSince = !archiveBehind && !closed && last?.kind === "fan"
     ? conversation[conversation.findLastIndex((m) => m.kind !== "fan") + 1]!.at : null;
+  const analysis = review ?? automaticReview({ status, started, closed, before, archiveBehind, paid: payments > 0, conversation });
   return {
     id, ref, name, handle, number, started, closed, status, arrival, next, version,
+    lastOut: lastOut?.at ?? null, lastSender: lastOut?.sender ?? null, lastHi: lastOut?.kind === "hi",
+    personal: outgoing.filter((m) => m.kind === "us").length, today: today.length > 0,
+    mineToday: today.some((m) => m.author === ctx.user),
+    work: contactWork(row, conversation, version, analysis, archiveBehind, ctx),
     linked: row.linked.toISOString(), online: row.online?.toISOString() ?? null,
     basis: !started ? "unknown" : row.multi ? "multi" : row.prior ? "prior" : "single",
     messages: visible.length, before, waitingSince, archiveBehind,
@@ -123,7 +146,7 @@ export function sourceRow(row: SourceMember, number: number): FanSourceRow {
     payments, lastPaid: row.payments.at(-1)?.at ?? null,
     reviewedAt: row.reviewed?.toISOString() ?? null,
     analysisOrigin: review ? "review" : "automatic",
-    analysis: review ?? automaticReview({ status, started, closed, before, archiveBehind, paid: payments > 0, conversation }),
+    analysis,
   };
 }
 
@@ -137,24 +160,70 @@ function freshness(stream: "dm_conversations" | "fan_identities", at: Date | nul
   return { cadenceSeconds, state: late ? "late" : running ? "waiting" : at ? "ready" : "unknown" };
 }
 
-export async function fanSourceList(app: AppContext, principal: AuthPrincipal, binding: number): Promise<FanSourceBoard> {
-  const { link, user } = await resolve(app, principal, binding);
-  const asOf = new Date().toISOString();
-  const [records, view, sync, reconcileMinutes] = await Promise.all([
-    members(app.db, link), readSourceView(app.db, binding, user), sourceSyncState(app.db, link),
-    loadEffectiveConfigField(app.db, app.config, "ofapiDmReconcileIntervalMinutes"),
+async function chatTarget(app: AppContext, link: ReviewedLink) {
+  const id = await serverUserId(app, Date.now());
+  if (!id) return null;
+  const [report, switches, pages] = await Promise.all([
+    latestChatspaceTabReport(app.db, id), loadClientSwitches(app), chatspaceTabPagesOf(app.db, id),
   ]);
+  if (!pages.some((p) => p.pageId === link.page && p.pageLabel === link.pageLabel)) return null;
+  return chatAccount(link.pageLabel, report, switches.settings.hostBindings, Date.now());
+}
+
+async function currentRows(db: Database, link: ReviewedLink, user: number, now: Date, member?: number) {
+  const records = await members(db, link, member);
+  if (!records.length) return [];
+  // Reuse «Онлайн»'s cross-channel marks, attempts and presence instead of treating this source as an island.
+  const [facts, authors] = await Promise.all([
+    listOnlineCandidates(db, { pageId: link.page, platform: "onlyfans", now, fanIds: records.map((r) => r.fanId),
+      minutes: 0, onlineRefs: [], limit: records.length }),
+    listRecentPageAuthors(db, { pageId: link.page, now, minutes: IN_CONVERSATION_MINUTES, lostMinutes: CLIENT_ACTIVITY_LOST_MINUTES }),
+  ]);
+  const candidates = new Map(facts.map((r) => [r.fanRef, r]));
+  const talking = new Map(inConversationOf(authors, user).map((f) => [f.fanRef, f.chatters.filter((who) => !who.isMe)]));
   let last = records.reduce((n, r) => Math.max(n, r.number ?? 0), 0);
   // Late arrivals can predate visible rows. Their membership ids, unlike subscription dates, only grow.
   const numbers = new Map(records.filter((r) => !r.number).sort((a, b) => a.id - b.id).map((r) => [r.id, ++last]));
+  return records.map((r) => {
+    const active = talking.get(r.ref);
+    const others = active?.length ? { names: active.map((a) => a.name), lastSentAt: new Date(active[0]!.lastSentAt) } : null;
+    return sourceRow(r, r.number ?? numbers.get(r.id)!, { user, now, candidate: candidates.get(r.ref) ?? null, others });
+  });
+}
+
+export async function fanSourceList(app: AppContext, principal: AuthPrincipal, binding: number): Promise<FanSourceBoard> {
+  const { link, user } = await resolve(app, principal, binding);
+  const now = new Date();
+  const [rows, view, sync, reconcileMinutes, target] = await Promise.all([
+    currentRows(app.db, link, user, now), readSourceView(app.db, binding, user), sourceSyncState(app.db, link),
+    loadEffectiveConfigField(app.db, app.config, "ofapiDmReconcileIntervalMinutes"), chatTarget(app, link),
+  ]);
   return {
-    source: describe(link), asOf, walkedAt: sync.complete?.toISOString() ?? null,
-    roster: freshness("fan_identities", sync.complete, sync.pending, time(asOf)),
-    dialogs: { ...freshness("dm_conversations", sync.conversations, sync.checking, time(asOf), reconcileMinutes),
+    source: describe(link), asOf: now.toISOString(), walkedAt: sync.complete?.toISOString() ?? null, chatReady: !!target,
+    roster: freshness("fan_identities", sync.complete, sync.pending, now.getTime()),
+    dialogs: { ...freshness("dm_conversations", sync.conversations, sync.checking, now.getTime(), reconcileMinutes),
       at: sync.conversations?.toISOString() ?? null },
-    rows: records.map((row) => sourceRow(row, row.number ?? numbers.get(row.id)!)),
-    view: fanSourceViewSchema.parse(view ?? absent),
+    rows, view: fanSourceViewSchema.parse(view ?? absent),
   };
+}
+
+// A turn opens a destination for the reader, never a platform request. Only an observed message
+// changes coverage. There is no "sent" transition here and nothing that needs a reaper.
+export async function fanSourceHold(app: AppContext, principal: AuthPrincipal, binding: number, member: number,
+  input: FanSourceHoldBody): Promise<FanSourceHoldResult> {
+  const { user, link } = await resolve(app, principal, binding);
+  const now = new Date();
+  const [[r], account] = await Promise.all([
+    currentRows(app.db, link, user, now, member), input.action === "open" ? chatTarget(app, link) : null,
+  ]);
+  if (!r) throw new NotFoundError("No such member");
+  if (r.version !== input.version || r.work.revision !== input.revision || !canTake(r.work, input.action)
+    || (input.action === "open" && !account)) throw new ConflictError("Refresh the source and check this chat");
+  const until = new Date(Date.now() + (input.action === "open" ? 10 : input.action === "later" ? 120 : 0) * 60_000).toISOString();
+  const revision = await writeSourceHold(app.db, link, member, user, { ...input, until });
+  if (!revision) throw new ConflictError("This chat is already being handled");
+  return { revision, hold: input.action === "release" ? null : { action: input.action, mine: true, by: "Вы", until },
+    chat: account ? { account, fan: r.ref } : null };
 }
 
 export async function fanSourceHistory(app: AppContext, principal: AuthPrincipal, binding: number, member: number): Promise<FanSourceHistory> {

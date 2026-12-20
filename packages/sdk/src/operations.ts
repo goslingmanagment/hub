@@ -369,6 +369,7 @@ export const kernelOperations = {
   customSaleDismiss: { method: "POST", path: "/api/v1/custom-orders/sales/:transactionRef/dismiss" },
   fanPages: { method: "GET", path: "/api/v1/fans/pages" },
   fanSourceHistory: { method: "GET", path: "/api/v1/fan-sources/:binding/members/:member" },
+  fanSourceHold: { method: "PUT", path: "/api/v1/fan-sources/:binding/members/:member/hold" },
   fanSourceList: { method: "GET", path: "/api/v1/fan-sources/:binding" },
   fanSourceSaveView: { method: "PUT", path: "/api/v1/fan-sources/:binding/view" },
   fanSources: { method: "GET", path: "/api/v1/fan-sources" },

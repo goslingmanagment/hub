@@ -10,6 +10,9 @@ import {
   createModel,
   createOnlyFansPage,
   createUser,
+  reviewedLinks,
+  sourceMembers,
+  writeSourceHold,
   TrafficBindingsConflictError,
   TrafficLinkAlreadyBoundError,
   type TrafficBindingsChangeSet,
@@ -228,6 +231,42 @@ describe("two writers at once (П9.6)", () => {
     terms: [],
     bindings: [],
   };
+
+  it("awards one turn to two readers of the same source member and rejects stale releases", async () => {
+    const { db, pool } = testDb!;
+    const link = "11670001";
+    await applyTrafficBindingsChange(db, { ...base, bindings: [{
+      pageLabel: "lora-vip-of", linkKind: "trial", linkId: link, channelKey: "lora.a",
+      validFromBasis: "confirmed", validFrom: new Date(Date.now() - 86400_000), validTo: null,
+    }] }, { write: true, actor: "test", command: "import" });
+    const data = await pool.query<{ member: number; binding: number }>(`
+      with fan as (insert into fans (platform,platform_user_id) values ('onlyfans','111') returning id),
+        pf as (insert into page_fans (fan_id,platform_account_id) select id,$1 from fan returning fan_id),
+        walk as (insert into page_link_fan_walks (platform_account_id,link_kind,platform_link_id,list_kind,
+          request_seq,started_at,finished_at,last_offset,last_page_items,evidential,first_raw_payload_id,last_raw_payload_id)
+          values ($1,'trial',$2,'subscribers',1,now(),now(),0,1,true,1,1) returning id),
+        member as (insert into page_link_fans (platform_account_id,link_kind,platform_link_id,fan_id,
+          in_subscriber_list,first_seen_at,last_seen_at,last_seen_walk_id,last_seen_active,first_raw_payload_id,last_raw_payload_id)
+          select $1,'trial',$2,pf.fan_id,true,now(),now(),walk.id,true,1,1 from pf,walk returning id)
+      select m.id::int member, b.id::int binding from member m,traffic_link_bindings b where b.platform_link_id=$2`, [vipPageId, link]);
+    const { member, binding } = data.rows[0]!;
+    const [source] = await reviewedLinks(db, [vipPageId], binding);
+    const readers = await Promise.all(["first", "second"].map((username) => createUser(db, { username, role: "chatter" })));
+    const write = (reader: number, revision: number, action: "open" | "release") => writeSourceHold(db, source!, member, reader,
+      { revision, action, version: "a".repeat(32), until: new Date(Date.now() + 600_000).toISOString() });
+    const results = await Promise.all(readers.map((reader) => write(reader.id, 0, "open")));
+    expect(results.filter((n) => n === 1)).toHaveLength(1);
+    const win = readers[results.indexOf(1)]!.id, other = readers.find((r) => r.id !== win)!.id;
+    const [r] = await sourceMembers(db, source!, [], member);
+    expect(r?.hold).toMatchObject({ user: win, revision: 1, action: "open" });
+    expect(await write(other, 1, "open")).toBeUndefined();
+    expect(await write(other, 1, "release")).toBeUndefined();
+    expect(await writeSourceHold(db, source!, member, other, { revision: 1, version: "b".repeat(32),
+      action: "open", until: new Date(Date.now() + 600_000).toISOString() })).toBeUndefined();
+    expect(await write(win, 1, "release")).toBe(2);
+    expect(await write(other, 2, "open")).toBe(3);
+    expect(await write(win, 1, "release")).toBeUndefined();
+  });
 
   async function race(first: TrafficBindingsChangeSet, second: TrafficBindingsChangeSet) {
     let held = false;
