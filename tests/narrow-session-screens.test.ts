@@ -76,7 +76,7 @@ function chatterRoutes(): Array<{ path: string; module: string | null }> {
 
 /** The chatter's screens of Workboard's frame: its menu (a newcomer's, the longest) and the name menu. */
 function chatterScreens(): Array<{ id: string; path: string }> {
-  const menu = productMenu("workboard", "chatter", { newcomer: true, money: true, learn: true }).upper.map((item) => ({ id: item.id, path: item.to }));
+  const menu = productMenu("workboard", "chatter", { newcomer: true, money: true, learn: true, reactivation: true }).upper.map((item) => ({ id: item.id, path: item.to }));
   return [...menu, { id: NAME_MENU_ACCOUNT.id, path: NAME_MENU_ACCOUNT.path }];
 }
 

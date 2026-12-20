@@ -16,10 +16,6 @@ function destination() {
     tab = window.open("about:blank", "_blank");
     if (!tab) return null;
     tab.opener = null;
-    const meta = tab.document.createElement("meta");
-    meta.name = "referrer";
-    meta.content = "no-referrer";
-    tab.document.head.append(meta);
     tab.document.title = "Workboard · ChatSpace";
     tab.document.body.textContent = "Проверяем, свободен ли чат…";
     return tab;
@@ -52,7 +48,17 @@ export function useTurn(binding: number, queryKey: readonly unknown[]) {
       if (result.chat && action === "open" && result.chat.fan === row.ref
         && /^[1-9]\d{0,29}$/.test(result.chat.account) && /^[1-9]\d{0,29}$/.test(result.chat.fan)) {
         const url = `https://chat.onlymonster.ai/accounts/${result.chat.account}/chats/${result.chat.fan}`;
-        if (tab && !tab.closed) tab.location.replace(url);
+        if (tab && !tab.closed) {
+          // A cross-window location.replace inherits the caller's referrer policy.
+          // Navigate from the new tab itself, with no referrer and no opener.
+          const link = tab.document.createElement("a");
+          link.href = url;
+          link.rel = "noopener noreferrer";
+          link.referrerPolicy = "no-referrer";
+          link.textContent = "Открыть ChatSpace";
+          tab.document.body.replaceChildren(link);
+          link.click();
+        }
       } else {
         tab?.close();
         if (action === "open") {
