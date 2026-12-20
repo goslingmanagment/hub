@@ -337,6 +337,31 @@ describe("a piece in the book", () => {
     expect(shiftBookWorkOf({ ...JSON.parse(shiftBookWorkJson(work, false)), owner: undefined })).toBeNull();
     expect(shiftBookWorkOf("{")).toBeNull();
   });
+
+  it("compares maps by key regardless of SQL hash-aggregate order of same-minute sends", () => {
+    const start = msk("2026-12-10", "16:16");
+    const minutes: ActivityMinute[] = Array.from({ length: 70 }, (_, offset) => ({ at: start + offset * MINUTE, pageLabel: "p-1", input: true }));
+    const sentA: SentMinute[] = [
+      { at: start + 5 * MINUTE, pageLabel: "p-2", messages: 20 },
+      { at: start + 5 * MINUTE, pageLabel: "p-1", messages: 30 },
+    ];
+    const sentB: SentMinute[] = [...sentA].reverse();
+    const [a] = workOfMinutes(minutes, sentA, NOW);
+    const [b] = workOfMinutes(minutes, sentB, NOW);
+    expect([...a!.messages.keys()]).toEqual(["p-1", "p-2"]);
+    expect([...b!.messages.keys()]).toEqual(["p-1", "p-2"]);
+    expect(workKey(a!)).toBe(workKey(b!));
+
+    // A previously stored row with reversed insertion order still matches canonically, while a real value diff fails.
+    const reordered: ComputedWork = {
+      ...work,
+      pages: new Map([...work.pages].reverse()),
+      messages: new Map([...work.messages].reverse()),
+      salesSince: new Map([...work.salesSince].reverse()),
+    };
+    expect(workKey(reordered)).toBe(workKey(work));
+    expect(workKey({ ...work, messages: new Map([...work.messages, ["p-3", 5]]) })).not.toBe(workKey(work));
+  });
 });
 
 describe("intervals and days", () => {

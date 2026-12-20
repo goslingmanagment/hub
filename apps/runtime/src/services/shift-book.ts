@@ -454,9 +454,17 @@ export async function readPeopleWorkBookViews(
 
 // ── The comparison ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** A piece as the comparison weighs it: every field, the maps in their order, a going shift's close too. Pure. */
+const sortedMap = (map: ReadonlyMap<string, number>) => new Map([...map].sort(([a], [b]) => a.localeCompare(b)));
+
+/** A piece as the comparison weighs it: every field, the maps by key (never SQL group order), a going shift's close too. Pure. */
 export function workKey(work: ComputedWork): string {
-  return `${shiftBookWorkJson(work, false)}${work.ifClosedNow === undefined ? "" : JSON.stringify(work.ifClosedNow)}`;
+  const canonical: ComputedWork = {
+    ...work,
+    pages: sortedMap(work.pages),
+    messages: sortedMap(work.messages),
+    salesSince: sortedMap(work.salesSince),
+  };
+  return `${shiftBookWorkJson(canonical, false)}${work.ifClosedNow === undefined ? "" : JSON.stringify(work.ifClosedNow)}`;
 }
 
 /** The first login whose pieces differ between two reads, said short; null — the same. Pure. */

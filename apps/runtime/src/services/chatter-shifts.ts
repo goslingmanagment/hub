@@ -260,7 +260,9 @@ export function workOfMinutes(
   // BOTH `activeAt` and `openAt`, never expanding `[firstInput, lastInput]` of any stretch or shifting historical work.
   const baseStretches = splitWhere(baseInputs, (gap, before, after) => gap >= endAfter && !inOwnSlot(before, after));
   const baseBounds = baseStretches.map((stretch) => ({ first: stretch[0]!, last: stretch.at(-1)! }));
-  for (const one of sent) {
+  // Tie-break same-minute sends on different pages by pageLabel: `countAuthoredSendsByMinute` groups without ORDER BY.
+  const messages = [...sent].sort((a, b) => a.at - b.at || a.pageLabel.localeCompare(b.pageLabel));
+  for (const one of messages) {
     if (one.messages <= 0 || one.at < SEND_ACTIVE_SINCE) continue;
     if (!baseBounds.some((bound) => one.at >= bound.first && one.at <= bound.last)) continue;
     openAt.add(one.at);
@@ -271,7 +273,6 @@ export function workOfMinutes(
 
   const inputs = [...activeAt.keys()].sort((a, b) => a - b);
   const open = [...openAt].sort((a, b) => a - b);
-  const messages = [...sent].sort((a, b) => a.at - b.at);
   const messageAts = messages.map((one) => one.at);
   // Messages before each index of `messages`, to count a range at once.
   const messagesBefore = [0];
