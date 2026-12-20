@@ -25,7 +25,8 @@ let app: AppContext;
 let pageId = 0;
 let vanya = 0;
 const MIN = 60_000;
-const end = new Date(Date.now() - 5 * MIN);
+// Both ends are halfway through a minute, so the timeline always has two partial buckets.
+const end = new Date((Math.floor(Date.now() / MIN) - 5) * MIN + MIN / 2);
 const at = (minutesBeforeEnd: number) => new Date(end.getTime() - minutesBeforeEnd * MIN);
 
 const q = (text: string, values: unknown[] = []) => testDb!.pool.query(text, values);
@@ -99,6 +100,8 @@ describe("the numbers of a chatter's shift", () => {
     const { byPage, ...row } = await shiftNumbers(pageId, 60);
     expect(row).toEqual({
       messages: 2,
+      paceMessages: 2,
+      paceMinutes: 61,
       massMessages: 0,
       ppvSent: 1,
       ppvBought: 1,

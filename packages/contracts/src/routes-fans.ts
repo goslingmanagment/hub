@@ -61,11 +61,11 @@ export const fanRouteSchemas = {
     response: { 200: fanPulsePagesSchema, ...readErrors },
   },
   fanPulseList: {
-    auth: { kind: "any-session" }, tags: ["fans"], summary: "One page’s lifetime spenders and conversation signals, without message text",
+    auth: { kind: "any-session", scope: "page" }, tags: ["fans"], summary: "One page’s lifetime spenders and conversation signals, without message text",
     params: pageParamsSchema, response: { 200: fanPulseListSchema, ...readErrors, 503: errorResponseSchema },
   },
   fanPulseHistory: {
-    auth: { kind: "any-session" }, tags: ["fans"], summary: "One authorized spender’s archived conversation, newest slice first",
+    auth: { kind: "any-session", scope: "page" }, tags: ["fans"], summary: "One authorized spender’s archived conversation, newest slice first",
     params: pageParamsSchema.extend({ member: z.string().regex(/^[1-9]\d{0,14}$/) }),
     querystring: z.object({ before: z.string().regex(/^[1-9]\d{0,17}$/).optional() }),
     response: { 200: fanPulseHistorySchema, ...readErrors, 503: errorResponseSchema },

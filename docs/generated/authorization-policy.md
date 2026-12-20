@@ -444,8 +444,8 @@ A full device token is not affected.
 | POST | `/api/v1/custom-orders/sales/:transactionRef/dismiss` | `customSaleDismiss` | `any-session` | — | — | no |
 | GET | `/api/v1/custom-orders/takers` | `customOrderTakers` | `any` | — | — | yes |
 | GET | `/api/v1/fan-pulse` | `fanPulsePages` | `any-session` | — | — | no |
-| GET | `/api/v1/fan-pulse/:pageLabel` | `fanPulseList` | `any-session` | — | — | no |
-| GET | `/api/v1/fan-pulse/:pageLabel/members/:member` | `fanPulseHistory` | `any-session` | — | — | no |
+| GET | `/api/v1/fan-pulse/:pageLabel` | `fanPulseList` | `any-session` | — | page | no |
+| GET | `/api/v1/fan-pulse/:pageLabel/members/:member` | `fanPulseHistory` | `any-session` | — | page | no |
 | GET | `/api/v1/fan-sources` | `fanSources` | `any-session` | — | — | no |
 | GET | `/api/v1/fan-sources/:binding` | `fanSourceList` | `any-session` | — | — | no |
 | GET | `/api/v1/fan-sources/:binding/members/:member` | `fanSourceHistory` | `any-session` | — | — | no |

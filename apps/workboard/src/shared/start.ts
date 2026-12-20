@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import type { AccountStartResponse } from "@agency_hub_core/contracts";
 import { kernel } from "./hub.js";
 import { useMe } from "./useMe.js";
@@ -33,14 +33,4 @@ export function useAccountStart(always = false) {
 export function startOpen(data: AccountStartResponse | undefined): boolean {
   const start = data?.start;
   return start !== null && start !== undefined && start.newcomer && start.done < start.total;
-}
-
-/** Where the person's payouts go: their own, written from «Начало». */
-export function useSetPayoutDetails() {
-  const qc = useQueryClient();
-  return useMutation({
-    meta: { suppressGlobalError: true },
-    mutationFn: (text: string) => kernel.accountPayoutDetailsSet({ body: { text } }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: START_KEY, exact: true }),
-  });
 }

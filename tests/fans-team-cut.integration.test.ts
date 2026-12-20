@@ -100,6 +100,8 @@ function reads(page: string, ref: string): Record<string, string> {
     pageFanProfileVersion: `/api/v1/pages/${page}/fans/${ref}/profile/versions/1`,
     pageFanTransactions: `/api/v1/pages/${page}/fans/${ref}/transactions`,
     pageFanWorkedWith: `/api/v1/pages/${page}/fans/${ref}/worked-with`,
+    fanPulseList: `/api/v1/fan-pulse/${page}`,
+    fanPulseHistory: `/api/v1/fan-pulse/${page}/members/1`,
     pageConversationPreview: `/api/v1/pages/${page}/conversations/${ref}/preview`,
     spenderDetail: `/api/v2/spenders/fansly/${ref}?scope=page&pageLabel=${page}&period=lifetime`,
     spenderSeries: `/api/v2/spenders/fansly/${ref}/series?scope=page&pageLabel=${page}&period=30d`,
@@ -119,6 +121,15 @@ describe("fans: a chatter reads the fans of their teams' pages only (package M)"
     }
     const fanPages = JSON.parse((await get("/api/v1/fans/pages")).body) as Array<{ label: string }>;
     expect(fanPages.map((page) => page.label).sort()).toEqual(["alfa-1", "alfa-2"]);
+    // The Pulse page gate allows team A. The service must still require the direct working grant.
+    const pulse = await get("/api/v1/fan-pulse");
+    expect(pulse.statusCode, pulse.body).toBe(200);
+    expect(pulse.json()).toMatchObject({ pages: [{ pageLabel: "alfa-1" }] });
+    const own = await get("/api/v1/fan-pulse/alfa-1");
+    expect(own.statusCode, own.body).toBe(200);
+    expect(own.json()).toMatchObject({ page: { pageLabel: "alfa-1" }, rows: [] });
+    expect((await get("/api/v1/fan-pulse/alfa-2")).statusCode).toBe(404);
+    expect((await get("/api/v1/fan-pulse/alfa-2/members/1")).statusCode).toBe(404);
     const workedWith = JSON.parse((await get(reads("alfa-2", FAN_A).pageFanWorkedWith!)).body) as { authors: Array<{ username: string }> };
     expect(workedWith.authors.map((author) => author.username)).toEqual(["anna"]);
   });

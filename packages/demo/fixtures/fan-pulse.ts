@@ -17,7 +17,7 @@ function example(page: string, now: Date) {
     const lane = i > 87 ? "archive" : lanes[i % lanes.length]!;
     const lag = lane === "answer" ? 0.3 + i / 3 : lane === "wait" ? 12 : 84 + 23 * (i % 16);
     const lastIn = at(lag), lastOut = at(lane === "answer" ? lag + 8 : lag - 2);
-    const grossMills = millsToNumber(millsFromDollars(48 + Math.round(1000 * (1 - i / 94) ** 2)));
+    const grossMills = millsToNumber(millsFromDollars(48 + 1000 * (1 - i / 94) ** 2));
     return {
       member, ref: fan.platformUserId, name: fan.displayName, handle: fan.username, rank: i > 91 ? null : member,
       version: String(member), grossMills, subscribed: fan.isSubscriber, seenAt: at(i + 1), checkedAt: at(1),
