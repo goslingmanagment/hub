@@ -246,8 +246,21 @@ export const agentFanQueueCreateBodySchema = z.strictObject({
   }
 });
 
+/** Exact platform IDs and previous values guard against stale lists and unintended note changes. */
+const draftReplacements = z.array(z.strictObject({
+  fanRef: clientFanRefSchema,
+  expectedText: z.string().min(1).max(FAN_QUEUE_TEXT_MAX),
+  expectedWhy: z.string().max(300).nullable(),
+  text: z.string().trim().min(1).max(FAN_QUEUE_TEXT_MAX),
+  why: z.string().trim().min(1).max(300).optional(),
+})).min(1).max(FAN_QUEUE_MAX_ITEMS).refine(
+  (items) => new Set(items.map((item) => item.fanRef)).size === items.length,
+  { message: "one replacement per fan" },
+);
+
 export const agentFanQueueUpdateBodySchema = z.strictObject({
   requestedBy: username,
+  replaceDrafts: draftReplacements.optional(),
   status: z.enum(FAN_QUEUE_STATUSES).optional(),
   name: z.string().trim().min(1).max(80).optional(),
   goal: z.string().trim().min(1).max(600).nullable().optional(),
@@ -263,7 +276,9 @@ export const agentFanQueueUpdateBodySchema = z.strictObject({
     to: username.nullable(),
     count: z.number().int().min(1).max(FAN_QUEUE_MAX_ITEMS).optional(),
   }).optional(),
-}).refine((value) => Object.keys(value).some((key) => key !== "requestedBy"), { message: "nothing to change" });
+}).refine((value) => Object.keys(value).some((key) => key !== "requestedBy"), { message: "nothing to change" })
+  .refine((value) => !value.replaceDrafts || Object.keys(value).every((key) => key === "requestedBy" || key === "replaceDrafts"),
+    { message: "replace drafts separately from queue settings" });
 
 export const agentFanQueueAppendBodySchema = z.strictObject({
   requestedBy: username,

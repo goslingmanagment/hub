@@ -5246,7 +5246,8 @@ export const HUB_COMMANDS: readonly HubCommand[] = [
     summary:
       "Change a fan queue on the word of --requested-by (its asker, the owner or a team lead): --status paused | active"
       + " | done, limits, people, or --move-from/--move-to to hand a person's untouched fans to another (pool: --move-to"
-      + " pool). Needs write:fan_queues.",
+      + " pool). Use --file with replaceDrafts to revise pending own-message drafts together if their previous text and"
+      + " notes still match. Needs write:fan_queues.",
     options: {
       id: { kind: "number", describe: "The queue id (required)" },
       file: { kind: "string", describe: "A JSON change body (the flags override it)" },

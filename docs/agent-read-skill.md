@@ -1307,6 +1307,12 @@ The path of one queue:
    --requested-by <username> --status paused|active|done`, `--per-person`,
    `--daily-limit`, `--add-person`, `--move-from <username> --move-to <username>|pool`,
    `hub queue-add --id <id> --rule '{…}'` (more fans, already queued ones left out).
+   To revise the person's approved drafts in an `own` queue, use `hub queue-edit --id <id>
+   --requested-by <username> --file edits.json` with
+   `{"replaceDrafts":[{"fanRef":"123","expectedText":"old message","expectedWhy":null,"text":"new message"}]}`.
+   Use the platform ID and the exact previous text and note. An optional `why` changes the
+   separate note. If any item is missing, has changed or is no longer pending, the entire
+   batch fails with 409. Recheck before retrying. This edits drafts only and sends nothing.
 
 What Hub does at each take, so you can explain it: a fan who wrote, bought or
 was written to personally since he was queued leaves the queue; one another
