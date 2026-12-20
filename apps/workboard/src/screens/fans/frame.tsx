@@ -79,9 +79,13 @@ const FAN_TABS = [
 ] as const;
 
 /** The tabs of «Фаны», carrying the page. */
+export function useSourceAccess() {
+  const { fullOwner, narrow, test, teams } = useMe();
+  return fullOwner || (!narrow && !test && !!teams?.lead.length);
+}
+
 export function FansTabs() {
-  const { fullOwner, role, test, teams } = useMe();
-  const showSources = fullOwner || (!test && role === "team_lead" && !!teams?.lead.length);
+  const showSources = useSourceAccess();
   const [search] = useSearchParams();
   const page = search.get("page");
   const query = page ? `?${new URLSearchParams({ page }).toString()}` : "";

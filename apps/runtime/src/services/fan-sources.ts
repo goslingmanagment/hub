@@ -12,7 +12,7 @@ import {
 import { millsToNumber, sumMills } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
-import { isNarrowPrincipal, requireDashboardUser, type AuthPrincipal } from "./auth.ts";
+import { isNarrowPrincipal, requireSessionUser, type AuthPrincipal } from "./auth.ts";
 import { autoOpenings, isAutomatedText } from "./automated-texts.ts";
 import { ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
 import { isTestPrincipal } from "./sandbox/realm.ts";
@@ -24,12 +24,12 @@ function describe(link: ReviewedLink): FanSource {
 }
 
 async function access(app: AppContext, principal: AuthPrincipal) {
-  requireDashboardUser(principal);
+  requireSessionUser(principal);
   if (isNarrowPrincipal(principal) || isTestPrincipal(principal)) throw new ForbiddenError("Full live session required");
   const pages = await teamPagesFor(app, principal);
   const scope = principal.user.role === "owner" ? pages
     : (await ledPagesFor(app, principal)).filter((id) => pages?.includes(id));
-  return { user: principal.user.id, links: await reviewedLinks(app.db, scope) };
+  return { user: principal.user.id, links: scope?.length === 0 ? [] : await reviewedLinks(app.db, scope) };
 }
 
 async function resolve(app: AppContext, principal: AuthPrincipal, binding: number) {

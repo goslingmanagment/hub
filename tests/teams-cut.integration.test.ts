@@ -67,6 +67,8 @@ function expectedRefusal(_who: string, status: number, key: string): string | nu
     "404 customOrderTakers": "the sampled page is team B's: a page the viewer does not see is not found",
     "404 crossPageFanDetail": "the sampled fan does not exist",
     "404 crossPageFanTransactions": "the sampled fan does not exist",
+    "404 fanSourceList": "the sampled binding has no reviewed source",
+    "404 fanSourceHistory": "the sampled binding has no reviewed source",
     "404 learnPage": "the sampled slug does not exist",
     "404 publicVaultUploadFile": "the sampled upload does not exist",
     "404 teamPersonShifts": "the sampled login is team B's: a login the viewer does not see is not found",

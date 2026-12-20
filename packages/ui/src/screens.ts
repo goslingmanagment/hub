@@ -389,7 +389,7 @@ export const SCREENS: readonly Screen[] = [
   },
   {
     id: "fans-sources", tabOf: "fans", pageFilter: "none", path: "/workboard/fans/sources", label: "По источникам", title: "Фаны по источникам",
-    section: "team", product: "workboard", roles: ["owner", "team_lead"],
+    section: "team", product: "workboard", roles: ["owner", "team_lead", "chatter"], when: "leads",
     why: "Переписка, первые ответы и разбор по ссылке подписки.", keywords: "источник трафик подписка переписка",
   },
   {

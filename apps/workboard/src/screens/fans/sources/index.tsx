@@ -5,15 +5,16 @@ import type { FanSourceBoard, FanSourceView } from "@agency_hub_core/contracts";
 import { kernel } from "@/shared/hub";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { useMe } from "@/shared/useMe";
-import { FansTabs } from "../frame.js";
+import { PasswordWayIn } from "@/shared/PasswordWayIn";
+import { FansTabs, useSourceAccess } from "../frame.js";
 import { Avatar, Card } from "./Card.js";
 import { Reader } from "./Reader.js";
 import { compareRows, day, isQuiet, lastName, nameOf, needsReview, orderFor, returned, shortId, sortLabels, total, unpaid, usd, when, type Order, type Prefs, type Row, type Sort } from "./model.js";
 import "./sources.css";
 
 export function FanSourcesScreen() {
-  const { fullOwner, role, test, teams, user } = useMe();
-  const allowed = fullOwner || (!test && role === "team_lead" && !!teams?.lead.length);
+  const { user, narrow } = useMe();
+  const allowed = useSourceAccess();
   const links = useQuery({ queryKey: ["fanSources", user?.id], queryFn: () => kernel.fanSources(), enabled: allowed, retry: false, gcTime: 0 });
   const [picked, setPicked] = useState<number>();
   const sources = links.data?.sources ?? [];
@@ -24,7 +25,7 @@ export function FanSourcesScreen() {
     queryKey, queryFn: () => kernel.fanSourceList({ params: { binding: String(binding) } }),
     enabled: allowed && !!binding, retry: false, refetchInterval: 120_000, refetchOnWindowFocus: false, gcTime: 0,
   });
-  const refresh = () => { void links.refetch(); if (allowed && binding) void board.refetch(); };
+  const refresh = () => { if (!allowed) return; void links.refetch(); if (binding) void board.refetch(); };
   const error = links.isError || board.isError;
   const [mask, setMask] = useState(false);
   return <>
@@ -38,7 +39,8 @@ export function FanSourcesScreen() {
           {mask ? <EyeOff size={17} /> : <Eye size={17} />}</button>
       </div>} />
     <div className="wb-content sf-wrap">
-      {!allowed || (!links.isPending && !error && !source) ? <div className="sf-empty">Нет доступных источников</div>
+      {narrow ? <PasswordWayIn text="Для просмотра переписки войдите на сайте с паролем." />
+        : !allowed || (!links.isPending && !error && !source) ? <div className="sf-empty">Нет доступных источников</div>
         : error ? <div className="sf-empty">Не удалось загрузить источник<button onClick={refresh}>Повторить</button></div>
         : !board.data ? <div className="sf-empty">Загружаем список…</div>
         : <Workspace key={binding} queryKey={queryKey} board={board.data} mask={mask} refresh={refresh} />}
