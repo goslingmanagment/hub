@@ -43,12 +43,30 @@ export type SourceMember = {
   arrival: string[]; next: string[]; headAt: Date | null; headRef: string | null;
 };
 
+// Drizzle's node-postgres raw execute returns timestamptz as text, while a plain pg
+// client returns Date. Decode at the boundary, leaving nested JSON timestamps as ISO strings.
+type MemberRecord = {
+  [K in keyof SourceMember]: SourceMember[K] extends Date | null ? SourceMember[K] | string : SourceMember[K];
+};
+type Timestamp = Date | string | null;
+const dateOrNull = (value: Timestamp) => value === null ? null : new Date(value);
+
+function memberFromRecord(row: MemberRecord): SourceMember {
+  return {
+    ...row, linked: new Date(row.linked), walked: new Date(row.walked), online: dateOrNull(row.online),
+    reviewed: dateOrNull(row.reviewed), headAt: dateOrNull(row.headAt),
+  };
+}
+
+type SyncRecord = { complete: Timestamp; pending: boolean; conversations: Timestamp; checking: boolean };
+function syncFromRecord(row: SyncRecord) {
+  return { ...row, complete: dateOrNull(row.complete), conversations: dateOrNull(row.conversations) };
+}
+
 /** A completed subscriber walk of this link is the roster clock. Neither seeing a single
  * member nor reading the board says the walk finished. Conversations are page-wide. */
 export async function sourceSyncState(db: Database, source: ReviewedLink) {
-  const result = await db.execute<{
-    complete: Date | null; pending: boolean; conversations: Date | null; checking: boolean;
-  }>(sql`
+  const result = await db.execute<SyncRecord>(sql`
     with walks as (
       select started_at,finished_at,broken_reason,evidential from page_link_fan_walks
       where platform_account_id=${source.page} and platform_link_id=${source.link}
@@ -61,7 +79,7 @@ export async function sourceSyncState(db: Database, source: ReviewedLink) {
         where page_id=${source.page} and stream='dm_conversations' and state->>'mode'='ofapi') as conversations,
       exists(select 1 from page_sync_states where page_id=${source.page} and stream='dm_conversations'
         and started_at>coalesce(finished_at,'-infinity'::timestamptz) and status::text not in ('idle','paused','blocked')) as checking`);
-  return result.rows[0]!;
+  return syncFromRecord(result.rows[0]!);
 }
 
 /** Some welcomes recur over weeks without a burst in a single hour. Only cache
@@ -81,7 +99,7 @@ export async function sourceTemplateFingerprints(db: Database, page: number) {
 export async function sourceMembers(db: Database, source: ReviewedLink, frequent: readonly string[], member?: number) {
   const { page, binding } = source;
   const details = member !== undefined;
-  const rows = await db.execute<SourceMember>(sql`
+  const rows = await db.execute<MemberRecord>(sql`
     with members as materialized (
       select l.id, l.fan_id, f.platform_user_id as ref, coalesce(f.username,'') as handle,
         coalesce(nullif(f.display_name,''), nullif(f.username,''), f.platform_user_id) as name,
@@ -157,7 +175,7 @@ export async function sourceMembers(db: Database, source: ReviewedLink, frequent
         where m.account_id=${page} and m.platform='onlyfans' and m.conversation_ref=c.ref and m.occurred_at<=now()),'[]') as messages
     from members c left join source_fan_reviews r on r.binding_id=${binding} and r.link_fan_id=c.id
     order by c.linked,c.id`);
-  return rows.rows;
+  return rows.rows.map(memberFromRecord);
 }
 
 export async function readSourceView(db: Database, binding: number, user: number) {
