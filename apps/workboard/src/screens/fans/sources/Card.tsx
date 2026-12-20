@@ -1,6 +1,7 @@
 import { ArrowRight, ArrowUpRight, Check, ChevronLeft, ChevronRight, Clock3, Eye, ListPlus, NotebookPen, Pin, Star, X } from "lucide-react";
 import { Link } from "react-router";
 import { buildFanProfileNavigation } from "@agency_hub_core/ui/fanLinks";
+import { useFanPages } from "../frame.js";
 import { actionDetail, actionName, canChat, day, nameOf, shortId, sourceWords, usd, when, type Row } from "./model.js";
 
 export function Avatar({ row, mask }: { row: Row; mask: boolean }) {
@@ -23,6 +24,7 @@ export function Card(p: Props) {
   const { row: r, mask, reading } = p;
   const analysis = p.stale ? null : r.analysis;
   const who = (a: string[]) => !a.length ? "Не установлена" : mask ? "Скрыто" : a.join(", ");
+  const canOpenProfile = useFanPages().data?.some((page) => page.label === p.pageLabel);
   const profile = buildFanProfileNavigation(p.pageLabel, "onlyfans", r.ref, `/reactivation?source=${p.binding}&member=${r.id}`);
   const { hold } = r.work;
   const available = !mask && canChat(r);
@@ -73,7 +75,7 @@ export function Card(p: Props) {
       <div className="sf-actions">
         <button onClick={p.edit} disabled={p.busy || mask}><NotebookPen />Заметка</button>
         <button onClick={p.add} disabled={p.busy}><ListPlus />В список</button>
-        {!mask && <Link to={profile.to} state={profile.state}>Профиль<ArrowUpRight /></Link>}
+        {!mask && canOpenProfile && <Link to={profile.to} state={profile.state}>Профиль<ArrowUpRight /></Link>}
       </div>
       {p.note && !mask && <button className="sf-note" onClick={p.edit}>{p.note}</button>}
       <details className="sf-contact">

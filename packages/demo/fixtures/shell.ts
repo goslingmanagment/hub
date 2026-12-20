@@ -97,8 +97,8 @@ export const shellHandlers: DemoHandlers = {
   logout: () => ({ ok: true as const }),
 
   pages: (request) => {
-    const user = demoUserByRole(request.role);
-    return DEMO_PAGES.filter((page) => user.pages.includes(page.label)).map((page) => ({
+    const labels = new Set(principal(request).user.assignedPages.map((page) => page.label));
+    return DEMO_PAGES.filter((page) => labels.has(page.label)).map((page) => ({
       ...pageRef(page),
       username: page.username,
       displayName: page.displayName,

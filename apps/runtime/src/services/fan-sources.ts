@@ -37,16 +37,20 @@ async function access(app: AppContext, principal: AuthPrincipal) {
   if (isNarrowPrincipal(principal) || isTestPrincipal(principal)) throw new ForbiddenError("Full live session required");
   const pages = await teamPagesFor(app, principal);
   let scope = pages;
+  let reader: { chatter: number } | undefined;
   if (principal.user.role !== "owner") {
     const facts = await teamFactsFor(app, principal);
     const person = personOfLogin(facts, principal.user.id);
     // A view grant or work on another page of the model is not a grant to read these conversations.
-    const working = principal.user.role === "chatter" && facts.people.some((p) => p.personId === person && !p.test && p.role === "chatter")
+    if (principal.user.role === "chatter" && facts.people.some((p) => p.personId === person && !p.test && p.role === "chatter")) {
+      reader = { chatter: principal.user.id };
+    }
+    const working = reader
       ? facts.working.filter((w) => w.personId === person && principal.assignedPageIds.includes(w.pageId)).map((w) => w.pageId) : [];
     const led = await ledPagesFor(app, principal);
     scope = principal.user.role === "content_manager" ? [] : pages?.filter((id) => led.includes(id) || working.includes(id)) ?? [];
   }
-  return { user: principal.user.id, links: scope?.length === 0 ? [] : await reviewedLinks(app.db, scope) };
+  return { user: principal.user.id, links: await reviewedLinks(app.db, scope, reader) };
 }
 
 async function resolve(app: AppContext, principal: AuthPrincipal, binding: number) {
@@ -258,7 +262,7 @@ const batchSchema = z.object({
 
 export async function importFanSourceReviews(db: Database, input: unknown, apply: boolean) {
   const batch = batchSchema.parse(input);
-  const [link] = await reviewedLinks(db, undefined, batch.binding);
+  const [link] = await reviewedLinks(db, undefined, { importing: batch.binding });
   if (!link || link.pageLabel !== batch.page || link.link !== batch.link || batch.at * 1000 > Date.now()) {
     throw new Error("Inactive or mismatched traffic link or future cutoff");
   }

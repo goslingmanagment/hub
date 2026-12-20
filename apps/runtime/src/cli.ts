@@ -124,6 +124,7 @@ import {
   runTrafficChannelCounterPage,
   runTrafficContractorLedgerNames,
   TrafficBindingsFileError,
+  trafficCliActor,
 } from "./services/traffic-bindings.ts";
 import { runTransactionTipContextsBackfill } from "./services/transaction-tip-contexts-backfill.ts";
 import { runDmCorrectionsLineageIntake } from "./services/dm-corrections-lineage-intake.ts";
@@ -1475,6 +1476,26 @@ export function buildProgram() {
         const { formatOnlyfansRegistrationBackfillError } = await import("./services/onlyfans-registration-backfill.ts");
         console.error(formatOnlyfansRegistrationBackfillError(error));
         process.exitCode = 1;
+      } finally {
+        await pool.end();
+      }
+    });
+
+  program.command("source-fans:access")
+    .description("Grant or revoke Workboard access to one reviewed source only. Preview unless --apply.")
+    .argument("<action>", "grant | revoke")
+    .requiredOption("--user-id <id>", "Immutable chatter login id", parseUserId)
+    .requiredOption("--person <code>", "Registry code of the person behind the login")
+    .requiredOption("--page <label>", "Expected page label")
+    .requiredOption("--binding <id>", "Reviewed traffic binding id", parseStrictPositiveInt)
+    .option("--apply", "Write and audit the change", false)
+    .action(async (action: string, options: { userId: number; person: string; page: string; binding: number; apply: boolean }) => {
+      if (action !== "grant" && action !== "revoke") throw new Error("Expected grant or revoke");
+      const pool = createPool(loadConfig().databaseUrl, { applicationName: "source-fans-access", readOnly: !options.apply });
+      try {
+        const { setSourceAccess } = await import("@agency_hub_core/db");
+        const result = await setSourceAccess(createDb(pool), { ...options, action, actor: trafficCliActor() });
+        console.log(JSON.stringify(result));
       } finally {
         await pool.end();
       }

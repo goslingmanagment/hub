@@ -92,7 +92,7 @@ function current(row: FanSourceRow, role: DemoRole, now: Date) {
 }
 
 export const fanSourceHandlers: DemoHandlers = {
-  fanSources: ({ role, scenario }) => ({ sources: role !== "chatter" || scenario === "source-chatter" ? [source] : [] }),
+  fanSources: ({ role, scenario }) => ({ sources: role !== "chatter" || scenario === "source-chatter" || scenario === "source-guest" ? [source] : [] }),
   fanSourceList: ({ now, role }) => ({ source, chatReady: true, asOf: iso(now), walkedAt: at(1),
     roster: { cadenceSeconds: 21600, state: "ready" }, dialogs: { at: at(0.2), cadenceSeconds: 21600, state: "ready" },
     rows: people.map((p) => current(p.row, role, now)), view: viewOf(role) }),
