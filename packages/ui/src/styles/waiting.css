@@ -915,17 +915,6 @@
     grid-template-columns: minmax(0, 1fr) 72px 210px;
   }
 
-  :root[data-product="workboard"] .wt-line:has(.wt-post-links) {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: var(--ui-space-2);
-  }
-
-  :root[data-product="workboard"] .wt-line:has(.wt-post-links) .wt-line__main {
-    flex: 1 1 300px;
-  }
-
   .wt-customs-hint {
     margin: 0;
     font-size: var(--ui-fs-14);
@@ -933,19 +922,6 @@
 
   .wt-customs-hint .wt-link {
     color: var(--ui-text);
-  }
-
-  .wt-post-links {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--ui-space-2);
-  }
-
-  .wt-post-links .wt-go {
-    padding: 5px 10px;
-    border: 1px solid var(--ui-line);
-    border-radius: var(--ui-radius);
-    white-space: nowrap;
   }
 
   @media (max-width: 640px) {

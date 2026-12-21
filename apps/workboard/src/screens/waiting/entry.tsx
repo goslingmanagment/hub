@@ -48,7 +48,6 @@ function OwnWaiting() {
     link: lineLink,
     answerClaim: (claimId) => <ClaimAnswer claimId={claimId} />,
     titleLink,
-    combineReportPosts: beta,
   }), []);
   const now = list.data ? Date.parse(list.data.serverNow) : Date.now();
   return (

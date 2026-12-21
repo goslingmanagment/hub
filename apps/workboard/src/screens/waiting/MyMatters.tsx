@@ -93,9 +93,7 @@ export function useMyMatters(workboardOnly: boolean) {
 /** `workboardOnly`: the owner's, whose Workboard list is Workboard's cut (the rest waits in Hub's «Ждут вас»). */
 export function MyMatters({ title = "Ждут вас", workboardOnly = false }: { title?: string; workboardOnly?: boolean }) {
   const { list, matters, now, personal } = useMyMatters(workboardOnly);
-  // One route to the dated links in «Ждут вас». Repeated reminders never push a decision off Today.
-  const posts = personal ? matters.filter(({ matter }) => matter.kind === "shift.report.post_missing") : [];
-  const shown = (posts.length > 1 ? matters.filter(({ matter }) => matter.kind !== "shift.report.post_missing") : matters).slice(0, SHOWN);
+  const shown = matters.slice(0, SHOWN);
   if (personal && list.data && !matters.length && !list.isError) return null;
   return (
     <section className="wt-strip" aria-labelledby="wt-mine">
@@ -108,10 +106,6 @@ export function MyMatters({ title = "Ждут вас", workboardOnly = false }: 
           : matters.length === 0 ? <p className="ui-muted wt-strip__none">Сейчас ничего не ждёт.</p>
             : <ul className="wt-sheet wt-lines">
               {shown.map(({ matter }) => <Row key={matter.id} matter={matter} now={now} />)}
-              {posts.length > 1 && shown.length < SHOWN && <li className="wt-line">
-                <span className="wt-line__main">Посты в «Отчётность» · {posts.length}</span>
-                <span className="wt-line__go">{rowLink("/workboard/waiting#reports", "Открыть отчёты")}</span>
-              </li>}
             </ul>}
     </section>
   );

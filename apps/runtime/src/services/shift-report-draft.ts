@@ -916,9 +916,8 @@ export function ruleWordsOfLine(line: HandinVersionLine, names: ReadonlyMap<numb
 export { versionReportDate };
 
 /**
- * The pages a version's posts list — the one place it is decided, for the posts, their copy and the reminder to copy
- * them: the shift's own pages and those where something is counted. A page the version names only for a line of
- * «Рядом» that counts nothing (`reportSums`) is not an account of the person's post. Pure.
+ * A version's posts and their copies include the shift's own pages and those where something is counted.
+ * A page named only for a «Рядом» line that counts nothing (`reportSums`) is excluded. Pure.
  */
 export function postPagesOf(version: Pick<HandinVersionRow, "pages" | "lines">, subject: Pick<Subject, "shift">): HandinVersionRow["pages"] {
   const held = new Set(subject.shift.pages.filter((page) => page.salesFrom !== null).map((page) => page.pageLabel));
