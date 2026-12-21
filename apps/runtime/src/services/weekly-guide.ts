@@ -2,6 +2,7 @@ import type { WeeklyGuide } from "@agency_hub_core/contracts";
 import { addDays, mondayOf, shiftReportDay } from "@agency_hub_core/look";
 import { millsRoundedTo, millsToNumber } from "@agency_hub_core/shared";
 
+import { perHour } from "./chatter-stats.ts";
 import { scheduleSpansOf } from "./schedule-slots.ts";
 import type { ShiftMoney } from "./team-shift-sales.ts";
 
@@ -11,7 +12,7 @@ import type { ShiftMoney } from "./team-shift-sales.ts";
  */
 const MINUTE = 60_000;
 const DAY = 1440 * MINUTE;
-const dollar = (n: number) => millsToNumber(millsRoundedTo(Math.round(n), "dollar"));
+const dollar = (n: number) => millsToNumber(millsRoundedTo(n, "dollar"));
 const total = <T>(rows: readonly T[], get: (row: T) => number) => rows.reduce((sum, item) => sum + get(item), 0);
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -76,7 +77,7 @@ function weeklyRates(matches: Match[]) {
     week.net += total(sales, (s) => s.netMills);
     weeks.set(monday, week);
   }
-  return [...weeks.values()].map(({ net, minutes }) => net * 60 / minutes);
+  return [...weeks.values()].map(({ net, minutes }) => perHour(net, minutes) ?? 0);
 }
 
 /**
@@ -142,8 +143,8 @@ function estimateSlot(history: GuideShift[], slot: Slot, traffic: Traffic[]) {
   const view: GuideSlot = {
     start: iso(slot.start), end: iso(slot.end), pages, expectedMinutes,
     sample: matches.length, weeks: rates.length,
-    rateMills: rates.length ? Math.round(baseRate) : null,
-    growthRateMills: reliable ? Math.round(rate) : null,
+    rateMills: rates.length ? millsToNumber(baseRate) : null,
+    growthRateMills: reliable ? millsToNumber(rate) : null,
     estimateMills: reliable ? dollar(estimate(rate)) : null,
   };
   return {
@@ -183,7 +184,7 @@ function comparisonOf(matches: Match[], pages: string[]): WeeklyGuide["compariso
     const purchases = batch.flatMap((m) => m.sales.filter(ppv));
     return {
       from: batch[0]!.shift.date, to: batch.at(-1)!.shift.date, shifts: batch.length,
-      ppv: purchases.length, ppvPerHourMills: Math.round(total(purchases, (s) => s.netMills) * 60 / minutes),
+      ppv: purchases.length, ppvPerHourMills: perHour(total(purchases, (s) => s.netMills), minutes) ?? 0,
     };
   };
   const recent = matches.slice(-5);
