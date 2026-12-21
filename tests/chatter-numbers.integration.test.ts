@@ -197,6 +197,35 @@ describe("the numbers of a chatter's shift", () => {
     ]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
+  it("counts a chat once in each moving broadcast hour and keeps tied starts and the open end exact", async (context) => {
+    if (!testDb) return context.skip();
+    const model = await createModel(app.db, { slug: "hours", name: "Hours" });
+    const page = (await createFanslyPage(app.db, { modelId: model!.id, label: "hours-1" }))!.id;
+    // Same file per row of the table below. Different short texts rule out both the clock-hour
+    // duplicate rule and a live answer. Only one chat is on screen; the other chats still count.
+    const send = async (file: number, minute: number, fan: number, index: number) => {
+      await q(`insert into message_archive (account_id, platform, conversation_ref, message_ref, sender_role, is_sent_by_me,
+        occurred_at, text_plain, media_metadata, message_type)
+        values ($1, 'fansly', $2, $3, 'model', true, $4, $5, $6::jsonb, 1)`,
+      [page, String(8150000000 + fan), String(9250000000 + index), at(minute), `hello ${index}`, JSON.stringify([{ id: String(file) }])]);
+    };
+    const cases = [
+      // Repeats and ties in one chat cannot turn four chats into five. The fifth is exactly one hour later.
+      [[90, 1], [90, 1], [90, 2], [80, 1], [60, 3], [40, 4], [30, 5]],
+      // Inside the hour instead. Both simultaneous sends qualify. The final message is just outside.
+      [[90, 1], [90, 1], [90, 2], [80, 1], [60, 3], [40, 4], [31, 5], [30, 1]],
+    ] as const;
+    for (const [file, sends] of cases.entries()) {
+      for (const [index, [minute, fan]] of sends.entries()) await send(4100000100 + file, minute, fan, file * 10 + index);
+    }
+    const rows = await listShiftReviewMessages(app.db, {
+      userId: vanya, pageIds: [page], workedPageIds: [], from: at(100), to: end, horizonHours: 72,
+      burstMinChats: 5, deletedUnseenSeconds: 60, broadcastOwnWords: 4, extraChats: [{ pageId: page, conv: "8150000001" }],
+    });
+    expect(rows.filter((row) => row.mass).map((row) => row.ref)).toEqual(["9250000010", "9250000011", "9250000013"]);
+    expect(rows).toHaveLength(7);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
   it("takes Hi greetings sent by the button for the chatter's own messages, though five chats got the same text and file", async (context) => {
     if (!testDb) return context.skip();
     // The audit of 2026-11-07: five identical Hi greetings in 21 s came out a mass message in the review, not in «Смены».

@@ -268,6 +268,7 @@ function Review({ data, model, back, refresh, fetching, error, description }: Pr
               )}
               <i className="sep" />
               <span>{s.pages.join(", ")}</span>
+              {status && <span className="rNotices">{status}</span>}
             </div>
           </div>
         </div>
@@ -284,7 +285,6 @@ function Review({ data, model, back, refresh, fetching, error, description }: Pr
           </button>
         </div>
       </div>
-      {status && <div className="rSub">{status}</div>}
       {showNotes && (
         <Modal title="Заметки о смене" onClose={() => notes(false)}>
           <ReviewNotes userId={shift.userId} at={new Date((p.start + p.end) / 2).toISOString()} />

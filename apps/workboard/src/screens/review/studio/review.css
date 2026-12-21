@@ -103,6 +103,13 @@
   flex-wrap: wrap;
   row-gap: 2px;
 }
+.wb-studio .rSummaryName .rNotices {
+  padding: 2px 8px;
+  color: var(--secondary);
+  border-radius: 6px;
+  background: var(--inset);
+  font-size: 12px;
+}
 .wb-studio .rBack {
   border: 1px solid var(--border);
   width: 36px;

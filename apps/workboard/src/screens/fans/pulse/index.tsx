@@ -48,6 +48,8 @@ import {
   type Sort,
 } from "./model.js";
 import "./pulse.css";
+import { AppliedFilters, FilterButtons, Segments } from "./FilterControls.js";
+import { applied, filtered, initial, matches, segmentsFor, type Filters } from "./filters.js";
 
 const Sources = lazy(() =>
   import("../sources/index.js").then(({ ReactivationScreen }) => ({ default: ReactivationScreen })),
@@ -275,28 +277,34 @@ const tileTone = {
   all: "all",
 };
 const main = ["shift", "risk", "answer", "return", "personal", "check", "all"] as const;
-const extra = ["whales", "soon", "tasks", "mine", "pause", "later", "seen", "other", "archive"] as const;
+const extra = ["whales", "soon", "tips", "tasks", "mine", "pause", "later", "seen", "other", "archive"] as const;
 const options: readonly Collection[] = [...main, ...extra];
 
 function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user: number }) {
   const [params, setParams] = useSearchParams();
+  const { isOwner } = useMe();
+  const [conditions, setConditions] = useState<{ view: Collection; filters: Filters; segment: number }>();
   const [marks, setMarks] = useBookmarks(user, board.page.pageLabel, board.rows);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<Sort>("priority");
   const [limit, setLimit] = useState(60);
-  const groups = useMemo(() => collections(board.rows, marks), [board.rows, marks]);
+  const groups = useMemo(() => collections(board.rows, marks, board.asOf), [board.rows, board.asOf, marks]);
   const view = options.find((opt) => params.get("queue") === opt) ?? (groups.shift.rows.length ? "shift" : "all");
   const key = mask ? "" : query.trim().toLowerCase();
+  const { filters, segment } = conditions?.view === view ? conditions : { filters: initial, segment: 0 };
+  const narrowed = !!key || segment > 0 || applied(filters).length > 0;
+  const cut = segmentsFor(view)[segment]?.[1];
+  const found = useMemo(
+    () => groups[view].rows.filter((r) => matches(r, key, mask)),
+    [groups, view, key, mask],
+  );
+  const pool = useMemo(
+    () => found.filter((r) => filtered(r, filters, marks)),
+    [found, filters, marks],
+  );
   const rows = useMemo(
-    () =>
-      groups[view].rows
-        .filter(
-          (r) =>
-            !key ||
-            [r.name, r.handle, r.ref, r.author, r.queue?.name, r.queue?.by].some((s) => s?.toLowerCase().includes(key)),
-        )
-        .sort(compare(sort)),
-    [groups, view, key, sort],
+    () => (cut ? pool.filter(cut) : [...pool]).sort(compare(sort)),
+    [pool, cut, sort],
   );
   const asked = params.get("member");
   const index = Math.max(
@@ -313,7 +321,7 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
     const item = selected.getBoundingClientRect();
     if (item.top < listBox.top) parent.scrollTop += item.top - listBox.top;
     else if (item.bottom > listBox.bottom) parent.scrollTop += item.bottom - listBox.bottom;
-  }, [row?.member, index, view, sort]);
+  }, [row?.member, index, view, sort, conditions]);
   const update = (next: Collection, member?: number, replace = false) => {
     const changed = new URLSearchParams(params);
     changed.set("pulsePage", board.page.pageLabel);
@@ -325,8 +333,14 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
   const select = (next: Collection) => {
     setQuery("");
     setLimit(60);
-    setSort("priority");
+    setSort(next === "tips" ? "tip" : "priority");
+    setConditions(undefined);
     update(next);
+  };
+  const refine = (value: Filters, nextSegment = segment) => {
+    setConditions({ view, filters: value, segment: nextSegment });
+    setLimit(60);
+    if (asked) update(view, undefined, true);
   };
   const mark = (value: Mark) => {
     if (!row) return;
@@ -442,7 +456,7 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
               <Search size={16} />
               <input
                 aria-label="Поиск по списку"
-                placeholder={mask ? "Имена скрыты" : "Фан, чаттер или задание"}
+                placeholder={mask ? "Имена скрыты" : "Фан, чаттер или # в Spenders"}
                 disabled={mask}
                 value={mask ? "" : query}
                 onChange={(e) => {
@@ -456,6 +470,7 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
                 </button>
               )}
             </label>
+            <FilterButtons owner={isOwner} filters={filters} replace={refine} marks={marks} rows={cut ? found.filter(cut) : found} />
             <select aria-label="Сортировка" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
               {Object.entries(sortLabels).map(([v, label]) => (
                 <option key={v} value={v}>
@@ -464,13 +479,15 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
               ))}
             </select>
           </div>
+          <AppliedFilters filters={filters} replace={refine} />
+          <Segments view={view} rows={pool} active={segment} onChange={(i) => refine(filters, i)} />
           <div className="fp-columns">
             <span>Фан · траты</span>
             <span>Диалог</span>
             <span>14 дней</span>
             <span>Действие</span>
           </div>
-          <div ref={list} className="fp-list" key={view + sort + key}>
+          <div ref={list} className="fp-list" key={view + sort + key + JSON.stringify(conditions)}>
             {rows.slice(0, Math.max(limit, index + 1)).map((r, i) => (
               <Person
                 row={r}
@@ -484,9 +501,9 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
             ))}
             {!rows.length && (
               <div className="fp-blank">
-                {key ? "Никого не нашли" : "В этой группе пока пусто"}
-                {key ? (
-                  <button onClick={() => setQuery("")}>Сбросить поиск</button>
+                {narrowed ? "По этим условиям никого не нашли" : "В этой группе пока пусто"}
+                {narrowed ? (
+                  <button onClick={() => select(view)}>Сбросить условия</button>
                 ) : (
                   view !== "all" && <button onClick={() => select("all")}>Все видимые</button>
                 )}

@@ -6,7 +6,10 @@ export type Marks = ReadonlyMap<string, Mark>;
 // The evidence digest already covers the member. Never persist an id, a fan name or messages.
 export const markKey = (r: Row) => r.version;
 export const risk = (r: Row) => r.signal === "fade" || r.signal === "lost";
-export const visible = (r: Row) => r.account === "seen" || r.account === "unknown";
+export const paymentWatch = (r: Row) => r.signal === "pay" || r.signal === "quiet" || r.signal === "start";
+export const visible = (r: Row) => r.account === "seen";
+// The server assigns “missing” instead of a signal whenever contactability is unconfirmed.
+export const inRadar = (r: Row) => visible(r) && r.hasChat && (risk(r) || paymentWatch(r) || r.signal === "soon");
 export const shortName = (r: Row, mask: boolean) => mask ? "Фан " + (r.rank ? "№" + r.rank : "· архив") : r.name;
 export const lastIsFan = (r: Row) => !!r.lastIn && (!r.lastOut || r.lastIn > r.lastOut);
 export const millis = (t: string | null) => t ? Date.parse(t) : 0;
@@ -58,7 +61,8 @@ export function elapsed(asOf: string, value: string | null) {
 }
 
 export const sortLabels = {
-  priority: "По приоритету", gross: "По тратам", gap: "Дольше молчат", last: "Недавно писали", paid: "Последние оплаты",
+  priority: "По приоритету", rank: "Место в Spenders", gross: "За всё время", gap: "Дольше молчат",
+  last: "Недавно писали", seen: "Недавно заходили", paid: "Последние оплаты", tip: "Последние чаевые",
 };
 export type Sort = keyof typeof sortLabels;
 function score(r: Row) {
@@ -69,6 +73,9 @@ function score(r: Row) {
 export function compare(key: Sort) {
   return (a: Row, b: Row) => {
     if (key === "gap" && a.lastIn !== b.lastIn) return (millis(a.lastIn) || Infinity) - (millis(b.lastIn) || Infinity);
+    if (key === "rank" && a.rank !== b.rank) return (a.rank ?? Infinity) - (b.rank ?? Infinity);
+    if (key === "seen") return millis(b.seenAt) - millis(a.seenAt);
+    if (key === "tip") return millis(b.lastTip) - millis(a.lastTip);
     if (key === "last") return millis(b.lastIn) - millis(a.lastIn);
     if (key === "paid") return millis(b.lastPaid) - millis(a.lastPaid);
     if (key === "priority" && score(a) !== score(b)) return score(b) - score(a);
@@ -76,7 +83,8 @@ export function compare(key: Sort) {
   };
 }
 
-export function collections(rows: Row[], marks: Marks) {
+export function collections(rows: Row[], marks: Marks, asOf: string) {
+  const tipsFrom = millis(asOf) - 7 * 86_400_000;
   const current = rows.filter(visible);
   const paused = (r: Row) => marks.get(markKey(r)) === "later";
   const focus = [...current].filter((r) => !paused(r) && (
@@ -85,7 +93,7 @@ export function collections(rows: Row[], marks: Marks) {
     .sort(compare("priority")).slice(0, 30);
   return {
     shift: { label: "На смену", rows: focus },
-    risk: { label: "Риск потери", rows: current.filter(r => r.hasChat && risk(r)) },
+    risk: { label: "Риск потери", rows: current.filter(inRadar) },
     answer: { label: "Ответить", rows: current.filter((r) => r.lane === "answer") },
     return: { label: "Вернуть", rows: current.filter((r) => r.lane === "return") },
     personal: { label: "Личное", rows: current.filter((r) => r.lane === "personal") },
@@ -93,13 +101,14 @@ export function collections(rows: Row[], marks: Marks) {
     all: { label: "Все видимые", rows: current },
     soon: { label: "На подходе", rows: current.filter((r) => r.signal === "soon") },
     whales: { label: "От $250", rows: current.filter((r) => r.important) },
+    tips: { label: "Чаевые за 7 дней", rows: current.filter((r) => r.lastTip && millis(r.lastTip) >= tipsFrom) },
     tasks: { label: "С заданием", rows: current.filter((r) => r.queue) },
     mine: { label: "Мои задания", rows: current.filter((r) => r.queue?.mine) },
     pause: { label: "Пауза", rows: current.filter((r) => r.lane === "hold") },
     later: { label: "Отложены", rows: current.filter(paused) },
     seen: { label: "Просмотрено", rows: current.filter((r) => marks.get(markKey(r)) === "seen") },
-    other: { label: "Нет доступа", rows: rows.filter((r) => !visible(r) && r.rank !== null) },
-    archive: { label: "Архив", rows: rows.filter((r) => r.rank === null) },
+    other: { label: "Вне доступа", rows: rows.filter((r) => !visible(r) && r.account !== "legacy") },
+    archive: { label: "Архив", rows: rows.filter((r) => r.account === "legacy") },
   };
 }
 export type Collection = keyof ReturnType<typeof collections>;
