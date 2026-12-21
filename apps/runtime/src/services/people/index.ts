@@ -68,6 +68,10 @@ import {
   listPersonRows,
   listPersonRowsChangedSince,
   listPersonScheduleSlotRows,
+  listPersonDayLineRows,
+  listScheduleLeaves,
+  lockPersonSwaps,
+  writeScheduleLeave,
   listPersonWorkingPageRows,
   listUnlinkedLoginRows,
   replacePersonRights,
@@ -95,6 +99,8 @@ import { findModelBySlug, findPageSummaryByLabel, grantTeamRole } from "@agency_
 import { realmOf, requireSameRealm } from "../sandbox/realm.ts";
 import { pagesOfModels, personOfLogin, readModelsOf, teamFactsFor, teamsOfPerson } from "../teams.ts";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "../errors.ts";
+import { addDays, moscowDayStart } from "@agency_hub_core/look";
+import { weekdayOfDay } from "../schedule-slots.ts";
 import { readStartForOwner } from "./start.ts";
 
 type Db = AppContext["db"];
@@ -359,7 +365,8 @@ async function personDetail(db: Db, row: PersonRow, now: Date): Promise<AdminPer
   const start = await readStartForOwner(db, row, now);
   return {
     person: personView(row, parts, now),
-    scheduleSlots: (parts.slots.get(row.id) ?? []).map(slotView),
+    scheduleSlots: (await listPersonScheduleSlotRows(db, [row.id], "standing")).map(slotView),
+    leaves: (await listScheduleLeaves(db, [row.id], toBusinessDate(now))).map(({ id, from, to }) => ({ id, from, to })),
     payTerms: termViews(terms),
     proposals: proposals.map(proposalView),
     start: start.start,
@@ -401,6 +408,7 @@ interface ResolvedChange {
   workingPageLabels?: string[];
   rights?: string[];
   schedule?: PersonScheduleInput;
+  leave?: { from: string; to: string; cancelId?: number };
   /** The schedule line the change is for: a page's own, or null — every page. */
   schedulePageId?: number | null;
   loginsAdd: number[];
@@ -509,7 +517,7 @@ async function resolveChange(db: Db, subject: Subject, fields: ChangeFields): Pr
     }
     resolved.schedulePageId = pageId;
     if (subject.id !== null) {
-      const slots = (await listPersonScheduleSlotRows(db, [subject.id])).filter((one) => one.pageId === pageId);
+      const slots = (await listPersonScheduleSlotRows(db, [subject.id], "standing")).filter((one) => one.pageId === pageId);
       const latest = slots.at(-1);
       const from = fields.schedule.from;
       if (from === null && latest) throw new BadRequestError("The person has a schedule: give the day the change begins");
@@ -580,7 +588,7 @@ function conflictOf(error: unknown): never {
 }
 
 async function applySchedule(db: Db, personId: number, pageId: number | null, schedule: PersonScheduleInput, byUserId: number | null) {
-  const slots = (await listPersonScheduleSlotRows(db, [personId])).filter((one) => one.pageId === pageId);
+  const slots = (await listPersonScheduleSlotRows(db, [personId], "standing")).filter((one) => one.pageId === pageId);
   const latest = slots.at(-1);
   const { from, slot } = schedule;
   const weekdays = slot?.weekdays ?? null;
@@ -610,6 +618,7 @@ async function markShiftBookOfChange(db: Db, personId: number, change: ResolvedC
   const since: string[] = [];
   if (change.loginsAdd.length + change.loginsRemove.length > 0 || change.workingPageIds !== undefined) since.push(SCHEDULE_DECIDES_SINCE);
   if (change.schedule !== undefined) since.push(change.schedule.from === null ? SCHEDULE_DECIDES_SINCE : dayBefore(change.schedule.from));
+  if (change.leave) since.push(dayBefore(change.leave.from));
   if (since.length === 0) return;
   const sinceDay = since.sort()[0]!;
   const logins = (await listPersonLoginRows(db, [personId])).map((row) => row.userId);
@@ -647,6 +656,7 @@ async function applyChange(db: Db, person: PersonRow, change: ResolvedChange, au
     if (change.schedule !== undefined) {
       pageScopes.push({ pageIds: change.schedulePageId != null ? [change.schedulePageId] : null, fromDay: change.schedule.from });
     }
+    if (change.leave) pageScopes.push({ pageIds: null, fromDay: change.leave.from });
     if (affectedUsers.length > 0 || pageScopes.length > 0) {
       await enqueueSaleHomeRefreshForPersonChange(db, { userIds: affectedUsers, pageScopes });
     }
@@ -666,6 +676,7 @@ function changeMetadata(code: string, change: ResolvedChange): Record<string, un
     ...(change.workingPageLabels === undefined ? {} : { workingPages: change.workingPageLabels }),
     ...(change.rights === undefined ? {} : { rights: change.rights }),
     ...(change.schedule === undefined ? {} : { schedule: change.schedule }),
+    ...(change.leave ? { leave: change.leave } : {}),
     ...(change.loginsAdd.length === 0 ? {} : { loginsAdded: change.loginsAdd }),
     ...(change.loginsRemove.length === 0 ? {} : { loginsRemoved: change.loginsRemove }),
     ...(change.keysAdd.length === 0 ? {} : { agentKeysAdded: change.keysAdd }),
@@ -678,6 +689,37 @@ function subjectOf(row: PersonRow): Subject {
 }
 
 // ── the owner's writes ───────────────────────────────────────────────────────
+
+/** Time off is one dated exception for all pages. Serialize it with swaps, so a person
+ * never becomes the approved cover on a day they cannot work. Do not change a started shift. */
+async function changeLeave(
+  db: Db, person: PersonRow, edit: NonNullable<ChangeFields["leave"]>, audit: AuditContext, now: Date,
+): Promise<NonNullable<ResolvedChange["leave"]>> {
+  if (person.kind !== "human" || person.role !== "chatter") throw new BadRequestError("Leave is for chatters");
+  const id = person.id;
+  const by = audit.actorUserId ?? null;
+  await lockPersonSwaps(db, [id]);
+  const today = toBusinessDate(now);
+  const existing = await listScheduleLeaves(db, [id], today);
+  const started = (await listPersonScheduleSlotRows(db, [id], "standing")).some((s) =>
+    (!s.validFrom || s.validFrom <= today) && (!s.validTo || s.validTo >= today)
+    && (!s.weekdays || s.weekdays.includes(weekdayOfDay(today)))
+    && Date.parse(moscowDayStart(today)) + s.startMinute * 60_000 <= now.getTime());
+  const earliest = started ? addDays(today, 1) : today;
+  if ("cancelId" in edit) {
+    const found = existing.find((r) => r.id === edit.cancelId);
+    if (!found || found.to < earliest) throw new ConflictError("Leave already ended");
+    const returnOn = found.from > earliest ? found.from : earliest;
+    await writeScheduleLeave(db, id, by, { id: found.id, returnOn });
+    return { from: returnOn, to: found.to, cancelId: found.id };
+  }
+  if (edit.from < earliest) throw new BadRequestError("Leave cannot change a past or started shift");
+  if (existing.some((r) => edit.from <= r.to && r.from <= edit.to)) throw new ConflictError("Leave overlaps");
+  const swaps = await listPersonDayLineRows(db, edit);
+  if (swaps.some((s) => s.personId === id && s.kind === "cover")) throw new ConflictError("Leave overlaps a cover");
+  await writeScheduleLeave(db, id, by, edit);
+  return edit;
+}
 
 /** Changes an existing person in the caller's transaction. */
 async function updatePersonTx(db: Db, code: string, fields: ChangeFields, audit: AuditContext, now = new Date()): Promise<PersonRow> {
@@ -697,6 +739,11 @@ async function updatePersonTx(db: Db, code: string, fields: ChangeFields, audit:
     }
   }
   const change = await resolveChange(db, subjectOf(person), fields);
+  if (fields.leave) {
+    if (Object.keys(fields).length !== 1) throw new BadRequestError("Change leave separately");
+    change.leave = await changeLeave(db, person, fields.leave, audit, now);
+    change.changed.push("leave");
+  }
   const updated = await applyChange(db, person, change, audit, fromDay);
   await recordAudit({ db }, { ...audit, eventType: "person.updated", metadata: changeMetadata(person.code, change) });
   return updated;

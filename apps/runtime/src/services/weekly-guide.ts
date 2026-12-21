@@ -34,7 +34,7 @@ export interface GuideShift {
 
 export type PageRun = { start: number; end: number; page: string };
 export type Traffic = { page: string; at: number; chats: number };
-type Slot = { start: number; end: number; runs: PageRun[] };
+type Slot = { start: number; end: number; runs: PageRun[]; floating?: boolean };
 type Match = { shift: GuideShift; sales: Sale[]; offset: number };
 
 /** Join overlapping pages before counting hours. Follow the journal at midnight, including Sunday nights. */
@@ -138,17 +138,25 @@ function estimateSlot(history: GuideShift[], slot: Slot, traffic: Traffic[]) {
   const buyers = new Set(matches.flatMap(({ sales }) => sales.flatMap((s) => s.fanId === null ? [] : [s.fanId])));
   const reliable = matches.length >= 8 && rates.length >= 4 && baseRate > 0 && buyers.size >= 3;
   const rate = Math.min(baseRate * 1.05, percentile(rates, 0.6));
+  // Three independent shifts must have reached this pace. A single windfall cannot set the next level.
+  const recent = matches.slice(-10);
+  const repeated = recent.length < 10 ? null : recent.map(({ sales, shift }) =>
+    perHour(total(sales, (s) => s.netMills), shift.work.workedMinutes) ?? 0).sort((a, b) => b - a)[2]!;
+  const stretchRate = repeated === null ? rate : Math.max(rate, Math.min(rate * 1.25, (rate + repeated) / 2));
   const { expectedMinutes, equivalent } = exposure(matches, slot, traffic);
   const estimate = (hour: number) => hour * equivalent / 60;
   const view: GuideSlot = {
     start: iso(slot.start), end: iso(slot.end), pages, expectedMinutes,
+    ...(expectedMinutes && equivalent < expectedMinutes && slot.runs.some((run) => run.end < slot.end || run.start > slot.start)
+      ? { coveragePercent: Math.round(100 * equivalent / expectedMinutes) } : {}),
     sample: matches.length, weeks: rates.length,
     rateMills: rates.length ? millsToNumber(baseRate) : null,
     growthRateMills: reliable ? millsToNumber(rate) : null,
     estimateMills: reliable ? dollar(estimate(rate)) : null,
   };
   return {
-    view, matches, reliable, base: estimate(baseRate), target: estimate(rate),
+    slot, view, matches, reliable, base: estimate(baseRate), target: estimate(rate),
+    repeated, stretchRate, stretch: estimate(stretchRate),
     low: estimate(percentile(rates, 0.25)), high: estimate(percentile(rates, 0.75)),
   };
 }
@@ -191,9 +199,50 @@ function comparisonOf(matches: Match[], pages: string[]): WeeklyGuide["compariso
   return { pages, recent: period(recent), previous: period(matches.slice(-10, -5)), highlight: highlight(recent) };
 }
 
+type Estimate = ReturnType<typeof estimateSlot>;
+
+/** Attendance is by distinct report day, including extended shifts which are not a fair hourly
+ * benchmark. A split or second login on a day must not imply two days of availability. */
+function forecastOf(options: Estimate[], history: GuideShift[]) {
+  if (!options.length) return undefined;
+  const byWeek = new Map<string, Set<string>>();
+  for (const shift of history) {
+    const { startedAt, endedAt, pages } = shift.work;
+    if (!options.some(({ slot, view }) => {
+      if (!view.pages.some((page) => pages.has(page))) return false;
+      const offset = Math.round((startedAt - slot.start) / DAY) * DAY;
+      const overlap = Math.min(endedAt, slot.end + offset) - Math.max(startedAt, slot.start + offset);
+      return overlap >= (slot.end - slot.start) / 2;
+    })) continue;
+    const week = mondayOf(shift.date);
+    const days = byWeek.get(week) ?? new Set<string>();
+    days.add(shift.date);
+    byWeek.set(week, days);
+  }
+  if (byWeek.size < 4) return undefined;
+  const weeklyCounts = [...byWeek.values()].map((days) => days.size);
+  const availableDays = new Set(options.map(({ slot }) => shiftReportDay(slot.start, slot.end))).size;
+  const shifts = Math.min(availableDays, Math.max(1, Math.round(percentile(weeklyCounts) * availableDays / 7)));
+  const weight = shifts / availableDays;
+  const first = options[0]!.view;
+  const uniform = options.every(({ view }) => view.rateMills === first.rateMills
+    && view.growthRateMills === first.growthRateMills && view.pages.join() === first.pages.join());
+  const forecast: NonNullable<WeeklyGuide["forecast"]> = {
+    shifts, weeklyCounts, availableDays,
+    minutes: Math.round(weight * total(options, ({ slot }) => (slot.end - slot.start) / MINUTE)),
+    expectedMinutes: Math.round(weight * total(options, ({ view }) => view.expectedMinutes)),
+    pages: [...new Set(options.flatMap(({ view }) => view.pages))].sort(),
+    perShiftMills: options.every((s) => s.reliable) ? dollar(total(options, (s) => s.target) / availableDays) : null,
+    sample: new Set(options.flatMap((s) => s.matches.map((m) => m.shift))).size,
+    rateMills: uniform ? first.rateMills : null, growthRateMills: uniform ? first.growthRateMills : null,
+  };
+  return forecast;
+}
+
 /** A read beside the rolling personal goals. The automatic week is always Monday to Sunday in Moscow. */
 export function weeklyGuide(input: {
   monday: string; slots: Slot[]; flexible: boolean; history: GuideShift[]; traffic: Traffic[];
+  leaves?: WeeklyGuide["leaves"]; swaps?: WeeklyGuide["swaps"];
 }): WeeklyGuide {
   const { monday, flexible } = input;
   const since = addDays(monday, -42);
@@ -208,28 +257,41 @@ export function weeklyGuide(input: {
   const sums = [...weeks.values()];
   const estimates = input.slots.map((slot) => estimateSlot(history, slot, input.traffic));
   const typical = [...estimates].sort((a, b) => b.matches.length - a.matches.length)[0];
-  const enough = estimates.length > 0 && estimates.every((s) => s.reliable) && !flexible;
-  const base = total(estimates, (s) => s.base);
-  const target = total(estimates, (s) => s.target);
+  const floating = (s: Estimate) => s.slot.floating ?? flexible;
+  const options = estimates.filter(floating);
+  const forecast = forecastOf(options, history);
+  const projected = options.length === 0 || !!forecast;
+  const weight = forecast ? forecast.shifts / forecast.availableDays : 1;
+  const sum = (get: (s: Estimate) => number) => total(estimates, (s) => get(s) * (floating(s) ? weight : 1));
+  const enough = estimates.length > 0 && projected && estimates.every((s) => s.reliable);
+  const base = sum((s) => s.base);
+  const target = sum((s) => s.target);
   const point = enough && dollar(target) > 0;
-  // Unknown weekdays do not mean seven shifts. Use the person's observed working weeks for a range only.
-  const comparable = !flexible && estimates.every((s) => s.view.weeks >= 2);
-  // On a new set of pages, scale the provisional band by the actual planned hours. Never assign
-  // a whole week's earnings to a single cover just because it has no comparable page history yet.
+  const next = dollar(sum((s) => s.stretch));
+  const same = typical && estimates.every((s) => s.repeated === typical.repeated && s.stretchRate === typical.stretchRate);
+  const stretch = point && next > dollar(target) && typical ? {
+    targetMills: next,
+    repeatedRateMills: same && typical.repeated !== null ? millsToNumber(typical.repeated) : null,
+    rateMills: same ? millsToNumber(typical.stretchRate) : null,
+  } : undefined;
+  const comparable = projected && estimates.every((s) => s.view.weeks >= 2);
+  // For a new page or a single cover, never assign an entire week's earnings to a few hours.
   const priorHours = percentile([...weeks.keys()].map((key) => total(
     history.filter((s) => mondayOf(s.date) === key), (s) => s.work.endedAt - s.work.startedAt,
   )));
-  const scale = flexible || !priorHours ? 1 : total(input.slots, (slot) => slot.end - slot.start) / priorHours;
-  const low = comparable ? total(estimates, (s) => s.low) : percentile(sums, 0.25) * scale;
-  const high = comparable ? total(estimates, (s) => s.high) : percentile(sums, 0.75) * scale;
+  const hoursRatio = priorHours ? sum((s) => s.slot.end - s.slot.start) / priorHours : 1;
+  const scale = projected ? hoursRatio : Math.min(1, hoursRatio);
+  const low = comparable ? sum((s) => s.low) : percentile(sums, 0.25) * scale;
+  const high = comparable ? sum((s) => s.high) : percentile(sums, 0.75) * scale;
   const range = !point && estimates.length && sums.length >= 2 && dollar(high) > dollar(low)
     ? { lowMills: dollar(low), highMills: dollar(high) } : null;
   return {
-    from: monday, to: addDays(monday, 6), flexible,
+    from: monday, to: addDays(monday, 6), flexible: options.length > 0,
     mode: !estimates.length ? "no_schedule" : point ? "target" : range ? "range" : "learning",
     baseMills: point ? dollar(base) : null, targetMills: point ? dollar(target) : null, range,
+    forecast, stretch, leaves: input.leaves, swaps: input.swaps,
     bestWeekMills: sums.length === 6 ? Math.max(...sums) : null,
-    slots: flexible ? [] : estimates.map((s) => s.view),
+    slots: estimates.filter((s) => !floating(s)).map((s) => s.view),
     comparison: typical ? comparisonOf(typical.matches, typical.view.pages) : null,
   };
 }

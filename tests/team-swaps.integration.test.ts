@@ -89,6 +89,39 @@ afterAll(async () => {
 });
 
 describe("«Подмена»: a question whose «Можно» writes the day's lines", () => {
+  it("pauses all standing dates inclusively, protects approved covers and restores the exact schedule", async (context) => {
+    if (!testDb) return context.skip();
+    const date = (delta: number) => moscowDay(Date.now() + (20 + delta) * DAY_MS);
+    const leave = (name: string, value: object, actor = "olga") => server!.inject({
+      method: "PATCH", url: `/api/v1/admin/people/${name}`, headers: { cookie: cookies[actor]! }, payload: { leave: value },
+    });
+    const dates = { from: date(0), to: date(6) };
+    expect((await leave("carl", dates, "anna")).statusCode).toBe(403);
+    const before = await listPersonScheduleSlotRows(db, [people.carl!]);
+    const saved = await leave("carl", dates);
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(saved.json().leaves).toMatchObject([dates]);
+    expect((await leave("carl", { from: date(6), to: date(7) })).statusCode).toBe(409);
+    expect(await listPersonScheduleSlotRows(db, [people.carl!], "standing")).toEqual(before);
+    for (const n of [-1, 0, 3, 6, 7]) expect(await runs("carl", at(date(n), "11:00"))).toBe(n < 0 || n > 6);
+    const ask = () => as("anna", "POST", "/api/v1/team/questions", {
+      pageLabel: "alfa-1", kind: "swap", text: "Не выйду",
+      swap: { date: date(2), pageLabels: ["alfa-1"], start: "16:00", end: "00:00", coverPersonCode: "carl" },
+    });
+    expect((await ask()).statusCode).toBe(409);
+    const cancel = { cancelId: saved.json().leaves[0].id };
+    expect((await leave("anna", cancel)).statusCode).toBe(409);
+    expect((await leave("carl", cancel)).statusCode).toBe(200);
+    expect(await listPersonScheduleSlotRows(db, [people.carl!])).toEqual(before);
+    const asked = await ask();
+    expect(asked.statusCode, asked.body).toBe(200);
+    const id = teamQuestionWriteResponseSchema.parse(asked.json()).question.id;
+    const url = `/api/v1/team/questions/${id}`;
+    expect((await as("lena", "POST", url + "/answer", { answer: "yes" })).statusCode).toBe(200);
+    expect((await leave("carl", dates)).statusCode).toBe(409);
+    expect((await as("lena", "POST", url + "/swap/revoke")).statusCode).toBe(200);
+  });
+
   it("writes the lines on «Можно», the rule reads them, the standing schedule does not change, the decider takes it back", async (context) => {
     if (!testDb) return context.skip();
     const swap = { date: day, pageLabels: ["alfa-1"], start: "16:00", end: "00:00", coverPersonCode: "carl" };

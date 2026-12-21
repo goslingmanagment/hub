@@ -165,6 +165,7 @@ interface Rec {
   keys: { id: number; name: string; state: "active" | "expired" | "revoked" }[];
   pages: string[];
   slots: SlotRec[];
+  leaves?: { id: number; from: string; to: string }[];
   telegram: Person["telegram"];
   saleTelegramId?: number | null;
   rights: { right: "customs_lead" | "records_customs" | "submits_shift" | "sees_own_pay" | "reviews_shift_reports"; grantedAt: string }[];
@@ -372,6 +373,7 @@ function cardOf(rec: Rec, reg: Registry, request: DemoRequest): AdminPerson {
     person: personOf(rec, reg, now, request.scenario),
     ...(rec.role === "owner" && rec.telegram.userId !== null ? { saleTelegramId: rec.saleTelegramId ?? null } : {}),
     scheduleSlots: rec.slots.map((slot) => slotView(rec, slot)),
+    leaves: rec.leaves ?? [],
     payTerms: termsOf(rec),
     proposals: reg.proposals.filter((one) => one.personCode === rec.code),
     start: start.start,
@@ -389,6 +391,15 @@ function dayBefore(day: string): string {
 
 /** A change of the person, as the service's edit (people/index.ts `resolveChange` + `applyChange`); an error is the service's refusal. */
 function applyUpdate(rec: Rec, body: AdminPersonUpdateBody, now: Date): DemoReply | null {
+  const leave = body.leave;
+  if (leave) {
+    const rows = rec.leaves ?? [];
+    if ("cancelId" in leave) rec.leaves = rows.filter((s) => s.id !== leave.cancelId);
+    else {
+      if (rows.some((s) => s.from <= leave.to && s.to >= leave.from)) return demoError(409, "Conflict", "Leave overlaps");
+      rec.leaves = [...rows, { ...leave, id: (rows.at(-1)?.id ?? 0) + 1 }];
+    }
+  }
   if (body.workingPageLabels) {
     const missing = body.workingPageLabels.filter((label) => !DEMO_PAGES.some((page) => page.label === label));
     if (missing.length > 0) return demoError(404, "Not Found", `No active page ${missing.map((label) => `«${label}»`).join(", ")}`);

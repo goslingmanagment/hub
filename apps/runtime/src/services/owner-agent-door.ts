@@ -294,6 +294,7 @@ function ownerAgentPersonOf(detail: AdminPersonResponse): OwnerAgentPerson {
     schedule: person.schedule,
     pageSchedules: person.pageSchedules,
     scheduleSlots: detail.scheduleSlots,
+    leaves: detail.leaves,
     rights: person.rights,
     onboarding: person.onboarding,
     note: person.note,
