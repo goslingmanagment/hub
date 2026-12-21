@@ -417,7 +417,7 @@ export async function syncCheckMatters(app: CheckApp, now: Date): Promise<number
         title: `Скопируйте пост ${modelName} в «Отчётность»`,
         object: { type: "shift", id: String(one.shiftId) },
         pageIds: current.pages.filter((page) => catalog.info.get(page.pageLabel)?.modelSlug === modelSlug).map((page) => pages.idOf.get(page.pageLabel)).filter((id): id is number => id !== undefined),
-        owner: { userId: one.userId }, money: false, evidence: { shiftId: one.shiftId, modelSlug }, link: `/workboard/report/${one.shiftId}`,
+        owner: { userId: one.userId }, money: false, evidence: { shiftId: one.shiftId, modelSlug, reportDate: current.reportDate }, link: `/workboard/report/${one.shiftId}`,
       });
     }
   }

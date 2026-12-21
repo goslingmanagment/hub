@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import {
   isMatterCheckKind,
   isMatterInfoKind,
+  CUSTOM_FINDING_KIND,
   HUB_WAITING_PATH,
   WAITING_GROUPS,
   WAITING_PRODUCTS,
@@ -393,6 +394,7 @@ export async function readMattersWaiting(app: MattersApp, principal: HumanAuthPr
     total: groups.reduce((sum, group) => sum + group.count, 0),
     failed: groups.filter((group) => !group.checked).map((group) => group.id),
     customOrders: orders ?? 0,
+    customFindings: waiting.filter((matter) => matter.kind === CUSTOM_FINDING_KIND).length,
     serverNow: now.toISOString(),
   };
 }

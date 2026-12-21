@@ -283,6 +283,8 @@ export const mattersWaitingResponseSchema = z.object({
    * for them: the list draws them as one line to the board); 0 — none, or not read.
    */
   customOrders: z.number().int().nonnegative(),
+  /** Subset of total reviewed on the customs board, so a personal inbox can omit just those rows. */
+  customFindings: z.number().int().nonnegative().optional(),
   serverNow: isoTimestamp,
 });
 

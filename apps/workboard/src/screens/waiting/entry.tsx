@@ -1,11 +1,13 @@
 import { Suspense, useMemo } from "react";
-import { useLocation } from "react-router";
+import { Link, useLocation } from "react-router";
 import { useQuery } from "@tanstack/react-query";
+import { CUSTOM_FINDING_KIND } from "@agency_hub_core/contracts";
 import { Button, ErrorState, Skeleton } from "@agency_hub_core/ui";
 import { groupOfAnchor } from "@agency_hub_core/ui/waiting/kinds";
 import { WaitingList, type WaitingContext } from "@agency_hub_core/ui/waiting/WaitingList";
+import { beta, previewId } from "@/app/edition";
 import { leadOnly } from "@/shared/leadOnly";
-import { mattersListQuery } from "@/shared/myMatters";
+import { mattersListQuery, personalMatters } from "@/shared/myMatters";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { useMe } from "@/shared/useMe";
 import { useSearchParam } from "@/shared/useSearchParam";
@@ -33,6 +35,10 @@ function OwnWaiting() {
   const questionParam = Number(search.get("question"));
   const myQuestions = useMyOpenQuestions();
   const list = useQuery({ ...mattersListQuery, refetchInterval: MINUTE });
+  const mine = personalMatters(list.data?.matters ?? [], false);
+  const only = groupOfAnchor(location.hash);
+  const findings = beta && (only === null || only === "customs")
+    && list.data?.matters.some((matter) => matter.mine && matter.kind === CUSTOM_FINDING_KIND);
   const context: WaitingContext = useMemo(() => ({
     question: NOTHING_TO_OPEN,
     held: NOTHING_TO_OPEN,
@@ -42,15 +48,15 @@ function OwnWaiting() {
     link: lineLink,
     answerClaim: (claimId) => <ClaimAnswer claimId={claimId} />,
     titleLink,
+    combineReportPosts: beta,
   }), []);
   const now = list.data ? Date.parse(list.data.serverNow) : Date.now();
   return (
     <>
       <ScreenHeader
         title="Ждут вас"
-        actions={<Button size="sm" onClick={() => setParam("ask", "1")}>Спросить</Button>}
-        // No line of its own (the ages say the order); the row stays for «Обновлено …», empty before the list comes.
-        meta={" "}
+        actions={previewId === null && <Button size="sm" onClick={() => setParam("ask", "1")}>Спросить</Button>}
+        meta={beta && only ? <Link className="wt-link" to="/waiting">Все дела</Link> : null}
         updatedAt={list.dataUpdatedAt}
         stale={list.isRefetchError}
         onRefresh={() => void list.refetch()}
@@ -65,23 +71,26 @@ function OwnWaiting() {
           <ErrorState onRetry={() => void list.refetch()} retrying={list.isFetching} />
         ) : (
           <>
-            <MyOpenQuestions questions={myQuestions} onOpen={(id) => setParam("question", String(id))} />
+            {(!beta || !only || only === "asks") && <MyOpenQuestions questions={myQuestions} onOpen={(id) => setParam("question", String(id))} />}
             <WaitingList
-            matters={(list.data?.matters ?? []).filter((matter) => matter.mine)}
-            kinds={list.data?.kinds ?? []}
-            now={now}
-            customOrders={0}
-            page={null}
-            only={groupOfAnchor(location.hash)}
-            context={context}
+              matters={mine}
+              kinds={list.data?.kinds ?? []}
+              now={now}
+              customOrders={0}
+              page={null}
+              only={only}
+              context={context}
             />
+            {findings && <p className="ui-muted wt-customs-hint">
+              Возможные заказы можно проверить в <Link to="/customs" className="wt-link">«Кастомах»</Link>
+            </p>}
           </>
         )}
       </div>
       {Number.isSafeInteger(questionParam) && questionParam > 0 && (
         <QuestionModal key={questionParam} id={questionParam} onClose={() => setParam("question", null)} />
       )}
-      {search.get("ask") !== null && <AskModal onClose={() => setParam("ask", null)} />}
+      {previewId === null && search.get("ask") !== null && <AskModal onClose={() => setParam("ask", null)} />}
     </>
   );
 }

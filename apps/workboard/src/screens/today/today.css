@@ -234,6 +234,18 @@
 
   /* ------------------------------------------------------------ «Моя смена» */
 
+  .today-shift__head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--ui-space-3);
+    margin-bottom: var(--ui-space-2);
+  }
+
+  .today-shift__head .today-card__title {
+    margin: 0;
+  }
+
   .today-shift__when {
     font-variant-numeric: tabular-nums;
   }

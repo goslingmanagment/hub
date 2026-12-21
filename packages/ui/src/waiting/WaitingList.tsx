@@ -40,6 +40,7 @@ interface Line {
   action: ReactNode;
   /** What the line counts for in its group's number: a matter 1, a count row its count (the Home counts the same way). */
   weight?: number;
+  postLinks?: ReactNode;
 }
 
 /** A held send (the custody list's item). */
@@ -70,6 +71,8 @@ export interface WaitingContext {
   link: (link: string, children: ReactNode) => ReactNode;
   /** A colleague's take of the viewer's own sale, answered in the line («Понятно», «Не согласен»): Workboard's. */
   answerClaim?: (claimId: number) => ReactNode;
+  /** In the personal beta, repeated copy requests for one model share a row with a link per shift. */
+  combineReportPosts?: boolean;
   /** A line's title as the link to what it is about (quiet: the title's own ink, a line under it). */
   titleLink?: (link: string, children: ReactNode) => ReactNode;
   /** «Проверено» on a chargeback or a refund to review (its event's number): the owner's own step for out-of-scope events. */
@@ -378,8 +381,10 @@ function LineRow({ line, now }: { line: Line; now: number }) {
           </span>
         )}
       </div>
-      <span className="wt-line__age" title={`С ${formatDateTime(line.since, { yearUnlessCurrent: true })}`}>{waitedFor(line.since, now)}</span>
-      <span className="wt-line__go">{line.action}</span>
+      {line.postLinks ?? <>
+        <span className="wt-line__age" title={`С ${formatDateTime(line.since, { yearUnlessCurrent: true })}`}>{waitedFor(line.since, now)}</span>
+        <span className="wt-line__go">{line.action}</span>
+      </>}
     </li>
   );
 }
@@ -488,6 +493,35 @@ export interface WaitingSummary {
   onlyTitle: string | null;
 }
 
+/** One request per model, keeping every board accessible. Older rows may only have a shift number. */
+function combinePosts(lines: Line[], context: WaitingContext): Line[] {
+  const groups = new Map<string, Line[]>();
+  for (const line of lines) {
+    const m = line.matter;
+    if (m?.kind !== "shift.report.post_missing" || !m.link) continue;
+    const key = text(m.evidence.modelSlug) ?? m.title;
+    const group = groups.get(key) ?? [];
+    group.push(line);
+    groups.set(key, group);
+  }
+  const combined = new Set<Line>();
+  for (const group of groups.values()) {
+    const first = group[0]!;
+    if (group.length < 2) continue;
+    for (const other of group.slice(1)) combined.add(other);
+    first.weight = group.length;
+    first.postLinks = <span className="wt-post-links">
+      {group.map(({ matter }) => {
+        const m = matter!;
+        const date = text(m.evidence.reportDate);
+        const label = date && Number.isFinite(Date.parse(date)) ? formatDay(date) : `Смена №${m.evidence.shiftId ?? m.object?.id ?? m.id}`;
+        return <Fragment key={m.id}>{context.link(m.link!, label)}</Fragment>;
+      })}
+    </span>;
+  }
+  return lines.filter((line) => !combined.has(line));
+}
+
 function arrange(props: WaitingListProps) {
   const { matters, page, only, context, cut, now } = props;
   const inCut = (kind: string) => cut === undefined || waitingProductOf(kind) === cut;
@@ -510,10 +544,15 @@ function arrange(props: WaitingListProps) {
     .filter((line) => only === null || line.group === only)
     .sort((left, right) => left.since.localeCompare(right.since) || left.key.localeCompare(right.key));
   const waiting = groups.filter((group) => group.id !== "info");
+  const count = waiting.reduce((sum, group) => sum + group.lines.length, 0);
+  if (context.combineReportPosts) {
+    const reports = groups.find((group) => group.id === "reports");
+    if (reports) reports.lines = combinePosts(reports.lines, context);
+  }
   const info = groups.find((group) => group.id === "info");
   const uncheckedKinds = props.kinds.filter((kind) => kind.checked === "no" && inCut(kind.kind)).map((kind) => kind.kind);
   const onlyTitle = only === null ? null : WAITING_GROUPS.find((group) => group.id === only)?.title ?? null;
-  return { waiting, info, others, elsewhere, uncheckedKinds, onlyTitle, count: waiting.reduce((sum, group) => sum + group.lines.length, 0) };
+  return { waiting, info, others, elsewhere, uncheckedKinds, onlyTitle, count };
 }
 
 export function waitingSummary(props: WaitingListProps): WaitingSummary {

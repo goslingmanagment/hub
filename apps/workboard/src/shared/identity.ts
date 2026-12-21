@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { waitingCount, waitingQuery, type MenuCountView } from "@agency_hub_core/ui/place";
+import { beta } from "@/app/edition";
 import { kernel } from "./hub";
 import { usePeopleIndex } from "./people";
 import { useAccountStart } from "./start";
@@ -9,7 +10,10 @@ import { useMe } from "./useMe";
 export function useWaitingCount(enabled: boolean, owner: boolean): MenuCountView | null {
   const read = useQuery({ ...waitingQuery(kernel), enabled });
   // The owner's Workboard list is Workboard's cut of everything (the rest is Hub's «Ждут вас»); anyone else's is whole.
-  return enabled ? waitingCount(read, owner ? "workboard" : undefined) : null;
+  const { leadsTeam } = useMe();
+  const count = enabled ? waitingCount(read, owner ? "workboard" : undefined) : null;
+  if (!count || !beta || leadsTeam) return count;
+  return { ...count, value: count.value - (read.data?.customFindings ?? 0) };
 }
 
 /**

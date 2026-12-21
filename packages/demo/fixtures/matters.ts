@@ -1,5 +1,5 @@
 import {
-  HUB_WAITING_PATH, MATTER_INFO_KINDS, WAITING_GROUPS, WAITING_PRODUCTS, WORKBOARD_WAITING_PATH, waitingGroupLink, waitingSinceOf, waitingGroupOf, waitingToneOf, worstWaitingTone, type KernelOperationResponse, type Matter,
+  CUSTOM_FINDING_KIND, HUB_WAITING_PATH, MATTER_INFO_KINDS, WAITING_GROUPS, WAITING_PRODUCTS, WORKBOARD_WAITING_PATH, waitingGroupLink, waitingSinceOf, waitingGroupOf, waitingToneOf, worstWaitingTone, type KernelOperationResponse, type Matter,
 } from "@agency_hub_core/contracts";
 
 import { formatDay } from "@agency_hub_core/look/format";
@@ -9,6 +9,7 @@ import { DEMO_USERS } from "../world.ts";
 import { demoAskMatters } from "./asks.ts";
 import { demoPendingReversalEvents } from "./reversal-deductions.ts";
 import { demoClaimMatters } from "./sale-claims.ts";
+import { DEMO_BOARD_SHIFTS } from "./shift-report-board.ts";
 import { teamQuestionsHandlers } from "./team-questions.ts";
 import { demoLinkUnboundSeeds } from "./traffic-link-fans.ts";
 import { demoReportDays } from "./team-reports.ts";
@@ -233,7 +234,22 @@ function visible(request: DemoRequest): Matter[] {
   else if (scenario === "matters-40") seeds = [...all, ...filler(Math.max(0, 40 - all.length))];
   else seeds = all;
   const chatter = DEMO_USERS.find((user) => user.role === "chatter" && user.active)!;
-  if (scenario !== "matters-0") {
+  if (scenario === "shift-inbox") {
+    const owner = { kind: "user" as const, userId: chatter.id, username: chatter.username, displayName: chatter.name };
+    seeds = all.filter((seed) => seed.kind === "sale.claim");
+    for (const [index, shiftId] of [DEMO_BOARD_SHIFTS.counted, DEMO_BOARD_SHIFTS.twoModels, DEMO_BOARD_SHIFTS.moves].entries()) {
+      const agoMs = (5 - index) * DAY;
+      seeds.push({
+        kind: "shift.report.post_missing", key: `shift.report.post_missing:${shiftId}:mia`, owner, agoMs,
+        title: "Скопируйте пост Mia Hart в «Отчётность»", pages: ["mia-1"],
+        evidence: { shiftId, modelSlug: "mia", reportDate: isoAt(now - agoMs).slice(0, 10) }, link: `/workboard/report/${shiftId}`,
+      });
+    }
+    seeds.push({
+      kind: CUSTOM_FINDING_KIND, key: "custom.finding:501", owner, agoMs: 30 * HOUR, pages: ["mia-1"],
+      title: "Кастом без заказа", link: "/workboard/customs?finding=501",
+    });
+  } else if (scenario !== "matters-0") {
     // The chatter's own: one in the calm scenario, five otherwise (the strip shows three and unfolds the rest).
     const own = [
       ["Генгар: ответьте в «Обучалке» про смену 10 нояб.", 5 * HOUR],
@@ -349,6 +365,7 @@ function mattersWaiting(request: DemoRequest): WaitingAnswer {
     total: groups.reduce((sum, group) => sum + group.count, 0),
     failed: [],
     customOrders: 0,
+    customFindings: waiting.filter((matter) => matter.kind === CUSTOM_FINDING_KIND).length,
     serverNow: request.now.toISOString(),
   };
 }

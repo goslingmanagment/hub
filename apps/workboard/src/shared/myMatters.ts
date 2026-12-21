@@ -1,4 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
+import { CUSTOM_FINDING_KIND, type Matter } from "@agency_hub_core/contracts";
+import { beta } from "@/app/edition";
 import { kernel } from "./hub.js";
 
 /**
@@ -11,3 +13,8 @@ export const mattersListQuery = queryOptions({
   queryFn: () => kernel.mattersList({ query: { state: "open", limit: 500 } }),
   staleTime: 30_000,
 });
+
+/** The personal beta leaves unconfirmed orders in «Кастомы». Keep every actual order and report. */
+export function personalMatters(matters: readonly Matter[], leadsTeam: boolean) {
+  return matters.filter((matter) => matter.mine && (!beta || leadsTeam || matter.kind !== CUSTOM_FINDING_KIND));
+}
