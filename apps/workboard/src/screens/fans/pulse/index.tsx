@@ -281,7 +281,7 @@ const tileTone = {
   all: "all",
 };
 const main = ["shift", "risk", "answer", "return", "personal", "check", "all"] as const;
-const extra = ["whaleRisk", "whales", "important", "written", "upcoming", "returns", "soon", "tips", "tasks", "mine",
+const extra = ["whaleRisk", "afterGoal", "whales", "important", "written", "upcoming", "returns", "soon", "tips", "tasks", "mine",
   "guard", "sent", "cohort", "reviewed", "pause", "later", "seen", "other", "archive"] as const;
 const options: readonly Collection[] = [...main, ...extra];
 
@@ -431,10 +431,10 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
         </label>
       </nav>
       <div className="fp-shortcuts" role="group" aria-label="Быстрые списки">
-        {(["whaleRisk", "whales", "written", "mine", "reviewed", "cohort", "upcoming", "later", "seen"] as const)
+        {(["whaleRisk", "afterGoal", "whales", "written", "mine", "reviewed", "cohort", "upcoming", "later", "seen"] as const)
           .filter((name) => groups[name].rows.length || name === view || name === "whaleRisk")
           .map((name) => <button key={name} onClick={() => select(name)} aria-pressed={view === name}>
-            {name === "written" ? "Я писал" : name === "reviewed" ? "Разбор" : groups[name].label} <b>{groups[name].rows.length}</b>
+            {name === "written" ? "Я писал лично" : name === "reviewed" ? "Разбор" : groups[name].label} <b>{groups[name].rows.length}</b>
           </button>)}
         <small title="Последнее обновление данных Hub">{when(board.asOf)} МСК</small>
       </div>
@@ -474,14 +474,17 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
           </div>
           {receipts.length > 0 && ["any", "confirmed", "reconcile"].includes(filters.state) &&
             <div className="fp-frozen fp-receipts" role="group" aria-label="Отправки из заданий">
-              За 48 ч · {receipts.length}
+              Задания за 48 ч · {receipts.length}
               <button disabled={!verified} aria-pressed={filters.state === "confirmed"}
                 onClick={() => refine({ ...filters, state: filters.state === "confirmed" ? "any" : "confirmed" })}>
-                Задание подтверждено · {verified}</button>
+                Совпали с чатом · {verified}</button>
               <button disabled={!uncertain} aria-pressed={filters.state === "reconcile"}
                 onClick={() => refine({ ...filters, state: filters.state === "reconcile" ? "any" : "reconcile" })}>
                 Сверить отправку · {uncertain}</button>
             </div>}
+          {view === "afterGoal" && <div className="fp-frozen">
+            После личного разговора отправили ссылку на сбор. Она не сбрасывает паузу в общении.
+          </div>}
           {frozen && <div className="fp-frozen">
             {view === "reviewed" ? "Исходы ручного разбора" : "Все киты на дату среза"} · {when(groups[view].rows[0]?.review?.checkpoint?.at ?? null)} МСК.
             В списке сохранены и те, кто уже вышел из риска.
@@ -531,7 +534,7 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
             <span>Фан · траты</span>
             <span>{frozen ? "После среза" : "Диалог"}</span>
             <span>14 дней</span>
-            <span>Действие</span>
+            <span>Действие · кто писал лично</span>
           </div>
           <div ref={list} className="fp-list" key={view + sort + key + JSON.stringify(conditions)}>
             {rows.slice(0, Math.max(limit, index + 1)).map((r, i) => (
@@ -604,8 +607,8 @@ function Person({
 }) {
   const flow = frozen ? r.review?.checkpoint : null;
   const sender = mask ? "Команда" : r.author || "Страница";
-  const recent = r.lastOut ? sender + " · " + elapsed(asOf, r.lastOut) : "Нет исходящих";
-  const status = flow ? ({ fan: "Фан первым", team: "Команда первой", quiet: "Без реплик", ambiguous: "Нет точных данных" })[flow.first]
+  const recent = r.lastOut ? sender + " · " + elapsed(asOf, r.lastOut) : "Нет личных";
+  const status = flow ? ({ fan: "Фан первым", team: "Команда первой", quiet: "Без личных реплик", ambiguous: "Нет точных данных" })[flow.first]
     : r.recentReturn ? "Вернулся" : signalLabel[r.signal];
   return (
     <button className="fp-person" data-lane={r.lane} aria-pressed={picked} onClick={pick}>
@@ -618,6 +621,9 @@ function Person({
           <small>
             {usd(r.grossMills)} {whale(r) && <i title="Кит от $600">◆</i>}
           </small>
+          {r.fundraiser?.afterDialogue && <small className="fp-goal-tag" title={"Ссылка на сбор · " + when(r.fundraiser.at) + " МСК"}>
+            Сбор · {elapsed(asOf, r.fundraiser.at)}
+          </small>}
         </span>
       </span>
       <span>

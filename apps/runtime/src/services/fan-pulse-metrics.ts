@@ -31,7 +31,7 @@ export type Episode = { sent: number; sender: string; mixed: boolean; gap: numbe
 /** A first individual approach consumes the silence, even if unsigned or paid. A link, mass
  * send or competing approach before a reply makes the result uninterpretable. */
 export function episodes(events: readonly PulseEvent[], now: number) {
-  let fan = 0, prior = 0, tried = false;
+  let fan = 0, prior = 0, tried = false, fundraiser = 0;
   let trial: Episode | null = null;
   const observed: Episode[] = [];
   function finish() {
@@ -54,12 +54,16 @@ export function episodes(events: readonly PulseEvent[], now: number) {
         if (pending || priced || linked || author !== trial.sender || at - prior >= 6 * HOUR) trial.mixed = true;
       } else if (fan && !tried && at - prior >= 2 * DAY) {
         tried = true;
-        if (author && !priced && !pending && !empty) trial = { sent: at, sender: author, mixed: linked, gap: at - fan, reply: null };
+        if (author && !priced && !pending && !empty) {
+          trial = { sent: at, sender: author, mixed: linked || fundraiser > fan && at - fundraiser <= 2 * DAY,
+            gap: at - fan, reply: null };
+        }
       }
       prior = at;
     } else {
       if (trial) trial.mixed = true;
       if (kind === "tip") prior = at;
+      if (kind === "fundraiser") fundraiser = at;
     }
   }
   finish();
@@ -77,6 +81,9 @@ function timing(events: PulseEvent[], now: number, truncated: boolean) {
   let previous = truncated ? events[0]?.[0] ?? 0 : 0;
   let pending = 0;
   for (const [at, kind] of events) {
+    // A reply to a campaign is not evidence that the fan initiated the session.
+    // The link cannot end their outstanding turn or affect team response times.
+    if (kind === "fundraiser") { previous = at; continue; }
     if (kind === "in") {
       if (at - previous >= 6 * HOUR && at >= now - 90 * DAY) starts.set(dayIndex(at), Math.floor(at / HOUR + 3) % 24);
       if (!pending) pending = at;

@@ -18,6 +18,7 @@ type Window = {
   tip: number; paid: number; support: number; signal: Signal; early: number; now: number; gross: number;
   context: PulseContext; metrics: FanPulseMetrics; restarts: number; answered: number;
   payments: PulsePayment[]; saved: PulseAssessment; dispatch: FanPulseRow["dispatch"];
+  fundraiser: FanPulseRow["fundraiser"]; goalTask: boolean;
 };
 
 function signal(age: number, median: number | null, early: boolean, metrics: FanPulseMetrics, fresh: boolean): Signal {
@@ -50,7 +51,8 @@ function decide(lane: Decision["lane"], reason: Reason, weight: number, when = 0
 function personalWindow(w: Window, subscribed: boolean) {
   const { incoming, outgoing, metrics, median, context: c, paid } = w;
   const last = c.sent.at(-1), previous = c.sent.at(-2);
-  const renewal = !!(last && previous && c.sessions === 2 && last[0] - previous[0] >= 6 * HOUR && !last[3]
+  const renewal = !!(last && previous && c.sessions === 2 && last[0] - previous[0] >= 6 * HOUR
+    && c.thanked && !c.questions.includes(last)
     && w.payments.some(([at, kind]) => kind === "subscription" && at > previous[0] && at < last[0]));
   const strong = metrics.returnGapHours !== null && 3 * w.answered >= 2 * w.restarts;
   const minimum = Math.max(2, median ?? 0) * DAY;
@@ -95,7 +97,9 @@ function decision(a: PulseAccount, w: Window): Decision {
   if (w.behind) return conflict("history", 15);
   if (a.reversal) return conflict("chargeback", 20);
   if (a.held || a.queue?.leased) return locked ? conflict("hold", 18) : decide("hold", "hold", 12);
-  if (dispatch !== "none") {
+  // A verified campaign can explain a receipt, but it does not answer the fan.
+  // All other receipts still require an actual, unique match or manual reconciliation.
+  if (dispatch !== "none" && !w.goalTask) {
     const reason = dispatch === "post" ? "post" : dispatch === "sent" ? "confirmed" : "dispatch";
     return locked || (next && incoming > ms(a.lastTask)) ? conflict(reason, 60) : decide("hold", reason, 13);
   }
@@ -112,26 +116,42 @@ function decision(a: PulseAccount, w: Window): Decision {
   }
   if (c.caution === "attachment") return decide("check", "attachment", next && age <= 7 ? 84 : 30);
   if (pendingTip) return decide("check", "tip", tip > outgoing ? 93 : 65);
-  if (c.caution === "budget") return turn ? decide("check", "budget", 83) : decide("hold", "budget", 11);
+  if (c.caution === "budget") {
+    // A spending limit is not permission to sell. Only an established conversation
+    // with an independent topic and no unanswered approach warrants a manual look.
+    const clock = personalWindow(w, a.subscribed);
+    if (!turn && whale && risk && age < 21 && w.metrics.active28 >= 4 && c.topic && !a.queue
+      && !c.ping && !c.unknown && !c.offer && !c.refusal && !c.leftOpen && !c.sent.some((e) => e[7])
+      && c.questions.length < 2 && c.sent.length <= 3 && (clock.renewal || c.sessions < 2 && !c.questions.length)
+      && paid <= now - 2 * DAY && clock.due <= now) {
+      return decide("check", "budgetTopic", 50, clock.due, clock.kind);
+    }
+    return turn ? decide("check", "budget", 83) : decide("hold", "budget", 11);
+  }
   if (a.queue) return locked || a.queue.mine || !a.queue.by ? conflict("queued", a.queue.mine && risk ? 42 : 22) : decide("hold", "queued", 10);
   if (open) return age <= 7 ? decide("answer", "waiting", 99) : decide("check", "oldTurn", 79);
   if (turn) return decide("answer", c.social ? "social" : "newTurn", c.social ? 68 : 82);
   if (c.caution === "promise") return decide("check", "promise", 78, 0, "promise");
   if (next && !c.closed && !c.social) return decide("check", "oldTurn", age <= 7 ? 56 : 33);
-  if (w.saved?.facts.intent === "reader" && !w.saved.review.changed || group === "quiet" && !w.metrics.active28) {
+  if (c.reader || group === "quiet" && !w.metrics.active28
+      || c.reactionOnly && w.metrics.active28 <= 1) {
     return decide("wait", "reader", 16);
   }
   if (w.saved?.review.checkpoint && w.saved.review.changed && outgoing > incoming && age < 2 && !c.questions.length
-    && !c.unknown && !c.offer && !c.post && c.sessions === 1) {
+    && !c.unknown && !c.offer && c.sessions === 1) {
     return decide("wait", "complete", 16);
   }
   if (!incoming || age > 60) {
     return risk && paid > now - 30 * DAY ? decide("check", "review", 28) : decide("archive", "inactive", 2);
   }
-  if (c.post) return decide("hold", "fundraiser", 9);
   if (c.offer) return decide("hold", "ourOffer", 9);
   if (c.refusal || c.leftOpen) return decide("hold", "withdrawn", 8);
   const clock = personalWindow(w, a.subscribed);
+  if (c.fanPromise && whale && risk && age < 21 && !c.unknown && !c.ping && !c.questions.length
+      && c.sessions <= 2 && c.sent.length <= 3 && !c.sent.some((e) => e[7]) && !c.held) {
+    const due = Math.max(incoming + w.metrics.contactDays * DAY, outgoing + 2 * DAY, paid + 2 * DAY);
+    return due <= now ? decide("check", "fanPromise", 52, due) : decide("wait", "fanPromise", 16, due);
+  }
   if (c.sessions >= 2 && !clock.renewal || c.questions.length >= 2 || c.sent.length > 3 || c.ping) {
     return decide("hold", "repeat", 12);
   }
@@ -142,11 +162,18 @@ function decision(a: PulseAccount, w: Window): Decision {
     const revisit = whale && risk && age < 21 && w.metrics.active28 >= 4
       || gross >= REVIEW && clock.strong && outgoing <= now - 7 * DAY && age <= 30;
     const reason = clock.renewal ? "renewal" : "question";
-    if (revisit && clock.due <= now) return decide("check", reason, 59, clock.due, clock.kind);
+    if (revisit && clock.due <= now) {
+      if (!clock.renewal && whale && c.topic && !c.caution && c.sessions === 1 && age < 21 && w.metrics.active28 >= 4) {
+        return decide("personal", "followUp", 68, clock.due, clock.kind);
+      }
+      return decide("check", reason, 59, clock.due, clock.kind);
+    }
     return decide("hold", reason, 14, revisit ? clock.due : 0, revisit ? clock.kind : null);
   }
   if (c.closed && outgoing - incoming < 6 * HOUR || next && c.social) {
     const reason = c.ending ? "closed" : c.tiny ? "reaction" : "social";
+    if (whale && risk && next && !c.ending && c.topic && !c.caution && w.metrics.active28 >= 4 && age < 21
+      && w.median && outgoing && clock.due <= now) return decide("personal", "checkIn", 69, clock.due, clock.kind);
     if (whale && risk && age < 21 && clock.due <= now) return decide("check", reason, 55, clock.due, clock.kind);
     return decide("wait", reason, 12, risk && whale && age < 21 ? clock.due : 0, risk && whale && age < 21 ? clock.kind : null);
   }
@@ -176,6 +203,24 @@ function decision(a: PulseAccount, w: Window): Decision {
   }
   if (group === "pay" || group === "start" || group === "quiet") return decide("check", "review", 33);
   return decide("wait", w.median ? "recent" : "low", 15, w.early);
+}
+
+/** Reassess the personal thread first. A link should not shift the personal due date
+ * by two days. Avoid stacking optional messages in the same six-hour session.
+ * Matching the post alone can surface a review, never confirm the task. */
+function afterFundraiser(w: Window, action: Decision): Decision {
+  const post = w.fundraiser;
+  if (!post) return action;
+  const outreach = action.lane === "personal" || action.lane === "return";
+  const sessionEnd = ms(post.at) + 6 * HOUR;
+  if (post.afterDialogue && sessionEnd > w.now && (outreach || action.reason === "budgetTopic"
+    || action.lane === "check" && action.window && action.reason !== "promise")) {
+    return decide("wait", "fundraiser", 19, Math.max(sessionEnd, ms(action.nextCheck)), action.window);
+  }
+  if (post.similarTask && (outreach || action.lane === "answer")) {
+    return decide("check", action.reason, action.weight, ms(action.nextCheck), action.window);
+  }
+  return action;
 }
 
 /** Ordering within a shift, not a probability. Unanswered obligations precede optional check-ins. */
@@ -222,7 +267,18 @@ export function pulseRow(a: PulseAccount, talk: PulseTalk | undefined, now: numb
     || (ms(a.head) > ms(talk?.last) && ms(a.head) > now - 175 * DAY)
     || events.some((e) => e[5] && e[0] >= Math.min(incoming, outgoing))
     || (talk?.events.at(-1)?.[0] ?? 0) > now;
-  const saved = readPulseReview(a.assessment, events, now, { incoming, outgoing, paid, task, tip, behind, blocked, partial, holes });
+  const dispatch = dispatchOf(a, now);
+  const receipt = dispatch === "sent" || dispatch === "post" ? a.confirmation : null;
+  const post = events.findLast((e) => e[1] === "fundraiser" && !e[5]);
+  const fundraiser = post ? {
+    at: new Date(post[0]).toISOString(), by: post[2], afterDialogue: post[0] > Math.max(incoming, outgoing),
+    similarTask: dispatch === "record" && ms(a.similarPostAt) === post[0],
+  } : null;
+  const goalTask = !!fundraiser && (fundraiser.similarTask || dispatch === "post" && events.some((e) =>
+    e[1] === "fundraiser" && !e[5] && e[0] === receipt?.at));
+  const saved = readPulseReview(a.assessment, events, now, {
+    incoming, outgoing, paid, task: Math.max(task, post?.[0] ?? 0), tip, behind, blocked, partial, holes,
+  });
   const context = readContext(events, talk?.incoming ?? [], incoming, outgoing, tip, now, saved);
   const measured = measurePulse(a, events, inputs, now, partial, !!context.questions.length);
   const { gaps, median, metrics, support, payMedian, restarts, answered } = measured;
@@ -238,12 +294,11 @@ export function pulseRow(a: PulseAccount, talk: PulseTalk | undefined, now: numb
   }
   const recent = inputs.findIndex((t) => t >= now - 2 * DAY);
   const recentReturn = recent > 0 && inputs[recent]! - inputs[recent - 1]! >= 7 * DAY;
-  const dispatch = dispatchOf(a, now);
-  const receipt = dispatch === "sent" || dispatch === "post" ? a.confirmation : null;
   const w: Window = {
     ...measured, context, blocked, behind, incoming, outgoing, now, age, gross, early, paid, tip, signal: group, saved, dispatch,
+    fundraiser, goalTask,
   };
-  const { weight, ...action } = decision(a, w);
+  const { weight, ...action } = afterFundraiser(w, decision(a, w));
   const verifiedTopic = !!saved && !saved.review.changed && !saved.review.expired && !saved.facts.guarded
     && !!outgoing && !partial && (action.lane === "personal" && saved.facts.kind === "topic" && saved.facts.checkpoint?.outcome === "care"
       && personalWindow(w, subscribed).due <= now && tip <= now - 7 * DAY
@@ -254,7 +309,7 @@ export function pulseRow(a: PulseAccount, talk: PulseTalk | undefined, now: numb
   const version = createHash("sha256").update(JSON.stringify([
     member, gross, account, incoming, outgoing, paid, tip, task, queue, group, action, saved?.review, support,
     events.filter((e) => e[1] !== "bulk").slice(-20), gaps, context.caution, context.sessions, context.acknowledged,
-    a.reversal, a.custom, a.held, a.elsewhere, dispatch, a.confirmation, behind, context.hardStop,
+    a.reversal, a.custom, a.held, a.elsewhere, dispatch, a.confirmation, fundraiser, behind, context.hardStop,
   ])).digest("hex").slice(0, 20);
   return {
     member, ref, name, handle, conversation: a.conversation, verifiedTopic, version, queue, subscribed, account, seenAt: iso(ms(a.seen)), checkedAt: state?.checkedAt ?? null,
@@ -262,10 +317,12 @@ export function pulseRow(a: PulseAccount, talk: PulseTalk | undefined, now: numb
     lastIn: iso(incoming), lastOut: iso(outgoing), author: last?.[2] ?? null, lastPaid: iso(ms(a.lastPaid)),
     lastTaskAt: iso(task), lastTip: iso(tip), lastQuestion: iso(context.questions.at(-1)?.[0] ?? 0),
     daily, gaps, median, payMedian, recentReturn, attempts: context.sessions, restarts, answered, metrics,
+    personalMessages: context.sent.length, personalQuestions: context.questions.length,
     review: saved?.review ?? null, lastByMe: iso(byMe?.[0] ?? 0), dispatch, dispatchedAt: iso(receipt?.at ?? 0),
     dispatchedBy: receipt?.by ?? null, supportAt: iso(support), acknowledged: context.acknowledged,
     acknowledgedAt: iso(context.acknowledgedAt), tipReplyAt: iso(context.tipReplyAt),
-    topic: context.topic, caution: context.caution, priority: priority(a, w, weight, recentReturn),
+    topic: context.topic, topicAt: iso(context.topicAt), fundraiser,
+    caution: context.caution, priority: priority(a, w, weight, recentReturn),
     signal: group, important, reviewAt: iso(early), ...action,
   };
 }

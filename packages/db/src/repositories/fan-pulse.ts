@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import type { Database } from "../client.ts";
 import type { FanAccountStateFacts } from "./fan-account-state.ts";
 import { livePageSql } from "./realm.ts";
@@ -75,12 +75,29 @@ export type PulseAccount = FanAccountStateFacts & {
   missingTimes?: (number | null)[]; peerTimes?: number[]; olderIn?: Date | null; lastTask: Date | null; held: boolean; dispatched: boolean; reversal: boolean; custom: boolean;
   assessment?: unknown; payments?: PulsePayment[]; priorGross?: string;
   confirmation?: { at: number; by: string | null; post: boolean } | null;
+  similarPostAt?: Date | null;
   elsewhere: boolean; lastPaid: Date | null; paidDays?: number[]; lastTip: Date | null;
 };
 
 // Match the single-page lifetime ordering before applying visibility filters. Legacy rows have their own
 // bound, never displace an active rank, and are not part of the current standings.
 const LIMIT = 1_000;
+
+// Use the same page, platform and verified goal in the roster, receipt and history.
+// Neither a generic link nor a task draft is evidence of a fundraiser in the chat.
+function postRef(platform: SQL, body: SQL) {
+  return sql`case when ${platform}='fansly'
+    then substring(${body} from '(?i)https?://(?:www[.])?fansly[.]com/post/([0-9]+)(?![a-z0-9_-])')
+    when ${platform}='onlyfans'
+    then substring(${body} from '(?i)https?://(?:www[.])?onlyfans[.]com/([0-9]+)(?![a-z0-9_-])') end`;
+}
+
+function isFundraiser(page: number, platform: SQL, body: SQL) {
+  return sql`${body} ~* 'https?://' and exists (
+    select from creator_posts g where g.account_id=${page} and g.platform=${platform} and g.tip_goal_ref is not null
+      and g.platform_post_id=${postRef(platform, body)}
+  )`;
+}
 function roster(page: number) {
   return sql`
     ranked as materialized (
@@ -174,7 +191,7 @@ export async function pulseAccounts(db: Pick<Database, "execute">, page: number,
       (exists(select 1 from client_send_custody s where s.page_id=${page} and s.fan_ref=c.ref and s.state='dispatching')
        or exists(select 1 from client_outreach_fans o where o.page_id=${page} and o.fan_ref=c.ref and o.send_state in ('sending','uncertain')
           and o.clicked_at>now()-interval '48 hours')) as dispatched,
-      last_task.done_at as "lastTask",proof.confirmation,
+      last_task.done_at as "lastTask",proof.confirmation,proof.similar as "similarPostAt",
       (select jsonb_build_object('name',q.name, 'leased',coalesce(i.state='leased' and i.lease_until>now(),false),
         'mine',coalesce(assignee.user_id=${user} or assignee.person_id=(select person_id from person_logins where user_id=${user}),false), 'by',staff.display_name)
         from fan_queue_items i join fan_queues q on i.queue_id=q.id
@@ -208,23 +225,28 @@ export async function pulseAccounts(db: Pick<Database, "execute">, page: number,
       order by i.done_at desc nulls last,i.id desc limit 1
     ) last_task on true
     left join lateral (
-      select jsonb_build_object('at',floor(extract(epoch from max(m.occurred_at))*1000)::bigint,
-        'by',max(pe.display_name),'post',bool_or(g.platform_post_id is not null)) as confirmation
-      from client_send_attributions att
-      join message_archive m on m.account_id=att.page_id and m.platform=att.platform and m.message_ref=att.platform_message_id
-        and m.conversation_ref=c.conversation and m.is_sent_by_me and m.deleted_at is null and not coalesce(m.content_pending,false)
-        and m.occurred_at<=now() and coalesce(m.message_type,1)<>2
-      left join person_logins pl on pl.user_id=att.user_id left join people pe on pe.id=pl.person_id and not pe.is_test
-      left join creator_posts g on g.account_id=m.account_id and g.platform=m.platform and g.tip_goal_ref is not null
-        and g.platform_post_id=substring(m.text_plain from '(?i)https?://(?:www[.])?(?:fansly[.]com/post/|onlyfans[.]com/)([0-9]+)')
-      where last_task.done_at>now()-interval '48 hours' and att.page_id=${page} and att.platform=c.platform
-        and att.fan_ref=c.ref and att.user_id=last_task.done_by_user_id
-        and (att.conversation_ref is null or att.conversation_ref=c.conversation)
-        and m.occurred_at between last_task.done_at-interval '60 seconds' and last_task.done_at+interval '60 seconds'
-        and att.observed_at between last_task.done_at-interval '60 seconds' and last_task.done_at+interval '60 seconds'
-        and (att.observation_id=last_task.observation_id or
-          (nullif(btrim(last_task.text),'') is not null and btrim(last_task.text)=btrim(m.text_plain)))
-      having count(*)=1
+      select case when count(*) filter(where exact)=1 then (jsonb_agg(jsonb_build_object(
+        'at',floor(extract(epoch from occurred_at)*1000)::bigint,'by',display_name,'post',post
+      )) filter(where exact))->0 end as confirmation,
+        case when count(*)=1 and bool_and(not exact and same_goal) then max(occurred_at) end as similar
+      from (
+        select m.occurred_at,pe.display_name,g.platform_post_id is not null as post,
+          coalesce(att.observation_id=last_task.observation_id or
+            (nullif(btrim(last_task.text),'') is not null and btrim(last_task.text)=btrim(m.text_plain)),false) as exact,
+          coalesce(g.platform_post_id=${postRef(sql`m.platform`, sql`last_task.text`)},false) as same_goal
+        from client_send_attributions att
+        join message_archive m on m.account_id=att.page_id and m.platform=att.platform and m.message_ref=att.platform_message_id
+          and m.conversation_ref=c.conversation and m.is_sent_by_me and m.deleted_at is null and not coalesce(m.content_pending,false)
+          and m.occurred_at<=now() and coalesce(m.message_type,1)<>2
+        left join person_logins pl on pl.user_id=att.user_id left join people pe on pe.id=pl.person_id and not pe.is_test
+        left join creator_posts g on g.account_id=m.account_id and g.platform=m.platform and g.tip_goal_ref is not null
+          and g.platform_post_id=${postRef(sql`m.platform`, sql`m.text_plain`)}
+        where last_task.done_at>now()-interval '48 hours' and att.page_id=${page} and att.platform=c.platform
+          and att.fan_ref=c.ref and att.user_id=last_task.done_by_user_id
+          and (att.conversation_ref is null or att.conversation_ref=c.conversation)
+          and m.occurred_at between last_task.done_at-interval '60 seconds' and last_task.done_at+interval '60 seconds'
+          and att.observed_at between last_task.done_at-interval '60 seconds' and last_task.done_at+interval '60 seconds'
+      ) candidates
     ) proof on true
     order by c.legacy,c.rank`);
   return result.rows;
@@ -233,9 +255,9 @@ export async function pulseAccounts(db: Pick<Database, "execute">, page: number,
 /** Rows stay inside Hub. Only a short personal tail is read for conversation boundaries; message text is
  * never returned by the roster endpoint. A bounded incomplete prefix cannot justify another approach. */
 export type PulseEvent = [
-  at: number, kind: "in" | "tip" | "out" | "bulk", author: string | null, question: boolean,
+  at: number, kind: "in" | "tip" | "out" | "bulk" | "fundraiser", author: string | null, question: boolean,
   priced: boolean, pending: boolean, empty: boolean, linked: boolean,
-  media?: boolean, mine?: boolean, text?: string | null, post?: boolean,
+  media?: boolean, mine?: boolean, text?: string | null,
 ];
 export type PulseTalk = {
   conversation: string; events: PulseEvent[]; last: Date | null; partial: boolean; incoming?: string[];
@@ -264,7 +286,7 @@ export async function pulseTalks(db: Pick<Database, "execute">, page: number, co
       select c.conversation, m.occurred_at, m.id, m.is_sent_by_me, m.is_tip,
         m.media, m.content_pending, m.deleted_at, m.sender_role, m.message_type, m.platform, m.message_ref,
         coalesce(m.price_mills,0) as price, md5(coalesce(m.text_plain,'')) as fingerprint,
-        left(coalesce(m.text_plain,'') || ' ' || coalesce(m.tip_text_plain,''),2000) as words, c.ref
+        left(coalesce(m.text_plain,'') || ' ' || coalesce(m.tip_text_plain,''),2000) as words, m.text_plain, c.ref
       from selected c cross join lateral (
         select id, occurred_at, is_sent_by_me, is_tip, content_pending, deleted_at, sender_role, message_type,
           platform,message_ref,price_mills,text_plain,tip_text_plain,coalesce(jsonb_array_length(media_metadata),0)>0 as media
@@ -276,7 +298,9 @@ export async function pulseTalks(db: Pick<Database, "execute">, page: number, co
       select f.*, pe.display_name as author,
         coalesce(a.user_id=${user} or pe.id=(select person_id from person_logins where user_id=${user}),false) as mine,
         case when not f.is_sent_by_me then case when f.is_tip then 'tip' else 'in' end
-          when f.message_type=2 or r.fingerprint is not null or (t.fingerprint is not null and a.user_id is null) then 'bulk'
+          when f.message_type=2 then 'bulk'
+          when not coalesce(f.content_pending,false) and ${isFundraiser(page, sql`f.platform`, sql`f.text_plain`)} then 'fundraiser'
+          when r.fingerprint is not null or (t.fingerprint is not null and a.user_id is null) then 'bulk'
           else 'out' end as kind
       from facts f
       left join recurring r on f.is_sent_by_me and r.hour=date_trunc('hour',f.occurred_at)
@@ -292,21 +316,17 @@ export async function pulseTalks(db: Pick<Database, "execute">, page: number, co
     select conversation, max(occurred_at) as last, count(*)>${MESSAGES} as partial,
       coalesce(json_agg(json_build_array(floor(extract(epoch from occurred_at)*1000)::bigint,kind,author,
         words ~ '[?？]',price>0,coalesce(content_pending,false),btrim(words)='',words ~* '(https?://|/post/)',media,mine,
-        case when kind<>'bulk' and not coalesce(content_pending,false) and (
+        case when kind not in ('bulk','fundraiser') and not coalesce(content_pending,false) and (
           pos<=20 or (kind='out' and occurred_at>now()-interval '30 days' and words ~* '(thank|thx|grazie|merci|danke|спасиб|благодар|tysm|appreciate)')
           or (kind='in' and words ~* '(stop|alone|unsubscribe|message me|dm me|write to me|text me|contact me|пиши|писать|покое)')
-        ) then words end,
-        kind='out' and words ~* '(https?://|/post/)' and exists (
-          select from creator_posts g where g.account_id=${page} and g.platform=ordered.platform and g.tip_goal_ref is not null
-            and g.platform_post_id=substring(words from '(?i)https?://(?:www[.])?(?:fansly[.]com/post/|onlyfans[.]com/)([0-9]+)')
-        ))
+        ) then words end)
         order by occurred_at,id) filter(where deleted_at is null and (is_sent_by_me or sender_role='fan')),'[]') as events
     from ordered group by conversation`);
   return result.rows;
 }
 
 export type PulseHistoryItem = {
-  id: string; at: Date; kind: "fan" | "us" | "mass" | "deleted" | "pending" | "tip";
+  id: string; at: Date; kind: "fan" | "us" | "mass" | "fundraiser" | "deleted" | "pending" | "tip";
   sender: string | null; text: string; media: number; price: string | null;
 };
 
@@ -335,7 +355,9 @@ export async function pulseConversation(db: Database, page: number, member: numb
     select m.id::text, m.occurred_at as at,
       case when m.deleted_at is not null then 'deleted' when m.content_pending then 'pending'
         when not m.is_sent_by_me then case when m.is_tip then 'tip' else 'fan' end
-        when m.message_type=2 or ${clockHourTextBurstSql("m", AWAITING_MASS_MIN_CHATS)}>=${AWAITING_MASS_MIN_CHATS}
+        when m.message_type=2 then 'mass'
+        when ${isFundraiser(page, sql`m.platform`, sql`m.text_plain`)} then 'fundraiser'
+        when ${clockHourTextBurstSql("m", AWAITING_MASS_MIN_CHATS)}>=${AWAITING_MASS_MIN_CHATS}
           or (a.user_id is null and exists(select 1 from page_automated_messages t
             where t.page_id=${page} and length(t.message_text)>5 and t.message_text=m.text_plain)) then 'mass'
         else 'us' end as kind,

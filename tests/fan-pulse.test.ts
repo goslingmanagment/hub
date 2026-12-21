@@ -5,7 +5,7 @@ import { calibratePulse } from "../apps/runtime/src/services/fan-pulse-calibrati
 import { cadence, DAY, HOUR } from "../apps/runtime/src/services/fan-pulse-metrics.ts";
 import { pulseRow } from "../apps/runtime/src/services/fan-pulse-rules.ts";
 import { collections, markKey, type Mark } from "../apps/workboard/src/screens/fans/pulse/model.ts";
-import { filtered, initial, matches } from "../apps/workboard/src/screens/fans/pulse/filters.ts";
+import { confirmed, filtered, initial, matches, reconcile, segmentsFor } from "../apps/workboard/src/screens/fans/pulse/filters.ts";
 
 const now = Date.parse("2026-04-04T13:00:00Z");
 const at = (days: number) => now - days * DAY;
@@ -23,6 +23,8 @@ const line = (time: number, kind: PulseEvent[1], text: string, mine = false): Pu
   [time, kind, kind === "out" ? "Agent" : null, text.includes("?"), false, false, !text, text.includes("https:"), false, mine, text];
 const fan = (days: number, words = "A thought") => line(at(days), "in", words);
 const team = (days: number, words = "I remember", mine = false) => line(at(days), "out", words, mine);
+const campaign = (days: number): PulseEvent =>
+  [at(days), "fundraiser", "Staff", true, false, false, false, true, false, true, "Thank you for the support! https://fansly.com/post/9"];
 const talk = (events: PulseEvent[]): PulseTalk => ({
   conversation: "33", events, incoming: [], last: new Date(events.at(-1)![0]), partial: false,
 });
@@ -124,6 +126,100 @@ describe("Pulse conversation decisions", () => {
     expect(row([...events, line(at(2), "bulk", "A broadcast")]).version).toBe(base.version);
     expect(row([...regular, team(6, "edited", true)]).version).not.toBe(base.version);
     expect(row([...events, fan(1)]).version).not.toBe(base.version);
+  });
+});
+
+describe("fundraiser links are separate from personal dialogue", () => {
+  const task = { lastTask: new Date(at(1)), confirmation: { at: at(1), by: "Staff", post: true } };
+  const previous = [...regular, team(6, "hello", true)];
+
+  it("preserves personal clocks and the first speaker across a campaign and receipt expiry", () => {
+    const before = row(previous);
+    const after = row([...previous, campaign(1)], { ...task, assessment: reviewed });
+    expect(after).toMatchObject({
+      lane: "personal", shift: true, reason: before.reason, nextCheck: before.nextCheck, lastOut: before.lastOut,
+      author: "Agent", lastByMe: before.lastByMe, attempts: 1, personalMessages: 1, personalQuestions: 0, lastQuestion: null, reviewAt: before.reviewAt,
+      dispatch: "post", fundraiser: { at: iso(at(1)), by: "Staff", afterDialogue: true, similarTask: false },
+      review: { checkpoint: { first: "quiet", team: null, fundraiser: iso(at(1)) } },
+    });
+    expect(after.version).not.toBe(before.version);
+    const guarded = { ...reviewed, guarded: true, disposition: "hold" };
+    expect(row([...previous, campaign(1)], { ...task, assessment: guarded }))
+      .toMatchObject({ lane: "hold", verifiedTopic: false, review: { changed: true } });
+    expect(row([...previous, campaign(1)], { ...task, assessment: { ...reviewed, intent: "reader" } }))
+      .toMatchObject({ lane: "wait", reason: "reader" });
+    expect(row([...previous, campaign(3)], { lastTask: new Date(at(3)) })).toMatchObject({
+      lane: "personal", dispatch: "none", lastOut: before.lastOut,
+    });
+    const returned = row([...previous, campaign(1), fan(0.1, "Still here?")], { ...task, assessment: reviewed });
+    expect(returned).toMatchObject({ lane: "answer", fundraiser: { afterDialogue: false },
+      review: { checkpoint: { first: "fan", fundraiser: iso(at(1)) } } });
+  });
+
+  it("keeps live questions, pending tips and promises open without treating a promo as a thank-you", () => {
+    const incoming = row([team(4), fan(1.2, "Can we talk?"), campaign(1)], task);
+    expect(incoming).toMatchObject({ lane: "answer", lastByMe: null, metrics: { pendingSince: iso(at(1.2)) } });
+    expect(row([...previous, campaign(1)], { ...task, lastTip: new Date(at(2)) }))
+      .toMatchObject({ reason: "tip", acknowledged: false, tipReplyAt: null });
+    expect(row([...regular, team(6, "I'll find out"), campaign(1)], task).reason).toBe("promise");
+    expect(row([...previous, campaign(0.1)])).toMatchObject({ lane: "wait", reason: "fundraiser", nextCheck: iso(at(0.1) + 6 * HOUR) });
+    expect(row([team(4), fan(0.2, "Can we talk?"), campaign(0.1)]).lane).toBe("answer");
+  });
+
+  it("only requests manual review of an edited task for the identical post and preserves stronger locks", () => {
+    const edited = { lastTask: task.lastTask, similarPostAt: new Date(at(1)) };
+    const events = [...previous, campaign(1)];
+    const possible = row(events, edited);
+    expect(possible).toMatchObject({ dispatch: "record", dispatchedAt: null, fundraiser: { similarTask: true }, lane: "check", shift: true });
+    expect(confirmed(possible)).toBe(false);
+    expect(reconcile(possible)).toBe(true);
+    for (const fields of [{ lastTask: task.lastTask }, { ...edited, similarPostAt: new Date(at(1.1)) }, { ...edited, dispatched: true },
+      { ...task, held: true }, { ...task, queue: { by: "Agent", leased: true, mine: true, name: "One" } }]) {
+      expect(row(events, fields).lane).toBe("hold");
+    }
+    expect(row(events, { ...task, incomplete: true }).reason).toBe("history");
+    expect(row(events, { ...task, unavailable: true }).lane).toBe("archive");
+    expect(row([fan(5, "I need some time"), campaign(1)], task).reason).toBe("space");
+    expect(row([fan(5, "I need some space"), fan(4.99, "Thanks"), campaign(1)], task).reason).toBe("space");
+    expect(row([fan(5, "Stop messaging me"), campaign(1)], task).reason).toBe("boundary");
+    expect(row([...previous, team(3, "hello again"), campaign(1)], task).reason).toBe("repeat");
+  });
+
+  it("counts actual prompts and only discounts an acknowledgement after a renewal", () => {
+    const compliment = team(6, "I love how much time you spend on your project");
+    expect(row([...regular, compliment, campaign(1)], task).personalQuestions).toBe(0);
+    expect(row([...regular, team(6, "How long have you had your dog"), campaign(1)], task).personalQuestions).toBe(1);
+    expect(row([team(4), fan(1.2, "hey how much for this"), campaign(1)], task).reason).toBe("waiting");
+    const sub = { ...task, payments: [[at(5.5), "subscription", gross(10), false] as PulsePayment] };
+    expect(row([...regular, compliment, team(5, "Hello again"), campaign(1)], sub).reason).toBe("repeat");
+    expect(row([...regular, compliment, team(5, "Thank you for your support"), campaign(1)], sub).reason).toBe("renewal");
+  });
+
+  it("finds the fan's own topic but keeps repeated attempts, sparse reactions and spending limits out of contact", () => {
+    const story = [...regular, fan(6, "I am taking a trip"), team(5.9), fan(5.5, "Haha"), campaign(1)];
+    expect(row(story, task)).toMatchObject({ lane: "personal", reason: "checkIn", topicAt: iso(at(6)), topic: "travel" });
+    const topic = [...regular, fan(6, "I adopted a dog"), team(5.5, "how are you?")];
+    expect(row([...topic, campaign(1)], task)).toMatchObject({ lane: "personal", reason: "followUp", topic: "pet" });
+    expect(row([...topic, team(5.49, "Hello?"), campaign(1)], task).reason).toBe("repeat");
+    expect(row([fan(10, "😄"), team(9, "https://klipy.com/gifs/test"), campaign(1)], task))
+      .toMatchObject({ lane: "wait", reason: "reader" });
+    expect(row([...regular, fan(6, "I adopted a dog"), fan(5.9, "I can't spend"), team(5.8), campaign(1)], task))
+      .toMatchObject({ lane: "check", reason: "budgetTopic", caution: "budget" });
+    expect(row([...topic, fan(2, "Next time we talk I'll tell you"), team(1.9), campaign(1)], task))
+      .toMatchObject({ lane: "wait", reason: "fanPromise" });
+  });
+
+  it("excludes contaminated restarts and partitions the visible after-campaign queue", () => {
+    expect(row([fan(8), campaign(4.5), team(4), fan(3)]).restarts).toBe(0);
+    expect(row([fan(8), team(4), campaign(3.9), fan(3)]).restarts).toBe(0);
+    expect(row([fan(11), campaign(8), team(4), fan(3)])).toMatchObject({ restarts: 1, answered: 1 });
+    const after = [...previous, campaign(1)];
+    const rows = [row(after, task), row([...after, fan(0.5)], task), row(after, { ...task, held: true }),
+      row(after, { ...task, gross: gross(100) }), row(after, { ...task, unavailable: true }), row([...previous, campaign(0.05)])];
+    const group = collections(rows, new Map(), iso(now)).afterGoal.rows;
+    expect(group).toHaveLength(3);
+    expect(segmentsFor("afterGoal").map(([, select]) => group.filter(select).length)).toEqual([3, 1, 1, 1]);
+    expect(rows.filter((r) => filtered(r, { ...initial, state: "fundraiser" }, new Map()))).toHaveLength(5);
   });
 });
 

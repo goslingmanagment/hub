@@ -17,29 +17,36 @@ function example(page: string, now: Date) {
     const lane = i > 87 ? "archive" : i > 24 && i % 10 === 0 ? "return" : lanes[i % lanes.length]!;
     const lag = lane === "answer" ? 0.3 + i / 3 : lane === "wait" ? 12 : 84 + 23 * (i % 16);
     const lastIn = at(lag), lastOut = at(lane === "answer" ? lag + 8 : lag - 2);
-    const grossMills = millsToNumber(millsFromDollars(48 + 1000 * (1 - i / 94) ** 2));
+    const grossMills = millsToNumber(millsFromDollars(Math.round(48 + 1000 * (1 - i / 94) ** 2)));
+    const author = ["Лев", "Майя", "Павел"][i % 3]!;
+    const goal = [0, 5, 6, 9, 10, 14].includes(i) ? at(15 + i) : null;
+    const similarTask = i === 9;
     return {
       member, ref: fan.platformUserId, conversation: i < 92 ? fan.platformUserId : null, name: fan.displayName, handle: fan.username, rank: i > 91 ? null : member,
       version: String(member), grossMills, subscribed: fan.isSubscriber, seenAt: at(i + 1), checkedAt: at(1),
       account: i > 91 ? "legacy" : i > 87 ? "blocked" : "seen", hasChat: i < 92, partial: false,
-      queue: lane === "check" ? { name: "Проверить диалог", mine: i % 2 === 1, by: i % 2 === 1 ? "Вы" : "Лев", leased: false } : null,
-      lastIn, lastOut, author: ["Лев", "Майя", "Павел"][i % 3]!, lastPaid: at(235 + i), lastTip: null,
-      lastTaskAt: null, lastQuestion: lane === "hold" ? lastOut : null, recentReturn: lane === "answer" && i % 3 === 1,
+      queue: lane === "check" && !goal ? { name: "Проверить диалог", mine: i % 2 === 1, by: i % 2 === 1 ? "Вы" : "Лев", leased: false } : null,
+      lastIn, lastOut, author, lastPaid: at(235 + i), lastTip: null,
+      lastTaskAt: goal, lastQuestion: lane === "hold" ? lastOut : null, recentReturn: lane === "answer" && i % 3 === 1,
       daily: Array.from({ length: 14 }, (_, day) => (13 - day < Math.floor(lag / 24) ? 0 : (day * 7 + i) % 12)),
       gaps: [1, 2, 1, 3, 2, 2], median: 2, payMedian: 4, restarts: 5, answered: 3, attempts: lane === "answer" ? 0 : 1,
+      personalMessages: lane === "answer" ? 0 : 1, personalQuestions: lane === "hold" ? 1 : 0,
       signal: lane === "archive" ? "missing" : lane === "answer" || lane === "wait" ? "stable" : lag >= 336 ? "lost" : "fade",
       important: grossMills >= millsToNumber(millsFromDollars(250)),
       reviewAt: grossMills >= millsToNumber(millsFromDollars(250)) ? at(lag - 50) : null, lane,
-      caution: null, topic: lane === "personal" || lane === "return" ? "travel" : null, verifiedTopic: false,
+      caution: null, topic: lane === "personal" || lane === "return" || similarTask ? "travel" : null,
+      topicAt: lane === "personal" || lane === "return" || similarTask ? lastIn : null, verifiedTopic: false,
       window: lane === "personal" ? "rhythm" : null, nextCheck: lane === "wait" ? at(-38) : lane === "personal" ? at(lag - 50) : null,
-      dispatch: "none", dispatchedAt: null, dispatchedBy: null, supportAt: null, acknowledged: false, acknowledgedAt: null, tipReplyAt: null,
+      fundraiser: goal ? { at: goal, by: author, afterDialogue: goal > lastIn && goal > lastOut, similarTask } : null,
+      dispatch: similarTask ? "record" : goal ? "post" : "none", dispatchedAt: similarTask ? null : goal,
+      dispatchedBy: goal && !similarTask ? author : null, supportAt: null, acknowledged: false, acknowledgedAt: null, tipReplyAt: null,
       lastByMe: i % 3 === 1 && i < 88 ? lastOut : null,
       shift: ["answer", "personal", "check", "return"].includes(lane), needsAttention: lane === "answer",
       priority: (lane === "answer" ? 950 : lane === "personal" ? 800 : lane === "return" ? 700 : lane === "check" ? 550 : 50) + 94 - i,
       review: i < 15 ? {
-        at: at(65), changed: lag < 67, guarded: false, caution: null, disposition: "check", expired: true, scope: "normal",
+        at: at(65), changed: lag < 67 || !!goal, guarded: false, caution: null, disposition: "check", expired: true, scope: "normal",
         checkpoint: { at: at(66), prior: i < 3 ? "now" : "skip", outcome: i < 3 ? null : i % 3 ? "care" : "later",
-          first: lag < 66 ? lane === "answer" ? "team" : "fan" : "quiet",
+          first: lag < 66 ? lane === "answer" ? "team" : "fan" : "quiet", fundraiser: lag >= 66 ? goal : null,
           fan: lag < 66 ? lastIn : null, team: lag < 66 ? lastOut : null, author: lag < 66 ? ["Лев", "Майя", "Павел"][i % 3]! : null },
       } : null,
       metrics: {
@@ -50,7 +57,7 @@ function example(page: string, now: Date) {
         spend30Mills: millsToNumber(millsFromDollars(21)), prior30Mills: millsToNumber(millsFromDollars(16)),
         tip7Mills: 0, lastTipMills: null,
       },
-      reason: lane === "archive" ? "access" : lane === "answer" ? "waiting" : lane === "hold" ? "question"
+      reason: similarTask ? "checkIn" : lane === "archive" ? "access" : lane === "answer" ? "waiting" : lane === "hold" ? "question"
         : lane === "check" ? "queued" : lane === "wait" ? "recent" : "rhythm",
     };
   });
@@ -90,6 +97,8 @@ export const fanPulseHandlers: DemoHandlers = {
       { id: "1", at: row.lastIn!, kind: "fan", sender: null, text: "I finally booked that trip we talked about!", media: 0, priceMills: null },
       { id: "2", at: row.lastOut!, kind: "us", sender: row.author, text: "I remember your plans for the coast 🌊", media: 0, priceMills: null },
     ];
+    if (row.fundraiser) lines.push({ id: "3", at: row.fundraiser.at, kind: "fundraiser", sender: row.fundraiser.by,
+      text: "Here's the link to my birthday goal 🎈", media: 0, priceMills: null });
     return { member: row.member, asOf: iso(request.now), before: null, messages: lines.sort((a, b) => a.at.localeCompare(b.at)) };
   },
 };

@@ -21,7 +21,7 @@ const review = z.object({
   checkpoint: z.object({
     at: isoTimestamp, prior: z.enum(["now", "team", "answer", "check", "skip"]),
     outcome: z.enum(["care", "answer", "check", "pause", "later", "reader"]).nullable(),
-    first: z.enum(["quiet", "team", "fan", "ambiguous"]), fan: instant, team: instant, author: z.string().nullable(),
+    first: z.enum(["quiet", "team", "fan", "ambiguous"]), fan: instant, team: instant, author: z.string().nullable(), fundraiser: instant,
   }).nullable(),
 });
 const metrics = z.object({
@@ -59,21 +59,25 @@ const row = z.object({
   lastTip: instant, lastTaskAt: instant, lastQuestion: instant, recentReturn: z.boolean(),
   daily: z.array(count), // 14 MSK days, ending today, incoming conversation only.
   gaps: z.array(count), median: z.number().nullable(), payMedian: z.number().nullable(),
-  restarts: count, answered: count, attempts: count,
+  restarts: count, answered: count, attempts: count, personalMessages: count, personalQuestions: count,
   signal: z.enum(["fade", "lost", "soon", "pay", "quiet", "start", "stable", "few", "archive", "never", "missing"]),
   important: z.boolean(), reviewAt: instant,
   lane, metrics, review: review.nullable(), lastByMe: instant, nextCheck: instant,
   priority: count, shift: z.boolean(), needsAttention: z.boolean(),
   dispatch: z.enum(["none", "pending", "record", "sent", "post"]), dispatchedAt: instant, dispatchedBy: z.string().nullable(),
+  fundraiser: z.object({
+    at: isoTimestamp, by: z.string().nullable(), afterDialogue: z.boolean(), similarTask: z.boolean(),
+  }).nullable(),
   supportAt: instant, acknowledged: z.boolean(), acknowledgedAt: instant, tipReplyAt: instant, verifiedTopic: z.boolean(),
   window: z.enum(["rhythm", "sparse", "renewal", "closing", "question", "comeback", "promise"]).nullable(),
   caution,
-  topic: z.enum(["travel", "plans", "work", "hobby", "pet", "food", "project"]).nullable(),
+  topic: z.enum(["travel", "plans", "work", "hobby", "pet", "food", "project"]).nullable(), topicAt: instant,
   reason: z.enum(["access", "history", "boundary", "unknown", "queued", "dispatch", "hold", "order", "chargeback",
     "elsewhere", "repeat", "question", "paid", "tip", "waiting", "rhythm", "recent", "low", "inactive", "review", "early",
     "approval", "complaint", "consent", "promise", "attachment", "budget", "space", "closed", "reaction",
     "confirmedTip", "oldTurn", "reader", "complete", "stale", "noTopic", "ourOffer", "support", "confirmed", "post", "renewal", "sparse", "later",
-    "topic", "returning", "paused", "contribution", "withdrawn", "social", "newTurn", "fundraiser"]),
+    "topic", "returning", "paused", "contribution", "withdrawn", "social", "newTurn", "fundraiser",
+    "budgetTopic", "followUp", "checkIn", "fanPromise"]),
 });
 export const fanPulseListSchema = z.object({
   page, asOf: isoTimestamp, total: count, loaded: count, legacy: count, service: count, awards: count,
@@ -83,7 +87,7 @@ export const fanPulseListSchema = z.object({
 export const fanPulseHistorySchema = z.object({
   member: intId, before: z.string().nullable(), asOf: isoTimestamp,
   messages: z.array(z.object({
-    id: z.string(), at: isoTimestamp, kind: z.enum(["fan", "us", "tip", "mass", "deleted", "pending"]),
+    id: z.string(), at: isoTimestamp, kind: z.enum(["fan", "us", "tip", "mass", "fundraiser", "deleted", "pending"]),
     sender: z.string().nullable(), text: z.string(), media: count, priceMills: mills.nullable(),
   })),
 });

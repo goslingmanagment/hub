@@ -45,12 +45,19 @@ function History({ board, row, user, preview }: Context & { preview?: () => void
   if (preview) {
     const direct = messages.filter((m) => m.kind === "fan" || m.kind === "us" || m.kind === "tip");
     const tail = direct.slice(-3);
+    const source = row.shift && row.topicAt && row.topic && showTopic(row)
+      ? direct.find((m) => m.kind === "fan" && m.at === row.topicAt) : null;
     return <div className="fp-preview">
-      <strong>Последние реплики <button onClick={preview}>Вся история →</button></strong>
-      {direct.some((m) => m.at > board.asOf) && <p role="status">Есть сообщения новее разбора. Обновите список перед решением.</p>}
+      <strong>Личный разговор <button onClick={preview}>Вся история →</button></strong>
+      {messages.some((m) => m.kind !== "mass" && m.at > board.asOf) && <p role="status">Есть сообщения новее разбора. Обновите список перед решением.</p>}
+      {source && row.topic && !tail.includes(source) && <article className="fp-topic">
+        <header><b>{subject[row.topic]} · фан</b><time>{when(source.at)}</time></header>
+        <p>{source.text}</p>
+      </article>}
       {!tail.length && <p>В последних сообщениях нет личных реплик.</p>}
-      {tail.map((m) => <article key={m.id} data-team={m.kind === "us" || undefined}>
-        <header><b>{m.kind === "tip" ? "Чаевые" : m.kind === "us" ? m.sender ?? "Команда" : "Фан"}</b>
+      {tail.map((m) => <article key={m.id} data-team={m.kind === "us" || undefined} className={m === source ? "fp-topic" : undefined}>
+        <header><b>{m.kind === "tip" ? "Чаевые" : m.kind === "us" ? m.sender ?? "Команда" : "Фан"}
+          {m === source && row.topic && " · " + subject[row.topic]}</b>
           <time>{when(m.at)}</time></header>
         <p>{m.text || (m.media ? "Вложений · " + m.media : "Без текста")}</p>
       </article>)}
@@ -63,8 +70,9 @@ function History({ board, row, user, preview }: Context & { preview?: () => void
       void history.fetchNextPage();
     }}>{history.isFetchingNextPage ? "Загрузка…" : "Показать более ранние"}</button>}
     {messages.map((m, i) => {
-      const mine = m.kind === "us" || m.kind === "mass";
-      const from = m.kind === "mass" ? "Рассылка" : mine ? m.sender ?? "Страница" : m.kind === "tip" ? "Чаевые" : row.name;
+      const mine = m.kind === "us" || m.kind === "mass" || m.kind === "fundraiser";
+      const from = m.kind === "mass" ? "Рассылка" : m.kind === "fundraiser" ? "Сбор · " + (m.sender ?? "Страница")
+        : mine ? m.sender ?? "Страница" : m.kind === "tip" ? "Чаевые" : row.name;
       const hidden = m.kind === "deleted" || m.kind === "pending";
       return <div key={m.id}>
         {(i === 0 || day(m.at) !== day(messages[i - 1]!.at)) && <time>{day(m.at)} · МСК</time>}
@@ -107,19 +115,22 @@ function Breakdown({ row: r, board }: Context) {
       <dt>Последняя покупка или типс</dt><dd>{when(m.lastPurchase)}</dd>
       <dt>Медиана пауз в покупках</dt><dd>{r.payMedian ? r.payMedian + " д" : "Мало истории"}</dd>
       <dt>Сигнал снижения трат</dt><dd>{m.payThreshold ? "От " + m.payThreshold + " д" : "Мало данных"}</dd>
-      <dt>Контактов после фана</dt><dd>{r.attempts}</dd>
+      <dt>Личных обращений после фана</dt><dd>{r.attempts}</dd>
+      <dt>Сообщений / из них с вопросом</dt><dd>{r.personalMessages} / {r.personalQuestions}</dd>
+      {r.fundraiser && <><dt>Ссылка на сбор</dt><dd>{when(r.fundraiser.at)}</dd></>}
       <dt>Статус</dt><dd>{accountLabel[r.account]}</dd>
       <dt>Проверка аккаунта</dt><dd>{when(r.checkedAt)}</dd>
     </dl>
     <p>Риск отмечаем после трёх суток тишины, если пауза длиннее обычной. Для трат от $250 проверяем с 48 часов, учитывая ритм фана и последний ответ команды.</p>
     <p>Начало беседы считаем после шести часов тишины, по одному разу за день. Три полные недели показаны от старой к новой. Часы подсказываем, когда в одно окно попало не меньше половины начал за восемь и более дней.</p>
     <p>Для ритма покупок берём до 120 дней от последней покупки или чаевых. Нужно хотя бы четыре дня покупок за последние 60 дней. Продления в ритм не входят.</p>
-    <p>Учитываем личные сообщения за 175 дней на этой странице, без массовых рассылок и автоматических приветствий.
+    <p>Учитываем личные сообщения за 175 дней на этой странице, без массовых рассылок, автоматических приветствий и ссылок на сборы.
+      После ссылки отделяем новую инициативу команды от той же беседы интервалом в шесть часов. На вопрос фана можно ответить сразу.
       {r.partial && " Есть ограничения в глубине истории. Последние реплики проверяются отдельно."}</p>
   </div>;
 }
 
-const first = { quiet: "Новых реплик нет", team: "Первой написала команда", fan: "Фан вернулся первым", ambiguous: "Порядок не подтверждён" };
+const first = { quiet: "Личных реплик не было", team: "Разговор начала команда", fan: "Первой была реплика фана", ambiguous: "Порядок не подтверждён" };
 const outcome = { care: "Личное без продажи", answer: "Ответить", check: "Проверить", pause: "Пауза", later: "Сверить позже", reader: "Читает без диалога" };
 const prior = { now: "Вернуть", team: "У команды", answer: "Ответить", check: "Проверить", skip: "Пропустить" };
 const disposition = { hold: "Пауза", done: "Завершено", check: "Проверить", answer: "Ответить", team: "У команды", live: "Общение идёт", back: "Вернуть" };
@@ -139,6 +150,7 @@ function Past({ row: r, mask }: Context) {
       <p>{prior[cut.prior]}{cut.outcome ? " → " + outcome[cut.outcome] : " · исходная очередь"}</p>
       <b>{first[cut.first]}</b>
       <dl>
+        {cut.fundraiser && <><dt>Ссылка на сбор</dt><dd>{when(cut.fundraiser)}</dd></>}
         <dt>Фан</dt><dd>{when(cut.fan)}</dd>
         <dt>{mask ? "Команда" : cut.author ?? "Команда"}</dt><dd>{when(cut.team)}</dd>
       </dl>
@@ -149,23 +161,41 @@ function Past({ row: r, mask }: Context) {
   </section>;
 }
 
+function showTopic(r: Row) {
+  return r.lane === "personal" || r.lane === "return" || ["checkIn", "followUp", "budgetTopic", "returning"].includes(r.reason);
+}
+
+function Fundraiser({ row, mask }: Context) {
+  const post = row.fundraiser;
+  if (!post || !post.afterDialogue && row.dispatch !== "post" && !post.similarTask) return null;
+  return <section className="fp-fundraiser">
+    <div><span>Лично · {mask ? "Команда" : row.author ?? "Страница"}</span><b>{when(row.lastOut)}</b></div>
+    <div><span>Сбор · {mask ? "Команда" : post.by ?? "Страница"}</span><b>{when(post.at)}</b></div>
+  </section>;
+}
+
 function Summary(props: Context & { open: () => void }) {
   const { row: r, board: b, mask, open } = props;
   const m = r.metrics;
   return <div className="fp-facts">
+    <Fundraiser {...props} />
     <section className="fp-reason" data-lane={r.lane}>
       <strong>{action(r)} <small>{lanes[r.lane] !== action(r) && lanes[r.lane]}</small></strong>
       <p>{reasons[r.reason]}</p>
+      {r.reason === "repeat" && <p>После последней реплики фана · личных сообщений {r.personalMessages},
+        из них с вопросом {r.personalQuestions}. {r.attempts > 1 && "Отдельных обращений · " + r.attempts + "."}</p>}
       {r.caution && r.caution !== r.reason && <p>{advice[r.caution]}</p>}
-      {r.lane === "check" && r.dispatch !== "none" && <p>Есть новый ход или обязательство. Сначала сверьте диалог с заданием.</p>}
+      {r.lane === "check" && (r.dispatch === "sent" || r.dispatch === "pending") && <p>Сначала сверьте диалог с заданием.</p>}
       {r.dispatch === "record" && r.lastTaskAt && <p>
-        {r.lastOut && Math.abs(Date.parse(r.lastOut) - Date.parse(r.lastTaskAt)) <= 60_000
+        {r.fundraiser?.similarTask
+          ? "Сбор и чаттер совпали, текст отличается. Сначала сверьте историю."
+          : r.lastOut && Math.abs(Date.parse(r.lastOut) - Date.parse(r.lastTaskAt)) <= 60_000
           ? "В ту же минуту команда писала в этот чат. Связь сообщения с заданием не подтверждена."
           : "Для задания нет точного совпадения с сообщением в архиве."}
-        {" "}Отметка · {when(r.lastTaskAt)} МСК. Повторно не писать.
+        {" "}Отметка · {when(r.lastTaskAt)} МСК. Не повторяйте задание.
       </p>}
       {r.nextCheck && <p><b>{r.nextCheck <= b.asOf ? "Срок сверки наступил" : "Следующая сверка"} · {when(r.nextCheck)} МСК</b></p>}
-      {(r.lane === "personal" || r.lane === "return") && <p>{r.verifiedTopic && "Тема проверена за последние сутки. "}
+      {showTopic(r) && (r.verifiedTopic || !mask && r.topic) && <p>{r.verifiedTopic && "Тема проверена за последние сутки. "}
         {!mask && r.topic && "Возможная тема · " + subject[r.topic].toLowerCase() + "."}</p>}
       {r.queue && <p>{mask ? "Активное задание" : r.queue.name} · {r.queue.mine ? "У вас" : mask ? "Команда" : r.queue.by || "Общая очередь"}</p>}
     </section>
@@ -180,17 +210,17 @@ function Summary(props: Context & { open: () => void }) {
         : r.tipReplyAt ? " После чаевых команда ответила · " + when(r.tipReplyAt) + ". Сверьте, за что были чаевые."
           : r.partial || r.reason === "history" ? " Часть истории недоступна. Сверьте ответ в переписке." : " После чаевых личного ответа пока не видно."}</p>}
     {r.supportAt && <p>Взнос в сбор подтверждён · {when(r.supportAt)}</p>}
-    {r.review?.checkpoint && <Past {...props}/>}
     {!mask && r.hasChat && <History {...props} preview={open}/>}
-    <strong>Последний обмен <small>МСК</small></strong>
+    {r.review?.checkpoint && <Past {...props}/>}
+    <strong>Последний личный обмен <small>МСК</small></strong>
     <dl>
       <dt>Фан</dt><dd>{when(r.lastIn)}</dd>
       <dt>{mask ? "Команда" : r.author ?? "Со страницы"}</dt><dd>{when(r.lastOut)}</dd>
-      {r.lastByMe && <><dt>Я писал</dt><dd>{when(r.lastByMe)}</dd></>}
+      {r.lastByMe && <><dt>Я писал лично</dt><dd>{when(r.lastByMe)}</dd></>}
       {m.pendingSince && <><dt>Начало последнего хода фана</dt><dd>{when(m.pendingSince)}</dd></>}
       {r.lastQuestion && <><dt>Вопрос без ответа</dt><dd>{when(r.lastQuestion)}</dd></>}
       {r.lastTaskAt && <><dt>Отметка в очереди</dt><dd>{when(r.lastTaskAt)}</dd></>}
-      {r.dispatchedAt && <><dt>Подтверждено · {mask ? "Команда" : r.dispatchedBy ?? "Страница"}</dt><dd>{when(r.dispatchedAt)}</dd></>}
+      {r.dispatchedAt && <><dt>{r.dispatch === "post" ? "Сбор" : "Личное"} · {mask ? "Команда" : r.dispatchedBy ?? "Страница"}</dt><dd>{when(r.dispatchedAt)}</dd></>}
       <dt>За предыдущие 30 дней</dt><dd>{usd(m.prior30Mills)}</dd>
       <dt>Оплата</dt><dd>{when(r.lastPaid)}</dd>
       {r.lastTip && <><dt>Чаевые</dt><dd>{when(r.lastTip)}</dd></>}

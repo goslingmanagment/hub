@@ -51,12 +51,14 @@ export function readPulseReview(data: unknown, events: PulseEvent[], now: number
     const fan = turns.find((e) => e[1] === "in")?.[0];
     const sent = turns.find((e) => e[1] === "out");
     const team = sent?.[0];
+    const goal = events.find((e) => sec(e[0]) > cut.at && e[1] === "fundraiser" && e[0] <= (turns[0]?.[0] ?? now));
     const gap = w.blocked || w.behind || sec(now) - cut.at >= 175 * 86400
       || w.holes.some((at) => at === null || sec(at) >= cut.at && at <= (fan && team ? Math.max(fan, team) : now))
       || (w.partial && sec(events[0]?.[0] ?? now) > cut.at)
       || turns.some((e) => e[5] && e[0] <= Math.max(fan ?? 0, team ?? 0));
     review.checkpoint = {
       at: iso(cut.at), prior: cut.prior, outcome: cut.outcome,
+      fundraiser: goal ? new Date(goal[0]).toISOString() : null,
       first: gap || (fan && fan === team) ? "ambiguous" : !fan && !team ? "quiet" : fan && (!team || fan < team) ? "fan" : "team",
       fan: fan ? new Date(fan).toISOString() : null, team: team ? new Date(team).toISOString() : null, author: sent?.[2] ?? null,
     };
