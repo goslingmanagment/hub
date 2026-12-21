@@ -1,0 +1,81 @@
+.wb-studio .personalgrid .goal.weekly-guide {
+  display: flex;
+  flex-direction: column;
+  min-height: 360px;
+  gap: 16px;
+  container-type: inline-size;
+  background-image: linear-gradient(180deg, #201c29 0%, #211c2cb8 44%, #211c2c00 75%),
+    url("./summit.webp");
+  background-position: center, right bottom;
+  background-size: cover, max(100%, 410px) auto;
+  background-repeat: no-repeat;
+}
+.wb-studio .weekly-guide .goalbody { margin-top: 0; }
+.wb-studio .weekly-guide .goalvalues { flex-wrap: wrap; margin-top: 5px; gap: 4px 9px; }
+.wb-studio .weekly-guide .goalvalues strong {
+  font-size: clamp(26px, 11cqw, 38px);
+  font-variant-numeric: tabular-nums;
+}
+.wb-studio .weekly-guide .goalvalues .guide-plus {
+  font-size: 13px;
+  font-weight: 560;
+  color: #a2edcd;
+  white-space: nowrap;
+}
+.wb-studio .weekly-guide .guide-range strong { font-size: clamp(19px, 8.5cqw, 30px); }
+.wb-studio .weekly-guide .rGoalCaption {
+  font-size: 13px;
+  margin-top: 8px;
+  padding: 3px 0;
+  color: #f2eaf5;
+}
+.wb-studio .weekly-guide .rGoalCaption:hover { color: #ffbc9b; }
+.wb-studio .guide-growth {
+  display: grid;
+  gap: 2px;
+  margin: auto calc(-1 * var(--pad)) calc(-1 * var(--pad));
+  padding: 36px var(--pad) 16px;
+  background: linear-gradient(transparent, #1d1828c9 24%, #1d1828f5);
+  color: #fffaf7;
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.45;
+}
+.wb-studio .guide-growth strong { color: #a2edcd; font-weight: 650; }
+.wb-studio .guide-growth small { font-size: 13px; font-weight: 450; color: #e4dbe7; }
+.wb-studio .guide-look {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  font-size: 13px;
+  padding: 7px 0;
+  color: #ffbc9b;
+}
+.wb-studio .guide-look:hover { color: #fff5ea; }
+.guide-method { display: grid; gap: 20px; font-size: 14px; line-height: 1.5; }
+.guide-method section { display: grid; gap: 8px; }
+.guide-method h3 { margin: 0; font-size: 16px; font-weight: 620; }
+.guide-method p, .guide-slot small { margin: 0; color: var(--ui-text-2); font-size: 13px; }
+.guide-formula { display: flex; flex-wrap: wrap; gap: 8px 18px; padding-block: 4px; }
+.guide-formula span { font-size: 12px; color: var(--ui-text-2); }
+.guide-formula b { display: block; font-size: 21px; font-weight: 600; color: var(--ui-text); }
+.guide-formula span:last-child b { color: var(--ui-accent); }
+.guide-slot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, .85fr);
+  align-items: baseline;
+  gap: 4px 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ui-line-soft);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.guide-slot b { text-align: right; font-weight: 590; }
+.guide-slot small { grid-column: 1/-1; overflow-wrap: anywhere; }
+@media (max-width: 440px) {
+  .guide-slot { grid-template-columns: 1fr auto; }
+  .guide-slot b { grid-column: 2; }
+  .guide-slot span:first-child { grid-row: span 2; }
+  .guide-slot span:nth-child(2) { text-align: right; }
+}

@@ -41,7 +41,7 @@ function useFigures(days: Days, until?: string, quality = true) {
   return { sales, numbers, period };
 }
 
-/** The goal always follows a rolling week, even with 30 days selected in the chart. Identical reads are shared. */
+/** The automatic guide follows Hub's Moscow week. Personal goals keep their rolling seven days. */
 function Weekly({ home }: { home: HomePreferences }) {
   const { prefs } = home;
   const needsNumbers = !!prefs.goal && prefs.goal.metric !== "sales";
@@ -56,6 +56,8 @@ function Weekly({ home }: { home: HomePreferences }) {
   return (
     <GoalCard
       home={home}
+      guide={week.sales.data?.weeklyGuide}
+      shifts={week.sales.data?.stats.shifts ?? []}
       date={range(week.period.daily)}
       now={week.period.values}
       previous={last.period?.values}

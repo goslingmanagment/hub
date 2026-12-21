@@ -55,6 +55,7 @@ import { runSaleClaims } from "./services/sale-claims.ts";
 import { runShiftReportBoardPass } from "./services/shift-report-board.ts";
 import { SHIFT_BOOK_CHECK_QUEUE, runShiftBookCheck } from "./services/shift-book-check.ts";
 import { SHIFT_ROWS_QUEUE, runShiftRowsTick } from "./services/shift-rows.ts";
+import { refreshWeeklyGuides } from "./services/weekly-guide-worker.ts";
 import { SHIFT_NUMBERS_CHECK_QUEUE, SHIFT_NUMBERS_QUEUE, runShiftNumbersCheck, runShiftNumbersTick } from "./services/shift-numbers.ts";
 import { SYSTEM_STATE_QUEUE, runSystemStateTick } from "./services/system-state-tick.ts";
 import { PEOPLE_START_QUEUE, runPeopleStartTick } from "./services/people/start-tick.ts";
@@ -500,6 +501,10 @@ export async function startWorkerServices(
     // minutes passed — and the person's matters «Подтвердите отчёт», «Генгар дочитал».
     await runShiftReportBoardPass(app).catch((error: unknown) => {
       app.logger.warn({ err: error instanceof Error ? error.message : String(error) }, "shift report board pass failed; the rows are synced");
+    });
+    // Workboard beta recommendations are independent of settlements and never run in a viewer's request.
+    await refreshWeeklyGuides(app).catch((error: unknown) => {
+      app.logger.warn({ err: error instanceof Error ? error.message : String(error) }, "weekly shift guides unavailable");
     });
     return detail === null ? undefined : { detail };
   });

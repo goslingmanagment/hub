@@ -2,10 +2,11 @@ import { useState } from "react";
 import { Check, ChevronRight, PencilLine, Target } from "lucide-react";
 import { Button, Modal, toast } from "@agency_hub_core/ui";
 import { displayedDifferenceMills, millsFromDollars, millsToDollarsNumber, millsToNumber } from "@agency_hub_core/shared";
-import type { WorkboardHomePreferences } from "@agency_hub_core/contracts";
+import type { WeeklyGuide, WorkboardHomePreferences } from "@agency_hub_core/contracts";
 import { Head } from "@/studio/ui";
 import { previewId } from "@/app/edition";
-import { display, keys, metrics, type Values } from "./personalMetrics";
+import { display, keys, metrics, type Stats, type Values } from "./personalMetrics";
+import { GuideBody } from "./WeeklyGuide";
 import type { HomePreferences } from "./usePreferences";
 
 const goalKeys = ["sales", "ppv", "pace"] as const;
@@ -79,7 +80,7 @@ export function Preferences({ home, close }: Editor) {
         <div className="wb-prefs-extra">
           {(
             [
-              ["showGoal", "Личная цель"],
+              ["showGoal", "Ориентир или личная цель"],
               ["showRecords", "Рекорды"],
               ["showQuality", "Качество и среднее команды"],
             ] as const
@@ -102,10 +103,11 @@ export function Preferences({ home, close }: Editor) {
   );
 }
 
-function target(metric: GoalKey, previous?: Values): number | undefined {
+function suggestedAmount(metric: GoalKey, previous: Values | undefined, guide: WeeklyGuide | undefined) {
+  if (metric === "sales") return guide?.targetMills ?? undefined;
   const value = previous?.[metric];
   if (!value || value < 0) return undefined;
-  const unit = metric === "sales" ? 50_000 : metric === "ppv" ? 5 : 0.1;
+  const unit = metric === "ppv" ? 5 : 0.1;
   const aim = Math.ceil(value / unit) * unit;
   return metric === "ppv" ? Math.min(aim, 100) : aim;
 }
@@ -114,11 +116,11 @@ function amountText(metric: GoalKey, amount?: number) {
   return amount ? String(Number((metric === "sales" ? millsToDollarsNumber(amount) : amount).toFixed(2))) : "";
 }
 
-function GoalEditor({ home, previous, close }: Editor & { previous: Values | undefined }) {
+function GoalEditor({ home, previous, guide, close }: Editor & { previous: Values | undefined; guide: WeeklyGuide | undefined }) {
   const { prefs } = home;
   const { commit, stale, warning } = useEditor({ home, close });
   const [metric, set] = useState<GoalKey>(prefs.goal?.metric ?? "sales");
-  const defaultValue = (id: GoalKey) => amountText(id, prefs.goal?.metric === id ? prefs.goal.amount : target(id, previous));
+  const defaultValue = (id: GoalKey) => amountText(id, prefs.goal?.metric === id ? prefs.goal.amount : suggestedAmount(id, previous, guide));
   const [text, edit] = useState(() => defaultValue(metric));
   const value = Number(text.trim().replace(",", "."));
   const valid = /^\d{1,7}([.,]\d{1,2})?$/.test(text.trim()) && value > 0 && (metric !== "ppv" || value <= 100);
@@ -182,7 +184,7 @@ function GoalEditor({ home, previous, close }: Editor & { previous: Values | und
         )}
         {warning || <small>{preview
           ? "Цель чаттера не изменится."
-          : "Цель видна вам и владельцу. На выплаты не влияет."}</small>}
+          : "Личная цель заменит ориентир и будет считаться за последние 7 дней. Видна вам и владельцу. На выплаты не влияет."}</small>}
       </form>
     </Modal>
   );
@@ -190,11 +192,15 @@ function GoalEditor({ home, previous, close }: Editor & { previous: Values | und
 
 export function GoalCard({
   home,
+  guide,
+  shifts,
   now,
   previous,
   date,
 }: {
   home: HomePreferences;
+  guide: WeeklyGuide | undefined;
+  shifts: Stats["shifts"];
   now: Values;
   previous: Values | undefined;
   date: string;
@@ -202,19 +208,19 @@ export function GoalCard({
   const { prefs } = home;
   const [editing, edit] = useState(false);
   const key = prefs.goal?.metric ?? "sales";
-  const aim = prefs.goal?.amount ?? target(key, previous);
+  const aim = prefs.goal?.amount;
   const current = now[key];
   const progress = aim && current !== null ? Math.max(0, current / aim) : null;
   const left = aim && current !== null
     ? key === "sales" ? millsToNumber(displayedDifferenceMills(aim, current)) : aim - current
     : null;
   return (
-    <section className="card goal">
+    <section className={prefs.goal ? "card goal" : "card goal weekly-guide"}>
       <Head
         title={
           <>
             <Target size={19} />
-            {prefs.goal || !aim ? "Моя цель" : "Ориентир недели"}
+            {prefs.goal ? "Моя цель" : "Ориентир недели"}
           </>
         }
         extra={
@@ -223,7 +229,9 @@ export function GoalCard({
           </button>
         }
       />
-      <div className="goalbody">
+      {!prefs.goal ? (
+        <GuideBody guide={guide} shifts={shifts} onEdit={() => edit(true)} />
+      ) : <div className="goalbody">
         <div className="goallabel">
           {metrics[key].title} · {date}
         </div>
@@ -253,15 +261,11 @@ export function GoalCard({
           </>
         )}
         <button type="button" className="rGoalCaption" disabled={home.saving} onClick={() => edit(true)}>
-          {prefs.goal
-            ? "Личная цель · 7 дней"
-            : aim && previous
-              ? "За прошлые 7 дней · " + display(key, previous[key])
-              : "Задать свой ориентир →"}
+          Личная цель · 7 дней
           <ChevronRight size={13} />
         </button>
-      </div>
-      {editing && <GoalEditor home={home} previous={previous} close={() => edit(false)} />}
+      </div>}
+      {editing && <GoalEditor home={home} previous={previous} guide={guide} close={() => edit(false)} />}
     </section>
   );
 }
