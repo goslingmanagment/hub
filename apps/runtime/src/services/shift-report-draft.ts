@@ -89,6 +89,8 @@ const DAY_MS = 86_400_000;
 /** A person's door: Workboard by a session (the extension's narrow one too), the extension by its device token. */
 export interface HandinPersonActor {
   kind: "person";
+  /** A Workboard preview observes stored state without advancing the report. */
+  preview?: true;
   userId: number;
   role: string;
   pageIds: readonly number[];
@@ -110,6 +112,7 @@ export type HandinActor = HandinPersonActor | HandinAgentActor;
 export function handinActorOf(principal: HumanAuthPrincipal): HandinPersonActor {
   return {
     kind: "person",
+    ...(principal.previewOwnerId === undefined ? {} : { preview: true }),
     userId: principal.user.id,
     // A narrow session or token (`isNarrowPrincipal`: the extension's own, a narrow web session) reads as anyone else —
     // the person's own reports and their pages' — never as the owner or a lead (review 2026-12), as teams.ts reads it.

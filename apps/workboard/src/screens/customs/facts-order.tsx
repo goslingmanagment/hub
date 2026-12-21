@@ -18,6 +18,7 @@ import { PriceField, UndoButton } from "./facts-banners";
 import { Timeline } from "./facts-steps";
 import { FanChatLink } from "./facts-chat";
 import { DeadlineForm } from "./facts-actions";
+import { previewId } from "@/app/edition";
 import { Collapse } from "./facts-motion";
 import { changeWords, dollarsOf, dueWords, fanName, millsOfDollars, moveWords } from "./facts-words";
 
@@ -187,7 +188,7 @@ export function OrderBody({ detail, viewerOwner, narrow = inExtensionFrame(), in
 }) {
   const { order, history } = detail;
   const { card } = order;
-  const may = (action: CustomOrderAction) => detail.actions.includes(action);
+  const may = (action: CustomOrderAction) => previewId === null && detail.actions.includes(action);
   const step = useCustomStep(order.code);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [editing, setEditing] = useState(false);

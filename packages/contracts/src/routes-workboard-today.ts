@@ -221,6 +221,15 @@ export const workboardTodayRouteSchemas = {
       + "person's; no reports and no comparisons. Read-only; sales only, no pay.",
     response: { 200: accountCurrentShiftResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema },
   },
+  workboardPreviewChatters: {
+    auth: { kind: "owner-session" }, tags: ["client"],
+    summary: "Active chatter logins for the live owner's read-only Workboard selector",
+    response: {
+      200: z.object({ chatters: z.array(z.object({ id: intId, name: z.string(), username: z.string(), pages: z.array(z.string()) })) }),
+      401: errorResponseSchema,
+      403: errorResponseSchema,
+    },
+  },
   workboardToday: {
     auth: { kind: "any-session" }, tags: ["client"],
     summary: "Workboard «Сегодня»: the previous shift's comment, customs to give; the teams the viewer leads",

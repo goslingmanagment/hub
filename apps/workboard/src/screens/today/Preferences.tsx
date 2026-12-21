@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Check, ChevronRight, PencilLine, Target } from "lucide-react";
 import { Button, Modal } from "@agency_hub_core/ui";
 import { Head } from "@/studio/ui";
+import { previewId } from "@/app/edition";
 import { defaults, display, keys, metrics, type Metric, type Values } from "./personalMetrics";
 
 const goalKeys = ["sales", "ppv", "pace"] as const;
@@ -9,6 +10,7 @@ type GoalKey = (typeof goalKeys)[number];
 type Goal = { metric: GoalKey; amount: number };
 type Prefs = { selected: Metric[]; goal?: Goal | undefined; showGoal: boolean; showRecords: boolean; showQuality: boolean };
 const initial = { selected: defaults, showGoal: true, showRecords: true, showQuality: true };
+const preview = previewId !== null;
 
 function load(storage: string): Prefs {
   try {
@@ -38,11 +40,12 @@ function load(storage: string): Prefs {
 /** Only explicit choices, never earnings, history, chat text or an inferred goal. */
 export function usePreferences(id: number) {
   const storage = "workboard:home:1:" + id;
-  const [prefs, set] = useState(() => load(storage));
+  const [prefs, set] = useState<Prefs>(() => preview ? initial : load(storage));
   const [local, setLocal] = useState(true);
   function save(changes: Partial<Prefs>) {
     const updated = { ...prefs, ...changes };
     set(updated);
+    if (preview) return;
     try {
       localStorage.setItem(storage, JSON.stringify(updated));
       setLocal(true);
@@ -67,7 +70,7 @@ export function Preferences({ prefs, onSave, close }: Editor) {
             Отмена
           </Button>
           <Button variant="primary" disabled={draft.selected.length !== 4} onClick={() => onSave(draft)}>
-            Сохранить
+            {preview ? "Примерить" : "Сохранить"}
           </Button>
         </>
       }
@@ -115,7 +118,7 @@ export function Preferences({ prefs, onSave, close }: Editor) {
             </label>
           ))}
         </div>
-        <small>Настройки хранятся в этом браузере для вашего входа.</small>
+        <small>{preview ? "Выбор изменит только этот просмотр. Настройки чаттера останутся прежними." : "Настройки хранятся в этом браузере для вашего входа."}</small>
       </div>
     </Modal>
   );
@@ -152,7 +155,7 @@ function GoalEditor({ prefs, previous, onSave, close }: Editor & { previous: Val
             </Button>
           )}
           <Button variant="primary" type="submit" form="wb-goal-form" disabled={!valid}>
-            Сохранить
+            {preview ? "Примерить цель" : "Сохранить"}
           </Button>
         </>
       }
@@ -197,7 +200,8 @@ function GoalEditor({ prefs, previous, onSave, close }: Editor & { previous: Val
         {text && !valid && (
           <small role="alert">Введите число больше нуля{metric === "ppv" && " и не больше 100"} с точностью до сотых.</small>
         )}
-        <small>В расчёте всегда последние 7 дней. Цель видна только вам в этом браузере и не влияет на выплаты.</small>
+        <small>{preview ? "Цель за 7 дней будет видна только в этом просмотре. У чаттера ничего не изменится." :
+          "В расчёте всегда последние 7 дней. Цель видна только вам в этом браузере и не влияет на выплаты."}</small>
       </form>
     </Modal>
   );
@@ -228,7 +232,7 @@ export function GoalCard({
         title={
           <>
             <Target size={19} />
-            {prefs.goal || !aim ? "Моя цель" : "Ориентир недели"}
+            {preview && prefs.goal ? "Пример цели" : prefs.goal || !aim ? "Моя цель" : "Ориентир недели"}
           </>
         }
         extra={

@@ -7,6 +7,7 @@ import "@/studio/studio.css";
 import { useOwnName, useWaitingCount } from "@/shared/identity";
 import { shiftPath, useBackState } from "@/shared/links";
 import { useMe } from "@/shared/useMe";
+import { previewId } from "@/app/edition";
 import { rowsOf, todayShiftsOf } from "../my-shifts/model";
 import { useToday, useTodayShifts } from "./data";
 import "./home.css";
@@ -32,8 +33,8 @@ export default function HomeHeader({ team: leadsTeam, both }: { team: boolean; b
     : current &&
       `${current.ongoing ? "На смене" : "Последняя смена, " + formatWeekdayDay(current.startedAt)} · ${formatDuration(current.workedMinutes)}`;
   useEffect(() => {
-    document.title = "Сегодня — Workboard β";
-  }, []);
+    document.title = (previewId !== null && name ? name + " · Только просмотр — " : "") + "Сегодня — Workboard β";
+  }, [name]);
   return (
     <header className="wb-studio wb-today-intro">
       <div className="intro">

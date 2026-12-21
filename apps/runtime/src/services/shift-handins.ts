@@ -412,8 +412,9 @@ export async function readSubject(app: HandinApp, actor: HandinActor, subject: S
   // What is due by now happens before the board is drawn (the pass is only the backstop): Hub's check of a report in
   // «Проверка», its move to «Подтвердите» when Gengar's 10 minutes are up, a take on its sales still asked.
   const found = await findHandinByShift(db, subject.shift.id);
-  if (found !== null && !goneShift) await dueNow(app, { handin: found, subject, catalog }, now);
-  const handin = found === null || goneShift ? found : await findHandinByShift(db, subject.shift.id);
+  const advance = found !== null && !goneShift && !(actor.kind === "person" && actor.preview);
+  if (advance) await dueNow(app, { handin: found, subject, catalog }, now);
+  const handin = advance ? await findHandinByShift(db, subject.shift.id) : found;
   const versions = handin === null ? [] : await listHandinVersions(db, handin.id);
   const latest = versions.at(-1) ?? null;
   const own = access.access === "own";

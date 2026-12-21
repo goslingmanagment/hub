@@ -201,6 +201,8 @@ describe("«Сдать смену» as the person's signature", () => {
     expect(handed.candidate?.signed).toBe(true);
     // Eleven minutes later, no pass in between: the read moves it to «Подтвердите» and the signature counts it.
     const later = new Date(Date.now() + 11 * 60_000);
+    // A preview cannot advance the report or count the signature, even after the timer.
+    expect((await readShiftReportBoard(app, { ...actorOf("anna"), preview: true }, shift, later)).board?.phase).toBe("checking");
     expect((await readShiftReportBoard(app, actorOf("anna"), shift, later)).board?.phase).toBe("counted");
     const { version, events } = await stored(shift);
     expect(Number(version!.total_mills)).toBe(draft.totals.nowMills);

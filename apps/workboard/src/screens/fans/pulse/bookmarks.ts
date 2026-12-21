@@ -1,12 +1,13 @@
 import { useState } from "react";
+import { tabKey } from "@/app/edition";
 import { markKey, type Mark, type Row } from "./model.js";
 
 function read(key: string) {
-  try { return sessionStorage.getItem(key); } catch { return null; }
+  try { return sessionStorage.getItem(tabKey(key)); } catch { return null; }
 }
 
 function write(key: string, value: string) {
-  try { sessionStorage.setItem(key, value); } catch { /* The in-memory choice still applies. */ }
+  try { sessionStorage.setItem(tabKey(key), value); } catch { /* The in-memory choice still applies. */ }
 }
 
 export function useMask() {

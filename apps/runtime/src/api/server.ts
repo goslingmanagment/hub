@@ -114,6 +114,7 @@ import {
 } from "../services/sync-queue.ts";
 import { CHATTER_SITE_ORIGIN, clientTokenAllowlistApplies } from "@agency_hub_core/contracts";
 import { clientTokenRouteRefusal } from "../services/client-token-profile.ts";
+import { PREVIEW_HEADER, previewLoginId, previewPrincipal } from "../services/workboard-preview.ts";
 import { recordClientVersionObservation } from "../services/client-versions.ts";
 import { ensureOfapiQueues } from "../services/ofapi-events.ts";
 import { ensurePaymentReversalAlertsQueue, registerPaymentReversalAlertsWaker } from "../services/payment-reversal-alerts.ts";
@@ -482,7 +483,7 @@ export async function buildApiServer(appContext: AppContext) {
     }
   });
 
-  server.addHook("onRequest", async (request) => {
+  server.addHook("onRequest", async (request, reply) => {
     const entry = request.routeOptions.config.hubAuthPolicy;
     if (!entry) {
       if (isApiRoute(request.routeOptions.url)) {
@@ -510,6 +511,19 @@ export async function buildApiServer(appContext: AppContext) {
     });
     if (crossOrigin) {
       throw crossOrigin;
+    }
+    // Resolve the real cookie first. Both the policy below (including page grants) and the handler then use the same
+    // request-local reader. The echo lets the browser fail closed if a proxy strips the header.
+    const preview = request.headers[PREVIEW_HEADER];
+    if (preview !== undefined) {
+      const userId = previewLoginId(request.method, entry.key, preview, request.headers.authorization);
+      const owner = await resolvePrincipal(request);
+      if (!owner) throw unauthorizedFor(request);
+      const reader = await previewPrincipal(appContext, owner, userId);
+      request.auth = reader;
+      reply.header(PREVIEW_HEADER, String(userId));
+      reply.header("cache-control", "private, no-store");
+      if (entry.key === "me") request.log.info({ ownerId: reader.previewOwnerId, userId }, "Workboard read-only preview");
     }
     const params = request.params as Record<string, unknown> | null;
     const pageLabelParam = typeof params?.pageLabel === "string" ? params.pageLabel : undefined;

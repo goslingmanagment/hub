@@ -112,7 +112,8 @@ export interface PlaceSidebarProps {
   /** An item's address with what it carries (place.ts `carriedHref` for the other app's items). */
   hrefOf: (item: MenuItem) => string;
   counts: Partial<Record<MenuCount, MenuCountView | null>>;
-  account: PlaceAccount;
+  /** Read-only previews have no account actions. */
+  account: PlaceAccount | null;
 }
 
 /** A link of the frame: to an address of the app drawing it a router link, to the other app a page load. */
@@ -279,7 +280,7 @@ export function PlaceSidebar(props: PlaceSidebarProps & { onSearch: () => void }
         )}
       </nav>
       {props.tools}
-      <Account account={props.account} />
+      {props.account && <Account account={props.account} />}
     </aside>
   );
 }

@@ -470,7 +470,7 @@ async function signerOf(app: BoardApp, input: { userId: number; door: "workboard
 export async function readShiftReportBoard(app: BoardApp, actor: HandinActor, shiftId: number, now: Date = new Date()): Promise<ShiftReportResponse> {
   const report = await readShiftReport(app, actor, shiftId, now);
   // A gone shift's report is read-only: no signature counts it on a read (it waits for the owner).
-  if (report.gone != null) return report;
+  if (report.gone != null || (actor.kind === "person" && actor.preview)) return report;
   if (report.board?.phase !== "confirm" || report.board.candidate?.signed !== true) return report;
   await applyHandInSignature(app, { shiftId }, now).catch((error: unknown) => warn(app, error, "the signature on a read"));
   return readShiftReport(app, actor, shiftId, now);

@@ -137,6 +137,8 @@ export interface HumanAuthPrincipal {
   /** Present only for a cookie-session principal; used to revalidate a
    * reserve request after taking the user credential-mutation lock. */
   authSessionId?: number;
+  /** Owner viewing an approved Workboard read. The cookie and authSessionId still belong to this owner. */
+  previewOwnerId?: number;
   /**
    * chat-extension H-3: the narrow token's client profile, copied from the
    * token row (never from the request). Present only for such a token: the API
@@ -333,12 +335,12 @@ export function assertUserNotDeactivated(user: { username: string; disabledAt: D
   }
 }
 
-async function getAuthenticatedUserById(app: AppContext, userId: number) {
+async function getAuthenticatedUserById(app: AppContext, userId: number, requireActivated = false) {
   const user = await findUserById(app.db, userId);
   // Deactivation is fail-closed at the principal root: every
   // authenticate* path resolves through here, so a disabled row can never
   // become a principal even if a credential row survived revocation.
-  if (!user || user.disabledAt || user.deletedAt) {
+  if (!user || user.disabledAt || user.deletedAt || (requireActivated && user.passwordHash === null)) {
     return null;
   }
 
@@ -1257,8 +1259,8 @@ export async function authenticateSessionById(app: AppContext, sessionId: number
  * steps «со слов»), where the board's own rules read it as that person — the agent never gets more than they have.
  * Null — no such living login, or one that may not hold a session.
  */
-export async function principalOfLogin(app: AppContext, userId: number) {
-  const user = await getAuthenticatedUserById(app, userId);
+export async function principalOfLogin(app: AppContext, userId: number, options?: { requireActivated: boolean }) {
+  const user = await getAuthenticatedUserById(app, userId, options?.requireActivated);
   if (!user || !roleCanUseSession(user.role)) {
     return null;
   }

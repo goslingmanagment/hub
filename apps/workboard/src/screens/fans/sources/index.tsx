@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, Archive, ArrowDown, ArrowDownLeft, ArrowUp, ArrowUpRight, Check, ChevronDown, CircleDashed, Clock3, Eye, EyeOff, Folder, ListChecks, ListFilter, ListPlus, MessageCircle, MessageSquareDashed, MessagesSquare, PanelRight, Radio, Search, Star, MousePointer2, UserRoundPlus, UsersRound, Wallet, X, type LucideIcon } from "lucide-react";
 import type { FanSourceBoard, FanSourceView } from "@agency_hub_core/contracts";
 import { kernel } from "@/shared/hub";
+import { previewId } from "@/app/edition";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { useSourceLinks } from "@/shared/reactivation";
 import { useTurn } from "./useTurn.js";
@@ -184,7 +185,7 @@ function Workspace({ board, user, offline, queryKey, mask, refresh }: Props) {
       ?? (delta > 0 ? visible[c.pos] ?? visible[0] : visible[c.pos - 1]);
   }
   const stale = offline || (reading && !!chatVersion && chatVersion !== row?.version);
-  const locked = working || stale || !!row?.archiveBehind || (reading && !chatVersion);
+  const locked = previewId !== null || working || stale || !!row?.archiveBehind || (reading && !chatVersion);
   const active = picked.filter((id) => visible.some((r) => r.id === id));
   const pending = useMutation({
     mutationFn: (updated: FanSourceView) => kernel.fanSourceSaveView({ params: { binding: String(source.binding) }, body: updated }),
@@ -198,7 +199,7 @@ function Workspace({ board, user, offline, queryKey, mask, refresh }: Props) {
     retry: false,
   });
   async function save(preferences: Prefs) {
-    if (pending.isPending) return false;
+    if (previewId !== null || pending.isPending) return false;
     try {
       await pending.mutateAsync({ revision: view.revision, preferences });
       return true;
@@ -442,7 +443,7 @@ function Workspace({ board, user, offline, queryKey, mask, refresh }: Props) {
       ready={board.chatReady} asOf={board.asOf} next={!!neighbour(1)} prev={!!neighbour(-1)}
       launch={() => launch(row)} defer={() => void putAside(row)} release={() => void take(row, "release")}
       binding={source.binding} pageLabel={source.pageLabel} star={prefs.stars.includes(row.id)} toggle={toggleStar} check={mark} checked={checked(row)}
-      stale={stale} busy={pending.isPending} locked={locked} note={prefs.notes[row.id] ?? ""} edit={note} add={() => add([row.id])}
+      stale={stale} busy={previewId !== null || pending.isPending} locked={locked} note={prefs.notes[row.id] ?? ""} edit={note} add={() => add([row.id])}
       close={() => { if (mobileCard) showCard(false); else if (reading) closeReader(); else { clearPeek(); setHidden(true); } }}
       step={step} read={(ref) => open(row, ref)} />}
     {editing && <dialog className="sf-edit" ref={(el) => { if (el && !el.open) el.showModal(); }} onCancel={() => edit(null)}>

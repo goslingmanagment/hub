@@ -9,7 +9,8 @@ import {
 } from "@agency_hub_core/contracts";
 
 import { analyticsAppOf } from "../../services/analytics-budget.ts";
-import { requireHumanPrincipal, requireSessionUser } from "../../services/auth.ts";
+import { requireHumanPrincipal, requireLiveOwner, requireSessionUser } from "../../services/auth.ts";
+import { previewChatters } from "../../services/workboard-preview.ts";
 import { readAccountCurrentShift, readAccountShiftJournal, readAccountShifts } from "../../services/own-shift-rows.ts";
 import { readAccountShiftLive } from "../../services/shift-live.ts";
 import { readTeamNewcomers } from "../../services/team-newcomers.ts";
@@ -27,6 +28,14 @@ import { analyticsRead } from "../analytics-read.ts";
 export function registerWorkboardTodayRoutes(server: ApiServer, ctx: ApiModuleContext) {
   const { appContext } = ctx;
   const { requirePrincipal } = ctx.auth;
+
+  server.get("/api/v1/workboard/preview-chatters", { schema: routeSchemas.workboardPreviewChatters }, async (request, reply) => {
+    const principal = await requirePrincipal(request);
+    requireLiveOwner(principal);
+    requireSessionUser(principal);
+    reply.header("cache-control", "private, no-store");
+    return previewChatters(appContext);
+  });
 
   server.get("/api/v1/account/shifts", { schema: routeSchemas.accountShifts }, async (request, reply): Promise<AccountShiftsResponse> => {
     const principal = await requirePrincipal(request);

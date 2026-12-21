@@ -4,7 +4,7 @@ import { CommandPalette } from "@agency_hub_core/ui/components/Palette";
 import { groupCommands, screenCommands, searchCommands, themeCommands, type Command } from "@agency_hub_core/ui/palette";
 import { addressApp } from "@agency_hub_core/ui/screens";
 import { useThemeStore } from "@agency_hub_core/ui/theme";
-import { PRODUCT_BASE } from "./edition.js";
+import { previewId, PRODUCT_BASE } from "./edition.js";
 
 /**
  * Workboard's search (Ctrl/⌘K, the frame's field): the same window as Hub's —
@@ -15,7 +15,11 @@ export function WorkboardPalette({ role, onClose }: { role: string; onClose: () 
   const navigate = useNavigate();
   const setTheme = useThemeStore((state) => state.setTheme);
   const [query, setQuery] = useState("");
-  const commands = useMemo<Command[]>(() => [...screenCommands(role, "workboard"), ...themeCommands()], [role]);
+  const commands = useMemo<Command[]>(() => {
+    const screens = screenCommands(role, "workboard");
+    if (previewId !== null) return screens.filter((screen) => screen.to !== PRODUCT_BASE + "/account");
+    return [...screens, ...themeCommands()];
+  }, [role]);
   const groups = useMemo(() => groupCommands(searchCommands(commands, query)), [commands, query]);
   const found = groups.some((group) => group.items.length > 0);
 

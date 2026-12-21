@@ -472,6 +472,10 @@ describe("the narrow web session from the extension", () => {
     const { session } = await narrowSession("owner", "owner-password-for-tests");
     expect(session).toBeDefined();
     expect((await me(TEAM, session)).json()).toMatchObject({ authMethod: "session", narrow: true, user: { role: "owner" } });
+    const preview = await request("GET", `${TEAM}/api/v1/auth/me`, {
+      cookies: { [SESSION_COOKIE_NAME]: session! }, headers: { "x-workboard-preview": String(users.chatterA) },
+    });
+    expect(preview.statusCode).toBe(403);
 
     const answered: Record<string, number> = {};
     const leaked: string[] = [];
@@ -567,6 +571,42 @@ describe("the narrow web session from the extension", () => {
     expect(written.statusCode, written.body).toBe(200);
     const withPassword = await request("GET", `${TEAM}/api/v1/account/start`, { cookies: full });
     expect((withPassword.json() as { payoutDetails: { text: string } }).payoutDetails.text).toBe(PAYOUT);
+
+    // A preview must not share the owner's grants, expose payment instructions, or issue or end either session.
+    const owner = await passwordSession("owner");
+    const lead = await passwordSession("lead");
+    const path = (suffix: string) => `${TEAM}/api/v1/${suffix}`;
+    const target = String(users.chatterA);
+    const headers = { "x-workboard-preview": target, origin: TEAM };
+    const preview = { cookies: owner, headers };
+    const roster = await request("GET", path("workboard/preview-chatters"), { cookies: owner });
+    expect(roster.statusCode, roster.body).toBe(200);
+    expect(roster.json()).toMatchObject({ chatters: expect.arrayContaining([expect.objectContaining({ id: users.chatterA, name: "Чаттер А" })]) });
+    expect(roster.body).not.toContain(PAYOUT_MARK);
+    const asChatter = await request("GET", path("auth/me"), preview);
+    expect(asChatter.statusCode, asChatter.body).toBe(200);
+    expect(asChatter.json()).toEqual((await request("GET", path("auth/me"), { cookies: full })).json());
+    expect(asChatter.headers["x-workboard-preview"]).toBe(target);
+    expect(asChatter.headers["set-cookie"]).toBeUndefined();
+    const masked = await request("GET", path("account/start"), preview);
+    expect(masked.json()).toMatchObject({ person: { displayName: "Чаттер А" }, payoutDetails: { text: null } });
+    expect(masked.body).not.toContain(PAYOUT_MARK);
+    for (const cookies of [lead, full]) {
+      expect((await request("GET", path("auth/me"), { cookies, headers })).statusCode).toBe(403);
+      expect((await request("GET", path("workboard/preview-chatters"), { cookies })).statusCode).toBe(403);
+    }
+    for (const id of ["0", "01", String(users.owner), String(users.lead), "99999999", target + ",1"]) {
+      expect((await request("GET", path("auth/me"), { cookies: owner, headers: { "x-workboard-preview": id } })).statusCode).toBe(403);
+    }
+    expect((await request("GET", path("auth/me"), { headers })).statusCode).toBe(401);
+    expect((await request("GET", path("auth/me"), { cookies: owner, headers: { ...headers, authorization: "Bearer ignored" } })).statusCode).toBe(403);
+    for (const name of ["auth/devices", "workboard/preview-chatters", "overview"]) {
+      expect((await request("GET", path(name), preview)).statusCode, name).toBe(403);
+    }
+    expect((await request("PUT", path("account/payout-details"), { ...preview, payload: { text: "another destination" } })).statusCode).toBe(403);
+    expect((await request("POST", path("auth/logout"), preview)).statusCode).toBe(403);
+    expect((await request("GET", path("auth/me"), { cookies: owner })).json()).toMatchObject({ user: { role: "owner" } });
+    expect((await request("GET", path("account/start"), { cookies: full })).json()).toMatchObject({ payoutDetails: { text: PAYOUT } });
 
     // The same person's session opened from the extension: written, and when; the text is not in the answer at all.
     const { session } = await narrowSession("chatter-a", "chatter-a-password-for-tests");

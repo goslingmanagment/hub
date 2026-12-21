@@ -20,8 +20,9 @@ import { MOSCOW_TIME_ZONE } from "@agency_hub_core/ui/moscow";
 import { matchScreen, menuItemAt, screenById } from "@agency_hub_core/ui/screens";
 import { useThemeStore } from "@agency_hub_core/ui/theme";
 import { beta, PRODUCT_BASE, switchHref } from "./edition.js";
+import { PreviewButton } from "./Preview.js";
 
-type SwitchProps = { hasSources: boolean };
+type SwitchProps = { hasSources: boolean; canPreview?: boolean };
 
 function ThemeSwitch() {
   const { theme, setTheme } = useThemeStore();
@@ -42,7 +43,7 @@ const dayFormat = new Intl.DateTimeFormat("ru-RU", {
   timeZone: MOSCOW_TIME_ZONE,
 });
 
-export function BoardBar({ hasSources }: SwitchProps) {
+export function BoardBar({ hasSources, canPreview }: SwitchProps) {
   const location = useLocation();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -82,6 +83,7 @@ export function BoardBar({ hasSources }: SwitchProps) {
           <LockKeyhole size={13} aria-hidden />
           Hub · {formatTimeOfDay(now)} МСК
         </span>
+        {canPreview && <PreviewButton />}
         <div className="wb-versions">
           <a
             href={switchHref(location, hasSources)}
@@ -101,7 +103,7 @@ export function BoardBar({ hasSources }: SwitchProps) {
 
 const COMPACT_KEY = "workboard-beta-compact";
 
-export function EditionSwitch({ hasSources }: SwitchProps) {
+export function EditionSwitch({ hasSources, canPreview }: SwitchProps) {
   const location = useLocation();
   const [compact, setCompact] = useState(() => {
     try {
@@ -124,6 +126,7 @@ export function EditionSwitch({ hasSources }: SwitchProps) {
   }
   return (
     <div className="wb-edition" data-compact={compact || undefined}>
+      {canPreview && <PreviewButton />}
       {beta && (
         <button
           type="button"

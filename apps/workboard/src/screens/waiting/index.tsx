@@ -9,6 +9,7 @@ import { WaitingList, waitingSummary, type WaitingContext, type WaitingListProps
 import { waitingQuery } from "@agency_hub_core/ui/place";
 import { heldSendsQuery, saleQuestionsQuery } from "@/shared/decisions";
 import { kernel } from "@/shared/hub";
+import { previewId } from "@/app/edition";
 import { mattersListQuery } from "@/shared/myMatters";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { useMe } from "@/shared/useMe";
@@ -81,7 +82,7 @@ export function WaitingScreen() {
   const attemptId = search.get("send");
   // Вопросы тому, кто решает (products plan §4.6): «Спросить», a question by the address, the asker's open ones.
   const questionParam = Number(search.get("question"));
-  const asking = search.get("ask") !== null;
+  const asking = previewId === null && search.get("ask") !== null;
   const myQuestions = useMyOpenQuestions();
 
   // What a line needs beyond its matter: the question's words, the held send itself, and pending chargeback queue.
@@ -201,7 +202,7 @@ export function WaitingScreen() {
         title="Ждут вас"
         pageFilter
         // The owner decides, he does not ask: «Спросить» is everyone else's.
-        {...(isOwner ? {} : { actions: <Button size="sm" onClick={() => setParam("ask", "1")}>Спросить</Button> })}
+        {...(isOwner || previewId !== null ? {} : { actions: <Button size="sm" onClick={() => setParam("ask", "1")}>Спросить</Button> })}
         meta={meta}
         updatedAt={list.dataUpdatedAt}
         stale={list.isRefetchError}

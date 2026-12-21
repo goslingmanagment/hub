@@ -210,6 +210,7 @@ export function principalKeyOf(principal: AuthPrincipal): string {
     principal.user.id,
     principal.user.role,
     principal.authMethod,
+    ...(principal.previewOwnerId === undefined ? [] : ["preview", principal.previewOwnerId]),
     principal.narrowDeviceTokenId ?? "",
     principal.clientProfile ?? "",
     realmOf(principal),

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo } from "react";
 import { useLocation, useSearchParams } from "react-router";
-import { beta } from "@/app/edition";
+import { beta, tabKey } from "@/app/edition";
 import { addDays, moscowToday } from "@agency_hub_core/ui/moscow";
 import { hasPeriodParams, parsePeriod, pickPeriodParams, resolvePeriod, withPeriod, type PeriodSpec, type ResolvedPeriod } from "@agency_hub_core/ui/period";
 
@@ -33,7 +33,7 @@ export function usePeriod(trailingWeek = false): UsePeriod {
 }
 
 /** The tab's last period, as address parameters (`week=2026-10-26`). Per tab: sessionStorage. */
-const MEMORY_KEY = beta ? "workboard-beta:period" : "workboard:period";
+const MEMORY_KEY = tabKey(beta ? "workboard-beta:period" : "workboard:period");
 
 function readRemembered(): string | null {
   try {

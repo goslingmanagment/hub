@@ -406,6 +406,12 @@ describe("the wall of the test realm", () => {
       await answer(read, { name: "t-chat-1", headers: { cookie: chat } });
     }
     const [tChat] = (await testDb.pool.query("select id from users where username = 't-chat-1'")).rows as Array<{ id: string }>;
+    // A cookie never crosses realms through the Workboard preview, in either direction.
+    const preview = async (cookie: string, id: number) => server!.inject({
+      method: "GET", url: "/api/v1/auth/me", headers: { cookie, "x-workboard-preview": String(id) },
+    });
+    expect((await preview(callers[0]!.headers.cookie!, Number(tChat!.id))).statusCode).toBe(403);
+    expect((await preview(tOwnerCookie, live.chatterUserId)).statusCode).toBe(403);
     const extension = { authorization: `Bearer ${(await issueDeviceTokenForUserId(app, { userId: Number(tChat!.id), label: "extension" })).token}` };
     const beat = await server.inject({ method: "POST", url: "/api/v1/client/activity", headers: extension, payload: {
       instanceId: "sandbox-wall-test", pages: [{ pageLabel: `test-${live.pageLabel}`, idleMs: 0 }, { pageLabel: "test-live-of", idleMs: 0 }],

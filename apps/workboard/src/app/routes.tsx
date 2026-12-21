@@ -7,7 +7,8 @@ import { NotFoundScreen } from "./NotFound.js";
 import { RoleGate, TeamGate } from "./RoleGate.js";
 import { Shell, ScreenFallback } from "./Shell.js";
 
-import { beta, routerBase } from "./edition.js";
+import { beta, previewId, routerBase } from "./edition.js";
+import { PreviewBar } from "./Preview.js";
 
 /**
  * A route's `handle`: what makes a new instance of its screen besides the route
@@ -157,7 +158,8 @@ const everyoneScreens: RouteObject[] = [
   { path: "customs", lazy: () => import("../screens/customs/entry.js").then((m) => ({ Component: m.CustomsEntry })) },
   // «Аккаунт и устройства» (the console's /account until 12.11): everyone's own, from the name menu; a narrow session
   // gets the way to the password there instead of the devices and the password.
-  { path: "account", lazy: () => import("../screens/account/index.js").then((m) => ({ Component: m.AccountScreen })) },
+  { path: "account", ...(previewId !== null ? { element: <Navigate replace to="/today" /> }
+    : { lazy: () => import("../screens/account/index.js").then((m) => ({ Component: m.AccountScreen })) }) },
   {
     path: "customs/:code",
     handle: { detailTitle: "Заказ", screenKey: (params) => params.code ?? "" } satisfies ScreenHandle,
@@ -210,6 +212,7 @@ export function createWorkboardRouter() {
       HydrateFallback: ScreenFallback,
       element: (
         <AuthGate>
+          {previewId !== null && <PreviewBar />}
           <Outlet />
         </AuthGate>
       ),

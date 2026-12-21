@@ -3,6 +3,7 @@ import { useNavigate, type To } from "react-router";
 import type { ShiftReportResponse } from "@agency_hub_core/contracts";
 import { KernelApiError, hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { FrameCaps } from "@/shared/frame";
+import { previewId } from "@/app/edition";
 import { phaseConflictReport, useBoardWrite, type Write } from "./data";
 import { stickOf } from "./floating";
 import {
@@ -70,11 +71,11 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   const shiftId = report.shift.id;
   // A gone shift's report (`gone`: the shift cancelled or merged after it was counted) is read as anyone else's, its own
   // person's too: no press, no post to copy, it waits for the owner.
-  const own = report.access === "own" && report.gone == null;
+  const own = previewId === null && report.access === "own" && report.gone == null;
   // The preview: Hub's flag; from an older server, whether this shift is a board shift, else the person's switch.
   const preview = own && (board.preview ?? (report.boardShift === false || report.enabled === false));
   // «Найти продажу» opens only where a sale is added: a draft (a shift handed in meanwhile shows its board as it is).
-  const findHere = findOnOpen === true && board.phase === "draft";
+  const findHere = previewId === null && findOnOpen === true && board.phase === "draft";
   // An extension that finds a sale with no number in Hub by the site's id names `find-null` in the frame's address.
   const caps = useContext(FrameCaps);
   const findsNull = host === "frame" && caps.has(FRAME_CAP_FIND_NULL);
