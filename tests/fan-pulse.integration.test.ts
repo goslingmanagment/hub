@@ -65,4 +65,29 @@ it("binds a historic assessment to its exact thread and keeps the original cohor
     fundraiser: { at: iso(10), afterDialogue: true, similarTask: false }, metrics: { pendingSince: iso(30) } });
   const history = await pulseHistory(app, { id, model: "Pulse", account: "pulse", pageLabel: record.label, platform: record.platform }, member);
   expect(history.messages.map((m) => m.kind)).toEqual(["fan", "us", "us", "fan", "fundraiser"]);
+
+  // The queue and the extension journal the same send independently. A greeting
+  // before the intact campaign caption is safe to reconcile only for one candidate.
+  const sender = (await pool.query("insert into users (username,role) values ('pulse-sender','chatter') returning id")).rows[0].id;
+  const queue = (await pool.query(`insert into fan_queues (page_id,name,scenario,requested_by_user_id,created_by_user_id)
+    values ($1,'Test goal','{}',$2,$2) returning id`, [id, sender])).rows[0].id;
+  const draft = "My list! https://fansly.com/post/8000?ref=abc";
+  await pool.query(`insert into fan_queue_items (page_id,queue_id,fan_id,fan_ref,rank,state,done_at,done_by_user_id,text,observation_id)
+    values ($1,$2,$3,'27100',1,'sent',to_timestamp($4),$5,$6,4)`, [id, queue, member, now - 9, sender, draft]);
+  const attribute = (ref: string) => pool.query(`insert into client_send_attributions
+    (platform,page_id,platform_message_id,fan_ref,conversation_ref,user_id,source,priced,with_media,observed_at,observation_id)
+    values ('fansly',$1,$2,'27100','37000',$3,'fansly-extension',false,false,to_timestamp($4),8)`, [id, ref, sender, now - 10]);
+  const caption = (prefix: string) => pool.query(`update message_archive set text_plain=$2
+    where account_id=$1 and message_ref='47004'`, [id, prefix + draft]);
+  await attribute("47004");
+  for (const prefix of ["Heyy Alex, ", "hey ", "Hello Jo! "]) {
+    await caption(prefix);
+    expect((await list()).rows[0]).toMatchObject({ dispatch: "post", dispatchedAt: iso(10),
+      fundraiser: { similarTask: false }, lane: "answer", lastOut: iso(60) });
+  }
+  await caption("Hey Alex, can I ask a question? ");
+  expect((await list()).rows[0]).toMatchObject({ dispatch: "record", fundraiser: { similarTask: true }, lane: "check" });
+  await caption("hey Alex, ");
+  await attribute("47003");
+  expect((await list()).rows[0]).toMatchObject({ dispatch: "record", dispatchedAt: null, lane: "check" });
 }, INTEGRATION_TEST_TIMEOUT_MS);

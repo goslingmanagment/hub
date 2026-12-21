@@ -72,6 +72,9 @@ const row = z.object({
   window: z.enum(["rhythm", "sparse", "renewal", "closing", "question", "comeback", "promise"]).nullable(),
   caution,
   topic: z.enum(["travel", "plans", "work", "hobby", "pet", "food", "project"]).nullable(), topicAt: instant,
+  // A suggested angle tied to the fan's utterance at topicAt. No DM excerpts on the roster.
+  cue: z.enum(["dogOutside", "newPet", "shortTrip", "longDrive", "officeParty", "workload",
+    "movieTitle", "exam", "concert", "newHome"]).nullable(),
   reason: z.enum(["access", "history", "boundary", "unknown", "queued", "dispatch", "hold", "order", "chargeback",
     "elsewhere", "repeat", "question", "paid", "tip", "waiting", "rhythm", "recent", "low", "inactive", "review", "early",
     "approval", "complaint", "consent", "promise", "attachment", "budget", "space", "closed", "reaction",

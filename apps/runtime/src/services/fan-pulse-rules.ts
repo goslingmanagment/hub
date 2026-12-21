@@ -3,6 +3,7 @@ import type { FanPulseMetrics, FanPulseRow } from "@agency_hub_core/contracts";
 import { fanAccountState, type PulseAccount, type PulsePayment, type PulseTalk } from "@agency_hub_core/db";
 import { millsFromDollars, millsToDollarsNumber, millsToNumber, SPENDER_TIERS } from "@agency_hub_core/shared";
 import { readContext, type PulseContext } from "./fan-pulse-context.ts";
+import { findPulseCue } from "./fan-pulse-cues.ts";
 import { breaksRhythm, DAY, dayIndex, HOUR, iso, measurePulse, ms } from "./fan-pulse-metrics.ts";
 import { readPulseReview, type PulseAssessment } from "./fan-pulse-review.ts";
 
@@ -303,6 +304,8 @@ export function pulseRow(a: PulseAccount, talk: PulseTalk | undefined, now: numb
     fundraiser, goalTask,
   };
   const { weight, ...action } = afterFundraiser(w, decision(a, w));
+  const cue = (action.lane === "personal" || action.lane === "return") && !context.caution && !context.held
+    ? findPulseCue(events, now) : null;
   const verifiedTopic = !!saved && !saved.review.changed && !saved.review.expired && !saved.facts.guarded
     && !!outgoing && !partial && (action.lane === "personal" && saved.facts.kind === "topic" && saved.facts.checkpoint?.outcome === "care"
       && personalWindow(w, subscribed).due <= now && tip <= now - 7 * DAY
@@ -313,7 +316,7 @@ export function pulseRow(a: PulseAccount, talk: PulseTalk | undefined, now: numb
   const version = createHash("sha256").update(JSON.stringify([
     member, gross, account, incoming, outgoing, paid, tip, task, queue, group, action, saved?.review, support,
     events.filter((e) => e[1] !== "bulk").slice(-20), gaps, context.caution, context.sessions, context.acknowledged,
-    a.reversal, a.custom, a.held, a.elsewhere, dispatch, a.confirmation, fundraiser, behind, context.hardStop,
+    a.reversal, a.custom, a.held, a.elsewhere, dispatch, a.confirmation, fundraiser, behind, context.hardStop, cue,
   ])).digest("hex").slice(0, 20);
   return {
     member, ref, name, handle, conversation: a.conversation, verifiedTopic, version, queue, subscribed, account, seenAt: iso(ms(a.seen)), checkedAt: state?.checkedAt ?? null,
@@ -325,7 +328,7 @@ export function pulseRow(a: PulseAccount, talk: PulseTalk | undefined, now: numb
     review: saved?.review ?? null, lastByMe: iso(byMe?.[0] ?? 0), dispatch, dispatchedAt: iso(receipt?.at ?? 0),
     dispatchedBy: receipt?.by ?? null, supportAt: iso(support), acknowledged: context.acknowledged,
     acknowledgedAt: iso(context.acknowledgedAt), tipReplyAt: iso(context.tipReplyAt),
-    topic: context.topic, topicAt: iso(context.topicAt), fundraiser,
+    topic: cue?.topic ?? context.topic, topicAt: iso(cue?.topicAt ?? context.topicAt), cue: cue?.cue ?? null, fundraiser,
     caution: context.caution, priority: priority(a, w, weight, recentReturn),
     signal: group, important, reviewAt: iso(early), ...action,
   };

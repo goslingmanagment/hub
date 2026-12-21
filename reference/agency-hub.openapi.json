@@ -285250,6 +285250,28 @@
                               "null"
                             ]
                           },
+                          "cue": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "dogOutside",
+                                  "newPet",
+                                  "shortTrip",
+                                  "longDrive",
+                                  "officeParty",
+                                  "workload",
+                                  "movieTitle",
+                                  "exam",
+                                  "concert",
+                                  "newHome"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "reason": {
                             "type": "string",
                             "enum": [
@@ -285368,6 +285390,7 @@
                           "caution",
                           "topic",
                           "topicAt",
+                          "cue",
                           "reason"
                         ],
                         "additionalProperties": false

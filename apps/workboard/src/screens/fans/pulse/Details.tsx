@@ -1,11 +1,12 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowUpRight, Check, ChevronLeft, ChevronRight, Clock3, EyeOff, MessageCircle, ShieldCheck } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { kernel } from "@/shared/hub";
 import { fanCardHref } from "@/shared/links";
 import type { FanPulseList } from "@agency_hub_core/contracts";
 import { clock, day, usd, when } from "../sources/model.js";
-import { accountLabel, action, elapsed, inRadar, lanes, lastIsFan, reasons, shortName, signalLabel, subject, type Mark, type Row } from "./model.js";
+import { accountLabel, action, cues, elapsed, inRadar, lanes, lastIsFan, reasons, shortName, signalLabel, subject, type Mark, type Row } from "./model.js";
+import { pageQuery } from "./pageData.js";
 
 type Context = { user: number; board: FanPulseList; row: Row; mask: boolean };
 
@@ -16,11 +17,11 @@ export function ActivityBars({ row }: { row: Row }) {
   </span>;
 }
 
-function History({ board, row, user, preview }: Context & { preview?: () => void }) {
+function useConversation({ board, row, user, mask }: Context, visible: boolean) {
   const { pageLabel } = board.page;
-  const reader = useRef<HTMLDivElement>(null);
-  const position = useRef<number | null>(null);
+  const client = useQueryClient();
   const history = useInfiniteQuery({
+    enabled: visible && row.hasChat && !mask,
     queryKey: ["fanPulseHistory", user, pageLabel, row.member, row.version],
     queryFn: ({ pageParam, signal }) => kernel.fanPulseHistory({
       params: { pageLabel, member: String(row.member) }, query: pageParam ? { before: pageParam } : {},
@@ -28,6 +29,18 @@ function History({ board, row, user, preview }: Context & { preview?: () => void
     initialPageParam: null as string | null, getNextPageParam: (last) => last.before,
     retry: false, gcTime: 0, staleTime: 30_000, refetchOnWindowFocus: "always",
   });
+  const latest = history.data?.pages[0]?.messages;
+  const newer = !mask && !!latest?.some((m) => m.kind !== "mass" && m.at > board.asOf);
+  useEffect(() => {
+    if (newer) void client.invalidateQueries({ queryKey: pageQuery(user, pageLabel).queryKey, exact: true }, { cancelRefetch: false });
+  }, [newer, client, user, pageLabel]);
+  return { history, newer };
+}
+type Conversation = ReturnType<typeof useConversation>;
+
+function History({ row, history, preview }: Context & Conversation & { preview?: () => void }) {
+  const reader = useRef<HTMLDivElement>(null);
+  const position = useRef<number | null>(null);
   const pages = history.data?.pages;
   useLayoutEffect(() => {
     const box = reader.current;
@@ -45,11 +58,10 @@ function History({ board, row, user, preview }: Context & { preview?: () => void
   if (preview) {
     const direct = messages.filter((m) => m.kind === "fan" || m.kind === "us" || m.kind === "tip");
     const tail = direct.slice(-3);
-    const source = row.shift && row.topicAt && row.topic && showTopic(row)
+    const source = !row.cue && row.shift && row.topicAt && row.topic && showTopic(row)
       ? direct.find((m) => m.kind === "fan" && m.at === row.topicAt) : null;
     return <div className="fp-preview">
       <strong>Личный разговор <button onClick={preview}>Вся история →</button></strong>
-      {messages.some((m) => m.kind !== "mass" && m.at > board.asOf) && <p role="status">Есть сообщения новее разбора. Обновите список перед решением.</p>}
       {source && row.topic && !tail.includes(source) && <article className="fp-topic">
         <header><b>{subject[row.topic]} · фан</b><time>{when(source.at)}</time></header>
         <p>{source.text}</p>
@@ -168,20 +180,41 @@ function showTopic(r: Row) {
 function Fundraiser({ row, mask }: Context) {
   const post = row.fundraiser;
   if (!post || !post.afterDialogue && row.dispatch !== "post" && !post.similarTask) return null;
+  const confirmed = row.dispatch === "post" && row.dispatchedAt === post.at;
   return <section className="fp-fundraiser">
     <div><span>Лично · {mask ? "Команда" : row.author ?? "Страница"}</span><b>{when(row.lastOut)}</b></div>
-    <div><span>Сбор · {mask ? "Команда" : post.by ?? "Страница"}</span><b>{when(post.at)}</b></div>
+    <div title={confirmed ? "Отправка из задания подтверждена в чате" : undefined}>
+      <span>{confirmed && <ShieldCheck size={14} aria-label="Подтверждено в чате"/>}Сбор · {mask ? "Команда" : post.by ?? "Страница"}</span>
+      <b>{when(post.at)}</b>
+    </div>
   </section>;
 }
 
-function Summary(props: Context & { open: () => void }) {
-  const { row: r, board: b, mask, open } = props;
+function Summary(props: Context & Conversation & { open: () => void }) {
+  const { row: r, board: b, mask, open, history, newer } = props;
   const m = r.metrics;
+  const cue = !mask && r.cue ? cues[r.cue] : null;
+  // The list carries no chat text. Quote only a unique line in the open, authorized thread.
+  const messages = cue && !history.isError && !history.isPaused ? history.data?.pages.flatMap((p) => p.messages) : null;
+  const lineAt = (kind: "fan" | "us", at: string | null) => {
+    const matches = messages?.filter((line) => line.kind === kind && line.at === at);
+    return matches?.length === 1 ? matches[0]?.text : null;
+  };
+  const source = lineAt("fan", r.topicAt);
+  const previous = lineAt("us", r.lastQuestion);
   return <div className="fp-facts">
-    <Fundraiser {...props} />
-    <section className="fp-reason" data-lane={r.lane}>
+    {newer ? <div role="status" className="fp-reason">В чате есть новые сообщения. Обновляем очередь…</div>
+    : <section className="fp-reason" data-lane={r.lane}>
       <strong>{action(r)} <small>{lanes[r.lane] !== action(r) && lanes[r.lane]}</small></strong>
-      <p>{reasons[r.reason]}</p>
+      {cue ? <>
+        <p className="fp-suggestion">{cue.next}</p>
+        {r.reason === "followUp" && <p>{previous
+          ? <>Прошлый вопрос без ответа<q>{previous}</q></>
+          : "Прошлый вопрос остался без ответа. Не повторяйте его."}</p>}
+        {r.reason === "checkIn" && <p>Последней была короткая реакция. Обычная пауза уже прошла.</p>}
+        {m.hour !== null && <p>Чаще начинал разговор в {hours(m.hour)}–{hours(m.hour + 4)} МСК</p>}
+        {source && <blockquote><b>Фан · {when(r.topicAt)}</b>{source}</blockquote>}
+      </> : <p>{reasons[r.reason]}</p>}
       {r.reason === "repeat" && <p>После последней реплики фана · личных сообщений {r.personalMessages},
         из них с вопросом {r.personalQuestions}. {r.attempts > 1 && "Отдельных обращений · " + r.attempts + "."}</p>}
       {r.caution && r.caution !== r.reason && <p>{advice[r.caution]}</p>}
@@ -194,11 +227,12 @@ function Summary(props: Context & { open: () => void }) {
           : "Для задания нет точного совпадения с сообщением в архиве."}
         {" "}Отметка · {when(r.lastTaskAt)} МСК. Не повторяйте задание.
       </p>}
-      {r.nextCheck && <p><b>{r.nextCheck <= b.asOf ? "Срок сверки наступил" : "Следующая сверка"} · {when(r.nextCheck)} МСК</b></p>}
-      {showTopic(r) && (r.verifiedTopic || !mask && r.topic) && <p>{r.verifiedTopic && "Тема проверена за последние сутки. "}
+      {!cue && r.nextCheck && <p><b>{r.nextCheck <= b.asOf ? "Срок сверки наступил" : "Следующая сверка"} · {when(r.nextCheck)} МСК</b></p>}
+      {!cue && showTopic(r) && (r.verifiedTopic || !mask && r.topic) && <p>{r.verifiedTopic && "Тема проверена за последние сутки. "}
         {!mask && r.topic && "Возможная тема · " + subject[r.topic].toLowerCase() + "."}</p>}
       {r.queue && <p>{mask ? "Активное задание" : r.queue.name} · {r.queue.mine ? "У вас" : mask ? "Команда" : r.queue.by || "Общая очередь"}</p>}
-    </section>
+    </section>}
+    <Fundraiser {...props} />
     <div className="fp-summary-numbers">
       <span>Пауза<b>{elapsed(b.asOf, r.lastIn)}</b></span>
       <span>Обычно<b>{r.median ? r.median + " д" : "—"}</b></span>
@@ -245,6 +279,7 @@ export function Details(props: Context & {
   const [tab, choose] = useState<keyof typeof tabs>("review");
   const history = tab === "history";
   const active = history && !row.hasChat ? "review" : tab;
+  const conversation = useConversation(props, active !== "facts");
   const { pageLabel, platform } = board.page;
   return <aside className="fp-details" aria-label="Карточка спендера">
     <div className="fp-prev">
@@ -266,8 +301,8 @@ export function Details(props: Context & {
         {key === "history" && <MessageCircle size={15}/>}{tabs[key]}</button>)}
     </div>
     <div className="fp-scroll" key={row.member + active}>
-      {active === "history" ? mask ? <div className="fp-blank"><EyeOff size={20}/>Текст скрыт</div> : <History {...props}/>
-        : active === "facts" ? <Breakdown {...props}/> : <Summary {...props} open={() => choose("history")}/>}
+      {active === "history" ? mask ? <div className="fp-blank"><EyeOff size={20}/>Текст скрыт</div> : <History {...props} {...conversation}/>
+        : active === "facts" ? <Breakdown {...props}/> : <Summary {...props} {...conversation} open={() => choose("history")}/>}
     </div>
     <div className="fp-marks">
       <button className="wb-hot" onClick={() => setMark("seen")} aria-pressed={mark === "seen"}>

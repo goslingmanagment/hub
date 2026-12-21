@@ -98,6 +98,19 @@ function isFundraiser(page: number, platform: SQL, body: SQL) {
       and g.platform_post_id=${postRef(platform, body)}
   )`;
 }
+
+// Some operators add a salutation to the saved caption just before sending.
+// Compare the entire draft byte for byte after that prefix, including the link.
+// Never use a loose substring match, a different offer or just the post id.
+const greeted = sql`coalesce(
+  last_task.reason is distinct from 'uncertain' and att.conversation_ref=c.conversation
+  and not att.priced and not att.with_media and coalesce(m.price_mills,0)=0
+  and coalesce(jsonb_array_length(m.media_metadata),0)=0
+  and right(btrim(m.text_plain),length(btrim(last_task.text)))=btrim(last_task.text)
+  and left(btrim(m.text_plain),-length(btrim(last_task.text)))
+    ~* '^(he+y+|hi+|hello+|hiya|ciao|hola|привет)([[:space:]]+[[:alpha:]][[:alpha:]''’-]{0,30}[,!]|[,!.])?[[:space:]]+$',
+  false)`;
+
 function roster(page: number) {
   return sql`
     ranked as materialized (
@@ -220,17 +233,19 @@ export async function pulseAccounts(db: Pick<Database, "execute">, page: number,
       ) as elsewhere
     from members c left join page_fans pf on pf.platform_account_id=${page} and pf.fan_id=c.fan_id
     left join lateral (
-      select i.done_at,i.done_by_user_id,i.observation_id,i.text from fan_queue_items i
+      select i.done_at,i.done_by_user_id,i.observation_id,i.text,i.reason from fan_queue_items i
       where i.page_id=${page} and i.fan_id=c.fan_id and i.fan_ref=c.ref and i.state='sent' and i.done_at<=now()
       order by i.done_at desc nulls last,i.id desc limit 1
     ) last_task on true
     left join lateral (
-      select case when count(*) filter(where exact)=1 then (jsonb_agg(jsonb_build_object(
+      select case when count(*) filter(where exact)=1 or (count(*)=1 and bool_and(same_goal and greeted))
+        then (jsonb_agg(jsonb_build_object(
         'at',floor(extract(epoch from occurred_at)*1000)::bigint,'by',display_name,'post',post
-      )) filter(where exact))->0 end as confirmation,
-        case when count(*)=1 and bool_and(not exact and same_goal) then max(occurred_at) end as similar
+      ) order by exact desc))->0 end as confirmation,
+        case when count(*)=1 and bool_and(not exact and same_goal and not greeted) then max(occurred_at) end as similar
       from (
         select m.occurred_at,pe.display_name,g.platform_post_id is not null as post,
+          ${greeted} as greeted,
           coalesce(att.observation_id=last_task.observation_id or
             (nullif(btrim(last_task.text),'') is not null and btrim(last_task.text)=btrim(m.text_plain)),false) as exact,
           coalesce(g.platform_post_id=${postRef(sql`m.platform`, sql`last_task.text`)},false) as same_goal
@@ -318,8 +333,9 @@ export async function pulseTalks(db: Pick<Database, "execute">, page: number, co
     select conversation, max(occurred_at) as last, count(*)>${MESSAGES} as partial,
       coalesce(json_agg(json_build_array(floor(extract(epoch from occurred_at)*1000)::bigint,kind,author,
         words ~ '[?？]',price>0,coalesce(content_pending,false),btrim(words)='',words ~* '(https?://|/post/)',media,mine,
-        case when kind not in ('bulk','fundraiser') and not coalesce(content_pending,false) and (
-          pos<=20 or (kind='out' and occurred_at>now()-interval '30 days' and words ~* '(thank|thx|grazie|merci|danke|спасиб|благодар|tysm|appreciate)')
+        case when kind<>'bulk' and not coalesce(content_pending,false) and (
+          pos<=case when kind='fundraiser' then 2 else 20 end
+          or (kind='out' and occurred_at>now()-interval '30 days' and words ~* '(thank|thx|grazie|merci|danke|спасиб|благодар|tysm|appreciate)')
           or (kind='in' and words ~* '(stop|alone|unsubscribe|message me|dm me|write to me|text me|contact me|пиши|писать|покое)')
         ) then words end)
         order by occurred_at,id) filter(where deleted_at is null and (is_sent_by_me or sender_role='fan')),'[]') as events

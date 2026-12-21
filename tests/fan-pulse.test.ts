@@ -4,7 +4,7 @@ import { millsFromDollars } from "@agency_hub_core/shared";
 import { calibratePulse } from "../apps/runtime/src/services/fan-pulse-calibration.ts";
 import { cadence, DAY, HOUR } from "../apps/runtime/src/services/fan-pulse-metrics.ts";
 import { pulseRow } from "../apps/runtime/src/services/fan-pulse-rules.ts";
-import { collections, markKey, type Mark } from "../apps/workboard/src/screens/fans/pulse/model.ts";
+import { collections, markKey, readyToWrite, type Mark } from "../apps/workboard/src/screens/fans/pulse/model.ts";
 import { confirmed, filtered, initial, matches, reconcile, segmentsFor } from "../apps/workboard/src/screens/fans/pulse/filters.ts";
 
 const now = Date.parse("2026-04-04T13:00:00Z");
@@ -166,7 +166,7 @@ describe("fundraiser links are separate from personal dialogue", () => {
     expect(row([team(4), fan(0.2, "Can we talk?"), campaign(0.1)]).lane).toBe("answer");
   });
 
-  it("only requests manual review of an edited task for the identical post and preserves stronger locks", () => {
+  it("keeps a substantively different caption for the same goal in review and preserves stronger locks", () => {
     const edited = { lastTask: task.lastTask, similarPostAt: new Date(at(1)) };
     const events = [...previous, campaign(1)];
     const possible = row(events, edited);
@@ -223,10 +223,48 @@ describe("fundraiser links are separate from personal dialogue", () => {
     const after = [...previous, campaign(1)];
     const rows = [row(after, task), row([...after, fan(0.5)], task), row(after, { ...task, held: true }),
       row(after, { ...task, gross: gross(100) }), row(after, { ...task, unavailable: true }), row([...previous, campaign(0.05)])];
-    const group = collections(rows, new Map(), iso(now)).afterGoal.rows;
-    expect(group).toHaveLength(3);
-    expect(segmentsFor("afterGoal").map(([, select]) => group.filter(select).length)).toEqual([3, 1, 1, 1]);
+    const withCue = row([...regular, fan(6, "I'm on a short trip"), team(5.9), fan(5.5, "haha"), campaign(1)], task);
+    const group = collections([...rows, withCue], new Map(), iso(now)).afterGoal.rows;
+    expect(group).toHaveLength(4);
+    expect(segmentsFor("afterGoal").map(([, select]) => group.filter(select).length)).toEqual([4, 1, 1, 1, 1]);
     expect(rows.filter((r) => filtered(r, { ...initial, state: "fundraiser" }, new Map()))).toHaveLength(5);
+  });
+
+  it("grounds the next angle in a fan's own earlier story and ignores the salutation and the closing reaction", () => {
+    const story = [...regular, fan(6, "I have a few days in Lisbon this month"), team(5.9), fan(5.5, "haha")];
+    const suggested = row([...story, campaign(1)], task);
+    expect(suggested).toMatchObject({ lane: "personal", reason: "checkIn", cue: "shortTrip", topicAt: iso(at(6)), verifiedTopic: false });
+    expect(readyToWrite(suggested)).toBe(true);
+    expect(filtered(suggested, { ...initial, state: "review" }, new Map())).toBe(false);
+    expect(row([...story, campaign(1)], { lastTask: task.lastTask, similarPostAt: new Date(at(1)) }))
+      .toMatchObject({ cue: null, lane: "check" });
+    expect(row([...story, campaign(1), fan(0.1, "Are you there?")], task)).toMatchObject({ cue: null, lane: "answer" });
+    expect(row([...story, campaign(1)], { ...task, held: true }).cue).toBeNull();
+    expect(row([...story, campaign(1)], { ...task, lastTip: new Date(at(0.2)) }).cue).toBeNull();
+    expect(row([...story, campaign(1)], { ...task, incomplete: true }).cue).toBeNull();
+    expect(row([...story, campaign(0.1)]).cue).toBeNull();
+  });
+
+  it("combines adjacent pet details, never inferring a pet from the team or the campaign", () => {
+    const detail = fan(6, "She is nervous outside");
+    const pet = [...regular, fan(6.7, "I got a new puppy"), detail];
+    expect(row([...pet, team(5.8, "How are you?"), campaign(1)], task))
+      .toMatchObject({ lane: "personal", cue: "dogOutside", topic: "pet", topicAt: iso(at(6)) });
+    expect(row([...regular, team(6.7, "My new puppy"), detail, team(5.8), campaign(1)], task).cue).toBeNull();
+    expect(row([...pet, team(5.8, "Any better on walks?"), campaign(1)], task).cue).toBeNull();
+    expect(row([...pet, team(5.8), line(at(1), "fundraiser", "How is the new puppy outside? https://fansly.com/post/9")], task).cue).toBeNull();
+    expect(row([...pet, team(5.8), fan(5.1, "I need some time"), campaign(1)], task).cue).toBeNull();
+  });
+
+  it("distinguishes a dated event from an unanswered question about it, cancelled and hypothetical plans", () => {
+    const party = fan(6, "I wonder if I told you about work. Our office party is tomorrow!");
+    const result = row([...regular, party, team(5.8, "What will you wear?"), campaign(1)], task);
+    expect(result).toMatchObject({ cue: "officeParty", lane: "personal", reason: "followUp", personalQuestions: 1 });
+    expect(row([...regular, party, team(5.8, "How was it?"), campaign(1)], task).cue).toBeNull();
+    expect(row([...regular, party, fan(5.9, "It was called off"), team(5.8), campaign(1)], task).cue).toBeNull();
+    for (const text of ["Our office party tomorrow got cancelled", "Our office party is next week", "Maybe our office party is tomorrow"]) {
+      expect(row([...regular, fan(6, text), team(5.8), campaign(1)], task).cue).toBeNull();
+    }
   });
 });
 

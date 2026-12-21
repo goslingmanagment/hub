@@ -1,5 +1,5 @@
 import { millsToDollarsNumber, spenderTierOf } from "@agency_hub_core/shared";
-import { action, lanes, markKey, paymentWatch, risk, subject, titles, whale, type Collection, type Marks, type Row } from "./model.js";
+import { action, cues, lanes, markKey, paymentWatch, readyToWrite, risk, subject, titles, whale, type Collection, type Marks, type Row } from "./model.js";
 
 export const fields = {
   amount: ["Траты за всё время", { any: "Любая сумма", "50": "От $50", "100": "От $100", "250": "От $250", "500": "От $500", "600": "От $600", "1000": "От $1 000" }],
@@ -24,7 +24,7 @@ export function filtered(r: Row, f: Filters, marks: Marks) {
   if (f.mine !== "any" && !!r.lastByMe !== (f.mine === "yes")) return false;
   if (f.state === "urgent" && !r.needsAttention) return false;
   if (f.state === "ready" && r.lane !== "return" && r.lane !== "personal") return false;
-  if (f.state === "review" && (r.verifiedTopic || !["return", "personal", "check"].includes(r.lane))) return false;
+  if (f.state === "review" && (readyToWrite(r) || !["return", "personal", "check"].includes(r.lane))) return false;
   if (f.state === "pending" && !r.metrics.pendingSince) return false;
   if (f.state === "fundraiser" && !r.fundraiser?.afterDialogue) return false;
   if (f.state === "sent" && r.dispatch === "none") return false;
@@ -53,7 +53,7 @@ export function matches(r: Row, key: string, masked: boolean) {
   if (link) return r.conversation === link[1];
   const query = key.replace(/^@/, "");
   return [r.name, r.handle, r.ref, r.conversation, r.author, r.queue?.name, r.queue?.by,
-    r.topic && subject[r.topic], action(r), titles[r.reason], lanes[r.lane]].some((s) => s?.toLowerCase().includes(query));
+    r.topic && subject[r.topic], r.cue && cues[r.cue].title, action(r), titles[r.reason], lanes[r.lane]].some((s) => s?.toLowerCase().includes(query));
 }
 
 // One signal per row, assigned by Hub. Refining the group never changes its suggested action.
@@ -73,8 +73,8 @@ const roster = [
 ] as const;
 const decisions = [
   ["Все", () => true],
-  ["К контакту", (r: Row) => ["answer", "personal", "return"].includes(r.lane)],
-  ["Проверить", (r: Row) => r.lane === "check"],
+  ["К контакту", readyToWrite],
+  ["Проверить", (r: Row) => !readyToWrite(r) && ["check", "personal", "return"].includes(r.lane)],
   ["Уже писали", (r: Row) => r.lane === "hold" && ["confirmed", "post", "repeat", "question", "fundraiser", "ourOffer"].includes(r.reason)],
   ["Пауза", (r: Row) => r.lane === "hold" && !["confirmed", "post", "repeat", "question", "fundraiser", "ourOffer"].includes(r.reason)],
   ["Наблюдать", (r: Row) => r.lane === "wait" || r.lane === "archive"],
@@ -89,12 +89,14 @@ const changes = [
 const shift = [
   ["Все", () => true],
   ["Сначала", (r: Row) => r.needsAttention],
+  ["С темой", (r: Row) => !!r.cue],
   ["Вернуть", (r: Row) => r.lane === "personal" || r.lane === "return"],
   ["Киты", whale],
 ] as const;
 const afterGoal = [
   ["Все", () => true],
-  ["На смену", (r: Row) => r.shift],
+  ["Пора писать", (r: Row) => r.shift && readyToWrite(r)],
+  ["Проверить", (r: Row) => r.shift && !readyToWrite(r)],
   ["Пауза", (r: Row) => !r.shift && r.lane === "hold"],
   ["Наблюдать", (r: Row) => !r.shift && r.lane !== "hold"],
 ] as const;

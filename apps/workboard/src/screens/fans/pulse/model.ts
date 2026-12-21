@@ -89,6 +89,22 @@ export const subject: Record<NonNullable<Row["topic"]>, string> = {
   travel: "Поездка или прогулка", work: "Работа или учёба", hobby: "Досуг и увлечения", pet: "Питомцы",
   food: "Еда и готовка", plans: "Планы", project: "Личный проект",
 };
+export const cues: Record<NonNullable<Row["cue"]>, { title: string; next: string }> = {
+  dogOutside: { title: "Прогулки с собакой", next: "Спросить, стало ли собаке спокойнее на улице." },
+  newPet: { title: "Новый питомец", next: "Спросить, как питомец осваивается дома." },
+  shortTrip: { title: "Отдых в поездке", next: "Спросить, удалось ли выкроить немного времени для себя в поездке." },
+  longDrive: { title: "Дальняя дорога", next: "Узнать, как прошла долгая дорога и удалось ли отдохнуть с пути." },
+  officeParty: { title: "Корпоратив", next: "Спросить, как прошёл корпоратив и что больше всего запомнилось." },
+  workload: { title: "Загрузка на работе", next: "Спросить, стало ли посвободнее на работе." },
+  movieTitle: { title: "Кино и перевод", next: "Вспомнить разговор о переводе названия и спросить, какой ещё фильм он бы посоветовал." },
+  exam: { title: "Экзамен", next: "Спросить, как прошёл экзамен. Дать ему самому рассказать о результате." },
+  concert: { title: "Концерт", next: "Узнать, удалось ли попасть на концерт и что запомнилось." },
+  newHome: { title: "Переезд", next: "Спросить, как обживается на новом месте." },
+};
+
+export const readyToWrite = (r: Row) => r.lane === "answer" ||
+  (r.lane === "personal" || r.lane === "return") && (!!r.cue || r.verifiedTopic);
+
 export const titles: Record<Row["reason"], string> = {
   access: "Нет доступа", history: "Сверить архив", boundary: "Не писать", unknown: "Сверить отправку",
   queued: "Сверить задание", dispatch: "Сверить отправку", hold: "У команды", order: "Сверить кастом",
@@ -107,7 +123,7 @@ export const titles: Record<Row["reason"], string> = {
 };
 export function action(r: Row) {
   if (r.lane === "check" && r.fundraiser?.similarTask) return "Сверить отправку";
-  if (r.reason === "followUp" || r.reason === "checkIn") return titles[r.reason];
+  if (r.cue && readyToWrite(r)) return "Пора писать";
   if (r.lane === "return") return r.verifiedTopic ? "Вернуть" : "Сверить тему";
   if (r.lane === "personal") return r.verifiedTopic ? "Личное" : "Проверить тему";
   if (r.lane === "answer") return "Ответить";
