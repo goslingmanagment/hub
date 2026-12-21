@@ -35,6 +35,10 @@ export const FANSLY_WRITE_STEPS = [
   "album_read",
   // 0451: a vault album's own title changed by an agent, with no publication.
   "album_edit",
+  // 0477: cards taken out of a vault album, and a vault album deleted, by an
+  // agent, with no publication: `album_ref` (and a removal's `album_media_refs`) names it.
+  "album_media_remove",
+  "album_delete",
   // 0463: a page change's step (page management), with no publication: `page_change_step_id` names it.
   "manage_display_name",
   "manage_profile_bio",
@@ -103,6 +107,9 @@ export interface FanslyWriteCommandRecord {
   /** An album's new title (0451): the album, the title and the description
    *  as Hub knew it when it was asked. Null for every other step. */
   albumEdit?: FanslyAlbumEdit | null;
+  /** Cards out of an album, or the album deleted (0477): the album, its title
+   *  as Hub knew it, a removal's cards. Null for every other step. */
+  albumRemoval?: FanslyAlbumRemoval | null;
   /** A page change's step (0463, page management); null for every other command. */
   pageChangeStepId?: number | null;
 }
@@ -112,6 +119,18 @@ export interface FanslyAlbumEdit {
   albumRef: string;
   title: string;
   description: string;
+}
+
+/** The steps that take cards out of a vault album or delete it (0477). */
+export type FanslyAlbumRemovalStep = "album_media_remove" | "album_delete";
+
+/** What an `album_media_remove` or `album_delete` command takes away (0477). */
+export interface FanslyAlbumRemoval {
+  albumRef: string;
+  /** Its title as Hub knew it when it was asked (null: none known). */
+  albumTitle: string | null;
+  /** A removal's cards (media ids), as asked; null: the album deleted. */
+  mediaRefs: string[] | null;
 }
 
 type Row = Record<string, unknown>;
@@ -163,8 +182,15 @@ function toCommand(row: Row): FanslyWriteCommandRecord {
     admittedAt: nullableDate(row.admitted_at),
     settledAt: nullableDate(row.settled_at),
     postRef: (row.post_ref as string | null | undefined) ?? null,
-    albumEdit: typeof row.album_ref === "string"
+    albumEdit: row.step === "album_edit" && typeof row.album_ref === "string"
       ? { albumRef: row.album_ref, title: String(row.album_title ?? ""), description: String(row.album_description ?? "") }
+      : null,
+    albumRemoval: (row.step === "album_media_remove" || row.step === "album_delete") && typeof row.album_ref === "string"
+      ? {
+        albumRef: row.album_ref,
+        albumTitle: typeof row.album_title === "string" ? row.album_title : null,
+        mediaRefs: Array.isArray(row.album_media_refs) ? row.album_media_refs.map(String) : null,
+      }
       : null,
     pageChangeStepId: nullableNum(row.page_change_step_id),
   };
@@ -290,6 +316,60 @@ export async function listFanslyAlbumEditCommands(
        ${input.albumRef === undefined ? sql`` : sql`and album_ref = ${input.albumRef}`}
      order by id desc
      limit ${input.limit ?? 50}
+  `);
+  return result.rows.map(toCommand);
+}
+
+/**
+ * Queue an agent's removal of cards from a page's vault album, or its delete
+ * of the album (0477): no publication, the album (and a removal's cards)
+ * named on the row. Null when a removal of that album is queued or sending
+ * already, or the album has a delete that was not refused: never two at once,
+ * and one delete of an album ever.
+ */
+export async function insertFanslyAlbumRemovalCommand(db: Database, input: {
+  pageId: number;
+  step: FanslyAlbumRemovalStep;
+  removal: FanslyAlbumRemoval;
+  notBefore: Date;
+  notAfter: Date | null;
+}): Promise<FanslyWriteCommandRecord | null> {
+  const mediaRefs = input.step === "album_media_remove" ? sql`${sql.param(input.removal.mediaRefs ?? [])}::text[]` : sql`null`;
+  const inserted = await db.execute<Row>(sql`
+    insert into fansly_write_commands (page_id, dispatch_id, publication_id, step, item, priority, not_before, not_after,
+                                       album_ref, album_title, album_media_refs)
+    values (${input.pageId}, null, null, ${input.step}, '', 'background', ${input.notBefore}, ${input.notAfter},
+            ${input.removal.albumRef}, ${input.removal.albumTitle}, ${mediaRefs})
+    on conflict do nothing
+    returning *
+  `);
+  const row = inserted.rows[0];
+  return row ? toCommand(row) : null;
+}
+
+/** A page's commands of one removal step, newest first: of one album, or of all its albums. */
+export async function listFanslyAlbumRemovalCommands(
+  db: Database,
+  input: { pageId: number; step: FanslyAlbumRemovalStep; albumRef?: string; limit?: number },
+): Promise<FanslyWriteCommandRecord[]> {
+  const result = await db.execute<Row>(sql`
+    select * from fansly_write_commands
+     where page_id = ${input.pageId} and step = ${input.step}
+       ${input.albumRef === undefined ? sql`` : sql`and album_ref = ${input.albumRef}`}
+     order by id desc
+     limit ${input.limit ?? 50}
+  `);
+  return result.rows.map(toCommand);
+}
+
+/** The removals and deletes of vault albums that Fansly answered (or that
+ *  ended unknown) since `since` (0477): the minutely job asks the reads that
+ *  decide them. */
+export async function listFanslyAlbumRemovalCommandsSettledSince(db: Database, since: Date): Promise<FanslyWriteCommandRecord[]> {
+  const result = await db.execute<Row>(sql`
+    select * from fansly_write_commands
+     where step in ('album_media_remove', 'album_delete') and state in ('answered', 'unknown') and settled_at >= ${since}
+     order by id
   `);
   return result.rows.map(toCommand);
 }

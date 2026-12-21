@@ -126,7 +126,10 @@ asks, its reason in the owner's audit row with the key. A key that drafts and
 approves vault albums (`write:publication_drafts` with `approve:publications` or
 `approve:vault_albums`) also renames a Fansly vault album of its pages
 (`/agent/pages/{label}/vault-album-renames`, 0451): no approval, one command on
-the page's engine, the owner's audit row names the key. A whole page's
+the page's engine, the owner's audit row names the key; with the same rights,
+on the owner's «да», it takes cards out of one and deletes one
+(`…/vault-album-removals`, `…/vault-album-deletions`, 0477): one command each,
+the files staying in the vault, its reason in the owner's audit row. A whole page's
 withdrawal stays the owner's. A page outside the grant is the plane's static 404, a key without the
 capability 403. The rows are held by `publications.integration`,
 `publications-fansly-withdraw.integration` and `agent-post-commands.integration`.

@@ -40,7 +40,9 @@ export const AGENT_CAPABILITIES = [
    * (owner 2026-11-04). Fans do not see an album, so a content manager's own agent
    * holds this instead of approve:publications, which also reaches paid posts.
    * With write:publication_drafts (as approve:publications) it also renames a
-   * Fansly vault album of the key's pages (0451): no approval of its own.
+   * Fansly vault album of the key's pages (0451): no approval of its own; and,
+   * on the owner's «да», takes cards out of one or deletes one (0477), their
+   * files staying in the vault.
    */
   "approve:vault_albums",
   /**

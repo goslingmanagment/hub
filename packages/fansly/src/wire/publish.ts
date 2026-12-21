@@ -41,6 +41,11 @@ export const FANSLY_VAULT_ALBUM_TITLE_MAX = 120;
  *  keeps it (`cleanPublicationFileName`: 200). */
 export const FANSLY_VAULT_CARD_NAME_MAX = 200;
 
+/** Cards taken out of an album in one request at most (Hub's own bound, 0477:
+ *  the site sends every card a person ticked in one request; 100 ids stay far
+ *  inside one body). */
+export const FANSLY_VAULT_ALBUM_REMOVE_MAX = 100;
+
 /** The upload API: mediav2's base, as the site calls it (spec §5). */
 export const FANSLY_UPLOAD_BASE_URL = "https://mediav2.fansly.com/api/v1";
 
@@ -70,6 +75,7 @@ export type FanslyWritePermission = "create" | "withdraw" | "manage";
 const CREATE_ROUTES: ReadonlySet<string> = new Set([
   "publish.upload_create", "publish.upload_complete", "publish.account_media", "publish.account_media_bundle", "publish.post",
   "publish.story", "publish.vault_album_create", "publish.vault_album_media", "publish.vault_album_rename", "publish.vault_album_edit",
+  "publish.vault_album_media_remove", "publish.vault_album_delete",
   "lists.create", "lists.add", "lists.remove", "publish.upload_part", "publish.upload_status",
 ]);
 
@@ -276,6 +282,8 @@ export type FanslyPublishWireId =
   | "publish.vault_album_media"
   | "publish.vault_album_rename"
   | "publish.vault_album_edit"
+  | "publish.vault_album_media_remove"
+  | "publish.vault_album_delete"
   | "lists.create"
   | "lists.add"
   | "lists.remove";
@@ -333,6 +341,16 @@ export const FANSLY_VERIFIED_WRITE_ROUTES: readonly (FanslyPublishWireId | Fansl
   // alone, with only `authorization`, was accepted and kept the album's
   // place — a description left out is cleared, so it always goes.
   "publish.vault_album_edit",
+  // Cards taken out of a vault album, and a vault album deleted (the contract
+  // §13, live on the test model 2026-12-21): the site's «Remove» sends `POST
+  // /vault/albums/media/delete` `{albumId, mediaIds}` (→ one `{mediaId,
+  // albumId, accountId}` per id asked, a card that was not there too), its
+  // «Delete Album» `POST /vault/albums/delete` `{albumId}` (→ the album with
+  // `deletedAt`). Both, with only `authorization`, were accepted; the media
+  // stayed in the vault and in their other albums, a file of no other album
+  // too.
+  "publish.vault_album_media_remove",
+  "publish.vault_album_delete",
   // The page's user lists (fan set lists, 2026-10-28, the test model's own
   // session): `POST /lists` `{label, description: ""}` (the site's create
   // modal) → `{accountId, type: 1, label, id}`; `POST /lists/items/add`
@@ -683,6 +701,43 @@ export const FANSLY_PUBLISH_WIRE_SPECS: { readonly [I in FanslyPublishWireId]: F
       if (typeof p.description !== "string") throw new RangeError("Fansly publishing parameter description must be a string");
       return { id: nonBlank("albumId", p.albumId), title, description: p.description };
     },
+    parse: journalFirst,
+  },
+  "publish.vault_album_media_remove": {
+    id: "publish.vault_album_media_remove",
+    credentials: "session",
+    kind: "publish_vault_album_media_remove",
+    host: "api",
+    method: "POST",
+    writeContract: writeContract("publish.vault_album_media_remove"),
+    endpointTemplate: "/vault/albums/media/delete",
+    legacyOperation: null,
+    path: () => "/vault/albums/media/delete",
+    query: noQuery,
+    // The contract §13 (live on the test model 2026-12-21): the album and the
+    // cards to take out of it, all in one request, as the site's «Remove».
+    body: (p) => {
+      const mediaIds = ids("mediaIds", p.mediaIds);
+      if (new Set(mediaIds).size !== mediaIds.length) throw new RangeError("Fansly publishing parameter mediaIds names a media twice");
+      if (mediaIds.length > FANSLY_VAULT_ALBUM_REMOVE_MAX) throw new RangeError(`Fansly publishing parameter mediaIds names over ${FANSLY_VAULT_ALBUM_REMOVE_MAX} media`);
+      return { albumId: nonBlank("albumId", p.albumId), mediaIds };
+    },
+    parse: journalFirst,
+  },
+  "publish.vault_album_delete": {
+    id: "publish.vault_album_delete",
+    credentials: "session",
+    kind: "publish_vault_album_delete",
+    host: "api",
+    method: "POST",
+    writeContract: writeContract("publish.vault_album_delete"),
+    endpointTemplate: "/vault/albums/delete",
+    legacyOperation: null,
+    path: () => "/vault/albums/delete",
+    query: noQuery,
+    // The contract §13 (live on the test model 2026-12-21): the album alone,
+    // as the site's «Delete Album»; its media stay in the vault.
+    body: (p) => ({ albumId: nonBlank("albumId", p.albumId) }),
     parse: journalFirst,
   },
   // The page's user lists (fan set lists, 2026-10-28): the bodies the

@@ -34,6 +34,7 @@ import {
   type FanslyReadsMode,
   type FanslyScheduleEntry,
 } from "../sync/fansly/publish/reads.ts";
+import { fanslyAlbumVerifySubject } from "../sync/fansly/publish/album-reads.ts";
 import { fanslyResourceSpec } from "../sync/fansly/registry.ts";
 import {
   couldBePublication,
@@ -389,6 +390,22 @@ export async function askPostVerifyRead(app: AppContext, input: { pageId: number
   const upsert = demandToUpsert({
     resource: FANSLY_VERIFY_KEY, subject: fanslyPostVerifySubject(input.postRef), params: { v: 1, mode: "deleted" },
     demand: { reason: `post:${input.postRef}:deleted` },
+  }, spec, { pageId: input.pageId, now: input.now, page });
+  if (upsert === null) return false;
+  await upsertDemand(app.db, { ...upsert, createOnly: true });
+  return true;
+}
+
+/** Ask the page's engine for the reads after an agent's removal of cards from a vault album or its delete of one
+ *  (`publish.verify`, subject `vault-album:<commandId>`, 0477): the album list, and a removal's album whole. Never
+ *  beside an open one. */
+export async function askAlbumVerifyRead(app: AppContext, input: { pageId: number; commandId: number; now: Date }): Promise<boolean> {
+  const spec = fanslyResourceSpec(FANSLY_VERIFY_KEY);
+  const page = await getSyncPage(app.db, input.pageId);
+  if (spec === null || page === null) return false;
+  const upsert = demandToUpsert({
+    resource: FANSLY_VERIFY_KEY, subject: fanslyAlbumVerifySubject(input.commandId), params: { v: 1, mode: "album" },
+    demand: { reason: `vault-album:${input.commandId}` },
   }, spec, { pageId: input.pageId, now: input.now, page });
   if (upsert === null) return false;
   await upsertDemand(app.db, { ...upsert, createOnly: true });

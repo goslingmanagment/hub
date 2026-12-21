@@ -738,6 +738,31 @@ The path of one post:
    `renamed` (Hub's copy holds the new title), `unknown` (never sent again:
    tell the owner), `rejected`, `not_sent` (ask again). The same rename asked
    again answers where it stands. OnlyFans albums are not renamed here.
+
+   **Taking cards out of a Fansly vault album, deleting a whole album**:
+   ONLY on the owner's «да» for those very cards or that very album; the files
+   stay in the vault and in every other album either way. `hub
+   vault-album-remove --page-label <page> --album "<its exact title now>"
+   --media-ref <media id> [--media-ref …] --reason "<whose «да», why>"`, or
+   `--album-id <id>` instead of `--album` (`POST
+   /api/v1/agent/pages/<page>/vault-album-removals`, `{album | albumRef,
+   mediaRefs, reason}`): up to 100 cards, each one Hub knows in that album
+   (refused `media_not_in_album`, nothing sent, `notInAlbum` names them),
+   all in one request. `hub vault-album-delete --page-label <page> --album
+   "<its exact title now>" --reason "<whose «да», why>"` (`POST
+   …/vault-album-deletions`, `{album | albumRef, reason}`): refused
+   `album_in_use` while a Hub publication in draft, approved or submitting
+   would fill the album (`publications` names them); one delete of an album
+   ever. Both: the same rights as a rename, refused `album_not_found` /
+   `album_title_ambiguous` as it is, the reason in the owner's audit.
+   `accepted` is ONE command on the page's engine, never sent again: follow
+   it with `hub vault-album-remove-get` / `hub vault-album-delete-get
+   --page-label <page> --id <commandId>`. After Fansly's answer Hub reads for
+   itself: `removed` only when its read of the whole album shows none of the
+   cards, `deleted` only when the page's album list no longer has it; else
+   `unknown` (a removal's `stillInAlbum` names the cards still there): tell
+   the owner, do not ask again. Hub's knowledge follows those reads (a deleted
+   album's title makes a new album on a later vault-album draft).
 3. **Follow it.** `hub publication-list --page-label lilly-1 [--status draft]
    [--from … --to …]` (by publish time) and `hub publication-get --id <id>`
    (a draft's findings re-checked now, the status journal). To poll your own:
@@ -1476,6 +1501,10 @@ Global flags: `--base-url`, `--fail-on-partial`, `--pretty`, `--help`.
 | `hub publication-file-upload` | COMPOSITE: files from disk (bare paths) into Hub for a page's model: those Hub holds (by SHA-256) are not sent again, the others streamed whole, a lost network waited for; per file `media: "file:<id>"` for a draft. Progress on stderr. |
 | `hub vault-album-rename` | Rename a Fansly vault album of your page (its own title) by its exact title now (`--album`) or id (`--album-id`) to `--title`; refused when the title names none or several, or the new title is taken. One command, never resent; `accepted` is followed with `vault-album-rename-get`. Needs `write:publication_drafts` and `approve:publications` or `approve:vault_albums`. |
 | `hub vault-album-rename-get` | Where a vault album's rename stands, by its `--id` (`commandId`): accepted, renamed, unknown, rejected, not_sent. |
+| `hub vault-album-remove` | Take cards (`--media-ref`, repeatable, up to 100) out of a Fansly vault album of your page (`--album` or `--album-id`), ONLY on the owner's «да»; their files stay in the vault. `--reason` required (the owner's audit). One command, never resent; `accepted` is followed with `vault-album-remove-get`. The rights of a rename. |
+| `hub vault-album-remove-get` | Where a removal stands, by its `--id` (`commandId`): accepted, removed (Hub's read of the album shows none of the cards), unknown (`stillInAlbum`), rejected, not_sent. |
+| `hub vault-album-delete` | Delete a Fansly vault album of your page (`--album` or `--album-id`), ONLY on the owner's «да»; its files stay in the vault. Refused while a Hub publication would fill it. `--reason` required (the owner's audit). One delete of an album ever; `accepted` is followed with `vault-album-delete-get`. The rights of a rename. |
+| `hub vault-album-delete-get` | Where a delete stands, by its `--id` (`commandId`): accepted, deleted (the page's album list no longer has it), unknown, rejected, not_sent. |
 | `hub vault-album-draft` | COMPOSITE: a Fansly or OnlyFans vault album draft from a pack's folder (a bare path), its files in name order, the first on top; again after a break it sends only what Hub lacks; `--dry-run` lists it and uploads nothing (OnlyFans: with Hub's price, the day's account, the album found / new / similar, the files by hand). OnlyFans needs `--max-credits`; `--album-ref` / `--new-album` answer a similar title. |
 | `hub queue-preview` | How many fans a rule or a list puts in a fan queue, what it leaves out, the rule in Hub's words and a few fans. Nothing is written. Needs `write:fan_queues`. |
 | `hub queue-create` | Create a fan queue, only after the «да» of the person who asked; `--requested-by` and `--idempotency-key` required. |

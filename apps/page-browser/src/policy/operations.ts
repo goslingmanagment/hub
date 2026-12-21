@@ -737,6 +737,12 @@ export const HUB_PUBLISH_ROWS: readonly HubPublishRow[] = [
   // the site's «Edit Album Details», live on the test model 2026-11-27). An
   // operator without this row refuses it before anything leaves.
   { host: API_HOST, method: "POST", template: "/vault/albums/edit", route: "publish.vault_album_edit", permission: "create", what: "a vault album's title changed", example: "/vault/albums/edit" },
+  // 0477: cards taken out of a vault album, and a vault album deleted, by an
+  // agent (the contract §13; the site's «Remove» and «Delete Album», live on
+  // the test model 2026-12-21: the media stay in the vault). An operator
+  // without these rows refuses them before anything leaves.
+  { host: API_HOST, method: "POST", template: "/vault/albums/media/delete", route: "publish.vault_album_media_remove", permission: "create", what: "cards taken out of a vault album", example: "/vault/albums/media/delete" },
+  { host: API_HOST, method: "POST", template: "/vault/albums/delete", route: "publish.vault_album_delete", permission: "create", what: "a vault album deleted", example: "/vault/albums/delete" },
   // 2026-10-28: the page's user list Hub keeps (fan set lists): created,
   // accounts added to it and removed from it (the site's own bodies). An
   // operator without these rows refuses them before anything leaves.

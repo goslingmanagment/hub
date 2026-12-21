@@ -41,6 +41,10 @@ export const FANSLY_WRITE_STEP_ROUTES: Readonly<Record<FanslyWriteStep, FanslyWi
   album_read: "vault.media",
   // An agent's new title of a page's vault album (0451): no publication.
   album_edit: "publish.vault_album_edit",
+  // An agent's removal of cards from a page's vault album, and its delete of
+  // an album (0477): no publication.
+  album_media_remove: "publish.vault_album_media_remove",
+  album_delete: "publish.vault_album_delete",
   // A page change's step (0463, page management): run by `manage.background`, never by the publications' module.
   manage_display_name: "manage.display_name",
   manage_profile_bio: "manage.profile_bio",

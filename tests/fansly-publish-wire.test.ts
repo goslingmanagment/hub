@@ -54,8 +54,8 @@ describe("the publishing routes", () => {
     expect(WRITES.sort()).toEqual([
       "lists.add", "lists.create", "lists.remove",
       "publish.account_media", "publish.account_media_bundle", "publish.post", "publish.post_cancel", "publish.post_delete",
-      "publish.story", "publish.upload_complete", "publish.upload_create", "publish.vault_album_create", "publish.vault_album_edit",
-      "publish.vault_album_media", "publish.vault_album_rename",
+      "publish.story", "publish.upload_complete", "publish.upload_create", "publish.vault_album_create", "publish.vault_album_delete",
+      "publish.vault_album_edit", "publish.vault_album_media", "publish.vault_album_media_remove", "publish.vault_album_rename",
     ]);
     // Page management's POSTs are their own table (tests/fansly-manage-wire.test.ts).
     const manage = new Set<string>(FANSLY_MANAGE_WIRE_IDS);
@@ -99,6 +99,8 @@ describe("the publishing routes", () => {
       "publish.vault_album_rename",
       // A vault album's own title (0451, live on the test model 2026-11-27).
       "publish.vault_album_edit",
+      // Cards out of a vault album, an album deleted (0477, live on the test model 2026-12-21).
+      "publish.vault_album_media_remove", "publish.vault_album_delete",
       // The page's user list Hub keeps (2026-10-28).
       "lists.create", "lists.add", "lists.remove",
     ];

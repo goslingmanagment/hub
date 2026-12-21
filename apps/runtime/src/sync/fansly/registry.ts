@@ -879,11 +879,14 @@ export const FANSLY_RESOURCE_SPECS: readonly ResourceSpec[] = [
     // The fresh reads of one publication's check (its subject is the
     // publication's id): the post by its id, the schedule, the timeline's
     // head — or the account's stories. The Publications job asks for it and
-    // decides from its result (services/publications-fansly-checks.ts).
+    // decides from its result (services/publications-fansly-checks.ts). And
+    // the reads after an agent's removal of cards from a vault album or its
+    // delete of one (0477, subject `vault-album:<commandId>`): the album list
+    // and the album's pages, the catalog's own reads.
     key: "publish.verify", file: "publish", subject: "publication", kind: "goal", class: "planned",
     triggers: ["publication"], slo: {},
     proof: "snapshot", walk: "composite", http: true, evidence: true, fence: "none",
-    operations: ["posts.by_ids", "posts.scheduled", "posts.timeline", "stories.list"],
+    operations: ["posts.by_ids", "posts.scheduled", "posts.timeline", "stories.list", "vault.albums", "vault.media"],
     module: publishVerifyModule,
   },
 ];

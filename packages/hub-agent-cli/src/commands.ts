@@ -1008,6 +1008,40 @@ function notedRenameAnswer<T extends { outcome: string }>(answer: T): T | HubNot
   return answer;
 }
 
+const ALBUM_REMOVE_ACCEPTED_NOTE =
+  "Accepted is not removed yet: Hub queued ONE command on the page's engine, then reads the whole album after Fansly's"
+  + " answer. Follow it with hub vault-album-remove-get --page-label <page> --id <commandId> in a minute or two:"
+  + " removed, unknown (stillInAlbum names the cards still there; a person looks) or not_sent (ask again).";
+
+const ALBUM_REMOVE_UNKNOWN_NOTE =
+  "Unknown is NOT removed: Hub does not know these cards left the album (stillInAlbum, when set, names the ones its"
+  + " read still shows), and never sends this removal again. Tell the owner (the page, the album, the cards, `check`);"
+  + " do not report it as done. The files stay in the vault either way.";
+
+const ALBUM_DELETE_ACCEPTED_NOTE =
+  "Accepted is not deleted yet: Hub queued ONE command on the page's engine, then reads the page's albums after"
+  + " Fansly's answer. Follow it with hub vault-album-delete-get --page-label <page> --id <commandId> in a minute or two:"
+  + " deleted, unknown (a person looks) or not_sent (ask again).";
+
+const ALBUM_DELETE_UNKNOWN_NOTE =
+  "Unknown is NOT deleted: Hub does not know whether Fansly deleted the album, and never sends this delete again. Tell"
+  + " the owner (the page, the album, `check`); do not report it as done. Its files stay in the vault either way.";
+
+/** `vault-album-remove(-get)`'s and `vault-album-delete(-get)`'s answer, with a note when it is not an end. */
+function notedAlbumRemovalAnswer<T extends { outcome: string }>(answer: T, kind: "remove" | "delete"): T | HubNotedResult {
+  if (answer.outcome === "accepted") return new HubNotedResult(answer, kind === "remove" ? ALBUM_REMOVE_ACCEPTED_NOTE : ALBUM_DELETE_ACCEPTED_NOTE);
+  if (answer.outcome === "unknown") return new HubNotedResult(answer, kind === "remove" ? ALBUM_REMOVE_UNKNOWN_NOTE : ALBUM_DELETE_UNKNOWN_NOTE);
+  return answer;
+}
+
+/** The album a vault-album command names: by --album (its exact title now) or --album-id, one of them. */
+function albumAsked(values: HubOptionValues): { album: string } | { albumRef: string } {
+  const album = readString(values, "album");
+  const albumRef = readString(values, "album-id");
+  if ((album === undefined) === (albumRef === undefined)) throw new HubUsageError("name the album by --album (its exact title now) or --album-id, one of them");
+  return album === undefined ? { albumRef: albumRef! } : { album };
+}
+
 const PUBLICATION_WITHDRAW_ACCEPTED_NOTE =
   "Accepted is not withdrawn yet: Hub sends the cancel once a fresh read of the schedule still shows the post, then"
   + " reads again. Follow it with publication-get: withdrawn, unknown (a person checks Fansly) or still scheduled"
@@ -4903,6 +4937,85 @@ export const HUB_COMMANDS: readonly HubCommand[] = [
     run: async (client, values) => notedRenameAnswer(await client.agentVaultAlbumRenameGet({
       params: { pageLabel: requireString(values, "page-label"), commandId: requireId(values, "id") },
     })),
+  },
+  {
+    name: "vault-album-remove",
+    operation: "agentVaultAlbumRemove",
+    summary:
+      "Take cards out of a Fansly vault album of your page, ONLY on the owner's «да» for these very cards. The album by"
+      + " its exact title now (--album) or its id (--album-id), among the page's albums Hub knows; the cards by their"
+      + " media ids (--media-ref, repeatable, up to 100), each one Hub knows in that album (else refused, notInAlbum"
+      + " names them). The files stay in the vault and in every other album. ONE command on the page's engine, never"
+      + " sent again; after Fansly's answer Hub reads the whole album: removed only when none of the cards is there."
+      + " The reason goes to the owner's audit. Needs write:publication_drafts and approve:publications or"
+      + " approve:vault_albums.",
+    options: {
+      "page-label": { kind: "string", describe: "The Fansly page (required)" },
+      album: { kind: "string", describe: "The album's exact title now (or --album-id)" },
+      "album-id": { kind: "string", describe: "The album's Fansly id (or --album)" },
+      "media-ref": { kind: "list", describe: "A card to take out, by its media id (repeatable, required, up to 100)" },
+      reason: { kind: "string", describe: "Why, with whose «да», e.g. «Дима 21.12: убрать старые фото из Customs» (required, 3-300 chars)" },
+    },
+    hint: publicationHint,
+    run: async (client, values) => {
+      const mediaRefs = readList(values, "media-ref") ?? [];
+      if (mediaRefs.length === 0) throw new HubUsageError("name at least one card by --media-ref <media id>");
+      return notedAlbumRemovalAnswer(await client.agentVaultAlbumRemove({
+        params: { pageLabel: requireString(values, "page-label") },
+        body: { ...albumAsked(values), mediaRefs, reason: requireString(values, "reason") },
+      }), "remove");
+    },
+  },
+  {
+    name: "vault-album-remove-get",
+    operation: "agentVaultAlbumRemoveGet",
+    summary: "Where a removal of cards from a Fansly vault album stands, by the commandId vault-album-remove answered:"
+      + " accepted, removed, unknown (stillInAlbum: the cards still there; a person looks; never sent again), rejected or"
+      + " not_sent. Sends nothing.",
+    options: {
+      "page-label": { kind: "string", describe: "The Fansly page (required)" },
+      id: { kind: "number", describe: "The removal's commandId (required)" },
+    },
+    hint: publicationHint,
+    run: async (client, values) => notedAlbumRemovalAnswer(await client.agentVaultAlbumRemoveGet({
+      params: { pageLabel: requireString(values, "page-label"), commandId: requireId(values, "id") },
+    }), "remove"),
+  },
+  {
+    name: "vault-album-delete",
+    operation: "agentVaultAlbumDelete",
+    summary:
+      "Delete a Fansly vault album of your page, ONLY on the owner's «да» for this very album. The album by its exact"
+      + " title now (--album) or its id (--album-id), among the page's albums Hub knows; refused while a Hub publication"
+      + " in draft, approved or submitting would fill it (publications names them). Its files stay in the vault. ONE"
+      + " command on the page's engine, one delete of an album ever; after Fansly's answer Hub reads the page's albums:"
+      + " deleted only when it is no longer listed. The reason goes to the owner's audit. Needs write:publication_drafts"
+      + " and approve:publications or approve:vault_albums.",
+    options: {
+      "page-label": { kind: "string", describe: "The Fansly page (required)" },
+      album: { kind: "string", describe: "The album's exact title now (or --album-id)" },
+      "album-id": { kind: "string", describe: "The album's Fansly id (or --album)" },
+      reason: { kind: "string", describe: "Why, with whose «да», e.g. «Дима 21.12: удалить старый PPV-018» (required, 3-300 chars)" },
+    },
+    hint: publicationHint,
+    run: async (client, values) => notedAlbumRemovalAnswer(await client.agentVaultAlbumDelete({
+      params: { pageLabel: requireString(values, "page-label") },
+      body: { ...albumAsked(values), reason: requireString(values, "reason") },
+    }), "delete"),
+  },
+  {
+    name: "vault-album-delete-get",
+    operation: "agentVaultAlbumDeleteGet",
+    summary: "Where a delete of a Fansly vault album stands, by the commandId vault-album-delete answered: accepted,"
+      + " deleted, unknown (a person looks; never sent again), rejected or not_sent. Sends nothing.",
+    options: {
+      "page-label": { kind: "string", describe: "The Fansly page (required)" },
+      id: { kind: "number", describe: "The delete's commandId (required)" },
+    },
+    hint: publicationHint,
+    run: async (client, values) => notedAlbumRemovalAnswer(await client.agentVaultAlbumDeleteGet({
+      params: { pageLabel: requireString(values, "page-label"), commandId: requireId(values, "id") },
+    }), "delete"),
   },
   {
     name: "publication-queue",
