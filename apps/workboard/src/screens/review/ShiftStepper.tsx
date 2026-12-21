@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { Menu, Tooltip, type MenuEntry } from "@agency_hub_core/ui";
@@ -7,6 +7,7 @@ import { formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/ui/format";
 import { shiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { personPath, shiftPath, useBackState } from "@/shared/links";
 import { prefetchReview, useShiftsAround, type ReviewShift } from "./data.js";
+import { beta } from "@/app/edition";
 import { usePeopleIndex } from "@/shared/people";
 
 /**
@@ -34,7 +35,17 @@ export function ShiftStepper({ shift }: { shift: ReviewShift }) {
   const backHere = useBackState("Разбор");
   const pathTo = (userId: number, at: string) => {
     const path = shiftPath(userId, at, location.search);
-    const show = new URLSearchParams(location.search).get("show");
+    const params = new URLSearchParams(location.search);
+    if (beta) {
+      const [to, query] = path.split("?");
+      const keep = new URLSearchParams(query);
+      for(const key of ["review","tempo","show","mode"]) {
+        const value = params.get(key);
+        if(value) keep.set(key,value);
+      }
+      return to + (keep.size ? "?" + keep : "");
+    }
+    const show = params.get("show");
     return show ? `${path}${path.includes("?") ? "&" : "?"}show=${encodeURIComponent(show)}` : path;
   };
 
@@ -106,7 +117,7 @@ export function ShiftStepper({ shift }: { shift: ReviewShift }) {
       ];
 
   return (
-    <div className="review-stepper" role="group" aria-label="Смены" onMouseEnter={() => setWanted(true)}>
+    <div className={beta ? "review-stepper rNavigator" : "review-stepper"} role="group" aria-label="Смены" onMouseEnter={() => setWanted(true)}>
       {arrow(shift.previousAt, "previous")}
       <Menu
         label="Другая смена"
@@ -117,7 +128,7 @@ export function ShiftStepper({ shift }: { shift: ReviewShift }) {
         }}
         renderTrigger={({ ref, ...trigger }) => (
           <button ref={ref} type="button" className="review-stepper__pick" onFocus={() => setWanted(true)} {...trigger}>
-            Другая смена
+            {beta ? <><CalendarDays size={16}/>Смены</> : "Другая смена"}
             <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
           </button>
         )}

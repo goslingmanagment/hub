@@ -1,0 +1,240 @@
+import { useState, type ReactNode } from "react";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
+import { ChevronRight, ChevronDown, ChevronUp, Info } from "lucide-react";
+import { Modal } from "@agency_hub_core/ui";
+import { shiftPath, useBackState } from "@/shared/links";
+import type { TeamNorms } from "@/shared/shiftNorms";
+import { HomeJournal, type OpenShift } from "./HomeJournal";
+import { SalesTable, SmallSales, type TableProps } from "./SalesTable";
+import { day, money, span } from "./format";
+import { lengthOf, present, rowCaption, type DayRange, type Row, type JournalItem, type SalesColumn } from "./salesDays";
+import "./today-sales.css";
+
+type Props = {
+  rows: Row[];
+  columns: SalesColumn[];
+  journal: JournalItem[];
+  usual: TeamNorms;
+  personal?: boolean;
+  page?: string;
+  range: DayRange;
+  previous: string;
+  offTotal: number;
+  explanation: ReactNode;
+  filters: ReactNode;
+  openDays: (range: DayRange, row: string) => void;
+  notice?: ReactNode;
+  empty?: ReactNode;
+  status?: ReactNode;
+  freshness?: ReactNode;
+  full?: boolean;
+};
+
+export function TodaySales({
+  rows,
+  columns,
+  journal,
+  usual,
+  personal: me = false,
+  range,
+  previous: prevLabel,
+  page = "",
+  offTotal,
+  explanation,
+  filters,
+  openDays,
+  notice,
+  empty,
+  status,
+  freshness,
+  full = false,
+}: Props) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const state = useBackState(full ? "Смены" : "Сегодня");
+  const [search, setSearch] = useSearchParams();
+  const [explain, setExplain] = useState(false);
+  const storage = "workboard-beta-sales/" + (me ? "own" : full ? "shifts" : "team");
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return !full && localStorage.getItem(storage) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const collapse = (v: boolean) => {
+    setCollapsed(v);
+    try {
+      if (!full) localStorage.setItem(storage, v ? "1" : "0");
+    } catch {
+      /* Per visit. */
+    }
+  };
+  const { from, to } = range;
+  const n = lengthOf(range);
+  const team = rows[0];
+  const person = rows.find((row) => row.key === search.get("salesRow"))?.key ?? "";
+  const picked = search.get(me ? "dayOfShift" : "salesDay") ?? "";
+  const date = columns.some((c) => c.from === picked && c.from === c.to) ? picked : "";
+  const expanded = search.has("all") ? search.get("all") === "1" : full;
+  const unusual = search.get("above") === "1";
+  function update(patch: Record<string, string>) {
+    const next = new URLSearchParams(search);
+    for (const [k, v] of Object.entries(patch)) {
+      if (v) next.set(k, v);
+      else next.delete(k);
+    }
+    setSearch(next, { replace: true, preventScrollReset: true, state: location.state as unknown });
+  }
+  const filterUnusual = (on: boolean) => update({ above: on ? "1" : "" });
+  const expand = (on: boolean) => update({ all: on === full ? "" : on ? "1" : "0" });
+  function select(key: string, on: string, all = full) {
+    if (on) setCollapsed(false);
+    update({ salesRow: key, [me ? "dayOfShift" : "salesDay"]: on, above: "", all: all === full ? "" : all ? "1" : "0" });
+  }
+  const clear = () => select("", "");
+  const matches = journal.filter((s) => (!person || s.rowKey === person) && (!date || date === s.date));
+  const row = rows.find((r) => r.key === person) ?? team;
+  const caption = [person && !me ? row?.personName : "", date ? day(date, true) : ""].filter(Boolean).join(" · ");
+  const value = date ? row?.cells[columns.findIndex((c) => c.from === date)] : row?.total;
+  const extras = value ? value.salesNetMills - value.shiftMills : 0;
+  const note =
+    caption && value
+      ? money(value.salesNetMills) + " · " + rowCaption(value) + (extras ? " · Вне смен " + money(extras) : "")
+      : "";
+
+  const visit: OpenShift = (s, target) => {
+    const path = shiftPath(s.userId, s.startedAt, location.search);
+    const [pathname, query] = path.split("?");
+    const params = new URLSearchParams(query);
+    if (target === "sales") params.set("review", "sales");
+    else if (target) {
+      params.set("review", "chats");
+      params.set("show", target);
+    }
+    navigate({ pathname, search: params.toString() }, { state });
+  };
+  const pick: TableProps["pick"] = (row, col) => {
+    if (col && col.from !== col.to) return openDays({ from: col.from, to: col.to }, row.key);
+    const on = col?.from ?? "";
+    const selected = journal.filter((x) => (!row.key || x.rowKey === row.key) && (!on || x.date === on));
+    const cell = col ? row.cells[columns.indexOf(col)] : row.total;
+    if (col && selected.length === 1 && cell && cell.salesNetMills === cell.shiftMills) return visit(selected[0]!);
+    if (!selected.length && cell && cell.salesNetMills !== 0) return setExplain(true);
+    select(row.key, on, full || selected.length > (me ? 2 : 3));
+    requestAnimationFrame(() => {
+      const target = document.getElementById("home-journal");
+      if (!target) return;
+      const top = target.getBoundingClientRect().top;
+      if (top < 60 || top > window.innerHeight - 275) target.scrollIntoView({ block: "start" });
+      target.focus({ preventScroll: true });
+    });
+  };
+  const periodTitle = n === 7 ? "За неделю" : "За период";
+  const table = { rows, columns, me, person, date, periodTitle, prior: prevLabel, pick };
+  const rollup = !!team;
+  return (
+    <div className={"dailyBlock" + (me ? " dailyMine" : " dailyOwner")} id="home-sales">
+      <section className={"card dailyCard" + (collapsed ? " isFolded" : "")} aria-label="Продажи по дням">
+        <div className="dailyTop">
+          <div className="dailyTitle">
+            <h2>{n > 8 ? "Продажи по неделям" : "Продажи по дням"}</h2>
+            {!collapsed && (
+              <button
+                className="dailyExplain"
+                onClick={() => setExplain(true)}
+                aria-label="Как считаются продажи и суммы вне смен"
+              >
+                <Info size={14} />
+                {offTotal ? "Вне смен " + money(offTotal) : "Как считается"}
+              </button>
+            )}
+          </div>
+          {collapsed ? (
+            <button className="dailyFoldTotal" onClick={() => collapse(false)}>
+              <span>
+                {span(from, to)}
+                {page ? " · " + page : ""}
+              </span>
+              {rollup && (
+                <>
+                  <b>{money(team.total.salesNetMills)}</b>
+                  <span>{rowCaption(team.total)}</span>
+                </>
+              )}
+            </button>
+          ) : (
+            filters
+          )}
+          <button
+            className="iconbtn dsFold"
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? "Развернуть продажи и журнал" : "Свернуть продажи и журнал"}
+            onClick={() => collapse(!collapsed)}
+          >
+            {collapsed ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
+          </button>
+        </div>
+        {!collapsed && (
+          <>
+            {notice}
+            {rows.some((r) => present(r.total)) ? (
+              <>
+                <SalesTable {...table} />
+                <SmallSales
+                  {...table}
+                  pin={(day) => {
+                    select("", day);
+                  }}
+                />
+              </>
+            ) : (
+              <div className="dailyEmpty">{empty ?? "За этот период смен нет"}</div>
+            )}
+            {rows.some((r) => present(r.total)) && (
+              <footer>
+                <span>{rows.some((r) => r.previous) ? prevLabel : "Сравнение за этот период недоступно"}</span>
+                {freshness}
+                {me && !!offTotal ? (
+                  <button className="all" onClick={() => setExplain(true)}>
+                    В итоге учтены {money(offTotal)} вне смен <ChevronRight size={14} />
+                  </button>
+                ) : (
+                  <span className="dailyHelp">
+                    {columns.some((c) => c.from !== c.to)
+                      ? "Нажмите на сумму, чтобы увидеть дни"
+                      : "Нажмите на сумму, чтобы открыть смену"}
+                  </span>
+                )}
+              </footer>
+            )}
+          </>
+        )}
+      </section>
+      {!collapsed && journal.length > 0 && (
+        <HomeJournal
+          items={matches}
+          caption={caption}
+          note={note}
+          page={page}
+          reset={clear}
+          full={expanded}
+          expand={expand}
+          open={visit}
+          personal={me}
+          status={status}
+          usual={usual}
+          unusual={unusual}
+          filterUnusual={filterUnusual}
+        />
+      )}
+      {explain && (
+        <Modal title="Как считаются продажи" onClose={() => setExplain(false)}>
+          <div className="wb-studio">
+            <div className="dailyDialogBody">{explanation}</div>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}

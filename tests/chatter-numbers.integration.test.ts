@@ -102,6 +102,7 @@ describe("the numbers of a chatter's shift", () => {
       messages: 2,
       paceMessages: 2,
       paceMinutes: 61,
+      paceSeries: [0, 0, 1, 1, 0, 0, 0],
       massMessages: 0,
       ppvSent: 1,
       ppvBought: 1,

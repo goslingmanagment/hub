@@ -359,6 +359,7 @@ function numbersOf(shift: DemoShift, disputed: ReadonlySet<string>, now: Date): 
     // The review's personal messages, as the PPV share's: the card and a period of this one shift say one share.
     messages: review.messages,
     paceMessages: review.paceMessages,
+    paceSeries: review.paceSeries,
     paceMinutes: shiftPulseMinutes(shift.startedAt, shift.endedAt),
     // The PPV numbers all the review's (its totals, by Hub's rules): the counts, both average prices and «Брошенные PPV»
     // agree with one another and with the shift's «Разбор смены».
@@ -411,6 +412,7 @@ function weekOf(rows: ReadonlyArray<{ numbers: Numbers; confirmed: boolean; qual
     messages,
     paceMessages: sum((numbers) => numbers.paceMessages!),
     paceMinutes: sum((numbers) => numbers.paceMinutes!),
+    ...(rows.length === 1 && rows[0]?.numbers.paceSeries ? { paceSeries: rows[0].numbers.paceSeries } : {}),
     ppvSent,
     ppvBought,
     // Of every known price of the period, as Hub's (`averagePriceMills`): never an average of the shifts' averages.

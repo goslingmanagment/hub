@@ -101,8 +101,11 @@ export interface PlaceSidebarProps {
   products: readonly ProductLink[];
   /** The search field and ⌘K (absent: true). A chatter's two items need none. */
   search?: boolean;
+  searchLabel?: string;
   /** Optional product controls between navigation and account. */
   tools?: ReactNode;
+  /** Visual breaks in the same list, without introducing a second menu registry. */
+  groupStarts?: readonly string[];
   menu: { upper: readonly MenuItem[]; lower: readonly MenuItem[] };
   /** The item the address lights (screens.ts `menuItemAt`). */
   current: string | null;
@@ -202,6 +205,9 @@ function Items({ items, props }: { items: readonly MenuItem[]; props: PlaceSideb
   const rows: ReactNode[] = [];
   for (const item of items) {
     const Icon = ICONS[item.icon];
+    if (rows.length && props.groupStarts?.includes(item.id)) {
+      rows.push(<div key={"before-" + item.id} className="ui-side__rule" role="separator" />);
+    }
     rows.push(
       <PlaceLink key={item.id} here={props.here} app={item.app} title={props.tools ? item.label : undefined} href={props.hrefOf(item)} className="ui-side__item" current={props.current === item.id}>
         <Icon size={18} strokeWidth={1.75} aria-hidden className="ui-side__icon" />
@@ -259,7 +265,7 @@ export function PlaceSidebar(props: PlaceSidebarProps & { onSearch: () => void }
       {props.search !== false && (
         <button type="button" className="ui-side__search" onClick={props.onSearch} aria-keyshortcuts={PALETTE_ARIA_SHORTCUT} title={`Найти (${PALETTE_SHORTCUT})`}>
           <Search size={16} strokeWidth={1.75} aria-hidden />
-          <span>Найти</span>
+          <span>{props.searchLabel ?? "Найти"}</span>
           <Kbd>{PALETTE_SHORTCUT}</Kbd>
         </button>
       )}
@@ -314,6 +320,8 @@ function Drawer({ onClose, children }: { onClose: () => void; children: ReactNod
 }
 
 export interface PlaceFrameProps extends PlaceSidebarProps {
+  /** Optional direct links on a phone, restricted to items already in the menu. */
+  dock?: readonly string[];
   /** The search (the app's palette) is open: ⌘K closes it again. */
   searchOpen: boolean;
   setSearchOpen: (open: boolean) => void;
@@ -325,7 +333,7 @@ export interface PlaceFrameProps extends PlaceSidebarProps {
  * The whole frame: the sidebar on the left (sticky, full height), the screen
  * on the right; ⌘K opens the app's search from anywhere.
  */
-export function PlaceFrame({ searchOpen, setSearchOpen, children, ...sidebar }: PlaceFrameProps) {
+export function PlaceFrame({ searchOpen, setSearchOpen, children, dock, ...sidebar }: PlaceFrameProps) {
   const location = useLocation();
   const [drawer, setDrawer] = useState(false);
   const searchOpenNow = useRef(searchOpen);
@@ -364,6 +372,12 @@ export function PlaceFrame({ searchOpen, setSearchOpen, children, ...sidebar }: 
           )}
         </div>
         {children}
+        {dock && <nav className="ui-place__dock" aria-label="Быстрый доступ">
+          <Items items={sidebar.menu.upper.filter((item) => dock.includes(item.id))} props={sidebar} />
+          <button type="button" className="ui-side__item" onClick={() => setDrawer(true)}>
+            <Burger size={18} strokeWidth={1.75} aria-hidden /> Меню
+          </button>
+        </nav>}
       </div>
       {drawer && (
         <Drawer onClose={closeDrawer}>

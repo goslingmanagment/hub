@@ -333,6 +333,18 @@ export function shiftPulseMinutes(start: number, end: number): number {
   return Math.max(1, Math.ceil(end / 60_000) - Math.floor(start / 60_000));
 }
 
+/** Journal sparkline: the review's ten-minute bins from its first wall-clock
+ * minute. Store raw counts, including zeros and the last partial bucket. */
+export function shiftPaceBuckets(start: number, end: number, messageTimes: readonly number[]): number[] {
+  const values = new Array<number>(Math.ceil(shiftPulseMinutes(start, end) / 10)).fill(0);
+  const first = Math.floor(start / 60_000);
+  for (const at of messageTimes) {
+    const index = Math.floor((Math.floor(at / 60_000) - first) / 10);
+    values[Math.min(values.length - 1, Math.max(0, index))]! += 1;
+  }
+  return values;
+}
+
 /** The shift's numbers, as «Разбор смены» shows them and «Смены» counts them. */
 export function shiftReviewCounts(data: Pick<ShiftReviewRuleData, "chats">, waits: readonly ShiftReviewWait[]): ShiftReviewCounts {
   const silentTailAnswers = silentTailAnswerKeys(waits);

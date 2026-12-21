@@ -92,6 +92,14 @@ function workboardToday(request: DemoRequest): Today {
       userId: 4, name: "Алекс", startedAt: iso(now - 3 * HOUR_MS - 12 * 60_000), endedAt: iso(now), pauses: [{ from: iso(now - 38 * 60_000), to: iso(now) }], pages: ["mia-1", "mia-2"],
     }],
     absent: empty || model.id !== 1 ? [] : [{ userId: 7, name: "Оля", start: "14:00", end: "22:00" }],
+    schedule: empty || model.id !== 1 ? [] : [
+      { day: today, userId: 4, name: "Алекс", start: "00:00", end: "14:00" },
+      { day: today, userId: 7, name: "Оля", start: "14:00", end: "24:00" },
+      { day: tomorrow, userId: 7, name: "Оля", start: "00:00", end: "02:00" },
+      { day: tomorrow, userId: 4, name: "Алекс", start: "10:00", end: "24:00" },
+      { day: addDays(today, 2), userId: 7, name: "Оля", start: "00:00", end: "12:00" },
+      { day: addDays(today, 2), userId: 4, name: "Алекс", start: "12:00", end: "22:00" },
+    ],
     gaps: empty ? [] : model.id === 1 ? [{ day: tomorrow, start: "02:00", end: "10:00" }, { day: addDays(today, 2), start: "22:00", end: "24:00" }] : [],
     noSchedule: empty || model.id !== 1,
   }));

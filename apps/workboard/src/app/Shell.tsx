@@ -19,7 +19,7 @@ import { ErrorBoundary } from "./ErrorBoundary.js";
 import { WorkboardPalette } from "./Palette.js";
 import type { ScreenHandle } from "./routes.js";
 import { BETA_ENABLED, PRODUCT_BASE, beta } from "./edition.js";
-import { EditionSwitch } from "./EditionSwitch.js";
+import { BoardBar, EditionSwitch } from "./EditionSwitch.js";
 
 /**
  * What makes a new instance of the screen: its route, and for a deep page the
@@ -47,7 +47,7 @@ export function ScreenFallback() {
  * Workboard's frame, every role's (products plan §2.3): the product's frame of packages/ui (Place.tsx) with
  * Workboard's name, its clay accent and its menu from the one table — the role changes what is in the menu, not the
  * frame. The name opens the switcher when the person has more than one product (`me.products`). Workboard's items
- * keep the period and the page of this screen. A chatter's menu has two items and no search.
+ * keep the period and the page of this screen. The beta also offers keyboard search to chatters.
  */
 function WorkboardFrame({ children }: { children: ReactNode }) {
   const me = useMe();
@@ -82,7 +82,8 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
         brand={productName("workboard")}
         home={productHome("workboard")}
         products={productLinks(me.data?.products, "workboard", origin)}
-        search={!chatter}
+        search={!chatter || beta}
+        {...(beta && { groupStarts: ["fans", "money"], searchLabel: "Поиск", dock: ["today", "waiting", "shifts"] })}
         tools={BETA_ENABLED && (!me.narrow || beta) && <EditionSwitch hasSources={!!sources.data?.sources.length} />}
         menu={menu}
         current={menuItemAt(`${PRODUCT_BASE}${location.pathname}`)}
@@ -92,6 +93,7 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
         searchOpen={searchOpen}
         setSearchOpen={setSearchOpen}
       >
+        {beta && <BoardBar hasSources={!!sources.data?.sources.length} />}
         {children}
       </PlaceFrame>
     </div>

@@ -23,7 +23,7 @@ export function switchHref(location: { pathname: string; search: string; hash: s
   if (beta && pathname.replace(/\/$/, "") === "/reactivation") {
     if (!hasSources) return base + "/today";
     const params = new URLSearchParams(search);
-    for (const key of ["mode", "pulsePage", "queue", "member"]) params.delete(key);
+    for (const key of ["mode", "pulseModel", "pulsePage", "queue", "member"]) params.delete(key);
     return base + pathname + (params.size ? "?" + params.toString() : "") + hash;
   }
   return (beta ? base : betaBase) + pathname + search + hash;

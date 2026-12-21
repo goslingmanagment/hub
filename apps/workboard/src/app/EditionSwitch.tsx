@@ -1,28 +1,169 @@
-import { ArrowUpRight, PanelsTopLeft, PanelLeftClose, PanelLeftOpen, Sparkles } from "lucide-react";
-import { useState } from "react";
-import { useLocation } from "react-router";
-import { beta, switchHref } from "./edition.js";
+import {
+  ArrowUpRight,
+  ChevronRight,
+  CircleHelp,
+  LockKeyhole,
+  Moon,
+  PanelsTopLeft,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Sparkles,
+  Sun,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+import { Link, useLocation } from "react-router";
+import { Modal } from "@agency_hub_core/ui";
+import { formatTimeOfDay } from "@agency_hub_core/ui/format";
+import { MOSCOW_TIME_ZONE } from "@agency_hub_core/ui/moscow";
+import { matchScreen } from "@agency_hub_core/ui/screens";
+import { useThemeStore } from "@agency_hub_core/ui/theme";
+import { beta, PRODUCT_BASE, switchHref } from "./edition.js";
 
-export function EditionSwitch({ hasSources }: { hasSources: boolean }) {
+type SwitchProps = { hasSources: boolean };
+
+function ThemeSwitch() {
+  const { theme, setTheme } = useThemeStore();
+  const dark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  const title = dark ? "Светлая тема" : "Тёмная тема";
+  const Icon = dark ? Sun : Moon;
+  return (
+    <button className="wb-mode" onClick={() => setTheme(dark ? "light" : "dark")} title={title} aria-label={title}>
+      <Icon size={18} aria-hidden />
+    </button>
+  );
+}
+
+const dayFormat = new Intl.DateTimeFormat("ru-RU", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  timeZone: MOSCOW_TIME_ZONE,
+});
+
+export function BoardBar({ hasSources }: SwitchProps) {
   const location = useLocation();
-  const [compact, setCompact] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 15_000);
+    return () => window.clearInterval(id);
+  }, []);
+  const screen = matchScreen(PRODUCT_BASE + location.pathname)?.screen;
+  const home = screen?.id === "today";
+  const day = dayFormat.format(now);
+  return (
+    <div className="wb-boardbar">
+      <div>
+        {home ? (
+          <strong>Сегодня</strong>
+        ) : (
+          <>
+            <Link to="/today">Сегодня</Link>
+            <ChevronRight size={14} aria-hidden />
+            <strong>{screen?.title ?? "Workboard"}</strong>
+          </>
+        )}
+        <span className="wb-boardbar-day">{day.charAt(0).toUpperCase() + day.slice(1)}</span>
+        <span className="wb-boardbar-hub" title="Время Workboard по Москве">
+          <LockKeyhole size={13} aria-hidden />
+          Hub · {formatTimeOfDay(now)} МСК
+        </span>
+        <div className="wb-versions">
+          <a
+            href={switchHref(location, hasSources)}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Открыть классическую версию в новой вкладке"
+          >
+            Классика <ArrowUpRight size={13} aria-hidden />
+          </a>
+          <span aria-current="true">Бета</span>
+        </div>
+        <ThemeSwitch />
+      </div>
+    </div>
+  );
+}
+
+const COMPACT_KEY = "workboard-beta-compact";
+
+export function EditionSwitch({ hasSources }: SwitchProps) {
+  const location = useLocation();
+  const [compact, setCompact] = useState(() => {
+    try {
+      return beta && localStorage.getItem(COMPACT_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [help, setHelp] = useState(false);
   const title = beta ? "Классическая версия" : "Попробовать бету";
   const Toggle = compact ? PanelLeftOpen : PanelLeftClose;
   const Version = beta ? PanelsTopLeft : Sparkles;
+  function toggle() {
+    setCompact(!compact);
+    try {
+      localStorage.setItem(COMPACT_KEY, compact ? "0" : "1");
+    } catch {
+      /* Per tab only. */
+    }
+  }
   return (
     <div className="wb-edition" data-compact={compact || undefined}>
-      <a href={switchHref(location, hasSources)} target="_blank" rel="noopener noreferrer"
-        title={title + " в новой вкладке"} aria-label={title + " в новой вкладке"}>
+      {beta && (
+        <button
+          type="button"
+          className="wb-rail-toggle"
+          onClick={toggle}
+          title={compact ? "Развернуть меню" : "Свернуть меню"}
+          aria-label={compact ? "Развернуть меню" : "Свернуть меню"}
+          aria-expanded={!compact}
+        >
+          <Toggle size={17} aria-hidden />
+        </button>
+      )}
+      <a
+        href={switchHref(location, hasSources)}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={title + " в новой вкладке"}
+        aria-label={title + " в новой вкладке"}
+      >
         <Version size={17} aria-hidden />
         <span>{title}</span>
         <ArrowUpRight size={15} aria-hidden />
       </a>
       {beta && (
-        <button type="button" onClick={() => setCompact(!compact)}
-          title={compact ? "Развернуть меню" : "Свернуть меню"}
-          aria-label={compact ? "Развернуть меню" : "Свернуть меню"} aria-expanded={!compact}>
-          <Toggle size={17} aria-hidden />
-        </button>
+        <>
+          <button className="wb-rail-help" onClick={() => setHelp(true)} title="Помощь">
+            <CircleHelp size={18} aria-hidden />
+            <span>Помощь</span>
+          </button>
+          <ThemeSwitch />
+          {help && (
+            <Modal title="Как пользоваться бетой" onClose={() => setHelp(false)}>
+              <div className="wb-help-tips">
+                <section>
+                  <strong>Быстрый переход</strong>
+                  <p>Нажмите ⌘ K или Ctrl K и начните вводить название раздела. В поиске также можно сменить тему.</p>
+                </section>
+                <section>
+                  <strong>Что происходило в смене</strong>
+                  <p>
+                    Откройте смену из журнала. Выделите время на графике и перетащите выделение, чтобы увидеть диалоги за
+                    другой отрезок. Края меняют длину интервала.
+                  </p>
+                </section>
+                <section>
+                  <strong>Две версии рядом</strong>
+                  <p>
+                    «Классика» откроет тот же раздел в соседней вкладке. Данные и права доступа общие. Изменения в бете видны
+                    и в классике.
+                  </p>
+                </section>
+              </div>
+            </Modal>
+          )}
+        </>
       )}
     </div>
   );

@@ -1,0 +1,594 @@
+import { useState } from "react";
+import { useNavigate } from "react-router";
+import {
+  Activity,
+  ArrowRight,
+  CalendarDays,
+  ChevronRight,
+  CircleAlert,
+  CircleDollarSign,
+  FileCheck2,
+  Flag,
+  Hourglass,
+  Inbox,
+  MessageCircle,
+  Package,
+  Plus,
+  Send,
+  UserRoundPlus,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
+import { WAITING_GROUPS, waitingGroupOf, waitingToneOf, type WorkboardTodayResponse } from "@agency_hub_core/contracts";
+import { Modal, Skeleton } from "@agency_hub_core/ui";
+import { resolvePeriod } from "@agency_hub_core/ui/period";
+import { waitedFor } from "@agency_hub_core/ui/waiting/kinds";
+import { personPath, shiftPath, useBackState } from "@/shared/links";
+import { useMe } from "@/shared/useMe";
+import { All, Badge, Empty, Glyph, Head, Jump, Seg, Tabs, type Tone } from "@/studio/ui";
+import { clock, day, fmt, HMS, money, moscow, plus, plural, secs, time } from "@/studio/format";
+import { Spark } from "@/studio/Spark";
+import { boardNumbers, useCustomBoard } from "../customs/data";
+import { useNewcomers } from "../team/Newcomers";
+import { CLAIM_KIND, ClaimAnswer, useMyMatters } from "../waiting/MyMatters";
+import { titleLink } from "../waiting/links";
+import { useTeamShiftReports } from "../shift-reports/data";
+import { buildModel, shiftsWindow, useShiftsPeriod, type JournalShift } from "../shifts/data";
+import "./owner.css";
+
+type Board = NonNullable<WorkboardTodayResponse["team"]>;
+type Team = Board["teams"][number];
+type InboxData = ReturnType<typeof useMyMatters>;
+const gapsOf = (d: Board) =>
+  d.teams.filter((x) => !x.noSchedule).flatMap((t) => t.gaps.map((g) => ({ ...g, team: t.name })));
+function minutes(value: string) {
+  return Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
+}
+function blocks(team: Team, date: string) {
+  const spans = (team.schedule ?? [])
+    .filter((line) => line.day === date)
+    .map((line) => ({ ...line, from: minutes(line.start), to: minutes(line.end) }));
+  const edges = [...new Set([0, 1440, ...spans.flatMap((s) => [s.from, s.to])])].sort((a, b) => a - b);
+  return edges.slice(0, -1).map((a, i) => ({
+    from: a,
+    to: edges[i + 1]!,
+    members: spans.filter((s) => s.from <= a && s.to > a),
+  }));
+}
+function ScheduleBoard({ data, at: stamp, showGaps }: { data: Board; at: string; showGaps: () => void }) {
+  const navigate = useNavigate();
+  const dateNow = moscow(stamp);
+  const state = useBackState("Сегодня");
+  const [detail, setDetail] = useState<Team | null>(null);
+  const goToPerson = (id: number) => navigate(personPath(id, "", "schedule"), { state });
+  const [d, setDay] = useState(0),
+    date = plus(dateNow, d);
+  const gaps = gapsOf(data).filter((x) => x.day === date);
+  const now = d === 0,
+    at = clock(stamp),
+    position = Number(at.slice(0, 2)) * 60 + Number(at.slice(3)),
+    marker = (100 * position) / 1440 + "%";
+  const slot = gaps[0];
+  const late = data.teams.flatMap((t) => t.absent.map((a) => ({ ...a, team: t.name })));
+  return (
+    <section className="card schedule rSchedule">
+      <Head
+        title="Смены команды"
+        extra={
+          <Seg<number>
+            value={d}
+            label="День графика"
+            opts={Array.from(
+              { length: 3 },
+              (_, n) => [n, n === 0 ? "Сегодня" : n === 1 ? "Завтра" : day(plus(dateNow, n))] as const,
+            )}
+            onChange={setDay}
+          />
+        }
+      />
+      <div className="calendar">
+        <div className="scheduleRow scheduleAxis">
+          <span>Команда</span>
+          <div className="ticks">
+            {[0, 4, 8, 12, 16, 20, 24].map((h) => (
+              <span
+                key={h}
+                style={{
+                  left: (h / 24) * 100 + "%",
+                  visibility: now && Math.abs(h * 60 - position) < 90 ? "hidden" : undefined,
+                }}
+              >
+                {String(h).padStart(2, "0")}
+                <span className="minZero">:00</span>
+              </span>
+            ))}
+            {now && (
+              <b className="marker" style={{ left: marker }}>
+                {at}
+              </b>
+            )}
+          </div>
+        </div>
+        {data.teams.map((t, i) => (
+          <div key={t.modelId} className="scheduleRow lane">
+            <button className="pagelabel" onClick={() => setDetail(t)}>
+              <span className={"pageAvatar " + ["peach", "blue", "purple"][i % 3]}>
+                {t.name
+                  .split(" ")
+                  .map((m) => m[0])
+                  .join("")}
+              </span>
+              <span>
+                {t.name}
+                <small>
+                  {!t.schedule || (t.noSchedule && !t.schedule.length) ? "Нет графика" : (t.leadName ?? "Без тимлида")}
+                </small>
+              </span>
+            </button>
+            <div className="track" style={{ gridTemplateColumns: "repeat(1440,minmax(0,1fr))" }}>
+              {!t.schedule || (t.noSchedule && !t.schedule.length) ? (
+                <button className="block rNoSchedule" onClick={() => setDetail(t)}>
+                  Нет графика
+                </button>
+              ) : (
+                blocks(t, date).map((b) => {
+                  const name = b.members.map((m) => m.name).join(" + "),
+                    active = now && b.from <= position && b.to > position,
+                    past = now && b.to <= position;
+                  const working = active && b.members.some((n) => t.onShift.some((v) => v.userId === n.userId));
+                  const miss = active && b.members.some((n) => t.absent.some((v) => v.userId === n.userId));
+                  const label = (name || "Нет чаттера") + " · " + HMS(b.from) + "–" + HMS(b.to);
+                  return (
+                    <button
+                      key={b.from}
+                      aria-label={t.name + " · " + label}
+                      title={label}
+                      onClick={() => {
+                        const worker = active && t.onShift.find((v) => v.userId === b.members[0]?.userId);
+                        if (worker && b.members.length === 1)
+                          navigate(shiftPath(worker.userId, worker.startedAt), { state });
+                        else if (b.members.length === 1) goToPerson(b.members[0]!.userId);
+                        else setDetail(t);
+                      }}
+                      className={
+                        "block " +
+                        (miss ? "rMissing" : past ? "past" : !name ? "gapSlot" : working ? "working" : "future") +
+                        (b.to - b.from <= 135 ? " narrow" : "")
+                      }
+                      style={{ gridColumn: 1 + b.from + " / " + (1 + b.to) }}
+                    >
+                      {working && <i className="dot" />}
+                      {!name && !past && <Plus size={13} />}
+                      <span>{name ? name.replace(/ \([^)]+\)/g, "") : past ? "Окно" : "Нет чаттера"}</span>
+                      <span className="initial">{name ? name[0] : "·"}</span>
+                    </button>
+                  );
+                })
+              )}
+              {now && <i className="nowLine" style={{ left: marker }} />}
+            </div>
+          </div>
+        ))}
+      </div>
+      {now &&
+        late.map((a) => (
+          <button key={a.userId + a.team} className="rLate" onClick={() => goToPerson(a.userId)}>
+            <Hourglass size={15} />
+            <b>{a.name}</b>· {a.team} · нет активности с {a.start}
+            <ChevronRight size={14} />
+          </button>
+        ))}
+      <div className="scheduleFoot">
+        <button className={slot ? "attention" : "covered"} onClick={showGaps}>
+          {slot ? (
+            <>
+              <CircleAlert size={16} />
+              {gaps.length === 1
+                ? slot.team + " · " + slot.start + "–" + slot.end + " без чаттера"
+                : gaps.length + " " + plural(gaps.length, "окно", "окна", "окон") + " без чаттера"}
+            </>
+          ) : (
+            <>
+              <FileCheck2 size={16} />
+              {data.teams.every((t) => t.noSchedule) ? "График ещё не задан" : "На страницах с графиком всё закрыто"}
+            </>
+          )}
+        </button>
+        <All onClick={() => navigate("/shifts/schedule")}>Весь график</All>
+      </div>
+      {detail && (
+        <Modal title={detail.name + " · " + day(date)} onClose={() => setDetail(null)}>
+          <div className="wb-studio">
+            <div className="rStack">
+              {detail.schedule
+                ?.filter((s) => s.day === date)
+                .map((s) => (
+                  <Jump
+                    key={s.userId + ":" + s.start}
+                    icon={Users}
+                    title={s.name}
+                    sub={s.start + "–" + s.end + " МСК"}
+                    onClick={() => goToPerson(s.userId)}
+                  />
+                ))}
+              {detail.noSchedule ? (
+                <p>Постоянный график не задан.</p>
+              ) : (
+                detail.gaps
+                  .filter((g) => g.day === date)
+                  .map((g) => (
+                    <p key={g.start}>
+                      {g.start}–{g.end} · Без чаттера
+                    </p>
+                  ))
+              )}
+              <All onClick={() => navigate("/shifts/schedule")}>Открыть график</All>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </section>
+  );
+}
+function Overview({
+  data,
+  journal,
+  inbox,
+  showGaps,
+}: {
+  data: Board;
+  journal: JournalShift[];
+  inbox: InboxData;
+  showGaps: () => void;
+}) {
+  const go = useNavigate();
+  const state = useBackState("Сегодня");
+  const shifts = [...new Map(data.teams.flatMap((t) => t.onShift).map((s) => [s.userId, s])).values()];
+  const gaps = gapsOf(data);
+  const mini = [
+    {
+      title: "Окна",
+      num: gaps.length,
+      tone: "amber",
+      help: "Окна в графике на три дня",
+      run: showGaps,
+    },
+    {
+      title: "Отчёты",
+      num: inbox.list.data ? inbox.matters.filter(({ matter }) => waitingGroupOf(matter.kind) === "reports").length : "—",
+      tone: "blue",
+      help: "Проверить отчёты",
+      run: () => go("/waiting#reports"),
+    },
+    {
+      title: "На разбор",
+      num: data.reviews.length,
+      tone: "purple",
+      help: "Разобрать вчерашние смены",
+      run: () => document.getElementById("home-reviews")?.scrollIntoView({ block: "start" }),
+    },
+  ];
+  return (
+    <section className="card overview rOwnerPulse">
+      <Head
+        title="На смене"
+        after={
+          <Badge tone="mint" dot>
+            {shifts.length}
+          </Badge>
+        }
+        extra={<All onClick={() => go("/team")}>Состав</All>}
+      />
+      <div className="rLiveRows">
+        {shifts.map((s) => {
+          const row = journal.find((r) => r.userId === s.userId && r.ongoing),
+            t = row?.quality;
+          return (
+            <button className="rLiveRow" key={s.userId} onClick={() => go(shiftPath(s.userId, s.startedAt), { state })}>
+              <div>
+                <b>{s.name}</b>
+                <small>
+                  {clock(s.startedAt)}–сейчас{row?.pause && " · " + row.pause}
+                </small>
+                <ChevronRight size={15} />
+              </div>
+              <div>
+                {row?.paceSeries && <Spark values={row.paceSeries} ink="var(--plot)" />}
+                <span>
+                  <b>{row?.pace != null ? fmt(row.pace, 1) : "—"}</b>
+                  <small>ср. за 10 мин</small>
+                </span>
+                <span>
+                  <b>{secs(t?.replyMedianSeconds)}</b>
+                  <small>медиана</small>
+                </span>
+                <span>
+                  <b>{t?.unansweredAtEnd ?? "—"}</b>
+                  <small>ждут</small>
+                </span>
+              </div>
+            </button>
+          );
+        })}
+        {!shifts.length && <Empty title="Нет активных смен" />}
+      </div>
+      <div className="rMiniStats">
+        {mini.map((v) => (
+          <button key={v.title} title={v.help} onClick={v.run}>
+            <b className={v.tone}>{v.num}</b>
+            <small>{v.title}</small>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+const groupIcon: Record<string, [LucideIcon, Tone]> = {
+  questions: [CircleDollarSign, "blue"],
+  reports: [FileCheck2, "purple"],
+  held: [Send, "amber"],
+  customs: [Package, "purple"],
+  asks: [MessageCircle, "blue"],
+};
+
+function Queue({ inbox }: { inbox: InboxData }) {
+  const { list, matters, now } = inbox;
+  const [picked, select] = useState("all");
+  const go = useNavigate();
+  const tasks = matters.map(({ matter, since }) => ({ matter, since, group: waitingGroupOf(matter.kind) }));
+  const groups = WAITING_GROUPS.filter((g) => tasks.some((task) => task.group === g.id));
+  const group = groups.some((g) => g.id === picked) ? picked : "all";
+  const all = () => go("/waiting" + (group === "all" ? "" : "#" + group));
+  const rows = group === "all" ? tasks : tasks.filter((t) => t.group === group);
+  return (
+    <section className="card rQueue queue">
+      <Head
+        title="Ждут вас"
+        after={<span className="count">{list.data ? tasks.length : "—"}</span>}
+        extra={<All onClick={() => all()}>Все задачи</All>}
+      />
+      <Tabs
+        items={[
+          ["all", "Все"],
+          ...groups.map(
+            (g) =>
+              [
+                g.id,
+                ({ questions: "Продажи", reports: "Отчёты", held: "Отправки" } as Record<string, string>)[g.id] ?? g.title,
+              ] as const,
+          ),
+        ]}
+        active={group}
+        onChange={select}
+      />
+      {list.isPending && <Skeleton height={168} />}
+      {list.isError && !list.data && (
+        <button className="all" onClick={() => void list.refetch()}>
+          Загрузить задачи ещё раз
+        </button>
+      )}
+      {rows.slice(0, 5).map(({ matter: t, since, group: key }) => {
+        const [Icon, tone] = groupIcon[key] ?? [Inbox, "peach"];
+        const claim = t.kind === CLAIM_KIND && typeof t.evidence.claimId === "number" ? t.evidence.claimId : null;
+        const title = groups.find((g) => g.id === key)?.title;
+        return (
+          <div key={t.id} className="listrow taskrow">
+            <Glyph icon={Icon} tone={tone} small />
+            <span className="itemtitle">
+              <b>{titleLink(t.link ?? "/workboard/waiting#" + key, t.title)}</b>
+              <small>{[title, ...t.pageLabels, day(since)].filter(Boolean).join(" · ")}</small>
+            </span>
+            {claim !== null && (
+              <span className="wb-native">
+                <ClaimAnswer claimId={claim} />
+              </span>
+            )}
+            <span className={"when " + (waitingToneOf(t.kind) ? "peach" : "")}>{waitedFor(since, now)}</span>
+            <ChevronRight className="chev" size={16} />
+          </div>
+        );
+      })}
+      {list.data && !rows.length && <Empty title="Здесь всё готово" />}
+      {rows.length > 5 && (
+        <button className="remaining" onClick={() => all()}>
+          Ещё {rows.length - 5}
+          <ArrowRight size={14} />
+        </button>
+      )}
+    </section>
+  );
+}
+
+function OrderStats() {
+  const go = useNavigate();
+  const board = useCustomBoard(null);
+  const [show, pick] = useState<number | null>(null);
+  const numbers = boardNumbers(board.data?.orders ?? []);
+  const rows = [
+    ["В работе", numbers.live, "blue"],
+    ["К выдаче", numbers.shotNotGiven, "purple"],
+    ["Горят", numbers.burning, "amber"],
+  ] as const;
+  const selected = show === null ? null : rows[show];
+  return (
+    <section className="card ordersMini">
+      <Head title="Кастомы" extra={<All onClick={() => go("/customs")}>К заказам</All>} />
+      <div className="orderCounts">
+        {rows.map(([label, items, tone], index) => (
+          <button key={label} onClick={() => pick(index)} disabled={!board.data}>
+            <strong className={tone}>{board.data ? items.length : "—"}</strong>
+            <small>{label}</small>
+          </button>
+        ))}
+      </div>
+      {selected && (
+        <Modal title={"Кастомы · " + selected[0]} onClose={() => pick(null)}>
+          <div className="wb-studio">
+            {selected[1].map((order) => (
+              <Jump
+                key={order.code}
+                title={order.code}
+                sub={order.pageLabel}
+                icon={Package}
+                onClick={() => go("/customs/" + order.code)}
+              />
+            ))}
+            {!selected[1].length && <Empty title="Таких заказов сейчас нет" />}
+            <All onClick={() => go("/customs")}>К заказам</All>
+          </div>
+        </Modal>
+      )}
+    </section>
+  );
+}
+function ReviewQueue({ data, journal }: { data: Board; journal: JournalShift[] }) {
+  const go = useNavigate();
+  const state = useBackState("Сегодня");
+  return (
+    <>
+      {data.reviews.map((x) => {
+        const s = journal.find((s) => s.userId === x.userId && s.startedAt === x.startedAt),
+          p = s?.quality;
+        return (
+          <button
+            className="listrow rReviewRow"
+            key={x.startedAt + x.userId}
+            onClick={() => go(shiftPath(x.userId, x.startedAt), { state })}
+          >
+            <span className="avatar blue">{x.name.slice(0, 1)}</span>
+            <span className="itemtitle">
+              <b>{x.name}</b>
+              <small>
+                {clock(x.startedAt)}–{clock(x.endedAt)} · {time(x.workedMinutes)} · {x.pages.join(", ")}
+              </small>
+            </span>
+            {s?.paceSeries && <Spark values={s.paceSeries} ink="var(--plot)" />}
+            {p && (
+              <span className="rArrive">
+                <b>{secs(p.replyMedianSeconds)}</b>
+                <small>Медиана</small>
+              </span>
+            )}
+            <span className="rArrive">
+              <b>{money(s?.salesNetMills)}</b>
+              <small>Продажи</small>
+            </span>
+            <ChevronRight size={16} className="chev" />
+          </button>
+        );
+      })}
+      {!data.reviews.length && <Empty title="Вчерашние смены разобраны" />}
+    </>
+  );
+}
+
+export default function Owner({ team: data, now }: { team: Board; now: string }) {
+  const go = useNavigate();
+  const { isOwner } = useMe();
+  const inbox = useMyMatters(isOwner);
+  const newcomers = useNewcomers();
+  const [gaps, setGaps] = useState(false);
+  const no = data.teams.filter((t) => !t.leadName);
+  // Live and yesterday stay on Moscow time when the sales table is looking at a different week.
+  // On first load all three panels subscribe to the very same sales and numbers queries.
+  const to = moscow(now);
+  const from = plus(to, -6);
+  const period = resolvePeriod({ kind: "range", from, to }, to);
+  const window = shiftsWindow(period);
+  const { sales, numbers } = useShiftsPeriod({ window, period, page: null, current: true });
+  const journal = sales.data ? buildModel(sales.data, numbers.data, window).journal : [];
+  const reports = useTeamShiftReports({ window, current: true, person: null, page: null });
+  const totals = reports.data?.totals;
+  const openReports = () => go("/shifts/reports?from=" + from + "&to=" + to);
+  const hours = gapsOf(data);
+  return (
+    <div className="wb-studio">
+      <div className="homegrid ownergrid" id="home-schedule">
+        <ScheduleBoard data={data} at={now} showGaps={() => setGaps(true)} />
+        <Overview data={data} journal={journal} inbox={inbox} showGaps={() => setGaps(true)} />
+        <Queue inbox={inbox} />
+        <div className="ownerRail">
+          <OrderStats />
+          <section className="card leads">
+            <Head title="Команда" extra={<All onClick={() => go("/team")}>Состав</All>} />
+            <Jump
+              icon={Flag}
+              tone="amber"
+              small
+              title={no.length ? "Без тимлида" : "Тимлиды назначены"}
+              sub={no.map((t) => t.name).join(", ") || "Все команды"}
+              onClick={() => go("/team")}
+            />
+            <Jump
+              icon={UserRoundPlus}
+              tone="blue"
+              small
+              title="Новички"
+              sub={
+                !newcomers.data
+                  ? "Открыть список"
+                  : newcomers.data.newcomers.map((p) => p.name + (p.start?.stuck ? " · задержка" : "")).join(", ") ||
+                    "Сейчас новичков нет"
+              }
+              onClick={() => go("/team/newcomers")}
+            />
+          </section>
+          <section className="card">
+            <Head title="Смены за неделю" extra={<All onClick={openReports}>Отчёты</All>} />
+            <Jump
+              icon={FileCheck2}
+              tone="mint"
+              small
+              title={totals ? totals.handedIn + " из " + totals.expected + " сданы" : "Отчёты за 7 дней"}
+              sub="Без текущих смен"
+              onClick={openReports}
+            />
+          </section>
+        </div>
+        <section className="card rYReview" id="home-reviews">
+          <Head
+            title="Разобрать за вчера"
+            after={<Badge>{data.reviews.length}</Badge>}
+            extra={<All onClick={() => go("/shifts?from=" + from + "&to=" + to)}>Все смены</All>}
+          />
+          <ReviewQueue data={data} journal={journal} />
+        </section>
+        <section className="card rWorkQuick">
+          <Head title="Сравнить смены" />
+          <Jump
+            icon={Activity}
+            tone="peach"
+            title="По дням"
+            sub="Темп, медиана и продажи каждого чаттера"
+            onClick={() => go("/shifts?from=" + from + "&to=" + to)}
+          />
+          <Jump
+            icon={CalendarDays}
+            tone="purple"
+            title="График на неделю"
+            sub="Все команды и свободные окна"
+            onClick={() => go("/shifts/schedule")}
+          />
+        </section>
+      </div>
+      {gaps && (
+        <Modal title="Окна на ближайшие 72 часа" onClose={() => setGaps(false)}>
+          <div className="wb-studio">
+            {hours.map((g) => (
+              <Jump
+                key={g.team + g.day + g.start}
+                icon={CalendarDays}
+                tone="amber"
+                title={g.team}
+                sub={day(g.day, true) + " · " + g.start + "–" + g.end + " МСК"}
+                onClick={() => go("/shifts/schedule")}
+              />
+            ))}
+            {!hours.length && <Empty title="Свободных окон не найдено" text="Учитываются команды с постоянным графиком." />}
+            <All onClick={() => go("/shifts/schedule")}>К графику</All>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}

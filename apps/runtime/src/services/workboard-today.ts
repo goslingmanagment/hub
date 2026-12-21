@@ -16,6 +16,7 @@ import { requireSessionUser, type HumanAuthPrincipal } from "./auth.ts";
 import { moscowDayOf } from "./chatter-shifts.ts";
 import { awaitingGivingOf, waitsSince } from "./custom-orders/readers.ts";
 import { ruleSlotsOf } from "./sale-homes.ts";
+import { scheduleSpansOf, slotOccurrencesOf } from "./schedule-slots.ts";
 import { slotRuns, type RuleSlot } from "./sale-rule.ts";
 import { commentText, HANDOVER_MS } from "./shift-handin-rules.ts";
 import { goingShiftsOf, readRecentPeopleWork, type GoingShift } from "./recent-work.ts";
@@ -165,6 +166,29 @@ export function ledModelsOf(facts: TeamFacts, reader: { owner: boolean; test: bo
 
 type TodayTeam = NonNullable<WorkboardTodayResponse["team"]>["teams"][number];
 
+/** The same schedule as «График», scoped to a model before merging parallel
+ * page assignments. A night shift keeps a piece on each side of midnight. */
+function teamSchedule(members: readonly TodayTeamMember[], slots: readonly RuleSlot[], now: number) {
+  const from = Date.parse(`${moscowDayOf(now)}T00:00:00+03:00`);
+  const to = from + GAP_HORIZON_MS;
+  const rows: NonNullable<TodayTeam["schedule"]> = [];
+  for (const member of members) {
+    const userId = member.userIds[0];
+    if (userId === undefined) continue;
+    const runs = slotOccurrencesOf(slots, { userIds: new Set(member.userIds), from, to, pagesOfAll: member.pageIds });
+    const here = runs.filter((run) => run.pageId !== null && member.pageIds.includes(run.pageId));
+    for (const run of scheduleSpansOf(here)) {
+      for (let midnight = from; midnight < to; midnight += DAY_MS) {
+        const start = Math.max(midnight, run.start);
+        const end = Math.min(midnight + DAY_MS, run.end);
+        if (start >= end) continue;
+        rows.push({ userId, name: member.name, day: moscowDayOf(midnight), start: clock(start), end: end === midnight + DAY_MS ? "24:00" : clock(end) });
+      }
+    }
+  }
+  return rows.sort((a, b) => a.day.localeCompare(b.day) || a.start.localeCompare(b.start));
+}
+
 /**
  * Each led team now, by name: who is on a shift on its pages (`going`: the shifts going on, computed live) with those
  * pages alone, whom the schedule names and who is on no shift anywhere, the gaps of the next three days, and whether
@@ -208,6 +232,7 @@ export function todayTeamsOf(input: {
         start,
         end,
       })),
+      schedule: teamSchedule(members, input.slots, input.now),
       gaps: scheduleGaps({ members, slots: input.slots, now: input.now }),
       noSchedule: !input.standing.some((row) => memberIds.has(row.personId)),
     };

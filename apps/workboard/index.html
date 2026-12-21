@@ -5,9 +5,18 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
-    <!-- The theme chosen in the account menu, before the first paint: the same
-         choice as the console's (packages/ui/src/theme.ts, one origin). -->
-    <script>try{var t=localStorage.getItem("hub-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+    <!-- A beta tab starts in the prototype's dark theme. An explicit light or
+         system choice in that edition stays independent of the classic tab. -->
+    <script>
+      (function () {
+        var root = document.documentElement, beta = "%BASE_URL%beta";
+        var preview = location.pathname === beta || location.pathname.startsWith(beta + "/");
+        var theme = preview ? "dark" : "system";
+        if (preview) root.dataset.themeKey = "workboard-beta-theme";
+        try { theme = localStorage.getItem(root.dataset.themeKey || "hub-theme") || theme } catch (e) {}
+        if (theme === "light" || theme === "dark") root.dataset.theme = theme;
+      })()
+    </script>
     <title>Workboard</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
