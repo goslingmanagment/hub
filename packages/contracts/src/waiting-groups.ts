@@ -70,6 +70,9 @@ const SYSTEM_KINDS: ReadonlySet<string> = new Set([
 const LEDGER_KINDS: ReadonlySet<string> = new Set(["ledger.check", "ledger.sheet_column", "ledger.off_platform"]);
 const REPORT_KINDS: ReadonlySet<string> = new Set(["ledger.report_post", "ledger.paid_day_changed", "report.post_fix", "off_platform.pending"]);
 
+/** An unconfirmed lead already reviewed on the customs board. Actual orders still wait in the inbox. */
+export const CUSTOM_FINDING_KIND = "custom.finding";
+
 /** The group of a matter's kind. */
 export function waitingGroupOf(kind: string): WaitingGroupId {
   if (INFO.has(kind)) return "info";

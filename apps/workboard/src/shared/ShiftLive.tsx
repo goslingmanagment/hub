@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useReducer, type ReactNode } from "react";
-import { Badge, Skeleton, Tooltip } from "@agency_hub_core/ui";
+import { Badge, Disclosure, Skeleton, Tooltip } from "@agency_hub_core/ui";
 import type { LiveShift, ShiftLivePaidItem, ShiftLivePpvItem, ShiftLiveWaitingItem } from "@agency_hub_core/contracts";
 import { resolveExternalLink, type ExternalLinkPlatform } from "@agency_hub_core/ui/console/platformUrls";
 import { formatTimeOfDay } from "@agency_hub_core/ui/format";
@@ -49,12 +49,13 @@ function pickShift(shifts: readonly LiveShift[], shiftKey: string | undefined, s
 }
 
 /** The live block of a shift going on; nothing for a shift that is over. */
-export function ShiftLive({ hasOngoing, shiftKey, startedAt, compact = false }: {
+export function ShiftLive({ hasOngoing, shiftKey, startedAt, compact = false, simple = false }: {
   hasOngoing: boolean;
   /** The row's key (`shiftRowKey`): the live shift of that login and start. */
   shiftKey?: string | undefined;
   startedAt?: string | undefined;
   compact?: boolean;
+  simple?: boolean;
 }) {
   const live = useShiftLive(hasOngoing);
   const [, expire] = useReducer((tick: number) => tick + 1, 0);
@@ -74,7 +75,7 @@ export function ShiftLive({ hasOngoing, shiftKey, startedAt, compact = false }: 
   const shift = pickShift(live.data.shifts, shiftKey, startedAt);
   if (shift === null) return null;
   const asOf = live.isError ? formatTimeOfDay(live.dataUpdatedAt) : null;
-  return <ShiftLiveView shift={shift} compact={compact} asOf={asOf} />;
+  return <ShiftLiveView shift={shift} compact={compact} simple={simple} asOf={asOf} />;
 }
 
 const minutesText = (minutes: number) => `${minutes} мин`;
@@ -119,25 +120,27 @@ function Items<T extends { pageLabel: string; conversationRef: string }>({ items
 }
 
 /** One block's line: what, how many, the details, and which fans (a full session). */
-function Line({ tone, title, hint, facts, children }: { tone: "warning" | "danger" | "info"; title: ReactNode; hint: string; facts?: readonly (string | null)[]; children?: ReactNode }) {
+function Line({ tone, title, hint, facts, children, fold }: { fold?: boolean; tone: "warning" | "danger" | "info"; title: ReactNode; hint: string; facts?: readonly (string | null)[]; children?: ReactNode }) {
   const shown = (facts ?? []).filter((fact): fact is string => fact !== null);
-  return (
-    <div className={`shl-line shl-line--${tone}`}>
-      <div className="shl-line__head">
-        <Tooltip content={hint} align="start"><span className="shl-line__title">{title}</span></Tooltip>
-        {shown.length > 0 && <span className="shl-line__facts">{shown.join(" · ")}</span>}
-      </div>
-      {children}
-    </div>
+  const className = `shl-line shl-line--${tone}`;
+  const details = shown.length > 0 && <span className="shl-line__facts">{shown.join(" · ")}</span>;
+  const head = (
+    <span className="shl-line__head">
+      <Tooltip content={hint} align="start"><span className="shl-line__title">{title}</span></Tooltip>
+      {!fold && details}
+    </span>
   );
+  return fold
+    ? <Disclosure className={className} summary={head}>{details}{children}</Disclosure>
+    : <div className={className}>{head}{children}</div>;
 }
 
 const paidKind = (item: ShiftLivePaidItem) => (item.kind === "ppv" ? "купил PPV" : "оставил чаевые");
 
 /** The live shift, drawn: the whole block, or (`compact`) a line of its marks. */
-export function ShiftLiveView({ shift, compact = false, asOf = null }: { shift: LiveShift; compact?: boolean; asOf?: string | null }) {
+export function ShiftLiveView({ shift, compact = false, simple = false, asOf = null }: { shift: LiveShift; compact?: boolean; simple?: boolean; asOf?: string | null }) {
   const note = asOf === null ? null : <span className="shl-asof">данные на {asOf}</span>;
-  const pace = paceWords(shift.pace);
+  const pace = simple ? null : paceWords(shift.pace);
   if (compact) {
     const marks: Array<{ tone: "warning" | "danger" | "info"; words: string }> = [];
     if (shift.threshold !== null) marks.push({ tone: "info", words: `до автоматического зачёта ${thresholdWords(shift.threshold)}` });
@@ -156,6 +159,7 @@ export function ShiftLiveView({ shift, compact = false, asOf = null }: { shift: 
   }
 
   if (shiftLiveCalm(shift)) {
+    if (simple) return note;
     return (
       <div className="shl" aria-label="Сейчас">
         <p className="shl-calm"><Badge tone="success" bare>Сейчас никто не ждёт</Badge>{pace !== null && <span className="ui-muted">{pace}</span>}</p>
@@ -168,7 +172,7 @@ export function ShiftLiveView({ shift, compact = false, asOf = null }: { shift: 
   return (
     <div className="shl" aria-label="Сейчас">
       {shift.threshold !== null && (
-        <Line tone="info" title={`До автоматического зачёта смены осталось ${thresholdWords(shift.threshold)}`}
+        <Line tone="info" title={`${simple ? "До автозачёта" : "До автоматического зачёта смены осталось"} ${thresholdWords(shift.threshold)}`}
           hint="Заканчиваете раньше? Сдайте отчёт, и короткая смена сохранится." />
       )}
       {shift.stalePages.map((page) => (
@@ -176,13 +180,13 @@ export function ShiftLiveView({ shift, compact = false, asOf = null }: { shift: 
           hint="Hub получает события этой страницы с задержкой: числа ниже по ней могут отставать." />
       ))}
       {paid.count > 0 && (
-        <Line tone="danger" title={`Оплатили и ждут ответа: ${paid.count}`} hint="Фан купил PPV или оставил чаевые больше 10 минут назад, а ему с тех пор никто не написал."
+        <Line fold={simple && !!paid.items?.length} tone="danger" title={`Оплатили и ждут ответа: ${paid.count}`} hint="Фан купил PPV или оставил чаевые больше 10 минут назад, а ему с тех пор никто не написал."
           facts={[`дольше всех ${waitText(paid.oldestSeconds)}`]}>
           <Items items={paid.items} render={(item: ShiftLivePaidItem) => <><FanChat item={item} /> <span className="ui-muted">{paidKind(item)} {waitText(item.waitingSeconds)} назад</span></>} />
         </Line>
       )}
       {(waiting.over > 0 || waiting.cameBack > 0) && (
-        <Line tone="warning" title={waiting.over > 0 ? `Ждут больше 20 минут: ${waiting.over}` : `Написали снова: ${waiting.cameBack}`}
+        <Line fold={simple && !!waiting.items?.length} tone="warning" title={waiting.over > 0 ? `Ждут больше 20 минут: ${waiting.over}` : `Написали снова: ${waiting.cameBack}`}
           hint="Ваши фаны, которые написали и ждут ответа дольше 20 минут. «Написали снова»: фан замолчал на 15 минут и больше, потом написал ещё."
           facts={[`дольше всех ${waitText(waiting.oldestSeconds)}`, waiting.over > 0 && waiting.cameBack > 0 ? `написали снова: ${waiting.cameBack}` : null]}>
           <Items items={waiting.items} render={(item: ShiftLiveWaitingItem) => (
@@ -191,7 +195,7 @@ export function ShiftLiveView({ shift, compact = false, asOf = null }: { shift: 
         </Line>
       )}
       {ppv.count > 0 && (
-        <Line tone="warning" title={`PPV без добивки: ${ppv.count} в ${ppv.chats} ${ruPlural(ppv.chats, "чате", "чатах", "чатах")}`}
+        <Line fold={simple && !!ppv.items?.length} tone="warning" title={`PPV без добивки: ${ppv.count} в ${ppv.chats} ${ruPlural(ppv.chats, "чате", "чатах", "чатах")}`}
           hint="Ваши PPV этой смены, которые не купили и после которых час и больше никто не написал фану ни слова."
           facts={[
             `дольше всех ${waitText(ppv.oldestSeconds)}`,

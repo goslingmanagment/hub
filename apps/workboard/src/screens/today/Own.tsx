@@ -1,10 +1,10 @@
+import { PackageCheck } from "lucide-react";
 import { Link } from "react-router";
-import { Badge, Duration, EmptyState, Facts, LinkButton, Money, Skeleton, Tooltip, type FactItem } from "@agency_hub_core/ui";
-import { formatTimeOfDay } from "@agency_hub_core/ui/format";
+import { Badge, Disclosure, Duration, EmptyState, Facts, LinkButton, Money, Skeleton, Tooltip, type FactItem } from "@agency_hub_core/ui";
+import { formatDateTime, formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { addDays, moscowToday } from "@agency_hub_core/ui/moscow";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
-import { shiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { beta } from "@/app/edition";
 import { perHourMills } from "@/shared/metrics";
@@ -36,26 +36,35 @@ const STEP_TONE: Record<ReportStep["tone"], "warning" | "success" | "info" | "of
  * A board's report in the words of «Мои смены» (`reportStepOf`: the board's phase too, «Подтвердите отчёт» is never a
  * green «Сдан») and its one button; `when` — an older shift's label, before its words.
  */
-function BoardStep({ row, shiftId, when }: { row: MyShiftRow; shiftId: number; when?: string }) {
+function BoardStep({ row, shiftId, when, simple = false }: { row: MyShiftRow; shiftId: number; when?: string; simple?: boolean }) {
   const step = reportStepOf(row);
+  const action = simple && row.hub?.phase === "confirm" ? "Подтвердить отчёт" : step.action;
+  if (simple && when && action) {
+    return (
+      <Link to={`/report/${shiftId}`} className="today-previous wt-link">
+        <span>{action}</span>
+        <span className="ui-muted">{when}</span>
+      </Link>
+    );
+  }
   return (
     <div className="today-report">
       {when !== undefined && <span className="today-report__words">{when}</span>}
-      <Badge tone={STEP_TONE[step.tone]} bare>{step.words}</Badge>
+      {(!simple || step.action === null || step.tone === "good" || row.hub?.phase === "fixing") && <Badge tone={STEP_TONE[step.tone]} bare>{step.words}</Badge>}
       {step.action === null && step.note !== null && <span className="today-report__words">{step.note}</span>}
       {step.action !== null && step.progress !== undefined && <span className="today-report__words">{step.progress}</span>}
       {/* One accent on «Сегодня»: an older shift's step is a quiet button, its dot and words carry the urgency. */}
       <Tooltip content={step.action === null ? "" : step.note ?? ""}>
-        <LinkButton size="sm" variant={step.action !== null && when === undefined ? "primary" : "secondary"} to={`/report/${shiftId}`}>{step.action ?? "Отчёт"}</LinkButton>
+        <LinkButton size="sm" variant={step.action !== null && when === undefined ? "primary" : "secondary"} to={`/report/${shiftId}`}>{action ?? "Отчёт"}</LinkButton>
       </Tooltip>
     </div>
   );
 }
 
 /** The report of the shift, in the words of the board (with the switch) or of the old way (the post). */
-function ReportState({ row }: { row: MyShiftRow }) {
+function ReportState({ row, simple }: { row: MyShiftRow; simple: boolean }) {
   const { test } = useMe();
-  if (row.hub !== null) return <BoardStep row={row} shiftId={row.hub.shiftId} />;
+  if (row.hub !== null) return <BoardStep row={row} shiftId={row.hub.shiftId} simple={simple} />;
   const words: Record<MyShiftRow["state"], string> = {
     posted: "Пост в «Отчётности» отправлен",
     draft: "Отчёт собран: проверьте его и отправьте пост",
@@ -70,9 +79,13 @@ function ReportState({ row }: { row: MyShiftRow }) {
   return <p className="today-report__words">{words[row.state]}</p>;
 }
 
-function MyShift({ rows, loading, failed }: { rows: readonly MyShiftRow[] | undefined; loading: boolean; failed: boolean }) {
+function MyShift({ rows, loading, failed, simple = false }: {
+  rows: readonly MyShiftRow[] | undefined; loading: boolean; failed: boolean; simple?: boolean;
+}) {
   // The shift going on or the last, and an older one whose report waits for the person: a new shift never hides it.
   const { row, waiting } = todayShiftsOf(rows ?? []);
+  const quickReport = simple && row?.hub && row.state === "ongoing" && row.hub.phase !== "checking" && row.hub.phase !== "confirm"
+    ? row.hub.shiftId : null;
   let body;
   if (loading) body = <Skeleton height={96} radius={8} />;
   else if (failed) body = <p className="ui-muted">Смены не пришли. Спросим Hub снова через минуту.</p>;
@@ -84,42 +97,100 @@ function MyShift({ rows, loading, failed }: { rows: readonly MyShiftRow[] | unde
     );
   } else {
     const shift = row.shift;
-    const when = shiftWhen({ startedAt: shift.startedAt, endedAt: shift.endedAt, ongoing: shift.ongoing, workedMinutes: shift.workedMinutes });
+    const when = row.when;
     const pause = shiftPauseText(shift);
     body = (
       <>
         <p className="today-shift__when">
           {shift.ongoing ? <>Идёт с {formatTimeOfDay(shift.startedAt)}{pause !== null && `, ${pause}`}</> : <>Последняя: {when.label}</>}
-          {" · "}<Duration minutes={shift.workedMinutes} />
+          {!simple && <> · <Duration minutes={shift.workedMinutes} /></>}
           {shift.pages.length > 0 && <span className="ui-muted"> · {shift.pages.join(", ")}</span>}
         </p>
         <dl className="today-shift__sums">
+          {simple && <div>
+            <dt>В работе</dt>
+            <dd><Duration minutes={shift.workedMinutes} /></dd>
+          </div>}
           <div>
-            <dt><Tooltip content="Продажи смены по правилу «чья продажа»: так их видит Hub, пока смена не сдана.">По правилу</Tooltip></dt>
+            <dt>
+              <Tooltip content="Продажи смены по правилу «чья продажа»: так их видит Hub, пока смена не сдана.">
+                {simple ? <><span className="today-shift__label">Продажи по правилу</span><span className="today-shift__short">По правилу</span></> : "По правилу"}
+              </Tooltip>
+            </dt>
             <dd><Money mills={row.ruleMills ?? 0} /></dd>
           </div>
-          <div>
-            <dt><Tooltip content="Число отчёта: сданного, отправленного поста или собранного черновика. По нему считают деньги.">По отчёту</Tooltip></dt>
+          {(!simple || row.totalMills !== null) && <div>
+            <dt>
+              <Tooltip content="Число отчёта: сданного, отправленного поста или собранного черновика. По нему считают деньги.">
+                {simple && row.preliminary ? <span>Черновик<span className="today-shift__label"> отчёта</span></span> : "По отчёту"}
+              </Tooltip>
+            </dt>
             <dd>
               {row.totalMills === null ? <span className="ui-muted">отчёта нет</span> : <Money mills={row.totalMills} strong />}
-              {row.preliminary && <span className="ui-muted"> предварительно</span>}
+              {!simple && row.preliminary && <span className="ui-muted"> предварительно</span>}
             </dd>
-          </div>
+          </div>}
         </dl>
-        <ShiftLive hasOngoing={shift.ongoing} shiftKey={row.key} startedAt={shift.startedAt} />
-        <ReportState row={row} />
-        {waiting.map((one) => <BoardStep key={one.key} row={one} shiftId={one.hub!.shiftId} when={one.when.label} />)}
+        <ShiftLive hasOngoing={shift.ongoing} shiftKey={row.key} startedAt={shift.startedAt} simple={simple} />
+        {quickReport === null && (!simple || row.hub !== null || row.state !== "ongoing") && <ReportState row={row} simple={simple} />}
+        {waiting.map((one) => <BoardStep key={one.key} row={one} shiftId={one.hub!.shiftId} when={one.when.label} simple={simple} />)}
       </>
     );
   }
   return (
     <section className="today-card" aria-labelledby="today-shift">
-      <h2 className="today-card__title" id="today-shift">
-        Моя смена
-        <Link className="wt-link today-card__more" to="/shifts/mine">все смены</Link>
-      </h2>
+      <div className="today-shift__head">
+        <h2 className="today-card__title" id="today-shift">Моя смена</h2>
+        <Link className="wt-link today-card__more" to="/shifts/mine">Все смены</Link>
+        {quickReport !== null && <LinkButton size="sm" variant="primary" to={`/report/${quickReport}`}>Отчёт</LinkButton>}
+      </div>
       {body}
+      {simple && <ShiftNotes />}
     </section>
+  );
+}
+
+/** No empty handover panel. A ready order opens directly and colleagues' words stay available in one line. */
+function ShiftNotes() {
+  const today = useToday();
+  const notes = today.data?.handover ?? [];
+  const orders = today.data?.customsToGive ?? [];
+  if (today.isPending) return <Skeleton height={20} />;
+  return (
+    <>
+      {today.isError && <p className="ui-muted">{today.data ? "Кастомы и заметки не обновились." : "Не удалось загрузить кастомы и заметки."}</p>}
+      {orders.length > 0 && <div className="today-ready">
+        <PackageCheck size={16} aria-hidden /> Отдать фану
+        {orders.slice(0, 3).map((order) => (
+          <Link className="wt-link" key={order.code} to={`/customs/${order.code}`}>
+            {[order.code, order.fanName, order.pageLabel].filter(Boolean).join(" · ")}
+          </Link>
+        ))}
+        {orders.length > 3 && <Link className="wt-link" to="/customs">Ещё {orders.length - 3}</Link>}
+      </div>}
+      {notes.length > 0 && (
+        <Disclosure className="today-notes" summary={<>
+          <span className="today-notes__who">{notes.length === 1 ? [notes[0]!.person.name, ...notes[0]!.pages].join(" · ") : `Заметки · ${notes.length}`}</span>
+          <span className="today-notes__sample">{notes[0]!.comment}</span>
+        </>}>
+          {notes.map((one) => <div key={one.shiftId}>
+            <span className="ui-muted">{[one.person.name, ...one.pages, formatDateTime(one.endedAt)].join(" · ")}</span>
+            <p className="today-list__note">{one.comment}</p>
+          </div>)}
+        </Disclosure>
+      )}
+    </>
+  );
+}
+
+/** The personal beta puts a small working row ahead of the historical charts. */
+export function PersonalWork() {
+  const shifts = useTodayShifts();
+  return (
+    <div className="today-work">
+      <MyShift rows={shifts.data && rowsOf(shifts.data.rows)} loading={shifts.isPending} failed={shifts.isError && !shifts.data} simple />
+      <div className="today-card today-inbox"><MyMatters /></div>
+    </div>
   );
 }
 
@@ -219,10 +290,12 @@ export function OwnToday({ leader }: { leader: boolean }) {
   return (
     <div className="today-grid today-grid--own">
       {leader && <h2 className="today-part">Ваши смены</h2>}
-      <FromLastShift today={today.data} />
-      <MyShift rows={rows} loading={shifts.isPending} failed={failed} />
-      {!leader && <div className="today-card today-card--waiting"><MyMatters /></div>}
-      {(!beta || leader) && <Week rows={rows} totals={shifts.data?.stats.totals} loading={shifts.isPending} failed={failed} />}
+      {(!beta || leader) && <>
+        <FromLastShift today={today.data} />
+        <MyShift rows={rows} loading={shifts.isPending} failed={failed} />
+        {!leader && <div className="today-card today-card--waiting"><MyMatters /></div>}
+        <Week rows={rows} totals={shifts.data?.stats.totals} loading={shifts.isPending} failed={failed} />
+      </>}
       <div className="today-money"><MyMoneyBlock window={week} accruedLabel={`Начислено за ${WEEK_DAYS} дней`} /></div>
       <div className="today-money"><MyPotsBlock window={week} /></div>
     </div>

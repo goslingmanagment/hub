@@ -1,4 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
+import type { MattersWaitingQuery } from "@agency_hub_core/contracts";
+import { beta } from "@/app/edition";
 import { kernel } from "./hub.js";
 
 /**
@@ -6,8 +8,14 @@ import { kernel } from "./hub.js";
  * смены» and the team's list read it. Apart from the count by groups (the menu's `waitingQuery`, packages/ui place.ts),
  * the team's read: the chatter's screens import only this (tests/narrow-session-screens.test.ts walks what they call).
  */
-export const mattersListQuery = queryOptions({
-  queryKey: ["matters", "list", "open"] as const,
-  queryFn: () => kernel.mattersList({ query: { state: "open", limit: 500 } }),
-  staleTime: 30_000,
-});
+function listQuery(query: MattersWaitingQuery) {
+  return queryOptions({
+    queryKey: ["matters", "list", "open", query.view ?? ""] as const,
+    queryFn: () => kernel.mattersList({ query: { state: "open", limit: 500, ...query } }),
+    staleTime: 30_000,
+  });
+}
+
+export const inboxView: MattersWaitingQuery = beta ? { view: "inbox" } : {};
+export const mattersListQuery = listQuery({});
+export const personalMattersQuery = listQuery(inboxView);

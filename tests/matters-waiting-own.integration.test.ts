@@ -180,4 +180,22 @@ describe("«Ждут вас»: what waits for the viewer themself", () => {
     expect(await clientCount("alice")).toBe(1);
     expect(aliceBefore).toBe(1);
   });
+
+  it("keeps a sale claim ahead of a backlog of possible customs without losing real orders", async (context) => {
+    if (!testDb) return context.skip();
+    const own = { owner: { userId: users.alice! }, source: "server" as const };
+    const earlier = new Date(Date.now() - 3 * 86_400_000);
+    await openMatter(app.db, matter("custom.finding:1", own), SYSTEM, earlier);
+    await openMatter(app.db, matter("sale.claim:1", own), SYSTEM, new Date(earlier.getTime() + 1));
+    await openMatter(app.db, matter("custom.give_on_shift:1", own), SYSTEM, new Date(earlier.getTime() + 2));
+
+    const inbox = mattersListResponseSchema.parse((await asSession("alice", "/api/v1/matters?view=inbox&limit=2")).json());
+    expect(inbox.matters.map((row) => row.key)).toEqual(["sale.claim:1", "custom.give_on_shift:1"]);
+    expect(inbox.kinds.find((row) => row.kind === "custom.finding")?.open).toBe(1);
+    const badge = mattersWaitingResponseSchema.parse((await asSession("alice", "/api/v1/matters/waiting?view=inbox")).json());
+    const all = mattersWaitingResponseSchema.parse((await asSession("alice", "/api/v1/matters/waiting")).json());
+    expect(badge.total).toBe(all.total - 1);
+    expect(badge.groups.find((group) => group.id === "customs")?.count).toBe(1);
+    expect(badge.groups.find((group) => group.id === "questions")?.count).toBe(1);
+  });
 });

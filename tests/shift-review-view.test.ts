@@ -129,6 +129,13 @@ describe("shift review: whose a wait is", () => {
     expect(kindOf("d")).toBe("waiting");
     expect(kindOf("e")).toBe("dialog");
     expect(totals).toMatchObject({ unanswered: 1, unansweredInherited: 1, waitingSilently: 1 });
+    const { p, c } = project(data, {
+      index: indexOf(data, waits), waits, transcript: (key) => transcriptOf(data, waits, key),
+    }, data.shift.username);
+    const rows = indexed(c.threads, p, null, {});
+    expect(rows.find(({ t }) => t.key === "d")?.matches).toMatchObject({ handover: true, unanswered: false, queue: false });
+    expect(rows.find(({ t }) => t.key === "e")?.matches).toMatchObject({ handover: true, unanswered: true });
+    expect(indexed(c.threads, p, [60, 70], {}).some(({ t }) => t.key === "d")).toBe(false);
   });
 
   it("picks a chat in the minutes its fan is on the queue, not a silent wait from before", () => {

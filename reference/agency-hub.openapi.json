@@ -287744,6 +287744,17 @@
         "parameters": [
           {
             "schema": {
+              "type": "string",
+              "enum": [
+                "inbox"
+              ]
+            },
+            "in": "query",
+            "name": "view",
+            "required": false
+          },
+          {
+            "schema": {
               "default": "open",
               "type": "string",
               "enum": [
@@ -288204,6 +288215,19 @@
           "admin"
         ],
         "description": "Database only. What waits for the viewer themself, every role grouped by the one table; the number is the groups' sum. A group whose source did not answer lately has `checked: false` («не удалось проверить») and is in `failed`. `active` is always true: a constant kept for the bundles loaded in a browser tab before the owner's switch was removed.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "inbox"
+              ]
+            },
+            "in": "query",
+            "name": "view",
+            "required": false
+          }
+        ],
         "security": [
           {
             "cookieAuth": []

@@ -1,6 +1,6 @@
-import { ArrowRight, CalendarDays, ChartNoAxesCombined, ChevronRight, MessageSquareText, Users } from "lucide-react";
+import { ArrowRight, CalendarDays, ChartNoAxesCombined, Users } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
-import { formatDuration, formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/ui/format";
+import { formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { useEffect } from "react";
 import "@/studio/studio.css";
@@ -26,21 +26,17 @@ export default function HomeHeader({ team: leadsTeam, both }: { team: boolean; b
   const live = new Set(teams?.flatMap((one) => one.onShift.map((shift) => shift.userId))).size;
   const current = journal.data && todayShiftsOf(rowsOf(journal.data.rows)).row?.shift;
   const who = current?.userId ?? user?.id;
-  const handover = (home.data?.handover.length ?? 0) + (home.data?.customsToGive.length ?? 0);
   const date = formatWeekdayDay(new Date());
-  const status = leadsTeam
-    ? teams && `${live} ${ruPlural(live, "чаттер", "чаттера", "чаттеров")} на смене`
-    : current &&
-      `${current.ongoing ? "На смене" : "Последняя смена, " + formatWeekdayDay(current.startedAt)} · ${formatDuration(current.workedMinutes)}`;
+  const status = teams && `${live} ${ruPlural(live, "чаттер", "чаттера", "чаттеров")} на смене`;
   useEffect(() => {
     document.title = (previewId !== null && name ? name + " · Только просмотр — " : "") + "Сегодня — Workboard β";
   }, [name]);
   return (
-    <header className="wb-studio wb-today-intro">
+    <header className={`wb-studio wb-today-intro${leadsTeam ? "" : " wb-personal-intro"}`}>
       <div className="intro">
         <div>
           <h1>{leadsTeam ? "Команда сегодня" : name ? `Привет, ${name}!` : "Сегодня"}</h1>
-          {leadsTeam ? (
+          {leadsTeam && (
             <div className="status">
               <i className={live ? "dot mint" : "dot blue"} />
               {home.data && (
@@ -51,12 +47,6 @@ export default function HomeHeader({ team: leadsTeam, both }: { team: boolean; b
               )}
               {status || date}
             </div>
-          ) : (
-            <Link to="/shifts/mine" className="status">
-              <i className={current?.ongoing ? "dot mint" : "dot blue"} />
-              {status || date}
-              <ChevronRight size={14} />
-            </Link>
           )}
         </div>
         <div className="actions">
@@ -92,24 +82,14 @@ export default function HomeHeader({ team: leadsTeam, both }: { team: boolean; b
               </Link>
             </>
           ) : (
-            <>
-              <button
-                className="btn quiet"
-                type="button"
-                onClick={() => document.getElementById("today-handover")?.scrollIntoView({ block: "center" })}
-              >
-                <MessageSquareText size={17} />
-                Передача смены{handover > 0 && <i className="dot peach" />}
-              </button>
-              <Link
-                className="btn primary"
-                to={current && who ? shiftPath(who, current.startedAt) : "/shifts/mine"}
-                state={{ back }}
-              >
-                <ChartNoAxesCombined size={17} />
-                {current && who ? "Разбор смены" : "Мои смены"}
-              </Link>
-            </>
+            <Link
+              className="btn quiet"
+              to={current && who ? shiftPath(who, current.startedAt) : "/shifts/mine"}
+              state={{ back }}
+            >
+              <ChartNoAxesCombined size={17} />
+              {current && who ? "Разбор смены" : "Мои смены"}
+            </Link>
           )}
         </div>
       </div>

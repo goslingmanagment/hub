@@ -53,7 +53,7 @@ export function registerMatterRoutes(server: ApiServer, ctx: ApiModuleContext) {
   server.get("/api/v1/matters/waiting", { schema: routeSchemas.mattersWaiting }, async (request) => {
     const principal = await requirePrincipal(request);
     if (principal.previewOwnerId === undefined) await surfaceDisputes();
-    return readMattersWaiting(appContext, principal);
+    return readMattersWaiting(appContext, principal, request.query);
   });
 
   server.get("/api/v1/client/matters", { schema: routeSchemas.clientMatters }, async (request) => {

@@ -6,7 +6,7 @@ import { beta } from "@/app/edition";
 import { leadOnly } from "@/shared/leadOnly";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { useMe } from "@/shared/useMe";
-import { OwnToday } from "./Own";
+import { OwnToday, PersonalWork } from "./Own";
 import "./today.css";
 
 /**
@@ -34,6 +34,7 @@ export function TodayScreen() {
           : <ScreenHeader title="Сегодня" meta={<span>{formatWeekdayDay(new Date())}</span>} />
       }
       <div className="wb-content today">
+        {beta && !team && <PersonalWork />}
         {beta && (
           <Suspense fallback={<Skeleton height={350} radius={16} />}>
             {leadsTeam && team ? <TeamSales home /> : <Personal />}

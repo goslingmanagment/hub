@@ -282,6 +282,10 @@ export function inspectThread(t: Thread, p: Pulse, span: Range, saved: boolean) 
   const repeat = events.find((e) => e.m.repeats);
   const abandoned = events.find((e) => e.m.abandoned);
   const inherited = events.find((e) => e.m.tail);
+  // A fan who wrote only before the shift belongs in its handover, never in the worker's missed replies.
+  const priorWait = !span && t.silent
+    ? t.waits.find((w) => w.his && w.inherited && w.by === null)
+    : waiting.find((w) => w.inherited);
   const press = t.reasons.find((r) => r.strong && r.focus != null)?.focus;
   const touch = longest && longest.seconds > 600 ? focusWait(t, longest) : -1;
   const first = events.find((e) => e.m.mine || e.m.side === "fan")?.ix ?? events[0]?.ix;
@@ -299,7 +303,7 @@ export function inspectThread(t: Thread, p: Pulse, span: Range, saved: boolean) 
     raw: !!raw,
     saved,
     repeat: !!repeat,
-    handover: !!inherited || waiting.some((w) => w.inherited),
+    handover: !!inherited || !!priorWait,
     abandoned: !!abandoned,
   };
   const targets: Partial<Record<Filter, number | undefined>> = {
@@ -312,12 +316,7 @@ export function inspectThread(t: Thread, p: Pulse, span: Range, saved: boolean) 
     paid: paid?.ix ?? (payment ? focusTime(t, payment.at) : undefined),
     raw: raw?.ix,
     repeat: repeat?.ix,
-    handover:
-      inherited?.ix ??
-      focusWait(
-        t,
-        waiting.find((w) => w.inherited),
-      ),
+    handover: inherited?.ix ?? focusWait(t, priorWait),
     abandoned: abandoned?.ix,
   };
   const busy = !span || !!(events.length || waiting.length || payment);

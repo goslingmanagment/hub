@@ -10,7 +10,7 @@
  * one-time hand-off when the names differ (sites.ts), signed in on the way.
  */
 import type { KernelClient } from "@kernel/sdk";
-import type { MattersWaitingResponse, Product, WaitingProductId } from "@agency_hub_core/contracts";
+import type { MattersWaitingQuery, MattersWaitingResponse, Product, WaitingProductId } from "@agency_hub_core/contracts";
 import { PLACES } from "@agency_hub_core/look/words";
 import { WORKBOARD_PATH, matchScreen, type MenuItem, type PeriodKey, type ScreenProduct } from "./screens.js";
 import { CONTENTOPS_SIGNIN_HREF, MONITOR_ORIGIN, TASKS_ORIGIN, hubEntryHref, workboardEntryHref } from "./sites.js";
@@ -122,10 +122,10 @@ export function crossHref(app: MenuItem["app"], path: string, origin: string): s
  * matters every minute, the ledger's every five). The query key is the one
  * the screens of matters read, so they share the answer.
  */
-export function waitingQuery(kernel: KernelClient) {
+export function waitingQuery(kernel: KernelClient, query: MattersWaitingQuery = {}) {
   return {
-    queryKey: ["matters", "waiting", ""] as const,
-    queryFn: () => kernel.mattersWaiting({ query: {} }),
+    queryKey: ["matters", "waiting", query.view ?? ""] as const,
+    queryFn: () => kernel.mattersWaiting({ query }),
     staleTime: 30_000,
     refetchInterval: 60_000,
   };

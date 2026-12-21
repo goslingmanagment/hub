@@ -213,7 +213,11 @@ export const matterSchema = z.object({
 /** Whether Hub knows the kind now: its source answered lately (`yes`), did not (`no` — «не проверено»), or nothing mirrors it. */
 export const matterKindCheckedSchema = z.enum(["yes", "no", "not_mirrored"]);
 
-export const mattersListQuerySchema = z.object({
+/** Personal Workboard leaves unconfirmed custom findings on the orders board. Filter rows before the limit.
+ * The list's kinds still describe everything visible, so the orders board remains discoverable. */
+export const mattersWaitingQuerySchema = z.object({ view: z.literal("inbox").optional() }).strict();
+
+export const mattersListQuerySchema = mattersWaitingQuerySchema.extend({
   state: z.enum(MATTER_STATES).default("open"),
   kind: matterKindSchema.optional(),
   /** One page's (a matter of no page is every page's). */
@@ -234,9 +238,6 @@ export const mattersListResponseSchema = z.object({
   })),
   serverNow: isoTimestamp,
 });
-
-/** «Ждут вас» is never cut by page: no parameters. */
-export const mattersWaitingQuerySchema = z.object({}).strict();
 
 export const mattersWaitingResponseSchema = z.object({
   /**

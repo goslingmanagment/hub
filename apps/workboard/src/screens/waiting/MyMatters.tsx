@@ -3,8 +3,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isMatterInfoKind, waitingProductOf, type Matter } from "@agency_hub_core/contracts";
 import { Button, toast } from "@agency_hub_core/ui";
 import { formatDateTime } from "@agency_hub_core/ui/format";
+import { beta, previewId } from "@/app/edition";
+import { useMe } from "@/shared/useMe";
 import { kernel } from "@/shared/hub";
-import { mattersListQuery } from "@/shared/myMatters";
+import { mattersListQuery, personalMattersQuery } from "@/shared/myMatters";
 import { quoted, waitedFor, waitingSince } from "@agency_hub_core/ui/waiting/kinds";
 import { rowLink, titleLink } from "./links";
 
@@ -40,8 +42,8 @@ export function ClaimAnswer({ claimId }: { claimId: number }) {
   });
   return (
     <span className="wt-answer">
-      <Button size="sm" disabled={answer.isPending} onClick={() => answer.mutate("agree")}>Понятно</Button>
-      <Button size="sm" disabled={answer.isPending} onClick={() => answer.mutate("disagree")}>Не согласен</Button>
+      <Button size="sm" disabled={answer.isPending || previewId !== null} onClick={() => answer.mutate("agree")}>Понятно</Button>
+      <Button size="sm" disabled={answer.isPending || previewId !== null} onClick={() => answer.mutate("disagree")}>Не согласен</Button>
     </span>
   );
 }
@@ -76,7 +78,8 @@ function Row({ matter, now }: { matter: Matter; now: number }) {
 const SHOWN = 3;
 
 export function useMyMatters(workboardOnly: boolean) {
-  const list = useQuery({ ...mattersListQuery, refetchInterval: MINUTE });
+  const { leadsTeam } = useMe();
+  const list = useQuery({ ...(leadsTeam ? mattersListQuery : personalMattersQuery), refetchInterval: MINUTE });
   const matters = (list.data?.matters ?? [])
     .filter((matter) => matter.mine && !isMatterInfoKind(matter.kind) && (!workboardOnly || waitingProductOf(matter.kind) === "workboard"))
     .map((matter) => ({ matter, since: waitingSince(matter) }))
@@ -84,13 +87,16 @@ export function useMyMatters(workboardOnly: boolean) {
     .sort((left, right) => Number(right.matter.kind === CLAIM_KIND) - Number(left.matter.kind === CLAIM_KIND)
       || left.since.localeCompare(right.since) || left.matter.id - right.matter.id);
   const now = list.data ? Date.parse(list.data.serverNow) : Date.now();
-  return { list, matters, now };
+  return { list, matters, now, personal: beta && !leadsTeam };
 }
 
 /** `workboardOnly`: the owner's, whose Workboard list is Workboard's cut (the rest waits in Hub's «Ждут вас»). */
 export function MyMatters({ title = "Ждут вас", workboardOnly = false }: { title?: string; workboardOnly?: boolean }) {
-  const { list, matters, now } = useMyMatters(workboardOnly);
-  const shown = matters.slice(0, SHOWN);
+  const { list, matters, now, personal } = useMyMatters(workboardOnly);
+  // One route to the dated links in «Ждут вас». Repeated reminders never push a decision off Today.
+  const posts = personal ? matters.filter(({ matter }) => matter.kind === "shift.report.post_missing") : [];
+  const shown = (posts.length > 1 ? matters.filter(({ matter }) => matter.kind !== "shift.report.post_missing") : matters).slice(0, SHOWN);
+  if (personal && list.data && !matters.length && !list.isError) return null;
   return (
     <section className="wt-strip" aria-labelledby="wt-mine">
       <h2 className="wt-strip__title" id="wt-mine">
@@ -100,7 +106,13 @@ export function MyMatters({ title = "Ждут вас", workboardOnly = false }: 
       {list.isLoading ? <p className="ui-muted wt-strip__none">Смотрим…</p>
         : list.isError && !list.data ? <p className="ui-muted wt-strip__none">Не удалось узнать, что ждёт. Спросим снова через минуту.</p>
           : matters.length === 0 ? <p className="ui-muted wt-strip__none">Сейчас ничего не ждёт.</p>
-            : <ul className="wt-sheet wt-lines">{shown.map(({ matter }) => <Row key={matter.id} matter={matter} now={now} />)}</ul>}
+            : <ul className="wt-sheet wt-lines">
+              {shown.map(({ matter }) => <Row key={matter.id} matter={matter} now={now} />)}
+              {posts.length > 1 && shown.length < SHOWN && <li className="wt-line">
+                <span className="wt-line__main">Посты в «Отчётность» · {posts.length}</span>
+                <span className="wt-line__go">{rowLink("/workboard/waiting#reports", "Открыть отчёты")}</span>
+              </li>}
+            </ul>}
     </section>
   );
 }

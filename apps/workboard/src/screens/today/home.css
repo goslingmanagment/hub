@@ -18,3 +18,97 @@
   .wb-today-intro .intro .actions .btn svg { display: none; }
   .wb-today-intro .intro .status { font-size: 12.5px; gap: 5px; }
 }
+
+.wb-studio.wb-personal-intro .intro { flex-direction: row; align-items: center; gap: 10px; }
+.wb-personal-intro .intro .actions { width: auto; }
+.today-work .today-shift__short { display: none; }
+.today-work .today-previous {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin-top: 10px;
+  font-size: var(--ui-fs-14);
+  color: var(--ui-warn-text);
+}
+
+/* The working row sits above the personal history. Empty inboxes take no space. */
+.today-work {
+  display: grid;
+  grid-template-columns: minmax(0, 2.07fr) minmax(311px, 1fr);
+  gap: var(--wb-gap);
+}
+.today-work .today-inbox:empty { display: none; }
+.today-work:has(.today-inbox:empty) { grid-template-columns: minmax(0, 1fr); }
+.today-work .today-card { padding: var(--wb-gap) var(--wb-pad); border-radius: var(--wb-radius); }
+.today-work .today-card__title, .today-work .wt-strip__title {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.4;
+  font-weight: 610;
+  letter-spacing: -.025em;
+}
+.today-work .wt-strip__title { margin-bottom: 6px; }
+.today-work .today-card__more, .today-work .wt-strip__all {
+  color: var(--ui-text-2);
+  letter-spacing: normal;
+}
+.today-work .today-shift__when {
+  color: var(--ui-text-2);
+  font-size: var(--ui-fs-14);
+  overflow-wrap: anywhere;
+}
+.today-work .today-shift__sums { margin: 18px 0 0; gap: 16px 0; }
+.today-work .today-shift__sums > div {
+  padding: 0 clamp(16px, 2.75vw, 48px);
+  border-left: 1px solid var(--ui-line);
+}
+.today-work .today-shift__sums > div:first-child { padding-left: 0; border-left: none; }
+.today-work .today-shift__sums > div:last-child { padding-right: 0; }
+.today-work .today-shift__sums dd, .today-work .today-shift__sums .ui-money--strong {
+  font-size: 23px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -.025em;
+}
+.today-work .today-report, .today-work .today-report__words { margin-top: 12px; }
+.today-work .today-report .today-report__words { margin: 0; }
+.today-work .shl-line { padding: 0; border: 0; background: none; }
+.today-work .shl-line__title, .today-ready { font-size: var(--ui-fs-14); font-weight: 500; }
+.today-work .shl-line--info, .today-work .shl-line__facts { color: var(--ui-text-2); }
+.today-work .shl-line > summary { padding: 0; }
+.today-work .shl-line .ui-disclosure__body { padding: 4px 0 4px 22px; }
+.today-ready, .today-notes {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ui-line-soft);
+  overflow-wrap: anywhere;
+}
+.today-ready { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.today-ready + .today-notes { margin-top: 4px; padding-top: 0; border: 0; }
+.today-notes > summary { display: flex; min-width: 0; }
+.today-notes__who { flex-shrink: 0; max-width: 46%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.today-notes__sample {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ui-text-3);
+  font-weight: 400;
+  margin-left: 4px;
+}
+.today-notes[open] .today-notes__sample { display: none; }
+.today-notes .ui-disclosure__body { display: grid; gap: 10px; font-size: var(--ui-fs-13); }
+@media (min-width: 1600px) {
+  .today-work { grid-template-columns: minmax(0, 2.15fr) minmax(0, 1fr); }
+}
+@media (max-width: 1100px) {
+  .today-work { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 650px) {
+  .today-work .today-shift__sums { gap: 10px; justify-content: space-between; }
+  .today-work .today-shift__short { display: inline; }
+  .today-work .today-shift__label { display: none; }
+  .today-work .today-shift__sums:has(> div:nth-child(2):last-child) { justify-content: flex-start; gap: 22px; }
+  .today-work .today-shift__sums > div { padding: 0; border: 0; }
+  .today-work .today-shift__sums dd, .today-work .today-shift__sums .ui-money--strong { font-size: 19px; }
+}

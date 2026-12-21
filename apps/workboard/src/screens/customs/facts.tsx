@@ -2,7 +2,7 @@ import {
   AlarmClock, Archive, CalendarDays, CheckCheck, List, MessageCircle, Minimize2, Pause, Plus, Search, Send, Wallet, X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import type { CustomBoardOrder, CustomFinding, CustomOrdersBoardResponse } from "@agency_hub_core/contracts";
 import { Button, cx, ErrorState, Notice, Skeleton, Tooltip } from "@agency_hub_core/ui";
 import { formatAgo, formatDateTimeMsk } from "@agency_hub_core/ui/format";
@@ -134,6 +134,12 @@ export function CustomsFactsScreen({ frame }: { frame?: CustomsFrame } = {}) {
   const hasFindings = Boolean(data?.findings.open || data?.findings.agentDismissed);
   const done = useCustomDone(hasDone);
   const findings = useCustomFindings(hasFindings);
+  const { hash } = useLocation();
+  const checks = useRef<HTMLDivElement>(null);
+  const loading = (hasDone && done.isPending) || (hasFindings && findings.isPending);
+  useEffect(() => {
+    if (hash === "#findings" && hasFindings && !loading) checks.current?.scrollIntoView({ block: "center" });
+  }, [hash, hasFindings, loading]);
   const pages = usePages({ enabled: hasFindings && !frame });
   const [text, setText] = useState("");
   const [drafts] = useState<FindingDrafts>(() => new Map());
@@ -202,7 +208,6 @@ export function CustomsFactsScreen({ frame }: { frame?: CustomsFrame } = {}) {
     );
   };
   const outside = code && ![...orders, ...held, ...given, ...closed].some((order) => order.code === code);
-  const loading = (hasDone && done.isPending) || (hasFindings && findings.isPending);
   const empty = !orders.length && !held.length && !given.length && !closed.length && !found.length && !dismissed.length;
   const finish = (order: string | null) => {
     setRecording(false);
@@ -248,7 +253,7 @@ export function CustomsFactsScreen({ frame }: { frame?: CustomsFrame } = {}) {
         {hasFindings && findings.isError && <ErrorState onRetry={() => void findings.refetch()}>Не удалось обновить находки.</ErrorState>}
         {!loading && empty && <p className="cf-empty">{query || model ? "Ничего не нашлось" : "Заказов пока нет"}</p>}
         {!empty && !orders.length && !query && !calendar && <p className="cf-empty">В работе заказов нет</p>}
-        <div className="cf-folds">
+        <div className="cf-folds" ref={checks} id="findings">
           {findingFold(found.filter(withAmount), "Проверить оплату", Wallet, true)}
           <OrderFold kind="held" orders={held} view={view} query={query} />
           {findingFold(found.filter((item) => !withAmount(item)), "Запросы без суммы", MessageCircle)}
