@@ -1,12 +1,11 @@
 import type { ReactNode } from "react";
-import { Link, useLocation, useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import { Button, Count, Duration, Mark, Money, Person, Section, Skeleton, Spinner, Table, Tooltip, type Column, type SortState } from "@agency_hub_core/ui";
 import { formatCount, formatMills } from "@agency_hub_core/ui/format";
 import { shiftDurationHint } from "@agency_hub_core/ui/shiftWhen";
 import { CHATTER_SHIFT_PAGE_MIN_MESSAGES } from "@agency_hub_core/contracts";
 import { shiftPath, useRowBackState } from "@/shared/links";
-import { beta } from "@/app/edition";
-import { METRICS, PACE_HINT, formatPace, extensionSendsText, formatAiUnedited, formatReplyMedian, formatUnanswered } from "@/shared/metrics";
+import { METRICS, extensionSendsText, formatAiUnedited, formatReplyMedian, formatUnanswered } from "@/shared/metrics";
 import { ReportNoteLine } from "@/shared/ReportNote";
 import type { PlacedNote } from "@/shared/reportNotes";
 import { NO_NORMS, manyUnanswered, muchAi, slowReply, type JournalShift, type ShiftsModel, type TeamNorms } from "./data.js";
@@ -43,7 +42,7 @@ function twoLines(label: string): ReactNode {
 
 type QualityState = "loading" | "failed" | "ready";
 
-const SORT_KEYS = new Set(["who", "when", "worked", "sales", "perHour", ...(beta ? ["pace"] : []), "reply", "unanswered", "ai"]);
+const SORT_KEYS = new Set(["who", "when", "worked", "sales", "perHour", "reply", "unanswered", "ai"]);
 
 function sortValueOf(key: string, shift: JournalShift): number | string | null {
   switch (key) {
@@ -57,8 +56,6 @@ function sortValueOf(key: string, shift: JournalShift): number | string | null {
       return shift.salesNetMills;
     case "perHour":
       return shift.perHourMills;
-    case "pace":
-      return shift.pace ?? null;
     case "reply":
       return shift.quality?.replyMedianSeconds ?? null;
     case "unanswered":
@@ -221,16 +218,6 @@ function columnsOf(state: QualityState, norms: TeamNorms, page: string | null, n
       sortValue: (shift) => shift.perHourMills,
       cell: (shift) => <Money mills={shift.perHourMills} hint={shift.perHourMills === null ? undefined : `${formatMills(shift.salesNetMills)} за ${shift.when.worked} работы`} />,
     },
-    ...(beta ? [{
-      key: "pace",
-      header: twoLines("Темп / 10 мин"),
-      hint: scope(PACE_HINT),
-      numeric: true,
-      headerWrap: true,
-      sortValue: (shift) => shift.pace ?? null,
-      sortFirst: "desc",
-      cell: (shift) => shift.pace == null ? <span className="ui-muted">—</span> : formatPace(shift.pace),
-    } satisfies Column<JournalShift>] : []),
     {
       key: "reply",
       header: twoLines(METRICS.reply.label),
@@ -299,7 +286,7 @@ function columnsOf(state: QualityState, norms: TeamNorms, page: string | null, n
  * quality numbers are the review's own (D1: same rules, same words). Sort by
  * any column; an outlier against the team's usual shift gets one calm mark.
  */
-export function Journal({ model, home = false, isOwner, quality, onRetryQuality, retryingQuality, loading = false, refreshing = false, page, reportNotes = NO_NOTES, ruled = false, mine = false }: {
+export function Journal({ model, isOwner, quality, onRetryQuality, retryingQuality, loading = false, refreshing = false, page, reportNotes = NO_NOTES, ruled = false, mine = false }: {
   model: ShiftsModel | undefined;
   isOwner: boolean;
   quality: QualityState;
@@ -314,27 +301,12 @@ export function Journal({ model, home = false, isOwner, quality, onRetryQuality,
   ruled?: boolean;
   /** Only the viewer's own shifts are shown (`?mine=1`): a note speaks of «ваши» sales. */
   mine?: boolean;
-  home?: boolean;
 }) {
   const location = useLocation();
   const { sort, setSort, all, setAll } = useJournalAddress();
-  const rowState = useRowBackState(home ? "Сегодня" : "Смены");
-  const [query, setQuery] = useSearchParams();
-  const outliers = home && query.get("above") === "1";
-  const toggle = () => setQuery((current) => {
-    const next = new URLSearchParams(current);
-    if (outliers) next.delete("above");
-    else next.set("above", "1");
-    next.delete("all");
-    return next;
-  }, { replace: true, preventScrollReset: true });
-  const norms = model?.norms ?? NO_NORMS;
-  const unusual = home ? model?.journal.filter(({ quality: q }) => q && (
-    slowReply(q, norms) || manyUnanswered(q, norms) || muchAi(q, norms)
-  )) ?? [] : [];
-  const rows = sorted(outliers ? unusual : model?.journal ?? [], sort);
-  const limit = home ? 3 : FIRST_ROWS;
-  const shown = all ? rows : rows.slice(0, limit);
+  const rowState = useRowBackState("Смены");
+  const rows = sorted(model?.journal ?? [], sort);
+  const shown = all ? rows : rows.slice(0, FIRST_ROWS);
   const columns = columnsOf(quality, model?.norms ?? NO_NORMS, page, reportNotes, ruled, mine, isOwner);
 
   // A row is a link with its own hover: no sentence says so. Only the page filter's caveat stands under the title.
@@ -350,18 +322,7 @@ export function Journal({ model, home = false, isOwner, quality, onRetryQuality,
   ) : undefined;
 
   return (
-    <Section title="Журнал смен" description={description} actions={home ? (
-      <>
-        {status}
-        {(outliers || quality === "ready") && (
-          <button type="button" className="wb-outliers" onClick={toggle} aria-pressed={outliers}
-            title="Медиана ответа, число фанов без ответа или доля ИИ без правки заметно выше обычного для команды">
-            Выше обычного · {unusual.length}
-          </button>
-        )}
-        <Link className="wt-link" to={{ pathname: "/shifts", search: location.search }}>Все смены →</Link>
-      </>
-    ) : status}>
+    <Section title="Журнал смен" description={description} actions={status}>
       <Table
         label="Журнал смен"
         className="shifts-journal"
@@ -375,11 +336,10 @@ export function Journal({ model, home = false, isOwner, quality, onRetryQuality,
         loading={loading}
         refreshing={refreshing}
         align="first-line"
-        skeletonRows={home ? 3 : 8}
-        stickyColumns={home ? 1 : 0}
+        skeletonRows={8}
         skeletonLines={2}
       />
-      {rows.length > limit && (
+      {rows.length > FIRST_ROWS && (
         <div className="shifts-more">
           <Button variant="ghost" onClick={() => setAll(!all)}>
             {all ? "Свернуть" : `Показать все ${formatCount(rows.length)}`}

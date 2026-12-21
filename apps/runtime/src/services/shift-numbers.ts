@@ -244,7 +244,7 @@ export async function refreshShiftNumbers(
       const mark = await markOf(app, job);
       const row = byShift.get(lookupKey(job.userId, job.shift.startedAt));
       if (row && row.revision === SHIFT_NUMBERS_REVISION && row.endedAt.getTime() === job.end && row.key === key && row.inputsMark === mark
-        && row.numbers.paceMessages !== undefined && row.numbers.paceMinutes !== undefined) {
+        && row.numbers.paceMessages !== undefined && row.numbers.paceMinutes !== undefined && row.numbers.paceSeries !== undefined) {
         tally.kept += 1;
         return;
       }
@@ -298,7 +298,7 @@ export function firstDifference(a: Record<string, unknown>, b: Record<string, un
     const left = a[field];
     const right = b[field];
     // During the additive rollout old rows are still usable for all the original measures.
-    if ((field === "paceMessages" || field === "paceMinutes") && right === undefined) continue;
+    if ((field === "paceMessages" || field === "paceMinutes" || field === "paceSeries") && right === undefined) continue;
     if (JSON.stringify(left) === JSON.stringify(right)) continue;
     if (Array.isArray(left) && Array.isArray(right)) {
       const at = left.findIndex((value, index) => JSON.stringify(value) !== JSON.stringify(right[index]));

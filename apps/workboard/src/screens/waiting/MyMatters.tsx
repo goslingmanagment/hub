@@ -20,7 +20,7 @@ const MINUTE = 60_000;
  * A colleague wrote your sale to themself (or half): it counts as written at once, you are told (owner, 2026-11-21).
  * The notice stays a week unanswered; «Не согласен» has no deadline.
  */
-const CLAIM_KIND = "sale.claim";
+export const CLAIM_KIND = "sale.claim";
 
 /**
  * The answer to a colleague's take, in the line itself: the sale may be on none of the person's boards (it waits for
@@ -75,8 +75,7 @@ function Row({ matter, now }: { matter: Matter; now: number }) {
 /** How many lines «Сегодня» shows; the rest are in «Ждут вас». */
 const SHOWN = 3;
 
-/** `workboardOnly`: the owner's, whose Workboard list is Workboard's cut (the rest waits in Hub's «Ждут вас»). */
-export function MyMatters({ title = "Ждут вас", workboardOnly = false }: { title?: string; workboardOnly?: boolean }) {
+export function useMyMatters(workboardOnly: boolean) {
   const list = useQuery({ ...mattersListQuery, refetchInterval: MINUTE });
   const matters = (list.data?.matters ?? [])
     .filter((matter) => matter.mine && !isMatterInfoKind(matter.kind) && (!workboardOnly || waitingProductOf(matter.kind) === "workboard"))
@@ -85,6 +84,12 @@ export function MyMatters({ title = "Ждут вас", workboardOnly = false }: 
     .sort((left, right) => Number(right.matter.kind === CLAIM_KIND) - Number(left.matter.kind === CLAIM_KIND)
       || left.since.localeCompare(right.since) || left.matter.id - right.matter.id);
   const now = list.data ? Date.parse(list.data.serverNow) : Date.now();
+  return { list, matters, now };
+}
+
+/** `workboardOnly`: the owner's, whose Workboard list is Workboard's cut (the rest waits in Hub's «Ждут вас»). */
+export function MyMatters({ title = "Ждут вас", workboardOnly = false }: { title?: string; workboardOnly?: boolean }) {
+  const { list, matters, now } = useMyMatters(workboardOnly);
   const shown = matters.slice(0, SHOWN);
   return (
     <section className="wt-strip" aria-labelledby="wt-mine">

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo } from "react";
 import { useLocation, useSearchParams } from "react-router";
-import { moscowToday } from "@agency_hub_core/ui/moscow";
+import { beta } from "@/app/edition";
+import { addDays, moscowToday } from "@agency_hub_core/ui/moscow";
 import { hasPeriodParams, parsePeriod, pickPeriodParams, resolvePeriod, withPeriod, type PeriodSpec, type ResolvedPeriod } from "@agency_hub_core/ui/period";
 
 export interface UsePeriod {
@@ -20,17 +21,19 @@ export interface UsePeriod {
  * every drill-down carries it (PersonLink, `carryParams`). An address without
  * one opens the period last used in this tab (`useRestoredPeriod` in the shell).
  */
-export function usePeriod(): UsePeriod {
+export function usePeriod(trailingWeek = false): UsePeriod {
   const [search, setSearch] = useSearchParams();
   const today = moscowToday();
-  const spec = useMemo(() => parsePeriod(search, today), [search, today]);
+  const spec = useMemo<PeriodSpec>(() => trailingWeek && !hasPeriodParams(search)
+    ? { kind: "range", from: addDays(today, -6), to: today }
+    : parsePeriod(search, today), [search, today, trailingWeek]);
   const period = useMemo(() => resolvePeriod(spec, today), [spec, today]);
   const setPeriod = useCallback((next: PeriodSpec) => setSearch((current) => withPeriod(current, next)), [setSearch]);
   return { spec, period, today, setPeriod };
 }
 
 /** The tab's last period, as address parameters (`week=2026-10-26`). Per tab: sessionStorage. */
-const MEMORY_KEY = "workboard:period";
+const MEMORY_KEY = beta ? "workboard-beta:period" : "workboard:period";
 
 function readRemembered(): string | null {
   try {

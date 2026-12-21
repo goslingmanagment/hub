@@ -1,4 +1,4 @@
-import { classifyShiftBreaks, shiftReviewCounts, shiftReviewHi, shiftSendBreaksOf, type KernelOperationResponse, type ShiftReviewChat, type ShiftReviewMessage } from "@agency_hub_core/contracts";
+import { classifyShiftBreaks, shiftReviewCounts, shiftReviewHi, shiftPaceBuckets, shiftSendBreaksOf, type KernelOperationResponse, type ShiftReviewChat, type ShiftReviewMessage } from "@agency_hub_core/contracts";
 import { millsFromDollars, millsPercentOf, millsToNumber } from "@agency_hub_core/shared";
 import { myMessages, reviewWaits, shiftQuality, summariesOf, totalsOf, type ShiftQuality } from "@agency_hub_core/ui/shiftReview";
 
@@ -694,6 +694,7 @@ export interface ReviewNumbers {
   /** Personal messages, and of them the texts with words (Hi greetings left out), the AI's sent unedited, the drafts Fix made. */
   messages: number;
   paceMessages: number;
+  paceSeries: number[];
   textMessages: number;
   aiUnedited: number;
   fix: number;
@@ -740,10 +741,12 @@ export function shiftReviewNumbers(shift: DemoShift, now: number): ReviewNumbers
   const pages = workedPages(shift);
   const paidFans = [...new Set(shift.sales.filter((sale) => pages.includes(sale.pageLabel)).map((sale) => `${sale.pageLabel}:${sale.fan.platformUserId}`))]
     .filter((key) => written.has(key));
+  const paced = mine.filter(({ message }) => !message.mass && !shiftReviewHi(message.mine));
   const numbers: ReviewNumbers = {
     quality: shiftQuality(totals),
     messages: totals.messages,
-    paceMessages: mine.filter(({ message }) => !message.mass && !shiftReviewHi(message.mine)).length,
+    paceMessages: paced.length,
+    paceSeries: shiftPaceBuckets(shift.startedAt, shift.endedAt, paced.map(({ at }) => at)),
     textMessages: totals.textMessages,
     aiUnedited: totals.aiUnedited,
     fix: totals.origin.fix,

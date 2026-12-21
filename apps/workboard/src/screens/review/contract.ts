@@ -57,6 +57,9 @@ export interface ReviewChatRow {
   fan: number;
   /** Of the fan's, deleted by the fan later. */
   fanDeleted: number;
+  lastTenMinutes?: boolean;
+  silentFromPrevious?: boolean;
+  needsNoAnswer?: boolean;
   colleagues: Array<{ name: string; messages: number }>;
   /** First and last message within the shift; a fan only waiting: since when. */
   firstAt: number | null;

@@ -14,6 +14,7 @@ import {
   shiftReviewMine,
   shiftReviewHi,
   shiftPulseMinutes,
+  shiftPaceBuckets,
   shiftReviewWaits,
   type ChatterNumbers,
   type TeamChatterNumbersResponse,
@@ -91,6 +92,7 @@ export interface ShiftNumbersRow {
   /** Personal sends except Hi, over elapsed timeline buckets including breaks. Older stored rows have neither. */
   paceMessages?: number;
   paceMinutes?: number;
+  paceSeries?: number[];
   /** The chatter's personal messages of the shift the fans could see. */
   messages: number;
   /** The chatter's mass messages of the shift: in the share of how the messages were written, not in `messages` or the PPVs. */
@@ -145,6 +147,8 @@ export function mergeShiftNumbersParts(parts: readonly ShiftNumbersRow[]): Shift
     messages: sum((part) => part.messages),
     // Pages of one shift share the same timeline; count those minutes just once.
     ...(parts.every(hasPace) ? { paceMessages: sum((part) => part.paceMessages!), paceMinutes: parts[0]?.paceMinutes ?? 0 } : {}),
+    ...(parts[0]?.paceSeries && parts.every((part) => part.paceSeries?.length === parts[0]!.paceSeries!.length)
+      ? { paceSeries: parts[0].paceSeries.map((_, index) => sum((part) => part.paceSeries![index]!)) } : {}),
     massMessages: sum((part) => part.massMessages),
     ppvSent: sum((part) => part.ppvSent),
     ppvBought: sum((part) => part.ppvBought),
@@ -208,6 +212,7 @@ export function shiftNumbersOf(input: {
     const keys = new Set(pageData.chats.map((chat) => chat.key));
     const counts = shiftReviewCounts(pageData, waits.filter((wait) => keys.has(wait.chat)));
     const composed = { hand: 0, reply: 0, fix: 0, other: 0 };
+    const paced: number[] = [];
     const personal: Array<NonNullable<ReturnType<typeof chatOriginsOf>[number]>> = [];
     for (const { chat, facts } of own) {
       const messages = facts.messages;
@@ -224,13 +229,15 @@ export function shiftNumbersOf(input: {
         else composed.other += 1;
         const origin = origins[at];
         if (!message.mass && origin) personal.push(origin);
+        if (!message.mass && !(origin && shiftReviewHi(origin))) paced.push(shown.at.getTime());
       });
     }
     const ai = shiftReviewAiCounts(personal);
     const ofPage = (fan: string) => fan.startsWith(`${pageId}:`);
     byPage[String(pageId)] = {
       messages: counts.messages,
-      paceMessages: counts.messages - personal.filter(shiftReviewHi).length,
+      paceMessages: paced.length,
+      paceSeries: shiftPaceBuckets(start, end, paced),
       paceMinutes: shiftPulseMinutes(start, end),
       massMessages: counts.massMessages,
       ppvSent: counts.ppvSent,
@@ -311,6 +318,7 @@ export function numbersOf(shifts: readonly ShiftInput[]): ChatterNumbers {
     fansPaid: new Set(rows.flatMap((row) => row.paidFans)).size,
     messages,
     ...(rows.every(hasPace) ? { paceMessages: sum((row) => row.paceMessages!), paceMinutes: sum((row) => row.paceMinutes!) } : {}),
+    ...(rows.length === 1 && rows[0]?.paceSeries ? { paceSeries: rows[0].paceSeries } : {}),
     ppvSent,
     ppvBought: sum((row) => row.ppvBought),
     ppvAveragePriceMills: averagePriceMills(rows.flatMap((row) => row.boughtPrices)),

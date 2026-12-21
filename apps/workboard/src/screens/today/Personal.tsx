@@ -1,16 +1,31 @@
 import { useMemo, useState } from "react";
-import { useSearchParams } from "react-router";
-import { SlidersHorizontal } from "lucide-react";
+import { useNavigate, useSearchParams } from "react-router";
+import {
+  Activity,
+  ArrowRight,
+  Coins,
+  MessageSquareText,
+  SlidersHorizontal,
+  TrendingUp,
+  Zap,
+  type LucideIcon,
+} from "lucide-react";
 import { ErrorState, Skeleton, Tooltip } from "@agency_hub_core/ui";
 import { formatDayRange } from "@agency_hub_core/ui/format";
 import { addDays, moscowToday } from "@agency_hub_core/ui/moscow";
 import { useMe } from "@/shared/useMe";
-import { PeriodQualityLine } from "../my-shifts/MyQuality";
+import type { AccountShiftNumbersResponse } from "@agency_hub_core/contracts";
+import { shiftPath, useBackState } from "@/shared/links";
+import { Head, Seg } from "@/studio/ui";
+import { Change } from "@/studio/Change";
+import { Mix } from "@/studio/Mix";
+import { fmt, pct, plural, secs, time } from "@/studio/format";
+import "./personal-studio.css";
 import { useTodayNumbers, useTodayShifts } from "./data";
 import { Achievements, MyDays } from "./MyDays";
 import { GoalCard, Preferences, usePreferences } from "./Preferences";
 import { Trend } from "./Trend";
-import { asPeriod, display, metrics, movement, type Days, type Metric, type Point } from "./personalMetrics";
+import { asPeriod, display, keys, metrics, type Days, type Metric, type Point } from "./personalMetrics";
 import "./personal.css";
 
 function range(daily: Point[]) {
@@ -29,10 +44,21 @@ function Weekly({ prefs, save }: ReturnType<typeof usePreferences>) {
   const needsNumbers = !!prefs.goal && prefs.goal.metric !== "sales";
   const week = useFigures(7, undefined, needsNumbers);
   const last = useFigures(7, addDays(moscowToday(), -7), needsNumbers);
-  if (!week.period) return week.sales.isError
-    ? <ErrorState onRetry={() => void week.sales.refetch()} /> : <Skeleton height={280} radius={16} />;
-  return <GoalCard prefs={prefs} save={save} date={range(week.period.daily)}
-    now={week.period.values} previous={last.period?.values} />;
+  if (!week.period)
+    return week.sales.isError ? (
+      <ErrorState onRetry={() => void week.sales.refetch()} />
+    ) : (
+      <Skeleton height={280} radius={16} />
+    );
+  return (
+    <GoalCard
+      prefs={prefs}
+      save={save}
+      date={range(week.period.daily)}
+      now={week.period.values}
+      previous={last.period?.values}
+    />
+  );
 }
 
 export default function Personal() {
@@ -42,11 +68,13 @@ export default function Personal() {
 
 function OwnAnalytics({ id }: { id: number }) {
   const [query, change] = useSearchParams();
+  const navigate = useNavigate();
+  const back = useBackState("Сегодня");
   const [settings, configure] = useState(false);
   const options = usePreferences(id);
   const { prefs, save, local } = options;
   const days = query.get("personal") === "30" ? 30 : 7;
-  const metric = prefs.selected.find((key) => key === query.get("metric")) ?? prefs.selected[0]!;
+  const metric = keys.find((key) => key === query.get("metric")) ?? prefs.selected[0]!;
   const selected = query.get("dayOfShift") ?? "";
   const today = moscowToday();
   const current = useFigures(days);
@@ -55,17 +83,34 @@ function OwnAnalytics({ id }: { id: number }) {
   const now = current.period;
   const before = previous.period;
   const numbers = current.numbers.data;
-  const update = (key: string, value: string) => change((current) => {
-    const next = new URLSearchParams(current);
-    if (value) next.set(key, value);
-    else next.delete(key);
-    if (key === "personal") next.delete("dayOfShift");
-    return next;
-  }, { replace: true, preventScrollReset: true });
-  const pick = (date: string) => update("dayOfShift", selected === date ? "" : date);
-  if (!stats || !now) return current.sales.isError
-    ? <ErrorState onRetry={() => void current.sales.refetch()} retrying={current.sales.isFetching} />
-    : <Skeleton height={405} radius={16} />;
+  const update = (key: string, value: string) =>
+    change(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (value) next.set(key, value);
+        else next.delete(key);
+        if (key === "personal") {
+          next.delete("dayOfShift");
+          next.delete("part");
+        }
+        if (key === "dayOfShift") {
+          next.delete("part");
+          next.delete("above");
+        }
+        return next;
+      },
+      { replace: true, preventScrollReset: true },
+    );
+  const pick = (date: string) => {
+    update("dayOfShift", selected === date ? "" : date);
+    if (date && selected !== date) document.getElementById("my-days")?.scrollIntoView({ block: "start" });
+  };
+  if (!stats || !now)
+    return current.sales.isError ? (
+      <ErrorState onRetry={() => void current.sales.refetch()} retrying={current.sales.isFetching} />
+    ) : (
+      <Skeleton height={405} radius={16} />
+    );
   const dates = range(now.daily);
   const prev = before ? range(before.daily) : "";
   const issue = [current.sales, current.numbers, previous.sales, previous.numbers].find((request) => request.isError);
@@ -73,64 +118,246 @@ function OwnAnalytics({ id }: { id: number }) {
     const group = numbers?.period.numbers;
     if (!group) return null;
     switch (key) {
-      case "ppv": return `Куплено ${group.ppvBought} из ${group.ppvSent} PPV`;
-      case "reply": return `Ответов за период · ${group.replies}`;
-      case "fanRate": return `Заплатили ${group.fansPaid} из ${group.fansWritten} фанов`;
-      case "pace": return group.paceMinutes ? `Сообщений без Hi · ${group.paceMessages}` : null;
-      default: return null;
+      case "ppv":
+        return `Куплено ${group.ppvBought} из ${group.ppvSent} PPV`;
+      case "reply":
+        return `Ответов за период · ${group.replies}`;
+      case "fanRate":
+        return `Заплатили ${group.fansPaid} из ${group.fansWritten} фанов`;
+      case "pace":
+        return group.paceMinutes ? `Сообщений без Hi · ${group.paceMessages}` : null;
+      default:
+        return null;
     }
   };
+  const last = stats.shifts[0];
+  const opening = last ? shiftPath(last.userId ?? stats.user.userId, last.startedAt) : "/shifts/mine";
+  const setMetric = (key: Metric) => update("metric", key);
+  const a = numbers?.period.quality,
+    b = numbers?.team;
+  const ahead =
+    a?.replyMedianSeconds != null && b?.replyMedianSeconds != null ? b.replyMedianSeconds - a.replyMedianSeconds : null;
+  const group = numbers?.period.numbers;
+  const cells: { name: string; id: Metric; note: string; icon: LucideIcon }[] = [
+    {
+      name: "Конверсия в оплату",
+      id: "fanRate",
+      note: group ? group.fansPaid + " из " + group.fansWritten + " фанов" : "Нет данных",
+      icon: TrendingUp,
+    },
+    {
+      name: "Личные сообщения",
+      id: "messages",
+      note: group?.workedMinutes ? fmt((group.messages * 60) / group.workedMinutes, 1) + " в час" : "Без рассылок",
+      icon: MessageSquareText,
+    },
+    { name: "Продажи в час", id: "hour", note: "За " + time(stats.totals.workedMinutes) + " работы", icon: Activity },
+    {
+      name: "Средний чек",
+      id: "avg",
+      note: stats.totals.sales + " " + plural(stats.totals.sales, "покупка", "покупки", "покупок"),
+      icon: Coins,
+    },
+  ];
   return (
-    <>
-      <div className="wb-personal-grid" data-goal={prefs.showGoal}>
-        <section className="wb-personal-card wb-personal-chart">
-          <div className="wb-p-head">
-            <h2>Мои показатели</h2>
-            <div className="wb-p-buttons">
-              <div role="group" aria-label="Период личной аналитики">
-                {([7, 30] as const).map((count) => (
-                  <button type="button" key={count} aria-pressed={count === days} onClick={() => update("personal", String(count))}>{count} дней</button>
-                ))}
-              </div>
-              <button type="button" className="wb-p-icon" onClick={() => configure(true)} aria-label="Настроить главную" title="Настроить главную"><SlidersHorizontal size={17} /></button>
-            </div>
-          </div>
-          <div className="wb-p-measures" role="group" aria-label="Показатель на графике">
-            {prefs.selected.map((key) => {
-              const amount = now.values[key];
-              const prior = before?.values[key] ?? null;
-              const delta = movement(key, amount, prior);
-              return (
-                <button key={key} type="button" onClick={() => update("metric", key)} aria-pressed={key === metric}>
-                  <span>{metrics[key].title}</span>
-                  <span className="wb-number">
-                    <b>{display(key, amount)}</b>
-                    {delta && <span className="wb-change" data-tone={delta.tone} title={prev + " · " + display(key, prior)}>{delta.text}</span>}
-                  </span>
+    <div className="wb-studio">
+      <div className={"homegrid personalgrid " + (prefs.showGoal ? "" : "noGoal")}>
+        <section className="card analytics" id="my-chart">
+          <Head
+            title="Мои показатели"
+            extra={
+              <div className="row gap8">
+                <Seg<1 | 7 | 30>
+                  value={days}
+                  label="Период личной аналитики"
+                  opts={[
+                    [
+                      1,
+                      <span className="rInline" title="Открыть подробный разбор последней смены">
+                        Смена <Activity size={13} />
+                      </span>,
+                    ],
+                    [7, "7 дней"],
+                    [30, "30 дней"],
+                  ]}
+                  onChange={(v) => (v === 1 ? navigate(opening, { state: back }) : update("personal", String(v)))}
+                />
+                <button
+                  type="button"
+                  className="iconbtn adjust"
+                  onClick={() => configure(true)}
+                  aria-label="Настроить главную"
+                  title="Настроить главную"
+                >
+                  <SlidersHorizontal size={17} />
                 </button>
-              );
-            })}
+              </div>
+            }
+          />
+          <div className="metrics" role="group" aria-label="Показатель на графике">
+            {prefs.selected.map((key) => (
+              <button
+                key={key}
+                type="button"
+                className="kpi"
+                title={metrics[key].hint}
+                onClick={() => setMetric(key)}
+                aria-pressed={key === metric}
+              >
+                <span className="kpiName">{metrics[key].title}</span>
+                <span className="kpiFigure">
+                  <strong>{display(key, now.values[key])}</strong>
+                  <Change id={key} now={now.values[key]} before={before?.values[key] ?? null} />
+                </span>
+              </button>
+            ))}
           </div>
-          <Trend key={days} metric={metric} days={now.daily} previous={before?.daily}
-            currentLabel={dates} previousLabel={prev} pick={pick} selected={selected} />
+          {!prefs.selected.includes(metric) && (
+            <div className="wb-extra-metric">
+              <span>
+                {metrics[metric].title} · <b>{display(metric, now.values[metric])}</b>
+              </span>
+              <button className="all" onClick={() => setMetric(prefs.selected[0]!)}>
+                К основным
+              </button>
+            </div>
+          )}
+          <Trend
+            key={days}
+            metric={metric}
+            days={now.daily}
+            previous={before?.daily}
+            currentLabel={dates}
+            previousLabel={prev}
+            pick={pick}
+            selected={selected}
+          />
           <div className="wb-p-foot">
-            <Tooltip content={metrics[metric].hint}><span tabIndex={0}>Как считаем</span></Tooltip>
+            <Tooltip content={metrics[metric].hint}>
+              <span tabIndex={0}>Как считаем</span>
+            </Tooltip>
             <span>{summary(metric) ?? "Выберите день, чтобы увидеть его смены"}</span>
           </div>
-          {issue && <button className="wb-p-note" type="button" onClick={() => void issue.refetch()}>Часть данных не обновилась. Повторить</button>}
-          {!local && <span className="wb-p-note" role="status">Браузер ограничил сохранение. Выбор действует до закрытия страницы.</span>}
+          {issue && (
+            <button className="wb-p-note" type="button" onClick={() => void issue.refetch()}>
+              Часть данных не обновилась. Повторить
+            </button>
+          )}
+          {!local && (
+            <span className="wb-p-note" role="status">
+              Браузер ограничил сохранение. Выбор действует до закрытия страницы.
+            </span>
+          )}
         </section>
         {prefs.showGoal && <Weekly {...options} />}
+        <div className="personalwide" id="my-days">
+          <MyDays stats={stats} previous={previous.sales.data?.stats} numbers={numbers} today={today} />
+        </div>
+        {prefs.showQuality && (
+          <>
+            <section className="card quality">
+              <Head title="Работа с фанами" extra={<small>{dates}</small>} />
+              <div className="qualityGrid">
+                {cells.map((c) => (
+                  <button
+                    key={c.id}
+                    title={metrics[c.id].hint}
+                    onClick={() => {
+                      setMetric(c.id);
+                      document.getElementById("my-chart")?.scrollIntoView({ block: "start" });
+                    }}
+                  >
+                    <span>
+                      <c.icon size={16} />
+                      {c.name}
+                    </span>
+                    <div className="row gap8">
+                      <strong>{display(c.id, now.values[c.id])}</strong>
+                      <Change id={c.id} now={now.values[c.id]} before={before?.values[c.id] ?? null} />
+                    </div>
+                    <small>{c.note}</small>
+                  </button>
+                ))}
+              </div>
+              {a && a.shifts > 0 && (
+                <button
+                  className="insight"
+                  onClick={() => document.getElementById("my-compare")?.scrollIntoView({ block: "center" })}
+                >
+                  <Zap size={17} />
+                  <span>
+                    {ahead && ahead > 0
+                      ? "За смену ты отвечаешь в среднем на " + secs(ahead) + " быстрее команды по медиане."
+                      : "Сравнить время ответа и пропущенные диалоги с командой"}
+                  </span>
+                  <ArrowRight size={16} />
+                </button>
+              )}
+            </section>
+            <section className="card composition">
+              <Head title="Из чего продажи" />
+              <p className="subtle">
+                {dates} · {time(stats.totals.workedMinutes)} в работе
+              </p>
+              <Mix parts={stats.totals.byKind} base={stats.totals.salesNetMills} />
+            </section>
+          </>
+        )}
+        {prefs.showRecords && stats.totals.shifts > 0 && <Achievements stats={stats} label={dates} />}
+        {prefs.showQuality && numbers && a && a.shifts > 0 && (
+          <section className="card" id="my-compare">
+            <Head title="В сравнении с командой" />
+            <QualityCompare numbers={numbers} />
+          </section>
+        )}
       </div>
-      <MyDays stats={stats} period={now} numbers={numbers} selected={selected} pick={pick} />
-      {prefs.showRecords && stats.totals.shifts > 0 && <Achievements stats={stats} label={dates} />}
-      {prefs.showQuality && numbers && numbers.period.quality.shifts > 0 && (
-        <section className="wb-personal-card wb-home-quality">
-          <div className="wb-p-head"><h2>Качество диалогов</h2><span className="wb-my-sum">В среднем за завершённую смену · {dates}</span></div>
-          <PeriodQualityLine answer={numbers} />
-        </section>
+      {settings && (
+        <Preferences
+          prefs={prefs}
+          close={() => configure(false)}
+          onSave={(value) => {
+            save(value);
+            configure(false);
+          }}
+        />
       )}
-      {settings && <Preferences prefs={prefs} close={() => configure(false)} onSave={(value) => { save(value); configure(false); }} />}
+    </div>
+  );
+}
+
+function QualityCompare({ numbers }: { numbers: AccountShiftNumbersResponse }) {
+  const a = numbers.period.quality,
+    b = numbers.team;
+  const rows = [
+    ["Медиана ответа", secs(a.replyMedianSeconds), secs(b?.replyMedianSeconds)],
+    [
+      "Без ответа к концу",
+      a.unansweredAtEnd == null ? "—" : fmt(a.unansweredAtEnd, 1),
+      b?.unansweredAtEnd == null ? "—" : fmt(b.unansweredAtEnd, 1),
+    ],
+    [
+      "ИИ без правки",
+      a.aiUneditedShare == null ? "—" : pct(100 * a.aiUneditedShare),
+      b?.aiUneditedShare == null ? "—" : pct(100 * b.aiUneditedShare),
+    ],
+  ];
+  return (
+    <>
+      <div className="rCompare noTeam">
+        <div>
+          <small>За смену</small>
+          <small>Я · {a.shifts}</small>
+          <small>Команда · {b?.shifts ?? "—"}</small>
+        </div>
+        {rows.map((x) => (
+          <div key={x[0]}>
+            <span>{x[0]}</span>
+            <b>{x[1]}</b>
+            <span>{x[2]}</span>
+          </div>
+        ))}
+      </div>
+      <p className="rSub">Среднее по закрытым сменам. Каждая смена имеет одинаковый вес.</p>
     </>
   );
 }

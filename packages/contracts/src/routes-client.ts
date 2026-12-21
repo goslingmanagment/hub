@@ -3500,6 +3500,8 @@ export const chatterNumbersSchema = z.object({
   /** Pace on the review timeline. Both absent while an older stored row awaits its normal refresh. */
   paceMessages: count.optional(),
   paceMinutes: count.optional(),
+  /** A single shift only, ten-minute buckets aligned with the review. Older cached shifts can lack them. */
+  paceSeries: z.array(count).optional(),
   /** The chatter's personal PPVs (a mass mailing's are not the chatter's: never here), and of them the bought ones. */
   ppvSent: count,
   ppvBought: count,

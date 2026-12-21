@@ -85,7 +85,7 @@ export function collections(rows: Row[], marks: Marks) {
     .sort(compare("priority")).slice(0, 30);
   return {
     shift: { label: "На смену", rows: focus },
-    risk: { label: "Риск потери", rows: current.filter(risk) },
+    risk: { label: "Риск потери", rows: current.filter(r => r.hasChat && risk(r)) },
     answer: { label: "Ответить", rows: current.filter((r) => r.lane === "answer") },
     return: { label: "Вернуть", rows: current.filter((r) => r.lane === "return") },
     personal: { label: "Личное", rows: current.filter((r) => r.lane === "personal") },

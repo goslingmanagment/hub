@@ -1,26 +1,69 @@
 import { lazy, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Activity, Check, ChevronDown, ChevronRight, Clock3, Eye, EyeOff, ListChecks, Radio, Search, X } from "lucide-react";
+import {
+  ArrowLeft,
+  FileSearch,
+  Layers,
+  MessageCircleReply,
+  MessagesSquare,
+  Radar,
+  RotateCw,
+  Undo2,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Clock3,
+  Eye,
+  EyeOff,
+  ListChecks,
+  Radio,
+  Search,
+  X,
+} from "lucide-react";
 import type { FanPulseList, FanPulsePage } from "@agency_hub_core/contracts";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { usePulsePages, useSourceLinks } from "@/shared/reactivation";
 import { useMe } from "@/shared/useMe";
-import { kernel } from "@/shared/hub";
+import { Selector, Inventory } from "./Selector.js";
+import { pageQuery } from "./pageData.js";
 import { useBookmarks, useMask } from "./bookmarks.js";
 import { Details, ActivityBars } from "./Details.js";
 import { accessLost, usd, when } from "../sources/model.js";
-import { collections, compare, elapsed, lanes, lastIsFan, markKey, risk, shortName, signalLabel, sortLabels, visible,
-  type Collection, type Mark, type Row, type Sort } from "./model.js";
+import {
+  collections,
+  compare,
+  elapsed,
+  lanes,
+  lastIsFan,
+  markKey,
+  risk,
+  shortName,
+  signalLabel,
+  sortLabels,
+  visible,
+  type Collection,
+  type Mark,
+  type Row,
+  type Sort,
+} from "./model.js";
 import "./pulse.css";
 
-const Sources = lazy(() => import("../sources/index.js").then(({ ReactivationScreen }) => ({ default: ReactivationScreen })));
+const Sources = lazy(() =>
+  import("../sources/index.js").then(({ ReactivationScreen }) => ({ default: ReactivationScreen })),
+);
 
 function Modes({ sources }: { sources: boolean }) {
-  return <nav className="fp-modes" aria-label="Режим реактивации">
-    <Link to="/reactivation" aria-current={!sources ? "page" : undefined}>Спендеры</Link>
-    <Link to="/reactivation?mode=sources" aria-current={sources ? "page" : undefined}>Источники</Link>
-  </nav>;
+  return (
+    <nav className="fp-modes" aria-label="Режим реактивации">
+      <Link to="/reactivation" aria-current={!sources ? "page" : undefined}>
+        Спендеры
+      </Link>
+      <Link to="/reactivation?mode=sources" aria-current={sources ? "page" : undefined}>
+        Источники
+      </Link>
+    </nav>
+  );
 }
 
 export function PulseScreen() {
@@ -29,91 +72,208 @@ export function PulseScreen() {
   const pages = usePulsePages(user?.id, canReactivate, true);
   const links = useSourceLinks(user?.id, canReactivate);
   const privacy = useMask();
-  const directory = pages.isError || pages.isPaused ? [] : pages.data?.pages ?? [];
+  const directory = pages.isError || pages.isPaused ? [] : (pages.data?.pages ?? []);
   const hasSources = !!links.data?.sources.length && !links.isError;
-  const source = params.has("source") || params.get("mode") === "sources" || (!pages.isPending && !directory.length && hasSources);
-  if (!canReactivate || !user) return <Sources/>;
-  if (source) return <Sources modes={directory.length ? <Modes sources/> : undefined} privacy={privacy}/>;
-  const page = params.has("pulsePage") ? directory.find((p) => p.pageLabel === params.get("pulsePage")) : directory[0];
-  const refresh = () => { void pages.refetch(); void links.refetch(); };
-  if (!page) return <>
-    <ScreenHeader title="Реактивация" tabs={hasSources ? <Modes sources={false}/> : undefined}/>
-    <div className="wb-content">
-      <div className="fp-blank" role="status">
-        {pages.isPending ? "Проверяем доступ…" : pages.isError || pages.isPaused ? "Не удалось загрузить страницы"
-          : directory.length ? "Эта страница недоступна" : "Нет доступных страниц"}
-        {directory.length ? <button onClick={() => setParams({})}>К доступным страницам</button>
-          : !pages.isPending && <button onClick={refresh}>Проверить ещё раз</button>}
-      </div>
-    </div>
-  </>;
-  return <Page key={user.id + ":" + page.pageLabel} page={page} pages={directory} user={user.id} hasSources={hasSources}
-    {...privacy} reload={refresh}/>;
+  const source =
+    params.has("source") || params.get("mode") === "sources" || (!pages.isPending && !directory.length && hasSources);
+  if (!canReactivate || !user) return <Sources />;
+  if (source) return <Sources modes={directory.length ? <Modes sources /> : undefined} privacy={privacy} />;
+  if (!params.has("pulsePage") && directory.length) {
+    return <Selector directory={directory} user={user.id} extra={hasSources && <Modes sources={false} />} />;
+  }
+  const page = directory.find((p) => p.pageLabel === params.get("pulsePage"));
+  const refresh = () => {
+    void pages.refetch();
+    void links.refetch();
+  };
+  if (!page)
+    return (
+      <>
+        <ScreenHeader title="Реактивация" tabs={hasSources ? <Modes sources={false} /> : undefined} />
+        <div className="wb-content">
+          <div className="fp-blank" role="status">
+            {pages.isPending
+              ? "Проверяем доступ…"
+              : pages.isError || pages.isPaused
+                ? "Не удалось загрузить страницы"
+                : directory.length
+                  ? "Эта страница недоступна"
+                  : "Нет доступных страниц"}
+            {directory.length ? (
+              <button onClick={() => setParams({})}>К доступным страницам</button>
+            ) : (
+              !pages.isPending && <button onClick={refresh}>Проверить ещё раз</button>
+            )}
+          </div>
+        </div>
+      </>
+    );
+  return (
+    <Page
+      key={user.id + ":" + page.pageLabel}
+      page={page}
+      pages={directory}
+      user={user.id}
+      hasSources={hasSources}
+      {...privacy}
+      reload={refresh}
+    />
+  );
 }
 
-function Page({ page, pages, user, hasSources, mask, toggle, reload }: {
-  page: FanPulsePage; pages: FanPulsePage[]; user: number; hasSources: boolean;
-  mask: boolean; toggle: () => void; reload: () => void;
+function Page({
+  page,
+  pages,
+  user,
+  hasSources,
+  mask,
+  toggle,
+  reload,
+}: {
+  page: FanPulsePage;
+  pages: FanPulsePage[];
+  user: number;
+  hasSources: boolean;
+  mask: boolean;
+  toggle: () => void;
+  reload: () => void;
 }) {
   const [, setParams] = useSearchParams();
   const pageLabel = page.pageLabel;
-  const list = useQuery({
-    queryKey: ["fanPulseList", user, pageLabel],
-    queryFn: ({ signal }) => kernel.fanPulseList({ params: { pageLabel } }, { signal }),
-    gcTime: 0, retry: false, staleTime: 60_000, refetchOnWindowFocus: true,
-    refetchInterval: 3 * 60_000, refetchOnReconnect: "always",
-  });
+  const list = useQuery(pageQuery(user, pageLabel));
+  useEffect(() => {
+    document.title = "@" + page.account + " — Пульс — Workboard β";
+    window.scrollTo(0, 0);
+  }, [page.account]);
   const denied = accessLost(list.error);
   const data = list.isError || list.isPaused ? undefined : list.data;
-  const refresh = () => { reload(); void list.refetch(); };
+  const refresh = () => {
+    reload();
+    void list.refetch();
+  };
   const names = [...new Set(pages.map((p) => p.model))];
   const maskTitle = mask ? "Показать имена и текст" : "Скрыть имена и текст";
-  return <>
-    <ScreenHeader title="Реактивация" fill meta={hasSources ? <Modes sources={false}/> : <span className="fp-sub"><Activity size={15}/>Пульс спендеров</span>}
-      updatedAt={data ? Date.parse(data.asOf) : 0} onRefresh={refresh} refreshing={list.isFetching}
-      actions={<div className="fp-page">
-        <select value={pageLabel} aria-label="Страница для разбора" onChange={(e) => setParams({ pulsePage: e.target.value })}>
-          {names.map((name) => <optgroup key={name} label={name}>
-            {pages.filter((p) => p.model === name).map((p) => <option key={p.pageLabel} value={p.pageLabel}>
-              {p.platform === "fansly" ? "Fansly" : "OnlyFans"} · @{p.account} · {p.pageLabel}
-            </option>)}
-          </optgroup>)}
-        </select>
-        <button aria-pressed={mask} aria-label={maskTitle} title={maskTitle} onClick={toggle}>
-          {mask ? <EyeOff size={17}/> : <Eye size={17}/>}
-        </button>
-      </div>}/>
-    <div className="wb-content fp-content">
-      {data ? <Board board={data} mask={mask} user={user}/> :
-        <div className="fp-blank" role="status">{list.isPending && !list.isPaused ? <><Radio size={24}/>Сверяем диалоги и покупки…</>
-          : <>{denied ? "Доступ к странице изменился" : "Не удалось обновить данные"}
-            <button onClick={refresh}>Повторить</button></>}</div>}
+  return (
+    <div className="wb-content fp-content pulse-shell">
+      <div className="desktitle">
+        <div className="deskidentity">
+          <div className="bread">
+            <button onClick={() => setParams({})}>
+              <ArrowLeft size={15} />
+              Модели
+            </button>
+            <ChevronRight size={13} />
+            <button onClick={() => setParams({ pulseModel: page.model })}>{page.model}</button>
+          </div>
+          <div className="deskname">
+            <span className={"neticon " + page.platform} aria-hidden>
+              {page.platform === "fansly" ? "F" : "OF"}
+            </span>
+            <h1>@{page.account}</h1>
+            <label className="switchpage">
+              {pageLabel}
+              <ChevronDown size={14} />
+              <select
+                value={pageLabel}
+                aria-label="Сменить страницу"
+                onChange={(event) => setParams({ pulsePage: event.target.value })}
+              >
+                {names.map((name) => (
+                  <optgroup key={name} label={name}>
+                    {pages
+                      .filter((p) => p.model === name)
+                      .map((p) => (
+                        <option key={p.pageLabel} value={p.pageLabel}>
+                          {p.platform === "fansly" ? "Fansly" : "OnlyFans"} · @{p.account} · {p.pageLabel}
+                        </option>
+                      ))}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+            {data && <Coverage board={data} />}
+          </div>
+        </div>
+        <div className="fp-page">
+          {hasSources && <Modes sources={false} />}
+          <button aria-pressed={mask} aria-label={maskTitle} title={maskTitle} onClick={toggle}>
+            {mask ? <EyeOff size={17} /> : <Eye size={17} />}
+          </button>
+          <button
+            title={data ? "Данные Hub на " + when(data.asOf) + " МСК" : "Обновить"}
+            aria-label="Обновить данные"
+            disabled={list.isFetching}
+            onClick={refresh}
+          >
+            <RotateCw size={16} />
+          </button>
+        </div>
+      </div>
+      {data ? (
+        <Board board={data} mask={mask} user={user} />
+      ) : (
+        <div className="fp-blank" role="status">
+          {list.isPending && !list.isPaused ? (
+            <>
+              <Radio size={24} />
+              Сверяем диалоги и покупки…
+            </>
+          ) : (
+            <>
+              {denied ? "Доступ к странице изменился" : "Не удалось обновить данные"}
+              <button onClick={refresh}>Повторить</button>
+            </>
+          )}
+        </div>
+      )}
     </div>
-  </>;
+  );
 }
 
 function Coverage({ board }: { board: FanPulseList }) {
-  const { loaded, total, awards, service, zero, legacy, rows } = board;
-  const active = rows.filter(visible);
-  return <details className="fp-coverage">
-    <summary><b>{active.length}</b> видимых · {active.filter((r) => r.hasChat).length} с чатом<ChevronDown size={14}/></summary>
-    <div>
-      <b>Сверка с рейтингом</b>
-      <dl>
-        <dt>В рейтинге</dt><dd>{loaded === total ? total : loaded + " из " + total}</dd>
-        <dt>Служебные аккаунты</dt><dd>−{service}</dd>
-        <dt>Только призы</dt><dd>−{awards}</dd>
-        <dt>Без трат</dt><dd>−{zero}</dd>
-        <dt>Удалены, скрыты или не найдены</dt><dd>−{rows.length - legacy - active.length}</dd>
-        <dt>Видимых</dt><dd>{active.length}</dd>
-        <dt>Из них с чатом</dt><dd>{active.filter((r) => r.hasChat).length}</dd>
-        <dt>В архиве отдельно</dt><dd>{legacy}</dd>
-      </dl>
-      Суммы до комиссии за всё время на этой странице. До 1 000 записей рейтинга и до 1 000 архивных. Проверка Hub на {when(board.asOf)} МСК.
-    </div>
-  </details>;
+  const active = board.rows.filter(visible);
+  return (
+    <details className="fp-coverage">
+      <summary>
+        Spenders {board.loaded} · видны {active.length}
+        <ChevronDown size={14} />
+      </summary>
+      <div>
+        <b>Сверка с рейтингом</b>
+        <Inventory board={board} />
+        <p>Данные Hub на {when(board.asOf)} МСК</p>
+      </div>
+    </details>
+  );
 }
 
+const tileIcon = {
+  shift: ListChecks,
+  risk: Radar,
+  answer: MessageCircleReply,
+  return: Undo2,
+  personal: MessagesSquare,
+  check: FileSearch,
+  all: Layers,
+};
+const tileName = {
+  shift: "На смену",
+  risk: "Риск потери",
+  answer: "Ответить",
+  return: "Вернуть",
+  personal: "Личное",
+  check: "Проверить",
+  all: "Все",
+};
+const tileTone = {
+  shift: "shift",
+  risk: "risk",
+  answer: "answer",
+  return: "now",
+  personal: "care",
+  check: "check",
+  all: "all",
+};
 const main = ["shift", "risk", "answer", "return", "personal", "check", "all"] as const;
 const extra = ["whales", "soon", "tasks", "mine", "pause", "later", "seen", "other", "archive"] as const;
 const options: readonly Collection[] = [...main, ...extra];
@@ -127,11 +287,22 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
   const groups = useMemo(() => collections(board.rows, marks), [board.rows, marks]);
   const view = options.find((opt) => params.get("queue") === opt) ?? (groups.shift.rows.length ? "shift" : "all");
   const key = mask ? "" : query.trim().toLowerCase();
-  const rows = useMemo(() => groups[view].rows.filter((r) => !key
-      || [r.name, r.handle, r.ref, r.author, r.queue?.name, r.queue?.by].some((s) => s?.toLowerCase().includes(key)))
-    .sort(compare(sort)), [groups, view, key, sort]);
+  const rows = useMemo(
+    () =>
+      groups[view].rows
+        .filter(
+          (r) =>
+            !key ||
+            [r.name, r.handle, r.ref, r.author, r.queue?.name, r.queue?.by].some((s) => s?.toLowerCase().includes(key)),
+        )
+        .sort(compare(sort)),
+    [groups, view, key, sort],
+  );
   const asked = params.get("member");
-  const index = Math.max(0, rows.findIndex((r) => String(r.member) === asked));
+  const index = Math.max(
+    0,
+    rows.findIndex((r) => String(r.member) === asked),
+  );
   const row = rows[index];
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -152,7 +323,10 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
     setParams(changed, { replace, preventScrollReset: true });
   };
   const select = (next: Collection) => {
-    setQuery(""); setLimit(60); setSort("priority"); update(next);
+    setQuery("");
+    setLimit(60);
+    setSort("priority");
+    update(next);
   };
   const mark = (value: Mark) => {
     if (!row) return;
@@ -165,64 +339,243 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
     if (next && updated.has(id)) update(view, next.member, true);
   };
   const done = groups.shift.rows.filter((r) => marks.get(markKey(r)) === "seen").length;
-  return <>
-    <div className="fp-intro">
-      <div><h2>{board.page.model}</h2><Coverage board={board}/></div>
-      <div className="fp-progress"><ListChecks size={17}/>На смену <b>{done} / {groups.shift.rows.length}</b>
-        <progress value={done} max={Math.max(1, groups.shift.rows.length)} aria-label="Просмотрено за смену"/></div>
-    </div>
-    <nav className="fp-groups" aria-label="Группы спендеров">
-      {main.map((v) => <button key={v} title={v === "personal" ? "Личное без продажи" : groups[v].label}
-        aria-pressed={v === view} onClick={() => select(v)} data-group={v}>
-        <span>{groups[v].label}</span><b>{groups[v].rows.length}</b>
-      </button>)}
-      <label data-picked={!main.some((v) => v === view) || undefined}>
-        <span>{main.some((v) => v === view) ? "Ещё" : groups[view].label}</span>
-        <b>{main.some((v) => v === view) ? <ChevronDown size={18}/> : groups[view].rows.length}</b>
-        <select value={main.some((v) => v === view) ? "" : view} aria-label="Дополнительные группы" onChange={(e) => select(e.target.value as Collection)}>
-          <option value="" disabled>Ещё группы</option>
-          {extra.map((v) => <option key={v} value={v}>{groups[v].label} · {groups[v].rows.length}</option>)}
-        </select>
-      </label>
-    </nav>
-    <div className="fp-split" data-picked={!!asked && !!row || undefined}>
-      <section className="fp-queue">
-        <div className="fp-tools">
-          <label><Search size={16}/><input aria-label="Поиск по списку" placeholder={mask ? "Имена скрыты" : "Фан, чаттер или задание"}
-            disabled={mask} value={mask ? "" : query} onChange={(e) => { setQuery(e.target.value); setLimit(60); }}/>
-            {key && <button aria-label="Очистить поиск" onClick={() => setQuery("")}><X size={15}/></button>}
-          </label>
-          <select aria-label="Сортировка" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-            {Object.entries(sortLabels).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+  const hints = {
+    shift: done ? "Просмотрено " + done + " из " + groups.shift.rows.length : "По приоритету",
+    risk: groups.risk.rows.filter((r) => r.important).length + " от $250",
+    answer: "Фан написал",
+    return: "Пора вернуться",
+    personal: "Без продажи",
+    check: "Есть вопросы",
+    all: groups.all.rows.filter((r) => r.hasChat).length + " с чатом",
+  };
+  const more = !main.some((v) => v === view);
+  function step(delta: 1 | -1) {
+    const selected = rows[index + delta];
+    if (selected) update(view, selected.member, true);
+  }
+  return (
+    <>
+      <nav className="quick actionnav with-care" aria-label="Группы спендеров">
+        {main.map((v) => {
+          const Icon = tileIcon[v];
+          return (
+            <button
+              key={v}
+              title={v === "personal" ? "Личное без продажи" : groups[v].label}
+              aria-pressed={v === view}
+              onClick={(e) => {
+                select(v);
+                e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
+              }}
+              className={"qt tone " + tileTone[v]}
+            >
+              <span className="topline">
+                <span className="qticon">
+                  <Icon />
+                </span>
+                <span className="navname">{tileName[v]}</span>
+                {v === "risk" && <span className="navshort">Риск</span>}
+                <b>{groups[v].rows.length}</b>
+              </span>
+              <small>{hints[v]}</small>
+            </button>
+          );
+        })}
+        <label className="qt morelists" data-picked={more || undefined}>
+          <span className="topline">
+            <span>Ещё</span>
+            <ChevronDown size={15} />
+          </span>
+          <small>{more ? groups[view].label + " · " + groups[view].rows.length : "Задания, паузы"}</small>
+          <select
+            value={more ? view : ""}
+            aria-label="Дополнительные группы"
+            onChange={(e) => select(e.target.value as Collection)}
+          >
+            <option value="" disabled>
+              Ещё группы
+            </option>
+            {extra.map((v) => (
+              <option key={v} value={v}>
+                {groups[v].label} · {groups[v].rows.length}
+              </option>
+            ))}
           </select>
-        </div>
-        <div className="fp-columns"><span>Фан · траты</span><span>Диалог</span><span>14 дней</span><span>Действие</span></div>
-        <div ref={list} className="fp-list" key={view + sort + key}>
-          {rows.slice(0, Math.max(limit, index + 1)).map((r, i) => <Person row={r} mask={mask} picked={i === index} asOf={board.asOf}
-            key={r.member} mark={marks.get(markKey(r))} pick={() => update(view, r.member, !!asked)}/>)}
-          {!rows.length && <div className="fp-blank">{key ? "Никого не нашли" : "В этой группе пока пусто"}
-            {key ? <button onClick={() => setQuery("")}>Сбросить поиск</button> : view !== "all" && <button onClick={() => select("all")}>Все видимые</button>}</div>}
-          {Math.max(limit, index + 1) < rows.length && <button className="fp-earlier" onClick={() => setLimit(Math.max(limit, index + 1) + 60)}>Показать ещё · {rows.length - Math.max(limit, index + 1)}</button>}
-        </div>
-      </section>
-      {row ? <Details row={row} board={board} user={user} mask={mask} mark={marks.get(markKey(row))} setMark={mark}
-        index={index} count={rows.length} close={() => update(view, undefined, true)} step={(n) => update(view, rows[index + n]?.member, true)}/>
-        : <div className="fp-blank">Выберите диалог</div>}
-    </div>
-  </>;
+        </label>
+      </nav>
+      <div className="fp-split" data-picked={(!!asked && !!row) || undefined}>
+        <section
+          className="fp-queue"
+          onKeyDown={(event) => {
+            if (
+              event.target instanceof HTMLInputElement ||
+              event.target instanceof HTMLSelectElement ||
+              event.altKey ||
+              event.metaKey ||
+              event.ctrlKey
+            )
+              return;
+            if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+            event.preventDefault();
+            step(event.key === "ArrowUp" ? -1 : 1);
+            requestAnimationFrame(() =>
+              list.current?.querySelector<HTMLButtonElement>("[aria-pressed=true]")?.focus({ preventScroll: true }),
+            );
+          }}
+        >
+          <div className="fp-band">
+            <h2>
+              {groups[view].label} <small>{rows.length}</small>
+            </h2>
+            {view === "shift" && (
+              <div className="fp-progress">
+                Просмотрено{" "}
+                <b>
+                  {done} / {groups.shift.rows.length}
+                </b>
+                <progress value={done} max={Math.max(1, groups.shift.rows.length)} aria-label="Просмотрено за смену" />
+              </div>
+            )}
+          </div>
+          <div className="fp-tools">
+            <label>
+              <Search size={16} />
+              <input
+                aria-label="Поиск по списку"
+                placeholder={mask ? "Имена скрыты" : "Фан, чаттер или задание"}
+                disabled={mask}
+                value={mask ? "" : query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setLimit(60);
+                }}
+              />
+              {key && (
+                <button aria-label="Очистить поиск" onClick={() => setQuery("")}>
+                  <X size={15} />
+                </button>
+              )}
+            </label>
+            <select aria-label="Сортировка" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+              {Object.entries(sortLabels).map(([v, label]) => (
+                <option key={v} value={v}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="fp-columns">
+            <span>Фан · траты</span>
+            <span>Диалог</span>
+            <span>14 дней</span>
+            <span>Действие</span>
+          </div>
+          <div ref={list} className="fp-list" key={view + sort + key}>
+            {rows.slice(0, Math.max(limit, index + 1)).map((r, i) => (
+              <Person
+                row={r}
+                mask={mask}
+                picked={i === index}
+                asOf={board.asOf}
+                key={r.member}
+                mark={marks.get(markKey(r))}
+                pick={() => update(view, r.member, !!asked)}
+              />
+            ))}
+            {!rows.length && (
+              <div className="fp-blank">
+                {key ? "Никого не нашли" : "В этой группе пока пусто"}
+                {key ? (
+                  <button onClick={() => setQuery("")}>Сбросить поиск</button>
+                ) : (
+                  view !== "all" && <button onClick={() => select("all")}>Все видимые</button>
+                )}
+              </div>
+            )}
+            {Math.max(limit, index + 1) < rows.length && (
+              <button className="fp-earlier" onClick={() => setLimit(Math.max(limit, index + 1) + 60)}>
+                Показать ещё · {rows.length - Math.max(limit, index + 1)}
+              </button>
+            )}
+          </div>
+        </section>
+        {row ? (
+          <Details
+            row={row}
+            board={board}
+            user={user}
+            mask={mask}
+            mark={marks.get(markKey(row))}
+            setMark={mark}
+            index={index}
+            count={rows.length}
+            close={() => update(view, undefined, true)}
+            step={(n) => step(n < 0 ? -1 : 1)}
+          />
+        ) : (
+          <div className="fp-blank">Выберите диалог</div>
+        )}
+      </div>
+    </>
+  );
 }
 
-function Person({ row: r, mask, picked, asOf, mark, pick }: {
-  row: Row; mask: boolean; picked: boolean; asOf: string; mark: Mark | undefined; pick: () => void;
+function Person({
+  row: r,
+  mask,
+  picked,
+  asOf,
+  mark,
+  pick,
+}: {
+  row: Row;
+  mask: boolean;
+  picked: boolean;
+  asOf: string;
+  mark: Mark | undefined;
+  pick: () => void;
 }) {
-  return <button className="fp-person" data-lane={r.lane} aria-pressed={picked} onClick={pick}>
-    <span><b>{shortName(r, mask)}</b><small>{usd(r.grossMills)} {r.important && <i>◆</i>}</small></span>
-    <span><b data-risk={risk(r) || undefined}>{r.recentReturn ? "Вернулся" : signalLabel[r.signal]}</b>
-      <small>{r.lastIn ? elapsed(asOf, r.lastIn) + (r.median ? " · обычно " + r.median + " д" : "") : "Без входящих"}</small></span>
-    <ActivityBars row={r}/>
-    <span><b>{lanes[r.lane]}</b>
-      <small>{r.queue?.mine ? "Моё задание" : r.queue ? "С заданием" : lastIsFan(r) ? "Писал фан" : mask ? "Команда" : r.author || "—"}</small>
-    </span>
-    {mark === "seen" ? <Check size={16} aria-label="Просмотрено"/> : mark === "later" ? <Clock3 size={15} aria-label="Отложено"/> : <ChevronRight size={14}/>}
-  </button>;
+  return (
+    <button className="fp-person" data-lane={r.lane} aria-pressed={picked} onClick={pick}>
+      <span className="fp-name">
+        <span className="fp-face" data-swatch={r.member % 6} aria-hidden>
+          {mask ? "·" : r.name.trim().slice(0, 1).toLocaleUpperCase() || "?"}
+        </span>
+        <span>
+          <b>{shortName(r, mask)}</b>
+          <small>
+            {usd(r.grossMills)} {r.important && <i>◆</i>}
+          </small>
+        </span>
+      </span>
+      <span>
+        <b data-risk={risk(r) || undefined}>{r.recentReturn ? "Вернулся" : signalLabel[r.signal]}</b>
+        <small>
+          {r.lastIn ? elapsed(asOf, r.lastIn) + (r.median ? " · обычно " + r.median + " д" : "") : "Без входящих"}
+        </small>
+      </span>
+      <ActivityBars row={r} />
+      <span>
+        <b className="fp-lane">{lanes[r.lane]}</b>
+        <small>
+          {r.queue?.mine
+            ? "Моё задание"
+            : r.queue
+              ? "С заданием"
+              : lastIsFan(r)
+                ? "Писал фан"
+                : mask
+                  ? "Команда"
+                  : r.author || "—"}
+        </small>
+      </span>
+      {mark === "seen" ? (
+        <Check size={16} aria-label="Просмотрено" />
+      ) : mark === "later" ? (
+        <Clock3 size={15} aria-label="Отложено" />
+      ) : (
+        <ChevronRight size={14} />
+      )}
+    </button>
+  );
 }

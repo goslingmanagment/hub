@@ -1,0 +1,83 @@
+import type { ShiftQuality } from "@/shared/metrics";
+import type { PlacedNote } from "@/shared/reportNotes";
+import { manyUnanswered, muchAi, slowReply, type TeamNorms } from "@/shared/shiftNorms";
+import { day, money, moscow, plural, plus, span, time } from "./format";
+
+export type JournalItem = {
+  key: string;
+  rowKey: string;
+  userId: number;
+  personName: string;
+  date: string;
+  startedAt: string;
+  endedAt: string;
+  workedMinutes: number;
+  ongoing: boolean;
+  pages: string[];
+  pace?: number | null;
+  paceSeries?: readonly number[];
+  quality: ShiftQuality | null;
+  salesNetMills: number;
+  perHourMills: number | null;
+  note?: PlacedNote;
+  pause?: string | null;
+};
+export function qualityFlags(q: ShiftQuality | null, usual: TeamNorms) {
+  const reply = !!q && slowReply(q, usual);
+  const waiting = !!q && manyUnanswered(q, usual);
+  const ai = !!q && muchAi(q, usual);
+  return { reply, waiting, ai, any: reply || waiting || ai };
+}
+export type SalesDay = {
+  salesNetMills: number;
+  shiftMills: number;
+  shifts: number;
+  workedMinutes: number;
+};
+export type DayRange = { from: string; to: string };
+export type SalesColumn = DayRange & { label: string; sub: string; today: boolean; future?: boolean; unknown?: boolean };
+export type Summary = SalesDay & { perHourMills: number | null };
+export type Row = {
+  key: string;
+  personName: string | null;
+  live: boolean;
+  total: Summary;
+  cells: Summary[];
+  previous: Pick<Summary, "salesNetMills" | "perHourMills"> | null;
+};
+export const lengthOf = ({ from, to }: DayRange) => 1 + (Date.parse(to) - Date.parse(from)) / 86400000;
+export const contains = ({ from, to }: DayRange, date: string) => date >= from && date <= to;
+export const changeEnd = (to: string, days: number) => ({ from: plus(to, 1 - days), to });
+export const shiftsWord = (n: number) => n + " " + plural(n, "смена", "смены", "смен");
+export const rowCaption = (v: SalesDay) => shiftsWord(v.shifts) + (v.shifts ? " · " + time(v.workedMinutes) : "");
+export const dayCaption = (r: DayRange) => (r.from === r.to ? day(r.from, true) : span(r.from, r.to));
+export const present = (v: SalesDay) => v.shifts > 0 || v.salesNetMills !== 0;
+export const displayAmount = (v: SalesDay) => (present(v) ? money(v.salesNetMills) : "—");
+
+// Keep Hub's report day in the grid, but label a night by the actual dates it covered.
+export function journalDates(s: JournalItem) {
+  const first = moscow(s.startedAt);
+  const last = moscow(Math.max(Date.parse(s.startedAt), Date.parse(s.endedAt) - 1));
+  if (first === last) return day(first, true);
+  const range = span(first, last);
+  return first.slice(0, 7) === last.slice(0, 7) ? weekday.format(Date.parse(first)) + ", " + range : range;
+}
+
+const weekday = new Intl.DateTimeFormat("ru-RU", { weekday: "short", timeZone: "UTC" });
+export function columnsFor(r: DayRange, today: string) {
+  const size = lengthOf(r) <= 8 ? 1 : 7;
+  const columns: SalesColumn[] = [];
+  for (let to = r.to; to >= r.from; to = plus(to, -size)) {
+    const start = plus(to, 1 - size);
+    const from = start < r.from ? r.from : start;
+    const single = from === to;
+    columns.unshift({
+      from,
+      to,
+      today: to === today,
+      label: single ? weekday.format(Date.parse(from)) : span(from, to),
+      sub: single ? (to === today ? "сегодня" : day(from)) : to === today ? "по сегодня" : lengthOf({ from, to }) + " дн.",
+    });
+  }
+  return columns;
+}

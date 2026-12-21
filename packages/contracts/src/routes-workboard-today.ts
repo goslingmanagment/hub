@@ -133,6 +133,8 @@ export const workboardTodayResponseSchema = z.object({
       })),
       /** The schedule names them now (their slot began at least 15 minutes ago) and they are not on a shift. */
       absent: z.array(todayPersonSchema.extend({ start: z.string(), end: z.string() })),
+      /** Merged working slots on this team's pages. The viewer already leads this team. */
+      schedule: z.array(todayPersonSchema.extend({ day: businessDate, start: z.string(), end: z.string() })).optional(),
       /** The hours of the next three days (from now) no slot of the team covers, Moscow time. */
       gaps: z.array(z.object({ day: businessDate, start: z.string(), end: z.string() })),
       /** Nobody of the team has a schedule: the gaps say nothing. */

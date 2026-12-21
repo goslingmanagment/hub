@@ -28,7 +28,6 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { CHATTER_SHIFT_PAGE_MIN_MESSAGES, type KernelOperationResponse } from "@agency_hub_core/contracts";
 import { addDays, daysInRange, moscowDayEnd, moscowDayOf, moscowDayStart, type MoscowDay } from "@agency_hub_core/ui/moscow";
 import { periodChunks, type ResolvedPeriod } from "@agency_hub_core/ui/period";
-import { median } from "@agency_hub_core/ui/shiftReview";
 import { shiftWhen, type ShiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { LOGINS_ONLY, type PeopleIndex } from "@agency_hub_core/ui/people";
 import { loginsByPerson } from "./byPerson.js";
@@ -92,6 +91,7 @@ export interface JournalShift {
   /** null: not known (not read yet, Hub did not answer, or no numbers for this shift). */
   quality: ShiftQuality | null;
   pace?: number | null;
+  paceSeries?: readonly number[];
 }
 
 export interface Totals {
@@ -248,6 +248,7 @@ function journalOf(sales: SalesResponse, numbers: NumbersResponse | undefined): 
         perHourMills: perHourMills(shift.salesNetMills, shift.workedMinutes),
         quality: found ? qualityOfChatterNumbers(found.numbers) : null,
         pace: shiftPace(found?.numbers),
+        ...(found?.numbers.paceSeries && { paceSeries: found.numbers.paceSeries }),
       };
     })
     .sort((left, right) => Number(right.ongoing) - Number(left.ongoing) || right.startedAt.localeCompare(left.startedAt));
@@ -301,14 +302,8 @@ export function windowColumns(window: ShiftsWindow, today: MoscowDay): GridColum
 
 // ─────────────────────────────────────────────────────────── Outliers
 
-/** The team's usual shift for the period: the medians of its shifts. */
-export interface TeamNorms {
-  replyMedianSeconds: number | null;
-  unansweredAtEnd: number | null;
-  aiUneditedShare: number | null;
-}
-
-export const NO_NORMS: TeamNorms = { replyMedianSeconds: null, unansweredAtEnd: null, aiUneditedShare: null };
+export { NO_NORMS, OUTLIER, slowReply, manyUnanswered, muchAi, type TeamNorms } from "@/shared/shiftNorms";
+import { NO_NORMS, normsOfQuality, type TeamNorms } from "@/shared/shiftNorms";
 
 /**
  * The team's usual shift of the window: every shift of the whole team whose
@@ -326,43 +321,8 @@ function normsOf(numbers: NumbersResponse | undefined, window: ShiftsWindow): Te
       return middle >= from && middle < to;
     })
     .map((shift) => qualityOfChatterNumbers(shift.numbers));
-  return {
-    replyMedianSeconds: median(known.flatMap((one) => (one.replyMedianSeconds === null ? [] : [one.replyMedianSeconds]))),
-    unansweredAtEnd: median(known.map((one) => one.unansweredAtEnd)),
-    aiUneditedShare: median(known.flatMap((one) => (one.aiUneditedShare === null ? [] : [one.aiUneditedShare]))),
-  };
+  return normsOfQuality(known);
 }
-
-/** Rules of a quiet mark (one calm colour, no grading): a shift far from the team's usual. */
-export const OUTLIER = {
-  /** Answers twice as slow as the team's usual shift, and slower than the owner's norm («5–10 минут», its upper end). */
-  replyTimes: 2,
-  replyFloorSeconds: 10 * 60,
-  /** Twice as many fans left waiting, and at least this many. */
-  unansweredTimes: 2,
-  unansweredFloor: 3,
-  /** «ИИ без правки» this far above the team's usual (percentage points), and at least half of the texts. */
-  aiAbovePoints: 0.25,
-  aiFloor: 0.5,
-} as const;
-
-export function slowReply(quality: ShiftQuality, norms: TeamNorms): boolean {
-  const value = quality.replyMedianSeconds;
-  return value !== null && norms.replyMedianSeconds !== null
-    && value >= OUTLIER.replyFloorSeconds && value >= norms.replyMedianSeconds * OUTLIER.replyTimes;
-}
-
-export function manyUnanswered(quality: ShiftQuality, norms: TeamNorms): boolean {
-  return norms.unansweredAtEnd !== null && quality.unansweredAtEnd >= OUTLIER.unansweredFloor
-    && quality.unansweredAtEnd >= Math.max(1, norms.unansweredAtEnd) * OUTLIER.unansweredTimes;
-}
-
-export function muchAi(quality: ShiftQuality, norms: TeamNorms): boolean {
-  const value = quality.aiUneditedShare;
-  return value !== null && norms.aiUneditedShare !== null && value >= OUTLIER.aiFloor && value >= norms.aiUneditedShare + OUTLIER.aiAbovePoints;
-}
-
-// ─────────────────────────────────────────────────────────── The period's model
 
 export function buildModel(sales: SalesResponse, numbers: NumbersResponse | undefined, window: ShiftsWindow, people: PeopleIndex = LOGINS_ONLY, daily = false): ShiftsModel {
   const today = moscowDayOf(sales.serverNow);

@@ -1,6 +1,5 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
-import { useLayoutEffect, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { beta } from "@/app/edition";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Fan, IconButton, Money, Tooltip, fanNameCollides } from "@agency_hub_core/ui";
 import { formatCount, formatDateTime, formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { KIND_OF } from "@agency_hub_core/ui/people/words";
@@ -181,18 +180,13 @@ export function Transcript({ shift, transcript, row, colliding, position, onStep
 
   // A new chat opens at the words searched, at its reason (lit for a moment), at the span's first message, or at the shift's start.
   const searching = query.trim() !== "";
-  useLayoutEffect(() => {
+  useEffect(() => {
     const box = scroller.current;
     if (!box) return;
     const hits = searching ? [...box.querySelectorAll<HTMLElement>(".review-hit")].map((hit) => hit.closest<HTMLElement>("[data-ref]")).filter((node) => node !== null) : [];
     const hit = hits.find((node) => !node.classList.contains("review-msg--before")) ?? hits[0] ?? null;
     const reason = hit ?? (span === null && focus !== null ? box.querySelector<HTMLElement>(`[data-ref="${CSS.escape(focus)}"]`) : null);
-    // Keep a wait that began before the brush in view, even when nobody sent anything inside it.
-    const anchor = span && beta
-      ? focus !== null ? box.querySelector<HTMLElement>(`[data-ref="${CSS.escape(focus)}"]`)
-        : [...box.querySelectorAll<HTMLElement>("[data-at]")].findLast((node) => Date.parse(node.dataset.at!) <= span.from)
-      : null;
-    const target = anchor ?? reason
+    const target = reason
       ?? (span === null
         ? box.querySelector<HTMLElement>(".review-divider--start")
         : [...box.querySelectorAll<HTMLElement>("[data-at]")].find((node) => Date.parse(node.dataset.at!) >= span.from) ?? null);
@@ -202,7 +196,7 @@ export function Transcript({ shift, transcript, row, colliding, position, onStep
     }
     // The reason near the top, the message that led to it in sight above (the sheet may still be half under the fold).
     box.scrollTop = Math.max(0, target.offsetTop - (reason ? Math.min(REASON_OFFSET, seenHeight(box) / 4) : 16));
-    if (!reason || anchor) return;
+    if (!reason) return;
     reason.classList.add("is-focus");
     const timer = window.setTimeout(() => reason.classList.remove("is-focus"), FOCUS_MS);
     return () => {
@@ -297,7 +291,45 @@ export function Transcript({ shift, transcript, row, colliding, position, onStep
   if (!started) rows.push(<Divider key="start" strong start>Смена с {formatTimeOfDay(start)}: в ней сообщений нет</Divider>);
   else rows.push(<Divider key="end" strong>{shift.ongoing ? `Смена идёт, ${formatTimeOfDay(shift.serverNow)}` : `Конец смены, ${formatTimeOfDay(shift.end)}`}</Divider>);
 
-  const about: ReactNode[] = [<span key="page" className="review-page-text">{chat.pageLabel}</span>];
+  return (
+    <section className="review-transcript" aria-label={`Переписка с ${fanTitle(row)}`}>
+      <header className="review-transcript__head">
+        <div className="review-transcript__who">
+          <h2 className="review-transcript__fan">
+            {chat.fanRef
+              ? (
+                <Fan
+                  name={chat.fanDisplayName}
+                  username={chat.fanUsername}
+                  fanRef={chat.fanRef}
+                  showLogin={fanNameCollides({ name: chat.fanDisplayName, fanRef: chat.fanRef }, colliding)}
+                  {...(fanHref ? { href: fanHref, hint: "Карточка фана в Hub" } : {})}
+                />
+              )
+              : fanTitle(row)}
+          </h2>
+          <p className="review-transcript__about">
+            <ChatDetails row={row} shift={shift} />
+          </p>
+        </div>
+        <div className="review-transcript__side">
+          <Legend />
+          <div className="review-transcript__nav" aria-label="Соседние чаты">
+            <IconButton icon={ChevronUp} label="Предыдущий чат — ↑ или K" size="sm" onClick={() => onStep(-1)} disabled={position.index <= 0} />
+            <span className="review-transcript__pos">{formatCount(position.index + 1)} / {formatCount(position.count)}</span>
+            <IconButton icon={ChevronDown} label="Следующий чат — ↓ или J" size="sm" onClick={() => onStep(1)} disabled={position.index >= position.count - 1} />
+          </div>
+        </div>
+      </header>
+      <div ref={scroller} className="review-transcript__scroll">
+        <div className="review-transcript__messages">{rows}</div>
+      </div>
+    </section>
+  );
+}
+
+export function ChatDetails({ row, shift }: { row: ReviewChatRow; shift: ReviewShift }) {
+  const about: ReactNode[] = [<span key="page" className="review-page-text">{row.pageLabel}</span>];
   if (row.lifetimeNetMills !== null) about.push(row.lifetimeNetMills > 0 ? <span key="life">всего <Money mills={row.lifetimeNetMills} /></span> : <span key="life">не платил</span>);
   if (row.shiftNetMills > 0) about.push(<span key="shift">в смену <Money mills={row.shiftNetMills} /></span>);
   // A purchase shared with a colleague, each on its own: which one of the chat counts its share alone.
@@ -322,39 +354,5 @@ export function Transcript({ shift, transcript, row, colliding, position, onStep
     about.push(<span key="nobody" className="review-transcript__nobody">сообщений {shift.username} нет</span>);
   }
 
-  return (
-    <section className="review-transcript" aria-label={`Переписка с ${fanTitle(row)}`}>
-      <header className="review-transcript__head">
-        <div className="review-transcript__who">
-          <h2 className="review-transcript__fan">
-            {chat.fanRef
-              ? (
-                <Fan
-                  name={chat.fanDisplayName}
-                  username={chat.fanUsername}
-                  fanRef={chat.fanRef}
-                  showLogin={fanNameCollides({ name: chat.fanDisplayName, fanRef: chat.fanRef }, colliding)}
-                  {...(fanHref ? { href: fanHref, hint: "Карточка фана в Hub" } : {})}
-                />
-              )
-              : fanTitle(row)}
-          </h2>
-          <p className="review-transcript__about">
-            {about.flatMap((part, index) => (index === 0 ? [part] : [<span key={`s${index}`} aria-hidden> · </span>, part]))}
-          </p>
-        </div>
-        <div className="review-transcript__side">
-          <Legend />
-          <div className="review-transcript__nav" aria-label="Соседние чаты">
-            <IconButton icon={ChevronUp} label="Предыдущий чат — ↑ или K" size="sm" onClick={() => onStep(-1)} disabled={position.index <= 0} />
-            <span className="review-transcript__pos">{formatCount(position.index + 1)} / {formatCount(position.count)}</span>
-            <IconButton icon={ChevronDown} label="Следующий чат — ↓ или J" size="sm" onClick={() => onStep(1)} disabled={position.index >= position.count - 1} />
-          </div>
-        </div>
-      </header>
-      <div ref={scroller} className="review-transcript__scroll">
-        <div className="review-transcript__messages">{rows}</div>
-      </div>
-    </section>
-  );
+  return <>{about.flatMap((part, index) => (index === 0 ? [part] : [<span key={`s${index}`} aria-hidden> · </span>, part]))}</>;
 }

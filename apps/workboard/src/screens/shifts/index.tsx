@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useMemo, type ReactNode } from "react";
+import { lazy, Suspense, useMemo, type ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
-import { Button, EmptyState, ErrorState, LinkButton, Notice, PeriodControl } from "@agency_hub_core/ui";
+import { Button, EmptyState, ErrorState, LinkButton, Notice, Skeleton } from "@agency_hub_core/ui";
 import { formatDay, formatDayRange } from "@agency_hub_core/ui/format";
 import { addDays, daysInRange } from "@agency_hub_core/ui/moscow";
 import { currentWeek, stepWeek, withPeriod } from "@agency_hub_core/ui/period";
@@ -10,8 +10,7 @@ import { usePeopleIndex } from "@/shared/people";
 import { CHATTER_NUMBERS_KEY, SHIFT_SALES_KEY } from "@/shared/reads";
 import { placeNotes } from "@/shared/reportNotes";
 import { liveLogins, personOfLogin, useTeamPeople } from "@/screens/team/teamPeople";
-import { PageFilter } from "@/shared/PageFilter";
-import { Freshness } from "@/shared/Freshness";
+import { beta } from "@/app/edition";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { ShiftsTabs } from "@/shared/ShiftsTabs";
 import { usePageFilter } from "@/shared/usePageFilter";
@@ -25,6 +24,8 @@ import { Journal } from "./Journal.js";
 import { NowOnShift } from "./NowOnShift.js";
 import { WeekGrid } from "./WeekGrid.js";
 import "./shifts.css";
+
+const StudioSales = lazy(() => import("./StudioSales"));
 
 /**
  * The viewer's own logins, for `?mine=1` («Мои смены» of the owner or a team
@@ -48,7 +49,8 @@ function useOwnLogins(mine: boolean): ReadonlySet<number> | null {
  * `?mine=1`: only the viewer's own shifts (their «Мои смены», one screen).
  */
 export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
-  const { spec, period, today, setPeriod } = usePeriod();
+  const calendar = usePeriod(home);
+  const { spec, period, today } = calendar;
   const { page, setPage } = usePageFilter();
   const { isOwner } = useMe();
   const location = useLocation();
@@ -59,7 +61,7 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
   const mine = !home && search.get("mine") === "1";
   const own = useOwnLogins(mine);
   const people = usePeopleIndex();
-  const full = useMemo(() => (sales.data ? buildModel(sales.data, numbers.data, window, people, home) : undefined), [sales.data, numbers.data, window, people, home]);
+  const full = useMemo(() => (sales.data ? buildModel(sales.data, numbers.data, window, people) : undefined), [sales.data, numbers.data, window, people]);
   const model = useMemo(() => (full && own ? {
     ...full,
     chatters: full.chatters.filter((row) => row.userId !== null && own.has(row.userId)),
@@ -135,11 +137,10 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
         Никто не работал в расширении ChatGoose, или у чаттеров ещё старая версия расширения.
       </EmptyState>
     );
-  } else {
+  } else if (!beta) {
     body = (
       <>
         <WeekGrid
-          home={home}
           model={model}
           versus={versus}
           loading={!model}
@@ -150,7 +151,6 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
           mine={mine}
         />
         <Journal
-          home={home}
           model={model}
           isOwner={isOwner}
           quality={quality}
@@ -167,21 +167,24 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
     );
   }
 
+  if (beta) {
+    body = (
+      <Suspense fallback={<Skeleton height={400} radius={16} />}>
+        <StudioSales model={model} home={home} mine={mine} page={page} period={calendar} notes={notes}
+          now={sales.data?.serverNow} quality={quality} retry={() => void numbers.refetch()} busy={numbers.isFetching}
+          updated={sales.dataUpdatedAt} refresh={refresh} refreshing={sales.isFetching} stale={sales.isRefetchError}
+          empty={body} />
+      </Suspense>
+    );
+  }
   if (home) {
     return (
-      <div className="shifts wb-home-team">
-        <div className="wb-home-period">
-          <div className="wb-home-filters">
-            <PeriodControl value={spec} today={today} onChange={setPeriod} />
-            <PageFilter />
-          </div>
-          <Freshness updatedAt={sales.dataUpdatedAt} stale={sales.isRefetchError} onRefresh={refresh} refreshing={sales.isFetching} />
-        </div>
+      <>
         {window.clipped && !cutBeforeCounting && (
           <Notice title={`Продажи и смены за последние ${SHIFTS_MAX_DAYS} дн. периода`}>{formatDayRange(window.from, window.to)}</Notice>
         )}
         {body}
-      </div>
+      </>
     );
   }
   return (

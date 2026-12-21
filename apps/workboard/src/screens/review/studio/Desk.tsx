@@ -1,0 +1,767 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  ChevronDown,
+  ArrowLeft,
+  ArrowUpToLine,
+  MessagesSquare,
+  ListOrdered,
+  Repeat2,
+  Search,
+  X,
+  Clock3,
+  StickyNote,
+  MessageCircle,
+  SlidersHorizontal,
+  ArrowRight,
+  Inbox,
+  Sparkles,
+} from "lucide-react";
+import type { Pulse, Shift } from "./types";
+import { useWorkspace } from "./Workspace";
+import { clock, atSecond, edgeClock, money, secs } from "@/studio/format";
+import {
+  bounds,
+  type Conversations,
+  type Filter,
+  type Selection,
+  type Moment,
+  type Row,
+  activityPart,
+  waitingWindow,
+  parts,
+  partNames,
+  partHelp,
+  tempoParts,
+  tempoChange,
+  type Thread,
+  fanLabel,
+  answerOrder,
+  binNames,
+  bucketOf,
+  focused,
+  indexed,
+  isSend,
+  labels,
+  matchesText,
+  medianPair,
+  minuteOf,
+  sortedRows,
+  threadNote,
+  filters,
+} from "./conversation";
+import { Scope, AnswerStrip, type Update } from "./Scope";
+import { Transcript, Highlight, sender, fallback } from "./Transcript";
+type Props = {
+  p: Pulse;
+  s: Shift;
+  c: Conversations;
+  sel: Selection;
+  change: Update;
+  width: number;
+  locked?: boolean;
+  tracking?: boolean;
+  graph: (m?: Moment) => void;
+};
+type ListItem = { row: Row; ix: number; event?: Moment; order?: number };
+const help: Record<Filter, string> = {
+  all: "Чаты с сообщениями или ожиданием ответа в выбранное время.",
+  look: "До 12 чатов с поводом для разбора и до двух обычных диалогов для сравнения. Подборка Hub за смену.",
+  paid: "Платные предложения, покупки и чаевые в переписке.",
+  waited: "В этом отрезке фан ждал ответа. Полное ожидание в смене превысило 10 минут.",
+  unanswered: "Фан писал в эту смену и к её концу или к текущему моменту остался без ответа.",
+  queue: "Кто ждал ответа в середине последней минуты отрезка. Тихие ожидания из прошлой смены исключены.",
+  pace: "Личные исходящие без Hi и рассылок, которые вошли в темп.",
+  median: "Только ответы в расчёте медианы. Выберите столбик, чтобы увидеть исходное сообщение.",
+  raw: "Тексты ИИ, отправленные без редактирования.",
+  repeat: "Этот же текст отправляли и в другие чаты.",
+  saved: "Заметки к перепискам до выхода из разбора.",
+  handover: "Диалоги, в которых ожидание началось ещё до работы на странице.",
+  abandoned:
+    "PPV не купили, до конца работы на странице был как минимум час, а за предложением не последовало личное сообщение.",
+};
+const badgeTone = (id: number) => ["mint", "ink", "peach", "sky", "gold"][id % 5];
+function Reason({ row, show, span, ix, p }: { row: Row; show: Filter; span: Selection["span"]; ix: number; p: Pulse }) {
+  const { t, late, longest, queue, during } = row;
+  const m = t.messages[ix];
+  const { to } = bounds(p, span);
+  const note = t.reasons.find((r) => r.strong || r.kind === "sample");
+  if (show === "queue" && queue)
+    return (
+      <span className="cAmber">
+        Ждал{" "}
+        {secs(
+          Math.max(0, (Math.min(p.end - 1, p.start + ((span?.[1] ?? p.points.length) - 0.5) * 60000) - queue.from) / 1000),
+        )}
+      </span>
+    );
+  if (!row.events.length && during && span)
+    return (
+      <span className="cAmber">
+        <Clock3 />
+        Ждёт с {clock(during.from)}
+      </span>
+    );
+  if (show === "waited" && longest) return <span className="cAmber">Ожидание {secs(longest.seconds)}</span>;
+  if (show === "abandoned") return <span className="cAmber">Без касания</span>;
+  if (show === "handover") return <span>С прошлой смены</span>;
+  if (show === "repeat" && m?.repeats)
+    return (
+      <span>
+        <Repeat2 />
+        {m.repeats + 1} чатов
+      </span>
+    );
+  if (show === "paid" && t.net > 0) return <span className="cPositive">{money(t.net)} за смену</span>;
+  if (show === "raw")
+    return (
+      <span className="cAI">
+        <Sparkles />
+        Без правки
+      </span>
+    );
+  if (show === "look" && note?.kind === "sample") return <span>Для сравнения</span>;
+  if (show === "pace") return <span>{row.sent.length} исх.</span>;
+  if (show === "unanswered" || (late && late.to <= to))
+    return (
+      <span className={t.noNeed || t.late ? "" : "cNegative"}>
+        {t.noNeed ? "Короткий ответ" : t.late ? "В конце смены" : p.ongoing ? "Ещё ждёт" : "Без ответа"}
+        {late ? " · " + secs(late.seconds) : ""}
+      </span>
+    );
+  if (m?.reply != null)
+    return (
+      <span className={m.tail ? "" : m.reply > 600 ? "cNegative" : m.reply > 300 ? "cAmber" : ""}>
+        {m.tail ? "С прошлой · " : "Ответ за "}
+        {secs(m.reply)}
+      </span>
+    );
+  if (t.net > 0 && !span) return <span className="cPositive">{money(t.net)} за смену</span>;
+  if (t.silent) return <span>До смены</span>;
+  if (t.kind === "colleague") return <span>У коллеги</span>;
+  if (note?.kind === "ai") return <span className="cAI">ИИ без правки</span>;
+  if (note?.kind === "repeat") return <span>Повтор</span>;
+  return (
+    <span>
+      {row.fan.length} вх. · {row.sent.length} исх.
+    </span>
+  );
+}
+function ListEntry({
+  item,
+  selected,
+  onPick,
+  sel,
+  p,
+  s,
+  q,
+  hide,
+  saved,
+  central,
+}: {
+  item: ListItem;
+  selected: boolean;
+  onPick: () => void;
+  sel: Selection;
+  p: Pulse;
+  s: Shift;
+  q: string;
+  hide: boolean;
+  saved: boolean;
+  central: boolean;
+}) {
+  const { row, ix, event, order } = item,
+    { t } = row;
+  const m = t.messages[ix],
+    at = m?.at ?? row.payment?.at ?? row.during?.from;
+  const timing = event || sel.show === "median";
+  const noReply = sel.span && !row.events.length && row.during;
+  return (
+    <button
+      className={"cListRow" + (timing ? " cFeedRow" : "")}
+      tabIndex={selected ? 0 : -1}
+      aria-current={selected ? "true" : undefined}
+      onClick={onPick}
+      data-focus={selected || undefined}
+    >
+      {timing ? (
+        <span className={"cFeedTime" + (central ? " cCenterTime" : "")}>
+          {at != null && atSecond(at)}
+          <small>{order ? "№ " + order : m ? sender(m, s) : ""}</small>
+        </span>
+      ) : (
+        <span className={"cDisc " + badgeTone(t.id)}>{String(t.id).padStart(2, "0")}</span>
+      )}
+      <span className="cListText">
+        <span>
+          <b>{fanLabel(t, hide)}</b>
+          {saved && <StickyNote size={12} />}
+          <span>{t.page}</span>
+          {!timing && at != null && <time>{clock(at)}</time>}
+        </span>
+        <em>
+          {noReply ? (
+            "Без сообщений в отрезке"
+          ) : hide ? (
+            "Текст скрыт"
+          ) : m ? (
+            <>
+              <span>{timing ? "" : sender(m, s) + " · "}</span>
+              <Highlight text={m.text || fallback(m)} q={q} />
+            </>
+          ) : t.silent ? (
+            "Фан не возвращался"
+          ) : (
+            "Нет текста"
+          )}
+        </em>
+        {(!timing || sel.show === "median") && (
+          <small>
+            <Reason row={row} show={sel.show} p={p} ix={ix} span={sel.span} />
+            {central && <span className="cAI">В центре</span>}
+          </small>
+        )}
+      </span>
+    </button>
+  );
+}
+export function Desk({ p, s, c, sel, change, width, graph, locked = false, tracking = false }: Props) {
+  const { notes } = useWorkspace();
+  const { span, show } = sel;
+  const [query, search] = useState(() => new URLSearchParams(location.search).get("q") ?? "");
+  const [reading, setReading] = useState<boolean>();
+  const [drafts, writeDraft] = useState<Record<number, string>>({});
+
+  const { hideMessages: hide = false, setHideMessages: conceal } = useWorkspace();
+  const [mobile, open] = useState(!!(span || sel.chat || show !== "all"));
+  const needle = query.trim().toLocaleLowerCase();
+  const qref = useRef<HTMLInputElement>(null);
+  const clockButton = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const parent = useRef<HTMLElement>(null);
+  const page = sel.page == null ? undefined : p.pages[sel.page]?.pageLabel;
+  const rows = useMemo(() => indexed(c.threads, p, span, notes), [c.threads, p, span, notes]);
+  const base = useMemo(
+    () =>
+      rows.filter(
+        (r) =>
+          (!page || page === r.t.page) &&
+          (!needle ||
+            matchesText(fanLabel(r.t, hide) + " " + (hide ? "" : (r.t.username ?? "")) + " " + r.t.page, needle) ||
+            r.events.some((e) => matchesText(e.m.text, needle))),
+      ),
+    [rows, page, needle, hide],
+  );
+  const matches = (e: Moment) =>
+    !needle ||
+    matchesText(e.m.text, needle) ||
+    matchesText(fanLabel(e.thread, hide) + " " + (hide ? "" : (e.thread.username ?? "")) + " " + e.thread.page, needle);
+  const allAnswers = useMemo(() => answerOrder(rows), [rows]);
+  const byTime = show !== "median" && !!sel.feed;
+  const trail = useRef<Array<{ sel: Selection; q: string }>>([]);
+  const wait = useMemo(() => waitingWindow(sel, c, p), [sel, c, p]);
+  const concurrent = (e: Moment) => !wait || (e.thread.id !== wait.t.id && e.m.at >= wait.from && e.m.at < wait.to);
+
+  const mix = useMemo(() => tempoParts(c, p, span), [c, p, span]);
+  const [comparison, setComparison] = useState<{
+    source: Selection;
+    query: string;
+    at: [number, number];
+    reading: boolean;
+  }>();
+  const backTo = comparison && span && span[0] === comparison.at[0] && span[1] === comparison.at[1] ? comparison : undefined;
+  const part = show === "pace" ? sel.part : undefined;
+  const partMatch = (e: Moment) => !part || activityPart(e) === part;
+  const answers =
+    show === "median"
+      ? answerOrder(base).filter((e) => matches(e) && (sel.bin == null || bucketOf(e.m.reply!) === sel.bin))
+      : [];
+  const byThread = new Map(base.map((r) => [r.t.id, r]));
+  const ranked = sortedRows(base, show).filter((r) => !part || r.sent.some(partMatch));
+  const timeline = byTime
+    ? ranked
+        .flatMap((row) =>
+          row.events
+            .filter((e) => concurrent(e) && matches(e) && (show !== "pace" || (isSend(e.m) && partMatch(e))))
+            .map((e) => ({ row, ix: e.ix, event: e })),
+        )
+        .sort((a, b) => a.event.m.at - b.event.m.at)
+    : [];
+  const items: ListItem[] =
+    show === "median"
+      ? answers.map((e, i) => ({ row: byThread.get(e.thread.id)!, ix: e.ix, event: e, order: i + 1 }))
+      : byTime
+        ? timeline
+        : ranked.map((row) => {
+            const hit = part ? row.sent.find(partMatch) : needle && row.events.find((e) => matchesText(e.m.text, needle));
+            return { row, ix: hit ? hit.ix : focused(row, show) };
+          });
+  const pair = medianPair(answers.length);
+  let index = items.findIndex((v) => v.row.t.id === sel.chat && (!v.event || v.ix === sel.msg));
+  if (index < 0) index = items.findIndex((v) => v.row.t.id === sel.chat);
+  if (index < 0) index = show === "median" ? (pair[0] ?? 0) : 0;
+  // While a pointer is held, paint just the neighbourhood visible in the list.
+  // Counts, search, ordering and the median always use the entire selection.
+  const sample = tracking && items.length > 88;
+  const firstItem = sample ? Math.max(0, index - 18) : 0;
+  const listItems = sample ? items.slice(firstItem, index + 32) : items;
+  const item = items[index];
+  const active = item?.row.t;
+  const currentIx =
+    active && active.id === sel.chat && sel.msg != null && active.messages[sel.msg] ? sel.msg : (item?.ix ?? -1);
+  const current = active?.messages[currentIx],
+    selected = active && current ? { m: current, thread: active, ix: currentIx } : undefined;
+  const where = current && !current.before ? minuteOf(p, current.at) : undefined;
+  const focus = (thread: Thread, ix: number) => {
+    open(true);
+    change({ ...sel, chat: thread.id, msg: ix });
+  };
+  const pick = (at: number) => {
+    const entry = items[at];
+    if (entry) focus(entry.row.t, entry.ix);
+  };
+  const next = (d: number) => pick(index + d);
+  const openParallel = (v: Selection) => {
+    if (v.during) {
+      trail.current.push({ sel: { ...sel, chat: active?.id, msg: currentIx }, q: query });
+      search("");
+      open(false);
+    }
+    change(v);
+  };
+  const compareSlice = () => {
+    if (backTo) {
+      change(backTo.source);
+      search(backTo.query);
+      open(backTo.reading);
+      setComparison(undefined);
+    } else if (mix.prior && span) {
+      setComparison({ source: { ...sel, chat: active?.id, msg: currentIx }, query, at: mix.prior, reading: mobile });
+      search("");
+      open(false);
+      change({ span: mix.prior, show, feed: byTime, part, page: sel.page, bin: sel.bin });
+    }
+  };
+  const goBack = () => {
+    if (!wait) return;
+    const to = trail.current.pop();
+    search(to?.q ?? "");
+    change(to?.sel ?? { span: sel.span, show: "all", chat: wait.t.id, msg: Math.max(0, wait.ix) });
+    open(true);
+  };
+  const setFilter = (f: Filter) => {
+    open(true);
+    change({ span, show: show === f && f !== "all" ? "all" : f, page: sel.page });
+  };
+  const clean = () => {
+    search("");
+    change({ span, show: "all" });
+    open(false);
+  };
+  const showFeed = (feed: boolean) => {
+    open(false);
+    change({ ...sel, show: show === "median" ? "all" : show, bin: undefined, feed, chat: active?.id, msg: currentIx });
+  };
+  useLayoutEffect(() => {
+    const el = box.current,
+      entry = el?.querySelector<HTMLElement>("[data-focus]");
+    if (!el || !entry) return;
+    if (el.contains(document.activeElement) && entry !== document.activeElement) entry.focus({ preventScroll: true });
+    const frame = el.getBoundingClientRect(),
+      target = entry.getBoundingClientRect();
+    if (index === 0) el.scrollTop = 0;
+    else if (target.top < frame.top || target.bottom > frame.bottom)
+      el.scrollTop += target.top - frame.top - (frame.height - target.height) / 2;
+  }, [index, mobile, show, byTime, needle, span, sample]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (
+        e.defaultPrevented ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        document.querySelector('dialog[open],[role="dialog"][aria-modal="true"]')
+      )
+        return;
+      const target = e.target as Element;
+      if (target.closest?.("input,textarea,select,[contenteditable=true],[role=slider]")) return;
+      const rect = parent.current?.getBoundingClientRect();
+      if (!rect || rect.top > innerHeight * 0.65 || rect.bottom < innerHeight * 0.3) return;
+      if (e.key === "/" || e.key === "?") {
+        e.preventDefault();
+        open(false);
+        qref.current?.focus();
+        return;
+      }
+      if (e.key === "Escape") {
+        if (mobile && window.matchMedia("(max-width: 760px)").matches) open(false);
+        else if (needle) search("");
+        else if (wait) goBack();
+        else if (span) change({ show: "all", span: null });
+        return;
+      }
+      const arrow = target.closest?.(".cThreadList") || target === document.body;
+      if (arrow && (e.key === "Home" || e.key === "End") && target !== document.body) {
+        e.preventDefault();
+        pick(e.key === "Home" ? 0 : items.length - 1);
+        return;
+      }
+      const down = ["j", "о"].includes(e.key.toLowerCase()) || (arrow && e.key === "ArrowDown");
+      const up = ["k", "л"].includes(e.key.toLowerCase()) || (arrow && e.key === "ArrowUp");
+      if (down || up) {
+        e.preventDefault();
+        next(down ? 1 : -1);
+      }
+    };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  });
+  const counts = Object.fromEntries(
+    filters.map((f) => [
+      f,
+      f === "median" ? answerOrder(base).filter(matches).length : base.filter((r) => r.matches[f]).length,
+    ]),
+  ) as Record<Filter, number>;
+  const main: Filter[] = span
+    ? ["all", "median", "queue", "waited", "unanswered", "paid"]
+    : ["all", "look", "median", "unanswered", "waited", "paid"];
+  if (!main.includes(show)) main.splice(1, 0, show);
+  const extra = filters.filter((f) => !main.includes(f));
+  const atEnd = clock(p.start + ((span?.[1] ?? p.points.length) - 1) * 60000);
+  const notesExist = c.threads.some((t) => !!notes[threadNote(p.id, t.id)]);
+  const defaultLabel = part ? partNames[part] : show === "all" ? (span ? "Чаты в отрезке" : "Все чаты") : labels[show];
+  const suggestion = show !== "all" || sel.page != null || needle || byTime;
+  const selectedTime = wait
+    ? atSecond(wait.from) + "–" + atSecond(wait.to)
+    : span
+      ? clock(bounds(p, span).from) + "–" + edgeClock(bounds(p, span).to)
+      : "вся смена";
+  return (
+    <section
+      ref={parent}
+      className={"card cDesk" + (mobile && active ? " cReading" : "")}
+      aria-label="Чаты и сообщения смены"
+    >
+      {wait ? (
+        <div className="cParallel">
+          <button className="cReturn" onClick={goBack} title="Вернуться к исходному диалогу">
+            <ArrowLeft size={16} />К {wait.w.by === null ? "ожиданию" : "ответу"}
+          </button>
+          <div>
+            <b>
+              Пока {fanLabel(wait.t, hide)} ждал · {secs(wait.w.seconds)}
+            </b>
+            <small>
+              {selectedTime} · {wait.t.page}
+            </small>
+          </div>
+          <span>
+            В других чатах · <b>{wait.work.sent}</b> исх. без Hi · <b>{wait.work.fan}</b> вх.
+          </span>
+          {!locked && (
+            <button className="cTextButton" onClick={() => graph()}>
+              <ArrowUpToLine size={14} />К графику
+            </button>
+          )}
+        </div>
+      ) : (
+        <>
+          <Scope
+            clockButton={clockButton}
+            listFiltered={!!(page || needle)}
+            readingPreference={reading}
+            setReading={setReading}
+            s={s}
+            p={p}
+            c={c}
+            sel={sel}
+            change={change}
+            width={width}
+            graph={() => graph()}
+            where={where}
+            locked={locked}
+            liveCount={
+              tracking
+                ? {
+                    chats: new Set(items.map((x) => x.row.t.id)).size,
+                    shown: items.length,
+                    mode: show === "median" ? "ответов" : byTime ? "сообщений" : "",
+                  }
+                : undefined
+            }
+            paceNote={show === "all" || show === "pace" ? tempoChange(mix) : ""}
+            onCompare={compareSlice}
+            returnTo={backTo?.source.span}
+          />
+          {(show === "pace" || (span && show === "all")) && (
+            <div className="cSourceRow" aria-label="Из чего сложился темп">
+              <div>
+                <b>Исходящие</b>
+                <small>{mix.before ? "Было → стало" : "Без Hi и рассылок"}</small>
+              </div>
+              {parts
+                .filter((k) => k !== "tail" || mix.now.tail || mix.before?.tail)
+                .map((k) => (
+                  <button
+                    key={k}
+                    title={partHelp[k]}
+                    aria-pressed={part === k}
+                    disabled={!mix.now[k] && part !== k}
+                    onClick={() => {
+                      search("");
+                      if (k === part) change({ show: "all", span });
+                      else change({ span, show: "pace", feed: true, part: k });
+                      open(false);
+                    }}
+                  >
+                    <span>
+                      <i data-part={k} />
+                      {partNames[k]}
+                    </span>
+                    <b>
+                      {mix.before && <small>{mix.before[k]} → </small>}
+                      {mix.now[k]}
+                    </b>
+                  </button>
+                ))}
+            </div>
+          )}
+          <div className="cFilters">
+            <div className="cFacets">
+              {main.map((f) => (
+                <button key={f} title={help[f]} aria-pressed={show === f} onClick={() => setFilter(f)}>
+                  {f === "all" ? (span ? "Все чаты" : "Все") : f === "queue" ? "Ждали в " + atEnd : labels[f]}
+                  <b>{counts[f]}</b>
+                </button>
+              ))}
+              <label className="cMore">
+                <SlidersHorizontal size={13} />
+                Ещё
+                <ChevronDown size={12} />
+                <select
+                  aria-label="Дополнительные фильтры"
+                  value=""
+                  onChange={(e) => {
+                    if (e.target.value) setFilter(e.target.value as Filter);
+                  }}
+                >
+                  <option value="" disabled>
+                    Другие группы
+                  </option>
+                  {extra.map((f) => (
+                    <option key={f} value={f}>
+                      {labels[f]} · {counts[f]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="cMode">
+              <button
+                aria-label="Список переписок"
+                title="Список переписок"
+                aria-pressed={!byTime && show !== "median"}
+                onClick={() => showFeed(false)}
+              >
+                <MessagesSquare />
+                Чаты
+              </button>
+              <button
+                aria-label="Лента сообщений"
+                title="Все сообщения по порядку"
+                aria-pressed={!!byTime}
+                onClick={() => showFeed(true)}
+              >
+                <ListOrdered />
+                Лента
+              </button>
+            </div>
+          </div>
+          {show === "median" && (
+            <AnswerStrip
+              p={p}
+              all={allAnswers.length}
+              answers={answers}
+              choose={(a) => focus(a.thread, a.ix)}
+              selected={selected}
+            />
+          )}
+        </>
+      )}
+      <div className="cLayout">
+        <aside className="cRoster" aria-label="Список диалогов">
+          <div className="cRosterTools">
+            <label className="cSearch">
+              <Search size={15} />
+              <input
+                ref={qref}
+                aria-label="Найти сообщение"
+                value={query}
+                autoComplete="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    search("");
+                  }
+                  if (e.key === "Enter" && item) pick(index);
+                }}
+                onChange={(e) => {
+                  search(e.target.value);
+                  if (sel.chat) change({ ...sel, chat: undefined, msg: undefined });
+                }}
+                placeholder="Найти сообщение"
+              />
+              {query ? (
+                <button
+                  aria-label="Очистить поиск"
+                  onClick={() => {
+                    search("");
+                    qref.current?.focus();
+                  }}
+                >
+                  <X size={14} />
+                </button>
+              ) : (
+                <kbd>/</kbd>
+              )}
+            </label>
+            <label className="cSelect">
+              {page ?? "Страницы"}
+              <ChevronDown size={13} />
+              <select
+                aria-label="Страница диалога"
+                value={sel.page ?? ""}
+                onChange={(e) =>
+                  change({
+                    ...sel,
+                    page: e.target.value === "" ? undefined : Number(e.target.value),
+                    chat: undefined,
+                    msg: undefined,
+                  })
+                }
+              >
+                <option value="">Все страницы</option>
+                {p.pages.map((v, i) => (
+                  <option value={i} key={v.pageLabel}>
+                    {v.pageLabel}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="cListContext">
+            <span title={help[show]}>
+              {sel.bin != null ? binNames[sel.bin] : byTime ? "По времени" : defaultLabel} · {items.length}
+            </span>
+            {needle || sel.page != null || sel.bin != null ? (
+              <button
+                onClick={() => {
+                  if (wait) {
+                    search("");
+                    change({ ...sel, page: undefined });
+                  } else clean();
+                }}
+              >
+                Сбросить <X size={11} />
+              </button>
+            ) : notesExist ? (
+              <button onClick={() => setFilter("saved")}>
+                <StickyNote size={12} />
+                {counts.saved}
+              </button>
+            ) : (
+              <small>↑ ↓ · J K</small>
+            )}
+          </div>
+          <div ref={box} className="cThreadList" aria-label={byTime ? "Сообщения по времени" : "Чаты смены"}>
+            {listItems.map((entry, i) => (
+              <ListEntry
+                item={entry}
+                key={entry.row.t.id + "-" + entry.ix}
+                selected={i + firstItem === index}
+                onPick={() => pick(i + firstItem)}
+                sel={sel}
+                p={p}
+                s={s}
+                q={query}
+                hide={hide}
+                saved={!!notes[threadNote(s.id, entry.row.t.id)]}
+                central={pair.includes(i + firstItem)}
+              />
+            ))}
+            {!items.length && (
+              <div className="cNothing">
+                <Inbox />
+                <b>{query ? "Совпадений нет" : byTime ? "Здесь никто не писал" : "Нет подходящих чатов"}</b>
+                <span>
+                  {wait
+                    ? "Показаны только другие чаты с сообщениями за время ожидания."
+                    : query || page
+                      ? "Попробуйте убрать поиск или фильтр страницы."
+                      : show === "median"
+                        ? sel.bin != null
+                          ? "В этой группе нет ответов. Выберите другую длительность или покажите все чаты."
+                          : "За это время не было ответов для расчёта медианы."
+                        : byTime
+                          ? "В списке чатов видны и те, кто в это время ждал."
+                          : help[show]}
+                </span>
+                {wait ? (
+                  <button onClick={goBack}>Вернуться в диалог</button>
+                ) : suggestion ? (
+                  <button onClick={clean}>
+                    Все чаты за {span ? selectedTime : "смену"}
+                    <ArrowRight size={14} />
+                  </button>
+                ) : (
+                  <button onClick={() => change({ span: null, show: "all" })}>Вся смена</button>
+                )}
+              </div>
+            )}
+          </div>
+        </aside>
+        {active ? (
+          <Transcript
+            key={active.id}
+            c={c}
+            p={p}
+            s={s}
+            row={item.row}
+            sel={sel}
+            change={openParallel}
+            activeIx={currentIx}
+            draft={drafts[active.id] ?? null}
+            setDraft={(value) =>
+              writeDraft((prev) => {
+                const next = { ...prev };
+                if (value == null) delete next[active.id];
+                else next[active.id] = value;
+                return next;
+              })
+            }
+            select={(ix) => focus(active, ix)}
+            graph={graph}
+            q={query}
+            hide={hide}
+            setHide={conceal}
+            mobile={mobile}
+            back={() => open(false)}
+            total={items.length}
+            selected={index}
+            step={next}
+          />
+        ) : (
+          <div className="cNothing cNoDialog">
+            <MessageCircle />
+            <strong>{wait ? "Других сообщений за время ожидания нет" : "Переписок для этого выбора нет"}</strong>
+            <span>
+              {selectedTime} · {labels[show]}
+            </span>
+            {span && !wait && <button onClick={() => clockButton.current?.click()}>Изменить отрезок</button>}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

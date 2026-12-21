@@ -9,7 +9,7 @@
     "apps/runtime/src/services/shift-review.ts": 1,
     "apps/runtime/src/services/telegram-report.ts": 1,
     "apps/runtime/src/sync/fansly/lib/dm-normalize.ts": 1,
-    "apps/workboard/src/screens/review/interval.ts": 1,
+    "apps/workboard/src/screens/review/studio/conversation.ts": 1,
     "packages/db/src/repositories/ai-usage.ts": 1,
     "packages/db/src/repositories/message-archive.ts": 1,
     "packages/demo/core.ts": 1,

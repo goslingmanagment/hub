@@ -1,8 +1,9 @@
-import { ArrowRight, CalendarDays, ChartNoAxesCombined, MessageSquareText, Users } from "lucide-react";
+import { ArrowRight, CalendarDays, ChartNoAxesCombined, ChevronRight, MessageSquareText, Users } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 import { formatDuration, formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
-import { ScreenHeader } from "@/shared/ScreenHeader";
+import { useEffect } from "react";
+import "@/studio/studio.css";
 import { useOwnName, useWaitingCount } from "@/shared/identity";
 import { shiftPath, useBackState } from "@/shared/links";
 import { useMe } from "@/shared/useMe";
@@ -28,39 +29,89 @@ export default function HomeHeader({ team: leadsTeam, both }: { team: boolean; b
   const date = formatWeekdayDay(new Date());
   const status = leadsTeam
     ? teams && `${live} ${ruPlural(live, "чаттер", "чаттера", "чаттеров")} на смене`
-    : current && `${current.ongoing ? "На смене" : "Последняя смена, " + formatWeekdayDay(current.startedAt)} · ${formatDuration(current.workedMinutes)}`;
+    : current &&
+      `${current.ongoing ? "На смене" : "Последняя смена, " + formatWeekdayDay(current.startedAt)} · ${formatDuration(current.workedMinutes)}`;
+  useEffect(() => {
+    document.title = "Сегодня — Workboard β";
+  }, []);
   return (
-    <ScreenHeader
-      title={leadsTeam ? "Команда сегодня" : name ? `Привет, ${name}!` : "Сегодня"}
-      documentTitle="Сегодня"
-      meta={<span className="wb-home-status" data-live={!!(leadsTeam ? live : current?.ongoing)}>{leadsTeam && home.data && formatTimeOfDay(home.data.serverNow) + " МСК · "}{status || date}</span>}
-      actions={
-        <span className="wb-home-actions">
-          {both && <Link to={{ search: "?" + other }}>{leadsTeam ? "Мои показатели" : "Вся команда"}</Link>}
-          {leadsTeam && teams?.length ? (
-            <button type="button" onClick={() => document.getElementById("home-schedule")?.scrollIntoView({ block: "start" })}>
-              <CalendarDays size={16} />График
-            </button>
-          ) : <Link to="/shifts/schedule"><CalendarDays size={16} />График</Link>}
+    <header className="wb-studio wb-today-intro">
+      <div className="intro">
+        <div>
+          <h1>{leadsTeam ? "Команда сегодня" : name ? `Привет, ${name}!` : "Сегодня"}</h1>
+          {leadsTeam ? (
+            <div className="status">
+              <i className={live ? "dot mint" : "dot blue"} />
+              {home.data && (
+                <>
+                  {formatTimeOfDay(home.data.serverNow)} МСК
+                  <span className="sep" />
+                </>
+              )}
+              {status || date}
+            </div>
+          ) : (
+            <Link to="/shifts/mine" className="status">
+              <i className={current?.ongoing ? "dot mint" : "dot blue"} />
+              {status || date}
+              <ChevronRight size={14} />
+            </Link>
+          )}
+        </div>
+        <div className="actions">
+          {both && (
+            <Link className="btn quiet" to={{ search: "?" + other }}>
+              {leadsTeam ? "Мои показатели" : "Вся команда"}
+            </Link>
+          )}
           {leadsTeam ? (
             <>
-              <Link to="/team"><Users size={16} />Команда</Link>
-              <Link to="/waiting" className="wb-home-primary">
-                Все задачи{waiting?.unknown ? " · ?" : waiting ? " · " + waiting.value : ""}<ArrowRight size={16} />
+              {teams?.length ? (
+                <button
+                  className="btn quiet"
+                  type="button"
+                  onClick={() => document.getElementById("home-schedule")?.scrollIntoView({ block: "start" })}
+                >
+                  <CalendarDays size={17} />
+                  График
+                </button>
+              ) : (
+                <Link className="btn quiet" to="/shifts/schedule">
+                  <CalendarDays size={17} />
+                  График
+                </Link>
+              )}
+              <Link className="btn quiet" to="/team">
+                <Users size={17} />
+                Команда
+              </Link>
+              <Link to="/waiting" className="btn primary">
+                Все задачи{waiting?.unknown ? " · ?" : waiting ? " · " + waiting.value : ""}
+                <ArrowRight size={16} />
               </Link>
             </>
           ) : (
             <>
-              <button type="button" onClick={() => document.getElementById("today-handover")?.scrollIntoView({ block: "center" })}>
-                <MessageSquareText size={16} />Передача смены{handover > 0 && " · " + handover}
+              <button
+                className="btn quiet"
+                type="button"
+                onClick={() => document.getElementById("today-handover")?.scrollIntoView({ block: "center" })}
+              >
+                <MessageSquareText size={17} />
+                Передача смены{handover > 0 && <i className="dot peach" />}
               </button>
-              <Link className="wb-home-primary" to={current && who ? shiftPath(who, current.startedAt) : "/shifts/mine"} state={{ back }}>
-                <ChartNoAxesCombined size={16} />{current && who ? "Разбор смены" : "Мои смены"}
+              <Link
+                className="btn primary"
+                to={current && who ? shiftPath(who, current.startedAt) : "/shifts/mine"}
+                state={{ back }}
+              >
+                <ChartNoAxesCombined size={17} />
+                {current && who ? "Разбор смены" : "Мои смены"}
               </Link>
             </>
           )}
-        </span>
-      }
-    />
+        </div>
+      </div>
+    </header>
   );
 }
