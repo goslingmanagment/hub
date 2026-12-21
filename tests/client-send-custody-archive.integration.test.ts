@@ -57,13 +57,13 @@ afterAll(async () => { await harness?.stop(); });
 const query = async (text: string, values: unknown[] = []) => (await harness.pool.query(text, values)).rows;
 
 /** A greeting dispatched ten minutes ago whose ticket ran out with no report: held. */
-async function held(input: { page?: number; userId?: number; group?: ClientClaimGroup } = {}) {
+async function held(input: { page?: number; userId?: number; group?: ClientClaimGroup; textRevision?: number } = {}) {
   const page = input.page ?? pageId;
   const fanRef = nextId();
   const attemptId = randomUUID();
   const result = await applyClientClaimAction(harness.db, {
     action: "dispatch", pageId: page, fanRef, userId: input.userId ?? me, attemptId, instanceId: I1, purpose: "greeting",
-    group: input.group ?? GROUP, partIndex: 0, textRevision: 1, leaseToken: null, flagRevision: 0, rate: CLIENT_GREETING_SEND_RATE,
+    group: input.group ?? GROUP, partIndex: 0, textRevision: input.textRevision ?? 1, leaseToken: null, flagRevision: 0, rate: CLIENT_GREETING_SEND_RATE,
   });
   expect(result.ok).toBe(true);
   await harness.pool.query(
@@ -278,7 +278,7 @@ describe("closing a held Fansly greeting on the archive's copy", () => {
     expect(await custody(resolved.attemptId)).toEqual({ state: "resolved_not_sent", platform_message_id: null });
   });
 
-  it("lists only Fansly one-part greetings past their ticket and the grace", async () => {
+  it("skips fresh and multipart dispatches and edited OnlyFans greetings", async () => {
     const fresh = await held();
     await harness.pool.query(
       "update client_send_custody set ticket_expires_at = now() - interval '30 seconds' where attempt_id = $1",
@@ -288,5 +288,66 @@ describe("closing a held Fansly greeting on the archive's copy", () => {
     const onlyfans = await held({ page: ofPageId });
     const listed = (await listHeldSendsForArchiveProof(harness.db, { limit: 100 })).map((row) => row.attemptId);
     for (const send of [fresh, twoParts, onlyfans]) expect(listed).not.toContain(send.attemptId);
+  });
+});
+
+describe("a held OnlyFans greeting with no receipt", () => {
+  async function generated(userId = me) {
+    const generationRef = randomUUID();
+    const send = await held({ page: ofPageId, group: { ...GROUP, generationRef }, textRevision: 0 });
+    await query(
+      `insert into ai_generation_content (generation_ref, feature, model, provider, user_id, page_id, conversation_ref, fan_ref,
+         prompt_blocks, completion, params, created_at)
+       values ($1, 'hi-greeting', 'anthropic:test', 'anthropic', $2, $3, $4, $4, '[]', 'hey you', '{}', $5::timestamptz - interval '1 second')`,
+      [generationRef, userId, ofPageId, send.fanRef, send.dispatchedAt],
+    );
+    return { ...send, generationRef };
+  }
+
+  async function outgoing(send: Held, text = "hey you") {
+    const id = nextId();
+    await query(
+      `insert into message_archive (account_id, platform, conversation_ref, fan_native_id, message_ref, native_message_id,
+         sender_role, is_sent_by_me, occurred_at, text_plain)
+       values ($1, 'onlyfans', $2, $2, $3::text, $3::text::bigint, 'model', true, $4::timestamptz + interval '2 seconds', $5)`,
+      [ofPageId, send.fanRef, id, send.dispatchedAt, text],
+    );
+    return id;
+  }
+
+  it("records the native id and greeting once, with the generation reference and no invented receipt or outbound call", async () => {
+    const send = await generated();
+    const id = await outgoing(send);
+    expect(await listHeldSendsForArchiveProof(harness.db, { limit: 100 })).toContainEqual(ref(send));
+    const trap = await armNoOutboundTrap(harness);
+    try {
+      await runClientSendArchiveSweep({ db: harness.db, logger });
+      expect(await closeHeldSendOnArchiveProof(harness.db, ref(send))).toMatchObject({ outcome: "skipped" });
+      await trap.assertNoOutbound();
+    } finally {
+      await trap.restore();
+    }
+    expect(await custody(send.attemptId)).toEqual({ state: "sent", platform_message_id: id });
+    expect(await greeting(send)).toMatchObject({ first_message_ref: id, first_attempt_id: send.attemptId });
+    expect(await proofs(send)).toEqual([expect.objectContaining({
+      platform: "onlyfans", payload: expect.objectContaining({ generationRef: send.generationRef, attribution: null, platformMessageId: id }),
+    })]);
+  });
+
+  it("leaves ambiguous, different, deleted and another user's messages held", async () => {
+    const ambiguous = await generated();
+    await outgoing(ambiguous);
+    await outgoing(ambiguous, "a different message");
+    const edited = await generated();
+    await outgoing(edited, "hey you!");
+    const deleted = await generated();
+    await query("update message_archive set deleted_at = now() where message_ref = $1", [await outgoing(deleted)]);
+    const wrong = await generated(other);
+    await outgoing(wrong);
+    for (const send of [ambiguous, edited, deleted, wrong]) {
+      expect(await closeHeldSendOnArchiveProof(harness.db, ref(send))).toMatchObject({ outcome: "skipped" });
+      expect(await custody(send.attemptId)).toMatchObject({ state: "dispatching" });
+      expect(await proofs(send)).toEqual([]);
+    }
   });
 });

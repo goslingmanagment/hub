@@ -395,7 +395,7 @@ export function noticesOf(board: Board, report: Report, own: boolean): RailLine[
         ? `После сдачи появилась продажа ${fanOf(late[0]!)}, ${usd(late[0]!.netMills)}: учтётся в следующей смене.`
         : `После сдачи появилось ${salesCount(late.length)}: учтутся в следующей смене.`, { rows: [late[0]!], link: "Показать" }));
     }
-    const cards = rows.filter((row) => row.proposal?.state === "late");
+    const cards = rows.filter((row) => row.proposal?.kind === "owner_change" && row.proposal.state === "late");
     if (cards.length > 0) out.push(line("cards", "spark", "wait", `Генгар дочитал: ${cards.length}\u00a0${plural(cards.length, "правка", "правки", "правок")}.`, { rows: [cards[0]!], link: "Показать" }));
   }
   if (board.candidate?.gengar.state === "silent") out.push(line("silent", "clock", null, "Подтверждён по проверке Hub. Генгар дочитает позже, его проверка придёт сюда же."));

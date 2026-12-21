@@ -360,14 +360,16 @@ async function confirmCandidate(
     if (phaseOf(locked) !== "confirm") return { done: "not_ready" as const };
     // What is signed is what the board shows in «Подтвердите» (`signableOf`, the one computation of both), read here in
     // the turn: settlements since the hand-in, the person's comments now, the cards kept, «мимо площадки» confirmed.
-    const { lines, offPlatform, sums, count, proposals, applied, oldWay } = await signableOf(db, { subject, catalog, handin: locked, candidate });
+    const { lines, offPlatform, sums, count, proposals, applied, oldWay } = await signableOf(db, {
+      subject, catalog, handin: locked, candidate, bySignature: options.bySignature === true,
+    });
     // «Подтверждаю» signs what the person saw: a colleague's answer or a decision since the board was drawn changes it,
     // and then nothing is made — the fresh board says «Было …, стало …» and the person presses again.
     if ((input.seenTotalMills !== undefined && input.seenTotalMills !== sums.totalMills) || (input.seenCount !== undefined && input.seenCount !== count)) {
       return { done: "changed" as const };
     }
-    // The signature at «Сдать смену» never takes a card of Gengar the person has not seen, money or a note alike, and
-    // signs only the candidate as handed in: the same sales at the same amounts, not merely the same total and count.
+    // On the original signature, signableOf leaves comments outside the version. An ownership
+    // proposal or a change to any signed amount still requires the person to confirm.
     if (options.bySignature === true && proposals.some((one) => one.state === "proposed")) return { done: "changed" as const };
     if (options.bySignature === true && !sameAsSigned(candidate, { lines, pages: sums.pages, offPlatform })) return { done: "changed" as const };
     const made = await insertHandinVersion(db, {
@@ -432,8 +434,9 @@ export async function applyHandInSignature(app: BoardApp, input: { shiftId: numb
     await decline("not_person");
     return false;
   }
-  // Gengar's card waits for the person's answer: the report is not what they signed.
-  if ((await listHandinProposals(app.db, handin.id)).some((one) => one.candidateId === candidate.id && one.state === "proposed")) {
+  // Only an ownership card asks for a decision. A comment stays attributed to the agent.
+  if ((await listHandinProposals(app.db, handin.id)).some((one) =>
+    one.candidateId === candidate.id && one.kind === "owner_change" && one.state === "proposed")) {
     await decline("proposals");
     return false;
   }
@@ -1069,7 +1072,7 @@ export async function readShiftReportChecks(
  * `agentShiftReportCheckAnswer`: Gengar's answer to one candidate — «замечаний нет» (no proposal) or proposals, each a
  * sale of the candidate and a legal word. Never a confirmation. Verifies inside the same transaction that the calling
  * key's linked agent person matches the candidate's stored `expected_reviewer_person_id`. After the report is counted
- * the proposals are late: a matter for the person, cards on the counted board, nothing changed by themselves.
+ * late notes stay on the report. Only a proposed ownership change asks the person to act.
  */
 export async function answerShiftReportCheck(
   app: BoardApp,
@@ -1312,7 +1315,8 @@ export async function pulseReport(app: Pick<AppContext, "db">, userId: number, n
     ...await listSaleClaims(app.db, { sideUserIds, states: ["asked"], kinds: ["claim"], limit: 1 }),
     ...await listOpenTakeNotices(app.db, now, { sideUserIds }),
   ];
-  const late = current.handin === null ? false : (await listHandinProposals(app.db, current.handin.id)).some((one) => one.state === "late");
+  const late = current.handin !== null && (await listHandinProposals(app.db, current.handin.id))
+    .some((one) => one.kind === "owner_change" && one.state === "late");
   // A sale after the hand-in waits for nobody: it lands in the person's next shift by itself (the sale game).
   return { shiftId: current.shiftId, phase, needsMe: phase === "confirm" || asked.length > 0 || late || current.othersWaiting };
 }

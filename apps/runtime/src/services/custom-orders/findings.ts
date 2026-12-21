@@ -402,9 +402,7 @@ export async function actOnCustomFindingAs(
  *                moment it was opened); the two sets are compared, and only then the matters close (withdrawn) — those
  *                kinds are no longer written. «Не кастом» marks (`custom_sale_dismissals`) become dismissed findings.
  *                Idempotent: every pass with the switch on runs it, and finds nothing more to do.
- *   matters      `custom.finding` — a finding open a day, for the check's leader of its page; `custom.findings_owner`
- *                — one line for the owner with how many stand open three days. The test realm's findings go to its
- *                own leaders, never into the owner's count.
+ *   matters      `custom.finding` — a finding open a day, for the check's leader of its page.
  */
 
 type FindingsPassApp = Pick<AppContext, "db" | "logger">;
@@ -412,10 +410,8 @@ type FindingsPassApp = Pick<AppContext, "db" | "logger">;
 const HOUR_MS = 3_600_000;
 /** Sales and shift reports are looked through this far back for new findings. */
 export const FINDINGS_LOOK_BACK_DAYS = 14;
-/** An open finding becomes the check's leader's matter after this long … */
+/** An open finding becomes the check's leader's matter after this long. */
 export const FINDING_MATTER_HOURS = 24;
-/** … and the owner's line after this long. */
-export const FINDINGS_OWNER_HOURS = 72;
 export const CARD_KIND = "custom.card_without_order";
 const SYSTEM: MatterActor = { door: "system" };
 
@@ -512,8 +508,8 @@ export interface FindingMatter {
 }
 
 /**
- * The matters of the open findings, pure (C1): each a day open → the check's leader of its page (`leadOf`); the ones
- * three days open, of the live agency, → one line for the owner with the count.
+ * The check's leader gets the finding. Reconcile the retired owner summary to empty so an old
+ * duplicate closes without dismissing any finding on the customs board.
  */
 export function findingMatters(input: {
   findings: readonly OpenCustomFindingRow[];
@@ -522,10 +518,8 @@ export function findingMatters(input: {
 }): { "custom.finding": FindingMatter[]; "custom.findings_owner": FindingMatter[] } {
   const out = { "custom.finding": [] as FindingMatter[], "custom.findings_owner": [] as FindingMatter[] };
   const age = (finding: OpenCustomFindingRow) => input.now.getTime() - finding.createdAt.getTime();
-  const long: OpenCustomFindingRow[] = [];
   for (const finding of input.findings) {
     if (age(finding) < FINDING_MATTER_HOURS * HOUR_MS) continue;
-    if (!finding.test && age(finding) >= FINDINGS_OWNER_HOURS * HOUR_MS) long.push(finding);
     out["custom.finding"].push({
       key: `custom.finding:${finding.id}`,
       title: `Кастом без заказа: ${SOURCE_WORDS[finding.source] ?? finding.source}, ${finding.pageLabel ?? "страница не известна"}`,
@@ -534,17 +528,6 @@ export function findingMatters(input: {
       owner: input.leadOf(finding.pageId),
       evidence: { findingId: finding.id, source: finding.source, since: finding.createdAt.toISOString(), happenedAt: finding.happenedAt.toISOString() },
       link: `/workboard/customs?finding=${finding.id}`,
-    });
-  }
-  if (long.length > 0) {
-    out["custom.findings_owner"].push({
-      key: "custom.findings_owner:all",
-      title: `Кастомы без заказа больше трёх дней: ${long.length}`,
-      object: null,
-      pageIds: [],
-      owner: { role: "owner" },
-      evidence: { count: long.length, findingIds: long.map((finding) => finding.id).slice(0, 50) },
-      link: "/workboard/customs",
     });
   }
   return out;

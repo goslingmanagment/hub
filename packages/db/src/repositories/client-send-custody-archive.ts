@@ -32,9 +32,10 @@ import { insertObservation } from "./observations.ts";
 // ~41 s ahead, which put every report of it outside the window, and could have
 // put an earlier message of the same person inside it. It is not read here.
 //
-// The archive's copy is the confirmation, as the extension's own history read
-// is: the rule "Fansly's response plus a confirmation" stands. Database only:
-// nothing here sends, re-sends or asks Fansly anything. The close is the
+// OnlyFans can lose the receipt itself. For an unedited greeting Hub generated,
+// the exact generation and the only outgoing message can prove the dispatch
+// together (onlyFansGreetingCopy). This never stands in for a Fansly receipt.
+// Database only: nothing here sends, re-sends or asks a platform anything. The close is the
 // dispatcher's `sent` report through the same rules (reportClientSentOnProof),
 // under the fan's lock, journaled in `observations` first; a report of the
 // extension that lands first wins and the close then writes nothing.
@@ -87,18 +88,27 @@ export interface HeldSendArchiveAttribution {
   } | null;
 }
 
-/** One held send and every report of a send to its fan around its dispatch. */
+/** A unique, exact archive match to the dispatch's own generation. No message text leaves SQL. */
+interface OnlyFansGreetingCopy {
+  id: number;
+  generationRef: string;
+  platformMessageId: string;
+  occurredAt: Date;
+}
+
+/** One held send and the evidence of a send to its fan around its dispatch. */
 export interface HeldSendArchiveEvidence {
   now: Date;
   custody: HeldSendArchiveCustody;
   attributions: readonly HeldSendArchiveAttribution[];
+  onlyFansCopy?: OnlyFansGreetingCopy | null;
 }
 
 export type HeldSendArchiveSkipReason =
   /** Not a dispatch past its ticket and the grace (sent, failed, resolved, set aside, or still in flight). */
   | "not_held"
-  /** Not a one-part greeting sent from the preview on Fansly. */
-  | "not_fansly_greeting"
+  /** Not a one-part preview greeting on a supported platform. */
+  | "not_eligible_greeting"
   /** No report of a send by the dispatcher to this fan whose message went out within the window. */
   | "no_attribution"
   /** Every such report is another send's already. */
@@ -110,6 +120,7 @@ export type HeldSendArchiveSkipReason =
 
 export type HeldSendArchiveDecision =
   | { close: true; attribution: HeldSendArchiveAttribution; platformMessageId: string; sentAt: Date }
+  | { close: true; attribution: null; copy: OnlyFansGreetingCopy; platformMessageId: string; sentAt: Date }
   | { close: false; reason: HeldSendArchiveSkipReason };
 
 /**
@@ -123,11 +134,20 @@ function heldSendReportTime(row: Pick<HeldSendArchiveAttribution, "archive" | "r
 /** The rule, without a database. Every condition must hold, or the send is left as it is. */
 export function decideHeldSendArchiveProof(evidence: HeldSendArchiveEvidence): HeldSendArchiveDecision {
   const { custody, now } = evidence;
-  if (custody.platform !== "fansly" || custody.origin !== "preview-send" || custody.purpose !== "greeting"
-    || custody.partCount !== 1) return { close: false, reason: "not_fansly_greeting" };
+  if ((custody.platform !== "fansly" && custody.platform !== "onlyfans") || custody.origin !== "preview-send" || custody.purpose !== "greeting"
+    || custody.partCount !== 1) return { close: false, reason: "not_eligible_greeting" };
   if (custody.state !== "dispatching" || custody.ticketExpiresAt === null
     || custody.ticketExpiresAt.getTime() > now.getTime() - CLIENT_SEND_ARCHIVE_GRACE_MS) {
     return { close: false, reason: "not_held" };
+  }
+  if (custody.platform === "onlyfans") {
+    const copy = evidence.onlyFansCopy;
+    if (!copy) return { close: false, reason: "not_in_archive" };
+    if (evidence.attributions.length > 0) return { close: false, reason: "ambiguous" };
+    // OnlyFans timestamps have second precision. Allow rounding down by one second.
+    const lag = copy.occurredAt.getTime() - custody.createdAt.getTime();
+    if (!(lag >= -1_000 && lag <= 5_000) || copy.occurredAt > custody.ticketExpiresAt) return { close: false, reason: "not_in_archive" };
+    return { close: true, attribution: null, copy, platformMessageId: copy.platformMessageId, sentAt: copy.occurredAt };
   }
   const near = evidence.attributions.filter((row) => row.userId === custody.userId && row.fanRef === custody.fanRef
     && Math.abs(heldSendReportTime(row).getTime() - custody.createdAt.getTime()) <= CLIENT_SEND_ARCHIVE_PROOF_WINDOW_MS);
@@ -154,8 +174,10 @@ export interface HeldSendRef {
   fanRef: string;
 }
 
+const uneditedGreeting = sql`c.part_index = 0 and c.variant = 0 and c.text_revision = 0 and c.generation_ref not like 'manual:%'`;
+
 /**
- * The held one-part Fansly greetings past their ticket and the grace, newest first. A held send is
+ * The held one-part greetings past their ticket and the grace, newest first. A held send is
  * the fan's one open send: client_send_custody_one_open (0241) finds them, a handful.
  */
 export async function listHeldSendsForArchiveProof(db: Database, input: { limit: number }): Promise<HeldSendRef[]> {
@@ -165,7 +187,8 @@ export async function listHeldSendsForArchiveProof(db: Database, input: { limit:
     join pages p on p.id = c.page_id
     where c.state = 'dispatching'
       and c.ticket_expires_at <= clock_timestamp() - make_interval(secs => ${CLIENT_SEND_ARCHIVE_GRACE_MS / 1000})
-      and c.origin = 'preview-send' and c.purpose = 'greeting' and c.part_count = 1 and p.platform = 'fansly'
+      and c.origin = 'preview-send' and c.purpose = 'greeting' and c.part_count = 1
+      and (p.platform = 'fansly' or (p.platform = 'onlyfans' and ${uneditedGreeting}))
     order by c.created_at desc
     limit ${input.limit}`);
   return result.rows.map((row) => ({ attemptId: row.attempt_id, pageId: Number(row.page_id), fanRef: row.fan_ref }));
@@ -186,6 +209,44 @@ type AttributionEvidenceRow = {
 };
 
 const date = (value: Date | string) => new Date(value);
+
+/**
+ * Count all outgoing messages before testing the text: even a second, different message makes
+ * the chat ambiguous. Only a native, free text in this fan's conversation can match. A nearby
+ * second attempt or an id already used for any other send also rules the copy out.
+ */
+async function onlyFansGreetingCopy(db: Database, attemptId: string): Promise<OnlyFansGreetingCopy | null> {
+  const window = sql`make_interval(secs => ${CLIENT_SEND_ARCHIVE_PROOF_WINDOW_MS / 1000})`;
+  const [copy] = (await db.execute<{
+    id: string | number; generation_ref: string; message_ref: string; occurred_at: string | Date;
+  }>(sql`
+    select m.id, c.generation_ref, m.message_ref, m.occurred_at
+    from client_send_custody c
+    join ai_generation_content g on g.generation_ref = c.generation_ref and g.feature = 'hi-greeting'
+      and g.user_id = c.user_id and g.page_id = c.page_id and g.fan_ref = c.fan_ref
+      and g.conversation_ref = c.fan_ref and g.created_at <= c.created_at
+    cross join lateral (
+      select a.*, count(*) over () as outgoing from message_archive a
+      where a.account_id = c.page_id and a.platform = 'onlyfans' and a.conversation_ref = c.fan_ref
+        and a.is_sent_by_me and a.occurred_at between c.created_at - ${window} and c.created_at + ${window}
+    ) m
+    where c.attempt_id = ${attemptId}::uuid and ${uneditedGreeting}
+      and m.outgoing = 1 and m.fan_native_id = c.fan_ref and m.sender_role = 'model'
+      and m.native_message_id::text = m.message_ref and m.deleted_at is null and not m.content_pending
+      and not m.is_tip and coalesce(m.price_mills, 0) = 0 and m.media_metadata = '[]'::jsonb
+      and btrim(g.completion) <> '' and g.completion = m.text_plain
+      and not exists (select 1 from client_send_custody o where o.page_id = c.page_id
+        and o.fan_ref = c.fan_ref and o.attempt_id <> c.attempt_id
+        and o.created_at between c.created_at - ${window} and c.created_at + ${window})
+      and not exists (select 1 from client_send_custody o where o.page_id = c.page_id and o.platform_message_id = m.message_ref)
+      and not exists (select 1 from client_send_attributions a where a.platform = 'onlyfans' and a.page_id = c.page_id and a.platform_message_id = m.message_ref)
+      and not exists (select 1 from client_greetings h where h.page_id = c.page_id and h.fan_ref = c.fan_ref and h.first_message_ref = m.message_ref)
+      and not exists (select 1 from client_greetings_superseded h where h.page_id = c.page_id and h.fan_ref = c.fan_ref and h.first_message_ref = m.message_ref)
+  `)).rows;
+  return copy ? {
+    id: Number(copy.id), generationRef: copy.generation_ref, platformMessageId: copy.message_ref, occurredAt: date(copy.occurred_at),
+  } : null;
+}
 
 /**
  * The evidence of one send: its custody row, and every report of a send to its fan on its page
@@ -231,6 +292,7 @@ export async function readHeldSendArchiveEvidence(db: Database, attemptId: strin
     order by coalesce(m.occurred_at, a.recorded_at), a.platform_message_id`)).rows;
   return {
     now: date(row.now),
+    onlyFansCopy: row.platform === "onlyfans" ? await onlyFansGreetingCopy(db, attemptId) : null,
     custody: {
       attemptId: row.attempt_id, pageId: Number(row.page_id), fanRef: row.fan_ref, userId: Number(row.user_id),
       instanceId: row.instance_id, platform: row.platform, origin: row.origin, purpose: row.purpose,
@@ -285,7 +347,7 @@ export async function closeHeldSendOnArchiveProof(db: Database, ref: HeldSendRef
       const { attribution } = decision;
       const payload = {
         // v2 (2026-11-12): the window is read on the copy's Fansly time, not on the reporting computer's clock.
-        rule: "archive-copy.v2",
+        rule: attribution ? "archive-copy.v2" : "onlyfans-exact-greeting.v1",
         windowMs: CLIENT_SEND_ARCHIVE_PROOF_WINDOW_MS,
         attemptId: custody.attemptId,
         pageId: custody.pageId,
@@ -296,7 +358,7 @@ export async function closeHeldSendOnArchiveProof(db: Database, ref: HeldSendRef
         ticketExpiresAt: custody.ticketExpiresAt?.toISOString() ?? null,
         platformMessageId: decision.platformMessageId,
         sentAt: decision.sentAt.toISOString(),
-        attribution: {
+        attribution: attribution && {
           observedAt: attribution.observedAt.toISOString(),
           recordedAt: attribution.recordedAt.toISOString(),
           conversationRef: attribution.conversationRef,
@@ -304,10 +366,13 @@ export async function closeHeldSendOnArchiveProof(db: Database, ref: HeldSendRef
           composedWith: attribution.composedWith,
           observationId: attribution.observationId,
         },
-        archive: {
+        ...(!attribution && { generationRef: decision.copy.generationRef }),
+        archive: attribution ? {
           messageArchiveId: attribution.archive!.id,
           conversationRef: attribution.archive!.conversationRef,
           occurredAt: attribution.archive!.occurredAt?.toISOString() ?? null,
+        } : {
+          messageArchiveId: decision.copy.id, conversationRef: custody.fanRef, occurredAt: decision.copy.occurredAt.toISOString(),
         },
       };
       await insertObservation(tx, {

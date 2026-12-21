@@ -81,11 +81,25 @@ describe("closing a held Fansly greeting on the archive's copy", () => {
     expect(decideHeldSendArchiveProof(evidence({ custody: custody({ ticketExpiresAt: null }) }))).toEqual({ close: false, reason: "not_held" });
   });
 
-  it("takes only a one-part greeting sent from the preview on Fansly", () => {
+  it("takes only a one-part greeting sent from the preview on a supported platform", () => {
     for (const over of [
-      { platform: "onlyfans" }, { purpose: "preview-reply" as const }, { origin: "native-register" as const }, { partCount: 2 },
+      { platform: "unknown" }, { purpose: "preview-reply" as const }, { origin: "native-register" as const }, { partCount: 2 },
     ]) {
-      expect(decideHeldSendArchiveProof(evidence({ custody: custody(over) }))).toEqual({ close: false, reason: "not_fansly_greeting" });
+      expect(decideHeldSendArchiveProof(evidence({ custody: custody(over) }))).toEqual({ close: false, reason: "not_eligible_greeting" });
+    }
+  });
+
+  it("keeps the two platforms' proofs separate and gives an exact OnlyFans copy only a narrow time window", () => {
+    const of = custody({ platform: "onlyfans" });
+    const copy = { id: 2, generationRef: "hi-1", platformMessageId: "12345", occurredAt: at(-27) };
+    const proof = evidence({ custody: of, onlyFansCopy: copy, attributions: [] });
+    expect(decideHeldSendArchiveProof(proof)).toMatchObject({ close: true, attribution: null, sentAt: at(-27), platformMessageId: "12345" });
+    expect(decideHeldSendArchiveProof({ ...proof, custody: custody() }).close).toBe(false);
+    expect(decideHeldSendArchiveProof(evidence({ custody: of })).close).toBe(false);
+    expect(decideHeldSendArchiveProof({ ...proof, attributions: [attribution()] }).close).toBe(false);
+    expect(decideHeldSendArchiveProof({ ...proof, custody: { ...of, partCount: 2 } }).close).toBe(false);
+    for (const lag of [-1_001, 5_001, 30_000]) {
+      expect(decideHeldSendArchiveProof({ ...proof, onlyFansCopy: { ...copy, occurredAt: at(lag) } }).close).toBe(false);
     }
   });
 
