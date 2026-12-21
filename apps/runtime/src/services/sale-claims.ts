@@ -716,10 +716,10 @@ async function syncUnlandedShares(app: Pick<AppContext, "db">, now: Date): Promi
   return touched;
 }
 
-async function syncUnlinkedDecisions(app: Pick<AppContext, "db">, now: Date): Promise<number> {
+export async function syncUnlinkedDecisions(app: Pick<AppContext, "db">, now: Date): Promise<number> {
   const { db } = app;
   const key = `${SALE_DECISIONS_UNLINKED_KIND}:ledger`;
-  const unlinked = await listSaleDecisions(db, { needsLink: true, activeOnly: true, realm: "live" });
+  const unlinked = await decisionsToLink(db, "live", now);
   if (unlinked.length === 0) {
     const closed = await closeMatter(db, { key, how: "resolved", writer: "server" }, SYSTEM, now);
     return closed.transition === "closed" ? 1 : 0;
@@ -733,7 +733,7 @@ async function syncUnlinkedDecisions(app: Pick<AppContext, "db">, now: Date): Pr
     pageIds: [],
     owner: { role: "owner" },
     money: true,
-    evidence: { decisionIds: unlinked.map((one) => one.id), count: unlinked.length },
+    evidence: { decisionIds: unlinked.map(({ decision }) => decision.id), count: unlinked.length },
     link: "/workboard/waiting?unlinked=1#questions",
   }, SYSTEM, now);
   return opened.transition === "unchanged" ? 0 : 1;
@@ -2834,28 +2834,49 @@ export async function keepSalesNobody(app: ClaimsApp, principal: HumanAuthPrinci
 
 // ── Decisions carried over from the ledger, tied to a sale by the owner ──────
 
-export async function readUnlinkedDecisions(app: ClaimsApp, principal: HumanAuthPrincipal, now: Date = new Date()): Promise<SaleDecisionsUnlinkedResponse> {
-  requireOwnerSession(principal);
-  const decisions = await listSaleDecisions(app.db, { needsLink: true, activeOnly: true, realm: realmOf(principal) });
-  const [{ labelOf }, names] = await Promise.all([
-    listMatterPageLabels(app.db),
-    listHandinNames(app.db, decisions.flatMap((one) => one.shares.map((share) => share.userId))),
-  ]);
-  const out: SaleDecisionsUnlinkedResponse["decisions"] = [];
+/** The owner matter and its picker follow the same open decisions. A receipt ends the task
+ * even if the historical link is still missing. The owner can still supply that link by id. */
+async function decisionsToLink(db: Database, realm: "live" | "test", now: Date) {
+  const decisions = await listSaleDecisions(db, { needsLink: true, open: true, realm });
+  if (!decisions.length) return [];
+  const { labelOf } = await listMatterPageLabels(db);
+  const result = [];
   for (const decision of decisions) {
     const ref = decision.ledgerRef ?? {};
     const refLabel = typeof ref.pageLabel === "string" ? ref.pageLabel : null;
     const pageLabel = decision.pageId === null ? refLabel : labelOf.get(decision.pageId) ?? null;
-    const around = typeof ref.occurredAt === "string" ? new Date(ref.occurredAt) : typeof ref.saidAt === "string" ? new Date(ref.saidAt) : decision.decidedAt;
-    const candidates = pageLabel === null ? [] : await listSaleCandidates(app.db, {
-      pageLabel, fan: typeof ref.fanRef === "string" ? ref.fanRef : null,
-      from: new Date(around.getTime() - 10 * DAY_MS), to: new Date(around.getTime() + 2 * DAY_MS), around, limit: 12,
+    const fan = typeof ref.fanRef === "string" && ref.fanRef.trim() ? ref.fanRef : null;
+    const netMills = typeof ref.netMills === "number" && ref.netMills > 0 ? ref.netMills : null;
+    const paidAt = typeof ref.occurredAt === "string" ? Date.parse(ref.occurredAt) : NaN;
+    const dated = Number.isFinite(paidAt);
+    const assignsShare = decision.kind === "split";
+    // Older agreements sometimes only name a fan and a price. Other purchases by that fan
+    // are not evidence. An exact match can arrive later than the old two-day picker window.
+    const quote = assignsShare && !dated && !ref.transactionRef;
+    if (quote && (fan === null || netMills === null)) continue;
+    if (assignsShare && paidAt > now.getTime()) continue;
+    const around = dated ? new Date(paidAt) : decision.saidAt ?? decision.decidedAt;
+    const candidates = pageLabel === null ? [] : await listSaleCandidates(db, {
+      pageLabel, fan, netMills: assignsShare ? netMills : null, around, limit: 12,
+      from: new Date(around.getTime() - 10 * DAY_MS), to: quote ? now : new Date(around.getTime() + 2 * DAY_MS),
     });
+    if (assignsShare && !candidates.length) continue;
+    result.push({ decision, pageLabel, candidates });
+  }
+  return result;
+}
+
+export async function readUnlinkedDecisions(app: ClaimsApp, principal: HumanAuthPrincipal, now: Date = new Date()): Promise<SaleDecisionsUnlinkedResponse> {
+  requireOwnerSession(principal);
+  const decisions = await decisionsToLink(app.db, realmOf(principal), now);
+  const names = await listHandinNames(app.db, decisions.flatMap(({ decision }) => decision.shares.map((share) => share.userId)));
+  const out: SaleDecisionsUnlinkedResponse["decisions"] = [];
+  for (const { decision, pageLabel, candidates } of decisions) {
     out.push({
       id: decision.id,
       ledgerDecisionId: decision.ledgerDecisionId,
       pageLabel,
-      words: ledgerWords(ref, decision.note),
+      words: ledgerWords(decision.ledgerRef ?? {}, decision.note),
       saidBy: decision.saidBy,
       shares: decision.shares.map((share) => ({ userId: share.userId, name: names.get(share.userId) ?? `#${share.userId}`, percent: share.percent })),
       kind: decision.kind,

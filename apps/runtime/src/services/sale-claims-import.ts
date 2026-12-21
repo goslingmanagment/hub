@@ -23,7 +23,8 @@ import { millsOf } from "./ledger-payouts.ts";
  * to `transactions.id` where the ledger's words allow it — its own transaction
  * reference, else exactly one sale of the page at that minute (the fan and the
  * net when written), else exactly one sale of the fan with that net in the ten
- * days before it was said — and else marked «привязать» for the owner. The
+ * days before it was said — and else marked «привязать» for the owner. A
+ * promise with no sale details stays in the ledger. The
  * ledger's tables stay as they are: nothing is deleted or changed there.
  *
  * The input is the ledger's own answer of `ledger sql -json "SELECT * FROM
@@ -227,6 +228,12 @@ export async function planImport(db: Database, input: { decisions: unknown; ques
     if (kind === null && skip === null) skip = kindWord === "off_platform" ? "мимо площадки: это не решение о продаже" : `вид «${kindWord}» неизвестен`;
     if (kind === "split" && skip === null && mapped.reduce((sum, share) => sum + share.percent, 0) !== 100) skip = "доли не дают 100%";
     const match = await matchSale(db, ref);
+    // The old ledger also held reservations ("if the fan pays"). Neither the date of the
+    // conversation nor other purchases by that fan establish a sale. Keep actual receipts.
+    if (skip === null && kind === "split" && status === "open" && match.kind === "link"
+      && ref.transactionRef === null && instantOf(ref.occurredAt) === null && (ref.netMills ?? 0) <= 0) {
+      skip = "договорённость без данных об оплате";
+    }
     const appliedDate = str(row.applied_report_date);
     const taker = str(row.applied_person);
     decisions.push({

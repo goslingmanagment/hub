@@ -9,7 +9,8 @@ import { issueOwnerAgentKey } from "../apps/runtime/src/services/agent-keys.ts";
 import { publishAgentReport } from "../apps/runtime/src/services/agent-reports.ts";
 import { AGENT_KEY_TOKEN_PREFIX, createUserAccount, principalOfLogin, setUserPassword } from "../apps/runtime/src/services/auth.ts";
 import { recordCustomOrder } from "../apps/runtime/src/services/custom-orders/index.ts";
-import { linkUnlinkedDecision, readUnlinkedDecisions } from "../apps/runtime/src/services/sale-claims.ts";
+import { applyImport, planImport } from "../apps/runtime/src/services/sale-claims-import.ts";
+import { linkUnlinkedDecision, readUnlinkedDecisions, syncUnlinkedDecisions } from "../apps/runtime/src/services/sale-claims.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { editingSession } from "./helpers/shift-report-hand-in.ts";
@@ -381,6 +382,54 @@ describe("the owner's agent door, part 2", () => {
     expect((await call("swap.revoke", { questionId })).statusCode).toBe(409);
   });
 
+  it("waits for payment evidence and links a sale already in a post without scheduling the share again", async (context) => {
+    if (!testDb) return context.skip();
+    const now = new Date();
+    const said = new Date(now.getTime() - 7 * DAY_MS).toISOString();
+    const shares = JSON.stringify([{ person: "anna", percent: 100 }]);
+    const files = {
+      decisions: {
+        columns: ["id", "status", "page_label", "fan_ref", "kind", "shares", "said_at", "net_micros"],
+        rows: [
+          [900_010, "open", "mia-1", "fixture-fan", "owner", shares, said, null],
+          [900_011, "open", "mia-1", "fixture-fan", "owner", shares, said, 24_000_000],
+        ],
+      },
+      questions: { columns: [], rows: [] },
+    };
+    const plan = await planImport(app.db, files);
+    expect(plan.decisions[0]!.skip).not.toBeNull();
+    expect(await applyImport(app.db, plan, now)).toMatchObject({ decisions: 1 });
+    const id = Number((await q("select id from sale_owner_decisions where ledger_decision_id = 900011")).rows[0].id);
+    const fan = (await q("insert into fans (platform, platform_user_id, username) values ('fansly', '7700000772', 'fixture-fan') returning id")).rows[0].id;
+    const purchase = async (ref: string, net: number) => {
+      const tx = await sale(ref, net);
+      await q("update transactions set fan_id = $1 where id = $2", [fan, tx]);
+      await syncUnlinkedDecisions(app, new Date());
+      return tx;
+    };
+    const listed = async () => (await call("decision.unlinked", {})).json().result.decisions;
+    const waiting = async () => (await q("select evidence from matters where kind = 'sale.decisions.unlinked' and state = 'open'")).rows;
+    await purchase("fixture-unrelated", 4_000);
+    expect(await listed()).toEqual([]);
+    expect(await waiting()).toEqual([]);
+    const paid = await purchase("fixture-paid-late", 24_000);
+    expect(await listed()).toMatchObject([{ id, candidates: [{ transactionId: paid }] }]);
+    expect(await waiting()).toEqual([{ evidence: { count: 1, decisionIds: [id] } }]);
+
+    const reportDate = now.toISOString().slice(0, 10);
+    const receipt = await call("sale.applied", { decisionId: id, person: "anna", reportDate });
+    expect(receipt.statusCode, receipt.body).toBe(200);
+    expect(await listed()).toEqual([]);
+    expect(await waiting()).toEqual([]);
+    expect((await call("decision.link", { decisionId: id, transactionId: paid })).json().result.linked).toBe(true);
+    expect(await applyImport(app.db, plan, now)).toMatchObject({ decisions: 0 });
+    expect((await q(`select recipient_user_id::int as recipient, state, report_date::text as day, shift_id
+      from sale_decision_deliveries where decision_id = $1`, [id])).rows).toEqual([
+      { recipient: anna, state: "applied", day: reportDate, shift_id: null },
+    ]);
+  });
+
   it("ties a decision carried over from the ledger to its sale of the live agency, naming the key", async (context) => {
     if (!testDb) return context.skip();
     const decision = (await insertSaleDecision(app.db, {
@@ -398,6 +447,11 @@ describe("the owner's agent door, part 2", () => {
     const testById = await imported(testPage, "fixture-obsolete-label");
     const testOwner = (await principalOfLogin(app, tboss))!;
     expect((await readUnlinkedDecisions(app, testOwner)).decisions.map((row) => row.id).sort()).toEqual([testById.id, testByLabel.id].sort());
+    // A stated payment time does not give the owner a choice until the actual sale is synced.
+    expect((await call("decision.unlinked", {})).json().result.decisions).toEqual([]);
+    const liveSale = await sale("tx-owner-door-2-link", 30_000);
+    const fan = (await q("insert into fans (platform, platform_user_id, username) values ('fansly', '7700000773', 'fan-one') returning id")).rows[0].id;
+    await q("update transactions set fan_id = $1 where id = $2", [fan, liveSale]);
     const listed = await call("decision.unlinked", {});
     expect(listed.statusCode, listed.body).toBe(200);
     expect(listed.json().result.decisions.map((one: { id: number }) => one.id)).toEqual([decision.id]);
@@ -407,7 +461,6 @@ describe("the owner's agent door, part 2", () => {
     expect((await call("decision.link", { decisionId: decision.id, transactionId: testSale })).statusCode).toBe(404);
     expect((await q("select transaction_id from sale_owner_decisions where id = $1", [decision.id])).rows[0].transaction_id).toBeNull();
 
-    const liveSale = await sale("tx-owner-door-2-link", 30_000);
     expect((await call("decision.link", { decisionId: testByLabel.id, transactionId: liveSale })).statusCode).toBe(404);
     await expect(linkUnlinkedDecision(app, testOwner, { decisionId: testByLabel.id, transactionId: liveSale })).rejects.toMatchObject({ statusCode: 404 });
     await expect(linkUnlinkedDecision(app, testOwner, { decisionId: decision.id, transactionId: testSale })).rejects.toMatchObject({ statusCode: 404 });

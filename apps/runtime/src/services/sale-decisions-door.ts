@@ -39,7 +39,7 @@ import { recordOwnerWrite, type OperatorContext } from "./auth.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
 import { blockerMoscowDay, payoutSaleBlockers, type PayoutSaleBlockerItem, type SaleBlockerCoverage } from "./payout-sale-blockers.ts";
 import { recheckPotDecisionTarget, validatePotDecisionTarget } from "./pots.ts";
-import { applySaleDecision, cancelSaleDecisionApplied, closeDeclinedDeliveryMatters, runSaleClaims, type SettleBy } from "./sale-claims.ts";
+import { applySaleDecision, cancelSaleDecisionApplied, closeDeclinedDeliveryMatters, runSaleClaims, syncUnlinkedDecisions, type SettleBy } from "./sale-claims.ts";
 import { applyMove, isOwnersWord, undoMove } from "./sale-moves.ts";
 
 /**
@@ -261,6 +261,12 @@ export async function recordSaleDecision(
   const sale = found.sale;
 
   const knownSale = sale !== null && input.kind !== "off_platform" ? sale : null;
+  // A quoted price and the time of an agreement are not a payment. A sale awaiting sync
+  // can still be recorded by the time the fan actually paid.
+  if (fromOwner && knownSale === null && hubKindOf(input.kind) === "split"
+    && (input.occurredAt === undefined || instantOf(input.occurredAt) > now)) {
+    throw new ConflictError("Долю можно записать после оплаты. Укажите продажу (--sale) или время платежа (--at).", { reason: "sale_unknown" });
+  }
   const about = { sale: knownSale, pageId: found.pageId, fanRef: typeof found.ref?.fanRef === "string" ? found.ref.fanRef : null };
 
   // Validate pot coverage BEFORE opening any DB transaction (may query ledger on days < pots_from); what Hub holds of it
@@ -449,7 +455,7 @@ export async function cancelSaleDecisionSaid(app: DoorApp, actor: DoorActor, inp
 export async function markSaleDecisionTaken(
   app: DoorApp, actor: DoorActor | { owner: true; operator: OperatorContext }, input: { decisionId: number; person: string; reportDate: string }, now: Date = new Date(),
 ) {
-  await app.db.transaction(async (tx) => {
+  const refreshUnlinked = await app.db.transaction(async (tx) => {
     const db = tx as unknown as Database;
     await lockSaleSettlements(db);
     const [decision] = await listSaleDecisions(db, { ids: [input.decisionId] });
@@ -478,6 +484,10 @@ export async function markSaleDecisionTaken(
         decisionId: decision.id, recipientUserId: share.userId, person: input.person, reportDate: input.reportDate,
       });
     }
+    return decision.needsLink && !test;
+  });
+  if (refreshUnlinked) await syncUnlinkedDecisions(app, now).catch((error: unknown) => {
+    app.logger.warn({ decisionId: input.decisionId, err: error instanceof Error ? error.message : String(error) }, "The next claims pass will refresh unlinked decisions after the receipt");
   });
   const [wire] = await decisionWires(app, [input.decisionId]);
   return { decision: wire!, versions: [], savedAt: now.toISOString() };

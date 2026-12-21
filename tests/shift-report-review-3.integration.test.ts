@@ -269,7 +269,7 @@ describe("«чья продажа» and the shift report, the final review's sec
     expect(await state()).toEqual(untouched);
 
     // A key of mia-2 alone decides on its own page and names them: the answers of numbers that do not exist.
-    const own = { pageLabel: "mia-2", fanRef: "fan-of-two", kind: "owner", shares: [{ person: "anna", percent: 100 }], ...WORDS };
+    const own = { pageLabel: "mia-2", fanRef: "fan-of-two", occurredAt: "2026-11-11T19:00:00Z", kind: "owner", shares: [{ person: "anna", percent: 100 }], ...WORDS };
     const refusals: Array<[number, string, string]> = [];
     for (const naming of [{ supersedes: first }, { supersedes: 999_999 }, { answers: question }, { answers: 999_999 }]) {
       const refused = await asKey("two", "POST", "/api/v1/agent/sale-decisions", { ...own, ...naming });
@@ -289,8 +289,15 @@ describe("«чья продажа» and the shift report, the final review's sec
     }
     expect(await state()).toEqual(untouched);
 
-    // With no sale named: the words of the same page and fan are replaced, another fan's are not.
-    const words = (await decide("one", { pageLabel: "mia-1", fanRef: "fan-seven", kind: "owner", shares: [{ person: "anna", percent: 100 }] })).id;
+    // A promise, even with a price, must not create a decision or a share waiting for a report.
+    const agreement = { ...own, pageLabel: "mia-1", fanRef: "fan-seven", netMills: 18_000 };
+    for (const occurredAt of [undefined, new Date(Date.now() + 86_400_000).toISOString()]) {
+      const refused = await asKey("one", "POST", "/api/v1/agent/sale-decisions", { ...agreement, occurredAt });
+      expect([refused.statusCode, refused.json().reason]).toEqual([409, "sale_unknown"]);
+    }
+    expect((await q("select id from sale_owner_decisions where ledger_ref->>'fanRef' = 'fan-seven'")).rows).toEqual([]);
+    // Payment reported but not yet synced: the words of the same page and fan are replaced, another fan's are not.
+    const words = (await decide("one", agreement)).id;
     const otherFan = await asKey("one", "POST", "/api/v1/agent/sale-decisions", { pageLabel: "mia-1", fanRef: "fan-eight", kind: "exclude", supersedes: words, ...WORDS });
     expect([otherFan.statusCode, otherFan.json().reason]).toEqual([409, "other_sale"]);
     expect(await decisionState(words)).toBe("active");
