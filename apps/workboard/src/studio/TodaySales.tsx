@@ -101,7 +101,7 @@ export function TodaySales({
   const person = rows.find((row) => row.key === search.get("salesRow"))?.key ?? "";
   const picked = search.get(me ? "dayOfShift" : "salesDay") ?? "";
   const date = columns.some((c) => c.from === picked && c.from === c.to) ? picked : "";
-  const expanded = search.has("all") ? search.get("all") === "1" : full;
+  const expanded = search.get("all") !== "0";
   const unusual = search.get("above") === "1";
   // Today starts on a rolling week, the journal starts on a calendar week.
   // An opened shift and a shared chart should keep the dates that were on screen.
@@ -118,11 +118,11 @@ export function TodaySales({
     setSearch(next, { replace: true, preventScrollReset: true, state: state.back.state });
   }
   const filterUnusual = (on: boolean) => update({ above: on ? "1" : "" });
-  const expand = (on: boolean) => update({ all: on === full ? "" : on ? "1" : "0" });
-  function select(key: string, on: string, all = full) {
+  const expand = (on: boolean) => update({ all: on ? "" : "0" });
+  function select(key: string, on: string) {
     if (on) setCollapsed(false);
     update({
-      salesRow: key, [me ? "dayOfShift" : "salesDay"]: on, above: "", all: all === full ? "" : all ? "1" : "0",
+      salesRow: key, [me ? "dayOfShift" : "salesDay"]: on, above: "", all: "",
       ...(key && key === person && !on ? {} : { salesShift: "", salesMetric: "" }),
     });
   }
@@ -163,7 +163,7 @@ export function TodaySales({
     const overview = preview && !on && row.key && selected.length > 0;
     pendingFocus.current = overview ? "row-summary" : "home-journal";
     opener.current = overview && source ? source : null;
-    select(row.key, on, full || selected.length > (me ? 2 : 3));
+    select(row.key, on);
   };
   const periodTitle = n === 7 ? "За неделю" : "За период";
   const table = { rows, columns, me, person, date, periodTitle, prior: prevLabel, pick, preview };
