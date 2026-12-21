@@ -10,7 +10,7 @@ type Row = Pace["rows"][number];
 type Person = Awaited<ReturnType<typeof workingChatterGuides>>[number];
 type SaleShift = Pick<TeamShiftSalesResponse["shifts"][number], "date" | "userId" | "startedAt" | "endedAt" | "salesNetMills">;
 type Window = { start: number; end: number };
-const cents = (mills: number) => millsToNumber(millsRoundedTo(Math.round(mills), "cent"));
+const cents = (mills: number) => millsToNumber(millsRoundedTo(mills, "cent"));
 const FIRST_MINUTES = 15 * 60_000;
 
 // A personal forecast promises a count, never dates. Its actual eligible windows (including

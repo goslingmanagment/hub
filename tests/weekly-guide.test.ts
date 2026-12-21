@@ -59,6 +59,18 @@ describe("owner's calendar week pace", () => {
     expect(weeklyPaceOf([person], [sale(1, 7, 900_000)], when(2, 8)).rows[0]?.state).toBe("stretch");
   });
 
+  it("rounds the pace line directly to cents so matching the displayed amount stays on pace", () => {
+    const halfway = +when(1, 4);
+    const shifts = [sale(1, 7, 110_250)];
+    // The line advances by 4.75 then 5.36 mills from the same $110.25.
+    expect(weeklyPaceOf([person], shifts, new Date(halfway + 620)).rows[0]).toMatchObject({
+      expectedMills: 110_250, state: "on_pace",
+    });
+    expect(weeklyPaceOf([person], shifts, new Date(halfway + 700)).rows[0]).toMatchObject({
+      expectedMills: 110_260, state: "behind",
+    });
+  });
+
   it("uses each assignment's sales potential and never grades missing or leave weeks as zero sales", () => {
     const short = { ...person, guide: { ...person.guide, slots: person.guide.slots.map((s, i) => ({
       ...s, estimateMills: i ? 341_000 : 100_000,
