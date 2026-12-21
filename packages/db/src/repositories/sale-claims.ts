@@ -285,6 +285,41 @@ export async function listSaleClaims(
   return result.rows.map(claimOf);
 }
 
+/** A take's effect on the side, across their logins. Use the versions the take wrote and their predecessors,
+ * never today's report or sale home (both already follow the take). A withdrawn claim can be reused: match the
+ * settlement time too. With no side report, the claimant's original version still names the rule's holder. */
+export async function listTakeNoticeFacts(db: Database, claimIds: readonly number[]) {
+  if (claimIds.length === 0) return new Map<number, TakeNoticeFacts>();
+  const result = await db.execute<Row>(sql`
+    select c.id,
+      (select sum((prev.line ->> 'amountMills')::bigint) > sum((next.line ->> 'amountMills')::bigint)
+       from shift_handin_versions v
+       join shift_handins h on h.id = v.handin_id
+       join shift_handin_versions p on p.handin_id = v.handin_id and p.version = v.version - 1
+       cross join lateral jsonb_array_elements(p.lines) prev(line)
+       cross join lateral jsonb_array_elements(v.lines) next(line)
+       where v.submitted_at = c.silence_at and v.made_for ->> 'claimId' = c.id::text
+         and v.made_for ->> 'outcome' = 'taken'
+         and (h.user_id = c.side_user_id or h.user_id in (
+           select b.user_id from person_logins a join person_logins b using (person_id) where a.user_id = c.side_user_id))
+         and prev.line ->> 'transactionId' = c.transaction_id::text
+         and next.line ->> 'transactionId' = c.transaction_id::text) as reduced,
+      (select line -> 'rule' from shift_handin_versions v cross join lateral jsonb_array_elements(v.lines) line
+       where v.handin_id = c.claimant_handin_id and v.version = c.claimant_version
+         and line ->> 'transactionId' = c.transaction_id::text limit 1) as rule
+    from sale_claims c where c.id = any(${ids(claimIds)})
+      and c.state = 'agreed' and c.silence_at is not null and c.answer is null`);
+  return new Map<number, TakeNoticeFacts>(result.rows.map((row) => [num(row.id), {
+    reduced: row.reduced === null ? null : Boolean(row.reduced),
+    rule: jsonOf<HandinVersionLine["rule"] | null>(row.rule, null),
+  }]));
+}
+
+export interface TakeNoticeFacts {
+  reduced: boolean | null;
+  rule: HandinVersionLine["rule"] | null;
+}
+
 /** A claim, `lock` for a write. */
 export async function findSaleClaim(db: Database, id: number, options: { lock?: boolean } = {}): Promise<SaleClaimRow | null> {
   const result = await db.execute<Row>(sql`select ${CLAIM_COLUMNS} from sale_claims c where c.id = ${id} ${options.lock ? sql`for update` : sql``}`);

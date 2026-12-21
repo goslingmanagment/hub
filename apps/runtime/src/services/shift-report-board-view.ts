@@ -54,13 +54,14 @@ import { moscowDayOfMs } from "@agency_hub_core/shared";
 import { collectionStopsOf } from "./collection-stops.ts";
 import { loadSaleReversalStatuses } from "./reversal-deductions-read.ts";
 import { reportSums } from "./sale-claim-rules.ts";
+import { openTakeNotices } from "./sale-claims.ts";
 import { draftFacts, draftLines, heldSalesOf, modelsOfPages, offPlatformOfRows, ruleWordsOfLine, type PageCatalog, type Subject } from "./shift-report-draft.ts";
 import { SALE_RULE, isTeamHiddenSaleHome, splitShares } from "./sale-rule.ts";
 import { arbiterHolds, closedByRule, moscowClock } from "./sale-arbiter.ts";
 import { currentSharesOf, isOwnersWord, moveWordsOf } from "./sale-moves.ts";
 import { commentText, dayWords, HANDOVER_MS, modelComment, shiftWords } from "./shift-handin-rules.ts";
 import {
-  SHIFT_REPORT_SIGNATURE_DECLINED_EVENT, appliesToLine, cardSuperseded, gengarState, holdsSale, isTake, mayAct, signedLines, takeNoticeOpen, withSettlementsNow, type BoardActor,
+  SHIFT_REPORT_SIGNATURE_DECLINED_EVENT, appliesToLine, cardSuperseded, gengarState, holdsSale, isTake, mayAct, signedLines, withSettlementsNow, type BoardActor,
 } from "./shift-report-phases.ts";
 
 /**
@@ -337,6 +338,9 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   });
   const ids = [...baseIds, ...late.map((line) => line.transactionId!), ...before.map((sale) => sale.transactionId)];
   const claims = ids.length === 0 ? [] : await listSaleClaims(db, { transactionIds: ids, kinds: ["claim"] });
+  const incomingClaims = claims.filter((claim) => claim.sideUserId !== null && subject.userIds.includes(claim.sideUserId)
+    && claim.claimantHandinId !== handin?.id && claim.state !== "withdrawn" && claim.origin !== "move");
+  const notices = new Set((await openTakeNotices(db, incomingClaims, now)).map((claim) => claim.id));
   // The sales someone else's word settled or took to the decider (a take, an agreement, a dispute): one take per sale, a
   // word of the person's on them is the decider's (sale-claims.ts `settleTakeWithin`).
   const settledElsewhere = new Set((ids.length === 0 ? [] : await listSaleClaims(db, { transactionIds: ids, states: ["agreed", "owner"] }))
@@ -644,8 +648,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
 
   const askOf = (transactionId: number) => claims.find((claim) => claim.transactionId === transactionId && claim.claimantHandinId === handin?.id && claim.state !== "withdrawn") ?? null;
   // A dispute of the board (`move`) is no colleague's word on the person's sale: the row says it itself (the sale game).
-  const incomingOf = (transactionId: number) => claims.find((claim) => claim.transactionId === transactionId && claim.sideUserId !== null
-    && subject.userIds.includes(claim.sideUserId) && claim.claimantHandinId !== handin?.id && claim.state !== "withdrawn" && claim.origin !== "move") ?? null;
+  const incomingOf = (transactionId: number) => incomingClaims.find((claim) => claim.transactionId === transactionId) ?? null;
   const proposalOf = (transactionId: number): ProposalRow | null => {
     const mine = proposals.filter((one) => one.transactionId === transactionId && one.kind === "owner_change");
     const late = mine.find((one) => one.state === "late");
@@ -764,7 +767,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
       ...(takenFromMe ? { taken: true } : {}),
     };
     // The side's notice wants them while it is open (a week, unanswered); «Не согласен» stays under the row after.
-    const noticeOpen = incomingWire !== null && incomingWire.canAnswer && (incoming!.state === "asked" || takeNoticeOpen(incoming!, now));
+    const noticeOpen = incomingWire !== null && incomingWire.canAnswer && (incoming!.state === "asked" || notices.has(incoming!.id));
     const shownProposal = proposal ?? noteProposal;
     const proposalWire = shownProposal === null ? null : {
       id: shownProposal.id,

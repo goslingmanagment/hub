@@ -1,5 +1,5 @@
 import { SALE_TAKE_NOTICE_DAYS, SHIFT_REPORT_CHECK_MINUTES, type ShiftReportPhase } from "@agency_hub_core/contracts";
-import type { HandinStatement, HandinVersionLine, ProposalRow } from "@agency_hub_core/db";
+import type { HandinStatement, HandinVersionLine, ProposalRow, SaleClaimRow, TakeNoticeFacts } from "@agency_hub_core/db";
 
 import { ConflictError } from "./errors.ts";
 import { lineAmount, type Statement } from "./shift-handin-rules.ts";
@@ -115,10 +115,20 @@ export function isTake(claim: { kind: string; state: string; silenceAt: Date | n
   return claim.kind === "claim" && claim.state === "agreed" && claim.silenceAt !== null;
 }
 
-/** The side's notice of a take is open: the take stands unanswered and is younger than `SALE_TAKE_NOTICE_DAYS`. */
-export function takeNoticeOpen(claim: { kind: string; state: string; silenceAt: Date | null; answer: string | null; sideUserId: number | null }, now: Date): boolean {
+/** Only unanswered unilateral takes younger than `SALE_TAKE_NOTICE_DAYS` can need attention. */
+export function inTakeNoticeWindow(claim: Pick<SaleClaimRow, "kind" | "state" | "silenceAt" | "answer" | "sideUserId">, now: Date): boolean {
   return isTake(claim) && claim.answer === null && claim.sideUserId !== null
     && now.getTime() - claim.silenceAt!.getTime() < TAKE_NOTICE_MS;
+}
+
+/** A split can give the colleague a share. Without a counted report, «Моя» and a draft ask are against the
+ * holder by construction. A version's «Пополам» can go either way: read the holder at hand-in. */
+export function takeReducedShare(claim: Pick<SaleClaimRow, "statement" | "claimantVersion" | "sideUserId">, { reduced, rule }: TakeNoticeFacts): boolean {
+  if (reduced !== null) return reduced;
+  if (claim.statement === "mine") return true;
+  if (claim.statement !== "share" || claim.sideUserId === null) return false;
+  return claim.claimantVersion === null || rule?.toUserId === claim.sideUserId
+    || (rule?.home === "waiting" && rule.senderUserId === claim.sideUserId);
 }
 
 /** The word a statement is to the arithmetic of a line (`lineAmount`): given away and to the pot count as «не моё». */

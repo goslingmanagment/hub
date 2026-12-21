@@ -54,6 +54,7 @@ import {
   listSaleDecisions,
   listSaleDeliveries,
   listStuckDeliveries,
+  listTakeNoticeFacts,
   scheduleSaleDeliveries,
   setDeliveryOwnerSince,
   updateReportDeliveries,
@@ -82,7 +83,7 @@ import { isNarrowPrincipal, recordOwnerWrite, type HumanAuthPrincipal, type Oper
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, ServiceUnavailableError } from "./errors.ts";
 import { potMarkerNamed, recheckPotDecisionTarget, validatePotDecisionTarget } from "./pots.ts";
 import { refreshSaleHomesForDay, ruleHomeWithoutDecision } from "./sale-homes.ts";
-import { TAKE_NOTICE_MS, isTake, takeNoticeOpen, takeSettles } from "./shift-report-phases.ts";
+import { TAKE_NOTICE_MS, inTakeNoticeWindow, isTake, takeReducedShare, takeSettles } from "./shift-report-phases.ts";
 import {
   claimStands,
   standsWithoutReport,
@@ -377,8 +378,26 @@ const sideLink = (claim: Pick<SaleClaimRow, "sideShiftId" | "transactionId">) =>
 
 const disputeKey = (claim: Pick<SaleClaimRow, "transactionId" | "id">) => (claim.transactionId === null ? `${SALE_DISPUTE_KIND}:q${claim.id}` : `${SALE_DISPUTE_KIND}:${claim.transactionId}`);
 
+/** Only an unanswered loss needs the side's attention. The settlement and the right to object are independent. */
+export async function openTakeNotices(db: Database, claims: readonly SaleClaimRow[], now: Date): Promise<SaleClaimRow[]> {
+  const pending = claims.filter((claim) => inTakeNoticeWindow(claim, now));
+  const facts = await listTakeNoticeFacts(db, pending.map((claim) => claim.id));
+  return pending.filter((claim) => {
+    const impact = facts.get(claim.id);
+    return impact !== undefined && takeReducedShare(claim, impact);
+  });
+}
+
+export async function listOpenTakeNotices(
+  db: Database, now: Date,
+  scope: Pick<Parameters<typeof listSaleClaims>[1], "sideUserIds" | "involvingUserIds" | "transactionIds"> = {},
+): Promise<SaleClaimRow[]> {
+  const claims = await listSaleClaims(db, { ...scope, states: ["agreed"], kinds: ["claim"], silenceSince: new Date(now.getTime() - TAKE_NOTICE_MS), limit: null });
+  return openTakeNotices(db, claims, now);
+}
+
 /**
- * The side's notice of each take while it is open (`takeNoticeOpen`: unanswered, a week), the owner's ONE per sale
+ * The side's notice of each loss while it is open (unanswered, a week), the owner's ONE per sale
  * while any claim of it is his; everything else closes. A dispute on Gengar's line (`inArbiter`: the setting on, its
  * deadline ahead) is no matter of the decider's yet: it is his once the deadline passes or the setting is 0 — and then
  * for good (`arbiter_until` cleared: a setting turned on again never hides it).
@@ -389,7 +408,7 @@ async function syncClaimMatters(app: Pick<AppContext, "db" | "config" | "logger"
   await clearSaleClaimsArbiter(db, { before: arbiterMinutes > 0 ? now : null, at: now });
   const claims = [
     ...await listSaleClaims(db, { states: ["owner"] }),
-    ...(await listSaleClaims(db, { states: ["agreed"], kinds: ["claim"], silenceSince: new Date(now.getTime() - TAKE_NOTICE_MS) })).filter((claim) => takeNoticeOpen(claim, now)),
+    ...await listOpenTakeNotices(db, now),
   ];
   const sales = new Map((await listHandinSalesByIds(db, [...new Set(claims.flatMap((claim) => (claim.transactionId === null ? [] : [claim.transactionId])))]))
     .map((sale) => [sale.transactionId, sale]));
@@ -3405,8 +3424,7 @@ export async function readAgentSaleClaims(
     ...await listSaleClaims(db, { ...of, ...(input.scope === "open" ? { states: ["asked", "owner"] as const } : {}), limit: 500 }),
     // Not over either: a take the side was told of and has not answered while its notice is open (they may still
     // object). Read by its own days, so the agreements of months never crowd an open dispute out of the list.
-    ...(input.scope !== "open" ? [] : (await listSaleClaims(db, { ...of, states: ["agreed"], kinds: ["claim"], silenceSince: new Date(now.getTime() - TAKE_NOTICE_MS), limit: 500 }))
-      .filter((claim) => takeNoticeOpen(claim, now))),
+    ...(input.scope !== "open" ? [] : (await listOpenTakeNotices(db, now, of)).slice(0, 500)),
   ].filter((claim) => claim.pageId !== null && granted.has(claim.pageId));
   const decisions = (await listSaleDecisions(db, {
     ...(input.transactionId !== undefined ? { transactionIds: [input.transactionId] } : {}),
