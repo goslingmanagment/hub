@@ -255,13 +255,14 @@ describe("the owner's agent door, part 2", () => {
     if (!testDb) return context.skip();
     const id = await order(pageOne, { task: "Ролик по находке" });
     const tip = await sale("tx-owner-door-2-finding", 40_000);
+    const reportTip = await sale("tx-owner-door-2-report-finding", 40_000);
     const finding = async (source: string, ref: string) => Number((await q(
       `insert into custom_findings (source, ref, page_id, amount_mills, quote, happened_at)
        values ($1, $2, $3, 40000, 'на кастом', now() - interval '1 hour') returning id`,
       [source, ref, pageOne],
     )).rows[0].id);
     const ofSale = await finding("sale", String(tip));
-    const ofLine = await finding("shift_report", String(tip));
+    const ofLine = await finding("shift_report", String(reportTip));
     const before = await money();
     const orders = await count("select count(*) as n from custom_orders");
     for (const findingId of [ofSale, ofLine]) {
