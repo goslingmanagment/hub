@@ -639,5 +639,6 @@ export const kernelOperations = {
   voiceNoteAudio: { method: "GET", path: "/api/v1/pages/:pageLabel/voice-notes/:id/audio" },
   voiceNoteCreate: { method: "POST", path: "/api/v1/pages/:pageLabel/voice-notes" },
   voiceNoteStatus: { method: "GET", path: "/api/v1/pages/:pageLabel/voice-notes/:id" },
+  workboardPreviewChatters: { method: "GET", path: "/api/v1/workboard/preview-chatters" },
   workboardToday: { method: "GET", path: "/api/v1/workboard/today" },
 } as const satisfies Record<KernelOperationKey, KernelOperationDef>;

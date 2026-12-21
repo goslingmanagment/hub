@@ -9,6 +9,7 @@ import { PasswordWayIn } from "./PasswordWayIn.js";
 import { kernel } from "./hub.js";
 import { START_KEY } from "./start.js";
 import { useMe } from "./useMe.js";
+import { previewId } from "@/app/edition";
 
 /** Only this password-gated card edits details. Reading the start summary never imports the mutation. */
 function useSetPayoutDetails() {
@@ -29,6 +30,7 @@ function useSetPayoutDetails() {
 export function PayoutDetails({ data }: { data: Pick<AccountStartResponse, "payoutDetails"> }) {
   const { narrow } = useMe();
   const saved = data.payoutDetails;
+  if (previewId !== null) return <p className="wb-payout__text">{saved ? "Реквизиты указаны и скрыты при просмотре." : "Реквизиты ещё не указаны."}</p>;
   // By the answer too, not the session's kind alone: written with no text is «not told here», never an empty form.
   if (narrow || (saved !== null && saved.text === null)) return <PayoutWritten at={saved?.updatedAt ?? null} />;
   return <PayoutEdit savedText={saved?.text ?? null} />;

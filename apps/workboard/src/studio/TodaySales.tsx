@@ -4,6 +4,7 @@ import { ChevronRight, ChevronDown, ChevronUp, Info } from "lucide-react";
 import { Modal } from "@agency_hub_core/ui";
 import { hasPeriodParams, withPeriod } from "@agency_hub_core/ui/period";
 import { shiftPath, useBackState } from "@/shared/links";
+import { previewId } from "@/app/edition";
 import type { TeamNorms } from "@/shared/shiftNorms";
 import { HomeJournal, type OpenShift } from "./HomeJournal";
 import { SalesTable, SmallSales, type TableProps } from "./SalesTable";
@@ -81,7 +82,7 @@ export function TodaySales({
   const storage = "workboard-beta-sales/" + (me ? "own" : full ? "shifts" : "team");
   const [collapsed, setCollapsed] = useState(() => {
     try {
-      return !full && localStorage.getItem(storage) === "1";
+      return previewId === null && !full && localStorage.getItem(storage) === "1";
     } catch {
       return false;
     }
@@ -89,7 +90,7 @@ export function TodaySales({
   const collapse = (v: boolean) => {
     setCollapsed(v);
     try {
-      if (!full) localStorage.setItem(storage, v ? "1" : "0");
+      if (previewId === null && !full) localStorage.setItem(storage, v ? "1" : "0");
     } catch {
       /* Per visit. */
     }

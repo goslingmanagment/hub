@@ -18,7 +18,8 @@ import { useScrollMemory } from "@/shared/scroll";
 import { ErrorBoundary } from "./ErrorBoundary.js";
 import { WorkboardPalette } from "./Palette.js";
 import type { ScreenHandle } from "./routes.js";
-import { BETA_ENABLED, PRODUCT_BASE, beta } from "./edition.js";
+import { BETA_ENABLED, PRODUCT_BASE, beta, previewId } from "./edition.js";
+import { PreviewBar, PreviewFoot } from "./Preview.js";
 import { BoardBar, EditionSwitch } from "./EditionSwitch.js";
 
 /**
@@ -73,6 +74,8 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
   const hrefOf = (item: MenuItem) => (item.app === "workboard" ? `${item.to}${own ? `?${own}` : ""}` : crossHref(item.app, item.to, origin));
   if (!user || role === null) return null;
   const chatter = role === "chatter";
+  const preview = previewId !== null;
+  const edition = { hasSources: !!sources.data?.sources.length, canPreview: beta && me.fullOwner };
   return (
     // The chatter's phone rules of the screens (app.css `[data-part="chatter"]`) hang on this wrapper.
     <div className="wb-frame" data-part={chatter ? "chatter" : undefined}>
@@ -81,19 +84,19 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
         here={{ app: "workboard", basename: PRODUCT_BASE }}
         brand={productName("workboard")}
         home={productHome("workboard")}
-        products={productLinks(me.data?.products, "workboard", origin)}
+        products={preview ? [] : productLinks(me.data?.products, "workboard", origin)}
         search={!chatter || beta}
         {...(beta && { groupStarts: ["fans", "money"], searchLabel: "Поиск", dock: ["today", "waiting", "shifts"] })}
-        tools={BETA_ENABLED && (!me.narrow || beta) && <EditionSwitch hasSources={!!sources.data?.sources.length} />}
+        tools={preview ? <PreviewFoot /> : BETA_ENABLED && (!me.narrow || beta) && <EditionSwitch {...edition} />}
         menu={menu}
         current={menuItemAt(`${PRODUCT_BASE}${location.pathname}`)}
         hrefOf={hrefOf}
         counts={{ waiting }}
-        account={{ name: ownName ?? user.username, role: accountRole, signOut, onAccount: () => navigate("/account") }}
+        account={preview ? null : { name: ownName ?? user.username, role: accountRole, signOut, onAccount: () => navigate("/account") }}
         searchOpen={searchOpen}
         setSearchOpen={setSearchOpen}
       >
-        {beta && <BoardBar hasSources={!!sources.data?.sources.length} />}
+        {preview ? <PreviewBar /> : beta && <BoardBar {...edition} />}
         {children}
       </PlaceFrame>
     </div>

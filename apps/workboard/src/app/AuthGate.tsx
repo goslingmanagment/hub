@@ -4,6 +4,7 @@ import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { contentopsEntryHref, peerOriginOf, signInHopHref, siteOf } from "@agency_hub_core/ui/sites";
 import { signInHref } from "@/shared/hub";
 import { useMe } from "@/shared/useMe";
+import { ownerHome, previewId } from "./edition.js";
 
 /**
  * Workboard needs Hub's session: `me` first. Nobody signed in → the sign-in on
@@ -22,6 +23,16 @@ export function AuthGate({ children }: { children: ReactNode }) {
       <div className="wb-gate" role="status">
         <Spinner />
         <span>Проверяем вход…</span>
+      </div>
+    );
+  }
+
+  if (previewId !== null && (me.isError || me.user?.id !== previewId || me.role !== "chatter" || me.narrow || me.test)) {
+    return (
+      <div className="wb-gate">
+        <EmptyState title="Просмотр недоступен" action={<a href={ownerHome}>Вернуться в свой Workboard</a>}>
+          Проверьте, что вы вошли как владелец, а аккаунт чаттера активен.
+        </EmptyState>
       </div>
     );
   }

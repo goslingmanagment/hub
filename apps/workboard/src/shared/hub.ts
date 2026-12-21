@@ -1,7 +1,8 @@
 import { MutationCache, QueryClient } from "@tanstack/react-query";
-import { createClient } from "@kernel/sdk";
+import { createClient, kernelOperations } from "@kernel/sdk";
 import { createHubClient, hubErrorStatus, type KernelClient } from "@agency_hub_core/ui/hubClient";
 import { toast } from "@agency_hub_core/ui";
+import { previewId } from "@/app/edition";
 
 /**
  * Workboard's Hub client and query cache: the generated SDK on the console's
@@ -25,7 +26,32 @@ function goSignIn() {
   window.location.assign(signInHref());
 }
 
-let current: KernelClient = createHubClient({ onSessionExpired: goSignIn });
+const sessionClient = createHubClient({ onSessionExpired: goSignIn });
+
+/** The selector is the only owner read available to the preview's chrome. Never hand this client to a screen. */
+export const previewChatters = () => sessionClient.workboardPreviewChatters();
+
+const previewFetch: typeof fetch = async (input, init) => {
+  const request = new Request(input, init);
+  const url = new URL(request.url);
+  const batchRead = request.method === "POST" && url.pathname === kernelOperations.spenderBatch.path;
+  if (previewId === null || (request.method !== "GET" && !batchRead) || url.origin !== window.location.origin || !url.pathname.startsWith("/api/")) {
+    toast.error("Только просмотр. Действия от имени чаттера недоступны.");
+    throw new Error("Read-only Workboard preview");
+  }
+  const header = "x-workboard-preview";
+  request.headers.set(header, String(previewId));
+  const response = await fetch(request, { cache: "no-store", redirect: "error", mode: "same-origin" });
+  if (response.ok && response.headers.get(header) !== String(previewId)) throw new Error("Unconfirmed Workboard preview");
+  return response;
+};
+
+let current: KernelClient = previewId === null ? sessionClient : createClient({
+  baseUrl: "",
+  auth: { mode: "cookie" },
+  fetch: previewFetch,
+  onAuthError: (error) => { if (error.status === 401) goSignIn(); },
+});
 
 /**
  * Workboard's one client. In the extension's frame (`setFrameClient`, products package R5: «Записать кастом» and
@@ -86,7 +112,7 @@ declare module "@tanstack/react-query" {
  * says some failures itself (`suppressGlobalError`) says the rest with this.
  */
 export function writeFailed(error: unknown, meta?: { suppressGlobalError?: boolean }) {
-  if (meta?.suppressGlobalError) return;
+  if (meta?.suppressGlobalError || previewId !== null) return;
   const status = hubErrorStatus(error);
   if (status === 401) return;
   toast.error(status === null || status >= 500 ? "Hub не ответил: неизвестно, сохранилось ли." : "Не получилось. Hub вернул ошибку.");

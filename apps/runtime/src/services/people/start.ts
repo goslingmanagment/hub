@@ -174,9 +174,10 @@ export function payoutDetailsView(row: PersonPayoutDetailsRow | null): PayoutDet
  * where a person is paid: it is told that it is written and when, and the text stays here — whoever sits at the
  * person's unlocked computer does not read a card or wallet number off «Начало».
  */
-export function ownPayoutDetailsView(row: PersonPayoutDetailsRow | null, principal: Pick<HumanAuthPrincipal, "narrowDeviceTokenId">): OwnPayoutDetails {
+export function ownPayoutDetailsView(row: PersonPayoutDetailsRow | null, principal: Pick<HumanAuthPrincipal, "narrowDeviceTokenId" | "previewOwnerId">): OwnPayoutDetails {
   const view = payoutDetailsView(row);
-  return view === null || principal.narrowDeviceTokenId === undefined ? view : { text: null, updatedAt: view.updatedAt };
+  const masked = principal.narrowDeviceTokenId !== undefined || principal.previewOwnerId !== undefined;
+  return view === null || !masked ? view : { text: null, updatedAt: view.updatedAt };
 }
 
 /** For the owner's card: the way and where payouts go, of one person. */

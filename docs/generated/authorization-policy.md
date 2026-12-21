@@ -27,7 +27,7 @@ for at password sign-in (`client: "chat-extension"`): it reaches only the
 96 routes marked "yes", and every route marked "no" refuses it with 403.
 A full device token is not affected.
 
-## Routes (637)
+## Routes (638)
 
 | Method | Path | Route key | Kind | Roles | Page scope | chat-extension token |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -662,6 +662,7 @@ A full device token is not affected.
 | POST | `/api/v1/team/win-back/approaches` | `teamWinBackApproachSave` | `owner-session` | — | — | no |
 | GET | `/api/v1/team/win-back/results` | `teamWinBackResults` | `any-session` | — | — | no |
 | GET | `/api/v1/transactions` | `crossPageTransactions` | `session` | — | — | no |
+| GET | `/api/v1/workboard/preview-chatters` | `workboardPreviewChatters` | `owner-session` | — | — | no |
 | GET | `/api/v1/workboard/today` | `workboardToday` | `any-session` | — | — | no |
 | GET | `/api/v2/fans/search` | `fansSearch` | `any` | — | — | no |
 | GET | `/api/v2/spenders` | `spenders` | `any` | — | — | yes |

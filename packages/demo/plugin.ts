@@ -269,12 +269,20 @@ export function demoApi(options: DemoApiOptions = {}): Plugin {
           }
           const role = ROLES.find((item) => item === roleCookie) ?? "owner";
           const narrow = readCookie(request, NARROW_COOKIE) === "1";
+          const preview = request.headers["x-workboard-preview"];
+          if (preview !== undefined || route.key === "workboardPreviewChatters") {
+            if (role !== "owner" || narrow || roleCookie === "anon" || (method !== "GET" && route.key !== "spenderBatch")) {
+              send(response, 403, { error: "forbidden", message: "Только просмотр для владельца", statusCode: 403 });
+              return;
+            }
+            if (preview !== undefined) response.setHeader("x-workboard-preview", preview);
+          }
           if (narrow && route.key !== "me" && !narrowWebSessionAllows(route.key)) {
             send(response, 403, { error: "forbidden", message: "This sign-in opens only the team's place", statusCode: 403 });
             return;
           }
           const demoRequest: DemoRequest = {
-            params, query, body: await readBody(request), now: new Date(), role, scenario: readCookie(request, SCENARIO_COOKIE),
+            params, query, body: await readBody(request), now: new Date(), role: preview === undefined ? role : "chatter", scenario: readCookie(request, SCENARIO_COOKIE),
             narrow,
             cookie: (name) => readCookie(request, name),
           };

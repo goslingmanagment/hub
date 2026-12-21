@@ -1,5 +1,6 @@
 import { ArrowUpRight, ChevronLeft, ChevronRight, Target, X } from "lucide-react";
 import { Trend } from "@/screens/today/Trend";
+import { PreviewLink } from "@/app/Preview";
 import { display, metrics } from "@/screens/today/personalMetrics";
 import { Change } from "./Change";
 import { Head } from "./ui";
@@ -82,6 +83,7 @@ export function PersonOverview({ row, items, range, prior, selected, measure, up
             {metric === "ppv" && current.ppv ? " · Куплено " + current.ppv.bought + " из " + current.ppv.sent :
              before ? " · Изменение к предыдущей смене" : " · Первая смена периода"}
           </span>
+          <PreviewLink login={row.key} />
           <button type="button" className="all" onClick={() => open(current)}>Открыть смену <ArrowUpRight size={15} /></button>
         </div>
       </section>

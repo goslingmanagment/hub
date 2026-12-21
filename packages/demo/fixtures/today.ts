@@ -236,4 +236,11 @@ function teamNewcomers(request: DemoRequest): Newcomers | ReturnType<typeof demo
   };
 }
 
-export const todayHandlers: DemoHandlers = { accountShifts, accountShiftJournal, accountCurrentShift, accountShiftLive, workboardToday, teamNewcomers };
+export const todayHandlers: DemoHandlers = {
+  accountShifts, accountShiftJournal, accountCurrentShift, accountShiftLive, workboardToday, teamNewcomers,
+  // The demo has one personal home per role.
+  workboardPreviewChatters: () => {
+    const { id, name, username, pages } = demoUserByRole("chatter");
+    return { chatters: [{ id, name, username, pages: [...pages] }] };
+  },
+};

@@ -1,4 +1,5 @@
 import { AlarmClock, Check, ChevronDown, type LucideIcon } from "lucide-react";
+import { previewId } from "@/app/edition";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { CustomBoardOrder } from "@agency_hub_core/contracts";
@@ -55,7 +56,7 @@ function OrderRow({ order, view, gap }: { order: CustomBoardOrder; view: CardVie
     : order.facts.atModel.value === "wait" ? "at_model" : null;
   // The board does not carry per-person permissions. Never infer a teammate's write access from their role.
   const read = useCustomOrder(code, { enabled: open || (next !== null && !view.owner) });
-  const quick = next && (view.owner || read.data?.actions.includes(next)) ? next : null;
+  const quick = previewId === null && next && (view.owner || read.data?.actions.includes(next)) ? next : null;
   const [ask, setAsk] = useState<typeof quick>(null);
   const [busy, setBusy] = useState(false);
   const row = useRef<HTMLLIElement>(null);
