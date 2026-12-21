@@ -270,9 +270,13 @@ export function pulseRow(a: PulseAccount, talk: PulseTalk | undefined, now: numb
   const dispatch = dispatchOf(a, now);
   const receipt = dispatch === "sent" || dispatch === "post" ? a.confirmation : null;
   const post = events.findLast((e) => e[1] === "fundraiser" && !e[5]);
+  // The 48-hour task list expiring is not new evidence. If nothing personal has
+  // happened since an edited campaign, its mismatch still warrants a manual look.
+  const afterDialogue = !!post && post[0] > Math.max(incoming, outgoing);
   const fundraiser = post ? {
-    at: new Date(post[0]).toISOString(), by: post[2], afterDialogue: post[0] > Math.max(incoming, outgoing),
-    similarTask: dispatch === "record" && ms(a.similarPostAt) === post[0],
+    at: new Date(post[0]).toISOString(), by: post[2], afterDialogue,
+    similarTask: (dispatch === "record" || dispatch === "none" && afterDialogue)
+      && ms(a.similarPostAt) === post[0] && Math.abs(task - post[0]) <= 60_000,
   } : null;
   const goalTask = !!fundraiser && (fundraiser.similarTask || dispatch === "post" && events.some((e) =>
     e[1] === "fundraiser" && !e[5] && e[0] === receipt?.at));

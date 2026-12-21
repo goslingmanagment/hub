@@ -173,6 +173,13 @@ describe("fundraiser links are separate from personal dialogue", () => {
     expect(possible).toMatchObject({ dispatch: "record", dispatchedAt: null, fundraiser: { similarTask: true }, lane: "check", shift: true });
     expect(confirmed(possible)).toBe(false);
     expect(reconcile(possible)).toBe(true);
+    const later = { lastTask: new Date(at(3)), similarPostAt: new Date(at(3)) };
+    const stale = [...previous, campaign(3)];
+    expect(row(stale, later)).toMatchObject({
+      lane: "check", shift: true, dispatch: "none", dispatchedAt: null, fundraiser: { similarTask: true },
+    });
+    expect(row([...stale, fan(0.5, "Are you there?")], later))
+      .toMatchObject({ lane: "answer", fundraiser: { similarTask: false } });
     for (const fields of [{ lastTask: task.lastTask }, { ...edited, similarPostAt: new Date(at(1.1)) }, { ...edited, dispatched: true },
       { ...task, held: true }, { ...task, queue: { by: "Agent", leased: true, mine: true, name: "One" } }]) {
       expect(row(events, fields).lane).toBe("hold");

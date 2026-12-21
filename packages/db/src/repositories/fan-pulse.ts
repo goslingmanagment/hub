@@ -241,7 +241,9 @@ export async function pulseAccounts(db: Pick<Database, "execute">, page: number,
         left join person_logins pl on pl.user_id=att.user_id left join people pe on pe.id=pl.person_id and not pe.is_test
         left join creator_posts g on g.account_id=m.account_id and g.platform=m.platform and g.tip_goal_ref is not null
           and g.platform_post_id=${postRef(sql`m.platform`, sql`m.text_plain`)}
-        where last_task.done_at>now()-interval '48 hours' and att.page_id=${page} and att.platform=c.platform
+        where (last_task.done_at>now()-interval '48 hours'
+            or (last_task.done_at>now()-interval '175 days' and ${postRef(sql`c.platform`, sql`last_task.text`)} is not null))
+          and att.page_id=${page} and att.platform=c.platform
           and att.fan_ref=c.ref and att.user_id=last_task.done_by_user_id
           and (att.conversation_ref is null or att.conversation_ref=c.conversation)
           and m.occurred_at between last_task.done_at-interval '60 seconds' and last_task.done_at+interval '60 seconds'

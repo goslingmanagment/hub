@@ -186,7 +186,7 @@ function Summary(props: Context & { open: () => void }) {
         из них с вопросом {r.personalQuestions}. {r.attempts > 1 && "Отдельных обращений · " + r.attempts + "."}</p>}
       {r.caution && r.caution !== r.reason && <p>{advice[r.caution]}</p>}
       {r.lane === "check" && (r.dispatch === "sent" || r.dispatch === "pending") && <p>Сначала сверьте диалог с заданием.</p>}
-      {r.dispatch === "record" && r.lastTaskAt && <p>
+      {(r.dispatch === "record" || r.fundraiser?.similarTask) && r.lastTaskAt && <p>
         {r.fundraiser?.similarTask
           ? "Сбор и чаттер совпали, текст отличается. Сначала сверьте историю."
           : r.lastOut && Math.abs(Date.parse(r.lastOut) - Date.parse(r.lastTaskAt)) <= 60_000
