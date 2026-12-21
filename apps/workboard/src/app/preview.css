@@ -48,6 +48,10 @@
   background: var(--ui-bg);
 }
 .wb-preview-search:focus-within { border-color: var(--wb-purple); box-shadow: 0 0 0 3px color-mix(in srgb, var(--wb-purple) 11%, transparent); }
+[data-wb-edition] .wb-preview-search input:focus-visible { outline: none; }
+@media (forced-colors: active) {
+  .wb-preview-search:focus-within { outline: 2px solid Highlight; }
+}
 .wb-preview-search input {
   flex: 1; background: transparent; padding: 0; font-size: 14px; color: var(--ui-text); min-width: 0;
   border: none; outline: none; box-shadow: none;

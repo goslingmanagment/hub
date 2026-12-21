@@ -195,11 +195,18 @@ export function millsToDecimalString(value: MillsLike): string {
   return `${sign}${whole}.${remainder.toString().padStart(3, "0")}`;
 }
 
-export function formatUsdFromMills(value: MillsLike): string {
-  const mills = millsFromInteger(value);
-  const cents = Number(mills / 10n) / 100;
+/** Hub shows whole cents, dropping fractions of a cent towards zero. */
+function displayCents(value: MillsLike): bigint {
+  return millsFromInteger(value) / 10n;
+}
 
-  return USD_CENTS.format(cents);
+/** For UI differences between two displayed dollar amounts only. Never use for an accrual or a payment. */
+export function displayedDifferenceMills(total: MillsLike, part: MillsLike): Mills {
+  return millsFromCents(displayCents(total) - displayCents(part));
+}
+
+export function formatUsdFromMills(value: MillsLike): string {
+  return USD_CENTS.format(Number(displayCents(value)) / 100);
 }
 
 export function millsToNumber(value: MillsLike): number {

@@ -552,6 +552,30 @@ describe("the narrow web session from the extension", () => {
     expect((await me(TEAM, full)).json()).not.toHaveProperty("narrow");
   });
 
+  it("keeps a service with an activated chatter login out of both the picker and direct previews", async (context) => {
+    if (!server || !testDb) return context.skip();
+    const username = "preview-service";
+    await createUserAccount(app, { username, role: "chatter" }, { source: "cli" });
+    const userId = await fixtureUserId(app, username);
+    await setUserPassword(app, { userId, password: "preview-service-password-for-tests" }, { source: "cli" });
+    await testDb.pool.query(
+      `with service as (
+         insert into people (code, display_name, kind, role, state, origin)
+         values ('preview-service', 'Preview service', 'service', 'service', 'working', 'owner') returning id
+       )
+       insert into person_logins (user_id, person_id) select $1, id from service`,
+      [userId],
+    );
+    const cookies = { [SESSION_COOKIE_NAME]: await sessionOf("owner") };
+    const roster = await request("GET", `${TEAM}/api/v1/workboard/preview-chatters`, { cookies });
+    expect(roster.statusCode, roster.body).toBe(200);
+    expect(roster.json().chatters).not.toContainEqual(expect.objectContaining({ id: userId }));
+    const direct = await request("GET", `${TEAM}/api/v1/auth/me`, {
+      cookies, headers: { "x-workboard-preview": String(userId) },
+    });
+    expect(direct.statusCode).toBe(403);
+  });
+
   it("learns only whether where the person is paid is written, never the text — on no read of its list", async (context) => {
     if (!server) return context.skip();
     // The person of the registry writes where they are paid, with the password behind the session. The sessions are

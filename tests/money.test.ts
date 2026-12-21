@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   calculateGrossMillsFromNet,
   calculateNetMillsFromGross,
+  displayedDifferenceMills,
   dollarsToMills,
   formatUsdFromMills,
   millsToDecimalString,
@@ -23,6 +24,14 @@ describe("money helpers", () => {
     expect(formatUsdFromMills(481496n)).toBe("$481.49");
     expect(formatUsdFromMills(-5600n)).toBe("-$5.60");
     expect(formatUsdFromMills(-5609n)).toBe("-$5.60");
+  });
+
+  it("shows a sales goal's remainder in the same whole cents as both amounts", () => {
+    expect(formatUsdFromMills(displayedDifferenceMills(100000n, 12349n))).toBe("$87.66");
+    expect(displayedDifferenceMills(100000n, 99999n)).toBe(10n);
+    expect(displayedDifferenceMills(100000n, 100009n)).toBe(0n);
+    expect(displayedDifferenceMills(100000n, 100010n)).toBe(-10n);
+    expect(displayedDifferenceMills(100000n, -19n)).toBe(100010n);
   });
 
   it("converts OnlyMonster dollar amounts into mills", () => {

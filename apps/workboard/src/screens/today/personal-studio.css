@@ -6,6 +6,16 @@
 .wb-studio .adjust {
   margin-right: -6px;
 }
+.wb-studio .wb-period-pending {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 240px;
+  color: var(--muted);
+  font-size: 13px;
+}
 .wb-studio .metrics {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -35,8 +45,10 @@
 }
 .wb-studio .kpiFigure {
   display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   align-items: center;
-  gap: 8px;
+  gap: 2px 7px;
   position: relative;
 }
 .wb-studio .kpiFigure strong,
@@ -45,6 +57,10 @@
   letter-spacing: -0.046em;
   font-weight: 605;
   line-height: 1.28;
+}
+.wb-studio .kpiFigure strong {
+  white-space: nowrap;
+  font-size: clamp(21px, 3.1cqw, 30px);
 }
 .wb-studio .change {
   font-size: 12px;
@@ -218,7 +234,7 @@
 .wb-studio .noGoal .analytics {
   grid-column: 1/-1;
 }
-@container (max-width:780px) {
+@container (max-width:810px) {
   .wb-studio .kpiFigure {
     align-items: flex-start;
     flex-direction: column;
@@ -239,13 +255,16 @@
     font-size: 12px;
   }
   .wb-studio .kpiFigure strong {
-    font-size: 21px;
+    font-size: clamp(18px, 4cqw, 21px);
   }
   .wb-studio .analytics .seg button {
     padding-inline: 9px;
   }
 }
 @container (max-width:460px) {
+  .wb-studio .kpiFigure strong {
+    font-size: clamp(18px, 6cqw, 22px);
+  }
   .wb-studio .metrics {
     grid-template-columns: 1fr 1fr;
     gap: 12px 17px;

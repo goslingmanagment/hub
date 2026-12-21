@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Check, ChevronRight, PencilLine, Target } from "lucide-react";
 import { Button, Modal } from "@agency_hub_core/ui";
+import { displayedDifferenceMills, millsToNumber } from "@agency_hub_core/shared";
 import { Head } from "@/studio/ui";
 import { previewId } from "@/app/edition";
 import { defaults, display, keys, metrics, type Metric, type Values } from "./personalMetrics";
@@ -225,7 +226,9 @@ export function GoalCard({
   const aim = prefs.goal?.amount ?? target(key, previous);
   const current = now[key];
   const progress = aim && current !== null ? Math.max(0, current / aim) : null;
-  const left = aim && current !== null ? aim - current : null;
+  const left = aim && current !== null
+    ? key === "sales" ? millsToNumber(displayedDifferenceMills(aim, current)) : aim - current
+    : null;
   return (
     <section className="card goal">
       <Head
