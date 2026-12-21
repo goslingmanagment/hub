@@ -80,7 +80,7 @@ import type { AgentAuthPrincipal, HumanAuthPrincipal } from "./auth.ts";
 import { AppError, BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
 import { reportSums } from "./sale-claim-rules.ts";
 import {
-  DAY_PAID_WORDS, afterTakeSettled, countsOrDisputes, paidDaysOfSale, personSettleBy, refuseUnaskedReports, runSaleClaims, settleTakeWithin,
+  DAY_PAID_WORDS, afterTakeSettled, countsOrDisputes, listOpenTakeNotices, paidDaysOfSale, personSettleBy, refuseUnaskedReports, runSaleClaims, settleTakeWithin,
   takePaidIn, wordTakenBackWithin, type MadeVersion,
 } from "./sale-claims.ts";
 import { applyBoardMove, currentSharesOf, saleFinalized } from "./sale-moves.ts";
@@ -112,7 +112,6 @@ import {
 } from "./shift-report-draft.ts";
 import {
   cardSuperseded, checkLetsConfirm, isTake, mayAct, PhaseConflictError, proposalDelta, sameAsSigned, SHIFT_REPORT_SIGNATURE_DECLINED_EVENT,
-  TAKE_NOTICE_MS, takeNoticeOpen,
   type BoardAction,
 } from "./shift-report-phases.ts";
 import { requireShiftOfRealm, testUserIds } from "./sandbox/realm.ts";
@@ -1311,8 +1310,7 @@ export async function pulseReport(app: Pick<AppContext, "db">, userId: number, n
   // A question to them, or a colleague's take they were told of and have not answered (its notice open).
   const asked = [
     ...await listSaleClaims(app.db, { sideUserIds, states: ["asked"], kinds: ["claim"], limit: 1 }),
-    ...(await listSaleClaims(app.db, { sideUserIds, states: ["agreed"], kinds: ["claim"], silenceSince: new Date(now.getTime() - TAKE_NOTICE_MS) }))
-      .filter((claim) => takeNoticeOpen(claim, now)),
+    ...await listOpenTakeNotices(app.db, now, { sideUserIds }),
   ];
   const late = current.handin === null ? false : (await listHandinProposals(app.db, current.handin.id)).some((one) => one.state === "late");
   // A sale after the hand-in waits for nobody: it lands in the person's next shift by itself (the sale game).

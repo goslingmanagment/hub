@@ -250,7 +250,9 @@ describe("a colleague's sale written to oneself counts at once", () => {
     expect((await newest(worked, shared)).line).toMatchObject({ amountMills: NET });
     const hers = await shiftRow(bella, 28.4, 27.6);
     await take("bella", hers, { transactionId: shared, statement: "share", shareWithUserId: anna });
-    expect(await claimOf(shared, bella)).toMatchObject({ state: "agreed" });
+    const claim = await claimOf(shared, bella);
+    expect(claim).toMatchObject({ state: "agreed" });
+    expect(await matterState(`sale.claim:${claim.id}`)).toBe("open");
     expect((await newest(worked, shared)).line).toMatchObject({ amountMills: NET / 2, settled: "agreed" });
     expect(await boardRow("bella", hers, shared)).toMatchObject({ amountMills: NET / 2, ask: { taken: true } });
     await handInAndConfirm(asSession, "bella", hers);
@@ -475,5 +477,23 @@ describe("a colleague's sale written to oneself counts at once", () => {
     expect((await newest(first, once)).line).toMatchObject({ amountMills: 0 });
     expect((await newest(first, once)).line?.settled).toBeUndefined();
     expect((await newest(worked, once)).line).toMatchObject({ amountMills: 0, settled: "agreed" });
+  });
+
+  it("credits a colleague going from zero to half without demanding an answer or removing their right to object", async (context) => {
+    if (!testDb) return context.skip();
+    const shared = await sale(25 * 60 + 30);
+    const hers = await shiftRow(cora, 25.8, 25.2);
+    await handInAndConfirm(asSession, "cora", hers);
+    expect((await newest(hers, shared)).line).toMatchObject({ amountMills: 0 });
+    const said = await asSession("anna", "PUT", `/api/v1/shift-reports/${worked}/lines/${shared}`, { statement: "share", shareWithUserId: cora });
+    expect(said.statusCode, said.body).toBe(200);
+    await handInAndConfirm(asSession, "anna", worked);
+    await runSaleClaims(app);
+    const claim = await claimOf(shared, anna);
+    expect(claim).toMatchObject({ state: "agreed", answer: null, silence_at: expect.any(Date) });
+    expect((await newest(worked, shared)).line).toMatchObject({ amountMills: NET / 2 });
+    expect((await newest(hers, shared)).line).toMatchObject({ amountMills: NET / 2, settled: "agreed" });
+    expect(await matterState(`sale.claim:${claim.id}`)).toBeUndefined();
+    expect(await boardRow("cora", hers, shared)).toMatchObject({ attention: false, incoming: { canAnswer: true } });
   });
 });

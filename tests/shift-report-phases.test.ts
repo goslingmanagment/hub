@@ -8,11 +8,12 @@ import {
   cardSuperseded,
   confirmedLines,
   holdsSale,
+  inTakeNoticeWindow,
   lineWithWord,
   mayAct,
   sameAsSigned,
   signedLines,
-  takeNoticeOpen,
+  takeReducedShare,
   takeSettles,
   withSettlementsNow,
   type BoardAction,
@@ -136,7 +137,7 @@ describe("a version made at «Подтверждаю»", () => {
 describe("a take of a colleague's sale", () => {
   const takenAt = new Date("2026-11-12T20:00:00Z");
   const claim = { kind: "claim", state: "asked", sideUserId: 77 };
-  const taken = { kind: "claim", state: "agreed", sideUserId: 77, silenceAt: takenAt, answer: null };
+  const taken = { kind: "claim", state: "agreed", sideUserId: 77, silenceAt: takenAt, answer: null } as const;
   const later = (hours: number) => new Date(takenAt.getTime() + hours * 3_600_000);
 
   it("settles a colleague's sale for the one who said it at once, with no day of silence", () => {
@@ -151,11 +152,22 @@ describe("a take of a colleague's sale", () => {
   });
 
   it("keeps the side's notice open a week while unanswered, and closes it on an answer", () => {
-    expect(takeNoticeOpen(taken, later(167.9))).toBe(true);
-    expect(takeNoticeOpen(taken, later(168))).toBe(false);
-    expect(takeNoticeOpen({ ...taken, answer: "agree" }, later(1))).toBe(false);
-    expect(takeNoticeOpen({ ...taken, state: "owner" }, later(1))).toBe(false);
-    expect(takeNoticeOpen({ ...taken, silenceAt: null }, later(1))).toBe(false);
+    expect(inTakeNoticeWindow(taken, later(167.9))).toBe(true);
+    expect(inTakeNoticeWindow(taken, later(168))).toBe(false);
+    expect(inTakeNoticeWindow({ ...taken, answer: "agree" }, later(1))).toBe(false);
+    expect(inTakeNoticeWindow({ ...taken, state: "owner" }, later(1))).toBe(false);
+    expect(inTakeNoticeWindow({ ...taken, silenceAt: null }, later(1))).toBe(false);
+  });
+
+  it("distinguishes sharing one's own sale from taking half of the colleague's, even before their hand-in", () => {
+    const split = { statement: "share", claimantVersion: 1, sideUserId: 77 } as const;
+    const rule = { home: "shift", reason: "holder", shareMills: 10_000, toUserId: null, senderUserId: null };
+    expect(takeReducedShare(split, { reduced: null, rule })).toBe(false);
+    expect(takeReducedShare(split, { reduced: null, rule: { ...rule, shareMills: 0, toUserId: 77 } })).toBe(true);
+    expect(takeReducedShare({ ...split, claimantVersion: null }, { reduced: null, rule: null })).toBe(true);
+    // The side's own counted amounts take precedence over a different rule snapshot.
+    expect(takeReducedShare(split, { reduced: true, rule })).toBe(true);
+    expect(takeReducedShare(split, { reduced: false, rule: { ...rule, shareMills: 0, toUserId: 77 } })).toBe(false);
   });
 });
 
