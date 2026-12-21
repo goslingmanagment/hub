@@ -1038,6 +1038,17 @@ export async function listPeopleCatalogAgentKeys(db: Database, realm: PeopleReal
   }));
 }
 
+/** The registry, not a login's permissions, distinguishes a person from a service using a chatter login. */
+export async function activeHumanLoginNames(db: Database, userIds: readonly number[], realm: PeopleRealm): Promise<Map<number, string>> {
+  if (!userIds.length) return new Map();
+  const result = await db.execute<Row>(sql`
+    select l.user_id, p.display_name
+      from person_logins l join people p on p.id = l.person_id
+     where l.user_id = any(${ids(userIds)}) and ${personRealmSql(realm)}
+       and p.kind = 'human' and p.state <> 'left'`);
+  return new Map(result.rows.map((row) => [Number(row.user_id), String(row.display_name)]));
+}
+
 /** Every Hub login with its page access, for the import's comparison. */
 export interface PeopleCatalogUser {
   id: number;

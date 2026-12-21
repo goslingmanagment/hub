@@ -1,5 +1,5 @@
 import type { KernelOperationKey } from "@agency_hub_core/contracts";
-import { listHandinNames, listPeopleCatalogUsers } from "@agency_hub_core/db";
+import { activeHumanLoginNames, listPeopleCatalogUsers } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
 import { principalOfLogin, requireLiveOwner, requireSessionUser, type AuthPrincipal, type HumanAuthPrincipal } from "./auth.ts";
@@ -42,8 +42,11 @@ export function previewLoginId(method: string, operation: string, header: unknow
 export async function previewPrincipal(app: AppContext, owner: AuthPrincipal, userId: number): Promise<HumanAuthPrincipal> {
   requireLiveOwner(owner);
   requireSessionUser(owner);
-  const target = await principalOfLogin(app, userId, { requireActivated: true });
-  if (!target || target.user.role !== "chatter" || realmOf(target) !== "live") {
+  const [target, names] = await Promise.all([
+    principalOfLogin(app, userId, { requireActivated: true }),
+    activeHumanLoginNames(app.db, [userId], "live"),
+  ]);
+  if (!target || target.user.role !== "chatter" || realmOf(target) !== "live" || !names.has(userId)) {
     throw new ForbiddenError("Workboard preview is unavailable");
   }
   // No session creation, cookie replacement, change to the cached owner or reuse of the owner's grants.
@@ -53,7 +56,10 @@ export async function previewPrincipal(app: AppContext, owner: AuthPrincipal, us
 export async function previewChatters(app: Pick<AppContext, "db">) {
   const users = (await listPeopleCatalogUsers(app.db, "live"))
     .filter((user) => user.role === "chatter" && user.hasPassword && !user.disabledAt && !user.deletedAt);
-  const names = await listHandinNames(app.db, users.map((user) => user.id));
-  const chatters = users.map(({ id, username, pageLabels }) => ({ id, username, name: names.get(id) ?? username, pages: pageLabels }));
+  const names = await activeHumanLoginNames(app.db, users.map((user) => user.id), "live");
+  const chatters = users.flatMap(({ id, username, pageLabels }) => {
+    const name = names.get(id);
+    return name === undefined ? [] : [{ id, username, name, pages: pageLabels }];
+  });
   return { chatters: chatters.sort((a, b) => a.name.localeCompare(b.name, "ru") || a.username.localeCompare(b.username)) };
 }
