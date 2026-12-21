@@ -1501,6 +1501,20 @@ export function buildProgram() {
       }
     });
 
+  program.command("pulse:review")
+    .description("Verify dated Pulse assessments from stdin. --apply appends those annotations without updating any queue.")
+    .option("--apply", "Save validated historical assessments")
+    .action(async (options: { apply?: boolean }) => {
+      const input: unknown = JSON.parse(await readStdinText());
+      const pool = createPool(loadConfig().databaseUrl, { applicationName: "pulse-review", readOnly: !options.apply });
+      try {
+        const { importPulseReviews } = await import("./services/fan-pulse-review.ts");
+        console.log(JSON.stringify(await importPulseReviews(createDb(pool), input, !!options.apply)));
+      } finally {
+        await pool.end();
+      }
+    });
+
   program.command("source-fans:review")
     .description("Check a private batch of reviewed link members from stdin. --apply saves only the versioned annotations.")
     .option("--apply", "Import this batch after checking the binding, identities and evidence")

@@ -13,14 +13,14 @@ type Facts = {
   conversation: Line[];
 };
 
-const question = /[?？]|\b(?:how much|how long|what(?:'s| is) the price|can (?:i|you)|could (?:i|you)|where (?:do|are)|do you (?:have|offer)|please (?:send|show))\b|(?:^|\s)(?:сколько|можно ли|можешь|подскажи|покажешь|какая цена)(?:\s|$)/iu;
-const choice = /\b(?:what(?:'s| is)? your fav(?:ou?rite)?|which (?:one|set) (?:should|would|do|is)|(?:you|please) (?:choose|recommend|pick)|help me (?:choose|pick)|any recommendations?)\b|(?:^|\s)(?:что (?:посоветуешь|выбрать)|помоги выбрать|какой лучше)(?:\s|[.!]|$)/iu;
-const handoff = /\b(?:(?:deliver|send|bring|hand|give|pick up|meet)\b.{0,50}\bin person|(?:send|give) me (?:your|the) (?:home |shipping )?address|meet (?:in real life|offline|irl))\b|(?:^|\s)(?:встретимся лично|лично передать|дай (?:свой )?адрес)(?:\s|[.!?]|$)/iu;
-const session = /\b(?:do you (?:do|offer) (?:a )?(?:private |video )?(?:live|calls?|sessions?)|(?:book|schedule|pay for|arrange) (?:a |the )?(?:live |video |private )?(?:call|session)|(?:live|video|private) (?:call|session))\b|(?:^|\s)(?:видеозвонок|личный созвон)(?:\s|[.!?]|$)/iu;
+const question = /[?？]|\b(?:how much|how long|what(?:'s| is) the price|can (?:i|you)|could (?:i|you)|where (?:do|are)|do you (?:have|offer)|please (?:send|show))\b|(?<![\p{L}\p{M}\p{N}_])(?:сколько|можно ли|можешь|подскажи|покажешь|какая цена)(?![\p{L}\p{M}\p{N}_])/iu;
+const choice = /\b(?:what(?:'s| is)? your fav(?:ou?rite)?|which (?:one|set) (?:should|would|do|is)|(?:you|please) (?:choose|recommend|pick)|help me (?:choose|pick)|any recommendations?)\b|(?<![\p{L}\p{M}\p{N}_])(?:что (?:посоветуешь|выбрать)|помоги выбрать|какой лучше)(?![\p{L}\p{M}\p{N}_])/iu;
+const handoff = /\b(?:(?:deliver|send|bring|hand|give|pick up|meet)\b.{0,50}\bin person|(?:send|give) me (?:your|the) (?:home |shipping )?address|meet (?:in real life|offline|irl))\b|(?<![\p{L}\p{M}\p{N}_])(?:встретимся лично|лично передать|дай (?:свой )?адрес)(?![\p{L}\p{M}\p{N}_])/iu;
+const session = /\b(?:do you (?:do|offer) (?:a )?(?:private |video )?(?:live|calls?|sessions?)|(?:book|schedule|pay for|arrange) (?:a |the )?(?:live |video |private )?(?:call|session)|(?:live|video|private) (?:call|session))\b|(?<![\p{L}\p{M}\p{N}_])(?:видеозвонок|личный созвон)(?![\p{L}\p{M}\p{N}_])/iu;
 const greeting = /^(?:hi+|he+y+|hello+|hiya|good (?:morning|evening)|привет\p{L}*|здравствуй(?:те)?|добрый (?:день|вечер))(?:\s+[\p{L}'-]+){0,3}[\p{P}\p{S}\p{M}\s]*$/iu;
-const goodbye = /\b(?:never mind|nevermind|no need to (?:answer|reply)|i(?:'ll|ll| will) stop bothering|forget it|good ?night|bye)\b|(?:^|\s)(?:отбой|передумал|спокойной ночи|не нужно отвечать)(?:\s|[.!]|$)/iu;
-const optOut = /\b(?:stop (?:messaging|texting|sending|contacting)|(?:do not|don'?t) (?:message|text|contact|write to) me|leave me alone|unsubscribe me)\b|(?:^|\s)(?:не (?:пиши|пишите|надо писать|надо мне писать)|перестаньте писать|оставь(?:те)? меня в покое)(?:\s|[.!]|$)/iu;
-const trust = /\b(?:who (?:is|am i) (?:really )?(?:replying|talking to)|are you (?:a |an )?(?:bot|agency|manager)|managing your chats|is (?:it|this) (?:really )?you|your (?:agency|manager) (?:texts?|writes?|replies))\b|(?:^|\s)(?:ты бот|кто (?:мне )?отвечает|тут менеджер|ты сама пишешь)(?:\s|[?!.]|$)/iu;
+const goodbye = /\b(?:never mind|nevermind|no need to (?:answer|reply)|i(?:'ll|ll| will) stop bothering|forget it|good ?night|bye)\b|(?<![\p{L}\p{M}\p{N}_])(?:отбой|передумал|спокойной ночи|не нужно отвечать)(?![\p{L}\p{M}\p{N}_])/iu;
+const optOut = /\b(?:stop (?:messaging|texting|sending|contacting)|(?:do not|don'?t) (?:message|text|contact|write to|dm) me|leave me alone|unsubscribe me)\b|(?<![\p{L}\p{M}\p{N}_])(?:не (?:пиши(?:те)?|надо (?:мне )?писать)|перестань(?:те)? (?:мне )?писать|оставь(?:те)? меня в покое)(?![\p{L}\p{M}\p{N}_])/iu;
+const trust = /\b(?:who (?:is|am i) (?:really )?(?:replying|talking to)|are you (?:a |an )?(?:bot|agency|manager)|managing your chats|is (?:it|this) (?:really )?you|your (?:agency|manager) (?:texts?|writes?|replies))\b|(?<![\p{L}\p{M}\p{N}_])(?:ты бот|кто (?:мне )?отвечает|тут менеджер|ты сама пишешь)(?![\p{L}\p{M}\p{N}_])/iu;
 
 type ContactLine = Pick<Line, "kind" | "text" | "tipText">;
 
@@ -29,9 +29,18 @@ function content(m: ContactLine) {
     .replace(/[’‘]/gu, "'").replace(/\s+/gu, " ").trim();
 }
 
+// Remove only a quoted question about the other speaker's words, or the fan's own
+// promise to stop. A separate refusal in the same line still applies.
+function asksToStop(m: ContactLine) {
+  const request = content(m)
+    .replace(/\b(?:was that you saying|did you say|are you saying)\s*['"“]leave me alone[^'"”?!]{0,80}['"”]\s*[?？]/giu, " ")
+    .replace(/\bi(?:'ll|ll| will| should| can| need to| have to| am going to)\s+stop (?:messaging|texting|sending|contacting)\b/giu, " ");
+  return optOut.test(request);
+}
+
 /** A prior stop request still matters after a renewal, even with a saved editorial review. */
 export function contactBoundary(history: readonly ContactLine[], conversation: readonly ContactLine[]) {
-  if (history.some((m) => m.kind === "fan" && optOut.test(content(m)))) return "opt_out";
+  if (history.some((m) => m.kind === "fan" && asksToStop(m))) return "opt_out";
   const lastFan = conversation.findLast((m) => m.kind === "fan");
   if (lastFan && (trust.test(content(lastFan)) || (goodbye.test(content(lastFan)) && !question.test(content(lastFan))))) return "end";
   return null;
@@ -70,7 +79,7 @@ export function automaticReview({ status, started, closed, before, archiveBehind
       "Не дублировать сообщение.", [last, single ? "Первое сообщение" : "Последнее исходящее"]);
   }
 
-  const refusal = incoming.findLast((m) => optOut.test(content(m)));
+  const refusal = incoming.findLast(asksToStop);
   if (refusal) return review("rest", 0, "Просил не писать", "В этом периоде есть просьба прекратить контакт.",
     "Не инициировать переписку. Если фан вернулся сам, проверить контекст.", [refusal, "Просьба фана"]);
 

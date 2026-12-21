@@ -284464,6 +284464,11 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "legacyTotal": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
                     "rows": {
                       "type": "array",
                       "items": {
@@ -284476,6 +284481,12 @@
                           },
                           "ref": {
                             "type": "string"
+                          },
+                          "conversation": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           },
                           "name": {
                             "type": "string"
@@ -284697,6 +284708,491 @@
                               "archive"
                             ]
                           },
+                          "metrics": {
+                            "type": "object",
+                            "properties": {
+                              "active28": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "days": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "baseDays": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "earlyDays": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "careDays": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "contactDays": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "upper": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              },
+                              "regular": {
+                                "type": "boolean"
+                              },
+                              "starts": {
+                                "type": "array",
+                                "items": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "declining": {
+                                "type": "boolean"
+                              },
+                              "usualReplyMinutes": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "pendingSince": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "hour": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "hourHits": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "startDays": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "returnGapHours": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "replyHours": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "payDays": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "payThreshold": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "payDrop": {
+                                "type": "boolean"
+                              },
+                              "lastPurchase": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "spend30Mills": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "prior30Mills": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "tip7Mills": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "lastTipMills": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "active28",
+                              "days",
+                              "baseDays",
+                              "earlyDays",
+                              "careDays",
+                              "contactDays",
+                              "upper",
+                              "regular",
+                              "starts",
+                              "declining",
+                              "usualReplyMinutes",
+                              "pendingSince",
+                              "hour",
+                              "hourHits",
+                              "startDays",
+                              "returnGapHours",
+                              "replyHours",
+                              "payDays",
+                              "payThreshold",
+                              "payDrop",
+                              "lastPurchase",
+                              "spend30Mills",
+                              "prior30Mills",
+                              "tip7Mills",
+                              "lastTipMills"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "review": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "disposition": {
+                                    "type": "string",
+                                    "enum": [
+                                      "hold",
+                                      "done",
+                                      "check",
+                                      "answer",
+                                      "team",
+                                      "live",
+                                      "back"
+                                    ]
+                                  },
+                                  "guarded": {
+                                    "type": "boolean"
+                                  },
+                                  "caution": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "budget",
+                                          "space",
+                                          "consent",
+                                          "approval",
+                                          "complaint",
+                                          "promise",
+                                          "attachment",
+                                          "occasion",
+                                          "thanks"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "at": {
+                                    "type": "string"
+                                  },
+                                  "changed": {
+                                    "type": "boolean"
+                                  },
+                                  "expired": {
+                                    "type": "boolean"
+                                  },
+                                  "scope": {
+                                    "type": "string",
+                                    "enum": [
+                                      "normal",
+                                      "money",
+                                      "occasion",
+                                      "space"
+                                    ]
+                                  },
+                                  "checkpoint": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "at": {
+                                            "type": "string"
+                                          },
+                                          "prior": {
+                                            "type": "string",
+                                            "enum": [
+                                              "now",
+                                              "team",
+                                              "answer",
+                                              "check",
+                                              "skip"
+                                            ]
+                                          },
+                                          "outcome": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string",
+                                                "enum": [
+                                                  "care",
+                                                  "answer",
+                                                  "check",
+                                                  "pause",
+                                                  "later",
+                                                  "reader"
+                                                ]
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "first": {
+                                            "type": "string",
+                                            "enum": [
+                                              "quiet",
+                                              "team",
+                                              "fan",
+                                              "ambiguous"
+                                            ]
+                                          },
+                                          "fan": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          },
+                                          "team": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          },
+                                          "author": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "at",
+                                          "prior",
+                                          "outcome",
+                                          "first",
+                                          "fan",
+                                          "team",
+                                          "author"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "disposition",
+                                  "guarded",
+                                  "caution",
+                                  "at",
+                                  "changed",
+                                  "expired",
+                                  "scope",
+                                  "checkpoint"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "lastByMe": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "nextCheck": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "priority": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "shift": {
+                            "type": "boolean"
+                          },
+                          "needsAttention": {
+                            "type": "boolean"
+                          },
+                          "dispatch": {
+                            "type": "string",
+                            "enum": [
+                              "none",
+                              "pending",
+                              "record",
+                              "sent",
+                              "post"
+                            ]
+                          },
+                          "dispatchedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "dispatchedBy": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "supportAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "acknowledged": {
+                            "type": "boolean"
+                          },
+                          "acknowledgedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "tipReplyAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "verifiedTopic": {
+                            "type": "boolean"
+                          },
+                          "window": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "rhythm",
+                                  "sparse",
+                                  "renewal",
+                                  "closing",
+                                  "question",
+                                  "comeback",
+                                  "promise"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "caution": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "budget",
+                                  "space",
+                                  "consent",
+                                  "approval",
+                                  "complaint",
+                                  "promise",
+                                  "attachment",
+                                  "occasion",
+                                  "thanks"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "topic": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "travel",
+                                  "plans",
+                                  "work",
+                                  "hobby",
+                                  "pet",
+                                  "food",
+                                  "project"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "reason": {
                             "type": "string",
                             "enum": [
@@ -284720,13 +285216,44 @@
                               "low",
                               "inactive",
                               "review",
-                              "early"
+                              "early",
+                              "approval",
+                              "complaint",
+                              "consent",
+                              "promise",
+                              "attachment",
+                              "budget",
+                              "space",
+                              "closed",
+                              "reaction",
+                              "confirmedTip",
+                              "oldTurn",
+                              "reader",
+                              "complete",
+                              "stale",
+                              "noTopic",
+                              "ourOffer",
+                              "support",
+                              "confirmed",
+                              "post",
+                              "renewal",
+                              "sparse",
+                              "later",
+                              "topic",
+                              "returning",
+                              "paused",
+                              "contribution",
+                              "withdrawn",
+                              "social",
+                              "newTurn",
+                              "fundraiser"
                             ]
                           }
                         },
                         "required": [
                           "member",
                           "ref",
+                          "conversation",
                           "name",
                           "handle",
                           "rank",
@@ -284758,7 +285285,361 @@
                           "important",
                           "reviewAt",
                           "lane",
+                          "metrics",
+                          "review",
+                          "lastByMe",
+                          "nextCheck",
+                          "priority",
+                          "shift",
+                          "needsAttention",
+                          "dispatch",
+                          "dispatchedAt",
+                          "dispatchedBy",
+                          "supportAt",
+                          "acknowledged",
+                          "acknowledgedAt",
+                          "tipReplyAt",
+                          "verifiedTopic",
+                          "window",
+                          "caution",
+                          "topic",
                           "reason"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "calibration": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "from": {
+                              "type": "string"
+                            },
+                            "cut": {
+                              "type": "string"
+                            },
+                            "until": {
+                              "type": "string"
+                            },
+                            "excluded": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "windows": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "group": {
+                                    "type": "string",
+                                    "enum": [
+                                      "all",
+                                      "early",
+                                      "late",
+                                      "paid",
+                                      "tip",
+                                      "unpaid",
+                                      "active",
+                                      "sparse"
+                                    ]
+                                  },
+                                  "total": {
+                                    "type": "object",
+                                    "properties": {
+                                      "attempts": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "replies": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "members": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "attempts",
+                                      "replies",
+                                      "members"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "before": {
+                                    "type": "object",
+                                    "properties": {
+                                      "attempts": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "replies": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "members": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "attempts",
+                                      "replies",
+                                      "members"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "after": {
+                                    "type": "object",
+                                    "properties": {
+                                      "attempts": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "replies": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "members": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "attempts",
+                                      "replies",
+                                      "members"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "required": [
+                                  "group",
+                                  "total",
+                                  "before",
+                                  "after"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "weeks": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "observations": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "silent": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "fans": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "pulse": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "fixed3": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "fixed7": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "personal": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "early": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "observations",
+                                  "silent",
+                                  "fans",
+                                  "pulse",
+                                  "fixed3",
+                                  "fixed7",
+                                  "personal",
+                                  "early"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "paymentTests": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "turns": {
+                                    "type": "boolean"
+                                  },
+                                  "periods": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "days": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "members": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "fanFirst": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "teamFirst": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "quiet": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "tied": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "paid": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "replied": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "earlier": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "earlierFirst": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "later": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "laterFirst": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": [
+                                  "turns",
+                                  "periods",
+                                  "days",
+                                  "members",
+                                  "fanFirst",
+                                  "teamFirst",
+                                  "quiet",
+                                  "tied",
+                                  "paid",
+                                  "replied",
+                                  "earlier",
+                                  "earlierFirst",
+                                  "later",
+                                  "laterFirst"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "sunday": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "from",
+                            "cut",
+                            "until",
+                            "excluded",
+                            "windows",
+                            "weeks",
+                            "paymentTests",
+                            "sunday"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tiers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "total": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "unavailable": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "total",
+                          "unavailable"
                         ],
                         "additionalProperties": false
                       }
@@ -284773,7 +285654,10 @@
                     "service",
                     "awards",
                     "zero",
-                    "rows"
+                    "legacyTotal",
+                    "rows",
+                    "calibration",
+                    "tiers"
                   ],
                   "additionalProperties": false
                 }

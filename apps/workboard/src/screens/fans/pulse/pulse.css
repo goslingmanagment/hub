@@ -288,7 +288,7 @@
   .fp-coverage summary { width: fit-content; }
   .fp-content .fp-page { justify-content: flex-end; }
   .fp-content .fp-page:has(> button:first-child) { flex: none; position: absolute; right: var(--wb-gutter); }
-  .pulse-shell .deskidentity:has(+ .fp-page > button:first-child) { padding-right: 92px; }
+  .pulse-shell .deskidentity:has(+ .fp-page > button:first-child) { padding-right: 140px; }
 }
 @media (max-width: 760px) {
   .pulse-shell .page-retry { grid-column: 1/-1; }

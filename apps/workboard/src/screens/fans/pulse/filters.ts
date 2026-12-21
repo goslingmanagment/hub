@@ -1,8 +1,11 @@
-import { millsToDollarsNumber } from "@agency_hub_core/shared";
-import { lanes, markKey, paymentWatch, risk, type Collection, type Marks, type Row } from "./model.js";
+import { millsToDollarsNumber, spenderTierOf } from "@agency_hub_core/shared";
+import { action, lanes, markKey, paymentWatch, risk, subject, titles, whale, type Collection, type Marks, type Row } from "./model.js";
 
 export const fields = {
-  amount: ["Траты за всё время", { any: "Любая сумма", "50": "От $50", "100": "От $100", "250": "От $250", "500": "От $500", "1000": "От $1 000" }],
+  amount: ["Траты за всё время", { any: "Любая сумма", "50": "От $50", "100": "От $100", "250": "От $250", "500": "От $500", "600": "От $600", "1000": "От $1 000" }],
+  tier: ["Группа Spenders", { any: "Все группы", Whale: "Whale · $600+", Top: "Top · $350–600", Prime: "Prime · $150–350", Base: "Base · $50–150", Low: "Low · $25–50", Micro: "До $25" }],
+  state: ["Что проверить", { any: "Все ситуации", urgent: "В первую очередь", ready: "Возврат или личное", review: "Тема требует проверки", pending: "Есть входящие", sent: "Задание или отправка", confirmed: "Подтверждено в чате", reconcile: "Сверить отправку", restricted: "Ограничение", reading: "Читают без диалога", early: "Стали писать реже" }],
+  mine: ["Мой контакт", { any: "Все", yes: "Я писал за 30 дней", no: "Не писал за 30 дней" }],
   subscription: ["Подписка", { any: "Все", yes: "Подписан", no: "Без подписки" }],
   task: ["Задание", { any: "Все", assigned: "С заданием", mine: "Мои задания", free: "Без задания" }],
   mark: ["В этой вкладке", { any: "Все отметки", open: "Без отметки", seen: "Просмотрено", later: "Отложено" }],
@@ -11,12 +14,24 @@ export const fields = {
 } as const;
 export type Field = keyof typeof fields;
 export type Filters = { [K in Field]: keyof (typeof fields)[K][1] };
-export const initial: Filters = { amount: "any", subscription: "any", task: "any", mark: "any", lane: "any", chat: "any" };
+export const initial: Filters = { amount: "any", tier: "any", state: "any", mine: "any", subscription: "any", task: "any", mark: "any", lane: "any", chat: "any" };
 export const keys = Object.keys(initial) as Field[];
 export const applied = (f: Filters) => keys.filter((key) => f[key] !== "any");
 
 export function filtered(r: Row, f: Filters, marks: Marks) {
   if (f.amount !== "any" && millsToDollarsNumber(r.grossMills) < Number(f.amount)) return false;
+  if (f.tier !== "any" && spenderTierOf(r.grossMills) !== f.tier) return false;
+  if (f.mine !== "any" && !!r.lastByMe !== (f.mine === "yes")) return false;
+  if (f.state === "urgent" && !r.needsAttention) return false;
+  if (f.state === "ready" && r.lane !== "return" && r.lane !== "personal") return false;
+  if (f.state === "review" && (r.verifiedTopic || !["return", "personal", "check"].includes(r.lane))) return false;
+  if (f.state === "pending" && !r.metrics.pendingSince) return false;
+  if (f.state === "sent" && r.dispatch === "none") return false;
+  if (f.state === "confirmed" && !confirmed(r)) return false;
+  if (f.state === "reconcile" && !reconcile(r)) return false;
+  if (f.state === "restricted" && !r.caution && r.reason !== "boundary" && r.reason !== "chargeback") return false;
+  if (f.state === "reading" && r.reason !== "reader") return false;
+  if (f.state === "early" && !r.metrics.declining) return false;
   if (f.subscription !== "any" && r.subscribed !== (f.subscription === "yes")) return false;
   if (f.chat !== "any" && r.hasChat !== (f.chat === "yes")) return false;
   if (f.lane !== "any" && f.lane !== r.lane) return false;
@@ -26,12 +41,18 @@ export function filtered(r: Row, f: Filters, marks: Marks) {
   return f.mark === "any" || (marks.get(markKey(r)) ?? "open") === f.mark;
 }
 
+export const confirmed = (r: Row) => r.dispatch === "sent" || r.dispatch === "post";
+export const reconcile = (r: Row) => r.dispatch === "record" || r.dispatch === "pending";
+
 export function matches(r: Row, key: string, masked: boolean) {
   if (!key) return true;
   if (/^#\d+$/.test(key)) return r.rank === Number(key.slice(1));
   if (masked) return false;
+  const link = key.match(/\/(?:messages|my\/chats\/chat)\/(\d+)(?:[/?#]|$)/u);
+  if (link) return r.conversation === link[1];
   const query = key.replace(/^@/, "");
-  return [r.name, r.handle, r.ref, r.author, r.queue?.name, r.queue?.by].some((s) => s?.toLowerCase().includes(query));
+  return [r.name, r.handle, r.ref, r.conversation, r.author, r.queue?.name, r.queue?.by,
+    r.topic && subject[r.topic], action(r), titles[r.reason], lanes[r.lane]].some((s) => s?.toLowerCase().includes(query));
 }
 
 // One signal per row, assigned by Hub. Refining the group never changes its suggested action.
@@ -43,9 +64,37 @@ const radar = [
 ] as const;
 const roster = [
   ["Все", () => true],
+  ["Киты", whale],
   ["От $250", (r: Row) => r.important],
   ["Вернулись", (r: Row) => r.recentReturn],
   ["С чатом", (r: Row) => r.hasChat],
   ["Без чата", (r: Row) => !r.hasChat],
 ] as const;
-export const segmentsFor = (view: Collection) => view === "risk" ? radar : view === "all" ? roster : [];
+const decisions = [
+  ["Все", () => true],
+  ["К контакту", (r: Row) => ["answer", "personal", "return"].includes(r.lane)],
+  ["Проверить", (r: Row) => r.lane === "check"],
+  ["Уже писали", (r: Row) => r.lane === "hold" && ["confirmed", "post", "repeat", "question", "fundraiser", "ourOffer"].includes(r.reason)],
+  ["Пауза", (r: Row) => r.lane === "hold" && !["confirmed", "post", "repeat", "question", "fundraiser", "ourOffer"].includes(r.reason)],
+  ["Наблюдать", (r: Row) => r.lane === "wait" || r.lane === "archive"],
+] as const;
+const changes = [
+  ["Все", () => true],
+  ["Фан первым", (r: Row) => r.review?.checkpoint?.first === "fan"],
+  ["Команда", (r: Row) => r.review?.checkpoint?.first === "team"],
+  ["Тишина", (r: Row) => r.review?.checkpoint?.first === "quiet"],
+  ["Есть пробел", (r: Row) => r.review?.checkpoint?.first === "ambiguous"],
+] as const;
+const shift = [
+  ["Все", () => true],
+  ["Сначала", (r: Row) => r.needsAttention],
+  ["Вернуть", (r: Row) => r.lane === "personal" || r.lane === "return"],
+  ["Киты", whale],
+] as const;
+export function segmentsFor(view: Collection) {
+  if (view === "risk") return radar;
+  if (view === "cohort" || view === "reviewed") return changes;
+  if (view === "whaleRisk" || view === "whales") return decisions;
+  if (view === "shift") return shift;
+  return view === "all" ? roster : [];
+}
