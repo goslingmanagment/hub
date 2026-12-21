@@ -3176,6 +3176,7 @@ const SALE_SAID_COMMANDS: HubCommand[] = [
       + " exclude (nobody's), off_platform (money outside the platform, --share whose report takes it; no sale). A sale Hub"
       + " knows behaves as the owner's decision of a dispute: the reports holding it get a new version, its open claims and"
       + " questions are decided, its home is computed again. A sale with an active decision needs --supersedes <its №>."
+      + " For owner and split, name a sale or supply --at with the actual payment time if it is still syncing."
       + " --answers <question №> closes the question it answers. Needs write:shift_reports.",
     example: "hub sale decide --sale 1234567 --kind owner --share maxim --said-by владелец --said-at 2026-11-12 --sender 700000111 --message https://t.me/c/1/2",
     options: {

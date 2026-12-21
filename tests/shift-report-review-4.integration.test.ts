@@ -250,7 +250,7 @@ describe("«чья продажа» and the shift report, the final review's thi
     const ruling = await decide({ transactionId: sold, kind: "exclude" });
     expect(await newest(shift, sold)).toMatchObject({ version: 2, line: expect.objectContaining({ amountMills: 0, settled: "owner" }) });
     // Words that named no sale wait to be tied to one — and are cancelled through the agent's door before the owner ties them.
-    const words = await decide({ pageLabel: "mia-1", fanRef: "fan-nine", kind: "owner", shares: [{ person: "anna", percent: 100 }] });
+    const words = await decide({ pageLabel: "mia-1", fanRef: "fan-nine", occurredAt: "2026-11-11T19:00:00Z", kind: "owner", shares: [{ person: "anna", percent: 100 }] });
     expect((await q("select needs_link, state from sale_owner_decisions where id = $1", [words.id])).rows).toEqual([{ needs_link: true, state: "active" }]);
     await cancel(words.id);
 

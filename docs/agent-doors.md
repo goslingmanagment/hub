@@ -292,7 +292,7 @@ What the agent ran in the ledger, and what it runs now:
 | … `--kind pot --pot <slug>` | `hub sale decide … --kind pot --pot <slug> …` (Hub's pot name is the ledger's pot slug, `ledger pot list`, before `pots_from`; a Workboard pot's code from it on. Never `obshak`: it is the rule's marker, no pot's code — 409 `pot_not_covered`) |
 | … `--kind exclude` | `hub sale decide … --kind exclude …` |
 | … `--kind off_platform --share C:100` | `hub sale decide --page P --kind off_platform --share C --net <mills> …` (no sale) |
-| a sale not named yet (fan, page, time) | `hub sale decide --page P --fan <id or login> --at <ISO time> --net <mills> …`: the owner ties it later («привязать») |
+| a payment awaiting sync | `hub sale decide --page P --fan <id or login> --at <ISO time> --net <mills> …` records a payment the owner can link later. For `owner` and `split`, use the actual payment time. A promise or future payment is refused with 409 `sale_unknown`. |
 | `--supersedes N`, `--answers Q` | the same flags; what they may name is narrower than in the ledger: below |
 | `ledger decision cancel N --note …` | `hub sale cancel N --note … --sender S --message M`: the reports it settled get a new version (`versions` in the answer) |
 | `ledger decision applied N --person C --date D` | `hub sale applied N --person C --date D` (a post-based report only; a report handed in Hub follows by itself) |
