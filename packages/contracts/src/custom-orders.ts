@@ -514,7 +514,7 @@ export const customOrdersBoardResponseSchema = z.object({
   verified: customVerifiedSchema,
   /**
    * The open findings the viewer resolves (`customFindingsList`): how many, their money, the first fans' names; and how
-   * many of the last two weeks an agent dismissed as «не кастом» (a person may bring one back). Zero while the switch is
+   * many of the last two weeks an agent dismissed (a person may bring one back). Zero while the switch is
    * off.
    */
   findings: z.object({
@@ -1177,7 +1177,7 @@ export const agentCustomFindingsBodySchema = z.object({
     }).strict().optional(),
   }).strict().superRefine((item, context) => {
     if (item.review && (item.notCustom || item.quote || !item.pageLabel || !item.fanRef || item.amountMills !== undefined)) {
-      context.addIssue({ code: "custom", path: ["review"], message: "a review names its page and fan, never an action, amount or free text" });
+      context.addIssue({ code: "custom", path: ["review"], message: "a review names its page and fan and omits notCustom, amount and free text" });
     }
     if (item.review && ((item.review.verdict === "order") !== !!item.review.code
       || (item.review.verdict === "reply" || item.review.verdict === "delivery") !== !!item.review.deliveryRef

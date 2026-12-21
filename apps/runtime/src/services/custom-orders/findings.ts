@@ -53,12 +53,9 @@ import { fanWordsAt, reviewFinding } from "./review.ts";
 import { mayTakeStep, seesOrder, type CustomViewer } from "./rules.ts";
 
 /**
- * A custom with no order (customs facts spec §8): one object for every trace of it, `custom_findings`, once by
- * `(source, ref)`. The reader posts what only reading can find (`agentPostCustomFindings`, read:money + read:messages,
- * the key's pages only) and dismisses a candidate it read as «не кастом»; the check's leader of the finding's page
- * (the customs lead, the owner) resolves one: records it as an order (the board's «Записать кастом»; a sale's finding
- * brings its sale), links it to an order there is, or dismisses it with a reason from the list. A resolved finding
- * never opens again. Database only.
+ * A custom with no order (customs facts spec §8). The reader reports evidence on its granted pages and can
+ * request a reversible dismissal in a versioned review. Only people can record or link an order from a finding,
+ * dismiss one by hand or bring back a reader's dismissal. Database only.
  */
 
 type FindingsApp = Pick<AppContext, "db">;
