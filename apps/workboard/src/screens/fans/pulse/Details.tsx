@@ -5,7 +5,7 @@ import { kernel } from "@/shared/hub";
 import { fanCardHref } from "@/shared/links";
 import type { FanPulseList } from "@agency_hub_core/contracts";
 import { clock, day, usd, when } from "../sources/model.js";
-import { accountLabel, elapsed, lanes, lastIsFan, reasons, shortName, signalLabel, type Mark, type Row } from "./model.js";
+import { accountLabel, action, elapsed, inRadar, lanes, lastIsFan, reasons, shortName, signalLabel, subject, type Mark, type Row } from "./model.js";
 
 type Context = { user: number; board: FanPulseList; row: Row; mask: boolean };
 
@@ -16,7 +16,7 @@ export function ActivityBars({ row }: { row: Row }) {
   </span>;
 }
 
-function History({ board, row, user }: Context) {
+function History({ board, row, user, preview }: Context & { preview?: () => void }) {
   const { pageLabel } = board.page;
   const reader = useRef<HTMLDivElement>(null);
   const position = useRef<number | null>(null);
@@ -42,6 +42,20 @@ function History({ board, row, user }: Context) {
   if (!pages) return <div className="fp-blank">Загружаем историю…</div>;
   const messages = [...pages].reverse().flatMap((p) => p.messages);
   if (!messages.length) return <div className="fp-blank">Сохранённых сообщений нет</div>;
+  if (preview) {
+    const direct = messages.filter((m) => m.kind === "fan" || m.kind === "us" || m.kind === "tip");
+    const tail = direct.slice(-3);
+    return <div className="fp-preview">
+      <strong>Последние реплики <button onClick={preview}>Вся история →</button></strong>
+      {direct.some((m) => m.at > board.asOf) && <p role="status">Есть сообщения новее разбора. Обновите список перед решением.</p>}
+      {!tail.length && <p>В последних сообщениях нет личных реплик.</p>}
+      {tail.map((m) => <article key={m.id} data-team={m.kind === "us" || undefined}>
+        <header><b>{m.kind === "tip" ? "Чаевые" : m.kind === "us" ? m.sender ?? "Команда" : "Фан"}</b>
+          <time>{when(m.at)}</time></header>
+        <p>{m.text || (m.media ? "Вложений · " + m.media : "Без текста")}</p>
+      </article>)}
+    </div>;
+  }
   return <div className="fp-messages" ref={reader} tabIndex={0} aria-label="Переписка">
     {history.hasNextPage && <button className="fp-earlier" disabled={history.isFetching} onClick={() => {
       const box = reader.current;
@@ -66,7 +80,9 @@ function History({ board, row, user }: Context) {
   </div>;
 }
 
+const hours = (n: number) => String(n % 24).padStart(2, "0") + ":00";
 function Breakdown({ row: r, board }: Context) {
+  const m = r.metrics;
   return <div className="fp-facts">
     <strong>Ритм общения</strong>
     <p>Интервалы между последними днями с входящими за 90 дней от последней реплики. Считаем дни по Москве.</p>
@@ -75,30 +91,107 @@ function Breakdown({ row: r, board }: Context) {
       <dt>Медиана паузы</dt><dd>{r.median ? r.median + " д" : "Мало истории"}</dd>
       <dt>С последней реплики</dt><dd>{elapsed(board.asOf, r.lastIn)}</dd>
       <dt>Проверка от $250</dt><dd>{when(r.reviewAt)}</dd>
-      <dt>Ритм покупок за 60 дн.</dt><dd>{r.payMedian ? r.payMedian + " д" : "Мало истории"}</dd>
+      <dt>Дни общения за 28 дн.</dt><dd>{m.active28}</dd>
+      <dt>Дней в расчёте ритма</dt><dd>{m.days}</dd>
+      <dt>Верхняя четверть пауз от</dt><dd>{m.upper ? m.upper + " д" : "—"}</dd>
+      <dt>Характер ритма</dt><dd>{!r.median ? "Мало данных" : m.regular ? "Ровный" : "Неровный"}</dd>
+      <dt>Ранний / обычный / бережный</dt><dd>{r.median ? [m.earlyDays, m.baseDays, m.careDays].join(" / ") + " д" : "—"}</dd>
+      <dt>Порог по ритму</dt><dd>{r.median ? m.contactDays + " д" : "—"}</dd>
+      <dt>Сам начинал беседу по неделям</dt><dd>{m.starts.join(" → ")}</dd>
+      <dt>Привычное время, МСК</dt><dd>{m.hour === null ? "Нет окна" : hours(m.hour) + "–" + hours(m.hour + 4)}</dd>
+      {m.hour !== null && <><dt>Сам начинал в это время</dt><dd>{m.hourHits} из {m.startDays} дн.</dd></>}
+      <dt>Обычный срок ответа команды</dt><dd>{m.usualReplyMinutes ? m.usualReplyMinutes + " мин" : "Мало данных"}</dd>
+      <dt>Пауза перед успешным возвратом</dt><dd>{m.returnGapHours === null ? "Мало данных" : m.returnGapHours + " ч"}</dd>
+      <dt>Время до ответа фана</dt><dd>{m.replyHours === null ? "—" : m.replyHours + " ч"}</dd>
+      <dt>Покупки и чаевые за 60 дн.</dt><dd>{m.payDays} дн.</dd>
+      <dt>Последняя покупка или типс</dt><dd>{when(m.lastPurchase)}</dd>
+      <dt>Медиана пауз в покупках</dt><dd>{r.payMedian ? r.payMedian + " д" : "Мало истории"}</dd>
+      <dt>Сигнал снижения трат</dt><dd>{m.payThreshold ? "От " + m.payThreshold + " д" : "Мало данных"}</dd>
       <dt>Контактов после фана</dt><dd>{r.attempts}</dd>
       <dt>Статус</dt><dd>{accountLabel[r.account]}</dd>
       <dt>Проверка аккаунта</dt><dd>{when(r.checkedAt)}</dd>
     </dl>
     <p>Риск отмечаем после трёх суток тишины, если пауза длиннее обычной. Для трат от $250 проверяем с 48 часов, учитывая ритм фана и последний ответ команды.</p>
-    <p>Учитываем только эту страницу. Личные сообщения за 152 дня, без массовых рассылок и автоматических приветствий.
-      {r.partial && " У длинной переписки виден только последний отрезок."}</p>
+    <p>Начало беседы считаем после шести часов тишины, по одному разу за день. Три полные недели показаны от старой к новой. Часы подсказываем, когда в одно окно попало не меньше половины начал за восемь и более дней.</p>
+    <p>Для ритма покупок берём до 120 дней от последней покупки или чаевых. Нужно хотя бы четыре дня покупок за последние 60 дней. Продления в ритм не входят.</p>
+    <p>Учитываем личные сообщения за 175 дней на этой странице, без массовых рассылок и автоматических приветствий.
+      {r.partial && " Есть ограничения в глубине истории. Последние реплики проверяются отдельно."}</p>
   </div>;
 }
 
-function Summary({ row: r, board: b, mask }: Context) {
+const first = { quiet: "Новых реплик нет", team: "Первой написала команда", fan: "Фан вернулся первым", ambiguous: "Порядок не подтверждён" };
+const outcome = { care: "Личное без продажи", answer: "Ответить", check: "Проверить", pause: "Пауза", later: "Сверить позже", reader: "Читает без диалога" };
+const prior = { now: "Вернуть", team: "У команды", answer: "Ответить", check: "Проверить", skip: "Пропустить" };
+const disposition = { hold: "Пауза", done: "Завершено", check: "Проверить", answer: "Ответить", team: "У команды", live: "Общение идёт", back: "Вернуть" };
+const advice = {
+  occasion: "Выбранный повод фану не подходит. Не возвращайтесь к нему.",
+  thanks: "В прошлом разборе благодарность уже отмечена.",
+  ...Object.fromEntries(["consent", "budget", "space", "attachment", "complaint", "approval", "promise"].map((k) => [k, reasons[k as Row["reason"]]])),
+} as Record<NonNullable<Row["caution"]>, string>;
+
+function Past({ row: r, mask }: Context) {
+  const check = r.review;
+  if (!check) return null;
+  const cut = check.checkpoint;
+  return <section className="fp-past">
+    <strong>{cut ? "После среза" : "Прошлый разбор"} <small>{when(cut?.at ?? check.at)}</small></strong>
+    {cut ? <>
+      <p>{prior[cut.prior]}{cut.outcome ? " → " + outcome[cut.outcome] : " · исходная очередь"}</p>
+      <b>{first[cut.first]}</b>
+      <dl>
+        <dt>Фан</dt><dd>{when(cut.fan)}</dd>
+        <dt>{mask ? "Команда" : cut.author ?? "Команда"}</dt><dd>{when(cut.team)}</dd>
+      </dl>
+      <p>{inRadar(r) ? "Остаётся в риске" : "Сейчас вне группы риска"}. Порядок реплик не определяет, кому засчитать возврат.</p>
+    </> : <p>{disposition[check.disposition]}</p>}
+    <small>{check.changed ? "После разбора появились изменения. Решение выше учитывает текущие данные."
+      : check.expired ? "Разбор старше суток. Сверьте тему заново." : "Новых событий после проверки нет."}</small>
+  </section>;
+}
+
+function Summary(props: Context & { open: () => void }) {
+  const { row: r, board: b, mask, open } = props;
+  const m = r.metrics;
   return <div className="fp-facts">
     <section className="fp-reason" data-lane={r.lane}>
-      <strong>{lanes[r.lane]}</strong><p>{reasons[r.reason]}</p>
-      {r.lane === "personal" && <p>Только личная тема, без предложения покупки.</p>}
+      <strong>{action(r)} <small>{lanes[r.lane] !== action(r) && lanes[r.lane]}</small></strong>
+      <p>{reasons[r.reason]}</p>
+      {r.caution && r.caution !== r.reason && <p>{advice[r.caution]}</p>}
+      {r.lane === "check" && r.dispatch !== "none" && <p>Есть новый ход или обязательство. Сначала сверьте диалог с заданием.</p>}
+      {r.dispatch === "record" && r.lastTaskAt && <p>
+        {r.lastOut && Math.abs(Date.parse(r.lastOut) - Date.parse(r.lastTaskAt)) <= 60_000
+          ? "В ту же минуту команда писала в этот чат. Связь сообщения с заданием не подтверждена."
+          : "Для задания нет точного совпадения с сообщением в архиве."}
+        {" "}Отметка · {when(r.lastTaskAt)} МСК. Повторно не писать.
+      </p>}
+      {r.nextCheck && <p><b>{r.nextCheck <= b.asOf ? "Срок сверки наступил" : "Следующая сверка"} · {when(r.nextCheck)} МСК</b></p>}
+      {(r.lane === "personal" || r.lane === "return") && <p>{r.verifiedTopic && "Тема проверена за последние сутки. "}
+        {!mask && r.topic && "Возможная тема · " + subject[r.topic].toLowerCase() + "."}</p>}
       {r.queue && <p>{mask ? "Активное задание" : r.queue.name} · {r.queue.mine ? "У вас" : mask ? "Команда" : r.queue.by || "Общая очередь"}</p>}
     </section>
+    <div className="fp-summary-numbers">
+      <span>Пауза<b>{elapsed(b.asOf, r.lastIn)}</b></span>
+      <span>Обычно<b>{r.median ? r.median + " д" : "—"}</b></span>
+      <span>За 30 дней<b>{usd(m.spend30Mills)}</b></span>
+    </div>
+    {m.declining && <p>Фан стал реже начинать разговор сам · {m.starts.join(" → ")} дней за три полные недели.</p>}
+    {r.lastTip && Date.parse(b.asOf) - Date.parse(r.lastTip) <= 30 * 86_400_000 && <p className="fp-support">Чаевые {m.lastTipMills !== null ? usd(m.lastTipMills) : ""} · {when(r.lastTip)}.
+      {r.acknowledged ? " Благодарность в чате · " + when(r.acknowledgedAt) + "."
+        : r.tipReplyAt ? " После чаевых команда ответила · " + when(r.tipReplyAt) + ". Сверьте, за что были чаевые."
+          : r.partial || r.reason === "history" ? " Часть истории недоступна. Сверьте ответ в переписке." : " После чаевых личного ответа пока не видно."}</p>}
+    {r.supportAt && <p>Взнос в сбор подтверждён · {when(r.supportAt)}</p>}
+    {r.review?.checkpoint && <Past {...props}/>}
+    {!mask && r.hasChat && <History {...props} preview={open}/>}
     <strong>Последний обмен <small>МСК</small></strong>
     <dl>
       <dt>Фан</dt><dd>{when(r.lastIn)}</dd>
       <dt>{mask ? "Команда" : r.author ?? "Со страницы"}</dt><dd>{when(r.lastOut)}</dd>
+      {r.lastByMe && <><dt>Я писал</dt><dd>{when(r.lastByMe)}</dd></>}
+      {m.pendingSince && <><dt>Начало последнего хода фана</dt><dd>{when(m.pendingSince)}</dd></>}
       {r.lastQuestion && <><dt>Вопрос без ответа</dt><dd>{when(r.lastQuestion)}</dd></>}
       {r.lastTaskAt && <><dt>Отметка в очереди</dt><dd>{when(r.lastTaskAt)}</dd></>}
+      {r.dispatchedAt && <><dt>Подтверждено · {mask ? "Команда" : r.dispatchedBy ?? "Страница"}</dt><dd>{when(r.dispatchedAt)}</dd></>}
+      <dt>За предыдущие 30 дней</dt><dd>{usd(m.prior30Mills)}</dd>
       <dt>Оплата</dt><dd>{when(r.lastPaid)}</dd>
       {r.lastTip && <><dt>Чаевые</dt><dd>{when(r.lastTip)}</dd></>}
       {r.seenAt && <><dt>Был в сети</dt><dd>{when(r.seenAt)}</dd></>}
@@ -108,7 +201,8 @@ function Summary({ row: r, board: b, mask }: Context) {
     <p>{r.median ? "Обычно пишет с интервалом " + r.median + " д. " : ""}
       {r.lastIn ? "Сейчас прошло " + elapsed(b.asOf, r.lastIn) + "." : "Свежих входящих нет."}</p>
     {r.restarts > 0 && <p>После пауз от 48 ч отвечал за двое суток в {r.answered} из {r.restarts} случаев. Учитываем только однозначные диалоги.</p>}
-    {r.partial && <small>У длинной переписки учтена последняя часть.</small>}
+    {!r.review?.checkpoint && <Past {...props}/>}
+    {r.partial && <small>Учтена доступная часть архива. Ранние сообщения могут отсутствовать.</small>}
   </div>;
 }
 
@@ -143,7 +237,7 @@ export function Details(props: Context & {
     </div>
     <div className="fp-scroll" key={row.member + active}>
       {active === "history" ? mask ? <div className="fp-blank"><EyeOff size={20}/>Текст скрыт</div> : <History {...props}/>
-        : active === "facts" ? <Breakdown {...props}/> : <Summary {...props}/>}
+        : active === "facts" ? <Breakdown {...props}/> : <Summary {...props} open={() => choose("history")}/>}
     </div>
     <div className="fp-marks">
       <button className="wb-hot" onClick={() => setMark("seen")} aria-pressed={mark === "seen"}>

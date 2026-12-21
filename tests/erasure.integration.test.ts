@@ -207,6 +207,10 @@ describe("erasure drill (Stage 28 Task 4)", () => {
         `select id::text as id from page_dm_threads where platform_conversation_id = $1`, [ref],
       );
       await testDb.pool.query(
+        `insert into fan_pulse_reviews (page_id,thread_id,fan_id,reviewed_at,assessment)
+          values ($1,$2,$3,now(),'{}'::jsonb)`, [pageId, Number(thread.id), fanId],
+      );
+      await testDb.pool.query(
         `insert into page_dm_messages (conversation_id, platform_account_id, platform_message_id,
                                        sender_platform_user_id, sender_role, created_at, content)
          values ($1, $2, $3, $4, 'fan', now(), 'hey')`,
@@ -425,6 +429,7 @@ describe("erasure drill (Stage 28 Task 4)", () => {
     ]));
     expect(planRows.get("hot:page_dm_threads:delete")).toBe(1);
     expect(planRows.get("hot:page_dm_messages:cascade")).toBe(1);
+    expect(planRows.get("hot:fan_pulse_reviews:cascade")).toBe(1);
     expect(planRows.get("hot:fan_earnings_stats:delete")).toBe(1);
     expect(planRows.get("hot:message_archive:delete")).toBe(2); // in + out
     expect(planRows.get("hot:dm_message_archive:delete")).toBe(1);
@@ -469,6 +474,8 @@ describe("erasure drill (Stage 28 Task 4)", () => {
     expect(await count(`page_fans`)).toBe(1);
     expect(await count(`page_dm_threads`)).toBe(1);
     expect(await count(`page_dm_messages`)).toBe(1);
+    expect(await count(`fan_pulse_reviews`)).toBe(1);
+    expect(await count(`fan_pulse_reviews where fan_id = ${fanBId}`)).toBe(1);
     expect(await count(`message_archive where fan_native_id = '${FAN_A}' or conversation_ref = '${FAN_A}'`)).toBe(0);
     expect(await count(`message_archive`)).toBe(1);
     expect(await count(`dm_message_archive`)).toBe(0);

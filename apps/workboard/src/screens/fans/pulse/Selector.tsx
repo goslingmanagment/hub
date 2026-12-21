@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Check, ChevronRight, PanelsTopLeft, RotateCw, ShieldCheck } from "lucide-react";
+import { SPENDER_TIERS } from "@agency_hub_core/shared";
 import type { FanPulseList, FanPulsePage } from "@agency_hub_core/contracts";
 import { Modal, Skeleton } from "@agency_hub_core/ui";
 import { ruPlural } from "@agency_hub_core/ui/plural";
@@ -36,8 +37,16 @@ export function Inventory({ board }: { board: FanPulseList }) {
         <dt>Из них с чатом</dt>
         <dd>{active.filter((r) => r.hasChat).length}</dd>
         <dt>В архиве отдельно</dt>
-        <dd>{legacy}</dd>
+        <dd>{board.legacyTotal > legacy ? legacy + " из " + board.legacyTotal : legacy}</dd>
+        <dt>Видимы без чата</dt><dd>{active.filter((r) => !r.hasChat).length}</dd>
+        <dt>С чатом, включая архив</dt><dd>{rows.filter((r) => r.hasChat).length}</dd>
+        <dt>Всего в Пульсе</dt><dd>{rows.length}</dd>
       </dl>
+      <table className="fp-tiers"><thead><tr><th>Группа</th><th>В рейтинге</th><th>Видны</th></tr></thead>
+        <tbody>{board.tiers.map((tier, i) => <tr key={i}>
+          <th>{SPENDER_TIERS[i]?.name === "Micro" ? "До $25" : SPENDER_TIERS[i]?.name}</th>
+          <td>{tier.total}</td><td>{tier.total - tier.unavailable}</td></tr>)}</tbody>
+      </table>
       <p>Суммы до комиссии за всё время на этой странице. До 1 000 записей рейтинга и до 1 000 архивных.</p>
     </div>
   );
@@ -255,17 +264,18 @@ function Counts({ board, user, open }: { board: FanPulseList; user: number; open
   const hints = [
     board.loaded - current.length + " исключено",
     matched + " с чатом",
-    groups.risk.rows.filter((r) => r.important).length + " от $250",
+    groups.whaleRisk.rows.length + " от $600",
     groups.answer.rows.length + " ждут ответа",
   ];
   const links: [Collection, string][] = [
-    ["archive", "Архив"],
-    ["whales", "От $250"],
+    ["whaleRisk", "Киты в риске"],
+    ["whales", "Киты от $600"],
+    ["written", "Я писал · 30 дн."],
     ["personal", "Личное"],
     ["mine", "Мои задания"],
-    ["tasks", "С заданием"],
+    ["reviewed", "Ручной разбор"],
     ["tips", "Чаевые · 7 дн."],
-    ["seen", "Просмотрено"],
+    ["archive", "Архив"],
   ];
   return (
     <>
@@ -291,7 +301,7 @@ function Counts({ board, user, open }: { board: FanPulseList; user: number; open
           .map(([key, title]) => (
             <button
               key={key}
-              className={"subcount " + (key === "personal" ? "whale-entry" : "")}
+              className={"subcount " + (key === "whaleRisk" ? "whale-entry" : "")}
               onClick={() => open(page, key)}
             >
               {title} · {groups[key].rows.length}

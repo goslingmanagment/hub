@@ -10,8 +10,48 @@ const page = z.object({
 
 /** A signal invites inspection. It never gives permission to contact someone or acquire a turn. */
 export const fanPulsePagesSchema = z.object({ pages: z.array(page) });
+const lane = z.enum(["answer", "personal", "return", "check", "wait", "hold", "archive"]);
+const disposition = z.enum(["hold", "done", "check", "answer", "team", "live", "back"]);
+const caution = z.enum(["budget", "space", "consent", "approval", "complaint", "promise", "attachment", "occasion", "thanks"]).nullable();
+const review = z.object({
+  disposition, guarded: z.boolean(),
+  caution,
+  at: isoTimestamp, changed: z.boolean(), expired: z.boolean(),
+  scope: z.enum(["normal", "money", "occasion", "space"]),
+  checkpoint: z.object({
+    at: isoTimestamp, prior: z.enum(["now", "team", "answer", "check", "skip"]),
+    outcome: z.enum(["care", "answer", "check", "pause", "later", "reader"]).nullable(),
+    first: z.enum(["quiet", "team", "fan", "ambiguous"]), fan: instant, team: instant, author: z.string().nullable(),
+  }).nullable(),
+});
+const metrics = z.object({
+  active28: count, days: count, baseDays: count, earlyDays: count, careDays: count, contactDays: count, upper: z.number().nullable(), regular: z.boolean(), starts: z.array(count),
+  declining: z.boolean(), usualReplyMinutes: count.nullable(), pendingSince: instant,
+  hour: count.nullable(), hourHits: count, startDays: count,
+  returnGapHours: count.nullable(), replyHours: count.nullable(),
+  payDays: count, payThreshold: count.nullable(), payDrop: z.boolean(), lastPurchase: instant,
+  spend30Mills: mills, prior30Mills: mills, tip7Mills: mills, lastTipMills: mills.nullable(),
+});
+const trial = z.object({ attempts: count, replies: count, members: count });
+const forecasts = z.object({
+  observations: count, silent: count, fans: count,
+  pulse: z.array(count), fixed3: z.array(count), fixed7: z.array(count), personal: z.array(count), early: z.array(count),
+});
+const paymentTest = z.object({
+  turns: z.boolean(), periods: count, days: count, members: count,
+  fanFirst: count, teamFirst: count, quiet: count, tied: count, paid: count, replied: count,
+  earlier: count, earlierFirst: count, later: count, laterFirst: count,
+});
+const calibration = z.object({
+  from: isoTimestamp, cut: isoTimestamp, until: isoTimestamp, excluded: count,
+  windows: z.array(z.object({
+    group: z.enum(["all", "early", "late", "paid", "tip", "unpaid", "active", "sparse"]),
+    total: trial, before: trial, after: trial,
+  })),
+  weeks: z.array(forecasts), paymentTests: z.array(paymentTest), sunday: isoTimestamp,
+});
 const row = z.object({
-  member: intId, ref: z.string(), name: z.string(), handle: z.string().nullable(), rank: intId.nullable(),
+  member: intId, ref: z.string(), conversation: z.string().nullable(), name: z.string(), handle: z.string().nullable(), rank: intId.nullable(),
   grossMills: mills, version: z.string(), subscribed: z.boolean(), seenAt: instant, hasChat: z.boolean(), partial: z.boolean(),
   account: z.enum(["seen", "blocked", "deleted", "unchecked", "unknown", "legacy"]), checkedAt: instant,
   queue: z.object({ name: z.string(), mine: z.boolean(), by: z.string().nullable(), leased: z.boolean() }).nullable(),
@@ -22,13 +62,23 @@ const row = z.object({
   restarts: count, answered: count, attempts: count,
   signal: z.enum(["fade", "lost", "soon", "pay", "quiet", "start", "stable", "few", "archive", "never", "missing"]),
   important: z.boolean(), reviewAt: instant,
-  lane: z.enum(["answer", "personal", "return", "check", "wait", "hold", "archive"]),
+  lane, metrics, review: review.nullable(), lastByMe: instant, nextCheck: instant,
+  priority: count, shift: z.boolean(), needsAttention: z.boolean(),
+  dispatch: z.enum(["none", "pending", "record", "sent", "post"]), dispatchedAt: instant, dispatchedBy: z.string().nullable(),
+  supportAt: instant, acknowledged: z.boolean(), acknowledgedAt: instant, tipReplyAt: instant, verifiedTopic: z.boolean(),
+  window: z.enum(["rhythm", "sparse", "renewal", "closing", "question", "comeback", "promise"]).nullable(),
+  caution,
+  topic: z.enum(["travel", "plans", "work", "hobby", "pet", "food", "project"]).nullable(),
   reason: z.enum(["access", "history", "boundary", "unknown", "queued", "dispatch", "hold", "order", "chargeback",
-    "elsewhere", "repeat", "question", "paid", "tip", "waiting", "rhythm", "recent", "low", "inactive", "review", "early"]),
+    "elsewhere", "repeat", "question", "paid", "tip", "waiting", "rhythm", "recent", "low", "inactive", "review", "early",
+    "approval", "complaint", "consent", "promise", "attachment", "budget", "space", "closed", "reaction",
+    "confirmedTip", "oldTurn", "reader", "complete", "stale", "noTopic", "ourOffer", "support", "confirmed", "post", "renewal", "sparse", "later",
+    "topic", "returning", "paused", "contribution", "withdrawn", "social", "newTurn", "fundraiser"]),
 });
 export const fanPulseListSchema = z.object({
   page, asOf: isoTimestamp, total: count, loaded: count, legacy: count, service: count, awards: count,
-  zero: count, rows: z.array(row),
+  zero: count, legacyTotal: count, rows: z.array(row), calibration: calibration.nullable(),
+  tiers: z.array(z.object({ total: count, unavailable: count })),
 });
 export const fanPulseHistorySchema = z.object({
   member: intId, before: z.string().nullable(), asOf: isoTimestamp,
@@ -37,6 +87,9 @@ export const fanPulseHistorySchema = z.object({
     sender: z.string().nullable(), text: z.string(), media: count, priceMills: mills.nullable(),
   })),
 });
+export type FanPulseMetrics = z.infer<typeof metrics>;
+export type FanPulseReview = z.infer<typeof review>;
+export type FanPulseCalibration = z.infer<typeof calibration>;
 export type FanPulsePage = z.infer<typeof page>;
 export type FanPulseList = z.infer<typeof fanPulseListSchema>;
 export type FanPulseRow = z.infer<typeof row>;

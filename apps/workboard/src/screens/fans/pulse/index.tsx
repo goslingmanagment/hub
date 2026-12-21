@@ -28,14 +28,16 @@ import { useMe } from "@/shared/useMe";
 import { Selector, Inventory } from "./Selector.js";
 import { pageQuery } from "./pageData.js";
 import { useBookmarks, useMask } from "./bookmarks.js";
+import { PulseStudy } from "./PulseStudy.js";
 import { Details, ActivityBars } from "./Details.js";
 import { accessLost, usd, when } from "../sources/model.js";
 import {
+  action,
   collections,
   compare,
   elapsed,
   lanes,
-  lastIsFan,
+  whale,
   markKey,
   risk,
   shortName,
@@ -48,8 +50,9 @@ import {
   type Sort,
 } from "./model.js";
 import "./pulse.css";
+import "./context.css";
 import { AppliedFilters, FilterButtons, Segments } from "./FilterControls.js";
-import { applied, filtered, initial, matches, segmentsFor, type Filters } from "./filters.js";
+import { applied, confirmed, filtered, initial, matches, reconcile, segmentsFor, type Filters } from "./filters.js";
 
 const Sources = lazy(() =>
   import("../sources/index.js").then(({ ReactivationScreen }) => ({ default: ReactivationScreen })),
@@ -198,6 +201,7 @@ function Page({
         </div>
         <div className="fp-page">
           {hasSources && <Modes sources={false} />}
+          {data && <PulseStudy board={data} />}
           <button aria-pressed={mask} aria-label={maskTitle} title={maskTitle} onClick={toggle}>
             {mask ? <EyeOff size={17} /> : <Eye size={17} />}
           </button>
@@ -277,7 +281,8 @@ const tileTone = {
   all: "all",
 };
 const main = ["shift", "risk", "answer", "return", "personal", "check", "all"] as const;
-const extra = ["whales", "soon", "tips", "tasks", "mine", "pause", "later", "seen", "other", "archive"] as const;
+const extra = ["whaleRisk", "whales", "important", "written", "upcoming", "returns", "soon", "tips", "tasks", "mine",
+  "guard", "sent", "cohort", "reviewed", "pause", "later", "seen", "other", "archive"] as const;
 const options: readonly Collection[] = [...main, ...extra];
 
 function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user: number }) {
@@ -289,7 +294,7 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
   const [sort, setSort] = useState<Sort>("priority");
   const [limit, setLimit] = useState(60);
   const groups = useMemo(() => collections(board.rows, marks, board.asOf), [board.rows, board.asOf, marks]);
-  const view = options.find((opt) => params.get("queue") === opt) ?? (groups.shift.rows.length ? "shift" : "all");
+  const view = options.find((opt) => params.get("queue") === opt) ?? (board.rows.some((r) => r.shift) ? "shift" : "all");
   const key = mask ? "" : query.trim().toLowerCase();
   const { filters, segment } = conditions?.view === view ? conditions : { filters: initial, segment: 0 };
   const narrowed = !!key || segment > 0 || applied(filters).length > 0;
@@ -306,12 +311,16 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
     () => (cut ? pool.filter(cut) : [...pool]).sort(compare(sort)),
     [pool, cut, sort],
   );
+  const receipts = view === "whaleRisk" || view === "sent" ? found.filter((r) =>
+    filtered(r, { ...filters, state: "sent" }, marks) && (!cut || cut(r))) : [];
+  const verified = receipts.filter(confirmed).length;
+  const uncertain = receipts.filter(reconcile).length;
   const asked = params.get("member");
-  const index = Math.max(
-    0,
-    rows.findIndex((r) => String(r.member) === asked),
-  );
+  const index = asked ? rows.findIndex((r) => String(r.member) === asked) : 0;
   const row = rows[index];
+  const missing = asked && !row ? board.rows.find((r) => String(r.member) === asked) : undefined;
+  const elsewhere = key && view !== "all" ? groups.all.rows.filter((r) => matches(r, key, mask) && !rows.includes(r)) : [];
+  const frozen = view === "reviewed" || view === "cohort";
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const parent = list.current;
@@ -330,12 +339,12 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
     else changed.set("member", String(member));
     setParams(changed, { replace, preventScrollReset: true });
   };
-  const select = (next: Collection) => {
-    setQuery("");
+  const select = (next: Collection, member?: number, keepQuery = false) => {
+    if (!keepQuery) setQuery("");
     setLimit(60);
-    setSort(next === "tips" ? "tip" : "priority");
+    setSort(next === "tips" ? "tip" : next === "written" ? "author" : next === "upcoming" ? "due" : "priority");
     setConditions(undefined);
-    update(next);
+    update(next, member);
   };
   const refine = (value: Filters, nextSegment = segment) => {
     setConditions({ view, filters: value, segment: nextSegment });
@@ -350,14 +359,18 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
     else updated.set(id, value);
     setMarks(updated);
     const next = rows[index + 1] ?? rows[index - 1];
-    if (next && updated.has(id)) update(view, next.member, true);
+    if (view === "shift" || view === "later" || view === "seen" || filters.mark !== "any") {
+      update(view, next?.member, true);
+    } else if (next && updated.has(id)) update(view, next.member, true);
   };
-  const done = groups.shift.rows.filter((r) => marks.get(markKey(r)) === "seen").length;
+  const done = groups.seen.rows.filter((r) => r.shift).length;
+  const remaining = groups.shift.rows.length;
+  const shiftTotal = remaining + done;
   const hints = {
-    shift: done ? "Просмотрено " + done + " из " + groups.shift.rows.length : "По приоритету",
-    risk: groups.risk.rows.filter((r) => r.important).length + " от $250",
-    answer: "Фан написал",
-    return: "Пора вернуться",
+    shift: done ? "Готово " + done + " из " + shiftTotal : "По приоритету",
+    risk: groups.whaleRisk.rows.length + " от $600",
+    answer: "Открытый диалог",
+    return: "Сверить тему",
     personal: "Без продажи",
     check: "Есть вопросы",
     all: groups.all.rows.filter((r) => r.hasChat).length + " с чатом",
@@ -417,6 +430,14 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
           </select>
         </label>
       </nav>
+      <div className="fp-shortcuts" role="group" aria-label="Быстрые списки">
+        {(["whaleRisk", "whales", "written", "mine", "reviewed", "cohort", "upcoming", "later", "seen"] as const)
+          .filter((name) => groups[name].rows.length || name === view || name === "whaleRisk")
+          .map((name) => <button key={name} onClick={() => select(name)} aria-pressed={view === name}>
+            {name === "written" ? "Я писал" : name === "reviewed" ? "Разбор" : groups[name].label} <b>{groups[name].rows.length}</b>
+          </button>)}
+        <small title="Последнее обновление данных Hub">{when(board.asOf)} МСК</small>
+      </div>
       <div className="fp-split" data-picked={(!!asked && !!row) || undefined}>
         <section
           className="fp-queue"
@@ -445,23 +466,44 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
               <div className="fp-progress">
                 Просмотрено{" "}
                 <b>
-                  {done} / {groups.shift.rows.length}
+                  {done} / {shiftTotal}
                 </b>
-                <progress value={done} max={Math.max(1, groups.shift.rows.length)} aria-label="Просмотрено за смену" />
+                <progress value={done} max={Math.max(1, shiftTotal)} aria-label="Просмотрено за смену" />
               </div>
             )}
           </div>
+          {receipts.length > 0 && ["any", "confirmed", "reconcile"].includes(filters.state) &&
+            <div className="fp-frozen fp-receipts" role="group" aria-label="Отправки из заданий">
+              За 48 ч · {receipts.length}
+              <button disabled={!verified} aria-pressed={filters.state === "confirmed"}
+                onClick={() => refine({ ...filters, state: filters.state === "confirmed" ? "any" : "confirmed" })}>
+                Задание подтверждено · {verified}</button>
+              <button disabled={!uncertain} aria-pressed={filters.state === "reconcile"}
+                onClick={() => refine({ ...filters, state: filters.state === "reconcile" ? "any" : "reconcile" })}>
+                Сверить отправку · {uncertain}</button>
+            </div>}
+          {frozen && <div className="fp-frozen">
+            {view === "reviewed" ? "Исходы ручного разбора" : "Все киты на дату среза"} · {when(groups[view].rows[0]?.review?.checkpoint?.at ?? null)} МСК.
+            В списке сохранены и те, кто уже вышел из риска.
+          </div>}
+          {asked && !row && <div className="fp-moved" role="status">
+            {missing ? "Этот диалог теперь вне выборки." : "Диалог недоступен на этой странице."}
+            {missing && <button onClick={() => select(visible(missing) ? "all" : missing.account === "legacy" ? "archive" : "other", missing.member)}>
+              Открыть {shortName(missing, mask)}</button>}
+            <button onClick={() => update(view, undefined, true)}>К списку</button>
+          </div>}
           <div className="fp-tools">
             <label>
               <Search size={16} />
               <input
                 aria-label="Поиск по списку"
-                placeholder={mask ? "Имена скрыты" : "Фан, чаттер или # в Spenders"}
+                placeholder={mask ? "Имена скрыты" : "Фан, чаттер, тема, # или ссылка"}
                 disabled={mask}
                 value={mask ? "" : query}
                 onChange={(e) => {
                   setQuery(e.target.value);
                   setLimit(60);
+                  if (asked) update(view, undefined, true);
                 }}
               />
               {key && (
@@ -479,11 +521,15 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
               ))}
             </select>
           </div>
+          {elsewhere.length > 0 && <div className="fp-moved">
+            За пределами списка найдено ещё {elsewhere.length}
+            <button onClick={() => select("all", undefined, true)}>Искать по всей странице</button>
+          </div>}
           <AppliedFilters filters={filters} replace={refine} />
           <Segments view={view} rows={pool} active={segment} onChange={(i) => refine(filters, i)} />
           <div className="fp-columns">
             <span>Фан · траты</span>
-            <span>Диалог</span>
+            <span>{frozen ? "После среза" : "Диалог"}</span>
             <span>14 дней</span>
             <span>Действие</span>
           </div>
@@ -491,6 +537,7 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
             {rows.slice(0, Math.max(limit, index + 1)).map((r, i) => (
               <Person
                 row={r}
+                frozen={frozen}
                 mask={mask}
                 picked={i === index}
                 asOf={board.asOf}
@@ -501,7 +548,7 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
             ))}
             {!rows.length && (
               <div className="fp-blank">
-                {narrowed ? "По этим условиям никого не нашли" : "В этой группе пока пусто"}
+                {narrowed ? "По этим условиям никого не нашли" : view === "shift" && done ? "Все диалоги смены просмотрены" : "В этой группе пока пусто"}
                 {narrowed ? (
                   <button onClick={() => select(view)}>Сбросить условия</button>
                 ) : (
@@ -518,6 +565,7 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
         </section>
         {row ? (
           <Details
+            key={view}
             row={row}
             board={board}
             user={user}
@@ -539,6 +587,7 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
 
 function Person({
   row: r,
+  frozen,
   mask,
   picked,
   asOf,
@@ -546,12 +595,18 @@ function Person({
   pick,
 }: {
   row: Row;
+  frozen: boolean;
   mask: boolean;
   picked: boolean;
   asOf: string;
   mark: Mark | undefined;
   pick: () => void;
 }) {
+  const flow = frozen ? r.review?.checkpoint : null;
+  const sender = mask ? "Команда" : r.author || "Страница";
+  const recent = r.lastOut ? sender + " · " + elapsed(asOf, r.lastOut) : "Нет исходящих";
+  const status = flow ? ({ fan: "Фан первым", team: "Команда первой", quiet: "Без реплик", ambiguous: "Нет точных данных" })[flow.first]
+    : r.recentReturn ? "Вернулся" : signalLabel[r.signal];
   return (
     <button className="fp-person" data-lane={r.lane} aria-pressed={picked} onClick={pick}>
       <span className="fp-name">
@@ -561,30 +616,21 @@ function Person({
         <span>
           <b>{shortName(r, mask)}</b>
           <small>
-            {usd(r.grossMills)} {r.important && <i>◆</i>}
+            {usd(r.grossMills)} {whale(r) && <i title="Кит от $600">◆</i>}
           </small>
         </span>
       </span>
       <span>
-        <b data-risk={risk(r) || undefined}>{r.recentReturn ? "Вернулся" : signalLabel[r.signal]}</b>
+        <b data-risk={risk(r) || undefined}>{status}</b>
         <small>
-          {r.lastIn ? elapsed(asOf, r.lastIn) + (r.median ? " · обычно " + r.median + " д" : "") : "Без входящих"}
+          {flow ? (r.lane === "archive" ? "Вне очереди" : signalLabel[r.signal]) : r.lastIn ? elapsed(asOf, r.lastIn) + (r.median ? " · обычно " + r.median + " д" : "") : "Без входящих"}
         </small>
       </span>
       <ActivityBars row={r} />
       <span>
-        <b className="fp-lane">{lanes[r.lane]}</b>
-        <small>
-          {r.queue?.mine
-            ? "Моё задание"
-            : r.queue
-              ? "С заданием"
-              : lastIsFan(r)
-                ? "Писал фан"
-                : mask
-                  ? "Команда"
-                  : r.author || "—"}
-        </small>
+        <b className="fp-lane" title={lanes[r.lane] + " · " + action(r)}>{action(r)}</b>
+        <small title={recent}>{r.queue?.mine ? "Моё задание" : recent}</small>
+        <small className="fp-mobile-gap">{flow ? status : r.lastIn ? "Фан · " + elapsed(asOf, r.lastIn) : "Без входящих"}</small>
       </span>
       {mark === "seen" ? (
         <Check size={16} aria-label="Просмотрено" />
