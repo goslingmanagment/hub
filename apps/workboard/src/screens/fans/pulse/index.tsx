@@ -35,6 +35,7 @@ import {
   action,
   collections,
   compare,
+  cues,
   elapsed,
   lanes,
   whale,
@@ -568,7 +569,7 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
         </section>
         {row ? (
           <Details
-            key={view}
+            key={view + ":" + row.member}
             row={row}
             board={board}
             user={user}
@@ -635,6 +636,7 @@ function Person({
       <ActivityBars row={r} />
       <span>
         <b className="fp-lane" title={lanes[r.lane] + " · " + action(r)}>{action(r)}</b>
+        {!mask && r.cue && <small className="fp-cue" title={cues[r.cue].next}>{cues[r.cue].title}</small>}
         <small title={recent}>{r.queue?.mine ? "Моё задание" : recent}</small>
         <small className="fp-mobile-gap">{flow ? status : r.lastIn ? "Фан · " + elapsed(asOf, r.lastIn) : "Без входящих"}</small>
       </span>

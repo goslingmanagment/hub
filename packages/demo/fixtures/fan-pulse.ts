@@ -10,7 +10,10 @@ function directory({ role, narrow, scenario }: DemoRequest) {
 }
 
 function example(page: string, now: Date) {
-  const at = (hours: number) => iso(hoursAgo(now, hours));
+  // The list and the conversation are separate requests but refer to the same messages.
+  const anchor = new Date(now);
+  anchor.setUTCMinutes(0, 0, 0);
+  const at = (hours: number) => iso(hoursAgo(anchor, hours));
   const lanes = ["personal", "answer", "return", "check", "wait", "return", "hold", "answer", "return", "check"] as const;
   const rows = demoFans(page).slice(0, 94).map((fan, i): FanPulseRow => {
     const member = i + 1;
@@ -21,7 +24,8 @@ function example(page: string, now: Date) {
     const author = ["Лев", "Майя", "Павел"][i % 3]!;
     const goal = [0, 5, 6, 9, 10, 14].includes(i) ? at(15 + i) : null;
     const similarTask = i === 9;
-    const asked = lane === "hold" || similarTask;
+    const cue = i === 0 ? "shortTrip" : i === 5 ? "dogOutside" : i === 10 ? "officeParty" : null;
+    const asked = lane === "hold" || similarTask || cue === "officeParty";
     return {
       member, ref: fan.platformUserId, conversation: i < 92 ? fan.platformUserId : null, name: fan.displayName, handle: fan.username, rank: i > 91 ? null : member,
       version: String(member), grossMills, subscribed: fan.isSubscriber, seenAt: at(i + 1), checkedAt: at(1),
@@ -35,7 +39,8 @@ function example(page: string, now: Date) {
       signal: lane === "archive" ? "missing" : lane === "answer" || lane === "wait" ? "stable" : lag >= 336 ? "lost" : "fade",
       important: grossMills >= millsToNumber(millsFromDollars(250)),
       reviewAt: grossMills >= millsToNumber(millsFromDollars(250)) ? at(lag - 50) : null, lane,
-      caution: null, topic: lane === "personal" || lane === "return" || similarTask ? "travel" : null,
+      caution: null, cue, topic: cue === "dogOutside" ? "pet" : cue === "officeParty" ? "work"
+        : lane === "personal" || lane === "return" || similarTask ? "travel" : null,
       topicAt: lane === "personal" || lane === "return" || similarTask ? lastIn : null, verifiedTopic: false,
       window: lane === "personal" ? "rhythm" : null, nextCheck: lane === "wait" ? at(-38) : lane === "personal" ? at(lag - 50) : null,
       fundraiser: goal ? { at: goal, by: author, afterDialogue: goal > lastIn && goal > lastOut, similarTask } : null,
@@ -58,7 +63,7 @@ function example(page: string, now: Date) {
         spend30Mills: millsToNumber(millsFromDollars(21)), prior30Mills: millsToNumber(millsFromDollars(16)),
         tip7Mills: 0, lastTipMills: null,
       },
-      reason: similarTask ? "followUp" : lane === "archive" ? "access" : lane === "answer" ? "waiting" : lane === "hold" ? "question"
+      reason: similarTask || cue === "officeParty" ? "followUp" : lane === "archive" ? "access" : lane === "answer" ? "waiting" : lane === "hold" ? "question"
         : lane === "check" ? "queued" : lane === "wait" ? "recent" : "rhythm",
     };
   });
@@ -94,10 +99,16 @@ export const fanPulseHandlers: DemoHandlers = {
     const page = directory(request).find((p) => p.pageLabel === request.params.pageLabel);
     const row = page && example(page.pageLabel, request.now).find((r) => String(r.member) === request.params.member);
     if (!row?.hasChat) return demoError(404, "not_found", "No such member");
+    const story = row.cue === "dogOutside" ? "My puppy is still nervous outside, but she's doing great at home."
+      : row.cue === "officeParty" ? "We've got our company party tomorrow. Finally a night away from spreadsheets!"
+      : row.cue === "shortTrip" ? "I'm away for a few days in Lisbon, haven't had a break all year."
+      : "I finally booked that trip we talked about!";
+    const reply = row.cue === "dogOutside" ? "Training takes time, she'll get there!"
+      : row.cue === "officeParty" ? "Is there a dress code?" : row.lastQuestion ? "When are you leaving for the coast?" : "I remember your plans for the coast 🌊";
     const lines: FanPulseHistory["messages"] = [
-      { id: "1", at: row.lastIn!, kind: "fan", sender: null, text: "I finally booked that trip we talked about!", media: 0, priceMills: null },
+      { id: "1", at: row.lastIn!, kind: "fan", sender: null, text: story, media: 0, priceMills: null },
       { id: "2", at: row.lastOut!, kind: "us", sender: row.author,
-        text: row.lastQuestion ? "When are you leaving for the coast?" : "I remember your plans for the coast 🌊", media: 0, priceMills: null },
+        text: reply, media: 0, priceMills: null },
     ];
     if (row.fundraiser) lines.push({ id: "3", at: row.fundraiser.at, kind: "fundraiser", sender: row.fundraiser.by,
       text: "Here's the link to my birthday goal 🎈", media: 0, priceMills: null });
