@@ -1,12 +1,15 @@
 import type {
   AccountCurrentShiftResponse, AccountShiftJournalResponse, AccountShiftsQuery, AccountShiftsResponse,
 } from "@agency_hub_core/contracts";
-import { comparisonOf, ownShiftsWindow, pairShiftsWithReports, previousReportedMills } from "@agency_hub_core/contracts";
+import { comparisonOf, ownShiftsWindow, pairShiftsWithReports, previousReportedMills, weeklyGuideSchema } from "@agency_hub_core/contracts";
+import { readWeeklyGuide } from "@agency_hub_core/db";
+import { mondayOf, moscowToday } from "@agency_hub_core/look";
 
 import type { AppContext } from "../bootstrap.ts";
 import { requireSessionUser, type HumanAuthPrincipal } from "./auth.ts";
 import { readAccountChatterStats, readAccountChatterStatsCore, type ChatterStatsCore } from "./chatter-stats.ts";
 import { readAccountReports } from "./ledger-reports.ts";
+import { isTestPrincipal } from "./sandbox/realm.ts";
 import { handinActorOf, listShiftReports } from "./shift-handins.ts";
 
 /**
@@ -37,7 +40,13 @@ export async function readAccountShifts(app: OwnShiftsApp, principal: HumanAuthP
  * the PPV and reply comparisons («Мои смены», «Сегодня» and the review's own report show none of them).
  */
 export async function readAccountShiftJournal(app: OwnShiftsApp, principal: HumanAuthPrincipal, query: AccountShiftsQuery, now: Date = new Date()): Promise<AccountShiftJournalResponse> {
-  return readOwnShifts(app, principal, query, now, readAccountChatterStatsCore);
+  const journal = await readOwnShifts(app, principal, query, now, readAccountChatterStatsCore);
+  if (query.days !== 7 || query.until || isTestPrincipal(principal)) return journal;
+  const monday = mondayOf(moscowToday(now));
+  const stored = await readWeeklyGuide(app.db, principal.user.id, monday);
+  if (!stored) return journal;
+  const guide = weeklyGuideSchema.safeParse(stored);
+  return guide.success && guide.data.from === monday ? { ...journal, weeklyGuide: guide.data } : journal;
 }
 
 /** The days `accountCurrentShift` reads back: a night begun before yesterday's midnight is in (as «Мои смены» asked). */

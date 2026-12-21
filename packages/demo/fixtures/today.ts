@@ -11,6 +11,7 @@ import {
   comparisonOf, ownShiftsWindow, pairShiftsWithReports, previousReportedMills, shiftLiveWithoutItems, shiftRowKey, shiftThresholdLeft,
   type KernelOperationResponse, type LiveShift,
 } from "@agency_hub_core/contracts";
+import { mondayOf } from "@agency_hub_core/look/moscow";
 
 import { demoError, isDemoReply, queryNumber, queryString, type DemoHandlers, type DemoRequest } from "../core.ts";
 import { DEMO_MODELS, demoPage, demoUserByRole } from "../world.ts";
@@ -124,7 +125,29 @@ function workboardToday(request: DemoRequest): Today {
 function accountShiftJournal(request: DemoRequest): Journal {
   const { stats, ...rest } = accountShifts(request);
   const { ppv: _ppv, replies: _replies, ...journal } = stats;
-  return { ...rest, stats: journal };
+  const response = { ...rest, stats: journal };
+  if (stats.days !== 7 || queryString(request, "until") || request.scenario === "today-empty") return response;
+  const from = mondayOf(moscowDay(request.now.getTime()));
+  const pages = demoUserByRole(request.role).pages;
+  return {
+    ...response,
+    weeklyGuide: {
+      from, to: addDays(from, 6), mode: "target", flexible: false,
+      baseMills: 1_120_000, targetMills: 1_155_000, range: null, bestWeekMills: 1_380_000,
+      slots: Array.from({ length: 5 }, (_, i) => {
+        const start = Date.parse(addDays(from, i) + "T08:00:00+03:00");
+        return {
+          start: iso(start), end: iso(start + 8 * HOUR_MS), pages: [...pages], expectedMinutes: 420,
+          sample: 28, weeks: 6, rateMills: 32_000, growthRateMills: 33_000, estimateMills: 231_000,
+        };
+      }),
+      comparison: {
+        pages: [...pages], previous: { from: addDays(from, -14), to: addDays(from, -10), shifts: 5, ppv: 17, ppvPerHourMills: 14_500 },
+        recent: { from: addDays(from, -7), to: addDays(from, -3), shifts: 5, ppv: 23, ppvPerHourMills: 18_200 },
+        highlight: null,
+      },
+    },
+  };
 }
 
 /** `accountCurrentShift`: the demo person's shift going on, of the last two days' statistics. */

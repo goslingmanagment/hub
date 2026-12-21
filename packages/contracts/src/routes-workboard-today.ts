@@ -87,7 +87,39 @@ export const accountShiftsResponseSchema = z.object({
 /** `accountShifts`' statistics without the PPV and reply comparisons (`accountShiftJournal`). */
 export const journalStatsSchema = chatterStatsSchema.omit({ ppv: true, replies: true });
 
-export const accountShiftJournalResponseSchema = accountShiftsResponseSchema.extend({ stats: journalStatsSchema });
+const guidePeriod = z.object({
+  from: businessDate, to: businessDate, shifts: count, ppv: count, ppvPerHourMills: mills,
+});
+
+/** Fixed for a Moscow calendar week and a roster. Personal goals and pay never enter this estimate. */
+export const weeklyGuideSchema = z.object({
+  from: businessDate,
+  to: businessDate,
+  mode: z.enum(["target", "range", "learning", "no_schedule"]),
+  flexible: z.boolean(),
+  baseMills: mills.nullable(),
+  targetMills: mills.nullable(),
+  range: z.object({ lowMills: mills, highMills: mills }).nullable(),
+  bestWeekMills: mills.nullable(),
+  slots: z.array(z.object({
+    start: isoTimestamp, end: isoTimestamp, pages: z.array(z.string()),
+    expectedMinutes: count, sample: count, weeks: count,
+    rateMills: mills.nullable(), growthRateMills: mills.nullable(), estimateMills: mills.nullable(),
+  })),
+  comparison: z.object({
+    pages: z.array(z.string()), recent: guidePeriod, previous: guidePeriod,
+    highlight: z.object({
+      userId: intId, startedAt: isoTimestamp, fromMinute: count, toMinute: count, purchases: count, netMills: mills,
+    }).nullable(),
+  }).nullable(),
+});
+export type WeeklyGuide = z.infer<typeof weeklyGuideSchema>;
+
+export const accountShiftJournalResponseSchema = accountShiftsResponseSchema.extend({
+  stats: journalStatsSchema,
+  /** Present on the personal home read (last seven days) once Hub has prepared this week's estimate. */
+  weeklyGuide: weeklyGuideSchema.optional(),
+});
 
 export const accountCurrentShiftResponseSchema = z.object({
   serverNow: isoTimestamp,
