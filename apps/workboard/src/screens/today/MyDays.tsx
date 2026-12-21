@@ -5,7 +5,7 @@ import { formatDay, formatMills } from "@agency_hub_core/ui/format";
 import { shiftPath, useBackState } from "@/shared/links";
 import { perHourMills, shiftPace } from "@/shared/metrics";
 import { normsOfQuality } from "@/shared/shiftNorms";
-import { TodaySales } from "@/studio/TodaySales";
+import { TodaySales, type PersonalFolding } from "@/studio/TodaySales";
 import { columnsFor, contains, type DayRange, type JournalItem, type Summary } from "@/studio/salesDays";
 import { money, span } from "@/studio/format";
 import { numbersOfRow } from "../my-shifts/MyQuality";
@@ -27,11 +27,13 @@ function summary(stats: Stats, range: DayRange): Summary {
 }
 
 export function MyDays({
+  folding,
   stats,
   previous,
   numbers,
   today,
 }: {
+  folding: PersonalFolding;
   stats: Stats;
   previous: Stats | undefined;
   numbers: AccountShiftNumbersResponse | undefined;
@@ -83,7 +85,7 @@ export function MyDays({
   const prev = !expanded && previous?.daily.length ? previous : null;
   return (
     <TodaySales
-      personal
+      personal={folding}
       range={range}
       journal={journal}
       columns={columns}

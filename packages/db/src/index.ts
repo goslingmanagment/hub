@@ -388,6 +388,7 @@ export * from "./repositories/voice-profiles.ts";
 export * from "./repositories/voice-provider-health.ts";
 // Chat Memory week 3: win back (0309).
 export * from "./repositories/winback.ts";
+export * from "./repositories/workboard-home.ts";
 export * from "./repositories/workboard-today.ts";
 export * from "./schema-guard.ts";
 export * from "./schema.ts";

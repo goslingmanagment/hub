@@ -44,6 +44,9 @@ export const NARROW_WEB_SESSION_OPERATIONS = [
   "accountShiftJournal",
   "accountCurrentShift",
   "workboardToday",
+  // Display choices only, scoped to this login. The weekly goal has no effect on pay.
+  "accountHomePreferences",
+  "accountHomePreferencesSet",
   // Отчёт смены (ecosystem package F): the shift screen the extension opens, «Сдать смену» on it.
   "shiftReport",
   "shiftReportsList",

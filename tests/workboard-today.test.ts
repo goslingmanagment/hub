@@ -1,11 +1,33 @@
 import { describe, expect, it } from "vitest";
 
+import { workboardHomePreferencesSchema } from "@agency_hub_core/contracts";
 import type { Database, PersonScheduleSlotRow, TeamFacts } from "@agency_hub_core/db";
 import type { ComputedWork, PersonWork } from "../apps/runtime/src/services/chatter-shifts.ts";
 import { RECENT_WORK_TTL_MS, goingShiftsOf, realmCache, type GoingShift } from "../apps/runtime/src/services/recent-work.ts";
 import { ruleSlotsOf } from "../apps/runtime/src/services/sale-homes.ts";
 import { absentNow, ledModelsOf, membersOf, scheduleGaps, todayTeamsOf, type TodayTeamMember } from "../apps/runtime/src/services/workboard-today.ts";
 import { teamsOf } from "../apps/workboard/src/screens/shifts/scheduleTeams.ts";
+import { legacyHome } from "../apps/workboard/src/screens/today/legacyHome.ts";
+
+describe("personal home preferences", () => {
+  const saved = { selected: ["reply", "pace", "hour", "orders"], showGoal: false, showRecords: true, showQuality: false };
+  it("keeps the metric order, hidden sections and exact goal, never a browser-wide flag by itself", () => {
+    for (const goal of [{ metric: "sales", amount: 1234560 }, { metric: "ppv", amount: 57.23 }, { metric: "pace", amount: 7.1 }]) {
+      const raw = JSON.stringify({ ...saved, goal, obsolete: "do not upload" });
+      expect(legacyHome(raw, true)).toEqual({ ...saved, salesCollapsed: true, goal });
+    }
+    expect(legacyHome(null, true)).toBeUndefined();
+    expect(legacyHome("{", false)).toBeUndefined();
+    expect(legacyHome(JSON.stringify({ ...saved, selected: ["pace", "pace", "hour", "avg"] }), false)).toBeUndefined();
+  });
+  it("rejects amounts the editor cannot represent without losing the rest of the old layout", () => {
+    const preferences = { ...saved, salesCollapsed: false };
+    for (const goal of [{ metric: "ppv", amount: 101 }, { metric: "pace", amount: -1 }, { metric: "sales", amount: 50001 }]) {
+      expect(workboardHomePreferencesSchema.safeParse({ ...preferences, goal }).success).toBe(false);
+      expect(legacyHome(JSON.stringify({ ...saved, goal }), false)).toEqual(preferences);
+    }
+  });
+});
 
 // Workboard «Сегодня» of a team lead: whom the schedule names now and who is not on a shift, and the hours of the
 // next three days no slot covers. The slots are read as the «whose sale» rule reads them (`slotRuns`).

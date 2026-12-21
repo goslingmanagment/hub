@@ -5,6 +5,8 @@ import type { KernelOperationDef, KernelOperationKey } from "@agency_hub_core/co
 export const kernelOperations = {
   accountChatterStats: { method: "GET", path: "/api/v1/account/stats" },
   accountCurrentShift: { method: "GET", path: "/api/v1/account/current-shift" },
+  accountHomePreferences: { method: "GET", path: "/api/v1/account/home-preferences" },
+  accountHomePreferencesSet: { method: "PUT", path: "/api/v1/account/home-preferences" },
   accountPay: { method: "GET", path: "/api/v1/account/pay" },
   accountPayoutDetailsSet: { method: "PUT", path: "/api/v1/account/payout-details" },
   accountPots: { method: "GET", path: "/api/v1/account/pots" },

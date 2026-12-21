@@ -27,11 +27,13 @@ for at password sign-in (`client: "chat-extension"`): it reaches only the
 96 routes marked "yes", and every route marked "no" refuses it with 403.
 A full device token is not affected.
 
-## Routes (638)
+## Routes (640)
 
 | Method | Path | Route key | Kind | Roles | Page scope | chat-extension token |
 | --- | --- | --- | --- | --- | --- | --- |
 | GET | `/api/v1/account/current-shift` | `accountCurrentShift` | `any-session` | — | — | no |
+| GET | `/api/v1/account/home-preferences` | `accountHomePreferences` | `any-session` | — | — | no |
+| PUT | `/api/v1/account/home-preferences` | `accountHomePreferencesSet` | `any-session` | — | — | no |
 | GET | `/api/v1/account/pay` | `accountPay` | `any-session` | — | — | no |
 | PUT | `/api/v1/account/payout-details` | `accountPayoutDetailsSet` | `any-session` | — | — | no |
 | GET | `/api/v1/account/pots` | `accountPots` | `any-session` | — | — | no |

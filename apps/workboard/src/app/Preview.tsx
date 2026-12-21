@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowUpRight, Check, ChevronDown, ChevronRight, Eye, LockKeyhole, Search, X } from "lucide-react";
 import { useRef, useState } from "react";
-import { useLocation } from "react-router";
 import { ErrorState, Modal, Spinner } from "@agency_hub_core/ui";
 
 import { previewChatters } from "@/shared/hub";
@@ -108,14 +107,11 @@ export function PreviewLink({ login }: { login: string }) {
 export function PreviewBar() {
   const name = useOwnName();
   const { user } = useMe();
-  const { pathname } = useLocation();
-  const home = pathname.replace(/\/$/, "") === "/today";
   return (
     <div className="wb-preview-bar" role="region" aria-label="Просмотр от лица чаттера">
       <div>
         <PreviewButton current={name ?? user?.username ?? "Чаттер"} />
         <span className="wb-preview-read"><LockKeyhole size={13} aria-hidden />Только просмотр</span>
-        {home && <span className="wb-preview-note">Метрики и цель по умолчанию. Личные настройки хранятся на устройстве чаттера.</span>}
         <a href={ownerHome} className="wb-preview-return"><ArrowLeft size={16} aria-hidden />Вернуться к себе</a>
       </div>
     </div>

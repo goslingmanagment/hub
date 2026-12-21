@@ -11,6 +11,7 @@ import {
 import { analyticsAppOf } from "../../services/analytics-budget.ts";
 import { requireHumanPrincipal, requireLiveOwner, requireSessionUser } from "../../services/auth.ts";
 import { previewChatters } from "../../services/workboard-preview.ts";
+import { homeView, saveHomeView } from "../../services/workboard-home.ts";
 import { readAccountCurrentShift, readAccountShiftJournal, readAccountShifts } from "../../services/own-shift-rows.ts";
 import { readAccountShiftLive } from "../../services/shift-live.ts";
 import { readTeamNewcomers } from "../../services/team-newcomers.ts";
@@ -21,13 +22,23 @@ import { analyticsRead } from "../analytics-read.ts";
 /**
  * Workboard «Сегодня» and the person's own shifts with their reports (products package W): the caller's own, any
  * cookie session (the narrow one too); the team part of «Сегодня» only for whoever leads a team. Beside them the live
- * numbers of the person's shift going on (`accountShiftLive`, services/shift-live.ts). Nothing is written. The reads of
+ * numbers of the person's shift going on (`accountShiftLive`, services/shift-live.ts). Only the layout and goal are writable. The reads of
  * shifts run through the api's statistics budget (modules/analytics-read.ts); «Сегодня» and the live numbers do
  * not.
  */
 export function registerWorkboardTodayRoutes(server: ApiServer, ctx: ApiModuleContext) {
   const { appContext } = ctx;
   const { requirePrincipal } = ctx.auth;
+
+  server.get("/api/v1/account/home-preferences", { schema: routeSchemas.accountHomePreferences }, async (request, reply) => {
+    reply.header("cache-control", "private, no-store");
+    return homeView(appContext, await requirePrincipal(request));
+  });
+
+  server.put("/api/v1/account/home-preferences", { schema: routeSchemas.accountHomePreferencesSet }, async (request, reply) => {
+    reply.header("cache-control", "private, no-store");
+    return saveHomeView(appContext, await requirePrincipal(request), request.body);
+  });
 
   server.get("/api/v1/workboard/preview-chatters", { schema: routeSchemas.workboardPreviewChatters }, async (request, reply) => {
     const principal = await requirePrincipal(request);

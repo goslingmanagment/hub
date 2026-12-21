@@ -12,7 +12,7 @@ import { realmOf } from "./sandbox/realm.ts";
  * Page, team, person and money grants are checked again by the ordinary policies and handlers as the selected chatter.
  */
 const reads: ReadonlySet<string> = new Set([
-  "me", "accountStart", "workboardToday", "mattersWaiting", "mattersList", "accountPay", "accountPots",
+  "me", "accountStart", "workboardToday", "accountHomePreferences", "mattersWaiting", "mattersList", "accountPay", "accountPots",
   "accountShifts", "accountShiftJournal", "accountCurrentShift", "accountShiftLive", "accountShiftNumbers",
   "shiftReport", "shiftReportsList", "shiftReportCurrent", "shiftReportClaimable", "shiftReportNotes", "saleChain",
   "customOrdersBoard", "customOrdersDone", "customOrder", "customOrderTakers", "customFindingsList",

@@ -100,10 +100,6 @@
   display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 540;
   color: var(--wb-purple); white-space: nowrap;
 }
-.wb-preview-note {
-  padding-left: 14px; border-left: 1px solid var(--ui-line-strong);
-  font-size: 12.5px; line-height: 1.45; color: var(--ui-text-2); max-width: 510px; text-wrap: balance;
-}
 .wb-preview-return { margin-left: auto; }
 .wb-preview-foot {
   display: flex; flex-direction: column; align-items: flex-start; gap: 5px;
@@ -116,7 +112,6 @@
 [data-wb-preview] .ui-side .ui-side__brand { width: 100%; }
 @media (max-width: 1099px) {
   .wb-preview-bar > div { flex-wrap: wrap; gap: 5px 10px; }
-  .wb-preview-note { order: 4; flex-basis: 100%; max-width: unset; border: none; padding: 3px 0 0; }
 }
 @media (max-width: 767px) {
   .wb-preview-bar .wb-preview-open { max-width: 48%; min-height: 38px; }
@@ -127,5 +122,4 @@
   .wb-preview-bar > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 4px; }
   .wb-preview-bar .wb-preview-open { max-width: 100%; justify-self: start; }
   .wb-preview-read { grid-column: 1/-1; grid-row: 2; }
-  .wb-preview-note { grid-column: 1/-1; padding-top: 0; }
 }

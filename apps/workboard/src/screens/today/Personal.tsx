@@ -7,6 +7,7 @@ import {
   MessageSquareText,
   SlidersHorizontal,
   TrendingUp,
+  Undo2,
   Zap,
   type LucideIcon,
 } from "lucide-react";
@@ -23,7 +24,8 @@ import { fmt, pct, plural, secs, time } from "@/studio/format";
 import "./personal-studio.css";
 import { useTodayNumbers, useTodayShifts } from "./data";
 import { Achievements, MyDays } from "./MyDays";
-import { GoalCard, Preferences, usePreferences } from "./Preferences";
+import { GoalCard, Preferences } from "./Preferences";
+import { usePreferences, type HomePreferences } from "./usePreferences";
 import { Trend } from "./Trend";
 import { asPeriod, display, keys, metrics, type Days, type Metric, type Point } from "./personalMetrics";
 import "./personal.css";
@@ -40,7 +42,8 @@ function useFigures(days: Days, until?: string, quality = true) {
 }
 
 /** The goal always follows a rolling week, even with 30 days selected in the chart. Identical reads are shared. */
-function Weekly({ prefs, save }: ReturnType<typeof usePreferences>) {
+function Weekly({ home }: { home: HomePreferences }) {
+  const { prefs } = home;
   const needsNumbers = !!prefs.goal && prefs.goal.metric !== "sales";
   const week = useFigures(7, undefined, needsNumbers);
   const last = useFigures(7, addDays(moscowToday(), -7), needsNumbers);
@@ -52,8 +55,7 @@ function Weekly({ prefs, save }: ReturnType<typeof usePreferences>) {
     );
   return (
     <GoalCard
-      prefs={prefs}
-      save={save}
+      home={home}
       date={range(week.period.daily)}
       now={week.period.values}
       previous={last.period?.values}
@@ -71,8 +73,8 @@ function OwnAnalytics({ id }: { id: number }) {
   const navigate = useNavigate();
   const back = useBackState("Сегодня");
   const [settings, configure] = useState(false);
-  const options = usePreferences(id);
-  const { prefs, save, local } = options;
+  const home = usePreferences(id);
+  const { prefs } = home;
   const days = query.get("personal") === "30" ? 30 : 7;
   const metric = keys.find((key) => key === query.get("metric")) ?? prefs.selected[0]!;
   const selected = query.get("dayOfShift") ?? "";
@@ -96,6 +98,7 @@ function OwnAnalytics({ id }: { id: number }) {
         if (key === "dayOfShift") {
           next.delete("part");
           next.delete("above");
+          next.delete("all");
         }
         return next;
       },
@@ -109,12 +112,26 @@ function OwnAnalytics({ id }: { id: number }) {
   const week = useTodayShifts();
   const last = (stats ?? week.data?.stats)?.shifts[0];
   const opening = last ? shiftPath(last.userId ?? id, last.startedAt) : "/shifts/mine";
+  if (!home.read.data) {
+    return home.read.isError ? (
+      <ErrorState onRetry={() => void home.read.refetch()} retrying={home.read.isFetching}>
+        Не удалось загрузить настройки главной из Hub.
+      </ErrorState>
+    ) : (
+      <Skeleton height={420} radius={16} />
+    );
+  }
   const dashboard = (chart: ReactNode, details?: ReactNode) => (
     <div className="wb-studio">
       <div className={"homegrid personalgrid " + (prefs.showGoal ? "" : "noGoal")}>
         <section className="card analytics" id="my-chart">
           <Head
             title="Мои показатели"
+            after={home.resetTrial && (
+              <button type="button" className="all" onClick={home.resetTrial}>
+                <Undo2 size={14} /> Сбросить примерку
+              </button>
+            )}
             extra={
               <div className="row gap8">
                 <Seg<1 | 7 | 30>
@@ -135,6 +152,7 @@ function OwnAnalytics({ id }: { id: number }) {
                 <button
                   type="button"
                   className="iconbtn adjust"
+                  disabled={home.saving}
                   onClick={() => configure(true)}
                   aria-label="Настроить главную"
                   title="Настроить главную"
@@ -145,20 +163,20 @@ function OwnAnalytics({ id }: { id: number }) {
             }
           />
           {chart}
+          {home.read.isError ? (
+            <button type="button" className="wb-p-note" onClick={() => void home.read.refetch()}>
+              Настройки не обновились. Повторить
+            </button>
+          ) : home.importFailed && (
+            <button type="button" className="wb-p-note" onClick={() => void home.save({})}>
+              Настройки не сохранились в Hub. Повторить
+            </button>
+          )}
         </section>
-        {prefs.showGoal && <Weekly {...options} />}
+        {prefs.showGoal && <Weekly home={home} />}
         {details}
       </div>
-      {settings && (
-        <Preferences
-          prefs={prefs}
-          close={() => configure(false)}
-          onSave={(value) => {
-            save(value);
-            configure(false);
-          }}
-        />
-      )}
+      {settings && <Preferences home={home} close={() => configure(false)} />}
     </div>
   );
   if (!stats || !now) {
@@ -284,15 +302,24 @@ function OwnAnalytics({ id }: { id: number }) {
           Часть данных не обновилась. Повторить
         </button>
       )}
-      {!local && (
-        <span className="wb-p-note" role="status">
-          Браузер ограничил сохранение. Выбор действует до закрытия страницы.
-        </span>
-      )}
     </>,
     <>
       <div className="personalwide" id="my-days">
-        <MyDays stats={stats} previous={previous.sales.data?.stats} numbers={numbers} today={today} />
+        <MyDays
+          stats={stats}
+          previous={previous.sales.data?.stats}
+          numbers={numbers}
+          today={today}
+          folding={{
+            // A day picked on the chart opens its shifts without changing the saved layout.
+            collapsed: prefs.salesCollapsed && !selected,
+            saving: home.saving,
+            onChange: (salesCollapsed) => {
+              if (salesCollapsed && selected) update("dayOfShift", "");
+              if (salesCollapsed !== prefs.salesCollapsed) void home.save({ salesCollapsed });
+            },
+          }}
+        />
       </div>
       {prefs.showQuality && (
         <>
