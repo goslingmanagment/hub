@@ -17,20 +17,21 @@ function example(page: string, now: Date) {
     const lane = i > 87 ? "archive" : i > 24 && i % 10 === 0 ? "return" : lanes[i % lanes.length]!;
     const lag = lane === "answer" ? 0.3 + i / 3 : lane === "wait" ? 12 : 84 + 23 * (i % 16);
     const lastIn = at(lag), lastOut = at(lane === "answer" ? lag + 8 : lag - 2);
-    const grossMills = millsToNumber(millsFromDollars(Math.round(48 + 1000 * (1 - i / 94) ** 2)));
+    const grossMills = millsToNumber(millsFromDollars(48 + 1000 * (1 - i / 94) ** 2));
     const author = ["Лев", "Майя", "Павел"][i % 3]!;
     const goal = [0, 5, 6, 9, 10, 14].includes(i) ? at(15 + i) : null;
     const similarTask = i === 9;
+    const asked = lane === "hold" || similarTask;
     return {
       member, ref: fan.platformUserId, conversation: i < 92 ? fan.platformUserId : null, name: fan.displayName, handle: fan.username, rank: i > 91 ? null : member,
       version: String(member), grossMills, subscribed: fan.isSubscriber, seenAt: at(i + 1), checkedAt: at(1),
       account: i > 91 ? "legacy" : i > 87 ? "blocked" : "seen", hasChat: i < 92, partial: false,
       queue: lane === "check" && !goal ? { name: "Проверить диалог", mine: i % 2 === 1, by: i % 2 === 1 ? "Вы" : "Лев", leased: false } : null,
       lastIn, lastOut, author, lastPaid: at(235 + i), lastTip: null,
-      lastTaskAt: goal, lastQuestion: lane === "hold" ? lastOut : null, recentReturn: lane === "answer" && i % 3 === 1,
+      lastTaskAt: goal, lastQuestion: asked ? lastOut : null, recentReturn: lane === "answer" && i % 3 === 1,
       daily: Array.from({ length: 14 }, (_, day) => (13 - day < Math.floor(lag / 24) ? 0 : (day * 7 + i) % 12)),
       gaps: [1, 2, 1, 3, 2, 2], median: 2, payMedian: 4, restarts: 5, answered: 3, attempts: lane === "answer" ? 0 : 1,
-      personalMessages: lane === "answer" ? 0 : 1, personalQuestions: lane === "hold" ? 1 : 0,
+      personalMessages: lane === "answer" ? 0 : 1, personalQuestions: asked ? 1 : 0,
       signal: lane === "archive" ? "missing" : lane === "answer" || lane === "wait" ? "stable" : lag >= 336 ? "lost" : "fade",
       important: grossMills >= millsToNumber(millsFromDollars(250)),
       reviewAt: grossMills >= millsToNumber(millsFromDollars(250)) ? at(lag - 50) : null, lane,
@@ -57,7 +58,7 @@ function example(page: string, now: Date) {
         spend30Mills: millsToNumber(millsFromDollars(21)), prior30Mills: millsToNumber(millsFromDollars(16)),
         tip7Mills: 0, lastTipMills: null,
       },
-      reason: similarTask ? "checkIn" : lane === "archive" ? "access" : lane === "answer" ? "waiting" : lane === "hold" ? "question"
+      reason: similarTask ? "followUp" : lane === "archive" ? "access" : lane === "answer" ? "waiting" : lane === "hold" ? "question"
         : lane === "check" ? "queued" : lane === "wait" ? "recent" : "rhythm",
     };
   });
@@ -95,7 +96,8 @@ export const fanPulseHandlers: DemoHandlers = {
     if (!row?.hasChat) return demoError(404, "not_found", "No such member");
     const lines: FanPulseHistory["messages"] = [
       { id: "1", at: row.lastIn!, kind: "fan", sender: null, text: "I finally booked that trip we talked about!", media: 0, priceMills: null },
-      { id: "2", at: row.lastOut!, kind: "us", sender: row.author, text: "I remember your plans for the coast 🌊", media: 0, priceMills: null },
+      { id: "2", at: row.lastOut!, kind: "us", sender: row.author,
+        text: row.lastQuestion ? "When are you leaving for the coast?" : "I remember your plans for the coast 🌊", media: 0, priceMills: null },
     ];
     if (row.fundraiser) lines.push({ id: "3", at: row.fundraiser.at, kind: "fundraiser", sender: row.fundraiser.by,
       text: "Here's the link to my birthday goal 🎈", media: 0, priceMills: null });
