@@ -123976,7 +123976,7 @@
         "tags": [
           "agent"
         ],
-        "description": "Database only. Each once by `(source, ref)`, on the key's pages; the check's leader of the page resolves an open one. A fan_chat quotes its own message, a sale a tip note or fan message (proofRef). A review names a current open finding and evidence by reference. It changes no order, payment or decision. Unsupported evidence returns unverified.",
+        "description": "Database only, on the key's pages. Each (source, ref) is unique. Sales and shift reports share a transaction key. A fan_chat quotes its own message, a sale a tip note or fan message (proofRef). Reviews are advisory by default. With the current revision, proofRef and resolve:true the reader can request reversible dismissal for a matching order, unagreed lead or confirmed delivery. Only dismissed closes the finding. A reviewed result leaves it open. The reader cannot override a human decision or change an order or payment through this operation.",
         "requestBody": {
           "required": true,
           "content": {
@@ -124076,6 +124076,12 @@
                             "code": {
                               "type": "string",
                               "pattern": "^K-[1-9]\\d{0,14}$"
+                            },
+                            "resolve": {
+                              "type": "boolean",
+                              "enum": [
+                                true
+                              ]
                             }
                           },
                           "required": [
@@ -124605,7 +124611,9 @@
                               "unused",
                               "duplicate",
                               "test",
-                              "not_asked"
+                              "not_asked",
+                              "delivered",
+                              "not_agreed"
                             ]
                           }
                         },
@@ -124851,7 +124859,9 @@
                                 "unused",
                                 "duplicate",
                                 "test",
-                                "not_asked"
+                                "not_asked",
+                                "delivered",
+                                "not_agreed"
                               ]
                             },
                             {
@@ -278938,7 +278948,9 @@
                                   "unused",
                                   "duplicate",
                                   "test",
-                                  "not_asked"
+                                  "not_asked",
+                                  "delivered",
+                                  "not_agreed"
                                 ]
                               },
                               {
@@ -279157,7 +279169,9 @@
                                   "unused",
                                   "duplicate",
                                   "test",
-                                  "not_asked"
+                                  "not_asked",
+                                  "delivered",
+                                  "not_agreed"
                                 ]
                               },
                               {
@@ -279570,7 +279584,9 @@
                           "unused",
                           "duplicate",
                           "test",
-                          "not_asked"
+                          "not_asked",
+                          "delivered",
+                          "not_agreed"
                         ]
                       }
                     },
@@ -279798,7 +279814,9 @@
                                 "unused",
                                 "duplicate",
                                 "test",
-                                "not_asked"
+                                "not_asked",
+                                "delivered",
+                                "not_agreed"
                               ]
                             },
                             {

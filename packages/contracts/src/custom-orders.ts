@@ -514,7 +514,7 @@ export const customOrdersBoardResponseSchema = z.object({
   verified: customVerifiedSchema,
   /**
    * The open findings the viewer resolves (`customFindingsList`): how many, their money, the first fans' names; and how
-   * many of the last two weeks an agent dismissed as «не кастом» (a person may bring one back). Zero while the switch is
+   * many of the last two weeks an agent dismissed (a person may bring one back). Zero while the switch is
    * off.
    */
   findings: z.object({
@@ -712,13 +712,13 @@ export const CUSTOM_FINDING_STATUSES = ["open", "recorded", "linked", "dismissed
  * Why a finding is no order: не кастом, выбрал секстинг, не воспользовался, дубль, тест, кастом не просил (a tier bought, no
  * custom asked for: the owner's decision of 2026-11-22, 0437).
  */
-export const CUSTOM_FINDING_DISMISS_REASONS = ["not_custom", "sexting", "unused", "duplicate", "test", "not_asked"] as const;
+export const CUSTOM_FINDING_DISMISS_REASONS = ["not_custom", "sexting", "unused", "duplicate", "test", "not_asked", "delivered", "not_agreed"] as const;
 
 export const customReviewVerdict = z.enum(["waiting", "reply", "delivery", "order", "lead", "unclear"]);
 export type CustomReviewVerdict = z.infer<typeof customReviewVerdict>;
 
 export const customFindingSchema = z.object({
-  /** A reader's assessment, never a resolution. The evidence is read from the archive, not copied from the model. */
+  /** A reader's assessment on an open finding. The evidence is read from the archive. */
   review: z.object({
     verdict: customReviewVerdict, at: isoTimestamp, proofAt: isoTimestamp.nullable(),
     proof: z.string().nullable(), code: z.string().nullable(),
@@ -739,7 +739,7 @@ export const customFindingSchema = z.object({
   orderCode: z.string().nullable(),
   dismissReason: z.enum(CUSTOM_FINDING_DISMISS_REASONS).nullable(),
   resolvedAt: isoTimestamp.nullable(),
-  /** The agent key that resolved it (the reader's «не кастом»), by its name; null — a person, the system, or open. */
+  /** The agent key that resolved it, by its name; null — a person, the system, or open. */
   resolvedByAgent: z.string().nullable(),
   createdAt: isoTimestamp,
 });
@@ -748,8 +748,7 @@ export type CustomFinding = z.infer<typeof customFindingSchema>;
 export const customFindingParamsSchema = z.object({ findingId: z.string().trim().regex(/^[1-9]\d{0,18}$/) });
 
 /**
- * «Найдено без заказа»: the open findings the viewer resolves, the newest first; and the ones an agent dismissed as «не
- * кастом» in the last two weeks («Отклонено агентом»), which a person may bring back (`reopen`).
+ * Open findings newest first and agent dismissals from the last two weeks, which a person may bring back (`reopen`).
  */
 export const customFindingsListResponseSchema = z.object({
   findings: z.array(customFindingSchema),
@@ -1152,8 +1151,7 @@ export const agentCustomCardsResponseSchema = z.object({
  * What the reader found of a custom with no order (needs `read:money` + `read:messages`), each once by `(source, ref)`:
  * a sale (`ref` — Hub's id of the sale: its page, fan, sum and time are Hub's), a message of the fan's chat, of the
  * work chat or of the model's group, a report line. `notCustom` — a candidate the reader read and found no custom:
- * kept dismissed («не кастом»), so it is not offered again; a finding already there stays as it is (its resolution is
- * a person's).
+ * kept dismissed («не кастом»), so it is not offered again. Only a versioned review can resolve an existing finding.
  */
 export const agentCustomFindingsBodySchema = z.object({
   findings: z.array(z.object({
@@ -1174,15 +1172,20 @@ export const agentCustomFindingsBodySchema = z.object({
     review: z.object({
       id: intId, revision: z.string().regex(/^[a-f0-9]{32}$/), verdict: customReviewVerdict,
       deliveryRef: ref.optional(), code: z.string().regex(/^K-[1-9]\d{0,14}$/).optional(),
+      /** Explicitly request a reversible dismissal backed by the fan's words. Otherwise advisory only. */
+      resolve: z.literal(true).optional(),
     }).strict().optional(),
   }).strict().superRefine((item, context) => {
     if (item.review && (item.notCustom || item.quote || !item.pageLabel || !item.fanRef || item.amountMills !== undefined)) {
-      context.addIssue({ code: "custom", path: ["review"], message: "a review names its page and fan, never an action, amount or free text" });
+      context.addIssue({ code: "custom", path: ["review"], message: "a review names its page and fan and omits notCustom, amount and free text" });
     }
     if (item.review && ((item.review.verdict === "order") !== !!item.review.code
       || (item.review.verdict === "reply" || item.review.verdict === "delivery") !== !!item.review.deliveryRef
       || (!["unclear", "delivery"].includes(item.review.verdict) && !item.proofRef))) {
       context.addIssue({ code: "custom", path: ["review"], message: "name the fan message, and the order or file only for the corresponding verdict" });
+    }
+    if (item.review?.resolve && (!item.proofRef || !["order", "lead", "delivery", "reply"].includes(item.review.verdict))) {
+      context.addIssue({ code: "custom", path: ["review", "resolve"], message: "resolution needs the fan's evidence of an order, lead or receipt" });
     }
     if (!item.review && item.notCustom !== true && item.quote === undefined) context.addIssue({ code: "custom", path: ["quote"], message: "a finding quotes its words" });
     if (item.fanRef !== undefined && item.pageLabel === undefined) context.addIssue({ code: "custom", path: ["pageLabel"], message: "a fan is named on a page" });
@@ -1238,7 +1241,7 @@ export const agentCustomFindingsResponseSchema = z.object({
     source: z.enum(CUSTOM_FINDING_SOURCES),
     ref: z.string(),
     /**
-     * created — a new open finding; dismissed — kept as «не кастом»; already — Hub had this one (in whatever status);
+     * created — a new open finding; dismissed — closed by the reader; already — Hub had this one (in whatever status);
      * reviewed — an assessment only, unverified — stale or unsupported evidence,
      * not_found — its page, fan or sale is not on the key's pages.
      */

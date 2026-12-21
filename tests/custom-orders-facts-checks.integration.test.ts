@@ -4,7 +4,8 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
-  countCustomOrdersDone, createFanslyPage, createModel, findCustomOrder, findMatterByKey, listCustomOrders, listCustomOrdersDone, upsertTransaction,
+  countCustomOrdersDone, createFanslyPage, createModel, findCustomOrder, findCustomPageMessage, findMatterByKey, freshCustomDelivery,
+  listCustomOrders, listCustomOrdersDone, upsertTransaction,
 } from "@agency_hub_core/db";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
@@ -394,6 +395,27 @@ describe("custom orders keep themselves true: the checks pass", () => {
     await send(conv.a, ago(DAY), [{ offerRef: await offer(lateMedia) }]);
     await runCustomOrderChecks(on, later(3 * HOUR));
     expect(await orderOf(order)).toMatchObject({ state: "revision", givenMessageRef: null });
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("traces the original upload across offers and only treats prior use elsewhere as a conflict", async (context) => {
+    if (!testDb) return context.skip();
+    const original = await file(await shotOrder());
+    const sentRef = await send(conv.a, ago(2 * DAY), [{ offerRef: await offer(original) }]);
+    const proofRef = String(nextRef++);
+    await q(`insert into message_archive (account_id, platform, conversation_ref, message_ref, sender_role, is_sent_by_me, occurred_at, text_plain)
+      values ($1, 'fansly', $2, $3, 'fan', false, $4, 'I got the whole beach video')`, [pageId, conv.a, proofRef, ago(DAY).toISOString()]);
+    const message = async (messageRef: string) => (await findCustomPageMessage(app.db, { pageIds: [pageId], messageRef }))!;
+    const sent = await message(sentRef);
+    const proof = await message(proofRef);
+    const check = (since: Date) => freshCustomDelivery(app.db, { sent, proof, since });
+    expect(await check(ago(4 * DAY))).toBe(true);
+    expect(await check(ago(2 * DAY + HOUR))).toBe(false);
+    await send(conv.b, ago(DAY), [{ offerRef: await offer(original) }]);
+    expect(await check(ago(4 * DAY))).toBe(true);
+    const bundleRef = String(nextRef++);
+    await offer(original, bundleRef);
+    await send(conv.b, ago(2 * DAY + HOUR), [{ bundleRef }]);
+    expect(await check(ago(4 * DAY))).toBe(false);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("dismisses once only the findings the old tier finder wrote (the tier's name), never a fan's request or a tip; their matters close", async (context) => {

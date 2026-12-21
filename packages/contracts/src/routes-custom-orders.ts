@@ -176,9 +176,11 @@ export const customOrderRouteSchemas = {
     auth: { kind: "agentKey" }, tags: ["agent"],
     summary: "Report the traces of a custom with no order, or a candidate that is no custom (needs write:customs, read:money and"
       + " read:messages)",
-    description: "Database only. Each once by `(source, ref)`, on the key's pages; the check's leader of the page resolves an open one."
-      + " A fan_chat quotes its own message, a sale a tip note or fan message (proofRef). A review names a current open"
-      + " finding and evidence by reference. It changes no order, payment or decision. Unsupported evidence returns unverified.",
+    description: "Database only, on the key's pages. Each (source, ref) is unique. Sales and shift reports share a transaction key."
+      + " A fan_chat quotes its own message, a sale a tip note or fan message (proofRef). Reviews are advisory by default."
+      + " With the current revision, proofRef and resolve:true the reader can request reversible dismissal for a matching order,"
+      + " unagreed lead or confirmed delivery. Only dismissed closes the finding. A reviewed result leaves it open."
+      + " The reader cannot override a human decision or change an order or payment through this operation.",
     body: agentCustomFindingsBodySchema,
     response: { 200: agentCustomFindingsResponseSchema, ...agentErrors },
   },

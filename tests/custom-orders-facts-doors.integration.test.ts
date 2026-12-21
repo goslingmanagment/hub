@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { agentCustomOrderResponseSchema, agentCustomOrdersResponseSchema, customOrderDetailResponseSchema } from "@agency_hub_core/contracts";
-import { createFanslyPage, createModel, insertAgentKey } from "@agency_hub_core/db";
+import {
+  createFanslyPage, createModel, dismissReviewedCustomFinding, findCustomFinding, insertAgentKey, insertCustomFinding, reopenCustomFinding,
+} from "@agency_hub_core/db";
 import { sha256Hex } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
@@ -397,6 +399,23 @@ describe("custom orders: what an agent names, checked; undo remembered", () => {
     // His own other account on the model's other page: the evidence is his.
     const same = await act(`K-${id}`, { action: "fan", pageLabel: "vela-2", fan: "7400000102" });
     expect(same.statusCode, same.body).toBe(200);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("keeps a single transaction across report and sale writers and protects a human reopening", async (context) => {
+    if (!testDb) return context.skip();
+    const agentKeyId = Number((await testDb.pool.query("select id from agent_keys where name = 'reader'")).rows[0].id);
+    const data = { pageId: pages["vela-1"]!, fanId: fans.a!, ref: "9660123456", amountMills: 40_000, quote: "custom", happenedAt: new Date(), at: new Date() };
+    const both = await Promise.all([insertCustomFinding(app.db, { ...data, source: "shift_report" }), insertCustomFinding(app.db, { ...data, source: "sale" })]);
+    const id = both[0].id;
+    expect(both[1].id).toBe(id);
+    expect(both.filter((one) => one.created)).toHaveLength(1);
+    const dismiss = () => dismissReviewedCustomFinding(app.db, { id, reason: "delivered", agentKeyId, at: new Date() });
+    expect(await dismiss()).toBe(true);
+    expect(await insertCustomFinding(app.db, { ...data, source: "sale" })).toEqual({ id, created: false });
+    expect(await reopenCustomFinding(app.db, { id })).toBe(true);
+    expect(await dismiss()).toBe(false);
+    expect(await findCustomFinding(app.db, id)).toMatchObject({ status: "open", manualOnly: true, dismissReason: null });
+    expect(await insertCustomFinding(app.db, { ...data, source: "sale", ref: "9660123457" })).toMatchObject({ created: true });
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("links a finding's sale to an order only when it is the order's fan's, and leaves the finding open otherwise", async (context) => {

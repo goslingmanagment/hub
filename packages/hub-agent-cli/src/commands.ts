@@ -33,6 +33,7 @@ import {
   agentCustomOrderCreateBodySchema,
   agentCustomOrderUpdateBodySchema,
   CUSTOM_CARD_KINDS,
+  CUSTOM_FINDING_DISMISS_REASONS,
   CUSTOM_FINDING_SOURCES,
   CUSTOM_ORDER_ACTIONS,
   CUSTOM_ORDER_STATES,
@@ -2866,7 +2867,7 @@ const CUSTOM_COMMANDS: HubCommand[] = [
     summary:
       "On a person's word: answer a finding of a custom with no order as that person does on the board — --step record (the order's"
       + " card from --file {card, pageLabel, fan, priceMills, telegramRef, acceptedBy}), link (--code K-…), dismiss (--reason"
-      + ` ${["not_custom", "sexting", "unused", "duplicate", "test", "not_asked"].join(" | ")}) or reopen; --on-behalf-of their login,`
+      + ` ${CUSTOM_FINDING_DISMISS_REASONS.join(" | ")}) or reopen; --on-behalf-of their login,`
       + " --request where they asked. Hub checks their own right (the check's leader of the finding's page, the customs lead, the"
       + " owner; else 404). Exit 0 — answered; 4 — refused or no answer. Needs write:customs and read:messages.",
     example: "hub custom finding 73 --step link --code K-135 --on-behalf-of nikita --request https://t.me/c/2600000001/5/778",
@@ -2979,12 +2980,13 @@ const CUSTOM_COMMANDS: HubCommand[] = [
       "A custom with no order, as the reader found it: `post` sends --file {\"findings\": [{source, ref, pageLabel, fanRef, amountMills,"
       + " quote, happenedAt}]} — source sale (ref: Hub's id of the sale; its page, fan, sum and time are Hub's) | fan_chat | work_chat |"
       + " model_group | shift_report, the quote verbatim (≤ 300). For a sale use a tip note or proofRef (fan message)."
-      + " To recheck, replace quote and amount with review {id, revision, verdict, deliveryRef?, code?} and name proofRef."
+      + " To recheck, replace quote and amount with review {id, revision, verdict, deliveryRef?, code?, resolve?} and name proofRef."
       + " Verdict: waiting | reply (direct reply to deliveryRef) | delivery (likely handoff, deliveryRef with a matching caption or a later"
       + " fan reaction in proofRef) | order (code) | lead | unclear. Omit proofRef only for unclear or a matching caption."
+      + " Only request resolve:true for an exact order, an unagreed lead or a confirmed receipt with proofRef."
       + " `dismiss` keeps one candidate you read and found no custom as «не"
       + " кастом» (--source, --ref, --at, --page, --fan), so it is not offered again. Each once by (source, ref): `outcome` created,"
-      + " dismissed, reviewed (assessment only), unverified (stale or unsupported), already (Hub had it: a finding there stays as it is, its check's leader resolves it) or not_found (its page, fan"
+      + " dismissed, reviewed (assessment only), unverified (stale or unsupported), already (Hub had it) or not_found (its page, fan"
       + " or sale is not on this key's pages). Exit 0 — answered; 4 — refused or no answer. Needs write:customs, read:money and"
       + " read:messages.",
     example: "hub custom findings post --file findings.json",

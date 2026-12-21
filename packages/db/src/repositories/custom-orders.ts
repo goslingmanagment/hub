@@ -1170,9 +1170,10 @@ export async function listCustomModelPages(
 
 export type CustomFindingSourceRow = "sale" | "fan_chat" | "work_chat" | "model_group" | "shift_report";
 export type CustomFindingStatusRow = "open" | "recorded" | "linked" | "dismissed";
-export type CustomFindingDismissRow = "not_custom" | "sexting" | "unused" | "duplicate" | "test" | "not_asked";
+export type CustomFindingDismissRow = "not_custom" | "sexting" | "unused" | "duplicate" | "test" | "not_asked" | "delivered" | "not_agreed";
 
 export interface CustomFindingRow {
+  manualOnly: boolean;
   revision: string;
   lastReviewedAt: Date | null;
   review: {
@@ -1196,7 +1197,7 @@ export interface CustomFindingRow {
   orderId: number | null;
   dismissReason: CustomFindingDismissRow | null;
   resolvedAt: Date | null;
-  /** The agent key that resolved it (the reader's «не кастом»), and its name; null — a person, the system, or open. */
+  /** The agent key that resolved it, and its name; null — a person, the system, or open. */
   resolvedByAgentKeyId: number | null;
   resolvedByAgent: string | null;
   createdAt: Date;
@@ -1205,7 +1206,7 @@ export interface CustomFindingRow {
 const FINDING_SELECT = sql`
   select c.id, c.source, c.ref, c.page_id, p.label as page_label, p.platform, c.fan_id, f.platform_user_id as fan_ref,
     f.username as fan_username, f.display_name as fan_display_name, c.amount_mills, c.quote, c.happened_at, c.status, c.order_id,
-    c.dismiss_reason, c.resolved_at, c.resolved_by_agent_key_id, ak.name as resolved_by_agent, c.created_at,
+    c.manual_only, c.dismiss_reason, c.resolved_at, c.resolved_by_agent_key_id, ak.name as resolved_by_agent, c.created_at,
     signal.revision, e.event, e.created_at as reviewed_at, e.changes as review,
     proof.occurred_at as proof_at, left(proof.text_plain, 300) as proof,
     m.occurred_at as file_at, left(m.text_plain, 300) as file_caption
@@ -1253,6 +1254,7 @@ function findingOf(row: Row): CustomFindingRow {
   const change = row.review as Record<string, unknown> | null;
   const current = row.status === "open" && row.event === "custom_finding.reviewed" && change?.revision === row.revision;
   return {
+    manualOnly: row.manual_only === true,
     revision: String(row.revision ?? ""),
     lastReviewedAt: row.event === "custom_finding.reviewed" ? date(row.reviewed_at) : null,
     review: current && change && (!change.proofId || row.proof_at) && (!change.deliveryId || row.file_at) ? {
@@ -1294,7 +1296,7 @@ export async function findCustomFinding(db: Database, id: number, options: { loc
 }
 
 /**
- * A finding, once by `(source, ref)`: a new one is open, or — `dismissed` — kept as «не кастом» at once. Answers its id
+ * A finding, once by `(source, ref)` (sales and report lines share a transaction key). Answers its id
  * and whether it is new; one there already stays as it is, whatever its status.
  */
 export async function insertCustomFinding(
@@ -1312,10 +1314,11 @@ export async function insertCustomFinding(
     values (${input.source}, ${input.ref}, ${input.pageId}, ${input.fanId}, ${input.amountMills}, ${input.quote},
       ${input.happenedAt.toISOString()}::timestamptz, ${dismissed === undefined ? "open" : "dismissed"}, ${dismissed?.reason ?? null},
       ${dismissed?.userId ?? null}, ${dismissed?.agentKeyId ?? null}, ${dismissed === undefined ? null : at}::timestamptz, ${at}::timestamptz)
-    on conflict (source, ref) do nothing
+    on conflict do nothing
     returning id`);
   if (inserted.rows[0]) return { id: Number(inserted.rows[0].id), created: true };
-  const existing = await db.execute<{ id: unknown }>(sql`select id from custom_findings where source = ${input.source} and ref = ${input.ref}`);
+  const match = input.source === "sale" || input.source === "shift_report" ? sql`source in ('sale', 'shift_report')` : sql`source = ${input.source}`;
+  const existing = await db.execute<{ id: unknown }>(sql`select id from custom_findings where ${match} and ref = ${input.ref}`);
   return { id: Number(existing.rows[0]!.id), created: false };
 }
 
@@ -1339,8 +1342,7 @@ export async function listBoardCustomFindings(
 }
 
 /**
- * The findings an agent dismissed («не кастом» by the reader) since `since`, of `realm`, the newest first: a person sees
- * them in «Отклонено агентом» and may bring one back.
+ * The findings an agent dismissed since `since`, of `realm`, newest first. A person may bring one back.
  */
 export async function listAgentDismissedCustomFindings(
   db: Database,
@@ -1358,7 +1360,7 @@ export async function listAgentDismissedCustomFindings(
 export async function reopenCustomFinding(db: Database, input: { id: number }): Promise<boolean> {
   const result = await db.execute(sql`
     update custom_findings
-    set status = 'open', order_id = null, dismiss_reason = null, resolved_by_user_id = null, resolved_by_agent_key_id = null, resolved_at = null
+    set status = 'open', manual_only = true, order_id = null, dismiss_reason = null, resolved_by_user_id = null, resolved_by_agent_key_id = null, resolved_at = null
     where id = ${input.id} and status = 'dismissed' and resolved_by_agent_key_id is not null`);
   return (result.rowCount ?? 0) > 0;
 }
@@ -1720,9 +1722,7 @@ export async function insertCustomOrderEvent(
 }
 
 /**
- * A person's answer to a finding (`custom_finding.recorded|linked|dismissed|reopened`), in the finding's history: the
- * board's and an agent's on a person's word (the agents' change feed reads it). The checks pass's and an agent's own
- * writes of findings leave none.
+ * A person's answer or a reader's assessment and evidence in the finding's history.
  */
 export async function insertCustomFindingEvent(
   db: Database,

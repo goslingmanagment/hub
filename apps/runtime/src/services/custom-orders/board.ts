@@ -103,10 +103,7 @@ async function findingsFor(app: BoardApp, viewer: CustomViewer): Promise<CustomF
   return rows.filter((row) => mayResolveFinding(viewer, row));
 }
 
-/**
- * «Отклонено агентом» (spec §10: what the system did by itself is shown and undone): the findings an agent dismissed as
- * «не кастом» in the last two weeks that the viewer resolves, the newest first — a person may bring one back.
- */
+/** Agent dismissals the viewer can undo, newest first, for the last two weeks. */
 async function agentDismissedFor(app: BoardApp, viewer: CustomViewer, now: Date): Promise<CustomFindingRow[]> {
   const pageIds = resolvedPages(viewer);
   if (pageIds !== "all" && pageIds.length === 0) return [];

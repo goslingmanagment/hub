@@ -75,7 +75,7 @@ export async function agentCustomCandidates(
   }
   // Piggyback on an existing pass. Never send the backlog or wake the model for reviews.
   // Unseen sales go first. Rotate ties so a single incomplete chat cannot block the queue.
-  const due = open.filter((row) => !row.review && (!row.lastReviewedAt || now.getTime() - row.lastReviewedAt.getTime() >= 6 * 3_600_000));
+  const due = open.filter((row) => !row.manualOnly && !row.review && (!row.lastReviewedAt || now.getTime() - row.lastReviewedAt.getTime() >= 6 * 3_600_000));
   const paid = due.filter((row) => row.source !== "fan_chat");
   const backlog = paid.length ? paid : due;
   const fresh = backlog.filter((row) => !row.lastReviewedAt);

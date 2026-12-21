@@ -11,6 +11,7 @@ const repo = vi.hoisted(() => ({
   findCustomFinding: vi.fn(), findCustomPageMessage: vi.fn(), findCustomOrder: vi.fn(), findCustomSale: vi.fn(),
   findPageFanByInput: vi.fn(), listCustomSaleFacts: vi.fn(), customTipNote: vi.fn(),
   insertCustomFinding: vi.fn(), insertCustomFindingEvent: vi.fn(),
+  dismissReviewedCustomFinding: vi.fn(), freshCustomDelivery: vi.fn(),
   listBoardCustomFindings: vi.fn(), listCustomCandidateTips: vi.fn(), listCustomCandidateTiers: vi.fn(),
   listPersonFans: vi.fn(), customReaderChat: vi.fn(), customReaderHistory: vi.fn(),
 }));
@@ -43,6 +44,7 @@ beforeEach(() => {
   repo.findCustomSale.mockResolvedValue({ transactionId: 42, pageId: 1, fanId: 7, at, grossMills: 40_000 });
   repo.listCustomSaleFacts.mockResolvedValue(new Map([[42, facts]]));
   repo.insertCustomFinding.mockResolvedValue({ created: true, id: 17 });
+  repo.dismissReviewedCustomFinding.mockResolvedValue(true);
 });
 
 describe("The reader's evidence", () => {
@@ -59,6 +61,8 @@ describe("The reader's evidence", () => {
   });
 
   it("requires a real tip and an exact note or fan message, preserving Hub's amount", async () => {
+    repo.findCustomSale.mockResolvedValueOnce({ transactionId: 42, pageId: 2, fanId: 7 });
+    expect(await post({ ...sale, source: "shift_report", quote })).toBe("not_found");
     expect(await post({ ...sale, quote })).toBe("unverified");
     for (const mismatch of [{ kind: "subscription" }, { kind: "message_purchase" }, { reversed: true }, { live: false }, { heldBy: 2 }]) {
       repo.listCustomSaleFacts.mockResolvedValueOnce(new Map([[42, { ...facts, ...mismatch }]]));
@@ -144,12 +148,64 @@ describe("The reader's evidence", () => {
     expect(JSON.stringify(event)).not.toContain(fan.text);
   });
 
-  it("offers one changed case, skipping current or just rechecked assessments without reading any chats", async () => {
+  it("clears a confirmed new delivery but not a caption, reused file, reversal or human's decision", async () => {
+    const file = { ...fan, archiveId: 31, messageRef: "234", at: new Date("2026-11-07"), role: "model", sentByPage: true, media: 1 };
+    const receipt = { ...fan, at: now, text: "That's my beach video, I got the whole thing" };
+    repo.findCustomPageMessage.mockImplementation((_db, { messageRef }) => messageRef === file.messageRef ? file : receipt);
+    repo.freshCustomDelivery.mockResolvedValue(true);
+    const input = { ...sale, proofRef: fan.messageRef, review: { ...review, verdict: "delivery" as const, deliveryRef: file.messageRef, resolve: true as const } };
+    const valid = (item: unknown) => agentCustomFindingsBodySchema.safeParse({ findings: [item] }).success;
+    expect(valid(input)).toBe(true);
+    expect(valid({ ...input, proofRef: undefined })).toBe(false);
+    expect(valid({ ...input, review: { ...review, resolve: true } })).toBe(false);
+    repo.findCustomFinding.mockResolvedValueOnce({ ...row, manualOnly: true });
+    expect(await post(input)).toBe("reviewed");
+    for (const change of [{ reversed: true }, { live: false }, { heldBy: 22 }, { fanId: 9 }]) {
+      repo.listCustomSaleFacts.mockResolvedValueOnce(new Map([[42, { ...facts, ...change }]]));
+      expect(await post(input)).toBe("reviewed");
+    }
+    expect(repo.freshCustomDelivery).not.toHaveBeenCalled();
+    repo.freshCustomDelivery.mockResolvedValueOnce(false);
+    expect(await post(input)).toBe("reviewed");
+    expect(repo.dismissReviewedCustomFinding).not.toHaveBeenCalled();
+    const result = await agentPostCustomFindings({ db }, scope, { findings: [input] }, now);
+    expect(result.findings[0]).toMatchObject({ outcome: "dismissed", id: row.id });
+    expect(repo.dismissReviewedCustomFinding).toHaveBeenCalledWith({}, { id: row.id, reason: "delivered", agentKeyId: 8, at: now });
+    expect(repo.insertCustomFindingEvent).toHaveBeenLastCalledWith({}, expect.objectContaining({
+      event: "custom_finding.dismissed", changes: expect.objectContaining({ reason: "delivered", deliveryId: 31, proofId: 21 }),
+    }));
+  });
+
+  it("keeps a tip separate from negotiations and an existing order, even for the same fan", async () => {
+    const lead = { ...review, verdict: "lead" as const, resolve: true as const };
+    const order = { ...review, verdict: "order" as const, resolve: true as const, code: "K-88" };
+    repo.findCustomOrder.mockResolvedValue({ pageId: 1, fanId: 7, state: "recorded" });
+    expect(await post({ ...sale, review: lead, proofRef: "123" })).toBe("unverified");
+    expect(await post({ ...sale, review: order, proofRef: "123" })).toBe("reviewed");
+    repo.findCustomFinding.mockResolvedValue({ ...row, source: chat.source, ref: chat.ref });
+    repo.findCustomOrder.mockResolvedValueOnce({ pageId: 1, fanId: 7, state: "cancelled" });
+    expect(await post({ ...chat, review: order, proofRef: "123" })).toBe("unverified");
+    expect(repo.dismissReviewedCustomFinding).not.toHaveBeenCalled();
+    expect(await post({ ...chat, review: lead, proofRef: "123" })).toBe("dismissed");
+    expect(await post({ ...chat, review: order, proofRef: "123" })).toBe("dismissed");
+    expect(repo.dismissReviewedCustomFinding.mock.calls.map(([, step]) => step.reason)).toEqual(["not_agreed", "duplicate"]);
+  });
+
+  it("leaves an unchosen tier in the candidate pool for a later request", async () => {
+    const report = { ...sale, source: "shift_report" as const, review: { ...review, verdict: "lead" as const, resolve: true as const }, proofRef: "123" };
+    repo.findCustomFinding.mockResolvedValue({ ...row, source: report.source });
+    expect(await post(report)).toBe("unverified");
+    repo.listCustomSaleFacts.mockResolvedValue(new Map([[42, { ...facts, kind: "subscription" }]]));
+    expect(await post(report)).toBe("dismissed");
+    expect(repo.dismissReviewedCustomFinding).toHaveBeenCalledWith({}, expect.objectContaining({ reason: "not_asked" }));
+  });
+
+  it("offers one changed case, skipping manual, current or just rechecked assessments without reading any chats", async () => {
     const app = { db } as Parameters<typeof agentCustomCandidates>[0];
     repo.listCustomCandidateTips.mockResolvedValue([]);
     repo.listCustomCandidateTiers.mockResolvedValue([]);
     const due = () => agentCustomCandidates(app, { pages: scope.pages, test: false }, now);
-    const current = [{ ...row, review: { verdict: "order" } }, { ...row, id: 33, lastReviewedAt: now }];
+    const current = [{ ...row, review: { verdict: "order" } }, { ...row, id: 33, lastReviewedAt: now }, { ...row, id: 30, manualOnly: true }];
     repo.listBoardCustomFindings.mockResolvedValue(current);
     expect((await due()).nextReview).toBeNull();
     repo.listBoardCustomFindings.mockResolvedValue([...current, { ...row, id: 34, lastReviewedAt: at }, { ...row, id: 35, source: "fan_chat" }]);
