@@ -6,6 +6,7 @@ import { shiftPath, useBackState } from "@/shared/links";
 import type { TeamNorms } from "@/shared/shiftNorms";
 import { HomeJournal, type OpenShift } from "./HomeJournal";
 import { SalesTable, SmallSales, type TableProps } from "./SalesTable";
+import { PersonOverview } from "./PersonOverview";
 import { day, money, span } from "./format";
 import { lengthOf, present, rowCaption, type DayRange, type Row, type JournalItem, type SalesColumn } from "./salesDays";
 import "./today-sales.css";
@@ -93,6 +94,7 @@ export function TodaySales({
     update({ salesRow: key, [me ? "dayOfShift" : "salesDay"]: on, above: "", all: all === full ? "" : all ? "1" : "0" });
   }
   const clear = () => select("", "");
+  const preview = !me && !page && !full;
   const matches = journal.filter((s) => (!person || s.rowKey === person) && (!date || date === s.date));
   const row = rows.find((r) => r.key === person) ?? team;
   const caption = [person && !me ? row?.personName : "", date ? day(date, true) : ""].filter(Boolean).join(" · ");
@@ -123,10 +125,11 @@ export function TodaySales({
     if (!selected.length && cell && cell.salesNetMills !== 0) return setExplain(true);
     select(row.key, on, full || selected.length > (me ? 2 : 3));
     requestAnimationFrame(() => {
-      const target = document.getElementById("home-journal");
+      const target = (preview && !on && row.key ? document.getElementById("row-summary") : null)
+        ?? document.getElementById("home-journal");
       if (!target) return;
       const top = target.getBoundingClientRect().top;
-      if (top < 60 || top > window.innerHeight - 275) target.scrollIntoView({ block: "start" });
+      if (top < 60 || top > window.innerHeight - 275 || target.id === "row-summary") target.scrollIntoView({ block: "start" });
       target.focus({ preventScroll: true });
     });
   };
@@ -135,6 +138,9 @@ export function TodaySales({
   const rollup = !!team;
   return (
     <div className={"dailyBlock" + (me ? " dailyMine" : " dailyOwner")} id="home-sales">
+      {preview && person && row && !date && (
+        <PersonOverview key={person + from + to} row={row} items={matches} range={range} prior={prevLabel} open={visit} close={clear} />
+      )}
       <section className={"card dailyCard" + (collapsed ? " isFolded" : "")} aria-label="Продажи по дням">
         <div className="dailyTop">
           <div className="dailyTitle">
@@ -203,7 +209,8 @@ export function TodaySales({
                   <span className="dailyHelp">
                     {columns.some((c) => c.from !== c.to)
                       ? "Нажмите на сумму, чтобы увидеть дни"
-                      : "Нажмите на сумму, чтобы открыть смену"}
+                      : preview ? "Нажмите на имя для аналитики, на сумму — для разбора смены"
+                        : "Нажмите на сумму, чтобы открыть смену"}
                   </span>
                 )}
               </footer>

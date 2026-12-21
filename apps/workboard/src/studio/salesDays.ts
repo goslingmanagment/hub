@@ -16,6 +16,7 @@ export type JournalItem = {
   pages: string[];
   pace?: number | null;
   paceSeries?: readonly number[];
+  ppv?: { bought: number; sent: number };
   quality: ShiftQuality | null;
   salesNetMills: number;
   perHourMills: number | null;

@@ -25,6 +25,10 @@
 .wb-plot-guide { position: absolute; height: 100%; border-left: 1px dashed var(--ui-accent-line); }
 .wb-pick { height: calc(100% + 34px); position: absolute; top: -8px; transform: translateX(-50%); color: var(--ui-text-3); }
 .wb-pick > span { position: absolute; left: 50%; transform: translateX(-50%); top: calc(100% - 17px); white-space: nowrap; }
+.wb-pick[data-edge=start] { transform: none; }
+.wb-pick[data-edge=end] { transform: translateX(-100%); }
+.wb-pick[data-edge=start] > span { left: 0; }
+.wb-pick[data-edge=end] > span { left: 100%; }
 .wb-pick:is(:hover,[aria-pressed=true]) { color: var(--ui-accent); }
 .wb-plot-tip {
   pointer-events: none; position: absolute; bottom: 60%; transform: translateX(-50%); z-index: 1;

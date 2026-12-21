@@ -5,7 +5,7 @@ import { CHATTER, TEAM, homePath, useMe } from "@/shared/useMe";
 import { AuthGate } from "./AuthGate.js";
 import { NotFoundScreen } from "./NotFound.js";
 import { RoleGate, TeamGate } from "./RoleGate.js";
-import { Shell } from "./Shell.js";
+import { Shell, ScreenFallback } from "./Shell.js";
 
 import { beta, routerBase } from "./edition.js";
 
@@ -18,6 +18,7 @@ import { beta, routerBase } from "./edition.js";
  */
 export interface ScreenHandle {
   screenKey?: (params: Params) => string;
+  detailTitle?: string;
 }
 
 /**
@@ -61,7 +62,7 @@ const leadScreens: RouteObject[] = [
   { path: "team/newcomers", lazy: () => import("../screens/team/Newcomers.js").then((m) => ({ Component: m.NewcomersScreen })) },
   {
     path: "team/:ref/:tab?",
-    handle: { screenKey: (params) => params.ref ?? "" } satisfies ScreenHandle,
+    handle: { detailTitle: "Карточка сотрудника", screenKey: (params) => params.ref ?? "" } satisfies ScreenHandle,
     lazy: () => import("../screens/team/index.js").then((m) => ({ Component: m.PersonScreen })),
   },
 ];
@@ -124,7 +125,7 @@ const everyoneScreens: RouteObject[] = [
   { path: "shifts/schedule", lazy: () => import("../screens/shifts/Schedule.js").then((m) => ({ Component: m.ScheduleScreen })) },
   {
     path: "shifts/:userId/:shiftStart",
-    handle: { screenKey: (params) => `${params.userId ?? ""}/${params.shiftStart ?? ""}` } satisfies ScreenHandle,
+    handle: { detailTitle: "Разбор смены", screenKey: (params) => `${params.userId ?? ""}/${params.shiftStart ?? ""}` } satisfies ScreenHandle,
     lazy: () => import("../screens/review/index.js").then((m) => ({ Component: m.ReviewScreen })),
   },
   // «Продажи» (products plan §2.3): every role's; Hub cuts each read to the viewer's teams (a tab of the owner's alone
@@ -137,7 +138,7 @@ const everyoneScreens: RouteObject[] = [
   { path: "learn", lazy: () => import("../screens/learn/index.js").then((m) => ({ Component: m.LearnScreen })) },
   {
     path: "learn/:slug",
-    handle: { screenKey: (params) => params.slug ?? "" } satisfies ScreenHandle,
+    handle: { detailTitle: "Материал", screenKey: (params) => params.slug ?? "" } satisfies ScreenHandle,
     lazy: () => import("../screens/learn/index.js").then((m) => ({ Component: m.LearnPageScreen })),
   },
   // «Фаны» (products package M): moved from the console; Hub answers by the viewer's teams.
@@ -149,7 +150,7 @@ const everyoneScreens: RouteObject[] = [
   { path: "fans/by-spend/:bucketKey", lazy: () => import("../screens/fans/index.js").then((m) => ({ Component: m.FansBySpendListScreen })) },
   {
     path: "fans/:pageLabel/:platform/:platformUserId",
-    handle: { screenKey: (params) => `${params.pageLabel ?? ""}/${params.platform ?? ""}/${params.platformUserId ?? ""}` } satisfies ScreenHandle,
+    handle: { detailTitle: "Карточка фана", screenKey: (params) => `${params.pageLabel ?? ""}/${params.platform ?? ""}/${params.platformUserId ?? ""}` } satisfies ScreenHandle,
     lazy: () => import("../screens/fans/index.js").then((m) => ({ Component: m.FanScreen })),
   },
   { path: "fans/:platform/:platformUserId", lazy: () => import("../screens/fans/index.js").then((m) => ({ Component: m.FanAnyPage })) },
@@ -159,7 +160,7 @@ const everyoneScreens: RouteObject[] = [
   { path: "account", lazy: () => import("../screens/account/index.js").then((m) => ({ Component: m.AccountScreen })) },
   {
     path: "customs/:code",
-    handle: { screenKey: (params) => params.code ?? "" } satisfies ScreenHandle,
+    handle: { detailTitle: "Заказ", screenKey: (params) => params.code ?? "" } satisfies ScreenHandle,
     lazy: () => import("../screens/customs/entry.js").then((m) => ({ Component: m.CustomOrderEntry })),
   },
 ];
@@ -206,6 +207,7 @@ export function createWorkboardRouter() {
       ]
       : []),
     {
+      HydrateFallback: ScreenFallback,
       element: (
         <AuthGate>
           <Outlet />
@@ -214,6 +216,7 @@ export function createWorkboardRouter() {
       children: [{ element: <RoleGate roles={[...TEAM, ...CHATTER]} />, children: boardScreens }],
     },
     {
+      HydrateFallback: ScreenFallback,
       element: (
         <AuthGate>
           <Shell />

@@ -132,6 +132,16 @@
   gap: 12px; margin-inline: auto; max-width: var(--wb-width); font-size: 13px;
 }
 .wb-boardbar strong { font-weight: 570; color: var(--ui-text); font-size: 14px; }
+.wb-boardbar strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wb-boardbar :is(a, svg) { flex-shrink: 0; }
+@media (max-width: 1220px) {
+  .wb-boardbar-day { display: none; }
+}
+@media (max-width: 940px) {
+  .wb-boardbar > div { gap: 7px; }
+  .wb-boardbar .wb-boardbar-hub { display: none; }
+  .wb-boardbar .wb-versions { margin-left: auto; }
+}
 .wb-boardbar a { text-decoration: none; color: var(--ui-text-2); font-weight: 490; }
 .wb-boardbar a:hover { color: var(--ui-text); }
 .wb-boardbar-day { border-left: 1px solid var(--ui-line-strong); padding-left: 15px; margin-left: 4px; }

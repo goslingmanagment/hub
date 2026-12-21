@@ -29,7 +29,7 @@ export function Inventory({ board }: { board: FanPulseList }) {
         <dd>−{awards}</dd>
         <dt>Без трат</dt>
         <dd>−{zero}</dd>
-        <dt>Удалены, скрыты или не найдены</dt>
+        <dt>Нет подтверждённого доступа</dt>
         <dd>−{rows.length - legacy - active.length}</dd>
         <dt>Видимых</dt>
         <dd>{active.length}</dd>
@@ -246,14 +246,14 @@ function Counts({ board, user, open }: { board: FanPulseList; user: number; open
   const [info, details] = useState(false);
   const { page, rows } = board;
   const [marks] = useBookmarks(user, page.pageLabel, rows);
-  const groups = collections(rows, marks);
+  const groups = collections(rows, marks, board.asOf);
   const current = groups.all.rows;
   const matched = current.filter((r) => r.hasChat).length;
   const counts = [board.loaded, current.length, groups.risk.rows.length, groups.shift.rows.length];
   const targets = [null, "all", "risk", "shift"] as const;
   const labels = ["Spenders", "Видны странице", "Риск потери", "На смену"];
   const hints = [
-    groups.other.rows.length + " вне доступа",
+    board.loaded - current.length + " исключено",
     matched + " с чатом",
     groups.risk.rows.filter((r) => r.important).length + " от $250",
     groups.answer.rows.length + " ждут ответа",
@@ -264,6 +264,7 @@ function Counts({ board, user, open }: { board: FanPulseList; user: number; open
     ["personal", "Личное"],
     ["mine", "Мои задания"],
     ["tasks", "С заданием"],
+    ["tips", "Чаевые · 7 дн."],
     ["seen", "Просмотрено"],
   ];
   return (

@@ -82,43 +82,62 @@ export function hiGreetingSql(columns: { pageId: string; platform: string; ref: 
  * of it has (letters and digits, two or more). A Fansly mass message (type 2) is one already; a Hi greeting
  * (`hiGreetingSql`) never is.
  *
- * The CTEs `broadcast_sends`, `broadcast_openers`, `broadcast_held`, `broadcast_words`, `broadcast_live` and
- * `broadcast_refs` (page_id, ref of each such mass message), to follow a CTE `source` with page_id, platform, conv, ref,
- * at, sent, message_type, text_plain, price_mills, media_key (`sentMediaKeySql`) and hi (`hiGreetingSql`); page_id and
- * ref name one send. An hour is any 60 minutes: one opens at each send of the file set.
+ * Produces broadcast_refs (page_id, ref) from a source with one row per send and a non-null
+ * conversation. Unknown authors belong to the same batch, as with IS NOT DISTINCT FROM.
  *
- * A word is a send's own when the file set's sends nearest in time that have it too (`lag`, `lead` over the set's sends
- * of that word) are an hour away or more: the words of the sets that hold a broadcast are unnested and sorted once,
- * instead of every send's words set against all of its neighbours' (288 sends: 0.73 s). A send's words are distinct.
+ * One hour opens at each send. A send at t contributes its chat to starts in (t - 1h, t].
+ * Clip that interval at the preceding send to the same chat: a chat contributes at most once.
+ * At each timestamp the probes see the running count BEFORE both boundary changes (open left,
+ * closed right). Peers at the same timestamp see the same count. The last qualifying start
+ * at or before a send tells whether any qualifying hour covers it. This avoids comparing
+ * every send to every other send on pages with thousands of identical deliveries.
+ *
+ * Only batches with a possible live reply need tokenising. A copy of the exact text less than
+ * an hour away leaves no words of its own. In a batch that does need the check, ALL sends
+ * participate, including copies and sends outside a qualifying hour.
  */
 export function broadcastCtesSql(source: string, input: { minChats: number; ownWords: number }): SQL {
   const pm = tableOf(source);
-  const same = sql`o.page_id = s.page_id and o.media_key = s.media_key and o.price = s.price and o.author is not distinct from s.author`;
   return sql`
-    broadcast_sends as materialized (
-      select pm.page_id, pm.conv, pm.ref, pm.at, coalesce(pm.price_mills, 0) as price, pm.media_key, a.user_id as author,
-        array(select distinct w from regexp_split_to_table(lower(coalesce(pm.text_plain, '')), '[^[:alnum:]]+') w where length(w) >= 2) as words
+    broadcast_sends as (
+      select pm.page_id, pm.conv, pm.ref, pm.at, pm.text_plain,
+        dense_rank() over (order by pm.page_id, pm.media_key, coalesce(pm.price_mills, 0), a.user_id) as batch
       from ${pm} pm
       left join client_send_attributions a on a.page_id = pm.page_id and a.platform = pm.platform and a.platform_message_id = pm.ref
       where pm.sent and not pm.hi and pm.media_key <> '' and coalesce(pm.message_type, 1) <> 2
     ),
-    broadcast_openers as materialized (
-      select s.page_id, s.media_key, s.price, s.author, s.at
+    broadcast_intervals as (
+      select s.*, greatest(at - interval '1 hour', lag(at) over (partition by batch, conv order by at)) as since
       from broadcast_sends s
-      where (select count(distinct o.conv) from broadcast_sends o where ${same} and o.at >= s.at and o.at < s.at + interval '1 hour') >= ${input.minChats}
     ),
-    broadcast_held as materialized (
-      select s.page_id, s.media_key, s.price, s.author, s.ref
-      from broadcast_sends s
-      where exists (select 1 from broadcast_openers o where ${same} and s.at >= o.at and s.at < o.at + interval '1 hour')
+    broadcast_counts as (
+      select s.page_id, s.batch, s.ref, s.at, case when e.probe then s.text_plain end as body, e.probe,
+        sum(e.delta) over (partition by s.batch order by e.tick, e.probe desc) as chats
+      from broadcast_intervals s
+      cross join lateral (values (s.at, true, 0), (s.since, false, 1), (s.at, false, -1)) e(tick, probe, delta)
     ),
-    broadcast_words as materialized (
+    broadcast_windows as (
+      select page_id, batch, ref, at, body,
+        max(at) filter (where chats >= ${input.minChats}) over (partition by batch order by at) as opened,
+        lag(at) over same_text as prev_copy, lead(at) over same_text as next_copy
+      from broadcast_counts where probe
+      window same_text as (partition by batch, body order by at)
+    ),
+    broadcast_flags as materialized (
+      select *, at < opened + interval '1 hour' as held from broadcast_windows
+    ),
+    broadcast_words as (
       select o.page_id, o.ref, o.at,
         lag(o.at) over same_word as before, lead(o.at) over same_word as after
-      from broadcast_sends o
-      cross join unnest(o.words) as w(word)
-      where exists (select 1 from broadcast_held s where ${same})
-      window same_word as (partition by o.page_id, o.media_key, o.price, o.author, w.word order by o.at)
+      from broadcast_flags o
+      cross join lateral (
+        select distinct w from regexp_split_to_table(lower(coalesce(o.body, '')), '[^[:alnum:]]+') w where length(w) >= 2
+      ) words
+      where o.batch in (
+        select batch from broadcast_flags where held
+          and (prev_copy is null or prev_copy <= at - interval '1 hour')
+          and (next_copy is null or next_copy >= at + interval '1 hour'))
+      window same_word as (partition by o.batch, words.w order by o.at)
     ),
     broadcast_live as materialized (
       select page_id, ref
@@ -129,8 +148,8 @@ export function broadcastCtesSql(source: string, input: { minChats: number; ownW
     ),
     broadcast_refs as materialized (
       select s.page_id, s.ref
-      from broadcast_held s
-      where not exists (select 1 from broadcast_live l where l.page_id = s.page_id and l.ref = s.ref)
+      from broadcast_flags s
+      where s.held and not exists (select 1 from broadcast_live l where l.page_id = s.page_id and l.ref = s.ref)
     )`;
 }
 

@@ -92,6 +92,7 @@ export interface JournalShift {
   quality: ShiftQuality | null;
   pace?: number | null;
   paceSeries?: readonly number[];
+  ppv?: { bought: number; sent: number };
 }
 
 export interface Totals {
@@ -249,6 +250,7 @@ function journalOf(sales: SalesResponse, numbers: NumbersResponse | undefined): 
         quality: found ? qualityOfChatterNumbers(found.numbers) : null,
         pace: shiftPace(found?.numbers),
         ...(found?.numbers.paceSeries && { paceSeries: found.numbers.paceSeries }),
+        ...(found && { ppv: { bought: found.numbers.ppvBought, sent: found.numbers.ppvSent } }),
       };
     })
     .sort((left, right) => Number(right.ongoing) - Number(left.ongoing) || right.startedAt.localeCompare(left.startedAt));

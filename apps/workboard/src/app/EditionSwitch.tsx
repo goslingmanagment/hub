@@ -11,11 +11,13 @@ import {
   Sun,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, useLocation } from "react-router";
+import { Link, useLocation, useMatches } from "react-router";
+import { carryParams } from "@/shared/links";
+import type { ScreenHandle } from "./routes.js";
 import { Modal } from "@agency_hub_core/ui";
 import { formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { MOSCOW_TIME_ZONE } from "@agency_hub_core/ui/moscow";
-import { matchScreen } from "@agency_hub_core/ui/screens";
+import { matchScreen, menuItemAt, screenById } from "@agency_hub_core/ui/screens";
 import { useThemeStore } from "@agency_hub_core/ui/theme";
 import { beta, PRODUCT_BASE, switchHref } from "./edition.js";
 
@@ -47,7 +49,12 @@ export function BoardBar({ hasSources }: SwitchProps) {
     const id = window.setInterval(() => setNow(Date.now()), 15_000);
     return () => window.clearInterval(id);
   }, []);
-  const screen = matchScreen(PRODUCT_BASE + location.pathname)?.screen;
+  const path = PRODUCT_BASE + location.pathname;
+  const screen = matchScreen(path)?.screen;
+  const handle = useMatches().at(-1)?.handle as ScreenHandle | undefined;
+  const sectionId = menuItemAt(path);
+  const section = sectionId && screenById(sectionId);
+  const parent = handle?.detailTitle && section && section.product === "workboard" ? section : null;
   const home = screen?.id === "today";
   const day = dayFormat.format(now);
   return (
@@ -59,7 +66,15 @@ export function BoardBar({ hasSources }: SwitchProps) {
           <>
             <Link to="/today">Сегодня</Link>
             <ChevronRight size={14} aria-hidden />
-            <strong>{screen?.title ?? "Workboard"}</strong>
+            {parent && (
+              <>
+                <Link to={{ pathname: parent.path.slice(PRODUCT_BASE.length), search: carryParams(location.search).toString() }}>
+                  {parent.label}
+                </Link>
+                <ChevronRight size={14} aria-hidden />
+              </>
+            )}
+            <strong>{handle?.detailTitle ?? screen?.title ?? (section ? section.title : "Workboard")}</strong>
           </>
         )}
         <span className="wb-boardbar-day">{day.charAt(0).toUpperCase() + day.slice(1)}</span>
