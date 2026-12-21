@@ -94,7 +94,8 @@ export function calibratePulse(accounts: PulseAccount[], talks: Map<string, Puls
       const sent = history.filter((e) => e[1] === "out" && e[0] > fan && e[0] < t);
       const last = sent.at(-1);
       if (!last || last[0] > t - 2 * DAY || sent[0]![0] - fan >= 2 * DAY
-        || history.some((e) => e[0] >= fan && e[0] < t + 7 * DAY && (e[5] || e[1] === "tip" && e[0] < t))) continue;
+        || history.some((e) => e[0] >= fan && e[0] < t + 7 * DAY
+          && (e[5] || e[1] === "fundraiser" || e[1] === "tip" && e[0] < t))) continue;
       const rhythm = cadence(before);
       const { contactDays } = cadenceLimits(rhythm, dayIndex(t), last[3]);
       if (!rhythm.median || t - fan < contactDays * DAY) continue;

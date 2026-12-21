@@ -43,6 +43,7 @@ function Returns({ data }: { data: FanPulseCalibration }) {
         <td>{rate(w.total)}</td><td>{w.total.members}</td><td>{rate(w.before)}</td><td>{rate(w.after)}</td>
       </tr>)}</tbody></table></div>
     <p>Период с {day(data.from)} до {day(data.until)}. Неоднозначных случаев исключили · {data.excluded}.
+      Ссылки на сбор не считаем личными обращениями. Если сбор мог повлиять на ответ, исключаем попытку из расчёта.
       Дни общения считаются за 28 дней до обращения. Группы пересекаются. Прочерк означает, что подходящих случаев нет.</p>
   </>;
 }

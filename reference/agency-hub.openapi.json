@@ -284671,6 +284671,16 @@
                             "minimum": 0,
                             "maximum": 9007199254740991
                           },
+                          "personalMessages": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "personalQuestions": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
                           "signal": {
                             "type": "string",
                             "enum": [
@@ -285029,6 +285039,12 @@
                                               "string",
                                               "null"
                                             ]
+                                          },
+                                          "fundraiser": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
                                           }
                                         },
                                         "required": [
@@ -285038,7 +285054,8 @@
                                           "first",
                                           "fan",
                                           "team",
-                                          "author"
+                                          "author",
+                                          "fundraiser"
                                         ],
                                         "additionalProperties": false
                                       },
@@ -285108,6 +285125,40 @@
                             "type": [
                               "string",
                               "null"
+                            ]
+                          },
+                          "fundraiser": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "at": {
+                                    "type": "string"
+                                  },
+                                  "by": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "afterDialogue": {
+                                    "type": "boolean"
+                                  },
+                                  "similarTask": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "at",
+                                  "by",
+                                  "afterDialogue",
+                                  "similarTask"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
                             ]
                           },
                           "supportAt": {
@@ -285193,6 +285244,12 @@
                               }
                             ]
                           },
+                          "topicAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "reason": {
                             "type": "string",
                             "enum": [
@@ -285246,7 +285303,11 @@
                               "withdrawn",
                               "social",
                               "newTurn",
-                              "fundraiser"
+                              "fundraiser",
+                              "budgetTopic",
+                              "followUp",
+                              "checkIn",
+                              "fanPromise"
                             ]
                           }
                         },
@@ -285281,6 +285342,8 @@
                           "restarts",
                           "answered",
                           "attempts",
+                          "personalMessages",
+                          "personalQuestions",
                           "signal",
                           "important",
                           "reviewAt",
@@ -285295,6 +285358,7 @@
                           "dispatch",
                           "dispatchedAt",
                           "dispatchedBy",
+                          "fundraiser",
                           "supportAt",
                           "acknowledged",
                           "acknowledgedAt",
@@ -285303,6 +285367,7 @@
                           "window",
                           "caution",
                           "topic",
+                          "topicAt",
                           "reason"
                         ],
                         "additionalProperties": false
@@ -285922,6 +285987,7 @@
                               "us",
                               "tip",
                               "mass",
+                              "fundraiser",
                               "deleted",
                               "pending"
                             ]
