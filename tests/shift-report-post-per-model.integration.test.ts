@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { shiftReportResponseSchema } from "@agency_hub_core/contracts";
-import { assignUserToPage, createFanslyPage, createModel, ensureHandin, insertHandinVersion, type HandinVersionLine } from "@agency_hub_core/db";
+import { assignUserToPage, createFanslyPage, createModel, ensureHandin, insertHandinVersion, openMatter, type HandinVersionLine } from "@agency_hub_core/db";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
@@ -161,26 +161,26 @@ describe("«Скопировать пост» on a shift of two models", () => {
     expect((await q("select count(*)::int as n from matters where kind = 'shift.report.post_changed' and state = 'open'")).rows[0].n).toBe(0);
   });
 
-  it("reminds the person to copy the post of a model left uncopied an hour after another model's copy", async (context) => {
+  it("closes old copy reminders and leaves a partly copied report out of the waiting list", async (context) => {
     if (!testDb) return context.skip();
     // Start the report's copies over: Ари copied two hours ago, Лилли never.
     const handin = Number((await q("select id from shift_handins where shift_id = $1", [shift])).rows[0].id);
     await q("delete from shift_handin_post_copies where handin_id = $1", [handin]);
     expect((await rawSession("anna", "POST", `/api/v1/shift-reports/${shift}/post-copied?model=ari`)).statusCode).toBe(200);
     await q("update shift_handin_post_copies set copied_at = now() - interval '2 hours' where handin_id = $1", [handin]);
+    const key = `shift.report.post_missing:${handin}:lilly`;
+    await openMatter(app.db, {
+      key, kind: "shift.report.post_missing", source: "server", title: "Скопируйте пост",
+      object: { type: "shift", id: String(shift) }, pageIds: [], owner: { userId: anna }, money: false, evidence: {}, link: null,
+    }, { door: "system" }, new Date());
     await syncCheckMatters(app, new Date());
-    const open = (await q("select title, owner_user_id::int as owner from matters where kind = 'shift.report.post_missing' and state = 'open'")).rows as Array<{ title: string; owner: number }>;
-    expect(open).toHaveLength(1);
-    expect(open[0]!.title).toContain("Лилли");
-    expect(open[0]!.owner).toBe(anna);
-    // Copied: the matter closes.
-    expect((await rawSession("anna", "POST", `/api/v1/shift-reports/${shift}/post-copied?model=lilly`)).statusCode).toBe(200);
+    expect((await q("select state, closed_how from matters where reason_key = $1", [key])).rows).toEqual([{ state: "closed", closed_how: "resolved" }]);
     await syncCheckMatters(app, new Date());
     expect((await q("select count(*)::int as n from matters where kind = 'shift.report.post_missing' and state = 'open'")).rows[0].n).toBe(0);
+    expect((await q("select model_slug from shift_handin_post_copies where handin_id = $1", [handin])).rows).toEqual([{ model_slug: "ari" }]);
   });
 
-  // Round 3 (3): a page the version names only for a $0 «Рядом» line has no post — no reminder to copy it.
-  it("never reminds to copy the post of a model the report has no post of (round 3, 3)", async (context) => {
+  it("only accepts copies of models with a post, excluding a nearby zero-value line", async (context) => {
     if (!testDb) return context.skip();
     const startedAt = new Date(Date.now() - 0.45 * HOUR_MS);
     const only = Number((await q(
@@ -206,9 +206,6 @@ describe("«Скопировать пост» on a shift of two models", () => {
     });
     expect((await rawSession("anna", "POST", `/api/v1/shift-reports/${only}/post-copied?model=ari`)).statusCode).toBe(200);
     expect((await rawSession("anna", "POST", `/api/v1/shift-reports/${only}/post-copied?model=lilly`)).statusCode).toBe(400);
-    await q("update shift_handin_post_copies set copied_at = now() - interval '2 hours' where handin_id = $1", [handin.id]);
-    await syncCheckMatters(app, new Date());
-    expect((await q("select count(*)::int as n from matters where kind = 'shift.report.post_missing' and state = 'open' and reason_key like $1", [`%:${handin.id}:%`])).rows[0].n).toBe(0);
   });
 
   it("says a shift of two models copied on «Сегодня» and «Мои смены» only when both posts are: how many of how many", async (context) => {

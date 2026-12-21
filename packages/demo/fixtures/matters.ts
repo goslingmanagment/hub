@@ -9,7 +9,6 @@ import { DEMO_USERS } from "../world.ts";
 import { demoAskMatters } from "./asks.ts";
 import { demoPendingReversalEvents } from "./reversal-deductions.ts";
 import { demoClaimMatters } from "./sale-claims.ts";
-import { DEMO_BOARD_SHIFTS } from "./shift-report-board.ts";
 import { teamQuestionsHandlers } from "./team-questions.ts";
 import { demoLinkUnboundSeeds } from "./traffic-link-fans.ts";
 import { demoReportDays } from "./team-reports.ts";
@@ -237,14 +236,6 @@ function visible(request: DemoRequest): Matter[] {
   if (scenario === "shift-inbox") {
     const owner = { kind: "user" as const, userId: chatter.id, username: chatter.username, displayName: chatter.name };
     seeds = all.filter((seed) => seed.kind === "sale.claim");
-    for (const [index, shiftId] of [DEMO_BOARD_SHIFTS.counted, DEMO_BOARD_SHIFTS.twoModels, DEMO_BOARD_SHIFTS.moves].entries()) {
-      const agoMs = (5 - index) * DAY;
-      seeds.push({
-        kind: "shift.report.post_missing", key: `shift.report.post_missing:${shiftId}:mia`, owner, agoMs,
-        title: "Скопируйте пост Mia Hart в «Отчётность»", pages: ["mia-1"],
-        evidence: { shiftId, modelSlug: "mia", reportDate: isoAt(now - agoMs).slice(0, 10) }, link: `/workboard/report/${shiftId}`,
-      });
-    }
     seeds.push({
       kind: CUSTOM_FINDING_KIND, key: "custom.finding:501", owner, agoMs: 30 * HOUR, pages: ["mia-1"],
       title: "Кастом без заказа", link: "/workboard/customs?finding=501",
