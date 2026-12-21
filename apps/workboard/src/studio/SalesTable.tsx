@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowDown, ArrowLeft, ChevronRight, Users } from "lucide-react";
+import { ArrowDown, ArrowLeft, ChartSpline, ChevronRight, Users } from "lucide-react";
 import { day, money, time } from "./format";
 import { dayCaption, displayAmount, present, rowCaption, type Row, type SalesColumn, type Summary } from "./salesDays";
 
@@ -34,7 +34,7 @@ const extras = (value: Summary) => value.salesNetMills - value.shiftMills;
 function description(v: Summary) {
   return rowCaption(v) + (extras(v) ? " · В том числе вне смен " + money(extras(v)) : "");
 }
-type PickCell = (row: Row, col?: SalesColumn) => void;
+type PickCell = (row: Row, col?: SalesColumn, source?: HTMLButtonElement) => void;
 export type TableProps = {
   rows: Row[];
   columns: SalesColumn[];
@@ -44,6 +44,7 @@ export type TableProps = {
   periodTitle: string;
   prior: string;
   pick: PickCell;
+  preview: boolean;
 };
 function Amount({
   row,
@@ -105,14 +106,14 @@ function Totals({ row, prior, hour = false, pick }: { row: Row; prior: string; h
     (hour ? money(row.total.shiftMills) + " за " + time(row.total.workedMinutes) : description(row.total)) +
     (before == null ? "" : " · " + prior + " · " + money(before));
   return (
-    <button className={"dailyValue " + (hour ? "dailyHour" : "dailyNet")} onClick={() => pick(row)} title={tip}>
+    <button className={"dailyValue " + (hour ? "dailyHour" : "dailyNet")} onClick={(event) => pick(row, undefined, event.currentTarget)} title={tip}>
       <span>{money(total)}</span>
       <Delta value={total} old={before} prior={prior} />
     </button>
   );
 }
 
-export function SalesTable({ rows, columns, me, person, date, periodTitle, prior, pick }: TableProps) {
+export function SalesTable({ rows, columns, me, person, date, periodTitle, prior, pick, preview }: TableProps) {
   const [sort, setSort] = useState<"amount" | "rate">("amount");
   const ordered =
     sort === "amount"
@@ -163,11 +164,17 @@ export function SalesTable({ rows, columns, me, person, date, periodTitle, prior
           const main = row.personName === null || me;
           const peak = main ? Math.max(0, ...row.cells.map((x) => x.salesNetMills)) : 0;
           const selected = person !== "" && person === row.key;
+          const overview = preview && !main && row.total.shifts > 0;
           return (
             <tr key={row.key} className={(main ? "dailyTeam " : "") + (selected ? "dailyPicked" : "")}>
               <th scope="row">
-                <button onClick={() => pick(row)} title={"Показать смены · " + (row.personName ?? "Вся команда")}>
+                <button
+                  onClick={(event) => pick(row, undefined, event.currentTarget)}
+                  title={(overview ? "Показатели по сменам · " : "Показать смены · ") + (row.personName ?? "Вся команда")}
+                  aria-expanded={overview ? selected && !date : undefined}
+                >
                   <RowName row={row} me={me} />
+                  {overview && <ChartSpline className="dailyChartHint" size={16} aria-hidden />}
                 </button>
               </th>
               {row.cells.map((v, i) => {
@@ -277,7 +284,7 @@ export function SmallSales({
             className={"dsPocket" + (row.personName === null || me ? " total" : "") + (row.key === person ? " chosen" : "")}
             key={row.key}
             disabled={!present(v)}
-            onClick={() => pick(row, col)}
+            onClick={(event) => pick(row, col, event.currentTarget)}
             title={description(v)}
           >
             <RowName row={{ ...row, total: v, live: row.live && (!col || col.today) }} me={me} />

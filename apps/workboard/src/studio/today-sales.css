@@ -245,6 +245,22 @@
   align-items: flex-start;
   margin-left: -6px;
 }
+.wb-studio .dailyTable tbody th button[aria-expanded] {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+.wb-studio .dailyChartHint {
+  color: var(--muted);
+  opacity: .55;
+}
+.wb-studio .dailyTable th button:is(:hover, :focus-visible, [aria-expanded=true]) .dailyChartHint {
+  color: var(--accent);
+  opacity: 1;
+}
+@container daily (max-width: 1150px) {
+  .wb-studio .dailyChartHint { display: none; }
+}
 .wb-studio .dailyTable tbody button:focus-visible,
 .wb-studio .dailyShift button:focus-visible,
 .wb-studio .dsPocket:focus-visible {
