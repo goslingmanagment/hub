@@ -7,11 +7,10 @@ import {
 import type { AppContext } from "../bootstrap.ts";
 import { ensureQueueCreated, type QueueCreationClient } from "./sync-queue.ts";
 
-// Every 5 minutes Hub closes the Fansly greetings held only because Fansly's
-// live channel dropped their echo, when its own archive of the page has that
-// very message (owner, 2026-11-07). The rule, the evidence and the close are
+// Every 5 minutes Hub checks held greetings against its own archive of the
+// page. The platform-specific rules, the evidence and the close are
 // packages/db client-send-custody-archive.ts; this file only schedules and
-// counts. Database only: nothing here sends, re-sends or asks Fansly anything.
+// counts. Database only: no platform calls or retries.
 
 export const CLIENT_SEND_ARCHIVE_SWEEP_QUEUE = "client.send-custody.archive-sweep";
 /** Held sends read per tick, newest first: the held list is a handful (11 on 2026-11-07). */

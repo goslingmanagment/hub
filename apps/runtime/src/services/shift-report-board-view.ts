@@ -787,7 +787,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
     // A sale after the hand-in wants nothing of the person: it comes to their next shift by itself (the sale game).
     const attention = noticeOpen
       || (phase === "confirm" && shownProposal !== null && shownProposal.state === "proposed" && !superseded)
-      || (shownProposal?.state === "late" && !superseded);
+      || (proposal?.state === "late" && !superseded);
     return {
       key: `t${id}`,
       transactionId: id,
@@ -1065,7 +1065,7 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   const wasMills = phase === "confirm" && candidate !== null && candidate.totalMills !== nowMills ? candidate.totalMills
     : phase === "fixing" && latest !== null && latest.totalMills !== nowMills ? latest.totalMills : null;
   const canConfirm = own && mayAct(actor, "confirm", phase) && candidate !== null && candidate.supersededAt === null;
-  const lateCards = proposals.some((one) => one.state === "late");
+  const lateCards = proposals.some((one) => one.kind === "owner_change" && one.state === "late");
   const previousComment = previousShiftComment(
     await listPreviousShiftComments(db, { shiftId: subject.shift.id, pageLabels: shiftLabels, before: subject.shift.startedAt, since: new Date(now.getTime() - HANDOVER_MS), limit: 10 }),
     modelsOfPages(catalog, shiftLabels),
@@ -1211,9 +1211,12 @@ export async function oldWayGives(db: Database, proposals: ReadonlyArray<Pick<Pr
  * comments now, the cards kept), «мимо площадки» with the owner's confirmed sums on their pages, the page sums, the
  * total and the count. `db` — the caller's transaction (the confirmation's turn) or the pool (the board's read).
  */
-export async function signableOf(db: Database, input: { subject: Subject; catalog: PageCatalog; handin: HandinRow; candidate: CandidateRow }) {
+export async function signableOf(db: Database, input: { subject: Subject; catalog: PageCatalog; handin: HandinRow; candidate: CandidateRow; bySignature?: boolean }) {
   const { subject, catalog, handin, candidate } = input;
-  const proposals = (await listHandinProposals(db, handin.id)).filter((one) => one.candidateId === candidate.id);
+  // The hand-in signature predates the agent's notes. Keep them on the board without
+  // adding them to the signed lines or recording an acceptance on the person's behalf.
+  const proposals = (await listHandinProposals(db, handin.id)).filter((one) =>
+    one.candidateId === candidate.id && (!input.bySignature || one.kind !== "note"));
   const marks = await listHandinMarks(db, handin.id);
   const facts = await draftFacts(db, subject, handin, catalog, candidate.cutoffAt, marks, candidate.lines);
   const draft = draftLines(facts, marks);

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { clientMattersResponseSchema, mattersListResponseSchema } from "@agency_hub_core/contracts";
-import { createFanslyPage, createModel, listMatterChecks } from "@agency_hub_core/db";
+import { createFanslyPage, createModel, listMatterChecks, openMatter } from "@agency_hub_core/db";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
@@ -171,5 +171,40 @@ describe("report.post_fix: the author's own post to fix", () => {
     const check = (await listMatterChecks(app.db)).find((one) => one.kind === "report.post_fix");
     expect(check?.error).not.toBeNull();
     expect(check?.attemptedAt.getTime()).toBeGreaterThan(check?.answeredAt?.getTime() ?? 0);
+  });
+
+  it("keeps the paid report warning until the ledger has that version, then leaves only the pending adjustment", async (context) => {
+    if (!testDb) return context.skip();
+    const key = "shift.report.after_paid:900";
+    await openMatter(app.db, {
+      key, kind: "shift.report.after_paid", source: "server", title: "Paid shift changed", object: { type: "shift", id: "50" },
+      pageIds: [], owner: { role: "owner" }, money: true, evidence: { shiftId: 50, version: 2 }, link: null,
+    }, { door: "system" }, START);
+    const pass = async (minute: number, version: number, rebuilt: Date | null) => {
+      const now = new Date(START.getTime() + minute * 60_000);
+      const fetchImpl: typeof fetch = async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        if (url.pathname === "/v1/reports/hub/900") return Response.json({
+          source: "hub", id: 900, shift_id: 50, version, status: "submitted", person: "alice", report_date: "2026-11-10",
+        });
+        if (url.pathname === "/v1/payouts") return Response.json({
+          from: url.searchParams.get("from"), to: url.searchParams.get("to"), accrualFrom: "2026-09-01",
+          generatedAt: now.toISOString(), basisHubFrom: "2026-11-09",
+          checks: { stale: false, lastSheetsCollectAt: null, lastRebuildAt: rebuilt?.toISOString() ?? null },
+          people: [{
+            slug: "alice", name: "alice", aliases: [], status: "active", days: [], accruedMicros: 10_000_000, paidMicros: 10_000_000,
+            balanceMicros: 0, toPayMicros: 0, oldestUnpaidDate: null, unpaidDays: [],
+            pendingChanges: [{ id: 71, day: "2026-11-10", model: "Lora", postedMicros: 10_000_000, newMicros: 11_000_000 }],
+          }],
+        });
+        return ledger([])(input, init);
+      };
+      await runMattersMirror(app, { now, fetchImpl });
+      return (await open(key)).length;
+    };
+    expect(await pass(18, 2, null)).toBe(1);
+    expect(await pass(24, 1, START)).toBe(1);
+    expect(await pass(30, 2, START)).toBe(0);
+    expect(await open("ledger.paid_day_changed:71")).toHaveLength(1);
   });
 });

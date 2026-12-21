@@ -80,7 +80,7 @@ import { customsFactsOn } from "./switch.ts";
  *                            not while an issue or a payment in conflict is the owner's). Never on hold, never «отправлен,
  *                            фан не открыл»
  *   custom.finding           a custom with no order (findings.ts) open a day → the check's leader of its page
- *   custom.findings_owner    open three days: one line for the owner with the count
+ *   custom.findings_owner    retired summary, reconciled empty
  *
  * and `custom.unrecorded` and `custom.card_without_order` are retired into findings (findings.ts, the switch-on step)
  * and no longer written.

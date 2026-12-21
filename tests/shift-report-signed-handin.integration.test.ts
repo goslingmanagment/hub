@@ -193,7 +193,7 @@ describe("«Сдать смену» as the person's signature", () => {
     await insertReviewerAgentKey(testDb.db, {
       name: "signed-gengar", token: REVIEWER, pageIds: [pageOne], createdBy: users.boss!,
     });
-    await sale(28.8 * 60);
+    const own = await sale(28.8 * 60);
     const shift = await shiftRow("anna", 29, 28.5);
     const draft = await board("anna", shift);
     const handed = await handIn("anna", shift, draft.totals);
@@ -203,10 +203,47 @@ describe("«Сдать смену» as the person's signature", () => {
     const later = new Date(Date.now() + 11 * 60_000);
     // A preview cannot advance the report or count the signature, even after the timer.
     expect((await readShiftReportBoard(app, { ...actorOf("anna"), preview: true }, shift, later)).board?.phase).toBe("checking");
-    expect((await readShiftReportBoard(app, actorOf("anna"), shift, later)).board?.phase).toBe("counted");
-    const { version, events } = await stored(shift);
+    const counted = (await readShiftReportBoard(app, actorOf("anna"), shift, later)).board!;
+    expect(counted.phase).toBe("counted");
+    const { handin, version, events } = await stored(shift);
     expect(Number(version!.total_mills)).toBe(draft.totals.nowMills);
     expect(events.find((one) => one.event === "shift_report.submitted")?.changes).toMatchObject({ signedAtHandIn: true });
+
+    // A late comment stays readable, never becomes a request to change a counted sale.
+    const answer = await asReviewer("POST", `/api/v1/agent/shift-reports/checks/${handed.candidate!.id}`, {
+      proposals: [{ transactionId: own, kind: "note", note: "Already recorded", why: "Checked the order" }],
+    });
+    expect(answer.statusCode, answer.body).toBe(200);
+    expect(answer.json()).toMatchObject({ recorded: 1, late: true });
+    const shown = await board("anna", shift);
+    expect(shown.needsMe).toBe(counted.needsMe);
+    expect(shown.columns.flatMap((column) => column.rows).find((row) => row.transactionId === own)).toMatchObject({
+      note: { by: "agent", text: "Already recorded" }, attention: false,
+    });
+    expect((await q("select 1 from matters where reason_key = $1", [`shift.report.late_proposals:${handin.id}`])).rows).toHaveLength(0);
+    expect((await stored(shift)).version).toEqual(version);
+  });
+
+  it("counts the original signed lines when the only review is a comment, without accepting it for the person", async (context) => {
+    if (!testDb) return context.skip();
+    const own = await sale(28.2 * 60);
+    const shift = await shiftRow("anna", 28.5, 28);
+    const draft = await board("anna", shift);
+    const handed = await handIn("anna", shift, draft.totals);
+    expect(handed.candidate?.signed).toBe(true);
+    const review = await asReviewer("POST", `/api/v1/agent/shift-reports/checks/${handed.candidate!.id}`, {
+      proposals: [{ transactionId: own, kind: "note", note: "Already recorded", why: "Checked the order" }],
+    });
+    expect(review.statusCode, review.body).toBe(200);
+    const shown = await board("anna", shift);
+    expect(shown.phase).toBe("counted");
+    expect(shown.columns.flatMap((column) => column.rows).find((row) => row.transactionId === own)).toMatchObject({
+      note: { by: "agent", text: "Already recorded" }, attention: false,
+    });
+    const { version, handin } = await stored(shift);
+    expect(version!.lines.find((line) => line.transactionId === own)).toMatchObject({ note: null, amountMills: NET });
+    expect((await q("select answered_at from shift_handin_proposals where handin_id = $1", [handin.id])).rows).toEqual([{ answered_at: null }]);
+    expect((await q("select 1 from matters where reason_key = $1", [`shift.report.confirm:${shift}`])).rows).toHaveLength(0);
   });
 
   it("leaves a signed hand-in that Gengar's card changes in «Подтвердите», its signature cleared", async (context) => {

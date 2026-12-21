@@ -428,10 +428,11 @@ export async function setHandinProposalState(db: Database, input: { id: number; 
     where id = ${input.id}`);
 }
 
-/** Reports with late proposals not answered (the person's matter «Генгар дочитал»). */
+/** Only ownership cards need an answer. A late note stays on the report as a comment. */
 export async function listLateProposalHandins(db: Database): Promise<Array<{ handinId: number; count: number }>> {
   const result = await db.execute<Row>(sql`
-    select handin_id, count(*)::int as n from shift_handin_proposals where state = 'late' group by handin_id`);
+    select handin_id, count(*)::int as n from shift_handin_proposals
+    where state = 'late' and kind = 'owner_change' group by handin_id`);
   return result.rows.map((row) => ({ handinId: num(row.handin_id), count: num(row.n) }));
 }
 

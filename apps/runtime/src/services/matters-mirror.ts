@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import {
   MATTER_MIRROR_KIND_ROLES,
   REPORT_POST_FIXABLE_FLAGS,
@@ -10,6 +12,7 @@ import {
   type TeamLedgerReportsResponse,
 } from "@agency_hub_core/contracts";
 import {
+  closeMatter,
   listAgentHydrationRequests,
   listClientSendCustody,
   listContentManagerLoginsByPage,
@@ -33,11 +36,12 @@ import { MOSCOW_TIME_ZONE, moscowDayOfMs, toBusinessDate } from "@agency_hub_cor
 import type { AppContext } from "../bootstrap.ts";
 import { readSyncPageLoginViews } from "../sync/inspect.ts";
 import { readClientHealthCounters } from "./client-health-view.ts";
-import { readLedgerPayouts } from "./ledger-payouts.ts";
+import { ledgerGet, readLedgerPayouts } from "./ledger-payouts.ts";
 import { readTeamLedgerQuestions } from "./ledger-questions.ts";
 import { readTeamLedgerReports } from "./ledger-team-reports.ts";
 import { matterMirrorPeriodMs, matterWeight, reconcileKindMatters } from "./matters.ts";
 import { listPublicationsWire } from "./publications.ts";
+import { SHIFT_REPORT_AFTER_PAID_KIND } from "./shift-report-draft.ts";
 import { getSyncBlocksOverview } from "./sync-blocks.ts";
 import { ensureQueueCreated, type QueueCreationClient } from "./sync-queue.ts";
 
@@ -375,6 +379,45 @@ export function paidDayChangeItems(payouts: Pick<TeamLedgerPayoutsResponse, "peo
   })));
 }
 
+const receivedReport = z.object({
+  source: z.literal("hub"), id: z.number().int().positive(), shift_id: z.number().int().positive(),
+  version: z.number().int().positive(), status: z.enum(["submitted", "superseded"]), problem: z.null().optional(),
+  person: z.string().min(1), report_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+});
+
+/**
+ * A paid-day hand-in is a warning until the ledger has the exact version. Once the payroll
+ * mirror is current, any actual adjustment has its own ledger.paid_day_changed matter.
+ * The absence of an adjustment alone proves nothing, especially outside the 31-day window.
+ */
+async function closeReceivedPaidReports(
+  app: MirrorApp, reads: { payouts: TeamLedgerPayoutsResponse } | null, now: Date, options: { fetchImpl?: typeof fetch } = {},
+): Promise<number> {
+  if (!reads) return 0;
+  const { checks, people, basisHubFrom } = reads.payouts;
+  if (checks.debtsStale || !checks.lastRebuildAt || !basisHubFrom) return 0;
+  const rebuilt = Date.parse(checks.lastRebuildAt);
+  let closed = 0;
+  for (const matter of await listOpenMattersOfKinds(app.db, [SHIFT_REPORT_AFTER_PAID_KIND])) {
+    const id = Number(matter.key.slice(SHIFT_REPORT_AFTER_PAID_KIND.length + 1));
+    if (!Number.isSafeInteger(id) || id < 1 || !(rebuilt >= matter.openedAt.getTime())) continue;
+    try {
+      const body = await ledgerGet(app, `/v1/reports/hub/${id}`, {}, { ...options, client: "workboard-reports", absentOn: [404] });
+      const report = receivedReport.safeParse(body);
+      if (!report.success || report.data.id !== id || report.data.shift_id !== matter.evidence.shiftId
+        || report.data.version !== matter.evidence.version || report.data.report_date < basisHubFrom
+        || !people.some((person) => person.slug === report.data.person)) continue;
+      const done = await closeMatter(app.db, {
+        key: matter.key, how: "resolved", writer: "server", note: "Версия отчёта принята в учёт. Изменения начислений проверяются отдельно.",
+      }, { door: "system" }, now);
+      if (done.transition === "closed") closed += 1;
+    } catch (error) {
+      app.logger.warn({ err: error, versionId: id }, "matters mirror: could not verify a paid-day report");
+    }
+  }
+  return closed;
+}
+
 /** The report dates the reports' questions are read for: the last 31 Moscow days, today included. */
 export function reportQuestionsWindow(today: string): { from: string; to: string } {
   return { from: new Date(Date.parse(`${today}T00:00:00Z`) - 30 * DAY_MS).toISOString().slice(0, 10), to: today };
@@ -597,6 +640,9 @@ export async function runMattersMirror(
       { kind: "ledger.paid_day_changed", items: paidDayChangeItems(reportReads.payouts) },
     ];
   });
+  if (tally.answered.includes("ledger.paid_day_changed") && !tally.mismatched.includes("ledger.paid_day_changed")) {
+    tally.closed += await closeReceivedPaidReports(app, reportReads, now, ledgerRead);
+  }
   if (reportReads !== null || reportError !== undefined) {
     const done = await mirrorReportPostFix(app, reportReads, reportError, { idOf, now, wasFailing: checks.get(POST_FIX_KIND)?.error != null });
     tally.opened += done.opened;
