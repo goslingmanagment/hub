@@ -6,7 +6,7 @@ import { formatDateTime } from "@agency_hub_core/ui/format";
 import { beta, previewId } from "@/app/edition";
 import { useMe } from "@/shared/useMe";
 import { kernel } from "@/shared/hub";
-import { mattersListQuery, personalMatters } from "@/shared/myMatters";
+import { mattersListQuery, personalMattersQuery } from "@/shared/myMatters";
 import { quoted, waitedFor, waitingSince } from "@agency_hub_core/ui/waiting/kinds";
 import { rowLink, titleLink } from "./links";
 
@@ -78,10 +78,10 @@ function Row({ matter, now }: { matter: Matter; now: number }) {
 const SHOWN = 3;
 
 export function useMyMatters(workboardOnly: boolean) {
-  const list = useQuery({ ...mattersListQuery, refetchInterval: MINUTE });
   const { leadsTeam } = useMe();
-  const matters = personalMatters(list.data?.matters ?? [], leadsTeam)
-    .filter((matter) => !isMatterInfoKind(matter.kind) && (!workboardOnly || waitingProductOf(matter.kind) === "workboard"))
+  const list = useQuery({ ...(leadsTeam ? mattersListQuery : personalMattersQuery), refetchInterval: MINUTE });
+  const matters = (list.data?.matters ?? [])
+    .filter((matter) => matter.mine && !isMatterInfoKind(matter.kind) && (!workboardOnly || waitingProductOf(matter.kind) === "workboard"))
     .map((matter) => ({ matter, since: waitingSince(matter) }))
     // A colleague's take comes first: the person's money moved by it. Then the longest waiting.
     .sort((left, right) => Number(right.matter.kind === CLAIM_KIND) - Number(left.matter.kind === CLAIM_KIND)

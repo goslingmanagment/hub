@@ -39,6 +39,7 @@ import {
   type MatterMirrorKind,
   type MattersListQuery,
   type MattersListResponse,
+  type MattersWaitingQuery,
   type MattersWaitingResponse,
 } from "@agency_hub_core/contracts";
 import {
@@ -356,11 +357,14 @@ async function pageIdOf(app: MattersApp, pageLabel: string | undefined, idOf: Ma
   return id;
 }
 
+// Apply the same cut to the badge and rows, before a long backlog can displace a sale or a report.
+const excludedKind = (query: MattersWaitingQuery) => query.view === "inbox" ? CUSTOM_FINDING_KIND : undefined;
+
 /**
  * `mattersWaiting`: «Ждут вас» from matters, for a dashboard session — the list's groups for every role (the one
  * table), so the number, the chips and the list are one count: a team lead's number is what their list shows.
  */
-export async function readMattersWaiting(app: MattersApp, principal: HumanAuthPrincipal, now: Date = new Date()): Promise<MattersWaitingResponse> {
+export async function readMattersWaiting(app: MattersApp, principal: HumanAuthPrincipal, query: MattersWaitingQuery = {}, now: Date = new Date()): Promise<MattersWaitingResponse> {
   const viewer = await matterViewerOf(app, principal);
   const heldRoles = await heldRolesOf(app, viewer);
   // A chatter who leads no team waits for their own matters alone (Workboard «Ждут вас», products package W): no
@@ -368,7 +372,7 @@ export async function readMattersWaiting(app: MattersApp, principal: HumanAuthPr
   const plain = viewer.role === "chatter" && heldRoles.length === 0;
   const [matters, checks] = await Promise.all([
     // What waits for the viewer themself (a plain chatter holds no role: their own user's alone).
-    listVisibleMatters(app.db, { viewer, state: "open", heldRoles, limit: 5000 }),
+    listVisibleMatters(app.db, { viewer, state: "open", heldRoles, excludeKind: excludedKind(query), limit: 5000 }),
     listMatterChecks(app.db),
   ]);
   const kindState = kindStates(checks, now);
@@ -394,7 +398,6 @@ export async function readMattersWaiting(app: MattersApp, principal: HumanAuthPr
     total: groups.reduce((sum, group) => sum + group.count, 0),
     failed: groups.filter((group) => !group.checked).map((group) => group.id),
     customOrders: orders ?? 0,
-    customFindings: waiting.filter((matter) => matter.kind === CUSTOM_FINDING_KIND).length,
     serverNow: now.toISOString(),
   };
 }
@@ -432,7 +435,7 @@ export async function readMattersList(app: MattersApp, principal: HumanAuthPrinc
   const pageId = await pageIdOf(app, query.pageLabel, pages.idOf);
   const [rows, counts, checks] = await Promise.all([
     listVisibleMatters(app.db, {
-      viewer, state: query.state, kinds: query.kind === undefined ? undefined : [query.kind], pageId: pageId ?? undefined, limit: query.limit,
+      viewer, state: query.state, excludeKind: excludedKind(query), kinds: query.kind === undefined ? undefined : [query.kind], pageId: pageId ?? undefined, limit: query.limit,
     }),
     countVisibleOpenMatters(app.db, { viewer }),
     listMatterChecks(app.db),

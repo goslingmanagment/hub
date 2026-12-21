@@ -495,31 +495,35 @@ export interface WaitingSummary {
 
 /** One request per model, keeping every board accessible. Older rows may only have a shift number. */
 function combinePosts(lines: Line[], context: WaitingContext): Line[] {
-  const groups = new Map<string, Line[]>();
-  for (const line of lines) {
-    const m = line.matter;
-    if (m?.kind !== "shift.report.post_missing" || !m.link) continue;
-    const key = text(m.evidence.modelSlug) ?? m.title;
+  const groups = new Map<string, Matter[]>();
+  const visible = lines.filter(({ matter }) => {
+    if (matter?.kind !== "shift.report.post_missing" || !matter.link) return true;
+    const key = text(matter.evidence.modelSlug) ?? matter.title;
     const group = groups.get(key) ?? [];
-    group.push(line);
+    group.push(matter);
     groups.set(key, group);
-  }
-  const combined = new Set<Line>();
-  for (const group of groups.values()) {
-    const first = group[0]!;
-    if (group.length < 2) continue;
-    for (const other of group.slice(1)) combined.add(other);
-    first.weight = group.length;
-    first.postLinks = <span className="wt-post-links">
-      {group.map(({ matter }) => {
-        const m = matter!;
-        const date = text(m.evidence.reportDate);
-        const label = date && Number.isFinite(Date.parse(date)) ? formatDay(date) : `Смена №${m.evidence.shiftId ?? m.object?.id ?? m.id}`;
-        return <Fragment key={m.id}>{context.link(m.link!, label)}</Fragment>;
+    return group.length === 1;
+  });
+  return visible.map((line) => {
+    const m = line.matter;
+    if (m?.kind !== "shift.report.post_missing" || !m.link) return line;
+    const posts = groups.get(text(m.evidence.modelSlug) ?? m.title)!;
+    if (posts.length < 2) return line;
+    const pages = [...new Set(posts.flatMap((post) => post.pageLabels))];
+    const dates = posts.map((post) => {
+      const day = text(post.evidence.reportDate);
+      return day && Number.isFinite(Date.parse(day)) ? formatDay(day) : null;
+    });
+    const postLinks = <span className="wt-post-links">
+      {posts.map((post, index) => {
+        const date = dates[index];
+        const id = number(post.evidence.shiftId) ?? post.object?.id ?? post.id;
+        const label = !date ? `Смена №${id}` : dates.indexOf(date) === dates.lastIndexOf(date) ? date : `${date} №${id}`;
+        return <Fragment key={post.id}>{context.link(post.link!, label)}</Fragment>;
       })}
     </span>;
-  }
-  return lines.filter((line) => !combined.has(line));
+    return { ...line, weight: posts.length, about: pages.length ? [pages.join(", ")] : [], postLinks };
+  });
 }
 
 function arrange(props: WaitingListProps) {

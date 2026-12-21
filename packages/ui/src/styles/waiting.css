@@ -931,6 +931,10 @@
     font-size: var(--ui-fs-14);
   }
 
+  .wt-customs-hint .wt-link {
+    color: var(--ui-text);
+  }
+
   .wt-post-links {
     display: flex;
     flex-wrap: wrap;

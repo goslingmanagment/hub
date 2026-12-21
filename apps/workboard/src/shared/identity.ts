@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { waitingCount, waitingQuery, type MenuCountView } from "@agency_hub_core/ui/place";
-import { beta } from "@/app/edition";
+import { inboxView } from "./myMatters";
 import { kernel } from "./hub";
 import { usePeopleIndex } from "./people";
 import { useAccountStart } from "./start";
@@ -8,12 +8,10 @@ import { useMe } from "./useMe";
 
 /** «Ждут вас»: the one read both products show (packages/ui/src/place.ts). */
 export function useWaitingCount(enabled: boolean, owner: boolean): MenuCountView | null {
-  const read = useQuery({ ...waitingQuery(kernel), enabled });
-  // The owner's Workboard list is Workboard's cut of everything (the rest is Hub's «Ждут вас»); anyone else's is whole.
   const { leadsTeam } = useMe();
-  const count = enabled ? waitingCount(read, owner ? "workboard" : undefined) : null;
-  if (!count || !beta || leadsTeam) return count;
-  return { ...count, value: count.value - (read.data?.customFindings ?? 0) };
+  const read = useQuery({ ...waitingQuery(kernel, leadsTeam ? {} : inboxView), enabled });
+  // The owner's Workboard list is Workboard's cut of everything (the rest is Hub's «Ждут вас»); anyone else's is whole.
+  return enabled ? waitingCount(read, owner ? "workboard" : undefined) : null;
 }
 
 /**

@@ -320,6 +320,8 @@ const CHECKS = [
   "traffic.link_unbound",
 ];
 
+const inView = (request: DemoRequest, matter: Matter) => request.query.view !== "inbox" || matter.kind !== CUSTOM_FINDING_KIND;
+
 function mattersList(request: DemoRequest): ListAnswer {
   const matters = visible(request);
   const counts = new Map<string, number>();
@@ -331,12 +333,12 @@ function mattersList(request: DemoRequest): ListAnswer {
     checked: known.includes(kind) ? "yes" as const : "not_mirrored" as const,
     checkedAt: known.includes(kind) ? isoAt(request.now.getTime() - MIN) : null,
   }));
-  return { matters, kinds, serverNow: request.now.toISOString() };
+  return { matters: matters.filter((matter) => inView(request, matter)), kinds, serverNow: request.now.toISOString() };
 }
 
 function mattersWaiting(request: DemoRequest): WaitingAnswer {
   // Only what waits for the viewer themself (a chatter: their own); the owner here holds no team lead's role.
-  const matters = visible(request).filter((matter) => matter.mine);
+  const matters = visible(request).filter((matter) => matter.mine && inView(request, matter));
   // The list's groups, as Hub counts them (the one table), for every role: the Home's chips and the number.
   const waiting = matters.filter((matter) => !MATTER_INFO_KINDS.includes(matter.kind));
   const groups = WAITING_GROUPS.filter((group) => group.id !== "info").flatMap((group) => {
@@ -365,7 +367,6 @@ function mattersWaiting(request: DemoRequest): WaitingAnswer {
     total: groups.reduce((sum, group) => sum + group.count, 0),
     failed: [],
     customOrders: 0,
-    customFindings: waiting.filter((matter) => matter.kind === CUSTOM_FINDING_KIND).length,
     serverNow: request.now.toISOString(),
   };
 }

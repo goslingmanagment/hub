@@ -431,6 +431,7 @@ export async function listVisibleMatters(
     viewer: MatterViewer;
     state: "open" | "closed";
     kinds?: readonly string[] | undefined;
+    excludeKind?: string | undefined;
     /** Only matters of this page (a matter of no page is every page's). */
     pageId?: number | undefined;
     /** Leave out every matter with money, whoever reads (a narrow door). */
@@ -443,6 +444,7 @@ export async function listVisibleMatters(
   const parts: SQL[] = [sql`m.state = ${input.state}`, matterVisibility(input.viewer)];
   if (input.heldRoles !== undefined) parts.push(matterHeldBy(input.viewer, input.heldRoles));
   if (input.kinds !== undefined) parts.push(sql`m.kind = any(${sql.param([...input.kinds])}::text[])`);
+  if (input.excludeKind !== undefined) parts.push(sql`m.kind <> ${input.excludeKind}`);
   if (input.pageId !== undefined) parts.push(sql`(cardinality(m.page_ids) = 0 or ${input.pageId}::bigint = any(m.page_ids))`);
   if (input.withoutMoney) parts.push(sql`not m.money`);
   // The open: the longest waiting first. The closed: the last closed first.

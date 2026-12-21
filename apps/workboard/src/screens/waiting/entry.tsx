@@ -7,7 +7,7 @@ import { groupOfAnchor } from "@agency_hub_core/ui/waiting/kinds";
 import { WaitingList, type WaitingContext } from "@agency_hub_core/ui/waiting/WaitingList";
 import { beta, previewId } from "@/app/edition";
 import { leadOnly } from "@/shared/leadOnly";
-import { mattersListQuery, personalMatters } from "@/shared/myMatters";
+import { personalMattersQuery } from "@/shared/myMatters";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { useMe } from "@/shared/useMe";
 import { useSearchParam } from "@/shared/useSearchParam";
@@ -34,11 +34,11 @@ function OwnWaiting() {
   const [search, setParam] = useSearchParam();
   const questionParam = Number(search.get("question"));
   const myQuestions = useMyOpenQuestions();
-  const list = useQuery({ ...mattersListQuery, refetchInterval: MINUTE });
-  const mine = personalMatters(list.data?.matters ?? [], false);
+  const list = useQuery({ ...personalMattersQuery, refetchInterval: MINUTE });
+  const mine = list.data?.matters.filter((matter) => matter.mine) ?? [];
   const only = groupOfAnchor(location.hash);
   const findings = beta && (only === null || only === "customs")
-    && list.data?.matters.some((matter) => matter.mine && matter.kind === CUSTOM_FINDING_KIND);
+    && list.data?.kinds.some(({ kind, open }) => kind === CUSTOM_FINDING_KIND && open > 0);
   const context: WaitingContext = useMemo(() => ({
     question: NOTHING_TO_OPEN,
     held: NOTHING_TO_OPEN,
@@ -82,7 +82,7 @@ function OwnWaiting() {
               context={context}
             />
             {findings && <p className="ui-muted wt-customs-hint">
-              Возможные заказы можно проверить в <Link to="/customs" className="wt-link">«Кастомах»</Link>
+              <Link to="/customs#findings" className="wt-link">Проверить возможные кастомы →</Link>
             </p>}
           </>
         )}
