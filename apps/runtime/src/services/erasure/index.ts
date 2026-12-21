@@ -2717,6 +2717,15 @@ async function pageHotTargets(app: Db, scope: ResolvedScope): Promise<WorkTarget
     ["egress_endpoints", "platform_account_id"],
   ];
 
+  // Page erasure retains the fan and the page. A Pulse judgement belongs to the removed DM thread.
+  targets.push({
+    plane: "hot",
+    target: "fan_pulse_reviews",
+    action: "cascade",
+    rows: await countOf(app, sql`
+      select count(*)::text as n from fan_pulse_reviews where page_id in ${pageIds}`),
+  });
+
   // page_dm_messages counted separately (cascade of page_dm_threads).
   targets.push({
     plane: "hot",
