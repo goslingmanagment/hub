@@ -1,6 +1,6 @@
 import { shiftPulseMinutes, averagePriceMills, averageShiftQuality, ownShiftsWindow, shiftQualityOf, type KernelOperationResponse } from "@agency_hub_core/contracts";
 import { isValidBusinessDateString } from "@agency_hub_core/shared";
-import { moscowDayOf, shiftReportDay } from "@agency_hub_core/ui/moscow";
+import { addDays, mondayOf, moscowDayOf, shiftReportDay } from "@agency_hub_core/ui/moscow";
 import { averageQuality, type ShiftQuality } from "@agency_hub_core/ui/shiftReview";
 
 import { demoError, isDemoReply, queryNumber, queryString, type DemoHandlers, type DemoReply, type DemoRequest } from "../core.ts";
@@ -527,7 +527,30 @@ export const teamHandlers: DemoHandlers = {
     if (days === null) return badDays(31);
     const until = queryString(request, "until");
     if (until !== undefined && !isValidBusinessDateString(until)) return demoError(400, "Bad Request", "until — день в формате YYYY-MM-DD.");
-    return teamShiftSales(request, pageLabel === undefined ? scope : [pageLabel], days, until);
+    const sales = teamShiftSales(request, pageLabel === undefined ? scope : [pageLabel], days, until);
+    const today = moscowDayOf(request.now);
+    if (request.role === "owner" && !request.narrow && !pageLabel && days === 7 && (until ?? today) === today) {
+      const from = mondayOf(today);
+      sales.weeklyPace = {
+        from, to: addDays(from, 6),
+        rows: DEMO_CHATTERS.filter((u) => u.active).map(({ id, name, username }, i) => {
+          const own = sales.shifts.filter((s) => s.userId === id && s.date >= from);
+          const salesNetMills = own.reduce((sum, s) => sum + s.salesNetMills, 0);
+          const targetMills = 1_155_000 + i * 120_000;
+          const left = Math.max(0, 5 - new Set(own.map((s) => s.date)).size);
+          const expectedMills = targetMills * (5 - left) / 5;
+          const stretchMills = targetMills + 140_000;
+          return {
+            code: username, name, userIds: [id], salesNetMills, targetMills, stretchMills, expectedMills,
+            planned: 5, left, flexible: i === 1, currentUntil: null, nextStart: null,
+            neededMills: left && salesNetMills < targetMills ? Math.round((targetMills - salesNetMills) / left) : null,
+            state: salesNetMills >= stretchMills ? "stretch" : salesNetMills >= targetMills ? "reached"
+              : !left ? "missed" : !own.length ? "upcoming" : salesNetMills < expectedMills ? "behind" : "on_pace",
+          };
+        }),
+      };
+    }
+    return sales;
   },
 
   teamPersonShifts: (request) => {

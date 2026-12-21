@@ -656,6 +656,17 @@ describe("the narrow web session from the extension", () => {
     expect(asChatter.json()).toEqual((await request("GET", path("auth/me"), { cookies: full })).json());
     expect(asChatter.headers["x-workboard-preview"]).toBe(target);
     expect(asChatter.headers["set-cookie"]).toBeUndefined();
+    // The full owner's current journal also powers the weekly table. A shared analytics
+    // request (including the owner's own preview) must never inherit that projection.
+    const sales = path("team/shift-sales?days=7");
+    const unfiltered = await request("GET", sales, { cookies: owner });
+    expect(unfiltered.statusCode, unfiltered.body).toBe(200);
+    expect(unfiltered.json().weeklyPace).toMatchObject({ rows: expect.any(Array) });
+    for (const as of [preview, { cookies: full }, { cookies: lead }]) {
+      const scoped = await request("GET", sales, as);
+      expect(scoped.statusCode, scoped.body).toBe(200);
+      expect(scoped.json()).not.toHaveProperty("weeklyPace");
+    }
     const masked = await request("GET", path("account/start"), preview);
     expect(masked.json()).toMatchObject({ person: { displayName: "Чаттер А" }, payoutDetails: { text: null } });
     expect(masked.body).not.toContain(PAYOUT_MARK);

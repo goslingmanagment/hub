@@ -26,6 +26,20 @@ export async function weeklyGuideRosters(db: Database, monday: string) {
   return new Map(result.rows.map((row) => [Number(row.person_id), row.roster]));
 }
 
+/** Drive the owner table from people, including those without a shift, a login or a prepared guide. */
+export async function workingChatterGuides(db: Database, monday: string) {
+  const result = await db.execute<{
+    code: string; name: string; user_ids: string[]; guide: unknown; roster: string | null;
+  }>(sql`
+    select p.code, p.display_name as name, g.guide, g.roster,
+           array(select l.user_id from person_logins l where l.person_id = p.id order by l.user_id) as user_ids
+      from people p
+      left join workboard_weekly_guides g on g.person_id = p.id and g.week_start = ${monday}
+     where p.kind = 'human' and p.role = 'chatter' and p.state = 'working' and not p.is_test
+     order by p.display_name, p.id`);
+  return result.rows.map(({ user_ids, ...person }) => ({ ...person, userIds: user_ids.map(Number) }));
+}
+
 /** A stale pass cannot replace a newer roster or move a target on a repeat run. */
 export async function storeWeeklyGuide(db: Database, input: {
   personId: number; monday: string; roster: string; prior: string | undefined; guide: unknown;

@@ -247,7 +247,28 @@ const dayMoneySchema = z.object({
   workedMinutes: count,
 });
 
+/** Owner home only. Sales from shifts, on the same Moscow report dates as the personal guide. */
+const weeklyPaceSchema = z.object({
+  from: businessDate,
+  to: businessDate,
+  rows: z.array(z.object({
+    code: z.string(), name: z.string(), userIds: z.array(intId),
+    salesNetMills: mills,
+    targetMills: mills.nullable(), stretchMills: mills.nullable(),
+    /** Planned sales through serverNow, including only the elapsed part of a current slot. */
+    expectedMills: mills.nullable(),
+    planned: count.nullable(), left: count.nullable(), flexible: z.boolean(),
+    /** In Moscow schedule time. A live slot counts in left until its end. */
+    currentUntil: isoTimestamp.nullable(), nextStart: isoTimestamp.nullable(),
+    /** Per full shift equivalent, or the remaining balance if only a partial shift is left. */
+    neededMills: mills.nullable(),
+    state: z.enum(["behind", "on_pace", "upcoming", "starting", "reached", "stretch", "missed", "leave", "no_schedule", "learning", "pending"]),
+  })),
+});
+
 export const teamShiftSalesResponseSchema = z.object({
+  /** Full live owner only, last seven days through today, all pages. May be absent while unavailable. */
+  weeklyPace: weeklyPaceSchema.optional(),
   /** The start of the window's first Moscow day. */
   from: isoTimestamp,
   /** The end of its last day, or now while it goes on. */

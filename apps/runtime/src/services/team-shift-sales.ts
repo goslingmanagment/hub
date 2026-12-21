@@ -3,7 +3,7 @@ import { listFirstChatterActivities, listSaleLastWriters, listShiftSales, type D
 
 import type { AppContext } from "../bootstrap.ts";
 import { analyticsAppOf, runAnalytics, type AnalyticsApp } from "./analytics-budget.ts";
-import { type AuthPrincipal } from "./auth.ts";
+import { isNarrowPrincipal, type AuthPrincipal } from "./auth.ts";
 import { shiftJobsOf, type ShiftJob, type ShiftNumbersRow } from "./chatter-numbers.ts";
 import { requireTeamReader } from "./teams.ts";
 import {
@@ -47,6 +47,7 @@ import { isTestPrincipal } from "./sandbox/realm.ts";
 import { readPeopleWorkBook, readPeopleWorkBookScopes, shiftsFromBook } from "./shift-book.ts";
 import { storedRowsFor } from "./shift-numbers.ts";
 import { reportDateOfShift } from "./shift-rows.ts";
+import { ownerWeeklyPace } from "./weekly-pace.ts";
 
 /**
  * «Команда → Смены» (`teamShiftSales`): every chatter's shifts of the window
@@ -600,9 +601,18 @@ export async function readTeamShiftSales(
   const pages = await teamReadPages(app, principal, { pageLabel: input.query.pageLabel, pageScope: input.pageScope });
   // The live agency's closed shifts from the shift book when the owner's switch says so (shift-book.ts).
   const book = !isTestPrincipal(principal) && await shiftsFromBook(app);
-  return (await teamShiftSalesRead(app.db, {
+  const { response } = await teamShiftSalesRead(app.db, {
     days, until, now, pages, hideNobody: principal.user.role !== "owner" || principal.narrowDeviceTokenId !== undefined, book,
-  })).response;
+  });
+  if (principal.user.role !== "owner" || isNarrowPrincipal(principal) || isTestPrincipal(principal)
+    || principal.previewOwnerId !== undefined || days !== 7 || input.query.pageLabel !== undefined
+    || (until !== undefined && until !== moscowDayOf(+now))) return response;
+  // Keep the sales screen usable even if the weekly snapshot cannot be read.
+  const weeklyPace = await ownerWeeklyPace(app.db, response, now).catch((error: unknown) => {
+    app.logger.warn({ err: error }, "weekly pace unavailable");
+    return undefined;
+  });
+  return weeklyPace ? { ...response, weeklyPace } : response;
 }
 
 /** `teamShiftSales` of the pages, read as the screen reads it, for whoever may (the route above, the comparison tool). */
