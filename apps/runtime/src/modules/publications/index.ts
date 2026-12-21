@@ -58,6 +58,14 @@ import { listFanslyQueueWire } from "../../services/publications-fansly-checks.t
 import { deleteFanslyPublication } from "../../services/publications-fansly-delete.ts";
 import { deletePagePost, withdrawPagePost, type PostCommandPage, type PostCommandResult } from "../../services/post-commands.ts";
 import { renameVaultAlbum, vaultAlbumRenameById, type VaultAlbumRenameResult } from "../../services/vault-album-renames.ts";
+import {
+  deleteVaultAlbum,
+  removeVaultAlbumCards,
+  vaultAlbumDeleteById,
+  vaultAlbumRemovalById,
+  type VaultAlbumDeleteResult,
+  type VaultAlbumRemoveResult,
+} from "../../services/vault-album-removals.ts";
 import { withdrawAllFanslyPublications, withdrawFanslyPublications } from "../../services/publications-fansly-withdraw.ts";
 import {
   listOnlyfansQueueWire,
@@ -103,6 +111,15 @@ export const VAULT_ALBUM_RENAME_AUDIT_EVENT = "admin.vault_album_rename";
 /** The agent operations renaming a Fansly vault album and following it (0451). */
 const VAULT_ALBUM_RENAME_OPERATION = "agentVaultAlbumRename";
 const VAULT_ALBUM_RENAME_GET_OPERATION = "agentVaultAlbumRenameGet";
+/** An agent key's removal of cards from a Fansly vault album, and its delete of one (0477): the key, the page, the
+ *  album, the cards, the outcome and the agent's reason in its words. */
+export const VAULT_ALBUM_REMOVE_AUDIT_EVENT = "admin.vault_album_remove";
+export const VAULT_ALBUM_DELETE_AUDIT_EVENT = "admin.vault_album_delete";
+/** The agent operations taking cards out of a Fansly vault album, deleting one, and following either (0477). */
+const VAULT_ALBUM_REMOVE_OPERATION = "agentVaultAlbumRemove";
+const VAULT_ALBUM_REMOVE_GET_OPERATION = "agentVaultAlbumRemoveGet";
+const VAULT_ALBUM_DELETE_OPERATION = "agentVaultAlbumDelete";
+const VAULT_ALBUM_DELETE_GET_OPERATION = "agentVaultAlbumDeleteGet";
 
 /**
  * Publications (docs/plans/2026-10-23-wall-posts, spec §9). The owner drafts,
@@ -987,6 +1004,101 @@ export function registerPublicationRoutes(server: ApiServer, ctx: ApiModuleConte
         commandId: result.commandId,
         textSha256: createHash("sha256").update(result.title).digest("hex"),
         textLength: result.title.length,
+      },
+    });
+  }
+
+  // Cards taken out of a Fansly vault album, and a whole album deleted (0477), only on the owner's «да» (the agent's
+  // rules hold it): the rights of a rename; ONE command on the page's engine each, the files staying in the vault; the
+  // key's owner, the page, the album and the agent's reason in the owner's audit, as a post's deletion.
+  server.post("/api/v1/agent/pages/:pageLabel/vault-album-removals", { schema: routeSchemas.agentVaultAlbumRemove }, async (request) => {
+    const { principal, scope, granted } = await renameScope(request, VAULT_ALBUM_REMOVE_OPERATION, request.params.pageLabel);
+    return settled(scope, async () => {
+      if (!granted) throw staticNotFound();
+      if (granted.platform !== "fansly") throw new BadRequestError("only a Fansly page's vault albums lose cards here");
+      const { album, albumRef, mediaRefs, reason } = request.body;
+      if ((album === undefined) === (albumRef === undefined)) throw new BadRequestError("name the album by album (its exact title now) or by albumRef, one of them");
+      const page = { id: granted.id, pageLabel: granted.pageLabel };
+      const result = await removeVaultAlbumCards(appContext, { page, asked: albumRef !== undefined ? { albumRef } : { title: album! }, mediaRefs });
+      await auditVaultAlbumRemoval(principal, VAULT_ALBUM_REMOVE_OPERATION, page, result, reason);
+      return result;
+    }, () => 1);
+  });
+
+  server.get("/api/v1/agent/pages/:pageLabel/vault-album-removals/:commandId", { schema: routeSchemas.agentVaultAlbumRemoveGet }, async (request) => {
+    const { scope, granted } = await renameScope(request, VAULT_ALBUM_REMOVE_GET_OPERATION, request.params.pageLabel);
+    return settled(scope, async () => {
+      if (!granted || granted.platform !== "fansly") throw staticNotFound();
+      const result = await vaultAlbumRemovalById(appContext, { page: { id: granted.id, pageLabel: granted.pageLabel }, commandId: request.params.commandId });
+      if (result === null) throw staticNotFound();
+      return result;
+    }, () => 1);
+  });
+
+  server.post("/api/v1/agent/pages/:pageLabel/vault-album-deletions", { schema: routeSchemas.agentVaultAlbumDelete }, async (request) => {
+    const { principal, scope, granted } = await renameScope(request, VAULT_ALBUM_DELETE_OPERATION, request.params.pageLabel);
+    return settled(scope, async () => {
+      if (!granted) throw staticNotFound();
+      if (granted.platform !== "fansly") throw new BadRequestError("only a Fansly page's vault albums are deleted here");
+      const { album, albumRef, reason } = request.body;
+      if ((album === undefined) === (albumRef === undefined)) throw new BadRequestError("name the album by album (its exact title now) or by albumRef, one of them");
+      const page = { id: granted.id, pageLabel: granted.pageLabel };
+      const result = await deleteVaultAlbum(appContext, { page, asked: albumRef !== undefined ? { albumRef } : { title: album! } });
+      await auditVaultAlbumRemoval(principal, VAULT_ALBUM_DELETE_OPERATION, page, result, reason);
+      return result;
+    }, () => 1);
+  });
+
+  server.get("/api/v1/agent/pages/:pageLabel/vault-album-deletions/:commandId", { schema: routeSchemas.agentVaultAlbumDeleteGet }, async (request) => {
+    const { scope, granted } = await renameScope(request, VAULT_ALBUM_DELETE_GET_OPERATION, request.params.pageLabel);
+    return settled(scope, async () => {
+      if (!granted || granted.platform !== "fansly") throw staticNotFound();
+      const result = await vaultAlbumDeleteById(appContext, { page: { id: granted.id, pageLabel: granted.pageLabel }, commandId: request.params.commandId });
+      if (result === null) throw staticNotFound();
+      return result;
+    }, () => 1);
+  });
+
+  async function auditVaultAlbumRemoval(
+    principal: Awaited<ReturnType<typeof requireAgentKeyPrincipal>>,
+    operation: typeof VAULT_ALBUM_REMOVE_OPERATION | typeof VAULT_ALBUM_DELETE_OPERATION,
+    page: { id: number; pageLabel: string },
+    result: VaultAlbumRemoveResult | VaultAlbumDeleteResult,
+    reason: string,
+  ) {
+    const cards = "mediaRefs" in result ? result.mediaRefs : null;
+    await recordAudit({ db }, {
+      ...auditCtx(principal),
+      eventType: operation === VAULT_ALBUM_REMOVE_OPERATION ? VAULT_ALBUM_REMOVE_AUDIT_EVENT : VAULT_ALBUM_DELETE_AUDIT_EVENT,
+      platformAccountId: page.id,
+      metadata: {
+        pageLabel: page.pageLabel,
+        albumRef: result.albumRef,
+        albumTitle: result.albumTitle,
+        ...(cards === null ? {} : { mediaRefs: cards }),
+        outcome: result.outcome,
+        reason: result.reason,
+        repeat: result.repeat,
+        commandId: result.commandId,
+        // The agent's words of why, with whose «да» (as a post's deletion).
+        removeReason: reason,
+      },
+    });
+    await writeAgentAudit(db, {
+      agentKeyId: principal.agentKeyId,
+      operation,
+      pageIds: [page.id],
+      verbatimText: false,
+      requestSummary: {
+        albumRef: result.albumRef,
+        outcome: result.outcome,
+        // The reason's leading code only: some reasons carry an error's text after it.
+        reasonCode: /^[a-z0-9_]{1,64}/.exec(result.reason ?? "")?.[0] ?? null,
+        repeat: result.repeat,
+        commandId: result.commandId,
+        ...(cards === null ? {} : { mediaCount: cards.length }),
+        reasonSha256: createHash("sha256").update(reason).digest("hex"),
+        reasonLength: reason.length,
       },
     });
   }

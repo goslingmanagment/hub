@@ -864,6 +864,7 @@ export async function findPageVaultAlbumRefs(db: Database, pageId: number, title
       left join lateral (${albumEditSince(sql`a.page_id`, sql`a.album_ref`, sql`a.last_observed_at`)}) e on true
      where a.page_id = ${pageId} and a.vault_kind = 'creator' and a.album_type is null
        and a.missing_since is null and btrim(coalesce(e.album_title, a.title), ${TITLE_EDGES}) = ${title}
+       and not ${albumDeletedSince(sql`a.page_id`, sql`a.album_ref`, sql`a.last_observed_at`)}
     union
     select l.list_ref from onlyfans_vault_lists l
       join pages pg on pg.id = l.page_id and pg.platform::text = 'onlyfans'
@@ -872,6 +873,7 @@ export async function findPageVaultAlbumRefs(db: Database, pageId: number, title
     select p.vault_album_ref from publications p
       left join lateral (${albumEditSince(sql`p.page_id`, sql`p.vault_album_ref`, sql`'-infinity'::timestamptz`)}) e on true
      where p.page_id = ${pageId} and p.kind = 'vault_album' and p.vault_album_ref is not null and coalesce(e.album_title, p.text) = ${title}
+       and not ${albumDeletedSince(sql`p.page_id`, sql`p.vault_album_ref`, sql`'-infinity'::timestamptz`)}
        -- Once collected, the listing's row speaks for it (its title now, or gone).
        and not exists (select 1 from creator_vault_albums seen
                         where seen.page_id = p.page_id and seen.vault_kind = 'creator' and seen.album_ref = p.vault_album_ref)
@@ -892,6 +894,20 @@ function albumEditSince(pageId: SQL, albumRef: SQL, since: SQL): SQL {
      where c.page_id = ${pageId} and c.step = 'album_edit' and c.album_ref = ${albumRef}
        and c.state = 'answered' and c.settled_at > ${since}
      order by c.id desc limit 1`;
+}
+
+/**
+ * Whether Fansly answered an agent's delete of the album after `since` (0477,
+ * `album_delete` answered with the album and its `deletedAt`): gone for Hub
+ * at once, until a listing of the page's albums taken after it names it again
+ * (`since`: that listing's time). The read after the delete is such a
+ * listing: the catalog marks the album missing from it.
+ */
+function albumDeletedSince(pageId: SQL, albumRef: SQL, since: SQL): SQL {
+  return sql`exists (
+    select 1 from fansly_write_commands d
+     where d.page_id = ${pageId} and d.step = 'album_delete' and d.album_ref = ${albumRef}
+       and d.state = 'answered' and d.settled_at > ${since})`;
 }
 
 /** A Fansly page's own vault album as Hub knows it now (0451). */
@@ -920,12 +936,14 @@ export async function listPageFanslyVaultAlbums(db: Database, pageId: number): P
       join pages pg on pg.id = a.page_id and pg.platform::text = 'fansly'
       left join lateral (${albumEditSince(sql`a.page_id`, sql`a.album_ref`, sql`a.last_observed_at`)}) e on true
      where a.page_id = ${pageId} and a.vault_kind = 'creator' and a.album_type is null and a.missing_since is null
+       and not ${albumDeletedSince(sql`a.page_id`, sql`a.album_ref`, sql`a.last_observed_at`)}
     union all
     select distinct on (p.vault_album_ref) p.vault_album_ref, coalesce(e.album_title, p.text), coalesce(e.album_description, ''), null
       from publications p
       join pages pg on pg.id = p.page_id and pg.platform::text = 'fansly'
       left join lateral (${albumEditSince(sql`p.page_id`, sql`p.vault_album_ref`, sql`'-infinity'::timestamptz`)}) e on true
      where p.page_id = ${pageId} and p.kind = 'vault_album' and p.vault_album_ref is not null
+       and not ${albumDeletedSince(sql`p.page_id`, sql`p.vault_album_ref`, sql`'-infinity'::timestamptz`)}
        and not exists (select 1 from creator_vault_albums seen
                         where seen.page_id = p.page_id and seen.vault_kind = 'creator' and seen.album_ref = p.vault_album_ref)
   `);
@@ -949,6 +967,7 @@ export async function isPageVaultAlbum(db: Database, pageId: number, albumRef: s
     select 1 from creator_vault_albums a
      where a.page_id = ${pageId} and a.vault_kind = 'creator' and a.album_type is null
        and a.missing_since is null and a.album_ref = ${albumRef}
+       and not ${albumDeletedSince(sql`a.page_id`, sql`a.album_ref`, sql`a.last_observed_at`)}
     union all
     select 1 from onlyfans_vault_lists l
       join pages pg on pg.id = l.page_id and pg.platform::text = 'onlyfans'
@@ -956,6 +975,7 @@ export async function isPageVaultAlbum(db: Database, pageId: number, albumRef: s
     union all
     select 1 from publications p
      where p.page_id = ${pageId} and p.kind = 'vault_album' and p.vault_album_ref = ${albumRef}
+       and not ${albumDeletedSince(sql`p.page_id`, sql`p.vault_album_ref`, sql`'-infinity'::timestamptz`)}
        and not exists (select 1 from creator_vault_albums seen
                         where seen.page_id = p.page_id and seen.vault_kind = 'creator' and seen.album_ref = p.vault_album_ref)
        and not exists (select 1 from onlyfans_vault_lists seen
@@ -963,6 +983,44 @@ export async function isPageVaultAlbum(db: Database, pageId: number, albumRef: s
     limit 1
   `);
   return result.rows.length > 0;
+}
+
+/**
+ * The cards of a Fansly page's own vault album as Hub knows them (0477): the
+ * media its catalog walk found there and no later full walk missed. The media
+ * ids, in no order.
+ */
+export async function listPageVaultAlbumMediaRefs(db: Database, input: { pageId: number; albumRef: string }): Promise<string[]> {
+  const result = await db.execute<Row>(sql`
+    select distinct m.media_ref from creator_vault_album_members m
+     where m.page_id = ${input.pageId} and m.vault_kind = 'creator' and m.album_ref = ${input.albumRef}
+       and m.missing_since is null
+  `);
+  return result.rows.map((row) => String(row.media_ref));
+}
+
+/** A vault-album publication of the page that would still fill an album (0477). */
+export interface PublicationOfVaultAlbum {
+  id: number;
+  status: string;
+  title: string;
+}
+
+/**
+ * The page's vault-album publications still in draft, approved or submitting
+ * that would fill this album (0477): by its id (named, or recorded once its
+ * send found it), or, naming none, by its title, which finds it when it goes.
+ * `title`: the album's title as Hub knows it, the spaces at its edges aside.
+ */
+export async function listPublicationsOfVaultAlbum(db: Database, input: { pageId: number; albumRef: string; title: string | null }): Promise<PublicationOfVaultAlbum[]> {
+  const result = await db.execute<Row>(sql`
+    select p.id, p.status, p.text from publications p
+     where p.page_id = ${input.pageId} and p.kind = 'vault_album' and p.status in ('draft', 'approved', 'submitting')
+       and (p.vault_album_ref = ${input.albumRef}
+            or (p.vault_album_ref is null and ${input.title}::text is not null and btrim(p.text, ${TITLE_EDGES}) = ${input.title}::text))
+     order by p.id
+  `);
+  return result.rows.map((row) => ({ id: num(row.id), status: String(row.status), title: String(row.text ?? "") }));
 }
 
 /**
@@ -1696,6 +1754,26 @@ export async function getLatestFanslyPostVerifyWork(db: Database, input: { pageI
   const result = await db.execute<Row>(sql`
     select id, state, created_at, closed_at, close_reason, result from sync_work
      where page_id = ${input.pageId} and not shadow and resource = 'publish.verify' and subject = ${`post:${input.postRef}`}
+     order by id desc limit 1
+  `);
+  const row = result.rows[0];
+  if (!row) return null;
+  return {
+    id: num(row.id),
+    state: String(row.state),
+    createdAt: date(row.created_at),
+    closedAt: nullableDate(row.closed_at),
+    closeReason: (row.close_reason as string | null) ?? null,
+    result: row.result ?? null,
+  };
+}
+
+/** The newest read after an agent's removal or delete of a vault album (0477:
+ *  `publish.verify`, subject `vault-album:<commandId>`), or null. */
+export async function getLatestFanslyAlbumVerifyWork(db: Database, input: { pageId: number; commandId: number }): Promise<FanslyVerifyWorkFacts | null> {
+  const result = await db.execute<Row>(sql`
+    select id, state, created_at, closed_at, close_reason, result from sync_work
+     where page_id = ${input.pageId} and not shadow and resource = 'publish.verify' and subject = ${`vault-album:${input.commandId}`}
      order by id desc limit 1
   `);
   const row = result.rows[0];

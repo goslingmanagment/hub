@@ -3,12 +3,15 @@ import {
   getPagePublishingSettings,
   getSyncPageTransport,
   insertFanslyAlbumEditCommand,
+  insertFanslyAlbumRemovalCommand,
   insertFanslyPostCommand,
   insertFanslyWriteCommand,
   setFanslyWriteCommandWork,
   upsertDemand,
   type Database,
   type FanslyAlbumEdit,
+  type FanslyAlbumRemoval,
+  type FanslyAlbumRemovalStep,
   type FanslyPostStep,
   type FanslyWriteCommandRecord,
   type FanslyWritePriority,
@@ -191,6 +194,43 @@ export async function enqueueFanslyAlbumEditCommand(db: Database, input: Enqueue
       dueAt: input.notBefore,
       deadlineAt: null,
       demand: { reasons: [`album:${input.edit.albumRef}:album_edit`] },
+      createOnly: true,
+    });
+    await setFanslyWriteCommandWork(tx, { id: command.id, workId: work.id });
+    return { ...command, workId: work.id };
+  });
+}
+
+export interface EnqueueFanslyAlbumRemovalInput extends Pick<EnqueueFanslyWriteInput, "notBefore" | "notAfter" | "config" | "now" | "isSendable"> {
+  pageId: number;
+  step: FanslyAlbumRemovalStep;
+  removal: FanslyAlbumRemoval;
+}
+
+/**
+ * Queue an agent's removal of cards from a page's vault album, or its delete
+ * of the album (0477), and its work row, in one transaction, under a create's
+ * switches (publishing on, the page's too, not stopped). Null: a removal of
+ * that album is queued or sending already, or the album has a delete that was
+ * not refused.
+ */
+export async function enqueueFanslyAlbumRemovalCommand(db: Database, input: EnqueueFanslyAlbumRemovalInput): Promise<FanslyWriteCommandRecord | null> {
+  await guardEnqueue(db, input.pageId, input);
+  return db.transaction(async (raw) => {
+    const tx = raw as unknown as Database;
+    const command = await insertFanslyAlbumRemovalCommand(tx, {
+      pageId: input.pageId, step: input.step, removal: input.removal, notBefore: input.notBefore, notAfter: input.notAfter,
+    });
+    if (command === null) return null;
+    const work = await upsertDemand(tx, {
+      pageId: command.pageId,
+      resource: fanslyWriteResource("background", input.step),
+      subject: String(command.id),
+      kind: "goal",
+      class: "planned",
+      dueAt: input.notBefore,
+      deadlineAt: null,
+      demand: { reasons: [`album:${input.removal.albumRef}:${input.step}`] },
       createOnly: true,
     });
     await setFanslyWriteCommandWork(tx, { id: command.id, workId: work.id });

@@ -48,6 +48,7 @@ import { journalWriteAnswer, readWriteAnswer } from "./answers.ts";
 import { FANSLY_WITHDRAW_STEP_STATUS, FANSLY_WITHDRAW_STEPS, FANSLY_WRITE_STEP_ROUTES, fanslyStepPermission, fanslyStepSendable, nextWriteStep, writeAnswerVerdict, writeOutcomeDecision } from "./commands.ts";
 import {
   deriveFanslyAlbumEditCommand,
+  deriveFanslyAlbumRemovalCommand,
   deriveFanslyPostCommand,
   deriveFanslyWrite,
   describeFanslyCommandRequest,
@@ -95,16 +96,19 @@ import { fanslyUploadFailed, subItemOf } from "./uploads.ts";
 //   active) refuses the command, still queued, with that reason.
 // - a post with no Hub publication (owner 2026-11-11, 0369): only a cancel or
 //   a delete, of the command's own `postRef`; and an agent's new title of a
-//   vault album (0451), as its row names it, under a create's switches. The
+//   vault album (0451), its removal of cards from one or its delete of one
+//   (0477), as its row names it, under a create's switches. The
 //   same guard, the same one attempt and fingerprint; there is no approval
 //   to derive from or lock, so the plan derives from the post itself (a
 //   cancel, from a read of the schedule taken after it was queued) and the
 //   admission and the confirmation check the page is not stopped.
 
-/** A command with no publication that may go (0369, 0451): a cancel or a
- *  delete of its own post, or an album's new title its row names. */
-function publicationLess(command: Pick<FanslyWriteCommandRecord, "step" | "postRef" | "albumEdit">): boolean {
+/** A command with no publication that may go (0369, 0451, 0477): a cancel or
+ *  a delete of its own post, an album's new title, or cards out of an album or
+ *  an album deleted, as its row names them. */
+function publicationLess(command: Pick<FanslyWriteCommandRecord, "step" | "postRef" | "albumEdit" | "albumRemoval">): boolean {
   if (command.step === "album_edit") return command.albumEdit != null;
+  if (command.step === "album_media_remove" || command.step === "album_delete") return command.albumRemoval != null;
   return FANSLY_WITHDRAW_STEPS.includes(command.step) && command.postRef !== null;
 }
 
@@ -368,6 +372,12 @@ export function fanslyWriteModule(store: WriteModuleStore = databaseWriteStore):
         if (!derived.ok) return local({ action: "refuse", commandId: command.id, reason: derived.reason });
         return { kind: "request", request: derived.request };
       }
+      // An agent's removal of cards from a vault album or its delete of one (0477): the row names it all, no approval.
+      if (command.publicationId === null && (command.step === "album_media_remove" || command.step === "album_delete")) {
+        const derived = deriveFanslyAlbumRemovalCommand({ command });
+        if (!derived.ok) return local({ action: "refuse", commandId: command.id, reason: derived.reason });
+        return { kind: "request", request: derived.request };
+      }
       // A post with no Hub publication (0369): its own post, no approval.
       if (command.publicationId === null) {
         const schedule = command.step === "post_cancel" ? await store.readPostSchedule(ctx.db, command.pageId) : null;
@@ -442,7 +452,8 @@ export function fanslyWriteModule(store: WriteModuleStore = databaseWriteStore):
       }
       const withdraw = FANSLY_WITHDRAW_STEPS.includes(command.step);
       if (command.publicationId === null) {
-        // A post with no publication (0369): only a cancel or a delete, of its own post; or an album's new title (0451).
+        // A post with no publication (0369): only a cancel or a delete, of its own post; or an album's new title (0451),
+        // cards out of an album or an album deleted (0477).
         if (!publicationLess(command)) refuseAdmission(id, "step_needs_publication");
       } else {
         // The approval still stands, under the row lock of this transaction: an
@@ -479,7 +490,8 @@ export function fanslyWriteModule(store: WriteModuleStore = databaseWriteStore):
         input.settings === undefined ? Promise.resolve(undefined) : input.settings.field("publishingEnabled"),
       ]);
       if (command.publicationId === null) {
-        // A post with no publication (0369): a cancel or a delete of its own post; or an album's new title (0451).
+        // A post with no publication (0369): a cancel or a delete of its own post; or an album's new title (0451),
+        // cards out of an album or an album deleted (0477).
         if (!publicationLess(command)) return "step_needs_publication";
       } else {
         if (publication === null) return "publication_missing";

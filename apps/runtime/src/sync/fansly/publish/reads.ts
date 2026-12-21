@@ -17,6 +17,7 @@ import { truncateUtf16Safe } from "@agency_hub_core/shared";
 
 import type { ApplyInput, ApplyResult, LocalApplyInput, PlanContext, ResourceModule, StepPlan } from "../../engine/resource.ts";
 import { readFanslyPageFacts } from "../lib/page-facts.ts";
+import { albumCommandIdOfSubject, applyAlbumRead, planAlbumReads } from "./album-reads.ts";
 import { idOf } from "./answers.ts";
 import { isRecord } from "../lib/values.ts";
 
@@ -36,7 +37,10 @@ import { isRecord } from "../lib/values.ts";
 //   (services/publications-fansly-checks.ts). Mode `deleted` (0305): after
 //   the owner had Hub delete the post, the post by its id alone — Fansly
 //   lists nothing for a deleted one (the contract §5); the deletion's job
-//   decides (services/publications-fansly-delete.ts).
+//   decides (services/publications-fansly-delete.ts). Subject
+//   `vault-album:<commandId>` (0477): the reads after an agent's removal of
+//   cards from a vault album or its delete of one (./album-reads.ts); the
+//   removal's service decides (services/vault-album-removals.ts).
 //
 // Every answer is journaled before this reads it, as every read of the engine.
 // What these reads may prove is the stand's to confirm
@@ -397,6 +401,8 @@ export function nextPublicationRead(input: {
 /** `publish.verify`: the reads of one publication's check, kept in its cursor, handed over in its result. */
 export const fanslyVerifyModule: ResourceModule = {
   async plan(work, ctx: PlanContext): Promise<StepPlan> {
+    // An agent's removal of cards from a vault album, or its delete of one (0477): the album's reads.
+    if (albumCommandIdOfSubject(work) !== null) return planAlbumReads(work, ctx, FANSLY_VERIFY_GIVE_UP_MS);
     const id = publicationIdOf(work);
     // A deleted post with no Hub publication (an agent's, 0369): its id alone.
     const postRef = id === null ? postRefOfSubject(work) : null;
@@ -439,6 +445,7 @@ export const fanslyVerifyModule: ResourceModule = {
   },
 
   async apply(tx, input: ApplyInput): Promise<ApplyResult> {
+    if (albumCommandIdOfSubject(input.work) !== null) return applyAlbumRead(tx, input);
     const id = publicationIdOf(input.work) ?? 0;
     const params = verifyParamsOf(input.work);
     const reads: FanslyPublicationReads = { ...(parsePublicationReads(input.work.cursor) ?? { v: 1, publicationId: id, mode: params.mode }) };

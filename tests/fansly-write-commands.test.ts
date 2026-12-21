@@ -1166,6 +1166,65 @@ describe("an agent's new title of a vault album (0451): no publication", () => {
   });
 });
 
+describe("an agent's removal of cards from a vault album, and its delete of one (0477): no publication", () => {
+  const noPublication = (state: FakeState): WriteModuleStore => ({
+    ...fakeStore(state),
+    async readDeriveContext() {
+      throw new Error("a removal has no approval to read");
+    },
+    async lockPublication() {
+      throw new Error("a removal locks no publication");
+    },
+    async readPublication() {
+      throw new Error("a removal reads no publication");
+    },
+  });
+
+  it("goes as its row names it, all the cards in one request, under a create's switches", async () => {
+    const removal = command({
+      step: "album_media_remove", dispatchId: null, publicationId: null, postRef: null,
+      albumRemoval: { albumRef: "991419537482080256", albumTitle: "Customs", mediaRefs: ["971156012134322176", "971157373332762624"] },
+    });
+    const state = fresh({ command: removal });
+    const module = fanslyWriteModule(noPublication(state));
+    // Publishing off: refused, never a request (a removal is no withdrawal).
+    const off = fakeSettings(() => ({ publishingEnabled: false }));
+    expect(await module.plan(WORK, planContext({ settings: off }))).toMatchObject({ kind: "local", detail: { action: "refuse", reason: "publishing_off" } });
+    const plan = await module.plan(WORK, planContext());
+    expect(plan).toMatchObject({
+      kind: "request",
+      request: { spec: "publish.vault_album_media_remove", params: { albumId: "991419537482080256", mediaIds: ["971156012134322176", "971157373332762624"] } },
+    });
+    await admitOnce(module, plan, 9);
+    expect(state.admitted).toBe(1);
+    expect(state.command.request).toMatchObject({ spec: "publish.vault_album_media_remove", pathAndQuery: expect.stringContaining("/vault/albums/media/delete") });
+    expect(JSON.parse(state.command.request!.body)).toEqual({ albumId: "991419537482080256", mediaIds: ["971156012134322176", "971157373332762624"] });
+    expect(await module.confirmWrite!(db, WORK, { attemptId: 9, writeFingerprint: state.command.requestFingerprint!, settings: off })).toBe("publishing_off");
+  });
+
+  it("deletes the album alone, and refuses a row that names no album or no cards", async () => {
+    const remove = command({
+      step: "album_delete", dispatchId: null, publicationId: null, postRef: null,
+      albumRemoval: { albumRef: "991421367389794331", albumTitle: "CG-TEST delete", mediaRefs: null },
+    });
+    const state = fresh({ command: remove });
+    const module = fanslyWriteModule(noPublication(state));
+    const plan = await module.plan(WORK, planContext());
+    expect(plan).toMatchObject({ kind: "request", request: { spec: "publish.vault_album_delete", params: { albumId: "991421367389794331" } } });
+    await admitOnce(module, plan, 10);
+    expect(state.command.request).toMatchObject({ spec: "publish.vault_album_delete", pathAndQuery: expect.stringContaining("/vault/albums/delete") });
+    expect(JSON.parse(state.command.request!.body)).toEqual({ albumId: "991421367389794331" });
+
+    for (const [overrides, reason] of [
+      [{ step: "album_media_remove", albumRemoval: { albumRef: "11", albumTitle: null, mediaRefs: [] } }, "no_media"],
+      [{ step: "album_delete", albumRemoval: null }, "no_album"],
+    ] as const) {
+      const bare = fresh({ command: command({ dispatchId: null, publicationId: null, postRef: null, ...overrides } as Partial<FanslyWriteCommandRecord>) });
+      expect(await fanslyWriteModule(noPublication(bare)).plan(WORK, planContext()), reason).toMatchObject({ kind: "local", detail: { action: "refuse", reason } });
+    }
+  });
+});
+
 describe("the module: the switches refuse before anything is admitted", () => {
   it("an unverified route, publishing off: refused, never a request", async () => {
     for (const [overrides, reason] of [

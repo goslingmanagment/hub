@@ -773,7 +773,10 @@ function build(input: WriteDeriveInput): Built<FanslyWireId> {
       return { spec: "vault.media", params: { albumId, before: cursor }, from };
     }
     case "album_edit":
-      // An agent's new title of an album (0451): never a step of a publication.
+    case "album_media_remove":
+    case "album_delete":
+      // An agent's new title of an album (0451), its removal of cards or its
+      // delete of an album (0477): never a step of a publication.
       return refuse("step_without_publication");
     default:
       // A page change's step (0463): the `manage.background` module's, never a publication's.
@@ -930,4 +933,41 @@ export function deriveFanslyAlbumEditCommand(input: {
     fingerprint: write.fingerprint,
   };
   return { ok: true, request: { spec: "publish.vault_album_edit", params, step: facts }, write, facts };
+}
+
+/**
+ * The request of an agent's removal of cards from a page's vault album, or of
+ * its delete of the album (0477): no publication, no approval — the album and
+ * a removal's cards as the command's row names them, all the cards in one
+ * request (the site's own «Remove»).
+ */
+export function deriveFanslyAlbumRemovalCommand(input: {
+  command: Pick<FanslyWriteCommandRecord, "id" | "step" | "item" | "albumRemoval">;
+}): WriteDerivation {
+  const { command } = input;
+  if (command.step !== "album_media_remove" && command.step !== "album_delete") return { ok: false, reason: "step_needs_publication" };
+  if (command.item !== "") return { ok: false, reason: "item_not_of_step" };
+  const removal = command.albumRemoval ?? null;
+  if (removal === null) return { ok: false, reason: "no_album" };
+  const remove = command.step === "album_media_remove";
+  if (remove && (removal.mediaRefs === null || removal.mediaRefs.length === 0)) return { ok: false, reason: "no_media" };
+  const spec = remove ? "publish.vault_album_media_remove" as const : "publish.vault_album_delete" as const;
+  const params = remove ? { albumId: removal.albumRef, mediaIds: removal.mediaRefs! } : { albumId: removal.albumRef };
+  let write: ReturnType<typeof describeFanslyCommandRequest>;
+  try {
+    write = describeFanslyCommandRequest(spec, params);
+  } catch (error) {
+    // A parameter no request may carry: never sent.
+    return { ok: false, reason: `body_invalid:${error instanceof Error ? error.message : String(error)}`.slice(0, 200) };
+  }
+  const facts: WriteDerivedFacts = {
+    commandId: command.id,
+    dispatchId: null,
+    revisionId: null,
+    step: command.step,
+    item: command.item,
+    from: [],
+    fingerprint: write.fingerprint,
+  };
+  return { ok: true, request: { spec, params, step: facts }, write, facts };
 }

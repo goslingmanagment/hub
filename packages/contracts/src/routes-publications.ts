@@ -14,6 +14,10 @@ import {
   agentPublicationTargetsResponseSchema,
   agentVaultAlbumQuoteBodySchema,
   agentVaultAlbumQuoteResponseSchema,
+  agentVaultAlbumDeleteBodySchema,
+  agentVaultAlbumDeleteResponseSchema,
+  agentVaultAlbumRemoveBodySchema,
+  agentVaultAlbumRemoveResponseSchema,
   agentVaultAlbumRenameBodySchema,
   agentVaultAlbumRenameParamsSchema,
   agentVaultAlbumRenameResponseSchema,
@@ -270,6 +274,47 @@ export const publicationRouteSchemas = {
       + " rename). Reads only",
     params: agentVaultAlbumRenameParamsSchema,
     response: { 200: agentVaultAlbumRenameResponseSchema, ...agentErrors },
+  },
+  agentVaultAlbumRemove: {
+    auth: { kind: "agentKey", scope: "page" }, tags: ["agent"],
+    summary: "Take cards out of a Fansly vault album of a granted page, ONLY on the owner's «да» (needs"
+      + " write:publication_drafts and approve:publications or approve:vault_albums). The album by its exact title now"
+      + " or by its id, among the page's albums Hub knows; the cards by their media ids, up to 100, each one Hub knows"
+      + " in that album (else refused, nothing sent, `notInAlbum` names them). Their files stay in the vault and in"
+      + " every other album. ONE command on the page's engine, one attempt, never sent again; after Fansly's answer"
+      + " Hub reads the album whole: removed only when none of the cards is there. The reason goes to the owner's"
+      + " audit. Follow it by its commandId",
+    params: publicationPageParamsSchema,
+    body: agentVaultAlbumRemoveBodySchema,
+    response: { 200: agentVaultAlbumRemoveResponseSchema, ...agentErrors },
+  },
+  agentVaultAlbumRemoveGet: {
+    auth: { kind: "agentKey", scope: "page" }, tags: ["agent"],
+    summary: "Where an agent's removal of cards from a Fansly vault album stands, by its command id (the same rights"
+      + " as the removal): accepted, removed, unknown (with the cards still there), rejected or not_sent. Sends nothing;"
+      + " may ask the page's engine for the read of the album that decides it",
+    params: agentVaultAlbumRenameParamsSchema,
+    response: { 200: agentVaultAlbumRemoveResponseSchema, ...agentErrors },
+  },
+  agentVaultAlbumDelete: {
+    auth: { kind: "agentKey", scope: "page" }, tags: ["agent"],
+    summary: "Delete a Fansly vault album of a granted page, ONLY on the owner's «да» (needs write:publication_drafts"
+      + " and approve:publications or approve:vault_albums). The album by its exact title now or by its id, among the"
+      + " page's albums Hub knows; refused while a Hub publication in draft, approved or submitting would fill it"
+      + " (`publications` names them). Its files stay in the vault. ONE command on the page's engine, one attempt, one"
+      + " delete of an album ever; after Fansly's answer Hub reads the page's albums: deleted only when it is no longer"
+      + " listed. The reason goes to the owner's audit. Follow it by its commandId",
+    params: publicationPageParamsSchema,
+    body: agentVaultAlbumDeleteBodySchema,
+    response: { 200: agentVaultAlbumDeleteResponseSchema, ...agentErrors },
+  },
+  agentVaultAlbumDeleteGet: {
+    auth: { kind: "agentKey", scope: "page" }, tags: ["agent"],
+    summary: "Where an agent's delete of a Fansly vault album stands, by its command id (the same rights as the"
+      + " delete): accepted, deleted, unknown, rejected or not_sent. Sends nothing; may ask the page's engine for the"
+      + " read of the page's albums that decides it",
+    params: agentVaultAlbumRenameParamsSchema,
+    response: { 200: agentVaultAlbumDeleteResponseSchema, ...agentErrors },
   },
   agentPublicationStatuses: {
     auth: { kind: "agentKey", scope: "page" }, tags: ["agent"],

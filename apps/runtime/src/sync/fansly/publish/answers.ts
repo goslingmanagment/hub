@@ -201,6 +201,33 @@ export function readWriteAnswer(step: FanslyWriteStep, response: unknown, params
       if (asked !== null && added.some((id, index) => id !== asked[index])) return { ok: false, reason: "answer_order_differs" };
       return { ok: true, result: { albumId, added: added.length } };
     }
+    case "album_media_remove": {
+      // The contract §13 (live 2026-12-21): `[{mediaId, albumId, accountId}]`,
+      // one per media asked, a card that was not in the album too. It names
+      // what was asked, not what went: the read of the album after it says
+      // which cards are gone. An answer of other media or of another album is
+      // no answer to this request.
+      const asked = isRecord(params) && Array.isArray(params.mediaIds) ? params.mediaIds.map(String) : null;
+      const albumId = isRecord(params) && typeof params.albumId === "string" ? params.albumId : null;
+      if (!Array.isArray(response)) return { ok: false, reason: "answer_not_a_list" };
+      const named = response.map((item) => (isRecord(item) ? idOf(item.mediaId) : null));
+      if (named.some((id) => id === null)) return { ok: false, reason: "answer_without_media_id" };
+      if (asked !== null && (named.length !== asked.length || asked.some((id) => !named.includes(id)))) return { ok: false, reason: "answer_media_differ" };
+      if (albumId !== null && response.some((item) => !isRecord(item) || idOf(item.albumId) !== albumId)) return { ok: false, reason: "answer_album_differs" };
+      return { ok: true, result: { albumId, named: named.length } };
+    }
+    case "album_delete": {
+      // The contract §13 (live 2026-12-21): the album deleted, with its
+      // `deletedAt`. Another album, or one without `deletedAt`, is no proof:
+      // the read of the page's albums after it says whether it is gone.
+      if (!isRecord(response)) return { ok: false, reason: "answer_not_an_object" };
+      const albumId = isRecord(params) ? idOf(params.albumId) : null;
+      if (idOf(response.id) === null) return { ok: false, reason: "answer_without_album_id" };
+      if (albumId !== null && idOf(response.id) !== albumId) return { ok: false, reason: "answer_album_differs" };
+      const deletedAt = typeof response.deletedAt === "number" && Number.isSafeInteger(response.deletedAt) && response.deletedAt > 0 ? response.deletedAt : null;
+      if (deletedAt === null) return { ok: false, reason: "answer_without_deleted_at" };
+      return { ok: true, result: { albumId: idOf(response.id), deletedAtMs: deletedAt } };
+    }
     case "album_rename": {
       // The album's entry of the media with its new name (the contract §13).
       // An entry that shows another name than asked, or none, of another

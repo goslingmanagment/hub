@@ -115,6 +115,7 @@ import { runFanslyChecksTick } from "./services/publications-fansly-checks.ts";
 import { followFanslyDeletions } from "./services/publications-fansly-delete.ts";
 import { followFanslyWithdrawals } from "./services/publications-fansly-withdraw.ts";
 import { followFanslyPostCommands } from "./services/post-commands.ts";
+import { followVaultAlbumCommands } from "./services/vault-album-removals.ts";
 import {
   PUBLICATIONS_FANSLY_QUEUE,
   startFanslyPublishingLoop,
@@ -781,8 +782,10 @@ export async function startWorkerServices(
     const deletions = await followFanslyDeletions(app);
     // …and an agent's cancel or delete of a post with no Hub publication: the read that decides it.
     const posts = await followFanslyPostCommands(app);
-    if (checks.checked + checks.scheduleRefreshes + withdrawals.followed + deletions.followed + posts.followed > 0) {
-      app.logger?.info({ component: "publications_fansly_checks", ...checks, withdrawals, deletions, posts }, "publications: Fansly checks");
+    // …and an agent's removal of cards from a vault album or its delete of one (0477): the read that decides it.
+    const albums = await followVaultAlbumCommands(app);
+    if (checks.checked + checks.scheduleRefreshes + withdrawals.followed + deletions.followed + posts.followed + albums.followed > 0) {
+      app.logger?.info({ component: "publications_fansly_checks", ...checks, withdrawals, deletions, posts, albums }, "publications: Fansly checks");
     }
   });
 

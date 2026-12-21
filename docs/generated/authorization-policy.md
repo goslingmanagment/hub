@@ -27,7 +27,7 @@ for at password sign-in (`client: "chat-extension"`): it reaches only the
 96 routes marked "yes", and every route marked "no" refuses it with 403.
 A full device token is not affected.
 
-## Routes (640)
+## Routes (644)
 
 | Method | Path | Route key | Kind | Roles | Page scope | chat-extension token |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -293,7 +293,11 @@ A full device token is not affected.
 | GET | `/api/v1/agent/pages/:pageLabel/threads/:conversationRef/availability` | `agentThreadAvailability` | `agentKey` | — | page | no |
 | POST | `/api/v1/agent/pages/:pageLabel/threads/:conversationRef/hydration-requests` | `agentHydrationRequestCreate` | `agentKey` | — | page | no |
 | GET | `/api/v1/agent/pages/:pageLabel/threads/:conversationRef/messages` | `agentThreadMessages` | `agentKey` | — | page | no |
+| POST | `/api/v1/agent/pages/:pageLabel/vault-album-deletions` | `agentVaultAlbumDelete` | `agentKey` | — | page | no |
+| GET | `/api/v1/agent/pages/:pageLabel/vault-album-deletions/:commandId` | `agentVaultAlbumDeleteGet` | `agentKey` | — | page | no |
 | POST | `/api/v1/agent/pages/:pageLabel/vault-album-quote` | `agentVaultAlbumQuote` | `agentKey` | — | page | no |
+| POST | `/api/v1/agent/pages/:pageLabel/vault-album-removals` | `agentVaultAlbumRemove` | `agentKey` | — | page | no |
+| GET | `/api/v1/agent/pages/:pageLabel/vault-album-removals/:commandId` | `agentVaultAlbumRemoveGet` | `agentKey` | — | page | no |
 | POST | `/api/v1/agent/pages/:pageLabel/vault-album-renames` | `agentVaultAlbumRename` | `agentKey` | — | page | no |
 | GET | `/api/v1/agent/pages/:pageLabel/vault-album-renames/:commandId` | `agentVaultAlbumRenameGet` | `agentKey` | — | page | no |
 | GET | `/api/v1/agent/people` | `agentPeople` | `agentKey` | — | — | no |
