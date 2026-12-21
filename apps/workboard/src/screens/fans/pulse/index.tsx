@@ -477,7 +477,7 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
               За 48 ч · {receipts.length}
               <button disabled={!verified} aria-pressed={filters.state === "confirmed"}
                 onClick={() => refine({ ...filters, state: filters.state === "confirmed" ? "any" : "confirmed" })}>
-                Видно в чате · {verified}</button>
+                Задание подтверждено · {verified}</button>
               <button disabled={!uncertain} aria-pressed={filters.state === "reconcile"}
                 onClick={() => refine({ ...filters, state: filters.state === "reconcile" ? "any" : "reconcile" })}>
                 Сверить отправку · {uncertain}</button>

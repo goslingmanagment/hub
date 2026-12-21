@@ -158,6 +158,12 @@ function Summary(props: Context & { open: () => void }) {
       <p>{reasons[r.reason]}</p>
       {r.caution && r.caution !== r.reason && <p>{advice[r.caution]}</p>}
       {r.lane === "check" && r.dispatch !== "none" && <p>Есть новый ход или обязательство. Сначала сверьте диалог с заданием.</p>}
+      {r.dispatch === "record" && r.lastTaskAt && <p>
+        {r.lastOut && Math.abs(Date.parse(r.lastOut) - Date.parse(r.lastTaskAt)) <= 60_000
+          ? "В ту же минуту команда писала в этот чат. Связь сообщения с заданием не подтверждена."
+          : "Для задания нет точного совпадения с сообщением в архиве."}
+        {" "}Отметка · {when(r.lastTaskAt)} МСК. Повторно не писать.
+      </p>}
       {r.nextCheck && <p><b>{r.nextCheck <= b.asOf ? "Срок сверки наступил" : "Следующая сверка"} · {when(r.nextCheck)} МСК</b></p>}
       {(r.lane === "personal" || r.lane === "return") && <p>{r.verifiedTopic && "Тема проверена за последние сутки. "}
         {!mask && r.topic && "Возможная тема · " + subject[r.topic].toLowerCase() + "."}</p>}
