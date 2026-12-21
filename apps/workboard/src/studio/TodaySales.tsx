@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { ChevronRight, ChevronDown, ChevronUp, Info } from "lucide-react";
 import { Modal } from "@agency_hub_core/ui";
+import { hasPeriodParams, withPeriod } from "@agency_hub_core/ui/period";
 import { shiftPath, useBackState } from "@/shared/links";
 import type { TeamNorms } from "@/shared/shiftNorms";
 import { HomeJournal, type OpenShift } from "./HomeJournal";
@@ -55,6 +56,28 @@ export function TodaySales({
   const state = useBackState(full ? "Смены" : "Сегодня");
   const [search, setSearch] = useSearchParams();
   const [explain, setExplain] = useState(false);
+  const pendingFocus = useRef<"row-summary" | "home-journal" | "return" | null>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  // The router can commit the new row after the next animation frame. Anchor only
+  // an explicit pick, once its panel is mounted. Refreshes and Back keep their scroll.
+  useLayoutEffect(() => {
+    const request = pendingFocus.current;
+    if (!request) return;
+    pendingFocus.current = null;
+    if (request === "return") {
+      const source = opener.current;
+      opener.current = null;
+      const target = source?.isConnected && source.getClientRects().length ? source : document.getElementById("home-sales");
+      target?.scrollIntoView({ block: "nearest" });
+      target?.focus({ preventScroll: true });
+      return;
+    }
+    const target = document.getElementById(request);
+    if (!target) return;
+    const top = target.getBoundingClientRect().top;
+    if (request === "row-summary" || top < 60 || top > window.innerHeight - 275) target.scrollIntoView({ block: "start" });
+    target.focus({ preventScroll: true });
+  }, [location.key]);
   const storage = "workboard-beta-sales/" + (me ? "own" : full ? "shifts" : "team");
   const [collapsed, setCollapsed] = useState(() => {
     try {
@@ -79,21 +102,34 @@ export function TodaySales({
   const date = columns.some((c) => c.from === picked && c.from === c.to) ? picked : "";
   const expanded = search.has("all") ? search.get("all") === "1" : full;
   const unusual = search.get("above") === "1";
+  // Today starts on a rolling week, the journal starts on a calendar week.
+  // An opened shift and a shared chart should keep the dates that were on screen.
+  const periodSearch = !me && !full && !hasPeriodParams(search)
+    ? withPeriod(search, { kind: "range", from, to })
+    : search;
   function update(patch: Record<string, string>) {
-    const next = new URLSearchParams(search);
+    const opening = patch.salesRow || patch.salesDay || patch.salesShift || patch.salesMetric;
+    const next = new URLSearchParams(opening ? periodSearch : search);
     for (const [k, v] of Object.entries(patch)) {
       if (v) next.set(k, v);
       else next.delete(k);
     }
-    setSearch(next, { replace: true, preventScrollReset: true, state: location.state as unknown });
+    setSearch(next, { replace: true, preventScrollReset: true, state: state.back.state });
   }
   const filterUnusual = (on: boolean) => update({ above: on ? "1" : "" });
   const expand = (on: boolean) => update({ all: on === full ? "" : on ? "1" : "0" });
   function select(key: string, on: string, all = full) {
     if (on) setCollapsed(false);
-    update({ salesRow: key, [me ? "dayOfShift" : "salesDay"]: on, above: "", all: all === full ? "" : all ? "1" : "0" });
+    update({
+      salesRow: key, [me ? "dayOfShift" : "salesDay"]: on, above: "", all: all === full ? "" : all ? "1" : "0",
+      ...(key && key === person && !on ? {} : { salesShift: "", salesMetric: "" }),
+    });
   }
   const clear = () => select("", "");
+  const closeOverview = () => {
+    pendingFocus.current = "return";
+    clear();
+  };
   const preview = !me && !page && !full;
   const matches = journal.filter((s) => (!person || s.rowKey === person) && (!date || date === s.date));
   const row = rows.find((r) => r.key === person) ?? team;
@@ -106,7 +142,7 @@ export function TodaySales({
       : "";
 
   const visit: OpenShift = (s, target) => {
-    const path = shiftPath(s.userId, s.startedAt, location.search);
+    const path = shiftPath(s.userId, s.startedAt, periodSearch);
     const [pathname, query] = path.split("?");
     const params = new URLSearchParams(query);
     if (target === "sales") params.set("review", "sales");
@@ -116,30 +152,36 @@ export function TodaySales({
     }
     navigate({ pathname, search: params.toString() }, { state });
   };
-  const pick: TableProps["pick"] = (row, col) => {
+  const pick: TableProps["pick"] = (row, col, source) => {
     if (col && col.from !== col.to) return openDays({ from: col.from, to: col.to }, row.key);
     const on = col?.from ?? "";
     const selected = journal.filter((x) => (!row.key || x.rowKey === row.key) && (!on || x.date === on));
     const cell = col ? row.cells[columns.indexOf(col)] : row.total;
     if (col && selected.length === 1 && cell && cell.salesNetMills === cell.shiftMills) return visit(selected[0]!);
     if (!selected.length && cell && cell.salesNetMills !== 0) return setExplain(true);
+    const overview = preview && !on && row.key && selected.length > 0;
+    pendingFocus.current = overview ? "row-summary" : "home-journal";
+    opener.current = overview && source ? source : null;
     select(row.key, on, full || selected.length > (me ? 2 : 3));
-    requestAnimationFrame(() => {
-      const target = (preview && !on && row.key ? document.getElementById("row-summary") : null)
-        ?? document.getElementById("home-journal");
-      if (!target) return;
-      const top = target.getBoundingClientRect().top;
-      if (top < 60 || top > window.innerHeight - 275 || target.id === "row-summary") target.scrollIntoView({ block: "start" });
-      target.focus({ preventScroll: true });
-    });
   };
   const periodTitle = n === 7 ? "За неделю" : "За период";
-  const table = { rows, columns, me, person, date, periodTitle, prior: prevLabel, pick };
+  const table = { rows, columns, me, person, date, periodTitle, prior: prevLabel, pick, preview };
   const rollup = !!team;
   return (
-    <div className={"dailyBlock" + (me ? " dailyMine" : " dailyOwner")} id="home-sales">
+    <div className={"dailyBlock" + (me ? " dailyMine" : " dailyOwner")} id="home-sales" tabIndex={-1}>
       {preview && person && row && !date && (
-        <PersonOverview key={person + from + to} row={row} items={matches} range={range} prior={prevLabel} open={visit} close={clear} />
+        <PersonOverview
+          key={person + from + to}
+          row={row}
+          items={matches}
+          range={range}
+          prior={prevLabel}
+          selected={search.get("salesShift")}
+          measure={search.get("salesMetric")}
+          update={update}
+          open={visit}
+          close={closeOverview}
+        />
       )}
       <section className={"card dailyCard" + (collapsed ? " isFolded" : "")} aria-label="Продажи по дням">
         <div className="dailyTop">

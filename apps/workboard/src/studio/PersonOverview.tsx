@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { ArrowUpRight, ChevronLeft, ChevronRight, Target, X } from "lucide-react";
 import { Trend } from "@/screens/today/Trend";
 import { display, metrics } from "@/screens/today/personalMetrics";
@@ -12,7 +11,6 @@ import "@/screens/today/personal.css";
 import "./person-overview.css";
 
 const choices = ["sales", "pace", "reply", "ppv"] as const;
-type Choice = (typeof choices)[number];
 
 function pointFor(one: JournalItem) {
   return {
@@ -29,17 +27,22 @@ function pointFor(one: JournalItem) {
 
 /** The team's authorised journal only. One point per shift, including when several
  * share a report day. Never average reply medians or read another login's goals. */
-export function PersonOverview({ row, items, range, prior, open, close }: {
+export function PersonOverview({ row, items, range, prior, selected, measure, update, open, close }: {
   row: Row; items: JournalItem[]; range: DayRange; prior: string; open: OpenShift; close: () => void;
+  selected: string | null; measure: string | null;
+  update: (patch: Record<string, string>) => void;
 }) {
-  const [picked, set] = useState("");
-  const [metric, show] = useState<Choice>("sales");
+  const metric = choices.find((key) => key === measure) ?? "sales";
   const shifts = [...items].sort((a, b) => a.startedAt.localeCompare(b.startedAt));
   const points = shifts.map(pointFor);
-  const index = picked ? shifts.findIndex((s) => s.key === picked) : -1;
+  const index = shifts.findIndex((s) => s.startedAt === selected);
   const active = index < 0 ? shifts.length - 1 : index;
   const current = shifts[active];
   if (!current) return null;
+  function choose(key: string) {
+    const picked = shifts.find((shift) => shift.key === key);
+    if (picked) update({ salesShift: picked.startedAt });
+  }
   const now = points[active]!.values;
   const before = points[active - 1]?.values;
   const { total, previous } = row;
@@ -52,16 +55,17 @@ export function PersonOverview({ row, items, range, prior, open, close }: {
         <Head title={row.personName} extra={
           <div className="row gap8 overview-steps">
             <button type="button" className="iconbtn" aria-label="Предыдущая смена" disabled={active === 0}
-              onClick={() => set(shifts[active - 1]!.key)}><ChevronLeft size={17} /></button>
+              onClick={() => choose(shifts[active - 1]!.key)}><ChevronLeft size={17} /></button>
             <span>{journalDates(current)} · {clock(current.startedAt)}–{current.ongoing ? "сейчас" : clock(current.endedAt)}</span>
             <button type="button" className="iconbtn" aria-label="Следующая смена" disabled={active + 1 === shifts.length}
-              onClick={() => set(shifts[active + 1]!.key)}><ChevronRight size={17} /></button>
+              onClick={() => choose(shifts[active + 1]!.key)}><ChevronRight size={17} /></button>
             <button type="button" className="iconbtn" aria-label="Вернуться ко всей команде" title="Вся команда" onClick={close}><X size={16} /></button>
           </div>
         } />
         <div className="metrics" role="group" aria-label="Показатели выбранной смены">
           {choices.map((key) => (
-            <button type="button" key={key} className="kpi" aria-pressed={metric === key} onClick={() => show(key)}
+            <button type="button" key={key} className="kpi" aria-pressed={metric === key}
+              onClick={() => update({ salesMetric: key === "sales" ? "" : key, salesShift: current.startedAt })}
               title={key === "sales" ? "Продажи в выбранной смене после комиссии площадки" : metrics[key].hint}>
               <span className="kpiName">{metrics[key].title}</span>
               <span className="kpiFigure">
@@ -71,7 +75,7 @@ export function PersonOverview({ row, items, range, prior, open, close }: {
             </button>
           ))}
         </div>
-        <Trend metric={metric} days={points} pick={set} selected={current.key} previousLabel=""
+        <Trend metric={metric} days={points} pick={choose} selected={current.key} previousLabel=""
           currentLabel={metrics[metric].title + " по сменам · " + span(range.from, range.to)} />
         <div className="overview-tail">
           <span>{time(current.workedMinutes)} в работе
