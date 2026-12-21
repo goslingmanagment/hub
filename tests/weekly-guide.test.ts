@@ -5,6 +5,7 @@ import { addDays, moscowDayStart } from "@agency_hub_core/look";
 import type { RuleSlot } from "../apps/runtime/src/services/sale-rule.ts";
 import { slotOccurrencesOf } from "../apps/runtime/src/services/schedule-slots.ts";
 import { guideSlots, weeklyGuide, type GuideShift, type PageRun } from "../apps/runtime/src/services/weekly-guide.ts";
+import { weeklyPaceOf } from "../apps/runtime/src/services/weekly-pace.ts";
 
 const monday = "2026-03-02";
 const start = Date.parse(moscowDayStart(monday));
@@ -29,6 +30,65 @@ const history = [140_000, 140_000, 140_000, 280_000, 280_000, 700_000].flatMap((
   shift(-41 + i * 7, n), shift(-40 + i * 7, n),
 ]);
 const input = { monday, history, slots, flexible: false, traffic: [] };
+
+describe("owner's calendar week pace", () => {
+  const person = { code: "one", name: "One", userIds: [7, 8], guide: weeklyGuide(input), roster: null };
+  const sale = (offset: number, userId: number, salesNetMills: number) => ({
+    date: addDays(monday, offset), userId, salesNetMills,
+    startedAt: new Date(start + offset * day).toISOString(),
+    endedAt: new Date(start + offset * day + 6 * hour).toISOString(),
+  });
+  const when = (offset: number, h: number) => new Date(start + offset * day + h * hour);
+
+  it("measures a partial night once, matching the person's own shifts on all logins and excluding the week before", () => {
+    const shifts = [sale(-1, 7, 1_000_000), sale(1, 7, 60_000), sale(1, 8, 40_000), sale(1, 9, 500_000)];
+    expect(weeklyPaceOf([person], [], when(0, 23)).rows[0]).toMatchObject({
+      state: "upcoming", left: 2, expectedMills: 0, nextStart: when(1, 0).toISOString(),
+    });
+    expect(weeklyPaceOf([person], [], when(1, 0.1)).rows[0]?.state).toBe("starting");
+    const half = weeklyPaceOf([person], shifts, when(1, 4)).rows[0]!;
+    expect(half).toMatchObject({
+      state: "behind", targetMills: 441_000, salesNetMills: 100_000, expectedMills: 110_250,
+      planned: 2, left: 2, neededMills: 227_330, currentUntil: when(1, 8).toISOString(),
+    });
+    expect(weeklyPaceOf([person], shifts, when(2, 6)).rows[0]).toMatchObject({ left: 1, neededMills: 341_000 });
+    expect(weeklyPaceOf([person], shifts, when(2, 8)).rows[0]).toMatchObject({
+      state: "missed", left: 0, expectedMills: 441_000, currentUntil: null, neededMills: null,
+    });
+    expect(weeklyPaceOf([person], [sale(1, 7, 441_000)], when(2, 8)).rows[0]?.state).toBe("reached");
+    expect(weeklyPaceOf([person], [sale(1, 7, 900_000)], when(2, 8)).rows[0]?.state).toBe("stretch");
+  });
+
+  it("uses each assignment's sales potential and never grades missing or leave weeks as zero sales", () => {
+    const short = { ...person, guide: { ...person.guide, slots: person.guide.slots.map((s, i) => ({
+      ...s, estimateMills: i ? 341_000 : 100_000,
+    })) } };
+    const away = { ...person, guide: weeklyGuide({ ...input, slots: [], leaves: [{ from: monday, to: addDays(monday, 6) }] }) };
+    const result = weeklyPaceOf([short, away, { ...person, guide: null }], [sale(1, 7, 105_000)], when(1, 20));
+    expect(result.rows).toMatchObject([
+      { state: "on_pace", expectedMills: 100_000, neededMills: 336_000 },
+      { state: "leave", expectedMills: null, targetMills: null },
+      { state: "pending", expectedMills: null, targetMills: null },
+    ]);
+    expect(weeklyPaceOf([person], [], when(7, 0)).rows[0]?.state).toBe("pending");
+  });
+
+  it("keeps a flexible day off free, then caps the remaining count by days still available", () => {
+    const options = guideSlots(Array.from({ length: 7 }, (_, i) => run(i)), monday).map((s) => ({ ...s, floating: true }));
+    const guide = weeklyGuide({ ...input, flexible: true, slots: options });
+    const flexible = { ...person, guide, roster: JSON.stringify({ version: 2, slots: options }) };
+    const early = weeklyPaceOf([flexible], [], when(2, 6)).rows[0]!;
+    expect(early).toMatchObject({ flexible: true, planned: 2, left: 2, expectedMills: 0, state: "upcoming" });
+    const split = [sale(2, 7, 50_000), sale(2, 8, 100_000)];
+    expect(weeklyPaceOf([flexible], split, when(2, 4)).rows[0]).toMatchObject({
+      left: 2, expectedMills: 110_250, salesNetMills: 150_000, state: "on_pace",
+    });
+    expect(weeklyPaceOf([flexible], split, when(3, 10)).rows[0]).toMatchObject({ left: 1, expectedMills: 220_500 });
+    expect(weeklyPaceOf([flexible], [], when(6, 4)).rows[0]).toMatchObject({ left: 1, expectedMills: 330_750, state: "behind" });
+    expect(weeklyPaceOf([flexible], [], when(6, 9)).rows[0]?.state).toBe("missed");
+    expect(weeklyPaceOf([{ ...flexible, roster: "invalid" }], [], when(2, 6)).rows[0]?.state).toBe("pending");
+  });
+});
 
 describe("weekly sales guide", () => {
   it("uses the Moscow start weekday at midnight and a single shift across parallel pages and a partial cover", () => {

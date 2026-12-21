@@ -17,11 +17,12 @@ import "./today.css";
 const TeamToday = leadOnly(() => import("./Team.js").then((module) => ({ default: module.TeamToday })));
 
 const TeamSales = leadOnly(() => import("../shifts/index.js").then(({ ShiftsScreen }) => ({ default: ShiftsScreen })));
+const OwnerPace = leadOnly(() => import("./OwnerPace.js"));
 const HomeHeader = lazy(() => import("./HomeHeader.js"));
 const Personal = lazy(() => import("./Personal.js"));
 
 export function TodayScreen() {
-  const { leadsTeam, role } = useMe();
+  const { leadsTeam, role, fullOwner } = useMe();
   const [params] = useSearchParams();
   const both = beta && leadsTeam && role !== "owner";
   const personal = both && (params.get("home") === "mine" || (role === "chatter" && !params.has("home")));
@@ -34,6 +35,9 @@ export function TodayScreen() {
           : <ScreenHeader title="Сегодня" meta={<span>{formatWeekdayDay(new Date())}</span>} />
       }
       <div className="wb-content today">
+        {beta && team && fullOwner && (
+          <Suspense fallback={<Skeleton height={350} radius={16} />}><OwnerPace /></Suspense>
+        )}
         {beta && !team && <PersonalWork />}
         {beta && (
           <Suspense fallback={<Skeleton height={350} radius={16} />}>

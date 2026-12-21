@@ -9,7 +9,7 @@ import { useMe } from "@/shared/useMe";
 import { beta, ownerHome, previewHref, previewId } from "./edition.js";
 import "./preview.css";
 
-function useChatters(enabled: boolean) {
+export function useChatters(enabled: boolean) {
   return useQuery({ queryKey: ["owner", "preview-chatters"], queryFn: previewChatters, enabled });
 }
 
