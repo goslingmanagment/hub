@@ -205,6 +205,13 @@ export const personPayTermSchema = z.object({
 
 // ── changes (the owner's, and the shape an agent proposes) ───────────────────
 
+/** Inclusive Moscow start dates, on all pages. Returning early never changes elapsed days. */
+export const scheduleLeaveSchema = z.object({ id: intId, from: businessDate, to: businessDate });
+export const scheduleLeaveEditSchema = z.union([
+  z.object({ from: businessDate, to: businessDate }).strict().refine((v) => v.from <= v.to, "Invalid leave dates"),
+  z.object({ cancelId: intId }).strict(),
+]);
+
 export const personScheduleInputSchema = z.object({
   /** Whose line: a page's own (its label), or the person's line for every page (null or absent). */
   pageLabel: z.string().min(1).nullable().optional(),
@@ -326,6 +333,7 @@ const saleTelegram = z.object({
 
 const hasEdits = (body: object) => Object.values(body).some((value) => value !== undefined);
 export const adminPersonUpdateBodySchema = personEdits.extend({
+  leave: scheduleLeaveEditSchema.optional(),
   /** A separate, explicitly confirmed change by the owner on their own card. Never in a proposal. */
   saleTelegram: saleTelegram.optional(),
 }).refine(hasEdits, "nothing to change")
@@ -405,6 +413,7 @@ export const adminPersonResponseSchema = z.object({
   saleTelegramId: telegramId.nullable().optional(),
   /** Every slot, oldest first. */
   scheduleSlots: z.array(personScheduleSlotSchema),
+  leaves: z.array(scheduleLeaveSchema).optional(),
   /** By model, oldest first. Money: the owner's only. */
   payTerms: z.array(personPayTermSchema),
   /** The person's proposals, newest first. */

@@ -29,6 +29,7 @@ import {
   lapseTeamQuestion,
   listPersonRows,
   listPersonScheduleSlotRows,
+  listScheduleLeaves,
   revokePersonDayLines,
   findPageSummaryByLabel,
   findTeamQuestion,
@@ -444,6 +445,9 @@ const daysAround = (day: string) => [-1, 0, 1].map((shift) => new Date(Date.pars
 async function refuseSwapClash(db: QuestionsApp["db"], facts: TeamFacts, swap: TeamQuestionSwapRow, input: { asked: boolean }): Promise<void> {
   const of = (personId: number) => listPersonDaySwaps(db, { personId, days: daysAround(swap.date), pageIds: swap.pageIds });
   const clashes = (hours: ReadonlyArray<{ date: string; startMinute: number; endMinute: number }>) => hours.some((one) => swapHoursOverlap(one, swap));
+  if ((await listScheduleLeaves(db, [swap.coverPersonId], swap.date, swap.date)).length) {
+    throw new ConflictError("У того, кто выходит на замену, в этот день отпуск", { reason: "swap_cover_off" });
+  }
   const absent = await of(swap.absentPersonId);
   if (clashes(absent.off)) throw new ConflictError("На эти часы подмена уже стоит", { reason: "swap_taken" });
   if (input.asked && clashes(absent.asked)) throw new ConflictError("Подмену на эти часы уже спросили, ждёт ответа", { reason: "swap_asked" });

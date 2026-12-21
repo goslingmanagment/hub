@@ -640,20 +640,56 @@ const SLOT_COLUMNS = sql`
   s.id, s.person_id, s.page_id, (select pg.label from pages pg where pg.id = s.page_id) as page_label, s.start_minute,
   s.end_minute, s.weekdays, s.valid_from, s.valid_to, s.kind, s.question_id`;
 
-/**
- * The STANDING schedule: by person, then the line (every page first, then by page), oldest first: a slot with no known
- * start comes first. A swap's one-day lines (0422 `kind`) are not here, on purpose: the person's card, the standing grid,
- * the agents' people door and a schedule change read the standing lines alone, and a swap is never a change of them.
- * Who is scheduled on a day reads `listPersonDayLineRows` beside this (the sale rule's slots, «Сегодня»).
+/** The owner edits the original slots. Operational readers share the same intervals with leave
+ * removed on every page, by the Moscow date the shift starts. A slot spanning a leave yields two
+ * pieces with the original id. Open ends stay unbounded. Approved swaps are separate day lines.
  */
-export async function listPersonScheduleSlotRows(db: Database, personIds?: readonly number[]): Promise<PersonScheduleSlotRow[]> {
-  const where = personIds === undefined ? sql`where s.kind is null` : sql`where s.kind is null and s.person_id = any(${ids(personIds)})`;
+export async function listPersonScheduleSlotRows(
+  db: Database, personIds?: readonly number[], mode: "effective" | "standing" = "effective",
+): Promise<PersonScheduleSlotRow[]> {
+  const who = personIds === undefined ? sql`` : sql`and s.person_id = any(${ids(personIds)})`;
+  const source = mode === "standing" ? sql`person_schedule_slots` : sql`(
+    select s.id, s.person_id, s.page_id, s.start_minute, s.end_minute, s.weekdays, s.kind, s.question_id,
+           lower(piece) as valid_from, upper(piece) - 1 as valid_to
+      from person_schedule_slots s
+      cross join lateral unnest(
+        datemultirange(daterange(s.valid_from, s.valid_to, '[]')) - coalesce((
+          select range_agg(daterange(l.starts_on, coalesce(l.return_on, l.ends_on + 1), '[)'))
+            from person_schedule_leaves l where l.person_id = s.person_id
+        ), '{}'::datemultirange)
+      ) as intervals(piece)
+     where s.kind is null ${who}
+  )`;
   const result = await db.execute<Row>(sql`
     select ${SLOT_COLUMNS}
-      from person_schedule_slots s
-      ${where}
+      from ${source} s
+     where s.kind is null ${who}
      order by s.person_id, s.page_id nulls first, s.valid_from nulls first, s.id`);
   return result.rows.map(slotOf);
+}
+
+/** Leave days still in effect in the requested interval, including the elapsed part of a shortened leave. */
+export async function listScheduleLeaves(db: Database, personIds: readonly number[], from: string, to?: string) {
+  const result = await db.execute<Row>(sql`
+    select id, person_id, starts_on, coalesce(return_on - 1, ends_on) as ends_on
+      from person_schedule_leaves
+     where person_id = any(${ids(personIds)}) and starts_on <= coalesce(return_on - 1, ends_on)
+       and coalesce(return_on - 1, ends_on) >= ${from}::date
+       ${to ? sql`and starts_on <= ${to}::date` : sql``}
+     order by starts_on, id`);
+  return result.rows.map((r) => ({ id: Number(r.id), personId: Number(r.person_id), from: day(r.starts_on), to: day(r.ends_on) }));
+}
+
+/** The caller holds the person's registry and swap locks. Never modify the standing slots. */
+export async function writeScheduleLeave(db: Database, personId: number, by: number | null,
+  change: { from: string; to: string } | { id: number; returnOn: string }) {
+  if ("returnOn" in change) {
+    await db.execute(sql`update person_schedule_leaves set return_on = ${change.returnOn}::date, ended_by_user_id = ${by}
+      where id = ${change.id} and person_id = ${personId}`);
+  } else {
+    await db.execute(sql`insert into person_schedule_leaves (person_id, starts_on, ends_on, created_by_user_id)
+      values (${personId}, ${change.from}::date, ${change.to}::date, ${by})`);
+  }
 }
 
 /** The swaps' one-day lines (0422) of the Moscow days `from`..`to` not taken back: who covers and who is off, by day. */

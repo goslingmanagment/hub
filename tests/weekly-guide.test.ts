@@ -60,10 +60,10 @@ describe("weekly sales guide", () => {
     expect(weeklyGuide({ ...input, slots: slots.slice(0, 1) }).baseMills).toBe(210_000);
   });
 
-  it("keeps zero-sale shifts in the denominator and never grades a flexible roster or a cold start", () => {
+  it("keeps zero-sale shifts in the denominator and avoids a point estimate on a cold start", () => {
     const half = history.map((s, i) => i % 2 ? { ...s, own: [] } : s);
     expect(weeklyGuide({ ...input, history: half }).baseMills).toBe(210_000);
-    expect(weeklyGuide({ ...input, flexible: true })).toMatchObject({ mode: "range", targetMills: null, slots: [] });
+    expect(weeklyGuide({ ...input, flexible: true, history: history.slice(-6) })).toMatchObject({ mode: "range", targetMills: null, slots: [] });
     expect(weeklyGuide({ ...input, slots: [] }).mode).toBe("no_schedule");
     expect(weeklyGuide({ ...input, history: [] }).mode).toBe("learning");
     expect(weeklyGuide({ ...input, history: history.slice(0, 6) }).targetMills).toBeNull();
@@ -74,6 +74,46 @@ describe("weekly sales guide", () => {
     ) });
     expect(other(1).targetMills).toBeNull();
     expect(other(2).range!.highMills).toBe(2 * other(1).range!.highMills);
+  });
+
+  it("forecasts distinct days rather than seven assignments, cutting leave and counting a fixed cover once", () => {
+    const choices = guideSlots(Array.from({ length: 7 }, (_, i) => run(i)), monday);
+    const shifts = Array.from({ length: 6 }, (_, week) => Array.from(
+      { length: 5 + week % 2 }, (_, day) => shift(-42 + 7 * week + day, 140_000),
+    )).flat();
+    // An extra login on the same day and a long handover do not inflate or erase that day.
+    shifts[0]!.work.endedAt += 5 * hour;
+    const source = { ...input, slots: choices, flexible: true, history: [...shifts, { ...shifts[1]!, userId: 8 }] };
+    const predicted = weeklyGuideSchema.parse(weeklyGuide(source));
+    expect(predicted).toMatchObject({
+      mode: "target", targetMills: 840_000, slots: [],
+      forecast: { shifts: 6, availableDays: 7, weeklyCounts: [5, 6, 5, 6, 5, 6], minutes: 2880, perShiftMills: 140_000 },
+    });
+    const leaves = [{ from: monday, to: addDays(monday, 1) }];
+    const partial = weeklyGuide({ ...source, leaves, slots: choices.slice(2) });
+    expect(partial).toMatchObject({ forecast: { shifts: 4, availableDays: 5 }, targetMills: 560_000, leaves });
+    const withCover = weeklyGuide({ ...source, leaves, slots: [{ ...choices[2]!, floating: false }, ...choices.slice(3)] });
+    expect(withCover).toMatchObject({ forecast: { shifts: 3, availableDays: 4 }, targetMills: 560_000 });
+    expect(withCover.slots.map((s) => s.start)).toEqual([new Date(choices[2]!.start).toISOString()]);
+    const away = weeklyGuide({ ...source, slots: [], leaves: [{ from: monday, to: addDays(monday, 6) }] });
+    expect(away).toMatchObject({ mode: "no_schedule", slots: [], targetMills: null, baseMills: null });
+    expect(away.stretch).toBeUndefined();
+    expect(away.forecast).toBeUndefined();
+  });
+
+  it("sets a second target from three recent repeat performances without turning a windfall into a requirement", () => {
+    const normal = history.map((s) => shift(Math.round((s.work.startedAt - start) / day), 140_000));
+    const withPeaks = (n: number) => weeklyGuide({ ...input, history: normal.map((s, i) =>
+      i >= normal.length - n ? shift(Math.round((s.work.startedAt - start) / day), 700_000) : s) });
+    expect(withPeaks(1).stretch).toBeUndefined();
+    expect(withPeaks(2).stretch).toBeUndefined();
+    const high = withPeaks(3);
+    expect(high.targetMills).toBe(280_000);
+    expect(high.stretch).toMatchObject({ targetMills: 350_000, repeatedRateMills: 100_000, rateMills: 25_000 });
+    const typical = weeklyGuide(input);
+    expect(typical.stretch?.repeatedRateMills).toBe(40_000);
+    expect(typical.stretch?.rateMills).toBe(35_750);
+    expect(weeklyGuide({ ...input, history: history.slice(-9) }).stretch).toBeUndefined();
   });
 
   it("prices a partial night by purchases, distinct buyers and conversations during that part", () => {

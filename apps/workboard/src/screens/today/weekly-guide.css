@@ -79,3 +79,26 @@
   .guide-slot span:first-child { grid-row: span 2; }
   .guide-slot span:nth-child(2) { text-align: right; }
 }
+.wb-studio .guide-next,
+.guide-next-method h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.wb-studio .guide-next {
+  margin-top: 14px;
+  padding: 10px 0 0;
+  border-top: 1px solid #fff2;
+  color: #ffe2bd;
+  line-height: 1.4;
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.wb-studio .guide-next.is-done { color: #a2edcd; }
+.wb-studio .guide-next b { margin-left: auto; font-size: 15px; font-weight: 630; }
+.wb-studio .guide-prediction { display: block; margin-top: 3px; color: #ffe2bd; }
+.wb-studio .guide-leave { display: grid; justify-items: start; gap: 6px; color: #ffcdac; }
+.wb-studio .guide-leave strong { font-size: 30px; letter-spacing: -.03em; color: white; }
+.wb-studio .guide-leave p { font-size: 14px; line-height: 1.5; max-width: 32ch; color: #f2eaf5; margin: 8px 0; }
+.guide-next-method h3 svg { color: var(--ui-accent); }

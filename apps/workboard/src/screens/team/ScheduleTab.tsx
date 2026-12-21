@@ -16,6 +16,7 @@ import {
   type RegistryPerson,
   type Slot,
 } from "./registry.js";
+import { beta } from "@/app/edition";
 import { useMe } from "@/shared/useMe";
 
 /**
@@ -49,7 +50,7 @@ export function ScheduleTab({ person, card, cardFailed, onRetry, isOwner }: {
       )}
       <div className="people-grid">
         <PagesBlock person={person} onEdit={isOwner ? () => setEditing("pages") : undefined} />
-        <ScheduleBlock person={person} slots={card?.scheduleSlots ?? null} onEdit={isOwner && person.kind === "human" ? () => setEditing("schedule") : undefined} />
+        <ScheduleBlock person={person} slots={card?.scheduleSlots ?? null} leaves={card?.leaves} onEdit={isOwner && person.kind === "human" ? () => setEditing("schedule") : undefined} />
         {isOwner && !fullOwner && person.kind === "human" && (
           <div className="people-grid__wide">
             <Card title="Условия оплаты"><p className="access-text">В тестовой команде денег нет: условия и выплаты считает ledger агентства, а тестовую команду он не знает.</p></Card>
@@ -122,7 +123,7 @@ const SLOT_SOURCE_NOTE: string | null = null;
  * The slots, by line: the person's line for every page, then each page that has its own; under each line its earlier and
  * later slots (the owner's card has them all; a team lead sees what holds now).
  */
-function ScheduleBlock({ person, slots, onEdit }: { person: RegistryPerson; slots: readonly Slot[] | null; onEdit: (() => void) | undefined }) {
+function ScheduleBlock({ person, slots, leaves, onEdit }: { person: RegistryPerson; leaves: OwnerCard["leaves"]; slots: readonly Slot[] | null; onEdit: (() => void) | undefined }) {
   const today = moscowToday();
   const lines = scheduleLines(person, slots);
   return (
@@ -131,6 +132,7 @@ function ScheduleBlock({ person, slots, onEdit }: { person: RegistryPerson; slot
       description={<>Время московское. Слот решает, чья продажа на стыке смен.{SLOT_SOURCE_NOTE && <span className="registry-source">{SLOT_SOURCE_NOTE}</span>}</>}
       actions={onEdit && <Button size="sm" variant="ghost" icon={CalendarPlus} onClick={onEdit}>Изменить с даты</Button>}
     >
+      {beta && onEdit && person.role === "chatter" && slots && <LeaveEditor person={person} leaves={leaves ?? []} />}
       {lines.length === 0 ? <p className="access-text">Графика нет.</p> : (
         <div className="registry-lines">
           {lines.map((line) => {
@@ -159,6 +161,76 @@ function ScheduleBlock({ person, slots, onEdit }: { person: RegistryPerson; slot
         </div>
       )}
     </Card>
+  );
+}
+
+type Leave = NonNullable<OwnerCard["leaves"]>[number];
+
+function LeaveEditor({ person, leaves }: { person: RegistryPerson; leaves: Leave[] }) {
+  const update = useUpdatePerson(person.code);
+  const today = moscowToday();
+  const [dialog, open] = useState<"new" | Leave | null>(null);
+  const [from, setFrom] = useState(addDays(today, 1));
+  const [to, setTo] = useState(addDays(today, 7));
+  const [error, fail] = useState("");
+  const cancel = dialog && dialog !== "new" ? dialog : null;
+  const close = () => { if (!update.isPending) open(null); };
+  const show = (value: "new" | Leave) => { fail(""); open(value); };
+  const invalid = !cancel && (!from || !to || from < today || to < from);
+  function save() {
+    if (update.isPending || invalid) return;
+    fail("");
+    update.mutate({ leave: cancel ? { cancelId: cancel.id } : { from, to } }, {
+      onSuccess: () => { open(null); toast.success(cancel ? "График восстановлен" : "Отпуск сохранён"); },
+      onError: (e) => {
+        const { message } = refusal(e);
+        fail(message.includes("overlaps a cover") ? "Есть подмена на эти даты. Сначала измените её."
+          : message.includes("overlaps") ? "Этот период пересекается с другим отпуском."
+          : message.includes("started shift") ? "Сегодняшняя смена уже началась. Выберите дату с завтрашнего дня."
+          : message.includes("already ended") ? "Свободных дат для отмены уже нет."
+          : "Не удалось изменить отпуск. Обновите карточку и проверьте даты.");
+      },
+    });
+  }
+  return (
+    <div className="registry-lines">
+      {leaves.map((row) => (
+        <div className="registry-slot-line" key={row.id}>
+          <strong>Отпуск · {formatDay(row.from)} — {formatDay(row.to)}</strong>
+          <Button size="sm" variant="ghost" onClick={() => show(row)}>{row.from <= today ? "Завершить" : "Отменить"}</Button>
+        </div>
+      ))}
+      <div><Button size="sm" icon={CalendarPlus} onClick={() => show("new")}>Добавить отпуск</Button></div>
+      {dialog && (
+        <Modal title={`Отпуск · ${person.displayName}`} onClose={close} explicitCloseOnly actions={(
+          <>
+            <Button disabled={update.isPending} onClick={close}>Назад</Button>
+            <Button variant="primary" loading={update.isPending} disabled={invalid} onClick={save}>
+              {cancel ? "Восстановить график" : "Сохранить отпуск"}
+            </Button>
+          </>
+        )}>
+          <div className="access-invite">
+            {cancel ? (
+              <p>Восстановить обычный график на оставшиеся дни отпуска с {formatDay(cancel.from)} по {formatDay(cancel.to)}? Начавшиеся смены сохранятся без изменений.</p>
+            ) : (
+              <>
+                <div className="registry-form__row">
+                  <Field label="Первый день">{(control) => <TextInput {...control} type="date" min={today} value={from} onChange={(e) => {
+                    setFrom(e.target.value);
+                    if (e.target.value > to) setTo(e.target.value);
+                  }} />}</Field>
+                  <Field label="Последний день включительно">{(control) => <TextInput {...control} type="date" min={from || today} value={to} onChange={(e) => setTo(e.target.value)} />}</Field>
+                </div>
+                <p className="access-text">Отменяются смены на всех страницах, которые начинаются в эти даты по Москве. График возобновится автоматически. Обновление ориентира занимает до 10 минут.</p>
+                {invalid && <p className="ui-field__error">Укажите период начиная с сегодняшнего дня.</p>}
+              </>
+            )}
+            {error && <Notice tone="danger" role="alert">{error}</Notice>}
+          </div>
+        </Modal>
+      )}
+    </div>
   );
 }
 

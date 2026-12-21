@@ -123,7 +123,8 @@ export const ROUTE_OBJECTS: Readonly<Record<string, Readonly<Record<string, Fiel
   agentCustomOrderUpdate: { code: "order" },
   adminPerson: { code: "personCode" },
   // Only external Telegram ids, not Hub user ids. The change itself requires a live owner's own session.
-  adminPersonUpdate: { code: "personCode", saleTelegram: "none" },
+  // A return is scoped to the named person's own leave list (a foreign cancelId matches nothing).
+  adminPersonUpdate: { code: "personCode", saleTelegram: "none", leave: "none" },
   // A new person's code: nobody's yet (a code of an existing person is refused by the service).
   adminPersonCreate: { code: "none" },
   // The caller's own device (the service refuses another login's).

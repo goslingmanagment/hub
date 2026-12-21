@@ -133,6 +133,7 @@ function accountShiftJournal(request: DemoRequest): Journal {
     ...response,
     weeklyGuide: {
       from, to: addDays(from, 6), mode: "target", flexible: false,
+      stretch: { targetMills: 1_295_000, repeatedRateMills: 41_000, rateMills: 37_000 },
       baseMills: 1_120_000, targetMills: 1_155_000, range: null, bestWeekMills: 1_380_000,
       slots: Array.from({ length: 5 }, (_, i) => {
         const start = Date.parse(addDays(from, i) + "T08:00:00+03:00");

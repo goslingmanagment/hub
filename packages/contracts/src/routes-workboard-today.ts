@@ -97,6 +97,19 @@ export const weeklyGuideSchema = z.object({
   to: businessDate,
   mode: z.enum(["target", "range", "learning", "no_schedule"]),
   flexible: z.boolean(),
+  /** Only forecast a count. Dates in slots are actual assignments, never assumed work days. */
+  forecast: z.object({
+    shifts: count, weeklyCounts: z.array(count), availableDays: count,
+    minutes: count, expectedMinutes: count, pages: z.array(z.string()), perShiftMills: mills.nullable(),
+    sample: count, rateMills: mills.nullable(), growthRateMills: mills.nullable(),
+  }).optional(),
+  stretch: z.object({
+    targetMills: mills, repeatedRateMills: mills.nullable(), rateMills: mills.nullable(),
+  }).optional(),
+  leaves: z.array(z.object({ from: businessDate, to: businessDate })).optional(),
+  swaps: z.array(z.object({
+    kind: z.enum(["off", "cover"]), start: isoTimestamp, end: isoTimestamp, pages: z.array(z.string()),
+  })).optional(),
   baseMills: mills.nullable(),
   targetMills: mills.nullable(),
   range: z.object({ lowMills: mills, highMills: mills }).nullable(),
@@ -104,6 +117,8 @@ export const weeklyGuideSchema = z.object({
   slots: z.array(z.object({
     start: isoTimestamp, end: isoTimestamp, pages: z.array(z.string()),
     expectedMinutes: count, sample: count, weeks: count,
+    /** Share of a comparable shift's sales opportunity when page handovers shorten one of the runs. */
+    coveragePercent: count.optional(),
     rateMills: mills.nullable(), growthRateMills: mills.nullable(), estimateMills: mills.nullable(),
   })),
   comparison: z.object({
