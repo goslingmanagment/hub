@@ -1,7 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
-import { listCustomSaleFacts } from "./custom-orders.ts";
+import { listCustomSaleFacts, type CustomPageMessageRow } from "./custom-orders.ts";
 import { testPageSql } from "./realm.ts";
 
 // Заказ кастома, a custom with no order (customs facts spec §8; table custom_findings, 0436): one trace of a custom no
@@ -17,6 +17,45 @@ const date = (value: unknown) => (value === null || value === undefined ? null :
 const ids = (values: readonly number[]) => sql`${sql.param(values.map(String))}::bigint[]`;
 const texts = (values: readonly string[]) => sql`${sql.param([...values])}::text[]`;
 const times = (values: ReadonlyArray<Date | null>) => sql`${sql.param(values.map((value) => value?.toISOString() ?? null))}::timestamptz[]`;
+
+/** A new send can wrap an old file in a new offer. Check every original (also inside bundles)
+ * and the actual conversation. Earlier use elsewhere is suspect. A later resale is fine. */
+export async function freshCustomDelivery(db: Database, input: { sent: CustomPageMessageRow; proof: CustomPageMessageRow; since: Date }): Promise<boolean> {
+  const { sent, proof, since } = input;
+  const result = await db.execute<{ fresh: boolean }>(sql`
+    select count(distinct mo.offer_ordinal) = ${sent.media} and bool_and(
+      coalesce(r.created_at_platform between ${since.toISOString()}::timestamptz and m.occurred_at, false)
+      and not exists (
+        select 1 from creator_media prev
+        where prev.page_id = cm.page_id and prev.media_ref = cm.media_ref and (
+          exists (select 1 from message_media_offers other where other.page_id = prev.page_id
+            and other.media_offer_ref = prev.media_offer_ref and other.conversation_ref is distinct from m.conversation_ref
+            and (other.message_created_at is null or other.message_created_at <= m.occurred_at))
+          or exists (select 1 from message_media_offers other where other.page_id = prev.page_id
+            and other.bundle_ref = any(prev.bundle_refs) and other.conversation_ref is distinct from m.conversation_ref
+            and (other.message_created_at is null or other.message_created_at <= m.occurred_at))))
+    ) as fresh
+    from message_archive m
+    join message_archive p on p.id = ${proof.archiveId} and p.account_id = m.account_id and p.conversation_ref = m.conversation_ref
+    join message_media_offers mo on mo.page_id = m.account_id and mo.message_ref = m.message_ref
+    left join creator_media_bundles cb on cb.page_id = mo.page_id and cb.bundle_ref = mo.bundle_ref
+    left join lateral unnest(case when mo.bundle_ref is not null then cb.member_refs else array[mo.media_offer_ref] end) b(ref) on true
+    left join creator_media cm on cm.page_id = mo.page_id and cm.platform = mo.platform and cm.media_offer_ref = b.ref
+    left join creator_raw_media r on r.page_id = cm.page_id and r.media_ref = cm.media_ref
+    where m.id = ${sent.archiveId} and m.account_id = ${sent.pageId} and m.deleted_at is null and p.deleted_at is null`);
+  return result.rows[0]?.fresh === true;
+}
+
+/** Only the version-checked review can take this step, under the same row lock as a human decision. */
+export async function dismissReviewedCustomFinding(db: Database, input: {
+  id: number; reason: "duplicate" | "delivered" | "not_agreed" | "not_asked"; agentKeyId: number; at: Date;
+}): Promise<boolean> {
+  const result = await db.execute(sql`
+    update custom_findings set status = 'dismissed', dismiss_reason = ${input.reason},
+      resolved_by_agent_key_id = ${input.agentKeyId}, resolved_at = ${input.at.toISOString()}::timestamptz
+    where id = ${input.id} and status = 'open' and not manual_only`);
+  return (result.rowCount ?? 0) > 0;
+}
 
 /** The words of a custom in a note: Latin either case, Cyrillic either case whatever the database's locale. */
 const CUSTOM_WORD = String.raw`(custom|[кК][аА][сС][тТ][оО][мМ])`;
@@ -114,7 +153,7 @@ export async function insertCustomSaleFindings(db: Database, input: { from: Date
     insert into custom_findings (source, ref, page_id, fan_id, amount_mills, quote, happened_at, created_at)
     select 'sale', t.id::text, t.platform_account_id, t.fan_id, ${amountOf}, ${quoteOf(sql`x.quote`)}, t.occurred_at, ${input.now.toISOString()}::timestamptz
     from (select distinct on (id) id, quote from tips where quote ~* ${CUSTOM_WORD} order by id) x join transactions t on t.id = x.id
-    on conflict (source, ref) do nothing`);
+    on conflict do nothing`);
   return result.rowCount ?? 0;
 }
 
@@ -140,7 +179,7 @@ export async function insertShiftReportCustomFindings(db: Database, input: { sin
     where t.is_active and t.gross_amount_mills > 0
       and not exists (select 1 from custom_order_payments cp where cp.transaction_id = t.id)
       and not exists (select 1 from custom_findings cf where cf.source in ('sale', 'shift_report') and cf.ref = t.id::text)
-    on conflict (source, ref) do nothing`);
+    on conflict do nothing`);
   return result.rowCount ?? 0;
 }
 
@@ -166,7 +205,7 @@ export async function insertCustomFindingsOfSales(
     left join pages p on p.id = t.platform_account_id
     left join fans f on f.id = t.fan_id
     where x.page_id is null or exists (select 1 from pages xp where xp.id = x.page_id)
-    on conflict (source, ref) do nothing`);
+    on conflict do nothing`);
   return result.rowCount ?? 0;
 }
 
@@ -189,8 +228,9 @@ export async function insertCustomCardFindings(
 export async function listCustomFindingKeys(db: Database, keys: ReadonlyArray<{ source: string; ref: string }>): Promise<Set<string>> {
   if (keys.length === 0) return new Set();
   const result = await db.execute<Row>(sql`
-    select f.source, f.ref from custom_findings f
-    join unnest(${texts(keys.map((key) => key.source))}, ${texts(keys.map((key) => key.ref))}) as x(source, ref) on x.source = f.source and x.ref = f.ref`);
+    select x.source, x.ref from custom_findings f
+    join unnest(${texts(keys.map((key) => key.source))}, ${texts(keys.map((key) => key.ref))}) as x(source, ref)
+      on x.ref = f.ref and (x.source = f.source or (x.source = 'sale' and f.source = 'shift_report'))`);
   return new Set(result.rows.map((row) => `${String(row.source)}:${String(row.ref)}`));
 }
 
@@ -204,6 +244,7 @@ export async function copyCustomSaleDismissals(db: Database): Promise<number> {
     select 'sale', d.transaction_id::text, t.platform_account_id, t.fan_id, ${amountOf}, coalesce(t.occurred_at, d.dismissed_at),
       'dismissed', 'not_custom', d.user_id, d.dismissed_at, d.dismissed_at
     from custom_sale_dismissals d left join transactions t on t.id = d.transaction_id
+    where not exists (select 1 from custom_findings cf where cf.source = 'shift_report' and cf.ref = d.transaction_id::text)
     on conflict (source, ref) do update set status = 'dismissed', dismiss_reason = 'not_custom',
       resolved_by_user_id = excluded.resolved_by_user_id, resolved_by_agent_key_id = null, resolved_at = excluded.resolved_at
     where custom_findings.status = 'open'`);

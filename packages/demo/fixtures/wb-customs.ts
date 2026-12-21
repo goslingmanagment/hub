@@ -502,24 +502,22 @@ interface DemoFinding {
   amount: number | null;
   quote: string | null;
   hoursAgo: number;
-  /** The reader dismissed it as «не кастом». */
-  byAgent?: boolean;
+  dismissal?: NonNullable<CustomFinding["dismissReason"]>;
 }
 
 const FINDINGS: readonly DemoFinding[] = [
   { id: 501, source: "sale", page: "mia-1", fanIndex: 5, amount: 320_000, quote: "can we do the beach one for 320?", hoursAgo: 30 },
-  { id: 502, source: "fan_chat", page: "mia-2", fanIndex: 8, amount: 90_000, quote: "ok then the video with the red dress", hoursAgo: 52 },
-  { id: 503, source: "fan_chat", page: "nova-1", fanIndex: 4, amount: 130_000, quote: "send me the price for a personal video", hoursAgo: 8 },
+  { id: 502, source: "fan_chat", page: "mia-2", fanIndex: 8, amount: null, quote: "ok then the video with the red dress", hoursAgo: 52 },
+  { id: 503, source: "fan_chat", page: "nova-1", fanIndex: 4, amount: null, quote: "send me the price for a personal video", hoursAgo: 8, dismissal: "not_agreed" },
   { id: 504, source: "sale", page: "ivy-1", fanIndex: 6, amount: 75_000, quote: "for the special video", hoursAgo: 75 },
   { id: 505, source: "work_chat", page: null, fanIndex: null, amount: null, quote: "📦 Описание заказа: йога в белом, 6 минут", hoursAgo: 20 },
   { id: 506, source: "shift_report", page: "mia-3", fanIndex: 9, amount: 45_000, quote: "кастом, фото в купальнике", hoursAgo: 40 },
-  // The reader read the chats around these two and found no custom («Отклонено агентом»): a person may bring them back.
-  { id: 507, source: "sale", page: "ivy-1", fanIndex: 2, amount: 49_500, quote: "thanks for the chat babe", hoursAgo: 22, byAgent: true },
-  { id: 508, source: "sale", page: "mia-2", fanIndex: 7, amount: 120_000, quote: null, hoursAgo: 60, byAgent: true },
+  { id: 507, source: "sale", page: "ivy-1", fanIndex: 2, amount: 49_500, quote: "thanks for the chat babe", hoursAgo: 22, dismissal: "not_custom" },
+  { id: 508, source: "sale", page: "mia-2", fanIndex: 7, amount: 120_000, quote: null, hoursAgo: 60, dismissal: "delivered" },
 ];
 /** The findings answered in this demo: recorded, linked or dismissed; the agent's dismissals until a person brings one back. */
 const resolved = new Map<number, { status: CustomFinding["status"]; orderCode: string | null; reason: CustomFinding["dismissReason"]; byAgent?: boolean }>(
-  FINDINGS.filter((finding) => finding.byAgent === true).map((finding) => [finding.id, { status: "dismissed", orderCode: null, reason: "not_custom", byAgent: true }]),
+  FINDINGS.filter((finding) => finding.dismissal).map((finding) => [finding.id, { status: "dismissed", orderCode: null, reason: finding.dismissal!, byAgent: true }]),
 );
 
 function findingWire(finding: DemoFinding, now: number): CustomFinding {

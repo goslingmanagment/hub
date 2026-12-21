@@ -1,6 +1,7 @@
 import type { AgentCustomFindingsBody, CustomReviewVerdict } from "@agency_hub_core/contracts";
 import {
-  findCustomFinding, findCustomOrder, findCustomPageMessage, insertCustomFindingEvent, listCustomSaleFacts,
+  dismissReviewedCustomFinding, findCustomFinding, findCustomOrder, findCustomPageMessage, freshCustomDelivery,
+  insertCustomFindingEvent, listCustomSaleFacts,
   type CustomPageMessageRow, type Database,
 } from "@agency_hub_core/db";
 
@@ -29,7 +30,7 @@ export function repliedToFile(input: {
   return isAccessibleFile(sent, fanId, since) && !!at && at >= sent.at && reply?.pageId === sent.pageId && reply.replyTo === sent.messageRef;
 }
 
-/** A review is an observation only. The same lock as the human answer keeps an old pass from overwriting a decision. */
+/** Advisory by default. Only an explicit, evidenced decision can close a new finding, never an order or payment. */
 export async function reviewFinding(db: Database, input: Input, pageId: number, agentKeyId: number, now: Date) {
   const review = input.review!;
   return db.transaction(async (tx) => {
@@ -51,24 +52,36 @@ export async function reviewFinding(db: Database, input: Input, pageId: number, 
       if (proof && (!when || when < sent.at || proof.pageId !== pageId || proof.replyTo !== null)) return "unverified" as const;
       if (!proof && !sent.text?.trim()) return "unverified" as const;
     }
-    if (verdict === "waiting") {
-      if (row.source === "fan_chat" || !when || when < row.happenedAt || !Number.isSafeInteger(Number(row.ref))) return "unverified" as const;
-      const sale = (await listCustomSaleFacts(store, { orderId: 0, transactionIds: [Number(row.ref)] })).get(Number(row.ref));
-      if (!sale?.live || sale.reversed || sale.heldBy !== null || sale.fanId !== row.fanId || sale.pageId !== pageId
-        || !["subscription", "tip"].includes(sale.kind)) return "unverified" as const;
-    }
+    const mayResolve = review.resolve === true && !row.manualOnly && !!when && when >= row.happenedAt;
+    const payment = row.source !== "fan_chat";
+    const transactionId = Number(row.ref);
+    const sale = payment && (verdict === "waiting" || verdict === "lead" || mayResolve) && Number.isSafeInteger(transactionId)
+      ? (await listCustomSaleFacts(store, { orderId: 0, transactionIds: [transactionId] })).get(transactionId) : null;
+    const live = sale?.live && !sale.reversed && sale.heldBy === null && sale.fanId === row.fanId && sale.pageId === pageId
+      && (sale.kind === "subscription" || sale.kind === "tip");
+    if (verdict === "waiting" && (!live || !when || when < row.happenedAt)) return "unverified" as const;
     if (verdict === "order") {
       const order = review.code ? await findCustomOrder(store, Number(review.code.slice(2))) : null;
       if (!order || order.fanId !== row.fanId || order.pageId !== pageId || order.state === "cancelled"
         || (order.givenAt && order.givenAt < row.happenedAt)) return "unverified" as const;
     }
-    if (verdict === "lead" && row.source !== "fan_chat") return "unverified" as const;
-    // Keep references only. The board reads the current text from the archive and drops the assessment on new evidence.
+    // A report may call the included tier benefit a custom before the holder chooses it.
+    // Never dismiss a tip as a negotiation, or let a matching order swallow a separate payment.
+    if (verdict === "lead" && payment && !(row.source === "shift_report" && live && sale.kind === "subscription")) return "unverified" as const;
+    let reason: Parameters<typeof dismissReviewedCustomFinding>[1]["reason"] | undefined;
+    if (mayResolve && (!payment || live)) {
+      if (verdict === "order" && !payment) reason = "duplicate";
+      if (verdict === "lead") reason = payment ? "not_asked" : "not_agreed";
+      if ((verdict === "delivery" || verdict === "reply") && sent && proof
+        && await freshCustomDelivery(store, { sent, proof, since: row.happenedAt })) reason = "delivered";
+    }
+    const closed = reason && await dismissReviewedCustomFinding(store, { id: row.id, reason, agentKeyId, at: now });
+    // Keep references only. The board reads the current text for assessments. People can reopen agent dismissals.
     await insertCustomFindingEvent(store, {
-      findingId: row.id, door: "api", event: "custom_finding.reviewed", agentKeyId, at: now,
-      changes: { verdict, revision: row.revision, proofId: proof?.archiveId, proofHash: proof?.textHash,
+      findingId: row.id, door: "api", event: closed ? "custom_finding.dismissed" : "custom_finding.reviewed", agentKeyId, at: now,
+      changes: { ...(closed && { reason }), verdict, revision: row.revision, proofId: proof?.archiveId, proofHash: proof?.textHash,
         deliveryId: sent?.archiveId, deliveryHash: sent?.textHash, code: review.code },
     });
-    return "reviewed" as const;
+    return closed ? "dismissed" as const : "reviewed" as const;
   });
 }

@@ -124076,6 +124076,12 @@
                             "code": {
                               "type": "string",
                               "pattern": "^K-[1-9]\\d{0,14}$"
+                            },
+                            "resolve": {
+                              "type": "boolean",
+                              "enum": [
+                                true
+                              ]
                             }
                           },
                           "required": [
@@ -124605,7 +124611,9 @@
                               "unused",
                               "duplicate",
                               "test",
-                              "not_asked"
+                              "not_asked",
+                              "delivered",
+                              "not_agreed"
                             ]
                           }
                         },
@@ -124851,7 +124859,9 @@
                                 "unused",
                                 "duplicate",
                                 "test",
-                                "not_asked"
+                                "not_asked",
+                                "delivered",
+                                "not_agreed"
                               ]
                             },
                             {
@@ -278938,7 +278948,9 @@
                                   "unused",
                                   "duplicate",
                                   "test",
-                                  "not_asked"
+                                  "not_asked",
+                                  "delivered",
+                                  "not_agreed"
                                 ]
                               },
                               {
@@ -279157,7 +279169,9 @@
                                   "unused",
                                   "duplicate",
                                   "test",
-                                  "not_asked"
+                                  "not_asked",
+                                  "delivered",
+                                  "not_agreed"
                                 ]
                               },
                               {
@@ -279570,7 +279584,9 @@
                           "unused",
                           "duplicate",
                           "test",
-                          "not_asked"
+                          "not_asked",
+                          "delivered",
+                          "not_agreed"
                         ]
                       }
                     },
@@ -279798,7 +279814,9 @@
                                 "unused",
                                 "duplicate",
                                 "test",
-                                "not_asked"
+                                "not_asked",
+                                "delivered",
+                                "not_agreed"
                               ]
                             },
                             {

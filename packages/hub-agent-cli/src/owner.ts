@@ -1,4 +1,5 @@
 import {
+  CUSTOM_FINDING_DISMISS_REASONS,
   OWNER_AGENT_CUSTOM_STEPS,
   OWNER_AGENT_OPERATION_NAMES,
   OWNER_AGENT_OPERATION_SCHEMAS,
@@ -366,7 +367,7 @@ export const HUB_OWNER_COMMANDS: readonly HubCommand[] = [
     arguments: { name: "<finding №>", describe: "The finding's number", min: 1, max: 1 },
     options: {
       step: { kind: "string", describe: "dismiss | reopen | link | record (required)" },
-      reason: { kind: "string", describe: "dismiss: not_custom, sexting, unused, duplicate, test, not_asked" },
+      reason: { kind: "string", describe: `dismiss: ${CUSTOM_FINDING_DISMISS_REASONS.join(", ")}` },
       code: { kind: "string", describe: "link: the order's code, K-…" },
       json: { kind: "string", describe: "record: its fields as JSON ({\"card\":…, \"pageLabel\":…, \"fan\":…})" },
     },

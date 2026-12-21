@@ -1,4 +1,4 @@
-import { Ban, Bot, Check, ChevronDown, Link2, Plus, Undo2 } from "lucide-react";
+import { Bot, Check, ChevronDown, Link2, Plus, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   CUSTOM_FINDING_DISMISS_REASONS,
@@ -31,6 +31,7 @@ const REVIEW_WORDS: Record<NonNullable<CustomFinding["review"]>["verdict"], stri
 };
 const DISMISS_WORDS: Record<(typeof CUSTOM_FINDING_DISMISS_REASONS)[number], string> = {
   not_custom: "Не кастом", sexting: "Выбрал секстинг", unused: "Не воспользовался", duplicate: "Дубль", test: "Тест", not_asked: "Кастом не просил",
+  delivered: "Уже выдали", not_agreed: "Не договорились",
 };
 
 export const findingFan = (finding: CustomFinding) => finding.fan?.username ?? finding.fan?.displayName ?? (finding.fan ? `фан ·${finding.fan.fanRef.slice(-4)}` : "Фан не определён");
@@ -257,6 +258,7 @@ export function FindingList({ items, modelOf, orders, focus, drafts, narrow, onO
           const name = findingFan(finding);
           const review = finding.review;
           const assessment = review && [REVIEW_WORDS[review.verdict], review.code].filter(Boolean).join(" ");
+          const reason = finding.dismissReason && DISMISS_WORDS[finding.dismissReason];
           const model = modelOf(finding.pageLabel);
           return (
             <li key={finding.id} className={cx("cf-find", open && "cf-find--open")} ref={finding.id === focus ? target : null}>
@@ -270,7 +272,7 @@ export function FindingList({ items, modelOf, orders, focus, drafts, narrow, onO
                 <FanLabel name={name} model={model} info={finding.pageLabel ?? "Страница не определена"} />
                 <div className="cf-stage">
                   <b>{finding.quote || "Без цитаты"}</b>
-                  <small>{SOURCE_WORDS[finding.source]}{assessment && ` · ${assessment}`}{finding.resolvedByAgent && ` · отклонил ${finding.resolvedByAgent}`}</small>
+                  <small>{[SOURCE_WORDS[finding.source], assessment, reason, finding.resolvedByAgent].filter(Boolean).join(" · ")}</small>
                 </div>
                 <div className="cf-price">{finding.amountMills !== null && moneyWords(finding.amountMills)}</div>
                 <ChevronDown size={16} className="cf-chev" aria-hidden />
@@ -296,7 +298,8 @@ export function FindingList({ items, modelOf, orders, focus, drafts, narrow, onO
                     <div className="cf-muted">
                       {formatDateTime(finding.happenedAt, { yearUnlessCurrent: true })} · {SOURCE_WORDS[finding.source]}
                       {review && <p><b>{assessment}</b><br />Бот проверил {formatAgo(review.at)}</p>}
-                      <p>{review?.file ? "Сверьте файл с заданием и проверьте, не просил ли фан переделку."
+                      <p>{reason ? "Если бот ошибся, верните проверку. Бот повторно её не закроет."
+                        : review?.file ? "Сверьте файл с заданием и проверьте, не просил ли фан переделку."
                         : finding.source === "sale" ? "Проверьте, за что заплатил фан и есть ли заказ."
                         : "Проверьте договорённость и оплату по переписке."}</p>
                     </div>
@@ -311,7 +314,7 @@ export function FindingList({ items, modelOf, orders, focus, drafts, narrow, onO
                       ? <Button size="sm" icon={Undo2} loading={act.isPending} onClick={() => reopen(finding)}>Вернуть</Button>
                       : <>
                         <Button size="sm" variant="primary" icon={Plus} disabled={act.isPending} onClick={() => setRecording(finding.id)}>Записать заказ</Button>
-                        <Menu label="Это не кастом" trigger="button" triggerIcon={Ban} size="sm" align="start"
+                        <Menu label="Закрыть проверку" trigger="button" triggerIcon={Check} size="sm" align="start"
                           items={CUSTOM_FINDING_DISMISS_REASONS.map((reason) => ({ label: DISMISS_WORDS[reason], disabled: act.isPending, onSelect: () => dismiss(finding, reason) }))} />
                         <Button size="sm" variant="ghost" icon={Link2} disabled={act.isPending} onClick={() => setLinking(finding)}>Заказ уже есть</Button>
                       </>}

@@ -259,7 +259,7 @@ export function CustomsFactsScreen({ frame }: { frame?: CustomsFrame } = {}) {
           {findingFold(found.filter((item) => !withAmount(item)), "Запросы без суммы", MessageCircle)}
           <OrderFold kind="given" orders={given} view={view} query={query} />
           <OrderFold kind="closed" orders={closed} view={view} query={query} />
-          {findingFold(dismissed, "Бот отклонил за две недели", X)}
+          {findingFold(dismissed, "Бот закрыл за две недели", X)}
         </div>
         {data.capped && <p className="cf-muted">Показаны первые 500 заказов.</p>}
         {hasDone && done.data?.capped && <p className="cf-muted">Загружена только часть отданных и закрытых заказов.</p>}

@@ -97,7 +97,7 @@ const SALE_REF = /^[1-9]\d{0,18}$/;
  * `POST /api/v1/agent/custom-findings`: each trace once by `(source, ref)`. A sale's is the sale Hub holds on one of the
  * key's pages, its page, fan, sum and time Hub's own; any other names its page (of the key's) and the fan's platform id
  * there, or no page. `notCustom` keeps a new one dismissed as «не кастом» at once; a finding Hub has already stays as it
- * is — a person resolves it.
+ * is unless a versioned review requests resolution.
  */
 export async function agentPostCustomFindings(
   app: FindingsApp,
@@ -118,7 +118,7 @@ export async function agentPostCustomFindings(
     }
     if (item.review) {
       const outcome = page ? await reviewFinding(app.db, item, page.id, scope.principal.agentKeyId, now) : "not_found";
-      answer(outcome, outcome === "reviewed" || outcome === "already" ? item.review.id : null);
+      answer(outcome, outcome === "reviewed" || outcome === "already" || outcome === "dismissed" ? item.review.id : null);
       continue;
     }
     let pageId = page?.id ?? null;
@@ -130,7 +130,8 @@ export async function agentPostCustomFindings(
     let fanId: number | null = null;
     let amountMills = item.amountMills ?? null;
     let happenedAt = new Date(item.happenedAt);
-    if (item.source === "sale") {
+    // Both sources reserve the same transaction key. Neither may reserve a key outside its grant.
+    if (item.source === "sale" || item.source === "shift_report") {
       const sale = SALE_REF.test(item.ref) && Number.isSafeInteger(Number(item.ref)) ? await findCustomSale(app.db, Number(item.ref)) : null;
       if (sale === null || !keyPages.has(sale.pageId) || (pageId !== null && pageId !== sale.pageId)) {
         answer("not_found", null);
@@ -140,11 +141,11 @@ export async function agentPostCustomFindings(
       const buyer = item.fanRef && page ? await findPageFanByInput(app.db, {
         pageId: page.id, platform: page.platform, platformUserId: item.fanRef, username: null,
       }) : null;
-      if (facts?.kind !== "tip" || !facts.live || facts.reversed || facts.heldBy !== null || (item.fanRef && buyer?.fanId !== sale.fanId)) {
+      if (!facts?.live || (item.source === "sale" && facts.kind !== "tip") || facts.reversed || facts.heldBy !== null || (item.fanRef && buyer?.fanId !== sale.fanId)) {
         answer("unverified", null);
         continue;
       }
-      if (!item.notCustom) {
+      if (item.source === "sale" && !item.notCustom) {
         const proof = item.proofRef ? await findCustomPageMessage(app.db, { pageIds: [sale.pageId], messageRef: item.proofRef }) : null;
         const at = fanWordsAt(proof, sale.fanId, item.quote);
         const verified = item.proofRef ? at && at <= now && at.getTime() >= sale.at.getTime() - 4 * 86_400_000
