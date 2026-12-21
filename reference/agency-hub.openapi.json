@@ -347,6 +347,683 @@
         }
       }
     },
+    "/api/v1/account/home-preferences": {
+      "get": {
+        "summary": "The signed-in login's Workboard home layout and weekly goal",
+        "tags": [
+          "client"
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "userId": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "preferences": {
+                      "type": "object",
+                      "properties": {
+                        "selected": {
+                          "minItems": 4,
+                          "maxItems": 4,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "sales",
+                              "pace",
+                              "reply",
+                              "ppv",
+                              "hour",
+                              "paying",
+                              "avg",
+                              "messages",
+                              "waiting",
+                              "chats",
+                              "orders",
+                              "ai",
+                              "fanRate"
+                            ]
+                          }
+                        },
+                        "goal": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "metric": {
+                                  "type": "string",
+                                  "enum": [
+                                    "sales"
+                                  ]
+                                },
+                                "amount": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9999999990,
+                                  "multipleOf": 10
+                                }
+                              },
+                              "required": [
+                                "metric",
+                                "amount"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "metric": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pace"
+                                  ]
+                                },
+                                "amount": {
+                                  "type": "number",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9999999.99,
+                                  "multipleOf": 0.01
+                                }
+                              },
+                              "required": [
+                                "metric",
+                                "amount"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "metric": {
+                                  "type": "string",
+                                  "enum": [
+                                    "ppv"
+                                  ]
+                                },
+                                "amount": {
+                                  "type": "number",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 100,
+                                  "multipleOf": 0.01
+                                }
+                              },
+                              "required": [
+                                "metric",
+                                "amount"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "showGoal": {
+                          "type": "boolean"
+                        },
+                        "showRecords": {
+                          "type": "boolean"
+                        },
+                        "showQuality": {
+                          "type": "boolean"
+                        },
+                        "salesCollapsed": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "selected",
+                        "showGoal",
+                        "showRecords",
+                        "showQuality",
+                        "salesCollapsed"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "userId",
+                    "revision",
+                    "preferences"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Save this login's Workboard home choices if the revision still matches",
+        "tags": [
+          "client"
+        ],
+        "description": "An initial save uses revision zero. Another login or a Workboard preview cannot write these settings.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "userId": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "preferences": {
+                    "type": "object",
+                    "properties": {
+                      "selected": {
+                        "minItems": 4,
+                        "maxItems": 4,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "sales",
+                            "pace",
+                            "reply",
+                            "ppv",
+                            "hour",
+                            "paying",
+                            "avg",
+                            "messages",
+                            "waiting",
+                            "chats",
+                            "orders",
+                            "ai",
+                            "fanRate"
+                          ]
+                        }
+                      },
+                      "goal": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "metric": {
+                                "type": "string",
+                                "enum": [
+                                  "sales"
+                                ]
+                              },
+                              "amount": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9999999990,
+                                "multipleOf": 10
+                              }
+                            },
+                            "required": [
+                              "metric",
+                              "amount"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "metric": {
+                                "type": "string",
+                                "enum": [
+                                  "pace"
+                                ]
+                              },
+                              "amount": {
+                                "type": "number",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9999999.99,
+                                "multipleOf": 0.01
+                              }
+                            },
+                            "required": [
+                              "metric",
+                              "amount"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "metric": {
+                                "type": "string",
+                                "enum": [
+                                  "ppv"
+                                ]
+                              },
+                              "amount": {
+                                "type": "number",
+                                "exclusiveMinimum": 0,
+                                "maximum": 100,
+                                "multipleOf": 0.01
+                              }
+                            },
+                            "required": [
+                              "metric",
+                              "amount"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "showGoal": {
+                        "type": "boolean"
+                      },
+                      "showRecords": {
+                        "type": "boolean"
+                      },
+                      "showQuality": {
+                        "type": "boolean"
+                      },
+                      "salesCollapsed": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "selected",
+                      "showGoal",
+                      "showRecords",
+                      "showQuality",
+                      "salesCollapsed"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "userId",
+                  "revision",
+                  "preferences"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "userId": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "preferences": {
+                      "type": "object",
+                      "properties": {
+                        "selected": {
+                          "minItems": 4,
+                          "maxItems": 4,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "sales",
+                              "pace",
+                              "reply",
+                              "ppv",
+                              "hour",
+                              "paying",
+                              "avg",
+                              "messages",
+                              "waiting",
+                              "chats",
+                              "orders",
+                              "ai",
+                              "fanRate"
+                            ]
+                          }
+                        },
+                        "goal": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "metric": {
+                                  "type": "string",
+                                  "enum": [
+                                    "sales"
+                                  ]
+                                },
+                                "amount": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9999999990,
+                                  "multipleOf": 10
+                                }
+                              },
+                              "required": [
+                                "metric",
+                                "amount"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "metric": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pace"
+                                  ]
+                                },
+                                "amount": {
+                                  "type": "number",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9999999.99,
+                                  "multipleOf": 0.01
+                                }
+                              },
+                              "required": [
+                                "metric",
+                                "amount"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "metric": {
+                                  "type": "string",
+                                  "enum": [
+                                    "ppv"
+                                  ]
+                                },
+                                "amount": {
+                                  "type": "number",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 100,
+                                  "multipleOf": 0.01
+                                }
+                              },
+                              "required": [
+                                "metric",
+                                "amount"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "showGoal": {
+                          "type": "boolean"
+                        },
+                        "showRecords": {
+                          "type": "boolean"
+                        },
+                        "showQuality": {
+                          "type": "boolean"
+                        },
+                        "salesCollapsed": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "selected",
+                        "showGoal",
+                        "showRecords",
+                        "showQuality",
+                        "salesCollapsed"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "userId",
+                    "revision",
+                    "preferences"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/account/pay": {
       "get": {
         "summary": "The caller's own pay from the agency ledger, behind the person's switch: accrued, to pay, paid, by day",

@@ -1,66 +1,36 @@
 import { useState } from "react";
 import { Check, ChevronRight, PencilLine, Target } from "lucide-react";
-import { Button, Modal } from "@agency_hub_core/ui";
-import { displayedDifferenceMills, millsToNumber } from "@agency_hub_core/shared";
+import { Button, Modal, toast } from "@agency_hub_core/ui";
+import { displayedDifferenceMills, millsFromDollars, millsToDollarsNumber, millsToNumber } from "@agency_hub_core/shared";
+import type { WorkboardHomePreferences } from "@agency_hub_core/contracts";
 import { Head } from "@/studio/ui";
 import { previewId } from "@/app/edition";
-import { defaults, display, keys, metrics, type Metric, type Values } from "./personalMetrics";
+import { display, keys, metrics, type Values } from "./personalMetrics";
+import type { HomePreferences } from "./usePreferences";
 
 const goalKeys = ["sales", "ppv", "pace"] as const;
 type GoalKey = (typeof goalKeys)[number];
-type Goal = { metric: GoalKey; amount: number };
-type Prefs = { selected: Metric[]; goal?: Goal | undefined; showGoal: boolean; showRecords: boolean; showQuality: boolean };
-const initial = { selected: defaults, showGoal: true, showRecords: true, showQuality: true };
 const preview = previewId !== null;
+type Editor = { home: HomePreferences; close: () => void };
 
-function load(storage: string): Prefs {
-  try {
-    const saved = JSON.parse(localStorage.getItem(storage) ?? "null") as Prefs | null;
-    if (
-      !saved ||
-      !Array.isArray(saved.selected) ||
-      saved.selected.length !== 4 ||
-      !saved.selected.every((id) => keys.includes(id)) ||
-      new Set(saved.selected).size !== 4
-    )
-      return initial;
-    const goal = saved.goal;
-    const valid = goal && goalKeys.includes(goal.metric) && Number.isFinite(goal.amount) && goal.amount > 0;
-    return {
-      selected: saved.selected,
-      showGoal: saved.showGoal !== false,
-      showRecords: saved.showRecords !== false,
-      showQuality: saved.showQuality !== false,
-      ...(valid ? { goal } : {}),
-    };
-  } catch {
-    return initial;
-  }
+function useEditor({ home, close }: Editor) {
+  const [openedAt] = useState(home.revision);
+  const stale = !preview && openedAt !== home.revision;
+  const commit = async (changes: Partial<WorkboardHomePreferences>) => {
+    if (stale || !(await home.save(changes, openedAt))) return;
+    if (!preview) toast.success("Сохранено в Hub");
+    close();
+  };
+  return {
+    commit, stale,
+    warning: stale && <small role="alert">Настройки уже изменились. Откройте редактор заново, чтобы увидеть свежую версию.</small>,
+  };
 }
 
-/** Only explicit choices, never earnings, history, chat text or an inferred goal. */
-export function usePreferences(id: number) {
-  const storage = "workboard:home:1:" + id;
-  const [prefs, set] = useState<Prefs>(() => preview ? initial : load(storage));
-  const [local, setLocal] = useState(true);
-  function save(changes: Partial<Prefs>) {
-    const updated = { ...prefs, ...changes };
-    set(updated);
-    if (preview) return;
-    try {
-      localStorage.setItem(storage, JSON.stringify(updated));
-      setLocal(true);
-    } catch {
-      setLocal(false);
-    }
-  }
-  return { prefs, save, local };
-}
-
-type Editor = { prefs: Prefs; onSave: (value: Partial<Prefs>) => void; close: () => void };
-
-export function Preferences({ prefs, onSave, close }: Editor) {
-  const [draft, set] = useState(prefs);
+export function Preferences({ home, close }: Editor) {
+  const [draft, set] = useState(home.prefs);
+  const { commit, stale, warning } = useEditor({ home, close });
+  const { selected, showGoal, showQuality, showRecords } = draft;
   return (
     <Modal
       title="Настроить главную"
@@ -70,7 +40,12 @@ export function Preferences({ prefs, onSave, close }: Editor) {
           <Button variant="ghost" onClick={close}>
             Отмена
           </Button>
-          <Button variant="primary" disabled={draft.selected.length !== 4} onClick={() => onSave(draft)}>
+          <Button
+            variant="primary"
+            loading={home.saving}
+            disabled={stale || selected.length !== 4}
+            onClick={() => void commit({ selected, showGoal, showQuality, showRecords })}
+          >
             {preview ? "Примерить" : "Сохранить"}
           </Button>
         </>
@@ -119,7 +94,9 @@ export function Preferences({ prefs, onSave, close }: Editor) {
             </label>
           ))}
         </div>
-        <small>{preview ? "Выбор изменит только этот просмотр. Настройки чаттера останутся прежними." : "Настройки хранятся в этом браузере для вашего входа."}</small>
+        {warning || <small>{preview
+          ? "Изменения видны только вам."
+          : "Вид главной сохраняется в Hub и доступен владельцу."}</small>}
       </div>
     </Modal>
   );
@@ -134,16 +111,18 @@ function target(metric: GoalKey, previous?: Values): number | undefined {
 }
 
 function amountText(metric: GoalKey, amount?: number) {
-  return amount ? String(Number((amount / (metric === "sales" ? 1000 : 1)).toFixed(2))) : "";
+  return amount ? String(Number((metric === "sales" ? millsToDollarsNumber(amount) : amount).toFixed(2))) : "";
 }
 
-function GoalEditor({ prefs, previous, onSave, close }: Editor & { previous: Values | undefined }) {
+function GoalEditor({ home, previous, close }: Editor & { previous: Values | undefined }) {
+  const { prefs } = home;
+  const { commit, stale, warning } = useEditor({ home, close });
   const [metric, set] = useState<GoalKey>(prefs.goal?.metric ?? "sales");
   const defaultValue = (id: GoalKey) => amountText(id, prefs.goal?.metric === id ? prefs.goal.amount : target(id, previous));
   const [text, edit] = useState(() => defaultValue(metric));
   const value = Number(text.trim().replace(",", "."));
   const valid = /^\d{1,7}([.,]\d{1,2})?$/.test(text.trim()) && value > 0 && (metric !== "ppv" || value <= 100);
-  const amount = metric === "sales" ? Math.round(value * 1000) : value;
+  const amount = valid && metric === "sales" ? millsToNumber(millsFromDollars(value)) : value;
   return (
     <Modal
       title="Личная цель на 7 дней"
@@ -151,11 +130,11 @@ function GoalEditor({ prefs, previous, onSave, close }: Editor & { previous: Val
       actions={
         <>
           {prefs.goal && (
-            <Button variant="ghost" onClick={() => onSave({ goal: undefined })}>
+            <Button variant="ghost" disabled={home.saving || stale} onClick={() => void commit({ goal: undefined })}>
               Вернуть ориентир
             </Button>
           )}
-          <Button variant="primary" type="submit" form="wb-goal-form" disabled={!valid}>
+          <Button variant="primary" type="submit" form="wb-goal-form" loading={home.saving} disabled={stale || !valid}>
             {preview ? "Примерить цель" : "Сохранить"}
           </Button>
         </>
@@ -166,7 +145,7 @@ function GoalEditor({ prefs, previous, onSave, close }: Editor & { previous: Val
         id="wb-goal-form"
         onSubmit={(event) => {
           event.preventDefault();
-          if (valid) onSave({ goal: { metric, amount } });
+          if (valid) void commit({ goal: { metric, amount } });
         }}
       >
         <div className="wb-choice">
@@ -201,26 +180,26 @@ function GoalEditor({ prefs, previous, onSave, close }: Editor & { previous: Val
         {text && !valid && (
           <small role="alert">Введите число больше нуля{metric === "ppv" && " и не больше 100"} с точностью до сотых.</small>
         )}
-        <small>{preview ? "Цель за 7 дней будет видна только в этом просмотре. У чаттера ничего не изменится." :
-          "В расчёте всегда последние 7 дней. Цель видна только вам в этом браузере и не влияет на выплаты."}</small>
+        {warning || <small>{preview
+          ? "Цель чаттера не изменится."
+          : "Цель видна вам и владельцу. На выплаты не влияет."}</small>}
       </form>
     </Modal>
   );
 }
 
 export function GoalCard({
-  prefs,
-  save,
+  home,
   now,
   previous,
   date,
 }: {
-  prefs: Prefs;
-  save: Editor["onSave"];
+  home: HomePreferences;
   now: Values;
   previous: Values | undefined;
   date: string;
 }) {
+  const { prefs } = home;
   const [editing, edit] = useState(false);
   const key = prefs.goal?.metric ?? "sales";
   const aim = prefs.goal?.amount ?? target(key, previous);
@@ -235,11 +214,11 @@ export function GoalCard({
         title={
           <>
             <Target size={19} />
-            {preview && prefs.goal ? "Пример цели" : prefs.goal || !aim ? "Моя цель" : "Ориентир недели"}
+            {prefs.goal || !aim ? "Моя цель" : "Ориентир недели"}
           </>
         }
         extra={
-          <button type="button" className="iconbtn" onClick={() => edit(true)} aria-label="Изменить цель недели">
+          <button type="button" className="iconbtn" onClick={() => edit(true)} disabled={home.saving} aria-label="Изменить цель недели">
             <PencilLine size={16} />
           </button>
         }
@@ -273,7 +252,7 @@ export function GoalCard({
             </div>
           </>
         )}
-        <button type="button" className="rGoalCaption" onClick={() => edit(true)}>
+        <button type="button" className="rGoalCaption" disabled={home.saving} onClick={() => edit(true)}>
           {prefs.goal
             ? "Личная цель · 7 дней"
             : aim && previous
@@ -282,17 +261,7 @@ export function GoalCard({
           <ChevronRight size={13} />
         </button>
       </div>
-      {editing && (
-        <GoalEditor
-          prefs={prefs}
-          previous={previous}
-          close={() => edit(false)}
-          onSave={(value) => {
-            save(value);
-            edit(false);
-          }}
-        />
-      )}
+      {editing && <GoalEditor home={home} previous={previous} close={() => edit(false)} />}
     </section>
   );
 }

@@ -7,6 +7,7 @@
  * nobody; `shift-live-stale` — a page whose data is late; a narrow session gets the counts without the fans.
  */
 import {
+  DEFAULT_HOME_PREFERENCES, workboardHomeViewSchema, type WorkboardHomeView,
   comparisonOf, ownShiftsWindow, pairShiftsWithReports, previousReportedMills, shiftLiveWithoutItems, shiftRowKey, shiftThresholdLeft,
   type KernelOperationResponse, type LiveShift,
 } from "@agency_hub_core/contracts";
@@ -236,7 +237,23 @@ function teamNewcomers(request: DemoRequest): Newcomers | ReturnType<typeof demo
   };
 }
 
+const homes = new Map<number, WorkboardHomeView>();
+function homeOf(role: DemoRequest["role"]): WorkboardHomeView {
+  const userId = demoUserByRole(role).id;
+  return homes.get(userId) ?? { userId, revision: 0, preferences: DEFAULT_HOME_PREFERENCES };
+}
+
 export const todayHandlers: DemoHandlers = {
+  accountHomePreferences: ({ role }) => homeOf(role),
+  accountHomePreferencesSet: ({ role, body }) => {
+    const current = homeOf(role);
+    const view = workboardHomeViewSchema.parse(body);
+    if (view.userId !== current.userId) return demoError(403, "forbidden", "Wrong login");
+    if (view.revision !== current.revision) return demoError(409, "conflict", "Reload home preferences");
+    const saved = { ...view, revision: current.revision + 1 };
+    homes.set(current.userId, saved);
+    return saved;
+  },
   accountShifts, accountShiftJournal, accountCurrentShift, accountShiftLive, workboardToday, teamNewcomers,
   // The demo has one personal home per role.
   workboardPreviewChatters: () => {

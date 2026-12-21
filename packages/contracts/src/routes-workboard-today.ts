@@ -197,7 +197,50 @@ export type AccountCurrentShiftResponse = z.infer<typeof accountCurrentShiftResp
 export type OwnShiftRowState = (typeof OWN_SHIFT_ROW_STATES)[number];
 export type WorkboardTodayResponse = z.infer<typeof workboardTodayResponseSchema>;
 
+// Only choices made on the personal home. The calculated weekly guide, sales and chart data never go into this record.
+export const HOME_METRICS = [
+  "sales", "pace", "reply", "ppv", "hour", "paying", "avg", "messages", "waiting", "chats", "orders", "ai", "fanRate",
+] as const;
+export type HomeMetric = (typeof HOME_METRICS)[number];
+const homeGoalSchema = z.discriminatedUnion("metric", [
+  // The goal editor takes dollars to two decimal places. Amounts on the wire use integer mills.
+  z.strictObject({ metric: z.literal("sales"), amount: mills.positive().max(9_999_999_990).multipleOf(10) }),
+  z.strictObject({ metric: z.literal("pace"), amount: z.number().positive().max(9_999_999.99).multipleOf(0.01) }),
+  z.strictObject({ metric: z.literal("ppv"), amount: z.number().positive().max(100).multipleOf(0.01) }),
+]);
+export const workboardHomePreferencesSchema = z.strictObject({
+  selected: z.array(z.enum(HOME_METRICS)).length(4).refine((keys) => new Set(keys).size === 4),
+  goal: homeGoalSchema.optional(),
+  showGoal: z.boolean(),
+  showRecords: z.boolean(),
+  showQuality: z.boolean(),
+  salesCollapsed: z.boolean(),
+});
+export type WorkboardHomePreferences = z.infer<typeof workboardHomePreferencesSchema>;
+export const DEFAULT_HOME_PREFERENCES: WorkboardHomePreferences = {
+  selected: ["sales", "pace", "reply", "ppv"], showGoal: true, showRecords: true, showQuality: true, salesCollapsed: false,
+};
+/** Revision zero is an unsaved default. userId lets a tab detect a change of login, never select another login. */
+export const workboardHomeViewSchema = z.strictObject({
+  userId: intId,
+  revision: count,
+  preferences: workboardHomePreferencesSchema,
+});
+export type WorkboardHomeView = z.infer<typeof workboardHomeViewSchema>;
+
 export const workboardTodayRouteSchemas = {
+  accountHomePreferences: {
+    auth: { kind: "any-session" }, tags: ["client"],
+    summary: "The signed-in login's Workboard home layout and weekly goal",
+    response: { 200: workboardHomeViewSchema, 401: errorResponseSchema, 403: errorResponseSchema },
+  },
+  accountHomePreferencesSet: {
+    auth: { kind: "any-session" }, tags: ["client"],
+    summary: "Save this login's Workboard home choices if the revision still matches",
+    description: "An initial save uses revision zero. Another login or a Workboard preview cannot write these settings.",
+    body: workboardHomeViewSchema,
+    response: { 200: workboardHomeViewSchema, 400: errorResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema, 409: errorResponseSchema },
+  },
   accountShifts: {
     auth: { kind: "any-session" }, tags: ["client"],
     summary: "The caller's own shifts of a window, each with its report (Hub's shift, the ledger's report, the report handed in in Hub)",

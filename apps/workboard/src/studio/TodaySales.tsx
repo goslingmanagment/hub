@@ -13,12 +13,14 @@ import { day, money, span } from "./format";
 import { lengthOf, present, rowCaption, type DayRange, type Row, type JournalItem, type SalesColumn } from "./salesDays";
 import "./today-sales.css";
 
+export type PersonalFolding = { collapsed: boolean; saving: boolean; onChange: (folded: boolean) => void };
+
 type Props = {
   rows: Row[];
   columns: SalesColumn[];
   journal: JournalItem[];
   usual: TeamNorms;
-  personal?: boolean;
+  personal?: PersonalFolding;
   page?: string;
   range: DayRange;
   previous: string;
@@ -38,7 +40,7 @@ export function TodaySales({
   columns,
   journal,
   usual,
-  personal: me = false,
+  personal,
   range,
   previous: prevLabel,
   page = "",
@@ -52,6 +54,7 @@ export function TodaySales({
   freshness,
   full = false,
 }: Props) {
+  const me = !!personal;
   const location = useLocation();
   const navigate = useNavigate();
   const state = useBackState(full ? "Смены" : "Сегодня");
@@ -79,15 +82,20 @@ export function TodaySales({
     if (request === "row-summary" || top < 60 || top > window.innerHeight - 275) target.scrollIntoView({ block: "start" });
     target.focus({ preventScroll: true });
   }, [location.key]);
-  const storage = "workboard-beta-sales/" + (me ? "own" : full ? "shifts" : "team");
-  const [collapsed, setCollapsed] = useState(() => {
+  const storage = "workboard-beta-sales/team";
+  const [teamCollapsed, setCollapsed] = useState(() => {
     try {
-      return previewId === null && !full && localStorage.getItem(storage) === "1";
+      return !me && previewId === null && !full && localStorage.getItem(storage) === "1";
     } catch {
       return false;
     }
   });
+  const collapsed = personal?.collapsed ?? teamCollapsed;
   const collapse = (v: boolean) => {
+    if (personal) {
+      personal.onChange(v);
+      return;
+    }
     setCollapsed(v);
     try {
       if (previewId === null && !full) localStorage.setItem(storage, v ? "1" : "0");
@@ -200,7 +208,7 @@ export function TodaySales({
             )}
           </div>
           {collapsed ? (
-            <button className="dailyFoldTotal" onClick={() => collapse(false)}>
+            <button className="dailyFoldTotal" disabled={personal?.saving} onClick={() => collapse(false)}>
               <span>
                 {span(from, to)}
                 {page ? " · " + page : ""}
@@ -217,6 +225,7 @@ export function TodaySales({
           )}
           <button
             className="iconbtn dsFold"
+            disabled={personal?.saving}
             aria-expanded={!collapsed}
             aria-label={collapsed ? "Развернуть продажи и журнал" : "Свернуть продажи и журнал"}
             onClick={() => collapse(!collapsed)}

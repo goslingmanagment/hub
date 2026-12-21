@@ -1,4 +1,4 @@
-import type { AccountShiftNumbersResponse, KernelOperationResponse } from "@agency_hub_core/contracts";
+import { HOME_METRICS, type HomeMetric, type AccountShiftNumbersResponse, type KernelOperationResponse } from "@agency_hub_core/contracts";
 import { formatCount, formatMills } from "@agency_hub_core/ui/format";
 import { formatPace, formatReplyMedian, PACE_HINT, perHourMills, shiftPace } from "@/shared/metrics";
 
@@ -34,11 +34,10 @@ export const metrics = {
   orders: { title: "Покупки", format: formatCount, change: "higher", hint: "Число продаж по правилу Hub в сменах и вне смен." },
   ai: { title: "ИИ без правки", format: percent, change: "neutral", points: true, hint: "Доля ваших текстов, отправленных без правки подсказки ИИ. Служебные приветствия не входят." },
   fanRate: { title: "Конверсия", format: percent, change: "higher", points: true, hint: "Доля платящих среди фанов, которым вы написали. Оплата после вашего сообщения на той же странице до конца смены." },
-} satisfies Record<string, Definition>;
+} satisfies Record<HomeMetric, Definition>;
 
-export type Metric = keyof typeof metrics;
-export const keys = Object.keys(metrics) as Metric[];
-export const defaults: Metric[] = ["sales", "pace", "reply", "ppv"];
+export type Metric = HomeMetric;
+export const keys = HOME_METRICS;
 export type Values = Record<Metric, number | null>;
 export type Point = { date: string; values: Values; shifts: Stats["shifts"] };
 

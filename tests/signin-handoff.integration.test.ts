@@ -552,6 +552,50 @@ describe("the narrow web session from the extension", () => {
     expect((await me(TEAM, full)).json()).not.toHaveProperty("narrow");
   });
 
+  it("reads the chatter's exact home across devices and in preview, without granting a second writer", async (context) => {
+    if (!server) return context.skip();
+    const username = "preview-home";
+    await createUserAccount(app, { username, role: "chatter" }, { source: "cli" });
+    const userId = await fixtureUserId(app, username);
+    await setUserPassword(app, { userId, password: `${username}-password-for-tests` }, { source: "cli" });
+    const owner = { [SESSION_COOKIE_NAME]: await sessionOf("owner") };
+    const linked = await request("POST", `${HUB}/api/v1/admin/people`, {
+      cookies: owner, headers: { origin: HUB },
+      payload: { code: username, displayName: "Example", role: "chatter", state: "working", workingPageLabels: [], logins: { add: [userId] } },
+    });
+    expect(linked.statusCode, linked.body).toBe(200);
+    const url = `${TEAM}/api/v1/account/home-preferences`;
+    const preview = { cookies: owner, headers: { "x-workboard-preview": String(userId), origin: TEAM } };
+    const mine = { cookies: { [SESSION_COOKIE_NAME]: await sessionOf(username) }, headers: { origin: TEAM } };
+    const otherDevice = { cookies: { [SESSION_COOKIE_NAME]: await sessionOf(username) }, headers: { origin: TEAM } };
+    const preferences = {
+      selected: ["ppv", "hour", "sales", "chats"], goal: { metric: "sales", amount: 1250550 },
+      showGoal: true, showRecords: false, showQuality: false, salesCollapsed: true,
+    };
+    const payload = { userId, revision: 0, preferences };
+    expect((await request("GET", url, preview)).json()).toMatchObject({ userId, revision: 0 });
+    expect((await request("PUT", url, { ...preview, payload })).statusCode).toBe(403);
+    expect((await request("PUT", url, { cookies: owner, headers: { origin: TEAM }, payload })).statusCode).toBe(403);
+    expect((await request("PUT", url, { ...mine, payload: {
+      ...payload, preferences: { ...preferences, selected: ["sales", "sales", "pace", "hour"] },
+    } })).statusCode).toBe(400);
+
+    // Two browsers may import the old local settings simultaneously. Only one first write can succeed.
+    const writes = await Promise.all([mine, otherDevice].map((session) => request("PUT", url, { ...session, payload })));
+    expect(writes.map((row) => row.statusCode).sort()).toEqual([200, 409]);
+    const saved = { ...payload, revision: 1 };
+    for (const session of [mine, otherDevice, preview]) {
+      const read = await request("GET", url, session);
+      expect(read.statusCode, read.body).toBe(200);
+      expect(read.json()).toEqual(saved);
+    }
+    expect((await request("GET", url, { cookies: owner })).json()).toMatchObject({ userId: users.owner, revision: 0 });
+    const reset = { ...saved, preferences: { ...preferences, goal: undefined } };
+    expect((await request("PUT", url, { ...otherDevice, payload: reset })).statusCode).toBe(200);
+    expect((await request("PUT", url, { ...mine, payload: saved })).statusCode).toBe(409);
+    expect((await request("GET", url, preview)).json()).toEqual({ ...reset, revision: 2 });
+  });
+
   it("keeps a service with an activated chatter login out of both the picker and direct previews", async (context) => {
     if (!server || !testDb) return context.skip();
     const username = "preview-service";
