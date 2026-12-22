@@ -999,6 +999,9 @@ export const AGENT_DATASETS = {
       mediaType: "int",
       bundleRef: "string",
       createdAtPlatform: "timestamp",
+      /** When the card left the album: its own mark from a complete walk of
+       *  the album, or the album's own when the page's album list stopped
+       *  showing it (a deleted album). Null on OnlyFans. */
       missingSince: "timestamp",
       firstObservedAt: "timestamp",
       lastObservedAt: "timestamp", rowUpdatedAt: "timestamp",

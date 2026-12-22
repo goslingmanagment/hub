@@ -1601,6 +1601,9 @@ const POST_LIKES_DATASET = `
 // OF lists are not modelled as albums here, so `albumRef` is null. OF keeps no
 // removal mark, so `missingSince` stays null there, and its last full walk is
 // the page's proven latest walk, if any (OFAPI_PROVEN_VAULT_WALKS_SQL).
+// A Fansly card of an album the page's album list no longer shows (deleted on
+// the site or by `vault-album-delete`) reads missing since the album did: no
+// walk reads a deleted album again, so the card's own mark would stay null.
 const VAULT_MEDIA = `
   select vm.page_id           as k_page_id,
          p.platform::text     as k_platform,
@@ -1630,7 +1633,7 @@ const VAULT_MEDIA = `
          vm.media_type        as f_media_type,
          vm.bundle_ref        as f_bundle_ref,
          vm.created_at_platform as f_created_at_platform,
-         vm.missing_since     as f_missing_since,
+         coalesce(vm.missing_since, va.missing_since) as f_missing_since,
          vm.first_observed_at as f_first_observed_at,
          vm.last_observed_at  as f_last_observed_at,
          greatest(vm.updated_at, va.updated_at, rm.updated_at, scan.updated_at) as f_row_updated_at
