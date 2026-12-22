@@ -19,6 +19,7 @@ import {
   setUserPassword,
 } from "../apps/runtime/src/services/auth.ts";
 import { CLIENT_TOKEN_ROUTE_REFUSAL_MESSAGE } from "../apps/runtime/src/services/client-token-profile.ts";
+import { connectivityReport } from "./helpers/connectivity-report.ts";
 import {
   resetIntegrationDatabase,
   startIntegrationTestDatabase,
@@ -229,5 +230,21 @@ describe("narrow chat-extension device token (H-3)", () => {
       expect(errorResponseSchema.parse(response.json())).toMatchObject({ reason: "token_revoked" });
     }
     expect((await call(fullToken, "GET", "/api/v1/auth/me")).statusCode).toBe(200);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("two listed operations take the narrow token alone: a full token of the same person is refused by name", async (context) => {
+    if (!server) return context.skip();
+    Object.assign(app.config, { chatExtensionEnabled: true, chatExtensionConnectivityEnabled: true });
+    for (const [url, payload] of [
+      ["/api/v1/client/connectivity-reports", connectivityReport()],
+      ["/api/v1/client/connectivity-ticket", {}],
+    ] as const) {
+      const send = (token: string) => server!.inject({ method: "POST", url, headers: bearer(token), payload });
+      expect((await send(narrowToken)).statusCode, url).toBe(201);
+      const refused = await send(fullToken);
+      expect(refused.statusCode, url).toBe(403);
+      // Not the allow-list's word: the operation itself asks for the extension's profile.
+      expect(refused.json<{ message: string }>().message).toBe("Connection reports are the chat extension's own");
+    }
   }, INTEGRATION_TEST_TIMEOUT_MS);
 });

@@ -63,6 +63,8 @@ pages that account is granted; the owner is granted every page implicitly.
 | The team's actual shifts from the extension's activity — `/team/shifts` (`session`; the page is a filter in the query) | **yes, every page** | no (403) | **yes, assigned** | no (403) | no (403) | no (403) | — | no (403) |
 | The share of each page's outgoing messages with an author — `/team/authorship` (`session`) | **yes, every page** | no (403) | **yes, assigned** | no (403) | no (403) | no (403) | — | no (403) |
 | The extension's activity beat — `/client/activity` (`apiKey`; a named page that is not the caller's is skipped) | no (403) | yes, every page | no (403) | yes, assigned | no (403) | **yes, assigned** | — | yes, by the role's reach |
+| The extension's connection report and its ticket for ChatGoose Doctor — `/client/connectivity-reports`, `/client/connectivity-ticket` (`apiKey`, then the token's own profile: only `client: "chat-extension"`; in production on `gosling-agency.ru` alone) | no (403) | **no (403)** | no (403) | **no (403)** | no (403) | **no (403)** | — | **yes, own reports and tickets only** |
+| Connection reports with names and ChatGoose Doctor's tickets — `/admin/connectivity-reports[/{receipt}]`, `/admin/diag-tickets`, `/admin/diag-tickets/{id}/revoke` (`owner-session`, and the owner is read live again) | **yes** | no (403) | no (403) | no (403) | no (403) | no (403) | — | no (403) |
 | «В разговоре»: who is talking to which fan of the page now — `/client/pages/{label}/in-conversation` (`apiKey` + page scope) | no (403) | yes, every page | no (403) | yes, assigned | no (403) | **yes, assigned** | — | yes, by the role's reach |
 | The fan's card across pages — `/client/pages/{label}/fans/{fan}/card` (`apiKey` + page scope). Only a fan of the asked page (he or an account joined to him has a page-fan row or a chat there); asked from an assigned page, it shows the fan's rows on **every** page — the team's alias, subscription and money — and facts and customs only of the pages the caller works, never a message or a text of another page (week-2.md §2) | no (403) | yes, every page | no (403) | yes, assigned | no (403) | **yes, assigned** | — | yes, by the role's reach |
 | «Same person» decision on a suggested account — `/client/pages/{label}/fans/{fan}/links` (`apiKey` + page scope) | no (403) | yes, every page | no (403) | yes, assigned | no (403) | **yes, assigned** | — | yes, by the role's reach |
@@ -521,6 +523,23 @@ version for `chatExtensionMinVersion`, and each generation record is labelled
 untouched. Held by `device-token-client-profile.integration` (every route of
 the policy table walked by a narrow and a full token in both modes) and by
 `rights-matrix.integration` › *chatter, chat-extension token*.
+
+**Connection diagnostics** turn that rule around: the extension's two routes
+(`clientConnectivityReport`, `clientConnectivityTicket`) take its narrow token
+and refuse a full device token of the same person, because a named report of a
+person's computer has one sender. Both answer 503 while
+`chatExtensionConnectivityEnabled` or the extension's master switch is off, and
+the bootstrap lists `connectivity-reports-v1` only while both are on. ChatGoose
+Doctor itself has no login at all: `/api/v1/diag/*` opens with a ticket
+(`Authorization: DiagTicket CGD-…`), which is no principal, reaches nothing
+else and dies with its login or person. The owner gives tickets out in the
+console or with `cli.js diag:issue`; the extension takes one for its own person
+for 24 hours, never with a VPN node, and a guest's ticket never has one
+either. A VPN probe key is good for one hour, is given to one caller once and
+is never logged. Only the owner's console session reads the reports. Held by
+`rights-matrix.integration` › *connection reports*,
+`device-token-client-profile.integration` and
+`client-connectivity-console.integration`.
 
 Three consequences worth stating out loud, because each has already surprised
 someone:

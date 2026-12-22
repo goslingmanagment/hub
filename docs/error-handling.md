@@ -278,8 +278,10 @@ status, code, and intentional message.
 | Voice | `voice_source_invalid` | 400 | Source voice-script generation is missing, ineligible, not owned by the page, or not of the render's chat and fan (`fanRef`, or `conversationRef` when the body has no `fanRef`). |
 | Voice | `voice_quota_denied` | 429 | Page's daily voice-character budget is exhausted. |
 | Voice | `idempotency_mismatch` | 409 | Voice `clientRequestId` was reused with a different request. Fansly Sync Engine history requests use the same code for a reused `idempotencyKey` with other fans, depth or reason. |
-| Diagnostics | `diag_ticket_daily_limit` | 429 | `diagReportSubmit`: the ticket kept 50 new phases in the last 24 hours. ChatGoose Doctor keeps the report and sends it later; a repeat of a kept report still gets its receipt. |
+| Diagnostics | `diag_ticket_daily_limit` | 429 | `diagReportSubmit`: the ticket kept 50 new phases in the last 24 hours. ChatGoose Doctor keeps the report and sends it later; a repeat of a kept report still gets its receipt. `clientConnectivityTicket`: the person took 10 tickets through the extension in the last 24 hours. |
 | Diagnostics | `diag_ticket_spent` | 429 | `diagReportSubmit`: the ticket's own count of reports (`max_reports`) is spent. A new ticket is needed. |
+| Diagnostics | `diag_ticket_probe_limit` | 429 | `diagVpnProbe`: the ticket took 12 VPN probe keys in the last 24 hours. |
+| Diagnostics | `diag_vpn_slots_spent` | 429 | `diagVpnProbe`: all 100 keys of the node's current hour are given out. The next hour has new ones. |
 | Sync | `history_requests_unavailable_on_page` | 409 | A history request on a page not switched to the Fansly Sync Engine, or before its `requests_enabled_at` (every page in step 2). The page is in the caller's scope; the remedy is the hydration route, and `hub history-request` prints that fallback beside the refusal. Never retried automatically. |
 | Sync | `invalid_history_request` | 400 | A history request the service refuses after the contract accepted it (a fan reference that cannot be stored, a malformed depth from a direct caller). |
 | Sync | `history_request_not_found` | 404 | Owner routes and the owner CLI: no request with that ref. The agent plane answers its one static `not_found` instead, for a missing ref and for a request on a page outside the key's grant alike. |

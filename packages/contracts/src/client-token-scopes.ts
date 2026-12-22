@@ -163,6 +163,10 @@ export const CLIENT_TOKEN_PROFILES = {
       "clientOnlyfansFeed",
       // onlyfans-poll-v1: the page's light reads of ChatSpace lent to one tab.
       "clientOnlyfansPoll",
+      // connectivity-reports-v1: the person's named report of an outage, and their ChatGoose Doctor ticket. Both take
+      // this profile's token alone (services/client-connectivity.ts).
+      "clientConnectivityReport",
+      "clientConnectivityTicket",
       // R20 HF-4б: the voice notes of a Fansly page (the paid render of a
       // voice script, its status, its audio), behind the page's `voice` flag
       // (modules/voice).

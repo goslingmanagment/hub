@@ -134,6 +134,16 @@
   .sys-pause-all { justify-self: start; font-size: 14px; line-height: 20px; }
   .select.sys-select { width: auto; min-width: 220px; }
 
+  /* ── «Связь и обрывы» ────────────────────────────────────────────────── */
+  .sys-connect-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .select.sys-connect-select { width: auto; max-width: 220px; }
+  .sys-connect-what { min-width: 280px; }
+  .sys-connect-status { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-bottom: 4px; font-size: 14px; line-height: 20px; }
+  @media (max-width: 767px) {
+    .select.sys-connect-select { flex: 1 1 calc(50% - 6px); width: 0; max-width: none; }
+    .data-table td.sys-connect-what { white-space: normal; }
+  }
+
   /* ── Shared pieces of the group ──────────────────────────────────────── */
   .sys-measure { max-width: 680px; }
   .sys-stack-16 { display: grid; gap: 16px; }

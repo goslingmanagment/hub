@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { kernel } from "./sdk.js";
 
@@ -54,6 +54,62 @@ export function useAdminClientHealth(params: { from: string; to: string; clientN
     queryFn: () => kernel.adminClientHealth({ query: params }),
     // The extension reports every 15 minutes; a minute is as fresh as the page gets.
     refetchInterval: 60_000,
+    meta: { suppressGlobalError: true },
+  });
+}
+
+// ── «Связь и обрывы»: connection reports and ChatGoose Doctor's tickets ──
+
+type ConnectivityQuery = NonNullable<NonNullable<Parameters<typeof kernel.adminConnectivityReports>[0]>["query"]>;
+type IssueTicketBody = Parameters<typeof kernel.adminDiagTicketIssue>[0]["body"];
+const TICKETS_KEY = ["admin", "diag-tickets"] as const;
+
+export function useConnectivityReports(params: ConnectivityQuery) {
+  return useQuery({
+    queryKey: ["admin", "connectivity-reports", params],
+    queryFn: () => kernel.adminConnectivityReports({ query: params }),
+    refetchInterval: 60_000,
+    placeholderData: keepPreviousData,
+    meta: { suppressGlobalError: true },
+  });
+}
+
+/** One report whole. It never changes once kept. */
+export function useConnectivityReport(receiptId: string) {
+  return useQuery({
+    queryKey: ["admin", "connectivity-report", receiptId],
+    queryFn: () => kernel.adminConnectivityReport({ params: { receiptId } }),
+    staleTime: Number.POSITIVE_INFINITY,
+    meta: { suppressGlobalError: true },
+  });
+}
+
+export function useDiagTickets(all: boolean) {
+  return useQuery({
+    queryKey: [...TICKETS_KEY, { all }],
+    queryFn: () => kernel.adminDiagTickets({ query: all ? { all: true } : {} }),
+    refetchInterval: 60_000,
+    placeholderData: keepPreviousData,
+    meta: { suppressGlobalError: true },
+  });
+}
+
+/** The answer holds the ticket itself, this once: it stays in the mutation's result (`reset()` drops it), no cache has it. */
+export function useIssueDiagTicket() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: IssueTicketBody) => kernel.adminDiagTicketIssue({ body }),
+    gcTime: 0,
+    onSuccess: () => client.invalidateQueries({ queryKey: TICKETS_KEY }),
+    meta: { suppressGlobalError: true },
+  });
+}
+
+export function useRevokeDiagTicket() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => kernel.adminDiagTicketRevoke({ params: { id } }),
+    onSuccess: () => client.invalidateQueries({ queryKey: TICKETS_KEY }),
     meta: { suppressGlobalError: true },
   });
 }

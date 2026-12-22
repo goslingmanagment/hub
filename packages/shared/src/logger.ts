@@ -41,6 +41,7 @@ const RUNTIME_LOG_REDACT_PATHS = [
   // Connection diagnostics: the tickets and the VPN probe's keys (config.ts `connectivityVpnProbe`).
   ...[
     "privateKey",
+    "clientPrivateKey",
     "presharedKey",
     "headerProtectionKey",
     "responderHpk",

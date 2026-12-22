@@ -61,6 +61,52 @@ const ERROR_COUNTER_NAMES: ReadonlyArray<readonly [code: string, label: string]>
   ["error.dom-observer", "Сбой слежения за страницей"],
 ];
 
+/** OnlyMonster's previews on the page and the photos the extension reads itself: whole, cut or not at all. */
+const PHOTO_COUNTER_NAMES: ReadonlyArray<readonly [code: string, label: string]> = [
+  ["preview.page.seen", "Превью на странице: замечено"],
+  ["preview.page.ok", "Превью на странице: загрузилось"],
+  ["preview.page.slow", "Превью на странице: загрузилось медленно"],
+  ["preview.page.stall", "Превью на странице: зависло, 15 с без конца"],
+  ["preview.page.error_late", "Превью на странице: ошибка после ожидания"],
+  ["preview.page.error_fast", "Превью на странице: ошибка сразу"],
+  ["preview.own.ok", "Превью в панелях расширения: загрузилось"],
+  ["preview.own.error", "Превью в панелях расширения: ошибка"],
+  ["photo.read.ok_eof", "Чтение фото: дошло до конца"],
+  ["photo.read.stall_mid_body", "Чтение фото: замолчало на середине"],
+  ["photo.read.truncated_eof", "Чтение фото: оборвалось раньше конца"],
+  ["photo.read.timeout", "Чтение фото: не успело за отведённое время"],
+  ["photo.read.http_error", "Чтение фото: сервер вернул ошибку"],
+  ["photo.read.fetch_error", "Чтение фото: запрос не прошёл"],
+  ["photo.read.decode_error", "Чтение фото: файл не открылся как картинка"],
+  ["photo.read.too_large", "Чтение фото: файл больше 20 МиБ"],
+  ["photo.cut.le16k", "Фото оборвалось: пришло до 16 КиБ"],
+  ["photo.cut.le32k", "Фото оборвалось: пришло от 16 до 32 КиБ"],
+  ["photo.cut.le64k", "Фото оборвалось: пришло от 32 до 64 КиБ"],
+  ["photo.cut.gt64k", "Фото оборвалось: пришло больше 64 КиБ"],
+  ["photo.variant.preview.ok", "Превью фото: прочитано"],
+  ["photo.variant.preview.cut", "Превью фото: оборвалось"],
+  ["photo.variant.preview.failed", "Превью фото: не прочитано"],
+  ["photo.variant.full.ok", "Полное фото: прочитано"],
+  ["photo.variant.full.cut", "Полное фото: оборвалось"],
+  ["photo.variant.full.failed", "Полное фото: не прочитано"],
+  ["photo.variant.thumb.ok", "Миниатюра: прочитана"],
+  ["photo.variant.thumb.cut", "Миниатюра: оборвалась"],
+  ["photo.variant.thumb.failed", "Миниатюра: не прочитана"],
+  ["photo.variant.unknown.ok", "Фото неизвестного размера: прочитано"],
+  ["photo.variant.unknown.cut", "Фото неизвестного размера: оборвалось"],
+  ["photo.variant.unknown.failed", "Фото неизвестного размера: не прочитано"],
+  ["photo.draft.ok", "Фото для черновика: взято"],
+  ["photo.draft.no_url", "Фото для черновика: на странице нет адреса"],
+  ["photo.draft.host_rejected", "Фото для черновика: адрес не с сайта OnlyMonster"],
+  ["photo.draft.limit_skipped", "Фото для черновика: пропущено сверх лимита"],
+  ["photo.draft.read_failed", "Фото для черновика: не прочитано"],
+  ["photo.live.ok", "Свежее фото фана: взято"],
+  ["photo.live.no_url", "Свежее фото фана: на странице нет адреса"],
+  ["photo.live.host_rejected", "Свежее фото фана: адрес не с сайта OnlyMonster"],
+  ["photo.live.limit_skipped", "Свежее фото фана: пропущено сверх лимита"],
+  ["photo.live.read_failed", "Свежее фото фана: не прочитано"],
+];
+
 /** The ranges the page offers: each ends today. */
 export const CLIENT_HEALTH_PERIODS = [
   { key: "today", label: "Сегодня", days: 1 },
@@ -247,7 +293,7 @@ export function clientHealthPageModel(data: AdminClientHealthResponse): ClientHe
     ...COUNTERS.map(([code], index) => [code, index] as const),
     ...BOOKKEEPING_COUNTERS.map(([code], index) => [code, COUNTERS.length + 1 + index] as const),
   ]);
-  const counterLabels = new Map([...COUNTERS, ...ERROR_COUNTER_NAMES, ...BOOKKEEPING_COUNTERS]);
+  const counterLabels = new Map([...COUNTERS, ...ERROR_COUNTER_NAMES, ...PHOTO_COUNTER_NAMES, ...BOOKKEEPING_COUNTERS]);
   const counters = [...data.counters]
     .sort((left, right) => {
       const known = (counterOrder.get(left.code) ?? COUNTERS.length) - (counterOrder.get(right.code) ?? COUNTERS.length);

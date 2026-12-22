@@ -13,6 +13,7 @@
 @import "./pages/settings/settings-ui.css";
 @import "./styles/screens/home-money.css";
 @import "../../../packages/ui/src/styles/console-pages.css";
+@import "../../../packages/ui/src/console/report/report.css" layer(components);
 @import "./styles/screens/stats.css";
 @import "./styles/screens/team.css";
 @import "./styles/screens/settings.css";

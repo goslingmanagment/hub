@@ -5,6 +5,8 @@ import {
   connectivityTextProblem,
   DIAG_PRESET_SUITES,
   diagVpnNodeSchema,
+  type ClientConnectivityReportResponse,
+  type ClientConnectivityTicketResponse,
   type ConnectivityReportV1,
   type DiagPreset,
   type DiagReportSubmitResponse,
@@ -12,6 +14,7 @@ import {
 } from "@agency_hub_core/contracts";
 import {
   countDiagTicketReportsLastDay,
+  countOwnDiagTicketsLastDay,
   findConnectivityPhase,
   findLastChatgooseVersion,
   findPersonRowByCode,
@@ -25,6 +28,7 @@ import {
   isTestUser,
   measureConnectivityReport,
   spendDiagTicketReport,
+  type ConnectivityPhaseKey,
   type Database,
   type DiagTicketOrigin,
   type DiagTicketRow,
@@ -32,7 +36,8 @@ import {
 import type { AppConfig } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
-import { logSwitchProblems } from "./client-switches.ts";
+import { requireApiKeyUser, type AuthPrincipal, type HumanAuthPrincipal } from "./auth.ts";
+import { loadClientSwitches, logSwitchProblems } from "./client-switches.ts";
 import { applyEffectiveOverrides, readFailClosedSwitches } from "./effective-config.ts";
 import {
   AppError,
@@ -43,10 +48,12 @@ import {
   ServiceUnavailableError,
   UnauthorizedError,
 } from "./errors.ts";
+import { isTestPrincipal } from "./sandbox/realm.ts";
 
-// Connection diagnostics (0482): ChatGoose Doctor's door. A person gets a one-off ticket; their program opens the door
-// with it, asks what to check and leaves its report. The report is kept 30 days for the owner to read, and is never a
-// source of shifts, pay or sanctions.
+// Connection diagnostics (0482): two doors to one table of reports. ChatGoose Doctor's: a person gets a one-off ticket;
+// their program opens the door with it, asks what to check and leaves its report. The chat extension's: its own token,
+// a report of its own and a ticket for the program. A report is kept 30 days for the owner to read
+// (client-connectivity-console.ts), and is never a source of shifts, pay or sanctions.
 
 /** The owner's three switches of connection diagnostics, each off and failing closed. */
 export const CONNECTIVITY_SWITCH_KEYS = [
@@ -84,9 +91,7 @@ export function diagTicketHash(code: string): Buffer {
 }
 
 export const DIAG_TICKET_DAYS_DEFAULT = 7;
-export const DIAG_TICKET_DAYS_MAX = 30;
 export const DIAG_TICKET_REPORTS_DEFAULT = 200;
-export const DIAG_TICKET_REPORTS_MAX = 500;
 /** The page that hands the program over; what follows `#` never leaves the browser. */
 const DIAG_PAGE = "https://diag.gosling-agency.com/d/";
 
@@ -218,7 +223,8 @@ export async function openDiagDoor(app: AppContext, request: DiagDoorRequest): P
 
 // --- The agency's own VPN ---
 
-function vpnProbeNodes(config: Pick<AppConfig, "connectivityVpnProbe">): string[] {
+/** The nodes the server has a probe responder of, by name. */
+export function vpnProbeNodes(config: Pick<AppConfig, "connectivityVpnProbe">): string[] {
   return (config.connectivityVpnProbe?.nodes ?? []).map((one) => one.node);
 }
 
@@ -254,6 +260,7 @@ export async function diagSession(
   const { ticket, switches } = door;
   const offered = switches.connectionDoctorVpnProbeEnabled ? vpnProbeNodes(app.config) : [];
   const vpnNodes = ticket.vpnNodes.filter((node) => offered.includes(node));
+  const probes = (app.config.connectivityVpnProbe?.nodes ?? []).filter((one) => vpnNodes.includes(one.node));
   const suites: readonly string[] = Object.hasOwn(DIAG_PRESET_SUITES, ticket.preset)
     ? DIAG_PRESET_SUITES[ticket.preset as DiagPreset]
     : [];
@@ -268,6 +275,7 @@ export async function diagSession(
     edgeIPv4: app.config.connectivityEdgeIpv4 ?? null,
     chatgooseSeen: seen === null ? null : { version: seen.version, lastSeenAt: seen.lastSeenAt?.toISOString() ?? null },
     vpnNodes,
+    vpnProbes: probes.map((one) => ({ node: one.node, modes: one.modes.map((mode) => mode.mode) })),
     vpnAgencyEgress: agencyVpnNodeOf(app.config, clientAddress),
     reportsLeft: ticket.maxReports - ticket.usedCount,
     expiresAt: ticket.expiresAt.toISOString(),
@@ -290,6 +298,74 @@ export function connectivityHeadline(report: Pick<ConnectivityReportV1, "verdict
   return { status: worst.status, verdictCode: worst.code };
 }
 
+/** One phase of an episode as it is kept: whose it is, what it says, and where it came from. */
+interface KeepReportInput {
+  key: ConnectivityPhaseKey;
+  report: ConnectivityReportV1;
+  /** Of the request's bytes, before they were parsed. */
+  reportSha256: Buffer;
+  owner: { userId: number | null; personId: number | null; guestLabel: string | null; ticketId: number | null };
+  host: string;
+  /** Null for the extension: its report keeps no address. */
+  clientIp: string | null;
+  /** What a NEW phase must pass; a repeat of a kept one never asks. */
+  admit?: () => Promise<void>;
+}
+
+/**
+ * Keeps one phase of one episode, once. The same bytes again are the program's retry: the same receipt, `created` false.
+ * Other bytes under the same phase are a 409. Runs inside the caller's transaction.
+ */
+async function keepConnectivityReport(
+  tx: Database,
+  input: KeepReportInput,
+): Promise<{ created: boolean; receiptId: string; receivedAt: Date }> {
+  const { key, report, reportSha256, owner } = input;
+  const alreadyKept = async () => {
+    const kept = await findConnectivityPhase(tx, key);
+    if (kept === null) return null;
+    if (!kept.reportSha256.equals(reportSha256)) {
+      throw new ConflictError("Another report of this episode and phase is already kept");
+    }
+    return { created: false, receiptId: kept.receiptId, receivedAt: kept.receivedAt };
+  };
+
+  const repeated = await alreadyKept();
+  if (repeated !== null) return repeated;
+  await input.admit?.();
+  const reportJson = JSON.stringify(report);
+  if (await measureConnectivityReport(tx, reportJson) > CONNECTIVITY_REPORT_STORED_MAX_BYTES) {
+    throw new AppError("The report is too large to keep", 413, "payload_too_large");
+  }
+
+  const startedAt = new Date(report.run.startedAt);
+  const endedAt = report.run.endedAt === null ? null : new Date(report.run.endedAt);
+  const kept = await insertConnectivityReport(tx, {
+    ...key,
+    ...owner,
+    platform: report.app.platform,
+    clientVersion: report.app.version,
+    schemaVersion: report.schemaVersion,
+    suite: report.suite,
+    ...connectivityHeadline(report),
+    startedAt,
+    endedAt,
+    durationSec: endedAt === null
+      ? null
+      : Math.min(DURATION_MAX_SEC, Math.round((endedAt.getTime() - startedAt.getTime()) / 1000)),
+    clockStatus: report.clock.status,
+    ingressHost: input.host === "" ? null : input.host.slice(0, 253),
+    clientIp: input.clientIp,
+    reportSha256,
+    reportJson,
+  });
+  if (kept !== null) return { created: true, ...kept };
+  // Another request of the same person kept this phase between the look and the write.
+  const raced = await alreadyKept();
+  if (raced !== null) return raced;
+  throw new ConflictError("Another report of this episode and phase is already kept");
+}
+
 export interface SubmitDiagReportInput {
   codeHash: Buffer;
   report: ConnectivityReportV1;
@@ -300,91 +376,132 @@ export interface SubmitDiagReportInput {
 }
 
 /**
- * Keeps one phase of one episode, once. The same bytes again are the program's retry: the same receipt, nothing spent.
- * Other bytes under the same phase are a 409. All of it in one transaction under the ticket's lock, so a retry racing
- * its own first attempt neither doubles the report nor spends the ticket twice.
+ * Keeps one phase of the ticket's person and spends one of its reports. All of it in one transaction under the ticket's
+ * lock, so a retry racing its own first attempt neither doubles the report nor spends the ticket twice.
  */
 export async function submitDiagReport(
   app: AppContext,
   input: SubmitDiagReportInput,
 ): Promise<{ created: boolean; answer: DiagReportSubmitResponse }> {
-  const { report, reportSha256 } = input;
   return app.db.transaction(async (transaction) => {
     const tx = transaction as unknown as Database;
     const ticket = await findUsableDiagTicket(tx, input.codeHash, { lock: true });
     if (ticket === null) throw new UnauthorizedError();
 
-    const key = {
-      subjectKey: ticket.userId === null ? `g:${ticket.id}` : `u:${ticket.userId}`,
-      source: "doctor" as const,
-      episodeId: report.run.episodeId,
-      phase: report.run.phase,
-    };
-    const answerOf = (kept: { receiptId: string; receivedAt: Date }, created: boolean) => ({
-      created,
-      answer: {
-        receiptId: kept.receiptId,
-        duplicate: !created,
-        receivedAt: kept.receivedAt.toISOString(),
-        reportSha256: reportSha256.toString("hex"),
-        vpnAgencyEgress: agencyVpnNodeOf(app.config, input.clientAddress),
-        reportsLeft: ticket.maxReports - ticket.usedCount - (created ? 1 : 0),
+    const subjectKey = ticket.userId === null ? `g:${ticket.id}` : `u:${ticket.userId}`;
+    const kept = await keepConnectivityReport(tx, {
+      key: { subjectKey, source: "doctor", episodeId: input.report.run.episodeId, phase: input.report.run.phase },
+      report: input.report,
+      reportSha256: input.reportSha256,
+      owner: { userId: ticket.userId, personId: ticket.personId, guestLabel: ticket.guestLabel, ticketId: ticket.id },
+      host: input.host,
+      clientIp: plainAddress(input.clientAddress),
+      admit: async () => {
+        if (ticket.usedCount >= ticket.maxReports) {
+          throw new AppError("This ticket has no reports left", 429, "diag_ticket_spent");
+        }
+        if (await countDiagTicketReportsLastDay(tx, { subjectKey, ticketId: ticket.id }) >= DIAG_REPORTS_PER_DAY) {
+          throw new AppError("This ticket's reports of the last 24 hours are spent", 429, "diag_ticket_daily_limit");
+        }
       },
     });
-    const alreadyKept = async () => {
-      const kept = await findConnectivityPhase(tx, key);
-      if (kept === null) return null;
-      if (!kept.reportSha256.equals(reportSha256)) {
-        throw new ConflictError("Another report of this episode and phase is already kept");
-      }
-      return answerOf(kept, false);
+    if (kept.created) await spendDiagTicketReport(tx, ticket.id);
+    return {
+      created: kept.created,
+      answer: {
+        receiptId: kept.receiptId,
+        duplicate: !kept.created,
+        receivedAt: kept.receivedAt.toISOString(),
+        reportSha256: input.reportSha256.toString("hex"),
+        vpnAgencyEgress: agencyVpnNodeOf(app.config, input.clientAddress),
+        reportsLeft: ticket.maxReports - ticket.usedCount - (kept.created ? 1 : 0),
+      },
     };
+  });
+}
 
-    const repeated = await alreadyKept();
-    if (repeated !== null) return repeated;
+// --- The chat extension's door ---
 
-    if (ticket.usedCount >= ticket.maxReports) {
-      throw new AppError("This ticket has no reports left", 429, "diag_ticket_spent");
-    }
-    if (await countDiagTicketReportsLastDay(tx, { subjectKey: key.subjectKey, ticketId: ticket.id }) >= DIAG_REPORTS_PER_DAY) {
-      throw new AppError("This ticket's reports of the last 24 hours are spent", 429, "diag_ticket_daily_limit");
-    }
-    const reportJson = JSON.stringify(report);
-    if (await measureConnectivityReport(tx, reportJson) > CONNECTIVITY_REPORT_STORED_MAX_BYTES) {
-      throw new AppError("The report is too large to keep", 413, "payload_too_large");
-    }
+/** The one name the extension talks to; its agreement with its person says so. */
+const CHATGOOSE_HOST = "gosling-agency.ru";
+/** Doctor tickets one person's extension may take in 24 hours. */
+export const CHATGOOSE_TICKETS_PER_DAY = 10;
 
-    const startedAt = new Date(report.run.startedAt);
-    const endedAt = report.run.endedAt === null ? null : new Date(report.run.endedAt);
-    const kept = await insertConnectivityReport(tx, {
-      ...key,
-      userId: ticket.userId,
-      personId: ticket.personId,
-      guestLabel: ticket.guestLabel,
-      ticketId: ticket.id,
-      platform: report.app.platform,
-      clientVersion: report.app.version,
-      schemaVersion: report.schemaVersion,
-      suite: report.suite,
-      ...connectivityHeadline(report),
-      startedAt,
-      endedAt,
-      durationSec: endedAt === null
-        ? null
-        : Math.min(DURATION_MAX_SEC, Math.round((endedAt.getTime() - startedAt.getTime()) / 1000)),
-      clockStatus: report.clock.status,
-      ingressHost: input.host === "" ? null : input.host.slice(0, 253),
-      clientIp: plainAddress(input.clientAddress),
-      reportSha256,
-      reportJson,
+/**
+ * Who may use the extension's two operations: its own narrow token alone. A person's full device token is refused, and
+ * so is another client's: the report carries its author's name, given by the consent the extension itself asks for.
+ */
+export async function requireChatgooseDoor(
+  app: AppContext,
+  principal: AuthPrincipal,
+  headers: DiagDoorRequest["headers"],
+): Promise<{ principal: HumanAuthPrincipal; host: string }> {
+  requireApiKeyUser(principal);
+  if (principal.clientProfile !== "chat-extension") {
+    throw new ForbiddenError("Connection reports are the chat extension's own");
+  }
+  const host = typeof headers.host === "string" ? headers.host.toLowerCase() : "";
+  if (app.config.isProduction && host !== CHATGOOSE_HOST) {
+    throw new NotFoundError("Route not found");
+  }
+  if (!(await loadClientSwitches(app)).connectivityEnabled) {
+    throw new ServiceUnavailableError("The extension's connection reports are switched off");
+  }
+  return { principal, host };
+}
+
+/** Keeps one phase of an episode the extension saw, under its person's name. */
+export async function submitChatgooseReport(
+  app: AppContext,
+  input: { userId: number; report: ConnectivityReportV1; reportSha256: Buffer; host: string },
+): Promise<{ created: boolean; answer: ClientConnectivityReportResponse }> {
+  return app.db.transaction(async (transaction) => {
+    const tx = transaction as unknown as Database;
+    const kept = await keepConnectivityReport(tx, {
+      key: {
+        subjectKey: `u:${input.userId}`,
+        source: "chatgoose",
+        episodeId: input.report.run.episodeId,
+        phase: input.report.run.phase,
+      },
+      report: input.report,
+      reportSha256: input.reportSha256,
+      owner: { userId: input.userId, personId: await findPersonIdOfLogin(tx, input.userId), guestLabel: null, ticketId: null },
+      host: input.host,
+      clientIp: null,
     });
-    if (kept === null) {
-      // Another ticket of the same person kept this phase between the look and the write.
-      const raced = await alreadyKept();
-      if (raced !== null) return raced;
-      throw new ConflictError("Another report of this episode and phase is already kept");
+    return {
+      created: kept.created,
+      answer: {
+        receiptId: kept.receiptId,
+        duplicate: !kept.created,
+        receivedAt: kept.receivedAt.toISOString(),
+        reportSha256: input.reportSha256.toString("hex"),
+      },
+    };
+  });
+}
+
+/** A ticket for the extension's own person: one day, a chatter's check, no VPN node. */
+export async function issueChatgooseTicket(
+  app: AppContext,
+  principal: HumanAuthPrincipal,
+): Promise<ClientConnectivityTicketResponse> {
+  if (isTestPrincipal(principal)) {
+    throw new ForbiddenError("Этого в тестовой команде нет");
+  }
+  return app.db.transaction(async (transaction) => {
+    const tx = transaction as unknown as Database;
+    if (await countOwnDiagTicketsLastDay(tx, principal.user.id) >= CHATGOOSE_TICKETS_PER_DAY) {
+      throw new AppError("The tickets of the last 24 hours are spent", 429, "diag_ticket_daily_limit");
     }
-    await spendDiagTicketReport(tx, ticket.id);
-    return answerOf(kept, true);
+    const issued = await issueDiagTicket({ db: tx, config: app.config }, {
+      login: principal.user.username,
+      preset: "chatter",
+      days: 1,
+      origin: "chatgoose",
+      createdByUserId: principal.user.id,
+    });
+    return { link: issued.link, expiresAt: issued.expiresAt.toISOString() };
   });
 }

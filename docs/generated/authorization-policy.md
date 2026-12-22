@@ -24,10 +24,10 @@ body remain handler-checked and are noted per route in the service layer.
 
 The `chat-extension token` column is the narrow device token a client asks
 for at password sign-in (`client: "chat-extension"`): it reaches only the
-96 routes marked "yes", and every route marked "no" refuses it with 403.
+98 routes marked "yes", and every route marked "no" refuses it with 403.
 A full device token is not affected.
 
-## Routes (646)
+## Routes (654)
 
 | Method | Path | Route key | Kind | Roles | Page scope | chat-extension token |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -65,8 +65,13 @@ A full device token is not affected.
 | PATCH | `/api/v1/admin/config` | `adminConfigUpdate` | `owner-session` | — | — | no |
 | DELETE | `/api/v1/admin/config/:key` | `adminConfigClear` | `owner-session` | — | — | no |
 | GET | `/api/v1/admin/connections` | `adminConnections` | `owner-session` | — | — | no |
+| GET | `/api/v1/admin/connectivity-reports` | `adminConnectivityReports` | `owner-session` | — | — | no |
+| GET | `/api/v1/admin/connectivity-reports/:receiptId` | `adminConnectivityReport` | `owner-session` | — | — | no |
 | POST | `/api/v1/admin/credentials/verify` | `adminVerifyCredentials` | `owner-session` | — | — | no |
 | GET | `/api/v1/admin/db/stats` | `adminDbStats` | `owner-session` | — | — | no |
+| GET | `/api/v1/admin/diag-tickets` | `adminDiagTickets` | `owner-session` | — | — | no |
+| POST | `/api/v1/admin/diag-tickets` | `adminDiagTicketIssue` | `owner-session` | — | — | no |
+| POST | `/api/v1/admin/diag-tickets/:id/revoke` | `adminDiagTicketRevoke` | `owner-session` | — | — | no |
 | GET | `/api/v1/admin/forbidden-words` | `adminModelForbiddenWords` | `owner-session` | — | — | no |
 | GET | `/api/v1/admin/incidents` | `adminIncidents` | `owner-session` | — | — | no |
 | POST | `/api/v1/admin/invites` | `adminCreateInvite` | `owner-session` | — | — | no |
@@ -397,6 +402,8 @@ A full device token is not affected.
 | GET | `/api/v1/client/ai/limit` | `clientAiLimit` | `apiKey` | — | — | yes |
 | GET | `/api/v1/client/bootstrap` | `clientBootstrap` | `apiKey` | — | — | yes |
 | POST | `/api/v1/client/chatspace/tab-state` | `clientChatspaceTabState` | `apiKey` | — | — | yes |
+| POST | `/api/v1/client/connectivity-reports` | `clientConnectivityReport` | `apiKey` | — | — | yes |
+| POST | `/api/v1/client/connectivity-ticket` | `clientConnectivityTicket` | `apiKey` | — | — | yes |
 | GET | `/api/v1/client/fansly-proxies` | `clientFanslyProxies` | `apiKey` | — | — | yes |
 | GET | `/api/v1/client/matters` | `clientMatters` | `apiKey` | — | — | yes |
 | GET | `/api/v1/client/pages/:pageLabel/ai-usage` | `clientAiUsageDaily` | `apiKey` | — | page | yes |
@@ -451,6 +458,7 @@ A full device token is not affected.
 | GET | `/api/v1/custom-orders/takers` | `customOrderTakers` | `any` | — | — | yes |
 | POST | `/api/v1/diag/reports` | `diagReportSubmit` | `public` | — | — | — |
 | POST | `/api/v1/diag/session` | `diagSession` | `public` | — | — | — |
+| POST | `/api/v1/diag/vpn-probe` | `diagVpnProbe` | `public` | — | — | — |
 | GET | `/api/v1/fan-pulse` | `fanPulsePages` | `any-session` | — | — | no |
 | GET | `/api/v1/fan-pulse/:pageLabel` | `fanPulseList` | `any-session` | — | page | no |
 | GET | `/api/v1/fan-pulse/:pageLabel/members/:member` | `fanPulseHistory` | `any-session` | — | page | no |
