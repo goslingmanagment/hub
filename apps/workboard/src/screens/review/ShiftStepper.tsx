@@ -7,7 +7,7 @@ import { formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/ui/format";
 import { shiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { personPath, shiftPath, useBackState } from "@/shared/links";
 import { prefetchReview, useShiftsAround, type ReviewShift } from "./data.js";
-import { beta } from "@/app/edition";
+import { studio } from "@/app/edition";
 import { usePeopleIndex } from "@/shared/people";
 
 /**
@@ -36,7 +36,7 @@ export function ShiftStepper({ shift }: { shift: ReviewShift }) {
   const pathTo = (userId: number, at: string) => {
     const path = shiftPath(userId, at, location.search);
     const params = new URLSearchParams(location.search);
-    if (beta) {
+    if (studio) {
       const [to, query] = path.split("?");
       const keep = new URLSearchParams(query);
       for(const key of ["review","tempo","show","mode"]) {
@@ -117,7 +117,7 @@ export function ShiftStepper({ shift }: { shift: ReviewShift }) {
       ];
 
   return (
-    <div className={beta ? "review-stepper rNavigator" : "review-stepper"} role="group" aria-label="Смены" onMouseEnter={() => setWanted(true)}>
+    <div className={studio ? "review-stepper rNavigator" : "review-stepper"} role="group" aria-label="Смены" onMouseEnter={() => setWanted(true)}>
       {arrow(shift.previousAt, "previous")}
       <Menu
         label="Другая смена"
@@ -128,7 +128,7 @@ export function ShiftStepper({ shift }: { shift: ReviewShift }) {
         }}
         renderTrigger={({ ref, ...trigger }) => (
           <button ref={ref} type="button" className="review-stepper__pick" onFocus={() => setWanted(true)} {...trigger}>
-            {beta ? <><CalendarDays size={16}/>Смены</> : "Другая смена"}
+            {studio ? <><CalendarDays size={16}/>Смены</> : "Другая смена"}
             <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
           </button>
         )}

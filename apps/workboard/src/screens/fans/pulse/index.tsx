@@ -148,7 +148,7 @@ function Page({
   const pageLabel = page.pageLabel;
   const list = useQuery(pageQuery(user, pageLabel));
   useEffect(() => {
-    document.title = "@" + page.account + " — Пульс — Workboard β";
+    document.title = "@" + page.account + " — Пульс — Workboard";
     window.scrollTo(0, 0);
   }, [page.account]);
   const denied = accessLost(list.error);

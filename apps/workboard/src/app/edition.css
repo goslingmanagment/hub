@@ -1,6 +1,6 @@
 @import "./fonts/inter.css";
 
-/* The switch is the only new element in the default edition. */
+/* The switch is the only new element in the classic edition. */
 .wb-edition {
   display: flex;
   align-items: center;
@@ -19,7 +19,7 @@
 .wb-edition a { flex: 1; background: var(--ui-accent-soft); color: var(--ui-accent); }
 .wb-edition a:hover { box-shadow: inset 0 0 0 1px var(--ui-accent-line); }
 .wb-edition button:hover { color: var(--ui-text); background: var(--ui-hover); }
-:root[data-wb-edition="beta"] {
+:root[data-wb-edition="studio"] {
   /* Ink is for reading. Brighter marks carry the same meaning on short bars and thin plots. */
   --ui-bg: light-dark(#f3f6fa, #111113);
   --ui-surface: light-dark(#fff, #1c1c1f);
@@ -245,7 +245,7 @@
 @media (min-width: 768px) {
   [data-wb-edition] .wb-edition :is(a,.wb-mode) { display: none; }
   [data-ui-full-window] .wb-boardbar { display: none; }
-  [data-ui-full-window] .wb-edition a { display: flex; flex-basis: 100%; }
+  [data-wb-edition][data-ui-full-window] .wb-edition a { display: flex; flex-basis: 100%; }
   [data-wb-edition][data-ui-full-window] .wb-edition .wb-mode { display: flex; height: 38px; }
   [data-wb-edition][data-ui-full-window] .wb-main { max-width: none; }
   [data-wb-edition][data-ui-full-window] .wb-header__bar { padding: 16px 0 6px; }

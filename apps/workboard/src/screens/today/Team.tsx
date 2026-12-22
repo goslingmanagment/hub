@@ -1,6 +1,6 @@
 import { lazy, Suspense } from "react";
 import { Link } from "react-router";
-import { beta } from "@/app/edition";
+import { studio } from "@/app/edition";
 import { useQuery } from "@tanstack/react-query";
 import { isMatterInfoKind, waitingGroupOf, type KernelOperationResponse } from "@agency_hub_core/contracts";
 import { Duration, Hint, Skeleton } from "@agency_hub_core/ui";
@@ -231,7 +231,7 @@ export function TeamToday() {
   const team = today.data?.team ?? null;
   if (today.isPending) return <div className="today-grid"><Skeleton height={160} radius={12} /><Skeleton height={160} radius={12} /></div>;
   if (team === null) return null;
-  if (beta && today.data) return <>
+  if (studio && today.data) return <>
     {team.firstDay && <FirstDay team={team} />}
     <Suspense fallback={<Skeleton height={352} radius={16} />}><Owner team={team} now={today.data.serverNow} /></Suspense>
   </>;

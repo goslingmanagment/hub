@@ -6,7 +6,7 @@ import { ErrorState, Modal, Spinner } from "@agency_hub_core/ui";
 import { previewChatters } from "@/shared/hub";
 import { useOwnName } from "@/shared/identity";
 import { useMe } from "@/shared/useMe";
-import { beta, ownerHome, previewHref, previewId } from "./edition.js";
+import { studio, ownerHome, previewHref, previewId } from "./edition.js";
 import "./preview.css";
 
 export function useChatters(enabled: boolean) {
@@ -93,7 +93,7 @@ export function PreviewButton({ current }: { current?: string }) {
 /** A sales row can also belong to a lead, a disabled or a merged login. Offer only an exact eligible match. */
 export function PreviewLink({ login }: { login: string }) {
   const me = useMe();
-  const enabled = beta && me.fullOwner && !!login;
+  const enabled = studio && me.fullOwner && !!login;
   const chatters = useChatters(enabled);
   const person = enabled && chatters.data?.chatters.find((row) => String(row.id) === login);
   if (!person) return null;

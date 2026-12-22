@@ -70,6 +70,8 @@ export function useScrollMemory(): void {
       const y = positions.get(address) ?? 0;
       return y > 0 ? scrollBackTo(y) : undefined;
     }
+    // Sorting replaces the query in place. Opening a row immediately may leave no scroll event for the new URL.
+    if (navigation === "REPLACE" && location.pathname === before) positions.set(address, window.scrollY);
     // Another screen (not the same one with other filters, not a jump to a section): its top.
     if (location.pathname !== before && location.hash === "") window.scrollTo(0, 0);
     return undefined;

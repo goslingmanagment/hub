@@ -18,7 +18,7 @@ import { useScrollMemory } from "@/shared/scroll";
 import { ErrorBoundary } from "./ErrorBoundary.js";
 import { WorkboardPalette } from "./Palette.js";
 import type { ScreenHandle } from "./routes.js";
-import { BETA_ENABLED, PRODUCT_BASE, beta, previewId } from "./edition.js";
+import { PRODUCT_BASE, studio, previewId } from "./edition.js";
 import { PreviewBar, PreviewFoot } from "./Preview.js";
 import { BoardBar, EditionSwitch } from "./EditionSwitch.js";
 
@@ -48,7 +48,7 @@ export function ScreenFallback() {
  * Workboard's frame, every role's (products plan §2.3): the product's frame of packages/ui (Place.tsx) with
  * Workboard's name, its clay accent and its menu from the one table — the role changes what is in the menu, not the
  * frame. The name opens the switcher when the person has more than one product (`me.products`). Workboard's items
- * keep the period and the page of this screen. The beta also offers keyboard search to chatters.
+ * keep the period and the page of this screen. The new board also offers keyboard search to chatters.
  */
 function WorkboardFrame({ children }: { children: ReactNode }) {
   const me = useMe();
@@ -64,8 +64,8 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
   // «Обучение»: listed while the viewer has a page there (the owner, a published one; anyone else, an approved one).
   const learn = useHasLearn();
   const sources = useSourceLinks(user?.id, me.canReactivate);
-  const pulse = usePulsePages(user?.id, beta && me.canReactivate);
-  const reactivation = me.canReactivate && (!!sources.data?.sources.length || (beta && !pulse.isError && !!pulse.data?.pages.length));
+  const pulse = usePulsePages(user?.id, studio && me.canReactivate);
+  const reactivation = me.canReactivate && (!!sources.data?.sources.length || (studio && !pulse.isError && !!pulse.data?.pages.length));
   const menu: { upper: MenuItem[]; lower: MenuItem[] } = role === null ? { upper: [], lower: [] } : productMenu("workboard", role, { newcomer: startOpen(start.data), leads: me.leadsTeam, reactivation, money: me.fullOwner || ownPay, learn });
   const waiting = useWaitingCount(menu.upper.some((item) => item.count === "waiting"), role === "owner");
   const ownName = useOwnName();
@@ -75,7 +75,7 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
   if (!user || role === null) return null;
   const chatter = role === "chatter";
   const preview = previewId !== null;
-  const edition = { hasSources: !!sources.data?.sources.length, canPreview: beta && me.fullOwner };
+  const edition = { hasSources: !!sources.data?.sources.length, canPreview: studio && me.fullOwner };
   return (
     // The chatter's phone rules of the screens (app.css `[data-part="chatter"]`) hang on this wrapper.
     <div className="wb-frame" data-part={chatter ? "chatter" : undefined}>
@@ -85,9 +85,9 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
         brand={productName("workboard")}
         home={productHome("workboard")}
         products={preview ? [] : productLinks(me.data?.products, "workboard", origin)}
-        search={!chatter || beta}
-        {...(beta && { groupStarts: ["fans", "money"], searchLabel: "Поиск", dock: ["today", "waiting", "shifts"] })}
-        tools={preview ? <PreviewFoot /> : BETA_ENABLED && (!me.narrow || beta) && <EditionSwitch {...edition} />}
+        search={!chatter || studio}
+        {...(studio && { groupStarts: ["fans", "money"], searchLabel: "Поиск", dock: ["today", "waiting", "shifts"] })}
+        tools={preview ? <PreviewFoot /> : <EditionSwitch {...edition} />}
         menu={menu}
         current={menuItemAt(`${PRODUCT_BASE}${location.pathname}`)}
         hrefOf={hrefOf}
@@ -96,7 +96,7 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
         searchOpen={searchOpen}
         setSearchOpen={setSearchOpen}
       >
-        {preview ? <PreviewBar /> : beta && <BoardBar {...edition} />}
+        {preview ? <PreviewBar /> : studio && <BoardBar {...edition} />}
         {children}
       </PlaceFrame>
     </div>

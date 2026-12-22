@@ -23,8 +23,13 @@ export interface RouterAddress {
  */
 export function workboardOldAddress(at: RouterAddress): RouterAddress | null {
   const path = at.pathname.replace(/\/+$/, "") || "/";
+  // «Реактивация» now opens on «Спендеры». Source bookmarks still belong on «Источники».
+  if (path === "/fans/sources") {
+    const search = new URLSearchParams(at.search);
+    search.set("mode", "sources");
+    return { ...at, pathname: "/reactivation", search: "?" + search.toString() };
+  }
   // «Ждут вас» was «Решения» (matters written before the rename, bookmarks, agents' links).
-  if (path === "/fans/sources") return { ...at, pathname: "/reactivation" };
   if (path === "/decisions") return { ...at, pathname: "/waiting" };
   // The old screen «Смена» is the «Отчёт» board: a chatter's address (the extension, Telegram reminders) and the team's.
   const shift = /^\/(?:my\/shifts|shifts\/report)\/([^/]+)$/.exec(path);
@@ -110,7 +115,7 @@ export const OLD_ADDRESSES: readonly OldAddressRow[] = [
   { who: "extension 3.29.1", from: `${CHATGOOSE}/workboard/`, to: `${TEAM}/workboard/` },
   { who: "extension 3.29.1, matter", from: `${CHATGOOSE}/workboard/my/shifts/812`, to: `${TEAM}/workboard/report/812` },
   { who: "extension, matter", from: `${CHATGOOSE}/workboard/report/812`, to: `${TEAM}/workboard/report/812` },
-  { who: "source fans bookmark", from: `${TEAM}/workboard/fans/sources`, to: `${TEAM}/workboard/reactivation` },
+  { who: "source fans bookmark", from: `${TEAM}/workboard/fans/sources`, to: `${TEAM}/workboard/reactivation?mode=sources` },
   // The agents' skills.
   { who: "agents' skills", from: `${CHATGOOSE}/workboard/customs`, to: `${TEAM}/workboard/customs` },
   { who: "agents' skills", from: `${HUB}/workboard/customs`, to: `${TEAM}/workboard/customs` },

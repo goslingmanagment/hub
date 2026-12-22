@@ -2,7 +2,7 @@ import { lazy, Suspense } from "react";
 import { useSearchParams } from "react-router";
 import { Skeleton } from "@agency_hub_core/ui";
 import { formatWeekdayDay } from "@agency_hub_core/ui/format";
-import { beta } from "@/app/edition";
+import { studio } from "@/app/edition";
 import { leadOnly } from "@/shared/leadOnly";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { useMe } from "@/shared/useMe";
@@ -23,19 +23,19 @@ const Personal = lazy(() => import("./Personal.js"));
 export function TodayScreen() {
   const { leadsTeam, role } = useMe();
   const [params] = useSearchParams();
-  const both = beta && leadsTeam && role !== "owner";
+  const both = studio && leadsTeam && role !== "owner";
   const personal = both && (params.get("home") === "mine" || (role === "chatter" && !params.has("home")));
   const team = leadsTeam && !personal;
   return (
     <>
       {
-        beta
+        studio
           ? <Suspense fallback={<Skeleton height={68} />}><HomeHeader team={team} both={both} /></Suspense>
           : <ScreenHeader title="Сегодня" meta={<span>{formatWeekdayDay(new Date())}</span>} />
       }
       <div className="wb-content today">
-        {beta && !team && <PersonalWork />}
-        {beta && (
+        {studio && !team && <PersonalWork />}
+        {studio && (
           <Suspense fallback={<Skeleton height={350} radius={16} />}>
             {leadsTeam && team ? <TeamSales home /> : <Personal />}
           </Suspense>

@@ -8,9 +8,9 @@
     <!-- Follow the system unless this edition has a saved light or dark preference. -->
     <script>
       (function () {
-        var root = document.documentElement, beta = "%BASE_URL%beta";
-        var preview = location.pathname === beta || location.pathname.startsWith(beta + "/");
-        if (preview) root.dataset.themeKey = "workboard-beta-theme";
+        var root = document.documentElement;
+        var section = location.pathname.slice("%BASE_URL%".length).split("/")[0];
+        if (section !== "classic" && section !== "frame") root.dataset.themeKey = "workboard-beta-theme";
         try {
           var theme = localStorage.getItem(root.dataset.themeKey || "hub-theme");
           if (theme === "light" || theme === "dark") root.dataset.theme = theme;

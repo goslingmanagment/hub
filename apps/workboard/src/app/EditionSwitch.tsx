@@ -19,7 +19,7 @@ import { formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { MOSCOW_TIME_ZONE } from "@agency_hub_core/ui/moscow";
 import { matchScreen, menuItemAt, screenById } from "@agency_hub_core/ui/screens";
 import { useThemeStore } from "@agency_hub_core/ui/theme";
-import { beta, PRODUCT_BASE, switchHref } from "./edition.js";
+import { studio, PRODUCT_BASE, switchHref } from "./edition.js";
 import { PreviewButton } from "./Preview.js";
 
 type SwitchProps = { hasSources: boolean; canPreview?: boolean };
@@ -102,7 +102,7 @@ export function BoardBar({ hasSources, canPreview }: SwitchProps) {
           >
             Классика <ArrowUpRight size={13} aria-hidden />
           </a>
-          <span aria-current="true">Бета</span>
+          <span aria-current="true">Новая</span>
         </div>
         <ThemeSwitch />
       </div>
@@ -116,15 +116,15 @@ export function EditionSwitch({ hasSources, canPreview }: SwitchProps) {
   const location = useLocation();
   const [compact, setCompact] = useState(() => {
     try {
-      return beta && localStorage.getItem(COMPACT_KEY) === "1";
+      return studio && localStorage.getItem(COMPACT_KEY) === "1";
     } catch {
       return false;
     }
   });
   const [help, setHelp] = useState(false);
-  const title = beta ? "Классическая версия" : "Попробовать бету";
+  const title = studio ? "Классическая версия" : "Новая версия";
   const Toggle = compact ? PanelLeftOpen : PanelLeftClose;
-  const Version = beta ? PanelsTopLeft : Sparkles;
+  const Version = studio ? PanelsTopLeft : Sparkles;
   function toggle() {
     setCompact(!compact);
     try {
@@ -136,7 +136,7 @@ export function EditionSwitch({ hasSources, canPreview }: SwitchProps) {
   return (
     <div className="wb-edition" data-compact={compact || undefined}>
       {canPreview && <PreviewButton />}
-      {beta && (
+      {studio && (
         <button
           type="button"
           className="wb-rail-toggle"
@@ -156,10 +156,10 @@ export function EditionSwitch({ hasSources, canPreview }: SwitchProps) {
         aria-label={title + " в новой вкладке"}
       >
         <Version size={17} aria-hidden />
-        <span>{title}</span>
+        <span>{studio ? "Классика" : title}</span>
         <ArrowUpRight size={15} aria-hidden />
       </a>
-      {beta && (
+      {studio && (
         <>
           <button className="wb-rail-help" onClick={() => setHelp(true)} title="Помощь">
             <CircleHelp size={18} aria-hidden />
@@ -167,7 +167,7 @@ export function EditionSwitch({ hasSources, canPreview }: SwitchProps) {
           </button>
           <ThemeSwitch label />
           {help && (
-            <Modal title="Как пользоваться бетой" onClose={() => setHelp(false)}>
+            <Modal title="Как пользоваться Workboard" onClose={() => setHelp(false)}>
               <div className="wb-help-tips">
                 <section>
                   <strong>Быстрый переход</strong>
@@ -183,8 +183,8 @@ export function EditionSwitch({ hasSources, canPreview }: SwitchProps) {
                 <section>
                   <strong>Две версии рядом</strong>
                   <p>
-                    «Классика» откроет тот же раздел в соседней вкладке. Данные и права доступа общие. Изменения в бете видны
-                    и в классике.
+                    «Классика» откроет тот же раздел в соседней вкладке. В обеих версиях действуют те же права доступа.
+                    Изменения видны сразу в обеих.
                   </p>
                 </section>
               </div>

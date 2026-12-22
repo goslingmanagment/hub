@@ -1,15 +1,15 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, ChevronUp, X } from "lucide-react";
 import { ReportNoteLine } from "@/shared/ReportNote";
 import type { TeamNorms } from "@/shared/shiftNorms";
 import { Badge } from "./ui";
 import { clock, day, duration, fmt, money, pct, secs, time } from "./format";
 import { journalDates, qualityFlags, type JournalItem } from "./salesDays";
+import { changeOrder, journalOrder, type SortKey } from "./journalOrder";
 import { Spark } from "./Spark";
 
 export type ChatFocus = "pace" | "median" | "unanswered" | "raw";
 export type OpenShift = (s: JournalItem, target?: "sales" | ChatFocus) => void;
-type SortKey = "person" | "date" | "worked" | "pace" | "sales" | "hour" | "reply" | "wait" | "ai";
 const portion = 50;
 const columns: [SortKey, string, string][] = [
   ["person", "Чаттер", "По имени чаттера"],
@@ -161,14 +161,12 @@ type Props = {
   note: string;
   reset: () => void;
   page: string;
-  full: boolean;
-  expand: (open: boolean) => void;
+  search: URLSearchParams;
+  update: (patch: Record<string, string>) => void;
   personal: boolean;
   open: OpenShift;
   usual: TeamNorms;
   status?: ReactNode;
-  unusual: boolean;
-  filterUnusual: (show: boolean) => void;
 };
 export function HomeJournal({
   items,
@@ -176,28 +174,29 @@ export function HomeJournal({
   note,
   reset,
   page,
-  full,
-  expand,
+  search,
+  update,
   personal,
   status,
   open,
   usual,
-  unusual,
-  filterUnusual,
 }: Props) {
-  const [sort, setSort] = useState<SortKey>("date");
-  const [ascending, setAsc] = useState(false);
-  const [more, setMore] = useState(0);
+  const current = journalOrder(search, personal);
+  const { sort, ascending } = current;
+  const full = search.get("all") !== "0";
+  const expand = (on: boolean) => update({ all: on ? "" : "0", journalRows: "" });
+  const unusual = search.get("above") === "1";
+  const rows = Number(search.get("journalRows"));
   const Arrow = ascending ? ArrowUp : ArrowDown;
   const headers = !personal ? columns : columns.slice(1);
   const order = (key: SortKey) => {
-    setAsc(key === sort ? !ascending : key === "person");
-    setSort(key);
+    update(changeOrder(current, key));
     const journal = document.getElementById("home-journal");
     if (journal && journal.getBoundingClientRect().top < 0) journal.scrollIntoView({ block: "start" });
   };
   const peek = !personal ? 3 : 2;
-  const limit = full ? Math.max(more, portion) : peek;
+  const expandedRows = Number.isSafeInteger(rows) && rows > portion && rows % portion === 0 ? rows : portion;
+  const limit = full ? expandedRows : peek;
   const marked = items.filter((s) => qualityFlags(s.quality, usual).any);
   const filtered = unusual && marked.length > 0;
   const list = filtered ? marked : items;
@@ -227,10 +226,7 @@ export function HomeJournal({
             className="dsUnusual"
             aria-pressed={filtered}
             title="Показать смены с высокой медианой ответа, числом фанов без ответа или долей ИИ без правки"
-            onClick={() => {
-              filterUnusual(!filtered);
-              setMore(0);
-            }}
+            onClick={() => update({ above: filtered ? "" : "1", journalRows: "" })}
           >
             <i aria-hidden />
             Выше обычного{filtered ? <X size={13} /> : " · " + marked.length}
@@ -239,10 +235,7 @@ export function HomeJournal({
         {list.length > peek && (
           <button
             className="all dsAll"
-            onClick={() => {
-              setMore(0);
-              expand(!full);
-            }}
+            onClick={() => expand(!full)}
             aria-expanded={full}
           >
             {full ? "Свернуть" : list.length > portion ? "Развернуть" : filtered || caption ? "Показать все" : "Все смены"}
@@ -302,7 +295,7 @@ export function HomeJournal({
             <button
               className="iconbtn"
               title={ascending ? "По убыванию" : "По возрастанию"}
-              onClick={() => setAsc(!ascending)}
+              onClick={() => order(sort)}
             >
               <Arrow size={15} />
             </button>
@@ -318,7 +311,7 @@ export function HomeJournal({
                 {visible.length} из {list.length}
               </span>
               {limit < list.length && (
-                <button className="all" onClick={() => setMore(limit + portion)}>
+                <button className="all" onClick={() => update({ journalRows: String(limit + portion) })}>
                   Показать ещё {Math.min(list.length - limit, portion)}
                   <ChevronDown size={15} />
                 </button>
@@ -327,7 +320,6 @@ export function HomeJournal({
                 className="all"
                 onClick={() => {
                   expand(false);
-                  setMore(0);
                   document.getElementById("home-journal")?.scrollIntoView({ block: "start" });
                 }}
               >
