@@ -2382,11 +2382,11 @@
   line-height: 1.45;
   font-variant-numeric: tabular-nums;
 }
-.wb-studio .cCompare :is(.cPrior, .cReopen):enabled {
+.wb-studio .cCompare .cPrior:enabled {
   color: var(--accent);
   text-align: left;
 }
-.wb-studio .cCompare :is(.cPrior, .cReopen):enabled:hover {
+.wb-studio .cCompare .cPrior:enabled:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -2395,7 +2395,7 @@
   font-weight: 510;
 }
 @container review (max-width:1070px) {
-  .wb-studio .cCompareMain:has(.cObservation, .cReopen) .cRangeMeta {
+  .wb-studio .cCompareMain:has(.cObservation) .cRangeMeta {
     display: none;
   }
 }
@@ -2410,9 +2410,6 @@
   .wb-studio .cObservation {
     width: 100%;
     font-size: 11px;
-  }
-  .wb-studio .cCompareMain:has(.cReopen) .cPrior {
-    display: none;
   }
 }
 

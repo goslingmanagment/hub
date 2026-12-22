@@ -49,7 +49,7 @@ import {
   threadNote,
   filters,
 } from "./conversation";
-import { Scope, AnswerStrip, type Update } from "./Scope";
+import { Scope, AnswerStrip, type IntervalDetail, type Update } from "./Scope";
 import { Transcript, Highlight, sender, fallback } from "./Transcript";
 type Props = {
   p: Pulse;
@@ -228,7 +228,8 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
   const { notes } = useWorkspace();
   const { span, show } = sel;
   const [query, search] = useState(() => new URLSearchParams(location.search).get("q") ?? "");
-  const [reading, setReading] = useState<boolean>();
+  const [detail, setDetail] = useState<IntervalDetail>("summary");
+  const chatOnly = locked && !!span && detail === "chat";
   const [drafts, writeDraft] = useState<Record<number, string>>({});
 
   const { hideMessages: hide = false, setHideMessages: conceal } = useWorkspace();
@@ -238,6 +239,19 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
   const clockButton = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const parent = useRef<HTMLElement>(null);
+  const [filterSlots, setFilterSlots] = useState(6);
+  useLayoutEffect(() => {
+    const desk = parent.current;
+    if (!desk) return;
+    // The Workboard rail can change width without resizing the window.
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const { width } = entry.contentRect;
+      setFilterSlots(width < 445 ? 2 : width < 640 ? 3 : width < 740 ? 4 : width < 890 ? 5 : 6);
+    });
+    observer.observe(desk);
+    return () => observer.disconnect();
+  }, []);
   const page = sel.page == null ? undefined : p.pages[sel.page]?.pageLabel;
   const rows = useMemo(() => indexed(c.threads, p, span, notes), [c.threads, p, span, notes]);
   const base = useMemo(
@@ -396,6 +410,7 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
         if (mobile && window.matchMedia("(max-width: 760px)").matches) open(false);
         else if (needle) search("");
         else if (wait) goBack();
+        else if (span && detail !== "summary") setDetail("summary");
         else if (span) change({ show: "all", span: null });
         return;
       }
@@ -421,12 +436,20 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
       f === "median" ? answerOrder(base).filter(matches).length : base.filter((r) => r.matches[f]).length,
     ]),
   ) as Record<Filter, number>;
-  const main: Filter[] = span
-    ? ["all", "median", "queue", "waited", "unanswered", "paid"]
+  const shortcuts: Filter[] = span
+    ? ["all", "median", "waited", "unanswered", "paid"]
     : ["all", "look", "median", "unanswered", "waited", "paid"];
-  if (!main.includes(show)) main.splice(1, 0, show);
+  const main: Filter[] = filterSlots === 2 ? ["all", "unanswered"] : shortcuts.slice(0, filterSlots);
+  if (!main.includes(show)) {
+    if (main.length >= filterSlots) main.pop();
+    main.splice(1, 0, show);
+  }
   const extra = filters.filter((f) => !main.includes(f));
   const atEnd = clock(p.start + ((span?.[1] ?? p.points.length) - 1) * 60000);
+  const filterLabel = (f: Filter) => {
+    if (f === "all" && span && (filterSlots > 2 || show === "all")) return "Все чаты";
+    return f === "queue" ? "Ждали в " + atEnd : labels[f];
+  };
   const notesExist = c.threads.some((t) => !!notes[threadNote(p.id, t.id)]);
   const defaultLabel = part ? partNames[part] : show === "all" ? (span ? "Чаты в отрезке" : "Все чаты") : labels[show];
   const suggestion = show !== "all" || sel.page != null || needle || byTime;
@@ -468,13 +491,16 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
           <Scope
             clockButton={clockButton}
             listFiltered={!!(page || needle)}
-            readingPreference={reading}
-            setReading={setReading}
+            detail={detail}
+            setDetail={setDetail}
             s={s}
             p={p}
             c={c}
             sel={sel}
-            change={change}
+            change={(selection) => {
+              if (!selection.span) setDetail("summary");
+              change(selection);
+            }}
             width={width}
             graph={() => graph()}
             where={where}
@@ -492,7 +518,7 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
             onCompare={compareSlice}
             returnTo={backTo?.source.span}
           />
-          {(show === "pace" || (span && show === "all")) && (
+          {!chatOnly && (show === "pace" || (span && detail !== "summary" && show === "all")) && (
             <div className="cSourceRow" aria-label="Из чего сложился темп">
               <div>
                 <b>Исходящие</b>
@@ -529,13 +555,13 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
             <div className="cFacets">
               {main.map((f) => (
                 <button key={f} title={help[f]} aria-pressed={show === f} onClick={() => setFilter(f)}>
-                  {f === "all" ? (span ? "Все чаты" : "Все") : f === "queue" ? "Ждали в " + atEnd : labels[f]}
+                  <span>{filterLabel(f)}</span>
                   <b>{counts[f]}</b>
                 </button>
               ))}
               <label className="cMore">
                 <SlidersHorizontal size={13} />
-                Ещё
+                <span>Ещё</span>
                 <ChevronDown size={12} />
                 <select
                   aria-label="Дополнительные фильтры"
@@ -549,7 +575,7 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
                   </option>
                   {extra.map((f) => (
                     <option key={f} value={f}>
-                      {labels[f]} · {counts[f]}
+                      {filterLabel(f)} · {counts[f]}
                     </option>
                   ))}
                 </select>
@@ -741,7 +767,10 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
               })
             }
             select={(ix) => focus(active, ix)}
-            graph={graph}
+            graph={(message) => {
+              if (chatOnly) setDetail("summary");
+              graph(message);
+            }}
             q={query}
             hide={hide}
             setHide={conceal}
