@@ -2,7 +2,9 @@ import { queryOptions } from "@tanstack/react-query";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { addDays, moscowDayEnd } from "@agency_hub_core/ui/moscow";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
+import { beta } from "@/app/edition";
 import { kernel } from "./hub";
+import { teamShiftSalesQuery, type ShiftSalesParams } from "./shiftSales";
 
 /**
  * Reads several screens ask for: ONE cache entry each, so a drill-down from one
@@ -14,26 +16,10 @@ import { kernel } from "./hub";
  * them per observer).
  */
 
-export interface ShiftSalesParams {
-  days: number;
-  until?: string;
-  pageLabel?: string;
-}
+export { SHIFT_SALES_KEY, shiftParams } from "./shiftSales";
 
-/** Every `teamShiftSales` entry of `shiftSalesQuery`: for a refresh of all of them. */
-export const SHIFT_SALES_KEY = ["team", "shift-sales"] as const;
-
-/** `teamShiftSales`: the parameters in one order, so equal requests are the same URL. */
 export function shiftSalesQuery(params: ShiftSalesParams) {
-  const query = {
-    days: params.days,
-    ...(params.until === undefined ? {} : { until: params.until }),
-    ...(params.pageLabel === undefined ? {} : { pageLabel: params.pageLabel }),
-  };
-  return queryOptions({
-    queryKey: [...SHIFT_SALES_KEY, query] as const,
-    queryFn: ({ signal }) => kernel.teamShiftSales({ query }, { signal }),
-  });
+  return teamShiftSalesQuery(kernel, params, beta);
 }
 
 /** The longest window of every team read Hub has today. */

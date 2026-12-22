@@ -65,20 +65,23 @@ export function journalDates(s: JournalItem) {
 }
 
 const weekday = new Intl.DateTimeFormat("ru-RU", { weekday: "short", timeZone: "UTC" });
+export function salesColumn(column: Omit<SalesColumn, "label" | "sub">): SalesColumn {
+  const { from, to, today } = column;
+  const single = from === to;
+  return {
+    ...column,
+    label: single ? weekday.format(Date.parse(from)) : span(from, to),
+    sub: single ? (today ? "сегодня" : day(from)) : today ? "по сегодня" : lengthOf(column) + " дн.",
+  };
+}
+
 export function columnsFor(r: DayRange, today: string) {
   const size = lengthOf(r) <= 8 ? 1 : 7;
   const columns: SalesColumn[] = [];
   for (let to = r.to; to >= r.from; to = plus(to, -size)) {
     const start = plus(to, 1 - size);
     const from = start < r.from ? r.from : start;
-    const single = from === to;
-    columns.unshift({
-      from,
-      to,
-      today: to === today,
-      label: single ? weekday.format(Date.parse(from)) : span(from, to),
-      sub: single ? (to === today ? "сегодня" : day(from)) : to === today ? "по сегодня" : lengthOf({ from, to }) + " дн.",
-    });
+    columns.unshift(salesColumn({ from, to, today: to === today }));
   }
   return columns;
 }

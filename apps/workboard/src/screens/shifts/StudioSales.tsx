@@ -7,15 +7,18 @@ import { withPeriod, type PeriodSpec } from "@agency_hub_core/ui/period";
 import { Freshness } from "@/shared/Freshness";
 import { perHourMills } from "@/shared/metrics";
 import type { PlacedNote } from "@/shared/reportNotes";
+import { NO_NORMS } from "@/shared/shiftNorms";
+import { shiftsWindow } from "@/shared/shiftsWindow";
 import type { UsePeriod } from "@/shared/usePeriod";
 import { TodaySales } from "@/studio/TodaySales";
 import { SalesFilters } from "@/studio/SalesFilters";
-import { columnsFor, type Row } from "@/studio/salesDays";
+import { salesColumn, type Row } from "@/studio/salesDays";
 import { money, span } from "@/studio/format";
 import type { GridRow, ShiftsModel } from "./data";
 
-function modelRows(model: ShiftsModel, mine: boolean) {
+function modelRows(model: ShiftsModel | undefined, mine: boolean) {
   const people = new Map<string, string>();
+  if (!model) return { rows: [], people };
   function make(row: GridRow): Row {
     const key = row.userId === null ? "" : String(row.userId);
     let live = false;
@@ -127,7 +130,8 @@ export default function StudioSales({
 }) {
   const [query, setQuery] = useSearchParams();
   const { spec, period: dates, today } = period;
-  const filters = <SalesFilters spec={spec} range={model?.window ?? dates} today={today} change={change} />;
+  const range = model?.window ?? shiftsWindow(dates);
+  const filters = <SalesFilters spec={spec} range={range} today={today} change={change} />;
   function change(spec: PeriodSpec, row = "", parent = false) {
     const next = withPeriod(query, spec);
     for (const k of ["salesRow", "salesDay", "salesFrom", "salesTo", "salesShift", "salesMetric", "above", "all"]) next.delete(k);
@@ -138,34 +142,16 @@ export default function StudioSales({
     }
     setQuery(next, { preventScrollReset: true });
   }
-  if (!model)
-    return (
-      <div className="wb-studio">
-        {home && (
-          <div className="dailyCard card">
-            <div className="dailyTop">
-              <h2>Продажи по дням</h2>
-              {filters}
-            </div>
-          </div>
-        )}
-        {empty ?? <Skeleton height={442} radius={16} />}
-      </div>
-    );
   const { rows, people } = modelRows(model, mine);
-  const items = model.journal.map((s) => ({
+  const items = model?.journal.map((s) => ({
     ...s,
     personName: s.username,
     rowKey: people.get(s.key) ?? String(s.userId),
     pages: s.pages.map((p) => p.pageLabel),
     note: notes.get(s.key),
-  }));
-  const columns = columnsFor(model.window, model.today).map((c, i) => ({
-    ...c,
-    future: model.columns[i]?.future,
-    unknown: model.columns[i]?.unknown,
-    today: model.columns[i]?.today ?? false,
-  }));
+  })) ?? [];
+  // Label the exact buckets used to sum the cells, including any short first week.
+  const columns = model?.columns.map(salesColumn) ?? [];
   const parentFrom = query.get("salesFrom");
   const parentTo = query.get("salesTo");
   const previous =
@@ -177,16 +163,16 @@ export default function StudioSales({
       <TodaySales
         rows={rows}
         columns={columns}
-        range={model.window}
+        range={range}
         journal={items}
-        usual={model.norms}
+        usual={model?.norms ?? NO_NORMS}
         page={page ?? ""}
         full={!home}
-        empty={empty}
+        empty={empty ?? (model ? undefined : <Skeleton height={442} radius={16} />)}
         previous={previous}
-        offTotal={mine ? 0 : outsideParts(model.outside).reduce((sum, [, v]) => sum + v, 0)}
-        explanation={<SaleDetails outside={model.outside} mine={mine} />}
-        filters={home ? filters : <span className="dailyFilters">{span(model.window.from, model.window.to)}</span>}
+        offTotal={mine || !model ? 0 : outsideParts(model.outside).reduce((sum, [, v]) => sum + v, 0)}
+        explanation={model && <SaleDetails outside={model.outside} mine={mine} />}
+        filters={home ? filters : <span className="dailyFilters">{span(range.from, range.to)}</span>}
         openDays={(range, key) => change({ kind: "range", ...range }, key, true)}
         notice={
           parentFrom &&
