@@ -563,7 +563,7 @@ export const agentPostParamsSchema = z.object({
 });
 
 export const agentPostDeleteBodySchema = z.strictObject({
-  /** Why, in a few words, with whose «да» (e.g. «Дима 11.11: удалить, нарезка из кастома»):
+  /** Why, in a few words, with whose «да» (e.g. «владелец 11.11: удалить, нарезка из кастома»):
    *  kept in the owner's audit beside the key, the page and the post. */
   reason: z.string().trim().min(3).max(300),
 });
@@ -808,7 +808,7 @@ export type AgentVaultAlbumRenameResponse = z.infer<typeof agentVaultAlbumRename
 export const AGENT_VAULT_ALBUM_REMOVE_MAX = 100;
 
 const albumRefSchema = z.string().regex(/^[0-9]{1,30}$/);
-/** Why, in a few words, with whose «да» (e.g. «Дима 21.12: убрать старые фото из Customs»): kept in the owner's
+/** Why, in a few words, with whose «да» (e.g. «владелец 21.12: убрать старые фото из Customs»): kept in the owner's
  *  audit beside the key, the page and the album. */
 const albumReasonSchema = z.string().trim().min(3).max(300);
 
