@@ -385,7 +385,7 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
     if (index === 0) el.scrollTop = 0;
     else if (target.top < frame.top || target.bottom > frame.bottom)
       el.scrollTop += target.top - frame.top - (frame.height - target.height) / 2;
-  }, [index, mobile, show, byTime, needle, span, sample]);
+  }, [index, mobile, show, byTime, needle, span, sample, detail]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (
