@@ -373,6 +373,8 @@ export const kernelOperations = {
   customOrdersBoard: { method: "GET", path: "/api/v1/custom-orders" },
   customOrdersDone: { method: "GET", path: "/api/v1/custom-orders/done" },
   customSaleDismiss: { method: "POST", path: "/api/v1/custom-orders/sales/:transactionRef/dismiss" },
+  diagReportSubmit: { method: "POST", path: "/api/v1/diag/reports" },
+  diagSession: { method: "POST", path: "/api/v1/diag/session" },
   fanPages: { method: "GET", path: "/api/v1/fans/pages" },
   fanPulseHistory: { method: "GET", path: "/api/v1/fan-pulse/:pageLabel/members/:member" },
   fanPulseList: { method: "GET", path: "/api/v1/fan-pulse/:pageLabel" },

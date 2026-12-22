@@ -101,6 +101,9 @@ const RUNNING: Readonly<Record<string, Scalar>> = {
   chatExtensionFeatures: "{\"*\": {\"spenders\": true, \"newcomers\": true}, \"mia-1\": {\"voice\": true}}",
   chatExtensionMinVersion: "3.4.0",
   chatExtensionHealthIngestEnabled: true,
+  connectionDoctorEnabled: true,
+  connectionDoctorVpnProbeEnabled: false,
+  chatExtensionConnectivityEnabled: false,
   crossSpendersLists: "{\"mia-1\": {}, \"mia-2\": {}}",
   ofHistoryAutoApproveEnabled: false,
   publicationFilesMaxTotalGb: 40,
@@ -125,6 +128,7 @@ const OVERRIDES: Readonly<Record<string, { value: string | number | boolean; ver
   voiceNotesPageAllowlist: { value: "mia-1,nova-1", version: 3 },
   chatExtensionMinVersion: { value: "3.4.0", version: 7 },
   chatExtensionHealthIngestEnabled: { value: true, version: 1 },
+  connectionDoctorEnabled: { value: true, version: 1 },
   ofHistoryAutoApproveEnabled: { value: false, version: 2 },
   // Saved a few minutes ago: the sync process has not re-read it yet.
   aiMediaDescribeDailyImageLimit: { value: 220, version: 3 },

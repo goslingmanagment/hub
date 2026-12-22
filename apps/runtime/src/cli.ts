@@ -93,6 +93,7 @@ import { registerShiftBookCommands } from "./services/shift-book-check.ts";
 import { registerShiftNumbersCommands } from "./services/shift-numbers-cli.ts";
 import { registerSaleClaimCommands } from "./services/sale-claims-cli.ts";
 import { registerPaymentReversalCommands } from "./services/payment-reversals-cli.ts";
+import { registerConnectivityCommands } from "./services/client-connectivity-cli.ts";
 import { registerPotsCommands } from "./services/pots-cli.ts";
 import { registerSyncChatsCommands } from "./sync/cli/chats.ts";
 import { registerSyncCheckCommands } from "./sync/cli/checks.ts";
@@ -4508,6 +4509,8 @@ export function buildProgram() {
   registerPotsCommands(program);
   // Chargebacks and refunds: `reversals backfill`, `reversals detect`, `reversals link`, `reversals void` (payment-reversals-cli.ts).
   registerPaymentReversalCommands(program);
+  // Connection diagnostics: ChatGoose Doctor's tickets `diag:*`, the reports `connectivity:*` (client-connectivity-cli.ts).
+  registerConnectivityCommands(program);
   // The test team: its seed and its (owner's word only) removal (sandbox/cli.ts).
   registerSandboxCommands(program);
 

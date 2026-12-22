@@ -38,7 +38,18 @@ const RUNTIME_LOG_REDACT_PATHS = [
   "body.botToken",
   "req.body.botToken",
   "request.body.botToken",
-] as const;
+  // Connection diagnostics: the tickets and the VPN probe's keys (config.ts `connectivityVpnProbe`).
+  ...[
+    "privateKey",
+    "presharedKey",
+    "headerProtectionKey",
+    "responderHpk",
+    "seed",
+    "ticket",
+    "CONNECTIVITY_VPN_PROBE",
+    "connectivityVpnProbe",
+  ].flatMap((name) => [name, `*.${name}`, `config.${name}`]),
+];
 
 function redactLogValue(value: unknown, seen = new WeakSet<object>()): unknown {
   if (typeof value === "string") {
@@ -117,6 +128,34 @@ function loggerOptions(level: string) {
       err: (error: Parameters<typeof pino.stdSerializers.err>[0]) => redactLogValue(pino.stdSerializers.err(error)),
       error: serializeErrorKey,
     },
+  };
+}
+
+const DIAG_ROUTES_PREFIX = "/api/v1/diag/";
+
+/** What Fastify hands its `req` serializer. */
+interface LoggedRequest {
+  method?: string;
+  url?: string;
+  headers?: Record<string, unknown>;
+  host?: string;
+  ip?: string;
+  socket?: { remotePort?: number };
+}
+
+/**
+ * Fastify's own `req` log record, with the query of the connection-diagnostics routes cut: they take none, and what a
+ * person pastes there by mistake is their ticket. Every other address is logged as it came.
+ */
+export function serializeRequestForLog(request: LoggedRequest) {
+  const { url } = request;
+  return {
+    method: request.method,
+    url: url?.startsWith(DIAG_ROUTES_PREFIX) ? url.split("?", 1)[0] : url,
+    version: request.headers?.["accept-version"],
+    host: request.host,
+    remoteAddress: request.ip,
+    remotePort: request.socket?.remotePort,
   };
 }
 

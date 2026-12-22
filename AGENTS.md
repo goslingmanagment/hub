@@ -214,6 +214,9 @@ the owner's machine (outside this repository); a change that moves a home or add
   (`replaceAgentKey`, `agent-keys:replace`): the same pages and capabilities, and the old key ends itself 24 hours on
   (`agent_keys.replaced_at`: no slide). The pair stays equal: neither changes in place while both live.
 - **Pages agents write for people**: agent reports (`services/agent-reports.ts`, `hub report put`).
+- **Connection diagnostics** (why a person's computer loses Hub or OnlyMonster's photos): `services/client-connectivity.ts`
+  (0482: tickets `CGD-…`, reports kept 30 days, never a source of shifts, pay or sanctions). ChatGoose Doctor's door is
+  `/api/v1/diag/*`, a ticket's alone; the report's shape is `routes-connectivity.ts`; `cli.js diag:*`, `connectivity:*`.
 - **Whether routines and copies work**: «Система → Состояние» (`services/system-state.ts`, tables `system_routines`,
   `system_copies`): a reporter sends its whole list (`write:system_state`, the Mac's is `scripts/system-state/`), Hub
   adds its own schedules and judges; a problem is a matter.

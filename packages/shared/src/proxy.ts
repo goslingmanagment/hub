@@ -18,12 +18,19 @@ const SECRET_TOKEN_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\bagency_hub_core_[A-Za-z0-9_-]{6,}/gi, "[REDACTED]"],
   [/\b\d{6,12}:[A-Za-z0-9_-]{20,}\b/g, "[REDACTED]"],
   [/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, "Bearer [REDACTED]"],
+  // A connection-diagnostics ticket (services/client-connectivity.ts), with its scheme and alone. The `CGD-` prefix
+  // is its own: the extension's error codes (`CG-GATE-CHAT-LOADING`, `CG-HOST-CHAT-UNKNOWN`) stay readable.
+  [/\bDiagTicket\s+[A-Za-z0-9-]+\b/gi, "DiagTicket [REDACTED]"],
+  [/\bCGD-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}\b/g, "[REDACTED]"],
+  // OnlyMonster's media: the address itself opens a fan's photo. Then the signature of any other signed address.
+  [/https:\/\/(?:[a-z0-9-]+\.)*ompcdn\.com\/[^\s"'<>]+/gi, "[REDACTED]"],
+  [/([?&](?:sig|exp|Signature|Policy)=)[^&#\s"'<>]+/gi, "$1[REDACTED]"],
 ];
 // Keep the label and separator for operator context, but never its value.
 // The optional prefix covers env/config spellings such as ELEVENLABS_API_KEY
 // and SERVICE_EGRESS_PROXY_PASSWORD without matching ordinary prose.
 const LABELLED_SECRET_PATTERN =
-  /(["']?(?:[a-z0-9]+[_-])*(?:api[_-]?key|access[_-]?token|bot[_-]?token|token|secret|password|authorization)["']?\s*[:=]\s*["']?)(?:Bearer\s+)?([A-Za-z0-9._~+/=-]{6,})/gi;
+  /(["']?(?:[a-z0-9]+[_-])*(?:api[_-]?key|access[_-]?token|bot[_-]?token|token|secret|password|authorization)["']?\s*[:=]\s*["']?)(?:(?:Bearer|DiagTicket)\s+)?([A-Za-z0-9._~+/=-]{6,})/gi;
 
 type SupportedProxyProtocol = "http:" | "https:" | "socks5:";
 

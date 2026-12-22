@@ -106,7 +106,10 @@ const positive = z.number().int().positive();
  * `onlineProbe` (the page's one bounded probe of who is online,
  * `clientOnlineProbe`), `ofFeed` (the OnlyFans feed from ChatSpace,
  * `clientOnlyfansFeed`) and `ofPoll` (its light reads of ChatSpace,
- * `clientOnlyfansPoll`) exist on OnlyFans only; every other flag on both. A
+ * `clientOnlyfansPoll`) exist on OnlyFans only; every other flag on both. The
+ * bootstrap offers `ofPoll` (and lists `onlyfans-poll-v1`) to the agency's
+ * always-on ChatSpace tab alone: to every other login it reads
+ * `hub_not_ready`, whatever the owner's switch says. A
  * Fansly page is switched on by its own row of the owner's switches alone,
  * never by the `"*"` row, so the top-level `flags` (the `"*"` row) say nothing
  * about a Fansly page.
@@ -197,6 +200,7 @@ export const CLIENT_HUB_CAPABILITY_NAMES = [
   // The OnlyFans feed from ChatSpace: `clientOnlyfansFeed` takes what the page already received.
   "onlyfans-feed-v1",
   // The page's poll for the feed: `clientOnlyfansPoll` lends it to one tab at a time; the feed takes `subscriber`.
+  // Listed for the agency's always-on ChatSpace tab alone: every other login's poll is a 403.
   "onlyfans-poll-v1",
   // The always-on ChatSpace tab's report: `clientChatspaceTabState`, once a minute from the server's tab.
   "chatspace-tab-state-v1",
@@ -4188,7 +4192,9 @@ export const clientRouteSchemas = {
       + "agency's always-on ChatSpace tab when it is there (it asked within the last 15 minutes), else the first tab "
       + "that asks once `nextAt` has passed. `granted: false` — another tab holds it or its time has not come. What "
       + "the poll reads goes through `clientOnlyfansFeed`. Behind the page's `ofPoll` and `ofFeed`; the report's "
-      + "account must be the page's, else 409 `client_feature_disabled` (`binding_mismatch`).",
+      + "account must be the page's, else 409 `client_feature_disabled` (`binding_mismatch`). Taken from the "
+      + "always-on tab's own login only: any other login is 403, and the bootstrap offers it neither `ofPoll` nor "
+      + "`onlyfans-poll-v1`.",
     params: clientPageParamsSchema,
     body: clientOnlyfansPollBodySchema,
     response: {

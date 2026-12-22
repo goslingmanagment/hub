@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createLogger } from "@agency_hub_core/shared";
+import { createLogger, serializeRequestForLog } from "@agency_hub_core/shared";
 
 import { DrizzleQueryError } from "../packages/db/node_modules/drizzle-orm/index.js";
 
@@ -40,6 +40,25 @@ describe("runtime logger redaction", () => {
     expect(serialized).not.toContain("second-token");
     expect(serialized).toContain("[REDACTED]");
     expect(record.note).toBe("ordinary operational text");
+  });
+
+  it("censors the VPN probe's keys and the diagnostics tickets wherever they sit", () => {
+    const lines: string[] = [];
+    const logger = createLogger("info", { write: (message: string) => void lines.push(message) });
+    const keys = {
+      privateKey: "leak-a", presharedKey: "leak-b", headerProtectionKey: "leak-c", responderHpk: "leak-d", seed: "leak-e",
+      ticket: "leak-f", CONNECTIVITY_VPN_PROBE: "leak-g", connectivityVpnProbe: { nodes: [{ egressIps: ["leak-h"] }] },
+    };
+    logger.info({ ...keys, slot: keys, config: keys }, "probe");
+    expect(lines.join("")).not.toContain("leak-");
+  });
+
+  it("logs a diagnostics request without its query, and every other request as it came", () => {
+    const request = { method: "POST", headers: {}, host: "hub", ip: "192.0.2.1" };
+    expect(serializeRequestForLog({ ...request, url: "/api/v1/diag/session?CGD-7K2M-QX4T-9ZRB" }).url).toBe("/api/v1/diag/session");
+    expect(serializeRequestForLog({ ...request, url: "/api/v1/pages?limit=5" })).toMatchObject({
+      method: "POST", url: "/api/v1/pages?limit=5", host: "hub", remoteAddress: "192.0.2.1",
+    });
   });
 
   // `{ error }` used to reach the log as `{}`; it must carry the cause, but never

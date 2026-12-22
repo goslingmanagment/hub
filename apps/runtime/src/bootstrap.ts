@@ -174,6 +174,13 @@ export async function createAppContext(options: CreateAppContextOptions = {}): P
     );
   }
 
+  if (options.processRole === "api" && (rawConfig.connectivityEnvProblems ?? []).length > 0) {
+    logger.warn(
+      { problems: rawConfig.connectivityEnvProblems },
+      "Connection diagnostics: an env value is unreadable and reads as absent until it is fixed",
+    );
+  }
+
   const poolLifetime = poolLifetimeForRole(options.processRole);
   const pool = createPool(rawConfig.databaseUrl, {
     applicationName: `hub-${options.processRole ?? "cli"}`,

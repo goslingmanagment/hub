@@ -1,6 +1,7 @@
 import { routeSchemas, type ClientBootstrapResponse } from "@agency_hub_core/contracts";
 
 import { pageScopeFor } from "../../api/request-auth.ts";
+import { isChatspaceServer } from "../../services/chatspace-server.ts";
 import { buildClientBootstrap } from "../../services/client-bootstrap.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 import { registerClientFeedRoutes } from "./feed.ts";
@@ -8,6 +9,7 @@ import { registerClientProfileFromGenerationRoutes } from "./profile-from-genera
 import { registerClientRecapRoutes } from "./recaps.ts";
 import { registerClientAiUsageRoutes } from "./ai-usage.ts";
 import { registerClientClaimRoutes } from "./claim.ts";
+import { registerClientConnectivityRoutes } from "./connectivity.ts";
 import { registerClientAudienceNewRoutes } from "./audience-new.ts";
 import { registerClientHealthViewRoutes } from "./health.ts";
 import { registerClientHeldSendsRoutes } from "./held-sends.ts";
@@ -39,9 +41,10 @@ import { registerTeamCoverageRoutes } from "./team-coverage.ts";
  * The chat extension's routes under `/api/v1/client/` (chat-extension
  * architecture §8), and the dashboard routes about the extension. Every handler
  * of them lives in this module; the schemas live in
- * `packages/contracts/src/routes-client.ts`.
+ * `packages/contracts/src/routes-client.ts`. Beside them, ChatGoose Doctor's
+ * door (`/api/v1/diag/`): connectivity.ts, `routes-connectivity.ts`.
  */
-export function registerClientRoutes(server: ApiServer, ctx: ApiModuleContext) {
+export async function registerClientRoutes(server: ApiServer, ctx: ApiModuleContext) {
   const { appContext } = ctx;
   const { requirePrincipal } = ctx.auth;
 
@@ -56,6 +59,8 @@ export function registerClientRoutes(server: ApiServer, ctx: ApiModuleContext) {
       pageIds: pageScopeFor(principal) ?? null,
       // H-3: the client checks this before it trusts a narrow token.
       tokenClient: principal.clientProfile ?? null,
+      // Everyone else's poll is a 403: they are not offered it at all.
+      mayPoll: isChatspaceServer(appContext, principal),
     });
   });
 
@@ -90,4 +95,5 @@ export function registerClientRoutes(server: ApiServer, ctx: ApiModuleContext) {
   registerClientHandoffRoutes(server, ctx);
   registerClientHealthViewRoutes(server, ctx);
   registerTeamCoverageRoutes(server, ctx);
+  await registerClientConnectivityRoutes(server, ctx);
 }

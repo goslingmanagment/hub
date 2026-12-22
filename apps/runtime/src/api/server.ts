@@ -14,7 +14,7 @@ import {
   routeSecurityFromAuth,
   type RouteAuthPolicy,
 } from "../../../../packages/contracts/src/routes.ts";
-import { createLogger } from "@agency_hub_core/shared";
+import { createLogger, serializeRequestForLog } from "@agency_hub_core/shared";
 import Fastify, { type FastifyRequest } from "fastify";
 import { PgBoss } from "pg-boss";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
@@ -262,7 +262,8 @@ export function normalizeOpenApiDocument<T extends Record<string, unknown>>(spec
 
 export async function buildApiServer(appContext: AppContext) {
   const server = Fastify({
-    loggerInstance: appContext.logger ?? createLogger(appContext.config.logLevel),
+    loggerInstance: (appContext.logger ?? createLogger(appContext.config.logLevel))
+      .child({}, { serializers: { req: serializeRequestForLog } }),
     trustProxy: appContext.config.trustProxy,
   }).withTypeProvider<ZodTypeProvider>();
 
@@ -879,7 +880,7 @@ export async function buildApiServer(appContext: AppContext) {
   await registerPublicationFileRoutes(server, moduleContext);
 
   // --- Chat extension (client bootstrap) --- (module: apps/runtime/src/modules/client)
-  registerClientRoutes(server, moduleContext);
+  await registerClientRoutes(server, moduleContext);
 
   // --- OFAPI vendor routes --- (module: apps/runtime/src/modules/ofapi-vendor)
   registerOfapiVendorRoutes(server, moduleContext);

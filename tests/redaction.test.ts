@@ -54,6 +54,26 @@ describe("redactSensitiveText", () => {
     }
   });
 
+  it("redacts diagnostics tickets and signed media addresses, never the extension's own error codes", () => {
+    const ticket = "CGD-7K2M-QX4T-9ZRB";
+    for (const text of [
+      `opened with ${ticket}`,
+      `DiagTicket ${ticket}`,
+      `authorization: DiagTicket ${ticket}`,
+      `authorization: diagticket ${ticket.toLowerCase()}`,
+      `https://diag.gosling-agency.com/d/#${ticket}&suite=outage`,
+    ]) {
+      expect(redactSensitiveText(text)).toContain("[REDACTED]");
+      expect(redactSensitiveText(text).toUpperCase()).not.toContain("QX4T");
+    }
+    const media = redactSensitiveText("GET https://pw365.ompcdn.com/files/a1/thumb.jpg?sig=AbC&exp=1766400000 stalled at 16384");
+    expect(media).toBe("GET [REDACTED] stalled at 16384");
+    expect(redactSensitiveText("https://cdn.example.com/a.jpg?w=300&Policy=eyJ&Signature=x~y"))
+      .toBe("https://cdn.example.com/a.jpg?w=300&Policy=[REDACTED]&Signature=[REDACTED]");
+    const codes = "CG-GATE-CHAT-LOADING then CG-HOST-CHAT-UNKNOWN on pw365.ompcdn.com";
+    expect(redactSensitiveText(codes)).toBe(codes);
+  });
+
   it("preserves ordinary non-secret text", () => {
     const text = "The token budget is 1200 and the proxy check completed normally.";
     expect(redactSensitiveText(text)).toBe(text);

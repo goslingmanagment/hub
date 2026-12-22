@@ -27,7 +27,7 @@ for at password sign-in (`client: "chat-extension"`): it reaches only the
 96 routes marked "yes", and every route marked "no" refuses it with 403.
 A full device token is not affected.
 
-## Routes (644)
+## Routes (646)
 
 | Method | Path | Route key | Kind | Roles | Page scope | chat-extension token |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -449,6 +449,8 @@ A full device token is not affected.
 | POST | `/api/v1/custom-orders/findings/:findingId` | `customFindingAct` | `any-session` | — | — | no |
 | POST | `/api/v1/custom-orders/sales/:transactionRef/dismiss` | `customSaleDismiss` | `any-session` | — | — | no |
 | GET | `/api/v1/custom-orders/takers` | `customOrderTakers` | `any` | — | — | yes |
+| POST | `/api/v1/diag/reports` | `diagReportSubmit` | `public` | — | — | — |
+| POST | `/api/v1/diag/session` | `diagSession` | `public` | — | — | — |
 | GET | `/api/v1/fan-pulse` | `fanPulsePages` | `any-session` | — | — | no |
 | GET | `/api/v1/fan-pulse/:pageLabel` | `fanPulseList` | `any-session` | — | page | no |
 | GET | `/api/v1/fan-pulse/:pageLabel/members/:member` | `fanPulseHistory` | `any-session` | — | page | no |
