@@ -5,16 +5,18 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
-    <!-- A beta tab starts in the prototype's dark theme. An explicit light or
-         system choice in that edition stays independent of the classic tab. -->
+    <!-- Follow the system unless this edition has a saved light or dark preference. -->
     <script>
       (function () {
         var root = document.documentElement, beta = "%BASE_URL%beta";
         var preview = location.pathname === beta || location.pathname.startsWith(beta + "/");
-        var theme = preview ? "dark" : "system";
         if (preview) root.dataset.themeKey = "workboard-beta-theme";
-        try { theme = localStorage.getItem(root.dataset.themeKey || "hub-theme") || theme } catch (e) {}
-        if (theme === "light" || theme === "dark") root.dataset.theme = theme;
+        try {
+          var theme = localStorage.getItem(root.dataset.themeKey || "hub-theme");
+          if (theme === "light" || theme === "dark") root.dataset.theme = theme;
+        } catch {
+          // With storage blocked, keep following the system.
+        }
       })()
     </script>
     <title>Workboard</title>
