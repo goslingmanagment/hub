@@ -9,7 +9,7 @@ import type { AppConfig, Platform } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { aiTranscriptDeepMaxRowsOf } from "./ai-transcript-depth.ts";
-import { clientBootstrapCapabilities, SERVED_CLIENT_CAPABILITIES } from "./client-capabilities.ts";
+import { clientBootstrapCapabilities, servedClientCapabilities } from "./client-capabilities.ts";
 import {
   clientBootstrapFlags,
   clientFeaturePageOf,
@@ -42,6 +42,8 @@ export interface ClientBootstrapCaller {
   pageIds: readonly number[] | null;
   /** The caller token's client profile (H-3): null = a full token. */
   tokenClient: string | null;
+  /** The always-on ChatSpace tab's login (chatspace-server.ts): it alone is offered `ofPoll`. Default false. */
+  mayPoll?: boolean;
 }
 
 const NO_LANES: ReadonlySet<ClientFeatureLane> = new Set();
@@ -138,7 +140,7 @@ export async function buildClientBootstrap(
   // The depth a full Recap may read: the same value the AI stream hands its
   // transcript readers.
   const deepMax = aiTranscriptDeepMaxRowsOf(effective);
-  const served = SERVED_CLIENT_CAPABILITIES;
+  const served = servedClientCapabilities(caller.mayPoll ?? false);
   const lanes = await loadClientLanes(app, effective);
   const rows = await listClientBootstrapPages(app.db, caller.pageIds);
   return {
@@ -157,6 +159,6 @@ export async function buildClientBootstrap(
     bindingsByHost: bindingsForCaller(switches.settings.hostBindings, rows),
     flags: clientBootstrapFlags(switches.settings),
     limits: { ...CLIENT_BOOTSTRAP_LIMITS, deepMax, previewSendReceiptProfiles: [...switches.receiptProfiles] },
-    capabilities: clientBootstrapCapabilities(switches),
+    capabilities: clientBootstrapCapabilities(switches, served),
   };
 }

@@ -15,6 +15,7 @@ import {
   closeOrphanedSyncRuns,
   deleteExpiredSyncEngineTelemetry,
   deleteExpiredSyncMediaHandoff,
+  deleteExpiredConnectivity,
   deleteSpentHandoffCodes,
   deleteExpiredSyncObservability,
   getLatestScheduledReportDateOnOrBefore,
@@ -363,6 +364,9 @@ export async function startWorkerServices(
     // The sign-in hand-off's one-time codes (0388): used or expired ones, an hour on; a service's redeemed code
     // stays while the Hub session behind its grant lives. Credentials, not a captured fact.
     const handoffCodes = await timed("authHandoffCodes", () => deleteSpentHandoffCodes(app.db, now));
+    // Connection diagnostics (0482): a report after 30 days, a ticket 7 days after its end, a VPN probe slot after its
+    // hour. Hub's own diagnostics of its people's computers, not a captured fact.
+    const connectivity = await timed("connectivity", () => deleteExpiredConnectivity(app.db, now));
 
     const summary = {
       ...timings,
@@ -385,6 +389,7 @@ export async function startWorkerServices(
       mediaLooks,
       voiceRetention,
       authHandoffCodes: { deleted: handoffCodes },
+      connectivity,
     };
     if (observability.budgetExhausted || engineTelemetry.budgetExhausted) {
       // Not a failure — the sweep is resumable and tomorrow finds less to do.

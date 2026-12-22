@@ -367,7 +367,93 @@ const envSchema = z.object({
   // H-11b: keep the extension's client_health reports as hourly rollups with
   // no user. Off = reports are accepted and dropped.
   CHAT_EXTENSION_HEALTH_INGEST_ENABLED: booleanSchema.default(false),
+  // Connection diagnostics (services/client-connectivity.ts): the owner's three live switches, each off.
+  CONNECTION_DOCTOR_ENABLED: booleanSchema.default(false),
+  CONNECTION_DOCTOR_VPN_PROBE_ENABLED: booleanSchema.default(false),
+  CHAT_EXTENSION_CONNECTIVITY_ENABLED: booleanSchema.default(false),
+  // …and what only the server's env knows. Not in the config registry: the probe's keys are never shown, not even as
+  // set or unset. Parsed below, never here: a bad value turns that part off and must not stop the hub from booting.
+  CONNECTIVITY_EDGE_IPV4: optionalTrimmedStringSchema,
+  CONNECTIVITY_VPN_PROBE: optionalTrimmedStringSchema,
 });
+
+/** A node, a mode, a preset: a short name with no address and no secret in it. */
+const connectivityNameSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,31}$/);
+/** 32 bytes in base64: a WireGuard key, a preshared key, a header-protection key. */
+const base64Key32Schema = z.string().regex(/^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/);
+
+/**
+ * CONNECTIVITY_VPN_PROBE: base64 of this JSON. The responders of the agency's VPN nodes the connection doctor's live
+ * probe talks to, and the addresses each node's traffic leaves from (`egressIps`): a report sent through the agency's
+ * own VPN carries one of them, and Hub marks it so.
+ */
+const connectivityVpnProbeSchema = z.strictObject({
+  configVersion: z.string().regex(/^[A-Za-z0-9._-]{1,40}$/),
+  nodes: z.array(z.strictObject({
+    node: connectivityNameSchema,
+    egressIps: z.array(z.union([z.ipv4(), z.ipv6()])).max(8),
+    modes: z.array(z.strictObject({
+      mode: connectivityNameSchema,
+      endpoint: z.string().min(1).max(253),
+      port: z.number().int().min(1).max(65_535),
+      serverPublicKey: base64Key32Schema,
+      seed: z.string().min(43).max(200),
+      responderHpk: base64Key32Schema.optional(),
+      awgParams: z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9]{0,15}$/), z.union([z.number(), z.string().max(4_000)])).optional(),
+      mtu: z.number().int().min(576).max(1_500),
+    })).max(4),
+  })).max(4),
+});
+
+export type ConnectivityVpnProbeConfig = z.infer<typeof connectivityVpnProbeSchema>;
+
+/** The only names a refusal may repeat: a record's own key could be a misplaced secret. */
+const CONNECTIVITY_VPN_PROBE_FIELDS: ReadonlySet<string> = new Set([
+  "configVersion", "nodes", "node", "egressIps", "modes", "mode", "endpoint", "port", "serverPublicKey", "seed",
+  "responderHpk", "awgParams", "mtu",
+]);
+
+/**
+ * The connection diagnostics' env values. A value that does not parse reads as absent, with one line naming the variable
+ * and the place in it: never the value, never the parser's own message (`JSON.parse` quotes the text it refused).
+ */
+export function parseConnectivityEnv(input: { edgeIpv4?: string | undefined; vpnProbe?: string | undefined }): {
+  edgeIpv4: string | null;
+  vpnProbe: ConnectivityVpnProbeConfig | null;
+  problems: string[];
+} {
+  const problems: string[] = [];
+  let edgeIpv4: string | null = null;
+  if (input.edgeIpv4 !== undefined) {
+    if (z.ipv4().safeParse(input.edgeIpv4).success) edgeIpv4 = input.edgeIpv4;
+    else problems.push("CONNECTIVITY_EDGE_IPV4 is not an IPv4 address");
+  }
+  let vpnProbe: ConnectivityVpnProbeConfig | null = null;
+  if (input.vpnProbe !== undefined) {
+    let decoded: unknown;
+    try {
+      decoded = JSON.parse(Buffer.from(input.vpnProbe, "base64").toString("utf8"));
+    } catch {
+      decoded = undefined;
+    }
+    if (decoded === undefined) {
+      problems.push("CONNECTIVITY_VPN_PROBE is not base64 of JSON");
+    } else {
+      const parsed = connectivityVpnProbeSchema.safeParse(decoded);
+      if (parsed.success) {
+        vpnProbe = parsed.data;
+      } else {
+        const where = parsed.error.issues.slice(0, 5).map((issue) => {
+          const path = issue.path.map((part) =>
+            typeof part === "number" || CONNECTIVITY_VPN_PROBE_FIELDS.has(String(part)) ? String(part) : "?").join(".");
+          return `${path === "" ? "the root" : path} (${issue.code})`;
+        });
+        problems.push(`CONNECTIVITY_VPN_PROBE is refused at ${where.join(", ")}`);
+      }
+    }
+  }
+  return { edgeIpv4, vpnProbe, problems };
+}
 
 /** One Anthropic account's key: `label` names the account in Hub (ledger,
  * usage screen, alerts); the key itself never leaves the config. */
@@ -776,6 +862,18 @@ export interface AppConfig {
   aiTranscriptDeepMaxRows?: "1500" | "3000" | "5000";
   /** Keep client_health reports as hourly rollups with no user (H-11b); default false. */
   chatExtensionHealthIngestEnabled?: boolean;
+  /** ChatGoose Doctor's door (`/api/v1/diag/*`); off = 503. Default false. */
+  connectionDoctorEnabled?: boolean;
+  /** The doctor's live probe of the agency's VPN, under the switch above. Default false. */
+  connectionDoctorVpnProbeEnabled?: boolean;
+  /** The extension's named connection reports. Default false. */
+  chatExtensionConnectivityEnabled?: boolean;
+  /** The server's public IPv4 the doctor compares DNS answers with; env only. */
+  connectivityEdgeIpv4?: string | null;
+  /** The VPN nodes' probe responders and egress addresses. Holds keys: never logged, shown or put in the registry. */
+  connectivityVpnProbe?: ConnectivityVpnProbeConfig | null;
+  /** What was wrong with the two values above, with nothing of them in it (parseConnectivityEnv). */
+  connectivityEnvProblems?: readonly string[];
 }
 
 function hasConfiguredValue(value: string | undefined) {
@@ -968,6 +1066,10 @@ export function loadConfig(
   const telegramChatId = parsed.TELEGRAM_CHAT_ID ?? null;
   const telegramEnabled = telegramBotToken !== null && telegramChatId !== null;
   const serviceEgressProxy = resolveServiceEgressProxyTuple(parsed);
+  const connectivity = parseConnectivityEnv({
+    edgeIpv4: parsed.CONNECTIVITY_EDGE_IPV4,
+    vpnProbe: parsed.CONNECTIVITY_VPN_PROBE,
+  });
 
   return {
     databaseUrl: parsed.DATABASE_URL,
@@ -1125,6 +1227,12 @@ export function loadConfig(
     chatExtensionPreviewSendReceiptProfiles: parsed.CHAT_EXTENSION_PREVIEW_SEND_RECEIPT_PROFILES,
     aiTranscriptDeepMaxRows: parsed.AI_TRANSCRIPT_DEEP_MAX_ROWS,
     chatExtensionHealthIngestEnabled: parsed.CHAT_EXTENSION_HEALTH_INGEST_ENABLED,
+    connectionDoctorEnabled: parsed.CONNECTION_DOCTOR_ENABLED,
+    connectionDoctorVpnProbeEnabled: parsed.CONNECTION_DOCTOR_VPN_PROBE_ENABLED,
+    chatExtensionConnectivityEnabled: parsed.CHAT_EXTENSION_CONNECTIVITY_ENABLED,
+    connectivityEdgeIpv4: connectivity.edgeIpv4,
+    connectivityVpnProbe: connectivity.vpnProbe,
+    connectivityEnvProblems: connectivity.problems,
   };
 }
 

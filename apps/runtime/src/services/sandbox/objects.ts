@@ -83,6 +83,11 @@ export const FIELD_OBJECTS: Readonly<Record<string, FieldObject>> = {
   attemptId: "none",
   // An export job of the caller's own (the service answers only the caller's jobs).
   jobId: "none",
+  // Connection diagnostics (0482): a report's receipt, an outage the program numbered itself, a diagnostics ticket. A
+  // test login gets no ticket at all.
+  receiptId: "none",
+  episodeId: "none",
+  ticketId: "none",
   // Containers whose fields name objects: a batch's items, a swap's details, a person's schedule and invitation, pay terms.
   items: "nested",
   swap: "nested",

@@ -229,6 +229,21 @@ export const SERVED_CLIENT_CAPABILITIES: readonly ClientHubCapabilityName[] = [
   "onlyfans-registration-v1",
 ];
 
+/** Lent to the always-on ChatSpace tab alone (client-onlyfans-poll.ts refuses every other login with 403). */
+const ONLYFANS_POLL_CAPABILITY: ClientHubCapabilityName = "onlyfans-poll-v1";
+
+/**
+ * What the bootstrap says this hub serves to one caller. A login that may not poll (`isChatspaceServer` is false) is not
+ * offered the poll: its `ofPoll` reads `hub_not_ready`, so the extension never sends a request that can only be a 403.
+ * The bootstrap alone uses it: the route's own check (clientFeatureRefusal) keeps the full list, so a direct request
+ * of such a login stays a 403. Pure; the constant is never changed.
+ */
+export function servedClientCapabilities(mayPoll: boolean): readonly ClientHubCapabilityName[] {
+  return mayPoll
+    ? SERVED_CLIENT_CAPABILITIES
+    : SERVED_CLIENT_CAPABILITIES.filter((capability) => capability !== ONLYFANS_POLL_CAPABILITY);
+}
+
 /**
  * Served only while the owner's health intake is on (H-11b,
  * `chatExtensionHealthIngestEnabled`): the client sends `client_health` reports
@@ -253,12 +268,13 @@ export const LIVE_IMAGES_CAPABILITY: ClientHubCapabilityName = "live-images-v1";
  */
 export const DRAFT_MEDIA_CAPABILITY: ClientHubCapabilityName = "draft-media-v1";
 
-/** The bootstrap's `capabilities` under the owner's switches as they are right now. */
+/** The bootstrap's `capabilities` under the owner's switches as they are right now; `served` — for this caller. */
 export function clientBootstrapCapabilities(
   switches: { healthIngestEnabled: boolean; liveImagesEnabled?: boolean; draftMediaEnabled?: boolean },
+  served: readonly ClientHubCapabilityName[] = SERVED_CLIENT_CAPABILITIES,
 ): ClientHubCapabilityName[] {
   return [
-    ...SERVED_CLIENT_CAPABILITIES,
+    ...served,
     ...(switches.healthIngestEnabled ? [CLIENT_HEALTH_CAPABILITY] : []),
     ...(switches.liveImagesEnabled === true ? [LIVE_IMAGES_CAPABILITY] : []),
     ...(switches.draftMediaEnabled === true ? [DRAFT_MEDIA_CAPABILITY] : []),

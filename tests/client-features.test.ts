@@ -11,6 +11,7 @@ import {
   CLIENT_HEALTH_CAPABILITY,
   clientBootstrapCapabilities,
   SERVED_CLIENT_CAPABILITIES,
+  servedClientCapabilities,
 } from "../apps/runtime/src/services/client-capabilities.ts";
 import {
   CLIENT_FEATURE_CODE_DEFAULTS,
@@ -464,6 +465,21 @@ describe("chat-extension switches from the effective config", () => {
       ["chatExtensionHostBindings", { value: "{\"onlymonster:36408\": \"lora-vip-of\"}" }],
       ["chatExtensionPreviewSendReceiptProfiles", { value: "[]" }],
     ]))).toEqual([]);
+  });
+
+  it("offers the OnlyFans poll to the ChatSpace tab's login alone", () => {
+    const everyone = servedClientCapabilities(false);
+    expect(everyone).toEqual(SERVED_CLIENT_CAPABILITIES.filter((name) => name !== "onlyfans-poll-v1"));
+    expect(servedClientCapabilities(true)).toEqual(SERVED_CLIENT_CAPABILITIES);
+    // The full list stays whole: the route's own check reads it, and its 403 comes after it.
+    expect(SERVED_CLIENT_CAPABILITIES).toContain("onlyfans-poll-v1");
+    expect(clientBootstrapCapabilities({ healthIngestEnabled: true }, everyone)).toEqual([...everyone, "client-health-perf-v1"]);
+
+    const on = settings({ features: { "*": { ofFeed: true, ofPoll: true } } });
+    const flags = (served: readonly string[]) => evaluateClientPageFeatures({ settings: on, page: OF_PAGE, served, lanes: new Set() });
+    expect(flags(everyone).ofPoll).toMatchObject({ available: false, reason: "hub_not_ready" });
+    expect(flags(everyone).ofFeed).toMatchObject({ available: true });
+    expect(flags(servedClientCapabilities(true)).ofPoll).toMatchObject({ available: true });
   });
 
   it("keeps health reports only with the health switch on and the master switch on", () => {

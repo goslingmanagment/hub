@@ -45,6 +45,7 @@ import { teamLedgerRouteSchemas } from "./routes-team-ledger.ts";
 import { matterRouteSchemas } from "./routes-matters.ts";
 import { agentReportRouteSchemas } from "./routes-agent-reports.ts";
 import { accountPayRouteSchemas } from "./routes-account-pay.ts";
+import { connectivityRouteSchemas } from "./routes-connectivity.ts";
 import { customOrderRouteSchemas } from "./routes-custom-orders.ts";
 import { customCandidateRouteSchemas } from "./routes-custom-candidates.ts";
 import { agentCustomOrderResponseSchema, agentCustomOrdersResponseSchema, customOrderCodeSchema } from "./custom-orders.ts";
@@ -8255,7 +8256,8 @@ export type RouteSchemas = typeof baseRouteSchemas
   & typeof personDoorRouteSchemas
   & typeof ownerAgentRouteSchemas
   & typeof paymentReversalRouteSchemas
-  & typeof reversalDeductionRouteSchemas;
+  & typeof reversalDeductionRouteSchemas
+  & typeof connectivityRouteSchemas;
 export const routeSchemas: RouteSchemas = {
   ...baseRouteSchemas,
   ...ofapiActionRouteSchemas,
@@ -8295,6 +8297,7 @@ export const routeSchemas: RouteSchemas = {
   ...ownerAgentRouteSchemas,
   ...paymentReversalRouteSchemas,
   ...reversalDeductionRouteSchemas,
+  ...connectivityRouteSchemas,
 };
 export type AdminUser = z.infer<typeof adminUserSchema>;
 export type AssignedPage = z.infer<typeof assignedPageSchema>;

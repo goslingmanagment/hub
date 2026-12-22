@@ -13,7 +13,6 @@ import {
   parseChatExtensionHostBindings,
   parseChatExtensionMinVersion,
   parseChatExtensionReceiptProfiles,
-  validateConfigOverride,
   type AppConfig,
   type ChatExtensionParseResult,
   type Platform,
@@ -31,7 +30,7 @@ import {
   evaluateClientFeature,
   type ClientFeatureSettings,
 } from "./client-features.ts";
-import { applyEffectiveOverrides } from "./effective-config.ts";
+import { applyEffectiveOverrides, storedOverrideProblems, type StoredOverrideProblem } from "./effective-config.ts";
 import { ClientFeatureDisabledError } from "./errors.ts";
 
 /**
@@ -111,34 +110,23 @@ export interface ClientSwitches {
 }
 
 /** A stored switch the process could not read. */
-export interface ClientSwitchProblem {
-  key: string;
-  error: string;
-}
+export type ClientSwitchProblem = StoredOverrideProblem;
 
 type ClientSwitchConfig = Pick<AppConfig, (typeof CLIENT_SWITCH_KEYS)[number] | "chatExtensionHealthIngestEnabled" | "aiLiveImagesEnabled" | "aiDraftMediaEnabled">;
 
 /**
  * The stored overrides of the five switches that no longer validate. Pure.
  *
- * The write refuses a value that does not parse, but a row can still go bad
- * later: a hand-written SQL fix, or a parser a later PR makes stricter. The
- * live overlay (effective-config.ts) skips such a row silently and serves the
- * environment value in its place, which for a switch is failing OPEN: a
- * broken stored minimum would drop back to `0.0.0` and admit every outdated
- * client again. So the switches look at the stored rows themselves.
+ * The live overlay skips such a row silently and serves the environment value
+ * in its place (storedOverrideProblems, effective-config.ts), which for a
+ * switch is failing OPEN: a broken stored minimum would drop back to `0.0.0`
+ * and admit every outdated client again. So the switches look at the stored
+ * rows themselves.
  */
 export function storedClientSwitchProblems(
   overrides: ReadonlyMap<string, { value: unknown }>,
 ): ClientSwitchProblem[] {
-  return CLIENT_SWITCH_KEYS.flatMap((key) => {
-    const override = overrides.get(key);
-    if (override === undefined) {
-      return [];
-    }
-    const validated = validateConfigOverride(key, override.value);
-    return validated.ok ? [] : [{ key, error: `the stored override is refused: ${validated.error}` }];
-  });
+  return storedOverrideProblems(CLIENT_SWITCH_KEYS, overrides);
 }
 
 /**
@@ -224,7 +212,7 @@ export function clientSwitchesFrom(
   effective: AppConfig,
 ): ClientSwitches {
   const { switches, problems } = readClientSwitches(effective, storedClientSwitchProblems(overrides));
-  logClientSwitchProblems(app, problems);
+  logSwitchProblems(app, problems);
   return switches;
 }
 
@@ -252,11 +240,12 @@ export async function loadClientSwitchesForSend(app: AppContext, tx: Database): 
   };
   const effective = applyEffectiveOverrides(atRest, overrides);
   const { switches, problems } = readClientSwitches(effective, storedClientSwitchProblems(overrides));
-  logClientSwitchProblems(app, problems);
+  logSwitchProblems(app, problems);
   return switches;
 }
 
-function logClientSwitchProblems(app: Pick<AppContext, "logger">, problems: readonly ClientSwitchProblem[]): void {
+/** Says once per process which owner's switch is unreadable (the connection diagnostics' too). */
+export function logSwitchProblems(app: Pick<AppContext, "logger">, problems: readonly ClientSwitchProblem[]): void {
   for (const problem of problems) {
     const fingerprint = `${problem.key}\u0000${problem.error}`;
     if (loggedProblems.has(fingerprint) || loggedProblems.size >= LOGGED_PROBLEMS_MAX) {
@@ -265,7 +254,7 @@ function logClientSwitchProblems(app: Pick<AppContext, "logger">, problems: read
     loggedProblems.add(fingerprint);
     app.logger?.error(
       { key: problem.key, error: problem.error },
-      "chat-extension switch unreadable; it serves its resting value until it is fixed",
+      "owner switch unreadable; it serves its resting value until it is fixed",
     );
   }
 }

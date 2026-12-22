@@ -130,6 +130,8 @@ export * from "./repositories/client-bootstrap.ts";
 export * from "./repositories/client-claim-transition.ts";
 // chat-extension greeting lease and send custody (0241, H-7a).
 export * from "./repositories/client-claim.ts";
+// Connection diagnostics: ChatGoose Doctor's tickets, the reports and their retention (0482).
+export * from "./repositories/client-connectivity.ts";
 // The fan's deleted messages of a page, with their text (deleted-messages-v1, 0348).
 export * from "./repositories/client-deleted-messages.ts";
 // The client_health rollups' reads for the owner's view (H-11c).

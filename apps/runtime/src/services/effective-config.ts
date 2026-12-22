@@ -59,6 +59,55 @@ export function applyEffectiveOverrides(
   return merged ?? config;
 }
 
+/** A stored override the process could not read. */
+export interface StoredOverrideProblem {
+  key: string;
+  error: string;
+}
+
+/**
+ * The stored overrides of these keys that no longer validate. Pure.
+ *
+ * The write refuses a value that does not parse, but a row can still go bad later: a hand-written SQL fix, or a parser a
+ * later PR makes stricter. The overlay above skips such a row silently and serves the environment value in its place,
+ * which for a switch is failing OPEN. So a switch looks at its stored rows itself.
+ */
+export function storedOverrideProblems(
+  keys: readonly string[],
+  overrides: ReadonlyMap<string, { value: unknown }>,
+): StoredOverrideProblem[] {
+  return keys.flatMap((key) => {
+    const override = overrides.get(key);
+    if (override === undefined) {
+      return [];
+    }
+    const validated = validateConfigOverride(key, override.value);
+    return validated.ok ? [] : [{ key, error: `the stored override is refused: ${validated.error}` }];
+  });
+}
+
+type BooleanConfigKey = {
+  [K in keyof AppConfig]-?: NonNullable<AppConfig[K]> extends boolean ? K : never;
+}[keyof AppConfig] & string;
+
+/**
+ * Off-by-default switches that fail CLOSED: on only when the effective value is `true` and the stored override, if there
+ * is one, is readable. A broken row reads `false` even while the environment says `true`. `effective` is
+ * `applyEffectiveOverrides(config, overrides)` of the same read. Pure; the problems are for the caller to log.
+ */
+export function readFailClosedSwitches<K extends BooleanConfigKey>(
+  keys: readonly K[],
+  effective: Partial<Pick<AppConfig, K>>,
+  overrides: ReadonlyMap<string, { value: unknown }>,
+): { switches: Record<K, boolean>; problems: StoredOverrideProblem[] } {
+  const problems = storedOverrideProblems(keys, overrides);
+  const unreadable = new Set(problems.map((problem) => problem.key));
+  const switches = Object.fromEntries(
+    keys.map((key) => [key, !unreadable.has(key) && effective[key] === true]),
+  ) as Record<K, boolean>;
+  return { switches, problems };
+}
+
 /** Load the live effective config: one getConfigOverrides read layered over the boot
  *  config via the pure overlay above. The heartbeat and every wired read-site call
  *  this so `running` == what the process actually consumes. */

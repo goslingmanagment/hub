@@ -27,6 +27,9 @@ import { describe, expect, it } from "vitest";
 //   - the sign-in hand-off's one-time codes (0388) an hour after they were used
 //     or expired, a service's redeemed code once the session behind its grant
 //     is gone (credentials Hub minted; not a captured fact)
+//   - connection diagnostics (0482): a report after 30 days, a ticket 7 days
+//     after its end, a VPN probe slot after its hour (Hub's own diagnostics of
+//     its people's computers; not a captured fact)
 //   - pg-boss's own archival tables
 // Raw payloads (sync_raw_payloads) are explicitly NOT on that list: they are
 // captured facts, and the nightly `fansly.raw-payload-cleanup` job keeps only
@@ -162,6 +165,9 @@ const SANCTIONED_DELETER_FILES = [
   "packages/db/src/repositories/auth-handoff.ts",
   "packages/db/src/repositories/capture-payload-erasure.ts",
   "packages/db/src/repositories/catalog.ts",
+  // Connection diagnostics (0482), in the nightly retention job (owner 2026-12-22): a report after 30 days, a ticket
+  // 7 days after its end, a VPN probe slot after its hour. Hub's own diagnostics, never a captured fact.
+  "packages/db/src/repositories/client-connectivity.ts",
   "packages/db/src/repositories/config-settings.ts",
   // Arena "vanished chat" R5: the owner's `sync public-lookup proxy remove`
   // deletes the one row of `fansly_public_egress` — the public reader's proxy
