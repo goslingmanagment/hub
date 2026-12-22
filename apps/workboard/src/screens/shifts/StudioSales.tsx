@@ -134,7 +134,7 @@ export default function StudioSales({
   const filters = <SalesFilters spec={spec} range={range} today={today} change={change} />;
   function change(spec: PeriodSpec, row = "", parent = false) {
     const next = withPeriod(query, spec);
-    for (const k of ["salesRow", "salesDay", "salesFrom", "salesTo", "salesShift", "salesMetric", "above", "all"]) next.delete(k);
+    for (const k of ["salesRow", "salesDay", "salesFrom", "salesTo", "salesShift", "salesMetric", "above", "all", "journalRows"]) next.delete(k);
     if (row) next.set("salesRow", row);
     if (parent && model) {
       next.set("salesFrom", model.window.from);

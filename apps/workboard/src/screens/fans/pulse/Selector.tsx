@@ -61,7 +61,7 @@ export function Selector({ directory, user, extra }: { directory: FanPulsePage[]
   }));
   const model = models.find((m) => m.name === params.get("pulseModel"));
   useEffect(() => {
-    document.title = (model?.name ?? "Модели") + " — Пульс — Workboard β";
+    document.title = (model?.name ?? "Модели") + " — Пульс — Workboard";
     window.scrollTo(0, 0);
   }, [model?.name]);
   const open: Open = (page, start) => go({ pulsePage: page.pageLabel, ...(start && { queue: start }) });

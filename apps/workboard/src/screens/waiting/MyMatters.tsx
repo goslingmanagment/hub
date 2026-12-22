@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isMatterInfoKind, waitingProductOf, type Matter } from "@agency_hub_core/contracts";
 import { Button, toast } from "@agency_hub_core/ui";
 import { formatDateTime } from "@agency_hub_core/ui/format";
-import { beta, previewId } from "@/app/edition";
+import { studio, previewId } from "@/app/edition";
 import { useMe } from "@/shared/useMe";
 import { kernel } from "@/shared/hub";
 import { mattersListQuery, personalMattersQuery } from "@/shared/myMatters";
@@ -87,7 +87,7 @@ export function useMyMatters(workboardOnly: boolean) {
     .sort((left, right) => Number(right.matter.kind === CLAIM_KIND) - Number(left.matter.kind === CLAIM_KIND)
       || left.since.localeCompare(right.since) || left.matter.id - right.matter.id);
   const now = list.data ? Date.parse(list.data.serverNow) : Date.now();
-  return { list, matters, now, personal: beta && !leadsTeam };
+  return { list, matters, now, personal: studio && !leadsTeam };
 }
 
 /** `workboardOnly`: the owner's, whose Workboard list is Workboard's cut (the rest waits in Hub's «Ждут вас»). */

@@ -109,28 +109,24 @@ export function TodaySales({
   const person = rows.find((row) => row.key === search.get("salesRow"))?.key ?? "";
   const picked = search.get(me ? "dayOfShift" : "salesDay") ?? "";
   const date = columns.some((c) => c.from === picked && c.from === c.to) ? picked : "";
-  const expanded = search.get("all") !== "0";
-  const unusual = search.get("above") === "1";
   // Today starts on a rolling week, the journal starts on a calendar week.
-  // An opened shift and a shared chart should keep the dates that were on screen.
+  // An opened shift, a shared chart and a sorted journal should keep the dates that were on screen.
   const periodSearch = !me && !full && !hasPeriodParams(search)
     ? withPeriod(search, { kind: "range", from, to })
     : search;
   function update(patch: Record<string, string>) {
-    const opening = patch.salesRow || patch.salesDay || patch.salesShift || patch.salesMetric;
-    const next = new URLSearchParams(opening ? periodSearch : search);
+    const keepDates = patch.salesRow || patch.salesDay || patch.salesShift || patch.salesMetric || patch.sort || patch.journalRows;
+    const next = new URLSearchParams(keepDates ? periodSearch : search);
     for (const [k, v] of Object.entries(patch)) {
       if (v) next.set(k, v);
       else next.delete(k);
     }
     setSearch(next, { replace: true, preventScrollReset: true, state: state.back.state });
   }
-  const filterUnusual = (on: boolean) => update({ above: on ? "1" : "" });
-  const expand = (on: boolean) => update({ all: on ? "" : "0" });
   function select(key: string, on: string) {
     if (on) setCollapsed(false);
     update({
-      salesRow: key, [me ? "dayOfShift" : "salesDay"]: on, above: "", all: "",
+      salesRow: key, [me ? "dayOfShift" : "salesDay"]: on, above: "", all: "", journalRows: "",
       ...(key && key === person && !on ? {} : { salesShift: "", salesMetric: "" }),
     });
   }
@@ -278,14 +274,12 @@ export function TodaySales({
           note={note}
           page={page}
           reset={clear}
-          full={expanded}
-          expand={expand}
+          search={search}
+          update={update}
           open={visit}
           personal={me}
           status={status}
           usual={usual}
-          unusual={unusual}
-          filterUnusual={filterUnusual}
         />
       )}
       {explain && explanation && (

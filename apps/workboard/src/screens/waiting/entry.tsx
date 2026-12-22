@@ -5,7 +5,7 @@ import { CUSTOM_FINDING_KIND } from "@agency_hub_core/contracts";
 import { Button, ErrorState, Skeleton } from "@agency_hub_core/ui";
 import { groupOfAnchor } from "@agency_hub_core/ui/waiting/kinds";
 import { WaitingList, type WaitingContext } from "@agency_hub_core/ui/waiting/WaitingList";
-import { beta, previewId } from "@/app/edition";
+import { studio, previewId } from "@/app/edition";
 import { leadOnly } from "@/shared/leadOnly";
 import { personalMattersQuery } from "@/shared/myMatters";
 import { ScreenHeader } from "@/shared/ScreenHeader";
@@ -37,7 +37,7 @@ function OwnWaiting() {
   const list = useQuery({ ...personalMattersQuery, refetchInterval: MINUTE });
   const mine = list.data?.matters.filter((matter) => matter.mine) ?? [];
   const only = groupOfAnchor(location.hash);
-  const findings = beta && (only === null || only === "customs")
+  const findings = studio && (only === null || only === "customs")
     && list.data?.kinds.some(({ kind, open }) => kind === CUSTOM_FINDING_KIND && open > 0);
   const context: WaitingContext = useMemo(() => ({
     question: NOTHING_TO_OPEN,
@@ -55,7 +55,7 @@ function OwnWaiting() {
       <ScreenHeader
         title="Ждут вас"
         actions={previewId === null && <Button size="sm" onClick={() => setParam("ask", "1")}>Спросить</Button>}
-        meta={beta && only ? <Link className="wt-link" to="/waiting">Все дела</Link> : null}
+        meta={studio && only ? <Link className="wt-link" to="/waiting">Все дела</Link> : null}
         updatedAt={list.dataUpdatedAt}
         stale={list.isRefetchError}
         onRefresh={() => void list.refetch()}
@@ -70,7 +70,7 @@ function OwnWaiting() {
           <ErrorState onRetry={() => void list.refetch()} retrying={list.isFetching} />
         ) : (
           <>
-            {(!beta || !only || only === "asks") && <MyOpenQuestions questions={myQuestions} onOpen={(id) => setParam("question", String(id))} />}
+            {(!studio || !only || only === "asks") && <MyOpenQuestions questions={myQuestions} onOpen={(id) => setParam("question", String(id))} />}
             <WaitingList
               matters={mine}
               kinds={list.data?.kinds ?? []}

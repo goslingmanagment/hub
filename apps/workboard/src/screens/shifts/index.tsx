@@ -10,7 +10,7 @@ import { usePeopleIndex } from "@/shared/people";
 import { CHATTER_NUMBERS_KEY, SHIFT_SALES_KEY } from "@/shared/reads";
 import { placeNotes } from "@/shared/reportNotes";
 import { liveLogins, personOfLogin, useTeamPeople } from "@/screens/team/teamPeople";
-import { beta } from "@/app/edition";
+import { studio } from "@/app/edition";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { ShiftsTabs } from "@/shared/ShiftsTabs";
 import { usePageFilter } from "@/shared/usePageFilter";
@@ -136,7 +136,7 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
         Никто не работал в расширении ChatGoose, или у чаттеров ещё старая версия расширения.
       </EmptyState>
     );
-  } else if (!beta) {
+  } else if (!studio) {
     body = (
       <>
         <WeekGrid
@@ -164,7 +164,7 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
     );
   }
 
-  if (beta) {
+  if (studio) {
     body = (
       <Suspense fallback={<Skeleton height={400} radius={16} />}>
         <StudioSales model={model} home={home} mine={mine} page={page} period={calendar} notes={notes}

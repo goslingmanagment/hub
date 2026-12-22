@@ -101,6 +101,7 @@ function OwnAnalytics({ id }: { id: number }) {
           next.delete("part");
           next.delete("above");
           next.delete("all");
+          next.delete("journalRows");
         }
         return next;
       },

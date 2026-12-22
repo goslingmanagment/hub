@@ -7,7 +7,7 @@ import { NotFoundScreen } from "./NotFound.js";
 import { RoleGate, TeamGate } from "./RoleGate.js";
 import { Shell, ScreenFallback } from "./Shell.js";
 
-import { beta, previewId, routerBase } from "./edition.js";
+import { frameDocument, studio, previewId, routerBase } from "./edition.js";
 import { PreviewBar } from "./Preview.js";
 
 /**
@@ -106,7 +106,7 @@ function OldAddress() {
  */
 const everyoneScreens: RouteObject[] = [
   // The source itself checks full login, page grants and a live working assignment.
-  { path: "reactivation", lazy: () => beta
+  { path: "reactivation", lazy: () => studio
     ? import("../screens/fans/pulse/index.js").then((m) => ({ Component: m.PulseScreen }))
     : import("../screens/fans/sources/index.js").then((m) => ({ Component: m.ReactivationScreen })) },
   // «Сегодня» (products package W): the home of every role — the person's own day, and the teams they lead.
@@ -197,8 +197,10 @@ const frameScreens: RouteObject[] = [
 ];
 
 export function createWorkboardRouter() {
+  const options = { basename: routerBase || "/" };
+  // Only ChatGoose loads these documents. Never mount the website or its session gate inside a frame.
+  if (frameDocument) return createBrowserRouter(frameScreens, options);
   return createBrowserRouter([
-    ...(beta ? [] : frameScreens),
     // Old addresses lead to new ones, whoever opens them (packages/ui/src/old-addresses.ts, one table).
     ...WORKBOARD_OLD_PATHS.map((path) => ({ path, element: <OldAddress /> })),
     // The board's demo pages (scenarios, the extension's part): the demo and dev servers only, never a production build.
@@ -227,5 +229,5 @@ export function createWorkboardRouter() {
       ),
       children: screens,
     },
-  ], { basename: routerBase || "/" });
+  ], options);
 }

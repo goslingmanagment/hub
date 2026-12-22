@@ -29,7 +29,7 @@ export default function HomeHeader({ team: leadsTeam, both }: { team: boolean; b
   const date = formatWeekdayDay(new Date());
   const status = teams && `${live} ${ruPlural(live, "чаттер", "чаттера", "чаттеров")} на смене`;
   useEffect(() => {
-    document.title = (previewId !== null && name ? name + " · Только просмотр — " : "") + "Сегодня — Workboard β";
+    document.title = (previewId !== null && name ? name + " · Только просмотр — " : "") + "Сегодня — Workboard";
   }, [name]);
   return (
     <header className={`wb-studio wb-today-intro${leadsTeam ? "" : " wb-personal-intro"}`}>

@@ -13,7 +13,7 @@ import { shiftIdleText, shiftIdleTitle, shiftSettling } from "@agency_hub_core/u
 import { shiftWhen, type ShiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { BackLink, carryParams, parseShiftKey, personPath, shiftPath, useBackState, useBackTarget, type BackTarget } from "@/shared/links";
 import { METRICS, UNANSWERED_NOW_LABEL, formatAiUnedited, formatReplyMedian, formatUnanswered } from "@/shared/metrics";
-import { beta } from "@/app/edition";
+import { studio } from "@/app/edition";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { ReviewNotes } from "./Notes.js";
 import { Tiles, TilesSkeleton, type Tile } from "@/shared/Tiles";
@@ -287,7 +287,7 @@ function useFontClass(): string | null {
 
 function Loading({ back }: { back: BackTarget }) {
   const font = useFontClass();
-  if (beta) return <div className="wb-content loading-studio" aria-busy="true">
+  if (studio) return <div className="wb-content loading-studio" aria-busy="true">
     <BackLink back={back}/>
     <h1>Разбор смены</h1>
     <div role="status"><Spinner/> Загружаем статистику и переписки…</div>
@@ -420,7 +420,7 @@ function Review({ userId, at, back }: { userId: number; at: string; back: BackTa
     }
     return <Loading back={back} />;
   }
-  if (beta && query.data) {
+  if (studio && query.data) {
     return <Suspense fallback={<Loading back={back} />}>
       <StudioReview model={model} data={query.data} back={back} refresh={()=>void query.refetch()}
         fetching={query.isFetching} error={query.isError} description={salesHint(model.index)}/>

@@ -6,7 +6,7 @@ import { addDays, moscowToday } from "@agency_hub_core/ui/moscow";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
-import { beta } from "@/app/edition";
+import { studio } from "@/app/edition";
 import { perHourMills } from "@/shared/metrics";
 import { ShiftLive } from "@/shared/ShiftLive";
 import { useMe } from "@/shared/useMe";
@@ -183,7 +183,7 @@ function ShiftNotes() {
   );
 }
 
-/** The personal beta puts a small working row ahead of the historical charts. */
+/** The new personal home puts a small working row ahead of the historical charts. */
 export function PersonalWork() {
   const shifts = useTodayShifts();
   return (
@@ -290,7 +290,7 @@ export function OwnToday({ leader }: { leader: boolean }) {
   return (
     <div className="today-grid today-grid--own">
       {leader && <h2 className="today-part">Ваши смены</h2>}
-      {(!beta || leader) && <>
+      {(!studio || leader) && <>
         <FromLastShift today={today.data} />
         <MyShift rows={rows} loading={shifts.isPending} failed={failed} />
         {!leader && <div className="today-card today-card--waiting"><MyMatters /></div>}

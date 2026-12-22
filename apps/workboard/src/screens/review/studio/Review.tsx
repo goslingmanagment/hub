@@ -98,7 +98,7 @@ function Review({ data, model, back, refresh, fetching, error, description }: Pr
   const account = useTodayNumbers(7, undefined, false, own && tab === "quality");
   const team = own ? account.data?.team : undefined;
   useEffect(() => {
-    document.title = name + " · " + day(s.reportDate) + " — Разбор смены — Workboard β";
+    document.title = name + " · " + day(s.reportDate) + " — Разбор смены — Workboard";
   }, [name, s.reportDate]);
   useEffect(() => {
     const next = new URLSearchParams(query);

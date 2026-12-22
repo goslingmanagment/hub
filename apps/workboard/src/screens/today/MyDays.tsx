@@ -52,7 +52,7 @@ export function MyDays({
     const next = new URLSearchParams(query);
     if (part) next.set("part", part);
     else next.delete("part");
-    for (const key of ["dayOfShift", "above", "all"]) next.delete(key);
+    for (const key of ["dayOfShift", "above", "all", "journalRows"]) next.delete(key);
     change(next, { replace: true, preventScrollReset: true });
   }
   const journal: JournalItem[] = stats.shifts
