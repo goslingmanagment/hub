@@ -543,7 +543,8 @@ export const agentBlockerEnum = z.enum([
    * completed full walk whose expected count equals the roster it actually saw.
    * The rows returned are then a LOWER BOUND on what the Vault holds. It does
    * not invalidate row-level proofs: a member's `missingSince` is written only
-   * after a complete walk of ITS album and stays an absence-from-that-walk fact;
+   * after a complete walk of ITS album, or comes from the album's own mark when
+   * the page's album list stopped showing it, and stays an absence fact;
    * what the blocker denies is any claim about the Vault as a whole.
    * On OnlyFans the proof is the page's LATEST `vault_catalog` collection job
    * having completed an unfiltered walk of the whole vault; OF rows carry no

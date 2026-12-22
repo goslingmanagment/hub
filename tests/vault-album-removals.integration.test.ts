@@ -50,6 +50,8 @@ const REMOVER = `${AGENT_KEY_TOKEN_PREFIX}album-remover`;
 const DRAFTER = `${AGENT_KEY_TOKEN_PREFIX}album-drafter`;
 /** Drafts and approves vault albums, on lora-1 only. */
 const OUTSIDE = `${AGENT_KEY_TOKEN_PREFIX}album-outside`;
+/** Reads the page's datasets, on lilly-1. */
+const READER = `${AGENT_KEY_TOKEN_PREFIX}album-reader`;
 const REASON = "Дима 21.12: убрать старые фото";
 
 let testDb: StartedTestDatabase | null = null;
@@ -102,6 +104,7 @@ beforeEach(async (context) => {
     [REMOVER, "album-remover", ["write:publication_drafts", "approve:vault_albums"], [pageId]],
     [DRAFTER, "album-drafter", ["write:publication_drafts"], [pageId]],
     [OUTSIDE, "album-outside", ["write:publication_drafts", "approve:vault_albums"], [otherPageId]],
+    [READER, "album-reader", ["read:datasets", "read:messages"], [pageId]],
   ] as const) {
     await insertAgentKey(app.db, {
       name,
@@ -317,6 +320,19 @@ describe("Hub's knowledge follows its reads after a removal and a delete", () =>
       "select album_ref, missing_since from creator_vault_albums where page_id = $1 and album_ref in ('31', '32') order by album_ref", [pageId]);
     expect(albums.map((row) => [row.album_ref, row.missing_since !== null])).toEqual([["31", false], ["32", true]]);
     expect(await findPageVaultAlbumRefs(app.db, pageId, "PPV-032")).toEqual([]);
+    // The dataset agents read says the same: the card of the deleted album reads
+    // missing since the album went, though no walk will ever mark the card itself.
+    const gone = albums[1]!.missing_since!.toISOString();
+    const vault = await server!.inject({
+      method: "POST", url: "/api/v1/agent/pages/lilly-1/datasets/vault_media/query",
+      headers: { authorization: `Bearer ${READER}` }, payload: { from: at(-60).toISOString(), to: new Date().toISOString() },
+    });
+    expect(vault.statusCode, vault.body).toBe(200);
+    const rows = (vault.json() as { items: Array<{ fields: { albumRef: string; mediaRef: string; missingSince: string | null } }> }).items
+      .map(({ fields }) => [fields.albumRef, fields.mediaRef, fields.missingSince])
+      .filter(([album]) => album === "31" || album === "32")
+      .sort((a, b) => `${a[0]}:${a[1]}`.localeCompare(`${b[0]}:${b[1]}`));
+    expect(rows).toEqual([["31", "9301", completedAt], ["31", "9302", completedAt], ["31", "9303", null], ["32", "9304", gone]]);
     // Never a file: every one stays in Hub's media of the page.
     expect(await files()).toEqual(expect.arrayContaining(["9301", "9302", "9303", "9304"]));
   });
