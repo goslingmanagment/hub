@@ -199,6 +199,7 @@ export function TodaySales({
             {!collapsed && (
               <button
                 className="dailyExplain"
+                disabled={!explanation}
                 onClick={() => setExplain(true)}
                 aria-label="Как считаются продажи и суммы вне смен"
               >
@@ -287,7 +288,7 @@ export function TodaySales({
           filterUnusual={filterUnusual}
         />
       )}
-      {explain && (
+      {explain && explanation && (
         <Modal title="Как считаются продажи" onClose={() => setExplain(false)}>
           <div className="wb-studio">
             <div className="dailyDialogBody">{explanation}</div>

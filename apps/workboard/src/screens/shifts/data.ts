@@ -24,7 +24,7 @@
  * (queryClient's default): a minute for «now» and a current period, never for a closed one.
  */
 import { shiftIdleText, shiftIdleTitle, shiftPauseText } from "@agency_hub_core/ui/shiftLive";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { CHATTER_SHIFT_PAGE_MIN_MESSAGES, type KernelOperationResponse } from "@agency_hub_core/contracts";
 import { addDays, daysInRange, moscowDayEnd, moscowDayOf, moscowDayStart, type MoscowDay } from "@agency_hub_core/ui/moscow";
 import { periodChunks, type ResolvedPeriod } from "@agency_hub_core/ui/period";
@@ -32,7 +32,7 @@ import { shiftWhen, type ShiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { LOGINS_ONLY, type PeopleIndex } from "@agency_hub_core/ui/people";
 import { loginsByPerson } from "./byPerson.js";
 import { kernel } from "@/shared/hub";
-import { chatterNumbersQuery, numbersWindow, shiftSalesQuery } from "@/shared/reads";
+import { chatterNumbersQuery, numbersWindow, shiftParams, shiftSalesQuery } from "@/shared/reads";
 import { SHIFT_READS_MAX_DAYS, type ShiftsWindow } from "@/shared/shiftsWindow";
 import { perHourMills, shiftPace, qualityOfChatterNumbers, type ShiftQuality } from "@/shared/metrics";
 
@@ -371,23 +371,13 @@ export interface ShiftsParams {
   current: boolean;
 }
 
-/** The period's `teamShiftSales` read: the entry Люди and Выплаты share when they ask for the same. */
-function shiftsSalesQuery(window: ShiftsWindow, page: string | null) {
-  return shiftSalesQuery({
-    days: window.days,
-    ...(window.until === undefined ? {} : { until: window.until }),
-    ...(page === null ? {} : { pageLabel: page }),
-  });
-}
-
 /**
  * The period: shifts with money (`teamShiftSales`), then their quality
  * (`teamChatterNumbers`, slower: the journal fills those columns when it answers).
  */
 export function useShiftsPeriod({ window, period, page, current }: ShiftsParams) {
   const sales = useQuery({
-    ...shiftsSalesQuery(window, page),
-    placeholderData: keepPreviousData,
+    ...shiftSalesQuery(shiftParams(window, page)),
     refetchInterval: current ? MINUTE : false,
   });
   // Hub keeps the shifts whose middle falls in [from, to) — the very shifts `teamShiftSales` puts on the window's days —
@@ -418,11 +408,7 @@ export function useShiftsPeriod({ window, period, page, current }: ShiftsParams)
  * line, nothing else.
  */
 export function useShiftNotes(window: ShiftsWindow, page: string | null, enabled: boolean) {
-  const params = {
-    days: window.days,
-    ...(window.until === undefined ? {} : { until: window.until }),
-    ...(page === null ? {} : { pageLabel: page }),
-  };
+  const params = shiftParams(window, page);
   const query = useQuery({
     queryKey: ["shifts", "report-notes", params] as const,
     queryFn: ({ signal }) => kernel.shiftReportNotes({ query: params }, { signal }),
