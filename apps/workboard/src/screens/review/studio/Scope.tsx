@@ -7,9 +7,11 @@ import {
   ArrowUpToLine,
   ChevronLeft,
   ChevronDown,
+  ChevronUp,
   ChevronRight,
   X,
   Table2,
+  ListFilter,
   MousePointer2,
   Minus,
   MoveHorizontal,
@@ -33,6 +35,7 @@ import {
   minuteOf,
 } from "./conversation";
 export type Update = (v: Selection) => void;
+export type IntervalDetail = "summary" | "details" | "minutes" | "chat";
 const shortWindow = "(max-width: 760px) and (max-height: 740px), (max-height: 600px)";
 function subscribeToHeight(refresh: () => void) {
   const media = window.matchMedia(shortWindow);
@@ -43,8 +46,8 @@ const prefersReading = () => window.matchMedia(shortWindow).matches;
 type Args = {
   clockButton: RefObject<HTMLButtonElement | null>;
   listFiltered: boolean;
-  readingPreference?: boolean;
-  setReading: (v: boolean) => void;
+  detail: IntervalDetail;
+  setDetail: (value: IntervalDetail) => void;
   p: Pulse;
   s: Shift;
   c: Conversations;
@@ -239,8 +242,8 @@ function ClockEditor({ p, sel, change, clockButton }: Pick<Args, "p" | "sel" | "
 export function Scope({
   clockButton,
   listFiltered,
-  readingPreference,
-  setReading,
+  detail,
+  setDetail,
   s,
   p,
   c,
@@ -256,14 +259,16 @@ export function Scope({
   returnTo,
 }: Args) {
   const { span, show } = sel;
-  const [table, expand] = useState(false);
   const smallWindow = useSyncExternalStore(subscribeToHeight, prefersReading, () => false);
-  const reading = readingPreference ?? smallWindow;
-  const compact = locked && span && reading;
+  const chatOnly = locked && span && detail === "chat";
+  const compact = locked && span && smallWindow && detail === "summary";
+  const table = detail === "minutes";
+  const expanded = detail === "details" || table;
   const w = windowStats(p, s, span),
     prior = portions(p, span),
     base = prior ? windowStats(p, s, prior) : null;
   const original = returnTo ? windowStats(p, s, returnTo) : null;
+  const period = base ? clock(base.from) + "–" + clock(base.to) : "";
   const note =
     show === "median" && base
       ? base.replies
@@ -289,7 +294,7 @@ export function Scope({
       : [];
   return (
     <>
-      <div className={"cScope" + (compact ? " cCondensed" : "")}>
+      <div className={"cScope" + (chatOnly ? " cChatOnly" : compact ? " cCondensed" : "")}>
         <div className="cScopeTop">
           <div className="cNav">
             {span && (
@@ -316,29 +321,47 @@ export function Scope({
               </button>
             )}
           </div>
-          <div className={"dAdvice" + (liveCount ? " dCount" : "") + (listFiltered ? " dListOnly" : "")}>
-            {liveCount ? (
-              <>
-                <MoveHorizontal size={15} />
-                <span>
-                  Чатов в списке · {liveCount.chats}
-                  {liveCount.mode ? " · " + liveCount.mode + " " + liveCount.shown : ""}
-                </span>
-              </>
-            ) : listFiltered ? (
-              <span>Фильтр только в чатах · показатели по всем страницам</span>
-            ) : span ? (
-              <>
-                <MoveHorizontal size={15} />
-                <span>Тяните за середину или за края</span>
-                <kbd>←</kbd>
-                <kbd>→</kbd>
-                <span>по минуте</span>
-              </>
-            ) : (
-              <span>Выделите время на графике, чтобы отфильтровать чаты</span>
-            )}
-          </div>
+          {span && (
+            <div className="dInterval">
+              <span className="dDuration">
+                {w.to % 60000 ? secs((w.to - w.from) / 1000) : w.b - w.a + " мин"}
+              </span>
+              <button
+                type="button"
+                className="dDetail"
+                aria-expanded={expanded}
+                title={base ? "Подробности и сравнение с " + period : "Подробности отрезка и разбивка по 5 минут"}
+                onClick={() => setDetail(expanded ? "summary" : "details")}
+              >
+                {base ? <ArrowLeftRight size={15} /> : <ListFilter size={15} />}
+                {base ? "Сравнение" : "Детали"}
+                {base && !original && <span className="dAgainst">с {period}</span>}
+                {expanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+              </button>
+              {original && (
+                <button className="cReopen" onClick={onCompare} aria-label="Вернуться к исходному отрезку">
+                  <Undo2 size={13} />К {clock(original.from)}–{edgeClock(original.to)}
+                </button>
+              )}
+            </div>
+          )}
+          {(liveCount || listFiltered || !span) && (
+            <div className={"dAdvice" + (liveCount ? " dCount" : "") + (listFiltered ? " dListOnly" : "")}>
+              {liveCount ? (
+                <>
+                  <MoveHorizontal size={15} />
+                  <span>
+                    Чатов в списке · {liveCount.chats}
+                    {liveCount.mode ? " · " + liveCount.mode + " " + liveCount.shown : ""}
+                  </span>
+                </>
+              ) : listFiltered ? (
+                <span>Фильтр только в чатах · показатели по всем страницам</span>
+              ) : (
+                <span>Выделите время на графике, чтобы отфильтровать чаты</span>
+              )}
+            </div>
+          )}
           {!listFiltered && where != null && sel.chat != null && (
             <span className="dAt">Реплика · {clock(p.start + where * 60000)}</span>
           )}
@@ -347,13 +370,13 @@ export function Scope({
               <button
                 type="button"
                 className="dReading"
-                aria-expanded={!reading}
-                aria-label={reading ? "Развернуть статистику отрезка" : "Свернуть статистику отрезка"}
-                title={reading ? "Вернуть подробную статистику" : "Оставить больше места для переписки"}
-                onClick={() => setReading(!reading)}
+                aria-expanded={!chatOnly}
+                aria-label={chatOnly ? "К графику" : "Больше чата"}
+                title={chatOnly ? "Вернуть график и показатели" : "Скрыть график и показатели"}
+                onClick={() => setDetail(chatOnly ? "summary" : "chat")}
               >
-                {reading ? <ChevronsUpDown size={15} /> : <ChevronsDownUp size={15} />}
-                <span>{reading ? "Подробнее" : "Больше чата"}</span>
+                {chatOnly ? <ChevronsUpDown size={15} /> : <ChevronsDownUp size={15} />}
+                <span>{chatOnly ? "К графику" : "Больше чата"}</span>
               </button>
             )}
             {span && (
@@ -371,9 +394,9 @@ export function Scope({
             )}
           </div>
         </div>
-        {span && (
+        {span && !chatOnly && (
           <>
-            <div className="cKPIs" aria-label="Статистика выделенного интервала">
+            <div className={expanded ? "cKPIs" : "cKPIs dSummary"} aria-label="Статистика выделенного интервала">
               <button
                 aria-pressed={show === "pace"}
                 onClick={() => choose("pace")}
@@ -381,7 +404,7 @@ export function Scope({
               >
                 <span>
                   <i className="dot peach" />
-                  {w.b - w.a === width ? "Темп" : "Ср. темп"}{" "}
+                  Темп{" "}
                   <span className="dPeriod">
                     {compact ? "·" : "за"} {width} мин
                   </span>
@@ -401,7 +424,7 @@ export function Scope({
               >
                 <span>
                   <i className="dot purple" />
-                  Медиана <span className="dPeriod">· {w.b - w.a} мин</span>
+                  Медиана <span className="dPeriod">ответа</span>
                 </span>
                 <div>
                   <b>{exactTime(w.median)}</b>
@@ -438,7 +461,7 @@ export function Scope({
               >
                 <span>
                   <i className="dot mint" />
-                  Ждали в {clock(p.start + (w.b - 1) * 60000)}
+                  Ждали <span className="dPeriod">в {clock(p.start + (w.b - 1) * 60000)}</span>
                 </span>
                 <div>
                   <b>{queue(w.b)}</b>
@@ -462,40 +485,32 @@ export function Scope({
                 </small>
               </button>
             </div>
-            <div className="cCompare">
-              <div className="cCompareMain">
-                {base && original && (
-                  <span className="cPrior">
-                    Сравнение с {clock(base.from)}–{clock(base.to)}
+            {expanded && (
+              <div className="cCompare">
+                <div className="cCompareMain">
+                  {base && original && <span className="cPrior">Сравнение с {period}</span>}
+                  {base && !original && (
+                    <button
+                      className="cPrior"
+                      aria-label="Открыть предыдущий отрезок"
+                      title="Открыть переписки за предыдущий отрезок"
+                      onClick={onCompare}
+                    >
+                      <ArrowLeftRight size={13} />
+                      Открыть {period}
+                    </button>
+                  )}
+                  {note && base && <span className="cObservation">{note}</span>}
+                  <span className="cRangeMeta">
+                    Все страницы · {w.to % 60000 ? "последняя минута неполная" : w.b - w.a + " мин"}
                   </span>
-                )}
-                {base && !original && (
-                  <button
-                    className="cPrior"
-                    aria-label="Открыть предыдущий отрезок"
-                    title="Открыть переписки за предыдущий отрезок"
-                    onClick={onCompare}
-                  >
-                    <ArrowLeftRight size={13} />
-                    Сравнение с {clock(base.from)}–{clock(base.to)}
-                  </button>
-                )}
-                {original ? (
-                  <button className="cReopen" onClick={onCompare} aria-label="Вернуться к исходному отрезку">
-                    <Undo2 size={13} />К {clock(original.from)}–{edgeClock(original.to)}
-                  </button>
-                ) : note && base ? (
-                  <span className="cObservation">{note}</span>
-                ) : null}
-                <span className="cRangeMeta">
-                  Все страницы · {w.to % 60000 ? "последняя минута неполная" : w.b - w.a + " мин"}
-                </span>
+                </div>
+                <button aria-expanded={table} onClick={() => setDetail(table ? "details" : "minutes")}>
+                  <Table2 size={13} />
+                  {table ? "Свернуть" : "По 5 минут"}
+                </button>
               </div>
-              <button aria-expanded={table} onClick={() => expand(!table)}>
-                <Table2 size={13} />
-                {table ? "Свернуть" : "По 5 минут"}
-              </button>
-            </div>
+            )}
             {table && (
               <div className="rFine cFine">
                 <div>
@@ -507,7 +522,7 @@ export function Scope({
                   <button
                     key={x.a}
                     onClick={() => {
-                      expand(false);
+                      setDetail("summary");
                       change({ show: "all", span: [x.a, x.b] });
                     }}
                   >

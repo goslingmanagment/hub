@@ -1,5 +1,8 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
+import { useDismiss } from "@agency_hub_core/ui";
 import {
+  Check,
+  ChevronDown,
   CircleHelp,
   GitCompare,
   Hand,
@@ -115,6 +118,10 @@ export function Timeline({
     [pauses, showPauses] = useState(true);
   const [zoom, setZoom] = useState<Range>(null);
   const [layers, showLayers] = useState(false);
+  const layerId = useId();
+  const layerButton = useRef<HTMLButtonElement>(null);
+  const layerMenu = useRef<HTMLDivElement>(null);
+  useDismiss(layers, () => showLayers(false), [layerButton, layerMenu], layerButton);
   const [markers, showMarkers] = useState(false);
   const [large, setLarge] = useState(false);
   const [full, fullScale] = useState(false);
@@ -270,32 +277,37 @@ export function Timeline({
           <div
             className="rSwitches"
             onBlur={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget)) showLayers(false);
+              const next = e.relatedTarget;
+              if (layers && next && next !== layerButton.current && !layerMenu.current?.contains(next)) showLayers(false);
             }}
             onKeyDown={(e) => {
-              if (e.key === "Escape" && (layers || markers)) {
+              if (e.key === "Escape" && markers) {
                 e.stopPropagation();
                 e.preventDefault();
-                showLayers(false);
                 showMarkers(false);
               }
             }}
           >
             {locked && (
               <button
+                ref={layerButton}
                 className="dTool dOptions"
-                title="Настроить линии"
-                aria-label="Настроить линии графика"
+                title="Настроить слои графика"
+                aria-label="Слои графика"
+                aria-controls={layerId}
                 aria-expanded={layers}
+                data-changed={incoming || !sales || !pauses || (full && data[1]!.top > 3600) || (compare && !!prev)}
                 onClick={() => {
                   showLayers(!layers);
                   showMarkers(false);
                 }}
               >
                 <SlidersHorizontal size={15} />
+                <span>Слои</span>
+                <ChevronDown size={12} />
               </button>
             )}
-            <div className="dLayers">
+            <div ref={layerMenu} id={layerId} className="dLayers" role="group" aria-label="Слои графика">
               <button
                 aria-pressed={incoming}
                 onClick={() => toggleIncoming(!incoming)}
@@ -303,6 +315,7 @@ export function Timeline({
               >
                 <i className="rIncomingKey" />
                 Входящие
+                {locked && incoming && <Check size={14} />}
               </button>
               <button
                 aria-pressed={sales}
@@ -311,10 +324,12 @@ export function Timeline({
               >
                 <i className="dot mint" />
                 Продажи
+                {locked && sales && <Check size={14} />}
               </button>
               <button aria-pressed={pauses} onClick={() => showPauses(!pauses)}>
                 <i className="pauseKey" />
                 Паузы
+                {locked && pauses && <Check size={14} />}
               </button>
               {data[1]!.top > 3600 && (
                 <button
@@ -323,6 +338,7 @@ export function Timeline({
                   onClick={() => fullScale(!full)}
                 >
                   Вся шкала медианы
+                  {locked && full && <Check size={14} />}
                 </button>
               )}
               {prev && (
@@ -333,6 +349,7 @@ export function Timeline({
                 >
                   <GitCompare size={14} />
                   Прошлая смена
+                  {locked && compare && <Check size={14} />}
                 </button>
               )}
             </div>

@@ -22,6 +22,14 @@
   background: var(--bg);
   padding-top: 7px;
 }
+.wb-studio .dLocked:has(.cChatOnly) > .cPlotHost,
+.wb-studio .dLocked .cChatOnly .dDetail {
+  display: none;
+}
+.wb-studio .dLocked .cChatOnly .cScopeTop {
+  top: 0;
+  border-top: 1px solid var(--border);
+}
 .wb-studio .dLocked > .cDeskHost {
   display: flex;
   flex-direction: column;
@@ -86,7 +94,10 @@
   color: var(--accent);
   background: var(--wash);
 }
-.wb-studio .dLocked .cCondensed :is(.cCompare, .cFine, .cKPIs small, .cKPIs button > div span), .wb-studio .dLocked .cCondensed ~ :is(.cSourceRow, .cAnswerStrip) {
+.wb-studio .cKPIs.dSummary small,
+.wb-studio .cKPIs.dSummary .cQuiet:has(.lucide-minus),
+.wb-studio .dLocked .cCondensed .cKPIs button > div span,
+.wb-studio .dLocked .cCondensed ~ :is(.cSourceRow, .cAnswerStrip) {
   display: none;
 }
 .wb-studio .dLocked .cCondensed .cKPIs {
@@ -132,6 +143,41 @@
 .wb-studio .dStudio .cNav {
   flex: none;
 }
+.wb-studio .dInterval,
+.wb-studio .dInterval button {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.wb-studio .dInterval button {
+  min-height: 30px;
+  padding: 3px 7px;
+  border-radius: 7px;
+  color: var(--secondary);
+  font-weight: 500;
+}
+.wb-studio .dInterval button:hover {
+  background: var(--hover);
+}
+.wb-studio .dInterval .dDetail[aria-expanded='true'] {
+  background: var(--wash);
+  color: var(--accent);
+}
+.wb-studio .dDetail svg:first-child,
+.wb-studio .dInterval .cReopen {
+  color: var(--accent);
+}
+.wb-studio .dDuration,
+.wb-studio .dAgainst {
+  color: var(--muted);
+}
+.wb-studio .dDuration {
+  margin-inline: 5px;
+}
 .wb-studio .dAdvice,
 .wb-studio .dAt,
 .wb-studio .dDay,
@@ -164,20 +210,6 @@
 }
 .wb-studio .dAt {
   font-variant-numeric: tabular-nums;
-}
-.wb-studio .dAdvice kbd {
-  font-family: inherit;
-  padding: 0 4px;
-  line-height: 17px;
-  border-radius: 4px;
-  border: 1px solid var(--border);
-  background: var(--tray);
-}
-.wb-studio .dAdvice kbd:first-of-type {
-  margin-left: 6px;
-}
-.wb-studio .dAdvice kbd + kbd {
-  margin-left: -3px;
 }
 .wb-studio .dStudio .cFine {
   max-height: min(212px, 25dvh);
@@ -592,44 +624,50 @@
 }
 
 /* The compact header is sized to the workspace rather than the physical monitor. */
-.wb-studio .dStudio .dPinned .rSwitches .dOptions {
+.wb-studio .dStudio .dPinned .rSwitches {
+  position: relative;
+  z-index: 12;
+}
+.wb-studio .dStudio .dPinned .rSwitches .dTool.dLock {
+  padding-inline: 6px;
+}
+.wb-studio .dStudio .dPinned .dLock span,
+.wb-studio .dStudio .dPinned .dLayers {
   display: none;
 }
-@container pulse (max-width:1220px) {
-  .wb-studio .dStudio .dPinned .dReadout {
-    display: none;
-  }
-  .wb-studio .dStudio .dPinned .rSwitches .dTool > span {
-    display: none;
-  }
-  .wb-studio .dStudio .dPinned .rSwitches .dTool.dLock {
-    padding-inline: 6px;
-  }
+.wb-studio .dStudio .dPinned .dOptions[data-changed='true'] {
+  color: var(--accent);
 }
-@container pulse (max-width:1020px) {
+.wb-studio .dStudio .dPinned .dOptions[aria-expanded='true'] + .dLayers {
+  display: grid;
+  position: absolute;
+  left: 0;
+  top: calc(100% + 5px);
+  min-width: 196px;
+  gap: 2px;
+  padding: 5px;
+  background: var(--raised);
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  box-shadow: 0 12px 32px #0003;
+}
+.wb-studio .dStudio .dPinned .dLayers button {
+  margin: 0;
+  min-height: 34px;
+  gap: 9px;
+  padding-inline: 10px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.wb-studio .dStudio .dPinned .dLayers button:hover {
+  background: var(--hover);
+}
+.wb-studio .dStudio .dPinned .dLayers .lucide-check {
+  margin-left: auto;
+}
+@container pulse (max-width:880px) {
   .wb-studio .dStudio .dDay {
     display: none;
-  }
-  .wb-studio .dStudio .dPinned .rSwitches .dOptions {
-    display: flex;
-  }
-  .wb-studio .dStudio .dPinned .dLayers {
-    display: none;
-    position: absolute;
-    inset-inline: 0;
-    top: 42px;
-    z-index: 12;
-    flex-wrap: wrap;
-    gap: 2px 15px;
-    justify-content: center;
-    padding: 9px 13px;
-    background: var(--raised);
-    border-radius: 12px;
-    border: 1px solid var(--border);
-    box-shadow: 0 12px 32px #0003;
-  }
-  .wb-studio .dStudio .dPinned .dOptions[aria-expanded='true'] + .dLayers {
-    display: flex;
   }
   .wb-studio .dStudio .dPinned .cardhead {
     flex-direction: row;
@@ -643,9 +681,6 @@
   }
   .wb-studio .dStudio .dPinned .rSwitches .dTool + .dTool {
     margin-left: -2px;
-  }
-  .wb-studio .dStudio .dPinned .dReadout {
-    display: flex;
   }
 }
 @container pulse (max-width:750px) {
@@ -685,6 +720,14 @@
   }
 }
 @container pulse (max-width:545px) {
+  .wb-studio .dStudio .dPinned .rSwitches .dTool > span,
+  .wb-studio .dStudio .dPinned .dOptions > svg:last-child {
+    display: none;
+  }
+  .wb-studio .dStudio .dPinned .dOptions[aria-expanded='true'] + .dLayers {
+    left: auto;
+    right: 0;
+  }
   .wb-studio .dComparison {
     font-size: 10px;
     gap: 9px;
@@ -770,15 +813,19 @@
   .wb-studio .dStudio .dAdvice {
     font-size: 11.5px;
   }
-  .wb-studio .dStudio .dAdvice kbd,
-  .wb-studio .dStudio .dAdvice span:last-child:not(:only-child) {
-    display: none;
-  }
   .wb-studio .dLocked .cKPIs button > div {
     gap: 2px 5px;
   }
 }
+@container review (max-width:860px) {
+  .wb-studio .dAgainst {
+    display: none;
+  }
+}
 @container review (max-width:790px) {
+  .wb-studio .dDuration {
+    display: none;
+  }
   .wb-studio .dStudio .dAdvice {
     display: none;
   }
@@ -803,7 +850,91 @@
     padding-block: 3px;
   }
 }
+@container review (max-width:770px) {
+  .wb-studio .dStudio .cKPIs.dSummary {
+    display: grid;
+    grid-template-columns: 0.8fr 1.4fr 1fr 0.85fr 1fr;
+    padding-inline: 5px;
+    gap: 2px;
+  }
+  .wb-studio .dStudio .cScope .cKPIs.dSummary button {
+    display: grid;
+    min-width: 0;
+    gap: 1px;
+    padding-inline: 3px;
+    white-space: normal;
+    justify-items: center;
+  }
+  .wb-studio .dStudio .cKPIs.dSummary button > div {
+    min-height: 0;
+    justify-content: center;
+  }
+  .wb-studio .dStudio .cKPIs.dSummary button > span {
+    font-size: 11px;
+    line-height: 1.4;
+  }
+  .wb-studio .cKPIs.dSummary .dPeriod {
+    display: none;
+  }
+  .wb-studio .dStudio .cFacets button:not(:first-child) {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .wb-studio .dStudio .cFacets button span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+@container review (max-width:680px) {
+  .wb-studio .dStudio .cScopeTop {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .wb-studio .dInterval {
+    gap: 2px;
+  }
+  .wb-studio .dInterval button {
+    padding-inline: 4px;
+    gap: 3px;
+    font-size: 11.5px;
+  }
+  .wb-studio .dStudio .cKPIs.dSummary button > div span {
+    display: none;
+  }
+  .wb-studio .dStudio .cKPIs.dSummary b {
+    font-size: 14px;
+  }
+}
+@container review (max-width:550px) {
+  .wb-studio .dInterval .dDetail > svg,
+  .wb-studio .dStudio .cKPIs.dSummary button > span i {
+    display: none;
+  }
+  .wb-studio .dStudio .cFacets .cMore {
+    gap: 0;
+  }
+  .wb-studio .dStudio .cFacets .cMore span {
+    display: none;
+  }
+  .wb-studio .dStudio .cScopeTop:has(.cReopen) .dInterval {
+    flex-basis: 100%;
+    order: 1;
+    justify-content: space-between;
+  }
+}
 @container review (max-width:420px) {
+  .wb-studio .dStudio .cFacets button,
+  .wb-studio .dStudio .cFacets .cMore {
+    font-size: 11.5px;
+    padding-inline: 5px;
+  }
+  .wb-studio .dStudio .cFacets button {
+    gap: 4px;
+  }
+  .wb-studio .dStudio .cFilters {
+    padding-inline: 8px;
+    gap: 4px;
+  }
   .wb-studio .dStudio .cScopeTop {
     padding-inline: 8px;
     gap: 1px;
@@ -825,8 +956,24 @@
     margin-left: 0;
   }
 }
-@container review (max-width: 345px) {
-  .wb-studio .dLocked .cCondensed .cKPIs .dPeriod {
+@container review (max-width:355px) {
+  .wb-studio .dStudio .cScopeTop {
+    justify-content: flex-start;
+  }
+  .wb-studio .dStudio .cScope .cKPIs.dSummary button {
+    padding-inline: 0;
+  }
+  .wb-studio .dStudio .cKPIs.dSummary b {
+    font-size: 12.5px;
+  }
+  .wb-studio .dStudio .cScopeTools .cUnpick {
+    font-size: 0;
+    min-width: 28px;
+  }
+  .wb-studio .dStudio .cScopeTools .cUnpick svg {
+    width: 15px;
+  }
+  .wb-studio .dStudio .cFacets .cMore svg:last-of-type {
     display: none;
   }
 }

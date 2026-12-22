@@ -121,13 +121,15 @@ export function Overview({
   const t = p.totals,
     u = prev?.totals;
   const pace = pulsePace(p);
+  const sent = sum(p.points.map((q) => q[6]));
+  const waiting = p.points.map((q) => q[3] + q[4]);
   return (
     <div className="card rStrip">
       <MetricCell
         icon={Activity}
         label="Темп за 10 мин"
         value={fmt(pace ?? 0, 1)}
-        caption={fmt(sum(p.points.map((q) => q[6]))) + " сообщений без Hi"}
+        caption={fmt(sent) + " " + plural(sent, "сообщение", "сообщения", "сообщений") + " без Hi"}
         series={p.points.map((q) => q[0])}
         k="pace"
         now={pace}
@@ -151,8 +153,8 @@ export function Overview({
         icon={MessageCircle}
         label={s.ongoing ? "Сейчас ждут" : "Без ответа к концу"}
         value={fmt(t.unanswered)}
-        caption={s.ongoing ? "на данный момент" : t.unansweredLate + " в последние 10 мин"}
-        series={p.points.map((q) => q[3] + q[4])}
+        caption={s.ongoing ? "Пик за смену · " + fmt(Math.max(0, ...waiting)) : t.unansweredLate + " в последние 10 мин"}
+        series={waiting}
         k="waiting"
         now={t.unanswered}
         before={u?.unanswered ?? null}
