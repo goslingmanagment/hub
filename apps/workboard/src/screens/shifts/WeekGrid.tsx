@@ -186,12 +186,11 @@ function PerHourCell({ row, comparable, versus }: { row: GridRow; comparable: bo
  * longer period has a column per 7 days back from today (D4), which opens
  * those days. The chatter's name opens their card for the same period.
  */
-export function WeekGrid({ model, versus, loading = false, refreshing = false, weekly, page, columns, mine = false }: {
+export function WeekGrid({ model, versus, loading = false, weekly, page, columns, mine = false }: {
   model: ShiftsModel | undefined;
   /** «Сравнение с 26 окт. – 1 нояб.»: what a change compares with, on its hover. */
   versus: string;
   loading?: boolean;
-  refreshing?: boolean;
   /** The period is a calendar week. */
   weekly: boolean;
   page: string | null;
@@ -287,7 +286,6 @@ export function WeekGrid({ model, versus, loading = false, refreshing = false, w
         stickyColumns={1}
         moreLabel={(hidden) => `ещё ${hidden} ${ruPlural(hidden, "столбец", "столбца", "столбцов")}`}
         loading={loading}
-        refreshing={refreshing}
         skeletonRows={5}
         skeletonLines={2}
       />

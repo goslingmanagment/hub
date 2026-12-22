@@ -2,7 +2,6 @@ import { queryOptions } from "@tanstack/react-query";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { addDays, moscowDayEnd } from "@agency_hub_core/ui/moscow";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
-import { beta } from "@/app/edition";
 import { kernel } from "./hub";
 import { teamShiftSalesQuery, type ShiftSalesParams } from "./shiftSales";
 
@@ -12,14 +11,14 @@ import { teamShiftSalesQuery, type ShiftSalesParams } from "./shiftSales";
  * refreshes the entry refreshes every screen showing it. The key is the
  * request's parameters themselves: two screens share an entry only when they
  * send exactly the same request. Each screen keeps its own `enabled`,
- * `staleTime`, `refetchInterval` and `placeholderData` (TanStack Query applies
- * them per observer).
+ * `staleTime` and `refetchInterval`. Never reuse a previous key's answer
+ * under new dates: the headings and the number of columns change immediately.
  */
 
-export { SHIFT_SALES_KEY, shiftParams } from "./shiftSales";
+export { SHIFT_SALES_KEY } from "./shiftSales";
 
 export function shiftSalesQuery(params: ShiftSalesParams) {
-  return teamShiftSalesQuery(kernel, params, beta);
+  return teamShiftSalesQuery(kernel, params);
 }
 
 /** The longest window of every team read Hub has today. */

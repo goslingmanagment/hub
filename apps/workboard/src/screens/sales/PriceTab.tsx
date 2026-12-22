@@ -306,7 +306,6 @@ export function PriceTab() {
               onRowClick={(line) => setOpen(line.key)}
               selectedKey={openLine?.key ?? null}
               defaultSort={{ key: "net", direction: "desc" }}
-              refreshing={query.isPlaceholderData}
               empty={<EmptyState compact title={by === "pages" ? "Страниц с платными нет" : "Платных с известным автором нет"}>За эти дни Hub не нашёл таких сообщений.</EmptyState>}
             />
           </Section>

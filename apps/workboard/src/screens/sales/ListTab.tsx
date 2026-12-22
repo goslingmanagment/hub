@@ -1,4 +1,4 @@
-import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 import type { TeamSaleHomeFilterWire, TeamSalesListResponse, TeamSalesListSale } from "@agency_hub_core/contracts";
 import { Button, EmptyState, Money, PageLabel, Section, Segmented, Table, cx, type Column } from "@agency_hub_core/ui";
@@ -57,12 +57,11 @@ function useSalesList(input: { from: string; to: string; page: string | null; ho
   return useInfiniteQuery({
     meta: { suppressGlobalError: true },
     queryKey: ["sales", "list", input.from, input.to, input.page, input.home],
-    queryFn: ({ pageParam }) => kernel.teamSalesList({
+    queryFn: ({ pageParam, signal }) => kernel.teamSalesList({
       query: { from: input.from, to: input.to, home: input.home, offset: pageParam, ...(input.page ? { pageLabel: input.page } : {}) },
-    }),
+    }, { signal }),
     initialPageParam: 0,
     getNextPageParam: (last: TeamSalesListResponse) => last.nextOffset ?? undefined,
-    placeholderData: keepPreviousData,
     staleTime: 60_000,
   });
 }
@@ -175,7 +174,6 @@ export function ListTab() {
           columns={columns()}
           rows={rows}
           rowKey={(sale) => String(sale.transactionId)}
-          refreshing={query.isPlaceholderData}
           empty={<EmptyState compact title="Таких продаж нет">За эти дни под этот фильтр ничего не подошло.</EmptyState>}
         />
         {query.hasNextPage && (

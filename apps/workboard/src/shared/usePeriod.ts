@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo } from "react";
 import { useLocation, useSearchParams } from "react-router";
 import { beta, tabKey } from "@/app/edition";
+import { useScreenRow } from "@agency_hub_core/ui/console/useScreenRow";
 import { addDays, moscowToday } from "@agency_hub_core/ui/moscow";
 import { hasPeriodParams, parsePeriod, pickPeriodParams, resolvePeriod, withPeriod, type PeriodSpec, type ResolvedPeriod } from "@agency_hub_core/ui/period";
 
@@ -60,12 +61,15 @@ function remember(params: string): void {
  */
 export function useRestoredPeriod(): string | null {
   const location = useLocation();
+  // Fan screens resolve their own ?period= and legacy ?days= links. Restoring the shifts
+  // calendar there would override their defaults or add a second, conflicting period.
+  const separatePeriod = useScreenRow()?.period !== undefined;
   const search = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const named = hasPeriodParams(search);
   useEffect(() => {
-    if (named) remember(pickPeriodParams(search).toString());
-  }, [named, search]);
-  if (named) return null;
+    if (named && !separatePeriod) remember(pickPeriodParams(search).toString());
+  }, [named, search, separatePeriod]);
+  if (named || separatePeriod) return null;
   const stored = readRemembered();
   if (!stored) return null;
   const restored = new URLSearchParams(stored);

@@ -76,7 +76,6 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
   everyone.delete("mine");
 
   const quality = numbers.data ? "ready" : numbers.isError ? "failed" : "loading";
-  const refreshing = sales.isPlaceholderData && sales.isFetching;
   const versus = spec.kind === "week" && period.current ? "Сравнение с прошлой неделей на это же время" : `Сравнение с ${period.previousLabel}`;
   const authorshipDays = Math.min(AUTHORSHIP_MAX_DAYS, daysInRange(period.from, today));
   const empty = model !== undefined && model.journal.length === 0 && model.chatters.length === 0;
@@ -144,7 +143,6 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
           model={model}
           versus={versus}
           loading={!model}
-          refreshing={refreshing}
           weekly={spec.kind === "week"}
           page={page}
           columns={windowColumns(window, today)}
@@ -157,7 +155,6 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
           onRetryQuality={() => void numbers.refetch()}
           retryingQuality={numbers.isFetching}
           loading={!model}
-          refreshing={refreshing}
           page={page}
           reportNotes={notes}
           ruled={ruleFrom !== null}

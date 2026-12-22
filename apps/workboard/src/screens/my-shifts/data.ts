@@ -1,5 +1,6 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { kernel } from "@/shared/hub";
+import { shiftParams } from "@/shared/shiftsWindow";
 import type { MyShiftsWindow, StatsShift } from "./model.js";
 
 export * from "./model.js";
@@ -20,14 +21,14 @@ export * from "./model.js";
  */
 
 /**
- * The period's shifts and their reports, one read: while another period is read, the old rows stay on screen whole.
+ * The period's shifts and their reports, one read.
  * Hub not answering fails the read (the screen's error state); the ledger not answering is `reportsRead: false`.
  */
 export function useMyShifts(window: MyShiftsWindow, current: boolean) {
+  const query = shiftParams(window);
   return useQuery({
-    queryKey: ["my-shifts", "period", window.days, window.until ?? null],
-    queryFn: ({ signal }) => kernel.accountShiftJournal({ query: { days: window.days, ...(window.until ? { until: window.until } : {}) } }, { signal }),
-    placeholderData: keepPreviousData,
+    queryKey: ["my-shifts", "period", query],
+    queryFn: ({ signal }) => kernel.accountShiftJournal({ query }, { signal }),
     staleTime: 60_000,
     // While a shift goes on, its worked time and sales move: a fresh read every minute (only while the tab is seen).
     refetchInterval: (state) => (current && state.state.data?.stats.shifts.some((shift) => shift.ongoing) ? 60_000 : false),
@@ -40,9 +41,9 @@ export function useMyShifts(window: MyShiftsWindow, current: boolean) {
  * other failure) is no line, nothing else. null — not known.
  */
 export function useMyShiftNotes(window: MyShiftsWindow) {
-  const params = { days: window.days, ...(window.until ? { until: window.until } : {}) };
+  const params = shiftParams(window);
   const query = useQuery({
-    queryKey: ["my-shifts", "report-notes", params.days, params.until ?? null],
+    queryKey: ["my-shifts", "report-notes", params],
     queryFn: ({ signal }) => kernel.shiftReportNotes({ query: params }, { signal }),
     staleTime: 60_000,
     retry: false,
@@ -73,10 +74,10 @@ export function useShiftNow(enabled: boolean) {
  * from the shifts: the numbers take longer, and the journal never waits for them.
  */
 export function useMyNumbers(window: MyShiftsWindow, current: boolean) {
+  const query = shiftParams(window);
   return useQuery({
-    queryKey: ["my-shifts", "numbers", window.days, window.until ?? null],
-    queryFn: ({ signal }) => kernel.accountShiftNumbers({ query: { days: window.days, ...(window.until ? { until: window.until } : {}) } }, { signal }),
-    placeholderData: keepPreviousData,
+    queryKey: ["my-shifts", "numbers", query],
+    queryFn: ({ signal }) => kernel.accountShiftNumbers({ query }, { signal }),
     staleTime: 5 * 60_000,
     refetchInterval: current ? 5 * 60_000 : false,
   });

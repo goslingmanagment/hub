@@ -23,55 +23,19 @@
  *
  * Query keys start with "sales".
  */
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { millsFromInteger, millsToNumber, sumMills } from "@agency_hub_core/shared";
-import { addDays, daysInRange, type MoscowDay } from "@agency_hub_core/ui/moscow";
-import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
+import { addDays, type MoscowDay } from "@agency_hub_core/ui/moscow";
 import { REPLY_FAST_SECONDS, REPLY_NORM_SECONDS } from "@agency_hub_core/ui/shiftReview";
 import { kernel } from "@/shared/hub";
 import { LOGINS_ONLY, type PeopleIndex } from "@agency_hub_core/ui/people";
+import { salesWindowQuery, type ReadWindow } from "./window.js";
 
-// ---------------------------------------------------------------- The window
+export { readWindow, type ReadWindow } from "./window.js";
 
 /** The longest windows Hub reads (contracts: TEAM_SALES_MAX_DAYS, TEAM_COVERAGE_MAX_DAYS, win-back 90). */
 export const MAX_DAYS = { sales: 31, coverage: 31, winBack: 90 } as const;
-
-export interface ReadWindow {
-  /** What the operation gets: whole Moscow days back from today, today included. */
-  days: number;
-  /** A period that ends before today: the days after it, read too and taken away. Null: the period runs to today. */
-  minusDays: number | null;
-  /** The first Moscow day the numbers cover. */
-  from: MoscowDay;
-  /** The last one: the period's last day (never after today). */
-  to: MoscowDay;
-  /** The numbers cover exactly the period on screen. */
-  exact: boolean;
-  /** The period starts earlier than Hub reads: its first days are left out. */
-  clipped: boolean;
-  /** Nothing of the period is within Hub's reach: there is nothing to read. */
-  beyond: boolean;
-}
-
-/** The read that gives the period: from its first day (at most `maxDays` back), minus the days after it. Pure. */
-export function readWindow(period: Pick<ResolvedPeriod, "from" | "to">, today: MoscowDay, maxDays: number): ReadWindow {
-  const wanted = daysInRange(period.from, today);
-  const days = Math.max(1, Math.min(wanted, maxDays));
-  const from = addDays(today, -(days - 1));
-  const to = period.to < today ? period.to : today;
-  const beyond = to < from;
-  const after = to < today ? daysInRange(addDays(to, 1), today) : 0;
-  return {
-    days,
-    minusDays: after > 0 && !beyond ? after : null,
-    from,
-    to: beyond ? from : to,
-    exact: !beyond && from === period.from && to === period.to,
-    clipped: wanted > maxDays,
-    beyond,
-  };
-}
 
 /** The window of an answer: the read's own when it runs to today, else up to the day after the period. Pure. */
 function cutTo(whole: { to: string }, after: { from: string }): string {
@@ -84,24 +48,6 @@ const nonNegative = (value: number) => Math.max(0, value);
 function millsMinus(a: number, b: number): number {
   const left = millsFromInteger(a) - millsFromInteger(b);
   return left > 0n ? millsToNumber(left) : 0;
-}
-
-/**
- * One read of a window: for a period up to today the operation itself; for an
- * earlier one, the read from its first day and the read of the days after it,
- * fetched together (one moment, one answer), the second taken away.
- */
-function useWindowRead<T>(name: string, window: ReadWindow, read: (days: number, signal: AbortSignal) => Promise<T>, minus: (whole: T, after: T) => T, enabled = true) {
-  return useQuery({
-    queryKey: ["sales", name, window.days, window.minusDays] as const,
-    queryFn: async ({ signal }) => {
-      if (window.minusDays === null) return read(window.days, signal);
-      const [whole, after] = await Promise.all([read(window.days, signal), read(window.minusDays, signal)]);
-      return minus(whole, after);
-    },
-    placeholderData: keepPreviousData,
-    enabled: enabled && !window.beyond,
-  });
 }
 
 // ------------------------------------------------------------- Shared shapes
@@ -302,7 +248,7 @@ export function ppvMinusAfter(whole: PpvResponse, after: PpvResponse): PpvRespon
 }
 
 export function useSalesPpv(window: ReadWindow) {
-  return useWindowRead("ppv", window, (days, signal) => kernel.teamSalesPpv({ query: { days } }, { signal }), ppvMinusAfter);
+  return useQuery(salesWindowQuery("ppv", window, (days, signal) => kernel.teamSalesPpv({ query: { days } }, { signal }), ppvMinusAfter));
 }
 
 // --------------------------------------------------------------------- Speed
@@ -419,7 +365,7 @@ export function repliesMinusAfter(whole: RepliesResponse, after: RepliesResponse
 }
 
 export function useSalesReplies(window: ReadWindow) {
-  return useWindowRead("replies", window, (days, signal) => kernel.teamSalesReplies({ query: { days } }, { signal }), repliesMinusAfter);
+  return useQuery(salesWindowQuery("replies", window, (days, signal) => kernel.teamSalesReplies({ query: { days } }, { signal }), repliesMinusAfter));
 }
 
 // ------------------------------------------------------------------ Win-back
@@ -603,7 +549,7 @@ export function winBackMinusAfter(whole: WinBackResponse, after: WinBackResponse
 type WinBackResponse = KernelOperationResponse<"teamWinBackResults">;
 
 export function useWinBackResults(window: ReadWindow, enabled = true) {
-  return useWindowRead("win-back", window, (days, signal) => kernel.teamWinBackResults({ query: { days } }, { signal }), winBackMinusAfter, enabled);
+  return useQuery(salesWindowQuery("win-back", window, (days, signal) => kernel.teamWinBackResults({ query: { days } }, { signal }), winBackMinusAfter, enabled));
 }
 
 // --------------------------------------------------- Greetings and coverage
@@ -772,9 +718,9 @@ export function coverageView(data: EmptyHoursRead, page: string | null): Coverag
 }
 
 export function useGreetings(window: ReadWindow) {
-  return useWindowRead<GreetingsRead>("greetings", window, (days, signal) => kernel.teamGreetings({ query: { days } }, { signal }), greetingsMinusAfter);
+  return useQuery(salesWindowQuery<GreetingsRead>("greetings", window, (days, signal) => kernel.teamGreetings({ query: { days } }, { signal }), greetingsMinusAfter));
 }
 
 export function useEmptyHours(window: ReadWindow) {
-  return useWindowRead<EmptyHoursRead>("empty-hours", window, (days, signal) => kernel.teamEmptyHours({ query: { days } }, { signal }), emptyHoursMinusAfter);
+  return useQuery(salesWindowQuery<EmptyHoursRead>("empty-hours", window, (days, signal) => kernel.teamEmptyHours({ query: { days } }, { signal }), emptyHoursMinusAfter));
 }

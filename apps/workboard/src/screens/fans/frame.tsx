@@ -1,13 +1,13 @@
 import { createContext, Fragment, useCallback, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
-import { useLocation, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Skeleton, Tabs } from "@agency_hub_core/ui";
 import { SaleChainTrigger } from "@agency_hub_core/ui/components/SaleChain";
 import { ofapiConfigQuery, ofapiStatusOf } from "@agency_hub_core/ui/console/ofapiStatus";
 import { PeriodControl, PeriodMissingNote } from "@agency_hub_core/ui/console/PeriodControl";
 import type { OfapiStatus } from "@agency_hub_core/ui/console/statusWords";
-import { matchScreen, pageFilterOf, type Screen } from "@agency_hub_core/ui/screens";
-import { PRODUCT_BASE } from "@/app/edition";
+import { useScreenRow } from "@agency_hub_core/ui/console/useScreenRow";
+import { pageFilterOf, type Screen } from "@agency_hub_core/ui/screens";
 import { kernel } from "@/shared/hub";
 import type { BackTarget } from "@/shared/links";
 import { PageFilter } from "@/shared/PageFilter";
@@ -44,12 +44,6 @@ export function useDashboardShell() {
     pageCatalogState: pages.isLoading ? "loading" as const : pages.isError ? "error" as const : "ready" as const,
     retryPageCatalog: () => void pages.refetch(),
   };
-}
-
-/** The screen's row in the one table (Workboard's router path without its base). */
-function useScreenRow(): Screen | null {
-  const location = useLocation();
-  return (matchScreen(location.pathname) ?? matchScreen(PRODUCT_BASE + location.pathname))?.screen ?? null;
 }
 
 /** The page filter as the moved screens read it: `?page=` when it is a page of the viewer's list. */

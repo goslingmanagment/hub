@@ -41,11 +41,6 @@
     flex-direction: column;
     gap: 28px;
     margin-top: 4px;
-    transition: opacity var(--ui-fast);
-  }
-
-  .rep-feed[data-refreshing] {
-    opacity: 0.6;
   }
 
   .rep-day {

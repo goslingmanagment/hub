@@ -110,13 +110,12 @@ function greetingColumns(pages: readonly GreetingsPage[], totals: GreetingsTotal
   return options.partial ? columns.filter((column) => column.key !== "median") : columns;
 }
 
-function GreetingsBlock({ view, loading, failed, onRetry, retrying, refreshing, openKey, onOpen }: {
+function GreetingsBlock({ view, loading, failed, onRetry, retrying, openKey, onOpen }: {
   view: GreetingsView | null;
   loading: boolean;
   failed: boolean;
   onRetry: () => void;
   retrying: boolean;
-  refreshing: boolean;
   openKey: string | null;
   onOpen: (page: GreetingsPage) => void;
 }) {
@@ -159,7 +158,6 @@ function GreetingsBlock({ view, loading, failed, onRetry, retrying, refreshing, 
             onRowClick={onOpen}
             selectedKey={openKey}
             defaultSort={{ key: "new", direction: "desc" }}
-            refreshing={refreshing}
           />
         </>
       )}
@@ -270,7 +268,7 @@ function pageNumberColumns(): Column<EmptyHoursLine>[] {
   ];
 }
 
-function CoverageBlock({ view, loading, failed, onRetry, retrying, refreshing, onAllPages, page }: { view: CoverageView | null; loading: boolean; failed: boolean; onRetry: () => void; retrying: boolean; refreshing: boolean; onAllPages: () => void; page: string | null }) {
+function CoverageBlock({ view, loading, failed, onRetry, retrying, onAllPages, page }: { view: CoverageView | null; loading: boolean; failed: boolean; onRetry: () => void; retrying: boolean; onAllPages: () => void; page: string | null }) {
   const totals = view?.totals;
   const counted = view?.pages.filter((one) => one.shiftsSince !== null) ?? [];
   return (
@@ -300,7 +298,7 @@ function CoverageBlock({ view, loading, failed, onRetry, retrying, refreshing, o
               ]}
             />
           )}
-          <Card padding="md" className={refreshing ? "sales-refreshing" : undefined}>
+          <Card padding="md">
             <HeatMap pages={view.pages} />
           </Card>
           {view.partial ? (
@@ -456,7 +454,6 @@ export function GreetingsTab() {
               failed={greetings.isError}
               onRetry={() => void greetings.refetch()}
               retrying={greetings.isFetching}
-              refreshing={greetings.isPlaceholderData}
               openKey={openPage?.pageLabel ?? null}
               onOpen={(one) => setOpen(`page:${one.pageLabel}`)}
             />
@@ -466,7 +463,6 @@ export function GreetingsTab() {
               failed={hours.isError}
               onRetry={() => void hours.refetch()}
               retrying={hours.isFetching}
-              refreshing={hours.isPlaceholderData}
               onAllPages={() => setPage(null)}
               page={page}
             />
