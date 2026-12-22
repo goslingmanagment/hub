@@ -286,14 +286,13 @@ function columnsOf(state: QualityState, norms: TeamNorms, page: string | null, n
  * quality numbers are the review's own (D1: same rules, same words). Sort by
  * any column; an outlier against the team's usual shift gets one calm mark.
  */
-export function Journal({ model, isOwner, quality, onRetryQuality, retryingQuality, loading = false, refreshing = false, page, reportNotes = NO_NOTES, ruled = false, mine = false }: {
+export function Journal({ model, isOwner, quality, onRetryQuality, retryingQuality, loading = false, page, reportNotes = NO_NOTES, ruled = false, mine = false }: {
   model: ShiftsModel | undefined;
   isOwner: boolean;
   quality: QualityState;
   onRetryQuality: () => void;
   retryingQuality: boolean;
   loading?: boolean;
-  refreshing?: boolean;
   page: string | null;
   /** A day's note by the key of the row it stands under, the day's last shift (shared/reportNotes.ts). */
   reportNotes?: ReadonlyMap<string, PlacedNote>;
@@ -334,7 +333,6 @@ export function Journal({ model, isOwner, quality, onRetryQuality, retryingQuali
         sort={sort}
         onSortChange={setSort}
         loading={loading}
-        refreshing={refreshing}
         align="first-line"
         skeletonRows={8}
         skeletonLines={2}

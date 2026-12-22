@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { moscowToday } from "@agency_hub_core/ui/moscow";
 import { kernel } from "@/shared/hub";
 
 /**
@@ -20,7 +21,8 @@ export const WEEK_DAYS = 7;
 
 export function useTodayShifts(days = WEEK_DAYS, until?: string) {
   return useQuery({
-    queryKey: ["today", "shifts", days, until ?? null],
+    // Hub includes the weekly guide only when the rolling read omits until.
+    queryKey: ["today", "shifts", days, until ?? { today: moscowToday() }],
     queryFn: ({ signal }) => kernel.accountShiftJournal({ query: { days, ...(until && { until }) } }, { signal }),
     staleTime: MINUTE,
     refetchInterval: until ? false : MINUTE,
@@ -29,7 +31,7 @@ export function useTodayShifts(days = WEEK_DAYS, until?: string) {
 
 export function useTodayNumbers(days = WEEK_DAYS, until?: string, daily = false, enabled = true) {
   return useQuery({
-    queryKey: ["today", "numbers", days, until ?? null, daily],
+    queryKey: ["today", "numbers", days, until ?? { today: moscowToday() }, daily],
     enabled,
     queryFn: ({ signal }) => kernel.accountShiftNumbers({ query: { days, ...(until && { until }), ...(daily && { groupBy: "day" }) } }, { signal }),
     staleTime: 5 * MINUTE,

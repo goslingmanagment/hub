@@ -1,10 +1,10 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { moscowDayEnd, moscowDayStart } from "@agency_hub_core/ui/moscow";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
 import { kernel } from "@/shared/hub";
 import { chatterNumbersQuery, numbersWindow } from "@/shared/reads";
-import type { ShiftsWindow } from "@/shared/shiftsWindow";
+import { shiftParams, type ShiftsWindow } from "@/shared/shiftsWindow";
 
 export * from "./model.js";
 
@@ -31,18 +31,14 @@ export interface ReportsParams {
   current: boolean;
 }
 
-/** The window's reports: while another window is read, the old cards stay whole. */
 export function useTeamShiftReports({ window, page, person, current }: ReportsParams) {
   const query = {
-    days: window.days,
-    ...(window.until === undefined ? {} : { until: window.until }),
-    ...(page === null ? {} : { pageLabel: page }),
+    ...shiftParams(window, page),
     ...(person === null ? {} : { userId: person }),
   };
   return useQuery({
     queryKey: ["shift-reports", query] as const,
-    queryFn: () => kernel.teamShiftReports({ query }),
-    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) => kernel.teamShiftReports({ query }, { signal }),
     staleTime: MINUTE,
     refetchInterval: current ? MINUTE : false,
   });
@@ -53,7 +49,6 @@ export function useReportNumbers(period: ResolvedPeriod, window: ShiftsWindow, p
   const span = numbersWindow(period) ?? { from: moscowDayStart(window.from), to: moscowDayEnd(window.to) };
   return useQuery({
     ...chatterNumbersQuery({ ...span, ...(person === null ? {} : { userId: person }) }),
-    placeholderData: keepPreviousData,
     staleTime: 5 * MINUTE,
     refetchInterval: current ? 5 * MINUTE : false,
   });

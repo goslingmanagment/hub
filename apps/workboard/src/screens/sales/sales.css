@@ -223,11 +223,6 @@
     line-height: var(--ui-lh-14);
   }
 
-  .sales-refreshing {
-    opacity: 0.6;
-    transition: opacity var(--ui-fast);
-  }
-
   /* ------------------------------------------------ The win-back funnel */
 
   /* Four steps with arrows on the left; what is still ripening and the money, one under the other, on the right. */

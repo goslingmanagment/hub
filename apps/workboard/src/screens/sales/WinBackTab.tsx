@@ -498,7 +498,6 @@ export function WinBackTab() {
             selectedKey={openLine?.key ?? null}
             defaultSort={defaultSort}
             rowQuiet={(line) => line.active === false}
-            refreshing={query.isPlaceholderData}
             skeletonLines={cut === "chatter" ? 2 : 1}
             empty={<EmptyState compact title="Включённых подходов нет">Чаттеры сейчас не видят ни одного подхода на вкладке «Вернуть».</EmptyState>}
           />

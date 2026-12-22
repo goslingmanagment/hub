@@ -26,14 +26,14 @@
 import { shiftIdleText, shiftIdleTitle, shiftPauseText } from "@agency_hub_core/ui/shiftLive";
 import { useQuery } from "@tanstack/react-query";
 import { CHATTER_SHIFT_PAGE_MIN_MESSAGES, type KernelOperationResponse } from "@agency_hub_core/contracts";
-import { addDays, daysInRange, moscowDayEnd, moscowDayOf, moscowDayStart, type MoscowDay } from "@agency_hub_core/ui/moscow";
+import { addDays, daysInRange, moscowDayEnd, moscowDayOf, moscowDayStart, moscowToday, type MoscowDay } from "@agency_hub_core/ui/moscow";
 import { periodChunks, type ResolvedPeriod } from "@agency_hub_core/ui/period";
 import { shiftWhen, type ShiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { LOGINS_ONLY, type PeopleIndex } from "@agency_hub_core/ui/people";
 import { loginsByPerson } from "./byPerson.js";
 import { kernel } from "@/shared/hub";
-import { chatterNumbersQuery, numbersWindow, shiftParams, shiftSalesQuery } from "@/shared/reads";
-import { SHIFT_READS_MAX_DAYS, type ShiftsWindow } from "@/shared/shiftsWindow";
+import { chatterNumbersQuery, numbersWindow, shiftSalesQuery } from "@/shared/reads";
+import { SHIFT_READS_MAX_DAYS, shiftParams, type ShiftsWindow } from "@/shared/shiftsWindow";
 import { perHourMills, shiftPace, qualityOfChatterNumbers, type ShiftQuality } from "@/shared/metrics";
 
 type SalesResponse = KernelOperationResponse<"teamShiftSales">;
@@ -506,7 +506,7 @@ export function aboveGoal(counts: { inShift: number; inShiftAuthored: number }):
  */
 export function useAuthorship(days: number, page: string | null, enabled: boolean) {
   const query = useQuery({
-    queryKey: ["shifts", "authorship", days] as const,
+    queryKey: ["shifts", "authorship", days, moscowToday()] as const,
     queryFn: ({ signal }) => kernel.teamAuthorship({ query: { days } }, { signal }),
     enabled,
     staleTime: 5 * MINUTE,

@@ -28,13 +28,13 @@
  * (`shiftQualityOf` of a shift, `averageShiftQuality` of a period: «…, в среднем
  * за смену») — never `week.*` or `composed.reply / messages`.
  */
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { moscowDayOf } from "@agency_hub_core/ui/moscow";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
 import { kernel } from "@/shared/hub";
-import { SHIFT_READS_MAX_DAYS, shiftsWindow } from "@/shared/shiftsWindow";
+import { SHIFT_READS_MAX_DAYS, shiftParams, shiftsWindow } from "@/shared/shiftsWindow";
 import { MAX_DAYS, MIN_SAMPLE, priceView, readWindow, speedView, useSalesPpv, useSalesReplies, type ReadWindow } from "@/screens/sales/data";
 import type { PeriodQuality as AveragedQuality, ShiftQuality } from "@/shared/metrics";
 import { useMe } from "@/shared/useMe";
@@ -149,10 +149,9 @@ export interface PersonVisit {
 // ─────────────────────────────────────────────── Windows
 
 /** The period as `teamChatterStats` takes it (Смены' `shiftsWindow`): `days` up to `until`. null — longer than Hub reads. */
-export function salesWindow(period: ResolvedPeriod): { days: number; until?: string } | null {
+export function salesWindow(period: ResolvedPeriod): { days: number; until: string } | null {
   if (period.days > SHIFT_READS_MAX_DAYS) return null;
-  const { days, until } = shiftsWindow(period);
-  return until === undefined ? { days } : { days, until };
+  return shiftParams(shiftsWindow(period));
 }
 
 /**
@@ -214,7 +213,7 @@ function stateOfRead(query: { isPending: boolean; isError: boolean; data?: unkno
 
 // ─────────────────────────────────────────────── «Люди»
 
-/** «Команда»'s numbers of everyone (`teamPeopleSummary`): one request; the table keeps the old period's rows while the new one comes. */
+/** «Команда»'s numbers of everyone (`teamPeopleSummary`), one request per window and page. */
 function usePeopleSummary(period: ResolvedPeriod, page: string | null) {
   const window = periodWindow(period);
   const query = { ...window!, ...(page ? { pageLabel: page } : {}) };
@@ -224,7 +223,6 @@ function usePeopleSummary(period: ResolvedPeriod, page: string | null) {
     enabled: window !== null,
     // A period going on moves: a shift earns, a shift's numbers arrive. A closed one does not change.
     refetchInterval: period.current ? 2 * MINUTE : false,
-    placeholderData: keepPreviousData,
   });
 }
 
@@ -282,7 +280,7 @@ export function usePeopleList(period: ResolvedPeriod, page: string | null): Peop
     quality: main,
     spend: !fullOwner ? "off" : main === "ready" ? (spendFailed ? "failed" : "ready") : main,
     tooLong: periodWindow(period) === null,
-    refreshing: summary.isPlaceholderData || (summary.isFetching && data !== undefined),
+    refreshing: summary.isFetching && data !== undefined,
     updatedAt: summary.dataUpdatedAt,
     stale: summary.isRefetchError,
     refresh: () => void summary.refetch(),

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { AccountShiftReport, ShiftReportsListResponse } from "@agency_hub_core/contracts";
 import { comparisonOf, ownShiftsWindow, pairShiftsWithReports, previousReportedMills } from "../packages/contracts/src/own-shift-rows.ts";
 import { resolvePeriod } from "../packages/ui/src/period.ts";
+import { shiftParams } from "../apps/workboard/src/shared/shiftsWindow.ts";
 import {
   factsOf,
   myShiftsWindow,
@@ -359,15 +360,22 @@ describe("the window and the comparison", () => {
 
   it("asks Hub for a whole calendar week; Hub reads the reports from the day before it", () => {
     const window = myShiftsWindow(resolvePeriod({ kind: "week", monday: "2026-11-09" }, "2026-11-10"));
-    expect(window).toMatchObject({ days: 7, until: "2026-11-15", from: "2026-11-09", to: "2026-11-15", clipped: false });
-    const hub = ownShiftsWindow({ days: window.days, until: window.until, now });
+    expect(window).toMatchObject({ days: 7, from: "2026-11-09", to: "2026-11-15", clipped: false });
+    const hub = ownShiftsWindow({ ...shiftParams(window), now });
     expect(hub).toMatchObject({ from: "2026-11-09", to: "2026-11-15", startsAt: window.startsAt, endsAt: window.endsAt, reportsFrom: "2026-11-08", reportsTo: "2026-11-10" });
     expect(hub.previous).toMatchObject({ reportsFrom: "2026-11-01", reportsTo: "2026-11-08" });
   });
 
   it("shows the last 31 days of a longer own range", () => {
     const window = myShiftsWindow(resolvePeriod({ kind: "range", from: "2026-09-01", to: "2026-10-31" }, "2026-11-10"));
-    expect(window).toMatchObject({ days: 31, until: "2026-10-31", from: "2026-10-01", to: "2026-10-31", clipped: true });
+    expect(window).toMatchObject({ days: 31, from: "2026-10-01", to: "2026-10-31", clipped: true });
+    expect(shiftParams(window)).toEqual({ days: 31, until: "2026-10-31" });
+  });
+
+  it.each([14, 30] as const)("keeps a rolling %i-day journal on the selected dates if the request crosses midnight", (days) => {
+    const window = myShiftsWindow(resolvePeriod({ kind: "days", days }, "2026-11-10"));
+    const hub = ownShiftsWindow({ ...shiftParams(window), now: Date.parse(msk("2026-11-11", "00:01")) });
+    expect(hub).toMatchObject({ from: window.from, to: window.to, startsAt: window.startsAt, endsAt: window.endsAt });
   });
 
   it("cuts the week before at the same point — at the start of the shift going on, whose report is not there yet", () => {

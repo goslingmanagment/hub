@@ -2,8 +2,8 @@ import { expect, it } from "vitest";
 import type { TeamShiftSalesResponse } from "@agency_hub_core/contracts";
 import { addDays, moscowDayStart } from "@agency_hub_core/ui/moscow";
 import { resolvePeriod } from "@agency_hub_core/ui/period";
-import { shiftsWindow } from "../apps/workboard/src/shared/shiftsWindow.ts";
-import { shiftParams, teamShiftSalesQuery } from "../apps/workboard/src/shared/shiftSales.ts";
+import { shiftParams, shiftsWindow } from "../apps/workboard/src/shared/shiftsWindow.ts";
+import { teamShiftSalesQuery } from "../apps/workboard/src/shared/shiftSales.ts";
 import { QueryClient, QueryObserver } from "../apps/workboard/node_modules/@tanstack/react-query/build/modern/index.js";
 
 const today = "2026-12-22";
@@ -23,13 +23,13 @@ function sales(days: number): TeamShiftSalesResponse {
   };
 }
 
-it("keeps beta sales empty while switching periods or pages and reuses only the selected window on return", () => {
+it("keeps shift sales empty while switching periods or pages and reuses only the selected window on return", () => {
   const client = new QueryClient();
   const read = (days: 7 | 14 | 30, day = today, page: string | null = null) => {
     const window = shiftsWindow(resolvePeriod(days === 7
       ? { kind: "range", from: addDays(day, -6), to: day }
       : { kind: "days", days }, day));
-    return teamShiftSalesQuery(kernel, shiftParams(window, page), true);
+    return teamShiftSalesQuery(kernel, shiftParams(window, page));
   };
   const week = read(7);
   client.setQueryData(week.queryKey, sales(7));

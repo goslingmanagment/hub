@@ -278,7 +278,7 @@ export function ShiftReportsScreen() {
             action={<Button onClick={() => setParam("state", null)}>Показать все отчёты</Button>}
           />
         ) : (
-          <div className="rep-feed" data-refreshing={(read.isPlaceholderData && read.isFetching) || undefined}>
+          <div className="rep-feed">
             {days.map(({ day, reports }) => (
               <section key={day.date} className="rep-day" aria-label={dayTitle(day.date, today)}>
                 <header className="rep-day__head">

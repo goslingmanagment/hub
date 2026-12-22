@@ -259,7 +259,6 @@ export function MyShiftsScreen() {
   const previousEnds = data ? Date.parse(data.previous.endsAt) : window.startsAt;
   const comparison = { label: formatDayRange(moscowDayOf(previousStarts), moscowDayOf(Math.max(previousStarts, previousEnds - 1))), sameTime: data?.previous.sameTime ?? false };
   const previousMills = data?.previous.reportedMills ?? null;
-  const refreshing = read.isPlaceholderData && read.isFetching;
   const versus = `К ${comparison.label}${comparison.sameTime ? " на это же время" : ""}, по отчётам`;
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ["my-shifts"] });
   const toggle = (row: MyShiftRow, next: boolean) => setOpen((current) => {
@@ -326,7 +325,7 @@ export function MyShiftsScreen() {
     body = (
       <>
         {sold && <MyPeriod stats={data.stats} numbers={numbers.data} numbersFailed={numbers.isError && !numbers.data} words={words} />}
-        <section className="mys-shifts" aria-label="Смены" data-refreshing={refreshing || undefined}>
+        <section className="mys-shifts" aria-label="Смены">
           <h2 className="mys-shifts__title">Смены</h2>
           {rows.length === 0 && <p className="ui-muted">{`${capitalized(words)} смен не было, продажи вне смены в числах выше и по дням ниже.`}</p>}
           <ol ref={feed} className="mys-feed">

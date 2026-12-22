@@ -247,7 +247,6 @@ export function SpeedTab() {
               onRowClick={(line) => setOpen(line.key)}
               selectedKey={openLine?.key ?? null}
               defaultSort={{ key: "replies", direction: "desc" }}
-              refreshing={query.isPlaceholderData}
               empty={<EmptyState compact title={by === "pages" ? "Ответов по страницам нет" : "Ответов с известным автором нет"}>За эти дни Hub не нашёл таких ответов.</EmptyState>}
             />
           </Section>
