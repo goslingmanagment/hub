@@ -9,10 +9,13 @@ export function Glyph({ icon: Icon, tone = "gray", small = false }: { icon: Luci
     </span>
   );
 }
-export function Avatar({ name, tone = "gray" }: { name: string; tone?: Tone }) {
+/** Keep a person's colour stable across tables and sort orders. */
+export function Avatar({ name, className = "avatar", live }: { name: string; className?: string; live?: boolean }) {
+  const swatch = Array.from(name).reduce((sum, ch) => (sum * 31 + ch.charCodeAt(0)) % 7, 0);
   return (
-    <span aria-hidden className={"avatar " + tone}>
+    <span aria-hidden className={className} data-initial={swatch}>
       {name.slice(0, 1).toUpperCase()}
+      {live && <i className="dot mint" />}
     </span>
   );
 }

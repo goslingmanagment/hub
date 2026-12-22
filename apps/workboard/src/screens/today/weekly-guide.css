@@ -1,11 +1,11 @@
 .wb-studio .personalgrid .goal.weekly-guide {
-  display: flex;
-  flex-direction: column;
   min-height: 360px;
   gap: 16px;
   container-type: inline-size;
-  background-image: linear-gradient(180deg, #201c29 0%, #211c2cb8 44%, #211c2c00 75%),
-    url("./summit.webp");
+  --guide-good: light-dark(var(--green), #a2edcd);
+  --guide-stretch: light-dark(#854508, #ffe2bd);
+  background-image: var(--sky, linear-gradient(180deg, #201c29 0%, #211c2cb8 44%, #211c2c00 75%),
+    url("./summit.webp"));
   background-position: center, right bottom;
   background-size: cover, max(100%, 410px) auto;
   background-repeat: no-repeat;
@@ -19,7 +19,7 @@
 .wb-studio .weekly-guide .goalvalues .guide-plus {
   font-size: 13px;
   font-weight: 560;
-  color: #a2edcd;
+  color: var(--guide-good);
   white-space: nowrap;
 }
 .wb-studio .weekly-guide .guide-range strong { font-size: clamp(19px, 8.5cqw, 30px); }
@@ -27,22 +27,26 @@
   font-size: 13px;
   margin-top: 8px;
   padding: 3px 0;
-  color: #f2eaf5;
+  color: light-dark(var(--secondary), #f2eaf5);
 }
-.wb-studio .weekly-guide .rGoalCaption:hover { color: #ffbc9b; }
+.wb-studio .weekly-guide .rGoalCaption:hover { color: var(--goal-accent); }
+.wb-studio .weekly-guide:has(.guide-growth)::after {
+  margin-block: -10px -16px;
+}
 .wb-studio .guide-growth {
+  order: 1;
   display: grid;
   gap: 2px;
   margin: auto calc(-1 * var(--pad)) calc(-1 * var(--pad));
-  padding: 36px var(--pad) 16px;
-  background: linear-gradient(transparent, #1d1828c9 24%, #1d1828f5);
-  color: #fffaf7;
+  padding: var(--growth-pad, 36px) var(--pad) 16px;
+  background: linear-gradient(light-dark(#fffdfb, transparent), light-dark(#fffdfb, #1d1828c9) 24%, light-dark(#fffdfb, #1d1828f5));
+  color: light-dark(var(--text), #fffaf7);
   font-size: 14px;
   font-weight: 550;
   line-height: 1.45;
 }
-.wb-studio .guide-growth strong { color: #a2edcd; font-weight: 650; }
-.wb-studio .guide-growth small { font-size: 13px; font-weight: 450; color: #e4dbe7; }
+.wb-studio .guide-growth strong { color: var(--guide-good); font-weight: 650; }
+.wb-studio .guide-growth small { font-size: 13px; font-weight: 450; color: light-dark(var(--secondary), #e4dbe7); }
 .wb-studio .guide-look {
   display: inline-flex;
   align-items: center;
@@ -50,9 +54,9 @@
   width: fit-content;
   font-size: 13px;
   padding: 7px 0;
-  color: #ffbc9b;
+  color: var(--goal-accent);
 }
-.wb-studio .guide-look:hover { color: #fff5ea; }
+.wb-studio .guide-look:hover { color: light-dark(var(--text), #fff5ea); }
 .guide-method { display: grid; gap: 20px; font-size: 14px; line-height: 1.5; }
 .guide-method section { display: grid; gap: 8px; }
 .guide-method h3 { margin: 0; font-size: 16px; font-weight: 620; }
@@ -88,17 +92,17 @@
 .wb-studio .guide-next {
   margin-top: 14px;
   padding: 10px 0 0;
-  border-top: 1px solid #fff2;
-  color: #ffe2bd;
+  border-top: 1px solid light-dark(rgb(112 52 24 / .16), #fff2);
+  color: var(--guide-stretch);
   line-height: 1.4;
   font-size: 13px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
-.wb-studio .guide-next.is-done { color: #a2edcd; }
+.wb-studio .guide-next.is-done { color: var(--guide-good); }
 .wb-studio .guide-next b { margin-left: auto; font-size: 15px; font-weight: 630; }
-.wb-studio .guide-prediction { display: block; margin-top: 3px; color: #ffe2bd; }
-.wb-studio .guide-leave { display: grid; justify-items: start; gap: 6px; color: #ffcdac; }
-.wb-studio .guide-leave strong { font-size: 30px; letter-spacing: -.03em; color: white; }
-.wb-studio .guide-leave p { font-size: 14px; line-height: 1.5; max-width: 32ch; color: #f2eaf5; margin: 8px 0; }
+.wb-studio .guide-prediction { display: block; margin-top: 3px; color: var(--guide-stretch); }
+.wb-studio .guide-leave { display: grid; justify-items: start; gap: 6px; color: light-dark(var(--accent), #ffcdac); }
+.wb-studio .guide-leave strong { font-size: 30px; letter-spacing: -.03em; color: light-dark(var(--text), white); }
+.wb-studio .guide-leave p { font-size: 14px; line-height: 1.5; max-width: 32ch; color: light-dark(var(--secondary), #f2eaf5); margin: 8px 0; }
 .guide-next-method h3 svg { color: var(--ui-accent); }

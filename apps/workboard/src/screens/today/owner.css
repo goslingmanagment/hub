@@ -113,15 +113,15 @@
   height: 6px;
 }
 .wb-studio .working {
-  background: color-mix(in srgb, var(--green) 15%, transparent);
+  background: light-dark(var(--ui-good-soft), color-mix(in srgb, var(--green) 15%, transparent));
   color: var(--green);
 }
 .wb-studio .future {
-  background: light-dark(#edeff6, #303039);
+  background: light-dark(var(--ui-active), #303039);
   color: var(--secondary);
 }
 .wb-studio .past {
-  background: light-dark(#f3f3f5, #25252a);
+  background: light-dark(var(--ui-hover-soft), #25252a);
   color: var(--muted);
 }
 .wb-studio .gapSlot {

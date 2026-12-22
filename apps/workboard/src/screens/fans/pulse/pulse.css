@@ -162,14 +162,14 @@
 
 /* Workboard supplies the frame. The selector and the split view share the same colours. */
 .pulse-shell {
-  --signal: light-dark(#ad4b19, #ffb889);
+  --signal: light-dark(var(--ui-accent), #ffb889);
   --radar-bg: light-dark(#fff3ea, #382a23);
-  --positive: light-dark(#047954, #52d2aa);
+  --positive: light-dark(var(--ui-good), #52d2aa);
   --care: light-dark(#087366, #72dfc9);
   --carewash: light-dark(#eaf8f5, #183735);
   --careline: light-dark(#b7e5d8, #2b5951);
   --coin: light-dark(#18ac80, #36d7ac);
-  --safe: light-dark(#10795f, #5ad5b2);
+  --safe: light-dark(var(--ui-good), #5ad5b2);
   --shadow: 0 1px 3px #16254006, 0 1px 2px #16254004;
   font-variant-numeric: tabular-nums;
   color: var(--ink);
@@ -238,7 +238,7 @@
 }
 .fp-name .fp-face[data-swatch="1"] { color: var(--safe); }
 .fp-name .fp-face[data-swatch="2"] { color: var(--signal); }
-.fp-name .fp-face[data-swatch="3"] { color: light-dark(#2b6cb9, #9dcaff); }
+.fp-name .fp-face[data-swatch="3"] { color: light-dark(var(--wb-blue), #9dcaff); }
 .fp-name .fp-face[data-swatch="4"] { color: light-dark(#a03556, #fdabc6); }
 .fp-name .fp-face[data-swatch="5"] { color: var(--care); }
 .fp-person .fp-lane {
