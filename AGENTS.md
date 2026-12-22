@@ -219,7 +219,8 @@ the owner's machine (outside this repository); a change that moves a home or add
   `/api/v1/diag/*`, a ticket's alone; the extension's is `/client/connectivity-*`, its narrow token's alone; the owner
   reads in «Система → Разработчик → Связь и обрывы» (`client-connectivity-console.ts`) or with `cli.js diag:*`,
   `connectivity:*`. The report's shape is `routes-connectivity.ts`; it is drawn by `packages/ui/src/console/report/`, which
-  the Doctor's build copies whole: it imports `react` and itself alone (ESLint holds it). VPN probe keys
+  the Doctor's build copies whole: it imports `react` and itself alone (ESLint holds it). The Doctor is a Go program in
+  `tools/connection-doctor` (its own README and lockfile, outside the workspace, CI job `doctor`). VPN probe keys
   (`connectivity-vpn-probe.ts`) are derived the same way in Go: a change breaks the vectors in its test on both sides.
 - **Whether routines and copies work**: «Система → Состояние» (`services/system-state.ts`, tables `system_routines`,
   `system_copies`): a reporter sends its whole list (`write:system_state`, the Mac's is `scripts/system-state/`), Hub

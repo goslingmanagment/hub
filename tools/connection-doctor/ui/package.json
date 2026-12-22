@@ -1,0 +1,23 @@
+{
+  "name": "connection-doctor-ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sync": "node scripts/sync-report.mjs",
+    "dev": "pnpm sync && vite",
+    "build": "pnpm sync && vite build",
+    "typecheck": "pnpm sync && tsc --noEmit"
+  },
+  "dependencies": {
+    "@wailsio/runtime": "3.1.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.6",
+    "@types/react-dom": "^19.1.6",
+    "@vitejs/plugin-react": "^4.6.0",
+    "typescript": "^6.0.3",
+    "vite": "^6.3.5"
+  }
+}

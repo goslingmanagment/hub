@@ -1,0 +1,351 @@
+{
+ "schemaVersion": 1,
+ "suite": "ecosystem",
+ "preset": "chatter",
+ "trigger": "preset",
+ "run": {
+  "episodeId": "623280e6-5df2-4afb-b036-31215c7bb01a",
+  "phase": "manual",
+  "startedAt": "2026-12-22T22:30:32.630Z",
+  "endedAt": "2026-12-22T22:30:32.885Z"
+ },
+ "app": {
+  "name": "ChatGoose Doctor",
+  "version": "1.0.0",
+  "ui": "win32",
+  "platform": "windows",
+  "os": "Windows 10.0.26300",
+  "arch": "amd64"
+ },
+ "clock": {
+  "status": "unknown",
+  "offsetMs": null,
+  "utcOffsetMin": 180
+ },
+ "verdicts": [
+  {
+   "code": "service_down",
+   "status": "fail",
+   "title": "Не отвечают наши сервисы",
+   "detail": "Не открывается: Workboard",
+   "checks": [
+    "eco.workboard"
+   ]
+  },
+  {
+   "code": "chatgoose_outdated",
+   "status": "warn",
+   "title": "ChatGoose не обновлён",
+   "detail": "Стоит 3.33.8, уже вышла 3.33.9. Обычно Firefox обновляет сам в течение суток",
+   "checks": [
+    "eco.updates"
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "type": "eco.updates",
+   "v": 1,
+   "group": "ecosystem",
+   "title": "Обновления ChatGoose",
+   "target": "ext.gosling-agency.ru",
+   "snapshot": null,
+   "status": "warn",
+   "summary": "Стоит 3.33.8, уже вышла 3.33.9",
+   "startedAt": "2026-12-22T22:30:32.630Z",
+   "ms": 4,
+   "fields": [
+    {
+     "key": "latest",
+     "label": "Последняя версия",
+     "kind": "text",
+     "value": "3.33.9",
+     "tone": "neutral"
+    },
+    {
+     "key": "seen",
+     "label": "Стоит у вас",
+     "kind": "text",
+     "value": "3.33.8",
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "eco.workboard",
+   "v": 1,
+   "group": "ecosystem",
+   "title": "Workboard",
+   "target": "workboard.gosling-agency.ru",
+   "snapshot": null,
+   "status": "fail",
+   "summary": "Workboard: нет ответа",
+   "startedAt": "2026-12-22T22:30:32.630Z",
+   "ms": 255,
+   "fields": [
+    {
+     "key": "stage",
+     "label": "Шаг",
+     "kind": "text",
+     "value": "tls",
+     "tone": "neutral"
+    }
+   ],
+   "error": {
+    "code": "timeout",
+    "message": "Начало TLS"
+   }
+  },
+  {
+   "type": "eco.site",
+   "v": 1,
+   "group": "ecosystem",
+   "title": "Сайт ChatGoose",
+   "target": "chatgoose.gosling-agency.ru",
+   "snapshot": null,
+   "status": "ok",
+   "summary": "Сайт ChatGoose: 4 мс",
+   "startedAt": "2026-12-22T22:30:32.630Z",
+   "ms": 4,
+   "fields": [
+    {
+     "key": "http",
+     "label": "Код ответа",
+     "kind": "number",
+     "value": 200,
+     "tone": "neutral"
+    },
+    {
+     "key": "proto",
+     "label": "Протокол",
+     "kind": "text",
+     "value": "HTTP/2.0",
+     "tone": "neutral"
+    },
+    {
+     "key": "bytes",
+     "label": "Дошло",
+     "kind": "bytes",
+     "value": 0,
+     "tone": "neutral"
+    },
+    {
+     "key": "ttfb",
+     "label": "До первого байта",
+     "kind": "duration_ms",
+     "value": 4,
+     "tone": "neutral"
+    },
+    {
+     "key": "total",
+     "label": "Всего",
+     "kind": "duration_ms",
+     "value": 4,
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "eco.fbuddy",
+   "v": 1,
+   "group": "ecosystem",
+   "title": "FBuddy",
+   "target": "apiv2.fbuddy.net",
+   "snapshot": null,
+   "status": "ok",
+   "summary": "FBuddy: 3 мс",
+   "startedAt": "2026-12-22T22:30:32.634Z",
+   "ms": 3,
+   "fields": [
+    {
+     "key": "http",
+     "label": "Код ответа",
+     "kind": "number",
+     "value": 200,
+     "tone": "neutral"
+    },
+    {
+     "key": "proto",
+     "label": "Протокол",
+     "kind": "text",
+     "value": "HTTP/2.0",
+     "tone": "neutral"
+    },
+    {
+     "key": "bytes",
+     "label": "Дошло",
+     "kind": "bytes",
+     "value": 24051,
+     "tone": "neutral"
+    },
+    {
+     "key": "ttfb",
+     "label": "До первого байта",
+     "kind": "duration_ms",
+     "value": 3,
+     "tone": "neutral"
+    },
+    {
+     "key": "total",
+     "label": "Всего",
+     "kind": "duration_ms",
+     "value": 3,
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "pc.clock",
+   "v": 1,
+   "group": "system",
+   "title": "Часы компьютера",
+   "target": "gosling-agency.ru",
+   "snapshot": null,
+   "status": "ok",
+   "summary": "Идут верно",
+   "startedAt": "2026-12-22T22:30:32.630Z",
+   "ms": 4,
+   "fields": [
+    {
+     "key": "offset_s",
+     "label": "Расхождение, с",
+     "kind": "number",
+     "value": 0,
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "pc.disk",
+   "v": 1,
+   "group": "system",
+   "title": "Место на диске",
+   "target": null,
+   "snapshot": null,
+   "status": "ok",
+   "summary": "Свободно 118,0 ГБ",
+   "startedAt": "2026-12-22T22:30:32.630Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "free",
+     "label": "Свободно",
+     "kind": "bytes",
+     "value": 126701535232,
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "pc.ram",
+   "v": 1,
+   "group": "system",
+   "title": "Свободная память",
+   "target": null,
+   "snapshot": null,
+   "status": "ok",
+   "summary": "Свободно 7,0 ГБ из 16,0 ГБ",
+   "startedAt": "2026-12-22T22:30:32.630Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "free",
+     "label": "Свободно",
+     "kind": "bytes",
+     "value": 7516192768,
+     "tone": "neutral"
+    },
+    {
+     "key": "total",
+     "label": "Всего",
+     "kind": "bytes",
+     "value": 17179869184,
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "pc.os",
+   "v": 1,
+   "group": "system",
+   "title": "Система",
+   "target": null,
+   "snapshot": null,
+   "status": "info",
+   "summary": "Windows 10.0.26300",
+   "startedAt": "2026-12-22T22:30:32.630Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "os",
+     "label": "Версия",
+     "kind": "text",
+     "value": "Windows 10.0.26300",
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "pc.webview",
+   "v": 1,
+   "group": "system",
+   "title": "Компонент WebView2",
+   "target": null,
+   "snapshot": null,
+   "status": "info",
+   "summary": "143.0.3650.80",
+   "startedAt": "2026-12-22T22:30:32.630Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "version",
+     "label": "Версия",
+     "kind": "text",
+     "value": "143.0.3650.80",
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "firefox.install",
+   "v": 1,
+   "group": "firefox",
+   "title": "Версия Firefox",
+   "target": null,
+   "snapshot": null,
+   "status": "ok",
+   "summary": "Firefox 147.0.1",
+   "startedAt": "2026-12-22T22:30:32.630Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "version",
+     "label": "Версия",
+     "kind": "text",
+     "value": "147.0.1",
+     "tone": "neutral"
+    },
+    {
+     "key": "needed",
+     "label": "Нужна не ниже",
+     "kind": "text",
+     "value": "142.0",
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  }
+ ],
+ "snapshots": [],
+ "diffs": [],
+ "events": [],
+ "truncated": false
+}

@@ -66,6 +66,8 @@ export default tseslint.config(
       ".playwright-cli/**",
       // Frozen client SDK bundles (H-1a): generated third-party code, ~1 MB each.
       "tests/fixtures/client-sdks/**",
+      // ChatGoose Doctor: a Go program with a page of its own, outside the workspace (CI job `doctor`).
+      "tools/connection-doctor/**",
     ],
   },
   js.configs.recommended,

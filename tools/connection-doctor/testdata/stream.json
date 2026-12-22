@@ -1,0 +1,356 @@
+{
+ "schemaVersion": 1,
+ "suite": "stream",
+ "preset": "chatter",
+ "trigger": "preset",
+ "run": {
+  "episodeId": "07195824-6780-480f-8b58-9066f9467f20",
+  "phase": "manual",
+  "startedAt": "2026-12-22T22:30:32.630Z",
+  "endedAt": "2026-12-22T22:33:51.063Z"
+ },
+ "app": {
+  "name": "ChatGoose Doctor",
+  "version": "1.0.0",
+  "ui": "win32",
+  "platform": "windows",
+  "os": "Windows 10.0.26300",
+  "arch": "amd64"
+ },
+ "clock": {
+  "status": "unknown",
+  "offsetMs": null,
+  "utcOffsetMin": 180
+ },
+ "verdicts": [
+  {
+   "code": "silence_cut",
+   "status": "fail",
+   "title": "Тихое соединение обрывается",
+   "detail": "Пока сервер думал минуту, связь пропала на обоих запасных адресах. Так теряются ответы AI, которые долго готовятся",
+   "checks": [
+    "stream.hold"
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "type": "stream.jitter",
+   "v": 1,
+   "group": "stream",
+   "title": "Ровность отклика",
+   "target": "diag.gosling-agency.com",
+   "snapshot": null,
+   "status": "ok",
+   "summary": "Обычно 0 мс, худшие 0 мс, потерь 0 из 20",
+   "startedAt": "2026-12-22T22:30:32.630Z",
+   "ms": 4784,
+   "fields": [
+    {
+     "key": "ping_sent",
+     "label": "Отклик: запросов",
+     "kind": "number",
+     "value": 20,
+     "tone": "neutral"
+    },
+    {
+     "key": "ping_lost",
+     "label": "Отклик: без ответа",
+     "kind": "number",
+     "value": 0,
+     "tone": "neutral"
+    },
+    {
+     "key": "p50",
+     "label": "Отклик: обычно",
+     "kind": "duration_ms",
+     "value": 0,
+     "tone": "neutral"
+    },
+    {
+     "key": "p95",
+     "label": "Отклик: худшие",
+     "kind": "duration_ms",
+     "value": 0,
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "stream.drip",
+   "v": 1,
+   "group": "stream",
+   "title": "Поток на 20 секунд",
+   "target": "diag.gosling-agency.com",
+   "snapshot": null,
+   "status": "ok",
+   "summary": "Запасной адрес .com: все 40 событий дошли",
+   "startedAt": "2026-12-22T22:30:37.414Z",
+   "ms": 20048,
+   "fields": [
+    {
+     "key": "events",
+     "label": "Событий",
+     "kind": "number",
+     "value": 40,
+     "tone": "neutral"
+    },
+    {
+     "key": "pause",
+     "label": "Самая долгая пауза",
+     "kind": "duration_ms",
+     "value": 502,
+     "tone": "neutral"
+    },
+    {
+     "key": "total",
+     "label": "Всего",
+     "kind": "duration_ms",
+     "value": 20045,
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "stream.hold",
+   "v": 1,
+   "group": "stream",
+   "title": "Минута тишины",
+   "target": "diag.gosling-agency.com",
+   "snapshot": null,
+   "status": "fail",
+   "summary": "Запасной адрес .com: ответ так и не пришёл за 75,0 с",
+   "startedAt": "2026-12-22T22:30:57.462Z",
+   "ms": 150009,
+   "fields": [
+    {
+     "key": "silence",
+     "label": "Тишина",
+     "kind": "duration_ms",
+     "value": 75001,
+     "tone": "neutral"
+    },
+    {
+     "key": "stage",
+     "label": "Шаг",
+     "kind": "text",
+     "value": "headers",
+     "tone": "neutral"
+    }
+   ],
+   "error": {
+    "code": "timeout",
+    "message": "Ожидание ответа"
+   }
+  },
+  {
+   "type": "stream.hold",
+   "v": 1,
+   "group": "stream",
+   "title": "Минута тишины",
+   "target": "diag.gosling.agency",
+   "snapshot": null,
+   "status": "fail",
+   "summary": "Запасной адрес .agency: ответ так и не пришёл за 75,0 с",
+   "startedAt": "2026-12-22T22:30:57.462Z",
+   "ms": 150009,
+   "fields": [
+    {
+     "key": "silence",
+     "label": "Тишина",
+     "kind": "duration_ms",
+     "value": 75001,
+     "tone": "neutral"
+    },
+    {
+     "key": "stage",
+     "label": "Шаг",
+     "kind": "text",
+     "value": "headers",
+     "tone": "neutral"
+    }
+   ],
+   "error": {
+    "code": "timeout",
+    "message": "Ожидание ответа"
+   }
+  },
+  {
+   "type": "stream.ru_long",
+   "v": 1,
+   "group": "stream",
+   "title": "Одно соединение с Hub 20 секунд",
+   "target": "gosling-agency.ru",
+   "snapshot": null,
+   "status": "ok",
+   "summary": "20 запросов подряд прошли по одному соединению",
+   "startedAt": "2026-12-22T22:33:27.473Z",
+   "ms": 19029,
+   "fields": [
+    {
+     "key": "requests",
+     "label": "Запросов",
+     "kind": "number",
+     "value": 20,
+     "tone": "neutral"
+    },
+    {
+     "key": "lived",
+     "label": "Соединение жило",
+     "kind": "duration_ms",
+     "value": 19029,
+     "tone": "neutral"
+    },
+    {
+     "key": "same_conn",
+     "label": "Одно соединение",
+     "kind": "bool",
+     "value": true,
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "stream.down",
+   "v": 1,
+   "group": "stream",
+   "title": "Загрузка 8 МБ",
+   "target": "diag.gosling-agency.com",
+   "snapshot": null,
+   "status": "ok",
+   "summary": "Запасной адрес .com: 22,0 Мбит/с, 3,0 с, отклик под нагрузкой +0 мс",
+   "startedAt": "2026-12-22T22:33:46.502Z",
+   "ms": 3051,
+   "fields": [
+    {
+     "key": "bytes",
+     "label": "Дошло",
+     "kind": "bytes",
+     "value": 8388608,
+     "tone": "neutral"
+    },
+    {
+     "key": "intact",
+     "label": "Содержимое без изменений",
+     "kind": "bool",
+     "value": true,
+     "tone": "neutral"
+    },
+    {
+     "key": "speed",
+     "label": "Скорость",
+     "kind": "text",
+     "value": "22,0 Мбит/с",
+     "tone": "neutral"
+    },
+    {
+     "key": "total",
+     "label": "Всего",
+     "kind": "duration_ms",
+     "value": 3045,
+     "tone": "neutral"
+    },
+    {
+     "key": "ping_sent",
+     "label": "Под нагрузкой: запросов",
+     "kind": "number",
+     "value": 20,
+     "tone": "neutral"
+    },
+    {
+     "key": "ping_lost",
+     "label": "Под нагрузкой: без ответа",
+     "kind": "number",
+     "value": 0,
+     "tone": "neutral"
+    },
+    {
+     "key": "p50",
+     "label": "Под нагрузкой: обычно",
+     "kind": "duration_ms",
+     "value": 0,
+     "tone": "neutral"
+    },
+    {
+     "key": "p95",
+     "label": "Под нагрузкой: худшие",
+     "kind": "duration_ms",
+     "value": 0,
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "stream.up_voice",
+   "v": 1,
+   "group": "stream",
+   "title": "Отправка голосового 2 МБ",
+   "target": "diag.gosling-agency.com",
+   "snapshot": null,
+   "status": "ok",
+   "summary": "Запасной адрес .com: 11,1 Мбит/с, 1,5 с, отклик под нагрузкой +1 мс",
+   "startedAt": "2026-12-22T22:33:49.554Z",
+   "ms": 1510,
+   "fields": [
+    {
+     "key": "bytes",
+     "label": "Отправлено",
+     "kind": "bytes",
+     "value": 2097152,
+     "tone": "neutral"
+    },
+    {
+     "key": "speed",
+     "label": "Скорость",
+     "kind": "text",
+     "value": "11,1 Мбит/с",
+     "tone": "neutral"
+    },
+    {
+     "key": "total",
+     "label": "Всего",
+     "kind": "duration_ms",
+     "value": 1507,
+     "tone": "neutral"
+    },
+    {
+     "key": "ping_sent",
+     "label": "Под нагрузкой: запросов",
+     "kind": "number",
+     "value": 15,
+     "tone": "neutral"
+    },
+    {
+     "key": "ping_lost",
+     "label": "Под нагрузкой: без ответа",
+     "kind": "number",
+     "value": 0,
+     "tone": "neutral"
+    },
+    {
+     "key": "p50",
+     "label": "Под нагрузкой: обычно",
+     "kind": "duration_ms",
+     "value": 0,
+     "tone": "neutral"
+    },
+    {
+     "key": "p95",
+     "label": "Под нагрузкой: худшие",
+     "kind": "duration_ms",
+     "value": 2,
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  }
+ ],
+ "snapshots": [],
+ "diffs": [],
+ "events": [],
+ "truncated": false
+}
