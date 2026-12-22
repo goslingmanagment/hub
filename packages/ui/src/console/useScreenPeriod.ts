@@ -1,7 +1,8 @@
 import { useCallback } from "react";
 import { useLocation, useSearchParams } from "react-router";
 import { periodDays, periodParam, resolvePeriod, type PeriodKey, type ResolvedPeriod } from "./period.js";
-import { forcedPeriodOf, matchScreen, type ForcedPeriod, type ScreenPeriod } from "../screens.js";
+import { forcedPeriodOf, type ForcedPeriod, type ScreenPeriod } from "../screens.js";
+import { useScreenRow } from "./useScreenRow.js";
 import { usePeriodStore, type Period } from "./periodStore.js";
 
 export interface ScreenPeriodView extends ResolvedPeriod {
@@ -24,8 +25,7 @@ export function useScreenPeriod(fallback: PeriodKey = "7d"): ScreenPeriodView {
   const [search, setSearch] = useSearchParams();
   const stored = usePeriodStore((state) => state.period);
   const setStored = usePeriodStore((state) => state.setPeriod);
-  // Workboard's router answers its paths without its base (`/fans`); the table names them whole (`/workboard/fans`).
-  const screen = (matchScreen(location.pathname) ?? matchScreen(window.location.pathname))?.screen ?? null;
+  const screen = useScreenRow();
   const period = screen?.period ?? null;
   const forced = screen ? forcedPeriodOf(screen, search) : null;
 
@@ -45,12 +45,12 @@ export function useScreenPeriod(fallback: PeriodKey = "7d"): ScreenPeriodView {
   const select = useCallback((key: PeriodKey) => {
     if (isForced) return;
     if (period?.class === "shared") setStored(key as Period);
-    const next = new URLSearchParams(window.location.search);
+    const next = new URLSearchParams(search);
     next.set("period", key);
     // The old names of the same choice, and what the change makes meaningless.
     for (const name of ["range", "days", "offset", "spendersOffset", "txOffset"]) next.delete(name);
     setSearch(next, { state: location.state });
-  }, [isForced, location.state, period?.class, setSearch, setStored]);
+  }, [isForced, location.state, period?.class, search, setSearch, setStored]);
 
   return { ...resolved, period, days: periodDays(resolved.key), select, forced };
 }
