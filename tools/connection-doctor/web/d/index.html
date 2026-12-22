@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<!-- CSP: scripts/doctor-publish.sh puts the policy with the script hash here -->
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>ChatGoose Doctor</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%238db8d4'/%3E%3Cpath d='M13 55h18l11-30 15 53 10-23h20' fill='none' stroke='%231c1b17' stroke-width='10' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+:root{color-scheme:light dark;--paper:#f7f3ea;--shade:#e7dfcf;--line:#d9d0be;--ink:#1c1b17;--ink-2:#3a372f;--ink-3:#5a564c;--card:#fffdf8;--pond:#8db8d4;--on-pond:#1c1b17;--focus:#d0501a;--btn:#1c1b17;--btn-text:#f7f3ea}
+@media (prefers-color-scheme:dark){:root{--paper:#1c1b17;--shade:#2a2823;--line:#3d3a33;--ink:#f7f3ea;--ink-2:#ded7c8;--ink-3:#b0a998;--card:#26241f;--pond:#2b4d63;--on-pond:#f7f3ea;--focus:#f4c845;--btn:#f7f3ea;--btn-text:#1c1b17}}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink-2);font:400 17px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+.wrap{width:min(100% - 36px,760px);margin-inline:auto}
+header{background:var(--pond);color:var(--on-pond);padding:36px 0 40px}
+.mark{width:52px;height:52px;display:block;margin-bottom:18px}
+h1,h2,h3{margin:0;color:var(--ink);font-weight:750;line-height:1.12;text-wrap:balance}
+h1{color:var(--on-pond);font-size:clamp(34px,8vw,52px);letter-spacing:-.02em}
+h2{font-size:27px;margin-top:52px}
+h3{font-size:18px;line-height:1.35}
+p,ul,ol{margin:0}
+header p{margin-top:14px;font-size:19px;line-height:1.45;max-width:34em}
+.get{margin-top:-20px;padding:22px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.code{color:var(--ink);font-weight:600}
+.code code{font:600 16px/1.4 ui-monospace,Consolas,Menlo,monospace}
+.muted{color:var(--ink-3);font-size:15px;line-height:1.5}
+.get .muted{margin-top:10px}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:50px;padding:10px 24px;border:2px solid var(--ink);border-radius:8px;background:none;color:var(--ink);font-family:inherit;font-size:16px;font-weight:600;line-height:1.2;text-decoration:none;cursor:pointer}
+.btn--main{border-color:var(--btn);background:var(--btn);color:var(--btn-text)}
+:focus-visible{outline:3px solid var(--focus);outline-offset:3px;border-radius:4px}
+a{color:var(--ink);text-underline-offset:.2em}
+.steps{margin-top:18px;padding:0;list-style:none;border-top:2px solid var(--ink);counter-reset:s}
+.steps>li{counter-increment:s;display:grid;grid-template-columns:34px minmax(0,1fr);gap:4px 10px;padding:18px 0;border-bottom:1px solid var(--line)}
+.steps>li::before{content:counter(s);font-weight:750;font-size:20px;color:var(--ink)}
+.steps>li>*{grid-column:2}
+.steps>li>h3{grid-row:1}
+.steps svg{width:100%;max-width:430px;height:auto;margin-top:10px;border-radius:6px}
+.two{display:grid;gap:22px 36px;margin-top:18px}
+@media (min-width:640px){.two{grid-template-columns:1fr 1fr}}
+.two ul{margin-top:8px;padding-left:20px}
+.two li+li{margin-top:6px}
+.hash{margin-top:12px;padding:12px 14px;border-radius:8px;background:var(--shade);color:var(--ink);font:13px/1.5 ui-monospace,Consolas,Menlo,monospace;overflow-wrap:anywhere}
+h2+p,p+p{margin-top:12px}
+footer{margin:56px 0 40px;padding-top:18px;border-top:1px solid var(--line)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="22" fill="#f7f3ea"/><path d="M13 55h18l11-30 15 53 10-23h20" fill="none" stroke="#1c1b17" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <h1>ChatGoose Doctor</h1>
+    <p>Находит, из-за чего пропадает связь с ChatGoose и не догружаются картинки в ChatSpace. Работает, пока открыто окно, и ничего не устанавливает.</p>
+  </div>
+</header>
+<main class="wrap">
+  <section class="get" aria-live="polite">
+    <p class="code" id="code">В ссылке нет кода</p>
+    <p class="muted" id="hint">Программа всё равно проверит связь, но отчёт останется на вашем компьютере. Чтобы он дошёл до нас, откройте ссылку из сообщения целиком.</p>
+    <div class="actions" id="win">
+      <a class="btn btn--main" id="get-win" href="/tools/ChatGoose-Doctor-v__WIN_VERSION__.exe" download="ChatGoose-Doctor.exe">Скачать для Windows</a>
+      <button class="btn" type="button" id="copy" hidden>Скопировать код</button>
+    </div>
+    <div class="actions" id="mac" hidden>
+      <a class="btn btn--main" id="get-mac" href="/tools/ChatGoose-Doctor-v__MAC_VERSION__-mac.zip" download>Скачать для Mac</a>
+      <button class="btn" type="button" id="copy-mac" hidden>Скопировать код</button>
+    </div>
+    <p class="muted" id="size">Версия __WIN_VERSION__, __WIN_SIZE__ МБ, Windows 10 и 11</p>
+    <p class="muted" id="basic" hidden>Окно не открывается или остаётся пустым? <a id="get-basic" download="ChatGoose-Doctor.exe">Скачайте простую версию</a>, она проверяет то же самое.</p>
+    <p class="muted" id="no-mac" hidden>Версия для Mac ещё не вышла. Откройте эту ссылку на компьютере с Windows.</p>
+    <noscript><p class="muted">Без JavaScript код не попадёт в имя файла. Вставьте его в окне программы сами.</p></noscript>
+  </section>
+
+  <section id="how-win">
+    <h2>Как запустить на Windows</h2>
+    <ol class="steps">
+      <li>
+        <h3>Откройте скачанный файл</h3>
+        <p>Он лежит в «Загрузках». Не переименовывайте его: код из ссылки стоит в имени. Если Firefox назовёт файл редким, нажмите «Разрешить загрузку».</p>
+      </li>
+      <li>
+        <h3>Нажмите «Подробнее»</h3>
+        <p>Windows покажет синее окно, потому что у программы нет платной подписи.</p>
+        <svg viewBox="0 0 430 190" role="img" aria-label="Синее окно Windows, выделена ссылка «Подробнее»"><rect width="430" height="190" fill="#0f5fb5"/><g fill="#fff" font-family="Segoe UI,system-ui,sans-serif"><text x="22" y="40" font-size="19">Система Windows защитила</text><text x="22" y="64" font-size="19">ваш компьютер</text><text x="22" y="94" font-size="12">Фильтр SmartScreen предотвратил запуск</text><text x="22" y="111" font-size="12">неизвестного приложения.</text><text x="22" y="138" font-size="13" text-decoration="underline">Подробнее</text></g><rect x="15" y="122" width="86" height="25" rx="4" fill="none" stroke="#f4c845" stroke-width="3"/><g><rect x="298" y="148" width="112" height="28" fill="none" stroke="#fff"/><text x="354" y="166" font-size="12" fill="#fff" text-anchor="middle" font-family="Segoe UI,system-ui,sans-serif">Не выполнять</text></g></svg>
+      </li>
+      <li>
+        <h3>Нажмите «Выполнить в любом случае»</h3>
+        <svg viewBox="0 0 430 130" role="img" aria-label="То же окно, выделена кнопка «Выполнить в любом случае»"><rect width="430" height="130" fill="#0f5fb5"/><g fill="#fff" font-family="Segoe UI,system-ui,sans-serif" font-size="12"><text x="22" y="34">Приложение: ChatGoose-Doctor.exe</text><text x="22" y="54">Издатель: Неизвестный издатель</text><rect x="116" y="84" width="176" height="28" fill="none" stroke="#fff"/><text x="204" y="102" text-anchor="middle">Выполнить в любом случае</text><rect x="304" y="84" width="106" height="28" fill="none" stroke="#fff"/><text x="357" y="102" text-anchor="middle">Не выполнять</text></g><rect x="110" y="78" width="188" height="40" rx="4" fill="none" stroke="#f4c845" stroke-width="3"/></svg>
+      </li>
+      <li>
+        <h3>Оставьте окно открытым до конца смены</h3>
+        <p>Отчёт уйдёт сам. Закроете окно, и программа остановится.</p>
+      </li>
+    </ol>
+    <p class="muted" style="margin-top:14px">Если Windows пишет, что файл заблокировало «Интеллектуальное управление приложениями», запустить его нельзя. Отключать эту защиту не нужно, напишите нам, и мы проверим связь через ChatGoose.</p>
+  </section>
+
+  <section id="how-mac" hidden>
+    <h2>Как запустить на Mac</h2>
+    <ol class="steps">
+      <li><h3>Распакуйте архив и откройте программу</h3><p>Mac откажется её запускать. Нажмите «Готово».</p></li>
+      <li><h3>Разрешите запуск</h3><p>Откройте «Системные настройки», затем «Конфиденциальность и безопасность». Внизу нажмите «Всё равно открыть» и введите пароль от Mac.</p></li>
+      <li><h3>Вставьте код</h3><p>Нажмите на этой странице «Скопировать код», а в программе «Вставить».</p></li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>Что программа видит</h2>
+    <div class="two">
+      <div>
+        <h3>Попадает в отчёт</h3>
+        <ul>
+          <li>Сетевые адаптеры, маршруты, DNS и системный прокси</li>
+          <li>Открываются ли Hub, ChatSpace, Fansly, FBuddy и ContentOps</li>
+          <li>Скорость сети и держится ли долгое соединение</li>
+          <li>Догружаются ли служебные файлы с сервера превью <span style="white-space:nowrap">pw365.ompcdn.com</span></li>
+          <li>Работает ли одна из пяти программ обхода блокировок</li>
+          <li>Ваш внешний IP-адрес, версии системы и Firefox</li>
+          <li>Точность часов, свободные память и место на диске</li>
+          <li>Сетевые настройки Firefox, если в программе есть эта проверка и вы отдельно ответили на неё «Да». Это пять файлов настроек, без cookies, паролей, истории и списка расширений</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Не читает никогда</h3>
+        <ul>
+          <li>Переписку, фото и видео</li>
+          <li>Пароли, cookies и историю браузера</li>
+          <li>Настройки и ключи VPN</li>
+          <li>Список программ и ваши файлы</li>
+        </ul>
+      </div>
+    </div>
+    <p style="margin-top:18px">Весь отчёт виден в окне программы, его можно скопировать и сохранить. Мы храним его 30 дней и не используем для учёта смен, оплаты или штрафов. Подробнее на странице <a href="https://chatgoose.gosling-agency.ru/privacy.html" rel="noreferrer">«О данных»</a>.</p>
+  </section>
+
+  <section>
+    <h2>Проверить файл</h2>
+    <p>Контрольная сумма SHA-256 должна совпасть с этой:</p>
+    <p class="hash" id="sha">__WIN_SHA256__</p>
+  </section>
+  <footer class="muted">Программа для команды Gosling Agency</footer>
+</main>
+<script>
+(function () {
+  'use strict';
+  var PRESETS = ['outage', 'chatter', 'onboarding', 'contentops', 'vpn'];
+  var MAC = { version: '__MAC_VERSION__', sha: '__MAC_SHA256__', size: '__MAC_SIZE__' };
+  var BASIC = '__WIN_BASIC__';
+  var $ = function (id) { return document.getElementById(id); };
+  var isMac = /Mac/.test(navigator.platform || navigator.userAgent) && !/iPhone|iPad/.test(navigator.userAgent);
+  var ticket = '';
+
+  function read() {
+    // The part after # never reaches the server. It is read once and erased, so
+    // the code does not stay in the address bar, the history or a screenshot.
+    var hash = '';
+    try { hash = decodeURIComponent(location.hash); } catch (e) { hash = location.hash; }
+    if (!hash) return;
+    try { history.replaceState(null, '', '/d/'); } catch (e) { /* opened from a file */ }
+    var code = /^#(CGD-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4})(?:&|$)/i.exec(hash);
+    if (!code) return;
+    ticket = code[1].toUpperCase();
+    var suite = /&suite=([a-z]+)(?:&|$)/.exec(hash);
+    var preset = suite && PRESETS.indexOf(suite[1]) >= 0 ? '-' + suite[1] : '';
+    ['get-win', 'get-basic'].forEach(function (id) {
+      $(id).setAttribute('download', 'ChatGoose-Doctor-' + ticket + preset + '.exe');
+    });
+    $('code').textContent = 'Код принят: ' + ticket.slice(0, 8) + '-…';
+    $('hint').textContent = isMac
+      ? 'Скопируйте его и вставьте в окне программы.'
+      : 'Он уже стоит в имени файла, вводить ничего не нужно.';
+    $('copy').hidden = $('copy-mac').hidden = false;
+  }
+
+  function copy(event) {
+    var button = event.currentTarget;
+    navigator.clipboard.writeText(ticket).then(function () {
+      button.textContent = 'Скопировано';
+      setTimeout(function () { button.textContent = 'Скопировать код'; }, 2000);
+    }, function () {
+      $('code').textContent = 'Код: ' + ticket;
+    });
+  }
+
+  $('copy').addEventListener('click', copy);
+  $('copy-mac').addEventListener('click', copy);
+  addEventListener('hashchange', read);
+  read();
+
+  if (isMac) {
+    var ready = /^\d+\.\d+\.\d+$/.test(MAC.version);
+    $('win').hidden = $('how-win').hidden = true;
+    $('mac').hidden = $('how-mac').hidden = !ready;
+    $('no-mac').hidden = ready;
+    $('size').hidden = !ready;
+    $('size').textContent = 'Версия ' + MAC.version + ', ' + MAC.size + ' МБ, macOS 13 и новее';
+    if (ready) $('sha').textContent = MAC.sha;
+  } else if (BASIC) {
+    $('get-basic').href = BASIC;
+    $('basic').hidden = false;
+  }
+})();
+</script>
+</body>
+</html>

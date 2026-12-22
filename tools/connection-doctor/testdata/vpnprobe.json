@@ -1,0 +1,367 @@
+{
+ "schemaVersion": 1,
+ "suite": "vpnprobe",
+ "preset": "vpn",
+ "trigger": "button",
+ "run": {
+  "episodeId": "8cd9ed5a-89b3-4de1-b8b8-f81bec19dba6",
+  "phase": "manual",
+  "startedAt": "2026-12-22T22:30:20.128Z",
+  "endedAt": "2026-12-22T22:30:50.255Z"
+ },
+ "app": {
+  "name": "ChatGoose Doctor",
+  "version": "1.2.0",
+  "ui": "win32",
+  "platform": "windows",
+  "os": "Windows 10.0.26300",
+  "arch": "amd64"
+ },
+ "clock": {
+  "status": "ok",
+  "offsetMs": 0,
+  "utcOffsetMin": 180
+ },
+ "verdicts": [
+  {
+   "code": "tunnel_ok",
+   "status": "ok",
+   "title": "vpn-test, awg31: VPN работает с этого компьютера",
+   "detail": "Полминуты пинга, большие пакеты и 256 КБ в обе стороны прошли",
+   "checks": [
+    "vpn.probe",
+    "vpn.handshake",
+    "vpn.echo",
+    "vpn.transfer"
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "type": "vpn.key",
+   "v": 1,
+   "group": "vpnprobe",
+   "title": "vpn-test, awg31: временный ключ",
+   "target": null,
+   "snapshot": null,
+   "status": "ok",
+   "summary": "Получен, живёт до часа и только в памяти",
+   "startedAt": "2026-12-22T22:30:20.128Z",
+   "ms": 0,
+   "fields": [],
+   "error": null
+  },
+  {
+   "type": "vpn.underlay",
+   "v": 1,
+   "group": "vpnprobe",
+   "title": "vpn-test, awg31: дорога до сервера",
+   "target": null,
+   "snapshot": null,
+   "status": "ok",
+   "summary": "Отвечает на 3 из 3 пингов, 40 мс",
+   "startedAt": "2026-12-22T22:30:20.129Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "underlay",
+     "label": "Через что",
+     "kind": "text",
+     "value": "direct",
+     "tone": "neutral"
+    },
+    {
+     "key": "ping_sent",
+     "label": "Пингов",
+     "kind": "number",
+     "value": 3,
+     "tone": "neutral"
+    },
+    {
+     "key": "ping_ok",
+     "label": "Ответов",
+     "kind": "number",
+     "value": 3,
+     "tone": "neutral"
+    },
+    {
+     "key": "rtt",
+     "label": "Лучшее время",
+     "kind": "duration_ms",
+     "value": 40,
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "vpn.handshake",
+   "v": 1,
+   "group": "vpnprobe",
+   "title": "vpn-test, awg31: рукопожатие",
+   "target": null,
+   "snapshot": null,
+   "status": "ok",
+   "summary": "Прошло за 3 мс",
+   "startedAt": "2026-12-22T22:30:20.129Z",
+   "ms": 4,
+   "fields": [
+    {
+     "key": "handshake",
+     "label": "Рукопожатие",
+     "kind": "bool",
+     "value": true,
+     "tone": "neutral"
+    },
+    {
+     "key": "echo",
+     "label": "Первый ответ внутри",
+     "kind": "bool",
+     "value": true,
+     "tone": "neutral"
+    },
+    {
+     "key": "refused",
+     "label": "Порт закрыт",
+     "kind": "bool",
+     "value": false,
+     "tone": "neutral"
+    },
+    {
+     "key": "heard",
+     "label": "Пакетов от сервера",
+     "kind": "number",
+     "value": 2,
+     "tone": "neutral"
+    },
+    {
+     "key": "handshake_ms",
+     "label": "Рукопожатие за",
+     "kind": "duration_ms",
+     "value": 3,
+     "tone": "neutral"
+    },
+    {
+     "key": "first_echo",
+     "label": "Первый ответ через",
+     "kind": "duration_ms",
+     "value": 3,
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "vpn.echo",
+   "v": 1,
+   "group": "vpnprobe",
+   "title": "vpn-test, awg31: полминуты пинга",
+   "target": null,
+   "snapshot": null,
+   "status": "ok",
+   "summary": "Ответов 30 из 30, обычно 0 мс",
+   "startedAt": "2026-12-22T22:30:20.133Z",
+   "ms": 30001,
+   "fields": [
+    {
+     "key": "ping_sent",
+     "label": "Пингов",
+     "kind": "number",
+     "value": 30,
+     "tone": "neutral"
+    },
+    {
+     "key": "ping_lost",
+     "label": "Без ответа",
+     "kind": "number",
+     "value": 0,
+     "tone": "neutral"
+    },
+    {
+     "key": "tail",
+     "label": "Тишина в конце, пингов",
+     "kind": "number",
+     "value": 0,
+     "tone": "neutral"
+    },
+    {
+     "key": "p50",
+     "label": "Обычно",
+     "kind": "duration_ms",
+     "value": 0,
+     "tone": "neutral"
+    },
+    {
+     "key": "p95",
+     "label": "Худшие",
+     "kind": "duration_ms",
+     "value": 1,
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "vpn.mtu",
+   "v": 1,
+   "group": "vpnprobe",
+   "title": "vpn-test, awg31: большие пакеты",
+   "target": null,
+   "snapshot": null,
+   "status": "ok",
+   "summary": "Проходят пакеты до 1280 байт",
+   "startedAt": "2026-12-22T22:30:50.134Z",
+   "ms": 5,
+   "fields": [
+    {
+     "key": "small",
+     "label": "1028 байт",
+     "kind": "bool",
+     "value": true,
+     "tone": "neutral"
+    },
+    {
+     "key": "big",
+     "label": "1280 байт",
+     "kind": "bool",
+     "value": true,
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "vpn.transfer",
+   "v": 1,
+   "group": "vpnprobe",
+   "title": "vpn-test, awg31: 256 КБ в обе стороны",
+   "target": null,
+   "snapshot": null,
+   "status": "ok",
+   "summary": "Дошли целиком",
+   "startedAt": "2026-12-22T22:30:50.140Z",
+   "ms": 13,
+   "fields": [
+    {
+     "key": "down",
+     "label": "Внутрь",
+     "kind": "bool",
+     "value": true,
+     "tone": "neutral"
+    },
+    {
+     "key": "down_ms",
+     "label": "Внутрь, время",
+     "kind": "duration_ms",
+     "value": 8,
+     "tone": "neutral"
+    },
+    {
+     "key": "up",
+     "label": "Наружу",
+     "kind": "bool",
+     "value": true,
+     "tone": "neutral"
+    },
+    {
+     "key": "up_ms",
+     "label": "Наружу, время",
+     "kind": "duration_ms",
+     "value": 5,
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "vpn.prod",
+   "v": 1,
+   "group": "vpnprobe",
+   "title": "vpn-test, awg31: рабочий VPN на том же сервере",
+   "target": null,
+   "snapshot": null,
+   "status": "ok",
+   "summary": "Работает, к нему подключаются",
+   "startedAt": "2026-12-22T22:30:50.153Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "listening",
+     "label": "Слушает порт",
+     "kind": "bool",
+     "value": true,
+     "tone": "neutral"
+    },
+    {
+     "key": "fresh",
+     "label": "Есть свежие подключения",
+     "kind": "bool",
+     "value": true,
+     "tone": "neutral"
+    },
+    {
+     "key": "recent",
+     "label": "Подключались недавно",
+     "kind": "number",
+     "value": 2,
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "vpn.probe",
+   "v": 1,
+   "group": "vpn",
+   "title": "vpn-test, awg31: итог",
+   "target": null,
+   "snapshot": null,
+   "status": "ok",
+   "summary": "Полминуты пинга, большие пакеты и 256 КБ в обе стороны прошли",
+   "startedAt": "2026-12-22T22:30:50.154Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "node",
+     "label": "Сервер",
+     "kind": "text",
+     "value": "vpn-test",
+     "tone": "neutral"
+    },
+    {
+     "key": "mode",
+     "label": "Протокол",
+     "kind": "text",
+     "value": "awg31",
+     "tone": "neutral"
+    },
+    {
+     "key": "outcome_code",
+     "label": "Код итога",
+     "kind": "text",
+     "value": "tunnel_ok",
+     "tone": "neutral"
+    },
+    {
+     "key": "underlay",
+     "label": "Через что",
+     "kind": "text",
+     "value": "direct",
+     "tone": "neutral"
+    },
+    {
+     "key": "config_version",
+     "label": "Версия настроек",
+     "kind": "text",
+     "value": "0a1b2c3d",
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  }
+ ],
+ "snapshots": [],
+ "diffs": [],
+ "events": [],
+ "truncated": false
+}

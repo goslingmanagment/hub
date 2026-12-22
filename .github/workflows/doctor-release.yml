@@ -1,0 +1,165 @@
+name: Doctor release
+
+# A tag doctor-vX.Y.Z builds ChatGoose Doctor. The result stays a workflow
+# artifact: scripts/doctor-publish.sh checks it and puts it on the server from the
+# owner's Mac, so no upload credentials live in GitHub.
+on:
+  push:
+    tags: ["doctor-v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: doctor-release
+  cancel-in-progress: false
+
+env:
+  # Repository variable, not a secret: the address is public DNS data. It stays
+  # out of the source so that a server move does not rewrite history.
+  EDGE: ${{ vars.DOCTOR_EDGE_IPV4 }}
+
+jobs:
+  # The version decides what is inside. Every part that joins brings its own risk
+  # with antivirus programs, so each one waits for a release of its own.
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      off: ${{ steps.plan.outputs.off }}
+      window: ${{ steps.plan.outputs.window }}
+      mac: ${{ steps.plan.outputs.mac }}
+      responder: ${{ steps.plan.outputs.responder }}
+    steps:
+      - id: plan
+        run: |
+          version=${GITHUB_REF_NAME#doctor-v}
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bad tag $GITHUB_REF_NAME"; exit 1; }
+          [[ $EDGE =~ ^[0-9]+(\.[0-9]+){3}$ && $EDGE != 198.51.100.10 ]] || { echo "::error::repository variable DOCTOR_EDGE_IPV4 is not set"; exit 1; }
+          off=,noawg,nofx window=true mac=true responder=false
+          case $version in
+            0.*)   window=false mac=false ;;             # the plain Win32 window
+            1.0.*) mac=false ;;                          # the window on Wails
+            1.1.*) ;;                                    # macOS
+            1.2.*) off=,nofx responder=true ;;           # the probe of our VPN servers
+            *)     off="" responder=true ;;              # Firefox settings
+          esac
+          printf '%s\n' "version=$version" "off=$off" "window=$window" "mac=$mac" "responder=$responder" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: [plan]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: tools/connection-doctor
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      OFF: ${{ needs.plan.outputs.off }}
+      WINDOW: ${{ needs.plan.outputs.window }}
+      RESPONDER: ${{ needs.plan.outputs.responder }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: tools/connection-doctor/go.mod
+          cache-dependency-path: tools/connection-doctor/go.sum
+      - uses: pnpm/action-setup@v6
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Page of the window
+        run: |
+          pnpm --ignore-workspace --dir ui install --frozen-lockfile
+          pnpm --ignore-workspace --dir ui build
+      - run: go test ./...
+      - name: Icon, manifest and version
+        run: ./winres.sh "$VERSION"
+      - name: Build
+        env:
+          CGO_ENABLED: "0"
+          GOARCH: amd64
+        run: |
+          out=$RUNNER_TEMP/out && mkdir "$out"
+          flags="-X main.version=$VERSION -X main.edgeIPv4=$EDGE"
+          build() { # system, tags, linker flags, file, package
+            GOOS=$1 go build -trimpath -buildvcs=false -tags "$2" -ldflags "$3" -o "$out/$4" "$5"
+          }
+          if [[ $WINDOW = true ]]; then
+            build windows "production$OFF" "-H=windowsgui $flags" "ChatGoose-Doctor-v$VERSION.exe" ./cmd/doctor
+            build windows "nowebview$OFF" "-H=windowsgui $flags" "ChatGoose-Doctor-v$VERSION-basic.exe" ./cmd/doctor
+          else
+            build windows "nowebview$OFF" "-H=windowsgui $flags" "ChatGoose-Doctor-v$VERSION.exe" ./cmd/doctor
+          fi
+          build linux "nowebview$OFF" "$flags" "chatgoose-doctor-v$VERSION-linux" ./cmd/doctor
+          if [[ $RESPONDER = true ]]; then
+            build linux "" "-s -w" "vpn-responder-v$VERSION-linux-amd64" ./cmd/vpn-responder
+          fi
+          ls -l "$out"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: part-build
+          path: ${{ runner.temp }}/out/*
+          if-no-files-found: error
+          retention-days: 1
+
+  mac:
+    needs: [plan]
+    if: needs.plan.outputs.mac == 'true'
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: tools/connection-doctor/go.mod
+          cache-dependency-path: tools/connection-doctor/go.sum
+      - uses: pnpm/action-setup@v6
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Page of the window
+        working-directory: tools/connection-doctor
+        run: |
+          pnpm --ignore-workspace --dir ui install --frozen-lockfile
+          pnpm --ignore-workspace --dir ui build
+      - name: Universal app
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          TAGS: production${{ needs.plan.outputs.off }}
+        run: mkdir "$RUNNER_TEMP/out" && tools/connection-doctor/macapp.sh "$VERSION" "$RUNNER_TEMP/out/ChatGoose-Doctor-v$VERSION-mac.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: part-mac
+          path: ${{ runner.temp }}/out/*
+          if-no-files-found: error
+          retention-days: 1
+
+  # One artifact with one list of checksums: what doctor-publish.sh downloads.
+  pack:
+    needs: [plan, build, mac]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.mac.result == 'success' || needs.plan.outputs.mac == 'false') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: part-*
+          path: out
+          merge-multiple: true
+      - run: cd out && sha256sum -- * >SHA256SUMS && cat SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: doctor-${{ needs.plan.outputs.version }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: 90

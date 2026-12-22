@@ -1,0 +1,10 @@
+/doctor
+/doctor.exe
+/report.json
+/ui/node_modules/
+/ui/src/report/
+# The root rules hide these two.
+!/cmd/doctor/winres/*.png
+!/internal/ui/dist/
+/internal/ui/dist/*
+!/internal/ui/dist/.keep

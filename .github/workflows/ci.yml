@@ -55,7 +55,8 @@ concurrency:
 # Layout of a full run (measured 20.10, ~2.5 min wall): Gate fingerprint
 # (~15 s) → five static parts side by side — typecheck, lint, unit 1/2,
 # unit 2/2, image — and CI_HOSTED_SHARDS integration shards (default 6,
-# scripts/ci-shards.mjs) → Quality Gate.
+# scripts/ci-shards.mjs), plus ChatGoose Doctor when its files change →
+# Quality Gate.
 #
 # A pull request whose gate-visible tree equals its base's (prose only: the
 # Markdown the fingerprint ignores) runs no static or integration job: its
@@ -81,6 +82,7 @@ jobs:
       integration_hash: ${{ steps.fingerprint.outputs.integration_hash }}
       integration_proven_by: ${{ steps.lookup.outputs.integration_proven_by }}
       integration_needed: ${{ steps.scope.outputs.integration_needed }}
+      doctor_needed: ${{ steps.doctor.outputs.doctor_needed }}
       gate_invisible: ${{ steps.fingerprint.outputs.gate_invisible }}
       shards: ${{ steps.shards.outputs.shards }}
       shard_total: ${{ steps.shards.outputs.shard_total }}
@@ -135,6 +137,21 @@ jobs:
           SCOPE_EVENT: ${{ github.event_name }}
           SCOPE_FORCE: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
         run: node scripts/ci-integration-scope.mjs
+
+      # ChatGoose Doctor is a Go program outside the workspace: a PR checks it
+      # only when it touches the program, what is copied into it (the report's
+      # view), the schema its reports obey, or its release. Push and manual
+      # runs, ci:full and a change that cannot be read always check it.
+      - name: Decide whether this PR needs the Doctor's checks
+        id: doctor
+        env:
+          ALWAYS: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+        run: |
+          needed=true
+          if [ "$ALWAYS" != true ] && files="$(git diff --name-only --no-renames HEAD^1 HEAD)" && [ -n "$files" ]; then
+            grep -qE '^(tools/connection-doctor/|packages/ui/src/console/report/|packages/contracts/src/routes-connectivity\.ts$|scripts/doctor-publish\.sh$|\.github/workflows/(doctor-release|ci)\.yml$)' <<< "$files" || needed=false
+          fi
+          echo "doctor_needed=${needed}" | tee -a "$GITHUB_OUTPUT"
 
       - name: Look up earlier passing checks
         id: lookup
@@ -507,6 +524,81 @@ jobs:
           HUB_TEST_PG_TMPFS: "1"
         run: pnpm test:sync-critical:api
 
+  # ChatGoose Doctor (tools/connection-doctor): the page of its window, the
+  # program for every system it is built for, its tests. The guard test inside
+  # `go test` builds each Windows program that is ever published and looks for
+  # strings that must not be there; macOS is built natively only on release.
+  doctor:
+    name: ChatGoose Doctor
+    runs-on: ${{ vars.CI_POOL == 'pc' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","ci-pc"]') || 'ubuntu-24.04' }}
+    needs: [fingerprint]
+    if: github.event.pull_request.draft != true && needs.fingerprint.outputs.proven_by == '' && needs.fingerprint.outputs.gate_invisible != 'true' && needs.fingerprint.outputs.doctor_needed != 'false'
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: tools/connection-doctor/go.mod
+          cache-dependency-path: tools/connection-doctor/go.sum
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
+
+      # Hub's own packages are here for the schema alone.
+      - name: Install dependencies
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --ignore-workspace --dir tools/connection-doctor/ui install --frozen-lockfile
+
+      - name: Page of the window
+        run: |
+          pnpm --ignore-workspace --dir tools/connection-doctor/ui typecheck
+          pnpm --ignore-workspace --dir tools/connection-doctor/ui build
+
+      - name: Sample reports obey Hub's schema
+        run: node --import tsx/esm tools/connection-doctor/scripts/validate-testdata.mjs
+
+      # `purego` stands in for the C parts that only a Mac can compile.
+      - name: Vet every build that can be released
+        working-directory: tools/connection-doctor
+        env:
+          CGO_ENABLED: "0"
+          GOFLAGS: -buildvcs=false
+        run: |
+          vet() { echo "== $1 $2"; GOOS=$1 GOARCH=$3 go vet -tags "$2" ./...; }
+          for off in ,noawg,nofx ,nofx ""; do
+            for system in "windows amd64" "linux amd64" "darwin arm64"; do
+              vet "${system% *}" "nowebview$off" "${system#* }"
+            done
+            vet windows "production$off" amd64
+            vet darwin "production,purego$off" arm64
+          done
+          vet linux isolationtest amd64
+
+      - name: Test
+        working-directory: tools/connection-doctor
+        run: go test ./...
+
+      - name: Build for Linux
+        working-directory: tools/connection-doctor
+        env:
+          CGO_ENABLED: "0"
+          GOARCH: amd64
+        run: |
+          go build -trimpath -buildvcs=false -tags nowebview,noawg,nofx -ldflags "-X main.version=0.1.0 -X main.edgeIPv4=198.51.100.10" -o "$RUNNER_TEMP/doctor" ./cmd/doctor
+          go build -trimpath -buildvcs=false -ldflags "-s -w" -o "$RUNNER_TEMP/vpn-responder" ./cmd/vpn-responder
+
   # Branch protection requires a check named exactly "Quality Gate". A matrix
   # job publishes "Integration 1/3", "Integration 2/3", … which would satisfy
   # nothing, so this aggregator keeps the required name and fails unless every
@@ -523,6 +615,8 @@ jobs:
   # And a PR whose change is invisible to the gate (GATE_INVISIBLE, only on a
   # pull_request event) skips both: it tests nothing its base does not, and
   # publishes no proof.
+  # The Doctor's job may be skipped by the same two reasons, or when the PR
+  # touches nothing of it (DOCTOR_NEEDED); otherwise it must succeed.
   #
   # The name is the literal "Quality Gate" in every event and the job runs in
   # every event. GitHub resolves a required check against the NEWEST check
@@ -539,7 +633,7 @@ jobs:
   quality:
     name: Quality Gate
     runs-on: ${{ vars.CI_POOL == 'pc' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","ci-pc"]') || 'ubuntu-24.04' }}
-    needs: [fingerprint, static, integration]
+    needs: [fingerprint, static, integration, doctor]
     if: always()
     # The mirror's wait for a real run on the same head plus setup; the
     # aggregating path takes seconds.
@@ -579,6 +673,8 @@ jobs:
           IS_DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
           STATIC: ${{ needs.static.result }}
           INTEGRATION: ${{ needs.integration.result }}
+          DOCTOR: ${{ needs.doctor.result }}
+          DOCTOR_NEEDED: ${{ needs.fingerprint.outputs.doctor_needed != 'false' }}
           INTEGRATION_NEEDED: ${{ github.event_name != 'pull_request' || needs.fingerprint.outputs.integration_needed != 'false' }}
           GATE_INVISIBLE: ${{ github.event_name == 'pull_request' && needs.fingerprint.outputs.gate_invisible == 'true' }}
         run: |
@@ -588,13 +684,20 @@ jobs:
           if [ -n "$PROVEN_BY" ]; then
             [ "$INTEGRATION" = "skipped" ] || exit 1
             case "$STATIC" in success|skipped) ;; *) exit 1 ;; esac
+            case "$DOCTOR" in success|skipped) ;; *) exit 1 ;; esac
             echo "Quality Gate reused run ${PROVEN_BY}." >> "$GITHUB_STEP_SUMMARY"
           elif [ "$GATE_INVISIBLE" = "true" ]; then
             [ "$STATIC" = "skipped" ] || exit 1
             [ "$INTEGRATION" = "skipped" ] || exit 1
+            case "$DOCTOR" in success|skipped) ;; *) exit 1 ;; esac
             echo "The change is invisible to the gate (prose only): nothing to test that the base does not; main runs it in full." >> "$GITHUB_STEP_SUMMARY"
           else
             [ "$STATIC" = "success" ] || exit 1
+            if [ "$DOCTOR_NEEDED" = "false" ]; then
+              case "$DOCTOR" in success|skipped) ;; *) exit 1 ;; esac
+            else
+              [ "$DOCTOR" = "success" ] || exit 1
+            fi
             if [ -n "$INTEGRATION_PROVEN_BY" ]; then
               [ "$INTEGRATION" = "skipped" ] || exit 1
               echo "Static checks fresh; integration reused run ${INTEGRATION_PROVEN_BY}." >> "$GITHUB_STEP_SUMMARY"

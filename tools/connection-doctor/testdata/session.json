@@ -1,0 +1,1664 @@
+{
+ "schemaVersion": 1,
+ "suite": "session",
+ "preset": "outage",
+ "trigger": "auto",
+ "run": {
+  "episodeId": "ab068caa-b254-4ba1-8e3d-d49431a1d51d",
+  "phase": "closed",
+  "startedAt": "2026-12-22T22:30:29.397Z",
+  "endedAt": "2026-12-22T22:30:32.506Z"
+ },
+ "app": {
+  "name": "ChatGoose Doctor",
+  "version": "0.1.0",
+  "ui": "win32",
+  "platform": "windows",
+  "os": "Windows 10.0.26300",
+  "arch": "amd64"
+ },
+ "clock": {
+  "status": "ok",
+  "offsetMs": -420,
+  "utcOffsetMin": 180
+ },
+ "verdicts": [
+  {
+   "code": "ip_or_route",
+   "status": "fail",
+   "title": "Сервер Hub недоступен",
+   "detail": "Молчат все имена на его адресе, а другие сайты открываются",
+   "checks": [
+    "net.tls.neutral",
+    "net.http",
+    "net.controls"
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "type": "net.adapters",
+   "v": 1,
+   "group": "network",
+   "title": "Сетевые адаптеры",
+   "target": null,
+   "snapshot": null,
+   "status": "info",
+   "summary": "Wi-Fi: Intel(R) Wi-Fi 6 AX201 160MHz",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "driver",
+     "label": "Адаптер",
+     "kind": "text",
+     "value": "Intel(R) Wi-Fi 6 AX201 160MHz",
+     "tone": "neutral"
+    },
+    {
+     "key": "type",
+     "label": "Тип",
+     "kind": "text",
+     "value": "Wi-Fi",
+     "tone": "neutral"
+    },
+    {
+     "key": "vpn",
+     "label": "Похож на VPN",
+     "kind": "bool",
+     "value": false,
+     "tone": "neutral"
+    },
+    {
+     "key": "mtu",
+     "label": "MTU",
+     "kind": "number",
+     "value": 1500,
+     "tone": "neutral"
+    },
+    {
+     "key": "ipv4",
+     "label": "IPv4",
+     "kind": "bool",
+     "value": true,
+     "tone": "neutral"
+    },
+    {
+     "key": "ipv6",
+     "label": "IPv6",
+     "kind": "bool",
+     "value": false,
+     "tone": "neutral"
+    },
+    {
+     "key": "dns",
+     "label": "DNS",
+     "kind": "ip",
+     "value": [
+      "203.0.113.53"
+     ],
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "net.adapters",
+   "v": 1,
+   "group": "network",
+   "title": "Сетевые адаптеры",
+   "target": null,
+   "snapshot": null,
+   "status": "info",
+   "summary": "VPN: WireGuard Tunnel",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "driver",
+     "label": "Адаптер",
+     "kind": "text",
+     "value": "WireGuard Tunnel",
+     "tone": "neutral"
+    },
+    {
+     "key": "type",
+     "label": "Тип",
+     "kind": "text",
+     "value": "Туннель",
+     "tone": "neutral"
+    },
+    {
+     "key": "vpn",
+     "label": "Похож на VPN",
+     "kind": "bool",
+     "value": true,
+     "tone": "neutral"
+    },
+    {
+     "key": "mtu",
+     "label": "MTU",
+     "kind": "number",
+     "value": 1280,
+     "tone": "neutral"
+    },
+    {
+     "key": "ipv4",
+     "label": "IPv4",
+     "kind": "bool",
+     "value": true,
+     "tone": "neutral"
+    },
+    {
+     "key": "ipv6",
+     "label": "IPv6",
+     "kind": "bool",
+     "value": false,
+     "tone": "neutral"
+    },
+    {
+     "key": "dns",
+     "label": "DNS",
+     "kind": "ip",
+     "value": [
+      "203.0.113.1"
+     ],
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "net.route",
+   "v": 1,
+   "group": "network",
+   "title": "Через какой адаптер",
+   "target": "gosling-agency.ru",
+   "snapshot": null,
+   "status": "info",
+   "summary": "Hub: VPN: WireGuard Tunnel",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "adapter",
+     "label": "Адаптер",
+     "kind": "text",
+     "value": "WireGuard Tunnel",
+     "tone": "neutral"
+    },
+    {
+     "key": "type",
+     "label": "Тип",
+     "kind": "text",
+     "value": "Туннель",
+     "tone": "neutral"
+    },
+    {
+     "key": "vpn",
+     "label": "Похож на VPN",
+     "kind": "bool",
+     "value": true,
+     "tone": "neutral"
+    },
+    {
+     "key": "gateway",
+     "label": "Через роутер",
+     "kind": "bool",
+     "value": true,
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "net.route",
+   "v": 1,
+   "group": "network",
+   "title": "Через какой адаптер",
+   "target": "chat.onlymonster.ai",
+   "snapshot": null,
+   "status": "info",
+   "summary": "ChatSpace: VPN: WireGuard Tunnel",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "adapter",
+     "label": "Адаптер",
+     "kind": "text",
+     "value": "WireGuard Tunnel",
+     "tone": "neutral"
+    },
+    {
+     "key": "type",
+     "label": "Тип",
+     "kind": "text",
+     "value": "Туннель",
+     "tone": "neutral"
+    },
+    {
+     "key": "vpn",
+     "label": "Похож на VPN",
+     "kind": "bool",
+     "value": true,
+     "tone": "neutral"
+    },
+    {
+     "key": "gateway",
+     "label": "Через роутер",
+     "kind": "bool",
+     "value": true,
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "net.route",
+   "v": 1,
+   "group": "network",
+   "title": "Через какой адаптер",
+   "target": "pw365.ompcdn.com",
+   "snapshot": null,
+   "status": "info",
+   "summary": "Превью ChatSpace: VPN: WireGuard Tunnel",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "adapter",
+     "label": "Адаптер",
+     "kind": "text",
+     "value": "WireGuard Tunnel",
+     "tone": "neutral"
+    },
+    {
+     "key": "type",
+     "label": "Тип",
+     "kind": "text",
+     "value": "Туннель",
+     "tone": "neutral"
+    },
+    {
+     "key": "vpn",
+     "label": "Похож на VPN",
+     "kind": "bool",
+     "value": true,
+     "tone": "neutral"
+    },
+    {
+     "key": "gateway",
+     "label": "Через роутер",
+     "kind": "bool",
+     "value": true,
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "net.route",
+   "v": 1,
+   "group": "network",
+   "title": "Через какой адаптер",
+   "target": "apiv3.fansly.com",
+   "snapshot": null,
+   "status": "info",
+   "summary": "Fansly: VPN: WireGuard Tunnel",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "adapter",
+     "label": "Адаптер",
+     "kind": "text",
+     "value": "WireGuard Tunnel",
+     "tone": "neutral"
+    },
+    {
+     "key": "type",
+     "label": "Тип",
+     "kind": "text",
+     "value": "Туннель",
+     "tone": "neutral"
+    },
+    {
+     "key": "vpn",
+     "label": "Похож на VPN",
+     "kind": "bool",
+     "value": true,
+     "tone": "neutral"
+    },
+    {
+     "key": "gateway",
+     "label": "Через роутер",
+     "kind": "bool",
+     "value": true,
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "net.route",
+   "v": 1,
+   "group": "network",
+   "title": "Через какой адаптер",
+   "target": "contentops.gosling-agency.ru",
+   "snapshot": null,
+   "status": "info",
+   "summary": "ContentOps: VPN: WireGuard Tunnel",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "adapter",
+     "label": "Адаптер",
+     "kind": "text",
+     "value": "WireGuard Tunnel",
+     "tone": "neutral"
+    },
+    {
+     "key": "type",
+     "label": "Тип",
+     "kind": "text",
+     "value": "Туннель",
+     "tone": "neutral"
+    },
+    {
+     "key": "vpn",
+     "label": "Похож на VPN",
+     "kind": "bool",
+     "value": true,
+     "tone": "neutral"
+    },
+    {
+     "key": "gateway",
+     "label": "Через роутер",
+     "kind": "bool",
+     "value": true,
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "net.proxy",
+   "v": 1,
+   "group": "network",
+   "title": "Системный прокси",
+   "target": null,
+   "snapshot": null,
+   "status": "ok",
+   "summary": "Выключен",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "enabled",
+     "label": "Включён",
+     "kind": "bool",
+     "value": false,
+     "tone": "neutral"
+    },
+    {
+     "key": "auto",
+     "label": "Автоопределение",
+     "kind": "bool",
+     "value": false,
+     "tone": "neutral"
+    },
+    {
+     "key": "pac",
+     "label": "Скрипт настройки",
+     "kind": "bool",
+     "value": false,
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "net.services",
+   "v": 1,
+   "group": "network",
+   "title": "Программы обхода блокировок",
+   "target": null,
+   "snapshot": null,
+   "status": "ok",
+   "summary": "Не найдены",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "windivert",
+     "label": "WinDivert",
+     "kind": "text",
+     "value": "нет",
+     "tone": "neutral"
+    },
+    {
+     "key": "windivert14",
+     "label": "WinDivert14",
+     "kind": "text",
+     "value": "нет",
+     "tone": "neutral"
+    },
+    {
+     "key": "windivert1_4",
+     "label": "WinDivert1.4",
+     "kind": "text",
+     "value": "нет",
+     "tone": "neutral"
+    },
+    {
+     "key": "zapret",
+     "label": "zapret",
+     "kind": "text",
+     "value": "остановлена",
+     "tone": "neutral"
+    },
+    {
+     "key": "goodbyedpi",
+     "label": "GoodbyeDPI",
+     "kind": "text",
+     "value": "нет",
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "net.dns",
+   "v": 1,
+   "group": "network",
+   "title": "Адреса наших имён",
+   "target": "gosling-agency.ru",
+   "snapshot": null,
+   "status": "ok",
+   "summary": "Hub: 198.51.100.10",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "ipv4",
+     "label": "IPv4",
+     "kind": "ip",
+     "value": [
+      "198.51.100.10"
+     ],
+     "tone": "neutral"
+    },
+    {
+     "key": "expected",
+     "label": "Адрес ожидаемый",
+     "kind": "bool",
+     "value": true,
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "net.dns",
+   "v": 1,
+   "group": "network",
+   "title": "Адреса наших имён",
+   "target": "diag.gosling-agency.com",
+   "snapshot": null,
+   "status": "ok",
+   "summary": "Запасной адрес .com: 198.51.100.10",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "ipv4",
+     "label": "IPv4",
+     "kind": "ip",
+     "value": [
+      "198.51.100.10"
+     ],
+     "tone": "neutral"
+    },
+    {
+     "key": "expected",
+     "label": "Адрес ожидаемый",
+     "kind": "bool",
+     "value": true,
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "net.dns",
+   "v": 1,
+   "group": "network",
+   "title": "Адреса наших имён",
+   "target": "diag.gosling.agency",
+   "snapshot": null,
+   "status": "ok",
+   "summary": "Запасной адрес .agency: 198.51.100.10",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "ipv4",
+     "label": "IPv4",
+     "kind": "ip",
+     "value": [
+      "198.51.100.10"
+     ],
+     "tone": "neutral"
+    },
+    {
+     "key": "expected",
+     "label": "Адрес ожидаемый",
+     "kind": "bool",
+     "value": true,
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "dns.doh_canary",
+   "v": 1,
+   "group": "network",
+   "title": "DNS браузера",
+   "target": "mozilla.cloudflare-dns.com",
+   "snapshot": null,
+   "status": "info",
+   "summary": "Сеть просит Firefox использовать системный DNS",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 2,
+   "fields": [
+    {
+     "key": "network_disables",
+     "label": "Сеть просит выключить DNS Firefox",
+     "kind": "bool",
+     "value": true,
+     "tone": "neutral"
+    },
+    {
+     "key": "doh_reachable",
+     "label": "Сервер DNS Firefox отвечает",
+     "kind": "bool",
+     "value": true,
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "dns.intercept",
+   "v": 1,
+   "group": "network",
+   "title": "Перехват DNS",
+   "target": "192.0.2.53",
+   "snapshot": null,
+   "status": "ok",
+   "summary": "Не замечен",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 2000,
+   "fields": [
+    {
+     "key": "intercepted",
+     "label": "Ответил адрес без сервера",
+     "kind": "bool",
+     "value": false,
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "net.tcp",
+   "v": 1,
+   "group": "network",
+   "title": "Соединение TCP",
+   "target": "gosling-agency.ru",
+   "snapshot": null,
+   "status": "fail",
+   "summary": "Hub: нет соединения",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "ok",
+     "label": "Успешно",
+     "kind": "number",
+     "value": 0,
+     "tone": "neutral"
+    },
+    {
+     "key": "tries",
+     "label": "Попыток",
+     "kind": "number",
+     "value": 3,
+     "tone": "neutral"
+    },
+    {
+     "key": "stage",
+     "label": "Шаг",
+     "kind": "text",
+     "value": "connect",
+     "tone": "neutral"
+    }
+   ],
+   "error": {
+    "code": "refused",
+    "message": "Соединение"
+   }
+  },
+  {
+   "type": "net.tcp",
+   "v": 1,
+   "group": "network",
+   "title": "Соединение TCP",
+   "target": "diag.gosling-agency.com",
+   "snapshot": null,
+   "status": "fail",
+   "summary": "Запасной адрес .com: нет соединения",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "ok",
+     "label": "Успешно",
+     "kind": "number",
+     "value": 0,
+     "tone": "neutral"
+    },
+    {
+     "key": "tries",
+     "label": "Попыток",
+     "kind": "number",
+     "value": 3,
+     "tone": "neutral"
+    },
+    {
+     "key": "stage",
+     "label": "Шаг",
+     "kind": "text",
+     "value": "connect",
+     "tone": "neutral"
+    }
+   ],
+   "error": {
+    "code": "refused",
+    "message": "Соединение"
+   }
+  },
+  {
+   "type": "net.tcp",
+   "v": 1,
+   "group": "network",
+   "title": "Соединение TCP",
+   "target": "diag.gosling.agency",
+   "snapshot": null,
+   "status": "fail",
+   "summary": "Запасной адрес .agency: нет соединения",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "ok",
+     "label": "Успешно",
+     "kind": "number",
+     "value": 0,
+     "tone": "neutral"
+    },
+    {
+     "key": "tries",
+     "label": "Попыток",
+     "kind": "number",
+     "value": 3,
+     "tone": "neutral"
+    },
+    {
+     "key": "stage",
+     "label": "Шаг",
+     "kind": "text",
+     "value": "connect",
+     "tone": "neutral"
+    }
+   ],
+   "error": {
+    "code": "refused",
+    "message": "Соединение"
+   }
+  },
+  {
+   "type": "net.tls.small",
+   "v": 1,
+   "group": "network",
+   "title": "Малый пакет приветствия TLS",
+   "target": "gosling-agency.ru",
+   "snapshot": null,
+   "status": "fail",
+   "summary": "Hub: нет ответа",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "stage",
+     "label": "Шаг",
+     "kind": "text",
+     "value": "connect",
+     "tone": "neutral"
+    }
+   ],
+   "error": {
+    "code": "refused",
+    "message": "Соединение"
+   }
+  },
+  {
+   "type": "net.tls.small",
+   "v": 1,
+   "group": "network",
+   "title": "Малый пакет приветствия TLS",
+   "target": "diag.gosling-agency.com",
+   "snapshot": null,
+   "status": "fail",
+   "summary": "Запасной адрес .com: нет ответа",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "stage",
+     "label": "Шаг",
+     "kind": "text",
+     "value": "connect",
+     "tone": "neutral"
+    }
+   ],
+   "error": {
+    "code": "refused",
+    "message": "Соединение"
+   }
+  },
+  {
+   "type": "net.tls.small",
+   "v": 1,
+   "group": "network",
+   "title": "Малый пакет приветствия TLS",
+   "target": "diag.gosling.agency",
+   "snapshot": null,
+   "status": "fail",
+   "summary": "Запасной адрес .agency: нет ответа",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "stage",
+     "label": "Шаг",
+     "kind": "text",
+     "value": "connect",
+     "tone": "neutral"
+    }
+   ],
+   "error": {
+    "code": "refused",
+    "message": "Соединение"
+   }
+  },
+  {
+   "type": "net.tls.big",
+   "v": 1,
+   "group": "network",
+   "title": "Большой пакет приветствия TLS",
+   "target": "gosling-agency.ru",
+   "snapshot": null,
+   "status": "fail",
+   "summary": "Hub: нет ответа",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "stage",
+     "label": "Шаг",
+     "kind": "text",
+     "value": "connect",
+     "tone": "neutral"
+    }
+   ],
+   "error": {
+    "code": "refused",
+    "message": "Соединение"
+   }
+  },
+  {
+   "type": "net.tls.big",
+   "v": 1,
+   "group": "network",
+   "title": "Большой пакет приветствия TLS",
+   "target": "diag.gosling-agency.com",
+   "snapshot": null,
+   "status": "fail",
+   "summary": "Запасной адрес .com: нет ответа",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "stage",
+     "label": "Шаг",
+     "kind": "text",
+     "value": "connect",
+     "tone": "neutral"
+    }
+   ],
+   "error": {
+    "code": "refused",
+    "message": "Соединение"
+   }
+  },
+  {
+   "type": "net.tls.big",
+   "v": 1,
+   "group": "network",
+   "title": "Большой пакет приветствия TLS",
+   "target": "diag.gosling.agency",
+   "snapshot": null,
+   "status": "fail",
+   "summary": "Запасной адрес .agency: нет ответа",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "stage",
+     "label": "Шаг",
+     "kind": "text",
+     "value": "connect",
+     "tone": "neutral"
+    }
+   ],
+   "error": {
+    "code": "refused",
+    "message": "Соединение"
+   }
+  },
+  {
+   "type": "net.tls.issuer",
+   "v": 1,
+   "group": "network",
+   "title": "Кто выдал сертификат",
+   "target": "gosling-agency.ru",
+   "snapshot": null,
+   "status": "unknown",
+   "summary": "Сертификат не получен",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [],
+   "error": null
+  },
+  {
+   "type": "net.tls.neutral",
+   "v": 1,
+   "group": "network",
+   "title": "Адрес Hub с чужим именем",
+   "target": "gosling-agency.ru",
+   "snapshot": null,
+   "status": "fail",
+   "summary": "Адрес молчит",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "answered",
+     "label": "Ответил",
+     "kind": "bool",
+     "value": false,
+     "tone": "neutral"
+    },
+    {
+     "key": "alert",
+     "label": "Отказ имени",
+     "kind": "bool",
+     "value": false,
+     "tone": "neutral"
+    },
+    {
+     "key": "stage",
+     "label": "Шаг",
+     "kind": "text",
+     "value": "connect",
+     "tone": "neutral"
+    }
+   ],
+   "error": {
+    "code": "refused",
+    "message": "Соединение"
+   }
+  },
+  {
+   "type": "net.direct",
+   "v": 1,
+   "group": "network",
+   "title": "Hub мимо DNS",
+   "target": "gosling-agency.ru",
+   "snapshot": null,
+   "status": "fail",
+   "summary": "Hub: нет ответа",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "stage",
+     "label": "Шаг",
+     "kind": "text",
+     "value": "connect",
+     "tone": "neutral"
+    }
+   ],
+   "error": {
+    "code": "refused",
+    "message": "Соединение"
+   }
+  },
+  {
+   "type": "net.http",
+   "v": 1,
+   "group": "network",
+   "title": "Лёгкий запрос",
+   "target": "gosling-agency.ru",
+   "snapshot": null,
+   "status": "fail",
+   "summary": "Hub: нет ответа",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "stage",
+     "label": "Шаг",
+     "kind": "text",
+     "value": "connect",
+     "tone": "neutral"
+    }
+   ],
+   "error": {
+    "code": "refused",
+    "message": "Соединение"
+   }
+  },
+  {
+   "type": "net.http",
+   "v": 1,
+   "group": "network",
+   "title": "Лёгкий запрос",
+   "target": "diag.gosling-agency.com",
+   "snapshot": null,
+   "status": "fail",
+   "summary": "Запасной адрес .com: нет ответа",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "stage",
+     "label": "Шаг",
+     "kind": "text",
+     "value": "connect",
+     "tone": "neutral"
+    }
+   ],
+   "error": {
+    "code": "refused",
+    "message": "Соединение"
+   }
+  },
+  {
+   "type": "net.http",
+   "v": 1,
+   "group": "network",
+   "title": "Лёгкий запрос",
+   "target": "diag.gosling.agency",
+   "snapshot": null,
+   "status": "fail",
+   "summary": "Запасной адрес .agency: нет ответа",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "stage",
+     "label": "Шаг",
+     "kind": "text",
+     "value": "connect",
+     "tone": "neutral"
+    }
+   ],
+   "error": {
+    "code": "refused",
+    "message": "Соединение"
+   }
+  },
+  {
+   "type": "net.api",
+   "v": 1,
+   "group": "network",
+   "title": "Состояние Hub",
+   "target": "gosling-agency.ru",
+   "snapshot": null,
+   "status": "fail",
+   "summary": "Hub: нет ответа",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "stage",
+     "label": "Шаг",
+     "kind": "text",
+     "value": "connect",
+     "tone": "neutral"
+    }
+   ],
+   "error": {
+    "code": "refused",
+    "message": "Соединение"
+   }
+  },
+  {
+   "type": "net.out3k",
+   "v": 1,
+   "group": "network",
+   "title": "3 КБ наружу",
+   "target": "gosling-agency.ru",
+   "snapshot": null,
+   "status": "fail",
+   "summary": "Hub: нет ответа",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "stage",
+     "label": "Шаг",
+     "kind": "text",
+     "value": "connect",
+     "tone": "neutral"
+    }
+   ],
+   "error": {
+    "code": "refused",
+    "message": "Соединение"
+   }
+  },
+  {
+   "type": "net.mtu",
+   "v": 1,
+   "group": "network",
+   "title": "Размер пакета",
+   "target": "gosling-agency.ru",
+   "snapshot": null,
+   "status": "ok",
+   "summary": "Проходят пакеты до 1500 байт",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [
+    {
+     "key": "df1472",
+     "label": "1500 байт",
+     "kind": "text",
+     "value": "прошёл за 60 мс",
+     "tone": "neutral"
+    },
+    {
+     "key": "df1372",
+     "label": "1400 байт",
+     "kind": "text",
+     "value": "прошёл за 60 мс",
+     "tone": "neutral"
+    },
+    {
+     "key": "df1252",
+     "label": "1280 байт",
+     "kind": "text",
+     "value": "прошёл за 60 мс",
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "net.hops",
+   "v": 1,
+   "group": "network",
+   "title": "Путь до Hub",
+   "target": "gosling-agency.ru",
+   "snapshot": null,
+   "status": "skip",
+   "summary": "Система не даёт отправить такой пинг",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 0,
+   "fields": [],
+   "error": null
+  },
+  {
+   "type": "net.controls",
+   "v": 1,
+   "group": "network",
+   "title": "Другие сайты",
+   "target": "chat.onlymonster.ai",
+   "snapshot": null,
+   "status": "ok",
+   "summary": "ChatSpace: 2 мс",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 3,
+   "fields": [
+    {
+     "key": "hello",
+     "label": "Размер приветствия",
+     "kind": "bytes",
+     "value": 1541,
+     "tone": "neutral"
+    },
+    {
+     "key": "tcp",
+     "label": "TCP",
+     "kind": "duration_ms",
+     "value": 0,
+     "tone": "neutral"
+    },
+    {
+     "key": "tls",
+     "label": "TLS",
+     "kind": "duration_ms",
+     "value": 2,
+     "tone": "neutral"
+    },
+    {
+     "key": "version",
+     "label": "Версия",
+     "kind": "text",
+     "value": "TLS 1.3",
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "net.controls",
+   "v": 1,
+   "group": "network",
+   "title": "Другие сайты",
+   "target": "apiv3.fansly.com",
+   "snapshot": null,
+   "status": "ok",
+   "summary": "Fansly: 2 мс",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 3,
+   "fields": [
+    {
+     "key": "hello",
+     "label": "Размер приветствия",
+     "kind": "bytes",
+     "value": 1538,
+     "tone": "neutral"
+    },
+    {
+     "key": "tcp",
+     "label": "TCP",
+     "kind": "duration_ms",
+     "value": 0,
+     "tone": "neutral"
+    },
+    {
+     "key": "tls",
+     "label": "TLS",
+     "kind": "duration_ms",
+     "value": 2,
+     "tone": "neutral"
+    },
+    {
+     "key": "version",
+     "label": "Версия",
+     "kind": "text",
+     "value": "TLS 1.3",
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "net.controls",
+   "v": 1,
+   "group": "network",
+   "title": "Другие сайты",
+   "target": "apiv2.fbuddy.net",
+   "snapshot": null,
+   "status": "ok",
+   "summary": "FBuddy: 2 мс",
+   "startedAt": "2026-12-22T22:30:29.498Z",
+   "ms": 3,
+   "fields": [
+    {
+     "key": "hello",
+     "label": "Размер приветствия",
+     "kind": "bytes",
+     "value": 1538,
+     "tone": "neutral"
+    },
+    {
+     "key": "tcp",
+     "label": "TCP",
+     "kind": "duration_ms",
+     "value": 0,
+     "tone": "neutral"
+    },
+    {
+     "key": "tls",
+     "label": "TLS",
+     "kind": "duration_ms",
+     "value": 2,
+     "tone": "neutral"
+    },
+    {
+     "key": "version",
+     "label": "Версия",
+     "kind": "text",
+     "value": "TLS 1.3",
+     "tone": "neutral"
+    }
+   ],
+   "error": null
+  },
+  {
+   "type": "net.in64k",
+   "v": 1,
+   "group": "network",
+   "title": "64 КБ внутрь",
+   "target": null,
+   "snapshot": null,
+   "status": "skip",
+   "summary": "Не запускаем во время обрыва",
+   "startedAt": "2026-12-22T22:30:31.498Z",
+   "ms": 0,
+   "fields": [],
+   "error": null
+  }
+ ],
+ "snapshots": [
+  {
+   "id": "start",
+   "label": "В начале обрыва",
+   "takenAt": "2026-12-22T22:30:29.397Z",
+   "fields": [
+    {
+     "key": "adapter.1",
+     "label": "Адаптер",
+     "kind": "text",
+     "value": "Wi-Fi: Intel(R) Wi-Fi 6 AX201 160MHz, MTU 1500",
+     "tone": "neutral"
+    },
+    {
+     "key": "dns.1",
+     "label": "DNS этого адаптера",
+     "kind": "ip",
+     "value": [
+      "203.0.113.53"
+     ],
+     "tone": "neutral"
+    },
+    {
+     "key": "adapter.2",
+     "label": "Адаптер",
+     "kind": "text",
+     "value": "VPN: WireGuard Tunnel, MTU 1280",
+     "tone": "neutral"
+    },
+    {
+     "key": "dns.2",
+     "label": "DNS этого адаптера",
+     "kind": "ip",
+     "value": [
+      "203.0.113.1"
+     ],
+     "tone": "neutral"
+    },
+    {
+     "key": "route.hub",
+     "label": "Маршрут: Hub",
+     "kind": "text",
+     "value": "VPN: WireGuard Tunnel",
+     "tone": "neutral"
+    },
+    {
+     "key": "route.chatspace",
+     "label": "Маршрут: ChatSpace",
+     "kind": "text",
+     "value": "VPN: WireGuard Tunnel",
+     "tone": "neutral"
+    },
+    {
+     "key": "route.previews",
+     "label": "Маршрут: Превью ChatSpace",
+     "kind": "text",
+     "value": "VPN: WireGuard Tunnel",
+     "tone": "neutral"
+    },
+    {
+     "key": "route.fansly",
+     "label": "Маршрут: Fansly",
+     "kind": "text",
+     "value": "VPN: WireGuard Tunnel",
+     "tone": "neutral"
+    },
+    {
+     "key": "route.contentops",
+     "label": "Маршрут: ContentOps",
+     "kind": "text",
+     "value": "VPN: WireGuard Tunnel",
+     "tone": "neutral"
+    },
+    {
+     "key": "proxy",
+     "label": "Прокси",
+     "kind": "text",
+     "value": "выключен",
+     "tone": "neutral"
+    }
+   ]
+  },
+  {
+   "id": "end",
+   "label": "После обрыва",
+   "takenAt": "2026-12-22T22:30:32.506Z",
+   "fields": [
+    {
+     "key": "adapter.1",
+     "label": "Адаптер",
+     "kind": "text",
+     "value": "Wi-Fi: Intel(R) Wi-Fi 6 AX201 160MHz, MTU 1500",
+     "tone": "neutral"
+    },
+    {
+     "key": "dns.1",
+     "label": "DNS этого адаптера",
+     "kind": "ip",
+     "value": [
+      "203.0.113.53"
+     ],
+     "tone": "neutral"
+    },
+    {
+     "key": "adapter.2",
+     "label": "Адаптер",
+     "kind": "text",
+     "value": "VPN: WireGuard Tunnel, MTU 1280",
+     "tone": "neutral"
+    },
+    {
+     "key": "dns.2",
+     "label": "DNS этого адаптера",
+     "kind": "ip",
+     "value": [
+      "203.0.113.1"
+     ],
+     "tone": "neutral"
+    },
+    {
+     "key": "route.hub",
+     "label": "Маршрут: Hub",
+     "kind": "text",
+     "value": "VPN: WireGuard Tunnel",
+     "tone": "neutral"
+    },
+    {
+     "key": "route.chatspace",
+     "label": "Маршрут: ChatSpace",
+     "kind": "text",
+     "value": "VPN: WireGuard Tunnel",
+     "tone": "neutral"
+    },
+    {
+     "key": "route.previews",
+     "label": "Маршрут: Превью ChatSpace",
+     "kind": "text",
+     "value": "VPN: WireGuard Tunnel",
+     "tone": "neutral"
+    },
+    {
+     "key": "route.fansly",
+     "label": "Маршрут: Fansly",
+     "kind": "text",
+     "value": "VPN: WireGuard Tunnel",
+     "tone": "neutral"
+    },
+    {
+     "key": "route.contentops",
+     "label": "Маршрут: ContentOps",
+     "kind": "text",
+     "value": "VPN: WireGuard Tunnel",
+     "tone": "neutral"
+    },
+    {
+     "key": "proxy",
+     "label": "Прокси",
+     "kind": "text",
+     "value": "выключен",
+     "tone": "neutral"
+    }
+   ]
+  }
+ ],
+ "diffs": [],
+ "events": [
+  {
+   "at": "2026-12-22T22:30:28.357Z",
+   "type": "probe_ok",
+   "text": "Hub ответил за 1 мс",
+   "tone": "neutral"
+  },
+  {
+   "at": "2026-12-22T22:30:28.587Z",
+   "type": "probe_ok",
+   "text": "Hub ответил за 29 мс",
+   "tone": "neutral"
+  },
+  {
+   "at": "2026-12-22T22:30:28.790Z",
+   "type": "probe_ok",
+   "text": "Hub ответил за 2 мс",
+   "tone": "neutral"
+  },
+  {
+   "at": "2026-12-22T22:30:28.994Z",
+   "type": "probe_ok",
+   "text": "Hub ответил за 2 мс",
+   "tone": "neutral"
+  },
+  {
+   "at": "2026-12-22T22:30:29.077Z",
+   "type": "adapter_up",
+   "text": "Подключился адаптер. VPN: WireGuard Tunnel",
+   "tone": "neutral"
+  },
+  {
+   "at": "2026-12-22T22:30:29.077Z",
+   "type": "route_changed",
+   "text": "Маршрут, Hub. Теперь: VPN: WireGuard Tunnel",
+   "tone": "neutral"
+  },
+  {
+   "at": "2026-12-22T22:30:29.077Z",
+   "type": "route_changed",
+   "text": "Маршрут, ChatSpace. Теперь: VPN: WireGuard Tunnel",
+   "tone": "neutral"
+  },
+  {
+   "at": "2026-12-22T22:30:29.077Z",
+   "type": "route_changed",
+   "text": "Маршрут, Превью ChatSpace. Теперь: VPN: WireGuard Tunnel",
+   "tone": "neutral"
+  },
+  {
+   "at": "2026-12-22T22:30:29.077Z",
+   "type": "dns_changed",
+   "text": "DNS системы: 203.0.113.53, 203.0.113.1",
+   "tone": "neutral"
+  },
+  {
+   "at": "2026-12-22T22:30:29.196Z",
+   "type": "probe_ok",
+   "text": "Hub ответил за 1 мс",
+   "tone": "neutral"
+  },
+  {
+   "at": "2026-12-22T22:30:29.397Z",
+   "type": "probe_fail",
+   "text": "Hub не ответил: connect, refused",
+   "tone": "bad"
+  },
+  {
+   "at": "2026-12-22T22:30:29.497Z",
+   "type": "probe_fail",
+   "text": "Hub не ответил: connect, refused",
+   "tone": "bad"
+  },
+  {
+   "at": "2026-12-22T22:30:29.698Z",
+   "type": "probe_fail",
+   "text": "Hub не ответил: connect, refused",
+   "tone": "bad"
+  },
+  {
+   "at": "2026-12-22T22:30:29.898Z",
+   "type": "probe_fail",
+   "text": "Hub не ответил: connect, refused",
+   "tone": "bad"
+  },
+  {
+   "at": "2026-12-22T22:30:29.903Z",
+   "type": "sites",
+   "text": "Другие сайты: отвечают 3 из 3",
+   "tone": "neutral"
+  },
+  {
+   "at": "2026-12-22T22:30:30.098Z",
+   "type": "probe_fail",
+   "text": "Hub не ответил: connect, refused",
+   "tone": "bad"
+  },
+  {
+   "at": "2026-12-22T22:30:30.298Z",
+   "type": "probe_fail",
+   "text": "Hub не ответил: connect, refused",
+   "tone": "bad"
+  },
+  {
+   "at": "2026-12-22T22:30:30.304Z",
+   "type": "sites",
+   "text": "Другие сайты: отвечают 3 из 3",
+   "tone": "neutral"
+  },
+  {
+   "at": "2026-12-22T22:30:30.499Z",
+   "type": "probe_fail",
+   "text": "Hub не ответил: connect, refused",
+   "tone": "bad"
+  },
+  {
+   "at": "2026-12-22T22:30:30.699Z",
+   "type": "probe_fail",
+   "text": "Hub не ответил: connect, refused",
+   "tone": "bad"
+  },
+  {
+   "at": "2026-12-22T22:30:30.701Z",
+   "type": "sites",
+   "text": "Другие сайты: отвечают 3 из 3",
+   "tone": "neutral"
+  },
+  {
+   "at": "2026-12-22T22:30:30.899Z",
+   "type": "probe_fail",
+   "text": "Hub не ответил: connect, refused",
+   "tone": "bad"
+  },
+  {
+   "at": "2026-12-22T22:30:31.100Z",
+   "type": "probe_fail",
+   "text": "Hub не ответил: connect, refused",
+   "tone": "bad"
+  },
+  {
+   "at": "2026-12-22T22:30:31.102Z",
+   "type": "sites",
+   "text": "Другие сайты: отвечают 3 из 3",
+   "tone": "neutral"
+  },
+  {
+   "at": "2026-12-22T22:30:31.300Z",
+   "type": "probe_fail",
+   "text": "Hub не ответил: connect, refused",
+   "tone": "bad"
+  },
+  {
+   "at": "2026-12-22T22:30:31.501Z",
+   "type": "probe_fail",
+   "text": "Hub не ответил: connect, refused",
+   "tone": "bad"
+  },
+  {
+   "at": "2026-12-22T22:30:31.506Z",
+   "type": "sites",
+   "text": "Другие сайты: отвечают 3 из 3",
+   "tone": "neutral"
+  },
+  {
+   "at": "2026-12-22T22:30:31.701Z",
+   "type": "probe_fail",
+   "text": "Hub не ответил: connect, refused",
+   "tone": "bad"
+  },
+  {
+   "at": "2026-12-22T22:30:31.901Z",
+   "type": "probe_fail",
+   "text": "Hub не ответил: connect, refused",
+   "tone": "bad"
+  },
+  {
+   "at": "2026-12-22T22:30:31.904Z",
+   "type": "sites",
+   "text": "Другие сайты: отвечают 3 из 3",
+   "tone": "neutral"
+  },
+  {
+   "at": "2026-12-22T22:30:32.102Z",
+   "type": "probe_fail",
+   "text": "Hub не ответил: connect, refused",
+   "tone": "bad"
+  },
+  {
+   "at": "2026-12-22T22:30:32.303Z",
+   "type": "probe_fail",
+   "text": "Hub не ответил: connect, refused",
+   "tone": "bad"
+  },
+  {
+   "at": "2026-12-22T22:30:32.306Z",
+   "type": "sites",
+   "text": "Другие сайты: отвечают 3 из 3",
+   "tone": "neutral"
+  },
+  {
+   "at": "2026-12-22T22:30:32.506Z",
+   "type": "probe_ok",
+   "text": "Hub ответил за 1 мс",
+   "tone": "neutral"
+  },
+  {
+   "at": "2026-12-22T22:30:32.506Z",
+   "type": "recovered",
+   "text": "Связь с Hub вернулась",
+   "tone": "good"
+  },
+  {
+   "at": "2026-12-22T22:30:32.609Z",
+   "type": "probe_ok",
+   "text": "Hub ответил за 2 мс",
+   "tone": "neutral"
+  }
+ ],
+ "truncated": false
+}
