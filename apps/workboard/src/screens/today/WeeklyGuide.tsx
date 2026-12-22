@@ -6,7 +6,7 @@ import { displayedDifferenceMills, millsToNumber } from "@agency_hub_core/shared
 import { Modal } from "@agency_hub_core/ui";
 import { formatDay, formatDayRange, formatMills, formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/ui/format";
 import { shiftPath, useBackState } from "@/shared/links";
-import { plural, time } from "@/studio/format";
+import { goalPercent, plural, time } from "@/studio/format";
 import type { Stats } from "./personalMetrics";
 import "./weekly-guide.css";
 
@@ -198,7 +198,7 @@ export function GuideBody({ guide, shifts, onEdit }: {
             <div className="goaltail">
               <span>{record ? <><Trophy size={15} /> Рекорд за 7 недель</> : left <= 0 ? <><Check size={16} /> Ориентир достигнут</> :
                 earned > 0 ? "Осталось " + compact(left) : "Продажи в сменах"}</span>
-              <b>{left <= 0 ? Math.max(100, Math.floor(100 * earned / targetMills)) : Math.floor(100 * earned / targetMills)}%</b>
+              <b>{goalPercent(earned, targetMills)}</b>
             </div>
           </>
         )}

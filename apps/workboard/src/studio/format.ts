@@ -48,6 +48,14 @@ export const age = (a: string, b: string) => {
 };
 export const ratio = (n: number, d: number) => (d ? (n * 100) / d : null);
 export const percent = (n: number, d: number, prec = 1) => (!d ? "—" : pct((n * 100) / d, prec));
+/** Keep the team and personal guides in sync. Rounding must never award an unfinished goal. */
+export function goalPercent(sales: number, target: number) {
+  if (target <= 0) return "—";
+  const share = (sales * 100) / target;
+  if (share !== 0 && Math.abs(share) < 0.05) return share > 0 ? "<0,1%" : "<0%";
+  if (share >= 99.95 && share < 100) return ">99,9%";
+  return pct(share);
+}
 export const secs = (n: number | null | undefined) => (n == null ? "—" : seconds(Math.round(n)).trim());
 export const salesKinds: Record<string, string> = {
   message_purchase: "Платное сообщение",
