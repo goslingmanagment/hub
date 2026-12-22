@@ -1,11 +1,13 @@
 import { ExternalLink } from "lucide-react";
-import { useMemo, type ReactNode } from "react";
+import { Suspense, useMemo, useState, type ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { CHATTER_SHIFT_MIN_MESSAGES, CHATTER_SHIFT_MIN_WORKED_MINUTES, isChatTeamRole } from "@agency_hub_core/contracts";
 import { Button, Card, Delta, Disclosure, Duration, EmptyState, ErrorState, Mark, Money, Notice, PageLabels, Person, Skeleton, Table, Tooltip, readDelta, type Column, type PersonStatus, type SortState } from "@agency_hub_core/ui";
 import { formatDay, formatDuration } from "@agency_hub_core/ui/format";
 import { whenWords } from "@agency_hub_core/ui/people/when";
 import { capitalized, periodWords, PERSON_ROLE_WORD, statusOf, versusTitle } from "@agency_hub_core/ui/people/words";
+import { beta } from "@/app/edition";
+import { leadOnly } from "@/shared/leadOnly";
 import { hubHref, personCodePath, useBackState, useRowBackState } from "@/shared/links";
 import { formatAiUnedited, formatReplyMedian, formatUnanswered, METRICS, PER_SHIFT_HINT } from "@/shared/metrics";
 import { ScreenHeader } from "@/shared/ScreenHeader";
@@ -20,6 +22,17 @@ import { usePeopleList, type PeopleList, type PersonNumbers } from "./data.js";
 import { lastSeenOf, liveLogins, onPagesOf, slotSummary, useTeamPeople, type RegistryPerson } from "./registry.js";
 import "./people.css";
 
+const WeeklyGuides = leadOnly(() => import("./WeeklyGuides.js"));
+
+function GuideDisclosure() {
+  const [open, setOpen] = useState(false);
+  return (
+    <Disclosure summary="Ориентиры недели" hint="Все страницы" size="md" open={open} onOpenChange={setOpen}>
+      {open && <Suspense fallback={<Skeleton height={120} />}><WeeklyGuides /></Suspense>}
+    </Disclosure>
+  );
+}
+
 /**
  * «Команда» (products plan §2.3): the team at work, one row per person of the registry (registry.ts) whatever logins
  * they hold — name, the pages they work, the slot — and the period's numbers of today's list (spec §4.3) summed over
@@ -33,7 +46,7 @@ import "./people.css";
 export function TeamScreen() {
   const { period, setPeriod } = usePeriod();
   const { page } = usePageFilter();
-  const { isOwner } = useMe();
+  const { isOwner, fullOwner } = useMe();
   const numbers = usePeopleList(period, page);
   const registry = useTeamPeople();
   const visible = usePages();
@@ -160,6 +173,7 @@ export function TeamScreen() {
             )}
           </>
         )}
+        {beta && fullOwner && <GuideDisclosure />}
         <HowItCounts versus={versusTitle(period)} />
       </div>
     </>
