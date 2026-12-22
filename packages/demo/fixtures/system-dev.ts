@@ -1,18 +1,21 @@
 /**
  * System → the developer's screens: the sync runs' event log and its
- * anomalies, one run in detail, the background job queue, the database and
- * the chat extension's health reports.
+ * anomalies, one run in detail, the background job queue, the database, the
+ * chat extension's health reports, the team's connection reports and the tickets
+ * of ChatGoose Doctor.
  *
  * Runs are laid on a fixed clock (every page's streams at their cadence), so a
  * run keeps its id from one reload to the next and a row of «Журнал» opens the
  * same run in «Запуск синка». Messages are the hub's own (English, as the
  * runtime writes them).
  */
-import type { KernelOperationResponse } from "@agency_hub_core/contracts";
+import { CONNECTIVITY_CONFIG_VERSION_FIELD, type ConnectivityReportV1, type KernelOperationResponse } from "@agency_hub_core/contracts";
 
 import {
   between,
+  DemoReply,
   demoError,
+  hashString,
   hoursAgo,
   intBetween,
   iso,
@@ -20,10 +23,9 @@ import {
   queryNumber,
   queryString,
   rng,
-  type DemoReply,
   type DemoRequest,
 } from "../core.ts";
-import { DEMO_DATA_PAGES, DEMO_OFAPI_OFF_AT, DEMO_PAGES, type DemoPage } from "../world.ts";
+import { DEMO_DATA_PAGES, DEMO_OFAPI_OFF_AT, DEMO_PAGES, DEMO_USERS, type DemoPage } from "../world.ts";
 import { DEMO_MIGRATIONS } from "./system-migrations.ts";
 
 type LogItem = KernelOperationResponse<"adminLogs">[number];
@@ -749,6 +751,13 @@ export function demoClientHealth(request: DemoRequest): ClientHealth | DemoReply
     { code: "error.network", total: scale(6.5) },
     { code: "error.hub-5xx", total: scale(0.6) },
     { code: "error.dom-observer", total: scale(1.1) },
+    // The pages' previews and the photos read for a draft (chat-extension E1a).
+    { code: "preview.page.seen", total: scale(5_400) },
+    { code: "preview.page.ok", total: scale(5_150) },
+    { code: "preview.page.stall", total: scale(38) },
+    { code: "photo.read.ok_eof", total: scale(210) },
+    { code: "photo.read.stall_mid_body", total: scale(7) },
+    { code: "photo.cut.le16k", total: scale(6) },
     { code: "perf.capped", total: scale(48) },
     { code: "perf.invalid", total: scale(0.4) },
   ];
@@ -778,4 +787,314 @@ export function demoClientHealth(request: DemoRequest): ClientHealth | DemoReply
 
 function round1(value: number): number {
   return Math.round(value * 10) / 10;
+}
+
+// ── «Связь и обрывы» ─────────────────────────────────────────────────────────
+
+type ConnectivityList = KernelOperationResponse<"adminConnectivityReports">;
+type ConnectivityHead = ConnectivityList["items"][number];
+type ConnectivityDetail = KernelOperationResponse<"adminConnectivityReport">;
+type ReportCheck = ConnectivityReportV1["checks"][number];
+type ReportField = ReportCheck["fields"][number];
+type DiagTickets = KernelOperationResponse<"adminDiagTickets">;
+
+const DOCTOR_VERSION = "1.0.2";
+const EXTENSION_VERSION = "3.6.2";
+/** The settings of the probed node; every probe of them is comparable. */
+const DEMO_VPN_CONFIG = "5e1f07ab";
+
+const field = (key: string, label: string, value: ReportField["value"], kind = "text", tone: ReportField["tone"] = "neutral"): ReportField =>
+  ({ key, label, value, kind, tone });
+
+function check(type: string, group: string, title: string, status: ReportCheck["status"], more: Partial<ReportCheck> = {}): ReportCheck {
+  return { type, v: 1, group, title, status, fields: [], ...more };
+}
+
+const HUB_OK = check("net.http", "network", "Hub отвечает", "ok", {
+  target: "gosling-agency.ru", ms: 84, summary: "Страница пришла целиком.",
+  fields: [field("status", "Код ответа", 200, "int", "good"), field("tls", "TLS", "1.3")],
+});
+const DNS_OK = check("net.dns", "network", "Адреса наших сайтов", "ok", {
+  ms: 21, fields: [field("system", "Системный DNS", ["198.51.100.10"], "ip"), field("match", "Совпадает с нашим сервером", true, "bool", "good")],
+});
+const PREVIEW_CUT = check("prev.eof", "previews", "Файл превью до конца", "fail", {
+  target: "pw365.ompcdn.com", ms: 5_214, summary: "Соединение замолчало на 16 КиБ и больше ничего не прислало.",
+  fields: [
+    field("received", "Получено", 16_384, "bytes", "bad"),
+    field("expected", "Должно быть", 77_431, "bytes"),
+    field("pool", "Пул адресов", "cf_classic"),
+    field("same_socket", "Одно соединение", true, "bool"),
+  ],
+  error: { code: "stall_mid_body", message: "5 с тишины после 16384 байт" },
+});
+
+interface DemoReport {
+  subject: ConnectivityHead["subject"];
+  source: ConnectivityHead["source"];
+  platform: ConnectivityHead["platform"];
+  suite: string;
+  phase: ConnectivityHead["phase"];
+  /** Minutes before now, and how long it took. */
+  minAgo: number;
+  lastedSec: number | null;
+  clockStatus?: ConnectivityHead["clockStatus"];
+  clientIp?: string;
+  vpn?: string;
+  correlation?: { state: NonNullable<ConnectivityHead["correlation"]>["state"]; with: number[] };
+  verdicts: ConnectivityReportV1["verdicts"];
+  checks: ReportCheck[];
+  rest?: Partial<Pick<ConnectivityReportV1, "snapshots" | "diffs" | "truncated">>;
+  /** Seconds from the start. */
+  events?: Array<[sec: number, type: string, text: string, tone?: "good" | "warn" | "bad"]>;
+}
+
+const person = (username: string): ConnectivityHead["subject"] => {
+  const user = DEMO_USERS.find((one) => one.username === username)!;
+  return { key: `u:${user.id}`, kind: "user", name: user.name, username, role: user.role };
+};
+
+/** The latest first. A report's receipt is its place here: a link to one opens the same report after a reload. */
+const DEMO_REPORTS: readonly DemoReport[] = [
+  {
+    subject: person("alex.k"), source: "doctor", platform: "windows", suite: "session", phase: "closed", minAgo: 52, lastedSec: 95,
+    clientIp: "198.51.100.77", correlation: { state: "both", with: [1] },
+    verdicts: [
+      { code: "network_down", status: "fail", title: "На полторы минуты пропала вся сеть", detail: "Не открывались ни Hub, ни сторонние сайты. Перед обрывом компьютер сменил сеть Wi-Fi.", checks: ["net.tcp", "net.controls"] },
+      { code: "preview_ok", status: "ok", title: "Превью OnlyMonster грузятся до конца" },
+    ],
+    checks: [
+      check("net.tcp", "network", "Соединение с Hub", "fail", { target: "gosling-agency.ru", ms: 4_000, summary: "Сервер не ответил ни разу из трёх.", error: { code: "connect_timeout", message: "4 с без ответа" } }),
+      check("net.controls", "network", "Сторонние сайты", "fail", { summary: "Не открылись и они: дело не в Hub.", fields: [field("tried", "Проверено", 3, "int"), field("failed", "Не открылось", 3, "int", "bad")] }),
+      DNS_OK,
+      check("prev.eof", "previews", "Файл превью до конца", "ok", { target: "pw365.ompcdn.com", ms: 611, fields: [field("received", "Получено", 77_431, "bytes", "good")] }),
+    ],
+    events: [
+      [-14, "os.adapter", "Wi-Fi: сеть сменилась", "warn"],
+      [0, "watch.fail", "Hub не ответил два раза подряд", "bad"],
+      [40, "watch.fail", "Сторонние сайты тоже не отвечают", "bad"],
+      [95, "watch.ok", "Hub снова отвечает", "good"],
+    ],
+  },
+  {
+    subject: person("alex.k"), source: "chatgoose", platform: "windows", suite: "network", phase: "closed", minAgo: 52, lastedSec: 101,
+    correlation: { state: "both", with: [0] },
+    verdicts: [{ code: "hub_unreachable", status: "fail", title: "Расширение потеряло Hub", detail: "Запросы падали до ответа сервера." }],
+    checks: [check("ext.hub", "network", "Запросы расширения к Hub", "fail", { fields: [field("failed", "Неудачных подряд", 9, "int", "bad"), field("stage", "Где упало", "before_headers")] })],
+  },
+  {
+    subject: person("kate.v"), source: "doctor", platform: "windows", suite: "previews", phase: "manual", minAgo: 7 * 60, lastedSec: 38,
+    clientIp: "203.0.113.24",
+    verdicts: [
+      { code: "preview_cut", status: "fail", title: "Превью обрываются на 16 КиБ", detail: "Провайдер режет соединения с адресами превью. Через сторонний адрес того же сервера файл приходит целиком: VPN или другой провайдер помогут.", checks: ["prev.eof", "prev.control"] },
+      { code: "network_ok", status: "ok", title: "Hub открывается нормально" },
+    ],
+    checks: [
+      PREVIEW_CUT,
+      check("prev.control", "previews", "Тот же файл с другого имени", "ok", { target: "chat.onlymonster.ai", ms: 702, fields: [field("received", "Получено", 77_431, "bytes", "good")] }),
+      HUB_OK, DNS_OK,
+      check("net.services", "network", "Программы обхода блокировок", "info", { summary: "Не найдены.", fields: [field("found", "Найдено", null)] }),
+    ],
+  },
+  {
+    subject: person("ivan.p"), source: "chatgoose", platform: "macos", suite: "network", phase: "closed", minAgo: 26 * 60, lastedSec: 240,
+    correlation: { state: "browser_only", with: [4] },
+    verdicts: [{ code: "stream_stalled", status: "warn", title: "Поток событий молчал четыре минуты", detail: "Запросы к Hub при этом проходили." }],
+    checks: [check("ext.stream", "stream", "Поток событий", "warn", { fields: [field("silence", "Тишина", 240_000, "ms", "warn")] })],
+  },
+  {
+    subject: person("ivan.p"), source: "doctor", platform: "macos", suite: "network", phase: "manual", minAgo: 26 * 60 - 2, lastedSec: 19,
+    clientIp: "192.0.2.61", vpn: "de-1", correlation: { state: "browser_only", with: [3] },
+    verdicts: [{ code: "network_ok", status: "ok", title: "Связь в порядке" }],
+    checks: [HUB_OK, DNS_OK],
+  },
+  {
+    subject: { key: "g:41", kind: "guest", name: "Кандидат Павел", username: null, role: null }, source: "doctor", platform: "windows", suite: "network", phase: "manual",
+    minAgo: 2 * 24 * 60 + 90, lastedSec: 44, clientIp: "203.0.113.90", clockStatus: "skew",
+    verdicts: [
+      { code: "volume_cut", status: "warn", title: "Большие ответы обрываются", detail: "Маленькие страницы открываются, а загрузка больше 64 КиБ встаёт." },
+      { code: "clock_skew", status: "warn", title: "Часы компьютера спешат на 6 минут" },
+    ],
+    checks: [
+      HUB_OK,
+      check("net.in64k", "network", "Загрузка 64 КиБ", "warn", { target: "diag.gosling-agency.com", ms: 9_800, fields: [field("received", "Получено", 41_208, "bytes", "warn")] }),
+      check("pc.clock", "ecosystem", "Часы компьютера", "warn", { fields: [field("offset", "Спешат на", 361_000, "ms", "warn")] }),
+    ],
+    rest: { truncated: true },
+  },
+  {
+    subject: person("den.s"), source: "doctor", platform: "windows", suite: "vpnprobe", phase: "manual", minAgo: 3 * 24 * 60, lastedSec: 52,
+    clientIp: "198.51.100.140",
+    verdicts: [{ code: "no_handshake", status: "fail", title: "Узел VPN не отвечает на рукопожатие", detail: "Обычные запросы до узла доходят, а пакеты VPN остаются без ответа." }],
+    checks: [check("vpn.handshake", "vpnprobe", "Рукопожатие с узлом", "fail", {
+      target: "de-1", ms: 15_000, fields: [field("config_version", "Настройки", DEMO_VPN_CONFIG), field("tries", "Попыток", 3, "int", "bad")], error: { code: "no_handshake" },
+    })],
+  },
+  {
+    subject: person("lead.marta"), source: "doctor", platform: "macos", suite: "ab_vpn", phase: "manual", minAgo: 4 * 24 * 60, lastedSec: 210,
+    clientIp: "192.0.2.61", vpn: "de-1",
+    verdicts: [{ code: "vpn_fixes_previews", status: "warn", title: "С VPN превью грузятся, без него обрываются", detail: "Hub открывается в обоих случаях." }],
+    checks: [
+      { ...PREVIEW_CUT, snapshot: "before" },
+      check("prev.eof", "previews", "Файл превью до конца", "ok", { target: "pw365.ompcdn.com", snapshot: "after", ms: 690, fields: [field("received", "Получено", 77_431, "bytes", "good")] }),
+      check("vpn.handshake", "vpnprobe", "Рукопожатие с узлом", "ok", { target: "de-1", ms: 210, fields: [field("config_version", "Настройки", DEMO_VPN_CONFIG)] }),
+    ],
+    rest: {
+      snapshots: [
+        { id: "before", label: "Без VPN", takenAt: "", fields: [field("adapter", "Адаптер", "Wi-Fi"), field("mtu", "MTU", 1_500, "int"), field("pool", "Пул превью", "cf_classic")] },
+        { id: "after", label: "С VPN", takenAt: "", fields: [field("adapter", "Адаптер", "AmneziaVPN"), field("mtu", "MTU", 1_280, "int"), field("pool", "Пул превью", "cf_8x")] },
+      ],
+      diffs: [{
+        from: "before", to: "after",
+        changes: [
+          { key: "net.adapter", label: "Адаптер", before: "Wi-Fi", after: "AmneziaVPN", tone: "neutral" },
+          { key: "prev.eof.received", label: "Получено превью", before: 16_384, after: 77_431, tone: "good" },
+        ],
+      }],
+    },
+  },
+];
+
+const receiptOf = (index: number) => `c0000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`;
+const episodeOf = (index: number) => `e0000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`;
+const STATUS_WEIGHT = { fail: 3, warn: 2, unknown: 1, ok: 0 } as const;
+
+function connectivityHead(row: DemoReport, index: number, now: Date): ConnectivityHead {
+  const startedAt = new Date(now.getTime() - row.minAgo * MINUTE);
+  const endedAt = row.lastedSec === null ? null : new Date(startedAt.getTime() + row.lastedSec * 1_000);
+  const worst = [...row.verdicts].sort((a, b) => STATUS_WEIGHT[b.status] - STATUS_WEIGHT[a.status])[0]!;
+  return {
+    receiptId: receiptOf(index),
+    subject: row.subject,
+    source: row.source,
+    platform: row.platform,
+    clientVersion: row.source === "doctor" ? DOCTOR_VERSION : EXTENSION_VERSION,
+    suite: row.suite,
+    episodeId: episodeOf(index),
+    phase: row.phase,
+    status: worst.status,
+    verdictCode: worst.code,
+    verdictTitle: worst.title,
+    startedAt: iso(startedAt),
+    endedAt: endedAt === null ? null : iso(endedAt),
+    durationSec: row.lastedSec,
+    clockStatus: row.clockStatus ?? "ok",
+    vpnAgencyEgress: row.vpn ?? null,
+    correlation: row.correlation ? { state: row.correlation.state, receiptIds: row.correlation.with.map(receiptOf) }
+      : row.source === "chatgoose" ? { state: "no_doctor_data", receiptIds: [] } : null,
+    receivedAt: iso(new Date((endedAt ?? startedAt).getTime() + 2_000)),
+  };
+}
+
+function connectivityReport(row: DemoReport, head: ConnectivityHead): ConnectivityReportV1 {
+  const at = (sec: number) => iso(new Date(Date.parse(head.startedAt) + sec * 1_000));
+  return {
+    schemaVersion: 1,
+    suite: row.suite,
+    trigger: row.phase === "manual" ? "button" : "auto",
+    run: { episodeId: head.episodeId, phase: row.phase, startedAt: head.startedAt, endedAt: head.endedAt },
+    app: {
+      name: row.source === "doctor" ? "ChatGoose Doctor" : "chat-extension", version: head.clientVersion, ui: row.source === "doctor" ? "wails" : "extension",
+      platform: row.platform, os: row.platform === "windows" ? "Windows 11 24H2" : "macOS 27.1", arch: row.platform === "windows" ? "amd64" : "arm64",
+    },
+    clock: { status: head.clockStatus, offsetMs: head.clockStatus === "skew" ? 361_000 : 40, utcOffsetMin: 180 },
+    verdicts: row.verdicts,
+    checks: row.checks,
+    snapshots: (row.rest?.snapshots ?? []).map((snapshot, index) => ({ ...snapshot, takenAt: at(index * 90) })),
+    diffs: row.rest?.diffs ?? [],
+    events: (row.events ?? []).map(([sec, type, text, tone]) => ({ at: at(sec), type, text, ...(tone && { tone }) })),
+    truncated: row.rest?.truncated ?? false,
+  };
+}
+
+export function demoConnectivityReports(request: DemoRequest): ConnectivityList | DemoReply {
+  const today = moscowDate(request.now);
+  const to = queryString(request, "to") ?? today;
+  const from = queryString(request, "from") ?? moscowDate(new Date(request.now.getTime() - 6 * DAY));
+  if (from > to) return demoError(400, "bad_request", "`from` is after `to`");
+  const inRange = DEMO_REPORTS.map((row, index) => connectivityHead(row, index, request.now)).filter((head) => {
+    const day = moscowDate(new Date(head.startedAt));
+    return day >= from && day <= to;
+  });
+  const [subject, role, source, platform, suite, verdict] = ["subject", "role", "source", "platform", "suite", "verdict"].map((key) => queryString(request, key));
+  const items = inRange.filter((head) => (subject === undefined || head.subject.key === subject)
+    && (role === undefined || (role === "guest" ? head.subject.kind === "guest" : head.subject.role === role))
+    && (source === undefined || head.source === source)
+    && (platform === undefined || head.platform === platform)
+    && (suite === undefined || head.suite === suite)
+    && (verdict === undefined || head.verdictCode === verdict)
+    && (queryString(request, "problemsOnly") !== "true" || head.status === "warn" || head.status === "fail"));
+  const subjects = new Map(inRange.map(({ subject: { key, kind, name } }) => [key, { key, kind, name }]));
+  return {
+    range: { from, to, timeZone: "Europe/Moscow" },
+    items,
+    total: items.length,
+    facets: {
+      subjects: [...subjects.values()].sort((a, b) => a.name.localeCompare(b.name, "ru")),
+      suites: [...new Set(inRange.map((head) => head.suite))].sort(),
+      verdicts: [...new Set(inRange.map((head) => head.verdictCode))].sort(),
+    },
+    asOf: iso(request.now),
+  };
+}
+
+export function demoConnectivityReport(request: DemoRequest): ConnectivityDetail | DemoReply {
+  const index = DEMO_REPORTS.findIndex((_, at) => receiptOf(at) === request.params.receiptId);
+  const row = DEMO_REPORTS[index];
+  if (row === undefined) return demoError(404, "not_found", "No such connection report");
+  const head = connectivityHead(row, index, request.now);
+  const probed = row.checks.some((one) => one.fields.some((entry) => entry.key === CONNECTIVITY_CONFIG_VERSION_FIELD));
+  // The healthy probe of the same settings: Marta's.
+  const healthy = DEMO_REPORTS.findIndex((one) => one.suite === "ab_vpn");
+  const nearest = connectivityHead(DEMO_REPORTS[healthy]!, healthy, request.now);
+  return {
+    ...head,
+    report: connectivityReport(row, head),
+    reportSha256: Array.from({ length: 8 }, (_, part) => hashString(`${head.receiptId}:${part}`).toString(16).padStart(8, "0")).join(""),
+    clientIp: row.clientIp ?? null,
+    ingressHost: row.source === "doctor" ? "diag.gosling-agency.com" : "gosling-agency.ru",
+    expiresAt: iso(new Date(Date.parse(head.receivedAt) + 30 * DAY)),
+    phases: [{ receiptId: head.receiptId, phase: head.phase, receivedAt: head.receivedAt }],
+    nearestVpnProbes: probed ? [{
+      configVersion: DEMO_VPN_CONFIG,
+      success: index === healthy ? null : { receiptId: nearest.receiptId, subjectName: nearest.subject.name, platform: nearest.platform, startedAt: nearest.startedAt },
+    }] : [],
+  };
+}
+
+export function demoDiagTickets(request: DemoRequest): DiagTickets {
+  const { now } = request;
+  const days = (count: number) => iso(new Date(now.getTime() + count * DAY));
+  const tickets: DiagTickets["tickets"] = [
+    { id: 44, codePrefix: "CGD-7K2M", subject: { kind: "user", name: "Алекс", username: "alex.k" }, preset: "outage", vpnNodes: [], origin: "console", usedCount: 6, maxReports: 200, createdAt: days(-2), expiresAt: days(5), revokedAt: null },
+    { id: 43, codePrefix: "CGD-P9QX", subject: { kind: "user", name: "Денис", username: "den.s" }, preset: "vpn", vpnNodes: ["de-1"], origin: "console", usedCount: 1, maxReports: 200, createdAt: days(-3.1), expiresAt: days(3.9), revokedAt: null },
+    { id: 42, codePrefix: "CGD-4WVA", subject: { kind: "user", name: "Иван", username: "ivan.p" }, preset: "chatter", vpnNodes: [], origin: "chatgoose", usedCount: 1, maxReports: 200, createdAt: days(-1.1), expiresAt: days(-0.1), revokedAt: null },
+    { id: 41, codePrefix: "CGD-H3TN", subject: { kind: "guest", name: "Кандидат Павел", username: null }, preset: "onboarding", vpnNodes: [], origin: "cli", usedCount: 1, maxReports: 200, createdAt: days(-2.2), expiresAt: days(4.8), revokedAt: days(-1.9) },
+  ];
+  const all = queryString(request, "all") === "true";
+  return {
+    tickets: all ? tickets : tickets.filter((ticket) => ticket.revokedAt === null && Date.parse(ticket.expiresAt) > now.getTime()),
+    // As the demo's own parameters say (system-config.ts).
+    doctorEnabled: true,
+    vpnProbeEnabled: false,
+    vpnNodes: ["de-1", "fi-1"],
+  };
+}
+
+/** Nothing is kept: the window shows the link once, the list stays as it was. */
+export function demoDiagTicketIssue(request: DemoRequest): DemoReply {
+  const body = (request.body ?? {}) as { login?: string; guest?: string; days?: number; vpnNodes?: string[] };
+  if ((body.login === undefined) === (body.guest === undefined) || (body.guest !== undefined && (body.vpnNodes ?? []).length > 0)) {
+    return demoError(400, "bad_request", "One of `login` and `guest`; a guest has no VPN nodes");
+  }
+  const code = "CGD-DEMO-DEMO-DEMO";
+  return new DemoReply(201, { id: 45, code, link: `https://diag.gosling-agency.com/d/#${code}`, expiresAt: iso(new Date(request.now.getTime() + (body.days ?? 7) * DAY)) });
+}
+
+export function demoDiagTicketRevoke(request: DemoRequest): KernelOperationResponse<"adminDiagTicketRevoke"> | DemoReply {
+  const ticket = demoDiagTickets({ ...request, query: { all: "true" } }).tickets.find((one) => one.id === Number(request.params.id));
+  return ticket && ticket.revokedAt === null ? { revoked: true } : demoError(404, "not_found", "No such ticket to revoke");
+}
+
+function moscowDate(at: Date): string {
+  return new Date(at.getTime() + 3 * HOUR).toISOString().slice(0, 10);
 }

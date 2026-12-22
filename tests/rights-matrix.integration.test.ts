@@ -19,6 +19,7 @@ import { createBundledPersonalities } from "../apps/runtime/src/modules/ai/index
 import type { AiGatewayProvider } from "../apps/runtime/src/services/ai-gateway.ts";
 import { createInvite, redeemAccountLink } from "../apps/runtime/src/services/account-links.ts";
 import { createUserAccount } from "../apps/runtime/src/services/auth.ts";
+import { connectivityReport } from "./helpers/connectivity-report.ts";
 import { issueDeviceTokenForUserId } from "./helpers/device-credentials.ts";
 import {
   resetIntegrationDatabase,
@@ -649,6 +650,45 @@ describe("§7 — roles", () => {
     const foreign = await get(setup.server, "/api/v1/pages/lora-vip/spender-autolists", bearer);
     expect(foreign.statusCode).toBe(403);
     expect(foreign.json()).not.toEqual(narrowRefusal);
+  }, 60_000);
+
+  it("rows «connection reports»: the extension's token alone sends, the owner's session alone reads", async (context) => {
+    const setup = requireSetup(context);
+    if (!setup) return;
+    await registerChatter(setup.app, ["lora-fansly"]);
+    Object.assign(setup.app.config, { chatExtensionEnabled: true, chatExtensionConnectivityEnabled: true });
+    const narrow = await setup.server.inject({
+      method: "POST",
+      url: "/api/v1/auth/device-tokens/password",
+      headers: { "x-client-version": "chat-extension/1.0.0" },
+      payload: { username: "grisha", password: CHATTER_PASSWORD, label: "Firefox", mode: "active", client: "chat-extension" },
+    });
+    const tokens = {
+      extension: narrow.json<{ token: string }>().token,
+      chatter: (await signInDevice(setup.server, "grisha", CHATTER_PASSWORD, "Firefox · Windows")).token,
+      lead: (await signInDevice(setup.server, "lead", LEAD_PASSWORD, "Firefox · macOS")).token,
+      owner: (await signInDevice(setup.server, "dmitriy", OWNER_PASSWORD, "Firefox · macOS")).token,
+    };
+    const cookies = {
+      chatter: await loginCookie(setup.server, "grisha", CHATTER_PASSWORD),
+      lead: await loginCookie(setup.server, "lead", LEAD_PASSWORD),
+      owner: await loginCookie(setup.server, "dmitriy", OWNER_PASSWORD),
+    };
+    const send = async (path: string, payload: object, headers: Record<string, string>) =>
+      (await setup.server.inject({ method: "POST", url: path, headers, payload })).statusCode;
+
+    for (const [who, headers] of [
+      ...Object.entries(tokens).map(([name, token]) => [`${name} token`, { authorization: `Bearer ${token}` }] as const),
+      ...Object.entries(cookies).map(([name, cookie]) => [`${name} cookie`, { cookie }] as const),
+    ]) {
+      const sends = who === "extension token" ? 201 : 403;
+      expect(await send("/api/v1/client/connectivity-reports", connectivityReport(), headers), who).toBe(sends);
+      expect(await send("/api/v1/client/connectivity-ticket", {}, headers), who).toBe(sends);
+      const reads = who === "owner cookie" ? 200 : 403;
+      expect((await get(setup.server, "/api/v1/admin/connectivity-reports", headers)).statusCode, who).toBe(reads);
+      expect((await get(setup.server, "/api/v1/admin/diag-tickets", headers)).statusCode, who).toBe(reads);
+      expect(await send("/api/v1/admin/diag-tickets", { login: "grisha", preset: "outage" }, headers), who).toBe(reads === 200 ? 201 : 403);
+    }
   }, 60_000);
 
   it("content_manager: a session that opens ContentOps alone, no extension token", async (context) => {

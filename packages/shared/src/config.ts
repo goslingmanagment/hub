@@ -388,7 +388,8 @@ const base64Key32Schema = z.string().regex(/^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]
  * own VPN carries one of them, and Hub marks it so.
  */
 const connectivityVpnProbeSchema = z.strictObject({
-  configVersion: z.string().regex(/^[A-Za-z0-9._-]{1,40}$/),
+  /** The file's own name for the person who edits it; what a probe answers is computed from the mode's settings. */
+  configVersion: z.string().regex(/^[A-Za-z0-9._-]{1,40}$/).optional(),
   nodes: z.array(z.strictObject({
     node: connectivityNameSchema,
     egressIps: z.array(z.union([z.ipv4(), z.ipv6()])).max(8),
@@ -397,7 +398,8 @@ const connectivityVpnProbeSchema = z.strictObject({
       endpoint: z.string().min(1).max(253),
       port: z.number().int().min(1).max(65_535),
       serverPublicKey: base64Key32Schema,
-      seed: z.string().min(43).max(200),
+      /** 32 random bytes the hourly keys are derived from, the responder's own copy (connectivity-vpn-probe.ts). */
+      seed: base64Key32Schema,
       responderHpk: base64Key32Schema.optional(),
       awgParams: z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9]{0,15}$/), z.union([z.number(), z.string().max(4_000)])).optional(),
       mtu: z.number().int().min(576).max(1_500),

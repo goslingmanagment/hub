@@ -268,9 +268,20 @@ export const LIVE_IMAGES_CAPABILITY: ClientHubCapabilityName = "live-images-v1";
  */
 export const DRAFT_MEDIA_CAPABILITY: ClientHubCapabilityName = "draft-media-v1";
 
+/**
+ * Served only while the owner's `chatExtensionConnectivityEnabled` is on: the extension may send its person's named
+ * connection report and take a ChatGoose Doctor ticket (services/client-connectivity.ts). Switched off, it sends none.
+ */
+export const CONNECTIVITY_REPORTS_CAPABILITY: ClientHubCapabilityName = "connectivity-reports-v1";
+
 /** The bootstrap's `capabilities` under the owner's switches as they are right now; `served` — for this caller. */
 export function clientBootstrapCapabilities(
-  switches: { healthIngestEnabled: boolean; liveImagesEnabled?: boolean; draftMediaEnabled?: boolean },
+  switches: {
+    healthIngestEnabled: boolean;
+    liveImagesEnabled?: boolean;
+    draftMediaEnabled?: boolean;
+    connectivityEnabled?: boolean;
+  },
   served: readonly ClientHubCapabilityName[] = SERVED_CLIENT_CAPABILITIES,
 ): ClientHubCapabilityName[] {
   return [
@@ -278,5 +289,6 @@ export function clientBootstrapCapabilities(
     ...(switches.healthIngestEnabled ? [CLIENT_HEALTH_CAPABILITY] : []),
     ...(switches.liveImagesEnabled === true ? [LIVE_IMAGES_CAPABILITY] : []),
     ...(switches.draftMediaEnabled === true ? [DRAFT_MEDIA_CAPABILITY] : []),
+    ...(switches.connectivityEnabled === true ? [CONNECTIVITY_REPORTS_CAPABILITY] : []),
   ];
 }

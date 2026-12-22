@@ -1,10 +1,14 @@
+import { userRoles } from "@agency_hub_core/shared";
 import { z } from "zod";
 
-import { errorResponseSchema, isoDateTime, isoTimestamp } from "./primitives.ts";
+import { businessDate, errorResponseSchema, isoDateTime, isoTimestamp, queryBooleanSchema } from "./primitives.ts";
 
 // Connection diagnostics: why an employee's computer loses Hub or OnlyMonster's photos. ChatGoose Doctor, a portable
 // program opened with a one-off ticket, asks `diagSession` what to check and sends what it found to
-// `diagReportSubmit`. The report describes itself: a new check needs no change here, only a name of the right shape.
+// `diagReportSubmit`; `diagVpnProbe` lends it one hourly key of a VPN node's probe responder. The chat extension sends
+// the same report of its own (`clientConnectivityReport`) and takes a ticket for the program
+// (`clientConnectivityTicket`). The owner reads both and gives tickets out (`admin*`).
+// The report describes itself: a new check needs no change here, only a name of the right shape.
 
 /** What the report's text may hold is decided per string here (`connectivityTextProblem`); its size, by the route. */
 const name = (max: number) => z.string().regex(new RegExp(`^[a-z][a-z0-9_]{1,${max - 1}}$`));
@@ -209,6 +213,8 @@ export const diagSessionResponseSchema = z.object({
   chatgooseSeen: z.object({ version: z.string(), lastSeenAt: isoTimestamp.nullable() }).nullable(),
   /** The nodes whose live probe is offered: names only. */
   vpnNodes: z.array(diagVpnNodeSchema),
+  /** The same nodes with the modes `diagVpnProbe` serves on each, the default one first: names only. */
+  vpnProbes: z.array(z.object({ node: diagVpnNodeSchema, modes: z.array(diagVpnNodeSchema) })),
   /** The agency's VPN node this request came through, or null. */
   vpnAgencyEgress: diagVpnNodeSchema.nullable(),
   reportsLeft: z.number().int().min(0),
@@ -228,10 +234,245 @@ export const diagReportSubmitResponseSchema = z.object({
 });
 export type DiagReportSubmitResponse = z.infer<typeof diagReportSubmitResponseSchema>;
 
+// ── the VPN probe's hourly key ───────────────────────────────────────────────
+
+export const diagVpnProbeBodySchema = z.strictObject({
+  node: diagVpnNodeSchema,
+  /** One of the node's modes (`diagSession`, `vpnProbes`); absent: its first. */
+  mode: diagVpnNodeSchema.optional(),
+});
+
+/**
+ * One WireGuard or AmneziaWG peer of the node's probe responder, good for this hour alone. The program keeps it in
+ * memory: no key and no address of it may be in a report.
+ */
+export const diagVpnProbeResponseSchema = z.object({
+  node: diagVpnNodeSchema,
+  mode: diagVpnNodeSchema,
+  endpoint: z.string(),
+  port: z.number().int(),
+  serverPublicKey: z.string(),
+  /** The peer's own address inside the tunnel, `/32`. */
+  clientAddress: z.string(),
+  clientPrivateKey: z.string(),
+  presharedKey: z.string(),
+  /** The responder's address inside the tunnel: the only one it answers on. */
+  tunnelTarget: z.string(),
+  mtu: z.number().int(),
+  /** AmneziaWG's masking parameters by its own names; `headerProtectionKey` (base64) when the responder has one. */
+  awgParams: z.record(z.string(), z.union([z.number(), z.string()])).optional(),
+  /** Names the mode's settings without revealing them: a report repeats it as the check's field `config_version`. */
+  configVersion: z.string().regex(/^[0-9a-f]{8}$/),
+  /** The responder forgets the key by then: at most 70 minutes. */
+  expiresAt: isoTimestamp,
+});
+export type DiagVpnProbeResponse = z.infer<typeof diagVpnProbeResponseSchema>;
+
+/** The key of a check's field that names the VPN settings a probe ran with (`diagVpnProbe`, `configVersion`). */
+export const CONNECTIVITY_CONFIG_VERSION_FIELD = "config_version";
+
+// ── the chat extension ───────────────────────────────────────────────────────
+
+export const clientConnectivityReportResponseSchema = z.object({
+  receiptId: z.uuid(),
+  /** This very report had already been kept: nothing was written. */
+  duplicate: z.boolean(),
+  receivedAt: isoTimestamp,
+  /** SHA-256 of the request's bytes, lower-case hex. */
+  reportSha256: z.string(),
+});
+export type ClientConnectivityReportResponse = z.infer<typeof clientConnectivityReportResponseSchema>;
+
+/** Nothing to choose: the ticket is the caller's own, for a chatter's check. */
+export const clientConnectivityTicketBodySchema = z.strictObject({});
+
+export const clientConnectivityTicketResponseSchema = z.object({
+  /** The page that hands ChatGoose Doctor over, the ticket after `#`. Shown this once: only a hash is kept. */
+  link: z.string(),
+  expiresAt: isoTimestamp,
+});
+export type ClientConnectivityTicketResponse = z.infer<typeof clientConnectivityTicketResponseSchema>;
+
+// ── the owner's console ──────────────────────────────────────────────────────
+
+export const CONNECTIVITY_SOURCES = ["doctor", "chatgoose"] as const;
+/** How an outage in the browser and the program's check of the same computer at the same time read together. */
+export const CONNECTIVITY_CORRELATIONS = ["browser_only", "both", "possible", "no_doctor_data"] as const;
+export type ConnectivityCorrelationState = (typeof CONNECTIVITY_CORRELATIONS)[number];
+export const CONNECTIVITY_LIST_LIMIT = 200;
+
+/** Whose the report is: `u:<login id>` or, for a guest, `g:<ticket id>`. */
+const subjectKeySchema = z.string().regex(/^[ug]:[0-9]{1,19}$/);
+
+export const adminConnectivityReportsQuerySchema = z.object({
+  /** Days of Europe/Moscow, both ends in; without them the last 7. */
+  from: businessDate.optional(),
+  to: businessDate.optional(),
+  subject: subjectKeySchema.optional(),
+  /** A login's role, or `guest`. */
+  role: z.enum([...userRoles, "guest"]).optional(),
+  source: z.enum(CONNECTIVITY_SOURCES).optional(),
+  platform: z.enum(CONNECTIVITY_PLATFORMS).optional(),
+  suite: name(48).optional(),
+  /** The headline verdict's code. */
+  verdict: name(48).optional(),
+  /** Only what ended in `warn` or `fail`. */
+  problemsOnly: queryBooleanSchema.optional(),
+});
+export type AdminConnectivityReportsQuery = z.infer<typeof adminConnectivityReportsQuerySchema>;
+
+const connectivitySubjectSchema = z.object({
+  key: z.string(),
+  kind: z.enum(["user", "guest"]),
+  name: z.string(),
+  username: z.string().nullable(),
+  role: z.string().nullable(),
+});
+
+export const connectivityReportHeadSchema = z.object({
+  receiptId: z.uuid(),
+  subject: connectivitySubjectSchema,
+  source: z.enum(CONNECTIVITY_SOURCES),
+  platform: z.enum(CONNECTIVITY_PLATFORMS),
+  clientVersion: z.string(),
+  suite: z.string(),
+  episodeId: z.uuid(),
+  phase: z.enum(CONNECTIVITY_PHASES),
+  /** The worst verdict of the report: its status, code and words. */
+  status: z.enum(CONNECTIVITY_VERDICT_STATUSES),
+  verdictCode: z.string(),
+  verdictTitle: z.string(),
+  startedAt: isoTimestamp,
+  endedAt: isoTimestamp.nullable(),
+  durationSec: z.number().int().nullable(),
+  clockStatus: z.enum(CONNECTIVITY_CLOCK_STATUSES),
+  /** The agency's VPN node the report came through, or null. */
+  vpnAgencyEgress: z.string().nullable(),
+  /**
+   * The other program's reports of the same person within 30 seconds. An outage of the browser is `browser_only` only
+   * beside a healthy Doctor report with both clocks right, `both` when Doctor saw a problem too, `possible` when a
+   * clock or Doctor itself is unsure, `no_doctor_data` when there is none. Null: a Doctor report with no pair.
+   */
+  correlation: z.object({ state: z.enum(CONNECTIVITY_CORRELATIONS), receiptIds: z.array(z.uuid()) }).nullable(),
+  receivedAt: isoTimestamp,
+});
+export type ConnectivityReportHead = z.infer<typeof connectivityReportHeadSchema>;
+
+export const adminConnectivityReportsResponseSchema = z.object({
+  range: z.object({ from: z.string(), to: z.string(), timeZone: z.string() }),
+  /** One row per episode, by its last word: `closed`, else `manual`, else `open`. The latest received first. */
+  items: z.array(connectivityReportHeadSchema),
+  /** Every episode the filters match; `items` holds at most `CONNECTIVITY_LIST_LIMIT` of them. */
+  total: z.number().int().min(0),
+  /** What the range holds before the other filters: the choices of the console's lists. */
+  facets: z.object({
+    subjects: z.array(z.object({ key: z.string(), kind: z.enum(["user", "guest"]), name: z.string() })),
+    suites: z.array(z.string()),
+    verdicts: z.array(z.string()),
+  }),
+  asOf: isoTimestamp,
+});
+export type AdminConnectivityReportsResponse = z.infer<typeof adminConnectivityReportsResponseSchema>;
+
+export const adminConnectivityReportResponseSchema = connectivityReportHeadSchema.extend({
+  /** The report as it was kept (`connectivityReportV1Schema`; a later version as it came). */
+  report: z.record(z.string(), z.unknown()),
+  /** Of the bytes the program sent and showed its person, lower-case hex. */
+  reportSha256: z.string(),
+  /** Where the request came from. ChatGoose Doctor's alone: an extension's report keeps no address. */
+  clientIp: z.string().nullable(),
+  ingressHost: z.string().nullable(),
+  expiresAt: isoTimestamp,
+  /** Every kept phase of the episode, this one too, in the order they came. */
+  phases: z.array(z.object({ receiptId: z.uuid(), phase: z.enum(CONNECTIVITY_PHASES), receivedAt: isoTimestamp })),
+  /** For each VPN setting the report probed: the successful probe of the same `configVersion` nearest in time. */
+  nearestVpnProbes: z.array(z.object({
+    configVersion: z.string(),
+    /** Null: nobody's probe of these settings succeeded in the days kept. */
+    success: z.object({
+      receiptId: z.uuid(),
+      subjectName: z.string(),
+      platform: z.enum(CONNECTIVITY_PLATFORMS),
+      startedAt: isoTimestamp,
+    }).nullable(),
+  })),
+});
+export type AdminConnectivityReportResponse = z.infer<typeof adminConnectivityReportResponseSchema>;
+
+const diagPresetSchema = z.enum(Object.keys(DIAG_PRESET_SUITES) as [DiagPreset, ...DiagPreset[]]);
+
+export const DIAG_TICKET_DAYS_MAX = 30;
+export const DIAG_TICKET_REPORTS_MAX = 500;
+
+export const adminDiagTicketSchema = z.object({
+  id: z.number().int(),
+  /** `CGD-` and the first four characters: the rest is not kept. */
+  codePrefix: z.string(),
+  subject: z.object({ kind: z.enum(["user", "guest"]), name: z.string(), username: z.string().nullable() }),
+  preset: z.string(),
+  vpnNodes: z.array(z.string()),
+  origin: z.enum(["cli", "console", "chatgoose"]),
+  usedCount: z.number().int(),
+  maxReports: z.number().int(),
+  createdAt: isoTimestamp,
+  expiresAt: isoTimestamp,
+  revokedAt: isoTimestamp.nullable(),
+});
+export type AdminDiagTicket = z.infer<typeof adminDiagTicketSchema>;
+
+export const adminDiagTicketsQuerySchema = z.object({
+  /** The expired and revoked ones too, for the 7 days they are kept. */
+  all: queryBooleanSchema.optional(),
+});
+
+export const adminDiagTicketsResponseSchema = z.object({
+  tickets: z.array(adminDiagTicketSchema),
+  /** Whether Hub serves ChatGoose Doctor now: with the switch off a ticket opens nothing. */
+  doctorEnabled: z.boolean(),
+  vpnProbeEnabled: z.boolean(),
+  /** The nodes a login's ticket may offer. */
+  vpnNodes: z.array(z.string()),
+});
+export type AdminDiagTicketsResponse = z.infer<typeof adminDiagTicketsResponseSchema>;
+
+export const adminDiagTicketIssueBodySchema = z.strictObject({
+  /** One of the two: a login of the live team, or a guest by name (a candidate with no login). */
+  login: z.string().min(1).max(120).optional(),
+  guest: z.string().min(2).max(80).optional(),
+  preset: diagPresetSchema,
+  /** Never a guest's. */
+  vpnNodes: z.array(diagVpnNodeSchema).max(4).optional(),
+  days: z.number().int().min(1).max(DIAG_TICKET_DAYS_MAX).optional(),
+  maxReports: z.number().int().min(1).max(DIAG_TICKET_REPORTS_MAX).optional(),
+});
+export type AdminDiagTicketIssueBody = z.infer<typeof adminDiagTicketIssueBodySchema>;
+
+export const adminDiagTicketIssueResponseSchema = z.object({
+  id: z.number().int(),
+  /** The whole ticket and its page, this once: only a hash is kept. */
+  code: z.string(),
+  link: z.string(),
+  expiresAt: isoTimestamp,
+});
+export type AdminDiagTicketIssueResponse = z.infer<typeof adminDiagTicketIssueResponseSchema>;
+
 const TICKET_DESCRIPTION = "The ticket travels as `Authorization: DiagTicket CGD-XXXX-XXXX-XXXX`. In this order, before "
   + "the body is read: 503 while the owner's switch is off; 404 on a name that does not serve diagnostics; 403 with a "
   + "`Cookie` or an `Origin` (this is a program's door, not a page's); 404 with a query; 401, the same for every "
   + "ticket that does not open: unknown, expired, revoked, of a login or a person that left. ";
+
+const OWNER_DESCRIPTION = "The live owner's own console session. Test logins are never in it. `Cache-Control: no-store`. ";
+const CHATGOOSE_DESCRIPTION = "The chat extension's own token alone (`client: \"chat-extension\"`): a full device token, "
+  + "another client's or a session is 403. 503 while the owner's `chatExtensionConnectivityEnabled` (or the extension's "
+  + "master switch) is off; the bootstrap lists `connectivity-reports-v1` only while both are on. In production only on "
+  + "gosling-agency.ru: 404 on any other name. ";
+
+const ownerRefusals = {
+  400: errorResponseSchema,
+  401: errorResponseSchema,
+  403: errorResponseSchema,
+  429: errorResponseSchema,
+};
 
 const refusals = {
   400: errorResponseSchema,
@@ -269,5 +510,87 @@ export const connectivityRouteSchemas = {
       409: errorResponseSchema,
       ...refusals,
     },
+  },
+  diagVpnProbe: {
+    auth: { kind: "public" },
+    tags: ["diag"],
+    summary: "Lend a ticket one hourly key of a VPN node's probe responder",
+    description: `${TICKET_DESCRIPTION}The probe has a switch of its own (503 while off). 403 for a guest and for a node `
+      + "the ticket does not name; 404 for a node or a mode the server no longer has. A key is given out once: each node "
+      + "and mode has 100 an hour, then 429 `diag_vpn_slots_spent` until the next. 429 `diag_ticket_probe_limit` after 12 "
+      + "of a ticket in 24 hours, `rate_limit_exceeded` over 6 requests a minute per address. Body cap 1 KiB. The answer "
+      + "holds keys: `Cache-Control: no-store`, never logged, never in a report.",
+    body: diagVpnProbeBodySchema,
+    response: { 200: diagVpnProbeResponseSchema, ...refusals },
+  },
+  clientConnectivityReport: {
+    auth: { kind: "apiKey" },
+    tags: ["client"],
+    summary: "Keep one connection report of the chat extension, under its person's name",
+    description: `${CHATGOOSE_DESCRIPTION}The report is ChatGoose Doctor's (\`diagReportSubmit\`) and is kept by the same `
+      + "rules: 201 the first time, 200 with the same receipt for the same bytes again, 409 for other bytes under the same "
+      + "episode and phase, 400 for a key, a ticket, a signed address or an address of OnlyMonster's media in it, 413 "
+      + "over 32 KiB. 30 requests an hour per person. No address of the person is kept. Kept 30 days; never a source of "
+      + "shifts, pay or sanctions.",
+    body: connectivityReportV1Schema,
+    response: {
+      200: clientConnectivityReportResponseSchema,
+      201: clientConnectivityReportResponseSchema,
+      409: errorResponseSchema,
+      ...refusals,
+    },
+  },
+  clientConnectivityTicket: {
+    auth: { kind: "apiKey" },
+    tags: ["client"],
+    summary: "A ChatGoose Doctor ticket for the extension's own person",
+    description: `${CHATGOOSE_DESCRIPTION}The ticket is the caller's, for 24 hours, with the \`chatter\` preset and no VPN `
+      + "node. 429 `diag_ticket_daily_limit` after 10 of a person in 24 hours. Body cap 1 KiB.",
+    body: clientConnectivityTicketBodySchema,
+    response: { 201: clientConnectivityTicketResponseSchema, ...refusals },
+  },
+  adminConnectivityReports: {
+    auth: { kind: "owner-session" },
+    tags: ["admin"],
+    summary: "Connection reports of the team's computers, one row per episode",
+    description: `${OWNER_DESCRIPTION}Read-only and database-only: the reports of ChatGoose Doctor and the chat extension `
+      + "kept in the last 30 days, without their bodies. An episode is filed under the day its row was received. "
+      + "`vpnAgencyEgress`: the request came from an address of the agency's own VPN.",
+    querystring: adminConnectivityReportsQuerySchema,
+    response: { 200: adminConnectivityReportsResponseSchema, ...ownerRefusals },
+  },
+  adminConnectivityReport: {
+    auth: { kind: "owner-session" },
+    tags: ["admin"],
+    summary: "One connection report whole, by its receipt",
+    description: `${OWNER_DESCRIPTION}404 once it is past its 30 days.`,
+    params: z.object({ receiptId: z.uuid() }),
+    response: { 200: adminConnectivityReportResponseSchema, 404: errorResponseSchema, ...ownerRefusals },
+  },
+  adminDiagTickets: {
+    auth: { kind: "owner-session" },
+    tags: ["admin"],
+    summary: "ChatGoose Doctor tickets, newest first",
+    description: `${OWNER_DESCRIPTION}Never a ticket's code: it is not kept.`,
+    querystring: adminDiagTicketsQuerySchema,
+    response: { 200: adminDiagTicketsResponseSchema, ...ownerRefusals },
+  },
+  adminDiagTicketIssue: {
+    auth: { kind: "owner-session" },
+    tags: ["admin"],
+    summary: "Issue a ChatGoose Doctor ticket to a login or to a named guest",
+    description: `${OWNER_DESCRIPTION}The answer is the only place its code is ever in: only a hash is kept. 7 days and 200 `
+      + "reports unless said otherwise. 400 for both or neither of `login` and `guest`, for a VPN node offered to a guest "
+      + "and for a node the server has no probe of; 404 for a login that is not of the live team.",
+    body: adminDiagTicketIssueBodySchema,
+    response: { 201: adminDiagTicketIssueResponseSchema, 404: errorResponseSchema, ...ownerRefusals },
+  },
+  adminDiagTicketRevoke: {
+    auth: { kind: "owner-session" },
+    tags: ["admin"],
+    summary: "End a ChatGoose Doctor ticket at once; its reports stay",
+    description: `${OWNER_DESCRIPTION}404 when there is none or it was already revoked.`,
+    params: z.object({ id: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER) }),
+    response: { 200: z.object({ revoked: z.literal(true) }), 404: errorResponseSchema, ...ownerRefusals },
   },
 } as const;

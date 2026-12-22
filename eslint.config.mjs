@@ -284,4 +284,20 @@ export default tseslint.config(
       }],
     },
   },
+  {
+    // One connection report on the screen, copied whole into ChatGoose Doctor's own build
+    // (tools/connection-doctor/ui/scripts/sync-report.mjs), where neither Hub's packages nor its router exist. And every
+    // string of a report is somebody's computer talking: plain text, never markup, never a link.
+    files: ["packages/ui/src/console/report/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [{ regex: "^(?!react$|\\./[A-Za-z]+\\.js$)", message: "packages/ui/src/console/report imports `react` and its own files alone: the Doctor's build copies it whole." }],
+      }],
+      "no-restricted-syntax": ["error",
+        { selector: "ImportExpression", message: "packages/ui/src/console/report has no dynamic imports: the Doctor's build copies it whole." },
+        { selector: "JSXAttribute[name.name=/^(dangerouslySetInnerHTML|href|src|srcDoc)$/]", message: "A report's strings are plain text: no HTML, no links, no pictures." },
+        { selector: "JSXSpreadAttribute", message: "Name every attribute: a report's own object must not reach an element." },
+      ],
+    },
+  },
 );

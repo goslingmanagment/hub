@@ -1,6 +1,12 @@
 import { InvalidArgumentError, type Command } from "commander";
 
-import { DIAG_PRESET_SUITES, type ConnectivityReportV1, type DiagPreset } from "@agency_hub_core/contracts";
+import {
+  DIAG_PRESET_SUITES,
+  DIAG_TICKET_DAYS_MAX,
+  DIAG_TICKET_REPORTS_MAX,
+  type ConnectivityReportV1,
+  type DiagPreset,
+} from "@agency_hub_core/contracts";
 import {
   findUserByUsername,
   getConnectivityReport,
@@ -16,15 +22,13 @@ import { createAppContext } from "../bootstrap.ts";
 import {
   agencyVpnNodeOf,
   DIAG_TICKET_DAYS_DEFAULT,
-  DIAG_TICKET_DAYS_MAX,
   DIAG_TICKET_REPORTS_DEFAULT,
-  DIAG_TICKET_REPORTS_MAX,
   issueDiagTicket,
   loadConnectivitySwitches,
 } from "./client-connectivity.ts";
 
 /**
- * Connection diagnostics from the command line (0482), until the console has its screen:
+ * Connection diagnostics from the command line (0482), beside the console's «Связь и обрывы»:
  *  - `diag:issue`, `diag:list`, `diag:revoke` — ChatGoose Doctor's tickets;
  *  - `connectivity:list`, `connectivity:show` — the reports kept (30 days).
  * Sending the printed link to a person is the owner's word.

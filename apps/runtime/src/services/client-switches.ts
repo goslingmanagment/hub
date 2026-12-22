@@ -59,7 +59,8 @@ export const CLIENT_SWITCH_KEYS = [
  * see `ClientSwitches.healthIngestEnabled`), the retired fresh-text mode
  * (its audit rows stay; without them the revision could step back, and a
  * running extension ignores a revision older than the one it holds), and the
- * full Recap's depth (`limits.deepMax`). Then the two switches of the
+ * full Recap's depth (`limits.deepMax`), and the owner's switches a capability
+ * follows (photos, the draft's media, connection reports). Then the two switches of the
  * voice-notes lane that the bootstrap's `voice` reads (R20 HF-4б,
  * voice-lane.ts); the lane's other two conditions are no setting (the provider
  * is built at boot, a voice profile is a row of its own), and the client sees
@@ -72,6 +73,7 @@ export const CLIENT_BOOTSTRAP_CONFIG_KEYS = [
   "chatExtensionHealthIngestEnabled",
   "aiLiveImagesEnabled",
   "aiDraftMediaEnabled",
+  "chatExtensionConnectivityEnabled",
   "voiceNotesEnabled",
   "voiceNotesPageAllowlist",
 ] as const;
@@ -107,15 +109,23 @@ export interface ClientSwitches {
    * owner's `aiDraftMediaEnabled` (on unless switched off).
    */
   draftMediaEnabled: boolean;
+  /**
+   * Whether the hub takes the extension's named connection reports and lends it a ChatGoose Doctor ticket, and the
+   * bootstrap lists `connectivity-reports-v1`: the owner's `chatExtensionConnectivityEnabled`, and only while the
+   * master switch is on. A stored override of it that no longer validates reads off, whatever the environment says.
+   */
+  connectivityEnabled: boolean;
 }
 
 /** A stored switch the process could not read. */
 export type ClientSwitchProblem = StoredOverrideProblem;
 
-type ClientSwitchConfig = Pick<AppConfig, (typeof CLIENT_SWITCH_KEYS)[number] | "chatExtensionHealthIngestEnabled" | "aiLiveImagesEnabled" | "aiDraftMediaEnabled">;
+type ClientSwitchConfig = Pick<AppConfig, (typeof CLIENT_SWITCH_KEYS)[number] | "chatExtensionHealthIngestEnabled" | "aiLiveImagesEnabled" | "aiDraftMediaEnabled"
+  | "chatExtensionConnectivityEnabled">;
 
 /**
- * The stored overrides of the five switches that no longer validate. Pure.
+ * The stored overrides of the five switches, and of the connection reports'
+ * own, that no longer validate. Pure.
  *
  * The live overlay skips such a row silently and serves the environment value
  * in its place (storedOverrideProblems, effective-config.ts), which for a
@@ -126,7 +136,7 @@ type ClientSwitchConfig = Pick<AppConfig, (typeof CLIENT_SWITCH_KEYS)[number] | 
 export function storedClientSwitchProblems(
   overrides: ReadonlyMap<string, { value: unknown }>,
 ): ClientSwitchProblem[] {
-  return storedOverrideProblems(CLIENT_SWITCH_KEYS, overrides);
+  return storedOverrideProblems([...CLIENT_SWITCH_KEYS, "chatExtensionConnectivityEnabled"], overrides);
 }
 
 /**
@@ -183,6 +193,8 @@ export function readClientSwitches(
       healthIngestEnabled: enabled && config.chatExtensionHealthIngestEnabled === true,
       liveImagesEnabled: config.aiLiveImagesEnabled !== false,
       draftMediaEnabled: config.aiDraftMediaEnabled !== false,
+      connectivityEnabled: enabled && !unreadable.has("chatExtensionConnectivityEnabled")
+        && config.chatExtensionConnectivityEnabled === true,
     },
     problems,
   };

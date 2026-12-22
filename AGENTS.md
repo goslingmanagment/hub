@@ -216,7 +216,11 @@ the owner's machine (outside this repository); a change that moves a home or add
 - **Pages agents write for people**: agent reports (`services/agent-reports.ts`, `hub report put`).
 - **Connection diagnostics** (why a person's computer loses Hub or OnlyMonster's photos): `services/client-connectivity.ts`
   (0482: tickets `CGD-…`, reports kept 30 days, never a source of shifts, pay or sanctions). ChatGoose Doctor's door is
-  `/api/v1/diag/*`, a ticket's alone; the report's shape is `routes-connectivity.ts`; `cli.js diag:*`, `connectivity:*`.
+  `/api/v1/diag/*`, a ticket's alone; the extension's is `/client/connectivity-*`, its narrow token's alone; the owner
+  reads in «Система → Разработчик → Связь и обрывы» (`client-connectivity-console.ts`) or with `cli.js diag:*`,
+  `connectivity:*`. The report's shape is `routes-connectivity.ts`; it is drawn by `packages/ui/src/console/report/`, which
+  the Doctor's build copies whole: it imports `react` and itself alone (ESLint holds it). VPN probe keys
+  (`connectivity-vpn-probe.ts`) are derived the same way in Go: a change breaks the vectors in its test on both sides.
 - **Whether routines and copies work**: «Система → Состояние» (`services/system-state.ts`, tables `system_routines`,
   `system_copies`): a reporter sends its whole list (`write:system_state`, the Mac's is `scripts/system-state/`), Hub
   adds its own schedules and judges; a problem is a matter.

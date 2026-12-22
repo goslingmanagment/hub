@@ -722,9 +722,10 @@ export const SCREENS: readonly Screen[] = [
   },
   {
     // Six screens until 12.11 (none opened in 14 days): one page of sections now, each at its anchor;
-    // `#config-<key>` opens «Все параметры» on that key. «Расширение: замеры» keeps its own period, drawn in its section.
+    // `#config-<key>` opens «Все параметры» on that key. «Расширение: замеры» and «Связь и обрывы» share one period,
+    // drawn in each of the two.
     id: "system-dev", path: "/system/dev", label: "Разработчик", title: "Разработчик", section: "system", product: "hub", ownerOnly: true,
-    why: "Для разработчика: журнал сбора, очередь, база, замеры расширения и все параметры сервера.",
+    why: "Для разработчика: журнал сбора, очередь, база, замеры расширения, обрывы связи у команды и все параметры сервера.",
     pageFilter: "none",
     period: { class: "own", options: ["today", "7d", "30d"], default: "7d" },
     periodInBody: true,
@@ -734,6 +735,7 @@ export const SCREENS: readonly Screen[] = [
       { id: "queue", label: "Очередь задач", why: "Фоновые задачи сервера: последние 100 записей." },
       { id: "database", label: "База данных", why: "Размер таблиц и миграции.", keywords: "db" },
       { id: "extension", label: "Расширение: замеры", why: "Скорость, версии и счётчики расширения. Без имён людей, страниц и фанов.", keywords: "client health" },
+      { id: "connectivity", label: "Связь и обрывы", why: "Кто терял связь с Hub или превью и почему: отчёты за 30 дней, с именами. Здесь же билеты ChatGoose Doctor.", keywords: "doctor доктор диагностика интернет vpn впн превью билет обрыв" },
       { id: "config", label: "Все параметры", why: "Полный список параметров сервера. Меняйте, только если понимаете последствия.", keywords: "конфигурация настройки сервера" },
     ],
   },

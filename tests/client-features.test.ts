@@ -361,6 +361,7 @@ describe("chat-extension switches from the effective config", () => {
       healthIngestEnabled: false,
       liveImagesEnabled: true,
       draftMediaEnabled: true,
+      connectivityEnabled: false,
     });
     // A config without the keys at all (an older process shape) reads the same.
     expect(readClientSwitches({}).switches).toEqual(switches);
@@ -388,6 +389,7 @@ describe("chat-extension switches from the effective config", () => {
       healthIngestEnabled: false,
       liveImagesEnabled: true,
       draftMediaEnabled: true,
+      connectivityEnabled: false,
     });
     // The receipt profiles are exactly what the bootstrap's limits carry.
     expect(clientBootstrapResponseSchema.shape.limits.parse({
@@ -513,6 +515,15 @@ describe("chat-extension switches from the effective config", () => {
     expect(clientBootstrapCapabilities({ healthIngestEnabled: false, liveImagesEnabled: true, draftMediaEnabled: true }))
       .toEqual([...SERVED_CLIENT_CAPABILITIES, "live-images-v1", "draft-media-v1"]);
     expect(readClientSwitches({ aiDraftMediaEnabled: false }).switches.draftMediaEnabled).toBe(false);
+    // The connection reports follow theirs under the master switch, off unless switched on; a broken row is off.
+    expect(clientBootstrapCapabilities({ healthIngestEnabled: false, connectivityEnabled: true }))
+      .toEqual([...SERVED_CLIENT_CAPABILITIES, "connectivity-reports-v1"]);
+    const connectivity = (config: Parameters<typeof readClientSwitches>[0], stored: Array<[string, { value: unknown }]> = []) =>
+      readClientSwitches(config, storedClientSwitchProblems(new Map(stored))).switches.connectivityEnabled;
+    expect(connectivity({ chatExtensionEnabled: true, chatExtensionConnectivityEnabled: true })).toBe(true);
+    expect(connectivity({ chatExtensionConnectivityEnabled: true })).toBe(false);
+    expect(connectivity({ chatExtensionEnabled: true, chatExtensionConnectivityEnabled: true }, [["chatExtensionConnectivityEnabled", { value: "true" }]]))
+      .toBe(false);
 
     const descriptor = getDescriptor("chatExtensionHealthIngestEnabled");
     expect(descriptor).toMatchObject({

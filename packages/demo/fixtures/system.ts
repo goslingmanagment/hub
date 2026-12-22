@@ -4,7 +4,12 @@ import {
   demoAdminIncidents,
   demoAdminLogs,
   demoClientHealth,
+  demoConnectivityReport,
+  demoConnectivityReports,
   demoDbStats,
+  demoDiagTicketIssue,
+  demoDiagTicketRevoke,
+  demoDiagTickets,
   demoQueueJobs,
   demoSyncRunDetail,
 } from "./system-dev.ts";
@@ -138,6 +143,11 @@ export const systemHandlers: DemoHandlers = {
   adminQueueJobs: (request) => demoQueueJobs(request),
   adminDbStats: (request) => demoDbStats(request),
   adminClientHealth: (request) => demoClientHealth(request),
+  adminConnectivityReports: (request) => demoConnectivityReports(request),
+  adminConnectivityReport: (request) => demoConnectivityReport(request),
+  adminDiagTickets: (request) => demoDiagTickets(request),
+  adminDiagTicketIssue: (request) => demoDiagTicketIssue(request),
+  adminDiagTicketRevoke: (request) => demoDiagTicketRevoke(request),
 
   // System → «Состояние»: the routines and copies (the `hub-demo-scenario` cookie: healthy, mac-silent).
   systemState: (request) => demoSystemState(request),

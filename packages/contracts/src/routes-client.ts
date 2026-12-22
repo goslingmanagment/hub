@@ -220,6 +220,9 @@ export const CLIENT_HUB_CAPABILITY_NAMES = [
   // «Регистрация» on OnlyFans: `clientDeletedMessages` with `conversationRef` answers `registration`, the fan's
   // OnlyFans registration day (exact, or estimated from the account's number), on a page whose flag is on.
   "onlyfans-registration-v1",
+  // The extension's named connection reports and its ChatGoose Doctor ticket (`clientConnectivityReport`,
+  // `clientConnectivityTicket`); listed while the owner's `chatExtensionConnectivityEnabled` is on.
+  "connectivity-reports-v1",
 ] as const;
 /**
  * Append-only. `client_outdated` (the caller's `x-client-version` is below the
