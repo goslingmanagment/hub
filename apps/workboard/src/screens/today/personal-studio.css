@@ -89,30 +89,34 @@
 }
 .wb-studio .goal {
   position: relative;
-  color: #fcf9f8;
-  background-color: #211d2b;
+  --goal-ink: light-dark(var(--text), #fcf9f8);
+  --goal-secondary: light-dark(var(--secondary), #d5cfdc);
+  --goal-accent: light-dark(var(--accent), #ffbc9b);
+  --goal-progress: light-dark(var(--plot), #ff9869);
+  color: var(--goal-ink);
+  background-color: light-dark(#fffaf5, #211d2b);
   background-size: cover;
   background-position: center 55%;
-  border-color: #3e3746;
+  border-color: light-dark(#f0d9cd, #3e3746);
   overflow: hidden;
 }
 .wb-studio .goal .iconbtn {
-  background: #ffffff0b;
-  color: #f5eef7;
+  background: light-dark(var(--wash), #ffffff0b);
+  color: light-dark(var(--accent), #f5eef7);
   width: 31px;
   height: 31px;
 }
 .wb-studio .goal .iconbtn:hover {
-  background: #ffffff20;
+  background: light-dark(#ffdcc9, #ffffff20);
 }
 .wb-studio .goal h2 svg {
-  color: #ffac82;
+  color: light-dark(var(--plot), #ffac82);
 }
 .wb-studio .goalbody {
   margin-top: 21px;
 }
 .wb-studio .goallabel {
-  color: #d5cfdc;
+  color: var(--goal-secondary);
   font-size: 13px;
   font-weight: 450;
 }
@@ -129,7 +133,7 @@
 }
 .wb-studio .goalvalues span {
   font-size: 16px;
-  color: #d9d2df;
+  color: light-dark(var(--secondary), #d9d2df);
   letter-spacing: -0.025em;
 }
 .wb-studio .goal progress {
@@ -137,7 +141,7 @@
   height: 8px;
   display: block;
   margin: 16px 0 10px;
-  background-color: #ffffff21;
+  background-color: light-dark(rgb(112 52 24 / .13), #ffffff21);
   border: none;
   border-radius: 9px;
   overflow: hidden;
@@ -147,19 +151,19 @@
   background: transparent;
 }
 .wb-studio .goal progress::-webkit-progress-value {
-  background: #ff9869;
+  background: var(--goal-progress);
   border-radius: 9px;
   transition: width 0.4s;
 }
 .wb-studio .goal progress::-moz-progress-bar {
-  background: #ff9869;
+  background: var(--goal-progress);
   border-radius: 9px;
 }
 .wb-studio .goaltail {
   font-size: 13px;
   font-weight: 470;
   gap: 9px;
-  color: #fff4ec;
+  color: light-dark(var(--text), #fff4ec);
 }
 .wb-studio .goaltail span {
   gap: 6px;
@@ -538,13 +542,13 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  color: #e3dee8;
+  color: light-dark(var(--accent), #e3dee8);
   font-size: 12px;
   margin-top: 12px;
   line-height: 1.55;
 }
 .wb-studio .rGoalCaption:hover {
-  color: #fff;
+  color: light-dark(var(--text), #fff);
 }
 @media (max-width: 690px) {
   .wb-studio .rGoalCaption {
@@ -564,7 +568,32 @@
 }
 
 .wb-studio .personalgrid.noGoal .analytics, .wb-studio .personalwide { grid-column:1/-1; min-width:0 }
-.wb-studio .personalgrid .goal { background-image:url("./summit.webp"); }
+/* Keep the day illustration below the numbers, including a wrapped forecast. */
+:root[data-theme="light"] .wb-studio .goal {
+  --sky: var(--day-sky);
+  --landscape: "";
+  --growth-pad: 14px;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .wb-studio .goal {
+    --sky: var(--day-sky);
+    --landscape: "";
+    --growth-pad: 14px;
+  }
+}
+.wb-studio .personalgrid .goal {
+  display: flex;
+  flex-direction: column;
+  --day-sky: linear-gradient(#fffdfb, #ffefde);
+  background-image: var(--sky, url("./summit.webp"));
+}
+.wb-studio .personalgrid .goal::after {
+  content: var(--landscape, none);
+  flex: 1 0 84px;
+  margin: 0 calc(-1 * var(--pad)) calc(-1 * var(--pad));
+  background: url("./summit-day.svg") right bottom / auto min(100%, 170px) no-repeat;
+  pointer-events: none;
+}
 .wb-studio .personalgrid .cardhead { flex-wrap:wrap }
 .wb-studio .personalgrid .goal .iconbtn::after { pointer-events:none }
 .wb-studio .wb-extra-metric { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; margin-top:12px; color:var(--secondary); }

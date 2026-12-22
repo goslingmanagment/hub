@@ -10,7 +10,7 @@ import {
   Sparkles,
   Sun,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Link, useLocation, useMatches } from "react-router";
 import { carryParams } from "@/shared/links";
 import type { ScreenHandle } from "./routes.js";
@@ -24,14 +24,23 @@ import { PreviewButton } from "./Preview.js";
 
 type SwitchProps = { hasSources: boolean; canPreview?: boolean };
 
-function ThemeSwitch() {
+const darkQuery = "(prefers-color-scheme: dark)";
+function subscribeToScheme(changed: () => void) {
+  const scheme = window.matchMedia(darkQuery);
+  scheme.addEventListener("change", changed);
+  return () => scheme.removeEventListener("change", changed);
+}
+
+function ThemeSwitch({ label = false }: { label?: boolean }) {
   const { theme, setTheme } = useThemeStore();
-  const dark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  const systemDark = useSyncExternalStore(subscribeToScheme, () => window.matchMedia(darkQuery).matches);
+  const dark = theme === "dark" || (theme === "system" && systemDark);
   const title = dark ? "Светлая тема" : "Тёмная тема";
   const Icon = dark ? Sun : Moon;
   return (
-    <button className="wb-mode" onClick={() => setTheme(dark ? "light" : "dark")} title={title} aria-label={title}>
+    <button type="button" className="wb-mode" onClick={() => setTheme(dark ? "light" : "dark")} title={title} aria-label={title}>
       <Icon size={18} aria-hidden />
+      {label && <span>{title}</span>}
     </button>
   );
 }
@@ -156,7 +165,7 @@ export function EditionSwitch({ hasSources, canPreview }: SwitchProps) {
             <CircleHelp size={18} aria-hidden />
             <span>Помощь</span>
           </button>
-          <ThemeSwitch />
+          <ThemeSwitch label />
           {help && (
             <Modal title="Как пользоваться бетой" onClose={() => setHelp(false)}>
               <div className="wb-help-tips">

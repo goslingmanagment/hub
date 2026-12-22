@@ -6,8 +6,8 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--gap);
   min-width: 0;
-  --daily-tint: color-mix(in srgb, var(--accent) 6%, transparent);
-  --daily-total: color-mix(in srgb, var(--text) 3.2%, var(--card));
+  --daily-tint: light-dark(rgb(255 131 59 / .085), color-mix(in srgb, var(--accent) 6%, transparent));
+  --daily-total: light-dark(var(--ui-hover-soft), color-mix(in srgb, var(--text) 3.2%, var(--card)));
 }
 .wb-studio .dailyOwner {
   margin-bottom: var(--gap);
@@ -71,6 +71,7 @@
   gap: 10px;
   margin-left: auto;
 }
+.wb-studio .dailyFilters :is(.dailyStepper, .rSelect) { box-shadow: var(--wb-control-shadow); }
 .wb-studio .dailyFilters .seg button {
   padding-inline: 10px;
 }
@@ -176,6 +177,7 @@
 }
 .wb-studio .dailyTable thead .dailyToday {
   border-radius: 9px 9px 0 0;
+  background: light-dark(var(--ui-accent-soft), var(--daily-tint));
   color: var(--accent);
 }
 .wb-studio .dailyTable .dailyToday {
@@ -222,9 +224,11 @@
   background: var(--daily-total);
   font-weight: 620;
 }
-.wb-studio .dailyTable tbody tr:hover:not(.dailyTeam),
-.wb-studio .dailyTable .dailyPicked {
-  background: color-mix(in srgb, var(--text) 2.8%, transparent);
+.wb-studio .dailyTable tbody tr:hover:not(.dailyTeam) {
+  background: light-dark(var(--ui-hover-soft), color-mix(in srgb, var(--text) 2.8%, transparent));
+}
+.wb-studio .dailyTable tbody tr.dailyPicked {
+  background: light-dark(var(--hover), color-mix(in srgb, var(--text) 2.8%, transparent));
 }
 .wb-studio .dailyTable tbody tr.dailyTeam :is(td, th) {
   border-color: var(--line);
@@ -251,8 +255,7 @@
   justify-content: space-between;
 }
 .wb-studio .dailyChartHint {
-  color: var(--muted);
-  opacity: .55;
+  color: light-dark(var(--wb-compare), color-mix(in srgb, var(--muted) 55%, transparent));
 }
 .wb-studio .dailyTable th button:is(:hover, :focus-visible, [aria-expanded=true]) .dailyChartHint {
   color: var(--accent);
@@ -298,8 +301,8 @@
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  background: var(--hover);
-  color: var(--secondary);
+  background: light-dark(var(--initial-bg), var(--hover));
+  color: var(--initial-ink);
   font-size: 12.5px;
   font-weight: 575;
 }
@@ -313,7 +316,7 @@
   right: 0;
   width: 8px;
   height: 8px;
-  background: var(--green);
+  background: var(--wb-plot-good);
   box-shadow: 0 0 0 2px var(--card);
   border-radius: 50%;
 }
@@ -335,11 +338,10 @@
   display: block;
   border-radius: inherit;
   height: 100%;
-  background: var(--plot);
-  opacity: 0.8;
+  background: light-dark(var(--plot), color-mix(in srgb, var(--plot) 80%, transparent));
 }
 .wb-studio .dailyToday .dailyBar i {
-  opacity: 1;
+  background: var(--plot);
 }
 .wb-studio .dailyEnd.amount {
   border-left: 1px solid var(--soft);

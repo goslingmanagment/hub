@@ -1,31 +1,32 @@
 .wb-studio {
-  --bg: light-dark(#f5f5f7, #111113);
-  --side: light-dark(#fafafc, #161618);
-  --card: light-dark(#fff, #1c1c1f);
-  --raised: light-dark(#fff, #26262b);
-  --hover: light-dark(#f0f0f4, #26262a);
-  --inset: light-dark(#f1f1f4, #141416);
-  --line: light-dark(#e2e2e8, #303034);
-  --soft: light-dark(#ededf1, #2b2b30);
-  --border: light-dark(#dadbe3, #39393e);
-  --text: light-dark(#19191c, #f6f5f4);
-  --secondary: light-dark(#474851, #c6c6cd);
-  --muted: light-dark(#666875, #9b9ba6);
-  --faint: light-dark(#747681, #8f8f9b);
-  --accent: light-dark(#b74720, #ff996e);
-  --fill: light-dark(#b84923, #ff9467);
-  --on-fill: light-dark(#fff, #26150e);
-  --green: light-dark(#14744b, #65d6a5);
-  --red: light-dark(#ba3746, #ff858e);
-  --purple: light-dark(#7343bd, #bc9aff);
+  /* Use the same palette inside the analytical views, popovers and the shell. */
+  --bg: var(--ui-bg);
+  --side: var(--wb-side);
+  --card: var(--ui-surface);
+  --raised: var(--ui-raised);
+  --hover: var(--ui-hover);
+  --inset: var(--ui-track);
+  --line: var(--ui-line);
+  --soft: var(--ui-line-soft);
+  --border: var(--wb-border);
+  --text: var(--ui-text);
+  --secondary: var(--ui-text-2);
+  --muted: light-dark(var(--ui-text-3), #9b9ba6);
+  --faint: light-dark(#606f85, #8f8f9b);
+  --accent: var(--ui-accent);
+  --fill: var(--ui-accent-fill);
+  --on-fill: var(--wb-on-accent);
+  --green: var(--ui-good);
+  --red: var(--ui-bad);
+  --purple: var(--wb-purple);
   --mint: var(--green);
-  --blue: light-dark(#2d62b6, #86b1ff);
-  --amber: light-dark(#935804, #f4c376);
-  --grid: light-dark(#dddde3, #38383e);
-  --compare: light-dark(#999dab, #6d6f7e);
-  --plot: light-dark(#db5929, #ff9161);
-  --ring: light-dark(#306cc4, #ffbb9c);
-  --wash: color-mix(in srgb, var(--accent) 11%, transparent);
+  --blue: var(--wb-blue);
+  --amber: var(--wb-amber);
+  --grid: var(--wb-grid);
+  --compare: var(--wb-compare);
+  --plot: var(--wb-plot);
+  --ring: var(--wb-ring);
+  --wash: var(--wb-wash);
   --gap: var(--wb-gap);
   --pad: var(--wb-pad);
   --gutter: var(--wb-gutter);
@@ -194,6 +195,10 @@
   white-space: nowrap;
   font-size: 13.5px;
 }
+.wb-studio .btn.primary,
+.wb-studio .btn.quiet {
+  box-shadow: var(--wb-control-shadow);
+}
 .wb-studio .btn.primary {
   background: var(--fill);
   color: var(--on-fill);
@@ -272,6 +277,17 @@
   border-radius: 50%;
   font-weight: 620;
 }
+.wb-studio [data-initial] {
+  --person: var(--wb-blue);
+  --initial-bg: color-mix(in srgb, var(--person) 14%, white);
+  --initial-ink: light-dark(var(--person), var(--secondary));
+}
+.wb-studio [data-initial="1"] { --person: var(--wb-purple); }
+.wb-studio [data-initial="2"] { --person: #0c6a78; }
+.wb-studio [data-initial="3"] { --person: #965037; }
+.wb-studio [data-initial="4"] { --person: #805713; }
+.wb-studio [data-initial="5"] { --person: #8d3e74; }
+.wb-studio [data-initial="6"] { --person: #406647; }
 .wb-studio .count {
   height: 21px;
   padding: 0 7px;
@@ -353,7 +369,7 @@
   border-radius: var(--radius);
   border: 1px solid var(--line);
   padding: var(--pad);
-  box-shadow: 0 2px 4px #00000004;
+  box-shadow: var(--wb-card-shadow), 0 2px 4px light-dark(transparent, #00000004);
 }
 .wb-studio .cardhead {
   justify-content: space-between;
@@ -445,7 +461,7 @@
     background-color: var(--hover);
   }
   .wb-studio .btn.primary:not(:disabled):hover {
-    background-color: color-mix(in srgb, var(--fill) 88%, var(--on-fill));
+    background-color: light-dark(var(--ui-accent-fill-hover), color-mix(in srgb, var(--fill) 88%, var(--on-fill)));
   }
   .wb-studio .all:hover,
   .wb-studio .status:hover,

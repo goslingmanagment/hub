@@ -5,7 +5,7 @@
 .wb-today-intro + .today .today-grid { gap: var(--wb-gap); }
 .wb-personal-card {
   background: var(--ui-surface); border: 1px solid var(--ui-line); border-radius: var(--wb-radius); min-width: 0;
-  box-shadow: 0 2px 3px rgb(0 0 0 / 1%);
+  box-shadow: var(--wb-card-shadow), 0 2px 3px light-dark(transparent, rgb(0 0 0 / 1%));
 }
 @media (max-width: 760px) {
   .wb-today-intro { padding-top: 18px; }

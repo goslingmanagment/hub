@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowDown, ArrowLeft, ChartSpline, ChevronRight, Users } from "lucide-react";
 import { day, money, time } from "./format";
+import { Avatar } from "./ui";
 import { dayCaption, displayAmount, present, rowCaption, type Row, type SalesColumn, type Summary } from "./salesDays";
 
 function Delta({ value, old, prior }: { value: number | null; old: number | null | undefined; prior: string }) {
@@ -18,10 +19,12 @@ function RowName({ row, me }: { row: Row; me: boolean }) {
   const name = row.personName;
   return (
     <span className="dailyName">
-      <span className={"dailyInitial" + (name ? "" : " dailyTeamIcon")} aria-hidden>
-        {name ? name.charAt(0) : <Users size={16} />}
-        {row.live && <i className="dot mint" />}
-      </span>
+      {name ? <Avatar className="dailyInitial" name={name} live={row.live} /> : (
+        <span className="dailyInitial dailyTeamIcon" aria-hidden>
+          <Users size={16} />
+          {row.live && <i className="dot mint" />}
+        </span>
+      )}
       <span>
         <b>{me ? "Мои продажи" : (name ?? "Вся команда")}</b>
         <small>{rowCaption(row.total)}</small>

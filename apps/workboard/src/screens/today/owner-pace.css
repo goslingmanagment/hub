@@ -6,7 +6,7 @@
 }
 .wp-head { padding: 16px var(--pad); flex-wrap: wrap; gap: 10px 20px; }
 .wp-title { flex-wrap: wrap; gap: 2px; margin-right: auto; }
-.wp-title h2 svg { color: var(--accent); }
+.wp-title h2 svg { color: light-dark(var(--plot), var(--accent)); }
 .wb-studio .wp-title .iconbtn { color: var(--muted); width: 28px; }
 .wp-title small { white-space: nowrap; margin-left: 6px; }
 .wp-total { gap: 5px; font-size: 14px; white-space: nowrap; color: var(--muted); }
@@ -18,32 +18,37 @@
   min-height: 32px;
   border-radius: 8px;
   color: var(--red);
-  background: color-mix(in srgb, currentColor 9%, transparent);
+  background: light-dark(var(--ui-bad-soft), color-mix(in srgb, currentColor 9%, transparent));
   font-size: 13px;
   font-weight: 540;
   white-space: nowrap;
 }
-.wp-actions .wp-filter:hover { background: color-mix(in srgb, currentColor 16%, transparent); }
+.wp-actions .wp-filter:hover { background: light-dark(#ffdde5, color-mix(in srgb, currentColor 16%, transparent)); }
 .wp-actions .wp-filter[aria-pressed=true] { color: var(--text); background: var(--hover); }
 .wp-card > p, .wp-unavailable { color: var(--amber); font-size: 13px; gap: 12px; }
 .wp-card > p { padding: 0 var(--pad) 12px; }
 .wp-card table { width: 100%; border-collapse: separate; border-spacing: 0; line-height: 1.3; }
 .wp-card :is(th, td) { padding: 8px 10px; text-align: right; vertical-align: middle; white-space: nowrap; }
 .wp-card th:first-child { padding-left: var(--pad); text-align: left; }
-.wp-card thead th { background: var(--inset); color: var(--muted); font-size: 12px; font-weight: 520; }
+.wp-card thead th {
+  background: light-dark(var(--ui-hover-soft), var(--inset));
+  box-shadow: inset 0 1px light-dark(var(--soft), transparent), inset 0 -1px light-dark(var(--soft), transparent);
+  color: var(--muted); font-size: 12px; font-weight: 520;
+}
 .wp-card thead th span { display: inline-flex; gap: 5px; align-items: center; }
 .wp-card thead th:nth-child(4) { text-align: left; }
 .wp-card thead th:nth-child(8) { text-align: left; padding-left: 21px; }
 .wp-row { position: relative; --pace: var(--muted); }
-.wp-row[data-tone=green] { --pace: var(--green); }
-.wp-row[data-tone=red] { --pace: var(--red); }
+.wp-row[data-tone=green] { --pace: var(--green); --bar: var(--wb-plot-good); }
+.wp-row[data-tone=red] { --pace: var(--red); --bar: var(--wb-plot-bad); }
 .wp-row[data-tone=blue] { --pace: var(--blue); }
 .wp-row[data-tone=purple] { --pace: var(--purple); }
 .wp-row:not(:first-child) > * { border-top: 1px solid var(--soft); }
 .wp-row > * { height: 55px; }
-.wp-row:hover, .wp-row:focus-within, .wp-row[data-open] { background: var(--hover); }
+.wp-row:hover { background: light-dark(var(--ui-hover-soft), var(--hover)); }
+.wp-row:focus-within, .wp-row[data-open] { background: var(--hover); }
 .wp-who { gap: 9px; }
-.wb-studio .wp-who .avatar { width: 29px; height: 29px; font-size: 13px; background: var(--inset); color: var(--secondary); }
+.wb-studio .wp-who .avatar { width: 29px; height: 29px; font-size: 13px; background: light-dark(var(--initial-bg), var(--inset)); color: var(--initial-ink); }
 .wp-who .wp-name {
   font-weight: 560;
   max-width: 16ch;
@@ -58,8 +63,8 @@
 .wp-strong { color: var(--secondary); }
 .wp-meter { min-width: 106px; gap: 9px; }
 .wp-meter > span { width: 4ch; color: var(--secondary); text-align: right; font-size: 13px; }
-.wp-scale { height: 6px; border-radius: 5px; flex: 1; background: var(--line); position: relative; pointer-events: none; }
-.wp-scale i { display: block; height: 100%; background: var(--pace); border-radius: inherit; }
+.wp-scale { height: 6px; border-radius: 5px; flex: 1; background: light-dark(var(--wb-track), var(--line)); position: relative; pointer-events: none; }
+.wp-scale i { display: block; height: 100%; background: var(--bar, var(--pace)); border-radius: inherit; }
 .wp-scale span {
   position: absolute;
   transform: translateX(-50%);
@@ -67,7 +72,7 @@
   height: 12px;
   width: 2px;
   border-radius: 2px;
-  background: var(--secondary);
+  background: light-dark(var(--text), var(--secondary));
   box-shadow: 0 0 0 1px var(--card);
 }
 .wp-card td.wp-state { text-align: left; padding-left: 21px; color: var(--pace); }

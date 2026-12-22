@@ -10,11 +10,19 @@
   color: var(--muted); font-size: 12.5px; line-height: 1.5;
 }
 .wb-studio .person-overview .overview-tail button { margin-left: auto; color: var(--accent); }
-.wb-studio .person-overview .goal h2 { color: #fcf9f8; }
+.wb-studio .person-overview .goal h2 { color: var(--goal-ink); }
 @container daily (max-width: 1030px) {
   .wb-studio .homegrid.personalgrid.person-overview { grid-template-columns: minmax(0, 1fr); }
   .wb-studio .person-overview .goal { min-height: 0; background-position: center 32%; }
   .wb-studio .person-overview .goalbody { max-width: 370px; margin-top: 12px; }
+}
+@container daily (min-width: 700px) and (max-width: 1030px) {
+  .wb-studio .person-overview .goal::after {
+    position: absolute;
+    inset: 0 0 0 410px;
+    margin: 0;
+    mask-image: linear-gradient(to right, transparent, black 35%);
+  }
 }
 @container daily (max-width: 620px) {
   .wb-studio .person-overview .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
