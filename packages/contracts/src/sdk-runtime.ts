@@ -1,3 +1,4 @@
+import type { WbEvent } from "@agency_hub_core/shared";
 import type { z } from "zod";
 
 import { routeSchemas } from "./routes.ts";
@@ -661,6 +662,34 @@ export function streamAiGateway(options: KernelClientOptions, input: {
         );
       }
       input.onFrame(parsed.data);
+    }
+  });
+}
+
+/**
+ * Workboard's stream (`workboardStream`, routes-workboard-rows.ts): each event in its order until Hub closes, or `close()`.
+ * `client.workboardStream` asks the same address for one JSON answer of the same events: for a network that keeps a stream
+ * to itself. Hub has no room for one more stream — it answers this one as JSON too, and the events say when to come again.
+ *
+ * Nothing here opens it again: the reader does, from the cursor it stands at. `close()` ends `done` without an error.
+ */
+export function streamWorkboard(options: KernelClientOptions, input: {
+  query: Omit<zod.input<(typeof routeSchemas)["workboardStream"]["querystring"]>, "wait">;
+  onEvent: (event: WbEvent) => void;
+  signal?: AbortSignal;
+}): KernelStreamHandle {
+  const def = { method: "GET", path: "/api/v1/workboard/stream" };
+  return runSseStream(input.signal, async (signal) => {
+    const response = await openSseResponse({ options, method: def.method, path: `${def.path}${buildQuery(input.query)}`, signal });
+    if (!response.ok || !response.body) await throwForErrorResponse(def, response, options, null);
+    if (response.headers.get("content-type")?.includes("application/json") === true) {
+      const { events } = await response.json() as { events: WbEvent[] };
+      for (const event of events) if (!signal.aborted) input.onEvent(event);
+      return;
+    }
+    for await (const frame of parseSseStream(response.body!, signal)) {
+      if (signal.aborted) return;
+      if (frame.event !== null && frame.data !== "") input.onEvent(JSON.parse(frame.data) as WbEvent);
     }
   });
 }

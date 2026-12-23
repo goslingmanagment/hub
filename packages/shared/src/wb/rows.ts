@@ -1,4 +1,4 @@
-import type { WbKindName, WireChange, WireRow } from "./types.ts";
+import type { WbKindName, WbRevoked, WireChange, WireRow } from "./types.ts";
 
 /** Which rows of a kind: every condition given has to hold, none given — all of them. */
 export interface WbWhere {
@@ -103,7 +103,7 @@ export class WbRowSet {
   }
 
   /** The rows a reader may no longer have. What is left stays whole: it is all there is for them. */
-  drop(what: "all" | { kinds: readonly WbKindName[] } | { pages: readonly number[] }): void {
+  drop(what: "all" | WbRevoked): void {
     if (what === "all") {
       this.kinds.clear();
       return;
@@ -113,7 +113,9 @@ export class WbRowSet {
         if (what.kinds.includes(kind)) this.kinds.delete(kind);
         continue;
       }
-      const lost = [...kept.rows.values()].filter((row) => row.p !== undefined && what.pages.includes(row.p));
+      const lost = [...kept.rows.values()].filter((row) => ("pages" in what
+        ? row.p !== undefined && what.pages.includes(row.p)
+        : row.u !== undefined && what.users.includes(row.u)));
       for (const row of lost) this.forget(kept, row);
       if (lost.length > 0) kept.version += 1;
     }

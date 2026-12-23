@@ -111,15 +111,42 @@ export interface WbHealth {
   ledger: { ok: boolean; asOf: string | null };
 }
 
-/** One frame of the stream, and one entry of its JSON form. */
+/**
+ * One frame of the stream, and one entry of its JSON form. After `resync`, `bye`, `revoke: all` and an `upgrade` that is
+ * not compatible Hub says nothing more and closes; the reader does what the word says and opens another.
+ */
 export type WbEvent =
+  /** `cursor` — where the frames start: the reader's own, or Hub's when they came with none. */
   | { t: "hello"; epoch: string; cursor: WbCursor; build: string; schema: number; now: string; health: WbHealth }
-  /** Whole revisions only. `prev` is the reader's cursor before it: another one — a frame was lost, and they ask anew. */
+  /**
+   * Whole revisions only. `prev` is the reader's cursor before it: another one — a frame was lost, and they ask anew.
+   * Changes of nobody's concern here move the cursor with an empty list.
+   */
   | { t: "rows"; prev: WbCursor; cursor: WbCursor; changes: WireChange[]; at: string }
   | { t: "state"; health: WbHealth }
+  /** Every five seconds. `cursor` is the reader's own. `dirtyMs` — how far the rows of a lane may be behind the data. */
   | { t: "beat"; cursor: WbCursor; now: string; dirtyMs: Record<WbLane, number> }
-  | { t: "revoke"; what: "all" | { pages: number[] } | { kinds: WbKindName[] } }
-  | { t: "resync"; why: "epoch" | "floor" | "too_many" | "rights" | "lost" }
+  /** Rows to forget at once. `all` — the sign-in is no more. */
+  | { t: "revoke"; what: "all" | WbRevoked }
+  /** Ask for the rows anew and put them in place of these; then the stream from their cursor. */
+  | { t: "resync"; why: WbResyncWhy }
+  /** The page's code is of another build. Not compatible: it does not read this Hub's rows. */
   | { t: "upgrade"; build: string; compatible: boolean }
-  /** Hub restarts. */
+  /** Hub restarts, or has no room for one more reader. */
   | { t: "bye"; retryMs: number };
+
+/** What a reader has lost: `WbRowSet.drop`. */
+export type WbRevoked = { pages: number[] } | { users: number[] } | { kinds: WbKindName[] };
+
+export type WbResyncWhy =
+  /** The revisions were counted anew. */
+  | "epoch"
+  /** The reader slept longer than what is gone is remembered. */
+  | "floor"
+  | "too_many"
+  /** The reader sees other rows than before. */
+  | "rights"
+  /** Other kinds are served from the rows than before. */
+  | "kinds"
+  /** A frame could not be made. */
+  | "lost";

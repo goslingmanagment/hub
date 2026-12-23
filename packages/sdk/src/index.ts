@@ -30,6 +30,8 @@ export {
   routeSchemas,
   streamAiFeature,
   streamAiGateway,
+  // Workboard's rows as they change (routes-workboard-rows.ts).
+  streamWorkboard,
   // The feature lane's frames are a SUPERSET of the raw gateway's (#140
   // debug echo): a client handling streamAiFeature must widen to
   // AiFeatureStreamFrame, not AiGatewayStreamFrame.
@@ -40,6 +42,8 @@ export {
   type AiStreamCapability,
   type KernelStreamHandle,
   type SyncEvent,
+  type WorkboardRowsResponse,
+  type WorkboardStreamResponse,
 } from "@agency_hub_core/contracts";
 export { kernelOperations } from "./operations.ts";
 export { KERNEL_CONTRACT_HASH, KERNEL_SDK_VERSION } from "./meta.ts";

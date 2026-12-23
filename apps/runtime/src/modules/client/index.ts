@@ -24,6 +24,7 @@ import { registerClientFanCardRoutes } from "./fan-card.ts";
 import { registerClientFanMarksRoutes } from "./fan-marks.ts";
 import { registerChatterStatsRoutes } from "./chatter-stats.ts";
 import { registerAccountReportsRoutes } from "./account-reports.ts";
+import { registerWorkboardRowRoutes } from "./workboard-rows.ts";
 import { registerWorkboardTodayRoutes } from "./workboard-today.ts";
 import { registerAccountPayRoutes } from "./account-pay.ts";
 import { registerAccountPotsRoutes } from "./account-pots.ts";
@@ -90,6 +91,7 @@ export async function registerClientRoutes(server: ApiServer, ctx: ApiModuleCont
   registerAccountReportsRoutes(server, ctx);
   registerWorkboardTodayRoutes(server, ctx);
   registerWorkboardLiveRoutes(server, ctx);
+  registerWorkboardRowRoutes(server);
   registerAccountPayRoutes(server, ctx);
   registerAccountPotsRoutes(server, ctx);
   registerShiftReportNotesRoutes(server, ctx);

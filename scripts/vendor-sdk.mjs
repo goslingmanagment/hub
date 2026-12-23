@@ -21,7 +21,7 @@
 // against core@main.
 
 import { execSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -102,6 +102,20 @@ writeFileSync(
   join(staging, "src/shared/index.ts"),
   'export * from "./types";\nexport * from "./time";\nexport * from "./spender-retention";\nexport * from "./ai-stop-reason";\nexport * from "./ofapi-vendor-usage";\nexport * from "./ofapi-collection-registry";\nexport * from "./ofapi-read-catalog";\nexport * from "./ofapi-export-profiles";\nexport * from "./publications";\nexport * from "./money";\nexport * from "./people-messages";\nexport * from "./forbidden-words";\nexport * from "./page-manage";\n',
 );
+
+// Workboard's rows on the wire: the answers' shapes and every file they reach.
+const wbFiles = new Set();
+for (const queue = ["wb/answers.ts", "wb/types.ts"]; queue.length > 0;) {
+  const file = queue.pop();
+  if (wbFiles.has(file) || existsSync(join(staging, "src/shared", file))) continue;
+  wbFiles.add(file);
+  mkdirSync(dirname(join(staging, "src/shared", file)), { recursive: true });
+  stageFile(`packages/shared/src/${file}`, join(staging, "src/shared", file), []);
+  for (const [, next] of readFileSync(join(coreRoot, "packages/shared/src", file), "utf8").matchAll(/from\s+"(\.[^"]+)"/g)) {
+    queue.push(join(dirname(file), next));
+  }
+}
+appendFileSync(join(staging, "src/shared/index.ts"), 'export * from "./wb/answers";\nexport * from "./wb/types";\n');
 
 const toShared = [["@agency_hub_core/shared", "../shared/index"]];
 // The contracts the SDK needs: everything the barrel reaches by relative imports, followed to the end. This used to
