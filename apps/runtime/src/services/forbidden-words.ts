@@ -17,7 +17,7 @@ import {
   type Database,
   type ModelForbiddenWordRow,
 } from "@agency_hub_core/db";
-import { findForbiddenWords, parseForbiddenTerm, type ForbiddenWordHit, type ForbiddenWordRule } from "@agency_hub_core/shared";
+import { parseForbiddenTerm, type ForbiddenWordRule } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { recordAudit, type AuditContext } from "./auth.ts";
@@ -26,12 +26,6 @@ import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
 /** The model's live words as the check reads them. */
 export async function readModelForbiddenRules(db: Database, modelId: number): Promise<ForbiddenWordRule[]> {
   return (await listModelForbiddenWords(db, modelId)).map(({ id, term, matchKind, severity }) => ({ id, term, matchKind, severity }));
-}
-
-/** The words of the model's dictionary `text` carries, blocking first. */
-export async function checkModelText(db: Database, modelId: number, text: string): Promise<ForbiddenWordHit[]> {
-  if (text.trim() === "") return [];
-  return findForbiddenWords(text, await readModelForbiddenRules(db, modelId));
 }
 
 function wordWire(row: ModelForbiddenWordRow): ModelForbiddenWord {

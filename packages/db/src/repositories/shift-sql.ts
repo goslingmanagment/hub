@@ -62,25 +62,12 @@ export function sentMediaKeySql(alias: string): SQL {
 }
 
 /**
- * The page message (its page, platform and ref) is one the extension reported sent with the Hi button: a greeting from
- * the page's set to a new fan. It is the chatter's own work, seen in «Приветствия», and never a mass message (owner,
- * 2026-11-08): neither one text to many chats in an hour nor a broadcast, though the set's texts repeat by design. Such
- * a send neither is one nor counts towards one.
- */
-export function hiGreetingSql(columns: { pageId: string; platform: string; ref: string }): SQL {
-  const [pageId, platform, ref] = [columns.pageId, columns.platform, columns.ref].map(columnOf);
-  return sql`exists (
-    select 1 from client_send_attributions hi
-    where hi.page_id = ${pageId} and hi.platform = ${platform} and hi.platform_message_id = ${ref} and hi.composed_with = 'hi')`;
-}
-
-/**
  * A broadcast with names (owner, 2026-11-08): one file set at one price (none — 0) from one sender (the reported
  * author; no author — one unknown sender) to `minChats` chats of a page or more within an hour is a mass message, the
  * texts and names in it different or not. A message of it stays personal when it carries a live answer: `ownWords`
  * words or more of its own beyond the broadcast's template — words no other message of the broadcast within an hour
- * of it has (letters and digits, two or more). A Fansly mass message (type 2) is one already; a Hi greeting
- * (`hiGreetingSql`) never is.
+ * of it has (letters and digits, two or more). A Fansly mass message (type 2) is one already; a Hi greeting (`hi`)
+ * never is.
  *
  * Produces broadcast_refs (page_id, ref) from a source with one row per send and a non-null
  * conversation. Unknown authors belong to the same batch, as with IS NOT DISTINCT FROM.

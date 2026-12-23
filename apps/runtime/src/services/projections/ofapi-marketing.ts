@@ -175,11 +175,8 @@ async function projectMaterial(db: Database, input: { source: MarketingResponseS
     await upsert(db, { ...pixel, observedAt: at.toISOString() }, observationId, source.credentialFingerprint, true);
 }
 
-/** Registered administrative projection: its authority is an encrypted operator
- * response plus frozen intent, never a synthesized page business event. */
-export const OFAPI_MARKETING_ADMIN_PROJECTION = { name: "ofapi_marketing_configuration", version: 1, sourceKind: OFAPI_MARKETING_RESPONSE_KIND,
-  tables: ["ofapi_marketing_resources", "ofapi_marketing_projection_receipts"], run: runOfapiMarketingProjection, rebuild: rebuildOfapiMarketingProjection } as const;
-
+/** Administrative projection: its authority is an encrypted operator response
+ * plus frozen intent, never a synthesized page business event. */
 export async function runOfapiMarketingProjection(app: AppContext, options: { observationId?: number; limit?: number } = {}) {
   const rows = (await app.db.execute<{ id: string; account_id: string | null }>(sql`select o.id,o.account_id from observations o
     left join ofapi_marketing_projection_receipts r on r.observation_id=o.id where o.kind=${OFAPI_MARKETING_RESPONSE_KIND} and o.source='operator'

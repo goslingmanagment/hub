@@ -2857,26 +2857,6 @@ export const ofapiWebhookEvents = pgTable(
   }),
 );
 
-// One global contiguous replay floor for v1 SSE rows removed from the webhook
-// journal. Cleanup cannot advance it past a retained replayable blocker.
-export const ofapiFanoutReplayState = pgTable(
-  "ofapi_fanout_replay_state",
-  {
-    singleton: boolean("singleton").primaryKey().default(true),
-    replayFloor: bigint("replay_floor", { mode: "number" }).notNull().default(0),
-    legacyHighWater: bigint("legacy_high_water", { mode: "number" }).notNull().default(0),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
-  },
-  (table) => ({
-    singletonCheck: check("ofapi_fanout_replay_state_singleton_check", sql`${table.singleton}`),
-    floorCheck: check("ofapi_fanout_replay_state_floor_check", sql`${table.replayFloor} >= 0`),
-    legacyHighWaterCheck: check(
-      "ofapi_fanout_replay_state_legacy_high_water_check",
-      sql`${table.legacyHighWater} >= 0`,
-    ),
-  }),
-);
-
 // Heartbeat table for the in-dashboard Configuration surface. Each running process
 // (api, worker) upserts a row carrying the sanitized config values it is actually
 // using (RunningSnapshot from the config registry), so the page can show per-instance
@@ -3065,87 +3045,6 @@ export const domainEvents = pgTable(
     pk: primaryKey({ columns: [table.id, table.occurredAt] }),
     accountSeqIdx: index("domain_events_account_seq_idx").on(table.accountId, table.accountSeq),
     typeOccurredIdx: index("domain_events_type_occurred_idx").on(table.type, table.occurredAt),
-  }),
-);
-
-// Platform-neutral message archive — a rebuildable projection fed
-// by message.* domain events (facts live upstream in observations/events).
-export const messageArchive = pgTable(
-  "message_archive",
-  {
-    id: bigserial("id", { mode: "number" }).primaryKey(),
-    accountId: bigint("account_id", { mode: "number" })
-      .references(() => pages.id, { onDelete: "restrict" })
-      .notNull(),
-    platform: text("platform").notNull(),
-    nativeAccountRef: text("native_account_ref"),
-    conversationRef: text("conversation_ref"),
-    messageRef: text("message_ref").notNull(),
-    fanNativeId: text("fan_native_id"),
-    senderRole: text("sender_role").default("unknown").notNull(),
-    isSentByMe: boolean("is_sent_by_me").default(false).notNull(),
-    occurredAt: timestamp("occurred_at", { withTimezone: true }),
-    textPlain: text("text_plain").default("").notNull(),
-    nativeMessageId: bigint("native_message_id", { mode: "bigint" }),
-    textHtml: text("text_html"),
-    priceMills: bigint("price_mills", { mode: "bigint" }),
-    isOpened: boolean("is_opened"),
-    isNew: boolean("is_new"),
-    isTip: boolean("is_tip").default(false).notNull(),
-    tipAmountMills: bigint("tip_amount_mills", { mode: "bigint" }).default(0n).notNull(),
-    tipTextPlain: text("tip_text_plain"),
-    inReplyToRef: text("in_reply_to_ref"),
-    replyMetadata: jsonbSafe("reply_metadata").$type<Record<string, unknown>>(),
-    mediaMetadata: jsonbSafe("media_metadata").$type<Array<Record<string, unknown>>>().default([]).notNull(),
-    originClass: text("origin_class"),
-    materialObservedAt: timestamp("material_observed_at", { withTimezone: true }),
-    replyParentObservedAt: timestamp("reply_parent_observed_at", { withTimezone: true }),
-    replyRootObservedAt: timestamp("reply_root_observed_at", { withTimezone: true }),
-    // R20 HF-7д0 (0270): Fansly's automation markers and which of them any
-    // applied material head carried (FANSLY_WS_LIVE_FIELD bits, as
-    // dm_live_messages.field_mask); null mask = unknown.
-    messageType: integer("message_type"),
-    correlationId: text("correlation_id"),
-    markerFieldMask: integer("marker_field_mask"),
-    vendorChangedAt: timestamp("vendor_changed_at", { withTimezone: true }),
-    sourceAccountSeq: bigint("source_account_seq", { mode: "number" }),
-    servingContractVersion: integer("serving_contract_version").default(0).notNull(),
-    deletedAt: timestamp("deleted_at", { withTimezone: true }),
-    sourceEventId: bigint("source_event_id", { mode: "number" }),
-    backfillSource: text("backfill_source"),
-    // Drift fix (Agent Read Plane 0a): present in the database since
-    // migrations/0059. True while the row is a tombstone-first stub (a
-    // message.deleted applied before its content event): the content is a
-    // placeholder until the content event hydrates it, and content writers only
-    // overwrite rows still flagged here.
-    contentPending: boolean("content_pending").default(false).notNull(),
-    archivedAt: timestamp("archived_at", { withTimezone: true }).defaultNow().notNull(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
-  },
-  (table) => ({
-    uniq: unique("message_archive_account_id_platform_message_ref_key").on(
-      table.accountId,
-      table.platform,
-      table.messageRef,
-    ),
-    accountConvIdx: index("message_archive_account_conv_idx").on(
-      table.accountId,
-      table.conversationRef,
-      table.occurredAt,
-    ),
-    accountOccurredIdx: index("message_archive_account_occurred_idx").on(
-      table.accountId,
-      table.occurredAt,
-    ),
-    // Drift fix (Agent Read Plane 0a): this index has existed in the database
-    // since migrations/0059 and was simply missing from the model. The plane's
-    // search operation serves from exactly this expression, and a model that
-    // does not know the index exists invites a duplicate one in a later
-    // migration. No new migration — the database is already correct.
-    textSearchIdx: index("message_archive_text_search_idx").using(
-      "gin",
-      sql`to_tsvector('simple', ${table.textPlain})`,
-    ),
   }),
 );
 

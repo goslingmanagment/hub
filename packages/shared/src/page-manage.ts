@@ -18,8 +18,6 @@ export type PageChangeStatus = (typeof PAGE_CHANGE_STATUSES)[number];
 
 /** A change still holds its entity (one open change per page and entity). */
 export const PAGE_CHANGE_OPEN_STATUSES: readonly PageChangeStatus[] = ["draft", "approved", "pre_reading", "waiting_think_time", "writing", "verifying", "unknown", "held"];
-/** A change that is over: nothing of it will be written. */
-export const PAGE_CHANGE_FINISHED_STATUSES: readonly PageChangeStatus[] = ["applied", "stale", "rejected", "refused", "discarded"];
 
 export const PAGE_CHANGE_STEP_STATES = [
   "pending", "pre_reading", "waiting", "sending", "verifying",
@@ -62,19 +60,6 @@ export function pageManageGapMs(stepId: number): number {
   const band = PAGE_MANAGE_LIMITS.betweenWritesMs;
   return Math.max(PAGE_MANAGE_LIMITS.betweenWritesFloorMs, band.min + ((stepId * 7919) % (band.max - band.min + 1)));
 }
-
-/** The routes a step of each kind may send. */
-export const PAGE_CHANGE_STEP_ROUTES: Readonly<Record<PageChangeKind, readonly string[]>> = {
-  display_name: ["manage.display_name"],
-  bio: ["manage.profile_bio"],
-  tags: ["manage.tag_add", "manage.tag_delete"],
-  automated_message: ["manage.automated_create", "manage.automated_edit"],
-  tier: ["manage.tier_edit"],
-  tier_order: ["manage.tier_order"],
-  wall: ["manage.wall_save"],
-  wall_order: ["manage.wall_order"],
-  pins: ["manage.pin_add", "manage.pin_move", "manage.pin_remove"],
-};
 
 /** A write of text a fan reads (a name, a bio, a message): the longer think time. */
 export function pageChangeIsText(route: string): boolean {

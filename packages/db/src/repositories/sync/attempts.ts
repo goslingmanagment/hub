@@ -378,27 +378,6 @@ export async function insertSiteAdmission(
 }
 
 /**
- * The page's API site/login sends since `since` (WS upgrades excluded,
- * including legacy class-site rows; the site's hour ceiling,
- * spec §3), counted as the route clocks count them: a recorded send, or an
- * attempt that may have gone out (`admitted`, `sent`, `unknown`). A short
- * range scan of `sync_attempts_page_admitted`.
- */
-export async function countSiteSendsSince(db: Database, input: { pageId: number; since: Date }): Promise<number> {
-  const result = await db.execute<{ sends: number }>(sql`
-    select count(*)::int as sends
-      from sync_attempts a
-     where a.page_id = ${input.pageId}
-       and a.admitted_at >= ${input.since}::timestamptz
-       and a.origin in ('site', 'login')
-       and (a.origin <> 'site' or a.operation is distinct from 'ws.upgrade')
-       and not a.shadow
-       and (a.sent_at is not null or a.outcome in ('admitted', 'sent', 'unknown'))
-  `);
-  return Number(result.rows[0]?.sends ?? 0);
-}
-
-/**
  * Variant Б (0289, protocol minor 6): an observed site send that the engine's
  * start closed `unknown` (`recoverUnfinishedAttempts`: its end not heard
  * yet) while the page's browser still holds its end for the engine — it is

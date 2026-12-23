@@ -23,7 +23,7 @@ export function agoText(iso: string, now: number): string {
   return formatAgo(iso, now);
 }
 
-export const money = (mills: number) => formatUsdFromMills(mills);
+const money = (mills: number) => formatUsdFromMills(mills);
 export const count = (value: number) => value.toLocaleString("ru-RU");
 
 export const linkKindLabels = { tracking: "Трекинг-ссылка", trial: "Пробная ссылка" } as const;
@@ -231,20 +231,4 @@ export function filterLinks(links: readonly OfLink[], filter: LinkFilter): OfLin
   if (filter === "active") return links.filter((link) => link.state === "active");
   if (filter === "closed") return links.filter((link) => link.state !== "active");
   return [...links];
-}
-
-/** Totals of what is shown: fans are claims of trial links plus subscribers
- * of tracking links; money over the links that know it. */
-export function linkTotals(links: readonly OfLink[]) {
-  let clicks = 0;
-  let fans = 0;
-  let vendorMills = 0;
-  let unknownMoney = 0;
-  for (const link of links) {
-    clicks += link.clicks;
-    fans += link.fans ?? 0;
-    if (link.vendorMoney.netMills === null) unknownMoney += 1;
-    else vendorMills += link.vendorMoney.netMills;
-  }
-  return { clicks, fans, vendorMills, unknownMoney };
 }

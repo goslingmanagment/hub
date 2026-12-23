@@ -269,19 +269,12 @@ export async function upsertPostLike(
   });
 }
 
-// ── subject_refresh_state (capture-plane operational state, §3.4) ────────────
-
-export type LegacySubjectRefreshPlane =
-  | "media_stats"
-  | "post_replies"
-  | "post_engagement"
-  | "of_post_stats";
-
 // ── the post_replies walk queue (WP-F5) ──────────────────────────────────────
 //
-// SAME TABLE, SECOND PLANE. WP-F2 writes `plane='media_stats'` dirty marks and
-// fetches nothing; WP-F5 writes and reads `plane='post_replies'`, where one row
-// = one root post and `known_count` = the reply count that walk last saw.
+// `subject_refresh_state`, SECOND PLANE. WP-F2 writes `plane='media_stats'`
+// dirty marks and fetches nothing; WP-F5 writes and reads
+// `plane='post_replies'`, where one row = one root post and `known_count` =
+// the reply count that walk last saw.
 //
 // It lives here rather than in a twin table for the reason §3.4 gives: a queue
 // column riding on the rebuildable `creator_posts` would be wiped by an ordinary

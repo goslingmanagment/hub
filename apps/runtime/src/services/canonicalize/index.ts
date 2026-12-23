@@ -194,8 +194,8 @@ export const CANONICALIZER_FAMILIES: readonly CanonicalizerFamily[] = [
   // `fansly.ws_signal_observed` since step 4 (#441, #447): the live path and
   // the recovery manifest decode the journaled frame itself. With no drafts
   // the sweep only stamps the frame, so no event and no checkpoint per frame.
-  // A future reader registers canonicalizeFanslyWsObservation with a version
-  // bump, and the sweep replays the journaled frames.
+  // A future reader registers its canonicalizer with a version bump, and the
+  // sweep replays the journaled frames.
   {
     source: "fansly_ws", lane: "signals", kinds: [FANSLY_WS_CAPTURE_KIND], version: 1,
     canonicalize: () => [], canParse: canParseFanslyWsObservation,

@@ -10,20 +10,13 @@ import { toDate, toRequiredDate } from "./values.ts";
 // `repositories/sync/pages.ts` only (`setPageHold`, `clearPageHold`,
 // `setResourceHold`, `writeSyncRouteState`), under the page row's lock.
 
-export const SYNC_HOLD_SCOPES = ["page", "route", "resource"] as const;
-
 /** What stops every request of a page: its credentials hold (`auth`,
  *  `identity_mismatch`: at most one) and its network back-off. */
 export const SYNC_PAGE_HOLD_KINDS = ["auth", "identity_mismatch", "network"] as const;
 export type SyncPageHoldKind = (typeof SYNC_PAGE_HOLD_KINDS)[number];
 
-/** A route of a page after a 429: its hold, and its durable slowdown state. */
-export const SYNC_ROUTE_HOLD_KINDS = ["route_hold", "route_budget"] as const;
-
 /** A resource file's breaker. */
 export const SYNC_RESOURCE_HOLD_KIND = "resource_breaker";
-
-export const SYNC_HOLD_KINDS = [...SYNC_PAGE_HOLD_KINDS, ...SYNC_ROUTE_HOLD_KINDS, SYNC_RESOURCE_HOLD_KIND] as const;
 
 /** `sync_holds.key` of a page-scope row. */
 export const SYNC_PAGE_HOLD_KEY = "";

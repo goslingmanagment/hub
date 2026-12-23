@@ -471,12 +471,6 @@ export async function setHandinLateSales(db: Database, input: { handinId: number
   await db.execute(sql`update shift_handins set late_sales = ${input.lateSales}, updated_at = clock_timestamp() where id = ${input.handinId}`);
 }
 
-/** The report's «после сдачи» mark (0413). */
-export async function findHandinLateSales(db: Database, handinId: number): Promise<number> {
-  const result = await db.execute<Row>(sql`select late_sales from shift_handins where id = ${handinId}`);
-  return result.rows[0] === undefined ? 0 : num(result.rows[0].late_sales);
-}
-
 /** The newest version of every report holding each sale, with what it says of the line (who took a given sale back). */
 export async function listCurrentWordsOfSales(db: Database, transactionIds: readonly number[]): Promise<Array<{ userId: number; transactionId: number; statement: string | null }>> {
   if (transactionIds.length === 0) return [];

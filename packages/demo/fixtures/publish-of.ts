@@ -9,7 +9,6 @@ import {
   ofLinks,
   ofapiExportJobs,
   ofapiIntents,
-  ofapiMarketing,
   ofapiMedia,
   profileVisitors,
 } from "./publish-of-ofapi.ts";
@@ -17,7 +16,7 @@ import { demoPublications } from "./publish-of-publications.ts";
 import { ofapiVaultLists } from "./publish-of-vault-lists.ts";
 
 /** Demo answers of this area's screens (see demo/core.ts): «Публикации» and
- *  OnlyFans through the vendor (links, Smart Links, media, exports, actions). */
+ *  OnlyFans through the vendor (links, media, exports, actions). */
 
 /** The OnlyFans page of `?pageId=`, or the 404 a page without a vendor account answers. */
 function mappedPage(request: DemoRequest): DemoPage | DemoReply {
@@ -57,8 +56,6 @@ export const publishOfHandlers: DemoHandlers = {
     if (!page) return demoError(404, "Not Found", "OnlyFans page not found");
     return ofLinks(request.now, page.id);
   },
-
-  ofapiMarketingGet: (request) => ofapiMarketing(request.now),
 
   ofapiMediaGet: (request) => {
     const page = mappedPage(request);
