@@ -457,7 +457,7 @@ export const SCREENS: readonly Screen[] = [
   },
   {
     // «Продажи» (it was «Что продаёт»; products plan §2.3): every role's, Hub cuts each read to the viewer's teams.
-    id: "sales", path: "/workboard/sales", label: "Продажи", title: "Продажи", section: "team", product: "workboard", roles: ["owner", "team_lead", "chatter"], icon: "TrendingUp",
+    id: "sales", path: "/workboard/sales/price", label: "Продажи", title: "Продажи", section: "team", product: "workboard", roles: ["owner", "team_lead", "chatter"], icon: "TrendingUp",
     why: "Что и по какой цене покупают, как быстро отвечают, чья каждая продажа.",
     pageFilter: "any",
     // «Возврат фанов» and «Приветствия и охват» left its tabs on 12.11 (0 opened in 14 days): their addresses still open.
