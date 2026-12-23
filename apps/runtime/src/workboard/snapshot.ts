@@ -1,0 +1,105 @@
+import type { WbKindState } from "@agency_hub_core/db";
+import {
+  moscowDayOfMs, workboardPeriodOf, type WbKindName, type WbNeed, type WbRowsState, type WbViewer, type WorkboardBootAddress,
+} from "@agency_hub_core/shared";
+
+import type { AppContext } from "../bootstrap.ts";
+import { dayBefore, WB_LAST_DAY } from "./depths.ts";
+import { readWbMoment } from "./moment.ts";
+import { readPortion, wbRowsState } from "./portions.ts";
+import type { WbReader } from "./reader.ts";
+import { inWbSnapshot } from "./rows-read.ts";
+
+/**
+ * The rows the page itself comes with: what the first screen of its address is made of, of one moment of the database. The
+ * parts stand in the order of their worth: the first that does not fit goes with everything after it, and is asked for by
+ * the tab. A part is here whole or not at all, so nothing is ever counted of the beginning of a list.
+ */
+
+/** Before compression. */
+const LIMITS = { rows: 1_000, bytes: 180_000 };
+
+interface Shown {
+  viewer: WbViewer;
+  /** The address's period and what is behind it. */
+  search: URLSearchParams;
+  now: Date;
+  match: RegExpExecArray;
+}
+
+/** Everything of these kinds. */
+const all = (...kinds: WbKindName[]): WbNeed[] => kinds.map((kind) => ({ kind }));
+/** The person's own rows alone. */
+const own = (viewer: WbViewer) => ({ users: [...viewer.ownLogins] });
+const leads = (viewer: WbViewer) => viewer.owner || viewer.ledPages.size > 0;
+
+/** Yesterday, today and whatever comes: a shift begins before midnight. */
+const lately = (now: Date) => ({ from: dayBefore(now, 1), to: WB_LAST_DAY });
+
+/** The period of the address: its last day by now first, then the days before it. */
+function shown({ search, now }: Shown): { from: string; to: string }[] {
+  const today = moscowDayOfMs(now.getTime());
+  const { from, to } = workboardPeriodOf(search, today);
+  const last = to < today ? to : today;
+  const newest = { from: last, to: to < today ? to : WB_LAST_DAY };
+  return from < last ? [newest, { from, to: dayBefore(new Date(`${last}T12:00:00Z`), 1) }] : [newest];
+}
+
+const byDays = (days: readonly { from: string; to: string }[], kinds: readonly WbKindName[], where: { users?: number[] } = {}): WbNeed[] =>
+  days.flatMap((some) => kinds.map((kind) => ({ kind, ...where, days: some })));
+
+/** «Ждут вас» and its number: the matters, whether their kinds were asked for, the orders nobody leads. */
+const WAITING = all("matter", "matterCheck", "waitingOrders", "question");
+
+/** Every screen of Workboard: whose pages and people these are, and whether messages come in. */
+const FRAME = all("page", "person", "sourceHealth");
+
+/** An address → its parts beside the frame's; the first that matches. One that is not here comes with the frame alone. */
+const SCREENS: readonly { at: RegExp; needs: (shown: Shown) => WbNeed[] }[] = [
+  {
+    at: /^\/(?:today)?$/,
+    needs: ({ viewer, now }) => (leads(viewer)
+      ? [...WAITING, ...all("heldSend", "moneyTask", "pot"), ...byDays([lately(now)], ["shift", "dayPage", "report"])]
+      : [...byDays([lately(now)], ["shift", "shiftQuality", "report"], own(viewer)), ...WAITING, ...all("pot")]),
+  },
+  {
+    at: /^\/shifts(?:\/mine)?$/,
+    needs: (at) => (leads(at.viewer)
+      ? byDays(shown(at), ["shift", "dayPage", "report"])
+      : [...byDays(shown(at), ["shift", "shiftQuality"], own(at.viewer)), ...all("ledgerPay"), ...byDays(shown(at), ["sale"])]),
+  },
+  { at: /^\/shifts\/(?:team|reports)$/, needs: (at) => byDays(shown(at), ["shift", "dayPage", "report", "reportNote"]) },
+  {
+    at: /^\/report(?:\/(\d{1,15}))?$/,
+    needs: ({ viewer, now, match }) => [
+      ...(match[1] === undefined ? byDays([lately(now)], ["report"], own(viewer)) : [{ kind: "report" as const, keys: [String(Number(match[1]))] }]),
+      ...byDays([lately(now)], ["shift"], own(viewer)), ...byDays([lately(now)], ["sale"]),
+    ],
+  },
+  { at: /^\/waiting$/, needs: () => [...WAITING, ...all("heldSend", "moneyTask")] },
+  { at: /^\/reactivation$/, needs: () => all("pulsePage", "source") },
+  { at: /^\/customs(?:\/[^/]+)?$/, needs: () => all("custom", "finding") },
+  { at: /^\/team$/, needs: (at) => byDays(shown(at), ["shift"]) },
+  { at: /^\/money(?:\/mine)?$/, needs: () => all("ledgerPay", "guide") },
+  { at: /^\/money\/(?:debts|reports)$/, needs: (at) => [...all("ledgerPay", "ledgerQuestion"), ...byDays(shown(at), ["ledgerReport"])] },
+  { at: /^\/money\/pots$/, needs: () => all("pot") },
+];
+
+export function snapshotNeeds({ path, search }: WorkboardBootAddress, viewer: WbViewer, kinds: ReadonlyMap<WbKindName, Pick<WbKindState, "filledFrom">>, now: Date): WbNeed[] {
+  const needs = [...FRAME];
+  for (const screen of SCREENS) {
+    const match = screen.at.exec(path);
+    if (match === null) continue;
+    needs.push(...screen.needs({ viewer, search, now, match }));
+    break;
+  }
+  return needs.filter((need) => kinds.has(need.kind));
+}
+
+export function readSnapshotRows(app: Pick<AppContext, "db">, reader: WbReader, address: WorkboardBootAddress, build: string, now: Date): Promise<WbRowsState> {
+  return inWbSnapshot(app.db, async (tx) => {
+    const moment = await readWbMoment(tx);
+    const { rows, whole, sets, absent } = await readPortion(tx, reader, moment, { needs: snapshotNeeds(address, reader.viewer, moment.kinds, now), after: null }, LIMITS);
+    return wbRowsState(moment, reader, build, now, { rows: rows.slice(0, whole), sets, absent });
+  });
+}

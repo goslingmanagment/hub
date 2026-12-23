@@ -14,7 +14,7 @@ import {
   routeSecurityFromAuth,
   type RouteAuthPolicy,
 } from "../../../../packages/contracts/src/routes.ts";
-import { createLogger, serializeRequestForLog } from "@agency_hub_core/shared";
+import { createLogger, serializeRequestForLog, WB_CURSOR_HEADER, WB_PENDING_HEADER } from "@agency_hub_core/shared";
 import Fastify, { type FastifyRequest } from "fastify";
 import { PgBoss } from "pg-boss";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
@@ -65,6 +65,8 @@ import { sendWorkboardDocument, sendWorkboardFrame } from "./workboard-document.
 import { ownWriteDrops } from "./own-writes.ts";
 import { isReadOnlyRequest, newRequestTiming, serverTimingHeader, withRequestTiming } from "../services/server-timing.ts";
 import { createWorkboardLive, workboardBuildOf, type WorkboardLive } from "../services/workboard-live.ts";
+import { awaitOwnWrite } from "../workboard/own-write.ts";
+import { WorkboardFeed } from "../workboard/stream.ts";
 import { formatRequestValidationMessage, requestBodyErrorStatus } from "./error-boundary.ts";
 import { createRequestAuth, unauthorizedFor } from "./request-auth.ts";
 import { crossOriginRefusal } from "./origin-check.ts";
@@ -130,8 +132,9 @@ declare module "fastify" {
     authFailure?: AuthFailure | null;
   }
   interface FastifyInstance {
-    /** «What changed» for Workboard: drained before the server stops (api-runtime.ts). */
+    /** «What changed» for Workboard and the stream of its rows: drained before the server stops (api-runtime.ts). */
     workboardLive: WorkboardLive;
+    workboardFeed: WorkboardFeed;
     /** Route → auth declaration rows, collected at registration. */
     routePolicyTable: RoutePolicyTableRow[];
   }
@@ -290,9 +293,17 @@ export async function buildApiServer(appContext: AppContext) {
   // «What changed» for Workboard. A write of this process is not left to the next look at the database: before its
   // answer leaves, the memory drops what it may have changed, and whoever waits for a change is looked at at once.
   const workboardDist = resolveWorkboardDistPath();
-  const live = createWorkboardLive(appContext, workboardBuildOf(workboardDist));
+  const workboardBuild = workboardBuildOf(workboardDist);
+  const live = createWorkboardLive(appContext, workboardBuild);
+  const feed = new WorkboardFeed({
+    db: appContext.db, connectionString: appContext.config.databaseUrl, build: workboardBuild, logger: appContext.logger ?? server.log,
+  });
   server.decorate("workboardLive", live);
-  server.addHook("preClose", async () => live.drain());
+  server.decorate("workboardFeed", feed);
+  server.addHook("preClose", async () => {
+    live.drain();
+    await feed.drain();
+  });
   if (appContext.memo !== undefined) appContext.memo.onSummary = (summary) => server.log.info(summary, "the api's memory of reads");
   server.addHook("onSend", async (request, reply, payload) => {
     const drops = ownWriteDrops({
@@ -302,6 +313,14 @@ export async function buildApiServer(appContext: AppContext) {
       if (drops === "all") appContext.memo?.bumpAll();
       else appContext.memo?.bump(drops);
       live.nudge();
+      try {
+        const own = await awaitOwnWrite(appContext, feed, request.auth, reply.elapsedTime);
+        if (own !== null) reply.header(WB_CURSOR_HEADER, own.cursor);
+        if (own?.pending) reply.header(WB_PENDING_HEADER, "1");
+      } catch (err) {
+        // It is written, whatever is known of its rows.
+        request.log.warn({ err }, "own write: its rows were not looked at");
+      }
     }
     const timing = timings.get(request);
     if (timing !== undefined) reply.header("server-timing", serverTimingHeader(timing));
@@ -680,6 +699,7 @@ export async function buildApiServer(appContext: AppContext) {
     auth: requestAuth,
     boss,
     live,
+    feed,
   };
 
   server.setErrorHandler((error, request, reply) => {
@@ -927,7 +947,7 @@ export async function buildApiServer(appContext: AppContext) {
       });
       // The home's page. A route of its own: @fastify/static answers a folder's address itself, past the not-found handler
       // below, where every other page of Workboard is sent from.
-      server.get(WORKBOARD_PREFIX, { schema: { hide: true } }, (request, reply) => sendWorkboardDocument(server, appContext, request, reply, workboardDist));
+      server.get(WORKBOARD_PREFIX, { schema: { hide: true } }, (request, reply) => sendWorkboardDocument(server, appContext, request, reply, workboardDist, workboardBuild));
     }
     // A build's file that does not exist (a chunk of another build, asked for
     // around a deploy or rollback) must not get the app shell: nginx marks
@@ -947,7 +967,7 @@ export async function buildApiServer(appContext: AppContext) {
         // data comes over the extension's port), so the browser keeps it for ten minutes and shows it for an hour more
         // while it asks again. The chunks it names outlive a deploy (scripts/deploy-production.sh, retained assets).
         if (isBoardFramePath(req.url)) return sendWorkboardFrame(path, reply, workboardDist);
-        return sendWorkboardDocument(server, appContext, req, reply, workboardDist);
+        return sendWorkboardDocument(server, appContext, req, reply, workboardDist, workboardBuild);
       }
       if (dashboardDist && !req.url.startsWith("/api/") && !req.url.startsWith("/documentation")) {
         if (isMissingAsset("/assets/")) {

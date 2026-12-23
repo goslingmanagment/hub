@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "v
 import { sql } from "../packages/db/node_modules/drizzle-orm/index.js";
 
 import { createFanslyPage, createModel, insertPersonLogin, insertPersonRow, setConfigOverride, type Database } from "@agency_hub_core/db";
-import { createLogger } from "@agency_hub_core/shared";
+import { createLogger, wbNeedText, type WbNeed } from "@agency_hub_core/shared";
 
 import { isInternalRequest } from "../apps/runtime/src/api/internal-request.ts";
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
@@ -16,15 +16,16 @@ import {
 } from "../apps/runtime/src/services/auth.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
+import { RowsBench } from "./helpers/workboard-rows.ts";
 
 // Workboard's page with its first answers (api/workboard-document.ts) over the real API: every answer in it is what the
 // same cookie's own request gets, so a narrow session and hidden fields hold in it; the switch off, a frame, a prefetch
-// and a signed-out browser get the plain page.
+// and a signed-out browser get the plain page. Whoever is served from Workboard's rows gets one snapshot of them instead.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
 const PASSWORD = "boot-page-secret-1";
-const HTML = "<!doctype html><html><head><title>Workboard</title></head><body><div id=\"root\"></div><!--wb-boot--></body></html>";
+const HTML = "<!doctype html><html><head><title>Workboard</title></head><body><div id=\"root\"></div><script type=\"module\" crossorigin src=\"/workboard/assets/index-x.js\"></script><!--wb-boot--></body></html>";
 const LIVE_PAGE = "page-of-the-live-agency";
 const SCREENS = [
   "", "today", "shifts", "shifts/team", "shifts/reports", "shifts/1/2026-12-22T10:05", "sales", "waiting", "customs", "reactivation", `reactivation?pulsePage=${LIVE_PAGE}`, "report", "people",
@@ -223,4 +224,40 @@ describe("Workboard's page", () => {
     // A read such a session is refused is not worth promising.
     expect([...got].filter(([url, told]) => told.status === 403 && !url.startsWith("/api/v1/workboard/live")).map(([url]) => url)).toEqual([]);
   });
+
+  it("comes with one snapshot of the rows, before its code, for whoever is served from them", async (context) => {
+    if (!server || !testDb) return context.skip();
+    await testDb.pool.query("update pages set display_name = '</script><script>' where label = $1", [LIVE_PAGE]);
+    await new RowsBench(testDb.pool).settle();
+    const serve = (value: string) => setConfigOverride(testDb!.db, { key: "workboardRows", value, userId: null, note: "test", groupId: randomUUID() });
+    const snapshotOf = (html: string) => {
+      const [, json] = /<script type="application\/json" id="wb-snapshot">([\s\S]*?)<\/script>/.exec(html) ?? [];
+      return json === undefined ? null : JSON.parse(json) as { v: 1; me: { user: { username: string } } | null; nav?: unknown; rows?: unknown[]; cursor?: string; rights?: string; sets?: WbNeed[] };
+    };
+    /** The switch is heard within three seconds; a snapshot later than its budget is left out, and the page is whole without it. */
+    const opened = (who: string | null, headers: Record<string, string> = {}) => vi.waitFor(async () => {
+      const page = await get(who, "/workboard/", headers);
+      expect(page.body.endsWith("</body></html>")).toBe(true);
+      const snapshot = snapshotOf(page.body);
+      expect(snapshot).not.toBeNull();
+      expect(page.body).not.toContain("__wb(");
+      expect(page.body.indexOf("wb-snapshot")).toBeLessThan(page.body.indexOf("<script type=\"module\""));
+      return snapshot!;
+    }, { timeout: 10_000, interval: 200 });
+
+    await serve("serve:owner");
+    await opened("boot-owner");
+    expect((await get("boot-chatter", "/workboard/")).body).toContain("__wb(");
+    await serve("serve");
+    for (const who of ["boot-owner", "boot-chatter"]) {
+      const snapshot = await opened(who);
+      expect(snapshot.sets?.map((need) => need.kind)).toEqual(expect.arrayContaining(["page", "person", "matter"]));
+      const parts = snapshot.sets!.map((need) => `need=${encodeURIComponent(wbNeedText(need))}`).join("&");
+      const rows = (await get(who, `/api/v1/workboard/rows?${parts}`)).json<{ rows: unknown[]; cursor: string; rights: string; sets: WbNeed[] }>();
+      expect(rows.rows).not.toEqual([]);
+      expect(snapshot).toMatchObject({ v: 1, rows: rows.rows, cursor: rows.cursor, rights: rows.rights, sets: rows.sets });
+      expect(timeless([snapshot.me, snapshot.nav])).toEqual(timeless([(await get(who, "/api/v1/auth/me")).json(), (await get(who, "/api/v1/workboard/nav")).json()]));
+    }
+    expect(await opened(null, { cookie: `${cookies["boot-owner"]!.split("=")[0]}=dead` })).toMatchObject({ v: 1, me: null });
+  }, 60_000);
 });

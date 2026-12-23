@@ -351,6 +351,10 @@ export function workboardBuildOf(dist: string | null): string {
   }
 }
 
+/** Whose waits are counted together: the device token's or the session's. */
+export const sessionKeyOf = (principal: HumanAuthPrincipal): string =>
+  (principal.deviceTokenId !== undefined ? `token:${principal.deviceTokenId}` : `session:${principal.authSessionId ?? `user:${principal.user.id}`}`);
+
 export function createWorkboardLive(app: AppContext, build: string): WorkboardLive {
   return new WorkboardLive({
     read: () => readLiveFingerprint(app.db),
@@ -378,7 +382,7 @@ export async function readWorkboardLive(
   }
   return live.ask({
     viewer: await liveViewerOf(app, principal),
-    session: principal.deviceTokenId !== undefined ? `token:${principal.deviceTokenId}` : `session:${principal.authSessionId ?? `user:${principal.user.id}`}`,
+    session: sessionKeyOf(principal),
     since: query.since,
     waitMs: query.wait * 1000,
     signal,

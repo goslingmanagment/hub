@@ -9,7 +9,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 const flag = vi.hoisted(() => ({ on: true as boolean | Error }));
 vi.mock("../apps/runtime/src/services/effective-config.ts", () => ({
-  loadEffectiveConfigField: async () => {
+  loadEffectiveConfigField: async (_db: unknown, _config: unknown, field: string) => {
+    if (field === "workboardRows") return "off";
     if (flag.on instanceof Error) throw flag.on;
     return flag.on;
   },
@@ -54,7 +55,7 @@ beforeAll(async () => {
     await answer.until;
     return reply.code(answer.status ?? 200).send(answer.body ?? { url: request.url });
   });
-  server.get("/workboard/*", (request, reply) => sendWorkboardDocument(server as never, {} as never, request, reply, root));
+  server.get("/workboard/*", (request, reply) => sendWorkboardDocument(server as never, { db: {} } as never, request, reply, root, "b"));
   await server.listen({ port: 0, host: "127.0.0.1" });
   port = (server.server.address() as AddressInfo).port;
 });
