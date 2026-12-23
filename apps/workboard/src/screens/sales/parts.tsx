@@ -118,7 +118,7 @@ export function windowWords(from: string, to: string): string {
 /**
  * The read covers other days than the period on screen: Hub reads at most so
  * many days back, so the period's first days are left out. Said once, above
- * the numbers. (A period that ends before today is read exactly: `readWindow`.)
+ * the numbers.
  */
 export function WindowNotice({ window, maxDays, shown }: { window: ReadWindow; maxDays: number; shown?: string }) {
   const { period } = usePeriod();

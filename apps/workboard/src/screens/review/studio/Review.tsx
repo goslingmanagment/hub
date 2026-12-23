@@ -1,28 +1,23 @@
 import { useState, useMemo, useRef, useLayoutEffect, useEffect, type ReactNode } from "react";
-import { Link, useLocation, useSearchParams } from "react-router";
-import { ArrowLeftRight, ChevronRight, FileText, PenLine, RefreshCw, TrendingUp } from "lucide-react";
+import { useLocation, useSearchParams } from "react-router";
+import { ArrowLeftRight, ChevronRight, RefreshCw, TrendingUp } from "lucide-react";
 import type { TeamShiftReviewResponse } from "@agency_hub_core/contracts";
-import { Modal } from "@agency_hub_core/ui";
-import { shiftSettling } from "@agency_hub_core/ui/shiftLive";
 import { useMe } from "@/shared/useMe";
 import { usePeopleIndex } from "@/shared/people";
-import { BackLink, personPath, useBackState, type BackTarget } from "@/shared/links";
-import { All, Empty, Head, Tabs } from "@/studio/ui";
-import { Mix } from "@/studio/Mix";
-import { day, time, money, clock } from "@/studio/format";
-import { ReviewNotes } from "../Notes";
-import { ReportBlock } from "../ReportBlock";
-import { ShiftStepper } from "../ShiftStepper";
+import type { BackTarget } from "@/shared/links";
+import { Empty, Tabs } from "@/studio/ui";
+import { day, money, clock } from "@/studio/format";
 import { useShiftReview, type ReviewModel } from "../data";
 import { useTodayNumbers } from "../../today/data";
 import { Workspace } from "./Workspace";
 import { project } from "./project";
 import { Timeline, sum, type Range } from "./Timeline";
 import { Desk } from "./Desk";
+import { ReviewHeader, ShiftReport } from "./Header";
 import { SaveInterval } from "./IntervalCard";
-import { Overview, Quality, Distribution, Messages, PageTable, Ppv, Breaks, ShiftSales, inShift, splitOf } from "./Sections";
+import { Overview, Quality, Distribution, Messages, PageTable, Ppv, Breaks, ShiftSales, inShift } from "./Sections";
 import type { Brush } from "./useBrush";
-import { minuteOf, focusTime, parseReview, reviewQuery, type Selection, type Moment, type Filter } from "./conversation";
+import { minuteOf, focusTime, parseReview, reviewQuery, tabFrom, type Selection, type Moment, type Filter } from "./conversation";
 import type { Tab, ShiftSale } from "./types";
 import "./review.css";
 import "./desk.css";
@@ -37,13 +32,6 @@ type Props = {
   error: boolean;
   description: ReactNode;
 };
-
-function tabFrom(q: URLSearchParams): Tab {
-  const name = q.get("review");
-  if (name === "chats" || name === "sales" || name === "quality" || name === "report") return name;
-  if (!name && ["chat", "msg", "show", "span", "q"].some((k) => q.has(k))) return "chats";
-  return "pulse";
-}
 
 function readWidth(q: URLSearchParams) {
   const n = Number(q.get("tempo"));
@@ -72,7 +60,6 @@ function Review({ data, model, back, refresh, fetching, error, description }: Pr
   const s = useMemo(() => ({ ...bare, personName: name }), [bare, name]);
   const [query, writeQuery] = useSearchParams();
   const location = useLocation();
-  const backHere = useBackState("Разбор смены");
   const [showNotes, notes] = useState(false);
   const [compare, wantComparison] = useState(false);
   const previous = useShiftReview(shift.userId, shift.previousAt ?? "", !!shift.previousAt && compare);
@@ -155,7 +142,6 @@ function Review({ data, model, back, refresh, fetching, error, description }: Pr
     window.addEventListener("scroll", check, { passive: true });
     return () => window.removeEventListener("scroll", check);
   }, [mode, tab, c, live]);
-  const pauseTotal = shift.pauseMinutes;
   const beyond = s.sales.filter((x) => !inShift(x.at, s));
   function dock(force = false) {
     if (mode === "free" && !force) return;
@@ -234,67 +220,11 @@ function Review({ data, model, back, refresh, fetching, error, description }: Pr
       msg: Math.max(0, focusTime(t, at)),
     });
   }
-  const status = [
-    shift.kind === "visit" && "Короткий заход",
-    !shift.ongoing && shiftSettling(shift, shift.serverNow) && "Данные ещё обновляются",
-    shift.unarchived > 0 && "Ещё нет в архиве · " + shift.unarchived,
-    shift.deleted > 0 && "Удалено после отправки · " + shift.deleted,
-  ]
-    .filter(Boolean)
-    .join(" · ");
   return (
     <div className="rReview">
-      <div className="rReviewHeader">
-        <div className="rSummaryName">
-          <BackLink back={back} className="iconbtn rBack" />
-          <div>
-            <h1>
-              {own ? (
-                "Моя смена"
-              ) : (
-                <Link to={personPath(shift.userId, location.search)} state={backHere}>
-                  {name}
-                </Link>
-              )}
-              <span> · </span>
-              {day(s.reportDate, false, true)}
-            </h1>
-            <div className="status">
-              <span>
-                {clock(p.start)}–{p.ongoing ? "сейчас" : clock(p.end)} МСК
-              </span>
-              <i className="sep" />
-              <span>{time(p.workedMinutes)} в работе</span>
-              {pauseTotal > 0 && (
-                <>
-                  <i className="sep" />
-                  <span>{time(pauseTotal)} пауз</span>
-                </>
-              )}
-              <i className="sep" />
-              <span>{s.pages.join(", ")}</span>
-              {status && <span className="rNotices">{status}</span>}
-            </div>
-          </div>
-        </div>
-        <div className="rReviewActions">
-          <ShiftStepper shift={shift} />
-          {!!p.points.length && <SaveInterval whole p={p} c={c} s={s} span={[0, p.points.length]} width={width} />}
-          <button className="btn quiet" onClick={() => notes(true)}>
-            <PenLine size={15} />
-            Заметки
-          </button>
-          <button className="btn primary" onClick={() => move("report")}>
-            <FileText size={16} />
-            Отчёт
-          </button>
-        </div>
-      </div>
-      {showNotes && (
-        <Modal title="Заметки о смене" onClose={() => notes(false)}>
-          <ReviewNotes userId={shift.userId} at={new Date((p.start + p.end) / 2).toISOString()} />
-        </Modal>
-      )}
+      <ReviewHeader shift={shift} s={s} own={own} back={back} notes={showNotes} setNotes={notes} report={() => move("report")}>
+        {!!p.points.length && <SaveInterval whole p={p} c={c} s={s} span={[0, p.points.length]} width={width} />}
+      </ReviewHeader>
       <div className="review-toolbar">
         <Tabs<Tab>
           label="Раздел смены"
@@ -438,30 +368,12 @@ function Review({ data, model, back, refresh, fetching, error, description }: Pr
           </div>
         </div>
       )}
-      {tab === "sales" && <ShiftSales s={s} c={c} find={saleThread} description={description} />}
-      {tab === "report" && (
-        <div className="rTwin">
-          <div className="rStack">
-            <section className="card reportStudio">
-              <ReportBlock
-                userId={shift.userId}
-                start={p.start}
-                end={p.end}
-                startedAt={shift.startedAt}
-                label={name + ", " + day(s.reportDate)}
-              />
-            </section>
-            <section className="card">
-              <Head title="Заметки о смене" />
-              {!showNotes && <ReviewNotes userId={shift.userId} at={new Date((p.start + p.end) / 2).toISOString()} />}
-            </section>
-          </div>
-          <section className="card">
-            <Head title="Состав продаж" extra={<All onClick={() => move("sales")}>Продажи</All>} />
-            <Mix parts={splitOf(s.sales)} base={s.salesNetMills} />
-          </section>
-        </div>
-      )}
+      {tab === "sales" && <ShiftSales
+        s={s}
+        chatOf={(x) => c.threads.some((t) => t.key === x.chatKey && t.payments.some((y) => y.at === Date.parse(x.at)))}
+        find={saleThread}
+        description={description} />}
+      {tab === "report" && <ShiftReport shift={shift} s={s} notes={!showNotes} sales={() => move("sales")} />}
       {!p.points.length && (tab === "pulse" || tab === "chats") && (
         <section className="card">
           <Empty title="Нет поминутного среза" text="Можно посмотреть продажи и отчёт." />

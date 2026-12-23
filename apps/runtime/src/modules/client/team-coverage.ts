@@ -1,9 +1,10 @@
 import { routeSchemas, type TeamEmptyHoursResponse, type TeamGreetingsResponse } from "@agency_hub_core/contracts";
 
 import { readTeamEmptyHours, readTeamGreetings } from "../../services/team-coverage.ts";
-import { teamPagesFor } from "../../services/teams.ts";
+import { requireTeamReader, teamPagesFor } from "../../services/teams.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
-import { daysOnly } from "./sales-period.ts";
+import { analyticsRead } from "../analytics-read.ts";
+import { SALES_KEEP } from "../kept.ts";
 
 /**
  * Chat Memory week 6, «Команда → Покрытие»: empty hours (`teamEmptyHours`),
@@ -16,15 +17,21 @@ export function registerTeamCoverageRoutes(server: ApiServer, ctx: ApiModuleCont
 
   server.get("/api/v1/team/empty-hours", {
     schema: routeSchemas.teamEmptyHours,
-  }, async (request): Promise<TeamEmptyHoursResponse> => {
+  }, async (request, reply): Promise<TeamEmptyHoursResponse> => {
     const principal = await requirePrincipal(request);
-    return readTeamEmptyHours(appContext, principal, { query: daysOnly(request.query), pageScope: await teamPagesFor(appContext, principal) });
+    requireTeamReader(principal);
+    const pageScope = await teamPagesFor(appContext, principal);
+    return analyticsRead(appContext, reply, { op: "teamEmptyHours", lane: "heavy", keep: SALES_KEEP, principal, pageScope: pageScope ?? "all", query: request.query },
+      (app) => readTeamEmptyHours(app, principal, { query: request.query, pageScope }));
   });
 
   server.get("/api/v1/team/greetings", {
     schema: routeSchemas.teamGreetings,
-  }, async (request): Promise<TeamGreetingsResponse> => {
+  }, async (request, reply): Promise<TeamGreetingsResponse> => {
     const principal = await requirePrincipal(request);
-    return readTeamGreetings(appContext, principal, { query: daysOnly(request.query), pageScope: await teamPagesFor(appContext, principal) });
+    requireTeamReader(principal);
+    const pageScope = await teamPagesFor(appContext, principal);
+    return analyticsRead(appContext, reply, { op: "teamGreetings", lane: "heavy", keep: SALES_KEEP, principal, pageScope: pageScope ?? "all", query: request.query },
+      (app) => readTeamGreetings(app, principal, { query: request.query, pageScope }));
   });
 }

@@ -1,6 +1,6 @@
-import type { FanPulseHistory, FanPulseRow } from "@agency_hub_core/contracts";
+import type { FanPulseHistory, FanPulseQueue, FanPulseRow } from "@agency_hub_core/contracts";
 import { millsFromDollars, millsToNumber, SPENDER_TIERS, spenderTierOf } from "@agency_hub_core/shared";
-import { demoError, hoursAgo, iso, type DemoHandlers, type DemoRequest } from "../core.ts";
+import { demoError, hoursAgo, iso, queryString, type DemoHandlers, type DemoRequest } from "../core.ts";
 import { DEMO_DATA_PAGES, demoFans } from "../world.ts";
 
 function directory({ role, narrow, scenario }: DemoRequest) {
@@ -70,17 +70,58 @@ function example(page: string, now: Date) {
   return rows;
 }
 
+/** Hub's queues (services/fan-pulse.ts `PULSE_QUEUES`) over the demo's rows. */
+function queuesOf(rows: readonly FanPulseRow[], now: number): Record<FanPulseQueue, FanPulseRow[]> {
+  const at = (value: string | null) => (value === null ? 0 : Date.parse(value));
+  const day = 86_400_000;
+  const seen = rows.filter((r) => r.account === "seen");
+  const whale = (r: FanPulseRow) => spenderTierOf(r.grossMills) === "Whale";
+  const risk = seen.filter((r) => r.hasChat && ["fade", "lost", "pay", "quiet", "start", "soon"].includes(r.signal));
+  const lane = (name: FanPulseRow["lane"]) => seen.filter((r) => r.lane === name);
+  return {
+    shift: seen.filter((r) => r.shift), risk, answer: lane("answer"), return: lane("return"), personal: lane("personal"),
+    check: lane("check"), all: seen, soon: seen.filter((r) => r.signal === "soon"), whales: seen.filter(whale),
+    whaleRisk: risk.filter(whale), afterGoal: risk.filter((r) => whale(r) && !!r.fundraiser?.afterDialogue),
+    cohort: rows.filter((r) => !!r.review?.checkpoint), reviewed: rows.filter((r) => !!r.review?.checkpoint?.outcome),
+    important: seen.filter((r) => r.important), written: seen.filter((r) => !!r.lastByMe),
+    upcoming: seen.filter((r) => at(r.nextCheck) > now && at(r.nextCheck) <= now + 2 * day), returns: seen.filter((r) => r.recentReturn),
+    guard: seen.filter((r) => !!r.caution || r.reason === "boundary" || r.reason === "chargeback"), sent: seen.filter((r) => r.dispatch !== "none"),
+    tips: seen.filter((r) => at(r.lastTip) >= now - 7 * day && r.lastTip !== null), tasks: seen.filter((r) => !!r.queue),
+    mine: seen.filter((r) => !!r.queue?.mine), pause: lane("hold"),
+    other: rows.filter((r) => r.account !== "seen" && r.account !== "legacy"), archive: rows.filter((r) => r.account === "legacy"),
+  };
+}
+
+/** A page's figures, as the directory and a part of its list carry them. */
+function figuresOf(rows: readonly FanPulseRow[], now: Date) {
+  const queues = queuesOf(rows, now.getTime());
+  const counts = Object.fromEntries(Object.entries(queues).map(([name, list]) => [name, list.length])) as Record<FanPulseQueue, number>;
+  const tiers = SPENDER_TIERS.map(({ name }) => {
+    const group = rows.filter((r) => r.rank && spenderTierOf(r.grossMills) === name);
+    const extras = name === "Micro" ? 3 : 0;
+    return { total: group.length + extras, unavailable: group.filter((r) => r.account !== "seen").length + extras };
+  });
+  return {
+    queues, counts,
+    standing: {
+      asOf: iso(now), total: 95, loaded: 95, legacy: 2, legacyTotal: 2, service: 2, awards: 1, zero: 0, tiers,
+      fans: rows.length, chats: rows.filter((r) => r.hasChat).length, visibleChats: queues.all.filter((r) => r.hasChat).length,
+    },
+  };
+}
+
 export const fanPulseHandlers: DemoHandlers = {
-  fanPulsePages: (request) => ({ pages: directory(request) }),
+  fanPulsePages: (request) => ({
+    pages: directory(request).map((page) => {
+      const { counts, standing } = figuresOf(example(page.pageLabel, request.now), request.now);
+      return { ...page, counts, standing };
+    }),
+  }),
   fanPulseList: (request) => {
     const page = directory(request).find((p) => p.pageLabel === request.params.pageLabel);
     if (!page) return demoError(404, "not_found", "No such page");
     const rows = example(page.pageLabel, request.now);
-    const tiers = SPENDER_TIERS.map(({ name }) => {
-      const group = rows.filter((r) => r.rank && spenderTierOf(r.grossMills) === name);
-      const extras = name === "Micro" ? 3 : 0;
-      return { total: group.length + extras, unavailable: group.filter((r) => r.account !== "seen").length + extras };
-    });
+    const { queues, counts, standing } = figuresOf(rows, request.now);
     const date = (days: number) => iso(hoursAgo(request.now, 24 * days));
     const week = { observations: 67, silent: 37, fans: 30, pulse: [38, 29], fixed3: [46, 31], fixed7: [28, 22], personal: [36, 24], early: [14, 8] };
     const weeks = [week, { ...week, observations: 72, fans: 32, pulse: [45, 28] }];
@@ -92,8 +133,19 @@ export const fanPulseHandlers: DemoHandlers = {
         quiet: members - 30 + index * 4, paid: 8 - index, replied: 18 - index * 2, earlier: members - 20 + index * 2,
         earlierFirst: 10 - index, later: 20 - index * 2, laterFirst: 6 - index };
     }));
-    return { page, rows, asOf: iso(request.now), total: 95, loaded: 95, legacy: 2, legacyTotal: 2, service: 2, awards: 1, zero: 0,
-      tiers, calibration: { from: date(60), until: date(2), cut: date(23), sunday: date(3), weeks, windows, paymentTests, excluded: 1 } };
+    const calibration = { from: date(60), until: date(2), cut: date(23), sunday: date(3), weeks, windows, paymentTests, excluded: 1 };
+    const [queue, limit, cursor] = ["queue", "limit", "cursor"].map((name) => queryString(request, name));
+    if (queue === undefined && limit === undefined && cursor === undefined) {
+      const { fans: _fans, chats: _chats, visibleChats: _visible, ...whole } = standing;
+      return { page, ...whole, rows, calibration };
+    }
+    // The demo's cursor is the place in the queue; Hub signs its own.
+    const name = (queue ?? "all") as FanPulseQueue;
+    const list = [...queues[name] ?? []].sort((a, b) => b.priority - a.priority || b.grossMills - a.grossMills || a.member - b.member);
+    const from = Number(cursor ?? 0);
+    const to = from + Number(limit ?? 50);
+    return { page, ...standing, counts, queue: name, matched: list.length, rows: list.slice(from, to),
+      calibration: cursor === undefined ? calibration : null, next: to < list.length ? String(to) : null };
   },
   fanPulseHistory: (request) => {
     const page = directory(request).find((p) => p.pageLabel === request.params.pageLabel);

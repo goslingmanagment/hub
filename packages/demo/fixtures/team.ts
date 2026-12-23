@@ -32,6 +32,7 @@ import {
   windowDays,
   windowStart,
   workedPages,
+  type DemoPeriod,
   type DemoShift,
 } from "./team-world.ts";
 
@@ -79,6 +80,19 @@ function daysParam(request: DemoRequest, fallback: number, max: number): number 
   if (raw === undefined) return fallback;
   const days = Number(raw);
   return Number.isInteger(days) && days >= 1 && days <= max ? days : null;
+}
+
+/** The period of a read of «Продажи»: `days` up to now, or the Moscow days `from`–`to`, the last one whole unless it goes on. */
+function periodParam(request: DemoRequest, fallback: number, max: number): DemoPeriod | null {
+  const now = request.now.getTime();
+  const [first, last] = [queryString(request, "from"), queryString(request, "to")];
+  if (first === undefined && last === undefined) {
+    const days = daysParam(request, fallback, max);
+    return days === null ? null : { from: windowStart(request.now, days), to: now, days };
+  }
+  if (first === undefined || last === undefined || !isValidBusinessDateString(first) || !isValidBusinessDateString(last)) return null;
+  const days = Math.round((mskMidnight(last) - mskMidnight(first)) / DAY) + 1;
+  return days < 1 || days > max || mskMidnight(first) > now ? null : { from: mskMidnight(first), to: Math.min(now, mskMidnight(last) + DAY), days };
 }
 
 function badDays(max: number) {
@@ -159,10 +173,8 @@ const FAN_HOUR_BASE: Readonly<Record<string, number>> = {
   "mia-1": 0.93, "mia-2": 0.86, "mia-3": 0.72, "mia-of": 0.9, "mia-vip-of": 0.82, "nova-1": 0.96, "ivy-1": 0.28, "ivy-2": 0.46,
 };
 
-function emptyHoursOf(request: DemoRequest, scope: readonly string[], days: number): KernelOperationResponse<"teamEmptyHours">["pages"] {
-  const now = request.now.getTime();
+function emptyHoursOf(request: DemoRequest, scope: readonly string[], { from, to, days }: DemoPeriod): KernelOperationResponse<"teamEmptyHours">["pages"] {
   const world = teamWorld(request.now);
-  const from = windowStart(request.now, days);
   const result: KernelOperationResponse<"teamEmptyHours">["pages"] = [];
   for (const page of DEMO_DATA_PAGES) {
     if (!scope.includes(page.label)) continue;
@@ -173,7 +185,7 @@ function emptyHoursOf(request: DemoRequest, scope: readonly string[], days: numb
       continue;
     }
     const start = Math.ceil(Math.max(from, firstMinute) / HOUR) * HOUR;
-    const end = now;
+    const end = to;
     const byHour = Array.from({ length: 24 }, () => 0);
     let hoursWithFans = 0;
     let emptyHours = 0;
@@ -186,7 +198,7 @@ function emptyHoursOf(request: DemoRequest, scope: readonly string[], days: numb
       emptyHours += 1;
       byHour[mskHour(hour)]! += 1;
     }
-    const random = rng(`empty:${page.label}:${days}:${mskDay(now)}`);
+    const random = rng(`empty:${page.label}:${days}:${mskDay(to)}`);
     const fans = Math.round(emptyHours * between(random, 1.2, page.dailyNet > 100 ? 2.2 : 1.4));
     const payers = Math.round(fans * between(random, 0.22, 0.36));
     const waitedOverHour = Math.round(fans * between(random, 0.38, 0.62));
@@ -213,10 +225,8 @@ function emptyHoursOf(request: DemoRequest, scope: readonly string[], days: numb
 
 // --- Sales: PPVs and replies ---
 
-function salesWindow(request: DemoRequest, days: number, scope: readonly string[]) {
-  const from = windowStart(request.now, days);
-  const shifts = scopedShifts(teamWorld(request.now).shifts, scope).filter((shift) => shift.startedAt >= from);
-  return { from, shifts };
+function salesShifts(request: DemoRequest, { from, to }: DemoPeriod, scope: readonly string[]) {
+  return scopedShifts(teamWorld(request.now).shifts, scope).filter((shift) => shift.startedAt >= from && shift.startedAt < to);
 }
 
 /** A shift's PPVs sent on one page, by its messages there. */
@@ -230,8 +240,9 @@ function totalOf(cells: ReadonlyArray<{ sent: number; bought: number; netMills: 
   return cells.reduce((sum, cell) => ({ sent: sum.sent + cell.sent, bought: sum.bought + cell.bought, netMills: sum.netMills + cell.netMills }), { sent: 0, bought: 0, netMills: 0 });
 }
 
-function salesPpv(request: DemoRequest, scope: readonly string[], days: number): KernelOperationResponse<"teamSalesPpv"> {
-  const { from, shifts } = salesWindow(request, days, scope);
+function salesPpv(request: DemoRequest, scope: readonly string[], period: DemoPeriod): KernelOperationResponse<"teamSalesPpv"> {
+  const { from, to, days } = period;
+  const shifts = salesShifts(request, period, scope);
   const pages: KernelOperationResponse<"teamSalesPpv">["pages"] = [];
   for (const page of DEMO_DATA_PAGES) {
     if (!scope.includes(page.label)) continue;
@@ -269,7 +280,7 @@ function salesPpv(request: DemoRequest, scope: readonly string[], days: number):
     const byPrice = ppvCells(sent, sales, `chatter:${user.username}:${days}`);
     return { userId: user.id, username: user.username, total: totalOf(byPrice), byPrice };
   }).filter((chatter) => chatter.total.sent > 0).sort((left, right) => right.total.netMills - left.total.netMills);
-  return { from: isoAt(from), to: request.now.toISOString(), pages, chatters, serverNow: request.now.toISOString() };
+  return { from: isoAt(from), to: isoAt(to), pages, chatters, serverNow: request.now.toISOString() };
 }
 
 type ReplyCells = ReturnType<typeof replyCells>;
@@ -287,9 +298,10 @@ function replyTotal(cells: ReplyCells) {
   return cells.reduce((sum, cell) => ({ replies: sum.replies + cell.replies, bought: sum.bought + cell.bought }), { replies: 0, bought: 0 });
 }
 
-function salesReplies(request: DemoRequest, scope: readonly string[], days: number): KernelOperationResponse<"teamSalesReplies"> {
-  const to = request.now.getTime() - DAY;
-  const { from, shifts } = salesWindow(request, days, scope);
+function salesReplies(request: DemoRequest, scope: readonly string[], period: DemoPeriod): KernelOperationResponse<"teamSalesReplies"> {
+  const { from, days } = period;
+  const to = Math.min(period.to, request.now.getTime() - DAY);
+  const shifts = salesShifts(request, period, scope);
   const settled = shifts.filter((shift) => shift.endedAt <= to);
   const pages: KernelOperationResponse<"teamSalesReplies">["pages"] = [];
   for (const page of DEMO_DATA_PAGES) {
@@ -587,33 +599,33 @@ export const teamHandlers: DemoHandlers = {
   teamEmptyHours: (request) => {
     const scope = teamViewerPages(request);
     if (!scope) return FORBIDDEN();
-    const days = daysParam(request, 7, 31);
-    if (days === null) return badDays(31);
-    return { from: isoAt(windowStart(request.now, days)), to: request.now.toISOString(), pages: emptyHoursOf(request, scope, days), serverNow: request.now.toISOString() };
+    const period = periodParam(request, 7, 31);
+    if (period === null) return badDays(31);
+    return { from: isoAt(period.from), to: isoAt(period.to), pages: emptyHoursOf(request, scope, period), serverNow: request.now.toISOString() };
   },
 
   teamGreetings: (request) => {
     const scope = teamViewerPages(request);
     if (!scope) return FORBIDDEN();
-    const days = daysParam(request, 7, 31);
-    if (days === null) return badDays(31);
-    return teamGreetings(request, scope, days);
+    const period = periodParam(request, 7, 31);
+    if (period === null) return badDays(31);
+    return teamGreetings(request, scope, period);
   },
 
   teamSalesPpv: (request) => {
     const scope = teamViewerPages(request);
     if (!scope) return FORBIDDEN();
-    const days = daysParam(request, 30, 31);
-    if (days === null) return badDays(31);
-    return salesPpv(request, scope, days);
+    const period = periodParam(request, 30, 31);
+    if (period === null) return badDays(31);
+    return salesPpv(request, scope, period);
   },
 
   teamSalesReplies: (request) => {
     const scope = teamViewerPages(request);
     if (!scope) return FORBIDDEN();
-    const days = daysParam(request, 30, 31);
-    if (days === null) return badDays(31);
-    return salesReplies(request, scope, days);
+    const period = periodParam(request, 30, 31);
+    if (period === null) return badDays(31);
+    return salesReplies(request, scope, period);
   },
 
   teamChatterNumbers: (request) => {
@@ -730,8 +742,8 @@ export const teamHandlers: DemoHandlers = {
   teamWinBackResults: (request) => {
     const scope = teamViewerPages(request);
     if (!scope) return FORBIDDEN();
-    const days = daysParam(request, 30, 90);
-    if (days === null) return badDays(90);
-    return teamWinBackResults(request, scope, days);
+    const period = periodParam(request, 30, 90);
+    if (period === null) return badDays(90);
+    return teamWinBackResults(request, scope, period);
   },
 };

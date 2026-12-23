@@ -3,7 +3,7 @@ import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { useLocation } from "react-router";
 import { Button, Card, Drawer, EmptyState, LinkButton, Money, Notice, RateBar, Section, Skeleton, Switch, Table, TextInput, cx, toast, type Column } from "@agency_hub_core/ui";
 import { formatCount, formatDayRange, formatOf, formatPercent } from "@agency_hub_core/ui/format";
-import { addDays } from "@agency_hub_core/ui/moscow";
+import { addDays, daysInRange } from "@agency_hub_core/ui/moscow";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { personPath, useBackState } from "@/shared/links";
 import { useMe } from "@/shared/useMe";
@@ -393,7 +393,7 @@ export function WinBackTab() {
   // D9: nothing in the period has matured for 7 days — the last week that has, from one more (cached) read.
   const noneMatured7d = view !== null && view.all.sent > 0 && view.all.matured7d === 0;
   const maturedWindow = lastMaturedWindow(today);
-  const sameRead = window.days === maturedWindow.days && window.minusDays === null;
+  const sameRead = window.from === maturedWindow.from && window.to === maturedWindow.to;
   const maturedRead = useWinBackResults(maturedWindow, noneMatured7d && !sameRead);
   const matured = !noneMatured7d ? null
     : maturedRead.data ? maturedWeek(maturedRead.data.rows, today)
@@ -454,12 +454,13 @@ export function WinBackTab() {
     body = <BeyondReach maxDays={MAX_DAYS.winBack} />;
   } else if (!view) {
     // The skeleton has the columns the period will have (В6): a read up to today of a week or less has nothing 7 days old.
-    const fresh = window.minusDays === null;
+    const age = daysInRange(window.from, today);
+    const fresh = window.to === today;
     const skeleton = lineColumns([], NO_COUNTS, {
       kind: cut,
-      showSpent: window.days > 30,
+      showSpent: age > 30,
       together,
-      hide: { replied: fresh && window.days <= 3, bought: fresh && window.days <= 7 },
+      hide: { replied: fresh && age <= 3, bought: fresh && age <= 7 },
       ...(cut === "approach" && isOwner ? { toggle: { pendingId: null, busy: true, onToggle: () => undefined } } : {}),
     });
     body = query.isError

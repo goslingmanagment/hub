@@ -214,15 +214,6 @@
     margin-top: calc(-1 * var(--ui-space-3));
   }
 
-  /* A quiet sentence in a block, where a number is not known. */
-  .sales-note {
-    margin: 0;
-    max-width: var(--ui-measure);
-    color: var(--ui-text-2);
-    font-size: var(--ui-fs-14);
-    line-height: var(--ui-lh-14);
-  }
-
   /* ------------------------------------------------ The win-back funnel */
 
   /* Four steps with arrows on the left; what is still ripening and the money, one under the other, on the right. */

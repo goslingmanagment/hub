@@ -32,7 +32,7 @@ function SyncClock({ label, at, sync, asOf }: {
   </span>;
 }
 
-const automatic = { retry: false, gcTime: 0, refetchOnWindowFocus: "always", refetchOnReconnect: "always" } as const;
+const automatic = { retry: false, refetchOnWindowFocus: "always", refetchOnReconnect: "always" } as const;
 
 export function ReactivationScreen({ modes, privacy }: {
   modes?: ReactNode;

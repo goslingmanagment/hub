@@ -13,9 +13,10 @@ import {
   recordClientWinBackAttempt,
   saveTeamWinBackApproach,
 } from "../../services/win-back.ts";
-import { teamPagesFor } from "../../services/teams.ts";
+import { requireTeamReader, teamPagesFor } from "../../services/teams.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
-import { daysOnly } from "./sales-period.ts";
+import { analyticsRead } from "../analytics-read.ts";
+import { SALES_KEEP } from "../kept.ts";
 
 /**
  * Chat Memory week 3: win back — the extension's list and pick, the team's
@@ -41,9 +42,12 @@ export function registerClientWinBackRoutes(server: ApiServer, ctx: ApiModuleCon
 
   server.get("/api/v1/team/win-back/results", {
     schema: routeSchemas.teamWinBackResults,
-  }, async (request): Promise<TeamWinBackResultsResponse> => {
+  }, async (request, reply): Promise<TeamWinBackResultsResponse> => {
     const principal = await requirePrincipal(request);
-    return readTeamWinBackResults(appContext, principal, { query: daysOnly(request.query), pageScope: await teamPagesFor(appContext, principal) });
+    requireTeamReader(principal);
+    const pageScope = await teamPagesFor(appContext, principal);
+    return analyticsRead(appContext, reply, { op: "teamWinBackResults", lane: "heavy", keep: SALES_KEEP, principal, pageScope: pageScope ?? "all", query: request.query },
+      (app) => readTeamWinBackResults(app, principal, { query: request.query, pageScope }));
   });
 
   server.get("/api/v1/team/win-back/approaches", {

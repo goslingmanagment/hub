@@ -115,12 +115,12 @@ const shiftDays = ({ search }: WorkboardBootAddress, today: string) => {
   return { days, until: to };
 };
 
-/** «Что продаёт»: whole days back from today, and for a period that is over the days after it, taken away. */
+/** «Что продаёт»: the period's days as far back as Hub reads (`readWindow`, screens/sales/window.ts). */
 function salesReads({ search }: WorkboardBootAddress, today: string): string[] {
-  const { from, to } = periodOf(search, today);
-  const days = Math.min(diffBusinessDays(from, today), READ_MAX_DAYS);
-  if (to < addDays(today, 1 - days)) return [];
-  return [days, ...(to < today ? [diffBusinessDays(to, today) - 1] : [])].map((one) => read("/api/v1/team/sales/ppv", { days: one }));
+  const period = periodOf(search, today);
+  const from = addDays(today, 1 - Math.min(diffBusinessDays(period.from, today), READ_MAX_DAYS));
+  const to = period.to < today ? period.to : today;
+  return to < from ? [] : [read("/api/v1/team/sales/ppv", { from, to })];
 }
 
 /** A shift's start as its address says it: a Moscow minute, or an instant (`parseShiftKey`, shared/links.tsx). */
@@ -179,7 +179,7 @@ const SCREENS: readonly BootScreen[] = [
   {
     // «Разбор смены».
     at: /^\/shifts\/([1-9]\d{0,14})\/([^/]+)$/,
-    chunks: [screen("review/index"), screen("review/studio/Review")],
+    chunks: [screen("review/index"), screen("review/studio/Preview"), screen("review/studio/Review")],
     plan({ match }) {
       const at = shiftStart(match[2]!);
       return { reads: at === null ? [NAV] : [NAV, read("/api/v1/team/shift-review/summary", { userId: match[1]!, at })], chunks: [] };

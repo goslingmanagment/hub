@@ -1,5 +1,3 @@
-import { Buffer } from "node:buffer";
-
 import {
   MASS_SEND_MIN_CHATS,
   SHIFT_REVIEW_AI_LOOKBACK_MINUTES,
@@ -8,29 +6,31 @@ import {
   SHIFT_REVIEW_CONTEXT_MESSAGES,
   SHIFT_REVIEW_DELETED_UNSEEN_SECONDS,
   SHIFT_REVIEW_LATER_SALES_DAYS,
-  SHIFT_REVIEW_MARKS,
   SHIFT_REVIEW_NEIGHBOUR_DAYS,
   SHIFT_REVIEW_REPLY_NORM_SECONDS,
   SHIFT_REVIEW_SEAM_MINUTES,
   SHIFT_REVIEW_WAIT_HORIZON_HOURS,
   classifyShiftBreaks,
-  shiftReviewAiCounts,
-  shiftReviewCounts,
-  shiftReviewFansMessage,
+  shiftReviewChatRun,
   shiftReviewHi,
-  shiftReviewMedian,
-  shiftReviewMine,
-  shiftReviewMinePpv,
-  shiftReviewWaits,
+  shiftReviewSearch,
+  shiftReviewSummary,
   shiftSendBreaksOf,
   type ShiftReviewChat,
+  type ShiftReviewChatAsk,
+  type ShiftReviewChatRun,
   type ShiftReviewMessage,
   type ShiftReviewMine,
   type ShiftReviewRuleData,
   type ShiftReviewRuleMessage,
   type ShiftReviewSale,
+  type TeamShiftReviewChatQuery,
+  type TeamShiftReviewChatResponse,
   type TeamShiftReviewQuery,
   type TeamShiftReviewResponse,
+  type TeamShiftReviewSearchBody,
+  type TeamShiftReviewSearchResponse,
+  type TeamShiftReviewSummaryResponse,
 } from "@agency_hub_core/contracts";
 import {
   listAllAutomatedTexts,
@@ -1536,220 +1536,46 @@ function firstInShift(chat: ShiftReviewChat): number {
 // ── The review in parts ──
 //
 // The screen opens with the summary, reads a conversation when it is opened and asks here for a word. Each part is cut
-// out of the one review above (`readTeamShiftReview`: the same reader, pages and hidden sales) and works nothing out
-// itself, so a part can neither say another number than the whole nor show what the whole would not.
+// out of the one review above (`readTeamShiftReview`: the same reader, pages and hidden sales) by the contracts' own
+// shift-review-parts.ts and works nothing out itself, so a part can neither say another number than the whole nor show
+// what the whole would not.
 
-/** A chat of the summary: the fan, and what its messages come to; no message's words. */
-export type ShiftReviewChatLine = Omit<ShiftReviewChat, "messages"> & {
-  /** Of the shift: the chatter's messages (mass ones left out), the fan's, and everybody else's of the page. */
-  mine: number; fan: number; others: number;
-  /** The last message of the shift; null — none, the fan waited from before. */
-  lastAt: string | null;
-  /** The chatter's PPVs of the shift, and of them bought. */
-  ppv: number; ppvBought: number;
-  /** The chatter's messages of the shift by where the words came from. */
-  origins: Record<NonNullable<ShiftReviewMine["origin"]>, number>;
-  marks: ShiftReviewMine["marks"];
-  /** The chatter's messages of the shift that went to other chats too. */
-  repeated: number;
-};
-/** The shift's numbers over its pulse, as «Смены» counts them (`shiftReviewCounts`, `shiftReviewAiCounts`). */
-export interface ShiftReviewTotals {
-  messages: number; massMessages: number; replies: number; tailReplies: number;
-  replyMedianSeconds: number | null;
-  unanswered: number; waitingSilently: number;
-  ppvSent: number; ppvBought: number;
-  textMessages: number; aiUnedited: number;
-}
-export type ShiftReviewSummary = Omit<TeamShiftReviewResponse, "chats"> & { chats: ShiftReviewChatLine[]; totals: ShiftReviewTotals };
-
-/** Pure. */
-export function reviewChatLine({ messages, ...chat }: ShiftReviewChat): ShiftReviewChatLine {
-  const shift = messages.filter((message) => message.inShift);
-  const mine = shift.filter((message) => shiftReviewMine(message) && !message.mass);
-  const facts = mine.map((message) => message.mine!);
-  const ppv = mine.filter(shiftReviewMinePpv);
-  const from = (origin: ShiftReviewMine["origin"]) => facts.filter((one) => one.origin === origin).length;
-  return {
-    ...chat,
-    mine: mine.length,
-    fan: shift.filter(shiftReviewFansMessage).length,
-    others: shift.filter((message) => !message.mass && (message.by === "other" || message.by === "none")).length,
-    lastAt: shift.at(-1)?.at ?? null,
-    ppv: ppv.length,
-    ppvBought: ppv.filter((message) => message.bought === true).length,
-    origins: { ai: from("ai"), fix: from("fix"), own: from("own") },
-    marks: SHIFT_REVIEW_MARKS.filter((mark) => facts.some((one) => one.marks.includes(mark))),
-    repeated: facts.filter((one) => one.repeats > 0).length,
-  };
+export interface ShiftReviewPart extends ShiftReviewKeep {
+  /**
+   * Where the caller's shared read of the whole review plugs in (modules/client/live.ts: one computation for all the parts
+   * asked at once); absent — `readTeamShiftReview`. It must be that very read for the same reader.
+   */
+  review?: ((query: TeamShiftReviewQuery) => Promise<TeamShiftReviewResponse>) | undefined;
 }
 
-/** Pure. */
-export function reviewTotals(review: TeamShiftReviewResponse): ShiftReviewTotals {
-  const counts = shiftReviewCounts(review, shiftReviewWaits(review));
-  const personal = review.chats.flatMap((chat) => chat.messages).filter((message) => shiftReviewMine(message) && !message.mass);
-  return {
-    messages: counts.messages, massMessages: counts.massMessages, replies: counts.replyDelays.length, tailReplies: counts.tailReplies,
-    replyMedianSeconds: shiftReviewMedian(counts.replyDelays),
-    unanswered: counts.unanswered, waitingSilently: counts.waitingSilently, ppvSent: counts.ppvSent, ppvBought: counts.ppvBought,
-    ...shiftReviewAiCounts(personal.map((message) => message.mine!)),
-  };
+function wholeReview(app: AppContext, principal: AuthPrincipal, query: TeamShiftReviewQuery, { review, keep }: ShiftReviewPart) {
+  return review === undefined ? readTeamShiftReview(app, principal, query, { keep }) : review(query);
 }
 
 /** The shift with its numbers, its pulse, its money and its chats counted; no transcript. */
 export async function readShiftReviewSummary(
-  app: AppContext, principal: AuthPrincipal, query: TeamShiftReviewQuery, options: ShiftReviewKeep = {},
-): Promise<ShiftReviewSummary> {
-  const review = await readTeamShiftReview(app, principal, query, options);
-  return { ...review, chats: review.chats.map(reviewChatLine), totals: reviewTotals(review) };
+  app: AppContext, principal: AuthPrincipal, query: TeamShiftReviewQuery, options: ShiftReviewPart = {},
+): Promise<TeamShiftReviewSummaryResponse> {
+  return shiftReviewSummary(await wholeReview(app, principal, query, options));
 }
 
-/** What of a conversation goes in one answer, as JSON bytes: its messages, up to this many. */
-const CHAT_PART_BYTES = 28_000;
-
-export interface ShiftReviewChatAsk {
-  /** The chat's `key`. */
-  chat: string;
-  /** The messages after this one, before it, or around it (a message's `ref`; one of the three). None — from the first. */
-  after?: string | undefined;
-  before?: string | undefined;
-  around?: string | undefined;
-}
-
-export interface ShiftReviewChatPart {
-  /** The chat as the review has it, with a run of its messages, oldest first. */
-  chat: ShiftReviewChat;
-  /** The `before` of the messages just before these, and the `after` of the ones just after; null — there are none. */
-  earlier: string | null;
-  later: string | null;
-  /** All the messages of the chat in the review. */
-  total: number;
-  serverNow: string;
-}
-
-/**
- * A run of a chat's messages within `bytes`, at least one of them: from the first on, after or before a message, or
- * around it, half of the room on each side at first. A message the chat does not have — 404. Pure.
- */
-export function reviewChatPart(chat: ShiftReviewChat, ask: Omit<ShiftReviewChatAsk, "chat">, bytes = CHAT_PART_BYTES): Omit<ShiftReviewChatPart, "serverNow"> {
-  const { messages } = chat;
-  const asked = ask.around ?? ask.after ?? ask.before;
+/** `shiftReviewChatRun`, with its refusals: two places at once — 400, a message the chat does not have — 404. Pure. */
+export function reviewChatPart(chat: ShiftReviewChat, ask: ShiftReviewChatAsk, bytes?: number): ShiftReviewChatRun {
   if ([ask.around, ask.after, ask.before].filter((one) => one !== undefined).length > 1) throw new BadRequestError("Ask for one of `after`, `before` and `around`");
-  const place = asked === undefined ? -1 : messages.findIndex((message) => message.ref === asked);
-  if (asked !== undefined && place < 0) throw new NotFoundError("No such message in the chat of the shift");
-  const sizes = messages.map((message) => Buffer.byteLength(JSON.stringify(message)) + 1);
-  // [from, to) grows from where it is asked, while there is room.
-  let from = ask.before !== undefined ? place : ask.after !== undefined ? place + 1 : Math.max(0, place);
-  let to = from;
-  let left = bytes;
-  const grow = (direction: "back" | "on", room: number) => {
-    for (let spent = 0; ;) {
-      const next = direction === "on" ? to : from - 1;
-      const size = sizes[next];
-      if (size === undefined || (to > from && (size > left || spent + size > room))) return;
-      if (direction === "on") to += 1; else from -= 1;
-      spent += size;
-      left -= size;
-    }
-  };
-  if (ask.before !== undefined) grow("back", bytes);
-  else {
-    if (ask.around !== undefined) {
-      grow("on", sizes[place]!);
-      grow("back", left / 2);
-    }
-    grow("on", bytes);
-    if (ask.around !== undefined) grow("back", bytes);
-  }
-  const shown = messages.slice(from, to);
-  return {
-    chat: { ...chat, messages: shown },
-    earlier: from > 0 && shown.length > 0 ? shown[0]!.ref : null,
-    later: to < messages.length && shown.length > 0 ? shown.at(-1)!.ref : null,
-    total: messages.length,
-  };
+  const run = shiftReviewChatRun(chat, ask, bytes);
+  if (run === null) throw new NotFoundError("No such message in the chat of the shift");
+  return run;
 }
 
 /** One conversation of the shift. A chat the review of this reader does not have — another shift's, another page's — is 404. */
 export async function readShiftReviewChat(
-  app: AppContext, principal: AuthPrincipal, query: TeamShiftReviewQuery & ShiftReviewChatAsk, options: ShiftReviewKeep = {},
-): Promise<ShiftReviewChatPart> {
+  app: AppContext, principal: AuthPrincipal, query: TeamShiftReviewChatQuery, options: ShiftReviewPart = {},
+): Promise<TeamShiftReviewChatResponse> {
   const { userId, at, chat: key, ...ask } = query;
-  const review = await readTeamShiftReview(app, principal, { userId, at }, options);
+  const review = await wholeReview(app, principal, { userId, at }, options);
   const chat = review.chats.find((one) => one.key === key);
   if (chat === undefined) throw new NotFoundError("No such chat in the shift");
   return { ...reviewChatPart(chat, ask), serverNow: review.serverNow };
-}
-
-/** The most hits a search gives, and of them chats found by the fan or the page. */
-const SEARCH_MAX = 50;
-const SEARCH_CHATS_MAX = 20;
-/** The characters shown on each side of the words found, and the most of an excerpt. */
-const SEARCH_SIDE = 40;
-const SEARCH_EXCERPT_MAX = 200;
-
-/** Where the words stand in the text beside them: [from, to) in UTF-16 units, as a browser slices. */
-export interface ShiftReviewMatch { from: number; to: number }
-
-export interface ShiftReviewSearch {
-  /** The chats whose fan or page the words name, in the review's order. */
-  chats: Array<{ chat: string; in: "name" | "username" | "fan" | "page"; text: string; match: ShiftReviewMatch }>;
-  /** The messages that hold the words, oldest first: with `chats`, at most SEARCH_MAX. */
-  found: Array<{ chat: string; ref: string; at: string; side: "fan" | "page"; inShift: boolean; excerpt: string; match: ShiftReviewMatch }>;
-  /** How many messages, and chats by the fan or the page, there are in all. */
-  total: number;
-  chatsTotal: number;
-}
-
-/** In small letters, every one in its place: a letter whose small form is longer stays. */
-function folded(text: string): string {
-  const small = text.toLowerCase();
-  return small.length === text.length ? small : text.replace(/[^]/g, (one) => (one.toLowerCase().length === 1 ? one.toLowerCase() : one));
-}
-
-/** The words with a little on each side, no surrogate pair cut in two. */
-function excerptOf(text: string, at: number, length: number): { excerpt: string; match: ShiftReviewMatch } {
-  const splits = (index: number) => /[\uDC00-\uDFFF]/.test(text[index] ?? "") && /[\uD800-\uDBFF]/.test(text[index - 1] ?? "");
-  let from = Math.max(0, at - SEARCH_SIDE);
-  if (splits(from)) from += 1;
-  let to = Math.min(text.length, at + length + SEARCH_SIDE, from + SEARCH_EXCERPT_MAX);
-  if (splits(to)) to -= 1;
-  return { excerpt: text.slice(from, to), match: { from: at - from, to: Math.min(at + length, to) - from } };
-}
-
-/**
- * The words anywhere in the review: in a fan's names and ids, a page's label and the messages, whatever the case and as they
- * are typed (no pattern in them means anything). Pure.
- */
-export function searchReview(chats: readonly ShiftReviewChat[], words: string, side?: "fan" | "page"): ShiftReviewSearch {
-  const query = folded(words.trim());
-  if (query === "") return { chats: [], found: [], total: 0, chatsTotal: 0 };
-  const named: ShiftReviewSearch["chats"] = [];
-  const found: Array<{ chat: string; message: ShiftReviewMessage; at: number }> = [];
-  for (const chat of chats) {
-    const names = [["name", chat.fanDisplayName], ["username", chat.fanUsername], ["fan", chat.fanRef], ["page", chat.pageLabel]] as const;
-    const hit = names.find(([, text]) => text !== null && folded(text).includes(query));
-    if (hit !== undefined) {
-      const at = folded(hit[1]!).indexOf(query);
-      const { excerpt, match } = excerptOf(hit[1]!, at, query.length);
-      named.push({ chat: chat.key, in: hit[0], text: excerpt, match });
-    }
-    for (const message of chat.messages) {
-      if (side !== undefined && message.side !== side) continue;
-      const at = folded(message.text).indexOf(query);
-      if (at >= 0) found.push({ chat: chat.key, message, at });
-    }
-  }
-  found.sort((a, b) => Date.parse(a.message.at) - Date.parse(b.message.at) || a.chat.localeCompare(b.chat));
-  const chatsShown = named.slice(0, SEARCH_CHATS_MAX);
-  return {
-    chats: chatsShown,
-    found: found.slice(0, SEARCH_MAX - chatsShown.length).map(({ chat, message, at }) => ({
-      chat, ref: message.ref, at: message.at, side: message.side, inShift: message.inShift, ...excerptOf(message.text, at, query.length),
-    })),
-    total: found.length,
-    chatsTotal: named.length,
-  };
 }
 
 /**
@@ -1757,11 +1583,11 @@ export function searchReview(chats: readonly ShiftReviewChat[], words: string, s
  * read: it goes into no SQL, no key of a memory, no log and no error.
  */
 export async function readShiftReviewSearch(
-  app: AppContext, principal: AuthPrincipal, query: TeamShiftReviewQuery & { q: string; side?: "fan" | "page" | undefined }, options: ShiftReviewKeep = {},
-): Promise<ShiftReviewSearch & { serverNow: string }> {
+  app: AppContext, principal: AuthPrincipal, query: TeamShiftReviewSearchBody, options: ShiftReviewPart = {},
+): Promise<TeamShiftReviewSearchResponse> {
   const { userId, at, q, side } = query;
   const words = q.trim();
   if (words.length < 1 || words.length > 200) throw new BadRequestError("A search is 1 to 200 characters");
-  const review = await readTeamShiftReview(app, principal, { userId, at }, options);
-  return { ...searchReview(review.chats, words, side), serverNow: review.serverNow };
+  const review = await wholeReview(app, principal, { userId, at }, options);
+  return { ...shiftReviewSearch(review.chats, words, side), serverNow: review.serverNow };
 }

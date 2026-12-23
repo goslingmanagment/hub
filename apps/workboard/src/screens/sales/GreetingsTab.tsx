@@ -28,9 +28,7 @@ import { barWidth, BeyondReach, Folds, HowItCounts, LineName, NoAnswer, SalesHea
  * after; when fans wrote and nobody was on shift (a page × hour heat map); do
  * fans answer broadcasts. Two reads, each shown as soon as it comes: the slow
  * one never holds the other. A row opens the page's full greeting numbers.
- * A past period is read exactly, but without what is not a sum: the medians of
- * greetings and who wrote and waited in the empty hours (`partial`) — those are
- * left out and the screen says so. A share's bar runs from 0 to 100 %.
+ * A share's bar runs from 0 to 100 %.
  */
 
 const pct = (part: number, whole: number) => (whole > 0 ? formatPercent((100 * part) / whole) : "—");
@@ -45,7 +43,7 @@ const WORSE_GREETED = 2 / 3;
 
 // ------------------------------------------------------------------ Greetings
 
-function greetingColumns(pages: readonly GreetingsPage[], totals: GreetingsTotals | null, options: { partial?: boolean } = {}): Column<GreetingsPage>[] {
+function greetingColumns(pages: readonly GreetingsPage[], totals: GreetingsTotals | null): Column<GreetingsPage>[] {
   // With one page «all pages» is the page itself: no line to compare with (П1).
   const teamGreeted = pages.length > 1 && totals && totals.newSubscribers > 0 ? totals.greeted / totals.newSubscribers : null;
   const columns: Column<GreetingsPage>[] = [
@@ -107,7 +105,7 @@ function greetingColumns(pages: readonly GreetingsPage[], totals: GreetingsTotal
     openColumn<GreetingsPage>(),
   ];
   // A past period: Hub gives the medians only up to today — a column of «—» says nothing (the line above says why).
-  return options.partial ? columns.filter((column) => column.key !== "median") : columns;
+  return columns;
 }
 
 function GreetingsBlock({ view, loading, failed, onRetry, retrying, openKey, onOpen }: {
@@ -128,7 +126,6 @@ function GreetingsBlock({ view, loading, failed, onRetry, retrying, openKey, onO
       : totals && totals.recent > 0
         ? `У ${formatCount(totals.recent)} ${ruPlural(totals.recent, "подписчика", "подписчиков", "подписчиков")} 7 дней ещё не прошли: их покупки могут добавиться.`
         : null,
-    view?.partial ? "Как быстро приветствовали, Hub пока отдаёт только для дней до сегодня — за прошлые недели этого столбца нет." : null,
   ].filter(Boolean).join(" ");
   return (
     <Section title="Приветствия новых подписчиков" description={words}>
@@ -152,7 +149,7 @@ function GreetingsBlock({ view, loading, failed, onRetry, retrying, openKey, onO
           )}
           <Table
             label="Приветствия по страницам"
-            columns={greetingColumns(view.pages, totals, { partial: view.partial })}
+            columns={greetingColumns(view.pages, totals)}
             rows={view.pages}
             rowKey={(page) => page.pageLabel}
             onRowClick={onOpen}
@@ -166,7 +163,7 @@ function GreetingsBlock({ view, loading, failed, onRetry, retrying, openKey, onO
 }
 
 /** One page's greetings in full: what the table leaves out (the automatic welcome, answers within an hour). */
-function GreetingDrawer({ page, partial, onClose, windowLabel }: { page: GreetingsPage; partial: boolean; onClose: () => void; windowLabel: string }) {
+function GreetingDrawer({ page, onClose, windowLabel }: { page: GreetingsPage; onClose: () => void; windowLabel: string }) {
   const rest = notGreeted(page);
   return (
     <Drawer open onClose={onClose} title={page.pageLabel} subtitle={`Новые подписчики · ${windowLabel}`}>
@@ -179,7 +176,7 @@ function GreetingDrawer({ page, partial, onClose, windowLabel }: { page: Greetin
             { label: "Новых подписчиков", value: formatCount(page.newSubscribers), strong: true, ...(page.recent > 0 ? { meta: `у ${formatCount(page.recent)} ещё идут 7 дней` } : {}) },
             { label: "Автоприветствие", value: pct(page.autoWelcomed, page.newSubscribers), meta: `${formatOf(page.autoWelcomed, page.newSubscribers)}, в первые 2 минуты` },
             { label: "Лично за сутки", value: pct(page.greeted, page.newSubscribers), meta: formatOf(page.greeted, page.newSubscribers) },
-            { label: "Обычно через", value: page.greetingMedianSeconds === null ? "—" : formatDuration(minutesOf(page.greetingMedianSeconds)), meta: partial ? "Hub считает только до сегодня" : "половина приветствий быстрее" },
+            { label: "Обычно через", value: page.greetingMedianSeconds === null ? "—" : formatDuration(minutesOf(page.greetingMedianSeconds)), meta: "половина приветствий быстрее" },
             { label: "Фан ответил за час", value: pct(page.repliedWithinHour, page.greeted), meta: `${formatOf(page.repliedWithinHour, page.greeted)} после личного` },
             { label: "Купили с личным", value: pct(page.boughtGreeted, page.greeted), meta: `${formatOf(page.boughtGreeted, page.greeted)}; без личного ${rest > 0 ? pct(page.boughtNotGreeted, rest) : "—"}` },
           ]}
@@ -289,27 +286,20 @@ function CoverageBlock({ view, loading, failed, onRetry, retrying, onAllPages, p
               label="Пустые часы вместе"
               items={[
                 { label: "Пусто", value: `${pct(totals.emptyHours, totals.hoursWithFans)} часов`, strong: true, title: `${formatCount(totals.emptyHours)} из ${formatCount(totals.hoursWithFans)} часов, когда фаны писали` },
-                // A past period: the hours are known, who wrote and waited in them Hub counts only up to today.
-                ...(view.partial ? [] : [
-                  { label: "Писали в пустые часы", value: `${formatCount(totals.fans)} ${ruPlural(totals.fans, "фан", "фана", "фанов")}` },
-                  { label: "Ждали ответа больше часа", value: formatCount(totals.waitedOverHour), hint: "В шесть раз дольше вашей нормы: Hub пока считает только «больше часа»" },
-                  { label: "Их траты за 30 дней", value: <Money mills={totals.waitedNetMills} />, hint: "Сколько ждавшие потратили на странице за 30 дней: это кто ждал, а не потерянные деньги" },
-                ]),
+                { label: "Писали в пустые часы", value: `${formatCount(totals.fans)} ${ruPlural(totals.fans, "фан", "фана", "фанов")}` },
+                { label: "Ждали ответа больше часа", value: formatCount(totals.waitedOverHour), hint: "В шесть раз дольше вашей нормы: Hub пока считает только «больше часа»" },
+                { label: "Их траты за 30 дней", value: <Money mills={totals.waitedNetMills} />, hint: "Сколько ждавшие потратили на странице за 30 дней: это кто ждал, а не потерянные деньги" },
               ]}
             />
           )}
           <Card padding="md">
             <HeatMap pages={view.pages} />
           </Card>
-          {view.partial ? (
-            <p className="sales-note">Кто писал в пустые часы и ждал ответа, Hub пока считает только до сегодняшнего дня: за прошлые дни видны сами часы.</p>
-          ) : (
-            <Disclosure summary="Числа по страницам" hint="кто писал в пустые часы и ждал">
-              <div className="sales-fold">
-                <Table label="Пустые часы: числа по страницам" columns={pageNumberColumns()} rows={view.pages} rowKey={(one) => one.pageLabel} defaultSort={{ key: "waited", direction: "desc" }} stickyHeader={false} />
-              </div>
-            </Disclosure>
-          )}
+          <Disclosure summary="Числа по страницам" hint="кто писал в пустые часы и ждал">
+            <div className="sales-fold">
+              <Table label="Пустые часы: числа по страницам" columns={pageNumberColumns()} rows={view.pages} rowKey={(one) => one.pageLabel} defaultSort={{ key: "waited", direction: "desc" }} stickyHeader={false} />
+            </div>
+          </Disclosure>
         </>
       )}
     </Section>
@@ -508,7 +498,7 @@ export function GreetingsTab() {
           </HowItCounts>
         </Folds>
       </div>
-      {openPage && <GreetingDrawer page={openPage} partial={greetingsShown?.partial ?? false} onClose={() => setOpen(null)} windowLabel={label} />}
+      {openPage && <GreetingDrawer page={openPage} onClose={() => setOpen(null)} windowLabel={label} />}
     </>
   );
 }

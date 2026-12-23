@@ -414,17 +414,49 @@ const shiftReviewChatLineSchema = shiftReviewChatSchema.omit({ messages: true })
 
 export const teamShiftReviewSummaryResponseSchema = teamShiftReviewResponseSchema.omit({ chats: true }).extend({
   chats: z.array(shiftReviewChatLineSchema),
+  /** The shift's numbers over its pulse, as «Смены» counts them (`shiftReviewCounts`, `shiftReviewAiCounts`). */
+  totals: z.object({
+    messages: count,
+    massMessages: count,
+    replies: count,
+    /** Replies to fans of a past shift who had not written in this one: not in the median. */
+    tailReplies: count,
+    replyMedianSeconds: z.number().nonnegative().nullable(),
+    unanswered: count,
+    waitingSilently: count,
+    ppvSent: count,
+    ppvBought: count,
+    textMessages: count,
+    aiUnedited: count,
+  }),
 });
+
+const messageRef = z.string().min(1).max(200);
 
 export const teamShiftReviewChatQuerySchema = teamShiftReviewQuerySchema.extend({
   /** The chat's `key`. */
   chat: z.string().min(1).max(200),
+  /** The messages after this one (`later`), before it (`earlier`), or around it: a message's `ref`, one of the three. None — from the first. */
+  after: messageRef.optional(),
+  before: messageRef.optional(),
+  around: messageRef.optional(),
 });
 
-export const teamShiftReviewChatResponseSchema = z.object({ chat: shiftReviewChatSchema, serverNow: isoTimestamp });
+/** One run of a conversation, oldest first: a long one comes in several, about 28 KB of messages each. */
+export const teamShiftReviewChatResponseSchema = z.object({
+  /** The chat as the review has it, with this run of its messages alone. */
+  chat: shiftReviewChatSchema,
+  /** The `before` of the messages just before these, and the `after` of the ones just after; null — there are none. */
+  earlier: z.string().nullable(),
+  later: z.string().nullable(),
+  /** All the messages of the chat in the review. */
+  total: count,
+  serverNow: isoTimestamp,
+});
 
-/** The most messages a search gives. */
+/** The most hits a search gives, and of them chats found by the fan or the page. */
 export const SHIFT_REVIEW_SEARCH_MAX = 50;
+export const SHIFT_REVIEW_SEARCH_CHATS_MAX = 20;
 
 export const teamShiftReviewSearchBodySchema = z.strictObject({
   userId: z.number().int().positive(),
@@ -435,24 +467,36 @@ export const teamShiftReviewSearchBodySchema = z.strictObject({
   side: z.enum(["fan", "page"]).optional(),
 });
 
+/** Where the words stand in the text beside them: [from, to) in UTF-16 units, as a browser slices. */
+const matchSchema = z.object({ from: count, to: count });
+
 export const teamShiftReviewSearchResponseSchema = z.object({
-  /** Oldest first, at most SHIFT_REVIEW_SEARCH_MAX. */
+  /** The chats whose fan or page the words name, in the review's order, at most SHIFT_REVIEW_SEARCH_CHATS_MAX. */
+  chats: z.array(z.object({ chat: z.string(), in: z.enum(["name", "username", "fan", "page"]), text: z.string(), match: matchSchema })),
+  /** The messages that hold the words, oldest first: with `chats`, at most SHIFT_REVIEW_SEARCH_MAX. */
   found: z.array(z.object({
     /** The chat's `key`, and the message's `ref` in it. */
     chat: z.string(),
     ref: z.string(),
     at: isoTimestamp,
     side: z.enum(["fan", "page"]),
+    /** Within the shift; else of the context before it. */
+    inShift: z.boolean(),
     /** The words around the match, at most 200 characters. */
     excerpt: z.string(),
+    match: matchSchema,
   })),
-  /** How many messages match in all. */
+  /** How many messages match, and how many chats by the fan or the page, in all. */
   total: count,
+  chatsTotal: count,
   serverNow: isoTimestamp,
 });
 
 export type TeamShiftReviewSummaryResponse = z.infer<typeof teamShiftReviewSummaryResponseSchema>;
 export type ShiftReviewChatLine = z.infer<typeof shiftReviewChatLineSchema>;
+export type ShiftReviewTotals = TeamShiftReviewSummaryResponse["totals"];
+export type ShiftReviewChatAsk = Pick<TeamShiftReviewChatQuery, "after" | "before" | "around">;
+export type ShiftReviewMatch = z.infer<typeof matchSchema>;
 export type TeamShiftReviewChatQuery = z.infer<typeof teamShiftReviewChatQuerySchema>;
 export type TeamShiftReviewChatResponse = z.infer<typeof teamShiftReviewChatResponseSchema>;
 export type TeamShiftReviewSearchBody = z.infer<typeof teamShiftReviewSearchBodySchema>;
@@ -501,14 +545,14 @@ export const shiftReviewRouteSchemas = {
     auth: { kind: "any-session" },
     tags: ["client"],
     summary: "One conversation of a chatter's shift, as `teamShiftReview` shows it",
-    description: `${REVIEW_PART}, or the chat is not of the shift.`,
+    description: `${REVIEW_PART}, or the chat is not of the shift, or the message named is not in the chat. A long conversation comes in runs: \`earlier\` and \`later\` name the next ones.`,
     querystring: teamShiftReviewChatQuerySchema,
     response: { 200: teamShiftReviewChatResponseSchema, ...reviewErrors, 503: errorResponseSchema },
   },
   teamShiftReviewSearch: {
     auth: { kind: "any-session" },
     tags: ["client"],
-    summary: "The messages of a chatter's shift that hold the words looked for",
+    summary: "The messages of a chatter's shift that hold the words looked for, and the chats whose fan or page they name",
     description: `${REVIEW_PART}. A read, though a POST: the words looked for are in the body, so no log and no history keeps them.`,
     body: teamShiftReviewSearchBodySchema,
     response: { 200: teamShiftReviewSearchResponseSchema, ...reviewErrors, 503: errorResponseSchema },

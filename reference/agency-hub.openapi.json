@@ -289495,6 +289495,102 @@
                               "minimum": 0,
                               "maximum": 9007199254740991
                             }
+                          },
+                          "standing": {
+                            "type": "object",
+                            "properties": {
+                              "asOf": {
+                                "type": "string"
+                              },
+                              "total": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "loaded": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "legacy": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "service": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "awards": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "zero": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "legacyTotal": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "tiers": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "total": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "unavailable": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "total",
+                                    "unavailable"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "fans": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "chats": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "visibleChats": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "asOf",
+                              "total",
+                              "loaded",
+                              "legacy",
+                              "service",
+                              "awards",
+                              "zero",
+                              "legacyTotal",
+                              "tiers",
+                              "fans",
+                              "chats",
+                              "visibleChats"
+                            ],
+                            "additionalProperties": false
                           }
                         },
                         "required": [
@@ -289714,7 +289810,7 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 200
+              "maxLength": 512
             },
             "in": "query",
             "name": "cursor",
@@ -289808,6 +289904,29 @@
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
+                    },
+                    "tiers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "total": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "unavailable": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "total",
+                          "unavailable"
+                        ],
+                        "additionalProperties": false
+                      }
                     },
                     "rows": {
                       "type": "array",
@@ -291049,29 +291168,6 @@
                         }
                       ]
                     },
-                    "tiers": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "total": {
-                            "type": "integer",
-                            "minimum": 0,
-                            "maximum": 9007199254740991
-                          },
-                          "unavailable": {
-                            "type": "integer",
-                            "minimum": 0,
-                            "maximum": 9007199254740991
-                          }
-                        },
-                        "required": [
-                          "total",
-                          "unavailable"
-                        ],
-                        "additionalProperties": false
-                      }
-                    },
                     "counts": {
                       "type": "object",
                       "propertyNames": {
@@ -291110,11 +291206,61 @@
                         "maximum": 9007199254740991
                       }
                     },
+                    "queue": {
+                      "type": "string",
+                      "enum": [
+                        "shift",
+                        "risk",
+                        "answer",
+                        "return",
+                        "personal",
+                        "check",
+                        "all",
+                        "soon",
+                        "whales",
+                        "whaleRisk",
+                        "afterGoal",
+                        "cohort",
+                        "reviewed",
+                        "important",
+                        "written",
+                        "upcoming",
+                        "returns",
+                        "guard",
+                        "sent",
+                        "tips",
+                        "tasks",
+                        "mine",
+                        "pause",
+                        "other",
+                        "archive"
+                      ]
+                    },
+                    "matched": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
                     "next": {
                       "type": [
                         "string",
                         "null"
                       ]
+                    },
+                    "fans": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "chats": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "visibleChats": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
@@ -291127,9 +291273,9 @@
                     "awards",
                     "zero",
                     "legacyTotal",
+                    "tiers",
                     "rows",
-                    "calibration",
-                    "tiers"
+                    "calibration"
                   ],
                   "additionalProperties": false
                 }
@@ -512721,6 +512867,41 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         }
       }
@@ -513045,6 +513226,41 @@
             }
           },
           "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -523789,6 +524005,41 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         }
       }
@@ -524074,6 +524325,41 @@
             }
           },
           "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -532045,7 +532331,7 @@
         "tags": [
           "client"
         ],
-        "description": "The shift of `teamShiftReview`, read by whoever reads that one, cut as it is; read-only, database only. 404 when the person has no shift there, or the chat is not of the shift.",
+        "description": "The shift of `teamShiftReview`, read by whoever reads that one, cut as it is; read-only, database only. 404 when the person has no shift there, or the chat is not of the shift, or the message named is not in the chat. A long conversation comes in runs: `earlier` and `later` name the next ones.",
         "parameters": [
           {
             "schema": {
@@ -532076,6 +532362,36 @@
             "in": "query",
             "name": "chat",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "in": "query",
+            "name": "after",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "in": "query",
+            "name": "before",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "in": "query",
+            "name": "around",
+            "required": false
           }
         ],
         "security": [
@@ -532428,12 +532744,32 @@
                       ],
                       "additionalProperties": false
                     },
+                    "earlier": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "later": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
                     "serverNow": {
                       "type": "string"
                     }
                   },
                   "required": [
                     "chat",
+                    "earlier",
+                    "later",
+                    "total",
                     "serverNow"
                   ],
                   "additionalProperties": false
@@ -532621,7 +532957,7 @@
     },
     "/api/v1/team/shift-review/search": {
       "post": {
-        "summary": "The messages of a chatter's shift that hold the words looked for",
+        "summary": "The messages of a chatter's shift that hold the words looked for, and the chats whose fan or page they name",
         "tags": [
           "client"
         ],
@@ -532679,6 +533015,56 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "chats": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "chat": {
+                            "type": "string"
+                          },
+                          "in": {
+                            "type": "string",
+                            "enum": [
+                              "name",
+                              "username",
+                              "fan",
+                              "page"
+                            ]
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "match": {
+                            "type": "object",
+                            "properties": {
+                              "from": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "to": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "from",
+                              "to"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "chat",
+                          "in",
+                          "text",
+                          "match"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "found": {
                       "type": "array",
                       "items": {
@@ -532700,8 +533086,31 @@
                               "page"
                             ]
                           },
+                          "inShift": {
+                            "type": "boolean"
+                          },
                           "excerpt": {
                             "type": "string"
+                          },
+                          "match": {
+                            "type": "object",
+                            "properties": {
+                              "from": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "to": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "from",
+                              "to"
+                            ],
+                            "additionalProperties": false
                           }
                         },
                         "required": [
@@ -532709,7 +533118,9 @@
                           "ref",
                           "at",
                           "side",
-                          "excerpt"
+                          "inShift",
+                          "excerpt",
+                          "match"
                         ],
                         "additionalProperties": false
                       }
@@ -532719,13 +533130,20 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "chatsTotal": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
                     "serverNow": {
                       "type": "string"
                     }
                   },
                   "required": [
+                    "chats",
                     "found",
                     "total",
+                    "chatsTotal",
                     "serverNow"
                   ],
                   "additionalProperties": false
@@ -534279,6 +534697,86 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "totals": {
+                      "type": "object",
+                      "properties": {
+                        "messages": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "massMessages": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "replies": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "tailReplies": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "replyMedianSeconds": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "unanswered": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "waitingSilently": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "ppvSent": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "ppvBought": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "textMessages": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "aiUnedited": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "messages",
+                        "massMessages",
+                        "replies",
+                        "tailReplies",
+                        "replyMedianSeconds",
+                        "unanswered",
+                        "waitingSilently",
+                        "ppvSent",
+                        "ppvBought",
+                        "textMessages",
+                        "aiUnedited"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -534293,7 +534791,8 @@
                     "unarchived",
                     "deleted",
                     "serverNow",
-                    "chats"
+                    "chats",
+                    "totals"
                   ],
                   "additionalProperties": false
                 }
@@ -536810,6 +537309,41 @@
             }
           },
           "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "statusUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message",
+                    "statusCode"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
             "description": "Default Response",
             "content": {
               "application/json": {

@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { ChartNoAxesCombined } from "lucide-react";
 import { Modal } from "@agency_hub_core/ui";
-import type { FanPulseCalibration, FanPulseList } from "@agency_hub_core/contracts";
+import type { FanPulseCalibration } from "@agency_hub_core/contracts";
 import { day } from "../sources/model.js";
-import { inRadar, visible, whale } from "./model.js";
+import type { Figures } from "./figures.js";
 
 const titles = {
   all: "Все обращения", early: "Пауза 2–6 дней", late: "Пауза 7–20 дней",
@@ -71,20 +71,18 @@ function Payments({ data }: { data: FanPulseCalibration }) {
   </>;
 }
 
-export function PulseStudy({ board }: { board: FanPulseList }) {
+export function PulseStudy({ calibration: data, figures, page }: { calibration: FanPulseCalibration | null; figures: Figures; page: string }) {
   const [open, show] = useState(false);
   const [tab, select] = useState<keyof typeof tabs>("rhythm");
-  const data = board.calibration;
   if (!data) return null;
-  const current = board.rows.filter(visible);
-  const radar = current.filter(inRadar);
+  const { all = 0, risk = 0, whaleRisk = 0 } = figures.counts;
   return <>
     <button className="fp-study-button" onClick={() => show(true)} title="Проверка правил на истории страницы" aria-label="Статистика Пульса">
       <ChartNoAxesCombined size={17} /><span>Статистика</span>
     </button>
-    {open && <Modal title={"Пульс · " + board.page.pageLabel} size="wide" onClose={() => show(false)}>
+    {open && <Modal title={"Пульс · " + page} size="wide" onClose={() => show(false)}>
       <div className="fp-study">
-        <p>Видимых спендеров · {current.length} · В риске · {radar.length} · Из них китов · {radar.filter(whale).length}</p>
+        <p>Видимых спендеров · {all} · В риске · {risk} · Из них китов · {whaleRisk}</p>
         <div className="fp-study-tabs">{(Object.keys(tabs) as (keyof typeof tabs)[]).map((key) =>
           <button key={key} aria-pressed={tab === key} onClick={() => select(key)}>{tabs[key]}</button>)}</div>
         {tab === "rhythm" ? <Signals data={data}/> : tab === "restart" ? <Returns data={data}/> : <Payments data={data}/>}
