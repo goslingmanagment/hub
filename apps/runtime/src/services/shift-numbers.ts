@@ -321,7 +321,7 @@ export async function compareShiftNumbers(
   const store = input.store ?? tableStore(app.db);
   for (const { scope, realm } of await realmScopes(app)) {
     const found = await teamShiftJobs(app, { from: input.from, to: input.now, now: input.now, scope, realm });
-    const closed: TeamShiftJobs = { jobs: found.jobs.filter((job) => !job.shift.ongoing), openings: found.openings };
+    const closed: TeamShiftJobs = { ...found, jobs: found.jobs.filter((job) => !job.shift.ongoing) };
     const storedStart = Date.now();
     const fresh = [...await storedListFor(closed, store)].flatMap(([job, row]) => {
       const numbers = storedRowOf(row, job, closed.openings);

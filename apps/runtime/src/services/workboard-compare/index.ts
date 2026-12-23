@@ -25,6 +25,8 @@ import { readAutomatedSentTexts } from "../automated-texts.ts";
 import { peerWeekBounds, pulseSunday } from "../fan-pulse-calibration.ts";
 import { saleGaps } from "../send-coverage.ts";
 import { DELAY_BOUNDS } from "../team-sales.ts";
+import { compareDayHomes } from "./homes.ts";
+import { comparePulseViewers, pulseViewersOf } from "./pulse.ts";
 import { compareShiftWork, shiftWindows } from "./shifts.ts";
 import {
   legacyDirectSends,
@@ -41,7 +43,8 @@ import {
  * database, read-only. Each Moscow day is a window of its own, the old and the new read of it in one snapshot (a
  * repeatable read, read only transaction, statements capped at 5 s). A window either read takes longer over is compared
  * in halves, down to an hour. `shifts` is the team's work itself, live against the shift book (shifts.ts): the days whole,
- * and a week from each of them. A difference, or a window that could not be read, is a failure: the exit code is 1.
+ * and a week from each of them. `homes` is a closed day's homes stored against computed now (homes.ts), `pulse` «Пульс» in
+ * parts and counted against its whole list, for two viewers of other pages through one memory (pulse.ts). A difference, or a window that could not be read, is a failure: the exit code is 1.
  * Counts and times only: no message, fan or sum is printed.
  */
 
@@ -49,6 +52,8 @@ const DAY_MS = 86_400_000;
 const STATEMENT_TIMEOUT_MS = 5_000;
 /** The live side of `shifts` reads a month of everyone's minutes at once: no halves, a piece of work has no half. */
 const SHIFTS_STATEMENT_TIMEOUT_MS = 30_000;
+/** Nor has a day's homes or a page of «Пульс». */
+const WHOLE_STATEMENT_TIMEOUT_MS = 30_000;
 
 export interface CompareResult { rows: number; onlyOld: number; onlyNew: number; oldMs: number; newMs: number }
 export interface CheckReport extends CompareResult {
@@ -187,7 +192,10 @@ const added = (one: CompareResult, two: CompareResult): CompareResult => ({
   oldMs: one.oldMs + two.oldMs, newMs: one.newMs + two.newMs,
 });
 
-export async function runWorkboardCompare(db: Database, input: { days: number; now: Date }): Promise<CheckReport[]> {
+/** What signs the cursors of «Пульс»' parts: this process's own, nobody else reads them. */
+export type CompareConfig = Parameters<typeof comparePulseViewers>[1]["config"];
+
+export async function runWorkboardCompare(db: Database, input: { days: number; now: Date; config: CompareConfig }): Promise<CheckReport[]> {
   const reports: CheckReport[] = [];
   const inSnapshot = <T extends CompareResult>(read: (tx: Database) => Promise<T>, timeoutMs = STATEMENT_TIMEOUT_MS): Promise<T> => db.transaction(async (tx) => {
     await tx.execute(sql`select set_config('statement_timeout', ${String(timeoutMs)}, true)`);
@@ -224,9 +232,19 @@ export async function runWorkboardCompare(db: Database, input: { days: number; n
   await check("shifts", shiftWindows(input.days, input.now).map((window) => ({
     label: window.from.toISOString(), read: () => inSnapshot((tx) => compareShiftWork(tx, { ...window, now: input.now }), SHIFTS_STATEMENT_TIMEOUT_MS),
   })));
+  // The closed days: a day still going on is computed now on the screens, whatever its rows say.
+  await check("homes", windows.filter((window) => window.to.getTime() - window.from.getTime() === DAY_MS).map((window) => ({
+    label: moscowDayOfMs(window.from.getTime()), read: () => inSnapshot((tx) => compareDayHomes(tx, { ...window, now: input.now }), WHOLE_STATEMENT_TIMEOUT_MS),
+  })));
   const pages = await listPulsePages(db, undefined);
   const related = pages.map((page) => page.id);
   await check("peerMask", pages.map((page) => ({ label: page.pageLabel, read: () => inSnapshot((tx) => comparePeerMask(tx, page.id, related, input.now.getTime())) })));
+  await check("pulse", pages.map((page) => ({
+    label: page.pageLabel,
+    read: () => inSnapshot(async (tx) => comparePulseViewers(tx, {
+      page, viewers: await pulseViewersOf(tx, page.id, related), config: input.config, now: input.now.getTime(),
+    }), WHOLE_STATEMENT_TIMEOUT_MS),
+  })));
   return reports;
 }
 
@@ -252,7 +270,8 @@ export function registerWorkboardCompareCommand(program: Command): void {
       return days;
     })
     .action(async (options: { days: number }) => {
-      const pool = createPool(loadConfig().databaseUrl, {
+      const config = loadConfig();
+      const pool = createPool(config.databaseUrl, {
         applicationName: "hub-workboard-compare",
         readOnly: true,
         ssdPlanner: true,
@@ -262,7 +281,7 @@ export function registerWorkboardCompareCommand(program: Command): void {
         },
       });
       try {
-        const reports = await runWorkboardCompare(createDb(pool), { days: options.days, now: new Date() });
+        const reports = await runWorkboardCompare(createDb(pool), { days: options.days, now: new Date(), config });
         console.log(formatWorkboardCompare(reports));
         if (!reports.every(passed)) process.exitCode = 1;
       } finally {

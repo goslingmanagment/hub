@@ -11,8 +11,9 @@ import {
 import { laneOfDays } from "../../services/analytics-budget.ts";
 import { requireSessionUser } from "../../services/auth.ts";
 import { readAccountChatterStats, readTeamChatterStats } from "../../services/chatter-stats.ts";
+import { screenKeep } from "../../services/read-memo.ts";
 import { readTeamPeopleSummary, readTeamPersonShifts } from "../../services/team-people-stats.ts";
-import { readTeamShiftReports } from "../../services/team-shift-reports.ts";
+import { readTeamShiftReports, readsOwnDrafts } from "../../services/team-shift-reports.ts";
 import { readTeamShiftSales } from "../../services/team-shift-sales.ts";
 import { requireTeamReader, teamPagesFor } from "../../services/teams.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
@@ -56,8 +57,11 @@ export function registerChatterStatsRoutes(server: ApiServer, ctx: ApiModuleCont
     const principal = await requirePrincipal(request);
     requireTeamReader(principal);
     const pageScope = await teamPagesFor(appContext, principal);
-    return analyticsRead(appContext, reply, { op: "teamShiftSales", lane: laneOfDays(request.query.days), principal, pageScope: pageScope ?? "all", query: request.query },
-      (app) => readTeamShiftSales(app, principal, { query: request.query, pageScope }));
+    return analyticsRead(appContext, reply, {
+      op: "teamShiftSales", lane: laneOfDays(request.query.days), principal, pageScope: pageScope ?? "all", query: request.query,
+      // The numbers of a shift change with what it sends too.
+      keep: screenKeep("sales", "shifts", "report", "people", ...(request.query.with === "numbers" ? ["sent" as const] : [])),
+    }, (app) => readTeamShiftSales(app, principal, { query: request.query, pageScope }));
   });
 
   server.get("/api/v1/team/person-shifts", {
@@ -84,10 +88,11 @@ export function registerChatterStatsRoutes(server: ApiServer, ctx: ApiModuleCont
     const principal = await requirePrincipal(request);
     requireTeamReader(principal);
     const pageScope = await teamPagesFor(appContext, principal);
-    return analyticsRead(appContext, reply, { op: "teamShiftReports", lane: laneOfDays(request.query.days), principal, pageScope: pageScope ?? "all", query: request.query },
-      async (app) => {
-        const answer = await readTeamShiftReports(app, principal, { query: request.query, pageScope });
-        return request.query.only === "totals" ? { ...answer, reports: [] } : answer;
-      });
+    // The cards show the reader's own drafts, which change under their hands: such an answer is never kept.
+    const drafts = request.query.only !== "totals" && await readsOwnDrafts(appContext.db, principal);
+    return analyticsRead(appContext, reply, {
+      op: "teamShiftReports", lane: laneOfDays(request.query.days), principal, pageScope: pageScope ?? "all", query: request.query,
+      ...(drafts ? {} : { keep: screenKeep("sales", "shifts", "report", "people") }),
+    }, (app) => readTeamShiftReports(app, principal, { query: request.query, pageScope }));
   });
 }

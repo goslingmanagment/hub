@@ -51,7 +51,7 @@ const window = () => ({ from: new Date(start.getTime() - 60 * MIN), to: new Date
 /** Every closed shift's stored numbers against its live count, as the reads show them (`numbersOf`). */
 async function storedEqualsLive(): Promise<number> {
   const found = await teamShiftJobs(app, { ...window(), scope: "all" });
-  const closed = { jobs: found.jobs.filter((job) => !job.shift.ongoing), openings: found.openings };
+  const closed = { ...found, jobs: found.jobs.filter((job) => !job.shift.ongoing) };
   const stored = await storedRowsFor(app, closed);
   for (const [job, row] of stored) {
     const live = await readJobNumbers(app, job, closed.openings);

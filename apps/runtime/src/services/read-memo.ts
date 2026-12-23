@@ -45,6 +45,12 @@ export interface MemoKeep {
   serveMs: number;
 }
 
+/**
+ * An answer a person looks at now («Смены», «Мои смены», «Сегодня», the menu): `drops` name what changes it at once; what
+ * only time moves (a shift's worked minutes) is at most fifteen seconds behind.
+ */
+export const screenKeep = (...drops: MemoDrop[]): MemoKeep => ({ drops, freshMs: 10_000, serveMs: 15_000 });
+
 export interface MemoLimits {
   maxEntries: number;
   /** Estimated bytes of everything kept. */

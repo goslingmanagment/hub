@@ -17,6 +17,7 @@ import {
   listLatestHandinCandidates,
   listTeamHandinShifts,
   type CandidateRow,
+  type Database,
   type HandinPerson,
   type HandinRow,
   type HandinVersionLine,
@@ -26,7 +27,7 @@ import {
 } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
-import { isNarrowPrincipal, type AuthPrincipal } from "./auth.ts";
+import { isNarrowPrincipal, type AuthPrincipal, type HumanAuthPrincipal } from "./auth.ts";
 import { teamReadPages } from "./chatter-shifts.ts";
 import { realmOf } from "./sandbox/realm.ts";
 import { saleKindOf } from "./sale-kinds.ts";
@@ -133,7 +134,7 @@ function commentsOf(handin: HandinRow | null, pages: readonly string[], catalog:
 }
 
 /** A tally of the cards (a day's, the window's). Pure. */
-export function tallyOf(items: readonly Pick<Item, "report" | "ongoing" | "board" | "phase">[]): Tally {
+export function tallyOf(items: ReadonlyArray<Pick<Item, "ongoing" | "board" | "phase"> & { report: Pick<NonNullable<Item["report"]>, "totalMills"> | null }>): Tally {
   const tally: Tally = { shifts: 0, handedIn: 0, expected: 0, reportedMills: 0, notHandedIn: 0, waitingConfirm: 0, ongoing: 0, oldWay: 0 };
   for (const item of items) {
     tally.shifts += 1;
@@ -162,7 +163,11 @@ interface Built {
   person: HandinPerson | null;
 }
 
-/** `teamShiftReports`: the window's reports of the reader's teams' shifts. */
+/**
+ * `teamShiftReports`: the window's reports of the reader's teams' shifts. With `only: "totals"` the tallies alone, from
+ * the same shifts, versions and cuts as the cards (`seenOf`), and nothing a card alone shows is read: no sale by the
+ * rule, no fan, proposal or draft.
+ */
 export async function readTeamShiftReports(
   app: AppContext,
   principal: AuthPrincipal,
@@ -173,6 +178,7 @@ export async function readTeamShiftReports(
   requireTeamReader(principal);
   const { db } = app;
   const { days, until, pageLabel, userId } = input.query;
+  const totalsOnly = input.query.only === "totals";
   const window = ownShiftsWindow({ days, until, now: now.getTime() });
   const pages = await teamReadPages(app, principal, { pageLabel, pageScope: input.pageScope });
   const catalog = await pageCatalog(db);
@@ -187,7 +193,7 @@ export async function readTeamShiftReports(
   const [rowsRead, rule, reader] = await Promise.all([
     listTeamHandinShifts(db, { from: window.from, to: window.to, realm }),
     // The old closed work from the shift book when the owner's switch says so (the live agency's reads).
-    (async () => teamShiftSalesRead(db, { days, until, now, pages, book: realm === "live" && await shiftsFromBook(app) }))(),
+    totalsOnly ? null : (async () => teamShiftSalesRead(db, { days, until, now, pages, book: realm === "live" && await shiftsFromBook(app) }))(),
     listHandinPeopleOfUsers(db, [principal.user.id]),
   ]);
   const own = new Set([principal.user.id, ...(reader.get(principal.user.id)?.userIds ?? [])]);
@@ -228,6 +234,30 @@ export async function readTeamShiftReports(
       person: people.get(row.userId) ?? null,
     };
   });
+  /** What a card and the tallies say of a shift's report alike: whose cut, its phase, the money the reader sees. */
+  const seenOf = ({ row, handin, version, candidate, person }: Built) => {
+    const mine = own.has(row.userId);
+    const cutTo = asked ?? (mine ? null : readerCut);
+    const board = boardOn({ person, shift: row });
+    const phase = board || (handin !== null && (handin.state === "submitted" || handin.phase !== "draft")) ? phaseOf(handin) : null;
+    // What the card's money is: before a version, the candidate on the check; once counted (or reopened), the version.
+    const onCheck = (phase === "checking" || phase === "confirm") && candidate !== null && candidate.confirmedVersion === null;
+    const handed = onCheck ? candidate : version;
+    return { mine, cutTo, board, phase, onCheck, handed, seen: handed === null ? null : reportSeenBy(handed, cutTo), ongoing: row.state === "going", reportDate: reportDateOf(row, handin) };
+  };
+  type Tallied = Parameters<typeof tallyOf>[0][number] & { reportDate: string };
+  const answerOf = (tallied: readonly Tallied[], reports: Item[]): TeamShiftReportsResponse => ({
+    from: window.from,
+    to: window.to,
+    days: [...new Set(tallied.map((item) => item.reportDate))].sort((a, b) => b.localeCompare(a))
+      .map((date) => ({ date, ...tallyOf(tallied.filter((item) => item.reportDate === date)) })),
+    totals: tallyOf(tallied),
+    reports,
+    people: [...choices.values()].sort((a, b) => a.name.localeCompare(b.name, "ru")),
+    serverNow: now.toISOString(),
+  });
+  if (rule === null) return answerOf(built.map(seenOf).map((one) => ({ ...one, report: one.seen })), []);
+
   const lineIds = built.flatMap((one) => [...(one.version?.lines ?? []), ...(one.candidate?.lines ?? [])])
     .flatMap((line) => (line.transactionId === null ? [] : [line.transactionId]));
   const [fans, proposals] = await Promise.all([
@@ -246,17 +276,11 @@ export async function readTeamShiftReports(
     now,
   });
 
-  const reports: Item[] = built.map(({ row, handin, version, candidate, person }) => {
-    const mine = own.has(row.userId);
-    const cutTo = asked ?? (mine ? null : readerCut);
+  const reports: Item[] = built.map((one) => {
+    const { row, handin, version, candidate, person } = one;
+    const { mine, cutTo, board, phase, onCheck, handed, seen, ongoing, reportDate } = seenOf(one);
     const visible = (label: string) => cutTo === null || cutTo.has(label);
     const shiftPages = shiftPageLabels(row).filter(visible);
-    const board = boardOn({ person, shift: row });
-    const phase = board || (handin !== null && (handin.state === "submitted" || handin.phase !== "draft")) ? phaseOf(handin) : null;
-    // What the card's money is: before a version, the candidate on the check; once counted (or reopened), the version.
-    const onCheck = (phase === "checking" || phase === "confirm") && candidate !== null && candidate.confirmedVersion === null;
-    const handed = onCheck ? candidate : version;
-    const seen = handed === null ? null : reportSeenBy(handed, cutTo);
     let report: Item["report"] = null;
     if (handed !== null && seen !== null) {
       report = {
@@ -290,11 +314,11 @@ export async function readTeamShiftReports(
       personName: person?.displayName ?? names.get(row.userId) ?? `#${row.userId}`,
       startedAt: row.startedAt.toISOString(),
       endedAt: row.endedAt.toISOString(),
-      ongoing: row.state === "going",
+      ongoing,
       workedMinutes: row.workedMinutes,
       pauses: row.pauses,
       pages: shiftPages,
-      reportDate: reportDateOf(row, handin),
+      reportDate,
       own: mine,
       board,
       phase,
@@ -310,14 +334,13 @@ export async function readTeamShiftReports(
   });
   reports.sort((a, b) => b.reportDate.localeCompare(a.reportDate) || b.startedAt.localeCompare(a.startedAt) || b.shiftId - a.shiftId);
 
-  const dates = [...new Set(reports.map((item) => item.reportDate))];
-  return {
-    from: window.from,
-    to: window.to,
-    days: dates.map((date) => ({ date, ...tallyOf(reports.filter((item) => item.reportDate === date)) })),
-    totals: tallyOf(reports),
-    reports,
-    people: [...choices.values()].sort((a, b) => a.name.localeCompare(b.name, "ru")),
-    serverNow: now.toISOString(),
-  };
+  return answerOf(reports, reports);
+}
+
+/**
+ * Whether the reader's own shifts can carry a draft's total in this answer (`draftTotalMills`): they hand in on the
+ * board. A draft is written every minute of a report: an answer with one is never kept in the api's memory.
+ */
+export async function readsOwnDrafts(db: Database, principal: HumanAuthPrincipal): Promise<boolean> {
+  return (await listHandinPeopleOfUsers(db, [principal.user.id])).get(principal.user.id)?.submitsShiftSince != null;
 }

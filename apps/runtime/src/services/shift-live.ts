@@ -40,9 +40,10 @@ import {
 
 import type { AppContext } from "../bootstrap.ts";
 import { isNarrowPrincipal, requireSessionUser, type AuthPrincipal, type HumanAuthPrincipal } from "./auth.ts";
-import { shiftJobsOf, type ShiftJob } from "./chatter-numbers.ts";
+import { LIVE_NUMBERS_KEEP, liveShiftKeyOf, shiftJobsOf, type ShiftJob } from "./chatter-numbers.ts";
 import { collectionStopsOf } from "./collection-stops.ts";
 import { loginsOfPersonOf } from "./person-logins.ts";
+import { remembered } from "./read-memo.ts";
 import { RECENT_WORK_HOURS, readRecentPeopleWork, type WorkRealm } from "./recent-work.ts";
 import { pendingSendsByChat, shiftChatsOf, shiftPageLabels, shiftRuleDataOf, workedWindowsOf, type PageWatch } from "./shift-review.ts";
 import { ledPagesFor, teamFactsFor, teamPagesFor } from "./teams.ts";
@@ -53,7 +54,8 @@ import { ledPagesFor, teamFactsFor, teamPagesFor } from "./teams.ts";
  *
  * - The shift is the shared recent read's (`readRecentPeopleWork`: one read per realm each RECENT_WORK_TTL_MS, never a
  *   read of the person's own): a shift going on of any login of the session's person (person-logins.ts; a login of
- *   nobody alone), in the session's realm. Nothing is kept per person: the answer goes out `private, no-store`.
+ *   nobody alone), in the session's realm. The answer goes out `private, no-store`; the api remembers
+ *   its blocks for a few seconds, under the viewer's own name (`liveShiftOf`).
  * - Its pages are the review's (`shiftJobsOf`: the pages whose every fan it answers for, the handovers, the colleagues),
  *   cut to the pages whose fans the person may see now (`livePagesOf`: as `readAccountChatterStats`, a page taken from
  *   their login names no fan, whatever else of its model they hold). A stand-in page (0435) reads no chat at all: no fan
@@ -100,6 +102,8 @@ export async function readAccountShiftLive(app: AppContext, principal: AuthPrinc
   const pageFacts = new Map((await listShiftLivePages(app.db, [...new Set(jobs.flatMap((job) => job.pages.map((page) => page.id)))]))
     .map((page) => [page.id, page]));
   const context: LiveContext = {
+    viewer: principal.user.id,
+    realm,
     narrow: isNarrowPrincipal(principal),
     reach,
     pageFacts,
@@ -138,6 +142,8 @@ async function livePagesOf(app: Pick<AppContext, "db">, principal: HumanAuthPrin
 }
 
 interface LiveContext {
+  viewer: number;
+  realm: WorkRealm;
   narrow: boolean;
   /** The pages whose chats the person's block reads (`livePagesOf`); null — every page (a live owner). */
   reach: ReadonlySet<number> | null;
@@ -159,10 +165,14 @@ function emptyBlocks(narrow: boolean): Pick<LiveShift, "ppv" | "paid" | "waiting
   };
 }
 
+type LiveBlocks = Omit<LiveShift, "key" | "startedAt" | "pages" | "threshold">;
+
+/**
+ * One shift going on: its own line as it is now, its blocks through the api's memory for a few seconds — named by the
+ * viewer, their session's kind and the pages it reads, so no other session is given them.
+ */
 async function liveShiftOf(app: Pick<AppContext, "db">, job: ShiftJob, openings: readonly string[], context: LiveContext): Promise<LiveShift> {
-  const { now } = context;
   const start = job.shift.startedAt;
-  const end = now.getTime();
   const head = {
     key: shiftRowKey({ userId: job.userId, startedAt: iso(start) }),
     startedAt: iso(start),
@@ -175,7 +185,18 @@ async function liveShiftOf(app: Pick<AppContext, "db">, job: ShiftJob, openings:
     return fact === undefined || fact.standIn || (context.reach !== null && !context.reach.has(page.id)) ? [] : [fact];
   });
   if (readable.length === 0) return { ...head, ...emptyBlocks(context.narrow) };
+  const pagesKey = readable.map((page) => page.id).sort((a, b) => a - b).join(",");
+  const key = `shiftLive|${context.viewer}|${context.narrow ? "narrow" : "full"}|pages=${pagesKey}|${liveShiftKeyOf(context.realm, job, openings)}`;
+  return { ...head, ...await remembered(app, key, LIVE_NUMBERS_KEEP, () => liveBlocksOf(app, job, openings, { narrow: context.narrow, now: context.now, readable })) };
+}
 
+async function liveBlocksOf(
+  app: Pick<AppContext, "db">, job: ShiftJob, openings: readonly string[],
+  context: { narrow: boolean; now: Date; /** The shift's pages the session reads. */ readable: readonly ShiftLivePageRow[] },
+): Promise<LiveBlocks> {
+  const { now, readable } = context;
+  const start = job.shift.startedAt;
+  const end = now.getTime();
   const pageIds = readable.map((page) => page.id);
   const readableIds = new Set(pageIds);
   const pageOf = new Map(readable.map((page) => [page.id, page]));
@@ -268,7 +289,6 @@ async function liveShiftOf(app: Pick<AppContext, "db">, job: ShiftJob, openings:
   const blocks = { pace, stalePages };
   if (context.narrow) {
     return {
-      ...head,
       ppv: ppvBlock(ppvChats, (chat) => chat.fanWrote),
       paid: paidBlock(paidChats),
       waiting: shiftLiveWaitingCounts(waiting),
@@ -293,7 +313,6 @@ async function liveShiftOf(app: Pick<AppContext, "db">, job: ShiftJob, openings:
     return { pageLabel: chat.pageLabel, platform: chat.platform, conversationRef: chat.conv, fanName: names.get(`${chat.pageId}:${chat.conv}`) ?? null };
   };
   return {
-    ...head,
     ppv: {
       ...ppvBlock(ppvChats, (chat) => chat.fanWrote || isOnline(chat.chat)),
       items: ppvNamed.map((one) => ({

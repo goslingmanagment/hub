@@ -1,6 +1,5 @@
 import {
   averageShiftQuality,
-  shiftQualityOf,
   shiftReviewMedian,
   teamPeriodDays,
   type TeamPeopleSummaryQuery,
@@ -15,7 +14,7 @@ import { moscowDayOfMs } from "@agency_hub_core/shared";
 import type { AppContext } from "../bootstrap.ts";
 import { analyticsAppOf, runAnalytics } from "./analytics-budget.ts";
 import { isNarrowPrincipal, type AuthPrincipal, type HumanAuthPrincipal } from "./auth.ts";
-import { numbersOf, readJobNumbers, type ShiftJob, type ShiftNumbersRow } from "./chatter-numbers.ts";
+import { readLiveJobNumbers, type ShiftJob, type ShiftNumbersRow } from "./chatter-numbers.ts";
 import { dayOfWork, middleOfWork, netOf, teamReadPages, teamShiftOf, type ComputedWork } from "./chatter-shifts.ts";
 import { perHour, saleKindOf } from "./chatter-stats.ts";
 import { resolveAiSpendRange } from "./ai-spend-report.ts";
@@ -28,6 +27,7 @@ import {
   loadTeamWindow,
   numbersKey,
   pagesKey,
+  shiftNumbersOf,
   teamWindowKey,
   type ShiftMoney,
   type TeamWindow,
@@ -58,7 +58,6 @@ type PersonNow = TeamPersonShiftsResponse["now"];
 type PeriodWork = TeamPersonShiftsResponse["work"];
 type WorkTotals = NonNullable<TeamPersonShiftsResponse["previous"]>;
 type PeriodQuality = TeamPersonShiftsResponse["quality"];
-type ShiftNumbers = NonNullable<TeamPersonShiftsResponse["shifts"][number]["quality"]["value"]>;
 type ShiftQuality = TeamPersonShiftsResponse["shifts"][number]["quality"];
 type AiSpend = NonNullable<TeamPersonShiftsResponse["ai"]>;
 type Meta = TeamPersonShiftsResponse["meta"];
@@ -149,12 +148,6 @@ export function personNowOf(window: TeamWindow, userIds: readonly number[]): Per
     lastShiftEnd: ends.length === 0 ? null : iso(Math.max(...ends)),
     quietDays: Math.max(TEAM_NOW_DAYS, periodToday ? shownDays : 0),
   };
-}
-
-/** A shift's numbers by the review's rules (`shiftQualityOf`) and its replies, from its counted row. Pure. */
-export function shiftNumbersOf(row: ShiftNumbersRow, workedMinutes: number): ShiftNumbers {
-  const numbers = numbersOf([{ workedMinutes, row }]);
-  return { ...shiftQualityOf(numbers), messages: numbers.messages, replies: numbers.replies, repliesWithinHour: numbers.repliesWithinHour };
 }
 
 /**
@@ -449,11 +442,12 @@ export async function readTeamPersonShifts(
   // The numbers the table has not got yet: a few counted now, through the budget again (never inside the window's read).
   const jobs = liveNumbersJobs(window, currentShiftsOf(window, new Set([user.id])));
   const reader = analyticsAppOf(app);
+  const keyOf = new Map([...window.numbers].map(([key, entry]) => [entry.job, key]));
   const live = jobs.length === 0 ? new Map<string, ShiftNumbersRow>() : await runAnalytics(
     app,
     `${teamWindowKey(windowInput)}|user=${user.id}`,
     { op: "teamPersonShifts.numbers", lane: "fast", signal: input.signal },
-    async () => new Map(await Promise.all(jobs.map(async (job) => [numbersKey(job.userId, job.shift.startedAt), await readJobNumbers(reader, job, window.openings)] as const))),
+    async () => new Map(await Promise.all(jobs.map(async (job) => [keyOf.get(job)!, await readLiveJobNumbers(reader, realmOf(principal), job, window.openings)] as const))),
   );
   const ai = readsAiSpend(principal) ? aiOf(await aiSpendOf(reader.db, query, [user.id], window.now), [user.id]) : undefined;
   return personShiftsOf(window, { userId: user.id, person, live, ...(ai === undefined ? {} : { ai }) });

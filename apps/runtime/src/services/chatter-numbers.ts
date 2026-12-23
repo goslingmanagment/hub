@@ -38,8 +38,10 @@ import type { AppContext } from "../bootstrap.ts";
 import { type AuthPrincipal } from "./auth.ts";
 import { requireTeamReader } from "./teams.ts";
 import { cutWholeWork, loginsWorkOfWhole, middleOfWork, readPeopleWork, type ComputedWork, type PersonWork } from "./chatter-shifts.ts";
+import { openingsHashOf } from "./automated-texts.ts";
 import { loadEffectiveConfigField } from "./effective-config.ts";
 import { groupLoginsByPerson, loginsOfPersonOf } from "./person-logins.ts";
+import { remembered, type MemoApp, type MemoKeep } from "./read-memo.ts";
 import { isTestPrincipal } from "./sandbox/realm.ts";
 import { registrySlotOccurrences } from "./schedule-slots.ts";
 import { readPeopleWorkBookOfLogins, readPeopleWorkBookViews, readWholeWorkBook, shiftsFromBook } from "./shift-book.ts";
@@ -342,7 +344,7 @@ export function numbersOf(shifts: readonly ShiftInput[]): ChatterNumbers {
 }
 
 /** `run` over `items`, at most `limit` at once; the results in the items' order. */
-async function eachAtMost<T, R>(items: readonly T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {
+export async function eachAtMost<T, R>(items: readonly T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {
   const out = new Array<R>(items.length);
   let next = 0;
   const worker = async () => {
@@ -376,6 +378,8 @@ export interface TeamShiftJobs {
   jobs: ShiftJob[];
   /** The automated openings the review leaves out (`autoOpenings`), the same for every shift. */
   openings: string[];
+  /** Whose shifts they are (sandbox/realm.ts): the colleagues and the openings are of this realm alone. */
+  realm: "live" | "test";
 }
 
 /**
@@ -415,7 +419,7 @@ export async function teamShiftJobs(
     // piece is cut to the pages before the owner's logins' sales are taken from it (`readPeopleWorkViews`).
     const views = await readPeopleWorkBookViews(app.db, { ...around, scope, realm: input.realm }, { book });
     const found = foundOf(views.scoped);
-    if (found.length === 0) return { jobs: [], openings: [] };
+    if (found.length === 0) return { jobs: [], openings: [], realm: views.realm };
     // Colleagues stay strictly within the shifts' own realm (0414 sandbox wall): never mix live and test people.
     return shiftJobsOf(app, { found, everyone: views.everyone, realm: views.realm, around, now });
   }
@@ -429,7 +433,7 @@ export async function teamShiftJobs(
 
   const people = await readPeopleWorkBookOfLogins(app.db, { ...around, pages: scope, userIds }, { book: false });
   const found = foundOf(people);
-  if (found.length === 0) return { jobs: [], openings: [] };
+  if (found.length === 0) return { jobs: [], openings: [], realm: input.realm ?? "live" };
 
   // Colleagues stay strictly within the shifts' own realm (0414 sandbox wall): never mix live and test people.
   const effectiveRealm: "live" | "test" = input.realm ?? ((await listTestUserIds(app.db)).some((id) => people.has(id)) ? "test" : "live");
@@ -458,13 +462,13 @@ export async function shiftJobsOf(
     now: Date;
   },
 ): Promise<TeamShiftJobs> {
-  const { found, around, now } = input;
-  if (found.length === 0) return { jobs: [], openings: [] };
+  const { found, realm, around, now } = input;
+  if (found.length === 0) return { jobs: [], openings: [], realm };
   const [others, slotMap, known, autoTexts] = await Promise.all([
     Promise.resolve(input.everyone),
     registrySlotOccurrences(app.db, { from: around.from, to: around.to }),
     listPagesByLabels(app.db, [...new Set(found.flatMap(({ shift }) => shiftPageLabels(shift)))]),
-    listAllAutomatedTexts(app.db, input.realm),
+    listAllAutomatedTexts(app.db, realm),
   ]);
   const shiftsOfAll = piecesOf(others, "shift");
   const jobs = found.map(({ userId, username, shift }): ShiftJob => {
@@ -481,7 +485,7 @@ export async function shiftJobsOf(
       colleagueSpans,
     };
   });
-  return { jobs, openings: autoOpenings(autoTexts) };
+  return { jobs, openings: autoOpenings(autoTexts), realm };
 }
 
 /** A shift's numbers counted now, from the database. */
@@ -491,6 +495,36 @@ export function readJobNumbers(app: Pick<AppContext, "db">, job: ShiftJob, openi
     pageWatches: job.pageWatches, colleagueSpans: job.colleagueSpans,
     start: job.shift.startedAt, end: job.end, openings,
   });
+}
+
+/** How long the live numbers of a shift serve: what was bought and what was sent change them. */
+export const LIVE_NUMBERS_KEEP: MemoKeep = { drops: ["sales", "sent"], freshMs: 10_000, serveMs: 15_000 };
+
+/**
+ * What a shift's live numbers are counted from besides the facts and the minute: the realm, the login, the shift, its
+ * pages and which of them it answers for whole, its watch windows, its colleagues, the openings. A bound that is only
+ * «now» (a going shift's end, a watch or a colleague's span up to it) is left out: it moves every minute, and the answer
+ * is seconds old at most. Pure.
+ */
+export function liveShiftKeyOf(realm: "live" | "test", job: ShiftJob, openings: readonly string[]): string {
+  const { ongoing, startedAt } = job.shift;
+  return JSON.stringify([
+    realm, job.userId, job.username, startedAt, ongoing ? "going" : job.end,
+    job.pages.map((page) => page.id).sort((a, b) => a - b),
+    [...job.allFansPageIds].sort((a, b) => a - b),
+    job.pageWatches.map((watch) => [watch.pageId, watch.from, watch.to >= job.end ? "end" : watch.to, watch.handedOver]).sort(),
+    job.colleagueSpans.map((span) => [span.pageLabel, span.userId, span.from, ...(ongoing ? [] : [span.to])]).sort(),
+    openingsHashOf(openings),
+  ]);
+}
+
+/**
+ * `readJobNumbers` through the api's memory (read-memo.ts): the same shift is counted once for everybody who looks at it,
+ * whoever they are — the key names the shift as this read cut it to its pages. The job that stores the numbers and its
+ * check count with `readJobNumbers` itself.
+ */
+export function readLiveJobNumbers(app: MemoApp, realm: "live" | "test", job: ShiftJob, openings: readonly string[]): Promise<ShiftNumbersCounted> {
+  return remembered(app, `jobNumbers|${liveShiftKeyOf(realm, job, openings)}`, LIVE_NUMBERS_KEEP, () => readJobNumbers(app, job, openings));
 }
 
 /**
@@ -505,7 +539,7 @@ export async function shiftRowsOf(
 ): Promise<Array<ShiftNumbersRow | null>> {
   const stored = options.fromTable ? await storedRowsFor(app, found, options.store) : new Map<ShiftJob, ShiftNumbersRow>();
   const live = options.liveFallback ?? true;
-  return eachAtMost(found.jobs, SHIFT_READS_AT_ONCE, async (job) => stored.get(job) ?? (live ? readJobNumbers(app, job, found.openings) : null));
+  return eachAtMost(found.jobs, SHIFT_READS_AT_ONCE, async (job) => stored.get(job) ?? (live ? readLiveJobNumbers(app, found.realm, job, found.openings) : null));
 }
 
 /** Whether the owner's switch reads the team's closed shifts from the stored table (`teamNumbersFromTable`, live). */

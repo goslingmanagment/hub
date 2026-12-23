@@ -4,7 +4,7 @@ import { findFirstChatterActivity } from "@agency_hub_core/db";
 import type { AppContext } from "../bootstrap.ts";
 import { requireSessionUser, type AuthPrincipal } from "./auth.ts";
 import type { ComputedWork } from "./chatter-shifts.ts";
-import { numbersFromTable, numbersOf, numbersWindowOf, readJobNumbers, shiftRowsOf, teamShiftJobs } from "./chatter-numbers.ts";
+import { numbersFromTable, numbersOf, numbersWindowOf, readLiveJobNumbers, shiftRowsOf, teamShiftJobs } from "./chatter-numbers.ts";
 import { ownShiftDay, ownWindowHolds, statsWindow } from "./chatter-stats.ts";
 import { BadRequestError } from "./errors.ts";
 import { loginsOfPeople, loginsOfPersonOf } from "./person-logins.ts";
@@ -147,13 +147,13 @@ export async function teamAverage(
     from: input.from, to: input.to, now: input.now, scope: [...pages], userIds: logins, realm: input.test ? "test" : "live", holds: input.holds,
     fromBook: !input.test && await shiftsFromBook(app),
   });
-  const closed = { jobs: found.jobs.filter((job) => !job.shift.ongoing), openings: found.openings };
+  const closed = { ...found, jobs: found.jobs.filter((job) => !job.shift.ongoing) };
   const stored = await shiftRowsOf(app, closed, { fromTable: true, liveFallback: false });
   // A shift without a fresh row is counted live, a few at most: never an average of some of the shifts.
   const missing = closed.jobs.filter((_, index) => stored[index] === null);
   if (missing.length > TEAM_AVERAGE_LIVE_AT_MOST) return null;
-  const live = new Map<(typeof missing)[number], Awaited<ReturnType<typeof readJobNumbers>>>();
-  for (const job of missing) live.set(job, await readJobNumbers(app, job, closed.openings));
+  const live = new Map<(typeof missing)[number], Awaited<ReturnType<typeof readLiveJobNumbers>>>();
+  for (const job of missing) live.set(job, await readLiveJobNumbers(app, closed.realm, job, closed.openings));
   const counted = closed.jobs.map((job, index) => {
     const row = stored[index] ?? live.get(job)!;
     return { job, quality: shiftQualityOf(numbersOf([{ row, workedMinutes: job.shift.workedMinutes }])) };
