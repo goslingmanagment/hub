@@ -66,13 +66,15 @@ export type Viewer = ReturnType<typeof viewerOf>;
 /** Who is signed in (`me`). A 401 sends to the console's sign-in by itself (hub.ts). */
 export function useMe() {
   const query = useQuery(meQuery);
-  return { ...query, ...viewerOf(query.data) };
+  // Only the gate follows fetch/error state on a background check. Keep TanStack's property tracking.
+  return { query, data: query.data, ...viewerOf(query.data) };
 }
 
 /** The viewer as already known, outside a component; null before the first answer of `me`. */
 export function knownViewer(): Viewer | null {
-  const me = queryClient.getQueryData(meQuery.queryKey);
-  return me === undefined ? null : viewerOf(me);
+  // A fast prefetched answer can beat the first route. Only wait for parts when a signed-in screen is mounted.
+  const me = queryClient.getQueryCache().find<KernelOperationResponse<"me">>({ queryKey: meQuery.queryKey });
+  return me?.isActive() && me.state.data ? viewerOf(me.state.data) : null;
 }
 
 /** The viewer as soon as `me` has answered, outside a component; null when it did not. `useMe` takes the same answer. */

@@ -10,14 +10,14 @@ import {
   Sparkles,
   Sun,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Link, useLocation, useMatches } from "react-router";
 import { carryParams } from "@/shared/links";
 import type { ScreenHandle } from "./routes.js";
 import { Modal } from "@agency_hub_core/ui";
 import { formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { MOSCOW_TIME_ZONE } from "@agency_hub_core/ui/moscow";
-import { matchScreen, menuItemAt, screenById, screenEntryPath, type Role } from "@agency_hub_core/ui/screens";
+import { matchScreen, screenById, screenEntryPath, type Role } from "@agency_hub_core/ui/screens";
 import { useThemeStore } from "@agency_hub_core/ui/theme";
 import { studio, PRODUCT_BASE, switchHref } from "./edition.js";
 import { PreviewButton } from "./Preview.js";
@@ -52,21 +52,44 @@ const dayFormat = new Intl.DateTimeFormat("ru-RU", {
   timeZone: MOSCOW_TIME_ZONE,
 });
 
-export function BoardBar({ hasSources, canPreview, role }: SwitchProps & { role: Role }) {
-  const location = useLocation();
+/** Only these two labels depend on the clock. Align to the Moscow minute and stop in hidden tabs. */
+function BoardClock() {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 15_000);
-    return () => window.clearInterval(id);
+    let timer: number | undefined;
+    const update = () => {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      const at = Date.now();
+      setNow(at);
+      timer = window.setTimeout(update, 60_000 - at % 60_000);
+    };
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", update);
+    };
   }, []);
-  const path = PRODUCT_BASE + location.pathname;
-  const screen = matchScreen(path)?.screen;
+  const day = dayFormat.format(now);
+  return (
+    <>
+      <span className="wb-boardbar-day">{day.charAt(0).toUpperCase() + day.slice(1)}</span>
+      <span className="wb-boardbar-hub" title="Время Workboard по Москве">
+        <LockKeyhole size={13} aria-hidden />
+        Hub · {formatTimeOfDay(now)} МСК
+      </span>
+    </>
+  );
+}
+
+export function BoardBar({ hasSources, canPreview, role, sectionId }: SwitchProps & { role: Role; sectionId: string | null }) {
+  const location = useLocation();
+  const screen = useMemo(() => matchScreen(PRODUCT_BASE + location.pathname)?.screen, [location.pathname]);
   const handle = useMatches().at(-1)?.handle as ScreenHandle | undefined;
-  const sectionId = menuItemAt(path);
   const section = sectionId && screenById(sectionId);
   const parent = handle?.detailTitle && section && section.product === "workboard" ? section : null;
   const home = screen?.id === "today";
-  const day = dayFormat.format(now);
   return (
     <div className="wb-boardbar">
       <div>
@@ -87,11 +110,7 @@ export function BoardBar({ hasSources, canPreview, role }: SwitchProps & { role:
             <strong>{handle?.detailTitle ?? screen?.title ?? (section ? section.title : "Workboard")}</strong>
           </>
         )}
-        <span className="wb-boardbar-day">{day.charAt(0).toUpperCase() + day.slice(1)}</span>
-        <span className="wb-boardbar-hub" title="Время Workboard по Москве">
-          <LockKeyhole size={13} aria-hidden />
-          Hub · {formatTimeOfDay(now)} МСК
-        </span>
+        <BoardClock />
         {canPreview && <PreviewButton />}
         <div className="wb-versions">
           <a

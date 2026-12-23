@@ -53,6 +53,8 @@
       window.__wb = function (url, status, body) {
         window.__wb.got[url] = { status: status, body: body, at: Date.now() };
         window.dispatchEvent(new Event("wb:boot"));
+        // The streamed script can hold a second copy of a whole journal until the tab closes.
+        document.currentScript?.remove();
       };
       window.__wb.got = {};
     </script>

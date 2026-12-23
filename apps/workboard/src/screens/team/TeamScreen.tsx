@@ -55,29 +55,28 @@ export function TeamScreen() {
   const [sort, setSort] = useListSort();
   const rowState = useRowBackState("Команда");
 
-  const people = registry.data?.people ?? [];
-  // A team lead's list is their pages' people (Hub gives a lead only their pages); the owner's, everyone.
-  const leadPages = isOwner ? null : new Set((visible.data ?? []).map((one) => one.label));
-  const shown = people.filter((person) => {
-    if (person.kind !== "human") return false;
-    const own = numbers.of({ code: person.code, userIds: liveLogins(person).map((login) => login.userId) });
-    const worked = own.work !== null && own.work.shifts + (own.work.previous?.shifts ?? 0) > 0;
-    if (!onPagesOf(person, leadPages, worked)) return false;
-    // The chat team (contracts chat-team.ts): chatters and team leads, and whoever had shifts; a content manager with
-    // working pages is not on it.
-    if (!isChatTeamRole(person.role) && !worked) return false;
-    // Under a page filter: who works that page, or worked on it in the period.
-    return page === null || worked || person.workingPages.some((one) => one.pageLabel === page);
-  });
-  // The table is for who works shifts: every chatter (a week without a shift is information too) and anyone else
-  // who had a shift in the period. The rest of the chat team (team leads without shifts) folds below.
-  const team: Row[] = shown
-    .filter((person) => person.state === "working" || person.state === "set_up")
-    .map((person) => ({ person, numbers: numbers.of({ code: person.code, userIds: liveLogins(person).map((login) => login.userId) }) }));
-  const rows = team.filter((row) => row.person.role === "chatter" || (row.numbers.work?.shifts ?? 0) > 0);
-  const others = team.filter((row) => !rows.includes(row)).map((row) => row.person)
-    .sort((a, b) => (OTHERS_ORDER[a.role] ?? 9) - (OTHERS_ORDER[b.role] ?? 9) || a.displayName.localeCompare(b.displayName, "ru"));
-  const left = shown.filter((person) => person.state === "left").sort((a, b) => (b.leftOn ?? "").localeCompare(a.leftOn ?? ""));
+  const { rows, others, left } = useMemo(() => {
+    const rows: Row[] = [];
+    const others: RegistryPerson[] = [];
+    const left: RegistryPerson[] = [];
+    const leadPages = isOwner ? null : new Set((visible.data ?? []).map((one) => one.label));
+    for (const person of registry.data?.people ?? []) {
+      if (person.kind !== "human") continue;
+      const own = numbers.of({ code: person.code, userIds: liveLogins(person).map((login) => login.userId) });
+      const worked = own.work !== null && own.work.shifts + (own.work.previous?.shifts ?? 0) > 0;
+      if (!onPagesOf(person, leadPages, worked) || (!isChatTeamRole(person.role) && !worked)) continue;
+      if (page !== null && !worked && !person.workingPages.some((one) => one.pageLabel === page)) continue;
+      if (person.state === "left") left.push(person);
+      else if (person.state === "working" || person.state === "set_up") {
+        // Every chatter, even without shifts, and anyone else who worked. Fold the rest below.
+        if (person.role === "chatter" || (own.work?.shifts ?? 0) > 0) rows.push({ person, numbers: own });
+        else others.push(person);
+      }
+    }
+    others.sort((a, b) => (OTHERS_ORDER[a.role] ?? 9) - (OTHERS_ORDER[b.role] ?? 9) || a.displayName.localeCompare(b.displayName, "ru"));
+    left.sort((a, b) => (b.leftOn ?? "").localeCompare(a.leftOn ?? ""));
+    return { rows, others, left };
+  }, [registry.data, numbers.of, isOwner, visible.data, page]);
 
   const columns = useColumns(numbers, isOwner, page);
   const sorted = useMemo(() => sortedRows(rows, columns, sort), [rows, columns, sort]);
@@ -116,7 +115,7 @@ export function TeamScreen() {
             {numbers.quality === "failed" && <SlowFailed onRetry={numbers.retryQuality} />}
             <div className="registry-toolbar">
               <span className="registry-toolbar__counts">
-                {registry.data ? <TeamCounts working={team.length} left={left.length} /> : <Skeleton width={200} />}
+                {registry.data ? <TeamCounts working={rows.length + others.length} left={left.length} /> : <Skeleton width={200} />}
               </span>
               {isOwner && (
                 <a className="access-link" href={hubHref("/people")}>

@@ -169,6 +169,35 @@
 [data-wb-edition] .ui-side__item[aria-current="page"] {
   background: var(--wb-wash); color: var(--ui-accent); font-weight: 580;
 }
+/* Keep the label and its hit target still. Only the active item's background moves. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-wb-edition] .ui-side__item {
+    position: relative; isolation: isolate;
+    transition: color 130ms ease, background-color 130ms ease;
+  }
+  [data-wb-edition] .ui-side__item[aria-current="page"] { background: transparent; }
+  [data-wb-edition] .ui-side__item::before {
+    content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+    border-radius: inherit; background: var(--wb-wash); opacity: 0; transform: scale(.94, .88);
+    transition: opacity 130ms ease, transform 180ms cubic-bezier(.2,.8,.2,1);
+  }
+  [data-wb-edition] .ui-side__item[aria-current="page"]::before { opacity: 1; transform: none; }
+  [data-wb-edition] .ui-side__icon { transition: color 130ms ease; }
+}
+.wb-route-progress {
+  position: fixed; inset: 0 0 auto; height: 2px; overflow: hidden;
+  z-index: var(--ui-z-header); pointer-events: none;
+}
+.wb-route-progress::before {
+  content: ""; display: block; width: 40%; height: 100%; background: var(--ui-accent-fill);
+  transform: translateX(-100%); animation: wb-loading 1.15s ease-in-out 160ms infinite;
+}
+@keyframes wb-loading {
+  to { transform: translateX(250%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wb-route-progress::before { animation: none; transform: none; width: 100%; }
+}
 [data-wb-edition] .ui-side__avatar {
   background: color-mix(in srgb, var(--wb-blue) 16%, transparent); color: var(--wb-blue);
   width: 35px; height: 35px; font-weight: 610;

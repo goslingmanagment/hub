@@ -1,5 +1,6 @@
-import { RotateCw } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useHalfMinute } from "@agency_hub_core/ui/components/ticker";
+import { RotateCw } from "lucide-react";
 import { formatAgo, formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { Spinner } from "@agency_hub_core/ui";
 
@@ -18,12 +19,8 @@ export function Freshness({ updatedAt, onRefresh, refreshing = false, stale = fa
   /** The last read again failed: the screen shows the numbers of `updatedAt`. */
   stale?: boolean;
 }) {
-  const [now, setNow] = useState(() => Date.now());
+  const now = useHalfMinute(Boolean(updatedAt));
   const [pressed, setPressed] = useState(false);
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(id);
-  }, []);
   // The read the press began, or joined, is over.
   useEffect(() => (refreshing ? () => setPressed(false) : undefined), [refreshing]);
   if (!updatedAt) return null;

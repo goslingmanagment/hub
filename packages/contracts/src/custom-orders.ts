@@ -420,6 +420,9 @@ export const CUSTOM_ORDER_ACTIONS = [
 ] as const;
 export type CustomOrderAction = (typeof CUSTOM_ORDER_ACTIONS)[number];
 
+/** The only two actions offered directly on a compact board row. */
+export const CUSTOM_QUICK_ACTIONS = ["at_model", "given"] as const satisfies readonly CustomOrderAction[];
+
 export const customOrdersBoardQuerySchema = z.object({
   /** One page's orders (an order of no known page shows on every page for the people who see it). */
   pageLabel: z.string().trim().min(1).max(120).optional(),
@@ -431,6 +434,8 @@ export const customOrdersBoardQuerySchema = z.object({
  */
 export const customBoardOrderSchema = customOrderSchema.omit({ card: true }).extend({
   card: customOrderCardSchema.optional(),
+  /** The viewer's allowed quick steps on this version. Absent on the old column board and older servers. */
+  quickActions: z.array(z.enum(CUSTOM_QUICK_ACTIONS)).optional(),
   /** The card's «Длительность» («6 минут», «10 фото»); null — the card names none. */
   volume: z.string().nullable(),
 });

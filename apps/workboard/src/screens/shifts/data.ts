@@ -213,6 +213,28 @@ export const salesHoldQuality = (sales: Pick<SalesResponse, "shifts">): boolean 
 const qualityOf = ({ replyMedianSeconds, unansweredAtEnd, aiUneditedShare }: ShiftQuality): ShiftQuality =>
   ({ replyMedianSeconds, unansweredAtEnd, aiUneditedShare });
 
+// A response is shared by the journal, the home and the report cards. Its index lives only as long as that answer.
+type LoginNumbers = { all: NumbersShift[]; byStart: Map<string, NumbersShift> };
+const indexed = new WeakMap<NumbersResponse, Map<number, LoginNumbers>>();
+
+function byLogin(numbers: NumbersResponse) {
+  const found = indexed.get(numbers);
+  if (found) return found;
+  const index = new Map<number, LoginNumbers>();
+  for (const chatter of numbers.chatters) {
+    for (const id of chatter.userIds) {
+      // As in the single-shift lookup, the first person holding the login wins.
+      if (index.has(id)) continue;
+      const all = chatter.shifts.filter((one) => one.userId === id);
+      const byStart = new Map<string, NumbersShift>();
+      for (const one of all) if (!byStart.has(one.startedAt)) byStart.set(one.startedAt, one);
+      index.set(id, { all, byStart });
+    }
+  }
+  indexed.set(numbers, index);
+  return index;
+}
+
 /**
  * The per-shift numbers of a shift. Without a page filter both reads cut the same
  * shift (services/chatter-shifts.ts), so the start matches. With one, Hub builds the
@@ -221,16 +243,15 @@ const qualityOf = ({ replyMedianSeconds, unansweredAtEnd, aiUneditedShare }: Shi
  */
 export function numbersFor(shift: { userId: number; startedAt: string; endedAt: string }, numbers: NumbersResponse | undefined): NumbersShift | undefined {
   // Hub answers by person (a line holds every login's shifts, each saying its login): the shift's own login's.
-  const chatter = numbers?.chatters.find((one) => one.userIds.includes(shift.userId));
-  if (!chatter) return undefined;
-  const own = chatter.shifts.filter((one) => one.userId === shift.userId);
-  const exact = own.find((one) => one.startedAt === shift.startedAt);
+  const own = numbers && byLogin(numbers).get(shift.userId);
+  if (!own) return undefined;
+  const exact = own.byStart.get(shift.startedAt);
   if (exact) return exact;
   const start = Date.parse(shift.startedAt);
   const end = Date.parse(shift.endedAt);
   let best: NumbersShift | undefined;
   let bestOverlap = 0;
-  for (const one of own) {
+  for (const one of own.all) {
     const overlap = Math.min(end, Date.parse(one.endedAt)) - Math.max(start, Date.parse(one.startedAt));
     if (overlap > bestOverlap) {
       best = one;
@@ -240,14 +261,14 @@ export function numbersFor(shift: { userId: number; startedAt: string; endedAt: 
   return best;
 }
 
-function journalOf(sales: SalesResponse, numbers: NumbersResponse | undefined): JournalShift[] {
+export function journalOf(sales: SalesResponse, numbers: NumbersResponse | undefined, people: PeopleIndex = LOGINS_ONLY): JournalShift[] {
   return sales.shifts
     .map((shift): JournalShift => {
       const found = numbersFor(shift, numbers);
       return {
         key: `${shift.userId}:${shift.startedAt}`,
         userId: shift.userId,
-        username: shift.username,
+        username: people.nameOf(shift.userId, shift.username),
         startedAt: shift.startedAt,
         endedAt: shift.endedAt,
         ongoing: shift.ongoing,
@@ -291,19 +312,37 @@ export function columnsOf(days: readonly string[], today: MoscowDay, knownSince:
 
 type Daily = ReadonlyArray<{ date: string; salesNetMills: number; shifts: number; workedMinutes: number }>;
 
-function cellsOf(columns: readonly GridColumn[], daily: Daily, shifts: readonly JournalShift[]): GridCell[] {
-  return columns.map((column) => {
-    const inside = daily.filter((day) => day.date >= column.from && day.date <= column.to);
-    return {
-      column,
-      salesNetMills: inside.reduce((sum, day) => sum + day.salesNetMills, 0),
-      shifts: inside.reduce((sum, day) => sum + day.shifts, 0),
-      workedMinutes: inside.reduce((sum, day) => sum + day.workedMinutes, 0),
-      list: shifts
-        .filter((shift) => shift.date >= column.from && shift.date <= column.to)
-        .sort((left, right) => left.startedAt.localeCompare(right.startedAt)),
-    };
+/** Every day belongs to one column, and every login to one person's row. */
+function gridRows(columns: GridColumn[]) {
+  const columnOf = new Map<string, number>();
+  columns.forEach((column, i) => {
+    columnOf.set(column.from, i);
+    for (let d = 1; d < column.days; d++) columnOf.set(addDays(column.from, d), i);
   });
+  const forLogin = new Map<number, GridCell[]>();
+  const cellsOf = (daily: Daily, logins: number[] = []) => {
+    const cells = columns.map((column): GridCell => ({ column, salesNetMills: 0, shifts: 0, workedMinutes: 0, list: [] }));
+    for (const day of daily) {
+      const col = columnOf.get(day.date);
+      if (col === undefined) continue;
+      const cell = cells[col]!;
+      cell.salesNetMills += day.salesNetMills;
+      cell.shifts += day.shifts;
+      cell.workedMinutes += day.workedMinutes;
+    }
+    for (const login of logins) forLogin.set(login, cells);
+    return cells;
+  };
+  const place = (team: GridCell[], journal: JournalShift[]) => {
+    // The journal puts ongoing shifts first. A cell instead opens with the earliest shift.
+    for (const shift of [...journal].sort((a, b) => a.startedAt.localeCompare(b.startedAt))) {
+      const col = columnOf.get(shift.date);
+      if (col === undefined) continue;
+      team[col]!.list.push(shift);
+      forLogin.get(shift.userId)?.[col]?.list.push(shift);
+    }
+  };
+  return { cellsOf, place };
 }
 
 function totalsOf(value: { shifts: number; workedMinutes: number; salesNetMills: number; perHourMills: number | null }): Totals {
@@ -346,8 +385,9 @@ export function buildModel(sales: SalesResponse, numbers: NumbersResponse | unde
   const today = moscowDayOf(sales.serverNow);
   const knownSince = sales.knownSince === null ? null : moscowDayOf(sales.knownSince);
   // A shift is a login's (its review, its link); its name is the person's.
-  const journal = journalOf(sales, numbers).map((shift) => ({ ...shift, username: people.nameOf(shift.userId, shift.username) }));
+  const journal = journalOf(sales, numbers, people);
   const columns = columnsOf(sales.team.daily.map((day) => day.date), today, knownSince, daily);
+  const { cellsOf, place } = gridRows(columns);
   const comparable = sales.previous !== null;
   const team: GridRow = {
     userId: null,
@@ -356,7 +396,7 @@ export function buildModel(sales: SalesResponse, numbers: NumbersResponse | unde
     previous: sales.previous === null ? null : totalsOf(sales.previous),
     unmatched: false,
     gone: false,
-    cells: cellsOf(columns, sales.team.daily, journal),
+    cells: cellsOf(sales.team.daily),
   };
   // One row a person: their logins' numbers summed (Hub counts by login; the team's row is Hub's own sum, unchanged).
   const chatters = loginsByPerson(sales.chatters, people).map((chatter): GridRow => ({
@@ -367,10 +407,11 @@ export function buildModel(sales: SalesResponse, numbers: NumbersResponse | unde
     unmatched: comparable && chatter.previous === null && chatter.shifts > 0,
     // No shift, but money the rule gave them with no work to hold it («вне смен», by name): a row with that money.
     gone: chatter.shifts === 0 && chatter.salesNetMills === 0,
-    cells: cellsOf(columns, chatter.daily, journal.filter((shift) => chatter.userIds.includes(shift.userId))),
+    cells: cellsOf(chatter.daily, chatter.userIds),
   }))
     // The owner's or a team lead's login without a shift here is not a row of who works shifts («Люди» lists them so).
     .filter((row) => !row.gone || (row.userId !== null && people.worksShifts(row.userId)));
+  place(team.cells, journal);
   // Who worked first (Hub's order: the most money first); who did not, below.
   chatters.sort((left, right) => Number(left.gone) - Number(right.gone));
   return { window, columns, team, chatters, journal, comparable, knownSince, norms: normsOf(numbers, window, wholeTeam ? sales : null), today, outside: sales.outside };

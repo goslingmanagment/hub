@@ -14,7 +14,7 @@ import { useMe } from "@/shared/useMe";
 import { boardNumbers, useCustomBoard } from "../customs/data";
 import { titleLink } from "../waiting/links";
 import { MyMatters } from "../waiting/MyMatters";
-import { useNewcomers } from "../team/Newcomers";
+import { useNewcomers } from "../team/useNewcomers";
 import { useToday } from "./data";
 
 /**

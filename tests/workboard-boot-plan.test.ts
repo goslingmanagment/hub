@@ -63,12 +63,20 @@ describe("the addresses of the first reads", () => {
     const { from, to, beyond } = readWindow(period, today, MAX_DAYS.sales);
     const ppv = await asked((kernel) => (beyond ? [] : [kernel.teamSalesPpv({ query: { from, to } })]));
     expect(readsOf(`/sales/price${search}`, CHATTER)).toEqual([NAV, ...ppv]);
+    const replies = await asked((kernel) => (beyond ? [] : [kernel.teamSalesReplies({ query: { from, to } })]));
+    expect(readsOf(`/sales/speed${search}`, CHATTER)).toEqual([NAV, ...replies]);
+    const summary = await asked((kernel) => period.days > MAX_DAYS.sales ? [] : [kernel.teamPeopleSummary({
+      query: { from: window.from, to: window.to, ...(page ? { pageLabel: page } : {}) },
+    })]);
+    expect(readsOf(`/team${search}`, LEADING_CHATTER)).toEqual([NAV, ...summary]);
+    expect(readsOf(`/team${search}`, NARROW_OWNER)).toEqual([NAV]);
   });
 
   it("are the home's of who opened it", async () => {
     const own = [NAV, ...await asked((kernel) => [kernel.workboardToday(), kernel.accountShiftJournal({ query: { days: 7 } }), kernel.accountShiftLive()])];
     const team = [NAV, ...await asked((kernel) => [
-      kernel.workboardToday(), kernel.mattersWaiting({ query: {} }), kernel.teamShiftReports({ query: { days: 7, until: "2026-12-23", only: "totals" } }),
+      kernel.workboardToday(), kernel.teamShiftSales({ query: { days: 7, until: "2026-12-23", with: "numbers" } }),
+      kernel.mattersWaiting({ query: {} }), kernel.teamShiftReports({ query: { days: 7, until: "2026-12-23", only: "totals" } }),
     ])];
     for (const path of ["", "/", "/today", "/beta/today"]) {
       expect(readsOf(path, CHATTER)).toEqual(own);
@@ -99,6 +107,8 @@ describe("the addresses of the first reads", () => {
         .toEqual([NAV, ...await asked((kernel) => [kernel.teamShiftReviewSummary({ query: { userId: 7, at } })])]);
     }
     expect(readsOf("/shifts/7/%E0%A4%A", OWNER)).toEqual([NAV]);
+    expect(readsOf("/fans", CHATTER)).toEqual([NAV, ...await asked((kernel) => [kernel.fanPages()])]);
+    expect(readsOf("/shifts/schedule", CHATTER)).toEqual([NAV, ...await asked((kernel) => [kernel.workboardToday()])]);
     expect(readsOf("/learn", CHATTER)).toEqual([NAV]);
     // A content manager has no screen here.
     expect(readsOf("/shifts", viewerOf("content_manager", { teams: { lead: [] } }))).toEqual([]);
@@ -124,7 +134,11 @@ it("leaves the plain page to frames, the classic board, previews, specimens and 
 });
 
 it("names chunks by files that are there", () => {
-  const paths = ["/", "/shifts", "/shifts/team", "/shifts/7/2026-12-22T10:05", "/sales", "/waiting", "/customs", "/reactivation", "/report"];
+  const paths = [
+    "/", "/shifts", "/shifts/team", "/shifts/7/2026-12-22T10:05", "/shifts/schedule", "/shifts/reports", "/sales", "/sales/list",
+    "/sales/greetings", "/sales/speed", "/sales/mass", "/waiting", "/customs", "/reactivation", "/report", "/team", "/team/7",
+    "/team/newcomers", "/fans", "/fans/followers", "/fans/fansly/7", "/money", "/money/debts", "/money/pots", "/learn", "/start", "/account",
+  ];
   const names = new Set(paths.flatMap((path) => {
     const address = workboardBootAddress(`/workboard${path}`)!;
     return [...workboardBootChunks(address), ...[OWNER, CHATTER].flatMap((viewer) => workboardBootPlan(address, viewer, NOW).chunks)];

@@ -23,16 +23,17 @@ import { sentence } from "@/shared/words";
 import { AuthorlessLine } from "./Authorless.js";
 import { AUTHORSHIP_MAX_DAYS, SHIFTS_MAX_DAYS, buildModel, periodAnswers, salesHoldQuality, shiftsWindow, useShiftNotes, useShiftsPeriod, windowColumns } from "./data.js";
 import { HowItCounts } from "./HowItCounts.js";
-import { Journal } from "./Journal.js";
 import { NowOnShift } from "./NowOnShift.js";
-import { WeekGrid } from "./WeekGrid.js";
 import "./shifts.css";
 
 const StudioSales = part(() => import("./StudioSales"));
+const WeekGrid = part(() => import("./WeekGrid.js").then(({ WeekGrid: Grid }) => ({ default: Grid })));
+const Journal = part(() => import("./Journal.js").then(({ Journal: List }) => ({ default: List })));
 
 /** The screen with the part it draws first, for whoever loads it on use: one wait, not one after another. */
 export async function shiftsReady() {
   if (studio) await StudioSales.load();
+  else await Promise.all([WeekGrid.load(), Journal.load()]);
   return { default: ShiftsScreen };
 }
 
@@ -43,7 +44,7 @@ export async function shiftsReady() {
  */
 function useOwnLogins(mine: boolean): ReadonlySet<number> | null {
   const { user } = useMe();
-  const people = useTeamPeople();
+  const people = useTeamPeople({ enabled: mine });
   return useMemo(() => {
     if (!mine || !user) return null;
     const person = personOfLogin(people.data?.people ?? [], user.id);

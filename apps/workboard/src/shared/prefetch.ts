@@ -21,6 +21,10 @@ export interface PrefetchTarget {
   query: () => AnyQuery | null | Promise<AnyQuery | null>;
 }
 
+export function queryTarget(query: AnyQuery): PrefetchTarget {
+  return { queryKey: query.queryKey, query: () => query };
+}
+
 export interface Prefetcher {
   /** The pointer or the focus came to a link. */
   start: (target: PrefetchTarget) => void;

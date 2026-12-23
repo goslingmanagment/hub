@@ -18,7 +18,7 @@ import { ownerHome, previewId } from "./edition.js";
 export function AuthGate({ children }: { children: ReactNode }) {
   const me = useMe();
 
-  if (me.isLoading) {
+  if (me.query.isLoading) {
     return (
       <div className="wb-gate" role="status">
         <Spinner />
@@ -27,7 +27,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     );
   }
 
-  if (previewId !== null && (me.isError || me.user?.id !== previewId || me.role !== "chatter" || me.narrow || me.test)) {
+  if (previewId !== null && (me.query.isError || me.user?.id !== previewId || me.role !== "chatter" || me.narrow || me.test)) {
     return (
       <div className="wb-gate">
         <EmptyState title="Просмотр недоступен" action={<a href={ownerHome}>Вернуться в свой Workboard</a>}>
@@ -38,8 +38,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }
 
   // A later check that got no answer (a deploy's 502) keeps the app and what is typed in it; Hub's own refusal takes it.
-  const status = hubErrorStatus(me.error);
-  if (me.isError && (me.data === undefined || (status !== null && status >= 400 && status < 500))) {
+  const status = hubErrorStatus(me.query.error);
+  if (me.query.isError && (me.data === undefined || (status !== null && status >= 400 && status < 500))) {
     if (status === 401) {
       return (
         <div className="wb-gate">
@@ -51,7 +51,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     }
     return (
       <div className="wb-gate">
-        <ErrorState onRetry={() => void me.refetch()} retrying={me.isFetching}>
+        <ErrorState onRetry={() => void me.query.refetch()} retrying={me.query.isFetching}>
           Не удалось проверить вход. Это не значит, что вы вышли: Hub просто не ответил.
         </ErrorState>
       </div>

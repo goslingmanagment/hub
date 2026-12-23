@@ -5,7 +5,7 @@ import type { LiveShift, ShiftLivePaidItem, ShiftLivePpvItem, ShiftLiveWaitingIt
 import { resolveExternalLink, type ExternalLinkPlatform } from "@agency_hub_core/ui/console/platformUrls";
 import { formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
-import { waitText } from "@agency_hub_core/ui/shiftReview";
+import { waitText } from "@agency_hub_core/ui/shiftReply";
 import { kernel } from "@/shared/hub";
 import { useLivePollInterval } from "@/shared/live";
 import "./shift-live.css";

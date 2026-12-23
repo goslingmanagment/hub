@@ -192,6 +192,26 @@
   margin-top: -16px;
 }
 
+/* Let the period fit the header. Scrolling the whole page to select a date moved the chart out of view. */
+@media (max-width: 767px) {
+  .console-kit .wb-header__controls,
+  .console-kit .wb-header__actions,
+  .console-kit .wb-header .segmented { min-width: 0; max-width: 100%; }
+  .console-kit .wb-header__slot { grid-template-columns: minmax(0, 1fr); }
+  .console-kit .wb-header .segmented { flex-wrap: wrap; }
+  .console-kit .wb-header .segmented:has(> :nth-child(6):last-child) { display: grid; grid-template-columns: repeat(3, 1fr); }
+  .console-kit .wb-header .segment { flex: 1 0 auto; justify-content: center; padding-inline: 8px; }
+  .fan-card-screen .card[aria-labelledby="fan-money-title"] .data-table :is(th, td) { padding-inline: 8px; }
+  .fan-card-screen .card[aria-labelledby="fan-money-title"] .data-table td:first-child { white-space: normal; }
+}
+
+.fan-trend-chart .chart-tooltip { min-width: min(196px, 100%); }
+
+@media (max-width: 375px) {
+  .fan-card-screen .wb-header__actions { flex-wrap: wrap; }
+  .fan-card-screen .wb-header .segmented { width: 100%; }
+}
+
 /*
  * From the width where every list fits its card the page scrolls the rows, not a box around them: the head stays in
  * view. In a narrower window a wide list scrolls sideways inside its card.

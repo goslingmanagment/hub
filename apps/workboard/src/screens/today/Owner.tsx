@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import {
   Activity,
@@ -29,11 +29,11 @@ import { All, Badge, Empty, Glyph, Head, Jump, Seg, Tabs, type Tone } from "@/st
 import { clock, day, fmt, HMS, money, moscow, plus, plural, secs, time } from "@/studio/format";
 import { Spark } from "@/studio/Spark";
 import { boardNumbers, useCustomBoard } from "../customs/data";
-import { useNewcomers } from "../team/Newcomers";
+import { useNewcomers } from "../team/useNewcomers";
 import { CLAIM_KIND, ClaimAnswer, useMyMatters } from "../waiting/MyMatters";
 import { titleLink } from "../waiting/links";
 import { useTeamShiftReports } from "../shift-reports/data";
-import { buildModel, shiftsWindow, useShiftsPeriod, type JournalShift } from "../shifts/data";
+import { journalOf, shiftsWindow, useShiftsPeriod, type JournalShift } from "../shifts/data";
 import "./owner.css";
 
 type Board = NonNullable<WorkboardTodayResponse["team"]>;
@@ -232,12 +232,12 @@ function ScheduleBoard({ data, at: stamp, showGaps }: { data: Board; at: string;
 }
 function Overview({
   data,
-  journal,
+  current,
   inbox,
   showGaps,
 }: {
   data: Board;
-  journal: JournalShift[];
+  current: Map<number, JournalShift>;
   inbox: InboxData;
   showGaps: () => void;
 }) {
@@ -281,7 +281,7 @@ function Overview({
       />
       <div className="rLiveRows">
         {shifts.map((s) => {
-          const row = journal.find((r) => r.userId === s.userId && r.ongoing),
+          const row = current.get(s.userId),
             t = row?.quality;
           return (
             <button className="rLiveRow" key={s.userId} onClick={() => go(shiftPath(s.userId, s.startedAt), { state })}>
@@ -441,13 +441,13 @@ function OrderStats() {
     </section>
   );
 }
-function ReviewQueue({ data, journal }: { data: Board; journal: JournalShift[] }) {
+function ReviewQueue({ data, journal }: { data: Board; journal: Map<string, JournalShift> }) {
   const go = useNavigate();
   const state = useBackState("Сегодня");
   return (
     <>
       {data.reviews.map((x) => {
-        const s = journal.find((s) => s.userId === x.userId && s.startedAt === x.startedAt),
+        const s = journal.get(`${x.userId}:${x.startedAt}`),
           p = s?.quality;
         return (
           <button
@@ -496,7 +496,17 @@ export default function Owner({ team: data, now }: { team: Board | undefined; no
   const period = resolvePeriod({ kind: "range", from, to }, to);
   const window = shiftsWindow(period);
   const { sales, numbers } = useShiftsPeriod({ window, period, page: null, current: true });
-  const journal = sales.data ? buildModel(sales.data, numbers.data, window).journal : [];
+  const { current, journal } = useMemo(() => {
+    const current = new Map<number, JournalShift>();
+    const journal = new Map<string, JournalShift>();
+    if (sales.data) {
+      for (const row of journalOf(sales.data, numbers.data)) {
+        if (row.ongoing && !current.has(row.userId)) current.set(row.userId, row);
+        journal.set(row.key, row);
+      }
+    }
+    return { current, journal };
+  }, [sales.data, numbers.data]);
   const reports = useTeamShiftReports({ window, current: true, person: null, page: null, only: "totals" });
   const totals = reports.data?.totals;
   const openReports = () => go("/shifts/reports?from=" + from + "&to=" + to);
@@ -507,7 +517,7 @@ export default function Owner({ team: data, now }: { team: Board | undefined; no
     <div className="wb-studio">
       <div className="homegrid ownergrid" id="home-schedule">
         <ScheduleBoard data={data} at={now} showGaps={() => setGaps(true)} />
-        <Overview data={data} journal={journal} inbox={inbox} showGaps={() => setGaps(true)} />
+        <Overview data={data} current={current} inbox={inbox} showGaps={() => setGaps(true)} />
         <Queue inbox={inbox} />
         <div className="ownerRail">
           <OrderStats />

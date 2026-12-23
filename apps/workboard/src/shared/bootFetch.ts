@@ -31,6 +31,16 @@ interface BootWindow {
 
 const boot = globalThis as BootWindow;
 
+// A restored period or a quick navigation may leave large, unused answers behind.
+if (boot.__wbBootOpen !== undefined) {
+  const release = () => setTimeout(() => {
+    if (boot.__wb) boot.__wb.got = {};
+    boot.__wbExpect = [];
+  }, KEPT_MS);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", release, { once: true });
+  else release();
+}
+
 /** Something was written: an answer read before it may miss it. */
 let outdated = false;
 

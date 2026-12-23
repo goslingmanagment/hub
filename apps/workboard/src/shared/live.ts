@@ -136,9 +136,17 @@ export const TOPIC_RULES: readonly TopicRule[] = [
 
 const startsWith = (key: QueryKey, start: QueryKey) => start.every((part, index) => key[index] === part);
 
+const byRoot = new Map<unknown, TopicRule[]>();
+for (const rule of TOPIC_RULES) {
+  const root = rule.key[0];
+  const rows = byRoot.get(root) ?? [];
+  rows.push(rule);
+  byRoot.set(root, rows);
+}
+
 export function topicRuleOf(key: QueryKey): TopicRule | null {
   let found: TopicRule | null = null;
-  for (const rule of TOPIC_RULES) {
+  for (const rule of byRoot.get(key[0]) ?? []) {
     if (startsWith(key, rule.key) && (found === null || rule.key.length > found.key.length)) found = rule;
   }
   return found;
@@ -162,23 +170,28 @@ export interface TopicRefresher {
 export function createTopicRefresher(client: QueryClient, options: { hidden: () => boolean; now?: () => number }): TopicRefresher {
   const now = options.now ?? Date.now;
   /** The reads (`queryHash`) that changed and were not read again yet. */
-  const owed = new Set<string>();
+  const owed = new Map<string, TopicRule>();
+  const cache = client.getQueryCache();
   return {
     refresh(changed) {
-      const queries = client.getQueryCache().getAll().map((query) => ({ query, rule: topicRuleOf(query.queryKey) }));
+      // A heartbeat normally has no changes. Revisit only reads already waiting for their turn.
       if (changed.length > 0) {
-        for (const { query, rule } of queries) if (rule?.topics.some((topic) => changed.includes(topic))) owed.add(query.queryHash);
+        for (const query of cache.getAll()) {
+          const rule = topicRuleOf(query.queryKey);
+          if (rule?.topics.some((topic) => changed.includes(topic))) owed.set(query.queryHash, rule);
+        }
       }
       if (owed.size === 0 || options.hidden()) return;
       const due = new Set<string>();
-      const wait = new Set<string>();
-      for (const { query, rule } of queries) {
-        if (rule === null || !owed.has(query.queryHash)) continue;
-        const ripe = query.state.fetchStatus !== "fetching" && now() - query.state.dataUpdatedAt >= (rule.every ?? 0);
-        (!query.isActive() || ripe ? due : wait).add(query.queryHash);
+      for (const [hash, rule] of owed) {
+        const query = cache.get(hash);
+        if (query) {
+          const ripe = query.state.fetchStatus !== "fetching" && now() - query.state.dataUpdatedAt >= (rule.every ?? 0);
+          if (query.isActive() && !ripe) continue;
+          due.add(hash);
+        }
+        owed.delete(hash);
       }
-      owed.clear();
-      for (const hash of wait) owed.add(hash);
       if (due.size > 0) void client.invalidateQueries({ refetchType: "active", predicate: (query) => due.has(query.queryHash) });
     },
   };

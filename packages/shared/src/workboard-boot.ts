@@ -116,11 +116,11 @@ const shiftDays = ({ search }: WorkboardBootAddress, today: string) => {
 };
 
 /** «Что продаёт»: the period's days as far back as Hub reads (`readWindow`, screens/sales/window.ts). */
-function salesReads({ search }: WorkboardBootAddress, today: string): string[] {
+function salesReads({ search }: WorkboardBootAddress, today: string, tab: "ppv" | "replies"): string[] {
   const period = periodOf(search, today);
   const from = addDays(today, 1 - Math.min(diffBusinessDays(period.from, today), READ_MAX_DAYS));
   const to = period.to < today ? period.to : today;
-  return to < from ? [] : [read("/api/v1/team/sales/ppv", { from, to })];
+  return to < from ? [] : [read(`/api/v1/team/sales/${tab}`, { from, to })];
 }
 
 /** A shift's start as its address says it: a Moscow minute, or an instant (`parseShiftKey`, shared/links.tsx). */
@@ -136,12 +136,32 @@ function shiftStart(key: string): string | null {
 
 const screen = (name: string) => `src/screens/${name}.tsx`;
 
+/** Static assets only. The extension's frames get no session, boot plan or API answers from a document. */
+export function workboardFrameChunks(path: string): string[] {
+  switch (path) {
+    case "/workboard/frame/report": return [screen("report/index")];
+    case "/workboard/frame/ask": return [screen("waiting/frame")];
+    case "/workboard/frame/custom":
+    case "/workboard/frame/customs": return [screen("customs/frame")];
+    default: return [];
+  }
+}
+
 interface BootScreen {
   at: RegExp;
   /** The chunks this address loads whoever opens it. */
   chunks: string[];
   plan(input: { address: WorkboardBootAddress; match: RegExpExecArray; viewer: WorkboardBootViewer; today: string }): WorkboardBootPlan;
 }
+
+/** Load the route while signing in, even when only the client knows which data to ask for. */
+const route = (at: RegExp, name: string, ...reads: string[]): BootScreen => ({
+  at,
+  chunks: [screen(name)],
+  plan: () => ({ reads: [NAV, ...reads], chunks: [] }),
+});
+
+const journal = [screen("shifts/index"), screen("shifts/StudioSales")];
 
 const SCREENS: readonly BootScreen[] = [
   {
@@ -152,8 +172,12 @@ const SCREENS: readonly BootScreen[] = [
       const home = search.get("home");
       const mine = role !== "owner" && (home === "mine" || (role === "chatter" && home === null));
       return leads && !mine ? {
-        reads: [NAV, "/api/v1/workboard/today", "/api/v1/matters/waiting", read("/api/v1/team/shift-reports", { days: 7, until: today, only: "totals" })],
-        chunks: [screen("shifts/index"), screen("today/Team"), screen("today/Owner")],
+        // Owner.tsx always reads these seven days, even when the table shows a different period.
+        reads: [
+          NAV, "/api/v1/workboard/today", read("/api/v1/team/shift-sales", { days: 7, until: today, with: "numbers" }),
+          "/api/v1/matters/waiting", read("/api/v1/team/shift-reports", { days: 7, until: today, only: "totals" }),
+        ],
+        chunks: [...journal, screen("today/Team"), screen("today/Owner")],
       } : {
         reads: [NAV, "/api/v1/workboard/today", read("/api/v1/account/shift-journal", { days: 7 }), "/api/v1/account/shift-live"],
         chunks: [screen("today/Personal")],
@@ -168,14 +192,16 @@ const SCREENS: readonly BootScreen[] = [
       const window = shiftDays(address, today);
       return viewer.role === "chatter"
         ? { reads: [NAV, read("/api/v1/account/shift-journal", window)], chunks: [screen("my-shifts/index")] }
-        : { reads: [NAV, read("/api/v1/team/shift-sales", { ...window, ...pageOf(address.search), with: "numbers" })], chunks: [screen("shifts/index")] };
+        : { reads: [NAV, read("/api/v1/team/shift-sales", { ...window, ...pageOf(address.search), with: "numbers" })], chunks: journal };
     },
   },
   {
     at: /^\/shifts\/team$/,
-    chunks: [screen("shifts/index")],
+    chunks: journal,
     plan: ({ address, today }) => ({ reads: [NAV, read("/api/v1/team/shift-sales", { ...shiftDays(address, today), ...pageOf(address.search), with: "numbers" })], chunks: [] }),
   },
+  route(/^\/shifts\/schedule$/, "shifts/Schedule", "/api/v1/workboard/today"),
+  route(/^\/shifts\/reports$/, "shift-reports/index"),
   {
     // «Разбор смены».
     at: /^\/shifts\/([1-9]\d{0,14})\/([^/]+)$/,
@@ -188,9 +214,38 @@ const SCREENS: readonly BootScreen[] = [
   {
     // `/sales` opens its first tab.
     at: /^\/sales(?:\/price)?$/,
-    chunks: [screen("sales/index")],
-    plan: ({ address, today }) => ({ reads: [NAV, ...salesReads(address, today)], chunks: [] }),
+    chunks: [screen("sales/PriceTab")],
+    plan: ({ address, today }) => ({ reads: [NAV, ...salesReads(address, today, "ppv")], chunks: [] }),
   },
+  {
+    at: /^\/sales\/speed$/,
+    chunks: [screen("sales/SpeedTab")],
+    plan: ({ address, today }) => ({ reads: [NAV, ...salesReads(address, today, "replies")], chunks: [] }),
+  },
+  route(/^\/sales\/list$/, "sales/ListTab"),
+  route(/^\/sales\/greetings$/, "sales/GreetingsTab"),
+  route(/^\/sales\/(?:mass|win-back)$/, "sales/team"),
+  {
+    at: /^\/team$/,
+    chunks: [screen("team/TeamScreen")],
+    plan({ address: { search }, viewer, today }) {
+      const { from, to } = periodOf(search, today);
+      const summary = viewer.leads && diffBusinessDays(from, to) <= READ_MAX_DAYS;
+      return { reads: summary ? [NAV, read("/api/v1/team/people-summary", { from, to, ...pageOf(search) })] : [NAV], chunks: [] };
+    },
+  },
+  route(/^\/team\/newcomers$/, "team/Newcomers"),
+  route(/^\/team\/[^/]+(?:\/[^/]+)?$/, "team/PersonRoute"),
+  route(/^\/fans$/, "fans/index", "/api/v1/fans/pages"),
+  route(/^\/fans\/(?:subscribers|followers|gone|by-spend(?:\/[^/]+)?)$/, "fans/lists", "/api/v1/fans/pages"),
+  route(/^\/fans\/[^/]+\/[^/]+(?:\/[^/]+)?$/, "fans/card"),
+  // Money screens come with code alone. Pay and payout details stay out of the document.
+  route(/^\/money(?:\/mine)?$/, "money/index"),
+  route(/^\/money\/(?:debts|reports)$/, "payouts/index"),
+  route(/^\/money\/pots$/, "pots/index"),
+  route(/^\/learn(?:\/[^/]+)?$/, "learn/index"),
+  route(/^\/start$/, "start/index"),
+  route(/^\/account$/, "account/index"),
   {
     at: /^\/waiting$/,
     chunks: [screen("waiting/entry")],

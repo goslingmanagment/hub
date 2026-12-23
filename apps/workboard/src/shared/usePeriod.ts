@@ -29,9 +29,11 @@ export function usePeriod(trailingWeek = false): UsePeriod {
   const [params, setSearch] = useSearchParams();
   const search = useContext(RestoredPeriod) ?? params;
   const today = moscowToday();
-  const spec = useMemo<PeriodSpec>(() => trailingWeek && !hasPeriodParams(search)
+  // Searching, opening a drawer or choosing a shift changes the address, but keeps the period and its models.
+  const dates = useMemo(() => pickPeriodParams(search).toString(), [search]);
+  const spec = useMemo<PeriodSpec>(() => trailingWeek && dates === ""
     ? { kind: "range", from: addDays(today, -6), to: today }
-    : parsePeriod(search, today), [search, today, trailingWeek]);
+    : parsePeriod(new URLSearchParams(dates), today), [dates, today, trailingWeek]);
   const period = useMemo(() => resolvePeriod(spec, today), [spec, today]);
   const setPeriod = useCallback((next: PeriodSpec) => setSearch((current) => withPeriod(current, next)), [setSearch]);
   return { spec, period, today, setPeriod };

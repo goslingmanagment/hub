@@ -5,8 +5,8 @@
  * third of the bundle and proves nothing. Everywhere else the full Zod works as before: `vite dev`, the demo, vitest,
  * the console, the desktop, `packages/sdk` and the SDK vendored into the extension.
  *
- * 1. `sdk-runtime.ts` gets `leanRouteSchemas.ts` (the generated `packages/sdk/src/routes.lean.ts`) in place of
- *    `./routes.ts`: which operations take an input and which statuses they declare.
+ * 1. The SDK and its runtime read the same compact registry in `leanRouteSchemas.ts`. Build the data from the two
+ *    generated SDK tables in Node so browsers never have to join them or read the operation names twice.
  * 2. In `packages/contracts/src` and `packages/shared/src`, a top-level `const` built by a call (`z.object(…)`,
  *    `count.optional()`) is marked pure, so Rollup drops each schema nobody reads out of a module imported for its
  *    constants. Those initialisers only build values; the modules' statements are left as they are.
@@ -18,6 +18,7 @@
  * Outside `src` on purpose, as stripRouteProse.ts: a plain plugin object, compiled by no app's tsconfig.
  */
 import { fileURLToPath } from "node:url";
+import { leanRouteData } from "./leanRouteData.ts";
 
 /** An ESTree node as Rollup's `this.parse` gives it (offsets into the code it was handed). */
 interface AstNode {
@@ -36,10 +37,12 @@ interface OutputFile {
 }
 
 const SDK_RUNTIME = /\/packages\/contracts\/src\/sdk-runtime\.ts$/;
+const SDK_INDEX = /\/packages\/sdk\/src\/index\.ts$/;
 const SCHEMA_MODULE = /\/packages\/(?:contracts|shared)\/src\/[^/]+\.ts$/;
 const ZOD_MODULE = /\/node_modules\/zod\//;
 const FORBIDDEN = /\bzod\b|_zod\b|\bZod[A-Z]\w*|routeSchemas/;
 const TEXT_ASSET = /\.(?:css|html|js|json|map|svg|txt)$/;
+const LEAN_ROUTE_DATA = fileURLToPath(new URL("./leanRouteData.ts", import.meta.url));
 const LEAN_ROUTE_SCHEMAS = fileURLToPath(new URL("./leanRouteSchemas.ts", import.meta.url));
 
 /** Whether evaluating this expression calls anything (a function's own body runs later, and is not looked into). */
@@ -99,7 +102,13 @@ export function stripWorkboardZod() {
       apply: "build" as const,
       enforce: "pre" as const,
       resolveId(source: string, importer: string | undefined) {
-        return source === "./routes.ts" && importer !== undefined && SDK_RUNTIME.test(importer) ? LEAN_ROUTE_SCHEMAS : null;
+        if (importer === undefined) return null;
+        if (source === "./operations.ts" && SDK_INDEX.test(importer)) return LEAN_ROUTE_SCHEMAS;
+        if (source === "./routes.ts" && SDK_RUNTIME.test(importer)) return LEAN_ROUTE_SCHEMAS;
+        return null;
+      },
+      load(id: string) {
+        return id === LEAN_ROUTE_DATA ? `export const leanRouteData = ${JSON.stringify(leanRouteData)};` : null;
       },
     },
     {

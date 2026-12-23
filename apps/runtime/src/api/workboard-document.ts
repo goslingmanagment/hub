@@ -9,6 +9,7 @@ import {
   workboardBootChunks,
   workboardBootPlan,
   workboardBootViewer,
+  workboardFrameChunks,
   type WorkboardBootAddress,
 } from "@agency_hub_core/shared";
 import type { FastifyReply, FastifyRequest } from "fastify";
@@ -92,6 +93,15 @@ function headersOf(request: FastifyRequest): Record<string, string> {
     if (typeof value === "string") headers[name] = value;
   }
   return headers;
+}
+
+/** Public, identical for everyone. Start the matched frame's assets alongside the entry module, before the port opens. */
+export async function sendWorkboardFrame(path: string, reply: FastifyReply, dist: string): Promise<FastifyReply> {
+  reply.header("cache-control", "public, max-age=600, stale-while-revalidate=3600").header("vary", "Accept-Encoding");
+  const page = await pageOf(dist);
+  const links = page && linksOf(page, workboardFrameChunks(path), new Set());
+  if (!page || !links) return reply.sendFile("index.html", dist, { cacheControl: false });
+  return reply.type("text/html; charset=utf-8").send(page.head + links + page.body + page.tail);
 }
 
 export async function sendWorkboardDocument(

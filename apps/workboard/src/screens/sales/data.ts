@@ -18,7 +18,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { millsFromInteger, millsToNumber, sumMills } from "@agency_hub_core/shared";
 import { addDays, type MoscowDay } from "@agency_hub_core/ui/moscow";
-import { REPLY_FAST_SECONDS, REPLY_NORM_SECONDS } from "@agency_hub_core/ui/shiftReview";
+import { REPLY_FAST_SECONDS, REPLY_NORM_SECONDS } from "@agency_hub_core/ui/shiftReply";
 import { kernel } from "@/shared/hub";
 import { LOGINS_ONLY, type PeopleIndex } from "@agency_hub_core/ui/people";
 import { keepPreviousPeriod } from "@/shared/stalePeriod";

@@ -1,3 +1,4 @@
+import type { Query } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { consumeBootLive } from "@/shared/bootFetch";
 import { kernel, queryClient } from "@/shared/hub";
@@ -12,8 +13,9 @@ const buildOf = createBuildWatch();
 function watchFirstNumbers(): () => void {
   if (openTaken) return () => undefined;
   const cache = queryClient.getQueryCache();
+  const ready = (query: Query) => query.state.data !== undefined && query.isActive() && isScreenRead(query.queryKey);
   const take = () => {
-    if (openTaken || !cache.getAll().some((query) => query.state.data !== undefined && isScreenRead(query.queryKey))) return;
+    if (openTaken) return;
     openTaken = true;
     stop();
     if (document.visibilityState !== "visible") return;
@@ -22,8 +24,10 @@ function watchFirstNumbers(): () => void {
       openMs = Math.min(600_000, Math.max(0, Math.round(performance.now())));
     }));
   };
-  const stop = cache.subscribe(take);
-  take();
+  const stop = cache.subscribe((event) => {
+    if ((event.type === "updated" || event.type === "observerAdded") && ready(event.query)) take();
+  });
+  if (cache.getAll().some(ready)) take();
   return stop;
 }
 

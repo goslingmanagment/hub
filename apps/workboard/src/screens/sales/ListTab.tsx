@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 import type { TeamSaleHomeFilterWire, TeamSalesListResponse, TeamSalesListSale } from "@agency_hub_core/contracts";
@@ -142,6 +142,9 @@ function columns(): Column<TeamSalesListSale>[] {
   ];
 }
 
+const saleColumns = columns();
+const pendingColumns = skeletonColumns(saleColumns);
+
 export function ListTab() {
   const { period } = usePeriod();
   const { page, setPage } = usePageFilter();
@@ -156,7 +159,7 @@ export function ListTab() {
   // No sale in the period before says nothing of this one: that is a wait, never «продаж нет».
   const first = before && start?.counts.all === 0 ? null : start;
   const stale = first ? before : null;
-  const rows = first && answer ? answer.pages.flatMap((one) => one.sales) : [];
+  const rows = useMemo(() => first && answer ? answer.pages.flatMap((one) => one.sales) : [], [first, answer]);
   const counted = useCounts(`${period.from}:${period.to}:${page ?? ""}`, stale === null ? first?.counts ?? null : null);
   const counts = first?.counts ?? counted;
   const shown = FILTERS.filter((one) => {
@@ -166,7 +169,7 @@ export function ListTab() {
 
   const waiting = query.isError
     ? <NoAnswer onRetry={() => void query.refetch()} retrying={query.isFetching} />
-    : <Table label="Продажи" columns={skeletonColumns(columns())} rows={[]} rowKey={(sale) => String(sale.transactionId)} loading skeletonRows={8} fit={false} />;
+    : <Table label="Продажи" columns={pendingColumns} rows={[]} rowKey={(sale) => String(sale.transactionId)} loading skeletonRows={8} fit={false} />;
   let body;
   if (counts === null) {
     body = query.isError ? waiting : <Section title={<Skeleton width={120} height={28} />} actions={<Skeleton width={280} height={36} radius={8} />}>{waiting}</Section>;
@@ -198,7 +201,7 @@ export function ListTab() {
         {first === null ? waiting : (
           <Table
             label="Продажи"
-            columns={columns()}
+            columns={saleColumns}
             rows={rows}
             rowKey={(sale) => String(sale.transactionId)}
             empty={<EmptyState compact title="Таких продаж нет">За эти дни под этот фильтр ничего не подошло.</EmptyState>}

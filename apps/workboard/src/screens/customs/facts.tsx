@@ -1,10 +1,10 @@
 import {
   AlarmClock, Archive, CalendarDays, CheckCheck, List, MessageCircle, Minimize2, Pause, Plus, Search, Send, Wallet, X,
 } from "lucide-react";
-import { useDeferredValue, useEffect, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
 import type { CustomBoardOrder, CustomFinding, CustomOrdersBoardResponse } from "@agency_hub_core/contracts";
-import { Button, cx, ErrorState, Notice, Skeleton, Tooltip } from "@agency_hub_core/ui";
+import { Button, cx, ErrorState, Notice, RowGlide, Skeleton, Tooltip } from "@agency_hub_core/ui";
 import { formatAgo, formatDateTimeMsk } from "@agency_hub_core/ui/format";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { useMe } from "@/shared/useMe";
@@ -12,7 +12,7 @@ import { usePages } from "@/shared/usePages";
 import { readFailure, telegramHref, useCustomBoard, useCustomDone, useCustomFindings, useCustomsReread } from "./data";
 import { FindingList, RecordForm, findingFan, type FindingDrafts } from "./facts-banners";
 import { CalendarView } from "./facts-calendar";
-import { Collapse, Segmented, scrollBehavior, useBoardFlip } from "./facts-motion";
+import { Collapse, Segmented, scrollBehavior } from "./facts-motion";
 import { OrderDrawer } from "./facts-order";
 import { Fold, OrderList, type CardView } from "./facts-row";
 import { tint } from "./facts-steps";
@@ -59,15 +59,29 @@ function Toolbar({ model, models, orders, query, calendar, select, search }: {
     window.addEventListener("keydown", focus);
     return () => window.removeEventListener("keydown", focus);
   }, []);
+  const byModel = useMemo(() => {
+    const groups = new Map<string, CustomBoardOrder[]>();
+    for (const order of orders) {
+      if (!order.model) continue;
+      const group = groups.get(order.model) ?? [];
+      group.push(order);
+      groups.set(order.model, group);
+    }
+    return groups;
+  }, [orders]);
+  const firstNames = new Map<string, number>();
+  for (const name of models) {
+    const first = name.split(" ")[0]!;
+    firstNames.set(first, (firstNames.get(first) ?? 0) + 1);
+  }
   const modelLabel = (name: string) => {
     const first = name.split(" ")[0]!;
-    return models.some((other) => name !== other && other.split(" ")[0] === first) ? name : first;
+    return firstNames.get(first) === 1 ? first : name;
   };
-  const ofModel = (name: string | null) => orders.filter((order) => !name || order.model === name);
-  const modelMeasureKey = `${orders.length}|${models.map((name) => `${name}:${ofModel(name).length}`).join("|")}`;
+  const ofModel = (name: string | null) => name ? byModel.get(name) ?? [] : orders;
   return (
     <div className="cf-bar">
-      <Segmented label="Модель" activeKey={model ?? ""} measureKey={modelMeasureKey}>
+      <Segmented label="Модель">
         {[null, ...models].map((name) => (
           <button key={name ?? ""} type="button" title={name ?? "Все модели"} aria-pressed={name === model} onClick={() => select("model", name === model ? null : name)}>
             {name && <span className={cx("cf-face", tint(name))} aria-hidden>{name[0]}</span>}
@@ -85,7 +99,7 @@ function Toolbar({ model, models, orders, query, calendar, select, search }: {
             value={query} onChange={(event) => search(event.target.value)} />
           <kbd aria-hidden>/</kbd>
         </label>
-        <Segmented label="Вид" activeKey={calendar ? "cal" : "list"}>
+        <Segmented label="Вид">
           <button type="button" aria-pressed={!calendar} aria-label="Список" onClick={() => select("view", null)}>
             <List size={16} /><span className="cf-lbl">Список</span>
           </button>
@@ -158,13 +172,14 @@ export function CustomsFactsScreen({ frame }: { frame?: CustomsFrame } = {}) {
   const code = params.get("order");
   const card = params.get("card");
   const query = searched.trim().toLowerCase();
-  const keep = (order: CustomBoardOrder) => (!model || model === order.model) && matchesSearch(order, searched);
-  const active = data ? data.orders.filter((order) => order.holdReason === null) : [];
-  const orders = active.filter(keep).sort((a, b) => Number(priority(b)) - Number(priority(a)) || byDue(a, b));
-  const listKey = orders.map((order) => order.id).join(",");
-  useBoardFlip(boardRef, calendar ? "cal" : "list", listKey, Boolean(data));
+  const keep = useCallback((order: CustomBoardOrder) => (!model || model === order.model) && matchesSearch(order, query), [model, query]);
+  // The sort order is independent of the model and the search string.
+  const active = useMemo(() => (data?.orders.filter((order) => order.holdReason === null) ?? [])
+    .sort((a, b) => Number(priority(b)) - Number(priority(a)) || byDue(a, b)), [data?.orders]);
+  const orders = useMemo(() => active.filter(keep), [active, keep]);
+  const listKey = useMemo(() => orders.map((order) => order.id).join(","), [orders]);
 
-  const change = (values: Record<string, string | null>, replace = false) => {
+  const change = useCallback((values: Record<string, string | null>, replace = false) => {
     const next = new URLSearchParams(params);
     for (const [key, value] of Object.entries(values)) {
       if (value === null) next.delete(key);
@@ -173,15 +188,14 @@ export function CustomsFactsScreen({ frame }: { frame?: CustomsFrame } = {}) {
     setParams(next, {
       replace, preventScrollReset: true, flushSync: replace && !!code,
     });
-  };
-  if (!data) return <div className="wb-content">{board.isPending ? <Skeleton height={400} />
-    : <ErrorState onRetry={() => void board.refetch()}>{readFailure(board.error)}</ErrorState>}</div>;
-
-  const view: CardView = {
-    code, owner: data.viewer.owner, now: data.serverNow, narrow,
+  }, [code, params, setParams]);
+  const view = useMemo<CardView>(() => ({
+    code, owner: data?.viewer.owner === true, now: data?.serverNow ?? "", narrow,
     closeCompleted: () => change({ order: null }, true),
     toggle: (next) => change({ order: code === next ? null : next, finding: null, sale: null }),
-  };
+  }), [change, code, data?.viewer.owner, data?.serverNow, narrow]);
+  if (!data) return <div className="wb-content">{board.isPending ? <Skeleton height={400} />
+    : <ErrorState onRetry={() => void board.refetch()}>{readFailure(board.error)}</ErrorState>}</div>;
   const held = data.orders.filter((order) => order.holdReason !== null && keep(order));
   const given = hasDone ? done.data?.given.filter(keep) ?? [] : [];
   const closed = hasDone ? done.data?.closed.filter(keep) ?? [] : [];
@@ -250,6 +264,7 @@ export function CustomsFactsScreen({ frame }: { frame?: CustomsFrame } = {}) {
           </Notice>
         )}
         {calendar && <CalendarView orders={orders} view={view} canMove={data.viewer.owner || data.viewer.lead} animateEnter={viewSwitchedRef.current} />}
+        {!calendar && <RowGlide of={boardRef} order={listKey} rows=":scope > .cf-orders > .cf-card:not(.cf-card--complete), :scope > .cf-folds" />}
         {!calendar && <OrderList orders={orders} view={view} className={viewSwitchedRef.current ? "cf-view-in" : undefined} />}
         {loading && <Skeleton height={48} />}
         {hasDone && done.isError && <ErrorState onRetry={() => void done.refetch()}>Не удалось обновить отданные и закрытые заказы.</ErrorState>}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { Money, PageLabels, Tooltip, type ScreenRect } from "@agency_hub_core/ui";
 import { formatDuration, formatMills, formatTimeOfDay } from "@agency_hub_core/ui/format";
@@ -25,7 +25,7 @@ import { KIND_OF, KINDS } from "@agency_hub_core/ui/people/words";
 type Target = { kind: "shift"; shift: number } | { kind: "sale"; sale: RibbonSale } | { kind: "visit"; visit: number };
 type Hover = Target & { at: ScreenRect };
 
-export function ShiftRibbon({ userId, backLabel, shifts, visits, days, unknownBefore, salesRead, today, canOpen }: {
+interface RibbonProps {
   userId: number;
   /** The review's «←» comes back here under this name. */
   backLabel: string;
@@ -40,6 +40,41 @@ export function ShiftRibbon({ userId, backLabel, shifts, visits, days, unknownBe
   today: string;
   /** The viewer may open a shift's review (the owner): bars are links. */
   canOpen: boolean;
+}
+
+// Moving between marks changes the tooltip alone. The plotted days, shifts and individual sales stay in place.
+export function ShiftRibbon(props: RibbonProps) {
+  const { shifts, visits, canOpen } = props;
+  const [hover, setHover] = useState<Hover | null>(null);
+  const open = hover !== null;
+  // A tap outside a mark closes its numbers; so do Esc and a scroll (the hint stands where the mark was).
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: globalThis.PointerEvent) => {
+      if (!(event.target as Element | null)?.closest?.("[data-ribbon-mark]")) setHover(null);
+    };
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setHover(null); };
+    const scroll = () => setHover(null);
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", escape);
+    window.addEventListener("scroll", scroll, { passive: true });
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", escape);
+      window.removeEventListener("scroll", scroll);
+    };
+  }, [open]);
+
+  return (
+    <>
+      <Plot {...props} setHover={setHover} />
+      <Tooltip at={hover?.at ?? null} content={hover ? <RibbonTip hover={hover} shifts={shifts} visits={visits} canOpen={canOpen} /> : null} />
+    </>
+  );
+}
+
+const Plot = memo(function Plot({ userId, backLabel, shifts, visits, days, unknownBefore, salesRead, today, canOpen, setHover }: RibbonProps & {
+  setHover: (value: Hover | null) => void;
 }) {
   const clock = useMemo(() => ribbonClock(shifts), [shifts]);
   const allRows = useMemo(() => ribbonDays(days, shifts, visits, clock), [days, shifts, visits, clock]);
@@ -64,17 +99,24 @@ export function ShiftRibbon({ userId, backLabel, shifts, visits, days, unknownBe
     for (let minute = Math.ceil(view.from / step) * step; minute <= view.to; minute += step) list.push(minute);
     return list;
   }, [view.from, view.to]);
-  const maxSale = useMemo(() => Math.max(0, ...shifts.flatMap((shift) => (shift.saleList ?? []).map((sale) => sale.netMills))), [shifts]);
+  const { maxSale, hasOverlap, kindsShown } = useMemo(() => {
+    let maxSale = 0;
+    let hasOverlap = false;
+    const kinds = new Set<string>();
+    for (const shift of shifts) for (const sale of shift.saleList ?? []) {
+      maxSale = Math.max(maxSale, sale.netMills);
+      if (sale.overlap) hasOverlap = true;
+      kinds.add(sale.kind);
+    }
+    return { maxSale, hasOverlap, kindsShown: KINDS.filter(({ kind }) => kinds.has(kind)) };
+  }, [shifts]);
   const labels = useMemo(() => new Map(rows.map((row) => [row.day, ribbonRowLabel(row.day, clock, view)])), [rows, clock, view]);
   // «пт, 31 окт. – 1 нояб.» needs a wider column than «вс, 1–2 нояб.».
   const dayColumn = Math.max(...[...labels.values()].map((label) => label.length), 0) > 15 ? "156px" : undefined;
   const hasPauses = shifts.some((shift) => shift.pauses.length > 0);
   const density = rows.length > 20 ? "dense" : rows.length > 10 ? "medium" : "roomy";
-  const [hover, setHover] = useState<Hover | null>(null);
   const navigate = useNavigate();
   const location = useLocation();
-  const hasOverlap = shifts.some((shift) => (shift.saleList ?? []).some((sale) => sale.overlap));
-  const kindsShown = KINDS.filter((kind) => shifts.some((shift) => (shift.saleList ?? []).some((sale) => sale.kind === kind.kind)));
 
   const show = (element: HTMLElement, target: Target) => {
     const box = element.getBoundingClientRect();
@@ -91,24 +133,6 @@ export function ShiftRibbon({ userId, backLabel, shifts, visits, days, unknownBe
     if (!shift || !canOpen) return;
     navigate(shiftPath(userId, shift.startedAt, location.search), { state: { back: { to: `${location.pathname}${location.search}`, label: backLabel } } });
   };
-
-  // A tap outside a mark closes its numbers; so do Esc and a scroll (the hint stands where the mark was).
-  useEffect(() => {
-    if (hover === null) return;
-    const close = (event: globalThis.PointerEvent) => {
-      if (!(event.target as Element | null)?.closest?.("[data-ribbon-mark]")) setHover(null);
-    };
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setHover(null); };
-    const scroll = () => setHover(null);
-    document.addEventListener("pointerdown", close);
-    document.addEventListener("keydown", escape);
-    window.addEventListener("scroll", scroll, { passive: true });
-    return () => {
-      document.removeEventListener("pointerdown", close);
-      document.removeEventListener("keydown", escape);
-      window.removeEventListener("scroll", scroll);
-    };
-  }, [hover]);
 
   return (
     <div className="people-ribbon" data-density={density} style={dayColumn ? { ["--day-col" as string]: dayColumn } : undefined}>
@@ -237,11 +261,9 @@ export function ShiftRibbon({ userId, backLabel, shifts, visits, days, unknownBe
         {salesRead === "failed" && <p className="people-ribbon__note">Продажи по минутам не пришли: на ленте только смены.</p>}
         {unknownBefore && <p className="people-ribbon__note">Раньше {unknownBefore} смены не записывались: расширение начало их считать в этот день.</p>}
       </div>
-
-      <Tooltip at={hover?.at ?? null} content={hover ? <RibbonTip hover={hover} shifts={shifts} visits={visits} canOpen={canOpen} /> : null} />
     </div>
   );
-}
+});
 
 function TipRow({ name, children }: { name: string; children: ReactNode }) {
   return (

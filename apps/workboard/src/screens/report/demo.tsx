@@ -98,6 +98,13 @@ const MINI_CSS = `
 .rb .chip.is-clay{background:var(--tint-soft);color:var(--tint)}
 .rb .chip.is-good{background:var(--green-soft);color:var(--green)}
 .rb .site{position:absolute;inset:0 0 48px;display:flex;align-items:center;justify-content:center;color:var(--l3)}
+@media(max-width:659px){
+  .rb .mini{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;height:auto;padding:8px 10px}
+  .rb .mini .grow{display:none}
+  .rb .mini .chip,.rb .mini .btn{justify-self:end}
+  .rb .mini-s{white-space:normal}
+  .rb .mini-c{grid-column:1/-1;order:1}
+}
 `;
 
 /** The site's own words of a sale, as the extension says them in «Сверка». */

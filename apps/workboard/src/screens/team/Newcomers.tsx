@@ -1,14 +1,12 @@
 import { Check } from "lucide-react";
 import { Link } from "react-router";
-import { useQuery } from "@tanstack/react-query";
 import type { KernelOperationResponse, PersonStartStepId } from "@agency_hub_core/contracts";
 import { Badge, Card, Duration, EmptyState, ErrorState, SkeletonText, cx } from "@agency_hub_core/ui";
 import { formatDay, formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/ui/format";
-import { kernel } from "@/shared/hub";
-import { useLivePollInterval } from "@/shared/live";
 import { ShiftLink } from "@/shared/links";
 import { formatAiUnedited, formatReplyMedian, formatUnanswered } from "@/shared/metrics";
 import { ScreenHeader } from "@/shared/ScreenHeader";
+import { useNewcomers } from "./useNewcomers";
 import { TeamTabs } from "./TeamTabs";
 import "./people.css";
 
@@ -28,10 +26,6 @@ const STEP_WORDS: Readonly<Record<PersonStartStepId, string>> = {
   activity: "Первая работа",
   payout: "Куда платить",
 };
-
-export function useNewcomers() {
-  return useQuery({ queryKey: ["team", "newcomers"], queryFn: ({ signal }) => kernel.teamNewcomers({ signal }), staleTime: 60_000, refetchInterval: useLivePollInterval(5 * 60_000) });
-}
 
 function Steps({ person }: { person: Newcomer }) {
   const start = person.start;

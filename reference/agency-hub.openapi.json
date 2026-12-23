@@ -278236,6 +278236,16 @@
                             },
                             "additionalProperties": false
                           },
+                          "quickActions": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "at_model",
+                                "given"
+                              ]
+                            }
+                          },
                           "volume": {
                             "type": [
                               "string",
@@ -281409,6 +281419,16 @@
                             },
                             "additionalProperties": false
                           },
+                          "quickActions": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "at_model",
+                                "given"
+                              ]
+                            }
+                          },
                           "volume": {
                             "type": [
                               "string",
@@ -282199,6 +282219,16 @@
                               }
                             },
                             "additionalProperties": false
+                          },
+                          "quickActions": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "at_model",
+                                "given"
+                              ]
+                            }
                           },
                           "volume": {
                             "type": [

@@ -55,8 +55,8 @@ export function Header({ api }: { api: BoardApi }) {
             </ol>
           )}
           {host === "frame" && (
-            <button type="button" className="btn btn--quiet btn--sm top-min" title="Свернуть доску в полосу внизу (Esc)" onClick={api.collapse}>
-              <Ico name="min" size={15} />Свернуть
+            <button type="button" className="btn btn--quiet btn--sm top-min" aria-label="Свернуть" title="Свернуть доску в полосу внизу (Esc)" onClick={api.collapse}>
+              <Ico name="min" size={15} /><span>Свернуть</span>
             </button>
           )}
         </div>

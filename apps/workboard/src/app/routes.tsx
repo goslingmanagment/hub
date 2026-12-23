@@ -79,13 +79,13 @@ const teamScreens: RouteObject[] = [
  * person's code, or a login's number that lands on its person.
  */
 const leadScreens: RouteObject[] = [
-  { path: "team", lazy: () => import("../screens/team/index.js").then((m) => ({ Component: m.TeamScreen })) },
+  { path: "team", lazy: () => import("../screens/team/TeamScreen.js").then((m) => ({ Component: m.TeamScreen })) },
   // «Новички» (products package W): each newcomer's first week; a static path before a person's card.
   { path: "team/newcomers", lazy: () => import("../screens/team/Newcomers.js").then((m) => ({ Component: m.NewcomersScreen })) },
   {
     path: "team/:ref/:tab?",
     handle: { detailTitle: "Карточка сотрудника", screenKey: (params) => params.ref ?? "" } satisfies ScreenHandle,
-    lazy: () => import("../screens/team/index.js").then((m) => ({ Component: m.PersonScreen })),
+    lazy: () => import("../screens/team/PersonRoute.js").then((m) => ({ Component: m.PersonScreen })),
   },
 ];
 
@@ -119,6 +119,12 @@ function OldAddress() {
   const location = useLocation();
   const to = workboardOldAddress(location) ?? { pathname: "/", search: location.search, hash: "" };
   return <Navigate to={to} state={location.state as unknown} replace />;
+}
+
+/** An unknown sales tab still opens the first one with the same period and page. */
+function SalesRedirect() {
+  const { search } = useLocation();
+  return <Navigate to={{ pathname: "/sales/price", search }} replace />;
 }
 
 /**
@@ -155,7 +161,11 @@ const everyoneScreens: RouteObject[] = [
   },
   // «Продажи» (products plan §2.3): every role's; Hub cuts each read to the viewer's teams (a tab of the owner's alone
   // says so itself: «Рассылки»).
-  { path: "sales/:tab", lazy: () => import("../screens/sales/index.js").then((m) => ({ Component: m.SalesScreen })) },
+  { path: "sales/price", lazy: () => import("../screens/sales/PriceTab.js").then((m) => ({ Component: m.PriceTab })) },
+  { path: "sales/speed", lazy: () => import("../screens/sales/SpeedTab.js").then((m) => ({ Component: m.SpeedTab })) },
+  { path: "sales/list", lazy: () => import("../screens/sales/ListTab.js").then((m) => ({ Component: m.ListTab })) },
+  { path: "sales/greetings", lazy: () => import("../screens/sales/GreetingsTab.js").then((m) => ({ Component: m.GreetingsTab })) },
+  { path: "sales/:tab", element: <SalesRedirect /> },
   // «Деньги»: the address opens the role's tab; «Мои деньги» is the person's own, behind their right «видит свои деньги».
   { path: "money", lazy: () => import("../screens/money/index.js").then((m) => ({ Component: m.MoneyHome })) },
   { path: "money/mine", lazy: () => import("../screens/money/index.js").then((m) => ({ Component: m.MineScreen })) },
@@ -168,17 +178,17 @@ const everyoneScreens: RouteObject[] = [
   },
   // «Фаны» (products package M): moved from the console; Hub answers by the viewer's teams.
   { path: "fans", lazy: () => import("../screens/fans/index.js").then((m) => ({ Component: m.FansScreen })) },
-  { path: "fans/subscribers", lazy: () => import("../screens/fans/index.js").then((m) => ({ Component: m.FansSubscribersScreen })) },
-  { path: "fans/followers", lazy: () => import("../screens/fans/index.js").then((m) => ({ Component: m.FansFollowersScreen })) },
-  { path: "fans/gone", lazy: () => import("../screens/fans/index.js").then((m) => ({ Component: m.FansGoneScreen })) },
-  { path: "fans/by-spend", lazy: () => import("../screens/fans/index.js").then((m) => ({ Component: m.FansBySpendScreen })) },
-  { path: "fans/by-spend/:bucketKey", lazy: () => import("../screens/fans/index.js").then((m) => ({ Component: m.FansBySpendListScreen })) },
+  { path: "fans/subscribers", lazy: () => import("../screens/fans/lists.js").then((m) => ({ Component: m.FansSubscribersScreen })) },
+  { path: "fans/followers", lazy: () => import("../screens/fans/lists.js").then((m) => ({ Component: m.FansFollowersScreen })) },
+  { path: "fans/gone", lazy: () => import("../screens/fans/lists.js").then((m) => ({ Component: m.FansGoneScreen })) },
+  { path: "fans/by-spend", lazy: () => import("../screens/fans/lists.js").then((m) => ({ Component: m.FansBySpendScreen })) },
+  { path: "fans/by-spend/:bucketKey", lazy: () => import("../screens/fans/lists.js").then((m) => ({ Component: m.FansBySpendListScreen })) },
   {
     path: "fans/:pageLabel/:platform/:platformUserId",
     handle: { detailTitle: "Карточка фана", screenKey: (params) => `${params.pageLabel ?? ""}/${params.platform ?? ""}/${params.platformUserId ?? ""}` } satisfies ScreenHandle,
-    lazy: () => import("../screens/fans/index.js").then((m) => ({ Component: m.FanScreen })),
+    lazy: () => import("../screens/fans/card.js").then((m) => ({ Component: m.FanScreen })),
   },
-  { path: "fans/:platform/:platformUserId", lazy: () => import("../screens/fans/index.js").then((m) => ({ Component: m.FanAnyPage })) },
+  { path: "fans/:platform/:platformUserId", lazy: () => import("../screens/fans/card.js").then((m) => ({ Component: m.FanAnyPage })) },
   { path: "customs", lazy: () => import("../screens/customs/entry.js").then((m) => ({ Component: m.CustomsEntry })) },
   // «Аккаунт и устройства» (the console's /account until 12.11): everyone's own, from the name menu; a narrow session
   // gets the way to the password there instead of the devices and the password.
@@ -223,15 +233,15 @@ const frameScreens: RouteObject[] = [
 export function createWorkboardRouter() {
   const options = { basename: routerBase || "/" };
   // Only ChatGoose loads these documents. Never mount the website or its session gate inside a frame.
-  if (frameDocument) return createBrowserRouter(frameScreens, options);
+  if (frameDocument) return createBrowserRouter(frameScreens.map((route) => ({ ...route, HydrateFallback: ScreenFallback })), options);
   return createBrowserRouter([
     // Old addresses lead to new ones, whoever opens them (packages/ui/src/old-addresses.ts, one table).
     ...WORKBOARD_OLD_PATHS.map((path) => ({ path, element: <OldAddress /> })),
     // The board's demo pages (scenarios, the extension's part): the demo and dev servers only, never a production build.
     ...(import.meta.env.DEV
       ? [
-        { path: "__report", lazy: () => import("../screens/report/demo.js").then((m) => ({ Component: m.ReportDemoIndex })) },
-        { path: "__report/frame", lazy: () => import("../screens/report/demo.js").then((m) => ({ Component: m.ReportDemoFrame })) },
+        { path: "__report", HydrateFallback: ScreenFallback, lazy: () => import("../screens/report/demo.js").then((m) => ({ Component: m.ReportDemoIndex })) },
+        { path: "__report/frame", HydrateFallback: ScreenFallback, lazy: () => import("../screens/report/demo.js").then((m) => ({ Component: m.ReportDemoFrame })) },
       ]
       : []),
     {

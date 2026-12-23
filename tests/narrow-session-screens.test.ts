@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { NARROW_WEB_SESSION_OPERATIONS, NARROW_WEB_SESSION_PASSWORD_ONLY } from "../packages/contracts/src/web-session-scopes.ts";
-import { NAME_MENU_ACCOUNT, WORKBOARD_PATH, productMenu, screenById } from "../packages/ui/src/screens.ts";
+import { NAME_MENU_ACCOUNT, WORKBOARD_PATH, menuItemAt, productMenu, screenById } from "../packages/ui/src/screens.ts";
 
 // The narrow web session (opened from the extension, no password) and the chatter's part of Workboard: every screen
 // a chatter can open from Workboard's frame — its menu (the one table, packages/ui/src/screens.ts) and its name menu —
@@ -88,11 +88,10 @@ function chatterScreens(): Array<{ id: string; path: string }> {
 const BOARD = [{ id: "report", path: "/workboard/report" }] as const;
 const openedScreens = () => [...chatterScreens(), ...BOARD];
 
-/** A menu entry can open a specific tab (`sales/price` matches `sales/:tab`) or a parent of a deep page. */
+/** Use the frame's own grouping, including sibling tabs when the menu opens a specific one. */
 function under(screenPath: string, routePath: string): boolean {
-  const screen = screenPath.slice(WORKBOARD_PATH.length).split("/");
-  const route = routePath.split("/");
-  return screen.every((segment, index) => route[index] === segment || (index > 0 && route[index]?.startsWith(":")));
+  const section = menuItemAt(screenPath);
+  return section === null ? screenPath === WORKBOARD_PATH + routePath.split("/")[0] : menuItemAt(WORKBOARD_PATH + routePath) === section;
 }
 
 describe("the narrow web session and the chatter's screens", () => {

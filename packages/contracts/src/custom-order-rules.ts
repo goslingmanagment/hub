@@ -2,6 +2,7 @@ import { moscowDayOfMs } from "@agency_hub_core/shared";
 
 import {
   CUSTOM_ORDER_ACTIONS,
+  CUSTOM_QUICK_ACTIONS,
   customOrderCardSchema,
   customOrderCode,
   customOrderIssueSchema,
@@ -270,6 +271,10 @@ export function stepsFor(viewer: CustomViewer, order: CustomRightsOrder): Custom
   return CUSTOM_ORDER_ACTIONS.filter((step) => mayTakeStep(viewer, order, step));
 }
 
+/** The same rights as the detail, without opening every order to discover its buttons. */
+export function quickStepsFor(viewer: CustomViewer, order: CustomRightsOrder) {
+  return CUSTOM_QUICK_ACTIONS.filter((step) => mayTakeStep(viewer, order, step));
+}
 
 /** The parts the card orders: a video unless it says none, and photos when it names how many. */
 export function wantedParts(card: CustomOrderCard): Array<"video" | "photos"> {

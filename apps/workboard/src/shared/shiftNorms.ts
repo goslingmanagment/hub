@@ -1,4 +1,4 @@
-import { median } from "@agency_hub_core/ui/shiftReview";
+import { shiftReviewMedian as median } from "@agency_hub_core/contracts";
 import type { ShiftQuality } from "./metrics";
 
 /** The team's usual shift for the period: the medians of its shifts. */

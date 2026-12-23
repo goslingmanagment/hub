@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { Button, Card, Disclosure, Drawer, EmptyState, Facts, HeatGrid, Mark, Money, RateBar, Section, Table, TimeMsk, Tooltip, type Column, type HeatStep } from "@agency_hub_core/ui";
 import { formatCount, formatDay, formatDuration, formatOf, formatPercent } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
@@ -203,7 +203,7 @@ function stepOf(value: number, days: number): HeatStep {
   return part <= 0.25 ? 1 : part <= 0.5 ? 2 : part <= 0.75 ? 3 : 4;
 }
 
-function HeatMap({ pages }: { pages: readonly EmptyHoursLine[] }) {
+const HeatMap = memo(function HeatMap({ pages }: { pages: readonly EmptyHoursLine[] }) {
   const sorted = [...pages].sort((a, b) => {
     if ((a.shiftsSince === null) !== (b.shiftsSince === null)) return a.shiftsSince === null ? 1 : -1;
     const share = (page: EmptyHoursLine) => (page.hoursWithFans > 0 ? page.emptyHours / page.hoursWithFans : 0);
@@ -238,7 +238,7 @@ function HeatMap({ pages }: { pages: readonly EmptyHoursLine[] }) {
       legend={{ title: "Час был пустым:", steps: ["ни разу", "редко", "иногда", "часто", "почти всегда"], note: "Время московское" }}
     />
   );
-}
+});
 
 function pageNumberColumns(): Column<EmptyHoursLine>[] {
   return [

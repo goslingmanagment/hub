@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent, type KeyboardEvent } from "react";
+import { startTransition, useEffect, useRef, useState, type PointerEvent, type KeyboardEvent } from "react";
 import type { Range } from "./types.js";
 
 type Pair = NonNullable<Range>;
@@ -24,6 +24,7 @@ type Gesture = {
   x: number;
   y: number;
   width: number;
+  left: number;
   i: number;
   target: HTMLDivElement;
   didMove: boolean;
@@ -75,22 +76,18 @@ export function useBrush({ range, domain, snap, preview, commit, clear, current:
     [],
   );
   useEffect(() => {
+    if (!held) return;
     const blur = () => cancel();
     window.addEventListener("blur", blur);
     return () => window.removeEventListener("blur", blur);
-  });
-  const at = (e: PointerEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    return clamp(
-      domain[0] + Math.floor(((e.clientX - rect.left) * (domain[1] - domain[0])) / Math.max(1, rect.width)),
-      domain[0],
-      domain[1] - 1,
-    );
-  };
+  }, [held]);
+  const at = (e: PointerEvent<HTMLDivElement>, rect: Pick<DOMRect, "left" | "width"> = e.currentTarget.getBoundingClientRect(), view = domain) =>
+    clamp(view[0] + Math.floor(((e.clientX - rect.left) * (view[1] - view[0])) / Math.max(1, rect.width)), view[0], view[1] - 1);
   function down(e: PointerEvent<HTMLDivElement>) {
     if (!e.isPrimary || e.button !== 0 || gesture.current) return;
     e.currentTarget.focus({ preventScroll: true });
-    const i = at(e);
+    const rect = e.currentTarget.getBoundingClientRect();
+    const i = at(e, rect);
     const grip = (e.target as HTMLElement).closest?.("[data-grip]")?.getAttribute("data-grip") as Action | null;
     const action: Action = range && !e.shiftKey ? (grip ?? (i >= range[0] && i < range[1] ? "move" : "new")) : "new";
     gesture.current = {
@@ -101,7 +98,8 @@ export function useBrush({ range, domain, snap, preview, commit, clear, current:
       view: domain,
       x: e.clientX,
       y: e.clientY,
-      width: Math.max(1, e.currentTarget.getBoundingClientRect().width),
+      width: Math.max(1, rect.width),
+      left: rect.left,
       target: e.currentTarget,
       i,
       didMove: false,
@@ -114,7 +112,7 @@ export function useBrush({ range, domain, snap, preview, commit, clear, current:
     const delta = Math.round(((e.clientX - a.x) * (a.view[1] - a.view[0])) / a.width);
     if (a.action === "move") return offsetWindow(a.start, delta, a.view);
     if (a.action === "left" || a.action === "right") return stretch(a.start, delta, a.action, a.view);
-    return snap(a.i, at(e));
+    return snap(a.i, at(e, a, a.view));
   }
   function moved(a: Gesture, e: PointerEvent<HTMLDivElement>) {
     const dx = Math.abs(e.clientX - a.x),
@@ -148,7 +146,8 @@ export function useBrush({ range, domain, snap, preview, commit, clear, current:
         if (!latest || gesture.current !== a) return;
         setDrag(latest);
         setCursor(null);
-        preview?.({ span: latest, preserve: a.action !== "new" });
+        // The handles follow the pointer immediately. A newer frame may interrupt the expensive desk preview.
+        startTransition(() => preview?.({ span: latest, preserve: a.action !== "new" }));
       }),
     };
   }

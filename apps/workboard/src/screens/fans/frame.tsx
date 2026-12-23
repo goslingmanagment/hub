@@ -8,6 +8,7 @@ import { PeriodControl, PeriodMissingNote } from "@agency_hub_core/ui/console/Pe
 import type { OfapiStatus } from "@agency_hub_core/ui/console/statusWords";
 import { useScreenRow } from "@agency_hub_core/ui/console/useScreenRow";
 import { pageFilterOf, type Screen } from "@agency_hub_core/ui/screens";
+import { fanPagesQuery } from "@/shared/reads";
 import { kernel } from "@/shared/hub";
 import type { BackTarget } from "@/shared/links";
 import { PageFilter } from "@/shared/PageFilter";
@@ -15,6 +16,9 @@ import { ScreenHeader } from "@/shared/ScreenHeader";
 import { usePageFilter as useAddressPage } from "@/shared/usePageFilter";
 import type { HubPage } from "@/shared/usePages";
 import { useMe } from "@/shared/useMe";
+import "@agency_hub_core/ui/styles/console.css";
+import "@agency_hub_core/ui/styles/console-pages.css";
+import "./fans.css";
 
 /**
  * Workboard's frame for «Фаны» (products package M): the screens moved from the console as they were, and read what
@@ -25,7 +29,7 @@ import { useMe } from "@/shared/useMe";
 
 /** The pages whose fans the viewer reads. */
 export function useFanPages() {
-  return useQuery({ queryKey: ["fanPages"], queryFn: ({ signal }) => kernel.fanPages({ signal }), staleTime: 5 * 60_000 });
+  return useQuery(fanPagesQuery());
 }
 
 type CatalogPage = HubPage;
