@@ -135,6 +135,10 @@ const PULSE_QUEUES = [
   "important", "written", "upcoming", "returns", "guard", "sent", "tips", "tasks", "mine", "pause", "other", "archive",
 ];
 
+/** Whether «Реактивация» opens one page or «Источники» (shared/reactivation.ts): ask for the pages alone, no counts. */
+const pulseOpened = (search: URLSearchParams): boolean =>
+  search.has("pulsePage") || search.has("source") || search.get("mode") === "sources";
+
 /**
  * The first part of the page's queue (`partsQuery`, screens/fans/pulse/pageData.ts), when the address names a page. With
  * no queue in the address and nobody on «На смену» the screen asks for everyone instead: only the directory knows that.
@@ -305,7 +309,12 @@ const SCREENS: readonly BootScreen[] = [
     // «Реактивация» (Пульс).
     at: /^\/reactivation$/,
     chunks: [screen("fans/pulse/index")],
-    plan: ({ address: { search }, viewer }) => ({ reads: viewer.canReactivate ? [NAV, "/api/v1/fan-pulse", ...pulseReads(search)] : [NAV], chunks: [] }),
+    plan: ({ address: { search }, viewer }) => ({
+      reads: viewer.canReactivate
+        ? [NAV, pulseOpened(search) ? read("/api/v1/fan-pulse", { counts: "0" }) : "/api/v1/fan-pulse", ...pulseReads(search)]
+        : [NAV],
+      chunks: [],
+    }),
   },
   {
     // The «Отчёт» board is the whole window: no menu around it, so no read for one.

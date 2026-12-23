@@ -128,16 +128,19 @@ describe("the addresses of the first reads", () => {
 
   it("are the first part of the queue the address of «Реактивация» names", async () => {
     const reads = async (pageLabel: string, queue: (typeof FAN_PULSE_QUEUES)[number]) =>
-      [NAV, ...await asked((kernel) => [kernel.fanPulsePages({ query: {} }), kernel.fanPulseList({ params: { pageLabel }, query: { queue, limit: 50 } })])];
+      [NAV, ...await asked((kernel) => [kernel.fanPulsePages({ query: { counts: "0" } }), kernel.fanPulseList({ params: { pageLabel }, query: { queue, limit: 50 } })])];
     expect(readsOf("/reactivation?pulsePage=mia-1", CHATTER)).toEqual(await reads("mia-1", "shift"));
     expect(readsOf("/reactivation?pulsePage=mia%201%2F%26", OWNER)).toEqual(await reads("mia 1/&", "shift"));
     for (const queue of FAN_PULSE_QUEUES) expect(readsOf(`/reactivation?pulsePage=mia-1&queue=${queue}`, OWNER)).toEqual(await reads("mia-1", queue));
     // The browser's own lists are looked for among the shift's people first; an unknown queue is none.
     for (const queue of ["later", "seen", "nonsense", ""]) expect(readsOf(`/reactivation?pulsePage=mia-1&queue=${queue}`, OWNER)).toEqual(await reads("mia-1", "shift"));
-    // No page picked, or «Источники».
+    // No page picked: directory with counts.
     const directory = [NAV, ...await asked((kernel) => [kernel.fanPulsePages({ query: {} })])];
-    for (const search of ["?pulsePage=", "?queue=risk", "?pulsePage=mia-1&mode=sources", "?pulsePage=mia-1&source=4"]) {
-      expect(readsOf(`/reactivation${search}`, CHATTER), search).toEqual(directory);
+    expect(readsOf("/reactivation?queue=risk", CHATTER)).toEqual(directory);
+    // One page opened (even empty) or «Источники»: list alone, no background counts.
+    const listOnly = [NAV, ...await asked((kernel) => [kernel.fanPulsePages({ query: { counts: "0" } })])];
+    for (const search of ["?pulsePage=", "?mode=sources", "?source=4", "?pulsePage=mia-1&mode=sources", "?pulsePage=mia-1&source=4"]) {
+      expect(readsOf(`/reactivation${search}`, CHATTER), search).toEqual(listOnly);
     }
     expect(readsOf("/reactivation?pulsePage=mia-1", NARROW_OWNER)).toEqual([NAV]);
   });
