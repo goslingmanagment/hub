@@ -1,9 +1,19 @@
 import { pathToFileURL } from "node:url";
 
+import { createAppContext } from "./bootstrap.ts";
 import { runWorkerRuntime } from "./worker-runtime.ts";
+import { startWorkboard } from "./workboard/start.ts";
 
+// Development only. No scheduler runs there (its crons would ask the platforms), so Workboard's rows are computed here.
 export async function main() {
   await runWorkerRuntime();
+  const app = await createAppContext({ processRole: "worker" });
+  await startWorkboard(app, {
+    onFatal: (error) => {
+      app.logger.error({ err: error }, "Workboard's projector does not get through");
+      process.exit(1);
+    },
+  });
 }
 
 const isMainModule = process.argv[1]
