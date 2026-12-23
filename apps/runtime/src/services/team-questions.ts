@@ -222,7 +222,7 @@ async function openAsked(app: QuestionsApp, row: TeamQuestionRow, askerName: str
     // model now, and for the owner while the model has none; the owner's when the rule names the owner.
     owner: decider.kind === "owner" ? { role: "owner" } : { role: "team_lead" },
     money: false,
-    // No words of the question here: they may name a fan, and the matter outlives a fan's erasure of the question.
+    // No words of the question here: they may name a fan.
     evidence: { questionId: row.id, kind: row.kind, askedAt: row.askedAt.toISOString() },
     link: linkOf(row.id),
   }, SYSTEM, now);

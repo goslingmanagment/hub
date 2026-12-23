@@ -307,7 +307,7 @@ export function formatImportPlan(plan: ImportPlan): string {
  * What Hub keeps of a ledger record's words about its sale: enough to find it (page, fan reference, the ledger's own
  * reference, net, moment, when said), never the fan's name; the ledger's ids go to their columns (review R2b-3c). The
  * ledger's note is the team's free text, kept as written where Hub keeps such words — a decision's in its own note, a
- * question's with the question (`questionTextOf`): it may name the fan, and a fan's erasure clears it.
+ * question's with the question (`questionTextOf`): it may name the fan.
  */
 function keptRef(ref: LedgerSaleRef): Record<string, unknown> {
   return { pageLabel: ref.pageLabel, fanRef: ref.fanRef, transactionRef: ref.transactionRef, netMills: ref.netMills, occurredAt: ref.occurredAt, saidAt: ref.saidAt };
@@ -315,7 +315,7 @@ function keptRef(ref: LedgerSaleRef): Record<string, unknown> {
 
 /**
  * A question's text as Hub keeps it: the question and, on its own line, its note — the one text the agent's door writes
- * for a question asked through it (`askSaleQuestion`), free words of the team that a fan's erasure clears.
+ * for a question asked through it (`askSaleQuestion`), free words of the team.
  */
 export function questionTextOf(question: string, note: string | null): string {
   const asked = question.slice(0, 2000);
@@ -403,8 +403,8 @@ export async function applyImport(db: Database, plan: ImportPlan, now: Date): Pr
       }, now);
       if (inserted !== null) questions += 1;
       else if (one.ref.note !== null) {
-        // Carried over before its note was kept: the note joins the question as it was written then. A text a fan's
-        // erasure cleared, or any other than the ledger's question alone, is left as it is.
+        // Carried over before its note was kept: the note joins the question as it was written then. Any text other
+        // than the ledger's question alone is left as it is.
         const filled = await txDb.execute(sql`
           update sale_claims set question = ${questionTextOf(one.question, one.ref.note)}, updated_at = ${now.toISOString()}::timestamptz
           where ledger_question_id = ${one.ledgerId} and kind = 'imported' and question = ${one.question.slice(0, 2000)}`);

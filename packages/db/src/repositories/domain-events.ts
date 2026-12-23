@@ -359,9 +359,8 @@ async function appendDomainEventsBatchInTransaction(
    * If an old worker committed the event and died before stamping its
    * observation, the retry arrives with a different key for the SAME webhook.
    * Resolve to the already committed event instead of appending a second
-   * subscription fact. Do NOT persist the corrected fan-bearing key as an
-   * alias: the legacy event is keyed to the creator, so fan erasure would not
-   * discover and remove that alias.
+   * subscription fact. The corrected fan-bearing key is not persisted as an
+   * alias: the legacy event is keyed to the creator.
    *
    * This is intentionally subscription-only: pull observations may emit many
    * events of one type, so observation identity is not a general event key.

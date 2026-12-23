@@ -414,7 +414,7 @@ export const OPERATIONAL_STATE_TABLES: readonly {
   {
     table: "fansly_ws_hint_receipts", stateClass: "operational_state",
     writer: "none since step 4 S4-11 (the retired ws-hints projector filed them); records only",
-    justification: "Exact socket-deletion evidence from before the Fansly Sync Engine applied deletions itself: the archive shadow rebuild re-applies these marks (no message.* event carries them), and erasure and fansly:ws-recovery-manifest read them. Truncation would lose those marks on the next rebuild.",
+    justification: "Exact socket-deletion evidence from before the Fansly Sync Engine applied deletions itself: the archive shadow rebuild re-applies these marks (no message.* event carries them), and fansly:ws-recovery-manifest reads them. Truncation would lose those marks on the next rebuild.",
   },
   {
     table: "fan_earnings_target_attempts", stateClass: "operational_state",
@@ -771,7 +771,7 @@ export async function runProjectionTick(
       const isolated = await runAccountsInIsolation(app, projection);
       if (isolated !== null && isolated.accounts > 0 && isolated.failed.length === 0) {
         // Transient: every account went through on its own (a serialization
-        // failure, a busy erasure lock), so nothing is parked.
+        // failure), so nothing is parked.
         app.logger.warn(
           { error, projection: projection.name, accounts: isolated.accounts },
           `${label}: whole-run error recovered by the per-account pass`,

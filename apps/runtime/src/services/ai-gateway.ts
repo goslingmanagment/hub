@@ -405,10 +405,10 @@ export type AiGatewayStreamInput = AiGatewayStreamBody & {
    * fan-summary short recap sets it alongside maxTokens: 2048). */
   disableAdaptiveThinking?: boolean;
   /** Off the wire (never on aiGatewayStreamBodySchema): the fan this generation
-   * is ABOUT, stored as the restricted record's fan_ref so a fan-scope
-   * erasure reaches coach/recap rows whose conversation_ref is the canonical
-   * groupId (spec §5). The feature lane sets it to body.fanRef ?? null; the raw
-   * gateway and internal lanes leave it unset (null). */
+   * is ABOUT, stored as the restricted record's fan_ref: conversation_ref may
+   * be the canonical groupId (spec §5). The feature lane sets it to
+   * body.fanRef ?? null; the raw gateway and internal lanes leave it unset
+   * (null). */
   fanRef?: string | null;
   /** Server-derived, off the wire: the coach transport ceiling (spec §3/§7,
    * option "c"). The feature service sets it to COACH_ANSWER_MAX_CHARS for

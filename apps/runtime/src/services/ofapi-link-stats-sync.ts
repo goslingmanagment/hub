@@ -607,11 +607,9 @@ async function reconcilePage(
 ): Promise<OfapiLinkStatsPageResult> {
   // Tombstone re-check: the fleet list is snapshotted once at run start, but
   // an admin can soft-delete or remap a page while earlier pages walk.
-  // Re-verifying right before this page's turn narrows the race to one page;
-  // rows written in the residual window are page-scoped facts that the
-  // erasure hot targets purge (the tombstone->erasure path), so no fact
-  // outlives the contract. A page that is no longer active has left the
-  // series' population: it gets no row at all, not even a `skipped` one.
+  // Re-verifying right before this page's turn narrows the race to one page. A
+  // page that is no longer active has left the series' population: it gets no
+  // row at all, not even a `skipped` one.
   const stored = await findPageByLabel(app.db, input.pageLabel);
   if (!stored) {
     return {

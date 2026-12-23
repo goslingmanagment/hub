@@ -19,7 +19,7 @@ import { ensureQueueCreated, type QueueCreationClient } from "./sync-queue.ts";
  * - `registration.of_stale`: no known day newer than three weeks (above the newest known number the estimate only
  *   says «not later than»). Not while Hub knows no day at all: there is nothing to go stale.
  * Each closes itself once its cause is gone. Nothing is sent. A matter of no fan holds counts only: never a fan's
- * number or day (an erasure would not reach it).
+ * number or day.
  */
 
 export const ONLYFANS_REGISTRATION_WATCH_QUEUE = "onlyfans.registration-watch";

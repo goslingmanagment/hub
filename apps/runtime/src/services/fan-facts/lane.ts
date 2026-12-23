@@ -326,9 +326,8 @@ async function runWindow(
     const json = answerJson(message);
     const answer = json === undefined ? null : parseFanFactsAnswer(json, { messages, facts, removed });
     const usageEventId = await settle({ outcome: "completed", costMicroUsd: cost, approximate: false, inputTokens, outputTokens, responseId: message.id ?? null });
-    // The restricted record of the call goes in with the facts, under the run's lock: a fan erased during
-    // the call took the run with him, and then neither is written. fan_ref and conversation_ref make a later
-    // erasure reach it.
+    // The restricted record of the call goes in with the facts, under the run's lock: a fan deleted during
+    // the call took the run with him, and then neither is written.
     const record = (written: { added: number; closed: number }) => async (tx: Database) => insertAiGenerationContent(tx, {
       usageEventId: typeof usageEventId === "number" ? usageEventId : null,
       generationRef: clientEventId,
