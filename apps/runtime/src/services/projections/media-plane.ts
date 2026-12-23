@@ -407,8 +407,7 @@ export async function assertMediaPlaneRebuildable(
  * behind a stale high watermark — permanently and silently empty.
  *
  * These deletes are a PROJECTION RESET — rebuildable state only, never
- * scheduled, which is the justification `tests/retention-deleters.test.ts`
- * carries for this file.
+ * scheduled.
  */
 export async function rebuildMediaPlaneProjection(
   app: Pick<AppContext, "db" | "logger">,

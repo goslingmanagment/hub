@@ -1128,12 +1128,12 @@ export interface DropParkedResult {
  * It drops one relation, and the relation it drops can only ever be one that
  * lives inside `capture_pending_drop` — a schema nothing but the swap above
  * ever puts anything into, holding only superseded copies whose rows are all
- * present in the attached twin. That is the statement-level licence
- * tests/retention-deleters.test.ts pins, and it is what makes this a sanctioned
- * deleter rather than a hole in DP 7: the fact is not being deleted, a
- * duplicate of its physical residue is.
+ * present in the attached twin. That is what makes this a sanctioned deleter
+ * rather than a hole in DP 7: the fact is not being deleted, a duplicate of its
+ * physical residue is. tests/retention-deleters.test.ts keeps this the only
+ * `drop table` of the code.
  *
- * FOUR GATES, and none of them is redundant:
+ * FOUR GATES, none of them redundant (tests/capture-drop-parked.test.ts):
  *   1. The relation must be IN the parking schema. A name is not enough —
  *      resolution is by catalog lookup, so `public.observations_2026_07` cannot
  *      be reached by any spelling.

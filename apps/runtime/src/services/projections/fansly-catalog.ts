@@ -618,8 +618,7 @@ export async function assertFanslyCatalogRebuildable(
  * stale high watermark — permanently and silently empty.
  *
  * These deletes are a PROJECTION RESET — rebuildable state only, never
- * scheduled, which is the justification `tests/retention-deleters.test.ts`
- * carries for this file. The stream CHECKPOINT is not touched: the vault walk's
+ * scheduled. The stream CHECKPOINT is not touched: the vault walk's
  * per-album cursors live there, they are capture-plane operational state, and a
  * rebuild that reset them would re-run a first-enable exhaustion crawl of every
  * album on every page.
