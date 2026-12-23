@@ -39,10 +39,8 @@ const argv = process.argv.slice(2);
 
 const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
-// Hub's own files, asked from the agent's computer: no platform is called, so the
-// runtime's egress seam and its raw fetch( ratchet (scripts/check-raw-fetch.mjs)
-// have no say here.
 const fromHub = (url: string, timeoutMs: number): Promise<Response> =>
+  // eslint-disable-next-line no-restricted-properties -- Hub's own files, asked from the agent's computer: no platform is called
   globalThis.fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
 
 function finish(document: Record<string, unknown>, exitCode: number): never {

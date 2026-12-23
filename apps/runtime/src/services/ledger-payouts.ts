@@ -430,6 +430,7 @@ export async function pingLedgerClawbacksSync(
 ): Promise<boolean> {
   const key = app.config.ledgerPayoutsKey ?? null;
   if (key === null && options.fetchImpl === undefined) return false;
+  // eslint-disable-next-line no-restricted-properties -- the ledger is our own service: no platform or vendor is called
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const url = new URL("/v1/hub/clawbacks/sync", app.config.ledgerUrl ?? "https://ledger.gosling-agency.ru");
   try {

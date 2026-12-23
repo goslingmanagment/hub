@@ -453,7 +453,6 @@ export function createElevenLabsVoiceProvider(
   if (!apiKey) {
     throw new Error("ElevenLabs voice provider requires an API key");
   }
-  const doFetch: typeof fetch = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
 
   return {
     async synthesize(input) {
@@ -486,7 +485,7 @@ export function createElevenLabsVoiceProvider(
       }
       const timeout = setTimeout(onTimeout, SYNTHESIS_TIMEOUT_MS);
       try {
-        const response = await fetchWithEgress(doFetch, input.dispatcher, url, {
+        const response = await fetchWithEgress(input.dispatcher, url, {
           method: "POST",
           headers: {
             "xi-api-key": apiKey,
@@ -497,7 +496,7 @@ export function createElevenLabsVoiceProvider(
           // A redirect would replay the custom API-key header and private script
           // body to the redirect target, and would violate the one-POST law.
           redirect: "error",
-        });
+        }, options.fetchImpl);
 
         if (response.ok) {
           // Oversize guard, in two layers. (1) If the vendor advertises a
@@ -609,7 +608,7 @@ export function createElevenLabsVoiceProvider(
 
     async readAccount(input) {
       try {
-        const response = await fetchWithEgress(doFetch, input.dispatcher, ELEVENLABS_SUBSCRIPTION_URL, {
+        const response = await fetchWithEgress(input.dispatcher, ELEVENLABS_SUBSCRIPTION_URL, {
           method: "GET",
           headers: {
             "xi-api-key": apiKey,
@@ -618,7 +617,7 @@ export function createElevenLabsVoiceProvider(
           signal: input.signal,
           // A redirect would replay the API-key header to its target.
           redirect: "error",
-        });
+        }, options.fetchImpl);
 
         if (!response.ok) {
           const reasons = elevenLabsErrorReasons(await readBoundedErrorText(response));

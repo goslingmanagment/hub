@@ -51,7 +51,7 @@ export function telegramPeopleTransport(app: Pick<AppContext, "config" | "db" | 
       return { status: "failed", error: `no route to Telegram: ${sanitizeError(error, { format: "chain", maxChars: 300, truncation: "clip" }).message}` };
     }
     try {
-      const response = await fetchWithEgress(fetch, options.dispatcher, `https://api.telegram.org/bot${input.token}/sendMessage`, {
+      const response = await fetchWithEgress(options.dispatcher, `https://api.telegram.org/bot${input.token}/sendMessage`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({

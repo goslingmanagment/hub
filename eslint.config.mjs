@@ -6,6 +6,11 @@ const moneyRestriction = {
   selector: "CallExpression > Identifier[name='toMills']",
   message: "toMills was deleted: use millsFromInteger / millsFromDollars / millsFromCents.",
 };
+// Dollars become mills only in the codec. Descendant, so a longer product or a sum inside the rounding is caught too.
+const rawMillsRestriction = {
+  selector: "CallExpression[callee.object.name='Math'][callee.property.name='round'] BinaryExpression[operator='*'] > Literal[value=1000]",
+  message: "Raw dollars to mills: use a constructor from packages/shared/src/money.ts (millsFromDollars, or millsFromDollarsRounded for a float). Not money? Name the factor (`seconds * MS_PER_SECOND`).",
+};
 const dynamicUndiciRestriction = {
   selector: "ImportExpression > Literal[value='undici']",
   message: "Dynamic undici imports bypass the egress wall: use undiciRequest from @agency_hub_core/shared (http-client) or resolve transports via resolveEgress.",
@@ -19,6 +24,17 @@ const dynamicWsRestriction = {
   selector: "ImportExpression > Literal[value=/^ws($|\\u002F)/]",
   message: websocketMessage,
 };
+const coreSyntaxRestrictions = [moneyRestriction, ...undiciRestrictions, dynamicWsRestriction];
+
+const fetchMessage = "A platform or vendor request leaves through apps/runtime/src/services/egress (fetchWithEgress / resolveEgress), behind the right proxy. Our own service? Disable this line, with the reason.";
+/** Global transports, under their bare name and as a property of the global object (computed access and destructuring too). */
+const banGlobalTransports = (transports) => ({
+  "no-restricted-globals": ["error", ...transports],
+  "no-restricted-properties": ["error", ...["globalThis", "global", "window", "self"].flatMap((object) =>
+    transports.map(({ name, message }) => ({ object, property: name, message })))],
+});
+const websocketTransport = { name: "WebSocket", message: websocketMessage };
+const fetchTransport = { name: "fetch", message: fetchMessage };
 
 // Project Browser (apps/page-browser, plan §3.3). Its processes run their
 // TypeScript on Node's type stripping, so only erasable syntax. And the
@@ -41,9 +57,8 @@ const pageBrowserNetworkModules = ["net", "http", "https", "tls", "dgram", "http
 // - Base hygiene seeded from the desktop's config: js/ts recommended,
 //   no-unused-vars with the `_` escape hatch, consistent-type-imports,
 //   no-explicit-any (assertions across trust boundaries get reviewed).
-// - Architecture walls: module boundaries, the egress-only network imports and
-//   the gateway-only AI SDK imports. The raw-fetch count is a script inside the
-//   test suite, not a lint rule.
+// - Architecture walls: module boundaries, the egress-only network (imports,
+//   WebSocket, fetch), the gateway-only AI SDK imports and the money codec.
 //
 // Module-boundary walls, both on import SPECIFIERS:
 // 1. Path-qualified deep imports naming a modules/ internal (the composition
@@ -168,12 +183,8 @@ export default tseslint.config(
     files: ["apps/runtime/src/**/*.ts", "packages/*/src/**/*.ts"],
     ignores: ["apps/runtime/src/services/egress/**/*.ts"],
     rules: {
-      "no-restricted-syntax": ["error", moneyRestriction, ...undiciRestrictions, dynamicWsRestriction],
-      "no-restricted-globals": ["error", { name: "WebSocket", message: websocketMessage }],
-      // Also covers computed access and destructuring a constructor alias.
-      "no-restricted-properties": ["error", ...["globalThis", "global", "window", "self"].map((object) => ({
-        object, property: "WebSocket", message: websocketMessage,
-      }))],
+      "no-restricted-syntax": ["error", ...coreSyntaxRestrictions, rawMillsRestriction],
+      ...banGlobalTransports([websocketTransport, fetchTransport]),
       // A separate rule preserves the core import rule's AI/module walls,
       // including their later exemptions. Namespace/default imports cannot
       // hide a WebSocket alias inside the existing HTTP-only undici homes.
@@ -188,6 +199,22 @@ export default tseslint.config(
         patterns: [{ regex: "^ws(?:/|$)", allowTypeImports: true, message: websocketMessage }],
       }],
     },
+  },
+  {
+    // The browser's own package: it asks Hub on the page's address, there is no egress to go through.
+    files: ["packages/ui/src/**/*.ts"],
+    rules: banGlobalTransports([websocketTransport]),
+  },
+  {
+    // The codec itself, and tests that spell an amount out.
+    files: ["packages/shared/src/money.ts", "apps/runtime/src/**/*.test.ts", "packages/*/src/**/*.test.ts"],
+    rules: { "no-restricted-syntax": ["error", ...coreSyntaxRestrictions] },
+  },
+  {
+    // The rest of the code that shows or sends money (the block above takes the .ts of the runtime and the packages).
+    files: ["apps/{dashboard,workboard}/src/**/*.{ts,tsx}", "{apps/runtime,packages/*}/src/**/*.tsx"],
+    ignores: ["**/*.test.{ts,tsx}"],
+    rules: { "no-restricted-syntax": ["error", rawMillsRestriction] },
   },
   {
     // Exemption: the gateway providers are the ONE legal home for
@@ -222,7 +249,7 @@ export default tseslint.config(
       sourceType: "module",
     },
     rules: {
-      "no-restricted-syntax": ["error", moneyRestriction],
+      "no-restricted-syntax": ["error", moneyRestriction, rawMillsRestriction],
     },
   },
   {
@@ -230,7 +257,7 @@ export default tseslint.config(
     // dynamic namespace would also expose WebSocket, so it is not exempt.
     files: ["packages/shared/src/http-client.ts"],
     rules: {
-      "no-restricted-syntax": ["error", moneyRestriction, dynamicUndiciRestriction, dynamicWsRestriction],
+      "no-restricted-syntax": ["error", moneyRestriction, dynamicUndiciRestriction, dynamicWsRestriction, rawMillsRestriction],
     },
   },
   {
@@ -310,7 +337,7 @@ export default tseslint.config(
       "no-restricted-imports": ["error", {
         patterns: [{ regex: "^(?!react$|\\./[A-Za-z]+\\.js$)", message: "packages/ui/src/console/report imports `react` and its own files alone: the Doctor's build copies it whole." }],
       }],
-      "no-restricted-syntax": ["error",
+      "no-restricted-syntax": ["error", rawMillsRestriction,
         { selector: "ImportExpression", message: "packages/ui/src/console/report has no dynamic imports: the Doctor's build copies it whole." },
         { selector: "JSXAttribute[name.name=/^(dangerouslySetInnerHTML|href|src|srcDoc)$/]", message: "A report's strings are plain text: no HTML, no links, no pictures." },
         { selector: "JSXSpreadAttribute", message: "Name every attribute: a report's own object must not reach an element." },

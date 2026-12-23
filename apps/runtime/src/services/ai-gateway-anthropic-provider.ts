@@ -264,6 +264,7 @@ export function anthropicUsageFrame(
 }
 
 export function createAnthropicGatewayProxyFetch(dispatcher: Dispatcher): typeof fetch {
+  // eslint-disable-next-line no-restricted-globals -- a seam of its own: the page's dispatcher is mandatory here, as in fetchWithEgress
   return (input, init) => fetch(input, {
     ...init,
     dispatcher,

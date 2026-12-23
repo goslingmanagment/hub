@@ -7,6 +7,8 @@ import { moscowToday } from "../moscow.js";
 import { pagesByModel, type AdminPage } from "./registry.js";
 import { WEEKDAY_ORDER, WEEKDAY_WORD, isNightStart, nightSlotPreview, type Weekday } from "./words.js";
 
+export { fixMills, shareBasisPoints, shareText } from "./terms.js";
+
 /**
  * The pieces of the registry's forms («Пригласить», the card's changes): the
  * working pages in order, a slot by Moscow time with its days, a share and a
@@ -171,27 +173,4 @@ export function SlotFields({ value, onChange, disabled = false, idPrefix, from }
       )}
     </div>
   );
-}
-
-// ── money ────────────────────────────────────────────────────────────────────
-
-/** «25» or «25,5» (%) → basis points; null — not a share. */
-export function shareBasisPoints(text: string): number | null {
-  const value = Number(text.trim().replace(",", "."));
-  if (text.trim() === "" || !Number.isFinite(value) || value < 0 || value > 100) return null;
-  return Math.round(value * 100);
-}
-
-/** «5» or «5.50» ($) → mills; empty is 0; null — not a sum. */
-export function fixMills(text: string): number | null {
-  const trimmed = text.trim().replace(",", ".").replace(/^\$/, "");
-  if (trimmed === "") return 0;
-  const value = Number(trimmed);
-  if (!Number.isFinite(value) || value < 0) return null;
-  return Math.round(value * 1000);
-}
-
-/** Basis points → «25» / «25,5» for an input and a line. */
-export function shareText(basisPoints: number): string {
-  return (basisPoints / 100).toLocaleString("ru-RU", { maximumFractionDigits: 2 });
 }

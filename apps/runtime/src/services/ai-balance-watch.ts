@@ -188,7 +188,7 @@ async function readOpenrouterCredits(
       signal: AbortSignal.timeout(OPENROUTER_CREDITS_TIMEOUT_MS),
     };
     const response = egress.dispatcher
-      ? await fetchWithEgress(fetchImpl, egress.dispatcher, OPENROUTER_CREDITS_URL, init)
+      ? await fetchWithEgress(egress.dispatcher, OPENROUTER_CREDITS_URL, init, fetchImpl)
       : await fetchImpl(OPENROUTER_CREDITS_URL, init);
     if (!response.ok) {
       await response.body?.cancel().catch(() => undefined);
@@ -221,6 +221,7 @@ async function checkOpenrouterBalance(app: WatchApp, now: Date, options: AiBalan
     subKey: AI_OPENROUTER_BALANCE_LOW_SUBKEY,
   };
   try {
+    // eslint-disable-next-line no-restricted-globals -- goes out bare only when resolveEgress answers that OpenRouter has no proxy
     const credits = await readOpenrouterCredits(app, app.config.openrouterApiKey!, options.fetchImpl ?? fetch);
     if (credits === null) {
       return;

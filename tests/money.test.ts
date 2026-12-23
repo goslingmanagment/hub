@@ -16,6 +16,8 @@ import {
   resolveRevenueComparisonPeriodBoundsForPlatform,
   resolveRevenuePeriodBoundsForPlatform,
 } from "@agency_hub_core/shared";
+import { dollarsFieldToMills } from "../packages/db/src/repositories/message-archive.ts";
+import { fixMills } from "../packages/ui/src/people/terms.ts";
 
 describe("money helpers", () => {
   it("formats mills without floating point drift", () => {
@@ -38,6 +40,17 @@ describe("money helpers", () => {
     expect(dollarsToMills(12.345)).toBe(12345n);
     expect(dollarsToMills("8.5")).toBe(8500n);
     expect(dollarsToMills(-1.25)).toBe(-1250n);
+  });
+
+  it("reads a payload's dollars to the nearest mill, and no price as null", () => {
+    // 0.0045: the binary value is below the half, the product is not.
+    expect([5, 19.99, 0.0045, 0.0004, 1e21].map(dollarsFieldToMills)).toEqual([5000n, 19990n, 5n, 0n, BigInt(1e24)]);
+    expect([0, -5, NaN, Infinity, "5", null, undefined].map(dollarsFieldToMills)).toEqual(Array(7).fill(null));
+  });
+
+  it("reads a typed fix: a comma, a leading $, empty as 0, and null for not a sum", () => {
+    expect(["", "  ", "$", "0", "5", "5,50", " $5.5 ", "$ 7", "0.0045"].map(fixMills)).toEqual([0, 0, 0, 0, 5000, 5500, 5500, 7000, 5]);
+    expect(["-1", "$-1", "5$", "abc", "1,2,3", "1e306", "Infinity"].map(fixMills)).toEqual(Array(7).fill(null));
   });
 
   it("matches OnlyFans cent-rounded commission math", () => {

@@ -33,7 +33,7 @@ export class ServiceEgressVerificationError extends Error {
 export async function verifyServiceEgress(
   app: AppContext,
   selection: ServiceEgressConsumerSelection,
-  fetchImpl: typeof fetch = globalThis.fetch.bind(globalThis),
+  fetchImpl?: typeof fetch,
 ): Promise<ServiceEgressVerification[]> {
   const consumers: ServiceEgressConsumer[] = selection === "all"
     ? ["elevenlabs", "telegram"]
@@ -59,7 +59,7 @@ export async function verifyServiceEgress(
 async function verifyConsumer(
   app: AppContext,
   consumer: ServiceEgressConsumer,
-  fetchImpl: typeof fetch,
+  fetchImpl: typeof fetch | undefined,
 ): Promise<ServiceEgressVerification> {
   const egress = await resolveEgress(app, { kind: "vendor", vendor: consumer });
   try {
@@ -92,14 +92,14 @@ async function verifyConsumer(
 }
 
 async function verifyExitIp(
-  fetchImpl: typeof fetch,
+  fetchImpl: typeof fetch | undefined,
   dispatcher: NonNullable<Awaited<ReturnType<typeof resolveEgress>>["dispatcher"]>,
 ) {
-  const response = await fetchWithEgress(fetchImpl, dispatcher, EXIT_IP_URL, {
+  const response = await fetchWithEgress(dispatcher, EXIT_IP_URL, {
     method: "GET",
     redirect: "error",
     signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
-  });
+  }, fetchImpl);
   if (response.status !== 200) {
     throw new Error(`exit-IP probe returned HTTP ${response.status}`);
   }
@@ -112,7 +112,7 @@ async function verifyExitIp(
 
 async function verifyElevenLabs(
   app: AppContext,
-  fetchImpl: typeof fetch,
+  fetchImpl: typeof fetch | undefined,
   dispatcher: NonNullable<Awaited<ReturnType<typeof resolveEgress>>["dispatcher"]>,
 ) {
   const apiKey = app.config.elevenLabsApiKey;
@@ -121,7 +121,6 @@ async function verifyElevenLabs(
   }
 
   const response = await fetchWithEgress(
-    fetchImpl,
     dispatcher,
     ELEVENLABS_SUBSCRIPTION_URL,
     {
@@ -130,6 +129,7 @@ async function verifyElevenLabs(
       redirect: "error",
       signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
     },
+    fetchImpl,
   );
   if (response.status !== 200) {
     throw new Error(`ElevenLabs subscription probe returned HTTP ${response.status}`);
@@ -142,7 +142,7 @@ async function verifyElevenLabs(
 
 async function verifyTelegram(
   app: AppContext,
-  fetchImpl: typeof fetch,
+  fetchImpl: typeof fetch | undefined,
   dispatcher: NonNullable<Awaited<ReturnType<typeof resolveEgress>>["dispatcher"]>,
 ) {
   const settings = await getTelegramSettings(app.db, {
@@ -154,7 +154,6 @@ async function verifyTelegram(
   }
 
   const response = await fetchWithEgress(
-    fetchImpl,
     dispatcher,
     `https://api.telegram.org/bot${botToken}/getMe`,
     {
@@ -162,6 +161,7 @@ async function verifyTelegram(
       redirect: "error",
       signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
     },
+    fetchImpl,
   );
   const payload = await response.json().catch(() => null) as { ok?: unknown } | null;
   if (response.status !== 200 || payload?.ok !== true) {

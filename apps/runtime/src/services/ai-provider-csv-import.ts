@@ -250,6 +250,7 @@ function estimatedTokens(model: string, tokenType: string, dollars: string) {
 /** The organization an API key lives in: the `anthropic-organization-id`
  * header of GET /v1/models (free; lists models, spends nothing). */
 export async function resolveAnthropicOrgId(input: { apiKey: string; fetchImpl?: typeof fetch; baseUrl?: string }) {
+  // eslint-disable-next-line no-restricted-globals -- Anthropic's API by the server's own address, no page's proxy: one free read of the key's organization
   const fetchImpl = input.fetchImpl ?? fetch;
   let response: Response;
   try {

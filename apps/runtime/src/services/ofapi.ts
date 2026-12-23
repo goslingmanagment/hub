@@ -984,6 +984,7 @@ export function createOfapiClient(input: {
           await input.onCollectionCancelled?.(`${requestId}:${collectionAttempt}`);
           throw error;
         }
+        // eslint-disable-next-line no-restricted-globals -- legacy OFAPI transport: a governed collection read, direct to the vendor's API
         const response = await fetch(url, {
           method: "GET",
           headers: {
@@ -1293,6 +1294,7 @@ export function createOfapiClient(input: {
       if (context.dispatcher) {
         init.dispatcher = context.dispatcher;
       }
+      // eslint-disable-next-line no-restricted-globals -- legacy OFAPI transport: the page's dispatcher, when there is one, is already in `init`
       response = await fetch(url, init);
     } catch (error) {
       throw new OfapiGovernedRequestError(
@@ -1359,6 +1361,7 @@ export function createOfapiClient(input: {
       stage = "response_headers";
       let response: Response;
       try {
+        // eslint-disable-next-line no-restricted-globals -- legacy OFAPI transport: the account client, direct to the vendor's API
         response = await fetch(`${baseUrl}${path}`, {
           method,
           headers: {
