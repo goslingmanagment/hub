@@ -2,12 +2,13 @@ import {
   listPersonDayLineRows,
   listPersonLoginLinks,
   listPersonScheduleSlotRows,
-  listWorkingPagesOnDay,
-  listWorkingPeopleOnDay,
+  listWorkingPages,
+  listWorkingPeople,
   type Database,
+  type PersonScheduleSlotRow,
 } from "@agency_hub_core/db";
+import { moscowDayOfMs as moscowDayOf } from "@agency_hub_core/shared";
 
-import { moscowDayOf } from "./chatter-shifts.ts";
 import { suggestSoloPagePerson, type SoloPageCandidate, type SoloPageSuggestion } from "./sale-claim-rules.ts";
 import type { RuleSlot } from "./sale-rule.ts";
 import { RULE_WEEKDAYS, type RuleWeekday } from "./schedule-slots.ts";
@@ -21,22 +22,25 @@ export interface ParticipantLookupContext {
   slots: RuleSlot[];
 }
 
-export async function loadParticipantContext(
-  db: Database,
-  day: string,
-): Promise<ParticipantLookupContext> {
-  const peopleRows = await listWorkingPeopleOnDay(db, day);
-  const personIds = peopleRows.map((person) => person.id);
-  if (personIds.length === 0) return { people: [], workingPages: [], slots: [] };
-  const workingPages = await listWorkingPagesOnDay(db, personIds, day);
-  const standing = await listPersonScheduleSlotRows(db, personIds);
-  const dayMs = Date.parse(`${day}T00:00:00+03:00`);
-  const personIdSet = new Set(personIds);
-  const dayLines = Number.isNaN(dayMs)
-    ? []
-    : (await listPersonDayLineRows(db, { from: moscowDayOf(dayMs - DAY_MS), to: moscowDayOf(dayMs + DAY_MS) }))
-      .filter((row) => personIdSet.has(row.personId));
-  const slots: RuleSlot[] = [...standing, ...dayLines].map((slot) => ({
+interface Stretch {
+  fromDay: string;
+  toDay: string | null;
+}
+
+/** Who worked on some of these days, on which pages and by which schedule: `workersOn` cuts one of the days out of it. */
+export interface WorkingDays {
+  people: ReadonlyArray<SoloPageCandidate & Stretch>;
+  pages: ReadonlyArray<{ personId: number; pageId: number } & Stretch>;
+  standing: readonly RuleSlot[];
+  /** The swaps' one-day lines. */
+  dayLines: readonly RuleSlot[];
+}
+
+const on = (day: string) => (stretch: Stretch) => stretch.fromDay <= day && (stretch.toDay === null || day <= stretch.toDay);
+const dayBeside = (day: string, days: number) => moscowDayOf(Date.parse(`${day}T00:00:00+03:00`) + days * DAY_MS);
+
+function ruleSlotOf(slot: PersonScheduleSlotRow): RuleSlot {
+  return {
     personId: slot.personId,
     pageId: slot.pageId,
     startMinute: slot.startMinute,
@@ -45,18 +49,48 @@ export async function loadParticipantContext(
     validFrom: slot.validFrom,
     validTo: slot.validTo,
     ...(slot.kind === null ? {} : { day: slot.kind }),
-  }));
-  const people: SoloPageCandidate[] = peopleRows.map((person) => ({
-    personId: person.id,
-    code: person.code,
-    displayName: person.displayName,
-    kind: person.kind,
-    role: person.role,
-    state: person.state,
-    leftOn: person.leftOn,
-  }));
-  return { people, workingPages, slots };
+  };
 }
+
+/** Both days in. */
+export async function loadWorkingDays(db: Database, days: { from: string; to: string }): Promise<WorkingDays> {
+  const working = await listWorkingPeople(db, days);
+  const personIds = [...new Set(working.map(({ person }) => person.id))];
+  if (personIds.length === 0) return { people: [], pages: [], standing: [], dayLines: [] };
+  return {
+    people: working.map(({ person, fromDay, toDay }) => ({
+      personId: person.id,
+      code: person.code,
+      displayName: person.displayName,
+      kind: person.kind,
+      role: person.role,
+      state: person.state,
+      leftOn: person.leftOn,
+      fromDay,
+      toDay,
+    })),
+    pages: await listWorkingPages(db, personIds, days),
+    standing: (await listPersonScheduleSlotRows(db, personIds)).map(ruleSlotOf),
+    dayLines: (await listPersonDayLineRows(db, { from: dayBeside(days.from, -1), to: dayBeside(days.to, 1) })).map(ruleSlotOf),
+  };
+}
+
+export function workersOn(days: WorkingDays, day: string): ParticipantLookupContext {
+  const people = days.people.filter(on(day)).map(({ fromDay: _from, toDay: _to, ...person }) => person);
+  const ids = new Set(people.map((person) => person.personId));
+  const [before, after] = [dayBeside(day, -1), dayBeside(day, 1)];
+  return {
+    people,
+    workingPages: days.pages.filter((page) => ids.has(page.personId) && on(day)(page)).map(({ personId, pageId }) => ({ personId, pageId })),
+    slots: [
+      ...days.standing.filter((slot) => ids.has(slot.personId)),
+      ...days.dayLines.filter((slot) => ids.has(slot.personId) && slot.validFrom! >= before && slot.validFrom! <= after),
+    ],
+  };
+}
+
+export const loadParticipantContext = async (db: Database, day: string): Promise<ParticipantLookupContext> =>
+  workersOn(await loadWorkingDays(db, { from: day, to: day }), day);
 
 /** One registry and schedule snapshot per sale day. A suggestion never grants a share. */
 export async function soloPageSuggestions(

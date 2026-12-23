@@ -1,6 +1,8 @@
-import { routeSchemas, type AccountPotsResponse } from "@agency_hub_core/contracts";
+import { routeSchemas, type AccountPotsQuery, type AccountPotsResponse } from "@agency_hub_core/contracts";
+import { accountPotsBuilder } from "@agency_hub_core/shared";
 
-import { readAccountPots } from "../../services/pots-mine.ts";
+import { checkAccountPots, readAccountPots } from "../../services/pots-mine.ts";
+import { fromRows } from "../../workboard/rows-read.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
 /**
@@ -16,6 +18,9 @@ export function registerAccountPotsRoutes(server: ApiServer, ctx: ApiModuleConte
     schema: routeSchemas.accountPots,
   }, async (request): Promise<AccountPotsResponse> => {
     const principal = await requirePrincipal(request);
-    return readAccountPots(appContext, principal, request.query);
+    const { query } = request;
+    checkAccountPots(principal, query);
+    const old = () => readAccountPots(appContext, principal, query);
+    return await fromRows<AccountPotsQuery, AccountPotsResponse | null>(appContext, principal, accountPotsBuilder, query, old) ?? await old();
   });
 }

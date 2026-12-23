@@ -4,6 +4,7 @@ import type { WbMatterCheckDoc } from "./kinds/matterCheck.ts";
 import type { WbMoneyTaskDoc } from "./kinds/moneyTask.ts";
 import type { WbPageDoc } from "./kinds/page.ts";
 import type { WbPersonDoc } from "./kinds/person.ts";
+import type { WbPotDoc } from "./kinds/pot.ts";
 import type { WbQuestionDoc } from "./kinds/question.ts";
 import type { WbSaleDoc } from "./kinds/sale.ts";
 import type { WbWaitingOrdersDoc } from "./kinds/waitingOrders.ts";
@@ -20,6 +21,7 @@ export interface WbWireDocs {
   question: WbQuestionDoc;
   heldSend: WbHeldSendDoc;
   sale: WbSaleDoc;
+  pot: WbPotDoc;
 }
 
 export type WbWireDoc<K extends WbKindName> = K extends keyof WbWireDocs ? WbWireDocs[K] : unknown;

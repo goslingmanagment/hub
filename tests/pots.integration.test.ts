@@ -12,7 +12,7 @@ import {
   insertSaleDecision,
   listOpenMattersOfKinds,
   listPotDistributions,
-  listWorkingPagesOnDay,
+  listWorkingPages,
   placePotDistributionChanges,
   listSaleHomeRefreshDue,
   setAgentKeyPages,
@@ -855,7 +855,7 @@ describe("Workboard pots (0443, H11)", () => {
     await createPerson(app, { code: sameDay, displayName: sameDay, role: "chatter", state: "working", workingPageLabels: [f.page.label] }, { source: "cli" }, hire);
     await updatePerson(app, sameDay, { workingPageLabels: [] }, { source: "cli" }, hire);
     const person = (await testDb.pool.query("select id from people where code = $1", [sameDay])).rows[0]!;
-    expect(await listWorkingPagesOnDay(app.db, [Number(person.id)], "2026-12-15")).toEqual([]);
+    expect(await listWorkingPages(app.db, [Number(person.id)], { from: "2026-12-15", to: "2026-12-15" })).toEqual([]);
   });
 
   it("releases only canonical reversals across two keys and one-row pages, even after deleting the highest position", async (context) => {

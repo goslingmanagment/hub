@@ -1,4 +1,4 @@
-import type { AccountPot, AccountPotsQuery, AccountPotsResponse } from "@agency_hub_core/contracts";
+import type { AccountPotsQuery, AccountPotsResponse } from "@agency_hub_core/contracts";
 import { ACCOUNT_POTS_MAX_DAYS } from "@agency_hub_core/contracts";
 import {
   findPersonIdOfLogin,
@@ -6,17 +6,21 @@ import {
   listMatterPageLabels,
   listOwnPotLines,
   readPotsSwitch,
-  type PotRow,
 } from "@agency_hub_core/db";
-import { millsToNumber, sumMills } from "@agency_hub_core/shared";
+import { accountPotsAnswer, potsOnBy } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
-import { requireSessionUser, type AuthPrincipal } from "./auth.ts";
+import { requireSessionUser, type AuthPrincipal, type HumanAuthPrincipal } from "./auth.ts";
 import { moscowDayOf } from "./chatter-shifts.ts";
 import { checkWindow } from "./ledger-payouts.ts";
-import { loadParticipantContext, type ParticipantLookupContext } from "./page-workers.ts";
-import { listPendingPotSales } from "./pots.ts";
-import { computePotDistributionLines, resolvePotParticipants } from "./pots-rules.ts";
+import { loadWorkingDays } from "./page-workers.ts";
+import { computePotsSnapshot, listPendingPotSales, potPageLabels, potPeopleOf } from "./pots-books.ts";
+
+/** A session asks for its own person's share, 61 days at most. */
+export function checkAccountPots(principal: AuthPrincipal, query: AccountPotsQuery): asserts principal is HumanAuthPrincipal {
+  requireSessionUser(principal);
+  checkWindow(query.from, query.to, ACCOUNT_POTS_MAX_DAYS);
+}
 
 /**
  * A person's own share of the Workboard pots (`accountPots`, «Сегодня»): what the pots gave them — their own lines of
@@ -33,103 +37,35 @@ export async function readAccountPots(
   query: AccountPotsQuery,
   now: Date = new Date(),
 ): Promise<AccountPotsResponse> {
-  requireSessionUser(principal);
-  checkWindow(query.from, query.to, ACCOUNT_POTS_MAX_DAYS);
+  checkAccountPots(principal, query);
   const db = app.db;
   const { potsFrom } = await readPotsSwitch(db);
-  const on = potsFrom !== null && potsFrom <= query.to;
-  const answer: AccountPotsResponse = {
-    on, potsFrom, from: query.from, to: query.to, totalMills: 0, distributedMills: 0, pendingMills: 0, pots: [], serverNow: now.toISOString(),
-  };
-  if (!on) return answer;
+  const nothing = accountPotsAnswer(potsFrom, query, [], now);
+  if (!potsOnBy(potsFrom, query.to)) return nothing;
   const personId = await findPersonIdOfLogin(db, principal.user.id);
   const person = personId === null ? null : await findPersonRowById(db, personId);
-  if (person === null) return answer;
+  if (person === null) return nothing;
 
-  const [lines, pending, pages] = await Promise.all([
+  const [lines, snapshot, pages] = await Promise.all([
     listOwnPotLines(db, { personCode: person.code, from: query.from, to: query.to }),
-    listPendingPotSales(db),
+    computePotsSnapshot(db),
     listMatterPageLabels(db),
   ]);
-
-  // One registry and schedule snapshot per day (participants are of a day: the sale's, or today).
-  const contexts = new Map<string, Promise<ParticipantLookupContext>>();
-  const contextOf = (day: string) => {
-    let context = contexts.get(day);
-    if (context === undefined) {
-      context = loadParticipantContext(db, day);
-      contexts.set(day, context);
-    }
-    return context;
-  };
-  const participantsOf = async (pot: PotRow, day: string) => resolvePotParticipants({
-    ...await contextOf(day), day, mode: pot.participantsMode, pageIds: pot.pageIds, listed: pot.participants,
-  });
-
-  const byPot = new Map<number, AccountPot>();
-  const mineOf = (potId: number, pot: { code: string; name: string; pageIds: readonly number[] }): AccountPot => {
-    let entry = byPot.get(potId);
-    if (entry === undefined) {
-      entry = {
-        code: pot.code,
-        name: pot.name,
-        pageLabels: pot.pageIds.map((id) => pages.labelOf.get(id) ?? `#${id}`),
-        mineMills: 0,
-        distributedMills: 0,
-        distributions: 0,
-        lastSplit: null,
-        lastFormula: null,
-        pendingMills: 0,
-        chargeOutstandingMills: pending.statsByPot.get(potId)?.outstandingChargeMills ?? 0,
-        balanceMills: null,
-        participantToday: false,
-      };
-      byPot.set(potId, entry);
-    }
-    return entry;
-  };
-
-  // Oldest first: the last line seen is the latest distribution's.
-  for (const line of lines) {
-    const entry = mineOf(line.potId, { code: line.potCode, name: line.potName, pageIds: line.potPageIds });
-    entry.mineMills += line.baseMills;
-    entry.distributedMills += line.distributionBaseMills;
-    entry.distributions += 1;
-    entry.lastSplit = line.splitCount;
-    entry.lastFormula = line.formulaKind;
-  }
-
-  // What is still to come: the person's line of each sale an auto-post pot will still post (not held), by the pot's
-  // formula (equal: auto-post requires it) among the sale day's participants, as reconcilePotsOfDay will split it.
-  for (const sale of pending.pending) {
-    if (sale.pot.formula.kind === "manual") continue;
-    const participants = await participantsOf(sale.pot, sale.day);
-    if (!participants.includes(person.code)) continue;
-    const computed = computePotDistributionLines({ baseMills: sale.remainingMills, formula: sale.pot.formula, participants });
-    const own = computed.ok ? computed.lines.find((one) => one.personCode === person.code) : undefined;
-    if (own === undefined || own.baseMills <= 0) continue;
-    mineOf(sale.pot.id, sale.pot).pendingMills += own.baseMills;
-  }
-
-  // Among today's participants of an open pot.
+  const pending = await listPendingPotSales(db, snapshot);
   const today = moscowDayOf(now.getTime());
-  if (pending.potsFrom !== null && today >= pending.potsFrom) {
-    for (const pot of pending.pots) {
-      if (pot.state !== "open" || pot.opensOn > today || (pot.closesOn !== null && today > pot.closesOn)) continue;
-      if (!(await participantsOf(pot, today)).includes(person.code)) continue;
-      const entry = mineOf(pot.id, pot);
-      entry.participantToday = true;
-      entry.balanceMills = pending.statsByPot.get(pot.id)?.balanceMills ?? null;
-    }
-  }
-
-  const pots = [...byPot.values()].sort((left, right) =>
-    right.mineMills + right.pendingMills - (left.mineMills + left.pendingMills) || left.code.localeCompare(right.code));
-  return {
-    ...answer,
-    totalMills: millsToNumber(sumMills(pots.map((pot) => pot.mineMills))),
-    distributedMills: millsToNumber(sumMills(pots.map((pot) => pot.distributedMills))),
-    pendingMills: millsToNumber(sumMills(pots.map((pot) => pot.pendingMills))),
-    pots,
-  };
+  const days = [today, ...pending.map((sale) => sale.day)].sort();
+  const people = potPeopleOf(snapshot, pending, await loadWorkingDays(db, { from: days[0]!, to: days.at(-1)! }), today);
+  return accountPotsAnswer(potsFrom, query, snapshot.pots.map((pot) => {
+    const { balanceMills, outstandingChargeMills } = snapshot.statsByPot.get(pot.id)!;
+    return {
+      code: pot.code, name: pot.name, pageLabels: potPageLabels(pot, pages.labelOf),
+      chargeOutstandingMills: outstandingChargeMills, balanceMills,
+      mine: people.get(pot.id)!.get(person.code) ?? null,
+      // Oldest first, as the lines come.
+      shares: lines.filter((line) => line.potId === pot.id).map((line) => ({
+        mineMills: line.baseMills, distributedMills: line.distributionBaseMills, distributions: 1,
+        lastSplit: line.splitCount, lastFormula: line.formulaKind,
+      })),
+    };
+  }), now);
 }

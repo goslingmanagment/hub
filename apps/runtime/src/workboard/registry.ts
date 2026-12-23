@@ -7,6 +7,7 @@ import { matterCheckKind } from "./kinds/matterCheck.ts";
 import { moneyTaskKind } from "./kinds/moneyTask.ts";
 import { pageKind } from "./kinds/page.ts";
 import { personKind } from "./kinds/person.ts";
+import { potKind } from "./kinds/pot.ts";
 import { questionKind } from "./kinds/question.ts";
 import { saleKind } from "./kinds/sale.ts";
 import { waitingOrdersKind } from "./kinds/waitingOrders.ts";
@@ -52,6 +53,7 @@ export const WB_KINDS = wbRegistry([
   personKind,
   matterCheckKind,
   waitingOrdersKind,
+  potKind,
   questionKind,
   heldSendKind,
   matterKind,
