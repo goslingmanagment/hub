@@ -19,6 +19,14 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
   `visibleTo`); `packages/shared/src/workboard-boot.ts` lists what each Workboard address reads first, letter for letter as the
   screen asks; `api/own-writes.ts` drops the memory after a write. Nothing hears the ledger change: give its answers a
   lifetime in seconds. Switches: `workboardMemo`, `workboardLive`, `workboardBoot`, `workboardWarmReport`.
+- **Workboard's rows** (migration 0487) are the ground of the next way to read; nothing computes or serves them yet, and the
+  switch `workboardRows` is read by nobody. A write to a table under `wb_track` leaves a mark in `wb_dirty`; a kind of row
+  (`apps/runtime/src/workboard/kind.ts`, listed in `registry.ts`) turns marks into rows of `wb_rows`, under the role
+  `wb_projector`, which reads tracked columns alone, and with no clock in the SQL (`read.ts`). What the browser shares with it
+  (who sees a row, its next moment, the cursor) is `packages/shared/src/wb`. `wb_rows` is written through
+  `packages/db/src/repositories/workboard-rows.ts` by the projector alone (ESLint); whatever writes money reads the source
+  tables, never these. A migration that adds a column to a tracked table calls `wb_track` again and names the column, tracked
+  or ignored.
 
 ## Sales, shifts, reports, pay
 

@@ -183,7 +183,7 @@ begin
     join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'public'
       and c.relkind in ('r', 'p')
-      and c.relname not in ('schema_migrations', 'platforms');
+      and c.relname not in ('schema_migrations', 'platforms', 'wb_tracked');
   if locks is not null then
     execute locks;
   end if;
@@ -193,7 +193,7 @@ begin
     join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'public'
       and c.relkind = 'r'
-      and c.relname not in ('schema_migrations', 'platforms')
+      and c.relname not in ('schema_migrations', 'platforms', 'wb_tracked')
       and pg_relation_size(c.oid) > 0
   loop
     execute format('delete from %s', target);
@@ -209,7 +209,7 @@ begin
       and d.deptype in ('a', 'i')
       and n.nspname = 'public'
       and t.relkind in ('r', 'p')
-      and t.relname not in ('schema_migrations', 'platforms')
+      and t.relname not in ('schema_migrations', 'platforms', 'wb_tracked')
       and pg_sequence_last_value(q.seqrelid) is not null
   loop
     execute format('alter sequence %s restart', target);
@@ -224,6 +224,7 @@ async function truncateIntegrationTables(pool: ReturnType<typeof createPool>) {
     where schemaname = 'public'
       and tablename <> 'schema_migrations'
       and tablename <> 'platforms'
+      and tablename <> 'wb_tracked'
     order by tablename asc
   `);
 
@@ -249,6 +250,8 @@ export async function resetIntegrationDatabase(
 
   // platforms is reference data seeded by migration 0068 (Stage 18) — pages
   // rows FK into it, so a reset must keep the vocabulary rows.
+  // wb_tracked names what the triggers of 0487's wb_track() watch: the triggers
+  // stay through a reset, and so does their list.
   if (options?.physical === true) {
     await truncateIntegrationTables(pool);
   } else {
@@ -261,6 +264,10 @@ export async function resetIntegrationDatabase(
     insert into feed_positions(feed, last_seq)
       select distinct c.relname, 0 from pg_trigger t join pg_class c on c.oid = t.tgrelid
       where t.tgfoid = 'record_feed_position()'::regprocedure;
+  end if; end $$`);
+  // Workboard's two lanes are the migration's too (0487): nothing recreates one.
+  await pool.query(`do $$ begin if to_regclass('wb_state') is not null then
+    insert into wb_state(lane) values ('chat'), ('work') on conflict (lane) do nothing;
   end if; end $$`);
   // Explicit fixture reset of the migration-owned singleton. Runtime never
   // reconstructs a missing policy state from env or enables a lost policy.

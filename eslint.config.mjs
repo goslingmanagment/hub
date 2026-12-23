@@ -24,7 +24,21 @@ const dynamicWsRestriction = {
   selector: "ImportExpression > Literal[value=/^ws($|\\u002F)/]",
   message: websocketMessage,
 };
-const coreSyntaxRestrictions = [moneyRestriction, ...undiciRestrictions, dynamicWsRestriction];
+// Workboard's rows (0487) have one writer a lane: a second one tears the order of the revisions. The write itself is in the
+// repository; whoever names it, or writes the table with SQL of its own, is the second writer.
+const wbRowsMessage = "wb_rows is written by apps/runtime/src/workboard/lane.ts and audit.ts alone, through packages/db's writeWbRows: leave a mark in wb_dirty instead.";
+const wbRowsSql = String.raw`/\b(insert\s+into|update(\s+only)?|delete\s+from(\s+only)?|merge\s+into|truncate(\s+table)?(\s+only)?|copy)\s+(\W?public\W?\.)?\W?wb_rows\b/i`;
+const wbRowsRestrictions = [`TemplateElement[value.raw=${wbRowsSql}]`, `Literal[value=${wbRowsSql}]`, "Identifier[name='writeWbRows']"]
+  .map((selector) => ({ selector, message: wbRowsMessage }));
+const wbRowsWriters = ["apps/runtime/src/workboard/{lane,audit}.ts", "packages/db/src/repositories/workboard-rows.ts"];
+const coreSyntaxRestrictions = [moneyRestriction, ...undiciRestrictions, dynamicWsRestriction, ...wbRowsRestrictions];
+
+// A kind of row and the code both sides share learn the time from their caller: a row that reads the clock by itself
+// changes with no mark and no `dueAt`, and `probeDue` cannot try it at another moment.
+const clockRestrictions = [
+  "NewExpression[callee.name='Date'][arguments.length=0]", "CallExpression[callee.name='Date']", "MemberExpression[object.name='Date'][property.name='now']",
+].map((selector) => ({ selector, message: "The moment is a parameter (`now: Date`) in Workboard's kinds and packages/shared/src/wb: never the process's clock." }));
+const kindServicesMessage = "A kind of Workboard's rows imports nothing of services/: its rule moves to packages/shared/src/wb or packages/db, or the kind reads the tables itself.";
 
 const fetchMessage = "A platform or vendor request leaves through apps/runtime/src/services/egress (fetchWithEgress / resolveEgress), behind the right proxy. Our own service? Disable this line, with the reason.";
 /** Global transports, under their bare name and as a property of the global object (computed access and destructuring too). */
@@ -197,6 +211,25 @@ export default tseslint.config(
         // "ws" would also match any local folder named `ws` (the Sync
         // Engine's `sync/fansly/ws/` decoder and router open no socket).
         patterns: [{ regex: "^ws(?:/|$)", allowTypeImports: true, message: websocketMessage }],
+      }],
+    },
+  },
+  {
+    files: wbRowsWriters,
+    rules: { "no-restricted-syntax": ["error", ...coreSyntaxRestrictions.filter((rule) => !wbRowsRestrictions.includes(rule)), rawMillsRestriction] },
+  },
+  {
+    files: ["apps/runtime/src/workboard/kinds/**/*.ts", "packages/shared/src/wb/**/*.ts"],
+    rules: { "no-restricted-syntax": ["error", ...coreSyntaxRestrictions, rawMillsRestriction, ...clockRestrictions, {
+      selector: "ImportExpression > Literal[value=/services\\u002F/]", message: kindServicesMessage,
+    }] },
+  },
+  {
+    files: ["apps/runtime/src/workboard/kinds/**/*.ts"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        paths: coreRestrictedPaths,
+        patterns: [moduleDoorPattern, { group: ["**/services/**"], message: kindServicesMessage }],
       }],
     },
   },

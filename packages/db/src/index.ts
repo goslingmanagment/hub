@@ -377,6 +377,8 @@ export * from "./repositories/voice-provider-health.ts";
 export * from "./repositories/winback.ts";
 export * from "./repositories/workboard-home.ts";
 export * from "./repositories/workboard-live.ts";
+// Workboard's rows computed ahead (0487): the projector's marks, rows and revisions.
+export * from "./repositories/workboard-rows.ts";
 export * from "./repositories/workboard-today.ts";
 export * from "./schema-guard.ts";
 export * from "./schema.ts";

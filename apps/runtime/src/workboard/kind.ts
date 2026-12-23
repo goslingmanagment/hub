@@ -1,0 +1,69 @@
+import type { WbMark, WbRowChange, WbRowPlace } from "@agency_hub_core/db";
+import type { WbAudience, WbKindName, WbLane, WbViewer } from "@agency_hub_core/shared";
+
+import type { WbRead } from "./read.ts";
+
+/**
+ * What a kind of row is. One file a kind in kinds/, listed in registry.ts; the projector knows nothing else of it: which
+ * marks lead to which keys, how the rows are computed, who sees what.
+ *
+ * A kind is pure but for its reads: the moment comes as `now`, its SQL asks for no clock (read.ts), and it imports nothing
+ * of services/ (ESLint). It decides nothing: whatever writes money reads the source tables itself.
+ */
+
+/** A kind of a lane is computed after the lower stages, in the same transaction, and may read their rows. */
+export type WbStage = 1 | 2 | 3 | 4 | 5;
+
+/** A tracked table (0487 `wb_track`): its marks → the keys to compute. A mark `T` (the table was emptied) names no row. */
+export interface WbTableInput {
+  table: string;
+  /** How long marks may gather before they are taken: the minutes of activity, not a message. */
+  coalesceMs?: number;
+  keysOf(marks: readonly WbMark[], db: WbRead, now: Date): Promise<readonly string[]>;
+}
+
+/** Rows of a lower stage: what changed among them in this very step → the keys to compute. */
+export interface WbRowsInput {
+  rows: WbKindName;
+  keysOf(changes: readonly WbRowChange[], db: WbRead, now: Date): Promise<readonly string[]>;
+}
+
+/** A view of columns too noisy to mark. Nobody says they changed, so every row of the kind has to have its `dueAt`. */
+export interface WbTimerInput {
+  view: `wb_v_${string}`;
+}
+
+export type WbInput = WbTableInput | WbRowsInput | WbTimerInput;
+
+export interface WbComputed<Doc = unknown, OwnerDoc = unknown> extends WbRowPlace {
+  key: string;
+  doc: Doc;
+  /** What only the live owner gets; null — nothing. */
+  ownerDoc: OwnerDoc;
+  audience: WbAudience;
+  /** When the row changes by time alone (`probeDue`). Has to be said: null — it does not depend on time. */
+  dueAt: Date | null;
+}
+
+/** A stored row as `forViewer` takes it. */
+export interface WbRow<Doc = unknown, OwnerDoc = unknown> extends WbRowPlace {
+  key: string;
+  rev: number;
+  doc: Doc;
+  ownerDoc: OwnerDoc;
+}
+
+export interface WbKind<Doc = unknown, OwnerDoc = unknown> {
+  kind: WbKindName;
+  lane: WbLane;
+  stage: WbStage;
+  /** Raised when the shape of the wire changes. */
+  schema: number;
+  inputs: readonly WbInput[];
+  /** The rows of these keys. One it does not answer for is deleted. */
+  compute(db: WbRead, keys: readonly string[], now: Date): Promise<readonly WbComputed<Doc, OwnerDoc>[]>;
+  /** Every key there should be, in the order of the keys, after `after`: the fill, the rebuild and the auditor walk them. */
+  allKeys(db: WbRead, after: string | null, limit: number): Promise<readonly string[]>;
+  /** Which fields this reader gets, on the server. Whether they get the row at all is its audience's to say. */
+  forViewer(row: WbRow<Doc, OwnerDoc>, viewer: WbViewer): object;
+}

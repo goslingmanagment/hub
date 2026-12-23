@@ -6,6 +6,7 @@ export const CONFIG_MODE_CHOICES: Record<string, readonly { value: string; label
   agentSearchBackend: [{ value: "off", label: "Поиск выключен" }, { value: "fts", label: "Поиск по тексту" }, { value: "fts_trgm", label: "Текстовый поиск с поиском похожих фрагментов" }],
   aiMediaDescribeModel: [{ value: "anthropic:claude-sonnet-5", label: "Claude Sonnet 5" }, { value: "anthropic:claude-haiku-4-5", label: "Claude Haiku 4.5" }],
   aiMediaDescribeModelMedia: [{ value: "teasers", label: "Только превью платных медиа" }, { value: "teasers+free", label: "Превью и бесплатные медиа" }],
+  workboardRows: [{ value: "off", label: "Выключено" }, { value: "shadow", label: "Считать в тени" }, { value: "serve:owner", label: "Показывать владельцу" }, { value: "serve", label: "Показывать всем" }],
   logLevel: [{ value: "fatal", label: "Только критические сбои" }, { value: "error", label: "Ошибки" }, { value: "warn", label: "Предупреждения" }, { value: "info", label: "Обычный" }, { value: "debug", label: "Отладка" }, { value: "trace", label: "Подробная трассировка" }],
 };
 
