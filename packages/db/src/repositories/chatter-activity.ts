@@ -106,6 +106,17 @@ async function usernames(db: Database): Promise<Map<number, string>> {
   return new Map(result.rows.map((row) => [Number(row.id), row.username]));
 }
 
+/** The names a read of the activity gives its rows: every page's label and every login's username, by id. */
+export interface ActivityNames {
+  labels: ReadonlyMap<number, string>;
+  usernames: ReadonlyMap<number, string>;
+}
+
+/** The names of the activity's rows: one read of them serves every window read with it. Two reads in turn (`db` may be a transaction). */
+export async function readActivityNames(db: Database): Promise<ActivityNames> {
+  return { labels: await pageLabels(db), usernames: await usernames(db) };
+}
+
 /** A read's condition on its logins: one (`userId`), some (`userIds`), or everyone's. */
 function personOf(column: SQL, input: { userId?: number; userIds?: readonly number[] | undefined }): SQL {
   const one = input.userId === undefined ? sql`` : sql`and ${column} = ${input.userId}`;
@@ -124,39 +135,78 @@ function pageIdsOf(pages: "all" | readonly number[], labels: ReadonlyMap<number,
 /**
  * The minutes of the pages in scope (`all` — every page) in [from, to), ordered by person and minute. The usernames
  * and labels come from their own small reads, not a join: the minutes' statement is an index scan by page and minute.
+ *
+ * The statement answers a row per login and page, its minutes packed in one text: a window of everyone's is tens of
+ * thousands of minutes, and taking them apart row by row was most of the time of every read of the shifts.
  */
 export async function listChatterActivityMinutes(
   db: Database,
   input: { from: Date; to: Date; pages: "all" | readonly number[]; userId?: number; userIds?: readonly number[] | undefined },
+  /** Read already, for this window and others. */
+  known?: ActivityNames,
 ): Promise<ChatterActivityMinuteRow[]> {
   if (input.pages !== "all" && input.pages.length === 0) return [];
   if (input.userIds !== undefined && input.userIds.length === 0) return [];
-  // One after the other: `db` may be a caller's transaction, one connection (preparePeopleWork's `inTurn`).
-  const labels = await pageLabels(db);
-  const names = await usernames(db);
+  const named = known ?? await readActivityNames(db);
   const person = personOf(sql`m.user_id`, input);
-  const result = await db.execute<{ user_id: string | number; page_id: string | number; minute: Date | string; input: boolean }>(sql`
-    select m.user_id, m.page_id, m.minute, m.input
+  // A minute is its number since the epoch, doubled, plus one for an active one.
+  const result = await db.execute<{ user_id: string | number; page_id: string | number; packed: string }>(sql`
+    select m.user_id, m.page_id, '[' || string_agg(((date_part('epoch', m.minute) / 60)::int * 2 + m.input::int)::text, ',') || ']' as packed
     from chatter_activity_minutes m
-    where m.page_id = any(${sql.param(pageIdsOf(input.pages, labels))}::bigint[])
+    where m.page_id = any(${sql.param(pageIdsOf(input.pages, named.labels))}::bigint[])
       and m.minute >= ${input.from.toISOString()}::timestamptz and m.minute < ${input.to.toISOString()}::timestamptz
-      ${person}`);
-  const rows = result.rows.map((row) => {
-    const userId = Number(row.user_id);
-    const pageId = Number(row.page_id);
-    return {
-      userId,
-      // Both are foreign keys: a minute always has its login and its page.
-      username: names.get(userId) ?? "",
-      pageId,
-      pageLabel: labels.get(pageId) ?? "",
-      minute: new Date(row.minute),
-      input: row.input,
-    };
-  });
-  // Sorted here, not by Postgres: its Sort node was half of the statement's time. (user_id, minute, page_id) is the
-  // primary key reordered, so no two rows tie, and minutes are whole minutes: the order is the old `order by`'s.
-  return rows.sort((a, b) => a.userId - b.userId || a.minute.getTime() - b.minute.getTime() || a.pageId - b.pageId);
+      ${person}
+    group by m.user_id, m.page_id`);
+  return unpackMinutes(result.rows.map((row) => ({
+    userId: Number(row.user_id), pageId: Number(row.page_id), minutes: JSON.parse(row.packed) as number[],
+  })), named);
+}
+
+/**
+ * The minutes of packed rows (`listChatterActivityMinutes`), ordered by person, minute and page. (user_id, minute,
+ * page_id) is the primary key reordered, so no two tie. Pure.
+ */
+export function unpackMinutes(
+  packed: ReadonlyArray<{ userId: number; pageId: number; minutes: readonly number[] }>,
+  named: ActivityNames,
+): ChatterActivityMinuteRow[] {
+  const pageIds = [...new Set(packed.map((row) => row.pageId))].sort((a, b) => a - b);
+  const rankOf = new Map(pageIds.map((pageId, rank) => [pageId, rank]));
+  const byUser = new Map<number, Array<(typeof packed)[number]>>();
+  for (const row of packed) {
+    const known = byUser.get(row.userId);
+    if (known === undefined) byUser.set(row.userId, [row]);
+    else known.push(row);
+  }
+  const rows: ChatterActivityMinuteRow[] = [];
+  for (const userId of [...byUser.keys()].sort((a, b) => a - b)) {
+    const pages = byUser.get(userId)!;
+    // One number a minute, its page's place and its mark in the lowest digits: sorted as numbers, not by a comparator.
+    const keys = new Float64Array(pages.reduce((count, page) => count + page.minutes.length, 0));
+    let at = 0;
+    for (const page of pages) {
+      const rank = rankOf.get(page.pageId)!;
+      for (const minute of page.minutes) {
+        keys[at] = Math.floor(minute / 2) * pageIds.length * 2 + rank * 2 + minute % 2;
+        at += 1;
+      }
+    }
+    keys.sort();
+    // Both are foreign keys: a minute always has its login and its page.
+    const username = named.usernames.get(userId) ?? "";
+    for (const key of keys) {
+      const pageId = pageIds[Math.floor(key / 2) % pageIds.length]!;
+      rows.push({
+        userId,
+        username,
+        pageId,
+        pageLabel: named.labels.get(pageId) ?? "",
+        minute: new Date(Math.floor(key / (pageIds.length * 2)) * MINUTE_MS),
+        input: key % 2 === 1,
+      });
+    }
+  }
+  return rows;
 }
 
 /**
@@ -183,21 +233,31 @@ export async function listPagesActiveIn(
 export async function countAuthoredSendsByMinute(
   db: Database,
   input: { from: Date; to: Date; pages: "all" | readonly number[]; userId?: number; userIds?: readonly number[] | undefined },
+  known?: Pick<ActivityNames, "labels">,
 ): Promise<Array<{ userId: number; pageLabel: string; minute: Date; sends: number }>> {
   if (input.pages !== "all" && input.pages.length === 0) return [];
   if (input.userIds !== undefined && input.userIds.length === 0) return [];
-  const labels = await pageLabels(db);
+  const labels = known?.labels ?? await pageLabels(db);
   const person = personOf(sql`a.user_id`, input);
-  const result = await db.execute<{ user_id: string | number; page_id: string | number; minute: Date | string; sends: string | number }>(sql`
-    select a.user_id, a.page_id, date_trunc('minute', a.observed_at) as minute, count(*) as sends
-    from client_send_attributions a
-    where a.page_id = any(${sql.param(pageIdsOf(input.pages, labels))}::bigint[])
-      and a.observed_at >= ${input.from.toISOString()}::timestamptz and a.observed_at < ${input.to.toISOString()}::timestamptz
-      ${person}
-    group by 1, 2, 3`);
-  return result.rows.map((row) => ({
-    userId: Number(row.user_id), pageLabel: labels.get(Number(row.page_id)) ?? "", minute: new Date(row.minute), sends: Number(row.sends),
-  }));
+  // A row per login and page, its minutes packed as the activity's are: the minute's number since the epoch, its count.
+  const result = await db.execute<{ user_id: string | number; page_id: string | number; packed: string }>(sql`
+    select s.user_id, s.page_id, '[' || string_agg(s.minute::text || ',' || s.sends::text, ',') || ']' as packed
+    from (
+      select a.user_id, a.page_id, floor(date_part('epoch', a.observed_at) / 60)::int as minute, count(*) as sends
+      from client_send_attributions a
+      where a.page_id = any(${sql.param(pageIdsOf(input.pages, labels))}::bigint[])
+        and a.observed_at >= ${input.from.toISOString()}::timestamptz and a.observed_at < ${input.to.toISOString()}::timestamptz
+        ${person}
+      group by 1, 2, 3) s
+    group by s.user_id, s.page_id`);
+  return result.rows.flatMap((row) => {
+    const userId = Number(row.user_id);
+    const pageLabel = labels.get(Number(row.page_id)) ?? "";
+    const packed = JSON.parse(row.packed) as number[];
+    return Array.from({ length: packed.length / 2 }, (_, index) => ({
+      userId, pageLabel, minute: new Date(packed[index * 2]! * MINUTE_MS), sends: packed[index * 2 + 1]!,
+    }));
+  });
 }
 
 /**

@@ -3,12 +3,10 @@ import {
   SHIFT_BOOK_REVISION,
   getShiftBookCoverage,
   isTransactionHandle,
-  listOwnerLoginIds,
   listPagesActiveIn,
   listShiftBookDirtyDays,
   listShiftBookShifts,
   listShiftBookVisits,
-  listTestUserIds,
   markShiftBookDirtyDays,
   readShiftBookNames,
   replaceShiftBookVisits,
@@ -32,6 +30,7 @@ import {
   readPeopleWorkScopes,
   readPeopleWorkViews,
   readWholeWork,
+  readWorkAround,
   scopesOfWhole,
   viewsOfWhole,
   type ComputedWork,
@@ -261,8 +260,9 @@ export async function readWholeWorkBook(
   if (window === null) return null;
   const { bookFrom, bookTo } = window;
   const { userIds } = input;
-  const [owners, testIds] = await together(db, [() => listOwnerLoginIds(db), () => listTestUserIds(db)]);
-  const test = new Set(testIds);
+  // Once for the book's rows and every live read of this answer.
+  const around = await readWorkAround(db);
+  const { owners, test } = around;
   if (userIds !== undefined && userIds.every((userId) => owners.has(userId) || test.has(userId))) return null;
   // The day before the read's start tells who was at work across it.
   const since = bookFrom === read.from ? read.from - DAY_MS : bookFrom;
@@ -272,12 +272,12 @@ export async function readWholeWorkBook(
     () => listShiftBookVisits(db, pieces),
     () => listShiftBookDirtyDays(db, { from: moscowDayOf(since), to: moscowDayOf(bookTo + DAY_MS) }),
     async (): Promise<ReadonlyMap<number, readonly ScheduleSpan[]>> => (bookFrom === read.from
-      ? await registryScheduleSpans(db, { from: new Date(read.from - 2 * DAY_MS), to: new Date(read.from + 2 * DAY_MS) })
+      ? await registryScheduleSpans(db, { from: new Date(read.from - 2 * DAY_MS), to: new Date(read.from + 2 * DAY_MS) }, around.schedule)
       : new Map()),
   ]);
   return assembleWholeWorkBook({
     read, now: input.now, bookFrom, bookTo, owners, test, shifts, visits, marks, schedule, userIds, inTurn: isTransactionHandle(db),
-    liveRead: (one) => readWholeWork(db, one),
+    liveRead: (one) => readWholeWork(db, one, around),
     names: (ids) => readShiftBookNames(db, ids),
     labelsOf: async (scope, userId) => new Set((await listPagesActiveIn(db, {
       pageIds: [...scope], from: input.from, to: input.to, userIds: userId === undefined ? userIds : [userId],

@@ -3,8 +3,8 @@ import { averageShiftQuality, isChatTeamRole, shiftQualityOf, type AccountShiftN
 import { findFirstChatterActivity } from "@agency_hub_core/db";
 import type { AppContext } from "../bootstrap.ts";
 import { requireSessionUser, type AuthPrincipal } from "./auth.ts";
-import type { ComputedWork } from "./chatter-shifts.ts";
-import { numbersFromTable, numbersOf, numbersWindowOf, readLiveJobNumbers, shiftRowsOf, teamShiftJobs } from "./chatter-numbers.ts";
+import type { ComputedWork, WholeWork } from "./chatter-shifts.ts";
+import { numbersFromTable, numbersOf, numbersWindowOf, readLiveJobNumbers, readWorkAroundShifts, shiftRowsOf, teamShiftJobs } from "./chatter-numbers.ts";
 import { ownShiftDay, ownWindowHolds, statsWindow } from "./chatter-stats.ts";
 import { BadRequestError } from "./errors.ts";
 import { loginsOfPeople, loginsOfPersonOf } from "./person-logins.ts";
@@ -44,9 +44,9 @@ export async function readAccountShiftNumbers(
   const me = await loginsOfPersonOf(app.db, principal.user.id);
 
   const realm = principal.sandbox?.test === true ? "test" : "live";
-  const own = await teamShiftJobs(app, {
-    from, to, now, scope: "all", userIds: me.userIds, realm, holds, fromBook: realm === "live" && await shiftsFromBook(app),
-  });
+  // Of the live agency: one read of everyone's work for the person's own shifts, their colleagues and the team's average.
+  const whole = realm === "live" && await shiftsFromBook(app) ? await readWorkAroundShifts(app.db, { from, to, now }) : undefined;
+  const own = await teamShiftJobs(app, { from, to, now, scope: "all", userIds: me.userIds, realm, holds, whole });
   const rows = (await shiftRowsOf(app, own, { fromTable: await numbersFromTable(app) })).map((row) => row!);
   const shifts = own.jobs.map((job, index) => ({ job, row: rows[index]!, workedMinutes: job.shift.workedMinutes }));
   const perShift = shifts.map((one) => ({ ...one, numbers: numbersOf([one]) }));
@@ -81,7 +81,7 @@ export async function readAccountShiftNumbers(
       quality,
       numbers: numbersOf(shifts),
     },
-    team: me.personId === null ? null : await teamAverage(app, { personId: me.personId, test: principal.sandbox?.test === true, from, to, now, holds }),
+    team: me.personId === null ? null : await teamAverage(app, { personId: me.personId, test: principal.sandbox?.test === true, from, to, now, holds, whole }),
     shifts: perShift
       .sort((a, b) => b.job.shift.startedAt - a.job.shift.startedAt)
       .map((one) => ({
@@ -130,6 +130,8 @@ export async function teamAverage(
     models?: ReadonlySet<number>;
     /** Which shifts of the read count (`teamShiftJobs`): the person's own window's choice; absent — by the middle. */
     holds?: ((shift: ComputedWork) => boolean) | undefined;
+    /** Everyone's work around the period, read already for the live agency (`readWorkAroundShifts`). */
+    whole?: WholeWork | undefined;
   },
 ): Promise<AccountShiftNumbersResponse["team"]> {
   const facts = await teamFactsFor(app);
@@ -145,7 +147,7 @@ export async function teamAverage(
   // Their shifts on the team's pages only: a shift on another model's page is not this team's norm.
   const found = await teamShiftJobs(app, {
     from: input.from, to: input.to, now: input.now, scope: [...pages], userIds: logins, realm: input.test ? "test" : "live", holds: input.holds,
-    fromBook: !input.test && await shiftsFromBook(app),
+    whole: input.whole, fromBook: input.whole === undefined && !input.test && await shiftsFromBook(app),
   });
   const closed = { ...found, jobs: found.jobs.filter((job) => !job.shift.ongoing) };
   const stored = await shiftRowsOf(app, closed, { fromTable: true, liveFallback: false });

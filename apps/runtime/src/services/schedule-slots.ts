@@ -6,6 +6,7 @@ import {
   type Database,
   type PersonLoginRow,
   type PersonScheduleSlotRow,
+  type PersonWorkingPageRow,
 } from "@agency_hub_core/db";
 import { moscowDayOfMs as moscowDayOf } from "@agency_hub_core/shared";
 
@@ -92,9 +93,21 @@ export function ruleSlotsOf(input: {
     })));
 }
 
+/** What a schedule is read with whatever its window: the standing lines, the people's logins and their working pages. */
+export interface ScheduleRegistry {
+  standing: readonly PersonScheduleSlotRow[];
+  logins: readonly PersonLoginRow[];
+  working: readonly PersonWorkingPageRow[];
+}
+
+/** The registry's part of a schedule: one read of it serves every window (`registryScheduleSpans`). Read through `db` in turn. */
+export async function readScheduleRegistry(db: Database): Promise<ScheduleRegistry> {
+  return { standing: await listPersonScheduleSlotRows(db), logins: await listPersonLoginRows(db), working: await listPersonWorkingPageRows(db) };
+}
+
 /** The standing lines and the swaps' one-day lines of [from − 1 day, to] (Moscow days), read in turn. */
-async function registryLines(db: Database, { from, to }: { from: Date; to: Date }): Promise<PersonScheduleSlotRow[]> {
-  const standing = await listPersonScheduleSlotRows(db);
+async function registryLines(db: Database, { from, to }: { from: Date; to: Date }, known?: ScheduleRegistry): Promise<PersonScheduleSlotRow[]> {
+  const standing = known?.standing ?? await listPersonScheduleSlotRows(db);
   const days = await listPersonDayLineRows(db, { from: moscowDayOf(from.getTime() - DAY_MS), to: moscowDayOf(to.getTime()) });
   return [...standing, ...days];
 }
@@ -257,13 +270,13 @@ export function scheduleSpansOf(runs: ReadonlyArray<{ start: number; end: number
 /**
  * Each login's per-page schedule occurrences over [from, to) (`slotOccurrencesOf` over their working pages: page-specific
  * standing lines override every-page ones, a swap's `off` takes its hours off its page, a `cover` adds its own).
- * A login with no line has none. Read through `db` in turn.
+ * A login with no line has none. Read through `db` in turn; `known` — the registry read already, for several windows.
  */
-export async function registrySlotOccurrences(db: Database, input: { from: Date; to: Date }): Promise<Map<number, SlotOccurrence[]>> {
-  const lines = await registryLines(db, input);
+export async function registrySlotOccurrences(db: Database, input: { from: Date; to: Date }, known?: ScheduleRegistry): Promise<Map<number, SlotOccurrence[]>> {
+  const lines = await registryLines(db, input, known);
   if (lines.length === 0) return new Map();
-  const logins = await listPersonLoginRows(db);
-  const working = await listPersonWorkingPageRows(db);
+  const logins = known?.logins ?? await listPersonLoginRows(db);
+  const working = known?.working ?? await listPersonWorkingPageRows(db);
   const slots = ruleSlotsOf({ slots: lines, logins, from: input.from, to: input.to });
   const pagesOf = new Map<number, number[]>();
   for (const row of working) pagesOf.set(row.personId, [...(pagesOf.get(row.personId) ?? []), row.pageId]);
@@ -280,8 +293,8 @@ export async function registrySlotOccurrences(db: Database, input: { from: Date;
  * the person's lines on any page of theirs (`registrySlotOccurrences`), joined into one (`scheduleSpansOf`).
  * A login with no line has none. Read through `db` in turn.
  */
-export async function registryScheduleSpans(db: Database, input: { from: Date; to: Date }): Promise<Map<number, ScheduleSpan[]>> {
-  const runsByLogin = await registrySlotOccurrences(db, input);
+export async function registryScheduleSpans(db: Database, input: { from: Date; to: Date }, known?: ScheduleRegistry): Promise<Map<number, ScheduleSpan[]>> {
+  const runsByLogin = await registrySlotOccurrences(db, input, known);
   const out = new Map<number, ScheduleSpan[]>();
   for (const [userId, runs] of runsByLogin) out.set(userId, scheduleSpansOf(runs));
   return out;

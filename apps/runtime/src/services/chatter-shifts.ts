@@ -29,7 +29,9 @@ import {
   listSaleLastWriters,
   listShiftSales,
   listTestUserIds,
+  readActivityNames,
   recordChatterActivityBeat,
+  type ActivityNames,
   type ChatterActivityMinuteRow,
   type Database,
   type ReportedShiftWindow,
@@ -39,8 +41,9 @@ import { moscowDayOfMs as moscowDayOf } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { canAccessPage, requireApiKeyUser, type AuthPrincipal, type HumanAuthPrincipal } from "./auth.ts";
-import { registryScheduleSpans, type ScheduleSpan } from "./schedule-slots.ts";
+import { readScheduleRegistry, registryScheduleSpans, type ScheduleRegistry, type ScheduleSpan } from "./schedule-slots.ts";
 import { requireTeamReader } from "./teams.ts";
+import { runReads } from "./together.ts";
 import { BadRequestError, ForbiddenError, NotFoundError } from "./errors.ts";
 
 /**
@@ -649,8 +652,10 @@ export interface WorkPerson {
 export async function readWholeWork(
   db: Database,
   input: { from: Date; to: Date; now: Date; userIds?: readonly number[] | undefined },
+  /** Read already, for several windows (the shift book's live reads). */
+  around?: WorkAround,
 ): Promise<WholeWork> {
-  const loaded = await loadPeopleActivity(db, input, isTransactionHandle(db));
+  const loaded = await loadPeopleActivity(db, input, isTransactionHandle(db), around);
   const { people } = peopleOfMinutes(loaded.minutes, loaded.sends, null);
   const reports = await listReportedShiftWindows(db, { userIds: [...people.keys()], from: input.from, to: input.to });
   const whole = new Map<number, ComputedWork[]>();
@@ -768,22 +773,45 @@ interface KnownPerson {
   sent: SentMinute[];
 }
 
+/**
+ * What everyone's work is read with whatever the window: the pages' and logins' names, whose logins are the owner's and
+ * the test team's, the registry's part of the schedule. One read of it serves every window of one answer.
+ */
+export interface WorkAround extends ActivityNames {
+  owners: ReadonlySet<number>;
+  test: ReadonlySet<number>;
+  schedule: ScheduleRegistry;
+}
+
+/** `inTurn`: `db` is the caller's transaction, one connection — no Promise.all on it. */
+export async function readWorkAround(db: Database, inTurn: boolean = isTransactionHandle(db)): Promise<WorkAround> {
+  const [names, owners, test, schedule] = await runReads<[ActivityNames, Set<number>, number[], ScheduleRegistry]>(inTurn, [
+    () => readActivityNames(db), () => listOwnerLoginIds(db), () => listTestUserIds(db), () => readScheduleRegistry(db),
+  ]);
+  return { ...names, owners, test: new Set(test), schedule };
+}
+
 /** Everyone's minutes and messages of the window (or one person's, or some logins'), every page, both realms, and what decides on them. */
 async function loadPeopleActivity(
   db: Database,
   input: { from: Date; to: Date; userId?: number | undefined; userIds?: readonly number[] | undefined },
   inTurn: boolean,
+  known?: WorkAround,
 ) {
-  const person = { ...(input.userId === undefined ? {} : { userId: input.userId }), ...(input.userIds === undefined ? {} : { userIds: input.userIds }) };
-  const readMinutes = () => listChatterActivityMinutes(db, { from: input.from, to: input.to, pages: "all", ...person });
-  const readSends = () => countAuthoredSendsByMinute(db, { from: input.from, to: input.to, pages: "all", ...person });
-  // The people's schedule around the window: a break inside a person's own slot is a pause of the shift.
-  const readSchedule = () => registryScheduleSpans(db, { from: new Date(input.from.getTime() - DAY_MS), to: new Date(input.to.getTime() + DAY_MS) });
-  // `inTurn`: `db` is the caller's transaction, one connection — no Promise.all on it.
-  const [minutes, sends, owners, testLogins, schedule] = inTurn
-    ? [await readMinutes(), await readSends(), await listOwnerLoginIds(db), await listTestUserIds(db), await readSchedule()]
-    : await Promise.all([readMinutes(), readSends(), listOwnerLoginIds(db), listTestUserIds(db), readSchedule()]);
-  return { minutes, sends, owners, test: new Set(testLogins), schedule };
+  const around = known ?? await readWorkAround(db, inTurn);
+  const read = {
+    from: input.from, to: input.to, pages: "all" as const,
+    ...(input.userId === undefined ? {} : { userId: input.userId }), ...(input.userIds === undefined ? {} : { userIds: input.userIds }),
+  };
+  const [minutes, sends, schedule] = await runReads<[
+    ChatterActivityMinuteRow[], Awaited<ReturnType<typeof countAuthoredSendsByMinute>>, Map<number, ScheduleSpan[]>,
+  ]>(inTurn, [
+    () => listChatterActivityMinutes(db, read, around),
+    () => countAuthoredSendsByMinute(db, read, around),
+    // The people's schedule around the window: a break inside a person's own slot is a pause of the shift.
+    () => registryScheduleSpans(db, { from: new Date(input.from.getTime() - DAY_MS), to: new Date(input.to.getTime() + DAY_MS) }, around.schedule),
+  ]);
+  return { minutes, sends, owners: around.owners, test: around.test, schedule };
 }
 
 /** The minutes and messages by person; `labels` — the labels of the pages of `scope` they name. Pure. */
