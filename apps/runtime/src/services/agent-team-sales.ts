@@ -133,7 +133,7 @@ export async function readAgentTeamSalesFacts(db: Database, input: AgentTeamSale
 
   const realm = input.realm ?? "live";
   const [people, sales, loginPeople] = await together(db, [
-    () => readPeopleWork(db, { from: workFrom, to: workTo, now, pages: "all", realm }, { inTurn: isTransactionHandle(db) }),
+    () => readPeopleWork(db, { from: workFrom, to: workTo, now, pages: "all" }, { inTurn: isTransactionHandle(db) }),
     async (): Promise<ShiftSale[]> => (pageIds.length === 0 ? [] : await listShiftSales(db, { pageIds, from, to })),
     async () => input.loginPeople ?? await listLoginPeople(db, realm),
   ]);

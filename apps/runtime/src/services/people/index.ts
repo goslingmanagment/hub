@@ -339,7 +339,7 @@ export async function readTeamPeople(app: Pick<AppContext, "db">, principal: Hum
     // login was last used, notes or proposals.
     const facts = await teamFactsFor(app, principal);
     const teams = teamsOfPerson(facts, personOfLogin(facts, principal.user.id));
-    const pages = new Set(pagesOfModels(facts, readModelsOf(facts, teams, false)));
+    const pages = new Set(pagesOfModels(facts, readModelsOf(teams)));
     const members = new Set(facts.working.filter((row) => pages.has(row.pageId)).map((row) => row.personId));
     if (teams.personId !== null) members.add(teams.personId);
     return {

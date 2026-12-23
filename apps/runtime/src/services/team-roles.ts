@@ -12,7 +12,6 @@ import {
 import type { AppContext } from "../bootstrap.ts";
 import { recordAudit, type HumanAuthPrincipal } from "./auth.ts";
 import { BadRequestError, ForbiddenError, NotFoundError } from "./errors.ts";
-import { requireSameRealm, userIsTest } from "./sandbox/realm.ts";
 import {
   deciderOf,
   modelOfPageId,
@@ -26,7 +25,7 @@ import {
 
 /**
  * The team records' and the review notes' doors (products package T). Who may do what is services/teams.ts: the
- * owner everything of his realm; a model's lead grants and takes back «видит команду» and «ведёт кастомы» on it and
+ * owner everything; a model's lead grants and takes back «видит команду» and «ведёт кастомы» on it and
  * writes notes on its shifts; «ведёт команду» is the owner's to give. No money anywhere.
  */
 
@@ -37,12 +36,9 @@ const isOwner = (principal: HumanAuthPrincipal) => principal.user.role === "owne
 export async function readTeamRoles(app: App, principal: HumanAuthPrincipal, now = new Date()): Promise<TeamRolesResponse> {
   requireTeamReader(principal);
   const facts = await teamFactsFor(app, principal);
-  const test = principal.sandbox?.test === true;
   const me = teamsOfPerson(facts, personOfLogin(facts, principal.user.id));
   const owner = isOwner(principal);
-  const modelIds = new Set(owner
-    ? facts.models.filter((model) => model.test === test).map((model) => model.modelId)
-    : readModelsOf(facts, me, test));
+  const modelIds = new Set(owner ? facts.models.map((model) => model.modelId) : readModelsOf(me));
   const peopleCodes = await codesOf(app, facts.people.map((person) => person.personId));
   const nameOf = (personId: number) => facts.people.find((person) => person.personId === personId)?.name ?? "";
   const nameOfLogin = (userId: number | null) => {
@@ -85,10 +81,6 @@ export async function setTeamRole(app: App, principal: HumanAuthPrincipal, body:
   const facts = await teamFactsFor(app);
   const model = facts.models.find((one) => one.modelId === body.modelId);
   if (model === undefined) throw new NotFoundError("Model not found");
-  // The wall (sandbox/realm.ts): a person and a model of the principal's realm only, and of each other's.
-  const notFound = () => new NotFoundError("Not found");
-  requireSameRealm(principal, person.isTest, notFound);
-  requireSameRealm(principal, model.test, notFound);
   const owner = isOwner(principal);
   if (!owner) {
     const me = teamsOfPerson(facts, personOfLogin(facts, principal.user.id));
@@ -113,12 +105,11 @@ export async function setTeamRole(app: App, principal: HumanAuthPrincipal, body:
 // ── Review notes ────────────────────────────────────────────────────────────
 
 /**
- * The shift a review names, as the principal may see it: of their realm, and on a page of their teams (`teamPagesFor`,
- * the cut of every team read). A shift none of whose pages the reader may see is «no shift», as one of the other realm:
- * a chatter of one model never learns that a chatter of another was on shift.
+ * The shift a review names, as the principal may see it: on a page of their teams (`teamPagesFor`, the cut of every team
+ * read). A shift none of whose pages the reader may see is «no shift»: a chatter of one model never learns that a
+ * chatter of another was on shift.
  */
 async function shiftFor(app: App, principal: HumanAuthPrincipal, userId: number, at: string) {
-  if ((await userIsTest(app, userId)) !== (principal.sandbox?.test === true)) throw new NotFoundError("The person has no shift at that time");
   const shift = await findShiftAt(app.db, userId, new Date(at));
   if (shift === null) return null;
   const scope = await teamPagesFor(app, principal);

@@ -95,7 +95,7 @@ function ticker(memo: ReadMemo) {
   const live = new WorkboardLive({ read: () => readLiveFingerprint(app.db as Database), memo, build: "test", now: () => clock.at });
   // The test ticks; a stored answer starts no timer.
   memo.onStore = undefined;
-  const viewer: LiveViewer = { test: false, userId: 0, owner: true, pages: null, customsPages: null, reportUsers: new Set(), ledPages: new Set() };
+  const viewer: LiveViewer = { userId: 0, owner: true, pages: null, customsPages: null, reportUsers: new Set(), ledPages: new Set() };
   return {
     tick: async () => {
       clock.at += LIVE_TICK_MS;

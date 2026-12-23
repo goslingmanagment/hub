@@ -24,7 +24,6 @@ import {
   insertHandinProposal,
   insertHandinVersion,
   insertSaleClaim,
-  isTestUser,
   listCandidatesAwaitingCheck,
   listCheckingHandins,
   listActiveSaleDecisions,
@@ -114,7 +113,6 @@ import {
   cardSuperseded, checkLetsConfirm, isTake, mayAct, PhaseConflictError, proposalDelta, sameAsSigned, SHIFT_REPORT_SIGNATURE_DECLINED_EVENT,
   type BoardAction,
 } from "./shift-report-phases.ts";
-import { requireShiftOfRealm, testUserIds } from "./sandbox/realm.ts";
 
 export { PhaseConflictError } from "./shift-report-phases.ts";
 
@@ -164,7 +162,7 @@ export async function boardFor(app: BoardApp, actor: HandinActor, shiftId: numbe
 // ── Expected reviewer at hand-in (0440) ──────────────────────────────────────
 
 /**
- * Picks the expected reviewer from active matching reviewer agents in the shift's realm.
+ * Picks the expected reviewer from active matching reviewer agents.
  * 0 -> null (no review expected). >1 -> first alphabetically by `people.code`, calling `onMultiple`.
  */
 export function selectExpectedReviewer(
@@ -179,7 +177,7 @@ export function selectExpectedReviewer(
 }
 
 /**
- * Resolves the expected reviewer agent for a shift at hand-in: an active reviewer agent in the shift's realm
+ * Resolves the expected reviewer agent for a shift at hand-in: an active reviewer agent
  * (`people.kind = 'agent'`, `state <> 'left'`, live key in `person_agent_keys` + `agent_keys` with
  * `review:shift_reports`) whose page grant covers ALL pages of the shift.
  * 0 -> null; >1 -> first alphabetically by `people.code`, with a warning.
@@ -196,11 +194,10 @@ export async function resolveExpectedReviewer(
     if (id === undefined) return null;
     pageIds.push(id);
   }
-  const realm = (await isTestUser(app.db, input.shift.userId)) ? "test" : "live";
-  const reviewers = await listShiftReportReviewers(app.db, { pageIds, realm, ...(input.at === undefined ? {} : { at: input.at }) });
+  const reviewers = await listShiftReportReviewers(app.db, { pageIds, realm: "live", ...(input.at === undefined ? {} : { at: input.at }) });
   return selectExpectedReviewer(reviewers, (picked, all) => {
     app.logger.warn(
-      { shiftId: input.shift.id, realm, picked: picked.code, reviewers: all.map((one) => one.code) },
+      { shiftId: input.shift.id, picked: picked.code, reviewers: all.map((one) => one.code) },
       "shift report: multiple active reviewers cover all shift pages; picking first by code",
     );
   });
@@ -979,23 +976,20 @@ export async function addShiftReportSighting(app: BoardApp, actor: HandinPersonA
  */
 export async function readShiftReportChecks(
   app: BoardApp,
-  input: { agentKeyId: number; pageIds: readonly number[]; limit: number; realm?: "live" | "test" },
+  input: { agentKeyId: number; pageIds: readonly number[]; limit: number },
   now: Date = new Date(),
 ): Promise<AgentShiftReportChecksResponse> {
-  const realm = input.realm ?? "live";
   const reviewer = await findAgentKeyPerson(app.db, input.agentKeyId);
   if (reviewer === null || reviewer.state === "left") {
     return { checks: [], awaitingConfirm: [], serverNow: now.toISOString() };
   }
   const granted = new Set(input.pageIds);
-  // The key's realm (sandbox/realm.ts): a live key never sees a test candidate, the test team's checker only those.
-  const testLogins = await testUserIds(app);
   const catalog = await pageCatalog(app.db);
   const grantedLabels = new Set(input.pageIds.flatMap((id) => catalog.labelOf.get(id) ?? []));
   const waiting = await listCandidatesAwaitingCheck(app.db, {
     reviewerPersonId: reviewer.personId,
     pageIds: input.pageIds,
-    realm,
+    realm: "live",
     since: new Date(now.getTime() - 2 * DAY_MS),
     limit: input.limit,
   });
@@ -1004,7 +998,6 @@ export async function readShiftReportChecks(
     if (checks.length >= input.limit) break;
     const subject = await subjectOf(app.db, one.shiftId).catch(() => null);
     if (subject === null) continue;
-    if (testLogins.has(subject.shift.userId) !== (realm === "test")) continue;
     const labels = subject.shift.pages.map((page) => page.pageLabel);
     if (!labels.every((label) => granted.has(catalog.idOf.get(label) ?? -1))) continue;
     const lines = one.lines.filter((line) => line.pageLabel !== null && grantedLabels.has(line.pageLabel));
@@ -1042,12 +1035,11 @@ export async function readShiftReportChecks(
       colleagues: await listHandinColleagues(app.db, { pageIds, exceptUserIds: subject.userIds }),
     });
   }
-  // The reports standing in «Подтвердите»: the same wall — the key's realm, every page of the shift in its grant.
+  // The reports standing in «Подтвердите»: the same wall — every page of the shift in the key's grant.
   const awaitingConfirm: AgentShiftReportChecksResponse["awaitingConfirm"] = [];
   for (const one of await listConfirmHandins(app.db)) {
     const subject = await subjectOf(app.db, one.shiftId).catch(() => null);
     if (subject === null) continue;
-    if (testLogins.has(subject.shift.userId) !== (realm === "test")) continue;
     const labels = subject.shift.pages.map((page) => page.pageLabel);
     if (!labels.every((label) => granted.has(catalog.idOf.get(label) ?? -1))) continue;
     const candidate = (await listHandinCandidates(app.db, one.handinId)).filter((row) => row.supersededAt === null && row.confirmedAt === null).at(-1);
@@ -1084,8 +1076,6 @@ export async function answerShiftReportCheck(
   if (candidate === null) throw new NotFoundError("Not found");
   const handin = await findHandinById(app.db, candidate.handinId);
   if (handin === null) throw new NotFoundError("Not found");
-  // The wall (sandbox/realm.ts): a candidate of the other realm is not found, before anything of its shift is said.
-  await requireShiftOfRealm(app, principal, handin.shiftId);
   const subject = await subjectOf(app.db, handin.shiftId);
   const catalog = await pageCatalog(app.db);
   const granted = new Set(input.pageIds);

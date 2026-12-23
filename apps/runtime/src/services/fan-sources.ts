@@ -21,11 +21,10 @@ import { serverUserId } from "./chatspace-tab-watch.ts";
 import { inConversationOf } from "./client-in-conversation.ts";
 import { loadClientSwitches } from "./client-switches.ts";
 import { loadEffectiveConfigField } from "./effective-config.ts";
-import { ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
+import { ConflictError, NotFoundError } from "./errors.ts";
 import type { Keep } from "./fan-pulse.ts";
 import { automaticReview } from "./fan-source-review.ts";
 import { canTake, chatAccount, contactWork, type WorkContext } from "./fan-source-work.ts";
-import { isTestPrincipal } from "./sandbox/realm.ts";
 import { ledPagesFor, personOfLogin, teamFactsFor, teamPagesFor } from "./teams.ts";
 
 function describe(link: ReviewedLink): FanSource {
@@ -36,7 +35,6 @@ function describe(link: ReviewedLink): FanSource {
 /** Direct page access only. A reviewed source can separately grant access to one binding. */
 export async function reactivationAccess(app: AppContext, principal: AuthPrincipal) {
   requireSessionUser(principal);
-  if (isTestPrincipal(principal)) throw new ForbiddenError("Live session required");
   const pages = await teamPagesFor(app, principal);
   let scope = pages;
   let reader: { chatter: number } | undefined;
@@ -44,7 +42,7 @@ export async function reactivationAccess(app: AppContext, principal: AuthPrincip
     const facts = await teamFactsFor(app, principal);
     const person = personOfLogin(facts, principal.user.id);
     // A view grant or work on another page of the model is not a grant to read these conversations.
-    if (principal.user.role === "chatter" && facts.people.some((p) => p.personId === person && !p.test && p.role === "chatter")) {
+    if (principal.user.role === "chatter" && facts.people.some((p) => p.personId === person && p.role === "chatter")) {
       reader = { chatter: principal.user.id };
     }
     const working = reader

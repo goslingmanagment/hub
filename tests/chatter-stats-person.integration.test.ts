@@ -284,7 +284,7 @@ describe("a person's statistics, every login of theirs", () => {
       shares: [{ userId: users.newcomer, shiftId: null, workRef: null, reportDate: dayBack(0), daySource: "sale_day", percent: 100, mills: 30_000 }],
     }], now);
     for (const days of [1, 2]) {
-      const { pages: read } = await personStatsPages(app, { userIds: [users.newcomer], assigned: [], days, now, realm: "live" });
+      const { pages: read } = await personStatsPages(app, { userIds: [users.newcomer], assigned: [], days, now });
       expect(read.map((one) => one.label)).toContain("person-b");
     }
   }, INTEGRATION_TEST_TIMEOUT_MS);

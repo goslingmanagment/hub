@@ -22,7 +22,6 @@ export async function insertReviewerAgentKey(
     agentCode?: string;
     capabilities?: string[];
     expiresAt?: Date;
-    isTest?: boolean;
     /** Grants `reviews_shift_reports` right (default true). Pass false to test capability-only unassigned agents. */
     assignedReviewer?: boolean;
   },
@@ -32,7 +31,7 @@ export async function insertReviewerAgentKey(
   const person = existing ?? await insertPersonRow(db, {
     code, displayName: code, kind: "agent", role: "agent", state: "working", leftOn: null, telegramUserId: null,
     telegramHandle: null, reportTag: null, onboarding: [], note: null, importNotes: [], origin: "owner",
-    createdByUserId: input.createdBy, ...(input.isTest === true ? { isTest: true } : {}),
+    createdByUserId: input.createdBy,
   });
   if (input.assignedReviewer !== false) {
     const existingRights = (await listPersonRightRows(db, [person.id])).map((r) => r.right);

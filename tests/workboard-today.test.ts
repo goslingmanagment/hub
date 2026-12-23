@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { workboardHomePreferencesSchema } from "@agency_hub_core/contracts";
 import type { Database, PersonScheduleSlotRow, TeamFacts } from "@agency_hub_core/db";
 import type { ComputedWork, PersonWork } from "../apps/runtime/src/services/chatter-shifts.ts";
-import { RECENT_WORK_TTL_MS, goingShiftsOf, realmCache, type GoingShift } from "../apps/runtime/src/services/recent-work.ts";
+import { RECENT_WORK_TTL_MS, goingShiftsOf, recentCache, type GoingShift } from "../apps/runtime/src/services/recent-work.ts";
 import { ruleSlotsOf } from "../apps/runtime/src/services/sale-homes.ts";
 import { absentNow, ledModelsOf, membersOf, scheduleGaps, todayTeamsOf, type TodayTeamMember } from "../apps/runtime/src/services/workboard-today.ts";
 import { teamsOf } from "../apps/workboard/src/screens/shifts/scheduleTeams.ts";
@@ -131,7 +131,7 @@ describe("«Сегодня» with a swap for part of a slot", () => {
   });
 });
 
-// «Сегодня»'s «На смене» and «не вышел» are computed live from the minutes (recent-work.ts), one read per realm reused
+// «Сегодня»'s «На смене» and «не вышел» are computed live from the minutes (recent-work.ts), one read reused
 // for 30 seconds, and cut to the teams the reader leads.
 
 function work(kind: ComputedWork["kind"], startedAt: number, endedAt: number, ongoing: boolean, pages: Record<string, number>): ComputedWork {
@@ -163,15 +163,15 @@ describe("a shift going on, out of the shared read", () => {
     const now = msk("2026-11-15", "15:30");
     const pause = { from: msk("2026-11-15", "13:00"), to: msk("2026-11-15", "13:20") };
     const going = { ...work("shift", msk("2026-11-15", "12:00"), now, true, { "alfa-1": 150 }), pauses: [pause] };
-    const cache = realmCache(RECENT_WORK_TTL_MS, async () => new Map<number, PersonWork>([[11, { username: "c1", pageIds: new Map(), work: [going] }]]));
+    const cache = recentCache(RECENT_WORK_TTL_MS, async () => new Map<number, PersonWork>([[11, { username: "c1", pageIds: new Map(), work: [going] }]]));
     const db = {} as Database;
 
-    const [first] = goingShiftsOf(await cache.read(db, "live", new Date(now)));
+    const [first] = goingShiftsOf(await cache.read(db, new Date(now)));
     (first!.pauses as Array<{ from: number; to: number }>)[0]!.to = now;
     (first!.pauses as Array<{ from: number; to: number }>).push({ from: now, to: now });
 
     expect(going.pauses).toEqual([{ from: msk("2026-11-15", "13:00"), to: msk("2026-11-15", "13:20") }]);
-    const [again] = goingShiftsOf(await cache.read(db, "live", new Date(now + 1)));
+    const [again] = goingShiftsOf(await cache.read(db, new Date(now + 1)));
     expect(again!.pauses).toEqual([{ from: msk("2026-11-15", "13:00"), to: msk("2026-11-15", "13:20") }]);
   });
 });
@@ -179,24 +179,22 @@ describe("a shift going on, out of the shared read", () => {
 describe("«Сегодня» of a lead: who is on a shift now, who is due and is not", () => {
   const lead = (id: number, personId: number, modelId: number) => ({ id, personId, modelId, kind: "lead" as const, grantedByUserId: null, grantedAt: new Date("2026-11-01T00:00:00Z") });
   const facts: TeamFacts = {
-    pages: [{ pageId: 100, modelId: 1, test: false }, { pageId: 200, modelId: 2, test: false }, { pageId: 900, modelId: 9, test: true }],
+    pages: [{ pageId: 100, modelId: 1, test: false }, { pageId: 200, modelId: 2, test: false }],
     models: [
       { modelId: 1, slug: "alfa", name: "Alfa", test: false },
       { modelId: 2, slug: "beta", name: "Beta", test: false },
-      { modelId: 9, slug: "t-gamma", name: "Gamma", test: true },
     ],
-    working: [{ personId: 1, pageId: 100 }, { personId: 2, pageId: 100 }, { personId: 3, pageId: 200 }, { personId: 9, pageId: 900 }],
-    // Person 2 leads Alfa (and holds a stray record on the test model), person 3 leads Beta.
-    roles: [lead(1, 2, 1), lead(2, 3, 2), lead(3, 2, 9)],
-    logins: [{ userId: 11, personId: 1, role: "chatter" }, { userId: 12, personId: 2, role: "team_lead" }, { userId: 13, personId: 3, role: "team_lead" }, { userId: 19, personId: 9, role: "chatter" }],
+    working: [{ personId: 1, pageId: 100 }, { personId: 2, pageId: 100 }, { personId: 3, pageId: 200 }],
+    // Person 2 leads Alfa, person 3 leads Beta.
+    roles: [lead(1, 2, 1), lead(2, 3, 2)],
+    logins: [{ userId: 11, personId: 1, role: "chatter" }, { userId: 12, personId: 2, role: "team_lead" }, { userId: 13, personId: 3, role: "team_lead" }],
     people: [
       { personId: 1, name: "Чаттер 1", test: false, role: "chatter" },
       { personId: 2, name: "Лид 1", test: false, role: "team_lead" },
       { personId: 3, name: "Лид 2", test: false, role: "team_lead" },
-      { personId: 9, name: "Тест", test: true, role: "chatter" },
     ],
   };
-  const labels = new Map([[100, "alfa-1"], [200, "beta-1"], [900, "t-gamma-1"]]);
+  const labels = new Map([[100, "alfa-1"], [200, "beta-1"]]);
   const labelsOfIds = (pageIds: readonly number[]) => new Set(pageIds.map((id) => labels.get(id)!));
   // Чаттер 1 10:00–18:00, Лид 1 14:00–22:00: at 15:30 both are due.
   const standing = [slot(11, 1, 10, 18), slot(12, 2, 14, 22)];
@@ -207,12 +205,11 @@ describe("«Сегодня» of a lead: who is on a shift now, who is due and is
   });
   const teams = (led: number[], shifts: GoingShift[]) => todayTeamsOf({ facts, led, going: shifts, slots: daySlots, scheduled: standing, standing, labelsOfIds, now });
 
-  it("a lead leads their own teams of their realm alone; the owner every team of his realm; a chatter none", () => {
-    expect(ledModelsOf(facts, { owner: false, test: false, personId: 2 })).toEqual([1]);
-    expect(ledModelsOf(facts, { owner: false, test: false, personId: 3 })).toEqual([2]);
-    expect(ledModelsOf(facts, { owner: false, test: false, personId: 1 })).toEqual([]);
-    expect(ledModelsOf(facts, { owner: true, test: false, personId: null }).sort()).toEqual([1, 2]);
-    expect(ledModelsOf(facts, { owner: true, test: true, personId: null })).toEqual([9]);
+  it("a lead leads their own teams alone; the owner every team; a chatter none", () => {
+    expect(ledModelsOf(facts, { owner: false, personId: 2 })).toEqual([1]);
+    expect(ledModelsOf(facts, { owner: false, personId: 3 })).toEqual([2]);
+    expect(ledModelsOf(facts, { owner: false, personId: 1 })).toEqual([]);
+    expect(ledModelsOf(facts, { owner: true, personId: null }).sort()).toEqual([1, 2]);
   });
 
   it("names who is on a shift now on the team's pages only, with those pages, and never another team's people", () => {
@@ -238,79 +235,80 @@ describe("«Сегодня» of a lead: who is on a shift now, who is due and is
   });
 });
 
-describe("the realm's recent work: one read per realm for 30 seconds", () => {
+describe("the recent work: one read for 30 seconds", () => {
   const t0 = msk("2026-11-15", "15:30");
   const at = (ms: number) => new Date(t0 + ms);
 
-  it("reuses a realm's read within the TTL and reads again after it", async () => {
+  it("reuses a read within the TTL and reads again after it", async () => {
     const db = {} as Database;
-    const loads: Array<[string, number]> = [];
-    const cache = realmCache(RECENT_WORK_TTL_MS, async (_db, realm, now) => {
-      loads.push([realm, now.getTime() - t0]);
-      return `${realm}@${now.getTime() - t0}`;
+    const loads: number[] = [];
+    const cache = recentCache(RECENT_WORK_TTL_MS, async (_db, now) => {
+      loads.push(now.getTime() - t0);
+      return `read@${now.getTime() - t0}`;
     });
-    expect(await cache.read(db, "live", at(0))).toBe("live@0");
-    expect(await cache.read(db, "live", at(RECENT_WORK_TTL_MS - 1))).toBe("live@0");
-    expect(await cache.read(db, "live", at(RECENT_WORK_TTL_MS))).toBe(`live@${RECENT_WORK_TTL_MS}`);
-    expect(loads).toEqual([["live", 0], ["live", RECENT_WORK_TTL_MS]]);
+    expect(await cache.read(db, at(0))).toBe("read@0");
+    expect(await cache.read(db, at(RECENT_WORK_TTL_MS - 1))).toBe("read@0");
+    expect(await cache.read(db, at(RECENT_WORK_TTL_MS))).toBe(`read@${RECENT_WORK_TTL_MS}`);
+    expect(loads).toEqual([0, RECENT_WORK_TTL_MS]);
     cache.clear();
-    expect(await cache.read(db, "live", at(RECENT_WORK_TTL_MS + 1))).toBe(`live@${RECENT_WORK_TTL_MS + 1}`);
+    expect(await cache.read(db, at(RECENT_WORK_TTL_MS + 1))).toBe(`read@${RECENT_WORK_TTL_MS + 1}`);
   });
 
   it("gives a caller a little behind the read (two at once, the later one first) the read, and never rolls it back", async () => {
     const db = {} as Database;
     const loads: number[] = [];
-    const cache = realmCache(RECENT_WORK_TTL_MS, async (_db, realm, now) => {
+    const cache = recentCache(RECENT_WORK_TTL_MS, async (_db, now) => {
       loads.push(now.getTime() - t0);
-      return `${realm}@${now.getTime() - t0}`;
+      return `read@${now.getTime() - t0}`;
     });
     const later = at(RECENT_WORK_TTL_MS);
-    expect(await cache.read(db, "live", later)).toBe(`live@${RECENT_WORK_TTL_MS}`);
+    expect(await cache.read(db, later)).toBe(`read@${RECENT_WORK_TTL_MS}`);
     // A request begun 50 ms earlier comes after it: the same read.
-    expect(await cache.read(db, "live", at(RECENT_WORK_TTL_MS - 50))).toBe(`live@${RECENT_WORK_TTL_MS}`);
+    expect(await cache.read(db, at(RECENT_WORK_TTL_MS - 50))).toBe(`read@${RECENT_WORK_TTL_MS}`);
     // The read keeps its own moment: a TTL less a millisecond after it is still it.
-    expect(await cache.read(db, "live", at(2 * RECENT_WORK_TTL_MS - 1))).toBe(`live@${RECENT_WORK_TTL_MS}`);
+    expect(await cache.read(db, at(2 * RECENT_WORK_TTL_MS - 1))).toBe(`read@${RECENT_WORK_TTL_MS}`);
     expect(loads).toEqual([RECENT_WORK_TTL_MS]);
     // A TTL or more back reads anew, as a TTL or more on does.
-    expect(await cache.read(db, "live", at(0))).toBe("live@0");
+    expect(await cache.read(db, at(0))).toBe("read@0");
     expect(loads).toEqual([RECENT_WORK_TTL_MS, 0]);
   });
 
   it("never gives one database another's read", async () => {
     const one = {} as Database;
     const other = {} as Database;
-    const cache = realmCache(RECENT_WORK_TTL_MS, async (db, realm) => `${db === one ? "db1" : "db2"}:${realm}`);
-    expect(await cache.read(one, "live", at(0))).toBe("db1:live");
-    expect(await cache.read(other, "live", at(1))).toBe("db2:live");
-    expect(await cache.read(one, "live", at(2))).toBe("db1:live");
+    const cache = recentCache(RECENT_WORK_TTL_MS, async (db) => (db === one ? "db1" : "db2"));
+    expect(await cache.read(one, at(0))).toBe("db1");
+    expect(await cache.read(other, at(1))).toBe("db2");
+    expect(await cache.read(one, at(2))).toBe("db1");
   });
 
   it("shares a read on its way, drops a failed one at once, and a late failure never drops the read after it", async () => {
     const db = {} as Database;
     const pending: Array<{ resolve: (value: string) => void; reject: (error: Error) => void }> = [];
-    const cache = realmCache(RECENT_WORK_TTL_MS, () => new Promise<string>((resolve, reject) => pending.push({ resolve, reject })));
+    const cache = recentCache(RECENT_WORK_TTL_MS, () => new Promise<string>((resolve, reject) => pending.push({ resolve, reject })));
 
-    const first = cache.read(db, "live", at(0));
-    expect(cache.read(db, "live", at(10))).toBe(first);
+    const first = cache.read(db, at(0));
+    expect(cache.read(db, at(10))).toBe(first);
     expect(pending).toHaveLength(1);
     pending[0]!.reject(new Error("db down"));
     await expect(first).rejects.toThrow("db down");
     // Within the TTL, yet the failure is not kept: a new read.
-    const second = cache.read(db, "live", at(20));
+    const second = cache.read(db, at(20));
     expect(second).not.toBe(first);
     expect(pending).toHaveLength(2);
     pending[1]!.resolve("fresh");
     expect(await second).toBe("fresh");
 
     // A read that expired and fails late does not drop the newer one.
-    const old = cache.read(db, "test", at(0));
-    const newer = cache.read(db, "test", at(RECENT_WORK_TTL_MS));
+    const other = {} as Database;
+    const old = cache.read(other, at(0));
+    const newer = cache.read(other, at(RECENT_WORK_TTL_MS));
     expect(pending).toHaveLength(4);
     pending[3]!.resolve("newer");
     pending[2]!.reject(new Error("late"));
     await expect(old).rejects.toThrow("late");
     expect(await newer).toBe("newer");
-    expect(await cache.read(db, "test", at(RECENT_WORK_TTL_MS + 1))).toBe("newer");
+    expect(await cache.read(other, at(RECENT_WORK_TTL_MS + 1))).toBe("newer");
     expect(pending).toHaveLength(4);
   });
 });

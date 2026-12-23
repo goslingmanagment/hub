@@ -9,7 +9,6 @@ import type { AppContext } from "../bootstrap.ts";
 import { requireSessionUser, type HumanAuthPrincipal } from "./auth.ts";
 import { readAccountChatterStats, readAccountChatterStatsCore, readKeptAccountChatterStatsCore, type ChatterStatsCore } from "./chatter-stats.ts";
 import { readAccountReports } from "./ledger-reports.ts";
-import { isTestPrincipal } from "./sandbox/realm.ts";
 import { handinActorOf, listShiftReports } from "./shift-handins.ts";
 
 /**
@@ -77,7 +76,7 @@ export async function readAccountShifts(app: OwnShiftsApp, principal: HumanAuthP
  */
 export async function readAccountShiftJournal(app: OwnShiftsApp, principal: HumanAuthPrincipal, query: AccountShiftsQuery, now: Date = new Date()): Promise<AccountShiftJournalResponse> {
   const journal = await readOwnShifts(app, principal, query, now, readKeptAccountChatterStatsCore);
-  if (query.days !== 7 || query.until || isTestPrincipal(principal)) return journal;
+  if (query.days !== 7 || query.until) return journal;
   const monday = mondayOf(moscowToday(now));
   const stored = await readWeeklyGuide(app.db, principal.user.id, monday);
   if (!stored) return journal;

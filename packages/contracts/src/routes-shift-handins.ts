@@ -302,7 +302,7 @@ export const shiftReportCommentBodySchema = z.object({
   modelSlug: z.string().trim().min(1).max(100).optional(),
 });
 
-/** «Добавить продажу» (H8): exact match by transactionRef OR (fan + amountMills), within caller's granted pages and realm. */
+/** «Добавить продажу» (H8): exact match by transactionRef OR (fan + amountMills), within caller's granted pages. */
 const shiftReportReportSaleFields = {
   /** The platform's transaction reference (Hub's own id of the sale is never matched). */
   transactionRef: z.string().trim().min(1).max(120).optional(),
@@ -401,8 +401,8 @@ export const shiftReportsListResponseSchema = z.object({
 // ── The team's reports (teamShiftReports) ───────────────────────────────────
 //
 // Workboard «Смены → Отчёты» (owner, 2026-11-19): every shift's report of the people the reader sees, in one read for
-// the window. The cut is `teamShiftSales`' (the pages of the reader's teams and their own, services/teams.ts; the
-// reader's realm); each report is as Hub counts it FOR THIS READER, cut to their pages as `shiftReportsList` cuts it (the
+// the window. The cut is `teamShiftSales`' (the pages of the reader's teams and their own, services/teams.ts);
+// each report is as Hub counts it FOR THIS READER, cut to their pages as `shiftReportsList` cuts it (the
 // owner and the person see it whole). Nobody's draft is computed here (a draft is its person's): a shift with nothing
 // handed in carries its sales by the rule, the very count of `teamShiftSales`. Sales only: no rate, accrual or payout.
 
@@ -770,7 +770,7 @@ export const agentShiftReportChecksResponseSchema = z.object({
   /** Candidates waiting for the check on the key's pages (every page of the shift in the grant), oldest first. */
   checks: z.array(agentShiftReportCheckSchema),
   /**
-   * The reports standing in «Подтвердите» on the key's pages and of its realm (every page of the shift in the grant;
+   * The reports standing in «Подтвердите» on the key's pages (every page of the shift in the grant;
    * a report with a page outside is left out whole), oldest first: what the reminder «Отчёт не подтверждён сутки» reads.
    * `confirmSince` — when the report entered «Подтвердите» for its current candidate (the check finished, or the 10
    * minutes ran out; a candidate re-made since counts from its own hand-in).
@@ -1056,7 +1056,7 @@ export const shiftHandinRouteSchemas = {
   shiftReportReportSale: {
     auth: { kind: "any" }, tags: ["client"],
     summary: "«Добавить продажу»: add an exact nobody's sale by transactionRef or fan + amount without revealing hidden sales",
-    description: `${ANY} Own shift, switched on, its report taking lines (else 409 \`phase\` before anything is looked for). Matches strictly 1 nobody's sale of the last 7 days within caller's granted pages and realm, by the platform's transaction reference or fan + amount; 0 or >1 matches return the identical 404 refusal with no candidate list. On exact match, writes the person's «моё» on it: the line counts the whole net like any other (another person's report holding it makes the hand-in's claim one with that colleague). No owner claim. A sale already the person's own says where it is instead, whatever else the words name: 409 \`already_in_report\` (a counted line of theirs, its shift and day) or \`arriving\` (a share that waits for their next shift). At most 30 a minute per person (429).`,
+    description: `${ANY} Own shift, switched on, its report taking lines (else 409 \`phase\` before anything is looked for). Matches strictly 1 nobody's sale of the last 7 days within caller's granted pages, by the platform's transaction reference or fan + amount; 0 or >1 matches return the identical 404 refusal with no candidate list. On exact match, writes the person's «моё» on it: the line counts the whole net like any other (another person's report holding it makes the hand-in's claim one with that colleague). No owner claim. A sale already the person's own says where it is instead, whatever else the words name: 409 \`already_in_report\` (a counted line of theirs, its shift and day) or \`arriving\` (a share that waits for their next shift). At most 30 a minute per person (429).`,
     params: shiftReportParamsSchema,
     body: shiftReportReportSaleBodySchema,
     response: { 200: shiftReportReportSaleResponseSchema, ...personErrors, 409: shiftReportPhaseConflictSchema },
@@ -1121,7 +1121,7 @@ export const shiftHandinRouteSchemas = {
   agentShiftReportReportSale: {
     auth: { kind: "agentKey" }, tags: ["agent"],
     summary: "Add an exact nobody's sale to the person's report «со слов» (needs write:shift_reports)",
-    description: "Exact match of a nobody's sale of the last 7 days by the platform's transactionRef or fan + amount within the person's pages, key's grant, and realm, the report taking lines (else 409 `phase`); 0 or >1 matches return the identical 404 refusal. Writes the person's «моё» on it: the line counts the whole net like any other (another person's report holding it makes the hand-in's claim one with that colleague). No owner claim. At most 30 a minute per key and person (429).",
+    description: "Exact match of a nobody's sale of the last 7 days by the platform's transactionRef or fan + amount within the person's pages and the key's grant, the report taking lines (else 409 `phase`); 0 or >1 matches return the identical 404 refusal. Writes the person's «моё» on it: the line counts the whole net like any other (another person's report holding it makes the hand-in's claim one with that colleague). No owner claim. At most 30 a minute per key and person (429).",
     body: agentShiftReportReportSaleBodySchema,
     response: { 200: shiftReportReportSaleResponseSchema, ...agentErrors },
   },

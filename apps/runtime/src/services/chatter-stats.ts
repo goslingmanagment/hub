@@ -30,7 +30,6 @@ import { requireSessionUser, type AuthPrincipal } from "./auth.ts";
 import { readReplyDelayCounts } from "./automated-texts.ts";
 import { loginsOfPersonOf } from "./person-logins.ts";
 import { remembered, watchedKeep } from "./read-memo.ts";
-import { realmOf } from "./sandbox/realm.ts";
 import { requireTeamReader } from "./teams.ts";
 import {
   SALE_LAST_WRITER_HOURS,
@@ -423,11 +422,9 @@ export interface ChatterStatsInput {
    * now); null or absent — every page of `pages`.
    */
   detailPageIds?: ReadonlySet<number> | null;
-  /** The person's realm (sandbox/realm.ts): whose logins are whose; absent — the live agency's. */
-  realm?: "live" | "test";
   /** The screens' switch as given (null — off); absent — as stored. */
   rule?: ScreensRule | null;
-  /** The live agency's read: the old closed work from the shift book (shift-book.ts). */
+  /** The old closed work from the shift book (shift-book.ts). */
   book?: boolean;
 }
 
@@ -519,7 +516,7 @@ export async function computeChatterStatsCore(db: Database, input: ChatterStatsI
   const sales = work.length === 0 && rule === null ? [] : await listShiftSales(db, { pageIds, from: readFrom, to: readTo });
   const held = work.map((one) => ({ work: one, sales: sales.filter((sale) => workHoldsShiftSale(one, sale)) }));
   // Whose each login is: the rule's shares, and the person the old count settles a sale by.
-  const peopleLogins = rule === null ? null : await readPeopleLogins(db, input.realm ?? "live");
+  const peopleLogins = rule === null ? null : await readPeopleLogins(db);
   const personOf = (login: number) => (mine.has(login) ? "self" : peopleLogins?.personOf(login) ?? `login:${login}`);
   const ruledHeld = rule === null || peopleLogins === null ? null : await ruledCreditsOf(db, {
     rule, userId, userIds: mine, work: personWork, sales, pageIds, readFrom, now, logins: peopleLogins,
@@ -840,11 +837,11 @@ async function ruledCreditsOf(db: Database, input: {
 
 /**
  * The pages a person's statistics read (`statsPagesOf`): assigned now and worked or sold on in the window (and the one
- * before) by any of `userIds`, of the realm, within `scope`.
+ * before) by any of `userIds`, within `scope`.
  */
 export async function personStatsPages(
   app: AppContext,
-  input: { userIds: readonly number[]; assigned: readonly StatsPage[]; days: number; until?: string | undefined; now: Date; realm: "live" | "test"; scope?: readonly number[] | undefined; access?: readonly number[] | undefined },
+  input: { userIds: readonly number[]; assigned: readonly StatsPage[]; days: number; until?: string | undefined; now: Date; scope?: readonly number[] | undefined; access?: readonly number[] | undefined },
 ): Promise<{ pages: StatsPage[]; detail: Set<number> | null }> {
   const window = statsWindow({ days: input.days, until: input.until, now: input.now });
   // As `computeChatterStats` reads: the work a day before the window before; a sale back by the PPV's wait more, as
@@ -852,7 +849,7 @@ export async function personStatsPages(
   const from = new Date(window.previousFrom.getTime() - DAY_MS);
   const worked = await listPersonStatsPages(app.db, {
     userIds: input.userIds, from, salesFrom: new Date(from.getTime() - RULED_SALES_LEAD_MS),
-    to: new Date(Math.min(input.now.getTime(), window.to.getTime() + DAY_MS)), realm: input.realm,
+    to: new Date(Math.min(input.now.getTime(), window.to.getTime() + DAY_MS)),
   });
   return statsPagesOf({ assigned: input.assigned, worked, scope: input.scope, access: input.access });
 }
@@ -874,14 +871,14 @@ export async function readAccountChatterStatsCore(app: AppContext, principal: Au
 const ACCOUNT_STATS_KEEP = watchedKeep(5 * 60_000, "sales", "shifts", "sent", "report", "people");
 
 /**
- * What the caller's own core depends on: who asks (`principalKeyOf`: the login, the session's kind, the realm, the pages
- * given now), every login of the person, the pages it reads and which of them name their fans, where the closed work
+ * What the caller's own core depends on: who asks (`principalKeyOf`: the login, the session's kind, the pages given
+ * now), every login of the person, the pages it reads and which of them name their fans, where the closed work
  * comes from, and the window — by its days and today's Moscow day, never by the moment asked. Pure.
  */
 export function accountStatsKey(principal: AuthPrincipal, input: ChatterStatsInput): string {
   const byNumber = (ids: Iterable<number>) => [...ids].sort((a, b) => a - b);
   return `accountStats|${principalKeyOf(principal)}|${JSON.stringify([
-    input.userId, input.username, input.realm ?? "live",
+    input.userId, input.username,
     byNumber(input.userIds ?? []),
     [...input.pages].sort((a, b) => a.pageId - b.pageId).map((page) => [page.pageId, page.label, page.platform]),
     input.detailPageIds == null ? "all" : byNumber(input.detailPageIds),
@@ -906,11 +903,11 @@ async function accountStatsInput(app: AppContext, principal: AuthPrincipal, inpu
   const assigned = principal.user.assignedPages.map((page) => ({ pageId: page.id, label: page.label, platform: page.platform }));
   const { userIds } = await loginsOfPersonOf(app.db, principal.user.id);
   const { pages, detail } = await personStatsPages(app, {
-    userIds, assigned, days: input.days, until: input.until, now, realm: realmOf(principal), access: assigned.map((page) => page.pageId),
+    userIds, assigned, days: input.days, until: input.until, now, access: assigned.map((page) => page.pageId),
   });
   return {
     userId: principal.user.id, username: principal.user.username, userIds, pages, detailPageIds: detail, days: input.days, until: input.until, now,
-    realm: realmOf(principal), book: realmOf(principal) === "live",
+    book: true,
   };
 }
 
@@ -925,8 +922,7 @@ export async function readTeamChatterStats(
   const now = new Date();
   const scope = input.pageScope;
   const people = await listActivePeople(app.db, { pages: scope ?? "all", from: new Date(now.getTime() - CHATTER_STATS_MAX_DAYS * DAY_MS), to: now });
-  const realm = realmOf(principal);
-  const window = { days: input.query.days, until: input.query.until, now, realm, scope };
+  const window = { days: input.query.days, until: input.query.until, now, scope };
   // A person with no minute of activity whose share the rule gave with no shift still has money of the window: theirs.
   const chosen = await chosenLogin(app, people, input.query.userId,
     async (userIds) => (await personStatsPages(app, { ...window, userIds, assigned: [] })).pages.length > 0);
@@ -937,8 +933,8 @@ export async function readTeamChatterStats(
   // The viewer's pages are the reader's access: a page of theirs names its fans, whoever works it now.
   const { pages } = await personStatsPages(app, { ...window, userIds, assigned });
   const stats = await computeChatterStats(app.db, {
-    userId: chosen.userId, username: chosen.username, userIds, pages, days: input.query.days, until: input.query.until, now, realm,
-    book: realm === "live",
+    userId: chosen.userId, username: chosen.username, userIds, pages, days: input.query.days, until: input.query.until, now,
+    book: true,
   });
   return { people, stats, serverNow: now.toISOString() };
 }

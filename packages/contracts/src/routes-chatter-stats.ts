@@ -55,7 +55,7 @@ export const chatterStatsRouteSchemas = {
     description: "Workboard «Команда» → a card's «Работа», in one read. Read-only, database only; the owner and team "
       + "leads, on the pages the viewer reaches (`pageLabel` narrows the money to one page). The money is the login's "
       + "row of `teamShiftSales` to the mill; the numbers are the review's, from the stored table (a few counted now, "
-      + "the rest `pending`). A login the viewer does not see, of another realm or unknown, is 404. A guide, not a basis "
+      + "the rest `pending`). A login the viewer does not see or unknown is 404. A guide, not a basis "
       + "for pay.",
     querystring: teamPersonShiftsQuerySchema,
     response: { 200: teamPersonShiftsResponseSchema, ...errors, 404: errorResponseSchema },

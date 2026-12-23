@@ -69,11 +69,11 @@ export async function compareShiftWork(db: Database, input: ShiftWindow & { now:
     if (input.whole) throw new ShiftBookTooShort();
     return result;
   }
-  const live = await timed("oldMs", () => readPeopleWork(db, { ...window, pages: "all", realm: "both" }));
-  compare(live, cutWholeWork(book.whole, null, "both"), "team");
+  const live = await timed("oldMs", () => readPeopleWork(db, { ...window, pages: "all" }));
+  compare(live, cutWholeWork(book.whole, null), "team");
 
-  const { owners, test } = book.whole;
-  const alone = input.whole ? [...live.keys()].filter((userId) => !owners.has(userId) && !test.has(userId)) : [...book.plan.crossing];
+  const { owners } = book.whole;
+  const alone = input.whole ? [...live.keys()].filter((userId) => !owners.has(userId)) : [...book.plan.crossing];
   if (alone.length === 0) return result;
   const ofLogins = await timed("oldMs", () => readWholeWork(db, { ...window, userIds: alone }));
   for (const userId of alone) {

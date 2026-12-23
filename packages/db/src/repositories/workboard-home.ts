@@ -1,7 +1,6 @@
 import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
-import { livePageSql, livePersonSql } from "./realm.ts";
 import { notOwnAccountMessageSql } from "./shift-sql.ts";
 
 export async function readWorkboardHome(db: Database, userId: number) {
@@ -15,14 +14,14 @@ export async function readWeeklyGuide(db: Database, userId: number, monday: stri
   const result = await db.execute<{ guide: unknown }>(sql`
     select g.guide from workboard_weekly_guides g
     join person_logins l on l.person_id = g.person_id
-    where l.user_id = ${userId} and g.week_start = ${monday} and ${livePersonSql(sql`g.person_id`)}`);
+    where l.user_id = ${userId} and g.week_start = ${monday}`);
   return result.rows[0]?.guide;
 }
 
 export async function weeklyGuideRosters(db: Database, monday: string) {
   const result = await db.execute<{ person_id: string; roster: string }>(sql`
     select person_id, roster from workboard_weekly_guides
-    where week_start = ${monday} and ${livePersonSql(sql`person_id`)}`);
+    where week_start = ${monday}`);
   return new Map(result.rows.map((row) => [Number(row.person_id), row.roster]));
 }
 
@@ -35,7 +34,7 @@ export async function workingChatterGuides(db: Database, monday: string) {
            array(select l.user_id from person_logins l where l.person_id = p.id order by l.user_id) as user_ids
       from people p
       left join workboard_weekly_guides g on g.person_id = p.id and g.week_start = ${monday}
-     where p.kind = 'human' and p.role = 'chatter' and p.state = 'working' and not p.is_test
+     where p.kind = 'human' and p.role = 'chatter' and p.state = 'working'
      order by p.display_name, p.id`);
   return result.rows.map(({ user_ids, ...person }) => ({ ...person, userIds: user_ids.map(Number) }));
 }
@@ -48,7 +47,7 @@ export async function storeWeeklyGuide(db: Database, input: {
   await db.execute(sql`
     insert into workboard_weekly_guides (person_id, week_start, roster, guide)
     select p.id, ${monday}::date, ${roster}, ${JSON.stringify(input.guide)}::jsonb
-    from people p where p.id = ${personId} and not p.is_test
+    from people p where p.id = ${personId}
     on conflict (week_start, person_id) do update
       set roster = excluded.roster, guide = excluded.guide, computed_at = now()
       where workboard_weekly_guides.roster = ${prior ?? null}
@@ -61,7 +60,7 @@ export async function weeklyGuideTraffic(db: Database, pages: number[], from: Da
     select p.label as page, date_bin('30 minutes', m.occurred_at, '2000-01-01'::timestamptz) as at,
            count(distinct m.conversation_ref)::integer as chats
     from message_archive m join pages p on p.id = m.account_id
-    where m.account_id = any(${sql.param(pages.map(String))}::bigint[]) and ${livePageSql(sql`m.account_id`)}
+    where m.account_id = any(${sql.param(pages.map(String))}::bigint[])
       and m.occurred_at >= ${from} and m.occurred_at < ${to} and not m.is_sent_by_me
       and m.conversation_ref is not null and m.deleted_at is null and not m.content_pending
       and ${notOwnAccountMessageSql("m")}

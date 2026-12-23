@@ -36,7 +36,6 @@ import {
 } from "../../services/shift-report-board.ts";
 import { appealShiftReportSale, disputeShiftReportSale, moveShiftReportSale, withdrawShiftReportMove } from "../../services/sale-moves.ts";
 import { decideGoneReport, recordSaleSightings } from "../../services/shift-handin-check.ts";
-import { realmOf, requireShiftOfRealm } from "../../services/sandbox/realm.ts";
 import { beginAgentRequest, settleAgentRequest as settled, writeAgentAudit } from "../agent-read/index.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
@@ -77,9 +76,6 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
   async function person(request: Parameters<typeof requirePrincipal>[0]) {
     const principal = await requirePrincipal(request);
     requireHumanPrincipal(principal);
-    // The wall (sandbox/realm.ts): a shift of the other realm is not found.
-    const shiftId = (request as { params?: { shiftId?: number } }).params?.shiftId;
-    if (shiftId !== undefined) await requireShiftOfRealm(appContext, principal, Number(shiftId));
     return handinActorOf(principal);
   }
 
@@ -108,7 +104,7 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
     return readShiftReportBoard(appContext, await person(request), request.params.shiftId);
   });
 
-  // The owner's word on a counted report whose shift is gone (the owner's full session; the service checks it and the realm).
+  // The owner's word on a counted report whose shift is gone (the owner's full session; the service checks it).
   server.post("/api/v1/team/shift-reports/:shiftId/gone-decision", { schema: routeSchemas.shiftReportGoneDecide }, async (request) => {
     const principal = await requirePrincipal(request);
     requireHumanPrincipal(principal);
@@ -353,7 +349,7 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
     const { principal, scope, pageIds } = await agentScope(request, "agentShiftReportChecks", ["review:shift_reports"]);
     let delivered = 0;
     try {
-      const checks = await readShiftReportChecks(appContext, { agentKeyId: principal.agentKeyId, pageIds, limit: request.query.limit, realm: realmOf(principal) });
+      const checks = await readShiftReportChecks(appContext, { agentKeyId: principal.agentKeyId, pageIds, limit: request.query.limit });
       await writeAgentAudit(db, {
         agentKeyId: principal.agentKeyId, operation: "agentShiftReportChecks", pageIds, verbatimText: false,
         requestSummary: { returned: checks.checks.length },
@@ -383,7 +379,7 @@ export function registerShiftHandinRoutes(server: ApiServer, ctx: ApiModuleConte
     const { principal, scope, pageIds } = await agentScope(request, "agentShiftReportsFeed", ["read:team", "read:money"]);
     let delivered = 0;
     try {
-      const feed = await readShiftReportsFeed(appContext, { pageIds, since: request.query.since, limit: request.query.limit, agentKeyId: principal.agentKeyId, realm: realmOf(principal) });
+      const feed = await readShiftReportsFeed(appContext, { pageIds, since: request.query.since, limit: request.query.limit, agentKeyId: principal.agentKeyId });
       await writeAgentAudit(db, {
         agentKeyId: principal.agentKeyId,
         operation: "agentShiftReportsFeed",

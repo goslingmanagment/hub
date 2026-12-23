@@ -115,12 +115,12 @@ export async function findTeamQuestion(db: Database, id: number): Promise<TeamQu
 
 /**
  * The questions a reader sees: asked by any of `askerUserIds` since `since`, those `deciderUserIds` decide (open, or
- * answered since `since`), and — `everyOpen` (the owner) — every open one; of `pageIds` only when given. Newest first.
+ * answered since `since`), and — `everyOpen` (the owner) — every open one. Newest first.
  */
 export async function listTeamQuestions(
   db: Database,
   input: {
-    askerUserIds: readonly number[]; deciderUserIds: readonly number[]; ownerDecides: boolean; since: Date; pageIds?: readonly number[];
+    askerUserIds: readonly number[]; deciderUserIds: readonly number[]; ownerDecides: boolean; since: Date;
     /** The models whose questions the reader may decide now (the service asks the rule again, row by row). */
     modelIds?: readonly number[];
     /** The person who covers a swap: they are named in it. */
@@ -128,15 +128,14 @@ export async function listTeamQuestions(
   },
 ): Promise<TeamQuestionRow[]> {
   const since = input.since.toISOString();
-  const pages = input.pageIds === undefined ? sql`true` : sql`q.page_id = any(${ids(input.pageIds)})`;
-  // The owner decides whatever the rule gives him now: every open question (and the recent answers) of his realm.
+  // The owner decides whatever the rule gives him now: every open question (and the recent answers).
   const owner = input.ownerDecides ? sql`or (q.state = 'open' or q.answered_at >= ${since}::timestamptz)` : sql``;
   const models = input.modelIds !== undefined && input.modelIds.length > 0
     ? sql`or (q.model_id = any(${ids(input.modelIds)}) and (q.state = 'open' or q.answered_at >= ${since}::timestamptz))` : sql``;
   const cover = input.coverPersonId !== undefined && input.coverPersonId !== null
     ? sql`or (q.swap is not null and (q.swap->>'coverPersonId')::bigint = ${input.coverPersonId} and q.asked_at >= ${since}::timestamptz)` : sql``;
   const result = await db.execute<Row>(sql`${SELECT}
-    where ${pages} and (
+    where (
       (q.asker_user_id = any(${ids(input.askerUserIds)}) and q.asked_at >= ${since}::timestamptz)
       or (q.decider_user_id = any(${ids(input.deciderUserIds)}) and (q.state = 'open' or q.answered_at >= ${since}::timestamptz))
       ${owner}

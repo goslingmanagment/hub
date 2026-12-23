@@ -38,7 +38,6 @@ vi.mock("../apps/runtime/src/services/schedule-slots.ts", async (original) => ({
 vi.mock("../apps/runtime/src/services/sale-rule-screens.ts", async (original) => ({
   ...await original<object>(), readScreensRule: async () => null, hiddenTeamSales: async () => new Set(),
 }));
-vi.mock("../apps/runtime/src/services/sandbox/realm.ts", async (original) => ({ ...await original<object>(), userIsTest: async () => false }));
 vi.mock("../apps/runtime/src/services/teams.ts", async (original) => ({
   ...await original<object>(), teamPagesFor: async (_app: unknown, principal: { assignedPageIds: number[] }) => principal.assignedPageIds,
 }));

@@ -264,27 +264,24 @@ export async function updateShiftWorkCache(
   return { matched, written, unmatched };
 }
 
-export type ShiftBookRealm = "live" | "test";
-
 export interface ShiftBookCoverage {
-  realm: ShiftBookRealm;
   coveredFrom: Date;
   coveredTo: Date;
   revision: number;
 }
 
-/** The stretch the book of a realm is kept for; null — never written. */
-export async function getShiftBookCoverage(db: Database, realm: ShiftBookRealm): Promise<ShiftBookCoverage | null> {
+/** The stretch the book is kept for (the one row, `live`); null — never written. */
+export async function getShiftBookCoverage(db: Database): Promise<ShiftBookCoverage | null> {
   const result = await db.execute<{ covered_from: Stamp; covered_to: Stamp; work_revision: Num }>(sql`
-    select covered_from, covered_to, work_revision from shift_book_coverage where realm = ${realm}`);
+    select covered_from, covered_to, work_revision from shift_book_coverage where realm = 'live'`);
   const row = result.rows[0];
-  return row === undefined ? null : { realm, coveredFrom: new Date(row.covered_from), coveredTo: new Date(row.covered_to), revision: Number(row.work_revision) };
+  return row === undefined ? null : { coveredFrom: new Date(row.covered_from), coveredTo: new Date(row.covered_to), revision: Number(row.work_revision) };
 }
 
 export async function upsertShiftBookCoverage(db: Database, input: ShiftBookCoverage): Promise<void> {
   await db.execute(sql`
     insert into shift_book_coverage (realm, covered_from, covered_to, work_revision, updated_at)
-    values (${input.realm}, ${iso(input.coveredFrom)}::timestamptz, ${iso(input.coveredTo)}::timestamptz, ${input.revision}, now())
+    values ('live', ${iso(input.coveredFrom)}::timestamptz, ${iso(input.coveredTo)}::timestamptz, ${input.revision}, now())
     on conflict (realm) do update set
       covered_from = excluded.covered_from, covered_to = excluded.covered_to, work_revision = excluded.work_revision, updated_at = excluded.updated_at`);
 }

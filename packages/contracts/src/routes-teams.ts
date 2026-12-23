@@ -34,7 +34,7 @@ const teamRoleRecordSchema = z.object({
 });
 
 export const teamRolesResponseSchema = z.object({
-  /** The models of the viewer's teams (the owner: every model of the realm). */
+  /** The models of the viewer's teams (the owner: every model). */
   models: z.array(teamModelSchema),
   /** The live records on them. */
   records: z.array(teamRoleRecordSchema),
@@ -95,15 +95,14 @@ export const teamRouteSchemas = {
   teamRoles: {
     auth: { kind: "any-session" }, tags: ["client"],
     summary: "The team records of the viewer's teams: who leads, who leads customs, who sees the team",
-    description: "Any session. The owner every model of his realm; anyone else the models of their teams "
+    description: "Any session. The owner every model; anyone else the models of their teams "
       + "(services/teams.ts). Database only; no money.",
     response: { 200: teamRolesResponseSchema, 401: errorResponseSchema, 403: errorResponseSchema },
   },
   teamRoleSet: {
     auth: { kind: "any-session" }, tags: ["client"],
     summary: "Grant or take back «видит команду», «ведёт кастомы» (the model's lead, the owner) or «ведёт команду» (the owner)",
-    description: "A record is never deleted: taking it back marks it. A person "
-      + "of the test team gets records of test models only. Database only.",
+    description: "A record is never deleted: taking it back marks it. Database only.",
     body: teamRoleSetBodySchema,
     response: { 200: teamRoleSetResponseSchema, ...errors },
   },

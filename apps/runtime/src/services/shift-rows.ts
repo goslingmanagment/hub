@@ -159,8 +159,7 @@ export function planShiftRows(input: { existing: readonly ShiftRowRecord[]; comp
  */
 export async function syncShiftRowsSince(db: Database, input: { from: Date; now: Date }): Promise<ShiftRowsSyncResult & { book: ShiftBookWrite | null }> {
   const { from, now } = input;
-  // Every page's shifts, the test team's too (sandbox/realm.ts): a test shift is a row the test team works with.
-  const compute = await preparePeopleWork(db, { from: new Date(from.getTime() - DAY_MS), to: now, now, pages: "all", realm: "both" });
+  const compute = await preparePeopleWork(db, { from: new Date(from.getTime() - DAY_MS), to: now, now, pages: "all" });
   let people: Map<number, PersonWork> | null = null;
   let book: ShiftBookWrite | null = null;
   const result = await syncShiftRows(db, {

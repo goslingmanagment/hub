@@ -29,8 +29,8 @@ import { pagesOfModels, personOfLogin, teamFactsFor, teamsOfPerson } from "./tea
  *
  * - Everyone: «От прошлой смены» — the comment a colleague left for the next shift on their report, on the person's
  *   pages; the custom orders shot and not given yet on those pages.
- * - A person who leads a team by its records, and the owner (every team of his realm): per team, who is on a shift now
- *   (computed live from the minutes, the realm's read of recent-work.ts: never the shift rows, a few minutes behind),
+ * - A person who leads a team by its records, and the owner (every team): per team, who is on a shift now
+ *   (computed live from the minutes, the shared read of recent-work.ts: never the shift rows, a few minutes behind),
  *   whom the schedule names now and who is not on a shift (a person on a shift now never is), the hours of the next
  *   three days no slot covers (the registry's slots, read as the «whose sale» rule reads them: `slotRuns`); yesterday's
  *   shifts on the teams' pages with no note of a lead (the shift rows: a note names a row).
@@ -155,12 +155,11 @@ function nameOfLogin(facts: TeamFacts, userId: number, username: string): string
 const touches = (row: Pick<TodayShiftRow, "pageLabels">, labels: ReadonlySet<string>) => row.pageLabels.some((label) => labels.has(label));
 
 /**
- * The teams a reader of «Сегодня» leads: the owner every team of his realm; anyone else the teams their records say they
- * lead (`teamsOfPerson`), of their realm only. Pure.
+ * The teams a reader of «Сегодня» leads: the owner every team; anyone else the teams their records say they lead
+ * (`teamsOfPerson`). Pure.
  */
-export function ledModelsOf(facts: TeamFacts, reader: { owner: boolean; test: boolean; personId: number | null }): number[] {
-  const realm = new Set(facts.models.filter((model) => model.test === reader.test).map((model) => model.modelId));
-  return reader.owner ? [...realm] : teamsOfPerson(facts, reader.personId).lead.filter((modelId) => realm.has(modelId));
+export function ledModelsOf(facts: TeamFacts, reader: { owner: boolean; personId: number | null }): number[] {
+  return reader.owner ? facts.models.map((model) => model.modelId) : teamsOfPerson(facts, reader.personId).lead;
 }
 
 type TodayTeam = NonNullable<WorkboardTodayResponse["team"]>["teams"][number];
@@ -253,7 +252,7 @@ export async function readWorkboardToday(app: TodayApp, principal: HumanAuthPrin
   const myLabels = labelsOfIds(principal.assignedPageIds);
   const [handover, orders] = await Promise.all([
     myLabels.size === 0 ? Promise.resolve([]) : listHandoverComments(app.db, {
-      since: new Date(at - HANDOVER_MS), exceptUserIds: ownLogins, pageLabels: [...myLabels], realm: principal.sandbox?.test === true ? "test" : "live", limit: 5,
+      since: new Date(at - HANDOVER_MS), exceptUserIds: ownLogins, pageLabels: [...myLabels], limit: 5,
     }),
     principal.assignedPageIds.length === 0 ? Promise.resolve([]) : awaitingGivingOf(app, { pageIds: principal.assignedPageIds, limit: 200 }),
   ]);
@@ -293,9 +292,8 @@ async function teamPart(
   input: { personId: number | null; ownLogins: readonly number[]; labelsOfIds: (pageIds: readonly number[]) => Set<string>; now: number },
 ): Promise<WorkboardTodayResponse["team"]> {
   const owner = principal.user.role === "owner";
-  const test = principal.sandbox?.test === true;
   const records = facts.roles.filter((role) => role.personId === input.personId && role.kind === "lead");
-  const led = ledModelsOf(facts, { owner, test, personId: input.personId });
+  const led = ledModelsOf(facts, { owner, personId: input.personId });
   // A login of a team lead with no team yet sees the first-day card with «Вам пока не назначили команду»; a chatter who
   // leads nothing has no team part at all.
   if (led.length === 0 && principal.user.role !== "team_lead" && !owner) return null;
@@ -304,10 +302,9 @@ async function teamPart(
   const yesterday = moscowDayOf(input.now - DAY_MS);
   // Who is scheduled on a day is the standing lines and the approved swaps' one-day lines of those days (0422); «Графика
   // нет» is about the standing lines alone.
-  // Who is on a shift now: live from the minutes, the reader's realm alone (never the other realm's people), cut to each
-  // team's pages below.
+  // Who is on a shift now: live from the minutes, cut to each team's pages below.
   const [recent, unnoted, slotRows, dayRows, logins] = await Promise.all([
-    readRecentPeopleWork(app, test ? "test" : "live", new Date(input.now)),
+    readRecentPeopleWork(app, new Date(input.now)),
     listUnnotedShiftsOf(app.db, yesterday),
     listPersonScheduleSlotRows(app.db),
     listPersonDayLineRows(app.db, { from: yesterday, to: moscowDayOf(input.now + 4 * DAY_MS) }),

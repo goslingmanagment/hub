@@ -56,15 +56,15 @@ export const workboardNavResponseSchema = z.object({
   newcomer: z.boolean(),
   /** «Обучение» has a page for the reader. */
   learn: z.boolean(),
-  /** The reviewed traffic links the reader may open; null — not for the test team. */
-  sources: z.number().int().nonnegative().nullable(),
-  /** The pages of «Пульс» the reader may open; null — as `sources`. */
-  pulsePages: z.number().int().nonnegative().nullable(),
+  /** The reviewed traffic links the reader may open. */
+  sources: z.number().int().nonnegative(),
+  /** The pages of «Пульс» the reader may open. */
+  pulsePages: z.number().int().nonnegative(),
   /** «Ждут вас», the number of the menu: the owner's is Workboard's part. `unknown` — a source could not be checked. */
   waitingCount: z.object({ value: z.number().int().nonnegative(), unknown: z.boolean() }),
   /** The first Moscow day the one rule of whose a sale is counts on the screens; null — off. */
   ruleFrom: businessDate.nullable(),
-  /** Whether OnlyFans API is connected: the live owner's full session alone; null for anyone else. */
+  /** Whether OnlyFans API is connected: the owner's full session alone; null for anyone else. */
   ofapiEnabled: z.boolean().nullable(),
   /** Whether the person (any login of theirs) has ever had a shift. */
   hasOwnShifts: z.boolean(),

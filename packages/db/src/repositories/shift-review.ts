@@ -2,7 +2,6 @@ import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
 import { AUTOMATED_TEXT_PREFIX_CHARS } from "./message-authorship.ts";
-import { livePageSql, testPageSql } from "./realm.ts";
 import { broadcastCtesSql, notOwnAccountChatSql, notOwnAccountMessageSql, ppvBoughtSql, seenMessageSql, sentMediaKeySql } from "./shift-sql.ts";
 
 // The reads of Команда → «Разбор смены» (apps/runtime services/shift-review.ts):
@@ -373,14 +372,12 @@ export async function listChatsFanWroteRussian(
 }
 
 /**
- * The texts of every page's automated messages (a welcome after a follow, a renewal) of one realm (realm.ts): such a
- * message answers nobody. Every page's of the realm, as the shift audit does: an OnlyFans page has no rows of its own
- * and sends the Fansly page's welcome. A test page's template never reaches a live read, nor a live one a test read.
+ * The texts of every page's automated messages (a welcome after a follow, a renewal): such a message answers nobody.
+ * Every page's, as the shift audit does: an OnlyFans page has no rows of its own and sends the Fansly page's welcome.
  */
-export async function listAllAutomatedTexts(db: Database, realm: "live" | "test" = "live"): Promise<string[]> {
-  const ofRealm = realm === "test" ? testPageSql(sql`a.page_id`) : livePageSql(sql`a.page_id`);
+export async function listAllAutomatedTexts(db: Database): Promise<string[]> {
   const result = await db.execute<{ message_text: string }>(sql`
-    select distinct a.message_text from page_automated_messages a where a.parse_ok and a.message_text is not null and ${ofRealm}`);
+    select distinct a.message_text from page_automated_messages a where a.parse_ok and a.message_text is not null`);
   return result.rows.map((row) => String(row.message_text));
 }
 

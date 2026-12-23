@@ -41,7 +41,7 @@ export interface PulseCountsKeep {
 
 /**
  * The figures of the pages of «Пульс» for one viewer. Among them are the viewer's own (`mine`, `written`) and what their
- * other pages say (`elsewhere`), so `viewer` names all of it: the login, the realm and every page they may see.
+ * other pages say (`elsewhere`), so `viewer` names all of it: the login and every page they may see.
  */
 export async function pulseCountsKeep(app: AppContext, viewer: string): Promise<PulseCountsKeep | undefined> {
   const memo = memoOf(app);

@@ -47,7 +47,6 @@ import {
   listShiftSales,
   listSaleFacts,
   listSaleLastWriters,
-  listTestPageIds,
   type ShiftReviewFanRow,
   type ShiftReviewGenerationRow,
   type SaleFacts,
@@ -67,7 +66,6 @@ import type { ChatterSaleKind } from "@agency_hub_core/contracts";
 import { autoOpenings, isAutomatedText, normalizedText, wordsOf } from "./automated-texts.ts";
 import { BadRequestError, NotFoundError } from "./errors.ts";
 import { keptPacked, type Keep } from "./fan-pulse.ts";
-import { isTestPrincipal, userIsTest } from "./sandbox/realm.ts";
 import { SALE_HOME_REASON_TEXT, isTeamHiddenSaleHome, type SaleHomeReason } from "./sale-rule.ts";
 import {
   RULED_SALES_LEAD_MS, hiddenTeamSales, homeCredit, openWindowFrom, ownMoneyShares, piecesByUser, readPeopleLogins, readScreenHomes, readScreensRule, ruledWork,
@@ -886,8 +884,6 @@ async function salesAfterShift(
   app: AppContext,
   input: {
     userId: number; start: number; end: number; bought: readonly ShiftSale[]; facts: ReadonlyMap<number, SaleFacts>; now: Date;
-    /** The shift's person's realm (sandbox/realm.ts): the shifts holding a test sale are the test team's. */
-    realm: "live" | "test";
   },
 ): Promise<SettledSale[]> {
   const { userId, start, end, now } = input;
@@ -899,7 +895,7 @@ async function salesAfterShift(
   if (mine.length === 0) return [];
   const times = mine.map((sale) => sale.occurredAt.getTime());
   const [people, lastWriters] = await Promise.all([
-    readPeopleWork(app.db, { from: new Date(Math.min(...times) - DAY_MS), to: new Date(Math.min(now.getTime(), Math.max(...times) + DAY_MS)), now, pages: "all", realm: input.realm }),
+    readPeopleWork(app.db, { from: new Date(Math.min(...times) - DAY_MS), to: new Date(Math.min(now.getTime(), Math.max(...times) + DAY_MS)), now, pages: "all" }),
     listSaleLastWriters(app.db, { hours: SALE_LAST_WRITER_HOURS, sales: lastWriterQuery(mine) }),
   ]);
   const shifts = piecesOf(people, "shift");
@@ -953,10 +949,8 @@ async function ruledReviewOf(app: AppContext, input: {
   listed: readonly SettledSale[];
   before: readonly ShiftSale[];
   bought: readonly ShiftSale[];
-  /** An agent key's pages: credits on those alone (as the old count reads only them); absent — every page of `realm`. */
+  /** An agent key's pages: credits on those alone (as the old count reads only them); absent — every page. */
   grantedPageIds?: readonly number[] | undefined;
-  /** The shift's person's realm (sandbox/realm.ts): «every page» of a test shift is the test pages. */
-  realm: "live" | "test";
   hideNobody?: boolean | undefined;
 }): Promise<RuledReview> {
   const { rule, userId, shift, now } = input;
@@ -965,7 +959,7 @@ async function ruledReviewOf(app: AppContext, input: {
   const day = shift.kind === "shift" ? reportDateOfShift(shift) : null;
   const dayEnd = day === null ? 0 : Math.min(now.getTime(), Date.parse(`${day}T00:00:00+03:00`) + DAY_MS);
   const around = await listShiftSales(app.db, {
-    pageIds: input.grantedPageIds ?? (input.realm === "test" ? await listTestPageIds(app.db) : "all"), from: new Date(shift.startedAt - RULED_SALES_LEAD_MS), to: new Date(Math.max(end + 1, dayEnd)),
+    pageIds: input.grantedPageIds ?? "all", from: new Date(shift.startedAt - RULED_SALES_LEAD_MS), to: new Date(Math.max(end + 1, dayEnd)),
   });
   const byId = new Map<number, ShiftSale>();
   for (const sale of [...around, ...input.listed.map((one) => one.sale), ...input.before, ...input.bought]) byId.set(sale.transactionId, sale);
@@ -973,7 +967,7 @@ async function ruledReviewOf(app: AppContext, input: {
   for (const id of hidden) byId.delete(id);
   const [homes, logins] = await Promise.all([
     readScreenHomes(app.db, { sales: [...byId.values()], openFrom: openWindowFrom(now, input.person.work), now, live: rule.live }),
-    readPeopleLogins(app.db, input.realm),
+    readPeopleLogins(app.db),
   ]);
   if (input.hideNobody) for (const [id, home] of homes) if (isTeamHiddenSaleHome(home.kind)) hidden.add(id);
   // A share lands on the person's work by any of their logins: their other logins' work around the shift too.
@@ -1050,8 +1044,6 @@ export async function readTeamShiftReview(
   options: ShiftReviewKeep = {},
 ): Promise<TeamShiftReviewResponse> {
   requireTeamReader(principal);
-  // The wall (sandbox/realm.ts): a reviewer reads the shifts of their realm only.
-  if ((await userIsTest(app, query.userId)) !== isTestPrincipal(principal)) throw new NotFoundError("The person has no shift at that time");
   if (principal.user.role === "owner") return (await computeShiftReview(app, query, options)).review;
   // Anyone else reads the review WHOLE (transcripts, «откуда текст») on the pages of their teams (answer 4):
   // `teamPagesFor`, services/teams.ts. A shift with none of them is not theirs to open.
@@ -1120,9 +1112,9 @@ function shiftTalkKey({ userId, start, end, pageIds, workedWindows }: ShiftTalkI
 }
 
 async function readShiftTalk(app: AppContext, input: ShiftTalkInput & {
-  username: string; workedPageIds: readonly number[]; labelOf: ReadonlyMap<number, string>; realm: "live" | "test";
+  username: string; workedPageIds: readonly number[]; labelOf: ReadonlyMap<number, string>;
 }): Promise<{ talk: ShiftTalk; fans: ShiftReviewFanRow[] }> {
-  const { userId, username, start, end, pageIds, workedPageIds, workedWindows, labelOf, realm } = input;
+  const { userId, username, start, end, pageIds, workedPageIds, workedWindows, labelOf } = input;
   const from = new Date(start);
   const to = new Date(end + 1);
   const [rows, sends, generations, autoTexts, minutes, follows, aiUse] = await Promise.all([
@@ -1134,8 +1126,7 @@ async function readShiftTalk(app: AppContext, input: ShiftTalkInput & {
     listShiftReviewGenerations(app.db, {
       userId, pageIds, from: new Date(start - SHIFT_REVIEW_AI_LOOKBACK_MINUTES * MINUTE_MS), to, features: SENDABLE_FEATURES,
     }),
-    // The templates of the shift's realm only: a test page's never decides a live message, nor a live one a test one.
-    listAllAutomatedTexts(app.db, realm),
+    listAllAutomatedTexts(app.db),
     listChatterActivityMinutes(app.db, { from, to, pages: pageIds, userId }),
     // The pages' new followers from the wait horizon before the shift (a chat's last follow says whether its fan was
     // quiet) to its end, and the person's AI events of the shift (the shift audit's).
@@ -1331,10 +1322,8 @@ export async function computeShiftReview(
   // Everyone's work around the shift, read once (and only when something asks): the colleagues of its pages, whose its
   // sales are, the sales before it no shift holds. A day before the earliest of those (a day back from the shift) and after it.
   let everyoneRead: Promise<ReadonlyMap<number, PersonWork>> | null = null;
-  // The colleagues of the person's realm (sandbox/realm.ts): a test shift's are the test team.
-  const realm = (await userIsTest(app, query.userId)) ? "test" as const : "live" as const;
   const everyone = () => (everyoneRead ??= readPeopleWork(app.db, {
-    from: new Date(start - 2 * DAY_MS), to: new Date(Math.min(end + DAY_MS, now.getTime())), now, pages: "all", realm,
+    from: new Date(start - 2 * DAY_MS), to: new Date(Math.min(end + DAY_MS, now.getTime())), now, pages: "all",
   }));
   const [everyoneMap, slotMap] = await Promise.all([
     everyone(),
@@ -1367,7 +1356,7 @@ export async function computeShiftReview(
   let fansJustRead: ShiftReviewFanRow[] | null = null;
   const readTalk = async () => {
     const { talk, fans } = await readShiftTalk(app, {
-      userId: query.userId, username: person.username, start, end, pageIds, workedPageIds, workedWindows, labelOf, realm,
+      userId: query.userId, username: person.username, start, end, pageIds, workedPageIds, workedWindows, labelOf,
     });
     fansJustRead = fans;
     return talk;
@@ -1406,7 +1395,7 @@ export async function computeShiftReview(
   const byRule = ruledWork(rule, shift)
     ? await ruledReviewOf(app, {
       rule: rule!, userId: query.userId, shift, person, everyone, now, listed: listedRaw, before: before.sales,
-      bought: purchases, grantedPageIds: options.grantedPageIds, realm, hideNobody: options.hideNobody,
+      bought: purchases, grantedPageIds: options.grantedPageIds, hideNobody: options.hideNobody,
     })
     : null;
   const hidden = byRule?.hidden ?? (options.hideNobody
@@ -1420,7 +1409,7 @@ export async function computeShiftReview(
   const factIds = [...new Set([...listed.map((one) => one.sale), ...beforeVisible.sales, ...bought, ...withoutShift.map((one) => one.sale)].map((sale) => sale.transactionId))];
   const facts = new Map((await listSaleFacts(app.db, { transactionIds: factIds })).map((fact) => [fact.transactionId, fact]));
   const beforeSales = salesBeforeShiftOf(query.userId, beforeVisible, facts);
-  const laterSales = await salesAfterShift(app, { userId: query.userId, start, end, bought, facts, now, realm });
+  const laterSales = await salesAfterShift(app, { userId: query.userId, start, end, bought, facts, now });
   const rowAsSettled = (one: SettledSale): TeamShiftReviewResponse["sales"][number] => {
     const fact = facts.get(one.sale.transactionId);
     const writers = fact?.writers ?? [];

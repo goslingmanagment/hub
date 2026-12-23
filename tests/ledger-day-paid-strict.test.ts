@@ -12,10 +12,6 @@ vi.mock("../apps/runtime/src/services/ledger-payouts.ts", async (importOriginal)
     return { people: [] };
   },
 }));
-vi.mock("@agency_hub_core/db", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  findPersonRowByCode: async () => ({ isTest: false }),
-}));
 
 const { ledgerDayPaid } = await import("../apps/runtime/src/services/shift-report-draft.ts");
 

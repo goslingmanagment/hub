@@ -1,7 +1,6 @@
 import {
   automatedMessageSql,
   listInputMinutes,
-  livePageSql,
   REPLY_DELAY_LOOKBACK_DAYS,
   type Database,
   type PageAuthorshipDayRow,
@@ -265,9 +264,8 @@ export async function legacyReplyDelayCounts(
   },
 ): Promise<ReplyDelayCountRow[]> {
   if (input.pages !== "all" && input.pages.length === 0) return [];
-  // "all" is the live agency's pages (realm.ts): the test team's never reach a live read.
   const pageFilter = input.pages === "all"
-    ? livePageSql(sql`m.account_id`)
+    ? sql`true`
     : sql`m.account_id = any(${sql.param(input.pages.map(String))}::bigint[])`;
   const from = sql`${input.from.toISOString()}::timestamptz`;
   const to = sql`${input.to.toISOString()}::timestamptz`;
@@ -374,23 +372,21 @@ async function facts(db: Database, input: { pages: number[]; from: Date; to: Dat
 
 // A gap is page-wide: more than half of the page's direct sends in the two hours before the sale have no author.
 // Neither a minute nor a suggested person is evidence of a message's author.
-export async function legacySaleGaps(db: Database, sales: readonly Pick<RuleSale, "ref" | "occurredAt" | "pageId">[], testIds: Set<number>) {
+export async function legacySaleGaps(db: Database, sales: readonly Pick<RuleSale, "ref" | "occurredAt" | "pageId">[]) {
   const gaps = new Map<number, { missing: Send[]; active: Minute[]; suggestion: Minute | null }>();
-  for (const test of [false, true]) {
-    const scoped = sales.filter((s) => s.pageId !== null && testIds.has(s.pageId) === test);
-    if (!scoped.length) continue;
-    const pages = [...new Set(scoped.map((s) => s.pageId!))];
-    const times = scoped.map((s) => s.occurredAt);
-    const { messages, activity } = await facts(db, { pages, from: new Date(Math.min(...times) - LOOKBACK), to: new Date(Math.max(...times) + 1) });
-    for (const { pageId, occurredAt, ref } of scoped) {
-      const start = occurredAt - LOOKBACK;
-      const sent = messages.filter((m) => m.pageId === pageId && m.at >= start && m.at <= occurredAt);
-      const missing = sent.filter((m) => !m.authored);
-      if (missing.length * 2 <= sent.length) continue;
-      const active = activity.filter((m) => m.pageId === pageId && m.at >= Math.floor(start / MINUTE) * MINUTE && m.at <= occurredAt);
-      const candidates = people(active);
-      gaps.set(Number(ref), { missing, active, suggestion: candidates.length === 1 ? candidates[0]! : null });
-    }
+  const scoped = sales.filter((s) => s.pageId !== null);
+  if (!scoped.length) return gaps;
+  const pages = [...new Set(scoped.map((s) => s.pageId!))];
+  const times = scoped.map((s) => s.occurredAt);
+  const { messages, activity } = await facts(db, { pages, from: new Date(Math.min(...times) - LOOKBACK), to: new Date(Math.max(...times) + 1) });
+  for (const { pageId, occurredAt, ref } of scoped) {
+    const start = occurredAt - LOOKBACK;
+    const sent = messages.filter((m) => m.pageId === pageId && m.at >= start && m.at <= occurredAt);
+    const missing = sent.filter((m) => !m.authored);
+    if (missing.length * 2 <= sent.length) continue;
+    const active = activity.filter((m) => m.pageId === pageId && m.at >= Math.floor(start / MINUTE) * MINUTE && m.at <= occurredAt);
+    const candidates = people(active);
+    gaps.set(Number(ref), { missing, active, suggestion: candidates.length === 1 ? candidates[0]! : null });
   }
   return gaps;
 }

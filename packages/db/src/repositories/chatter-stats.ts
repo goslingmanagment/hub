@@ -1,7 +1,6 @@
 import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
-import { livePageSql, testPageSql } from "./realm.ts";
 
 const ids = (values: readonly number[]) => sql`${sql.param(values.map(String))}::bigint[]`;
 
@@ -87,9 +86,8 @@ export async function listActivePeople(
   input: { pages: "all" | readonly number[]; from: Date; to: Date },
 ): Promise<Array<{ userId: number; username: string }>> {
   if (input.pages !== "all" && input.pages.length === 0) return [];
-  // "all" is the live agency's (realm.ts): a test page's people are the test team's.
   const pageFilter = input.pages === "all"
-    ? livePageSql(sql`m.page_id`)
+    ? sql`true`
     : sql`m.page_id = any(${sql.param(input.pages.map(String))}::bigint[])`;
   const from = input.from.toISOString();
   const to = input.to.toISOString();
@@ -113,17 +111,16 @@ export async function listActivePeople(
 /**
  * The pages a person (any of `userIds`, their logins) worked in [from, to) or had a share of a sale on in
  * [salesFrom, to) (`sale_homes`; absent — from `from`: a sale can land on a work of the window from further back, a
- * PPV's wait), of the realm named (realm.ts): their statistics count them whatever they are assigned now.
+ * PPV's wait): their statistics count them whatever they are assigned now.
  */
 export async function listPersonStatsPages(
   db: Database,
-  input: { userIds: readonly number[]; from: Date; salesFrom?: Date; to: Date; realm: "live" | "test" },
+  input: { userIds: readonly number[]; from: Date; salesFrom?: Date; to: Date },
 ): Promise<Array<{ pageId: number; label: string; platform: string }>> {
   if (input.userIds.length === 0) return [];
   const from = input.from.toISOString();
   const salesFrom = (input.salesFrom ?? input.from).toISOString();
   const to = input.to.toISOString();
-  const realm = input.realm === "test" ? testPageSql(sql`p.id`) : livePageSql(sql`p.id`);
   const result = await db.execute<{ id: string | number; label: string; platform: string }>(sql`
     select p.id, p.label, p.platform
     from pages p
@@ -136,7 +133,6 @@ export async function listPersonStatsPages(
           and exists (select 1 from jsonb_array_elements(h.shares) as s
             where (s ->> 'userId') ~ '^[0-9]{1,18}$' and (s ->> 'userId')::bigint = any(${ids(input.userIds)}))
       )
-      and ${realm}
     order by p.id`);
   return result.rows.map((row) => ({ pageId: Number(row.id), label: row.label, platform: row.platform }));
 }

@@ -67,7 +67,7 @@ const dayStart = (day: string) => Date.parse(`${day}T00:00:00+03:00`);
 export async function fillShiftBook(app: Pick<AppContext, "db">, input: { from: string; now?: Date }): Promise<ShiftBookFill> {
   const { db } = app;
   const now = (input.now ?? new Date()).getTime();
-  const coverage = await getShiftBookCoverage(db, "live");
+  const coverage = await getShiftBookCoverage(db);
   if (coverage === null || coverage.revision !== SHIFT_BOOK_REVISION) {
     throw new Error("the shift book is not kept yet: wait for the job team.shift-rows to run once with this revision");
   }
@@ -114,12 +114,10 @@ export async function fillShiftBook(app: Pick<AppContext, "db">, input: { from: 
   // reads do not take, and the owner runs it again.
   await db.transaction(async (raw) => {
     const tx = raw as unknown as Database;
-    for (const realm of ["live", "test"] as const) {
-      const current = await getShiftBookCoverage(tx, realm);
-      if (current === null || current.revision !== SHIFT_BOOK_REVISION || current.coveredFrom.getTime() !== fillTo) continue;
-      await upsertShiftBookCoverage(tx, { ...current, coveredFrom: new Date(fillFrom) });
-      if (realm === "live") tally.coveredFrom = new Date(fillFrom).toISOString();
-    }
+    const current = await getShiftBookCoverage(tx);
+    if (current === null || current.revision !== SHIFT_BOOK_REVISION || current.coveredFrom.getTime() !== fillTo) return;
+    await upsertShiftBookCoverage(tx, { ...current, coveredFrom: new Date(fillFrom) });
+    tally.coveredFrom = new Date(fillFrom).toISOString();
   });
   return tally;
 }
@@ -182,8 +180,8 @@ export async function compareShiftBook(
       windows.push({ days, pieces: null, fromBook: 0, people: live.people.size, work: null, money: null, liveMs, bookMs });
       continue;
     }
-    const liveAll = cutWholeWork(live, null, "both");
-    const bookAll = cutWholeWork(book.whole, null, "both");
+    const liveAll = cutWholeWork(live, null);
+    const bookAll = cutWholeWork(book.whole, null);
     let work = firstWorkDifference(liveAll, bookAll);
     if (work === null) {
       // Every page's labels, as a read of named pages cuts the work by them.
@@ -193,8 +191,8 @@ export async function compareShiftBook(
       if (sorted(liveLabels) !== sorted(bookLabels)) work = `страницы окна: ${sorted(bookLabels)} ≠ ${sorted(liveLabels)}`;
     }
     const [liveMoney, bookMoney] = [
-      await teamShiftSalesRead(db, { days, now: input.now, pages: "all", people: cutWholeWork(live, null, "live") }),
-      await teamShiftSalesRead(db, { days, now: input.now, pages: "all", people: cutWholeWork(book.whole, null, "live") }),
+      await teamShiftSalesRead(db, { days, now: input.now, pages: "all", people: liveAll }),
+      await teamShiftSalesRead(db, { days, now: input.now, pages: "all", people: bookAll }),
     ];
     const money = textDifference(moneyKey(liveMoney.response), moneyKey(bookMoney.response));
     windows.push({

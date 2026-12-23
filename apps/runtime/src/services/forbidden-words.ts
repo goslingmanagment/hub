@@ -51,10 +51,9 @@ export async function listForbiddenWordsWire(app: Pick<AppContext, "db">): Promi
   };
 }
 
-async function liveModel(db: Database, modelSlug: string) {
+async function modelOf(db: Database, modelSlug: string) {
   const model = await findModelBySlug(db, modelSlug);
-  // The owner's dictionary is the live agency's: the test model keeps none (0414).
-  if (!model || model.isTest) throw new NotFoundError("Model not found");
+  if (!model) throw new NotFoundError("Model not found");
   return model;
 }
 
@@ -64,7 +63,7 @@ export async function addForbiddenWord(
   modelSlug: string,
   body: ModelForbiddenWordAddBody,
 ): Promise<{ word: ModelForbiddenWord }> {
-  const model = await liveModel(app.db, modelSlug);
+  const model = await modelOf(app.db, modelSlug);
   const parsed = parseForbiddenTerm(body.term);
   if (parsed === null) throw new BadRequestError("The word has no letters or digits, or is longer than 64 characters");
   try {
@@ -94,7 +93,7 @@ export async function removeForbiddenWord(
   modelSlug: string,
   id: number,
 ): Promise<{ removed: true }> {
-  const model = await liveModel(app.db, modelSlug);
+  const model = await modelOf(app.db, modelSlug);
   const row = await removeModelForbiddenWord(app.db, { modelId: model.id, id, userId: audit.actorUserId ?? null });
   if (row === null) throw new NotFoundError("The model has no such word");
   await recordAudit(app, {

@@ -1,6 +1,5 @@
 import { sql, type SQL } from "drizzle-orm";
 
-import { isTestUser, listTestPageIds, liveUserSql, testUserSql } from "./realm.ts";
 import { personLeadsSql } from "./team-roles.ts";
 import type { Database } from "../client.ts";
 
@@ -87,8 +86,6 @@ export interface MatterViewer {
   role: MatterOwnerRole;
   /** The pages the person reaches (a team lead's role matters are cut to them). */
   pageIds: readonly number[];
-  /** A test person's login (0414): reads the test realm's matters only; absent, the live realm's only. */
-  realm?: "test";
   /**
    * The pages of the models whose team the person LEADS by the team records (0415, the runtime's services/teams.ts),
    * whatever the login's role: a team lead's role matters are read and held there. Absent: none.
@@ -217,35 +214,12 @@ const matterEvent = (db: Database, matter: MatterRow, event: string, actor: Matt
  * always; its fields when the finding changed), or reopens the closed one.
  * Refuses a key another writer holds (`MatterWriterConflictError`).
  */
-/**
- * The realm of a matter (0414, apps/runtime/src/services/sandbox/realm.ts), decided here for every writer: a matter
- * about test pages is a test person's by name — a role becomes the test person of that role who holds a login, else
- * the test owner; one about live and test pages alike stays live and drops the test pages. A live matter is unchanged.
- */
-async function matterOfRealm(db: Database, input: MatterOpenInput): Promise<MatterOpenInput> {
-  if (input.pageIds.length === 0) return input;
-  const testPages = new Set(await listTestPageIds(db));
-  const test = input.pageIds.filter((id) => testPages.has(id));
-  if (test.length === 0) return input;
-  if (test.length < input.pageIds.length) return { ...input, pageIds: input.pageIds.filter((id) => !testPages.has(id)) };
-  if ("userId" in input.owner && await isTestUser(db, input.owner.userId)) return input;
-  const role = "role" in input.owner ? input.owner.role : "owner";
-  const found = await db.execute<{ user_id: string | number }>(sql`
-    select pl.user_id from person_logins pl join people pe on pe.id = pl.person_id join users u on u.id = pl.user_id
-     where pe.is_test and u.disabled_at is null and u.deleted_at is null and pe.role in (${role}, 'owner')
-     order by (pe.role = ${role}) desc, pl.user_id limit 1`);
-  const userId = found.rows[0]?.user_id;
-  if (userId === undefined) throw new Error(`A matter about test pages has nobody of the test team to wait for: ${input.key}`);
-  return { ...input, owner: { userId: Number(userId) } };
-}
-
 export async function openMatter(
   db: Database,
-  given: MatterOpenInput,
+  input: MatterOpenInput,
   actor: MatterActor,
   now: Date = new Date(),
 ): Promise<{ matter: MatterRow; transition: MatterOpenTransition }> {
-  const input = await matterOfRealm(db, given);
   return db.transaction(async (tx) => {
     const txDb = tx as unknown as Database;
     await lockKey(txDb, input.key);
@@ -371,14 +345,6 @@ export async function listOpenMattersOfKinds(db: Database, kinds: readonly strin
  * with money.
  */
 export function matterVisibility(viewer: MatterViewer): SQL {
-  // The realm first (0414): a test matter always waits for a test login by name (matterOfRealm and the trigger).
-  const realm = viewer.realm === "test"
-    ? sql`(m.owner_user_id is not null and ${testUserSql(sql`m.owner_user_id`)})`
-    : sql`(m.owner_user_id is null or ${liveUserSql(sql`m.owner_user_id`)})`;
-  return sql`(${realm} and ${matterRoleVisibility(viewer)})`;
-}
-
-function matterRoleVisibility(viewer: MatterViewer): SQL {
   if (viewer.role === "owner") return sql`true`;
   // A team lead's role matter is read by the lead of a model of its pages (by the records, not the login's role); a
   // matter of no page has no model: it is the owner's.

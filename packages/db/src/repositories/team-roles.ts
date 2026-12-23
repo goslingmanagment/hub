@@ -121,15 +121,15 @@ export async function revokeTeamRole(
 }
 
 /**
- * The mirror of the person right «ведёт кастомы» (`customs_lead`): held — a customs record on every model of the
- * person's realm; not held — none live. Called by the one writer of rights (`replacePersonRights`).
+ * The mirror of the person right «ведёт кастомы» (`customs_lead`): held — a customs record on every
+ * model; not held — none live. Called by the one writer of rights (`replacePersonRights`).
  */
 export async function mirrorCustomsLeadRight(db: Database, personId: number, held: boolean, byUserId: number | null) {
   if (held) {
     await db.execute(sql`
       insert into team_roles (person_id, model_id, kind, granted_by_user_id)
       select ${personId}, m.id, 'customs', ${byUserId}
-        from models m join people p on p.id = ${personId} and m.is_test = p.is_test
+        from models m join people p on p.id = ${personId}
       on conflict (person_id, model_id, kind) where revoked_at is null do nothing`);
   } else {
     await db.execute(sql`

@@ -21,10 +21,10 @@ function work(startedAt: number, hours: number, ongoing = false): ComputedWork {
 const value = { replyMedianSeconds: 60, unansweredAtEnd: 2, aiUneditedShare: 0.5, messages: 40, replies: 10, repliesWithinHour: 9 };
 
 describe("the team window's key", () => {
-  it("names the window, the pages, the viewer's pages and the realm, never the person asked about", () => {
-    const input = { days: 14, until: "2026-12-18", pages: [3, 1] as const, scope: [1, 3] as const, realm: "live" as const, hideNobody: false };
+  it("names the window, the pages, the viewer's pages, never the person asked about", () => {
+    const input = { days: 14, until: "2026-12-18", pages: [3, 1] as const, scope: [1, 3] as const, hideNobody: false };
     expect(teamWindowKey(input)).toBe(teamWindowKey({ ...input, pages: [1, 3], scope: [3, 1] }));
-    expect(teamWindowKey(input)).toBe("from=2026-12-05|to=2026-12-18|realm=live|pages=[1,3]|scope=[1,3]|hideNobody=false");
+    expect(teamWindowKey(input)).toBe("from=2026-12-05|to=2026-12-18|pages=[1,3]|scope=[1,3]|hideNobody=false");
     expect(teamWindowKey({ ...input, pages: "all", scope: "all" })).not.toBe(teamWindowKey({ ...input, pages: [], scope: [] }));
     expect(teamWindowKey({ ...input, hideNobody: true })).not.toBe(teamWindowKey(input));
   });
@@ -76,7 +76,7 @@ function windowOf(shifts: ComputedWork[], stored: readonly boolean[], extra: Par
   }]));
   const window = {
     now: NOW,
-    input: { days: 7, until: "2026-12-18", now: NOW, pages: "all", scope: "all", realm: "live", hideNobody: false },
+    input: { days: 7, until: "2026-12-18", now: NOW, pages: "all", scope: "all", hideNobody: false },
     window: { from: Date.parse("2026-12-11T21:00:00Z"), to: NOW.getTime(), previousFrom: 0, previousTo: 0, sameTime: true, dates: [] },
     read: { money } as never,
     numbers,

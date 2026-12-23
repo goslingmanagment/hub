@@ -72,10 +72,8 @@ describe("resolveExpectedReviewer", () => {
     expect(logger.warn).not.toHaveBeenCalled();
   });
 
-  it("queries active reviewers in the shift's realm and warns when multiple cover all shift pages", async () => {
+  it("queries active reviewers and warns when multiple cover all shift pages", async () => {
     const execute = vi.fn()
-      // isTestUser
-      .mockResolvedValueOnce({ rows: [{ test: false }] })
       // listShiftReportReviewers
       .mockResolvedValueOnce({
         rows: [
@@ -100,10 +98,10 @@ describe("resolveExpectedReviewer", () => {
     });
 
     expect(picked).toBe(20);
-    expect(execute).toHaveBeenCalledTimes(2);
+    expect(execute).toHaveBeenCalledTimes(1);
     expect(logger.warn).toHaveBeenCalledTimes(1);
     expect(logger.warn).toHaveBeenCalledWith(
-      { shiftId: 55, realm: "live", picked: "alpha-rev", reviewers: ["alpha-rev", "beta-rev"] },
+      { shiftId: 55, picked: "alpha-rev", reviewers: ["alpha-rev", "beta-rev"] },
       expect.stringContaining("multiple active reviewers"),
     );
   });

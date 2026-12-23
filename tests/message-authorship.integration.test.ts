@@ -189,7 +189,7 @@ describe("listPageAuthorshipDays", () => {
     const automatedTexts = await readAutomatedSentTexts(app.db, { from: at(0), to: at(120), pages: [page] });
     expect([...automatedTexts].sort()).toEqual([texts.apart, texts.cyrillic, texts.turkish].sort());
     // The review's page messages, decided by the same rule on the text it reads: the same three.
-    const openings = autoOpenings(await listAllAutomatedTexts(app.db, "live"));
+    const openings = autoOpenings(await listAllAutomatedTexts(app.db));
     const rows = (await listShiftReviewMessages(app.db, {
       userId, pageIds: [page], workedPageIds: [page], from: at(0), to: at(120), horizonHours: 24, burstMinChats: 5,
       deletedUnseenSeconds: 60, broadcastOwnWords: 3, texts: "authorless",

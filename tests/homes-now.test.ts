@@ -70,11 +70,11 @@ vi.mock("../apps/runtime/src/services/shift-book.ts", async (original) => ({
 const numbers = vi.hoisted(() => ({ jobs: [] as unknown[], stored: new Set<number>(), counted: [] as number[] }));
 vi.mock("../apps/runtime/src/services/chatter-numbers.ts", async (original) => ({
   ...(await original<typeof ChatterNumbersModule>()),
-  shiftJobsOf: async (_app: unknown, input: { found: Array<{ userId: number; username: string; shift: ComputedWork }>; realm: "live" }) => ({
+  shiftJobsOf: async (_app: unknown, input: { found: Array<{ userId: number; username: string; shift: ComputedWork }> }) => ({
     jobs: input.found.map((one) => ({ ...one, end: one.shift.endedAt, pages: [], allFansPageIds: [], pageWatches: [], colleagueSpans: [] })),
-    openings: [], realm: input.realm,
+    openings: [],
   }),
-  readLiveJobNumbers: async (_app: unknown, _realm: string, job: ShiftJob) => {
+  readLiveJobNumbers: async (_app: unknown, job: ShiftJob) => {
     numbers.counted.push(job.shift.startedAt);
     return row(7);
   },
@@ -213,23 +213,22 @@ describe("a shift's live numbers under one key", () => {
     pageWatches: [{ pageId: 1, from: shift.startedAt, to: NOW } as ShiftJob["pageWatches"][number]],
     colleagueSpans: [{ pageLabel: "bravo-1", userId: 6, from: NOW - HOUR, to: NOW } as ShiftJob["colleagueSpans"][number]],
   };
-  const key = liveShiftKeyOf("live", job, []);
+  const key = liveShiftKeyOf(job, []);
 
-  it("is the same a minute later, and another for another realm, person, shift, pages or colleague", () => {
+  it("is the same a minute later, and another for another person, shift, pages or colleague", () => {
     const later = NOW + 60_000;
-    expect(liveShiftKeyOf("live", {
+    expect(liveShiftKeyOf({
       ...job, end: later, shift: { ...shift, endedAt: later }, pageWatches: [{ ...job.pageWatches[0]!, to: later }], colleagueSpans: [{ ...job.colleagueSpans[0]!, to: later }],
     }, [])).toBe(key);
     const others = [
-      liveShiftKeyOf("test", job, []),
-      liveShiftKeyOf("live", { ...job, userId: 8 }, []),
-      liveShiftKeyOf("live", { ...job, shift: { ...shift, startedAt: shift.startedAt - 1 } }, []),
+      liveShiftKeyOf({ ...job, userId: 8 }, []),
+      liveShiftKeyOf({ ...job, shift: { ...shift, startedAt: shift.startedAt - 1 } }, []),
       // A lead of one team: the shift cut to that team's page.
-      liveShiftKeyOf("live", { ...job, pages: [job.pages[0]!] }, []),
-      liveShiftKeyOf("live", { ...job, allFansPageIds: [1, 2] }, []),
-      liveShiftKeyOf("live", { ...job, colleagueSpans: [] }, []),
-      liveShiftKeyOf("live", { ...job, pageWatches: [{ ...job.pageWatches[0]!, to: NOW - HOUR }] }, []),
-      liveShiftKeyOf("live", job, ["hey"]),
+      liveShiftKeyOf({ ...job, pages: [job.pages[0]!] }, []),
+      liveShiftKeyOf({ ...job, allFansPageIds: [1, 2] }, []),
+      liveShiftKeyOf({ ...job, colleagueSpans: [] }, []),
+      liveShiftKeyOf({ ...job, pageWatches: [{ ...job.pageWatches[0]!, to: NOW - HOUR }] }, []),
+      liveShiftKeyOf(job, ["hey"]),
     ];
     expect(new Set([key, ...others]).size).toBe(others.length + 1);
   });

@@ -24,11 +24,11 @@ const LIVE_A = 1;
 const LIVE_B = 2;
 
 const row = (source: LiveSource, stamp: string, extra: Partial<LiveRow> = {}): LiveRow =>
-  ({ source, stamp, pageId: null, userId: null, test: null, tag: null, pages: null, ...extra });
-const PAGES: LiveRow[] = [row("page", "", { pageId: LIVE_A, test: false }), row("page", "", { pageId: LIVE_B, test: false })];
+  ({ source, stamp, pageId: null, userId: null, tag: null, pages: null, ...extra });
+const PAGES: LiveRow[] = [row("page", "", { pageId: LIVE_A }), row("page", "", { pageId: LIVE_B })];
 
 const viewer = (extra: Partial<LiveViewer> = {}): LiveViewer => ({
-  test: false, userId: 10, owner: false, pages: new Set([LIVE_A]), customsPages: new Set([LIVE_A]), reportUsers: new Set([10]), ledPages: new Set(), ...extra,
+  userId: 10, owner: false, pages: new Set([LIVE_A]), customsPages: new Set([LIVE_A]), reportUsers: new Set([10]), ledPages: new Set(), ...extra,
 });
 const OWNER = viewer({ userId: 1, owner: true, pages: null, customsPages: null });
 
@@ -71,10 +71,10 @@ describe("what a reader learns", () => {
   });
 
   it("of what waits: their own, their led teams'; about money — the owner alone", async () => {
-    const own = (stamp: string) => row("matters", stamp, { userId: 10, test: false, tag: "" });
-    const ownMoney = (stamp: string) => row("matters", stamp, { userId: 10, test: false, tag: "money" });
-    const owners = (stamp: string) => row("matters", stamp, { test: false, tag: "owner|money" });
-    const leads = (stamp: string) => row("matters", stamp, { test: false, tag: "team_lead", pages: `${LIVE_B}` });
+    const own = (stamp: string) => row("matters", stamp, { userId: 10, tag: "" });
+    const ownMoney = (stamp: string) => row("matters", stamp, { userId: 10, tag: "money" });
+    const owners = (stamp: string) => row("matters", stamp, { tag: "owner|money" });
+    const leads = (stamp: string) => row("matters", stamp, { tag: "team_lead", pages: `${LIVE_B}` });
     expect(await told(viewer(), [own("1")], [own("2")])).toEqual(["matters"]);
     expect(await told(viewer(), [ownMoney("1")], [ownMoney("2")])).toEqual([]);
     expect(await told(viewer(), [owners("1")], [owners("2")])).toEqual([]);
@@ -84,7 +84,7 @@ describe("what a reader learns", () => {
   });
 
   it("of reports: their own and their teams'; of a sale nobody tied yet: the owner alone", async () => {
-    const report = (stamp: string, userId = 20) => row("report", stamp, { userId, test: false });
+    const report = (stamp: string, userId = 20) => row("report", stamp, { userId });
     const untied = (stamp: string) => row("decisions", stamp);
     expect(await told(viewer(), [report("1")], [report("2")])).toEqual([]);
     expect(await told(viewer({ reportUsers: new Set([10, 20]) }), [report("1")], [report("2")])).toEqual(["report"]);
