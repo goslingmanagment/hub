@@ -429,7 +429,7 @@ describe("a colleague's sale written to oneself counts at once", () => {
     const before = await newest(worked, paidSale);
     expect(before.line).toMatchObject({ amountMills: NET });
     const hers = await shiftRow(bella, 29.9, 29.5);
-    // The word as the board writes it, then asked again by hand: the test team is never asked of the ledger, so the
+    // The word as the board writes it, then asked again by hand: a stand with no ledger says «не известно», so the
     // turn is taken here with the ledger's word «the day of anna's report is paid».
     await take("bella", hers, { transactionId: paidSale, statement: "mine" });
     const undone = await rawSession("bella", "DELETE", `/api/v1/shift-reports/${hers}/asks/${paidSale}`);

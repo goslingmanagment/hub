@@ -229,7 +229,7 @@ describe("listPageAuthorshipDays", () => {
     const sale: RuleSale = { ref: "123", pageId, occurredAt: now, netMills: 1000, kind: "tip", holders: ["held"],
       ppvSender: null, postTip: false, campaign: false, lastWriter: null, marks: [], resolution: null, claimedBy: null };
     expect(homeOfSale(sale, works, [], now).reason).toBe("holder");
-    sale.authorsPending = (await saleGaps(app.db, [sale], new Set())).has(123);
+    sale.authorsPending = (await saleGaps(app.db, [sale])).has(123);
     expect(homeOfSale(sale, works, [], now)).toMatchObject({ kind: "unknown", reason: "authors_pending", shares: [] });
     expect(homeOfSale({ ...sale, kind: "ppv", ppvSender: { userId, role: "chatter", leftAt: null } }, works, [], now))
       .toMatchObject({ kind: "shift", reason: "ppv_sender" });

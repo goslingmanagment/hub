@@ -229,7 +229,7 @@ export const saleNobodyResponseSchema = z.object({
     /** Live single-chatter suggestion for open `no_holder` sales; null when 0 or >=2 candidates. */
     suggestion: saleNobodySuggestionSchema.nullable().default(null),
   })),
-  /** Active chatters/team leads of the owner's realm to give a nobody sale to. */
+  /** Active chatters/team leads to give a nobody sale to. */
   candidates: z.array(saleNobodyCandidateSchema).default([]),
   /** Active split decisions waiting for a recipient's shift report («ждёт отчёта»). */
   waitingDecisions: z.array(saleNobodyWaitingDecisionSchema).default([]),

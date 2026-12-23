@@ -277,8 +277,8 @@ export const reversalDeductionRouteSchemas = {
     auth: { kind: "agentKey" },
     tags: ["agent"],
     summary: "Full snapshot of live person/agency chargeback deduction decisions and pending targets for Ledger (needs read:money)",
-    description: "Database only. Returns live-realm person/agency reversal deductions and unresolved person targets (without fanName) "
-      + "with deterministic ETag support (304 Not Modified on matching If-None-Match). Test-realm rows are excluded.",
+    description: "Database only. Returns person/agency reversal deductions and unresolved person targets (without fanName) "
+      + "with deterministic ETag support (304 Not Modified on matching If-None-Match).",
     response: {
       200: agentReversalDeductionsResponseSchema,
       304: z.null(),

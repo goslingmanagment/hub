@@ -4,7 +4,6 @@ import {
   listHandinPeopleOfUsers,
   listRecipientOpenShifts,
   listSaleDeliveries,
-  listTestPageIds,
   listVisiblePages,
   type Database,
   type RecipientOpenShift,
@@ -29,9 +28,9 @@ export type LandingShift = Pick<RecipientOpenShift, "shiftId" | "state" | "start
 export const modelOfCatalog = (catalog: { info: ReadonlyMap<string, { modelSlug: string }> }) =>
   (pageLabel: string): string => catalog.info.get(pageLabel)?.modelSlug ?? pageLabel;
 
-/** The pages of both realms as the landing reads them: a page's model by its label, a page's label by its id. In turn. */
+/** The pages as the landing reads them: a page's model by its label, a page's label by its id. */
 export async function landingPagesOf(db: Database): Promise<{ modelOf: (pageLabel: string) => string; pageLabelOf: (pageId: number) => string | null }> {
-  const pages = [...await listVisiblePages(db), ...await listVisiblePages(db, await listTestPageIds(db))];
+  const pages = await listVisiblePages(db);
   const models = new Map(pages.map((page) => [page.label, page.modelSlug ?? page.label]));
   const labels = new Map(pages.map((page) => [page.id, page.label]));
   return { modelOf: (pageLabel) => models.get(pageLabel) ?? pageLabel, pageLabelOf: (pageId) => labels.get(pageId) ?? null };

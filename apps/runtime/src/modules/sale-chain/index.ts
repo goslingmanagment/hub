@@ -28,8 +28,7 @@ export function registerSaleChainRoutes(server: ApiServer, ctx: ApiModuleContext
       : role === "team_lead"
         ? { kind: "team_lead", userId: principal.user.id, pageIds }
         : { kind: "chatter", userId: principal.user.id, pageIds };
-    // The sale must be of the principal's realm; a test realm's chain asks the ledger nothing.
-    return readSaleChain(appContext, viewer, request.query, { realmOf: principal });
+    return readSaleChain(appContext, viewer, request.query);
   });
 
   // «Продажи → Список продаж» (products plan §2.3): every sale of the viewer's teams, whose and why, the report it is in.

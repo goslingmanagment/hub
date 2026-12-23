@@ -102,9 +102,7 @@ function decided(
 
 export interface AgentTeamSalesInput {
   from: Date; to: Date; now: Date; pages: ReadonlyArray<{ id: number; label: string }>;
-  /** Whose work (sandbox/realm.ts): the live agency's by default; a test key's, the test team's; the homes job, both. */
-  realm?: "live" | "test" | "both";
-  /** `listLoginPeople` of the same realm, read already. */
+  /** `listLoginPeople`, read already. */
   loginPeople?: LoginPeople | undefined;
 }
 
@@ -131,11 +129,10 @@ export async function readAgentTeamSalesFacts(db: Database, input: AgentTeamSale
   const workTo = new Date(Math.min(now.getTime(), to.getTime() + AGENT_TEAM_SALES_WORK_AFTER_DAYS * DAY_MS));
   const pageIds = input.pages.map((page) => page.id);
 
-  const realm = input.realm ?? "live";
   const [people, sales, loginPeople] = await together(db, [
     () => readPeopleWork(db, { from: workFrom, to: workTo, now, pages: "all" }, { inTurn: isTransactionHandle(db) }),
     async (): Promise<ShiftSale[]> => (pageIds.length === 0 ? [] : await listShiftSales(db, { pageIds, from, to })),
-    async () => input.loginPeople ?? await listLoginPeople(db, realm),
+    async () => input.loginPeople ?? await listLoginPeople(db),
   ]);
   const allWorks = [...people].flatMap(([userId, person]) => person.work.map((work) => ({ userId, username: person.username, work })));
   const ids = sales.map((sale) => sale.transactionId);

@@ -198,8 +198,8 @@ async function withShareDays(
     for (const [id, lines] of countedLinesOf(await listCurrentReportsOfSales(db, unread))) if (wanted.has(id)) counted.set(id, lines);
   }
   if (deliveries.size === 0 && counted.size === 0) return;
-  // Whose each login is, of both realms (the sales are already the reader's): a share's person's every login.
-  const logins = counted.size === 0 ? LOGINS_ALONE : known.logins ?? peopleLoginsOf(await listLoginPeople(db, "both"));
+  // Whose each login is: a share's person's every login.
+  const logins = counted.size === 0 ? LOGINS_ALONE : known.logins ?? peopleLoginsOf(await listLoginPeople(db));
   const days = new Map<number, string>();
   for (const id of ids) {
     const at = facts.get(id)?.occurredAt;
@@ -435,12 +435,9 @@ export function peopleLoginsOf(
 /** Each login a person of its own, names unknown: for a read with no registry at hand. */
 export const LOGINS_ALONE: PeopleLogins = peopleLoginsOf([]);
 
-/**
- * Whose each login is: one read per request, of the reader's realm (sandbox/realm.ts; a test person's logins are the
- * test realm's) — "both" for a read that serves either.
- */
-export async function readPeopleLogins(db: Database, realm: "live" | "test" | "both" = "live"): Promise<PeopleLogins> {
-  return peopleLoginsOf(await listLoginPeople(db, realm));
+/** Whose each login is: one read per request. */
+export async function readPeopleLogins(db: Database): Promise<PeopleLogins> {
+  return peopleLoginsOf(await listLoginPeople(db));
 }
 
 /** A person's shift or look-in a share may land on, as the screen computed it. */

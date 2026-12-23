@@ -489,31 +489,29 @@ describe("SQL pre-limit filtering and agentSaleQuestions delegation to payoutSal
     return { db, executed };
   }
 
-  it("listSaleClaims pushes pageIds and realm filters into SQL BEFORE limit and omits LIMIT when limit is null", async () => {
+  it("listSaleClaims pushes the pageIds filter into SQL BEFORE limit and omits LIMIT when limit is null", async () => {
     const { db, executed } = makeStubDb(() => []);
     await listSaleClaims(db, {
       kinds: ["question", "imported"],
       states: ["owner", "asked"],
       pageIds: [1, 2],
-      realm: "live",
       limit: 200,
     });
     expect(executed).toHaveLength(1);
     const first = executed[0]!.sql.toLowerCase();
     expect(first).toContain("c.page_id = any(");
-    expect(first).toContain("is_test");
     expect(first.indexOf("c.page_id = any(")).toBeLessThan(first.indexOf("limit"));
 
     // Empty page grant without includeNullPage returns immediately without touching SQL.
-    expect(await listSaleClaims(db, { pageIds: [], realm: "live" })).toEqual([]);
+    expect(await listSaleClaims(db, { pageIds: [] })).toEqual([]);
     expect(executed).toHaveLength(1);
 
     // limit: null runs without a SQL LIMIT so person-relevance runs before any cap.
-    await listSaleClaims(db, { states: ["owner", "asked"], realm: "live", limit: null });
+    await listSaleClaims(db, { states: ["owner", "asked"], limit: null });
     expect(executed[1]!.sql.toLowerCase()).not.toContain("limit");
   });
 
-  it("listSaleQuestionsSaid with person delegates to payoutSaleBlockers, respects realm, and throws 404 for unknown person", async () => {
+  it("listSaleQuestionsSaid with person delegates to payoutSaleBlockers and throws 404 for unknown person", async () => {
     const { db, executed } = makeStubDb((sqlText) => {
       if (sqlText.includes("from people p")) {
         return [{
@@ -602,7 +600,6 @@ describe("SQL pre-limit filtering and agentSaleQuestions delegation to payoutSal
     const app = { db, config: {}, logger: { warn: () => undefined } } as never;
     const answer = await listSaleQuestionsSaid(app, {
       pageIds: [1],
-      realm: "live",
       open: true,
       format: "md",
       person: "anna",
@@ -625,10 +622,9 @@ describe("SQL pre-limit filtering and agentSaleQuestions delegation to payoutSal
     expect(answer.markdown).toContain("Покрытие неполное");
     expect(executed.some((entry) => entry.sql.includes("from sale_claims c") && !entry.sql.toLowerCase().includes("limit"))).toBe(true);
 
-    // Unknown (or cross-realm) person throws 404 through agentSaleQuestions.
+    // Unknown person throws 404 through agentSaleQuestions.
     await expect(listSaleQuestionsSaid(app, {
       pageIds: [1],
-      realm: "live",
       open: true,
       format: "json",
       person: "missing-person",
@@ -639,7 +635,6 @@ describe("SQL pre-limit filtering and agentSaleQuestions delegation to payoutSal
       person: "ledger-only",
       fallbackName: "Вика",
       pageScope: "owner",
-      realm: "live",
     });
     expect(ownerMissing.person).toBeNull();
     expect(ownerMissing.coverage).toEqual({ state: "partial", reasons: ["person_not_in_hub"] });

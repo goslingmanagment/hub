@@ -138,7 +138,7 @@ const WINDOW_CHECKS: readonly WindowCheck[] = [
         order by t.occurred_at, t.id`)).rows
         .map((row) => ({ ref: row.ref, pageId: Number(row.page_id), occurredAt: new Date(row.occurred_at).getTime() }));
       const old = await timed(() => legacySaleGaps(db, sales));
-      const fresh = await timed(() => saleGaps(db, sales, new Set()));
+      const fresh = await timed(() => saleGaps(db, sales));
       // The answer whole, the order of the sales and of the people at the page included.
       const same = isDeepStrictEqual([...old.value], [...fresh.value]);
       const difference = exceptAll([...old.value], [...fresh.value]);

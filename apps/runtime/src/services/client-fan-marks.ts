@@ -121,7 +121,7 @@ export async function readClientFanMarks(
   // «Был чарджбэк» / «Был возврат» (0454), on both platforms: the person across every live page, no page named, no sum.
   const chargebackRisk = test || fan === null
     ? null
-    : await getPersonChargebackRisk(app.db, { fanId: fan.id, pageId: page.id, realm: "live", allowedPageIds: null });
+    : await getPersonChargebackRisk(app.db, { fanId: fan.id, pageId: page.id, allowedPageIds: null });
   const empty: ClientFanMarksResponse = {
     pageLabel: page.label, fanRef: input.fanRef, lists: [], blocklist: [], listsReadAt: null, blocklistReadAt: null, accountState, chargebackRisk,
   };

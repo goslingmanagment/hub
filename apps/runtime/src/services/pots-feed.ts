@@ -15,9 +15,7 @@ import type { AppContext } from "../bootstrap.ts";
 
 /**
  * The pot distributions feed (0443, Contract K2): every posted or reversed Workboard pot distribution change after a
- * cursor, in the order the feed placed it. Follows `sale-homes-feed.ts` (`release -> place -> list`) and filters the
- * caller's realm (`is_test`) in SQL BEFORE `held`, `limit`, or `next`, so test rows never enter a live key's feed,
- * held list, or cursor.
+ * cursor, in the order the feed placed it. Follows `sale-homes-feed.ts` (`release -> place -> list`).
  *
  * A distribution is held for an agent key if ANY page of the pot (`pots.page_ids` union its parts' `page_id`) is
  * outside the key's granted `principal.pageIds`.
@@ -47,22 +45,20 @@ export async function readPotDistributionsFeed(
     since?: string | undefined;
     limit: number;
     agentKeyId?: number | undefined;
-    realm?: "live" | "test";
   },
   now: Date = new Date(),
 ): Promise<AgentPotDistributionsFeedResponse> {
   const { db } = app;
-  const isTest = input.realm === "test";
   const afterSeq = input.since === undefined ? 0 : Number(input.since);
 
   // 1. Release held items whose pot + parts pages are all now granted (re-placed at the end under the advisory lock).
   if (input.agentKeyId !== undefined) {
-    await releasePotDistributionChangesHeld(db, { agentKeyId: input.agentKeyId, pageIds: input.pageIds, isTest });
+    await releasePotDistributionChangesHeld(db, { agentKeyId: input.agentKeyId, pageIds: input.pageIds });
   }
   // 2. Place any newly committed changes after every place given before.
   await placePotDistributionChanges(db);
-  // 3. List placed changes strictly within the caller's realm (filtering test rows BEFORE `held` and `limit`).
-  const placed = await listPotDistributionChangesAfter(db, { afterSeq, limit: input.limit, isTest });
+  // 3. List placed changes after the cursor.
+  const placed = await listPotDistributionChangesAfter(db, { afterSeq, limit: input.limit });
 
   const granted = new Set(input.pageIds);
   const placedDistIds = placed.changes.map((change) => change.distributionId);
@@ -75,7 +71,7 @@ export async function readPotDistributionsFeed(
   let allHeldRows: PotDistributionChangeRow[] = newlyHeld;
   if (input.agentKeyId !== undefined) {
     await holdPotDistributionChanges(db, { agentKeyId: input.agentKeyId, changeIds: newlyHeld.map((change) => change.id) });
-    allHeldRows = await listPotDistributionChangesHeld(db, { agentKeyId: input.agentKeyId, isTest });
+    allHeldRows = await listPotDistributionChangesHeld(db, { agentKeyId: input.agentKeyId });
   }
 
   const extraHeldDistIds = allHeldRows

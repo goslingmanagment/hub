@@ -37,9 +37,7 @@ export type TransactionSource =
   // 0341: the OnlyFans feed from the chat extension on ChatSpace — a purchase
   // or a tip the page's socket announced, a row of the page's sales ledger.
   | "chatspace:ws"
-  | "chatspace:ledger"
-  // 0414: the test realm's seed (apps/runtime/src/services/sandbox/seed.ts), on test pages only.
-  | "sandbox";
+  | "chatspace:ledger";
 
 export interface UpsertTransactionInput {
   platformAccountId: number;

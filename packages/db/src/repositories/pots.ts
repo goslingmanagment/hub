@@ -78,7 +78,7 @@ export async function setPotsSwitch(db: Database, input: { potsFrom: string | nu
 
 export async function countActivePotDistributions(db: Database): Promise<number> {
   const result = await db.execute<{ n: string | number }>(sql`
-    select count(*)::bigint as n from pot_distributions where reversed_at is null and not hub_pot_is_test(pot_id)`);
+    select count(*)::bigint as n from pot_distributions where reversed_at is null`);
   return num(result.rows[0]?.n ?? 0);
 }
 
@@ -88,8 +88,8 @@ export async function hasLiveDistributionsBefore(db: Database, day: string): Pro
     select exists (select 1 from pot_distributions d
       left join pot_distribution_parts pp on pp.distribution_id = d.id
       left join transactions t on t.id = pp.transaction_id
-      where not hub_pot_is_test(d.pot_id) and (d.day < ${day}::date
-        or coalesce(pp.sale_day, (t.occurred_at at time zone 'Europe/Moscow')::date) < ${day}::date)) as found`);
+      where d.day < ${day}::date
+        or coalesce(pp.sale_day, (t.occurred_at at time zone 'Europe/Moscow')::date) < ${day}::date) as found`);
   return result.rows[0]!.found;
 }
 
@@ -171,7 +171,6 @@ export interface PotRow {
   modelId: number;
   modelSlug: string;
   modelName: string;
-  isTest: boolean;
   pageIds: number[];
   intakeReasons: PotIntakeReason[];
   opensOn: string;
@@ -195,7 +194,6 @@ function potOf(row: Row): PotRow {
     modelId: num(row.model_id),
     modelSlug: String(row.model_slug),
     modelName: String(row.model_name),
-    isTest: Boolean(row.is_test),
     pageIds: numArray(row.page_ids),
     intakeReasons: strArray(row.intake_reasons) as PotIntakeReason[],
     opensOn: String(row.opens_on),
@@ -215,7 +213,7 @@ function potOf(row: Row): PotRow {
 }
 
 const POT_SELECT = sql`
-  select p.id, p.code, p.name, p.model_id, m.slug as model_slug, m.name as model_name, m.is_test,
+  select p.id, p.code, p.name, p.model_id, m.slug as model_slug, m.name as model_name,
     p.page_ids, p.intake_reasons,
     to_char(p.opens_on, 'YYYY-MM-DD') as opens_on,
     to_char(p.closes_on, 'YYYY-MM-DD') as closes_on,
@@ -224,11 +222,9 @@ const POT_SELECT = sql`
   from pots p
   join models m on m.id = p.model_id`;
 
-export async function listPots(db: Database, realm: "live" | "test" | "both" = "live"): Promise<PotRow[]> {
-  const where = realm === "both" ? sql`` : realm === "test" ? sql`where m.is_test` : sql`where not m.is_test`;
+export async function listPots(db: Database): Promise<PotRow[]> {
   const result = await db.execute<Row>(sql`
     ${POT_SELECT}
-    ${where}
     order by (p.state = 'open') desc, p.opens_on desc, p.code asc`);
   return result.rows.map(potOf);
 }
@@ -543,12 +539,12 @@ export interface OwnPotLineRow {
 }
 
 /**
- * A person's own lines (`lines[].personCode`) of the non-reversed distributions of pots of `realm` (by the pot's model)
- * whose day is in `[from, to]`, oldest first.
+ * A person's own lines (`lines[].personCode`) of the non-reversed distributions whose day is in `[from, to]`, oldest
+ * first.
  */
 export async function listOwnPotLines(
   db: Database,
-  input: { personCode: string; from: string; to: string; realm: "live" | "test" },
+  input: { personCode: string; from: string; to: string },
 ): Promise<OwnPotLineRow[]> {
   const result = await db.execute<Row>(sql`
     select d.id as distribution_id, d.pot_id, p.code as pot_code, p.name as pot_name, p.page_ids as pot_page_ids,
@@ -556,11 +552,9 @@ export async function listOwnPotLines(
       jsonb_array_length(d.lines) as split_count, d.formula ->> 'kind' as formula_kind
     from pot_distributions d
     join pots p on p.id = d.pot_id
-    join models m on m.id = p.model_id
     cross join lateral jsonb_array_elements(d.lines) as line
     where d.reversed_at is null
       and d.day >= ${input.from}::date and d.day <= ${input.to}::date
-      and m.is_test = ${input.realm === "test"}
       and line ->> 'personCode' = ${input.personCode}
     order by d.day asc, d.id asc`);
   return result.rows.map((row) => ({
@@ -585,7 +579,6 @@ export interface PotSaleHomeRow {
   pageLabel: string;
   modelId: number;
   modelSlug: string;
-  isTest: boolean;
   canonicalType: string;
   occurredAt: Date;
   day: string;
@@ -602,7 +595,6 @@ function potSaleHomeOf(row: Row): PotSaleHomeRow {
     pageLabel: String(row.page_label),
     modelId: num(row.model_id),
     modelSlug: String(row.model_slug),
-    isTest: Boolean(row.is_test),
     canonicalType: String(row.canonical_type ?? "tip"),
     occurredAt: new Date(String(row.occurred_at)),
     day: String(row.day),
@@ -613,13 +605,12 @@ function potSaleHomeOf(row: Row): PotSaleHomeRow {
   };
 }
 
-/** All `sale_homes` rows with `home = 'pot'` on/after `potsFrom` (Moscow) in `realm`, oldest first. */
+/** All `sale_homes` rows with `home = 'pot'` on/after `potsFrom` (Moscow), oldest first. */
 export async function listPotSaleHomesSince(
   db: Database,
-  input: { sinceDay: string; realm: "live" | "test" | "both"; day?: string; pageIds?: readonly number[] },
+  input: { sinceDay: string; day?: string; pageIds?: readonly number[] },
 ): Promise<PotSaleHomeRow[]> {
   const fromIso = `${input.sinceDay}T00:00:00+03:00`;
-  const realmSql = input.realm === "both" ? sql`` : input.realm === "test" ? sql`and m.is_test` : sql`and not m.is_test`;
   const daySql = input.day === undefined
     ? sql``
     : sql`and h.occurred_at >= ${`${input.day}T00:00:00+03:00`}::timestamptz
@@ -628,7 +619,7 @@ export async function listPotSaleHomesSince(
     ? sql``
     : input.pageIds.length === 0 ? sql`and false` : sql`and h.page_id = any(${ids(input.pageIds)})`;
   const result = await db.execute<Row>(sql`
-    select h.transaction_id, h.page_id, p.label as page_label, p.model_id, m.slug as model_slug, m.is_test,
+    select h.transaction_id, h.page_id, p.label as page_label, p.model_id, m.slug as model_slug,
       t.canonical_type::text as canonical_type, h.occurred_at,
       to_char(h.occurred_at at time zone 'Europe/Moscow', 'YYYY-MM-DD') as day,
       h.net_mills, h.home, h.reason, h.pot
@@ -639,7 +630,6 @@ export async function listPotSaleHomesSince(
     where h.home = 'pot'
       and h.occurred_at >= ${fromIso}::timestamptz
       and h.net_mills > 0
-      ${realmSql}
       ${daySql}
       ${pageSql}
     order by h.occurred_at asc, h.transaction_id asc`);
@@ -651,7 +641,7 @@ export async function listSaleHomesForPotCheck(db: Database, transactionIds: rea
   const unique = [...new Set(transactionIds.filter(Number.isSafeInteger))];
   if (unique.length === 0) return new Map();
   const result = await db.execute<Row>(sql`
-    select h.transaction_id, h.page_id, p.label as page_label, p.model_id, m.slug as model_slug, m.is_test,
+    select h.transaction_id, h.page_id, p.label as page_label, p.model_id, m.slug as model_slug,
       t.canonical_type::text as canonical_type, h.occurred_at,
       to_char(h.occurred_at at time zone 'Europe/Moscow', 'YYYY-MM-DD') as day,
       h.net_mills, h.home, h.reason, h.pot
@@ -677,7 +667,6 @@ export interface ActivePotPartForReconcile {
   potClosesOn: string | null;
   potState: PotState;
   distributionDay: string;
-  isTest: boolean;
   transactionId: number;
   pageId: number;
   baseMills: number;
@@ -696,12 +685,11 @@ export async function listActivePotPartsForDay(db: Database, day: string): Promi
       p.page_ids as pot_page_ids,
       to_char(p.opens_on, 'YYYY-MM-DD') as pot_opens_on,
       to_char(p.closes_on, 'YYYY-MM-DD') as pot_closes_on,
-      p.state as pot_state, m.is_test,
+      p.state as pot_state,
       pp.transaction_id, pp.page_id, pp.base_mills
     from pot_distribution_parts pp
     join pot_distributions d on d.id = pp.distribution_id
     join pots p on p.id = d.pot_id
-    join models m on m.id = p.model_id
     where d.reversed_at is null and exists (
       select 1 from pot_distribution_parts affected left join transactions t on t.id = affected.transaction_id
       where affected.distribution_id = d.id and (
@@ -721,7 +709,6 @@ export async function listActivePotPartsForDay(db: Database, day: string): Promi
     potClosesOn: text(row.pot_closes_on),
     potState: String(row.pot_state) as PotState,
     distributionDay: String(row.distribution_day),
-    isTest: Boolean(row.is_test),
     transactionId: num(row.transaction_id),
     pageId: num(row.page_id),
     baseMills: num(row.base_mills),
@@ -737,12 +724,11 @@ export async function listActivePotPartsForTransactions(db: Database, transactio
       p.code as pot_code, p.name as pot_name, p.auto_post, p.page_ids as pot_page_ids,
       to_char(p.opens_on, 'YYYY-MM-DD') as pot_opens_on,
       to_char(p.closes_on, 'YYYY-MM-DD') as pot_closes_on,
-      p.state as pot_state, m.is_test,
+      p.state as pot_state,
       pp.transaction_id, pp.page_id, pp.base_mills
     from pot_distribution_parts pp
     join pot_distributions d on d.id = pp.distribution_id
     join pots p on p.id = d.pot_id
-    join models m on m.id = p.model_id
     where d.reversed_at is null and pp.transaction_id = any(${ids(unique)})
     order by d.id, pp.transaction_id`);
   return result.rows.map((row) => ({
@@ -756,25 +742,21 @@ export async function listActivePotPartsForTransactions(db: Database, transactio
     potClosesOn: text(row.pot_closes_on),
     potState: String(row.pot_state) as PotState,
     distributionDay: String(row.distribution_day),
-    isTest: Boolean(row.is_test),
     transactionId: num(row.transaction_id),
     pageId: num(row.page_id),
     baseMills: num(row.base_mills),
   }));
 }
 
-/** Catalog of models and active pages for a realm, used by the Workboard pots screen and Create Page Pots. */
+/** Catalog of models and active pages, used by the Workboard pots screen and Create Page Pots. */
 export async function listPotCatalogModelsAndPages(
   db: Database,
-  realm: "live" | "test",
 ): Promise<Array<{ modelId: number; modelSlug: string; modelName: string; pages: Array<{ id: number; label: string; platform: string }> }>> {
-  const isTest = realm === "test";
   const result = await db.execute<Row>(sql`
     select m.id as model_id, m.slug as model_slug, m.name as model_name,
       p.id as page_id, p.label as page_label, p.platform::text as platform
     from models m
     left join pages p on p.model_id = m.id and p.status = 'active'
-    where m.is_test = ${isTest}
     order by m.name asc, m.id asc, p.label asc`);
   const byModel = new Map<number, { modelId: number; modelSlug: string; modelName: string; pages: Array<{ id: number; label: string; platform: string }> }>();
   for (const row of result.rows) {

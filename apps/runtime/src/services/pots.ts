@@ -83,7 +83,6 @@ import {
   type PotRoutingSpec,
 } from "./pots-rules.ts";
 import { POT_OBSHAK } from "./sale-rule.ts";
-import { realmOf, requireSameRealm } from "./sandbox/realm.ts";
 import { loadParticipantContext, type ParticipantLookupContext } from "./page-workers.ts";
 import { outstandingPotDeduction, remainingPotSaleBase } from "./reversal-deduction-rules.ts";
 import { absorbPotChargesWithin } from "./reversal-deductions.ts";
@@ -190,11 +189,11 @@ export function potMarkerNamed(): ConflictError {
  *    so a decision never stores the marker for a pot the caller meant.
  *  - For day < `pots_from` (or while `pots_from` is null): the pot is the ledger's — the code named, else the sale's own
  *    real pot (`fallbackHomePot`, not the marker) — validated against ledger `GET /v1/pots/{slug}` (`pages`, `starts_at`,
- *    `ends_at`; 409 if not covered; no ledger HTTP for the test realm or an unconfigured dev/test ledger). No real code:
+ *    `ends_at`; 409 if not covered; no ledger HTTP for an unconfigured dev/test ledger). No real code:
  *    409 — the ledger has no pot `obshak`, and a decision naming it would take the sale off the person's report while no
  *    pot takes it. `ledgerMarker` — Workboard's own press alone, whose window has no field for a code: the marker is kept
  *    as it was, and the ledger's job asks for the code (follow.go); every door names one.
- *  - For day >= `pots_from`: validates Hub pot exists in the same realm, is `open`, and covers page + day (409 if not).
+ *  - For day >= `pots_from`: validates Hub pot exists, is `open`, and covers page + day (409 if not).
  *    When `requestedPot` is omitted (e.g., Workboard «Остаётся в общаке» / pot offer), resolves the unique open Hub pot
  *    covering `(pageId, day)` instead of hardcoding `POT_OBSHAK`.
  */
@@ -207,20 +206,18 @@ export async function validatePotDecisionTarget(
     requestedPot: string | null;
     fallbackHomePot?: string | null;
     fallbackReason?: string | null;
-    isTest: boolean;
   },
   options: { fetchImpl?: typeof fetch; ledgerMarker?: boolean } = {},
 ): Promise<{ era: "hub" | "ledger"; potCode: string }> {
   const { potsFrom } = await readPotsSwitch(app.db);
-  const realm = input.isTest ? "test" : "live";
   const explicit = input.requestedPot !== null && input.requestedPot.trim() !== "" ? input.requestedPot.trim() : null;
   if (explicit === POT_OBSHAK) throw potMarkerNamed();
 
   if (potsFrom !== null && input.day >= potsFrom) {
-    const realmPots = await listPots(app.db, realm);
+    const pots = await listPots(app.db);
 
     if (explicit !== null) {
-      const pot = realmPots.find((one) => one.code === explicit);
+      const pot = pots.find((one) => one.code === explicit);
       if (pot === undefined || pot.state !== "open" || !potCoversPageDay(pot, input.pageId, input.day)) {
         throw new ConflictError(`На ${input.day} открытого общака «${explicit}» для страницы ${input.pageLabel} нет`, {
           reason: "pot_not_covered",
@@ -232,11 +229,11 @@ export async function validatePotDecisionTarget(
     // No explicit code: prefer current explicit home pot if valid & open, else unique open page pot, else unique open pot.
     const homeExplicit = input.fallbackHomePot && input.fallbackHomePot !== POT_OBSHAK ? input.fallbackHomePot.trim() : null;
     if (homeExplicit !== null) {
-      const pot = realmPots.find((one) => one.code === homeExplicit && one.state === "open" && potCoversPageDay(one, input.pageId, input.day));
+      const pot = pots.find((one) => one.code === homeExplicit && one.state === "open" && potCoversPageDay(one, input.pageId, input.day));
       if (pot !== undefined) return { era: "hub", potCode: pot.code };
     }
 
-    const openCovering = realmPots.filter((pot) => pot.state === "open" && potCoversPageDay(pot, input.pageId, input.day));
+    const openCovering = pots.filter((pot) => pot.state === "open" && potCoversPageDay(pot, input.pageId, input.day));
     const reasonMatches = input.fallbackReason === "post_tip" || input.fallbackReason === "campaign"
       ? openCovering.filter((pot) => pot.intakeReasons.includes(input.fallbackReason as PotIntakeReason))
       : openCovering.filter((pot) => pot.intakeReasons.length > 0);
@@ -264,7 +261,7 @@ export async function validatePotDecisionTarget(
     );
   }
 
-  if (!input.isTest && (app.config.ledgerPayoutsKey != null || options.fetchImpl !== undefined)) {
+  if (app.config.ledgerPayoutsKey != null || options.fetchImpl !== undefined) {
     const body = await ledgerGet(app, `/v1/pots/${encodeURIComponent(slug)}`, {}, {
       client: "workboard-pots",
       absentOn: [404],
@@ -296,7 +293,7 @@ export async function validatePotDecisionTarget(
  */
 export async function recheckPotDecisionTarget(
   db: Database,
-  input: { pageId: number; pageLabel: string; day: string; isTest: boolean },
+  input: { pageId: number; pageLabel: string; day: string },
   target: { era: "hub" | "ledger"; potCode: string },
 ): Promise<void> {
   const { potsFrom } = await readPotsSwitch(db);
@@ -305,7 +302,7 @@ export async function recheckPotDecisionTarget(
     throw new ConflictError("Пока решение ждало очереди, день перехода на общаки Workboard сменился: прочитайте продажу снова", { reason: "pot_not_covered" });
   }
   if (era === "ledger") return;
-  const pot = (await listPots(db, input.isTest ? "test" : "live")).find((one) => one.code === target.potCode);
+  const pot = (await listPots(db)).find((one) => one.code === target.potCode);
   if (pot === undefined || pot.state !== "open" || !potCoversPageDay(pot, input.pageId, input.day)) {
     throw new ConflictError(`На ${input.day} открытого общака «${target.potCode}» для страницы ${input.pageLabel} больше нет`, { reason: "pot_not_covered" });
   }
@@ -468,7 +465,7 @@ async function toDistributionWires(db: Database, rows: readonly PotDistributionR
   }));
 }
 
-interface RealmPotSnapshot {
+interface PotsSnapshot {
   potsFrom: string | null;
   pots: PotRow[];
   statsByPot: Map<number, PotStatsEntry>;
@@ -482,9 +479,9 @@ interface RealmPotSnapshot {
   unrouted: PotUnroutedSale[];
 }
 
-async function computeRealmPotSnapshot(db: Database, realm: "live" | "test"): Promise<RealmPotSnapshot> {
+async function computePotsSnapshot(db: Database): Promise<PotsSnapshot> {
   const { potsFrom } = await readPotsSwitch(db);
-  const pots = await listPots(db, realm);
+  const pots = await listPots(db);
   const specs = routingSpecsOf(pots);
   const potIds = pots.map((p) => p.id);
   const [distSummaries, activePotDeductions] = await Promise.all([
@@ -528,12 +525,12 @@ async function computeRealmPotSnapshot(db: Database, realm: "live" | "test"): Pr
 
   const unrouted: PotUnroutedSale[] = [];
   if (potsFrom !== null) {
-    const sales = await listPotSaleHomesSince(db, { sinceDay: potsFrom, realm });
+    const sales = await listPotSaleHomesSince(db, { sinceDay: potsFrom });
     const saleTxIds = sales.map((sale) => sale.transactionId);
     const [distributedAll, absorbedAll, pendingHeld] = await Promise.all([
       sumActiveDistributedByTransactions(db, saleTxIds),
       sumActiveAbsorbedByTransactions(db, saleTxIds),
-      listPendingPotChargebackTransactionIds(db, realm, saleTxIds),
+      listPendingPotChargebackTransactionIds(db, saleTxIds),
     ]);
 
     for (const sale of sales) {
@@ -587,18 +584,18 @@ export interface PendingPotSale {
 }
 
 /**
- * The realm's base the pots will still post by themselves, sale by sale, from the same snapshot as the owner's
+ * The base the pots will still post by themselves, sale by sale, from the same snapshot as the owner's
  * «Общаки»: a sale routed to an open auto-post pot with remaining base > 0, not held against auto-post (an owner's
  * reversal leaves it to a post by hand, as does a pot without auto-post: no promise to a person there), and not held
  * by a pending chargeback or unpaid pot debt. For a person's own expected share (`accountPots`, pots-mine.ts).
  */
-export async function listPendingPotSales(db: Database, realm: "live" | "test"): Promise<{
+export async function listPendingPotSales(db: Database): Promise<{
   potsFrom: string | null;
   pots: PotRow[];
   pending: PendingPotSale[];
   statsByPot: ReadonlyMap<number, Pick<PotStatsEntry, "balanceMills" | "outstandingChargeMills">>;
 }> {
-  const snapshot = await computeRealmPotSnapshot(db, realm);
+  const snapshot = await computePotsSnapshot(db);
   const candidates: PendingPotSale[] = [];
   for (const pot of snapshot.pots) {
     const outstanding = snapshot.statsByPot.get(pot.id)?.outstandingChargeMills ?? 0;
@@ -618,9 +615,9 @@ export async function listPendingPotSales(db: Database, realm: "live" | "test"):
   };
 }
 
-/** Keeps the single aggregate `pot.unrouted:open` health matter in sync for the live realm (no per-sale matters). */
+/** Keeps the single aggregate `pot.unrouted:open` health matter in sync (no per-sale matters). */
 export async function syncUnroutedPotMatter(db: Database, now: Date): Promise<number> {
-  const snapshot = await computeRealmPotSnapshot(db, "live");
+  const snapshot = await computePotsSnapshot(db);
   const key = `${POT_UNROUTED_KIND}:open`;
   if (snapshot.unrouted.length === 0) {
     const closed = await closeMatter(db, { key, how: "resolved", writer: "server" }, SYSTEM, now);
@@ -650,21 +647,17 @@ export async function syncUnroutedPotMatter(db: Database, now: Date): Promise<nu
 
 export async function readPotsList(
   app: PotsApp,
-  principal: HumanAuthPrincipal,
   options: { fetchImpl?: typeof fetch; now?: Date; includeLegacyArchive?: boolean } = {},
 ): Promise<PotsListResponse> {
   const now = options.now ?? new Date();
-  const realm = realmOf(principal);
   const [snapshot, pages, models, peopleRows, legacyArchive] = await Promise.all([
-    computeRealmPotSnapshot(app.db, realm),
+    computePotsSnapshot(app.db),
     listMatterPageLabels(app.db),
-    listPotCatalogModelsAndPages(app.db, realm),
-    listPersonRows(app.db, realm),
+    listPotCatalogModelsAndPages(app.db),
+    listPersonRows(app.db),
     options.includeLegacyArchive === false
       ? Promise.resolve({ available: false, error: null, pots: [] as LegacyLedgerPot[] })
-      : realm === "test"
-        ? Promise.resolve({ available: false, error: "В тестовой команде архив ledger не читается", pots: [] as LegacyLedgerPot[] })
-        : readLegacyLedgerPots(app, options),
+      : readLegacyLedgerPots(app, options),
   ]);
 
   return {
@@ -684,21 +677,18 @@ export async function readPotsList(
 
 export async function readPotDetail(
   app: PotsApp,
-  principal: HumanAuthPrincipal,
   potId: number,
   now: Date = new Date(),
   participantDay = moscowDayOf(now.getTime()),
 ): Promise<PotDetailResponse> {
   const pot = await findPotById(app.db, potId);
   if (pot === null) throw new NotFoundError("Общак не найден");
-  requireSameRealm(principal, pot.isTest, () => new NotFoundError("Общак не найден"));
 
-  const realm = pot.isTest ? "test" : "live";
   const [snapshot, pages, distributions, participantCtx, potDeductions, activeAbsorptionsHere] = await Promise.all([
-    computeRealmPotSnapshot(app.db, realm),
+    computePotsSnapshot(app.db),
     listMatterPageLabels(app.db),
     listPotDistributions(app.db, pot.id),
-    loadParticipantContext(app.db, realm, participantDay),
+    loadParticipantContext(app.db, participantDay),
     listReversalDeductions(app.db, { potIds: [pot.id], targets: ["pot"] }),
     listActivePotChargeAbsorptions(app.db, { potIds: [pot.id] }),
   ]);
@@ -709,7 +699,7 @@ export async function readPotDetail(
     sumActiveAbsorbedByDeductions(app.db, potDeductions.map((d) => d.id)),
     potDeductions.length === 0
       ? Promise.resolve([])
-      : listLinkedReversalEvents(app.db, { realm, eventIds: [...new Set(potDeductions.map((d) => d.reversalId))] }),
+      : listLinkedReversalEvents(app.db, { eventIds: [...new Set(potDeductions.map((d) => d.reversalId))] }),
   ]);
 
   const absorbedHereByTx = new Map<number, number>();
@@ -787,13 +777,12 @@ export async function createPot(
   now: Date = new Date(),
   operator?: OperatorContext,
 ): Promise<{ pot: PotSummary; savedAt: string }> {
-  const realm = realmOf(principal);
-  const catalog = await listPotCatalogModelsAndPages(app.db, realm);
+  const catalog = await listPotCatalogModelsAndPages(app.db);
   const model = catalog.find((one) => one.modelId === body.modelId);
   if (model === undefined) throw new NotFoundError("Модель не найдена");
 
   const pageIds = [...new Set(body.pageIds)].sort((a, b) => a - b);
-  const people = await listPersonRows(app.db, realm);
+  const people = await listPersonRows(app.db);
   const knownPeople = new Set(people.filter((p) => p.kind === "human").map((p) => p.code));
   const intakeReasons = uniqueReasons(body.intakeReasons);
   validatePotConfig({
@@ -840,8 +829,8 @@ export async function createPot(
     return row;
   });
 
-  if (realm === "live") await syncUnroutedPotMatter(app.db, now).catch(() => undefined);
-  const [snapshot, pages] = await Promise.all([computeRealmPotSnapshot(app.db, realm), listMatterPageLabels(app.db)]);
+  await syncUnroutedPotMatter(app.db, now).catch(() => undefined);
+  const [snapshot, pages] = await Promise.all([computePotsSnapshot(app.db), listMatterPageLabels(app.db)]);
   return { pot: toPotSummary(created, pages.labelOf, snapshot.statsByPot.get(created.id)!), savedAt: now.toISOString() };
 }
 
@@ -855,13 +844,11 @@ export async function updatePotService(
 ): Promise<{ pot: PotSummary; savedAt: string }> {
   const existing = await findPotById(app.db, potId);
   if (existing === null) throw new NotFoundError("Общак не найден");
-  requireSameRealm(principal, existing.isTest, () => new NotFoundError("Общак не найден"));
 
-  const realm = existing.isTest ? "test" : "live";
-  const catalog = await listPotCatalogModelsAndPages(app.db, realm);
+  const catalog = await listPotCatalogModelsAndPages(app.db);
   const model = catalog.find((one) => one.modelId === existing.modelId);
   if (model === undefined) throw new NotFoundError("Модель общака не найдена");
-  const people = await listPersonRows(app.db, realm);
+  const people = await listPersonRows(app.db);
   const knownPeople = new Set(people.filter((p) => p.kind === "human").map((p) => p.code));
 
   const updated = await app.db.transaction(async (raw) => {
@@ -923,8 +910,8 @@ export async function updatePotService(
     return row;
   });
 
-  if (realm === "live") await syncUnroutedPotMatter(app.db, now).catch(() => undefined);
-  const [snapshot, pages] = await Promise.all([computeRealmPotSnapshot(app.db, realm), listMatterPageLabels(app.db)]);
+  await syncUnroutedPotMatter(app.db, now).catch(() => undefined);
+  const [snapshot, pages] = await Promise.all([computePotsSnapshot(app.db), listMatterPageLabels(app.db)]);
   return { pot: toPotSummary(updated, pages.labelOf, snapshot.statsByPot.get(updated.id)!), savedAt: now.toISOString() };
 }
 
@@ -937,14 +924,12 @@ export async function closePot(
 ): Promise<{ pot: PotSummary; savedAt: string }> {
   const existing = await findPotById(app.db, potId);
   if (existing === null) throw new NotFoundError("Общак не найден");
-  requireSameRealm(principal, existing.isTest, () => new NotFoundError("Общак не найден"));
-  const realm = existing.isTest ? "test" : "live";
 
   const closed = await app.db.transaction(async (raw) => {
     const tx = raw as unknown as Database;
     await lockWorkboardPots(tx);
     // Absorb any free base against active pot chargebacks before closing (uncovered tail becomes agency loss on close).
-    await absorbPotChargesWithin(tx, { potIds: [potId], realm, now });
+    await absorbPotChargesWithin(tx, { potIds: [potId], now });
     if (!(await closePotRow(tx, potId, now))) {
       throw new ConflictError("Общак уже закрыт", { reason: "already_closed" });
     }
@@ -957,8 +942,8 @@ export async function closePot(
     return row;
   });
 
-  if (realm === "live") await syncUnroutedPotMatter(app.db, now).catch(() => undefined);
-  const [snapshot, pages] = await Promise.all([computeRealmPotSnapshot(app.db, realm), listMatterPageLabels(app.db)]);
+  await syncUnroutedPotMatter(app.db, now).catch(() => undefined);
+  const [snapshot, pages] = await Promise.all([computePotsSnapshot(app.db), listMatterPageLabels(app.db)]);
   return { pot: toPotSummary(closed, pages.labelOf, snapshot.statsByPot.get(closed.id)!), savedAt: now.toISOString() };
 }
 
@@ -969,8 +954,7 @@ export async function createPagePots(
   now: Date = new Date(),
   operator?: OperatorContext,
 ): Promise<{ created: PotSummary[]; skippedPageLabels: string[]; savedAt: string }> {
-  const realm = realmOf(principal);
-  const catalog = await listPotCatalogModelsAndPages(app.db, realm);
+  const catalog = await listPotCatalogModelsAndPages(app.db);
   const today = moscowDayOf(now.getTime());
 
   const createdRows: PotRow[] = [];
@@ -981,7 +965,7 @@ export async function createPagePots(
     await lockWorkboardPots(tx);
     const { potsFrom } = await readPotsSwitch(tx);
     if (body.opensOn !== undefined) validateOpeningDay(body.opensOn, potsFrom);
-    const existing = await listPots(tx, realm);
+    const existing = await listPots(tx);
     const usedCodes = new Set(existing.map((p) => p.code));
     const affectedPageIds: number[] = [];
 
@@ -1036,8 +1020,8 @@ export async function createPagePots(
     });
   });
 
-  if (realm === "live") await syncUnroutedPotMatter(app.db, now).catch(() => undefined);
-  const [snapshot, pages] = await Promise.all([computeRealmPotSnapshot(app.db, realm), listMatterPageLabels(app.db)]);
+  await syncUnroutedPotMatter(app.db, now).catch(() => undefined);
+  const [snapshot, pages] = await Promise.all([computePotsSnapshot(app.db), listMatterPageLabels(app.db)]);
   return {
     created: createdRows.map((row) => toPotSummary(row, pages.labelOf, snapshot.statsByPot.get(row.id)!)),
     skippedPageLabels,
@@ -1051,7 +1035,7 @@ async function prepareDistributionParts(
   db: Database,
   input: {
     pot: PotRow;
-    realmPots: readonly PotRow[];
+    pots: readonly PotRow[];
     potsFrom: string | null;
     requestedParts?: ReadonlyArray<{ transactionId: number; baseMills: number }> | undefined;
   },
@@ -1068,9 +1052,8 @@ async function prepareDistributionParts(
   if (input.potsFrom === null) {
     return { ok: false, reason: "pots_not_active", message: "Общаки в Workboard ещё не включены (pots_from не задан)" };
   }
-  const specs = routingSpecsOf(input.realmPots);
+  const specs = routingSpecsOf(input.pots);
 
-  const realm = input.pot.isTest ? "test" : "live";
   const activePotDeds = await listReversalDeductions(db, { potIds: [input.pot.id], targets: ["pot"], states: ["active"] });
   const absorbedByDed = activePotDeds.length === 0 ? new Map<number, number>() : await sumActiveAbsorbedByDeductions(db, activePotDeds.map((d) => d.id));
   const outstandingDebt = activePotDeds.reduce(
@@ -1101,7 +1084,7 @@ async function prepareDistributionParts(
       listSaleHomesForPotCheck(db, txIds),
       sumActiveDistributedByTransactions(db, txIds),
       sumActiveAbsorbedByTransactions(db, txIds),
-      listPendingPotChargebackTransactionIds(db, realm, txIds),
+      listPendingPotChargebackTransactionIds(db, txIds),
     ]);
 
     const parts: Array<{ transactionId: number; pageId: number; pageLabel: string; baseMills: number }> = [];
@@ -1115,7 +1098,7 @@ async function prepareDistributionParts(
         };
       }
       const home = homes.get(req.transactionId);
-      if (home === undefined || home.isTest !== input.pot.isTest) {
+      if (home === undefined) {
         return { ok: false, reason: "sale_not_in_pot", message: `Продажа ${req.transactionId} не найдена в этом общаке` };
       }
       const routed = routePotOfSale(home, specs, input.potsFrom);
@@ -1143,14 +1126,13 @@ async function prepareDistributionParts(
   // Default: all currently eligible non-held sales routed to this pot with remaining base > 0.
   const sales = await listPotSaleHomesSince(db, {
     sinceDay: input.potsFrom,
-    realm,
     pageIds: input.pot.pageIds,
   });
   const saleTxIds = sales.map((s) => s.transactionId);
   const [distributedAll, absorbedAll, pendingHeld] = await Promise.all([
     sumActiveDistributedByTransactions(db, saleTxIds),
     sumActiveAbsorbedByTransactions(db, saleTxIds),
-    listPendingPotChargebackTransactionIds(db, realm, saleTxIds),
+    listPendingPotChargebackTransactionIds(db, saleTxIds),
   ]);
   const parts: Array<{ transactionId: number; pageId: number; pageLabel: string; baseMills: number }> = [];
   let baseMills = 0;
@@ -1175,8 +1157,8 @@ async function prepareDistributionParts(
   return { ok: true, parts, baseMills, earliestSaleDay };
 }
 
-async function unknownFormulaPeople(db: Database, realm: "live" | "test", formula: PotFormula, recipients: readonly string[]) {
-  const people = await listPersonRows(db, realm);
+async function unknownFormulaPeople(db: Database, formula: PotFormula, recipients: readonly string[]) {
+  const people = await listPersonRows(db);
   const eligible = new Set(people.filter((p) => p.kind === "human"
     && (formula.kind === "equal" || p.role === "chatter" || p.role === "team_lead")).map((p) => p.code));
   const entries = formula.kind === "manual" ? formula.params.shares : formula.params.weights;
@@ -1187,22 +1169,19 @@ async function unknownFormulaPeople(db: Database, realm: "live" | "test", formul
 /** Pure preview («Распределить»): zero DB writes. */
 export async function previewPotDistribution(
   app: PotsApp,
-  principal: HumanAuthPrincipal,
   potId: number,
   body: { day?: string | undefined; formula?: PotFormula | undefined; parts?: ReadonlyArray<{ transactionId: number; baseMills: number }> | undefined },
   now: Date = new Date(),
 ): Promise<PotDistributionPreviewResponse> {
   const pot = await findPotById(app.db, potId);
   if (pot === null) throw new NotFoundError("Общак не найден");
-  requireSameRealm(principal, pot.isTest, () => new NotFoundError("Общак не найден"));
 
-  const realm = pot.isTest ? "test" : "live";
   const day = body.day ?? moscowDayOf(now.getTime());
   const formula = body.formula ?? pot.formula;
-  const [{ potsFrom }, realmPots, participantCtx] = await Promise.all([
+  const [{ potsFrom }, pots, participantCtx] = await Promise.all([
     readPotsSwitch(app.db),
-    listPots(app.db, realm),
-    loadParticipantContext(app.db, realm, day),
+    listPots(app.db),
+    loadParticipantContext(app.db, day),
   ]);
 
   const participants = resolvePotParticipants({
@@ -1242,7 +1221,7 @@ export async function previewPotDistribution(
     };
   }
 
-  const prepared = await prepareDistributionParts(app.db, { pot, realmPots, potsFrom, requestedParts: body.parts });
+  const prepared = await prepareDistributionParts(app.db, { pot, pots, potsFrom, requestedParts: body.parts });
   const dayError = prepared.ok && (day < prepared.earliestSaleDay || day > moscowDayOf(now.getTime()));
   if (!prepared.ok || dayError) {
     return {
@@ -1275,7 +1254,7 @@ export async function previewPotDistribution(
 
   // Check named recipients even when a zero share or an unused weight produced no line.
   if (computed.normalizedFormula.kind !== "equal") {
-    const unknown = await unknownFormulaPeople(app.db, realm, formula, computed.lines.map((line) => line.personCode));
+    const unknown = await unknownFormulaPeople(app.db, formula, computed.lines.map((line) => line.personCode));
     if (unknown.length > 0) {
       return {
         potId: pot.id,
@@ -1319,9 +1298,7 @@ export async function postPotDistribution(
 ): Promise<{ distribution: PotDistributionItem; savedAt: string }> {
   const preCheck = await findPotById(app.db, potId);
   if (preCheck === null) throw new NotFoundError("Общак не найден");
-  requireSameRealm(principal, preCheck.isTest, () => new NotFoundError("Общак не найден"));
 
-  const realm = preCheck.isTest ? "test" : "live";
   const day = body.day ?? moscowDayOf(now.getTime());
 
   const created = await app.db.transaction(async (raw) => {
@@ -1339,10 +1316,10 @@ export async function postPotDistribution(
     }
 
     // Absorb any outstanding pot chargeback debt before preparing manual distribution parts.
-    await absorbPotChargesWithin(tx, { potIds: [pot.id], realm, now });
+    await absorbPotChargesWithin(tx, { potIds: [pot.id], now });
 
-    const realmPots = await listPots(tx, realm);
-    const prepared = await prepareDistributionParts(tx, { pot, realmPots, potsFrom, requestedParts: body.parts });
+    const pots = await listPots(tx);
+    const prepared = await prepareDistributionParts(tx, { pot, pots, potsFrom, requestedParts: body.parts });
     if (!prepared.ok) {
       throw new ConflictError(prepared.message, { reason: prepared.reason });
     }
@@ -1350,7 +1327,7 @@ export async function postPotDistribution(
     if (day > moscowDayOf(now.getTime()) || day < prepared.earliestSaleDay) {
       throw new BadRequestError("День раздачи должен быть между первой продажей и сегодняшним днём", { reason: "invalid_distribution_day" });
     }
-    const participantCtx = await loadParticipantContext(tx, realm, day);
+    const participantCtx = await loadParticipantContext(tx, day);
     const participants = resolvePotParticipants({
       day,
       mode: pot.participantsMode,
@@ -1367,7 +1344,7 @@ export async function postPotDistribution(
       throw new ConflictError(computed.message, { reason: computed.reason });
     }
 
-    const unknown = await unknownFormulaPeople(tx, realm, formula, computed.lines.map((line) => line.personCode));
+    const unknown = await unknownFormulaPeople(tx, formula, computed.lines.map((line) => line.personCode));
     if (unknown.length > 0) {
       throw new BadRequestError(`Неизвестные коды людей: ${unknown.join(", ")}`, { reason: "person_unknown" });
     }
@@ -1395,7 +1372,7 @@ export async function postPotDistribution(
     return distribution;
   });
 
-  if (realm === "live") await syncUnroutedPotMatter(app.db, now).catch(() => undefined);
+  await syncUnroutedPotMatter(app.db, now).catch(() => undefined);
   const [wire] = await toDistributionWires(app.db, [created]);
   return { distribution: wire!, savedAt: now.toISOString() };
 }
@@ -1411,7 +1388,6 @@ async function syncExcessBaseMatters(tx: Database, checkedHomes: ReadonlyMap<num
   ]);
   const open = new Set(openMatters.map((matter) => matter.key));
   for (const sale of checkedHomes.values()) {
-    if (sale.isTest) continue;
     const distributed = (distTotals.get(sale.transactionId) ?? 0) + (absTotals.get(sale.transactionId) ?? 0);
     const key = `pot.excess_base:${sale.transactionId}`;
     if (distributed > sale.netMills) {
@@ -1449,7 +1425,6 @@ export async function reversePotDistribution(
     await lockWorkboardPots(tx);
     const pot = await findPotById(tx, existing.potId);
     if (pot === null) throw new NotFoundError("Общак не найден");
-    requireSameRealm(principal, pot.isTest, () => new NotFoundError("Раздача не найдена"));
     const ok = await reversePotDistributionRow(tx, {
       distributionId,
       reversedByUserId: principal.user.id,
@@ -1458,7 +1433,7 @@ export async function reversePotDistribution(
     });
     if (!ok) throw new ConflictError("Раздача уже сторнирована", { reason: "already_reversed" });
     // The base the reversal frees first pays the pot's open chargeback debt, as a post does before it splits.
-    await absorbPotChargesWithin(tx, { potIds: [pot.id], realm: pot.isTest ? "test" : "live", now });
+    await absorbPotChargesWithin(tx, { potIds: [pot.id], now });
     // Always hold reversed sales against future auto-posts (even if the pot is currently manual and later switched
     // to autoPost, or if participants/routing later change); manual postPotDistribution remains allowed.
     const participantsByDay = new Map<string, string[]>();
@@ -1466,7 +1441,7 @@ export async function reversePotDistribution(
       const day = part.saleDay ?? existing.day;
       let participants = participantsByDay.get(day);
       if (!participants) {
-        const ctx = await loadParticipantContext(tx, realmOf(principal), day);
+        const ctx = await loadParticipantContext(tx, day);
         participants = resolvePotParticipants({
           ...ctx, day, mode: pot.participantsMode, pageIds: pot.pageIds, listed: pot.participants,
         });
@@ -1474,18 +1449,16 @@ export async function reversePotDistribution(
       }
       await holdPotAutoPost(tx, part.transactionId, pot.id, participants);
     }
-    if (!pot.isTest) {
-      const homes = await listSaleHomesForPotCheck(tx, existing.parts.map((part) => part.transactionId));
-      await syncExcessBaseMatters(tx, homes, now);
-      await closeMatter(tx, { key: `${POT_SALE_LEFT_KIND}:${distributionId}`, how: "resolved", writer: "server" }, SYSTEM, now);
-    }
+    const homes = await listSaleHomesForPotCheck(tx, existing.parts.map((part) => part.transactionId));
+    await syncExcessBaseMatters(tx, homes, now);
+    await closeMatter(tx, { key: `${POT_SALE_LEFT_KIND}:${distributionId}`, how: "resolved", writer: "server" }, SYSTEM, now);
     await recordOwnerWrite(tx, principal.user.id, operator, "pot.distribution_reversed", {
       distributionId, potId: pot.id, reversalReason: reason,
     });
     return (await findPotDistributionById(tx, distributionId))!;
   });
 
-  if (realmOf(principal) === "live") await syncUnroutedPotMatter(app.db, now).catch(() => undefined);
+  await syncUnroutedPotMatter(app.db, now).catch(() => undefined);
   const [wire] = await toDistributionWires(app.db, [reversed]);
   return { distribution: wire!, savedAt: now.toISOString() };
 }
@@ -1508,7 +1481,7 @@ export interface ReconcilePotsDayResult {
  *  - for each sale on `day` routed to an open `auto_post = true` pot with remaining base > 0:
  *      - computes `equal` lines on `day` and posts immediately (`day = saleDay`, `posted_by_user_id = null`);
  *      - if 0 participants -> opens owner matter (`pot.no_participants:<code>:<day>`) instead of posting empty;
- *  - syncs the single aggregate `pot.unrouted:open` health matter for the live realm.
+ *  - syncs the single aggregate `pot.unrouted:open` health matter.
  */
 export async function reconcilePotsOfDay(
   tx: Database,
@@ -1525,27 +1498,20 @@ export async function reconcilePotsOfDay(
   let autoReversed = 0;
   let mattersTouched = 0;
 
-  const allPots = await listPots(tx, "both");
-  const potsByRealm: Record<"live" | "test", PotRow[]> = {
-    live: allPots.filter((p) => !p.isTest),
-    test: allPots.filter((p) => p.isTest),
-  };
-  const specsByRealm: Record<"live" | "test", PotRoutingSpec[]> = {
-    live: routingSpecsOf(potsByRealm.live),
-    test: routingSpecsOf(potsByRealm.test),
-  };
+  const pots = await listPots(tx);
+  const specs = routingSpecsOf(pots);
 
   // 1. Detect sales that left a pot with an active distribution part on `day`.
   const activeParts = await listActivePotPartsForDay(tx, day);
   const checkedHomes = await listSaleHomesForPotCheck(tx, activeParts.map((part) => part.transactionId));
   const reversedDistIds = new Set<number>();
   const needsOwnerReview = new Map<number, { potCode: string; potName: string; pageIds: Set<number>; txIds: number[] }>();
-  const checkedLiveDistIds = new Set<number>();
+  const checkedDistIds = new Set<number>();
 
   for (const part of activeParts) {
     const currentHome = checkedHomes.get(part.transactionId);
     const left = hasSaleLeftPot(part.potCode, currentHome, potsFrom);
-    if (!part.isTest) checkedLiveDistIds.add(part.distributionId);
+    checkedDistIds.add(part.distributionId);
     if (!left) continue;
 
     // A chargeback never auto-reverses a past pot distribution: its negative row (`<sale>:chargeback`) has no sale home,
@@ -1561,7 +1527,7 @@ export async function reconcilePotsOfDay(
         if (ok) autoReversed += 1;
         reversedDistIds.add(part.distributionId);
       }
-    } else if (!part.isTest) {
+    } else {
       const entry = needsOwnerReview.get(part.distributionId) ?? {
         potCode: part.potCode,
         potName: part.potName,
@@ -1591,7 +1557,7 @@ export async function reconcilePotsOfDay(
   }
   for (const matter of await listOpenMattersOfKinds(tx, [POT_SALE_LEFT_KIND])) {
     const distId = Number(matter.evidence.distributionId);
-    if (!checkedLiveDistIds.has(distId) || needsOwnerReview.has(distId)) continue;
+    if (!checkedDistIds.has(distId) || needsOwnerReview.has(distId)) continue;
     const closed = await closeMatter(tx, { key: matter.key, how: "resolved", writer: "server" }, SYSTEM, now);
     if (closed.transition === "closed") mattersTouched += 1;
   }
@@ -1610,6 +1576,7 @@ export async function reconcilePotsOfDay(
     }
   }
 
+  const potById = new Map(pots.map((p) => [p.id, p]));
   const allActivePotDeds = await listReversalDeductions(tx, { targets: ["pot"], states: ["active"] });
   if (allActivePotDeds.length > 0) {
     const dedTxIds = [...new Set(allActivePotDeds.map((d) => d.transactionId))];
@@ -1618,11 +1585,10 @@ export async function reconcilePotsOfDay(
       listActivePotPartsForTransactions(tx, dedTxIds),
     ]);
     const activePartKeys = new Set(activePartsOfDeds.map((part) => `${part.transactionId}:${part.potId}`));
-    const potByIdAll = new Map(allPots.map((p) => [p.id, p]));
     const cancelIds: number[] = [];
     for (const ded of allActivePotDeds) {
       if (ded.potId === null) continue;
-      const pot = potByIdAll.get(ded.potId);
+      const pot = potById.get(ded.potId);
       if (pot === undefined) continue;
       // Only cancel when the reversed sale has NEITHER a current home in this pot NOR active distributed parts in it.
       if (activePartKeys.has(`${ded.transactionId}:${ded.potId}`)) continue;
@@ -1639,35 +1605,26 @@ export async function reconcilePotsOfDay(
   }
 
   // 1c. Absorb outstanding pot chargeback debt from free sales BEFORE auto-posting.
-  const openLivePotIds = potsByRealm.live.filter((p) => p.state === "open").map((p) => p.id);
-  const openTestPotIds = potsByRealm.test.filter((p) => p.state === "open").map((p) => p.id);
-  if (openLivePotIds.length > 0) await absorbPotChargesWithin(tx, { potIds: openLivePotIds, realm: "live", now });
-  if (openTestPotIds.length > 0) await absorbPotChargesWithin(tx, { potIds: openTestPotIds, realm: "test", now });
+  const openPotIds = pots.filter((p) => p.state === "open").map((p) => p.id);
+  if (openPotIds.length > 0) await absorbPotChargesWithin(tx, { potIds: openPotIds, now });
 
   // 2. Auto-post remaining base for sales on `day` routed to open `auto_post = true` pots.
-  const dayPotSales = await listPotSaleHomesSince(tx, { sinceDay: day, day, realm: "both" });
+  const dayPotSales = await listPotSaleHomesSince(tx, { sinceDay: day, day });
   const daySaleTxIds = dayPotSales.map((s) => s.transactionId);
-  const [distributedNow, absorbedNow, livePendingHeld, testPendingHeld] = await Promise.all([
+  const [distributedNow, absorbedNow, pendingHeld] = await Promise.all([
     sumActiveDistributedByTransactions(tx, daySaleTxIds),
     sumActiveAbsorbedByTransactions(tx, daySaleTxIds),
-    listPendingPotChargebackTransactionIds(tx, "live", daySaleTxIds),
-    listPendingPotChargebackTransactionIds(tx, "test", daySaleTxIds),
+    listPendingPotChargebackTransactionIds(tx, daySaleTxIds),
   ]);
-  const participantCtxCache = new Map<"live" | "test", ParticipantLookupContext>();
-  const potById = new Map(allPots.map((p) => [p.id, p]));
+  let participantCtx: ParticipantLookupContext | undefined;
   const wantNoParticipants = new Set<string>();
 
-  const heldTransactions = new Set<number>([...livePendingHeld, ...testPendingHeld]);
+  const heldTransactions = new Set<number>(pendingHeld);
   const holds = await listPotAutoPostHolds(tx, day);
   const heldHomes = await listSaleHomesForPotCheck(tx, holds.map((hold) => hold.transactionId));
   async function participantsOf(pot: PotRow) {
-    const realm = pot.isTest ? "test" : "live";
-    let ctx = participantCtxCache.get(realm);
-    if (ctx === undefined) {
-      ctx = await loadParticipantContext(tx, realm, day);
-      participantCtxCache.set(realm, ctx);
-    }
-    return resolvePotParticipants({ ...ctx, day, mode: pot.participantsMode, pageIds: pot.pageIds, listed: pot.participants });
+    participantCtx ??= await loadParticipantContext(tx, day);
+    return resolvePotParticipants({ ...participantCtx, day, mode: pot.participantsMode, pageIds: pot.pageIds, listed: pot.participants });
   }
   for (const hold of holds) {
     const sale = heldHomes.get(hold.transactionId);
@@ -1682,8 +1639,7 @@ export async function reconcilePotsOfDay(
 
   for (const sale of dayPotSales) {
     if (heldTransactions.has(sale.transactionId)) continue;
-    const realm = sale.isTest ? "test" : "live";
-    const routed = routePotOfSale(sale, specsByRealm[realm], potsFrom);
+    const routed = routePotOfSale(sale, specs, potsFrom);
     if (routed.status !== "routed") continue;
     const pot = potById.get(routed.potId);
     if (pot === undefined || pot.state !== "open" || !pot.autoPost) continue;
@@ -1696,22 +1652,20 @@ export async function reconcilePotsOfDay(
     const participants = await participantsOf(pot);
     const noPartKey = `${POT_NO_PARTICIPANTS_KIND}:${pot.code}:${day}`;
     if (participants.length === 0) {
-      if (!pot.isTest) {
-        wantNoParticipants.add(noPartKey);
-        const opened = await openMatter(tx, {
-          key: noPartKey,
-          kind: POT_NO_PARTICIPANTS_KIND,
-          source: "server",
-          title: `Нет участников общака «${pot.name}» на ${dayWords(day)}`,
-          object: null,
-          pageIds: pot.pageIds,
-          owner: { role: "owner" },
-          money: true,
-          evidence: { potCode: pot.code, day, transactionId: sale.transactionId },
-          link: `/workboard/money/pots?pot=${encodeURIComponent(pot.code)}`,
-        }, SYSTEM, now);
-        if (opened.transition !== "unchanged") mattersTouched += 1;
-      }
+      wantNoParticipants.add(noPartKey);
+      const opened = await openMatter(tx, {
+        key: noPartKey,
+        kind: POT_NO_PARTICIPANTS_KIND,
+        source: "server",
+        title: `Нет участников общака «${pot.name}» на ${dayWords(day)}`,
+        object: null,
+        pageIds: pot.pageIds,
+        owner: { role: "owner" },
+        money: true,
+        evidence: { potCode: pot.code, day, transactionId: sale.transactionId },
+        link: `/workboard/money/pots?pot=${encodeURIComponent(pot.code)}`,
+      }, SYSTEM, now);
+      if (opened.transition !== "unchanged") mattersTouched += 1;
       continue;
     }
 
@@ -1744,7 +1698,7 @@ export async function reconcilePotsOfDay(
     if (closed.transition === "closed") mattersTouched += 1;
   }
 
-  // 3. Keep the single aggregate `pot.unrouted:open` health matter in sync for the live realm.
+  // 3. Keep the single aggregate `pot.unrouted:open` health matter in sync.
   mattersTouched += await syncUnroutedPotMatter(tx, now);
 
   return { autoPosted, autoReversed, mattersTouched };

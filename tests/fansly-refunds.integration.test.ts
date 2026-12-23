@@ -197,7 +197,7 @@ describe("the owner's reversals link", () => {
     await stats("day", [refundDay(HISTORY_DAY)]);
     await detect(true);
     const eventId = Number((await events())[0]!.id);
-    expect(await getPersonChargebackRisk(app.db, { fanId, pageId, realm: "live", allowedPageIds: null })).toBeNull();
+    expect(await getPersonChargebackRisk(app.db, { fanId, pageId, allowedPageIds: null })).toBeNull();
 
     const linked = await linkPaymentReversal(app, { id: eventId, sale: paid.transactionId, reason: "сверил в Fansly" });
     expect(linked.event).toMatchObject({ state: "linked", matchTier: "fansly_unique_net", fanId, grossMills: GROSS, netMills: NET, isHistorical: true });
@@ -210,7 +210,7 @@ describe("the owner's reversals link", () => {
     expect((await q("select is_active, gross_amount_mills::text as gross from transactions where id = $1", [paid.id])).rows[0]).toEqual({ is_active: true, gross: String(GROSS) });
     expect(await buckets()).toMatchObject([{ resolved_refunds: 1, resolved_net: String(NET), status: "resolved" }]);
     expect(linked.bucket).toMatchObject({ status: "resolved", created: null });
-    expect(await getPersonChargebackRisk(app.db, { fanId, pageId, realm: "live", allowedPageIds: null }))
+    expect(await getPersonChargebackRisk(app.db, { fanId, pageId, allowedPageIds: null }))
       .toMatchObject({ count: 1, onThisPageCount: 1, kind: "refund" });
 
     await runCustomOrderChecks(app, new Date());

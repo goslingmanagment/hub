@@ -18,9 +18,9 @@ const principal = (over: Partial<HumanAuthPrincipal> & { role?: "owner" | "chatt
 
 describe("the chargeback risk's scope", () => {
   it("is the pages a session reaches, every page for the owner and a device token", () => {
-    expect(chargebackRiskScopeOf(principal())).toEqual({ realm: "live", allowedPageIds: [3, 4] });
-    expect(chargebackRiskScopeOf(principal({ role: "owner" }))).toEqual({ realm: "live", allowedPageIds: null });
-    expect(chargebackRiskScopeOf(principal({ authMethod: "device_token" }))).toEqual({ realm: "live", allowedPageIds: null });
+    expect(chargebackRiskScopeOf(principal())).toEqual({ allowedPageIds: [3, 4] });
+    expect(chargebackRiskScopeOf(principal({ role: "owner" }))).toEqual({ allowedPageIds: null });
+    expect(chargebackRiskScopeOf(principal({ authMethod: "device_token" }))).toEqual({ allowedPageIds: null });
   });
 
   it("is said as a count, this page's share, others or not, the latest moment and the leading kind; none is null", () => {

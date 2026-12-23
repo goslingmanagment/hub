@@ -15,7 +15,6 @@ import {
   insertPaymentReversalEvent,
   insertPotChargeAbsorption,
   insertReversalDeduction,
-  isTestPage,
   listActiveDeductionsOfVoidedOrMergedReversals,
   listLiveSnapshotReversalDeductions,
   listPotSaleHomesSince,
@@ -58,7 +57,6 @@ import {
   listPendingPotChargebackTransactionIds,
   toReversalDeductionEventWire,
 } from "./reversal-deductions-read.ts";
-import { realmOf, requireSameRealm } from "./sandbox/realm.ts";
 
 /**
  * Manual chargeback/refund clawback service (0456):
@@ -94,19 +92,16 @@ function toSavedRowWire(row: ReversalDeductionRow): ReversalDeductionSavedRow {
  */
 export async function readReversalDeductionsQueue(
   app: ReversalDeductionsApp,
-  principal: HumanAuthPrincipal,
   query: { state: "pending" | "decided" | "all"; person?: string | undefined; eventId?: number | undefined },
   options: { fetchImpl?: typeof fetch; now?: Date } = {},
 ): Promise<ReversalDeductionsQueueResponse> {
   const now = options.now ?? new Date();
-  const realm = realmOf(principal);
   const [evaluatedAll, rev] = await Promise.all([
     evaluateReversalEvents(app.db, {
-      realm,
       ...(query.eventId === undefined ? {} : { eventIds: [query.eventId] }),
       includeComments: true,
     }),
-    realm === "live" ? readLiveReversalDeductionsRev(app.db) : Promise.resolve(0),
+    readLiveReversalDeductionsRev(app.db),
   ]);
 
   const filtered = evaluatedAll.filter((item) => {
@@ -123,26 +118,24 @@ export async function readReversalDeductionsQueue(
   });
 
   const quoteRequests: ClawbackQuoteQueryItem[] = [];
-  if (realm === "live") {
-    for (const item of filtered) {
-      for (const target of item.targets) {
-        if (target.target !== "person") continue;
-        const active = item.activeDeductions.find((d) => d.target === "person" && d.personId === target.personId);
-        const baseMills = !item.pending && active !== undefined ? active.baseMills : target.maxBaseMills;
-        quoteRequests.push({
-          transactionId: item.event.transactionId,
-          person: target.personCode,
-          reportDate: target.reportDate,
-          modelSlug: item.event.modelSlug,
-          baseMills,
-        });
-      }
+  for (const item of filtered) {
+    for (const target of item.targets) {
+      if (target.target !== "person") continue;
+      const active = item.activeDeductions.find((d) => d.target === "person" && d.personId === target.personId);
+      const baseMills = !item.pending && active !== undefined ? active.baseMills : target.maxBaseMills;
+      quoteRequests.push({
+        transactionId: item.event.transactionId,
+        person: target.personCode,
+        reportDate: target.reportDate,
+        modelSlug: item.event.modelSlug,
+        baseMills,
+      });
     }
   }
 
-  const quoted = realm === "live" && quoteRequests.length > 0
+  const quoted = quoteRequests.length > 0
     ? await readLedgerClawbackQuote(app, quoteRequests, options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl })
-    : { available: realm === "live", items: [] };
+    : { available: true, items: [] };
   const quoteByKey = new Map(quoted.items.map((item) => [`${item.transactionId}|${item.person}|${item.reportDate}`, item.quote]));
 
   return {
@@ -159,14 +152,10 @@ export async function readReversalDeductionsQueue(
 /** Read-only proxy to Ledger `GET /v1/payouts/clawback-quote` for partial/custom live previews. */
 export async function quoteReversalDeductions(
   app: ReversalDeductionsApp,
-  principal: HumanAuthPrincipal,
   body: ReversalDeductionsQuoteBody,
   options: { fetchImpl?: typeof fetch; now?: Date } = {},
 ): Promise<ReversalDeductionsQuoteResponse> {
   const now = options.now ?? new Date();
-  if (realmOf(principal) !== "live") {
-    return { available: false, items: [], serverNow: now.toISOString() };
-  }
   const result = await readLedgerClawbackQuote(
     app,
     body.items,
@@ -185,7 +174,7 @@ export async function quoteReversalDeductions(
  */
 export async function absorbPotChargesWithin(
   tx: Database,
-  input: { potIds: readonly number[]; realm: "live" | "test"; now: Date },
+  input: { potIds: readonly number[]; now: Date },
 ): Promise<number> {
   const uniquePotIds = [...new Set(input.potIds.filter(Number.isSafeInteger))];
   if (uniquePotIds.length === 0) return 0;
@@ -193,8 +182,8 @@ export async function absorbPotChargesWithin(
   const { potsFrom } = await readPotsSwitch(tx);
   if (potsFrom === null) return 0;
 
-  const realmPots = await listPots(tx, input.realm);
-  const openTargetPots = realmPots.filter((pot) => pot.state === "open" && uniquePotIds.includes(pot.id));
+  const pots = await listPots(tx);
+  const openTargetPots = pots.filter((pot) => pot.state === "open" && uniquePotIds.includes(pot.id));
   if (openTargetPots.length === 0) return 0;
 
   const openPotIds = openTargetPots.map((pot) => pot.id);
@@ -238,7 +227,6 @@ export async function absorbPotChargesWithin(
 
   const candidateSales = await listPotSaleHomesSince(tx, {
     sinceDay: potsFrom,
-    realm: input.realm,
     pageIds: [...touchedPageIds],
   });
   if (candidateSales.length === 0) return 0;
@@ -247,10 +235,10 @@ export async function absorbPotChargesWithin(
   const [distributedAll, absorbedAll, pendingHeld] = await Promise.all([
     sumActiveDistributedByTransactions(tx, saleTxIds),
     sumActiveAbsorbedByTransactions(tx, saleTxIds),
-    listPendingPotChargebackTransactionIds(tx, input.realm, saleTxIds),
+    listPendingPotChargebackTransactionIds(tx, saleTxIds),
   ]);
 
-  const specs: PotRoutingSpec[] = realmPots.map((pot) => ({
+  const specs: PotRoutingSpec[] = pots.map((pot) => ({
     id: pot.id,
     code: pot.code,
     pageIds: pot.pageIds,
@@ -468,7 +456,6 @@ export async function decideReversalsAs(
   },
 ): Promise<ReversalDeductionsDecideResponse> {
   const now = options.now ?? new Date();
-  const realm = realmOf(principal);
   const eventIds = body.decisions.map((d) => d.reversalId);
   if (new Set(eventIds).size !== eventIds.length) {
     throw new BadRequestError("Один и тот же возврат указан в запросе дважды", { reason: "duplicate_reversal" });
@@ -487,7 +474,6 @@ export async function decideReversalsAs(
     for (const id of eventIds) {
       const row = lockedById.get(id);
       if (row === undefined) throw new NotFoundError(`Возврат #${id} не найден`);
-      requireSameRealm(principal, await isTestPage(tx, row.pageId), () => new NotFoundError(`Возврат #${id} не найден`));
       if (row.state !== "linked" || row.originalTransactionRowId === null) {
         throw new ConflictError(`Возврат #${id} сейчас в статусе ${row.state}: решение по вычету доступно только для linked`, {
           reason: "reversal_not_linked",
@@ -495,14 +481,14 @@ export async function decideReversalsAs(
       }
     }
 
-    const evaluatedList = await evaluateReversalEvents(tx, { realm, eventIds, includeComments: false });
+    const evaluatedList = await evaluateReversalEvents(tx, { eventIds, includeComments: false });
     const evaluatedById = new Map(evaluatedList.map((item) => [item.event.id, item]));
 
     let changed = false;
     const touchedPotIds = new Set<number>();
     const releasedDonorDays = new Set<string>();
     const decidedPotSaleTxIds = new Set<number>();
-    let realmPots: PotRow[] | null = null;
+    let pots: PotRow[] | null = null;
 
     for (const item of body.decisions) {
       const evaluated = evaluatedById.get(item.reversalId);
@@ -529,8 +515,8 @@ export async function decideReversalsAs(
           .map((row) => row.potId!)
           .filter((potId) => !evaluated.targets.some((t) => t.target === "pot" && t.potId === potId));
         if (untargetedPotIds.length > 0) {
-          realmPots ??= await listPots(tx, realm);
-          for (const pot of realmPots) {
+          pots ??= await listPots(tx);
+          for (const pot of pots) {
             if (pot.state === "closed" && untargetedPotIds.includes(pot.id)) closedPotIds.add(pot.id);
           }
         }
@@ -623,7 +609,7 @@ export async function decideReversalsAs(
       await enqueueSaleHomeRefreshDays(tx, [...releasedDonorDays]);
     }
     if (touchedPotIds.size > 0) {
-      await absorbPotChargesWithin(tx, { potIds: [...touchedPotIds], realm, now });
+      await absorbPotChargesWithin(tx, { potIds: [...touchedPotIds], now });
     }
 
     if (changed) {
@@ -633,18 +619,16 @@ export async function decideReversalsAs(
     }
 
     const finalRows = await listReversalDeductions(tx, { reversalIds: eventIds, states: ["active"] });
-    const rev = realm === "live" ? await readLiveReversalDeductionsRev(tx) : 0;
+    const rev = await readLiveReversalDeductionsRev(tx);
     return { changed, deductions: finalRows.map(toSavedRowWire), rev };
   });
 
-  if (realm === "live") {
-    await reconcilePaymentReversalMatters(app, now).catch((error: unknown) => {
-      app.logger.error({ err: error }, "reversal deductions: post-commit matter reconcile failed");
-    });
-  }
+  await reconcilePaymentReversalMatters(app, now).catch((error: unknown) => {
+    app.logger.error({ err: error }, "reversal deductions: post-commit matter reconcile failed");
+  });
 
   let ledgerSynced = false;
-  if (options.pingLedger !== false && realm === "live" && txResult.changed) {
+  if (options.pingLedger !== false && txResult.changed) {
     ledgerSynced = await pingLedgerClawbacksSync(
       app,
       options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl },
@@ -734,33 +718,25 @@ function normalizeEtag(header: string | undefined): string | null {
 }
 
 /**
- * Full live-realm snapshot for Ledger (`GET /api/v1/agent/reversal-deductions`, scope `read:money`).
+ * Full snapshot for Ledger (`GET /api/v1/agent/reversal-deductions`, scope `read:money`).
  * Deterministic `ETag` is computed over `{ rev, heldPages, deductions, pending }` (excluding `serverNow`).
- * `pending[]` carries ZERO `fanName` / PII. Test-realm rows never enter the snapshot.
+ * `pending[]` carries ZERO `fanName` / PII.
  */
 export async function readAgentReversalDeductionsSnapshot(
   app: Pick<AppContext, "db">,
   input: {
     pageIds: readonly number[];
-    realm: "live" | "test";
     ifNoneMatch?: string | undefined;
     now?: Date;
   },
 ): Promise<{ notModified: true; etag: string } | { notModified: false; etag: string; body: AgentReversalDeductionsResponse }> {
   const now = input.now ?? new Date();
-  if (input.realm !== "live") {
-    const emptyPayload = { rev: 0, heldPages: [] as string[], deductions: [], pending: [] };
-    const etag = `"${createHash("sha256").update(JSON.stringify(emptyPayload)).digest("hex")}"`;
-    if (normalizeEtag(input.ifNoneMatch) === etag) return { notModified: true, etag };
-    return { notModified: false, etag, body: { ...emptyPayload, serverNow: now.toISOString() } };
-  }
-
   // One consistent read: rows and pending from the same snapshot, so a decision committed between them is never
   // missing from both.
   const { snapshotRows, evaluated } = await app.db.transaction(async (raw) => {
     const tx = raw as unknown as Database;
     const rows = await listLiveSnapshotReversalDeductions(tx);
-    const events = await evaluateReversalEvents(tx, { realm: "live", includeComments: false });
+    const events = await evaluateReversalEvents(tx, { includeComments: false });
     return { snapshotRows: rows, evaluated: events };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
 

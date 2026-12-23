@@ -21,7 +21,6 @@ import {
   listSaleClaims,
   listSaleDecisions,
   listSaleDeliveries,
-  listTestPageIds,
   type Database,
   type SaleClaimRow,
   type SaleDecisionKind,
@@ -83,7 +82,7 @@ import { answerQuestion, readTeamSwaps, revokeSwap } from "./team-questions.ts";
  * (`ownerAgentSettleBy`), the audit names both. A read is a projection of what is stored: no check, no phase moved, no
  * take settled, nothing written but the call's own audit row.
  *
- * Every call, in this order (`callOwnerAgent`): (1) the key is an `act:owner` key of an active owner of the live realm
+ * Every call, in this order (`callOwnerAgent`): (1) the key is an `act:owner` key of an active owner
  * (auth.ts, the route's kind); (2) the reason (`x-hub-owner-reason`, 1 to 500 characters) — else 400 before anything;
  * (3) the operation is on the table — else 403; (4) the call is audited (`owner_agent.call`: op, key, reason) — a
  * failed audit fails the call before it runs; (5) nothing of `OWNER_AGENT_NEVER` anywhere in the arguments — else 403;
@@ -117,7 +116,7 @@ interface OwnerAgentRow<K extends OwnerAgentOperation> {
  * What the door never has (§1.8 «Чего у двери нет», H9 «Никогда»): no console operation of these families and no field
  * of these in an operation's arguments. Keys, passwords, sessions, devices, invitations; erasure and deletion, the page
  * browser, sends and broadcasts; pay terms, where people are paid, transfers, prices, discounts; configs, prompts, the
- * pace, the master switches; signing for a chatter, the test wall; people's rights, logins, role, the owner's Telegram;
+ * pace, the master switches; signing for a chatter; people's rights, logins, role, the owner's Telegram;
  * a person's proposals (their stored change may carry any of it); a custom's payment, its undoing, the owner's word on
  * it, its cancel (which gives its sales back) and its price.
  *
@@ -131,7 +130,7 @@ export const OWNER_AGENT_NEVER = {
     /erasure/i, /erase/i, /delete/i, /remove/i, /pageBrowser/i, /send/i, /outreach/i, /massMessage/i, /peopleMessage/i,
     /payTerm/i, /payout/i, /accountPay/i, /price/i, /discount/i, /transfer/i, /ledger/i,
     /config/i, /prompt/i, /persona/i, /pace/i, /switch/i,
-    /sandbox/i, /submit/i, /confirm/i, /proposal/i, /rights/i,
+    /submit/i, /confirm/i, /proposal/i, /rights/i,
   ],
   fields: [
     "rights", "logins", "agentKeys", "role", "telegram", "payTerms", "payoutDetails", "invite", "password",
@@ -178,16 +177,10 @@ export function ownerAgentNeverIn(args: unknown, depth = 0): string | null {
 
 const notFound = () => new NotFoundError("Not found");
 
-async function livePageCheck(db: Database): Promise<(pageId: number | null) => boolean> {
-  const test = new Set(await listTestPageIds(db));
-  return (pageId) => pageId === null || !test.has(pageId);
-}
-
-/** A sale of the live agency, or 404 (one of the test realm answers as one that does not exist). */
-async function liveSale(app: OwnerApp, transactionId: number) {
+/** A sale by its number, or 404. */
+async function saleById(app: OwnerApp, transactionId: number) {
   const sale = (await listHandinSalesByIds(app.db, [transactionId]))[0];
-  const live = await livePageCheck(app.db);
-  if (sale === undefined || !live(sale.pageId)) throw notFound();
+  if (sale === undefined) throw notFound();
   return sale;
 }
 
@@ -210,7 +203,7 @@ function decisionOf(kind: Args<"sale.decide">["kind"], shares: ReadonlyArray<{ p
 }
 
 /**
- * The people the shares name: each a live person with a login — by the login of theirs among `prefer` (a dispute's
+ * The people the shares name: each a person with a login — by the login of theirs among `prefer` (a dispute's
  * sides: a person of two logins is a side by one of them), else their first.
  */
 async function shareLogins(db: Database, shares: ReadonlyArray<{ person: string; percent: number }>, prefer: readonly number[] = []) {
@@ -218,7 +211,7 @@ async function shareLogins(db: Database, shares: ReadonlyArray<{ person: string;
   const unknown: string[] = [];
   for (const share of shares) {
     const row = await findPersonRowByCode(db, share.person);
-    if (row === null || row.isTest || (logins.get(share.person) ?? []).length === 0) unknown.push(share.person);
+    if (row === null || (logins.get(share.person) ?? []).length === 0) unknown.push(share.person);
   }
   if (unknown.length > 0) throw new BadRequestError(`No person with the code: ${unknown.join(", ")}`, { reason: "person_unknown" });
   return shares.map((share) => {
@@ -227,14 +220,11 @@ async function shareLogins(db: Database, shares: ReadonlyArray<{ person: string;
   });
 }
 
-/**
- * A claim of the live agency, or 404: by the realm's own conditions on the claim (its page, and every login it names —
- * one of no page and no sale is the owner's review, and a test person's is not), its sale's too.
- */
-async function liveClaim(app: OwnerApp, claimId: number) {
-  const claim = (await listSaleClaims(app.db, { ids: [claimId], realm: "live" }))[0];
+/** A claim by its number, or 404: its sale's too (one of no page and no sale is the owner's review). */
+async function claimById(app: OwnerApp, claimId: number) {
+  const claim = (await listSaleClaims(app.db, { ids: [claimId] }))[0];
   if (claim === undefined) throw notFound();
-  if (claim.transactionId !== null) await liveSale(app, claim.transactionId);
+  if (claim.transactionId !== null) await saleById(app, claim.transactionId);
   return claim;
 }
 
@@ -312,25 +302,24 @@ const actorOf = (operator: OwnerAgentOperator): CustomActor & { door: "api" } =>
   door: "api", agentKeyId: operator.agentKeyId, onBehalfOfUserId: operator.onBehalfOfUserId,
 });
 
-/** A swap question of the live realm, or 404; a question of another kind is not a swap's operation (409). */
+/** A swap question by its number, or 404; a question of another kind is not a swap's operation (409). */
 async function swapQuestion(app: OwnerApp, questionId: number) {
   const row = await findTeamQuestion(app.db, questionId);
-  const live = await livePageCheck(app.db);
-  if (row === null || !live(row.pageId)) throw new NotFoundError("No such question");
+  if (row === null) throw new NotFoundError("No such question");
   if (row.kind !== "swap" || row.swap === null) throw new ConflictError("The question is not a swap's", { reason: "not_swap" });
   return row;
 }
 
-/** A pot of the live realm by its code, or 404 (a test pot answers as one that does not exist). */
-async function livePotByCode(db: Database, code: string) {
+/** A pot by its code, or 404. */
+async function potByCode(db: Database, code: string) {
   const pot = await findPotByCode(db, code);
-  if (pot === null || pot.isTest) throw new NotFoundError("Общак не найден");
+  if (pot === null) throw new NotFoundError("Общак не найден");
   return pot;
 }
 
-/** Resolves a live model slug and its page labels to numeric ids (404 on unknown model, 400 on page not in model). */
-async function resolveLiveModelPages(db: Database, modelSlug: string, pageLabels: readonly string[]) {
-  const catalog = await listPotCatalogModelsAndPages(db, "live");
+/** Resolves a model slug and its page labels to numeric ids (404 on unknown model, 400 on page not in model). */
+async function resolveModelPages(db: Database, modelSlug: string, pageLabels: readonly string[]) {
+  const catalog = await listPotCatalogModelsAndPages(db);
   const model = catalog.find((item) => item.modelSlug === modelSlug);
   if (model === undefined) throw new NotFoundError(`Модель «${modelSlug}» не найдена`);
   const pageByLabel = new Map(model.pages.map((page) => [page.label, page.id]));
@@ -368,7 +357,7 @@ export const OWNER_AGENT_OPERATIONS: { [K in OwnerAgentOperation]: OwnerAgentRow
     console: "saleDispute",
     summary: "A sale: whose it is by the rule, every decision and every claim or question about it, an open dispute or not.",
     run: async (app, _owner, _operator, args) => {
-      const sale = await liveSale(app, args.transactionId);
+      const sale = await saleById(app, args.transactionId);
       const claims = (await listSaleClaims(app.db, { transactionIds: [sale.transactionId] })).reverse();
       const userIds = (sale.home?.shares ?? []).map((share) => share.userId);
       const people = await listHandinPeopleOfUsers(app.db, userIds);
@@ -404,7 +393,7 @@ export const OWNER_AGENT_OPERATIONS: { [K in OwnerAgentOperation]: OwnerAgentRow
       + " offer of the pot: answer it by sale.dispute, or decide over it with overDispute (else 409). A sale with an active"
       + " decision: name it in supersedes.",
     run: async (app, _owner, operator, args, now) => {
-      const sale = await liveSale(app, args.transactionId);
+      const sale = await saleById(app, args.transactionId);
       const kind = decisionOf(args.kind, args.shares);
       const shares = kind === "split" ? await shareLogins(app.db, args.shares) : [];
       const transactionId = sale.transactionId;
@@ -434,7 +423,7 @@ export const OWNER_AGENT_OPERATIONS: { [K in OwnerAgentOperation]: OwnerAgentRow
       await refusals(app.db);
       // A pot's: the agents' door's own check (sale-decisions-door.ts), before any transaction — before `pots_from` it
       // asks the ledger for the pot's slug. A Workboard pot that covers the sale's page and day, else 409 `pot_not_covered`.
-      const potInput = { pageId: sale.pageId, pageLabel: sale.pageLabel, day: moscowDayOfMs(sale.occurredAt.getTime()), isTest: false };
+      const potInput = { pageId: sale.pageId, pageLabel: sale.pageLabel, day: moscowDayOfMs(sale.occurredAt.getTime()) };
       const target = kind !== "pot" ? null : await validatePotDecisionTarget(app, {
         ...potInput,
         requestedPot: args.pot ?? null,
@@ -472,8 +461,8 @@ export const OWNER_AGENT_OPERATIONS: { [K in OwnerAgentOperation]: OwnerAgentRow
     summary: "An open dispute of a sale (or one claim's, or a question of no sale) as Workboard's window reads it: the sides by"
       + " person, what each said and counts, the answers sale.dispute takes now, an offer of the pot, the active decision, the reports.",
     run: async (app, owner, _operator, args, now) => {
-      const claim = args.claimId === undefined ? null : await liveClaim(app, args.claimId);
-      const transactionId = claim === null ? (await liveSale(app, args.transactionId!)).transactionId : claim.transactionId;
+      const claim = args.claimId === undefined ? null : await claimById(app, args.claimId);
+      const transactionId = claim === null ? (await saleById(app, args.transactionId!)).transactionId : claim.transactionId;
       const window = await disputeWindowOf(app, owner, claim, transactionId, now);
       const person = await personNamer(app.db, [
         ...window.parties.map((party) => party.userId),
@@ -522,8 +511,8 @@ export const OWNER_AGENT_OPERATIONS: { [K in OwnerAgentOperation]: OwnerAgentRow
       + " dispute window does: give or split by the people of its sides named, nobody, rule, pot, dismiss, return; with why.",
     run: async (app, owner, operator, args, now) => {
       // A claim of a sale: its sale's dispute, decided while that claim is open (`ofClaim`); a question of no sale, by itself.
-      const claim = args.claimId === undefined ? null : await liveClaim(app, args.claimId);
-      const transactionId = claim === null ? (await liveSale(app, args.transactionId!)).transactionId : claim.transactionId;
+      const claim = args.claimId === undefined ? null : await claimById(app, args.claimId);
+      const transactionId = claim === null ? (await saleById(app, args.transactionId!)).transactionId : claim.transactionId;
       const named = transactionId === null ? { claimId: claim!.id } : { transactionId, ...(claim === null ? {} : { ofClaim: claim.id }) };
       // The window as Workboard reads it before a press: its sides are what the press names (`seenSides`), and the
       // people the shares name are sides by their login among them. Compared by person: a person of two logins is one.
@@ -572,12 +561,11 @@ export const OWNER_AGENT_OPERATIONS: { [K in OwnerAgentOperation]: OwnerAgentRow
     console: "saleDisputeDecide",
     summary: "Cancel an active decision, with why: the reports it settled get a new version with what rules now.",
     run: async (app, _owner, operator, args, now) => {
-      const live = await livePageCheck(app.db);
       const cancelled = await cancelSaleDecisionApplied(app, {
         decisionId: args.decisionId,
         note: args.note,
         check: async (decision) => {
-          if (decision === null || !live(decision.pageId)) throw notFound();
+          if (decision === null) throw notFound();
           // Gengar's verdict is never cancelled: its dispute, the move it replaced and an appeal against it would stand on
           // nothing (review 2026-12, B-6). The owner decides over it.
           if (decision.line === 2) {
@@ -605,8 +593,7 @@ export const OWNER_AGENT_OPERATIONS: { [K in OwnerAgentOperation]: OwnerAgentRow
       + " Never a report made up for it (409 no_report); a paid day opens «после выплаты».",
     run: async (app, owner, operator, args, now) => {
       const decision = (await listSaleDecisions(app.db, { ids: [args.decisionId] }))[0];
-      const live = await livePageCheck(app.db);
-      if (decision === undefined || !live(decision.pageId)) throw notFound();
+      if (decision === undefined) throw notFound();
       // The person by code: their login the waiting share names.
       const waiting = (await listSaleDeliveries(app.db, { decisionIds: [decision.id], pendingOnly: true })).map((row) => row.recipient);
       const userId = ((await listLoginsByPersonCode(app.db, [args.person])).get(args.person) ?? []).find((login) => waiting.includes(login));
@@ -741,24 +728,24 @@ export const OWNER_AGENT_OPERATIONS: { [K in OwnerAgentOperation]: OwnerAgentRow
   "pot.list": {
     console: "potsList",
     summary: "Workboard pots with live base balances, unrouted pot sales, and live models/people catalog (no ledger call).",
-    run: async (app, owner, _operator, _args, now) => {
-      const { legacyArchive: _ignored, ...rest } = await readPotsList(app, owner, { now, includeLegacyArchive: false });
+    run: async (app, _owner, _operator, _args, now) => {
+      const { legacyArchive: _ignored, ...rest } = await readPotsList(app, { now, includeLegacyArchive: false });
       return rest;
     },
   },
   "pot.show": {
     console: "potDetail",
     summary: "One pot by its code: eligible sales with remaining base, active participants, and distributions.",
-    run: async (app, owner, _operator, args, now) => {
-      const pot = await livePotByCode(app.db, args.code);
-      return readPotDetail(app, owner, pot.id, now);
+    run: async (app, _owner, _operator, args, now) => {
+      const pot = await potByCode(app.db, args.code);
+      return readPotDetail(app, pot.id, now);
     },
   },
   "pot.create": {
     console: "potCreate",
     summary: "Create a Workboard pot (page pot or event pot) for a live model and its pages.",
     run: async (app, owner, operator, args, now) => {
-      const { modelId, pageIds } = await resolveLiveModelPages(app.db, args.modelSlug, args.pageLabels);
+      const { modelId, pageIds } = await resolveModelPages(app.db, args.modelSlug, args.pageLabels);
       const { modelSlug: _modelSlug, pageLabels: _pageLabels, ...rest } = args;
       return createPot(app, owner, { ...rest, modelId, pageIds }, now, operator);
     },
@@ -767,10 +754,10 @@ export const OWNER_AGENT_OPERATIONS: { [K in OwnerAgentOperation]: OwnerAgentRow
     console: "potUpdate",
     summary: "Update an open Workboard pot (name, pages, intake reasons, dates, participants, formula, autoPost).",
     run: async (app, owner, operator, args, now) => {
-      const pot = await livePotByCode(app.db, args.code);
+      const pot = await potByCode(app.db, args.code);
       const pageIds = args.pageLabels === undefined
         ? undefined
-        : (await resolveLiveModelPages(app.db, pot.modelSlug, args.pageLabels)).pageIds;
+        : (await resolveModelPages(app.db, pot.modelSlug, args.pageLabels)).pageIds;
       const { code: _code, pageLabels: _pageLabels, ...rest } = args;
       return updatePotService(app, owner, pot.id, { ...rest, ...(pageIds === undefined ? {} : { pageIds }) }, now, operator);
     },
@@ -778,17 +765,17 @@ export const OWNER_AGENT_OPERATIONS: { [K in OwnerAgentOperation]: OwnerAgentRow
   "pot.preview": {
     console: "potDistributionPreview",
     summary: "Pure preview of a pot distribution in base mills (writes nothing).",
-    run: async (app, owner, _operator, args, now) => {
-      const pot = await livePotByCode(app.db, args.code);
+    run: async (app, _owner, _operator, args, now) => {
+      const pot = await potByCode(app.db, args.code);
       const { code: _code, ...rest } = args;
-      return previewPotDistribution(app, owner, pot.id, rest, now);
+      return previewPotDistribution(app, pot.id, rest, now);
     },
   },
   "pot.post": {
     console: "potDistributionPost",
     summary: "Post an immutable Workboard pot distribution in base mills (emits K2 posted).",
     run: async (app, owner, operator, args, now) => {
-      const pot = await livePotByCode(app.db, args.code);
+      const pot = await potByCode(app.db, args.code);
       const { code: _code, ...rest } = args;
       return postPotDistribution(app, owner, pot.id, rest, now, operator);
     },
@@ -804,7 +791,7 @@ export const OWNER_AGENT_OPERATIONS: { [K in OwnerAgentOperation]: OwnerAgentRow
     console: "potClose",
     summary: "Close an open Workboard pot (historical posted distributions stay intact).",
     run: async (app, owner, operator, args, now) => {
-      const pot = await livePotByCode(app.db, args.code);
+      const pot = await potByCode(app.db, args.code);
       return closePot(app, owner, pot.id, now, operator);
     },
   },
@@ -814,7 +801,7 @@ export const OWNER_AGENT_OPERATIONS: { [K in OwnerAgentOperation]: OwnerAgentRow
     console: "paymentReversalAck",
     summary: "«Проверено» on a chargeback or a refund by its event number: the event says who and when, its «Ждут вас»"
       + " matter (chargeback.review) is resolved, the review's pass never opens it again.",
-    run: (app, owner, operator, args, now) => acknowledgePaymentReversalAs(app, owner, {
+    run: (app, _owner, operator, args, now) => acknowledgePaymentReversalAs(app, {
       id: args.eventId, byUserId: operator.onBehalfOfUserId, actor: actorOf(operator), now,
     }),
   },
@@ -890,7 +877,7 @@ export async function callOwnerAgent(
   }
   // (7) As the owner: the same principal a session of his would be, re-read now.
   const owner = await principalOfLogin(app, principal.ownerUserId);
-  if (owner === null || owner.user.role !== "owner" || owner.sandbox?.test === true) {
+  if (owner === null || owner.user.role !== "owner") {
     throw new UnauthorizedError("The owner this key acts as is not an active owner", { reason: null });
   }
   const result = await row.run(app, owner, operator, parsed.data as never, now);

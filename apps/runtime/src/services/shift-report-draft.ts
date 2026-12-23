@@ -348,7 +348,7 @@ export async function draftFacts(
       .map((label) => catalog.idOf.get(label))
       .filter((id): id is number => id !== undefined && (allowedPageIds === undefined || allowedPageIds.has(id)));
     if (candidatePageIds.length > 0) {
-      const soloIds = await soloPagesForPerson(db, "live", subject.person.personId, shift.reportDate, candidatePageIds);
+      const soloIds = await soloPagesForPerson(db, subject.person.personId, shift.reportDate, candidatePageIds);
       for (const pageId of soloIds) {
         const label = catalog.labelOf.get(pageId);
         if (label !== undefined && (allowedLabels === null || allowedLabels.has(label))) soloPageLabels.add(label);

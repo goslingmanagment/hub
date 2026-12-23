@@ -418,7 +418,7 @@ describe("manual chargeback/refund clawbacks (0456)", () => {
     const s1 = await potSale("2026-12-02", 40_000);
     const rev1 = await createLinkedReversal({ pageId: livePage2Id, txId: s1, gross: 50_000n, net: 40_000n });
     await db.transaction((tx) => reconcilePotsOfDay(tx as unknown as Database, "2026-12-02", NOW));
-    const detailHeld = await readPotDetail(app, ownerPrincipal(), pot.id, NOW);
+    const detailHeld = await readPotDetail(app, pot.id, NOW);
     expect(detailHeld.distributions).toHaveLength(0);
     expect(detailHeld.sales.find((s) => s.transactionId === s1)?.chargebackHeld).toBe(true);
     await expect(postPotDistribution(app, ownerPrincipal(), pot.id, {
@@ -429,7 +429,7 @@ describe("manual chargeback/refund clawbacks (0456)", () => {
     await decideReversalsAs(app, ownerPrincipal(), { decisions: [{ reversalId: rev1, mode: "deduct" }] }, {
       actor: { door: "workboard", userId: bossId }, now: NOW, pingLedger: false,
     });
-    const detailSelfAbs = await readPotDetail(app, ownerPrincipal(), pot.id, NOW);
+    const detailSelfAbs = await readPotDetail(app, pot.id, NOW);
     expect(detailSelfAbs.pot.balanceMills).toBe(0);
     expect(detailSelfAbs.pot.outstandingChargeMills).toBe(0);
     expect(detailSelfAbs.sales.find((s) => s.transactionId === s1)?.remainingBaseMills).toBe(0);
@@ -441,14 +441,14 @@ describe("manual chargeback/refund clawbacks (0456)", () => {
     await decideReversalsAs(app, ownerPrincipal(), { decisions: [{ reversalId: rev2, mode: "deduct" }] }, {
       actor: { door: "workboard", userId: bossId }, now: NOW, pingLedger: false,
     });
-    const detailNeg = await readPotDetail(app, ownerPrincipal(), pot.id, NOW);
+    const detailNeg = await readPotDetail(app, pot.id, NOW);
     expect(detailNeg.pot.balanceMills).toBe(-50_000);
     expect(detailNeg.pot.outstandingChargeMills).toBe(50_000);
 
     // Incoming donor sale of 30_000 absorbs 30_000 of the 50_000 debt (zero auto-post!).
     const s3 = await potSale("2026-12-04", 30_000);
     await db.transaction((tx) => reconcilePotsOfDay(tx as unknown as Database, "2026-12-04", NOW));
-    const detailAfterDonor = await readPotDetail(app, ownerPrincipal(), pot.id, NOW);
+    const detailAfterDonor = await readPotDetail(app, pot.id, NOW);
     expect(detailAfterDonor.pot.balanceMills).toBe(-20_000);
     expect(detailAfterDonor.pot.outstandingChargeMills).toBe(20_000);
     expect(detailAfterDonor.distributions).toHaveLength(1); // Only s2 was distributed; s3 went to debt!
@@ -461,7 +461,7 @@ describe("manual chargeback/refund clawbacks (0456)", () => {
 
     // Reconciling 2026-12-04 now auto-posts s3!
     await db.transaction((tx) => reconcilePotsOfDay(tx as unknown as Database, "2026-12-04", NOW));
-    const detailAfterVoid = await readPotDetail(app, ownerPrincipal(), pot.id, NOW);
+    const detailAfterVoid = await readPotDetail(app, pot.id, NOW);
     expect(detailAfterVoid.distributions).toHaveLength(2);
 
     // 3. Closing pot with remaining negative balance zeroes outstanding without reopening matter.
@@ -472,7 +472,7 @@ describe("manual chargeback/refund clawbacks (0456)", () => {
       actor: { door: "workboard", userId: bossId }, now: NOW, pingLedger: false,
     });
     expect((await findMatterByKey(db, `chargeback.review:${rev3}`))?.state).toBe("closed");
-    expect((await readPotDetail(app, ownerPrincipal(), pot.id, NOW)).pot.balanceMills).toBe(-30_000);
+    expect((await readPotDetail(app, pot.id, NOW)).pot.balanceMills).toBe(-30_000);
     const closed = await closePot(app, ownerPrincipal(), pot.id, NOW);
     expect(closed.pot.state).toBe("closed");
     expect(closed.pot.outstandingChargeMills).toBe(0);

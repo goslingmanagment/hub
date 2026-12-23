@@ -888,7 +888,7 @@ describe("the owner's agent door", () => {
           : new Response("{}", { status: 404 });
       }) as typeof fetch;
       const connected = { ...app, config: { ...app.config, ledgerPayoutsKey: "fixture-ledger-key" } };
-      const own = { pageId: pageOne, pageLabel: "mia-1", day: "2026-11-27", requestedPot: null, fallbackHomePot: "dragon", fallbackReason: "decision", isTest: false };
+      const own = { pageId: pageOne, pageLabel: "mia-1", day: "2026-11-27", requestedPot: null, fallbackHomePot: "dragon", fallbackReason: "decision" };
       await expect(validatePotDecisionTarget(connected, own, { fetchImpl: ledger(false) })).rejects.toMatchObject({ statusCode: 409, reason: "pot_not_covered" });
       await expect(validatePotDecisionTarget(connected, own, { fetchImpl: ledger(true) })).resolves.toEqual({ era: "ledger", potCode: "dragon" });
       expect(asked.map((url) => new URL(url).pathname)).toEqual(["/v1/pots/dragon", "/v1/pots/dragon"]);

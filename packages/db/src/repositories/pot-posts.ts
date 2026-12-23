@@ -18,7 +18,7 @@ export async function bindPotPosts(db: Database, code: string, posts: readonly P
     await lockWorkboardPots(tx);
     const pot = await findPotByCode(tx, code);
     const { potsFrom } = await readPotsSwitch(tx);
-    if (!pot || pot.isTest || pot.state !== "open" || pot.code === "obshak" || !pot.autoPost || pot.intakeReasons.length ||
+    if (!pot || pot.state !== "open" || pot.code === "obshak" || !pot.autoPost || pot.intakeReasons.length ||
       potsFrom === null || pot.opensOn < potsFrom) throw new Error("Expected an open, automatic, dedicated Workboard pot");
     const rows = await tx.execute<{ page_id: bigint; ref: string; day: string; bound: bigint | null }>(sql`
       select distinct pg.id as page_id, cp.platform_post_id as ref,

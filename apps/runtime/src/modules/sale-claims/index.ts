@@ -38,7 +38,6 @@ import {
 import { readSaleDecisionsFeed } from "../../services/sale-decisions-feed.ts";
 import { readSaleHomesFeed } from "../../services/sale-homes-feed.ts";
 import { handinActorOf, handinAgentActorOf } from "../../services/shift-handins.ts";
-import { realmOf, requireDecidedOfRealm } from "../../services/sandbox/realm.ts";
 import { beginAgentRequest, writeAgentAudit } from "../agent-read/index.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
 
@@ -61,25 +60,13 @@ export function registerSaleClaimRoutes(server: ApiServer, ctx: ApiModuleContext
   async function owner(request: Parameters<typeof requirePrincipal>[0]) {
     const principal = await requirePrincipal(request);
     requireOwner(principal);
-    return realmChecked(request, principal);
+    return principal;
   }
 
   /** A dispute's decider: the owner, or the lead of the sale's team (the service checks who, `requireDisputeDecider`). */
   async function decider(request: Parameters<typeof requirePrincipal>[0]) {
     const principal = await requirePrincipal(request);
     requireHumanPrincipal(principal);
-    return realmChecked(request, principal);
-  }
-
-  async function realmChecked(request: Parameters<typeof requirePrincipal>[0], principal: Awaited<ReturnType<typeof requirePrincipal>> & { kind?: undefined }) {
-    // The wall (sandbox/realm.ts): an owner decides about the sales of their realm only.
-    const params = (request as { params?: Record<string, unknown> }).params ?? {};
-    const body = ((request as { body?: unknown }).body ?? {}) as Record<string, unknown>;
-    const named = [params.transactionId, body.transactionId, ...(Array.isArray(body.transactionIds) ? body.transactionIds : [])]
-      .filter((value) => value !== undefined && value !== null).map(Number).filter(Number.isSafeInteger);
-    const offPlatformId = params.offPlatformId === undefined ? undefined : Number(params.offPlatformId);
-    const pageLabel = typeof body.pageLabel === "string" ? body.pageLabel : undefined;
-    await requireDecidedOfRealm(appContext, principal, { transactionIds: named, offPlatformId, pageLabel });
     return principal;
   }
 
@@ -142,7 +129,7 @@ export function registerSaleClaimRoutes(server: ApiServer, ctx: ApiModuleContext
     return linkUnlinkedDecision(appContext, await owner(request), { decisionId: request.params.decisionId, transactionId: request.body.transactionId });
   });
 
-  // «Зачесть в последний отчёт» (line 3): the delivery is read in the owner's realm by the service.
+  // «Зачесть в последний отчёт» (line 3).
   server.post("/api/v1/sale-decisions/:decisionId/deliveries/:userId/land", { schema: routeSchemas.saleDeliveryLand }, async (request) => {
     return ownerLandInReport(appContext, await owner(request), {
       decisionId: request.params.decisionId, userId: request.params.userId, shiftId: request.body?.shiftId,
@@ -197,19 +184,15 @@ export function registerSaleClaimRoutes(server: ApiServer, ctx: ApiModuleContext
     request: Parameters<typeof requireAgentKeyPrincipal>[0],
     operation: "agentSaleDisputes" | "agentSaleVerdictsUnannounced" | "agentSaleVerdict" | "agentSaleVerdictAnnounce" | "agentSaleDisputeOpen" | "agentSaleAppeal",
     capabilities: Array<"review:shift_reports" | "write:shift_reports">,
-    run: (scope: { agentKeyId: number; pageIds: number[]; realm: "live" | "test" }) => Promise<T>,
+    run: (scope: { agentKeyId: number; pageIds: number[] }) => Promise<T>,
     summary: (answer: T) => { returned?: number; claimId?: number; decisionId?: number; outcome?: string },
   ): Promise<T> {
     const principal = await requireAgentKeyPrincipal(request);
-    // The wall (sandbox/realm.ts), besides the key's pages: the sale named is of the key's realm.
-    const named = { ...((request as { params?: unknown }).params ?? {}), ...((request as { body?: unknown }).body ?? {}) } as Record<string, unknown>;
-    const transactionId = typeof named.transactionId === "number" ? named.transactionId : Number.isSafeInteger(Number(named.transactionId)) ? Number(named.transactionId) : null;
-    await requireDecidedOfRealm(appContext, principal, { transactionIds: transactionId === null ? [] : [transactionId] });
     const scope = await beginAgentRequest(appContext, principal, { operation, requiredCapabilities: capabilities });
     const pageIds = scope.pages.map((page) => page.id);
     let delivered = 0;
     try {
-      const answer = await run({ agentKeyId: principal.agentKeyId, pageIds, realm: realmOf(principal) });
+      const answer = await run({ agentKeyId: principal.agentKeyId, pageIds });
       const said = summary(answer);
       delivered = said.returned ?? 1;
       await writeAgentAudit(db, {
@@ -254,12 +237,6 @@ export function registerSaleClaimRoutes(server: ApiServer, ctx: ApiModuleContext
     summary: (answer: T) => Record<string, number | string>,
   ): Promise<T> {
     const principal = await requireAgentKeyPrincipal(request);
-    // The wall (sandbox/realm.ts), besides the key's pages: the sale or page named is of the key's realm.
-    const said = ((request as { body?: unknown }).body ?? {}) as Record<string, unknown>;
-    await requireDecidedOfRealm(appContext, principal, {
-      transactionIds: typeof said.transactionId === "number" ? [said.transactionId] : [],
-      pageLabel: typeof said.pageLabel === "string" ? said.pageLabel : undefined,
-    });
     const scope = await beginAgentRequest(appContext, principal, { operation, requiredCapabilities: ["write:shift_reports"] });
     const pageIds = scope.pages.map((page) => page.id);
     let delivered = 0;
@@ -276,17 +253,16 @@ export function registerSaleClaimRoutes(server: ApiServer, ctx: ApiModuleContext
   async function readSaid<T>(
     request: Parameters<typeof requireAgentKeyPrincipal>[0],
     operation: "agentSaleDecisions" | "agentSaleQuestions",
-    read: (pageIds: number[], realm: "live" | "test") => Promise<T>,
+    read: (pageIds: number[]) => Promise<T>,
     count: (answer: T) => number,
   ): Promise<T> {
     const principal = await requireAgentKeyPrincipal(request);
     const capability = principal.capabilities.includes("write:shift_reports") ? "write:shift_reports" as const : "read:team" as const;
     const scope = await beginAgentRequest(appContext, principal, { operation, requiredCapabilities: [capability] });
     const pageIds = scope.pages.map((page) => page.id);
-    const realm = realmOf(principal);
     let delivered = 0;
     try {
-      const answer = await read(pageIds, realm);
+      const answer = await read(pageIds);
       delivered = count(answer);
       await writeAgentAudit(db, { agentKeyId: principal.agentKeyId, operation, pageIds, verbatimText: false, requestSummary: { returned: delivered } });
       return answer;
@@ -313,7 +289,7 @@ export function registerSaleClaimRoutes(server: ApiServer, ctx: ApiModuleContext
     const pageIds = scope.pages.map((page) => page.id);
     let delivered = 0;
     try {
-      const feed = await readSaleDecisionsFeed(appContext, { pageIds, since: request.query.since, limit: request.query.limit, agentKeyId: principal.agentKeyId, realm: realmOf(principal) });
+      const feed = await readSaleDecisionsFeed(appContext, { pageIds, since: request.query.since, limit: request.query.limit, agentKeyId: principal.agentKeyId });
       delivered = feed.changes.length;
       await writeAgentAudit(db, { agentKeyId: principal.agentKeyId, operation: "agentSaleDecisionsFeed", pageIds, verbatimText: false, requestSummary: { returned: delivered } });
       return feed;
@@ -322,7 +298,7 @@ export function registerSaleClaimRoutes(server: ApiServer, ctx: ApiModuleContext
     }
   });
   // The ledger's feed of computed sale homes (0441, Contract K1): every upsert/retract after a cursor; read:money.
-  // Authorize against the key's granted `principal.pageIds` (already single-realm by 0414), not only active `scope.pages`,
+  // Authorize against the key's granted `principal.pageIds`, not only active `scope.pages`,
   // so retracts emitted when a previously deactivated page is erased are delivered instead of stuck in `held`.
   server.get("/api/v1/agent/sale-homes/feed", { schema: routeSchemas.agentSaleHomesFeed }, async (request) => {
     const principal = await requireAgentKeyPrincipal(request);
@@ -330,7 +306,7 @@ export function registerSaleClaimRoutes(server: ApiServer, ctx: ApiModuleContext
     const pageIds = principal.pageIds;
     let delivered = 0;
     try {
-      const feed = await readSaleHomesFeed(appContext, { pageIds, since: request.query.since, limit: request.query.limit, agentKeyId: principal.agentKeyId, realm: realmOf(principal) });
+      const feed = await readSaleHomesFeed(appContext, { pageIds, since: request.query.since, limit: request.query.limit, agentKeyId: principal.agentKeyId });
       delivered = feed.homes.length;
       await writeAgentAudit(db, { agentKeyId: principal.agentKeyId, operation: "agentSaleHomesFeed", pageIds, verbatimText: false, requestSummary: { returned: delivered } });
       return feed;
@@ -348,5 +324,5 @@ export function registerSaleClaimRoutes(server: ApiServer, ctx: ApiModuleContext
     said(request, "agentSaleQuestionClose", request.body, (actor) => closeSaleQuestion(appContext, actor, request.body),
       (answer) => ({ questionId: answer.question.id, outcome: "closed" })));
   server.get("/api/v1/agent/sale-questions", { schema: routeSchemas.agentSaleQuestions }, async (request) =>
-    readSaid(request, "agentSaleQuestions", (pageIds, realm) => listSaleQuestionsSaid(appContext, { pageIds, realm, ...request.query }), (answer) => answer.questions.length));
+    readSaid(request, "agentSaleQuestions", (pageIds) => listSaleQuestionsSaid(appContext, { pageIds, ...request.query }), (answer) => answer.questions.length));
 }

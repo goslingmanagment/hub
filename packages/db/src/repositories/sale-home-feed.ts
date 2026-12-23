@@ -5,8 +5,7 @@ import type { SaleHomeRow, SaleHomeShareRow } from "./sale-homes.ts";
 
 // The sale homes feed (0441): every change of a `sale_homes` row (upsert or retract), in the order the feed placed it.
 // Mirrors sale-decision-feed.ts (0409): a change gets its `seq` only once committed, under an advisory lock, so late
-// commits land after the cursor. Test-realm rows are filtered in SQL by `is_test` BEFORE `held`, limit, or `next`, so
-// test rows never leak into live reads, held lists, or live cursors.
+// commits land after the cursor.
 
 type Row = Record<string, unknown>;
 const ids = (values: readonly number[]) => sql`${sql.param(values.map(String))}::bigint[]`;
@@ -19,7 +18,6 @@ export interface SaleHomeChangeRow {
   seq: number;
   transactionId: number;
   pageId: number;
-  isTest: boolean;
   op: SaleHomeChangeOp;
   at: Date;
 }
@@ -30,7 +28,7 @@ export interface SaleHomeHydratedRow extends SaleHomeRow {
   computedAt: Date;
 }
 
-const CHANGE_COLUMNS = sql`c.id, c.seq, c.transaction_id, c.page_id, c.is_test, c.op, c.at`;
+const CHANGE_COLUMNS = sql`c.id, c.seq, c.transaction_id, c.page_id, c.op, c.at`;
 
 function changeOf(row: Row): SaleHomeChangeRow {
   return {
@@ -38,7 +36,6 @@ function changeOf(row: Row): SaleHomeChangeRow {
     seq: num(row.seq),
     transactionId: num(row.transaction_id),
     pageId: num(row.page_id),
-    isTest: Boolean(row.is_test),
     op: row.op as SaleHomeChangeOp,
     at: new Date(String(row.at)),
   };
@@ -61,12 +58,12 @@ export async function placeSaleHomeChanges(db: Database): Promise<number> {
 }
 
 /**
- * Releases held changes whose page is now among `pageIds` (and matches `isTest`): moves them to a NEW place at the end
- * of the feed under the placement advisory lock and removes them from `sale_home_feed_held`.
+ * Releases held changes whose page is now among `pageIds`: moves them to a NEW place at the end of the feed under the
+ * placement advisory lock and removes them from `sale_home_feed_held`.
  */
 export async function releaseSaleHomeChangesHeld(
   db: Database,
-  input: { agentKeyId: number; pageIds: readonly number[]; isTest: boolean },
+  input: { agentKeyId: number; pageIds: readonly number[] },
 ): Promise<number> {
   if (input.pageIds.length === 0) return 0;
   return db.transaction(async (raw) => {
@@ -79,7 +76,6 @@ export async function releaseSaleHomeChangesHeld(
         from sale_home_feed_held k
         join sale_home_changes old on old.id = k.change_id
         where k.agent_key_id = ${input.agentKeyId}
-          and old.is_test = ${input.isTest}
           and old.page_id = any(${ids(input.pageIds)})
       ) ready
       where c.id = ready.id
@@ -94,18 +90,15 @@ export async function releaseSaleHomeChangesHeld(
   });
 }
 
-/**
- * Placed changes in the caller's realm (`is_test = isTest`) after `afterSeq`, in feed order, up to `limit` places.
- * Filtering `is_test` in SQL keeps test rows out of live `homes`, `held`, `limit`, and `next`.
- */
+/** Placed changes after `afterSeq`, in feed order, up to `limit` places. */
 export async function listSaleHomeChangesAfter(
   db: Database,
-  input: { afterSeq: number; limit: number; isTest: boolean },
+  input: { afterSeq: number; limit: number },
 ): Promise<{ changes: SaleHomeChangeRow[]; more: boolean }> {
   const result = await db.execute<Row>(sql`
     select ${CHANGE_COLUMNS}
     from sale_home_changes c
-    where c.seq > ${input.afterSeq} and c.is_test = ${input.isTest}
+    where c.seq > ${input.afterSeq}
     order by c.seq
     limit ${input.limit + 1}`);
   return {
@@ -123,16 +116,16 @@ export async function holdSaleHomeChanges(db: Database, input: { agentKeyId: num
     on conflict do nothing`);
 }
 
-/** The changes currently held back for an agent key in its realm, in feed order. */
+/** The changes currently held back for an agent key, in feed order. */
 export async function listSaleHomeChangesHeld(
   db: Database,
-  input: { agentKeyId: number; isTest: boolean },
+  input: { agentKeyId: number },
 ): Promise<SaleHomeChangeRow[]> {
   const result = await db.execute<Row>(sql`
     select ${CHANGE_COLUMNS}
     from sale_home_feed_held h
     join sale_home_changes c on c.id = h.change_id
-    where h.agent_key_id = ${input.agentKeyId} and c.is_test = ${input.isTest}
+    where h.agent_key_id = ${input.agentKeyId}
     order by c.seq`);
   return result.rows.map(changeOf);
 }

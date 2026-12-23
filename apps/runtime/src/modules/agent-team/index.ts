@@ -5,7 +5,6 @@ import { sendCoverage } from "../../services/send-coverage.ts";
 import { readAgentTeamSales } from "../../services/agent-team-sales.ts";
 import { beginAgentRequest, staticNotFound, withAgentTimeout, writeAgentAudit } from "../agent-read/index.ts";
 import type { ApiModuleContext, ApiServer } from "../context.ts";
-import { realmOf } from "../../services/sandbox/realm.ts";
 
 /**
  * The team's work and sale facts (`agentTeamSales`): an agent key with
@@ -51,7 +50,7 @@ export function registerAgentTeamRoutes(server: ApiServer, ctx: ApiModuleContext
       const pages = scope.pages.map((page) => ({ id: page.id, label: page.pageLabel }));
       const from = new Date(request.body.from);
       const to = new Date(request.body.to);
-      const result = await withAgentTimeout(appContext.db, AGENT_TEAM_TIMEOUT_MS, (tx) => readAgentTeamSales(tx, { from, to, now: new Date(), pages, realm: realmOf(principal) }), "agent_team_sales");
+      const result = await withAgentTimeout(appContext.db, AGENT_TEAM_TIMEOUT_MS, (tx) => readAgentTeamSales(tx, { from, to, now: new Date(), pages }), "agent_team_sales");
       await writeAgentAudit(appContext.db, {
         agentKeyId: principal.agentKeyId,
         operation: "agentTeamSales",

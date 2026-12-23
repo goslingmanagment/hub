@@ -381,7 +381,6 @@ export async function readBoard(input: BoardRead): Promise<ShiftReportBoard | nu
   ];
   const reversalStatuses = await loadSaleReversalStatuses(db, {
     transactionIds: boardSaleIds,
-    realm: "live",
     // The board's badge is its subject's deduction, whoever reads it (never the sum of every target).
     viewerPersonId: subject.person?.personId ?? null,
   });
