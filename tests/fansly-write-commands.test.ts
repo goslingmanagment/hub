@@ -1317,7 +1317,7 @@ describe("the module: the answer settles the command", () => {
     const attempt = { id: 8, httpStatus: 200 } as SyncAttemptRow;
     const applied = await module.apply(db, {
       pageId: 7, now: NOW, ownRef: null, work: WORK, attempt, request: { spec: "publish.post" as FanslyWireId, params: {} as never },
-      parsed: { postId: "p5" }, response: { postId: "p5" }, observation: { id: 778, receivedAt: NOW }, fenced: false, page: {} as SyncPageRow,
+      parsed: { postId: "p5" }, response: { postId: "p5" }, observation: { id: 778, receivedAt: NOW }, page: {} as SyncPageRow,
     });
     expect(state.command).toMatchObject({ state: "answered", result: { postId: "p5" }, observationId: 778, httpStatus: 200 });
     expect(applied.work).toMatchObject({ close: "done", closeReason: "write_answered" });
@@ -1327,7 +1327,7 @@ describe("the module: the answer settles the command", () => {
     const { state, module } = await sendingModule();
     await module.apply(db, {
       pageId: 7, now: NOW, ownRef: null, work: WORK, attempt: { id: 8, httpStatus: 200 } as SyncAttemptRow, request: { spec: "publish.post" as FanslyWireId, params: {} as never },
-      parsed: {}, response: { success: true }, observation: { id: 779, receivedAt: NOW }, fenced: false, page: {} as SyncPageRow,
+      parsed: {}, response: { success: true }, observation: { id: 779, receivedAt: NOW }, page: {} as SyncPageRow,
     });
     expect(state.command).toMatchObject({ state: "unknown", stateReason: "answer_without_post_id", observationId: 779 });
   });
@@ -1468,7 +1468,7 @@ describe("the module: an upload's requests (wall posts PR 8, the contract §2)",
       state.command = { ...state.command, state: "sending", attemptId: 8 };
       await module.apply(db, {
         pageId: 7, now: NOW, ownRef: null, work: WORK, attempt: { id: 8, httpStatus: 200 } as SyncAttemptRow, request: { spec: "publish.upload_create" as FanslyWireId, params: {} as never },
-        parsed: served, response: served, observation: { id: 900, receivedAt: NOW }, fenced: false, page: {} as SyncPageRow, secrets,
+        parsed: served, response: served, observation: { id: 900, receivedAt: NOW }, page: {} as SyncPageRow, secrets,
       });
       return state.command;
     };
@@ -1487,7 +1487,7 @@ describe("the module: an upload's requests (wall posts PR 8, the contract §2)",
       state.command = { ...state.command, state: "sending", attemptId: 8 };
       await module.applyAnswer!(db, {
         pageId: 7, now: NOW, ownRef: null, work: WORK, attempt: { id: 8, httpStatus: 200 } as SyncAttemptRow, request: { spec: "publish.upload_part" as FanslyWireId, params: {} as never },
-        parsed: { status: 200, eTag }, fenced: false, page: {} as SyncPageRow, generation: 1n, secrets: null,
+        parsed: { status: 200, eTag }, page: {} as SyncPageRow, generation: 1n, secrets: null,
       });
       return state.command;
     };

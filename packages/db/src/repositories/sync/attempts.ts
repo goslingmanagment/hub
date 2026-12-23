@@ -622,9 +622,9 @@ export async function markApplied(db: Database, input: { attemptId: number }): P
 /**
  * An answer that lived in memory only (a route that journals nothing: the
  * WebSocket Upgrade, a CDN hop) and can no longer be applied — a crash between
- * its capture and its apply, a busy erasure fence, a failed apply: there is
- * nothing to re-apply from, so the attempt is `skipped` and its work is read
- * again as a new attempt (the caller reopens the work).
+ * its capture and its apply, a failed apply: there is nothing to re-apply from,
+ * so the attempt is `skipped` and its work is read again as a new attempt (the
+ * caller reopens the work).
  */
 export async function skipAttemptApply(db: Database, input: { attemptId: number; error: string }): Promise<boolean> {
   const result = await db.execute(sql`

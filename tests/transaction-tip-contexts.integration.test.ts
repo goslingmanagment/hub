@@ -3,18 +3,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   createFanslyPage,
   createModel,
-  DM_ARCHIVE_ERASURE_FENCE_LOCK_NS,
-  insertErasureLog,
   insertObservation,
   insertRawPayload,
 } from "@agency_hub_core/db";
 
 import { materializeFanslyDmTipContexts } from
   "../apps/runtime/src/sync/fansly/lib/tip-contexts.ts";
-import {
-  runTransactionTipContextsBackfill,
-  TransactionTipContextsBackfillError,
-} from "../apps/runtime/src/services/transaction-tip-contexts-backfill.ts";
+import { runTransactionTipContextsBackfill } from "../apps/runtime/src/services/transaction-tip-contexts-backfill.ts";
 import {
   resetIntegrationDatabase,
   startIntegrationTestDatabase,
@@ -314,162 +309,32 @@ describe("transaction tip context materialization", () => {
     );
   });
 
-  it("stops before advancing a deferred raw and succeeds after the erasure lock releases", async (context) => {
+  it("the backfill materializes a retained raw payload and advances past it", async (context) => {
     if (!testDb) {
       context.skip();
       return;
     }
-    const page = await seedPage("tip-context-deferred");
+    const page = await seedPage("tip-context-backfill");
     const raw = await captureDmRaw({
       accountId: page.id,
-      groupId: "group-deferred",
+      groupId: "group-backfill",
       responsePayload: {
         tips: [{
-          id: "tip-deferred",
-          message: "must remain retryable",
-          senderId: "fan-deferred",
+          id: "tip-backfill",
+          message: "from the retained raw",
+          senderId: "fan-backfill",
           createdAt: 1_770_000_000,
         }],
       },
     });
-
-    const erasureClient = await testDb.pool.connect();
-    try {
-      await erasureClient.query("begin");
-      await erasureClient.query(
-        "select pg_advisory_xact_lock($1, $2)",
-        [DM_ARCHIVE_ERASURE_FENCE_LOCK_NS, page.id],
-      );
-      const failed = await runTransactionTipContextsBackfill(appStub(), {
-        accountId: page.id,
-        batchSize: 1,
-      }).catch((error: unknown) => error);
-      expect(failed).toBeInstanceOf(TransactionTipContextsBackfillError);
-      expect(failed).toMatchObject({
-        message: "Transaction tip context backfill failed",
-        reason: "writer_deferred",
-        rawPayloadId: raw.id,
-        batchIndex: 0,
-        batchCount: 1,
-      });
-      expect(await testDb.pool.query(
-        "select 1 from transaction_tip_contexts where account_id = $1",
-        [page.id],
-      ).then((result) => result.rowCount)).toBe(0);
-    } finally {
-      await erasureClient.query("rollback").catch(() => undefined);
-      erasureClient.release();
-    }
-
-    const retry = await runTransactionTipContextsBackfill(appStub(), {
+    expect(await runTransactionTipContextsBackfill(appStub(), {
       accountId: page.id,
       batchSize: 1,
-    });
-    expect(retry).toMatchObject({
+    })).toMatchObject({
       lastRawPayloadId: raw.id,
       rawPayloadsScanned: 1,
       contextsUpserted: 1,
     });
-  });
-
-  it("treats pre-erasure raw as terminally fenced while admitting newer material", async (context) => {
-    if (!testDb) {
-      context.skip();
-      return;
-    }
-    const page = await seedPage("tip-context-erasure-fence");
-    const operator = await testDb.pool.query<{ id: string }>(
-      `insert into users (username, role)
-       values ('tip-context-erasure-owner', 'owner')
-       returning id::text`,
-    );
-    const oldCapturedAt = new Date("2025-01-02T00:00:00.000Z");
-    const oldRaw = await captureDmRaw({
-      accountId: page.id,
-      groupId: "group-erased",
-      responsePayload: {
-        tips: [{
-          id: "tip-before-erasure",
-          message: "must never resurrect",
-          senderId: "fan-erased",
-          createdAt: "2025-01-01T00:00:00.000Z",
-        }],
-      },
-    });
-    await testDb.pool.query(
-      "update sync_raw_payloads set captured_at = $1 where id = $2",
-      [oldCapturedAt, oldRaw.id],
-    );
-    await insertErasureLog(testDb.db, {
-      scopeType: "fan",
-      scopeRef: "fan:fansly:fan-erased",
-      initiatedBy: Number(operator.rows[0]!.id),
-      dryRun: false,
-      plan: { resolvedPageIds: [page.id] },
-    });
-
-    const direct = await materializeFanslyDmTipContexts(testDb.db, {
-      accountId: page.id,
-      requestParams: { groupId: "group-erased" },
-      responsePayload: {
-        tips: [{
-          id: "tip-before-erasure",
-          message: "must never resurrect",
-          senderId: "fan-erased",
-          createdAt: "2025-01-01T00:00:00.000Z",
-        }],
-      },
-      sourceRawPayloadId: oldRaw.id,
-      capturedAt: oldCapturedAt,
-    });
-    expect(direct).toMatchObject({ upserted: 0, erasureFenced: 1, deferredWrites: 0 });
-
-    const replay = await runTransactionTipContextsBackfill(appStub(), {
-      accountId: page.id,
-      batchSize: 1,
-    });
-    expect(replay).toMatchObject({
-      lastRawPayloadId: oldRaw.id,
-      rawPayloadsScanned: 1,
-      contextsUpserted: 0,
-      contextsErasureFenced: 1,
-    });
-    expect(await testDb.pool.query(
-      "select 1 from transaction_tip_contexts where account_id = $1",
-      [page.id],
-    ).then((result) => result.rowCount)).toBe(0);
-
-    const newCapturedAt = new Date("2125-01-02T00:00:00.000Z");
-    const newRaw = await captureDmRaw({
-      accountId: page.id,
-      groupId: "group-erased",
-      responsePayload: {
-        tips: [{
-          id: "tip-after-erasure",
-          message: "genuinely new material",
-          senderId: "fan-erased",
-          createdAt: "2125-01-01T00:00:00.000Z",
-        }],
-      },
-    });
-    await testDb.pool.query(
-      "update sync_raw_payloads set captured_at = $1 where id = $2",
-      [newCapturedAt, newRaw.id],
-    );
-    expect(await materializeFanslyDmTipContexts(testDb.db, {
-      accountId: page.id,
-      requestParams: { groupId: "group-erased" },
-      responsePayload: {
-        tips: [{
-          id: "tip-after-erasure",
-          message: "genuinely new material",
-          senderId: "fan-erased",
-          createdAt: "2125-01-01T00:00:00.000Z",
-        }],
-      },
-      sourceRawPayloadId: newRaw.id,
-      capturedAt: newCapturedAt,
-    })).toMatchObject({ upserted: 1, erasureFenced: 0 });
   });
 
   // 0230 (Fansly Sync Engine design §2.4): the engine journals observations

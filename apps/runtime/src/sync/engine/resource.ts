@@ -99,8 +99,6 @@ export interface EngineResourceSpec {
   /** `sync_attempts.evidence`: the request parameters are coverage evidence
    *  and are never pruned (design §2.9). */
   evidence: boolean;
-  /** The erasure fence the apply takes (I15). */
-  fence: "dm_archive" | "none";
   /** HTTP statuses that are this resource's final answer for a subject
    *  (closed with a receipt, no breaker): purchases 404/410/422, … */
   terminalStatuses?: readonly number[];
@@ -196,9 +194,9 @@ export type StepPlan<C = unknown> =
   /** The goal is met without a request. */
   | { kind: "done"; cursor?: C; proof?: unknown; result?: unknown; reason: string }
   /** A write the page needs that makes no request (design §3.3 item 3, E6):
-   *  the module's `applyLocal` runs in one generation-fenced transaction, under
-   *  the erasure fence when the entry declares one. `detail`: what the
-   *  read-only plan decided, handed to that write (`LocalApplyInput.plan`). */
+   *  the module's `applyLocal` runs in one generation-fenced transaction.
+   *  `detail`: what the read-only plan decided, handed to that write
+   *  (`LocalApplyInput.plan`). */
   | { kind: "local"; reason: string; detail?: unknown }
   /** Not now: a dependency, or not due. `until` null = re-check after
    *  `WAIT_RECHECK_MS`. */
@@ -236,8 +234,6 @@ export interface ApplyInput {
    *  capture, else read back from the journal. */
   response: unknown;
   observation: { id: number; receivedAt: Date };
-  /** The erasure fence is held (resources with `fence: 'dm_archive'`). */
-  fenced: boolean;
   /** The page as the apply transaction reads it (its registry overrides). */
   page: SyncPageRow;
   /** The live settings (absent: the registry defaults). */
@@ -251,8 +247,8 @@ export interface ApplyInput {
  * The answer of a route that journals nothing (`capture: 'none' | 'bytes'` —
  * the WebSocket Upgrade, a CDN hop), applied once, from memory, right after
  * its capture (`ResourceModule.applyAnswer`). There is no observation to
- * re-apply from: when this apply cannot run (a crash, a busy erasure fence, an
- * error) the attempt is skipped and the work is read again.
+ * re-apply from: when this apply cannot run (a crash, an error) the attempt is
+ * skipped and the work is read again.
  */
 export interface AnswerApplyInput {
   pageId: number;
@@ -263,8 +259,6 @@ export interface AnswerApplyInput {
   request: RequestPlan;
   /** The value the route's contract accepted (the answer itself). */
   parsed: unknown;
-  /** The erasure fence is held (resources with `fence: 'dm_archive'`). */
-  fenced: boolean;
   page: SyncPageRow;
   /** The live owner generation (writes a module makes outside the work row,
    *  e.g. the work's next secret parameters, are fenced by it). */
@@ -413,7 +407,7 @@ export interface ResourceModule<C = unknown> {
    *  (tx 3). Required for such routes; `apply` is never called for them. */
   applyAnswer?(tx: Database, input: AnswerApplyInput): Promise<ApplyResult<C>>;
   /** The write of a `local` plan, in the commit's fenced transaction (after
-   *  the page lock and the erasure fence, before the work row). */
+   *  the page lock, before the work row). */
   applyLocal?(tx: Database, input: LocalApplyInput): Promise<ApplyResult<C>>;
   /** The module's word on an outcome's consequences (`errors.onOutcome`), in
    *  the capture transaction: a failed WebSocket handshake goes to the
@@ -426,7 +420,7 @@ export interface ResourceModule<C = unknown> {
    *  attempt and its journaled answer are already there): the DM reads' chat
    *  refusals open, advance and establish a chat-unavailability episode, and
    *  an established one closes the chat's work. The commit runs it under a
-   *  savepoint: a failure (a thread erased under it) rolls back only its own
+   *  savepoint: a failure (a thread deleted under it) rolls back only its own
    *  writes, and the decision it was given is written — the capture is never
    *  lost to it. */
   outcomeInCapture?(tx: Database, decision: OutcomeDecision, input: CaptureOutcomeInput): Promise<CaptureOutcomeResult>;

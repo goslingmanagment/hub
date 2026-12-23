@@ -2,10 +2,6 @@ import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
 import { pages, syncRawPayloads } from "../schema.ts";
-import {
-  isDmArchiveScopeFenced,
-  tryAcquireDmArchiveWriterFenceLock,
-} from "./erasure-fence.ts";
 
 export const FANSLY_DM_TIP_SIDECAR_PROVENANCE = "fansly_dm_tip_sidecar" as const;
 
@@ -51,17 +47,11 @@ export function resolveTransactionTipContextLineage(
   return { kind: "raw", sourceRawPayloadId: input.sourceRawPayloadId };
 }
 
-export type UpsertTransactionTipContextResult =
-  | {
-    status: "applied" | "unchanged" | "conversation_conflict";
-    applied: boolean;
-    id: number;
-  }
-  | {
-    status: "deferred" | "erasure_fenced";
-    applied: false;
-    id: null;
-  };
+export interface UpsertTransactionTipContextResult {
+  status: "applied" | "unchanged" | "conversation_conflict";
+  applied: boolean;
+  id: number;
+}
 
 /**
  * Materializes one exact Fansly tip sidecar row. Sparse re-observations may
@@ -70,42 +60,6 @@ export type UpsertTransactionTipContextResult =
  * and choosing by arrival order would manufacture certainty.
  */
 export async function upsertTransactionTipContext(
-  db: Database,
-  input: UpsertTransactionTipContextInput,
-): Promise<UpsertTransactionTipContextResult> {
-  return db.transaction(async (tx) => {
-    const database = tx as unknown as Database;
-    // The retained raw backfill and the live DM lane can both recreate this
-    // sensitive note projection. Reuse the message-material fence:
-    // writers take the shared try-lock and check the executed tombstone in the
-    // SAME transaction as the upsert, while erasure takes the exclusive lock
-    // before deleting. Old material is skipped; genuinely post-erasure tips may
-    // still flow under the repository's material-time-bounded law.
-    if (!(await tryAcquireDmArchiveWriterFenceLock(database, input.accountId))) {
-      return { status: "deferred", applied: false, id: null } as const;
-    }
-    const materialAt = input.occurredAt < input.capturedAt
-      ? input.occurredAt
-      : input.capturedAt;
-    if (
-      await isDmArchiveScopeFenced(database, {
-        pageId: input.accountId,
-        platform: "fansly",
-        refs: [
-          input.capturedConversationRef,
-          input.senderPlatformUserId,
-          input.receiverPlatformUserId,
-        ],
-        materialAt,
-      })
-    ) {
-      return { status: "erasure_fenced", applied: false, id: null } as const;
-    }
-    return upsertTransactionTipContextUnfenced(database, input);
-  });
-}
-
-async function upsertTransactionTipContextUnfenced(
   db: Database,
   input: UpsertTransactionTipContextInput,
 ): Promise<UpsertTransactionTipContextResult> {

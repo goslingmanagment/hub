@@ -8,25 +8,21 @@ import { materializeFanslyDmTipContexts } from "../sync/fansly/lib/tip-contexts.
 
 const DEFAULT_BATCH_SIZE = 500;
 
-type BackfillFailureReason = "database_write_failed" | "writer_deferred";
-
 /** CLI-safe failure: never retains the Drizzle error/cause, whose rendered
  * params can contain the fan note and provider refs. */
 export class TransactionTipContextsBackfillError extends Error {
-  readonly reason: BackfillFailureReason;
+  readonly reason = "database_write_failed";
   readonly rawPayloadId: number;
   readonly batchIndex: number;
   readonly batchCount: number;
 
   constructor(input: {
-    reason: BackfillFailureReason;
     rawPayloadId: number;
     batchIndex: number;
     batchCount: number;
   }) {
     super("Transaction tip context backfill failed");
     this.name = "TransactionTipContextsBackfillError";
-    this.reason = input.reason;
     this.rawPayloadId = input.rawPayloadId;
     this.batchIndex = input.batchIndex;
     this.batchCount = input.batchCount;
@@ -45,7 +41,6 @@ export async function runBackfillMaterializationSafely<T>(input: {
     // Deliberately omit `cause`: DrizzleQueryError renders SQL params, which
     // include the exact note/group/tip identifiers this CLI must not disclose.
     throw new TransactionTipContextsBackfillError({
-      reason: "database_write_failed",
       rawPayloadId: input.rawPayloadId,
       batchIndex: input.batchIndex,
       batchCount: input.batchCount,
@@ -68,7 +63,6 @@ export interface TransactionTipContextsBackfillResult {
   contextsUpserted: number;
   contextsUnchanged: number;
   conversationConflicts: number;
-  contextsErasureFenced: number;
 }
 
 /**
@@ -117,7 +111,6 @@ export async function runTransactionTipContextsBackfill(
     contextsUpserted: 0,
     contextsUnchanged: 0,
     conversationConflicts: 0,
-    contextsErasureFenced: 0,
   };
 
   for (;;) {
@@ -144,16 +137,6 @@ export async function runTransactionTipContextsBackfill(
           capturedAt: rawPayload.capturedAt,
         }),
       });
-      if (materialized.deferredWrites > 0) {
-        // Retryable: do not count this raw and, critically, do not advance the
-        // keyset. A later run must see the same payload after erasure unlocks.
-        throw new TransactionTipContextsBackfillError({
-          reason: "writer_deferred",
-          rawPayloadId: rawPayload.id,
-          batchIndex,
-          batchCount: batch.length,
-        });
-      }
       result.rawPayloadsScanned += 1;
       result.tipItemsSeen += materialized.tipItemsSeen;
       result.contextsParsed += materialized.contexts.length;
@@ -162,7 +145,6 @@ export async function runTransactionTipContextsBackfill(
       result.contextsUpserted += materialized.upserted;
       result.contextsUnchanged += materialized.unchanged;
       result.conversationConflicts += materialized.conversationConflicts;
-      result.contextsErasureFenced += materialized.erasureFenced;
       if (materialized.envelopeStatus === "absent") {
         result.absentSidecars += 1;
       } else if (materialized.envelopeStatus === "invalid") {
@@ -180,7 +162,6 @@ export async function runTransactionTipContextsBackfill(
       contextsUpserted: result.contextsUpserted,
       rejectedItems: result.rejectedItems,
       conversationConflicts: result.conversationConflicts,
-      contextsErasureFenced: result.contextsErasureFenced,
       rawHighWaterId: result.rawHighWaterId,
     }, "Transaction tip contexts raw backfill batch complete");
   }

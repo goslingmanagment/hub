@@ -61,10 +61,9 @@ import { count, DAY_MS, iso, recordOf } from "../lib/values.ts";
 // - backfill (owner, a new page's birth): the whole list in pages of 100,
 //   fetched = initial total, with the same boundary check as a rescan.
 //
-// Every page is one apply transaction: the erasure fence (registry fence
-// `dm`: the writer below takes it again, re-entrantly), the fans of the page
-// ensured (their profiles asked of `fan-profiles.lookup`, never a second
-// request in the step), each row through the legacy writer
+// Every page is one apply transaction: the fans of the page ensured (their
+// profiles asked of `fan-profiles.lookup`, never a second request in the
+// step), each row through the legacy writer
 // `upsertFanslyTransactionWithEarningsDirty` with its observation id, the
 // spender and revenue projections rebuilt from the page's oldest row, and
 // the follow-ups: the purchase targets of NEW PPV rows, and the fan-earnings

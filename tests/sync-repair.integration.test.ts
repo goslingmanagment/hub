@@ -183,8 +183,8 @@ function registry(options: { moneyGate?: () => boolean } = {}): EngineRegistry {
   return createEngineRegistry([
     fanslyResourceSpec("repair.ws-gap")!,
     fanslyResourceSpec("dm-conversations.ws-down")!,
-    testSpec("dm-messages.head", oneRead(), { fence: "dm_archive" }),
-    testSpec("transactions.head", oneRead(options.moneyGate), { fence: "dm_archive" }),
+    testSpec("dm-messages.head", oneRead()),
+    testSpec("transactions.head", oneRead(options.moneyGate)),
     testSpec("subscribers.poll", oneRead(), { kind: "poll", class: "planned", period: { everyMs: 3_600_000 } }),
   ]);
 }

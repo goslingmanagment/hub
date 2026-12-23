@@ -140,8 +140,8 @@ export interface UnavailableChatNoteResult {
  * one, else its newest — with the instant it was made (`at`, default now).
  * Writes `owner_note` and `owner_note_at` only and audits it, in one
  * transaction; sends nothing to Fansly. The audit row keeps the note's digest
- * and length, not its text: the audit outlives an erasure of the chat, and
- * the note is erased with the chat's thread.
+ * and length, not its text: the audit outlives the chat's thread, and the
+ * note goes with it.
  */
 export async function noteUnavailableChat(
   db: Database,

@@ -50,7 +50,7 @@ import {
 // a deeper page's does not; after establishment a new socket message gives
 // exactly one read, not before the retry boundary, and a list head the
 // episode answered gives none; a refusal of the catch-up read counts as the
-// head's; a thread erased under a refusal keeps the capture and gets no
+// head's; a thread deleted under a refusal keeps the capture and gets no
 // episode; the passive parity pass defers by the episode; a chat excluded
 // since ends its episode; the migration builds the episodes the journal
 // proves.
@@ -673,33 +673,33 @@ describe("after establishment (owner decision Р5: no background reads)", () => 
   });
 });
 
-describe("a refusal under an erasure", () => {
-  it("a thread erased while its refusal is captured: the capture is kept, no episode is written", async (context) => {
+describe("a refusal under a deleted thread", () => {
+  it("a thread deleted while its refusal is captured: the capture is kept, no episode is written", async (context) => {
     if (!testDb) return context.skip();
     const pageId = await seedPage();
     const threadId = await seedThread(pageId);
     const registry = await registryFor(pageId);
     await demand(pageId, HEAD_KEY, [msg(7)]);
     const metrics = new RecordingMetrics();
-    const eraser = await testDb.pool.connect();
+    const deleter = await testDb.pool.connect();
     let committed: Promise<void> | null = null;
     try {
       const { requests } = await runLive(pageId, registry, refused, async () => (await capturedAttempts(pageId)).length === 1, {
         metrics,
-        // The erasure deletes the chat while the request is out, and commits
+        // The chat is deleted while the request is out, and the delete commits
         // only after the capture began to wait for the chat's row.
         onHit: async () => {
-          await eraser.query("begin");
-          await eraser.query("delete from page_dm_threads where id = $1", [threadId]);
+          await deleter.query("begin");
+          await deleter.query("delete from page_dm_threads where id = $1", [threadId]);
           committed = new Promise((resolve) => setTimeout(resolve, 500)).then(async () => {
-            await eraser.query("commit");
+            await deleter.query("commit");
           });
         },
       });
       expect(requests).toHaveLength(1);
     } finally {
       await committed;
-      eraser.release();
+      deleter.release();
     }
     const [attempt] = await capturedAttempts(pageId);
     expect(attempt).toMatchObject({ http_status: 500, error_class: "subject_failure" });

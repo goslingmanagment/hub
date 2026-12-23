@@ -43,6 +43,7 @@ export type HistoryInputKind = (typeof HISTORY_INPUT_KINDS)[number];
 export const HISTORY_ITEM_STATES = ["refused", "queued", "loading", "ready", "blocked", "cancelled"] as const;
 export type HistoryItemState = (typeof HISTORY_ITEM_STATES)[number];
 
+/** Nothing writes `page_erased`: the column's CHECK and the agents' contract list it. */
 export const HISTORY_ITEM_REFUSALS = ["not_found", "excluded", "page_erased", "duplicate"] as const;
 export type HistoryItemRefusal = (typeof HISTORY_ITEM_REFUSALS)[number];
 
@@ -563,8 +564,7 @@ export async function markHistoryTurnServed(
 
 /**
  * Re-count the terminal items of these requests; a request with no open item
- * left is `done` (an erased fan's items are gone, so "no open item" — not a
- * count — decides). Cancelled requests stay cancelled. Returns the ids that
+ * left is `done` ("no open item" — not a count — decides). Cancelled requests stay cancelled. Returns the ids that
  * became done.
  */
 export async function refreshHistoryRequestCompletion(db: Database, requestIds: readonly number[]): Promise<number[]> {
@@ -1096,20 +1096,6 @@ export async function readHistoryThreadFacts(
   for (const row of result.rows) facts.set(Number(row.threadId), normalizeThreadFacts(row));
   planeReads?.push(witnessFor("page_dm_threads"));
   return facts;
-}
-
-/** An executed (not dry-run) page- or model-scope erasure covers the page
- *  (its plan's resolved page ids; labels are mutable). */
-export async function isPageErased(db: Database, pageId: number): Promise<boolean> {
-  const result = await db.execute<{ erased: boolean }>(sql`
-    select exists (
-      select 1 from erasure_log e
-       where e.dry_run = false
-         and e.scope_type in ('page', 'model')
-         and e.plan->'resolvedPageIds' @> to_jsonb(${pageId}::bigint)
-    ) as erased
-  `);
-  return result.rows[0]?.erased === true;
 }
 
 /** How fresh a live socket must have guarded its connection to count as open

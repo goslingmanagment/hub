@@ -28,8 +28,8 @@ export interface StoredSyncMediaHandoff {
 
 /**
  * Store one downloaded file for the describer (the media-download apply, in
- * its fenced transaction). Null when the description row is gone (an erasure
- * removed it since the describer asked): nothing is stored for nobody.
+ * its fenced transaction). Null when the description row is gone since the
+ * describer asked: nothing is stored for nobody.
  */
 export async function storeSyncMediaHandoff(
   db: Database,
@@ -63,7 +63,7 @@ export interface ConsumedSyncMediaHandoff {
  * The describer's read: the bytes of one handoff row, deleted in the same
  * statement — whoever reads them consumes them, so a second reader (a retry
  * after a lost lease) finds nothing and downloads again. Null when the row is
- * gone (consumed, expired, erased) or belongs to another page or description.
+ * gone (consumed, expired) or belongs to another page or description.
  */
 export async function consumeSyncMediaHandoff(
   db: Database,

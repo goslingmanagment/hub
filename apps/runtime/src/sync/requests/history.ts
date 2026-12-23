@@ -15,7 +15,6 @@ import {
   HISTORY_WORK_RESOURCE,
   insertHistoryItems,
   insertHistoryRequest,
-  isPageErased,
   listHistoryItems,
   listHistoryRequests,
   listOpenHistoryItems,
@@ -347,9 +346,6 @@ async function resolveInputs(
   inputs: readonly NormalizedHistoryInput[],
   planeReads?: PlaneReadWitness[],
 ): Promise<Resolved[]> {
-  if (await isPageErased(db, pageId)) {
-    return inputs.map((input) => ({ kind: "refused", input, refusal: "page_erased", excludedReason: null, thread: null }));
-  }
   const candidates = await findHistoryThreadCandidates(db, {
     pageId,
     groupIds: inputs.flatMap((input) => (input.groupId === null ? [] : [input.groupId])),
@@ -491,8 +487,8 @@ function isUniqueViolation(error: unknown): boolean {
  * requests enabled (every page in step 2), 409 `idempotency_mismatch` for a
  * reused key with another request. A repeat with the same key and request is
  * `coalesced` (the same ref). A fan that resolves to no chat never fails the
- * request: it is refused (`not_found`, `excluded`, `page_erased`,
- * `duplicate`); a fan already satisfied is `ready` without a read.
+ * request: it is refused (`not_found`, `excluded`, `duplicate`); a fan already
+ * satisfied is `ready` without a read.
  */
 export async function submitHistoryRequest(
   ctx: HistoryServiceContext,

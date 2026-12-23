@@ -9,8 +9,8 @@ import { textArrayParam, timestampParam, toDate } from "./values.ts";
 // being judged now. The evaluator (`apps/runtime/src/sync/engine/alerts.ts`)
 // writes every rule of a page once a pass; the api watchdog
 // (`apps/runtime/src/services/ops-watchdog.ts`) reads the pairs that went
-// unjudged. Nothing here deletes: the rows of a page go with its erasure, and
-// a rule the vocabulary dropped is never read again.
+// unjudged. Nothing here deletes: a rule the vocabulary dropped is never read
+// again.
 
 /** The evaluator's rules: the page alerts 1–4, the route incidents, the
  *  pace backstop and the page browser's incidents (Project Browser PR 17).

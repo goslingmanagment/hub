@@ -219,7 +219,6 @@ export function testSpec(
     class: "urgent",
     http: true,
     evidence: false,
-    fence: "none",
     ...overrides,
     module: async () => module,
   };

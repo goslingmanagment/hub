@@ -19,7 +19,7 @@ import { generationParam, timestampParam, toDate, toRequiredDate } from "./value
 // chatters' conversation routes and the AI context (plan §5).
 //
 // The row names its chat by `thread_id` only — no fan identity, no page key:
-// an erasure deletes the thread and the episodes go with it (cascade).
+// a deleted thread takes its episodes with it (cascade).
 
 export const CHAT_UNAVAILABILITY_STATES = ["refusing", "established"] as const;
 export type ChatUnavailabilityState = (typeof CHAT_UNAVAILABILITY_STATES)[number];
@@ -200,7 +200,7 @@ export interface ChatHeadRefusalRecord {
  * generation, the attempt counted already).
  *
  * The thread's foreign key takes the thread `for key share`; a thread being
- * deleted (an erasure) makes this wait and then fail — run it under a
+ * deleted makes this wait and then fail — run it under a
  * savepoint, so the capture survives without its episode.
  */
 export async function recordChatHeadRefusal(tx: Database, input: ChatHeadRefusalInput): Promise<ChatHeadRefusalRecord | null> {
@@ -293,9 +293,9 @@ export async function postponeChatUnavailabilityRetry(
 
 /**
  * End the chat's open episode (plan §2.2): an applied head read of the chat
- * (`read_served`, in the DM apply's transaction, which holds the erasure
- * fence), or the chat excluded or unbound when a plan closes its work. The
- * episode keeps its evidence. Null: no open episode.
+ * (`read_served`, in the DM apply's transaction), or the chat excluded or
+ * unbound when a plan closes its work. The episode keeps its evidence. Null:
+ * no open episode.
  */
 export async function endChatUnavailability(
   tx: Database,

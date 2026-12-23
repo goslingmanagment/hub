@@ -775,7 +775,7 @@ export class BrowserBufferIntake {
                   captured.push(frame.observationId);
                 } else {
                   batch.fenced += 1;
-                  metrics.increment("sync_browser_frames_fenced", { pageId, why: frame.kind === "kept" ? frame.why : frame.kind });
+                  metrics.increment("sync_browser_frames_fenced", { pageId, why: frame.why });
                 }
               }
               break;

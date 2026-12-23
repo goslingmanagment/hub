@@ -1108,11 +1108,10 @@ function planContextOf(d: ActorDeps, page: SyncPageRow, now: Date): PlanContext 
  * the keys that plan here (`beforeGateKeys`: those without HTTP first), at
  * most `STEPS_BEFORE_GATE_PER_LAP` rows a lap, is planned on `page` (read
  * this lap, owned by this generation, not paused): a `local` plan commits
- * through `applyLocal` (the generation fence, the erasure fence its entry
- * declares), a closure, a wait or a quarantine through
- * `commitNoHttp` (the generation fence); a plan that asks for a request is
- * left as it is for its slot. Nothing is admitted, sent or paced, and the
- * cycle does not move. Returns the steps committed.
+ * through `applyLocal`, a closure, a wait or a quarantine through
+ * `commitNoHttp` (both under the generation fence); a plan that asks for a
+ * request is left as it is for its slot. Nothing is admitted, sent or paced,
+ * and the cycle does not move. Returns the steps committed.
  */
 export async function stepBeforeGate(d: ActorDeps, page: SyncPageRow, stop: AbortSignal): Promise<number> {
   const resources = beforeGateKeys(d.registry, page);

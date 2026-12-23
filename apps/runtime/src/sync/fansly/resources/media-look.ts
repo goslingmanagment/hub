@@ -70,7 +70,7 @@ export const MEDIA_LOOK_SINK: MediaDownloadSink = {
       contentType: input.contentType,
       bytes: input.bytes,
     });
-    // Erased, or settled meanwhile: nothing is stored for nobody.
+    // Gone, or settled meanwhile: nothing is stored for nobody.
     if (!stored) return { ok: false, failure: "look_gone" };
     return {
       ok: true,

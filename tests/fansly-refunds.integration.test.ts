@@ -295,7 +295,6 @@ describe("the creator statistics' hourly pass", () => {
         ],
       },
       observation: { id: nextObservation++, receivedAt },
-      fenced: false,
       page: {},
     } as unknown as ApplyInput;
 
@@ -334,7 +333,7 @@ describe("the creator statistics' hourly pass", () => {
         family: "revenue", granularity: "month", afterBucket: window.afterMs, beforeBucket: window.beforeMs,
         rows: [{ productType: REFUND_PRODUCT, bucket: String(Date.UTC(2026, 5, 1)), transactions: 0, grossMills: 0, netMills: 0, refunds: 1, refundedGrossMills: 0, refundedNetMills: 24_993 }],
       },
-      observation: { id: nextObservation++, receivedAt: now }, fenced: false, page: {},
+      observation: { id: nextObservation++, receivedAt: now }, page: {},
     } as unknown as ApplyInput;
     const result = await app.db.transaction(async (tx) => creatorStatsModule("history").apply(tx as unknown as Database, input));
     expect(result.counters).toMatchObject({ series_revenue_month: 1 });
@@ -367,7 +366,6 @@ describe("a refund's debit in the wallet listing", () => {
       },
       response: null,
       observation: { id: nextObservation++, receivedAt: now },
-      fenced: false,
       page: {},
     } as unknown as ApplyInput;
     const result = await app.db.transaction(async (tx) => transactionsModule("head").apply(tx as unknown as Database, input));

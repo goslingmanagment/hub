@@ -38,7 +38,7 @@ const noop: ResourceModule = {
 };
 
 function spec(key: string, overrides: Partial<EngineResourceSpec> = {}): EngineResourceSpec {
-  return { key, kind: "trigger", class: "urgent", http: true, evidence: false, fence: "none", module: async () => noop, ...overrides };
+  return { key, kind: "trigger", class: "urgent", http: true, evidence: false, module: async () => noop, ...overrides };
 }
 
 function page(overrides: Partial<SyncPageRow> = {}): SyncPageRow {
@@ -163,7 +163,7 @@ describe("apply errors (design §3.7.3)", () => {
   const sqlError = (code: string) => Object.assign(new Error("driver text with SQL and parameters"), { code });
 
   it.each([
-    ["a typed deferral", new ApplyDeferred("erasure_busy"), "deferred"],
+    ["a typed deferral", new ApplyDeferred("dependency_busy"), "deferred"],
     ["an unreadable journal body", new CapturePayloadUnavailableError({
       envelope: "observation", envelopeId: 1, bucketMonth: "2026-10-01", objectId: 2, reason: "missing" as never,
     }), "deferred"],
@@ -197,7 +197,7 @@ describe("apply errors (design §3.7.3)", () => {
 
   it("journals an error class, never a message", () => {
     expect(errorName(sqlError("23505"))).toBe("23505");
-    expect(errorName(new ApplyDeferred("erasure_busy"))).toBe("deferred:erasure_busy");
+    expect(errorName(new ApplyDeferred("dependency_busy"))).toBe("deferred:dependency_busy");
     expect(errorName(new TypeError("secret text"))).toBe("TypeError");
   });
 

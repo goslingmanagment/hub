@@ -164,7 +164,7 @@ async function enqueue(db: Database, spec: ResourceSpec, input: EnqueueAndWaitIn
 /** Whether the waiting is over for `row`, and with what. */
 function settled(row: SyncWorkRow | null, workId: number, revision: number): EnqueueAndWaitResult | "wait" | "stuck" {
   if (row === null) {
-    // Erased with its page's material: nothing will answer any more.
+    // The row is gone: nothing will answer any more.
     return { state: "done", workId, satisfied: false, result: null, closeReason: "erased" };
   }
   if (row.appliedRevision >= revision) {

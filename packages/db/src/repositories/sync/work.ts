@@ -27,7 +27,7 @@ import {
 // read of a page's queue leaves out the closed rows shadow mode left behind
 // (`not shadow`) until the retention prunes them.
 //
-// Lock order (design §3.7): `sync_pages` → erasure fence → hot tables →
+// Lock order (design §3.7): `sync_pages` → hot tables →
 // `domain_event_seq` → `sync_work` → `history_requests` → `history_request_items`.
 // A transaction touching several work rows locks them in id order
 // (`lockWorkRows`) and upserts new ones in (resource, subject) order
@@ -874,7 +874,7 @@ export interface SettleWorkInput {
    *  write retried, an in-memory answer not applied) or with one (false): the
    *  series `failing_since` measures goes on (kept, or started now) or ends
    *  (null). Absent: the column is left as it is (a refusal before sending, a
-   *  route's deferral, a busy erasure fence). */
+   *  route's deferral). */
   stepFailed?: boolean;
   /** A step before any admission (a plan, a local write, a route's
    *  deferral): only a row still `open` is settled — one `running` was
@@ -893,7 +893,7 @@ export interface SettleWorkResult {
  * row closes only when the step asked to AND no demand newer than
  * `servedRevision` arrived during the step; otherwise it stays open and runs
  * again (I11). A closing row drops its `secret_params`. Null: the row is
- * not open or running any more (erased, superseded).
+ * not open or running any more (superseded).
  */
 export async function settleWork(db: Database, input: SettleWorkInput): Promise<SettleWorkResult | null> {
   const close = input.close ?? null;

@@ -315,9 +315,9 @@ describe("standing rows", () => {
   });
 
   it("a standing walk must be a goal with a re-check period", () => {
-    expect(() => createEngineRegistry([{ key: "x.walk", kind: "poll", class: "planned", period: { everyMs: 1 }, standing: { recheckMs: 1 }, http: true, evidence: false, fence: "none" }]))
+    expect(() => createEngineRegistry([{ key: "x.walk", kind: "poll", class: "planned", period: { everyMs: 1 }, standing: { recheckMs: 1 }, http: true, evidence: false }]))
       .toThrow(/standing walk/);
-    expect(() => createEngineRegistry([{ key: "x.walk", kind: "goal", class: "planned", standing: { recheckMs: 0 }, http: true, evidence: false, fence: "none" }]))
+    expect(() => createEngineRegistry([{ key: "x.walk", kind: "goal", class: "planned", standing: { recheckMs: 0 }, http: true, evidence: false }]))
       .toThrow(/standing walk/);
   });
 });

@@ -44,7 +44,6 @@ import {
   SYNC_QUARANTINE_UNKNOWN_REPEATED,
   SYNC_UNKNOWN_ATTEMPTS_TO_QUARANTINE,
   SYNC_UNKNOWN_ATTEMPTS_WINDOW_MS,
-  tryAcquireDmArchiveWriterFenceLock,
   upsertDemands,
   type Database,
   type RecoverUnfinishedAttemptsResult,
@@ -126,13 +125,13 @@ import { provenSentAt } from "./send-instant.ts";
 //   capture (tx 2)  the raw answer is committed to `observations` before
 //                   anything parses it (I8), with the outcome and every error
 //                   consequence (`errors.onOutcome`);
-//   apply   (tx 3)  erasure fence → the resource's writes → the work's
-//                   cursor/proof and `applied_revision` (I11) → follow-ups →
-//                   `applied`. A failing apply is classified, never thrown out
-//                   of the actor.
+//   apply   (tx 3)  the resource's writes → the work's cursor/proof and
+//                   `applied_revision` (I11) → follow-ups → `applied`. A
+//                   failing apply is classified, never thrown out of the
+//                   actor.
 //
-// Lock order (design §3.7): sync_pages → erasure fence → hot tables →
-// domain_event_seq → sync_work → history_requests → history_request_items.
+// Lock order (design §3.7): sync_pages → hot tables → domain_event_seq →
+// sync_work → history_requests → history_request_items.
 //
 // A step that ends without an outcome is counted (bug hunt Д3/У2). A read
 // whose capture never commits (jsonb refusing a character, our own capture
@@ -737,10 +736,6 @@ export async function deferForRoute(d: CommitDeps, work: SyncWorkRow, until: Dat
   });
 }
 
-/** A `local` step whose erasure fence is busy waits this long (an erasure in
- *  flight holds the fence for seconds). */
-export const LOCAL_FENCE_BUSY_RETRY_MS = 1_000;
-
 /** A `local` plan of a module that has no `applyLocal`: a module bug. */
 export class LocalStepRefusedError extends Error {
   constructor(readonly resource: string, readonly why: string) {
@@ -749,14 +744,13 @@ export class LocalStepRefusedError extends Error {
   }
 }
 
-export type LocalOutcome = "applied" | "fence_busy" | "nothing" | ApplyErrorKind;
+export type LocalOutcome = "applied" | ApplyErrorKind;
 
 /**
  * Commit a `local` step (design §3.3 item 3, E6): ONE transaction —
- * `lockOwnedPage` (I7) → the erasure fence when the entry declares one (busy:
- * the work waits a second on `dependency`) → the module's `applyLocal` → the
- * work row (`settleWork`, I11 against the revision the plan read) → its
- * follow-ups → the work-closed hook (lock order of §3.7). Nothing is admitted
+ * `lockOwnedPage` (I7) → the module's `applyLocal` → the work row
+ * (`settleWork`, I11 against the revision the plan read) → its follow-ups →
+ * the work-closed hook (lock order of §3.7). Nothing is admitted
  * or sent: before the HTTP gate (ruling 9) no hold or slot is waited for, at a
  * slot the slot stays open. A failing write rolls back whole and is classified
  * like an apply error: retried (deferred, transient, other) or quarantined
@@ -774,24 +768,9 @@ export async function applyLocal(
     if (write === undefined) throw new LocalStepRefusedError(work.resource, "but has no applyLocal");
     const spec = d.registry.spec(work.resource);
     if (spec === null) throw new ApplyDeferred("no_registry_entry");
-    const settled = await inTx(d.db, async (tx): Promise<LocalOutcome> => {
+    return await inTx(d.db, async (tx): Promise<LocalOutcome> => {
       await lockOwnedPage(tx, { pageId: d.pageId, generation: d.generation, lock: "no_key_update" });
       const now = d.clock.wallNow();
-      if (spec.fence === "dm_archive" && !(await tryAcquireDmArchiveWriterFenceLock(tx, d.pageId))) {
-        const until = new Date(now.getTime() + LOCAL_FENCE_BUSY_RETRY_MS);
-        const busy = await settleWork(tx, {
-          workId: work.id,
-          generation: d.generation,
-          servedRevision: work.demandRevision,
-          satisfiesRevision: false,
-          nextDueAt: until,
-          waitingReason: "dependency",
-          waitingUntil: until,
-          lastErrorClass: "local:erasure_busy",
-          onlyOpen: true,
-        });
-        return busy === null ? "nothing" : "fence_busy";
-      }
       const page = await getSyncPage(tx, d.pageId);
       if (page === null) throw new OwnershipLostError(d.pageId, d.generation, null);
       const result = await write(tx, {
@@ -819,8 +798,6 @@ export async function applyLocal(
       }
       return "applied";
     });
-    if (settled === "fence_busy") d.metrics.increment("sync_local_fence_busy", { resource: work.resource });
-    return settled;
   } catch (error) {
     if (error instanceof SyncCrashFault || error instanceof OwnershipLostError) throw error;
     return recordLocalError(d, work, error);
@@ -1477,8 +1454,8 @@ function hasUnstorableText(response: unknown): boolean {
 
 /**
  * Run a hook of the capture transaction under a savepoint: its writes commit
- * with the capture, or — when it throws (a thread an erasure deletes under it,
- * a lock it loses) — roll back alone, the capture goes on, and the failure is
+ * with the capture, or — when it throws (a thread deleted under it, a lock it
+ * loses) — roll back alone, the capture goes on, and the failure is
  * counted and logged. Null: it failed. A test's crash fault and an ownership
  * loss are never swallowed.
  */
@@ -1794,11 +1771,6 @@ export async function apply(
       // (`recordApplyError` skips it and the work is read again).
       const answerInMemory = isAnswerInMemory(attempt.operation);
       if (answerInMemory && inMemory === null) throw new ApplyDeferred("answer_not_in_memory");
-      let fenced = false;
-      if (spec.fence === "dm_archive") {
-        if (!(await tryAcquireDmArchiveWriterFenceLock(tx, d.pageId))) throw new ApplyDeferred("erasure_busy");
-        fenced = true;
-      }
       if (attempt.workId === null) throw new ApplyDeferred("no_work");
       const work = await getSyncWork(tx, attempt.workId);
       if (work === null) throw new ApplyDeferred("work_missing");
@@ -1817,7 +1789,6 @@ export async function apply(
           attempt,
           request,
           parsed: inMemory!.parsed,
-          fenced,
           page,
           generation: d.generation,
           secrets: d.secrets ?? null,
@@ -1858,7 +1829,6 @@ export async function apply(
         parsed,
         response,
         observation: { id: attempt.observationId!, receivedAt: attempt.observationReceivedAt! },
-        fenced,
         page,
         ...(d.settings === undefined ? {} : { settings: d.settings }),
         secrets: d.secrets ?? null,

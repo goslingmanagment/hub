@@ -2595,7 +2595,6 @@ export function buildProgram() {
             + `parsed ${result.contextsParsed}/${result.tipItemsSeen} tip items, `
             + `upserted ${result.contextsUpserted}, unchanged ${result.contextsUnchanged}, `
             + `conflicts ${result.conversationConflicts}, rejected ${result.rejectedItems}, `
-            + `erasure-fenced ${result.contextsErasureFenced}, `
             + `invalid sidecars ${result.invalidSidecars}; `
             + `last raw id ${result.lastRawPayloadId} `
             + `(frozen high-water ${result.rawHighWaterId})`,

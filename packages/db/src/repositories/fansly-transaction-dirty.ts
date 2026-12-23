@@ -3,7 +3,6 @@ import type { Database } from "../client.ts";
 import { fans, transactions } from "../schema.ts";
 import { upsertTransaction, type UpsertTransactionInput } from "./transactions.ts";
 import { markFanEarningsDirty, recordEarningsAttribution } from "./fan-earnings-refresh.ts";
-import { tryAcquireDmArchiveWriterFenceLock } from "./erasure-fence.ts";
 
 type Transaction = typeof transactions.$inferSelect;
 const semanticFields = [
@@ -38,9 +37,6 @@ export async function upsertFanslyTransactionWithEarningsDirty(
   input: UpsertTransactionInput & { source: "fansly:rest" },
 ) {
   return db.transaction(async (tx) => {
-    if (!await tryAcquireDmArchiveWriterFenceLock(tx, input.platformAccountId)) {
-      throw new Error("Earnings transaction shadow deferred by active erasure");
-    }
     const [previous] = await tx.select().from(transactions).where(and(
       eq(transactions.platformAccountId, input.platformAccountId),
       eq(transactions.transactionId, input.transactionId),
