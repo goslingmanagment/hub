@@ -212,8 +212,8 @@ async function reviewedSource(modelId: number): Promise<number> {
   const label = "mia-of";
   const pageId = (await createOnlyFansPage(app.db, { modelId, label }))!.id;
   await applyTrafficBindingsChange(app.db, {
-    contractors: [{ key: "contractor-a", title: "A" }], channels: [{ key: "channel-a", title: "A" }], terms: [],
-    bindings: [{ pageLabel: label, linkKind: "trial", linkId: "11670001", channelKey: "channel-a", validFromBasis: "confirmed", validFrom: new Date(Date.now() - 24 * HOUR_MS), validTo: null }],
+    contractors: [{ key: "contractor-a", title: "A" }], channels: [{ key: "mia.channel-a", title: "A" }], terms: [],
+    bindings: [{ pageLabel: label, linkKind: "trial", linkId: "11670001", channelKey: "mia.channel-a", validFromBasis: "confirmed", validFrom: new Date(Date.now() - 24 * HOUR_MS), validTo: null }],
   }, { write: true, actor: "test", command: "import" });
   const { member, binding } = (await q(
     `with fan as (insert into fans (platform, platform_user_id) values ('onlyfans', $2) returning id),
