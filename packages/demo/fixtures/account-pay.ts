@@ -2,7 +2,9 @@ import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 
 import { demoError, queryString, type DemoReply, type DemoRequest } from "../core.ts";
 import { demoUserByRole } from "../world.ts";
+import { DEMO_OWN_SHARES } from "./pots.ts";
 import { demoPersonPay } from "./team-ledger.ts";
+import { addDays, mskDay } from "./team-world.ts";
 
 /**
  * «Мои деньги» (`accountPay`) of the demo chatter: the same book the owner sees in «Выплаты» (team-ledger.ts), the
@@ -29,20 +31,39 @@ export function accountPay(request: DemoRequest): Answer | DemoReply {
   const dayBefore = new Date(Date.parse(`${from}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
   const pay = demoPersonPay(user.username, dayBefore, to, request.now);
   if (pay === null) return off;
-  const byDate = new Map<string, { amount: number; paid: number; unpaid: number }>();
+  const byDate = new Map<string, { amount: number; paid: number; unpaid: number; pot: number }>();
   for (const day of pay.days) {
-    const sum = byDate.get(day.date) ?? { amount: 0, paid: 0, unpaid: 0 };
+    const sum = byDate.get(day.date) ?? { amount: 0, paid: 0, unpaid: 0, pot: 0 };
     sum.amount += day.amountMills;
     sum.paid += day.paidMills;
     sum.unpaid += day.unpaidMills;
     byDate.set(day.date, sum);
   }
+  // The demo book already includes these earnings. Leave the latest distribution unbooked.
+  const today = mskDay(request.now.getTime());
+  const pots = DEMO_OWN_SHARES.flatMap((share, i) => {
+    const label = user.pages[i];
+    if (!label) return [];
+    let distributions = 0;
+    let amountMills = 0;
+    for (const line of share.lines) {
+      const date = addDays(today, -line.back);
+      const day = byDate.get(date);
+      if (!day || !line.earnedMills || day.amount < day.pot + line.earnedMills) continue;
+      day.pot += line.earnedMills;
+      if (date < from) continue;
+      distributions++;
+      amountMills += line.earnedMills;
+    }
+    return distributions ? [{ code: `page-${label}`, distributions, amountMills }] : [];
+  });
   return {
     enabled: true,
     from,
     to,
     pay: {
       accruedMills: pay.days.filter((day) => day.date >= from).reduce((sum, day) => sum + day.amountMills, 0),
+      potPay: { amountMills: pots.reduce((sum, pot) => sum + pot.amountMills, 0), pots },
       paidMills: pay.payouts.filter((payout) => payout.date >= from).reduce((sum, payout) => sum + payout.amountMills, 0),
       balanceMills: pay.balanceMills,
       oldestUnpaidDate: pay.oldestUnpaidDate,
@@ -50,6 +71,7 @@ export function accountPay(request: DemoRequest): Answer | DemoReply {
       days: [...byDate.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([date, sum]) => ({
         date,
         amountMills: sum.amount,
+        potPayMills: sum.pot,
         state: sum.unpaid > 0 ? "to_pay" : sum.paid > 0 ? "paid" : "none",
         paidMills: sum.paid,
         unpaidMills: sum.unpaid,

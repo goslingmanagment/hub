@@ -42,6 +42,13 @@ const ledgerPersonPaySchema = z.object({
   balanceMicros: micros,
   oldestUnpaidDate: day.nullable(),
   lastPayout: payout.nullable(),
+  // Absent on older ledger builds. Empty means the ledger found no booked Workboard shares.
+  potPay: z.array(z.object({
+    date: day,
+    code: z.string().min(1),
+    distributions: z.number().int().positive(),
+    amountMicros: micros,
+  })).nullish(),
   days: list(z.object({
     date: day,
     model: z.string(),
@@ -203,25 +210,48 @@ export async function readAccountPay(
  */
 export function ownPayOf(pay: LedgerPersonPay, window: { from: string; to: string }): NonNullable<AccountPayResponse["pay"]> {
   const inWindow = (date: string) => date >= window.from && date <= window.to;
-  const byDate = new Map<string, { amount: number; paid: number; unpaid: number }>();
+  const byDate = new Map<string, { amount: number; paid: number; unpaid: number; pot: number }>();
   for (const one of pay.days) {
-    const sum = byDate.get(one.date) ?? { amount: 0, paid: 0, unpaid: 0 };
+    const sum = byDate.get(one.date) ?? { amount: 0, paid: 0, unpaid: 0, pot: 0 };
     sum.amount += one.amountMicros;
     sum.paid += one.paidMicros;
     sum.unpaid += one.unpaidMicros;
     byDate.set(one.date, sum);
+  }
+  // These are already earnings from booked entries. Never price a live pot or add it to the day's accrual.
+  const byPot = new Map<string, { amount: number; distributions: number }>();
+  const complete = pay.potPay?.every((row) => byDate.has(row.date));
+  for (const row of pay.potPay ?? []) {
+    const total = byDate.get(row.date);
+    if (!total) continue;
+    total.pot += row.amountMicros;
+    if (!inWindow(row.date)) continue;
+    const pot = byPot.get(row.code) ?? { amount: 0, distributions: 0 };
+    pot.amount += row.amountMicros;
+    pot.distributions += row.distributions;
+    byPot.set(row.code, pot);
   }
   const days = [...byDate.entries()]
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([date, sum]) => ({
       date,
       amountMills: payMillsOf(sum.amount),
+      potPayMills: complete ? payMillsOf(sum.pot) : null,
       state: (sum.unpaid > 0 ? "to_pay" : sum.paid > 0 ? "paid" : "none") as LedgerDayState,
       paidMills: payMillsOf(sum.paid),
       unpaidMills: payMillsOf(sum.unpaid),
     }));
+  const period = days.filter((one) => inWindow(one.date));
+  const potTotal = period.reduce((sum, one) => sum + (one.potPayMills ?? 0), 0);
   return {
-    accruedMills: days.filter((one) => inWindow(one.date)).reduce((sum, one) => sum + one.amountMills, 0),
+    accruedMills: period.reduce((sum, one) => sum + one.amountMills, 0),
+    potPay: !complete ? null : {
+      amountMills: potTotal,
+      pots: [...byPot].map(([code, pot]) => ({
+        // A sole pot is exactly the same total as the day rows. Independent subtotals may round apart.
+        code, distributions: pot.distributions, amountMills: byPot.size === 1 ? potTotal : payMillsOf(pot.amount),
+      })),
+    },
     paidMills: pay.payouts.filter((one) => inWindow(one.date)).reduce((sum, one) => sum + payMillsOf(one.amountMicros), 0),
     balanceMills: payMillsOf(pay.balanceMicros),
     oldestUnpaidDate: pay.oldestUnpaidDate,

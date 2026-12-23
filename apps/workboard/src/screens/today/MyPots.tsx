@@ -15,6 +15,7 @@ import "../my-shifts/my-money.css";
 
 /** How the caller's latest distribution of a pot was split, in the words of its line («поровну на 3», «вручную»). */
 export function splitWords(pot: AccountPot): string | null {
+  if (pot.lastFormula === "equal" && pot.lastSplit === 1) return "вся сумма вам";
   if (pot.lastFormula === "equal") return pot.lastSplit === null ? "поровну" : `поровну на ${pot.lastSplit}`;
   if (pot.lastFormula === "weights") return "по весам";
   if (pot.lastFormula === "manual") return "вручную";

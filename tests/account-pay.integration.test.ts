@@ -38,6 +38,10 @@ function ledgerPay(person: string, from: string, to: string) {
     accruedMicros: big ? 900_000_000 : 150_250_000, paidMicros: 100_000_000, balanceMicros: big ? 777_000_000 : 50_255_000,
     oldestUnpaidDate: "2026-11-10",
     lastPayout: { date: "2026-11-09", document: 412, amountMicros: 100_000_000 },
+    potPay: [
+      { date: "2026-11-07", code: "before", amountMicros: 500_000, distributions: 1 },
+      { date: "2026-11-09", code: "pool-one", amountMicros: 4_125_000, distributions: 2, rate: 0.25, revenueMicros: 16_500_000 },
+    ],
     days: [
       // The day before the window: a night begun that evening; its row may be in the window, its money is not.
       { date: "2026-11-07", model: "Mia", amountMicros: 7_000_000, worked: true, source: "reports", posts: [6], state: "paid", paidMicros: 7_000_000, unpaidMicros: 0, paidBy: [401] },
@@ -148,13 +152,14 @@ describe("«Мои деньги»: the chatter's own pay behind the person's swi
     expect(body.pay).toMatchObject({
       // The ledger's cents, half to even, as `ledger payables` prints them: 50.255 → 50.26.
       accruedMills: 150_250, paidMills: 100_000, balanceMills: 50_260, oldestUnpaidDate: "2026-11-10",
+      potPay: { amountMills: 4_120, pots: [{ code: "pool-one", amountMills: 4_120, distributions: 2 }] },
       lastPayout: { date: "2026-11-09", amountMills: 100_000 }, reportsFrom: "2026-11-09", stale: false,
     });
     // Two models of one date are one accrual of the day.
     expect(body.pay!.days).toEqual([
-      { date: "2026-11-07", amountMills: 7_000, state: "paid", paidMills: 7_000, unpaidMills: 0 },
-      { date: "2026-11-09", amountMills: 100_000, state: "paid", paidMills: 100_000, unpaidMills: 0 },
-      { date: "2026-11-10", amountMills: 50_250, state: "to_pay", paidMills: 0, unpaidMills: 50_250 },
+      { date: "2026-11-07", amountMills: 7_000, potPayMills: 500, state: "paid", paidMills: 7_000, unpaidMills: 0 },
+      { date: "2026-11-09", amountMills: 100_000, potPayMills: 4_120, state: "paid", paidMills: 100_000, unpaidMills: 0 },
+      { date: "2026-11-10", amountMills: 50_250, potPayMills: 0, state: "to_pay", paidMills: 0, unpaidMills: 50_250 },
     ]);
     // From the day before the window, for a night begun that evening; the window's sums leave that day out.
     expect(asked.map((params) => Object.fromEntries(params))).toEqual([{ person: "nikita", from: "2026-11-07", to: "2026-11-14" }]);

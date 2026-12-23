@@ -75,6 +75,14 @@
   font-weight: 400;
 }
 .today-balance small { margin-top: 8px; }
+.today-balance__earnings {
+  margin-top: 9px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ui-text);
+}
+.today-balance__earnings .ui-money { color: var(--ui-good); font-size: 17px; }
+.today-balance__earnings + small:not(.today-balance__line) { margin-top: 2px; }
 .today-splits small { display: block; }
 .today-balance .today-balance__warn { color: var(--ui-warn-text); }
 .today-splits { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; font-size: 14px; }
@@ -83,6 +91,7 @@
 .today-splits th, .today-splits td { text-align: right; padding: 10px 0 10px 10px; }
 .today-splits th:first-child { padding-left: 0; text-align: left; overflow-wrap: anywhere; }
 .today-splits th { font-weight: 550; }
+.today-splits__with-pay td:last-child { color: var(--ui-good); font-weight: 600; }
 .today-splits thead { font-size: 13px; color: var(--ui-text-2); }
 .today-splits tfoot { font-weight: 600; }
 .today-splits tbody tr, .today-splits tfoot { border-top: 1px solid var(--ui-line); }
@@ -96,8 +105,17 @@
 @container (max-width: 300px) {
   .today-balance__pair, .today-balance small { font-size: 12px; }
 }
-@media (max-width: 420px) {
-  .today-splits { font-size: 13px; }
-  .today-splits small, .today-splits thead { font-size: 12px; }
-  .today-splits th, .today-splits td { padding-left: 6px; }
+@media (max-width: 510px) {
+  .today-splits thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .today-splits :is(table, tbody, tfoot, th) { display: block; }
+  .today-splits tr { display: grid; gap: 5px; padding: 10px 0; }
+  .today-splits th, .today-splits td { padding: 0; }
+  .today-splits td { display: flex; justify-content: space-between; gap: 6px; }
+  .today-splits td::before { content: attr(data-label); font-weight: 400; color: var(--ui-text-2); }
 }
