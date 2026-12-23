@@ -468,37 +468,35 @@ export type PulseHistoryItem = {
 };
 
 const PAGE_SIZE = 70;
-/** A deep link opens a chat of the same bounded roster: the fan's own standing is worked out alone, never the page's.
- * Both member and cursor belong to the requested page and conversation. A cursor is the first id already shown, so new
- * arrivals don't move a later slice. */
-export async function pulseConversation(db: Database, page: number, member: number, before?: string) {
-  const members = await db.execute<{ conversation: string; ref: string }>(sql`
-    select t.platform_conversation_id as conversation,f.platform_user_id as ref
-    from pages p join fan_spend_lifetime s on s.platform_account_id=p.id and s.fan_id=${member}
-      join fans f on f.id=s.fan_id and f.platform=p.platform
-      join lateral ${threadOf(page, sql`f.id`)} t on true
-      left join lateral (select ${prizeColumns} from transactions where platform_account_id=p.id and fan_id=f.id and ${paidRows}) pay on true
-    where p.id=${page} and ${active} and s.gross_amount_mills>0 and not ${serviceAccount}
-      and not ${onlyPrizes(sql`f.platform`, sql`s.gross_amount_mills`)}
-      and (select count(*) from fan_spend_lifetime o join fans g on g.id=o.fan_id and g.platform=p.platform
-        where o.platform_account_id=p.id and o.gross_amount_mills>=s.gross_amount_mills
-          and (g.deleted_detected_at is null)=(f.deleted_detected_at is null)
-          and (o.gross_amount_mills>s.gross_amount_mills or (g.platform_user_id,g.id)<(f.platform_user_id,f.id)))<${LIMIT}`);
-  const chosen = members.rows[0];
-  if (!chosen) return null;
-  const { conversation, ref } = chosen;
-  const result = await db.execute<PulseHistoryItem>(sql`
-    with slice as materialized (
-      select m.* from message_archive m join pages p on p.id=m.account_id and p.platform=m.platform
-      where p.id=${page} and ${active} and m.conversation_ref=${conversation} and m.occurred_at<=now()
-        and (m.is_sent_by_me or m.sender_role='fan')
-        and exists(select 1 from page_dm_threads d where d.platform_account_id=p.id
-          and d.platform_conversation_id=m.conversation_ref and d.fan_id=${member})
-        ${before ? sql`and (m.occurred_at,m.id)<(select a.occurred_at,a.id from message_archive a
-          where a.id=${before} and a.account_id=${page} and a.conversation_ref=${conversation})` : sql``}
-      order by m.occurred_at desc nulls last,m.id desc limit ${PAGE_SIZE + 1}
+type ChatLine = PulseHistoryItem & { member: number; conversation: string };
+
+/** The preview and the reader take the same slice of the same authorized thread, including ties,
+ * pending lines and deletions. The outer join distinguishes a chat with no lines from no access. */
+async function chatLines(db: Database, page: number, members: readonly number[], limit: number, before?: string) {
+  const result = await db.execute<ChatLine | { id: null }>(sql`
+    with chosen as materialized (
+      select f.id::int as member,t.platform_conversation_id as conversation,f.platform_user_id as ref,p.platform
+      from pages p join fan_spend_lifetime s on s.platform_account_id=p.id and s.fan_id=any(${ids(members)})
+        join fans f on f.id=s.fan_id and f.platform=p.platform
+        join lateral ${threadOf(page, sql`f.id`)} t on true
+        left join lateral (select ${prizeColumns} from transactions where platform_account_id=p.id and fan_id=f.id and ${paidRows}) pay on true
+      where p.id=${page} and ${active} and s.gross_amount_mills>0 and not ${serviceAccount}
+        and not ${onlyPrizes(sql`f.platform`, sql`s.gross_amount_mills`)}
+        and (select count(*) from fan_spend_lifetime o join fans g on g.id=o.fan_id and g.platform=p.platform
+          where o.platform_account_id=p.id and o.gross_amount_mills>=s.gross_amount_mills
+            and (g.deleted_detected_at is null)=(f.deleted_detected_at is null)
+            and (o.gross_amount_mills>s.gross_amount_mills or (g.platform_user_id,g.id)<(f.platform_user_id,f.id)))<${LIMIT}
+    ), slice as materialized (
+      select c.member as pulse_member,m.* from chosen c cross join lateral (
+        select m.* from message_archive m
+        where m.account_id=${page} and m.platform=c.platform and m.conversation_ref=c.conversation and m.occurred_at<=now()
+          and (m.is_sent_by_me or m.sender_role='fan')
+          ${before ? sql`and (m.occurred_at,m.id)<(select a.occurred_at,a.id from message_archive a
+            where a.id=${before} and a.account_id=${page} and a.conversation_ref=c.conversation)` : sql``}
+        order by m.occurred_at desc nulls last,m.id desc limit ${limit}
+      ) m
     )
-    select m.id::text, m.occurred_at as at,
+    select c.member,c.conversation,m.id::text, m.occurred_at as at,
       case when m.deleted_at is not null then 'deleted' when m.content_pending then 'pending'
         when not m.is_sent_by_me then case when m.is_tip then 'tip' else 'fan' end
         when m.message_type=2 then 'mass'
@@ -512,10 +510,24 @@ export async function pulseConversation(db: Database, page: number, member: numb
         else left(coalesce(nullif(m.text_plain,''),m.tip_text_plain,''),8000) end as text,
       case when m.deleted_at is not null or m.content_pending then 0 else coalesce(jsonb_array_length(m.media_metadata),0) end as media,
       case when m.deleted_at is null and not coalesce(m.content_pending,false) then coalesce(m.tip_amount_mills,m.price_mills)::text end as price
-    from slice m left join client_send_attributions a on m.is_sent_by_me and a.page_id=${page}
-      and a.platform=m.platform and a.platform_message_id=m.message_ref and a.fan_ref=${ref}
+    from chosen c left join slice m on m.pulse_member=c.member
+    left join client_send_attributions a on m.is_sent_by_me and a.page_id=${page}
+      and a.platform=m.platform and a.platform_message_id=m.message_ref and a.fan_ref=c.ref
     left join person_logins pl on pl.user_id=a.user_id left join people pe on pe.id=pl.person_id and not pe.is_test
     order by m.occurred_at desc,m.id desc`);
-  const rows = result.rows.slice(0, PAGE_SIZE).reverse();
-  return { rows, before: result.rows.length > PAGE_SIZE ? rows[0]!.id : null };
+  if (!result.rows.length) return null;
+  return result.rows.filter((row): row is ChatLine => row.id !== null);
+}
+
+/** One bounded read for a displayed group. No standing or no chat on this page means no preview. */
+export async function pulseLatestMessages(db: Database, page: number, members: readonly number[]) {
+  return await chatLines(db, page, members, 1) ?? [];
+}
+
+/** The cursor is the first id already shown, so new arrivals don't move a later slice. */
+export async function pulseConversation(db: Database, page: number, member: number, before?: string) {
+  const lines = await chatLines(db, page, [member], PAGE_SIZE + 1, before);
+  if (!lines) return null;
+  const rows = lines.slice(0, PAGE_SIZE).reverse();
+  return { rows, before: lines.length > PAGE_SIZE ? rows[0]!.id : null };
 }

@@ -545,7 +545,8 @@ function Board({ params, desk, board, figures, mask, user }: {
         <Segments view={view} rows={pool} complete={complete} active={segment} onChange={(i) => refine(filters, i)} />
         {held && <p className="ui-sr-only" role="status">Загружаем список…</p>}
         <div ref={list} className="fp-list" inert={!!held} aria-busy={!!held}>
-          {shown.rows.length > 0 && <Roster rows={shown.rows.slice(0, shown.shownTo)} asOf={board.asOf} frozen={shown.frozen}
+          {shown.rows.length > 0 && <Roster user={user} pageLabel={board.page.pageLabel} searching={searching || !!held}
+            rows={shown.rows.slice(0, shown.shownTo)} asOf={board.asOf} frozen={shown.frozen}
             mask={mask} marks={marks} picked={index} sort={sort} reverse={reverse} sortBy={sortBy}
             open={(r) => update(view, r.member, !!asked)} mark={mark} />}
           {!shown.rows.length && (switching || searching) && <div className="fp-blank" role="status">{switching ? "Загружаем список…" : "Ищем по всей странице…"}</div>}
