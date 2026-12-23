@@ -1,3 +1,4 @@
+import { FAN_PULSE_QUEUES } from "./spender-retention.ts";
 import { businessDateToUtcStart, diffBusinessDays, isValidBusinessDateString, moscowDayOfMs, parseBusinessDate } from "./time.ts";
 
 /**
@@ -128,12 +129,6 @@ const personOf = (search: URLSearchParams): Record<string, number> => {
   const person = Number(search.get("person"));
   return Number.isInteger(person) && person > 0 ? { userId: person } : {};
 };
-
-/** The API and the page's first read use the same queues. Local reading marks open on the shift. */
-export const FAN_PULSE_QUEUES = [
-  "shift", "reconnect", "risk", "answer", "return", "personal", "check", "all", "soon", "whales", "whaleRisk", "afterGoal", "cohort", "reviewed",
-  "important", "written", "planned", "upcoming", "returns", "guard", "sent", "tips", "tasks", "mine", "pause", "other", "archive",
-] as const;
 
 /** Whether «Реактивация» opens one page or «Источники» (shared/reactivation.ts): ask for the pages alone, no counts. */
 const pulseOpened = (search: URLSearchParams): boolean =>

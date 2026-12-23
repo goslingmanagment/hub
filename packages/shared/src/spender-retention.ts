@@ -1,3 +1,10 @@
+/** Spender conversations, shared by the API, client SDK and Workboard's first read.
+ * The reader's two local marks live in the browser alone. */
+export const FAN_PULSE_QUEUES = [
+  "shift", "reconnect", "risk", "answer", "return", "personal", "check", "all", "soon", "whales", "whaleRisk", "afterGoal", "cohort", "reviewed",
+  "important", "written", "planned", "upcoming", "returns", "guard", "sent", "tips", "tasks", "mine", "pause", "other", "archive",
+] as const;
+
 export const SPENDER_RETENTION_STATUSES = [
   "all",
   "active",
