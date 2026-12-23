@@ -19,7 +19,7 @@ export const PEOPLE_REGISTRY_KEY = ["people", "registry"] as const;
 export function teamPeopleQuery(kernel: KernelClient) {
   return {
     queryKey: PEOPLE_REGISTRY_KEY,
-    queryFn: () => kernel.teamPeople(),
+    queryFn: ({ signal }: { signal: AbortSignal }) => kernel.teamPeople({ signal }),
     staleTime: 60_000,
   };
 }

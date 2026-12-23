@@ -13,12 +13,13 @@ import { liveLogins, personOfLogin, useTeamPeople } from "@/screens/team/teamPeo
 import { studio } from "@/app/edition";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { ShiftsTabs } from "@/shared/ShiftsTabs";
+import { StaleArea } from "@/shared/StaleArea";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
 import { useMe } from "@/shared/useMe";
 import { sentence } from "@/shared/words";
 import { AuthorlessLine } from "./Authorless.js";
-import { AUTHORSHIP_MAX_DAYS, SHIFTS_MAX_DAYS, buildModel, shiftsWindow, useShiftNotes, useShiftsPeriod, windowColumns } from "./data.js";
+import { AUTHORSHIP_MAX_DAYS, SHIFTS_MAX_DAYS, buildModel, periodAnswers, shiftsWindow, useShiftNotes, useShiftsPeriod, windowColumns } from "./data.js";
 import { HowItCounts } from "./HowItCounts.js";
 import { Journal } from "./Journal.js";
 import { NowOnShift } from "./NowOnShift.js";
@@ -56,27 +57,37 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
   const location = useLocation();
   const [search] = useSearchParams();
   const queryClient = useQueryClient();
-  const window = useMemo(() => shiftsWindow(period), [period]);
-  const { sales, numbers } = useShiftsPeriod({ window, period, page, current: period.current });
+  const asked = useMemo(() => shiftsWindow(period), [period]);
+  const { sales, numbers } = useShiftsPeriod({ window: asked, period, page, current: period.current, keepPrevious: true });
+  // Another period picked: the one before stays, under its own days, until the answer comes (shared/stalePeriod.ts).
+  const answers = useMemo(() => periodAnswers(
+    asked,
+    { data: sales.data, isPlaceholderData: sales.isPlaceholderData },
+    { data: numbers.data, isPlaceholderData: numbers.isPlaceholderData },
+  ), [asked, sales.data, sales.isPlaceholderData, numbers.data, numbers.isPlaceholderData]);
   const mine = !home && search.get("mine") === "1";
   const own = useOwnLogins(mine);
   const people = usePeopleIndex();
-  const full = useMemo(() => (sales.data ? buildModel(sales.data, numbers.data, window, people) : undefined), [sales.data, numbers.data, window, people]);
-  const model = useMemo(() => (full && own ? {
+  const { window } = answers;
+  const full = useMemo(() => (answers.sales ? buildModel(answers.sales, answers.numbers, answers.window, people) : undefined), [answers, people]);
+  const cut = useMemo(() => (full && own ? {
     ...full,
     chatters: full.chatters.filter((row) => row.userId !== null && own.has(row.userId)),
     journal: full.journal.filter((shift) => own.has(shift.userId)),
   } : full), [full, own]);
+  // Nothing in the period before says nothing of this one: that is a wait, never «смен нет».
+  const model = answers.stale !== null && cut !== undefined && cut.journal.length === 0 && cut.chatters.length === 0 ? undefined : cut;
+  const stale = model === undefined ? null : answers.stale;
   // What stands between a day's shifts and the report it is paid by, under the day's last shift (shared/reportNotes.ts):
   // Hub answers the owner of everyone's days and anyone else of their own, so a team lead asks only on their own shifts.
   const ruleFrom = sales.data?.ruleFrom ?? null;
-  const dayNotes = useShiftNotes(window, page, ruleFrom !== null && (isOwner || mine));
-  const notes = useMemo(() => placeNotes(model?.journal ?? [], dayNotes), [model, dayNotes]);
+  const dayNotes = useShiftNotes(asked, page, ruleFrom !== null && (isOwner || mine));
+  const notes = useMemo(() => placeNotes(model?.journal ?? [], stale ? null : dayNotes), [model, dayNotes, stale]);
   const everyone = new URLSearchParams(location.search);
   everyone.delete("mine");
 
-  const quality = numbers.data ? "ready" : numbers.isError ? "failed" : "loading";
-  const versus = spec.kind === "week" && period.current ? "Сравнение с прошлой неделей на это же время" : `Сравнение с ${period.previousLabel}`;
+  const quality = answers.numbers ? "ready" : numbers.isError ? "failed" : "loading";
+  const versus = stale ? "Сравнение с предыдущим периодом" : spec.kind === "week" && period.current ? "Сравнение с прошлой неделей на это же время" : `Сравнение с ${period.previousLabel}`;
   const authorshipDays = Math.min(AUTHORSHIP_MAX_DAYS, daysInRange(period.from, today));
   const empty = model !== undefined && model.journal.length === 0 && model.chatters.length === 0;
   // The whole period lies before Hub began counting shifts: nothing to show, nothing to compare.
@@ -87,7 +98,8 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
   // The comparison is said once, here; the grid's cells only carry it on hover.
   let meta: ReactNode;
   // Before Hub counted: the empty state says it once, the header says nothing to compare.
-  if (beforeCounting) meta = <span />;
+  // The numbers are still of the period before: the header says nothing of a comparison they are not of.
+  if (beforeCounting || stale) meta = <span />;
   else if (model && !model.comparable) {
     meta = <span>{model.knownSince ? `Сравнения нет: Hub считает смены с ${formatDay(model.knownSince)}` : "Сравнения нет"}</span>;
   } else if (spec.kind === "week" && period.current) meta = <span>Эта неделя · сравнение с {period.previousLabel} на это же время</span>;
@@ -138,14 +150,14 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
     );
   } else if (!studio) {
     body = (
-      <>
+      <StaleArea stale={stale} next={formatDayRange(asked.from, asked.to)} layout="stack">
         <WeekGrid
           model={model}
           versus={versus}
           loading={!model}
-          weekly={spec.kind === "week"}
+          weekly={!stale && spec.kind === "week"}
           page={page}
-          columns={windowColumns(window, today)}
+          columns={windowColumns(asked, today)}
           mine={mine}
         />
         <Journal
@@ -160,7 +172,7 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
           ruled={ruleFrom !== null}
           mine={mine}
         />
-      </>
+      </StaleArea>
     );
   }
 
@@ -168,7 +180,7 @@ export function ShiftsScreen({ home = false }: { home?: boolean } = {}) {
     body = (
       <Suspense fallback={<Skeleton height={400} radius={16} />}>
         <StudioSales model={model} home={home} mine={mine} page={page} period={calendar} notes={notes}
-          now={sales.data?.serverNow} quality={quality} retry={() => void numbers.refetch()} busy={numbers.isFetching}
+          now={answers.sales?.serverNow} before={stale} quality={quality} retry={() => void numbers.refetch()} busy={numbers.isFetching}
           updated={sales.dataUpdatedAt} refresh={refresh} refreshing={sales.isFetching} stale={sales.isRefetchError}
           empty={body} />
       </Suspense>

@@ -1,6 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { moscowToday } from "@agency_hub_core/ui/moscow";
 import { kernel } from "@/shared/hub";
+import { keepPreviousPeriod } from "@/shared/stalePeriod";
 
 /**
  * «Сегодня» (products package W) — its reads, each the session person's own (Hub takes the person from the session):
@@ -19,19 +20,27 @@ const MINUTE = 60_000;
 
 export const WEEK_DAYS = 7;
 
-export function useTodayShifts(days = WEEK_DAYS, until?: string) {
+/** A read of the person's own days without its dates: which read it is, and whether by day. */
+const ownScope = (key: readonly unknown[]) => [key[1], key[4] ?? null];
+
+/** `keepPrevious`: only for a block that shows the period before under its own dates (`Personal.tsx`). */
+export function useTodayShifts(days = WEEK_DAYS, until?: string, keepPrevious = false) {
+  // Hub includes the weekly guide only when the rolling read omits until.
+  const queryKey = ["today", "shifts", days, until ?? { today: moscowToday() }];
   return useQuery({
-    // Hub includes the weekly guide only when the rolling read omits until.
-    queryKey: ["today", "shifts", days, until ?? { today: moscowToday() }],
+    queryKey,
+    ...(keepPrevious ? { placeholderData: keepPreviousPeriod(queryKey, ownScope) } : {}),
     queryFn: ({ signal }) => kernel.accountShiftJournal({ query: { days, ...(until && { until }) } }, { signal }),
     staleTime: MINUTE,
     refetchInterval: until ? false : MINUTE,
   });
 }
 
-export function useTodayNumbers(days = WEEK_DAYS, until?: string, daily = false, enabled = true) {
+export function useTodayNumbers(days = WEEK_DAYS, until?: string, daily = false, enabled = true, keepPrevious = false) {
+  const queryKey = ["today", "numbers", days, until ?? { today: moscowToday() }, daily];
   return useQuery({
-    queryKey: ["today", "numbers", days, until ?? { today: moscowToday() }, daily],
+    queryKey,
+    ...(keepPrevious ? { placeholderData: keepPreviousPeriod(queryKey, ownScope) } : {}),
     enabled,
     queryFn: ({ signal }) => kernel.accountShiftNumbers({ query: { days, ...(until && { until }), ...(daily && { groupBy: "day" }) } }, { signal }),
     staleTime: 5 * MINUTE,
@@ -39,13 +48,16 @@ export function useTodayNumbers(days = WEEK_DAYS, until?: string, daily = false,
   });
 }
 
-export function useToday() {
-  return useQuery({
+export function todayQuery() {
+  return queryOptions({
     queryKey: ["today", "day"],
     queryFn: ({ signal }) => kernel.workboardToday({ signal }),
     staleTime: MINUTE,
-    refetchInterval: MINUTE,
   });
+}
+
+export function useToday() {
+  return useQuery({ ...todayQuery(), refetchInterval: MINUTE });
 }
 
 export function useTodayPots(window: { from: string; to: string }) {

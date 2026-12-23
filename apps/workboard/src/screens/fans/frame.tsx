@@ -25,7 +25,7 @@ import { useMe } from "@/shared/useMe";
 
 /** The pages whose fans the viewer reads. */
 export function useFanPages() {
-  return useQuery({ queryKey: ["fanPages"], queryFn: () => kernel.fanPages(), staleTime: 5 * 60_000 });
+  return useQuery({ queryKey: ["fanPages"], queryFn: ({ signal }) => kernel.fanPages({ signal }), staleTime: 5 * 60_000 });
 }
 
 type CatalogPage = HubPage;
@@ -208,7 +208,7 @@ export { OfapiOffNotice } from "@agency_hub_core/ui/console/OfapiOffNotice";
 /** Цепочка продажи from a fan's operation: the shared component on Workboard's client. */
 export function ChainMoney({ pageLabel, transactionRef, children }: { pageLabel: string; transactionRef: string; children: ReactNode }) {
   return (
-    <SaleChainTrigger load={() => kernel.saleChain({ query: { pageLabel, transactionRef } })} align="end">
+    <SaleChainTrigger key={`${pageLabel}:${transactionRef}`} load={(signal) => kernel.saleChain({ query: { pageLabel, transactionRef } }, { signal })} align="end">
       {children}
     </SaleChainTrigger>
   );

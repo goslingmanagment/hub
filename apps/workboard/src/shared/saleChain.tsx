@@ -15,7 +15,7 @@ const workboardLink: ChainLinkRenderer = (href, children) => (href.startsWith("/
 
 export function ChainMoney({ saleId, children, align = "end" }: { saleId: number; children: ReactNode; align?: "start" | "end" }) {
   return (
-    <SaleChainTrigger load={() => kernel.saleChain({ query: { saleId } })} renderLink={workboardLink} align={align}>
+    <SaleChainTrigger key={saleId} load={(signal) => kernel.saleChain({ query: { saleId } }, { signal })} renderLink={workboardLink} align={align}>
       {children}
     </SaleChainTrigger>
   );

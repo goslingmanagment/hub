@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ChevronDown,
   ArrowLeft,
@@ -51,6 +51,7 @@ import {
 } from "./conversation";
 import { Scope, AnswerStrip, type IntervalDetail, type Update } from "./Scope";
 import { Transcript, Highlight, sender, fallback } from "./Transcript";
+import { ROWS_WHOLE, rowSpans } from "./listWindow";
 type Props = {
   p: Pulse;
   s: Shift;
@@ -224,6 +225,88 @@ function ListEntry({
     </button>
   );
 }
+/**
+ * The list of the desk. A long one keeps in the page only the rows around the visible ones and the selected one
+ * (`rowSpans`): the rows are of one height, so the space of the rest is exact and the scroll stays where it was. It
+ * holds its own scroll state: the desk is not drawn anew while the list moves.
+ */
+function ThreadList({ items, index, tracking, place, label, entry, children }: {
+  items: ListItem[];
+  /** The selected row. */
+  index: number;
+  tracking: boolean;
+  /** Whatever changes the list as a whole: the selected row is brought into view again. */
+  place: readonly unknown[];
+  label: string;
+  entry: (item: ListItem, at: number) => ReactNode;
+  children?: ReactNode;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState({ top: 0, height: 800, row: 0 });
+  // The row that held the focus may leave the page together with the choice (it was scrolled away): the browser then
+  // drops the focus to the body, and the list must still hand it to the new row.
+  const held = useRef(false);
+  // While a pointer is held, paint just the neighbourhood visible in the list.
+  // Counts, search, ordering and the median always use the entire selection.
+  const sample = tracking && items.length > 88;
+  const firstItem = sample ? Math.max(0, index - 18) : 0;
+  const long = !sample && items.length > ROWS_WHOLE;
+  const spans = sample
+    ? [{ from: firstItem, to: Math.min(items.length, index + 32) }]
+    : rowSpans({ count: items.length, selected: index, ...view });
+  const measure = () => {
+    const el = box.current;
+    if (!el) return;
+    const row = el.querySelector(".cListRow")?.getBoundingClientRect().height ?? 0;
+    setView((was) => {
+      // A step of a few rows, not every pixel: the margin of `rowSpans` covers it.
+      const top = Math.abs(el.scrollTop - was.top) >= Math.max(row, 40) * 4 || el.scrollTop === 0 ? el.scrollTop : was.top;
+      return top === was.top && el.clientHeight === was.height && Math.abs(row - was.row) < 0.5 ? was : { top, height: el.clientHeight, row };
+    });
+  };
+  // The rows' height follows the mode (chats, messages) and the font.
+  useLayoutEffect(() => {
+    if (long) measure();
+  });
+  useEffect(() => {
+    if (!long || !box.current) return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(box.current);
+    return () => observer.disconnect();
+  }, [long]);
+  useLayoutEffect(() => {
+    const el = box.current,
+      entry = el?.querySelector<HTMLElement>("[data-focus]");
+    if (!el || !entry) return;
+    const active = document.activeElement;
+    if (entry !== active && (el.contains(active) || (held.current && active === document.body))) entry.focus({ preventScroll: true });
+    const frame = el.getBoundingClientRect(),
+      target = entry.getBoundingClientRect();
+    if (index === 0) el.scrollTop = 0;
+    else if (target.top < frame.top || target.bottom > frame.bottom)
+      el.scrollTop += target.top - frame.top - (frame.height - target.height) / 2;
+    // The rows around it are drawn before the paint, not on the scroll event after it.
+    if (long) measure();
+  }, [index, sample, view.row, ...place]);
+  const space = (rows: number, key: string) => long && rows > 0 && <div key={key} aria-hidden style={{ height: rows * view.row }} />;
+  return (
+    <div
+      ref={box}
+      className="cThreadList"
+      aria-label={label}
+      onScroll={long ? measure : undefined}
+      onFocus={() => { held.current = true; }}
+      onBlur={() => { held.current = false; }}
+    >
+      {spans.flatMap(({ from, to }, i) => [
+        space(from - (spans[i - 1]?.to ?? 0), "space-" + i),
+        ...items.slice(from, to).map((item, at) => entry(item, from + at)),
+      ])}
+      {space(items.length - (spans.at(-1)?.to ?? 0), "space-end")}
+      {children}
+    </div>
+  );
+}
 export function Desk({ p, s, c, sel, change, width, graph, locked = false, tracking = false }: Props) {
   const { notes } = useWorkspace();
   const { span, show } = sel;
@@ -237,7 +320,6 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
   const needle = query.trim().toLocaleLowerCase();
   const qref = useRef<HTMLInputElement>(null);
   const clockButton = useRef<HTMLButtonElement>(null);
-  const box = useRef<HTMLDivElement>(null);
   const parent = useRef<HTMLElement>(null);
   const [filterSlots, setFilterSlots] = useState(6);
   useLayoutEffect(() => {
@@ -313,11 +395,6 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
   let index = items.findIndex((v) => v.row.t.id === sel.chat && (!v.event || v.ix === sel.msg));
   if (index < 0) index = items.findIndex((v) => v.row.t.id === sel.chat);
   if (index < 0) index = show === "median" ? (pair[0] ?? 0) : 0;
-  // While a pointer is held, paint just the neighbourhood visible in the list.
-  // Counts, search, ordering and the median always use the entire selection.
-  const sample = tracking && items.length > 88;
-  const firstItem = sample ? Math.max(0, index - 18) : 0;
-  const listItems = sample ? items.slice(firstItem, index + 32) : items;
   const item = items[index];
   const active = item?.row.t;
   const currentIx =
@@ -375,17 +452,6 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
     open(false);
     change({ ...sel, show: show === "median" ? "all" : show, bin: undefined, feed, chat: active?.id, msg: currentIx });
   };
-  useLayoutEffect(() => {
-    const el = box.current,
-      entry = el?.querySelector<HTMLElement>("[data-focus]");
-    if (!el || !entry) return;
-    if (el.contains(document.activeElement) && entry !== document.activeElement) entry.focus({ preventScroll: true });
-    const frame = el.getBoundingClientRect(),
-      target = entry.getBoundingClientRect();
-    if (index === 0) el.scrollTop = 0;
-    else if (target.top < frame.top || target.bottom > frame.bottom)
-      el.scrollTop += target.top - frame.top - (frame.height - target.height) / 2;
-  }, [index, mobile, show, byTime, needle, span, sample, detail]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (
@@ -700,22 +766,28 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
               <small>↑ ↓ · J K</small>
             )}
           </div>
-          <div ref={box} className="cThreadList" aria-label={byTime ? "Сообщения по времени" : "Чаты смены"}>
-            {listItems.map((entry, i) => (
+          <ThreadList
+            items={items}
+            index={index}
+            tracking={tracking}
+            place={[mobile, show, byTime, needle, span, detail]}
+            label={byTime ? "Сообщения по времени" : "Чаты смены"}
+            entry={(entry, at) => (
               <ListEntry
                 item={entry}
                 key={entry.row.t.id + "-" + entry.ix}
-                selected={i + firstItem === index}
-                onPick={() => pick(i + firstItem)}
+                selected={at === index}
+                onPick={() => pick(at)}
                 sel={sel}
                 p={p}
                 s={s}
                 q={query}
                 hide={hide}
                 saved={!!notes[threadNote(s.id, entry.row.t.id)]}
-                central={pair.includes(i + firstItem)}
+                central={pair.includes(at)}
               />
-            ))}
+            )}
+          >
             {!items.length && (
               <div className="cNothing">
                 <Inbox />
@@ -745,7 +817,7 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
                 )}
               </div>
             )}
-          </div>
+          </ThreadList>
         </aside>
         {active ? (
           <Transcript

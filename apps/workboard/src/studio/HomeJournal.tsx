@@ -1,6 +1,8 @@
 import { Fragment, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, ChevronUp, X } from "lucide-react";
 import { ReportNoteLine } from "@/shared/ReportNote";
+import { usePrefetch } from "@/shared/prefetch";
+import { reviewTarget } from "@/shared/reviewTarget";
 import type { TeamNorms } from "@/shared/shiftNorms";
 import { Badge } from "./ui";
 import { clock, day, duration, fmt, money, pct, secs, time } from "./format";
@@ -57,6 +59,7 @@ function JournalLine({
   open: OpenShift;
 }) {
   const pace = s.pace;
+  const prefetch = usePrefetch();
   const dates = journalDates(s);
   const words = (s.ongoing ? "На смене · " : "") + s.personName + " · " + dates + ", " + clock(s.startedAt);
   const when = clock(s.startedAt) + "–" + (s.ongoing ? "сейчас" : clock(s.endedAt));
@@ -68,7 +71,7 @@ function JournalLine({
   const labels = s.pages.join(", ");
   const ai = s.quality?.aiUneditedShare;
   return (
-    <div className="dailyShift" role="listitem">
+    <div className="dailyShift" role="listitem" {...prefetch(reviewTarget(s.userId, s.startedAt))}>
       <button className="dsPerson" onClick={details} title={"Открыть разбор смены"} aria-label={"Разбор смены · " + words}>
         <span className="dsLabel">
           {s.ongoing && <i className="dot mint" />}

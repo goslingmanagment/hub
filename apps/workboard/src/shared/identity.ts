@@ -21,7 +21,8 @@ export function useWaitingCount(enabled: boolean, owner: boolean): MenuCountView
  */
 export function useOwnName(): string | null {
   const { user, role } = useMe();
-  const people = usePeopleIndex();
+  // A chatter's own name is in their «Начало»: the frame does not read the team's registry for it.
+  const people = usePeopleIndex(role !== null && role !== "chatter");
   const start = useAccountStart();
   if (!user) return null;
   if (role === "chatter") return start.data?.person?.displayName ?? user.username;

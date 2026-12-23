@@ -29,7 +29,7 @@ const STEP_WORDS: Readonly<Record<PersonStartStepId, string>> = {
 };
 
 export function useNewcomers() {
-  return useQuery({ queryKey: ["team", "newcomers"], queryFn: () => kernel.teamNewcomers(), staleTime: 60_000, refetchInterval: 5 * 60_000 });
+  return useQuery({ queryKey: ["team", "newcomers"], queryFn: ({ signal }) => kernel.teamNewcomers({ signal }), staleTime: 60_000, refetchInterval: 5 * 60_000 });
 }
 
 function Steps({ person }: { person: Newcomer }) {

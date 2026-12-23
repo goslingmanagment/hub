@@ -156,7 +156,7 @@ function useOpenFirst(person: RegistryPerson | null, bare: boolean) {
  */
 function LeadTeamRoles({ person }: { person: RegistryPerson }) {
   const queryClient = useQueryClient();
-  const read = useQuery({ queryKey: TEAM_ROLES_KEY, queryFn: () => kernel.teamRoles() });
+  const read = useQuery({ queryKey: TEAM_ROLES_KEY, queryFn: ({ signal }) => kernel.teamRoles({ signal }) });
   const set = useMutation({
     mutationFn: (change: TeamRoleChange) => kernel.teamRoleSet({ body: { personCode: person.code, ...change } }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: TEAM_ROLES_KEY }),

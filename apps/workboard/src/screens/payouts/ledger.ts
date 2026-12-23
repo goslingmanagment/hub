@@ -141,7 +141,7 @@ export function useLedgerPayouts(period: ResolvedPeriod) {
   const window = { from: period.from, to: period.to };
   const query = useQuery({
     queryKey: ["payouts", "ledger", window] as const,
-    queryFn: () => kernel.teamLedgerPayouts({ query: window }),
+    queryFn: ({ signal }) => kernel.teamLedgerPayouts({ query: window }, { signal }),
     enabled: isOwner && problem === null,
     staleTime: 60_000,
   });
@@ -167,7 +167,7 @@ export function usePayoutPrepare(slug: string | null) {
   const { isOwner } = useMe();
   return useQuery({
     queryKey: ["payouts", "ledger-prepare", slug] as const,
-    queryFn: () => kernel.teamLedgerPayoutPrepare({ query: { person: slug! } }),
+    queryFn: ({ signal }) => kernel.teamLedgerPayoutPrepare({ query: { person: slug! } }, { signal }),
     enabled: isOwner && slug !== null,
     staleTime: 60_000,
   });
@@ -183,7 +183,7 @@ export function usePayoutPerson(slug: string, period: ResolvedPeriod) {
   const window = { person: slug, from: period.from, to: period.to };
   return useQuery({
     queryKey: ["payouts", "ledger-person", window] as const,
-    queryFn: () => kernel.teamLedgerPayoutPerson({ query: window }),
+    queryFn: ({ signal }) => kernel.teamLedgerPayoutPerson({ query: window }, { signal }),
     enabled: isOwner && problem === null,
     staleTime: 60_000,
   });
@@ -200,7 +200,7 @@ export function useLedgerReports(period: ResolvedPeriod, enabled = true) {
   const asked = isOwner && problem === null && enabled;
   const query = useQuery({
     queryKey: ["payouts", "reports", window] as const,
-    queryFn: () => kernel.teamLedgerReports({ query: window }),
+    queryFn: ({ signal }) => kernel.teamLedgerReports({ query: window }, { signal }),
     enabled: asked,
     staleTime: 60_000,
   });

@@ -303,8 +303,11 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
     () => (cut ? pool.filter(cut) : [...pool]).sort(compare(sort)),
     [pool, cut, sort],
   );
-  const receipts = view === "whaleRisk" || view === "sent" ? found.filter((r) =>
-    filtered(r, { ...filters, state: "sent" }, marks) && (!cut || cut(r))) : [];
+  const receipts = useMemo(() => {
+    if (view !== "whaleRisk" && view !== "sent") return [];
+    const sent: Filters = { ...filters, state: "sent" };
+    return found.filter((r) => filtered(r, sent, marks) && (!cut || cut(r)));
+  }, [view, found, filters, marks, cut]);
   const verified = receipts.filter(confirmed).length;
   const uncertain = receipts.filter(reconcile).length;
   const overlay = useSyncExternalStore(subscribeToReader, isOverlay);
@@ -315,7 +318,11 @@ function Board({ board, mask, user }: { board: FanPulseList; mask: boolean; user
     : overlay ? rows.findIndex((r) => r.member === lastRead) : 0;
   const row = rows[index];
   const missing = asked && !row ? board.rows.find((r) => String(r.member) === asked) : undefined;
-  const elsewhere = key && view !== "all" ? groups.all.rows.filter((r) => matches(r, key, mask) && !rows.includes(r)) : [];
+  const elsewhere = useMemo(() => {
+    if (!key || view === "all") return [];
+    const shown = new Set(rows);
+    return groups.all.rows.filter((r) => !shown.has(r) && matches(r, key, mask));
+  }, [key, view, rows, groups, mask]);
   const frozen = view === "reviewed" || view === "cohort";
   const list = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {

@@ -11,7 +11,7 @@ export function PeopleMessageSend({ kind, who, text }: { kind: PeopleMessagePres
   const { isOwner } = useMe();
   const recipient = useQuery({
     queryKey: ["system", "people-messages", "recipient", kind, who.person ?? null, who.userId ?? null],
-    queryFn: () => kernel.peopleMessageRecipient({ query: { kind, ...(who.person !== undefined ? { person: who.person } : { userId: who.userId }) } }),
+    queryFn: ({ signal }) => kernel.peopleMessageRecipient({ query: { kind, ...(who.person !== undefined ? { person: who.person } : { userId: who.userId }) } }, { signal }),
     enabled: isOwner,
     staleTime: 60_000,
   });

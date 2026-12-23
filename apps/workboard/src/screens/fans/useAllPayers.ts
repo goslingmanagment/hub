@@ -26,7 +26,7 @@ export function allPayersKey(pageLabel: string) {
 export function useAllPayers(pageLabel: string, options: { enabled?: boolean } = {}) {
   return useQuery<AllPayers>({
     queryKey: allPayersKey(pageLabel),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const items: PayerRow[] = [];
       let total = 0;
       for (let request = 0; request < MAX_REQUESTS; request += 1) {
@@ -40,7 +40,7 @@ export function useAllPayers(pageLabel: string, options: { enabled?: boolean } =
             sortBy: "lifetimeCreatorNetAmountMills",
             sortDir: "desc",
           } as Parameters<typeof kernel.spenders>[0]["query"],
-        });
+        }, { signal });
         total = answer.total;
         items.push(...answer.items);
         if (items.length >= total || answer.items.length === 0) break;

@@ -5,7 +5,7 @@ import { kernel } from "./hub.js";
 export function learnPagesQuery() {
   return queryOptions({
     queryKey: ["learn", "pages"] as const,
-    queryFn: () => kernel.learnPages(),
+    queryFn: ({ signal }) => kernel.learnPages({ signal }),
     staleTime: 5 * 60_000,
     meta: { suppressGlobalError: true },
   });

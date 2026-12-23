@@ -100,10 +100,12 @@ type Read = { state: "loading" } | { state: "ok"; chain: SaleChainResponse } | {
 
 /**
  * The sale's amount as a button: pressed, the chain opens under it (a floating box in place, so it works in a table,
- * a card and a window alike). `load` reads `saleChain` for this sale; it is called each time the strip opens.
+ * a card and a window alike). `load` reads `saleChain` for this sale; it is called once each time the strip opens, so
+ * callers may pass it inline: a parent drawn anew asks nothing. Closing the strip aborts the read. Another sale in the
+ * same place is another trigger (`key`).
  */
 export function SaleChainTrigger({ load, children, renderLink, align = "end", className }: {
-  load: () => Promise<SaleChainResponse>;
+  load: (signal: AbortSignal) => Promise<SaleChainResponse>;
   /** The amount shown on the line: the affordance. */
   children: ReactNode;
   renderLink?: ChainLinkRenderer;
@@ -119,18 +121,27 @@ export function SaleChainTrigger({ load, children, renderLink, align = "end", cl
   const close = useCallback(() => setOpen(false), []);
   useDismiss(open, close, [box, button], button);
   const style = useAnchoredPosition(button, box, open, { align, side });
+  const latest = useRef(load);
+  useEffect(() => { latest.current = load; });
+  const asked = useRef<AbortController | null>(null);
   const fetchChain = useCallback(() => {
+    asked.current?.abort();
+    const controller = new AbortController();
+    asked.current = controller;
     setRead({ state: "loading" });
-    load().then(
-      (chain) => setRead({ state: "ok", chain }),
+    latest.current(controller.signal).then(
+      (chain) => { if (!controller.signal.aborted) setRead({ state: "ok", chain }); },
       (error: unknown) => {
+        if (controller.signal.aborted) return;
         const status = typeof error === "object" && error !== null && "status" in error ? (error as { status?: unknown }).status : undefined;
         setRead({ state: "error", hidden: status === 404 || status === 403 });
       },
     );
-  }, [load]);
+  }, []);
   useEffect(() => {
-    if (open) fetchChain();
+    if (!open) return;
+    fetchChain();
+    return () => asked.current?.abort();
   }, [open, fetchChain]);
   return (
     <span className={cx("ui-chain-trigger", className)}>

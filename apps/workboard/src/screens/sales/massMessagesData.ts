@@ -14,7 +14,7 @@ export function usePageMassMessages(pageLabel: string, list: MassMessageList, li
   return useQuery({
     meta: { suppressGlobalError: true },
     queryKey: ["pageMassMessages", pageLabel, list, limit, offset],
-    queryFn: () => kernel.pageMassMessages({ params: { pageLabel }, query: { list, limit, offset } }),
+    queryFn: ({ signal }) => kernel.pageMassMessages({ params: { pageLabel }, query: { list, limit, offset } }, { signal }),
     enabled: pageLabel.length > 0,
     placeholderData: keepPreviousData,
     staleTime: 5 * 60_000,

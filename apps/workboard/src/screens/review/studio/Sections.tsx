@@ -39,7 +39,8 @@ function Purchase({ sale }: { sale: ShiftSale }) {
   );
   return fullOwner ? (
     <SaleChainTrigger
-      load={() => kernel.saleChain({ query: { pageLabel: sale.pageLabel, transactionRef: sale.ref } })}
+      key={sale.pageLabel + ":" + sale.ref}
+      load={(signal) => kernel.saleChain({ query: { pageLabel: sale.pageLabel, transactionRef: sale.ref } }, { signal })}
       align="end"
     >
       {main}

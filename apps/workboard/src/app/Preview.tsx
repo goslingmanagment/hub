@@ -10,7 +10,7 @@ import { studio, ownerHome, previewHref, previewId } from "./edition.js";
 import "./preview.css";
 
 export function useChatters(enabled: boolean) {
-  return useQuery({ queryKey: ["owner", "preview-chatters"], queryFn: previewChatters, enabled });
+  return useQuery({ queryKey: ["owner", "preview-chatters"], queryFn: ({ signal }) => previewChatters(signal), enabled });
 }
 
 const normalize = (text: string) => text.toLocaleLowerCase("ru").replace(/ё/g, "е").replace(/@/g, "").trim();

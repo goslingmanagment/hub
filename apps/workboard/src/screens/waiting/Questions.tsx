@@ -25,7 +25,7 @@ const QUESTIONS_KEY = ["team-questions"] as const;
 export function useMyOpenQuestions() {
   const read = useQuery({
     queryKey: [...QUESTIONS_KEY, "list"],
-    queryFn: () => kernel.teamQuestions({ query: {} }),
+    queryFn: ({ signal }) => kernel.teamQuestions({ query: {} }, { signal }),
     staleTime: 30_000,
     refetchInterval: 60_000,
     meta: { suppressGlobalError: true },
@@ -274,7 +274,7 @@ export function QuestionModal({ id, onClose }: { id: number; onClose: () => void
   const [line, setLine] = useState("");
   const read = useQuery({
     queryKey: [...QUESTIONS_KEY, "one", id],
-    queryFn: () => kernel.teamQuestions({ query: { id } }),
+    queryFn: ({ signal }) => kernel.teamQuestions({ query: { id } }, { signal }),
     meta: { suppressGlobalError: true },
     retry: false,
   });

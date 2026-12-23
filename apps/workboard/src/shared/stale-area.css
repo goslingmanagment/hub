@@ -1,0 +1,53 @@
+/* Numbers of the period before while the picked one loads (StaleArea.tsx). The line lies over them: nothing moves. */
+.wb-stale {
+  position: relative;
+  min-width: 0;
+}
+.wb-stale__body {
+  min-width: 0;
+}
+.wb-stale__body[inert] {
+  opacity: .5;
+}
+.wb-stale--stack,
+.wb-stale--stack > .wb-stale__body {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+}
+.wb-stale--grid,
+.wb-stale--grid > .wb-stale__body {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  gap: inherit;
+}
+.wb-stale__rail {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.wb-stale__line {
+  position: sticky;
+  top: calc(var(--wb-bar, 64px) + 12px);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 8px;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  margin: 12px auto 0;
+  padding: 8px 14px;
+  border: 1px solid var(--ui-line-strong, var(--ui-line));
+  border-radius: 10px;
+  background: var(--ui-surface);
+  color: var(--ui-text-2);
+  box-shadow: 0 4px 16px rgb(0 0 0 / .12);
+  font-size: 14px;
+  line-height: 20px;
+}
+.wb-stale__line b {
+  color: var(--ui-text);
+  font-weight: 550;
+}

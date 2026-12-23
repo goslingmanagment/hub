@@ -21,7 +21,7 @@ export function useAccountStart(always = false) {
   const { role } = useMe();
   return useQuery({
     queryKey: START_KEY,
-    queryFn: () => kernel.accountStart(),
+    queryFn: ({ signal }) => kernel.accountStart({ signal }),
     enabled: always || role === "chatter",
     staleTime: 30_000,
     // A step closes when Hub sees it: the screen reads again while it is open.

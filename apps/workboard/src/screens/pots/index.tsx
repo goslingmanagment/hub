@@ -67,7 +67,7 @@ export function PotsScreen() {
   const testOwner = isOwner && !fullOwner;
   const query = useQuery({
     queryKey: ["pots", "list"] as const,
-    queryFn: () => kernel.potsList(),
+    queryFn: ({ signal }) => kernel.potsList({ signal }),
     enabled: fullOwner,
     staleTime: 30_000,
   });

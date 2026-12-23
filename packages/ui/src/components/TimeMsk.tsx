@@ -1,19 +1,8 @@
-import { useEffect, useState } from "react";
 import { formatAgo, formatDateTime, formatDay, formatTimeOfDay, formatWeekdayDay } from "../format.js";
 import { cx } from "./cx.js";
+import { useHalfMinute } from "./ticker.js";
 
 export type TimeShow = "time" | "date" | "weekday" | "datetime" | "ago" | "datetime-ago";
-
-/** Seconds since the epoch of the last minute: the same for every TimeMsk on a screen. */
-function useMinuteTick(enabled: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!enabled) return;
-    const id = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(id);
-  }, [enabled]);
-  return now;
-}
 
 /**
  * A moment in Moscow time (never the browser's, no «МСК» written):
@@ -23,11 +12,11 @@ function useMinuteTick(enabled: boolean): number {
  * - `datetime` «3 нояб., 14:05» (another year carries it)
  * - `ago` «5 мин назад» (only next to an exact time somewhere)
  * - `datetime-ago` «3 нояб., 14:05, 2 ч назад»
- * The full date and time is on hover. A relative time refreshes every half minute.
+ * The full date and time is on hover. A relative time refreshes every half minute, all of a page's by one timer (ticker.ts).
  */
 export function TimeMsk({ at, show = "datetime", className }: { at: string | number | Date | null | undefined; show?: TimeShow; className?: string }) {
   const relative = show === "ago" || show === "datetime-ago";
-  const now = useMinuteTick(relative);
+  const now = useHalfMinute(relative);
   if (at === null || at === undefined || at === "") return <span className={cx("ui-time ui-muted", className)}>—</span>;
   const instant = new Date(at);
   if (Number.isNaN(instant.getTime())) return <span className={cx("ui-time ui-muted", className)}>—</span>;

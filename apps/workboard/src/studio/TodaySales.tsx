@@ -6,6 +6,8 @@ import { hasPeriodParams, withPeriod } from "@agency_hub_core/ui/period";
 import { shiftPath, useBackState } from "@/shared/links";
 import { previewId } from "@/app/edition";
 import type { TeamNorms } from "@/shared/shiftNorms";
+import { StaleArea } from "@/shared/StaleArea";
+import type { PeriodDays } from "@/shared/stalePeriod";
 import { HomeJournal, type OpenShift } from "./HomeJournal";
 import { SalesTable, SmallSales, type TableProps } from "./SalesTable";
 import { PersonOverview } from "./PersonOverview";
@@ -33,6 +35,9 @@ type Props = {
   status?: ReactNode;
   freshness?: ReactNode;
   full?: boolean;
+  /** The rows are still of the period before (`range` is theirs); `next` — the one loading, in words. */
+  stale?: PeriodDays | null;
+  next?: string;
 };
 
 export function TodaySales({
@@ -53,6 +58,8 @@ export function TodaySales({
   status,
   freshness,
   full = false,
+  stale = null,
+  next = "",
 }: Props) {
   const me = !!personal;
   const location = useLocation();
@@ -174,7 +181,7 @@ export function TodaySales({
   const rollup = !!team;
   return (
     <div className={"dailyBlock" + (me ? " dailyMine" : " dailyOwner")} id="home-sales" tabIndex={-1}>
-      {preview && person && row && !date && (
+      {!stale && preview && person && row && !date && (
         <PersonOverview
           key={person + from + to}
           row={row}
@@ -233,6 +240,7 @@ export function TodaySales({
         {!collapsed && (
           <>
             {notice}
+            <StaleArea stale={stale} next={next}>
             {rows.some((r) => present(r.total)) ? (
               <>
                 <SalesTable {...table} />
@@ -264,10 +272,12 @@ export function TodaySales({
                 )}
               </footer>
             )}
+            </StaleArea>
           </>
         )}
       </section>
       {!collapsed && journal.length > 0 && (
+        <StaleArea stale={stale} quiet>
         <HomeJournal
           items={matches}
           caption={caption}
@@ -281,6 +291,7 @@ export function TodaySales({
           status={status}
           usual={usual}
         />
+        </StaleArea>
       )}
       {explain && explanation && (
         <Modal title="Как считаются продажи" onClose={() => setExplain(false)}>

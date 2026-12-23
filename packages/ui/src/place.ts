@@ -125,7 +125,7 @@ export function crossHref(app: MenuItem["app"], path: string, origin: string): s
 export function waitingQuery(kernel: KernelClient, query: MattersWaitingQuery = {}) {
   return {
     queryKey: ["matters", "waiting", query.view ?? ""] as const,
-    queryFn: () => kernel.mattersWaiting({ query }),
+    queryFn: ({ signal }: { signal: AbortSignal }) => kernel.mattersWaiting({ query }, { signal }),
     staleTime: 30_000,
     refetchInterval: 60_000,
   };

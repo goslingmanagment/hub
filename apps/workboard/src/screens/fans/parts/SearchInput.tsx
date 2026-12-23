@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 
 interface SearchInputProps {
   value: string;
@@ -9,6 +9,10 @@ interface SearchInputProps {
 export function SearchInput({ value, onChange, placeholder = "Поиск…" }: SearchInputProps) {
   const [local, setLocal] = useState(value);
 
+  // Parents pass `onChange` inline: a parent drawn anew must not start the wait over.
+  const latest = useRef(onChange);
+  useEffect(() => { latest.current = onChange; });
+
   // Sync external value changes
   useEffect(() => {
     setLocal(value);
@@ -18,12 +22,12 @@ export function SearchInput({ value, onChange, placeholder = "Поиск…" }: 
   useEffect(() => {
     const timer = setTimeout(() => {
       if (local !== value) {
-        onChange(local);
+        latest.current(local);
       }
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [local, onChange, value]);
+  }, [local, value]);
 
   return (
     <input

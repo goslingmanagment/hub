@@ -7,7 +7,7 @@ type AdminConfig = Awaited<ReturnType<KernelClient["adminConfig"]>>;
 export function ofapiConfigQuery(kernel: KernelClient, role: string | null) {
   return {
     queryKey: ["admin", "config"],
-    queryFn: () => kernel.adminConfig(),
+    queryFn: ({ signal }: { signal: AbortSignal }) => kernel.adminConfig({ signal }),
     enabled: role === "owner",
     meta: { suppressGlobalError: true },
   };

@@ -13,7 +13,7 @@ const APPROACHES_KEY = ["sales", "win-back-approaches"] as const;
 export function useWinBackApproaches(enabled: boolean) {
   return useQuery({
     queryKey: APPROACHES_KEY,
-    queryFn: () => kernel.teamWinBackApproaches(),
+    queryFn: ({ signal }) => kernel.teamWinBackApproaches({ signal }),
     enabled,
   });
 }
