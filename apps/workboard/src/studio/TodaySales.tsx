@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { ChevronRight, ChevronDown, ChevronUp, Info } from "lucide-react";
 import { Modal } from "@agency_hub_core/ui";
@@ -176,8 +176,16 @@ export function TodaySales({
     opener.current = overview && source ? source : null;
     select(row.key, on);
   };
+  // The table and the journal's lines are kept (`memo`): their handlers stay the same and call the latest ones.
+  const latest = useRef({ visit, pick, select });
+  useLayoutEffect(() => {
+    latest.current = { visit, pick, select };
+  });
+  const onVisit = useCallback<OpenShift>((...args) => latest.current.visit(...args), []);
+  const onPick = useCallback<TableProps["pick"]>((...args) => latest.current.pick(...args), []);
+  const onPin = useCallback((day: string) => latest.current.select("", day), []);
   const periodTitle = n === 7 ? "За неделю" : "За период";
-  const table = { rows, columns, me, person, date, periodTitle, prior: prevLabel, pick, preview };
+  const table = { rows, columns, me, person, date, periodTitle, prior: prevLabel, pick: onPick, preview };
   const rollup = !!team;
   return (
     <div className={"dailyBlock" + (me ? " dailyMine" : " dailyOwner")} id="home-sales" tabIndex={-1}>
@@ -244,12 +252,7 @@ export function TodaySales({
             {rows.some((r) => present(r.total)) ? (
               <>
                 <SalesTable {...table} />
-                <SmallSales
-                  {...table}
-                  pin={(day) => {
-                    select("", day);
-                  }}
-                />
+                <SmallSales {...table} pin={onPin} />
               </>
             ) : (
               <div className="dailyEmpty">{empty ?? "За этот период смен нет"}</div>
@@ -286,7 +289,7 @@ export function TodaySales({
           reset={clear}
           search={search}
           update={update}
-          open={visit}
+          open={onVisit}
           personal={me}
           status={status}
           usual={usual}

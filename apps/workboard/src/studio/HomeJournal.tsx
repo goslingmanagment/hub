@@ -1,4 +1,4 @@
-import { Fragment, useRef, type ReactNode } from "react";
+import { Fragment, memo, useRef, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, ChevronUp, X } from "lucide-react";
 import { RowGlide } from "@agency_hub_core/ui";
 import { ReportNoteLine } from "@/shared/ReportNote";
@@ -48,7 +48,7 @@ function measure(s: JournalItem, k: SortKey) {
   }
 }
 
-function JournalLine({
+const JournalLine = memo(function JournalLine({
   s,
   personal,
   usual,
@@ -157,7 +157,7 @@ function JournalLine({
       </button>
     </div>
   );
-}
+});
 
 type Props = {
   items: JournalItem[];
