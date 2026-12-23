@@ -14,7 +14,7 @@ import { Keep } from "@/shared/Keep";
 import { usePeopleIndex } from "@/shared/people";
 import type { BackTarget } from "@/shared/links";
 import { useMe } from "@/shared/useMe";
-import { atSecond, clock, day, exactTime, fmt, money, plural } from "@/studio/format";
+import { atSecond, clock, day, exactTime, fmt, money, plural, secs } from "@/studio/format";
 import { Tabs } from "@/studio/ui";
 import { reviewChatQuery, reviewSearchQuery, shiftOf } from "../data";
 import { alias, badgeTone } from "./conversation";
@@ -459,6 +459,12 @@ function Talk({ userId, at, s, line, name, msg, back }: {
             <Fragment key={m.ref}>
               {!prev && m.before && <div className="cDivider">Перед сменой · {day(m.at)}</div>}
               {prev?.before && !m.before && <div className="cDivider">Начало смены · {clock(s.startedAt)}</div>}
+              {prev && !(prev.before && !m.before) && m.at - prev.at > 600000 && (
+                <div className="cDivider">
+                  {day(m.at) !== day(prev.at) && day(m.at) + " · "}
+                  {secs((m.at - prev.at) / 1000)} без сообщений
+                </div>
+              )}
               <article data-ref={m.ref} className={"cBubble" + (mine ? " cOut" : " cIn") + (m.ref === msg ? " cAct" : "")}>
                 <div className="cBubbleBody">
                   <div className="cMsgHead">
