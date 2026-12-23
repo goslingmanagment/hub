@@ -11,7 +11,7 @@
  * the claim vocabulary).
  *
  * These declarations were MOVED here verbatim; the extraction commit asserts the
- * generated artifacts (`reference/`, `packages/sdk`) are byte-identical, so the
+ * generated artifacts (the contract hash, `packages/sdk`) are byte-identical, so the
  * move provably changed no contract.
  */
 

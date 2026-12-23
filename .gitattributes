@@ -4,7 +4,5 @@ tests/fixtures/client-sdks/** -diff linguist-generated=true
 # Generated contract files (pnpm contracts:generate). scripts/rebase-main.sh
 # rebases with merge.hub-generated.driver=true for that one command and then
 # regenerates them; without that config (plain git, GitHub) they merge as text.
-reference/agency-hub.openapi.json merge=hub-generated
 packages/contracts/src/contract-hash.ts merge=hub-generated
 packages/sdk/** merge=hub-generated
-docs/generated/authorization-policy.md merge=hub-generated

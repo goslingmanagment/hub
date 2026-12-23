@@ -228,12 +228,11 @@ jobs:
         if: matrix.part == 'typecheck'
         run: node scripts/check-barrel-order.mjs
 
-      # routes.ts freshness: the sdk determinism test pins openapi↔sdk↔hash
-      # consistency, but editing routes.ts without `pnpm contracts:generate`
-      # kept the committed artifacts mutually consistent yet stale. The
-      # non-mutating check boots the API server with a stub config (no DB) and
-      # verifies openapi, contract-hash, authorization-policy, and packages/sdk
-      # (including rejecting unexpected extra files under packages/sdk).
+      # routes.ts freshness: editing routes.ts without `pnpm contracts:generate`
+      # leaves the committed artifacts stale. The non-mutating check boots the
+      # API server with a stub config (no DB) and verifies contract-hash (the
+      # sha256 of the whole OpenAPI document) and packages/sdk (including
+      # rejecting unexpected extra files under packages/sdk).
       - name: Contracts are regenerated (routes.ts ↔ committed artifacts)
         if: matrix.part == 'typecheck'
         run: pnpm contracts:check

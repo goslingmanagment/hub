@@ -6,8 +6,8 @@ import { routeSchemas } from "./routes.ts";
 // parts (client, validation, error taxonomy) live in the contracts package's
 // sdk-runtime; what gets generated is the operations manifest (method/path per
 // registry key, recovered from the booted server's route table), the contract
-// hash, and thin re-exports. Pure function of its inputs — determinism is a
-// tested property (two runs must be byte-identical).
+// hash, and thin re-exports. Pure function of its inputs: `pnpm contracts:check`
+// compares a fresh run with the committed files byte for byte.
 
 export interface SdkRouteRow {
   method: string;
@@ -17,7 +17,7 @@ export interface SdkRouteRow {
 
 export interface SdkGenerationInput {
   routePolicyTable: readonly SdkRouteRow[];
-  /** The exact bytes written to reference/agency-hub.openapi.json. */
+  /** The normalized OpenAPI document as text: the contract hash is taken over these bytes. */
   openApiDocumentJson: string;
   sdkVersion: string;
 }
