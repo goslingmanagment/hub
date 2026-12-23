@@ -35,6 +35,24 @@ export interface PersonRow extends LoginRow {
   userIds: number[];
 }
 
+export const hasSalesOrShift = (day: Pick<Day, "shifts" | "salesNetMills">) => day.shifts > 0 || day.salesNetMills !== 0;
+
+/** Keep the same credited days as the grid. Shifts explain a day's total, including when a night
+ * starts the evening before. A separate credit can be the only sale on a day without a shift. */
+export function salesByDay<T extends { date: string; salesNetMills: number }>(daily: readonly Day[], shifts: readonly T[]) {
+  const byDay = new Map<string, T[]>();
+  for (const shift of shifts) {
+    const list = byDay.get(shift.date) ?? [];
+    list.push(shift);
+    byDay.set(shift.date, list);
+  }
+  return daily.filter(hasSalesOrShift).map((day) => {
+    const list = byDay.get(day.date) ?? [];
+    const shiftMills = list.reduce((sum, shift) => sum + shift.salesNetMills, 0);
+    return { ...day, shiftMills, list };
+  });
+}
+
 function sumTotals(parts: readonly Totals[]): Totals {
   const shifts = parts.reduce((sum, part) => sum + part.shifts, 0);
   const workedMinutes = parts.reduce((sum, part) => sum + part.workedMinutes, 0);

@@ -1,11 +1,12 @@
 import { ArrowUpRight, ChevronLeft, ChevronRight, Target, X } from "lucide-react";
+import { salesByDay } from "@/screens/shifts/byPerson";
 import { Trend } from "@/screens/today/Trend";
 import { PreviewLink } from "@/app/Preview";
 import { display, metrics } from "@/screens/today/personalMetrics";
 import { Change } from "./Change";
 import { Head } from "./ui";
-import { clock, money, moscow, pct, ratio, span, time } from "./format";
-import { journalDates, rowCaption, type DayRange, type JournalItem, type Row } from "./salesDays";
+import { clock, day, money, moscow, pct, ratio, span, time } from "./format";
+import { journalDates, rowCaption, type DayRange, type JournalItem, type Row, type SalesDay } from "./salesDays";
 import type { OpenShift } from "./HomeJournal";
 import "@/screens/today/personal-studio.css";
 import "@/screens/today/personal.css";
@@ -13,12 +14,11 @@ import "./person-overview.css";
 
 const choices = ["sales", "pace", "reply", "ppv"] as const;
 
-function pointFor(one: JournalItem) {
+function shiftPoint(one: JournalItem) {
   return {
     date: moscow(one.startedAt),
     shift: { key: one.key, clock: clock(one.startedAt) },
     values: {
-      sales: one.salesNetMills,
       pace: one.pace ?? null,
       reply: one.quality?.replyMedianSeconds ?? null,
       ppv: one.ppv ? ratio(one.ppv.bought, one.ppv.sent) : null,
@@ -26,65 +26,89 @@ function pointFor(one: JournalItem) {
   };
 }
 
-/** The team's authorised journal only. One point per shift, including when several
- * share a report day. Never average reply medians or read another login's goals. */
+function breakdown(value: SalesDay, separator = " · ") {
+  const extra = value.salesNetMills - value.shiftMills;
+  if (!extra) return "";
+  if (!value.shifts) return "Зачтено без смены";
+  return (value.shifts === 1 ? "В смене " : "В сменах ") + money(value.shiftMills) + separator + "Отдельно " + money(extra);
+}
+
+const hours = (s: JournalItem) => clock(s.startedAt) + "–" + (s.ongoing ? "сейчас" : clock(s.endedAt));
+
+/** Sales follow the grid's report days. Pace, replies and PPV keep their own shift
+ * readings, even if several shifts share a day. Never average reply medians. */
 export function PersonOverview({ row, items, range, prior, selected, measure, update, open, close }: {
   row: Row; items: JournalItem[]; range: DayRange; prior: string; open: OpenShift; close: () => void;
   selected: string | null; measure: string | null;
   update: (patch: Record<string, string>) => void;
 }) {
-  const metric = choices.find((key) => key === measure) ?? "sales";
   const shifts = [...items].sort((a, b) => a.startedAt.localeCompare(b.startedAt));
-  const points = shifts.map(pointFor);
-  const index = shifts.findIndex((s) => s.startedAt === selected);
-  const active = index < 0 ? shifts.length - 1 : index;
-  const current = shifts[active];
-  if (!current) return null;
-  function choose(key: string) {
-    const picked = shifts.find((shift) => shift.key === key);
-    if (picked) update({ salesShift: picked.startedAt });
-  }
-  const now = points[active]!.values;
-  const before = points[active - 1]?.values;
+  const days = salesByDay(row.daily ?? [], shifts);
+  // Keep old shift links. A report date also selects days with no shift.
+  const picked = shifts.find((s) => s.startedAt === selected || s.key === selected);
+  const report = days.find((d) => d.date === (picked?.date ?? selected)) ?? days.at(-1);
+  if (!report) return null;
+  const current = picked ?? report.list.at(-1);
+  const metric = current ? choices.find((key) => key === measure) ?? "sales" : "sales";
+  const daily = metric === "sales";
+  const dayIndex = days.indexOf(report);
+  const shiftIndex = current ? shifts.indexOf(current) : -1;
+  const shiftPoints = shifts.map(shiftPoint);
+  const now = { ...shiftPoints[shiftIndex]?.values, sales: report.salesNetMills };
+  const before = { ...shiftPoints[shiftIndex - 1]?.values, sales: days[dayIndex - 1]?.salesNetMills };
+  const points = daily ? days.map((d) => ({
+    date: d.date, values: { sales: d.salesNetMills }, detail: breakdown(d, "\n") || "Выбрать день",
+  })) : shiftPoints;
+  const active = daily ? dayIndex : shiftIndex;
+  const pointKey = (index: number) => daily ? days[index]!.date : shifts[index]!.key;
+  const choose = (key: string) => update({ salesShift: key });
   const { total, previous } = row;
   const prev = previous?.salesNetMills;
   const progress = prev && prev > 0 ? total.salesNetMills / prev : null;
-  const outside = total.salesNetMills - total.shiftMills;
+  const parts = breakdown(report);
+  const periodParts = breakdown(total);
   return (
     <section className="homegrid personalgrid person-overview" id="row-summary" tabIndex={-1} aria-label={"Аналитика · " + row.personName}>
       <section className="card analytics">
         <Head title={row.personName} extra={
           <div className="row gap8 overview-steps">
-            <button type="button" className="iconbtn" aria-label="Предыдущая смена" disabled={active === 0}
-              onClick={() => choose(shifts[active - 1]!.key)}><ChevronLeft size={17} /></button>
-            <span>{journalDates(current)} · {clock(current.startedAt)}–{current.ongoing ? "сейчас" : clock(current.endedAt)}</span>
-            <button type="button" className="iconbtn" aria-label="Следующая смена" disabled={active + 1 === shifts.length}
-              onClick={() => choose(shifts[active + 1]!.key)}><ChevronRight size={17} /></button>
+            <button type="button" className="iconbtn" aria-label={daily ? "Предыдущий день" : "Предыдущая смена"} disabled={active === 0}
+              onClick={() => choose(pointKey(active - 1))}><ChevronLeft size={17} /></button>
+            <span>{daily || !current ? day(report.date, true) : journalDates(current)}
+              {daily && report.list.length > 1 ? (
+                <select aria-label="Смена для показателей" value={current?.key} onChange={(e) => choose(e.target.value)}>
+                  {report.list.map((s) => <option key={s.key} value={s.key}>{hours(s)}</option>)}
+                </select>
+              ) : current ? " · " + hours(current) : " · Без смены"}
+            </span>
+            <button type="button" className="iconbtn" aria-label={daily ? "Следующий день" : "Следующая смена"} disabled={active + 1 === points.length}
+              onClick={() => choose(pointKey(active + 1))}><ChevronRight size={17} /></button>
             <button type="button" className="iconbtn" aria-label="Вернуться ко всей команде" title="Вся команда" onClick={close}><X size={16} /></button>
           </div>
         } />
-        <div className="metrics" role="group" aria-label="Показатели выбранной смены">
+        <div className="metrics" role="group" aria-label="Продажи за день и показатели смены">
           {choices.map((key) => (
             <button type="button" key={key} className="kpi" aria-pressed={metric === key}
-              onClick={() => update({ salesMetric: key === "sales" ? "" : key, salesShift: current.startedAt })}
-              title={key === "sales" ? "Продажи в выбранной смене после комиссии площадки" : metrics[key].hint}>
-              <span className="kpiName">{metrics[key].title}</span>
+              disabled={key !== "sales" && !current}
+              onClick={() => update({ salesMetric: key === "sales" ? "" : key, salesShift: current?.key ?? report.date })}
+              title={key === "sales" ? "Все продажи за " + day(report.date) + " после комиссии площадки, включая зачтённые отдельно" : metrics[key].hint}>
+              <span className="kpiName">{key === "sales" ? "Продажи за день" : metrics[key].title}</span>
               <span className="kpiFigure">
-                <strong>{display(key, now[key])}</strong>
-                <Change id={key} now={now[key]} before={before?.[key] ?? null} />
+                <strong>{display(key, now[key] ?? null)}</strong>
+                <Change id={key} now={now[key] ?? null} before={before[key] ?? null} />
               </span>
             </button>
           ))}
         </div>
-        <Trend metric={metric} days={points} pick={choose} selected={current.key} previousLabel=""
-          currentLabel={metrics[metric].title + " по сменам · " + span(range.from, range.to)} />
+        <Trend metric={metric} days={points} pick={choose} selected={pointKey(active)} previousLabel=""
+          currentLabel={metrics[metric].title + (daily ? " по дням · " : " по сменам · ") + span(range.from, range.to)} />
         <div className="overview-tail">
-          <span>{time(current.workedMinutes)} в работе
-            {metric === "ppv" && current.ppv ? " · Куплено " + current.ppv.bought + " из " + current.ppv.sent :
-             before ? " · Изменение к предыдущей смене" : " · Первая смена периода"}
-          </span>
+          <span>{daily ? parts || rowCaption(report) : current && <>
+            {time(current.workedMinutes)} в работе
+            {metric === "ppv" && current.ppv && " · Куплено " + current.ppv.bought + " из " + current.ppv.sent}
+          </>}</span>
           <PreviewLink login={row.key} />
-          <button type="button" className="all" onClick={() => open(current)}>Открыть смену <ArrowUpRight size={15} /></button>
+          {current && <button type="button" className="all" onClick={() => open(current)}>Открыть смену <ArrowUpRight size={15} /></button>}
         </div>
       </section>
       <section className="card goal">
@@ -101,8 +125,8 @@ export function PersonOverview({ row, items, range, prior, selected, measure, up
               </div>
             </>
           ) : <div className="goallabel">Нет базы для сравнения</div>}
-          <div className="goallabel overview-total">{rowCaption(total)} · {money(total.perHourMills)} в час</div>
-          {!!outside && <div className="goallabel">В том числе вне смен · {money(outside)}</div>}
+          <div className="goallabel overview-total">{rowCaption(total)}{total.perHourMills != null && " · " + money(total.perHourMills) + " в час"}</div>
+          {periodParts && <div className="goallabel">{periodParts}</div>}
         </div>
       </section>
     </section>

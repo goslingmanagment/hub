@@ -13,6 +13,7 @@ type ChartPoint = {
   values: Partial<Values>;
   shifts?: readonly unknown[];
   shift?: { key: string; clock: string };
+  detail?: string;
 };
 
 const pointKey = (p: ChartPoint) => p.shift?.key ?? p.date;
@@ -79,6 +80,7 @@ export function Trend({ metric, days, previous, currentLabel, previousLabel, pic
   const point = days[focus];
   const prior = previous?.[focus];
   const popup = hover !== null && point;
+  const placeBelow = point?.detail && now[focus] != null && y(now[focus]) < height / 2;
   return (
     <div className="wb-trend">
       <div className="wb-plot" role="group" aria-label={metrics[metric].title + (days[0]?.shift ? " по сменам" : " по дням")} onMouseLeave={() => setHover(null)}>
@@ -107,7 +109,7 @@ export function Trend({ metric, days, previous, currentLabel, previousLabel, pic
           <button type="button" className="wb-pick" key={pointKey(day)} aria-pressed={i === active}
             style={{ left: x(i), width: hitWidth(i) + "%" }}
             data-edge={days.length === 1 ? undefined : i === 0 ? "start" : i === days.length - 1 ? "end" : undefined}
-            aria-label={[formatWeekdayDay(day.date), day.shift?.clock, display(metric, day.values[metric] ?? null)].filter(Boolean).join(" · ")}
+            aria-label={[formatWeekdayDay(day.date), day.shift?.clock, display(metric, day.values[metric] ?? null), day.detail].filter(Boolean).join(" · ")}
             onMouseEnter={() => setHover(i)} onClick={() => pick(pointKey(day))} onFocus={() => setHover(i)} onBlur={() => setHover(null)}
             tabIndex={i === (active < 0 ? days.length - 1 : active) ? 0 : -1}
             onKeyDown={(event) => {
@@ -123,10 +125,13 @@ export function Trend({ metric, days, previous, currentLabel, previousLabel, pic
           </button>
         ))}
         {values.length === 0 && <span className="wb-plot-empty">За эти дни нет данных</span>}
-        {popup && <div className="wb-plot-tip" aria-hidden style={{ left: `clamp(54px, ${x(focus)}, 100% - 78px)` }}>
+        {popup && <div className="wb-plot-tip" aria-hidden style={{
+          left: `clamp(54px, ${x(focus)}, 100% - 78px)`,
+          ...(placeBelow && { top: "60%", bottom: "auto" }),
+        }}>
           <div>{formatDay(point.date)} {point.shift?.clock} <b>{display(metric, point.values[metric] ?? null)}</b></div>
           {compare && prior && <div>{formatDay(prior.date)} <b>{display(metric, prior.values[metric] ?? null)}</b></div>}
-          <span>{point.shift ? "Выбрать смену" : point.shifts?.length ? "Показать смены за день" : "Смен нет"}</span>
+          <span>{point.detail ?? (point.shift ? "Выбрать смену" : point.shifts?.length ? "Показать смены за день" : "Смен нет")}</span>
         </div>}
       </div>
       <div className="wb-legend">

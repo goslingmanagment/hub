@@ -13,7 +13,7 @@ import { HomeJournal, type OpenShift } from "./HomeJournal";
 import { SalesTable, SmallSales, type TableProps } from "./SalesTable";
 import { PersonOverview } from "./PersonOverview";
 import { day, money, span } from "./format";
-import { lengthOf, present, rowCaption, type DayRange, type Row, type JournalItem, type SalesColumn } from "./salesDays";
+import { hasOverview, lengthOf, present, rowCaption, type DayRange, type Row, type JournalItem, type SalesColumn } from "./salesDays";
 import "./today-sales.css";
 
 export type PersonalFolding = { collapsed: boolean; saving: boolean; onChange: (folded: boolean) => void };
@@ -134,11 +134,11 @@ export function TodaySales({
     }
     setSearch(next, { replace: true, preventScrollReset: true, state: state.back.state });
   }
-  function select(key: string, on: string) {
+  function select(key: string, on: string, overviewDate = "") {
     if (on) setCollapsed(false);
     update({
       salesRow: key, [me ? "dayOfShift" : "salesDay"]: on, above: "", all: "", journalRows: "",
-      ...(key && key === person && !on ? {} : { salesShift: "", salesMetric: "" }),
+      ...(key && key === person && !on && !overviewDate ? {} : { salesShift: overviewDate, salesMetric: "" }),
     });
   }
   const clear = () => select("", "");
@@ -154,7 +154,7 @@ export function TodaySales({
   const extras = value ? value.salesNetMills - value.shiftMills : 0;
   const note =
     caption && value
-      ? money(value.salesNetMills) + " · " + rowCaption(value) + (extras ? " · Вне смен " + money(extras) : "")
+      ? money(value.salesNetMills) + " · " + rowCaption(value) + (extras ? " · Зачтено отдельно " + money(extras) : "")
       : "";
 
   const visit: OpenShift = (s, target) => {
@@ -174,11 +174,12 @@ export function TodaySales({
     const selected = journal.filter((x) => (!row.key || x.rowKey === row.key) && (!on || x.date === on));
     const cell = col ? row.cells[columns.indexOf(col)] : row.total;
     if (col && selected.length === 1 && cell && cell.salesNetMills === cell.shiftMills) return visit(selected[0]!);
-    if (!selected.length && cell && cell.salesNetMills !== 0) return setExplain(true);
-    const overview = preview && !on && row.key && selected.length > 0;
+    const overview = preview && hasOverview(row) && (!on || !selected.length);
+    if (!overview && !selected.length && cell && cell.salesNetMills !== 0) return setExplain(true);
     pendingFocus.current = overview ? "row-summary" : "home-journal";
     opener.current = overview && source ? source : null;
-    select(row.key, on);
+    if (overview) select(row.key, "", on);
+    else select(row.key, on);
   };
   // The table and the journal's lines are kept (`memo`): their handlers stay the same and call the latest ones.
   const latest = useRef({ visit, pick, select });

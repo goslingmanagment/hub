@@ -1,4 +1,5 @@
 import type { ShiftQuality } from "@/shared/metrics";
+import { hasSalesOrShift, type LoginRow } from "@/screens/shifts/byPerson";
 import type { PlacedNote } from "@/shared/reportNotes";
 import { manyUnanswered, muchAi, slowReply, type TeamNorms } from "@/shared/shiftNorms";
 import { day, money, moscow, plural, plus, span, time } from "./format";
@@ -43,6 +44,8 @@ export type Row = {
   personName: string | null;
   live: boolean;
   total: Summary;
+  /** Available in the team's table for the person's overview. */
+  daily?: LoginRow["daily"];
   cells: Summary[];
   previous: Pick<Summary, "salesNetMills" | "perHourMills"> | null;
 };
@@ -52,7 +55,8 @@ export const changeEnd = (to: string, days: number) => ({ from: plus(to, 1 - day
 export const shiftsWord = (n: number) => n + " " + plural(n, "смена", "смены", "смен");
 export const rowCaption = (v: SalesDay) => shiftsWord(v.shifts) + (v.shifts ? " · " + time(v.workedMinutes) : "");
 export const dayCaption = (r: DayRange) => (r.from === r.to ? day(r.from, true) : span(r.from, r.to));
-export const present = (v: SalesDay) => v.shifts > 0 || v.salesNetMills !== 0;
+export const present = hasSalesOrShift;
+export const hasOverview = (row: Row) => !!row.key && !!row.daily?.some(present);
 export const displayAmount = (v: SalesDay) => (present(v) ? money(v.salesNetMills) : "—");
 
 // Keep Hub's report day in the grid, but label a night by the actual dates it covered.

@@ -41,6 +41,7 @@ function modelRows(model: ShiftsModel | undefined, mine: boolean) {
       live: !!key && live,
       total: { ...row.totals, shiftMills: inShift },
       previous: row.previous,
+      daily: row.daily,
       cells,
     };
   }
@@ -51,7 +52,7 @@ function modelRows(model: ShiftsModel | undefined, mine: boolean) {
 function outsideParts(o: Omit<ShiftsModel["outside"], "sales" | "pages" | "daily">): [string, number][] {
   return [
     ["Короткие заходы", o.visitsNetMills],
-    ["Без смены по решению", o.personNetMills ?? 0],
+    ["Зачтено отдельно", o.personNetMills ?? 0],
     ["Общак", o.potNetMills ?? 0],
     ["Ждут смены отправителя", o.waitingNetMills ?? 0],
     ["Ждут решения", o.decideNetMills ?? 0],
@@ -70,7 +71,8 @@ function SaleDetails({ outside, mine }: { outside: ShiftsModel["outside"]; mine:
       {!mine && (
         <>
           <p>
-            Продажи вне смен показаны отдельно. В строке человека могут быть продажи, отданные ему по решению владельца.
+            В строке чаттера и на его графике показаны все продажи за отчётный день. Сюда входят и продажи,
+            зачтённые отдельно от смен, например в более позднем отчёте. В строке «Вся команда» только продажи смен.
             Суммы отчётов и начисления смотрите в «Деньгах».
           </p>
           <dl className="dailyLines">

@@ -2,8 +2,12 @@
 .wb-studio .person-overview .overview-steps { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--secondary); }
 .wb-studio .person-overview .overview-steps .iconbtn { border: 1px solid var(--border); height: 30px; width: 30px; }
 .wb-studio .person-overview .overview-steps .iconbtn:disabled { opacity: .38; }
+.wb-studio .person-overview .overview-steps select { margin-left: 6px; cursor: pointer; color: inherit; background: var(--ui-surface); }
 .wb-studio .person-overview .overview-steps .iconbtn:last-child { margin-left: 6px; border-color: transparent; }
 .wb-studio .person-overview .kpiFigure { flex-wrap: wrap; row-gap: 3px; }
+.wb-studio .person-overview .wb-plot-tip span { display: block; white-space: pre; }
+.wb-studio .person-overview .kpi:disabled { cursor: default; }
+.wb-studio .person-overview .kpi:disabled .kpiName { color: var(--muted); }
 .wb-studio .person-overview .overview-total { margin: 14px 0 2px; }
 .wb-studio .person-overview .overview-tail {
   display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 14px;

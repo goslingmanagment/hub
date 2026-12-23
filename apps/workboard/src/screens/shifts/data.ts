@@ -147,6 +147,8 @@ export interface GridRow {
   unmatched: boolean;
   /** No shift in this window: only their window before is shown. */
   gone: boolean;
+  /** The report days behind the columns, even when the table groups them into weeks. */
+  daily: Daily;
   cells: GridCell[];
 }
 
@@ -397,6 +399,7 @@ export function buildModel(sales: SalesResponse, numbers: NumbersResponse | unde
     previous: sales.previous === null ? null : totalsOf(sales.previous),
     unmatched: false,
     gone: false,
+    daily: sales.team.daily,
     cells: cellsOf(sales.team.daily),
   };
   // One row a person: their logins' numbers summed (Hub counts by login; the team's row is Hub's own sum, unchanged).
@@ -408,6 +411,7 @@ export function buildModel(sales: SalesResponse, numbers: NumbersResponse | unde
     unmatched: comparable && chatter.previous === null && chatter.shifts > 0,
     // No shift, but money the rule gave them with no work to hold it («вне смен», by name): a row with that money.
     gone: chatter.shifts === 0 && chatter.salesNetMills === 0,
+    daily: chatter.daily,
     cells: cellsOf(chatter.daily, chatter.userIds),
   }))
     // The owner's or a team lead's login without a shift here is not a row of who works shifts («Люди» lists them so).
