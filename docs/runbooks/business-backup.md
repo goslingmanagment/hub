@@ -117,11 +117,9 @@ The ledger reads Hub by cursors, and a restored Hub's ids start again from the c
 versions (and their places in the shift reports' feed), decisions, computed sale homes (`sale_home_changes`),
 pot distributions (`pot_distributions`, `pot_distribution_changes`), and erasures get ids/places the ledger has already
 seen, so it would take new versions for ones it stored and step over new changes behind its cursor. Before the ledger
-reads Hub's feeds again, follow the ledger's own note on a Hub restore (the ledger repository's `AGENTS.md`, «Опасно» →
-«После восстановления хаба из копии»):
+reads Hub's feeds again, follow the ledger's own runbook (the ledger repository's `docs/runbooks/hub-restore.md`):
 
-1. Pause the ledger's feed jobs (`hub-homes`, `hub-pots`, and any other Hub-following feed jobs) before exposing the
-   restored Hub.
+1. Stop the ledger's scheduler (`LEDGER_SCHEDULER=off`; a single job cannot be paused) before exposing the restored Hub.
 2. In the restored Hub database, bump feed sequence counters (`sale_home_changes_id_seq`, `sale_home_changes.seq` max,
    `pot_distributions_id_seq`, `pot_distribution_changes_id_seq`, `pot_distribution_changes.seq` max, and sibling feed
    sequences) above the maxima of both Hub and the ledger so newly emitted rows never collide with already-consumed
@@ -130,7 +128,7 @@ reads Hub's feeds again, follow the ledger's own note on a Hub restore (the ledg
    mirrors in the ledger.
 4. Reconcile keys, shares, retracts, pot distributions, reversals, `held`, and any records present only in the ledger;
    surface discrepancies on already-paid days to the owner.
-5. Atomically switch the ledger's mirrors and cursors, then resume the jobs.
+5. Atomically switch the ledger's mirrors and cursors, then turn the scheduler back on.
 
 ## ContentOps database
 
