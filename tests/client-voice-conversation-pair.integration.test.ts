@@ -1,7 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -20,7 +17,6 @@ import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createBundledPersonalities } from "../apps/runtime/src/modules/ai/index.ts";
 import type { AiGatewayProvider } from "../apps/runtime/src/services/ai-gateway.ts";
 import { createUserAccount } from "../apps/runtime/src/services/auth.ts";
-import { executeErasure } from "../apps/runtime/src/services/erasure/index.ts";
 import { issueChatterDeviceToken } from "./helpers/device-credentials.ts";
 import {
   resetIntegrationDatabase,
@@ -41,10 +37,8 @@ import { fixtureUserId } from "./helpers/user-identity.ts";
 // before.
 
 // Fansly ids are 18-digit snowflakes, past 2^53: compared as exact strings only.
-const GROUP = "650000000000000001";
 const NEW_GROUP = "650000000000000009";
 const FAN = "700000000000000001";
-const OTHER_FAN = "700000000000000002";
 /** What the model answers: a script the render's validation admits. */
 const SCRIPT = "hello [warmly] world";
 
@@ -55,7 +49,6 @@ type Frame = Record<string, unknown>;
 let testDb: StartedTestDatabase | null = null;
 let app: AppContext;
 let server: ApiServer | null = null;
-let lakeDir = "";
 /** A full device token of a chatter of both pages. */
 let token = "";
 let userId = 0;
@@ -89,15 +82,11 @@ function scriptProvider(providerKind: "anthropic" | "openrouter" = "openrouter")
 
 beforeAll(async () => {
   testDb = await startIntegrationTestDatabase();
-  lakeDir = await mkdtemp(path.join(tmpdir(), "voice-pair-lake-"));
 }, 120_000);
 
 afterAll(async () => {
   await server?.close();
   await testDb?.stop();
-  if (lakeDir) {
-    await rm(lakeDir, { recursive: true, force: true });
-  }
 });
 
 beforeEach(async (context) => {
@@ -195,15 +184,6 @@ async function count(sql: string, params: unknown[] = []): Promise<number> {
   return Number(rows[0]!.n);
 }
 
-/** The page's thread of a group, as the Fansly Sync Engine captures it. */
-async function thread(group: string, fan: string | null) {
-  await testDb!.pool.query(
-    `insert into page_dm_threads (platform_account_id, platform_conversation_id, partner_platform_user_id, is_visible)
-     values ($1, $2, $3, true)`,
-    [pageIds["voice-fs"], group, fan],
-  );
-}
-
 /** A voice-script request. `capabilities: null` sends no capability header. */
 async function script(input: {
   page?: string;
@@ -262,24 +242,6 @@ async function render(body: Record<string, unknown>, page = "voice-fs"): Promise
   });
 }
 
-async function renderState(id: number): Promise<string> {
-  const response = await server!.inject({
-    method: "GET",
-    url: `/api/v1/pages/voice-fs/voice-notes/${id}`,
-    headers: { authorization: `Bearer ${token}` },
-  });
-  expect(response.statusCode, response.body).toBe(200);
-  return String(response.json().state);
-}
-
-/** A render admitted (202) and then settled `completed`. */
-async function rendered(response: InjectResponse): Promise<number> {
-  expect(response.statusCode, response.body).toBe(202);
-  const id = Number(response.json().voiceNoteId);
-  await waitFor("the render to complete", async () => (await renderState(id)) === "completed");
-  return id;
-}
-
 async function spentChars(): Promise<number> {
   const { rows } = await testDb!.pool.query<{ total: string }>(
     `select coalesce(sum(spent_chars), 0)::text as total from voice_char_budget`,
@@ -287,64 +249,7 @@ async function spentChars(): Promise<number> {
   return Number(rows[0]!.total);
 }
 
-describe("[R20 HF-4а] erasing the fan removes the voice note of the group", () => {
-  function eraser() {
-    return {
-      db: testDb!.db,
-      pool: testDb!.pool,
-      config: { lakeDir } as never,
-      logger: { info: () => {}, warn: () => {}, error: () => {} },
-    } as never;
-  }
-
-  it("deletes the render of a group the hub never linked to the fan; another fan's render stays", async (context) => {
-    if (!testDb) {
-      context.skip();
-      return;
-    }
-    // The fan's take in a group the hub holds no thread of and no live message
-    // in: only the script's record says whose it is.
-    const take = await served(await script({ body: newScriptBody(NEW_GROUP, FAN) }));
-    expect(take.context).toMatchObject({ pair: "unverified" });
-    const id = await rendered(await render({
-      clientRequestId: randomUUID(),
-      conversationRef: NEW_GROUP,
-      fanRef: FAN,
-      sourceGenerationRef: take.generationRef,
-      script: SCRIPT,
-    }));
-    // A bystander: another fan's take in a group the hub knows.
-    await thread(GROUP, OTHER_FAN);
-    const other = await served(await script({ body: newScriptBody(GROUP, OTHER_FAN) }));
-    const otherId = await rendered(await render({
-      clientRequestId: randomUUID(),
-      conversationRef: GROUP,
-      fanRef: OTHER_FAN,
-      sourceGenerationRef: other.generationRef,
-      script: SCRIPT,
-    }));
-
-    const result = await executeErasure(eraser(), { scopeType: "fan", platform: "fansly", fanRef: FAN }, { initiatedBy: userId });
-    expect(result.plan.targets.find((target) => target.plane === "hot" && target.target === "voice_notes"))
-      .toMatchObject({ action: "delete", rows: 1 });
-    expect(result.executedCounts["hot:voice_notes:delete"]).toBe(1);
-    expect(await count("voice_notes where id = $1", [id])).toBe(0);
-    expect(await count("ai_generation_content where generation_ref = $1", [take.generationRef])).toBe(0);
-    expect(await count("voice_notes where id = $1 and audio_bytes is not null", [otherId])).toBe(1);
-    expect(await count("ai_generation_content where generation_ref = $1", [other.generationRef])).toBe(1);
-
-    // Nothing of the erased take renders again.
-    const again = await render({
-      clientRequestId: randomUUID(),
-      conversationRef: NEW_GROUP,
-      fanRef: FAN,
-      sourceGenerationRef: take.generationRef,
-      script: SCRIPT,
-    });
-    expect(again.statusCode, again.body).toBe(400);
-    expect(again.json().error).toBe("voice_source_invalid");
-  }, INTEGRATION_TEST_TIMEOUT_MS);
-
+describe("[R20 HF-4а] a render after the fan was erased", () => {
   it("an erasure of the fan fences a render of the fan's group: no row, no budget, no synthesis", async (context) => {
     if (!testDb) {
       context.skip();

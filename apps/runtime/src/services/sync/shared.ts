@@ -38,8 +38,7 @@ export const DAY_MS = 24 * 60 * 60 * 1000;
 // Retention stand-down: raw payloads are captured business facts and
 // nothing deletes sync_raw_payloads on a schedule (the nightly purge was
 // removed; tests/retention-deleters.test.ts pins that). `retain_until` is an
-// inert envelope stamp kept far-future; the only deleter is the
-// owner-initiated erasure.
+// inert envelope stamp kept far-future.
 const RAW_RETENTION_DAYS = 36500;
 const DM_RAW_RETENTION_DAYS = 36500;
 
@@ -137,7 +136,7 @@ export async function persistRawPayload(
   //
   // DECISION #222 made that re-check load-bearing rather than defensive: each
   // insert proves its reference is still ALIVE under a row lock it holds until
-  // it commits, and an object an erasure took in the meantime is dropped in
+  // it commits, and a reference to an object gone in the meantime is dropped in
   // favour of the inline body. So `omitInlinePayload` is a REQUEST here and a
   // decision there, which is why the counter below is fed from the receipts
   // rather than from anything this function knows.

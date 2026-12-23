@@ -18,15 +18,13 @@ import {
 } from "@agency_hub_core/db";
 
 import { clientClaimActionInput } from "../apps/runtime/src/services/client-claim.ts";
-import { executeErasure, planErasure } from "../apps/runtime/src/services/erasure/index.ts";
 import * as sdk from "../packages/sdk/src/index.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 
 // hub-pr-plan H-7a: the chat-extension lease and custody repository on a real
 // Postgres — races under the advisory locks, keys reused across fans, repeats,
 // parts, the manual resolve, the desktop outbox's greeting predicate (critic
-// 1), the per-user rate lock and the instance-bound reports (critic 12), and
-// erasure.
+// 1), the per-user rate lock and the instance-bound reports (critic 12).
 
 let harness: StartedTestDatabase;
 let pageId: number;
@@ -661,18 +659,6 @@ describe("a manual greeting on a Fansly page (R20 HF-3)", () => {
     )).rows).toEqual([{ fan_ref: a, platform_message_id: messageA }, { fan_ref: b, platform_message_id: messageB }]);
     // An 18-digit id is a fan as well.
     expect((await fsClaim("512345678901234567", me, I1, randomUUID())).ok).toBe(true);
-    // Erasing one of them takes its rows and leaves its neighbour's.
-    const app = {
-      db: harness.db, pool: harness.pool, config: { lakeDir: "/nonexistent-client-claim-lake" },
-      logger: { info: () => {}, warn: () => {}, error: () => {} },
-    } as never;
-    await executeErasure(app, { scopeType: "fan", platform: "fansly", fanRef: a }, { initiatedBy: owner });
-    const left = async (fanRef: string) => (await harness.pool.query(`
-      select (select count(*) from client_fan_leases where fan_ref = $1)::int as leases,
-             (select count(*) from client_greetings where fan_ref = $1)::int as greetings,
-             (select count(*) from client_send_custody where fan_ref = $1)::int as custody`, [fanRef])).rows[0];
-    expect(await left(a)).toEqual({ leases: 0, greetings: 0, custody: 0 });
-    expect(await left(b)).toEqual({ leases: 1, greetings: 1, custody: 1 });
   });
 
   it("a Fansly greeting counts toward its own rate, never toward OnlyFans' sends from the preview", async () => {
@@ -703,41 +689,5 @@ describe("a manual greeting on a Fansly page (R20 HF-3)", () => {
     expect(onlyFansWait).toBeLessThan(fanslyWait);
     expect(await readClientPreviewSendRetryAfterMs(harness.db, { userId: me, pageId: fsPageId, rate: CLIENT_GREETING_SEND_RATE }))
       .toBe(0);
-  });
-});
-
-describe("erasure", () => {
-  it("erases a fan's lease, greeting and custody, and a page's, keeping the rest", async () => {
-    const fanA = nextFan();
-    const fanB = nextFan();
-    for (const fanRef of [fanA, fanB]) {
-      const leaseToken = randomUUID();
-      await claim(fanRef, me, I1, leaseToken);
-      const attemptId = randomUUID();
-      await dispatch(fanRef, { attemptId, leaseToken });
-      await sent(fanRef, attemptId, fanRef === fanA ? "9101" : "9102");
-      await dispatch(fanRef, { partIndex: 1 });
-    }
-    const app = {
-      db: harness.db, pool: harness.pool, config: { lakeDir: "/nonexistent-client-claim-lake" },
-      logger: { info: () => {}, warn: () => {}, error: () => {} },
-    } as never;
-    const count = async (fanRef: string) => (await harness.pool.query(`
-      select (select count(*) from client_fan_leases where fan_ref = $1)::int as leases,
-             (select count(*) from client_greetings where fan_ref = $1)::int as greetings,
-             (select count(*) from client_send_custody where fan_ref = $1)::int as custody`, [fanRef])).rows[0];
-    const scope = { scopeType: "fan", platform: "onlyfans", fanRef: fanA } as const;
-    const plan = await planErasure(app, scope);
-    for (const [target, rows] of [["client_send_custody", 2], ["client_greetings", 1], ["client_fan_leases", 1]] as const) {
-      expect(plan.targets.find((entry) => entry.target === target)).toMatchObject({ rows, action: "delete" });
-    }
-    await executeErasure(app, scope, { initiatedBy: owner });
-    expect(await count(fanA)).toEqual({ leases: 0, greetings: 0, custody: 0 });
-    expect(await count(fanB)).toEqual({ leases: 1, greetings: 1, custody: 2 });
-    // Another page's erasure leaves them; their own page's takes them.
-    await executeErasure(app, { scopeType: "page", pageLabel: "client-claim-fs" }, { initiatedBy: owner });
-    expect(await count(fanB)).toEqual({ leases: 1, greetings: 1, custody: 2 });
-    await executeErasure(app, { scopeType: "page", pageLabel: "client-claim-of" }, { initiatedBy: owner });
-    expect(await count(fanB)).toEqual({ leases: 0, greetings: 0, custody: 0 });
   });
 });

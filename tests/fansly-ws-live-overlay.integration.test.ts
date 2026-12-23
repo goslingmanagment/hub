@@ -1,16 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Client } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   applyFanslyWsLiveReceipt, beginBrowserWsConnection, captureBrowserWsFrame,
   confirmDmLiveMessages, DM_ARCHIVE_ERASURE_FENCE_LOCK_NS, DOMAIN_EVENTS_APPENDED_CHANNEL,
   finishBrowserWsConnection, FANSLY_WS_LIVE_OBSERVED_EVENT, isProjectionOnlyDomainEventType,
-  listPendingFanslyWsLiveReceipts, readFanslyWsLiveGauges, upsertFanPages, upsertFans, type Database,
+  listPendingFanslyWsLiveReceipts, readFanslyWsLiveGauges, upsertFans, type Database,
 } from "@agency_hub_core/db";
-import { executeErasure, planErasure } from "../apps/runtime/src/services/erasure/index.ts";
 import { applyFanslyWsLive, startFanslyWsLiveTimer } from "../apps/runtime/src/services/fansly-ws/live-apply.ts";
 import { computeGoldenSignals } from "../apps/runtime/src/services/golden-signals.ts";
 import { MESSAGE_EVENT_TYPES, runMessageArchiveProjection } from "../apps/runtime/src/services/projections/message-archive.ts";
@@ -33,9 +29,8 @@ const OTHER_GROUP = "800000000000000002";
 const GENERATION = "c".repeat(64);
 
 let testDb: StartedTestDatabase;
-let lakeDir: string;
-beforeAll(async () => { testDb = await startTestDatabase(); lakeDir = await mkdtemp(join(tmpdir(), "live-overlay-")); }, 120_000);
-afterAll(async () => { await testDb?.stop(); if (lakeDir) await rm(lakeDir, { recursive: true }); });
+beforeAll(async () => { testDb = await startTestDatabase(); }, 120_000);
+afterAll(async () => { await testDb?.stop(); });
 beforeEach(async () => { await resetIntegrationDatabase(testDb.pool); });
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -61,7 +56,6 @@ const liveState = async (observationId: number) =>
 
 async function fixture() {
   const app = createTestAppContext(testDb, { databaseUrl: testDb.connectionString });
-  app.config.lakeDir = lakeDir;
   const { page } = await seedFanslyPage(app.db, app.config.encryptionKey);
   if (!page) throw new Error("seed failed");
   await testDb.pool.query("update pages set external_page_id=$2 where id=$1", [page.id, PAGE_REF]);
@@ -375,25 +369,6 @@ describe("Fansly live overlay apply (plan §7.2)", () => {
     expect(await listPendingFanslyWsLiveReceipts(f.app.db, { limit: 10 })).toEqual(stuck);
     expect(await listPendingFanslyWsLiveReceipts(f.app.db, { limit: 10, afterObservationId: stuck[1]! }))
       .toEqual([stuck[2]]);
-  });
-
-  it("fan and page erasure reach the overlay, including a chat only the socket has named", async () => {
-    const f = await fixture();
-    const fans = await upsertFans(f.app.db, [FAN, OTHER_FAN].map((platformUserId) => ({ platform: "fansly" as const, platformUserId })));
-    await upsertFanPages(f.app.db, fans.map((fan) => ({ fanId: fan.id, platformAccountId: f.page.id })));
-    await f.apply(await f.capture(created(message())));
-    await f.apply(await f.capture(created(message({ senderId: PAGE_REF }))));
-    await f.apply(await f.capture(created(message({ senderId: OTHER_FAN, groupId: OTHER_GROUP }))));
-    const ownerId = Number((await query<{ id: string }>("insert into users(username,role) values ('live-owner','owner') returning id"))[0]!.id);
-    const scope = { scopeType: "fan", platform: "fansly", fanRef: FAN } as const;
-    const plan = await planErasure(f.app, scope);
-    expect(plan.resolvedFanGroupIds).toContain(GROUP);
-    expect(plan.targets.find((target) => target.target === "dm_live_messages")?.rows).toBe(2);
-    await executeErasure(f.app, scope, { initiatedBy: ownerId });
-    expect(await query("select sender_platform_user_id from dm_live_messages")).toEqual([{ sender_platform_user_id: OTHER_FAN }]);
-    expect(await count("domain_events", `conversation_ref='${GROUP}'`)).toBe(0);
-    await executeErasure(f.app, { scopeType: "page", pageLabel: f.page.label }, { initiatedBy: ownerId });
-    expect(await count("dm_live_messages")).toBe(0);
   });
 });
 

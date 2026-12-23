@@ -16,7 +16,6 @@ import {
   createUserAccount,
   setUserPassword,
 } from "../apps/runtime/src/services/auth.ts";
-import { executeErasure, planErasure } from "../apps/runtime/src/services/erasure/index.ts";
 import { issueDeviceTokenForUserId } from "./helpers/device-credentials.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { armNoOutboundTrap, type NoOutboundTrap } from "./helpers/no-outbound.ts";
@@ -29,9 +28,8 @@ import { fixtureUserId } from "./helpers/user-identity.ts";
 // The shapes and the pure rules are tests/client-send-attributions-contract.test.ts;
 // this file holds what the route does on real rows: the person is the token's,
 // the first report wins, a repeat changes nothing, a page that is not the
-// caller's is refused, no switch stands in the way, nothing leaves the process,
-// and erasure takes a fan's rows and a page's. Every test runs under the
-// no-outbound trap.
+// caller's is refused, no switch stands in the way, and nothing leaves the
+// process. Every test runs under the no-outbound trap.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
@@ -422,29 +420,5 @@ describe("chat-extension send attribution route", () => {
       vi.useRealTimers();
     }
     await trap!.assertNoOutbound();
-  }, INTEGRATION_TEST_TIMEOUT_MS);
-
-  it("erases a fan's rows with the fan and a page's with the page, keeping the rest", async () => {
-    const fanA = "618588958";
-    const fanB = "618588959";
-    const a = fact({ fanRef: fanA });
-    const b = fact({ fanRef: fanB });
-    expect(outcomes(ok(await report(bearer(grishaToken), [a, b])))).toEqual(["recorded", "recorded"]);
-    const mia = fact({ fanRef: fanA });
-    expect(outcomes(ok(await report(bearer(svetaToken), [mia], { pageLabel: "mia-of" })))).toEqual(["recorded"]);
-    await trap?.restore();
-    trap = null;
-
-    const scope = { scopeType: "fan", platform: "onlyfans", fanRef: fanA } as const;
-    const plan = await planErasure(app, scope);
-    expect(plan.targets.find((entry) => entry.target === "client_send_attributions")).toMatchObject({ rows: 2, action: "delete" });
-    await executeErasure(app, scope, { initiatedBy: userIds.owner });
-    expect((await rowsOf([a.platformMessageId, b.platformMessageId, mia.platformMessageId])).map((row) => row.platform_message_id))
-      .toEqual([b.platformMessageId]);
-
-    await executeErasure(app, { scopeType: "page", pageLabel: "mia-of" }, { initiatedBy: userIds.owner });
-    expect(await rowsOf([b.platformMessageId])).toHaveLength(1);
-    await executeErasure(app, { scopeType: "page", pageLabel: "lora-of" }, { initiatedBy: userIds.owner });
-    expect(await rowsOf([b.platformMessageId])).toEqual([]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 });

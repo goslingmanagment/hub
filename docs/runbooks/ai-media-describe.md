@@ -63,7 +63,7 @@ described; caps $1 and 150 images per UTC day for the agency.
 7. The result settles the ledger (`ai_usage_events`, feature `media-describe`,
    `user_id` NULL), the budget (real cost), the restricted record
    (`ai_generation_content` with the instruction and the result — never bytes
-   or a URL — plus `fan_ref`/`conversation_ref` for erasure) and the row.
+   or a URL — plus `fan_ref`/`conversation_ref`) and the row.
    Refused calls retain an empty completion and bounded codes in `params`:
    `refusalReason`, `refusalDetail` (`unclear_image`, `content_restricted`, or
    `unspecified`) and `providerRefusalCategory` (known API categories only,
@@ -261,14 +261,11 @@ first generation or a replayed projection never starts a historical pass.
 ## Privacy
 
 Restricted class like `ai_generation_content`: owner-only, excluded from the
-Agent Read Plane (no dataset maps it), inside fan and page erasure. Fan
-erasure deletes the fan's links and the
-descriptions of media the fan sent; a PPV teaser's description (creator
-content, nothing about the fan) stays with its other links. No TTL. The
+Agent Read Plane (no dataset maps it). No TTL. The
 describer and its logs never store a URL, a signature, bytes or a description
 in a log line. The only bytes ever written to a row are the engine's handoff
 (`sync_media_handoff`): consumed by the describer's read, swept after 24 h,
-inside page and fan erasure, never granted to `read_only`, never in the lake.
+never granted to `read_only`.
 
 ## Read-only checks
 

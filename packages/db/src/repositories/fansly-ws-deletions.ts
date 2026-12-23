@@ -15,8 +15,6 @@
 // fansly_ws_hint_receipts, and a minutely reconcile turned the receipts into
 // marks. Those receipts stay as records: no event carries those marks, so the
 // message-archive shadow rebuild re-applies them (`markFanslyWsArchiveDeletions`).
-// Erasure deletes the receipts with the fan's rows, so a mark can never reach
-// erased material.
 //
 // Evidence is exact: page + native group + native message from a frame with
 // a known credential/route generation. A correlation or bulk marker is never

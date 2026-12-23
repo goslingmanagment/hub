@@ -68,7 +68,7 @@ export interface ObservationInsertInput {
    *
    * DECISION #222: a reference is stamped only if the object it addresses is
    * still there, proved under a `FOR KEY SHARE` lock held until this insert
-   * commits. If an erasure took the object in the meantime the reference is
+   * commits. If the object is gone by then the reference is
    * DROPPED, the inline body is written instead, and the result reports
    * `payloadRefVanished`. A caller therefore cannot mint a dangling reference
    * here even by handing over a stale one.
@@ -105,10 +105,9 @@ export type ObservationInsertResult =
    *
    * `payloadRefVanished` is true when a `payloadRef` was
    * supplied and the catalog object it addressed was GONE by the time this row
-   * was written — an erasure sweep took it in the gap between the CAS commit
-   * and this insert. The row was then written with NO reference and WITH its
+   * was written. The row was then written with NO reference and WITH its
    * inline body, so the fact is intact; the flag exists so the capture seam can
-   * count how often the race actually happens. */
+   * count how often that happens. */
   | { inserted: true; observationId: number; receivedAt: Date; payloadRefVanished: boolean }
   | { inserted: false; observationId: number; receivedAt: Date; payloadRefVanished: boolean };
 
@@ -210,10 +209,8 @@ async function claimAndJournal(
   // G5 review fix. The reference is stamped only while a
   // `FOR KEY SHARE` lock on the catalog row is HELD — taken here, released when
   // this transaction commits, which is the same instant this row becomes
-  // visible. An erasure sweep that wants to delete that object has to take
-  // `FOR UPDATE` on it first, so the two acts are now strictly ordered: either
-  // the sweep waits for this insert and then SEES the reference (and keeps the
-  // body), or it went first and this probe finds the object gone.
+  // visible. Whoever deletes that object waits for this insert and can then
+  // SEE the reference, or went first and this probe finds the object gone.
   //
   // Gone means the reference is dropped and the INLINE body is written instead
   // — the pre-G5 shape of a capture, which is always legal and always readable.

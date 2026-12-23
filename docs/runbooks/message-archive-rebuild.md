@@ -12,16 +12,12 @@ the shadow build it chose instead.
 ## Preconditions (all of them, every prod run)
 
 1. **E5 re-journal first** — the fidelity proofs must see the healed ledger.
-2. **No erasure during the rebuild window** (W6 ⟂ W10): an erasure run
-   deletes from `message_archive` but knows nothing about
-   `message_archive_shadow` — a shadow built before the erasure would
-   resurrect erased rows at switch. Finish or postpone erasure.
-3. **No tiering run during a build** — a detach committing mid-build is
+2. **No tiering run during a build** — a detach committing mid-build is
    caught by the gate re-check (the account's transaction aborts), but don't
    invite it: the tiering job runs 04:40 UTC, schedule around it.
-4. **First prod run on one small account**, preflight output reviewed by the
+3. **First prod run on one small account**, preflight output reviewed by the
    owner before the fleet run.
-5. Migration 0083 applied (creates `message_archive_shadow`).
+4. Migration 0083 applied (creates `message_archive_shadow`).
 
 ## R0 — preflight (read-only)
 
@@ -130,7 +126,6 @@ that are NOT `healedHtml` deserve a look before switching; `extra` rows
 
 ## Interactions
 
-- **Erasure (W6):** forbidden during the window — see precondition 2.
 - **Tiering:** the gate makes a mid-build detach loud, and the
   first tierable partition ages out ~2027-01; re-attach before rebuilding.
 - **Prune:** the hot-table prune gate

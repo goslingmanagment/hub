@@ -9,7 +9,6 @@ import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { AGENT_KEY_TOKEN_PREFIX, assignPageToUser, createUserAccount, setUserPassword } from "../apps/runtime/src/services/auth.ts";
 import { applyCustomOrdersImport, customOrdersImportArgsSchema, planCustomOrdersImport } from "../apps/runtime/src/services/custom-orders/import.ts";
 import { recordCustomOrder, settleCustomOrders } from "../apps/runtime/src/services/custom-orders/index.ts";
-import { executeErasure, planErasure } from "../apps/runtime/src/services/erasure/index.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
@@ -609,58 +608,6 @@ describe("custom orders: who sees and moves what", () => {
     expect(await applyCustomOrdersImport(app, again)).toEqual([]);
     const count = await testDb.pool.query("select count(*)::int as n from custom_orders where fan_id = $1", [fanId]);
     expect(count.rows[0].n).toBe(2);
-  }, INTEGRATION_TEST_TIMEOUT_MS);
-
-  it("erases the fan's words with the fan: the messages' excerpts and authors and their copies in the history", async (context) => {
-    if (!testDb || !server) return context.skip();
-    const fanId = Number((await testDb.pool.query<{ id: string }>(
-      "insert into fans (platform, platform_user_id, username) values ('fansly', '7400000009', 'fan_nine') returning id",
-    )).rows[0]!.id);
-    await testDb.pool.query("insert into page_fans (fan_id, platform_account_id, is_subscriber) values ($1, $2, true)", [fanId, pages["lora-1"]]);
-    const id = await recordCustomOrder(app, {
-      pageId: pages["lora-1"]!, fanId, buyer: null, conversationRef: null, deadlineOn: null,
-      card: { task: "Ролик для Тома, скажи «Том, привет»", notes: "Том просил чёрное", price: "100$", duration: "5 минут" },
-      acceptedByUserId: users.alice!, origin: "extension", actor: { door: "extension", userId: users.alice! },
-    });
-    // An order the fan matched no fan of the page for: the card's buyer string names him.
-    const byName = await recordCustomOrder(app, {
-      pageId: pages["lora-1"]!, fanId: null, buyer: "Том (fan_nine)", conversationRef: null, deadlineOn: null,
-      card: { task: "Ещё ролик для Тома", price: "50$" }, acceptedByUserId: null, origin: "import", actor: { door: "system" },
-    });
-    const code = `K-${id}`;
-    expect((await act("carol", code, { action: "at_model" })).statusCode).toBe(200);
-    await step(code, { action: "delivery", message: { telegramRef: "tg:2600000001/3/800", author: "Модель", excerpt: "для Тома.mov" }, part: "video" });
-    await step(code, { action: "revision", message: { telegramRef: "tg:2600000001/3/801", author: "Чаттер" }, text: "Том просит сказать его имя" });
-    const erasureApp = { db: app.db, pool: testDb.pool, config: app.config, logger: app.logger } as never;
-    const scope = { scopeType: "fan", platform: "fansly", fanRef: "7400000009" } as const;
-    await executeErasure(erasureApp, scope, { initiatedBy: users.boss! });
-    const detail = customOrderDetailResponseSchema.parse((await get("boss", `/api/v1/custom-orders/${code}`)).json());
-    // The facts stay (the state, the times, which message did what); the words go, and their copies in the history.
-    expect(detail.messages.map((message) => [message.kind, message.telegramRef, message.author, message.excerpt])).toEqual([
-      ["delivery", "tg:2600000001/3/800", null, null],
-      ["revision", "tg:2600000001/3/801", null, null],
-    ]);
-    const texts = JSON.stringify(detail.history.map((item) => item.changes));
-    expect(texts).not.toContain("Том");
-    expect(detail.history.map((item) => item.event)).toEqual(expect.arrayContaining(["custom_order.delivery", "custom_order.revision"]));
-    // (The video was sent back by the revision: no part is ready.)
-    expect(detail.order).toMatchObject({ state: "revision", fanErased: true, stateNote: null, partsDone: [] });
-    // The card keeps what the order is (its price, its length), not the fan's words.
-    expect(detail.order.card).toEqual({ price: "100$", duration: "5 минут" });
-    const named = customOrderDetailResponseSchema.parse((await get("boss", `/api/v1/custom-orders/K-${byName}`)).json());
-    expect(named.order).toMatchObject({ buyer: null, fanErased: true, card: { price: "50$" } });
-    expect(JSON.stringify(named)).not.toContain("Том");
-  }, INTEGRATION_TEST_TIMEOUT_MS);
-
-  it("keeps the order through the fan's erasure: its preview says anonymize, and the order stays without the fan", async (context) => {
-    if (!testDb || !server) return context.skip();
-    const erasureApp = { db: app.db, pool: testDb.pool, config: app.config, logger: app.logger } as never;
-    const scope = { scopeType: "fan", platform: "fansly", fanRef: "7400000002" } as const;
-    const plan = await planErasure(erasureApp, scope);
-    expect(plan.targets).toContainEqual(expect.objectContaining({ target: "custom_orders", action: "anonymize", rows: 1 }));
-    await executeErasure(erasureApp, scope, { initiatedBy: users.boss! });
-    const order = customOrderDetailResponseSchema.parse((await get("boss", `/api/v1/custom-orders/${orders.daves}`)).json()).order;
-    expect(order).toMatchObject({ fan: null, buyer: null, fanErased: true, state: "shot" });
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   // Products package R5: the extension's own narrow token records an order through the board's form in its frame and

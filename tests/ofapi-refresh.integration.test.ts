@@ -12,7 +12,6 @@ import { applyOfapiAccountHealthEvent } from "../apps/runtime/src/services/ofapi
 import { notifyOfapiAuthIncident } from "../apps/runtime/src/services/notification-incidents.ts";
 import { onboardOnlyFansPage } from "../apps/runtime/src/services/page-onboarding.ts";
 import { runCanonicalization } from "../apps/runtime/src/services/canonicalize-driver.ts";
-import { planErasure } from "../apps/runtime/src/services/erasure/index.ts";
 import { refreshOfapiBinding } from "../apps/runtime/src/services/ofapi-binding-refresh.ts";
 import { OFAPI_WEBHOOK_EVENTS } from "../apps/runtime/src/services/ofapi-webhooks.ts";
 import { startIntegrationTestDatabase, resetIntegrationDatabase, type StartedTestDatabase } from "./helpers/db.ts";
@@ -77,11 +76,6 @@ describe("OFAPI binding custody and recovery", () => {
     expect((await getOfapiBindingPage(app.db, pageId))!).toMatchObject({ account_id: "acct_new", creator_id: "123", generation: generation + 1 });
     expect(await findPageByOfapiAccountId(app.db, "acct_old")).toBeNull();
     expect(await findHistoricalPageByOfapiAccountId(app.db, "acct_old")).toMatchObject({ id: pageId });
-    // Unparsed historical refs are included in page erasure despite account_id NULL.
-    await testDb!.pool.query(`insert into observations(source,producer,platform,native_account_ref,kind,payload,payload_hash,idempotency_key)
-      values('webhook','ofapi:webhook','onlyfans','acct_old','messages.received','{}'::jsonb,sha256('old-proof'::bytea),'old-proof')`);
-    const erasePreview = await planErasure(app, { scopeType: "page", pageLabel: "refresh-of" });
-    expect(erasePreview.targets.some(target => target.target === "observations" && target.rows > 0)).toBe(true);
     const checkpoint = await testDb!.pool.query("select state from page_sync_cursors where page_id=$1 and stream='subscribers'", [pageId]);
     expect(checkpoint.rows[0].state).toEqual({ offset: 77, generation: 9 });
     const paused = await testDb!.pool.query("select status,blocker_code from page_sync_states where page_id=$1 and stream='posts'", [pageId]);

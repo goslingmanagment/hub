@@ -94,8 +94,7 @@ import { replaceJournalLoneSurrogates } from "./lib/journal-lone-surrogates.ts";
 //     `page_id` null) before the send and completed after it; the raw answer
 //     in `observations` (`account_id` null, kind `account_lookup_public`, or
 //     `:failed` for a body that is not a successful envelope) committed before
-//     the contract reads it — the contract of PAGELESS_FAN_OBSERVATION_KINDS
-//     (services/erasure/index.ts): every asked id in `requestedIds`, the
+//     the contract reads it: every asked id in `requestedIds`, the
 //     answer as JSON, no catalog copy. Then the answer is applied: every asked
 //     fan gets `public_checked_at`/`public_found`; a found account loses the
 //     legacy deleted mark (Р2 (а)); a missing one keeps it, and none is set.
@@ -826,7 +825,7 @@ export class FanslyPublicLookupReader {
     return (await clearFanslyPublicLookupPending(this.#d.db, { token })) ? { kind: "unsent", ids } : { kind: "busy" };
   }
 
-  /** The raw answer, page-less (the PAGELESS_FAN_OBSERVATION_KINDS contract):
+  /** The raw answer, page-less:
    *  a successful envelope under `account_lookup_public` as JSON, anything
    *  else under `account_lookup_public:failed` as its text; every asked id in
    *  `requestedIds`. */

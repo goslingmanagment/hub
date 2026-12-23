@@ -95,7 +95,7 @@ SQL state, canonical replay and transaction rollback after journal settlement.
 The integrator records final `pnpm check` and suite results in the PR.
 
 No new business-fact table is introduced. The source journal and domain event
-retention/erasure inventory remain authoritative; 0157 adds only a resource
+retention remain authoritative; 0157 adds only a resource
 lookup index and projection-retry bookkeeping backfill. The lifecycle summary
 omits raw bodies, download URLs and reusable upload material.
 

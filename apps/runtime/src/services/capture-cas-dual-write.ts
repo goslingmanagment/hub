@@ -90,13 +90,11 @@ export interface CaptureCasDualWriteCounters {
   pointerOnly: number;
   /**
    * Envelope inserts whose catalog object was ALREADY GONE when
-   * the insert took its liveness lock — an erasure sweep took it in the gap
-   * between the CAS commit and the insert. The envelope was then written with no
-   * reference and WITH its inline body, so nothing was lost; this is the count
-   * of how often the race that used to lose a fact actually fires.
+   * the insert took its liveness lock. The envelope was then written with no
+   * reference and WITH its inline body, so nothing was lost.
    *
-   * Expected to be zero outside an erasure window. A non-zero value while no
-   * erasure has run is the signal that something ELSE is deleting catalog rows.
+   * Expected to be zero: nothing deletes catalog rows. A non-zero value is the
+   * signal that something does.
    */
   refVanished: number;
 }

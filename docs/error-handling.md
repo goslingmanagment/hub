@@ -749,7 +749,7 @@ or 60 verified seconds. Socket teardown destroys the upgraded transport even if
 the peer ignores close. Only fixed reasons/page labels enter logs; provider
 errors, SQL errors, tokens and raw frames do not. See
 [the socket and its repair](runbooks/sync.md#the-socket-and-its-repair) for
-the limits and the erasure residual.
+the limits.
 
 ### Fansly B1 addressed reads (retired)
 

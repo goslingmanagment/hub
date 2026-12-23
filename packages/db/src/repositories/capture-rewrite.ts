@@ -2,13 +2,12 @@
 //
 // WHAT THIS SLICE IS FOR. Slices 0–3c-1 built the content-addressed catalog,
 // moved every reader onto it, gave the field-level queries typed columns,
-// taught the erasure to reach the catalog, and finally stopped writing the
-// inline body for NEW captures on a canary page. All of that only bends the
-// growth curve forward: the ~35 GB of bodies already on disk are untouched, and
-// every row of it still carries its body inline and no reference at all. This
-// module is the machinery that walks that heap, puts each historical body in
-// the catalog where the new ones live, and hands the reclaim step a scope it can
-// prove is safe to compact.
+// and finally stopped writing the inline body for NEW captures on a canary page.
+// All of that only bends the growth curve forward: the ~35 GB of bodies already
+// on disk are untouched, and every row of it still carries its body inline and
+// no reference at all. This module is the machinery that walks that heap, puts
+// each historical body in the catalog where the new ones live, and hands the
+// reclaim step a scope it can prove is safe to compact.
 //
 // THE ONE LAWFUL UPDATE IN THIS PROJECT, and why it is lawful HERE.
 // Every earlier slice refused to stamp a reference with an UPDATE, twice in

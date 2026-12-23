@@ -22,12 +22,9 @@ that is backfilled and never reclaimed is a month with permanent bloat.
    the reason is not bureaucratic: the skinny copy is a snapshot, and rows
    landing between the copy and the swap would be in the parked partition and
    not in the attached twin.
-3. **No erasure in flight.** `capture:reclaim` refuses on an `erasure_log` row
-   with `dry_run = false AND completed_at IS NULL`, and on a held erasure fence
-   lock. Finish or postpone an erasure; do not race it.
-4. **No tiering run in the window.** The tiering job runs 04:40 UTC and detaches
+3. **No tiering run in the window.** The tiering job runs 04:40 UTC and detaches
    aged partitions; a detached partition is refused, but do not invite the race.
-5. **Headroom, and it is now checked at every step that grows the disk.**
+4. **Headroom, and it is now checked at every step that grows the disk.**
    §9.1's law: free space must hold the source partition AGAIN, plus the skinny
    twin, plus its WAL. The **backfill** has its own
    admission gate too (it needs room for the catalog copy of the bodies it is
@@ -272,9 +269,7 @@ Prints the parking inventory: relation, rows, size, when it was parked.
 
 **Wait out the grace window** (24h by default). A parked partition IS the
 rollback for its swap, and the value of a rollback is entirely in how long it
-stays available. During that window the erasure still reaches it — the module
-sweeps `capture_pending_drop` alongside tiering's `tiered_pending_drop` — so an
-erasure executed in the window does not silently under-erase.
+stays available.
 
     pnpm cli capture:drop-parked --relation observations_2026_07__pre_g5_20260818040506
     pnpm cli capture:drop-parked --relation observations_2026_07__pre_g5_20260818040506 \

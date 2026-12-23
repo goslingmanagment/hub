@@ -4,8 +4,7 @@
 `BL-A*`, `BL-C*`, `BL-D-1`, `OA-001`–`OA-005`, OFAPI/Decision 358/PR #21 хвосты,
 `FEAT-004` — чарджбеки и возвраты: OF через OFAPI + ChatSpace, Fansly по дневной статистике
 выручки с честным `unlinked` без денег, ручная привязка `reversals link`, 2026-12-05)
-убраны. Здесь остаются только открытые операционные хвосты, сознательно отложенные `FEAT-*`
-и политика заморозки erasure (`ER-001`).
+убраны. Здесь остаются только открытые операционные хвосты и сознательно отложенные `FEAT-*`.
 
 ## Операционные и координированные задачи
 
@@ -42,24 +41,6 @@
   `of-desktop`: clamp для не-session принципалов + обновление клиента.
 - **Код:** `apps/runtime/src/modules/events/index.ts`, `pageScopeFor`
   (`apps/runtime/src/api/request-auth.ts`).
-
-## BLOCKS ANY FUTURE ERASURE EXECUTION
-
-### ER-001 — Fan erasure остаётся неполным
-
-Реальные erasure runs запрещены принятой политикой (Decision #129), поэтому это
-не блокер. Если политика изменится, сначала нужно проверить исторические W6 gaps
-(`sync_raw_payloads`, `ofapi_webhook_events`, `ofapi_spend_projection_events`,
-W2.1 snapshot) и следующие кандидаты:
-
-- `threadPred` не учитывает `partner_platform_user_id`; Fansly thread с
-  `fan_id=NULL` переживает erasure вместе с сообщениями
-  (`apps/runtime/src/services/erasure/index.ts`,
-  `apps/runtime/src/services/sync/executor-handlers.ts`).
-- `fanGroupIds` снимается до transaction-level exclusive fence; concurrent
-  identity resolution может оставить legacy group-only restricted generation.
-- group-only restricted generation, которую нельзя связать ни по fan, ни по
-  partner identity, остаётся без residual warning, а run сообщает успех.
 
 ## FEAT — не захваченные плоскости данных Fansly/OF (отложено владельцем)
 

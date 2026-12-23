@@ -37,8 +37,7 @@ export interface FanslyPublicWireResultById {
 export type FanslyPublicWireId = keyof FanslyPublicWireParamsById;
 
 /** The observation kind the public reader journals its raw answer under —
- *  page-less (`account_id` null): the fan erasure reaches it by kind
- *  (services/erasure/index.ts `PAGELESS_FAN_OBSERVATION_KINDS`). */
+ *  page-less (`account_id` null). */
 export const FANSLY_PUBLIC_ACCOUNT_LOOKUP_KIND = "account_lookup_public";
 
 /** Ids per session-less lookup: the size of every `?ids=` batch the app

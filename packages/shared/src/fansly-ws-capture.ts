@@ -96,23 +96,3 @@ export function decodeFanslyWsCapture(frame: string): FanslyWsDecodeNode[] {
   visit(frame, []);
   return nodes;
 }
-
-/** Erasure-only search through encoded JSON (also used on tiered lake rows).
- * Ambiguous/deep data is matched conservatively rather than certifying absence. */
-export function fanslyWsCaptureContainsSubject(payload: unknown, ref: string): boolean {
-  const envelope = wsObject(payload);
-  if (envelope?.codec !== FANSLY_WS_CAPTURE_KIND) return false;
-  function contains(value: unknown, depth: number): boolean {
-    if (depth > 32) return true;
-    if (typeof value === "string") {
-      if (value.includes(ref)) return true;
-      const decoded = wsJson(value);
-      return decoded !== null && decoded !== value && contains(decoded, depth + 1);
-    }
-    if (typeof value === "number") return String(value) === ref;
-    if (Array.isArray(value)) return value.some((v) => contains(v, depth + 1));
-    if (value && typeof value === "object") return Object.values(value).some((v) => contains(v, depth + 1));
-    return false;
-  }
-  return contains(envelope.frame, 0);
-}

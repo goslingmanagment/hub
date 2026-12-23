@@ -40,13 +40,6 @@ attempt is matched to the acknowledgement UUID. HTTP 409 is presented as a
 paused/disabled webhook. Manual redelivery has no daily limit (removed
 2026-10-21: it is the owner's own button).
 
-Exclusive page-scoped attempts, their intents and exclusive raw history or
-single-account export receipts participate in governed page erasure. Mixed
-captures and team export receipts remain exact and are counted in the existing
-shared-observation residual. Erasure fences prevent older shared export facts,
-status hints and delivery summaries from being recreated for the erased page.
-New provider events after the erasure keep the existing material-time semantics.
-
 ## Owner rollout
 
 1. Deploy migration 0158 and the API/worker/dashboard together after checks.
@@ -86,8 +79,7 @@ The provider keeps attempts for seven days and may generate no delivery while
 paused. A gap older than retention or absent from the credential's scope cannot
 be declared recovered. This batch preserves and reports evidence it can read;
 it does not invent missing attempts or mark receipt/projection success from an
-HTTP acknowledgement. Global malformed response bodies with unresolved account
-scope remain reported erasure residuals instead of deleting bystander evidence.
+HTTP acknowledgement.
 
 ## Validation
 
@@ -95,7 +87,7 @@ Focused tests cover attempt-versus-delivery identity, successful retry after
 two failures, frozen pagination/resume, capture-before-parser failure, default
 off, policy CAS/readback mismatch, owner authorization, preview, accepted versus
 projected, HTTP 409, indeterminate outcome without repeat POST, exact local
-projection/canonical replay and populated exclusive/shared erasure with replay.
+projection/canonical replay.
 Unit wire tests pin free history query parameters and malformed-page behavior.
 Integrator runs pnpm check and the combined integration suites before PR review.
 

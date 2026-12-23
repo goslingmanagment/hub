@@ -11,7 +11,7 @@
 // frame (proved by a round trip) and the catalog upsert cost CPU and a transaction of their own, and none of
 // it may hold `lockOwnedPage`. Its result is a plain column value for the insert inside the capture
 // transaction, where `insertObservation` proves the object alive under `FOR KEY SHARE` before it stamps the
-// reference (an erasure in the gap drops the reference and writes the inline body). Everything here NEVER
+// reference (an object gone in the gap: no reference, the inline body is written). Everything here NEVER
 // THROWS: any refusal or failure returns null, and the capture writes its inline body exactly as before
 // (capture-first, DP 7). The worst case is both copies, never none. An object written for a capture whose
 // transaction then rolls back is an orphan the next identical capture dedups onto (capture-cas-dual-write.ts).
@@ -118,7 +118,7 @@ export interface CaptureEngineCasCounters {
   engineCasFailedInline: number;
   /** Observation rows committed WITHOUT their inline body (`pointer_only`). */
   engineCasPointerOnly: number;
-  /** References dropped at the insert because an erasure took the object in the gap: inline written. */
+  /** References dropped at the insert because the object was gone: inline written. */
   engineCasRefVanished: number;
   engineCasRefusedBy: Record<CaptureEngineCasRefusal, number>;
 }

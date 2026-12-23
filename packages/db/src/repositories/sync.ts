@@ -551,7 +551,7 @@ export interface RawPayloadInsertRow {
    *
    * DECISION #222: the reference is stamped only if the object it addresses is
    * still there, proved under a `FOR KEY SHARE` lock held until this insert
-   * commits. If an erasure took the object in the meantime the reference is
+   * commits. If the object is gone by then the reference is
    * DROPPED, the inline body is written instead, and the receipt reports
    * `payloadRefVanished`.
    */
@@ -602,10 +602,9 @@ export interface RawPayloadInsertReceipt {
   capturedAt: Date;
   /**
    * True when a `payloadRef` was supplied and the catalog object
-   * it addressed was GONE by the time this row was written — an erasure sweep
-   * took it in the gap between the CAS commit and this insert. The row was then
+   * it addressed was GONE by the time this row was written. The row was then
    * written with NO reference and WITH its inline body, so the captured fact is
-   * intact and readable; the flag is how the capture seam counts the race.
+   * intact and readable; the flag is how the capture seam counts that.
    */
   payloadRefVanished: boolean;
 }
@@ -617,7 +616,7 @@ async function insertRawPayloadGuarded(
 ): Promise<RawPayloadInsertReceipt> {
   // Gone means: drop the reference, write the inline body. That is the pre-G5
   // shape of a capture — always legal, always readable — and it is what keeps
-  // #220's "the worst case is both copies, never none" true through an erasure.
+  // #220's "the worst case is both copies, never none" true.
   const alive = await lockCapturePayloadRefAlive(db, payloadRef);
   return insertRawPayloadRow(db, input, alive ? payloadRef : null);
 }

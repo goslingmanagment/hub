@@ -12,13 +12,11 @@
 //
 //   too_small            < 4 KiB of canonical bytes: the frame header and the
 //                        lost queryability cost more than the bytes saved.
-//   too_large            > 8 MiB: one body read must stay a bounded allocation,
-//                        and the erasure scan decompresses in bounded batches.
+//   too_large            > 8 MiB: one body read must stay a bounded allocation.
 //   postgres_unstorable  the value holds U+0000 or an unpaired surrogate. jsonb
-//                        refuses both, and the erasure scan turns every frame
-//                        back into jsonb to apply the one subject predicate —
-//                        a frame jsonb cannot hold would be a body erasure
-//                        cannot read (22P05), so it is never written.
+//                        refuses both (22P05), and the native pin
+//                        (repositories/capture-payloads.ts) may have to turn a
+//                        frame back into jsonb, so it is never written.
 //   low_savings          the frame is not at least 15 % smaller.
 //   round_trip_mismatch  the frame did not decompress to the identical bytes.
 //                        Never expected; it is the last check before a write

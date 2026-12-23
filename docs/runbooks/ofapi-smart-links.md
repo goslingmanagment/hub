@@ -42,7 +42,7 @@ After owner-approved deployment, enable one category at a time:
 4. Exercise `Tracking links` with one-off `stored_tracking_links`, `stored_trial_links`, and optionally `stored_shared_tracking_links` / `stored_shared_trial_links`. Inspect stored cost/tags before requesting paid selectors such as `tracking_link_stats:123`, `trial_link_subscribers:123`, or `tracking_link_cohort_arps:123`. The stored lists are not scheduled either: the link series (`page_link_stat_*`) reads them four times a day for «Ссылки OnlyFans». Keep the `Tracking links` policy Scheduled all the same: the paid fan sweep is admitted under it.
 5. Read pixels/postbacks before preparing any change. Review the safe preview, shared scope and changed fields. Apply only the exact prepared command. Use a separate explicit Pixel Test when the owner actually intends to send an external test event.
 
-Page erasure removes populated page-owned marketing intents/configuration/projection receipts, captures and read projections through the existing governed erasure inventory. Shared global postback configuration is team-level administrative evidence; it contains no fan records in the public cache. It does not recreate erased page read projections.
+Shared global postback configuration is team-level administrative evidence; it contains no fan records in the public cache.
 
 ## Vendor discrepancies and boundaries
 
@@ -56,6 +56,6 @@ Verified 2026-09-06 against the pinned OpenAPI and live official docs:
 
 ## Validation
 
-The focused UI/backend suite passes 34/34 tests, including 14 PostgreSQL integration regressions. It covers token-only and partial pixel updates, provider defaults, concrete rendered confirmations and acknowledgement gates, frozen review scope, secret custody, explicit body/header clearing and exact rebuild, confirmed outcomes through local failures, malformed 2xx creation, inventory completeness, capture/canonical snapshots and populated erasure.
+The focused UI/backend suite passes 34/34 tests, including 14 PostgreSQL integration regressions. It covers token-only and partial pixel updates, provider defaults, concrete rendered confirmations and acknowledgement gates, frozen review scope, secret custody, explicit body/header clearing and exact rebuild, confirmed outcomes through local failures, malformed 2xx creation, inventory completeness and capture/canonical snapshots.
 
 `pnpm check` is green: 263 unit files, 2,835 passed and 9 existing skips; strictness ratchet, lint and dashboard production build are green. Independent dashboard TypeScript checking also passes. Parent integration performs browser QA. No production settings or collectors were enabled, and no live vendor probes were used.

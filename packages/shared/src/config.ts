@@ -104,8 +104,6 @@ const envSchema = z.object({
   SYNC_HTTP_ATTEMPT_TRACE_STDOUT: booleanSchema.default(false),
   FANSLY_DEFAULT_DELAY_MS: optionalPositiveIntSchema,
   ONLYFANS_DEFAULT_DELAY_MS: z.coerce.number().int().positive().default(1000),
-  // On-box lake root for tiered Parquet exports (Q3 declined).
-  LAKE_DIR: z.string().min(1).default("lake"),
   // Files of publications (wall posts, docs/plans/2026-10-23-wall-posts PR 3):
   // the bytes wait here, on the server's disk, until 7 days after their posts
   // finish — never in Postgres or observations. Production mounts a host
@@ -609,7 +607,6 @@ export interface AppConfig {
   syncHttpAttemptTraceStdout?: boolean;
   fanslyDefaultDelayMs: number;
   onlyFansDefaultDelayMs: number;
-  lakeDir: string;
   /** Where the bytes of publications' files wait (wall posts PR 3). Optional so AppConfig
    *  literals in tests need not name it; loadConfig always sets it. */
   publicationFilesDir?: string;
@@ -1102,7 +1099,6 @@ export function loadConfig(
     syncHttpAttemptTraceStdout: parsed.SYNC_HTTP_ATTEMPT_TRACE_STDOUT,
     fanslyDefaultDelayMs,
     onlyFansDefaultDelayMs: parsed.ONLYFANS_DEFAULT_DELAY_MS,
-    lakeDir: parsed.LAKE_DIR,
     publicationFilesDir: parsed.PUBLICATION_FILES_DIR,
     publicationFileMaxMb: parsed.PUBLICATION_FILE_MAX_MB,
     publicationFilesMaxTotalGb: parsed.PUBLICATION_FILES_MAX_TOTAL_GB,
