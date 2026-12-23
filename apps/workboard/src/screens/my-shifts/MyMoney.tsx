@@ -17,8 +17,9 @@ import "./my-money.css";
 /** The day's accrual under a card's report sum: «начислено $13.75», its state on hover and in the shade of the words. */
 export function AccrualLine({ day }: { day: MoneyDay }) {
   const state = day.state === "paid" ? "оплачено" : day.paidMills > 0 ? `к выплате ${formatMills(day.unpaidMills)}` : "ждёт выплаты";
+  const pot = day.potPayMills ? `, из них с общака ${formatMills(day.potPayMills)}` : "";
   return (
-    <Tooltip content={`Начислено за день этой смены по отчёту дня (пост или сданный отчёт), вместе с долей общака: ${state}.`} align="end">
+    <Tooltip content={`Начислено за день этой смены ${formatMills(day.amountMills)}${pot}. Статус выплаты — ${state}.`} align="end">
       <span className={day.state === "paid" ? "mym-line" : "mym-line mym-line--due"}>
         начислено {formatMills(day.amountMills)}{day.state === "paid" ? ", оплачено" : ""}
       </span>
@@ -65,12 +66,13 @@ export function MoneyBlock({ read, accruedLabel = "Начислено за пе�
   const pay = read.pay;
   if (pay === null) return null;
   const balance = payableBalance(pay);
+  const reports = pay.reportsFrom ? `С ${formatDay(pay.reportsFrom)} по отчётам смен` : undefined;
   const items: FactItem[] = [
     {
       label: accruedLabel,
       value: <Money mills={pay.accruedMills} />,
-      meta: pay.reportsFrom ? `с ${formatDay(pay.reportsFrom)} по отчётам смен` : undefined,
-      hint: "Что начислено за дни смен этого периода: по отчёту дня (пост или сданный отчёт), вместе с долей общака.",
+      meta: pay.potPay?.pots.length ? `из них с общака ${formatMills(pay.potPay.amountMills)}` : reports,
+      hint: `Заработок за дни смен этого периода вместе с начислениями с общака.${reports ? ` ${reports}.` : ""}`,
     },
     {
       label: "К выплате",

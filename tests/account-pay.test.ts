@@ -61,4 +61,42 @@ describe("«Мои деньги»: totals of the rows shown", () => {
     expect("pageLabel" in pay.deductions[0]!).toBe(false);
     expect("settledBy" in pay.deductions[0]!).toBe(false);
   });
+
+  it("shows booked pot earnings already included in the paid and unpaid days, with the night outside the window", () => {
+    const window = { from: "2026-11-08", to: "2026-11-14" };
+    const pay = ownPayOf({ ...ledger, days: ledger.days.map((row) =>
+      row.date === "2026-11-10" ? day(row.date, row.amountMicros, row.amountMicros) : row), potPay: [
+      { date: "2026-11-07", code: "previous", amountMicros: 400_000, distributions: 1 },
+      { date: "2026-11-10", code: "first", amountMicros: 1_005_000, distributions: 2 },
+      { date: "2026-11-11", code: "first", amountMicros: 2_004_000, distributions: 1 },
+      { date: "2026-11-11", code: "second", amountMicros: 3_002_000, distributions: 2 },
+    ] }, window);
+    expect(pay).toMatchObject({ accruedMills: 20_020, balanceMills: 20_020, paidMills: 10_020 });
+    expect(pay.days.map((row) => row.potPayMills)).toEqual([400, 1_000, 5_010]);
+    expect(pay.potPay).toEqual({ amountMills: 6_010, pots: [
+      { code: "first", amountMills: 3_010, distributions: 3 },
+      { code: "second", amountMills: 3_000, distributions: 2 },
+    ] });
+  });
+
+  it("distinguishes no booked distributions from missing evidence or an older ledger", () => {
+    const window = { from: "2026-11-08", to: "2026-11-14" };
+    const none = ownPayOf({ ...ledger, potPay: [] }, window);
+    expect(none.potPay).toEqual({ amountMills: 0, pots: [] });
+    expect(none.days.every((one) => one.potPayMills === 0)).toBe(true);
+    const orphan = { date: "2026-11-08", code: "missing-day", amountMicros: 500_000, distributions: 1 };
+    for (const answer of [ledger, { ...ledger, potPay: null }, { ...ledger, potPay: [orphan] }]) {
+      const pay = ownPayOf(answer, window);
+      expect(pay.potPay).toBeNull();
+      expect(pay.days.every((one) => one.potPayMills === null)).toBe(true);
+    }
+  });
+
+  it("keeps a single pot identical to its daily earnings when the raw total would round up", () => {
+    const potPay = ["2026-11-10", "2026-11-11"].map((date) => ({
+      date, code: "one", amountMicros: 1_005_000, distributions: 1,
+    }));
+    const pay = ownPayOf({ ...ledger, potPay }, { from: "2026-11-08", to: "2026-11-14" });
+    expect(pay.potPay).toEqual({ amountMills: 2_000, pots: [{ code: "one", amountMills: 2_000, distributions: 2 }] });
+  });
 });

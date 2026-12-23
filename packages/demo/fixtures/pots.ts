@@ -280,21 +280,21 @@ const BUSINESS_DATE = /^\d{4}-\d{2}-\d{2}$/;
  * «Из общака» on «Сегодня» (`accountPots`): the demo person's own lines of the window, invented by days back from `to`
  * on the page pots of their first two pages; the second pot also has a share still to come. The owner has none.
  */
-const DEMO_OWN_SHARES = [
+export const DEMO_OWN_SHARES = [
   {
     lines: [
-      { back: 13, baseMills: 36_500, totalMills: 73_000, split: 2 },
-      { back: 5, baseMills: 6_500, totalMills: 19_500, split: 3 },
-      { back: 3, baseMills: 21_660, totalMills: 64_980, split: 3 },
-      { back: 1, baseMills: 9_000, totalMills: 18_000, split: 2 },
-      { back: 0, baseMills: 14_250, totalMills: 42_750, split: 3 },
+      { back: 12, baseMills: 36_500, totalMills: 73_000, split: 2, earnedMills: 9_120 },
+      { back: 5, baseMills: 6_500, totalMills: 19_500, split: 3, earnedMills: 1_620 },
+      { back: 4, baseMills: 21_660, totalMills: 64_980, split: 3, earnedMills: 5_420 },
+      { back: 4, baseMills: 9_000, totalMills: 18_000, split: 2, earnedMills: 2_250 },
+      { back: 0, baseMills: 14_250, totalMills: 42_750, split: 3, earnedMills: 0 },
     ],
     pendingMills: 0, balanceMills: 0,
   },
   {
     lines: [
-      { back: 4, baseMills: 12_000, totalMills: 24_000, split: 2 },
-      { back: 2, baseMills: 7_800, totalMills: 15_600, split: 2 },
+      { back: 5, baseMills: 12_000, totalMills: 24_000, split: 2, earnedMills: 3_000 },
+      { back: 4, baseMills: 7_800, totalMills: 15_600, split: 2, earnedMills: 1_950 },
     ],
     pendingMills: 5_250, balanceMills: 10_500,
   },

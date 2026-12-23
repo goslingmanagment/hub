@@ -40,7 +40,12 @@ const DEDUCTION_COLUMNS: Column<OwnDeduction>[] = [
 
 const DAY_COLUMNS: Column<MoneyDay>[] = [
   { key: "date", header: "День", cell: (day) => formatDay(day.date), grow: true },
-  { key: "amount", header: "Начислено", numeric: true, cell: (day) => <Money mills={day.amountMills} /> },
+  { key: "amount", header: "Начислено", numeric: true, cell: (day) => (
+    <>
+      <Money mills={day.amountMills} />
+      {day.potPayMills ? <small className="mym-day__pot">с общака <Money mills={day.potPayMills} /></small> : null}
+    </>
+  ) },
   { key: "paid", header: "Выплачено", numeric: true, cell: (day) => <Money mills={day.paidMills} muted={day.paidMills === 0} /> },
   { key: "state", header: "Сейчас", cell: (day) => STATE_WORDS[day.state], nowrap: true },
 ];
@@ -57,7 +62,7 @@ export function MineScreen() {
   const read = useMyMoney({ from: period.from, to: period.to });
   if (isOwner) return <Navigate to={{ pathname: "/money/debts", search: location.search }} replace />;
   const off = read.off;
-  const days = (read.pay?.days ?? []).filter((day) => day.date >= period.from && day.date <= period.to && day.amountMills !== 0).sort((a, b) => b.date.localeCompare(a.date));
+  const days = (read.pay?.days ?? []).filter((day) => day.date >= period.from && day.date <= period.to && (day.amountMills !== 0 || day.potPayMills)).sort((a, b) => b.date.localeCompare(a.date));
   const deductions = [...(read.pay?.deductions ?? [])].sort((a, b) => b.reportDate.localeCompare(a.reportDate) || b.eventId - a.eventId);
   return (
     <>
@@ -84,6 +89,7 @@ export function MineScreen() {
               <Section title={<Hint content="Начисления за дни смен этого периода, по отчёту дня.">По дням</Hint>}>
                 <Table
                   label="Начисления по дням"
+                  className="mym-days"
                   columns={DAY_COLUMNS}
                   rows={days}
                   rowKey={(day) => day.date}

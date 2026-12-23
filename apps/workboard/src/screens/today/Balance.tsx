@@ -1,10 +1,11 @@
 import { ArrowUpRight, ChevronRight, Wallet } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
-import type { AccountPotsResponse } from "@agency_hub_core/contracts";
-import { sumMills } from "@agency_hub_core/shared";
+import type { AccountPay, AccountPotsResponse } from "@agency_hub_core/contracts";
+import { millsToNumber, sumMills } from "@agency_hub_core/shared";
 import { Modal, Money, Skeleton } from "@agency_hub_core/ui";
 import { formatDay, formatDayRange, formatMills } from "@agency_hub_core/ui/format";
+import { ruPlural } from "@agency_hub_core/ui/plural";
 import { payableBalance } from "../my-shifts/MyMoney";
 import { useMyMoney } from "../my-shifts/money";
 import { useTodayPots } from "./data";
@@ -20,6 +21,7 @@ export function Balance({ days, window }: { days: Days; window: { from: string; 
   const answer = pots.data?.from === window.from && pots.data.to === window.to && pots.data.on && pots.data.pots.length
     ? pots.data : null;
   const balance = pay && payableBalance(pay);
+  const potPay = money.failed ? null : pay?.potPay ?? null;
   if (money.off && !answer && !pots.isPending && !pots.isError) return null;
   return (
     <section className="today-card today-balance" aria-label={money.off ? "Общак" : "Мой баланс"}>
@@ -45,6 +47,7 @@ export function Balance({ days, window }: { days: Days; window: { from: string; 
                   <dd><Money mills={pay.accruedMills} hint="Заработок по учтённым отчётам, включая начисления с доли общака." /></dd>
                 </div>
               </dl>
+              {!answer && potPay && potPay.pots.length > 0 && <PotEarnings pay={potPay} days={days} />}
               {pay.balanceMills < 0 ? <small>{balance.note}</small> : pay.lastPayout && (
                 <small className="today-balance__line">
                   <span>Последняя выплата · {formatDay(pay.lastPayout.date)}</span>
@@ -56,7 +59,9 @@ export function Balance({ days, window }: { days: Days; window: { from: string; 
           ) : <small>Начислений пока нет</small>}
         </div>
       )}
-      {pots.isPending ? <Skeleton height={76} radius={8} /> : answer && <PotShare answer={answer} days={days} />}
+      {pots.isPending ? <Skeleton height={76} radius={8} /> : answer && (
+        <PotShare answer={answer} days={days} potPay={potPay} />
+      )}
       {pots.isError && (
         <button type="button" className="today-balance__retry" disabled={pots.isFetching} onClick={() => void pots.refetch()}>
           {answer ? "Общак не обновился." : "Общак недоступен."} Повторить
@@ -66,12 +71,35 @@ export function Balance({ days, window }: { days: Days; window: { from: string; 
   );
 }
 
-function PotShare({ answer, days }: { answer: AccountPotsResponse; days: Days }) {
+type PotPay = NonNullable<AccountPay["potPay"]>;
+
+function countedShares(booked: number, total: number) {
+  if (!booked) return total === 1 ? "Раздача ещё не вошла в зарплату" : "Раздачи ещё не вошли в зарплату";
+  return `Учтено ${booked} из ${total} ${ruPlural(total, "раздачи", "раздач", "раздач")}`;
+}
+
+function PotEarnings({ pay, days }: { pay: PotPay; days: Days }) {
+  return (
+    <div className="today-balance__line today-balance__earnings">
+      <span>Начислено с общака</span>
+      <Money mills={pay.amountMills} strong hint={`Уже входит в начисления за ${days} дней. Учитываем только раздачи, которые вошли в зарплату.`} />
+    </div>
+  );
+}
+
+function PotShare({ answer, days, potPay }: { answer: AccountPotsResponse; days: Days; potPay: PotPay | null }) {
   const [open, setOpen] = useState(false);
   const from = answer.potsFrom && answer.potsFrom > answer.from ? answer.potsFrom : answer.from;
   const current = answer.pots.flatMap((pot) => typeof pot.balanceMills === "number" ? [pot.balanceMills] : []);
   const balance = current.length ? sumMills(current) : null;
   const debt = sumMills(answer.pots.map((pot) => pot.chargeOutstandingMills));
+  const earnings = new Map(potPay?.pots.map((pot) => [pot.code, pot]));
+  const booked = potPay?.pots.reduce((n, pot) => n + pot.distributions, 0) ?? 0;
+  const distributed = answer.pots.reduce((n, pot) => n + pot.distributions, 0);
+  // A reversal can already be visible in sales while payroll still includes the old entry.
+  const earlier = potPay?.pots.filter((line) => !answer.pots.some((pot) => pot.code === line.code)) ?? [];
+  const changed = earlier.length > 0 || answer.pots.some((pot) => (earnings.get(pot.code)?.distributions ?? 0) > pot.distributions);
+  const roundedApart = potPay && millsToNumber(sumMills(potPay.pots.map((line) => line.amountMills))) !== potPay.amountMills;
   return (
     <div className="today-share">
       <div className="today-balance__head">
@@ -91,6 +119,14 @@ function PotShare({ answer, days }: { answer: AccountPotsResponse; days: Days })
         </div>
       </dl>
       {answer.distributedMills > 0 && <progress aria-hidden value={answer.totalMills} max={answer.distributedMills} />}
+      {potPay && (
+        <>
+          <PotEarnings pay={potPay} days={days} />
+          {changed ? <small>Раздачи изменились после начисления</small> : booked < distributed && (
+            <small>{countedShares(booked, distributed)}</small>
+          )}
+        </>
+      )}
       {(balance !== null || answer.pendingMills > 0) && (
         <small className="today-balance__line">
           {balance !== null && <span>Сейчас в общаке {formatMills(balance)}</span>}
@@ -101,23 +137,46 @@ function PotShare({ answer, days }: { answer: AccountPotsResponse; days: Days })
       {open && (
         <Modal title={`Общак · ${formatDayRange(from, answer.to)}`} onClose={() => setOpen(false)}>
           <div className="today-splits">
-            <p>Показаны распределения с вашим участием. Ваша доля идёт в продажи. Заработок с неё начисляют по вашей ставке.</p>
-            <table>
-              <thead><tr><th>Общак</th><th>Разделили</th><th>Моя доля</th></tr></thead>
+            <p>Ваша доля идёт в продажи. {potPay
+              ? "Сумма «В зарплате» уже входит в начисления за этот период."
+              : "Заработок с неё начисляют по вашей ставке."}</p>
+            <table className={potPay ? "today-splits__with-pay" : undefined}>
+              <thead><tr><th>Общак</th><th>Разделили</th><th>Моя доля</th>{potPay && <th>В зарплате</th>}</tr></thead>
               <tbody>
-                {answer.pots.map((pot) => (
-                  <tr key={pot.code}>
-                    <th scope="row">
-                      {pot.name}
-                      {pot.lastFormula && <small>{pot.distributions > 1 && "Последний раз "}{splitWords(pot)}</small>}
-                    </th>
-                    <td>{formatMills(pot.distributedMills)}</td>
-                    <td>{formatMills(pot.mineMills)}</td>
+                {answer.pots.map((pot) => {
+                  const line = earnings.get(pot.code);
+                  const count = line?.distributions ?? 0;
+                  return (
+                    <tr key={pot.code}>
+                      <th scope="row">
+                        {pot.name}
+                        {pot.lastFormula && <small>{pot.distributions > 1 && "Последний раз "}{splitWords(pot)}</small>}
+                        {potPay && count < pot.distributions && <small>{countedShares(count, pot.distributions)}</small>}
+                        {count > pot.distributions && <small>Раздачи изменились после начисления</small>}
+                      </th>
+                      <td data-label="Разделили">{formatMills(pot.distributedMills)}</td>
+                      <td data-label="Моя доля">{formatMills(pot.mineMills)}</td>
+                      {potPay && <td data-label="В зарплате">{formatMills(line?.amountMills ?? 0)}</td>}
+                    </tr>
+                  );
+                })}
+                {earlier.map((line) => (
+                  <tr key={line.code}>
+                    <th scope="row">Ранее учтённый общак</th>
+                    <td data-label="Разделили">—</td>
+                    <td data-label="Моя доля">—</td>
+                    <td data-label="В зарплате">{formatMills(line.amountMills)}</td>
                   </tr>
                 ))}
               </tbody>
-              <tfoot><tr><th scope="row">Всего</th><td>{formatMills(answer.distributedMills)}</td><td>{formatMills(answer.totalMills)}</td></tr></tfoot>
+              <tfoot><tr>
+                <th scope="row">Всего</th>
+                <td data-label="Разделили">{formatMills(answer.distributedMills)}</td>
+                <td data-label="Моя доля">{formatMills(answer.totalMills)}</td>
+                {potPay && <td data-label="В зарплате">{formatMills(potPay.amountMills)}</td>}
+              </tr></tfoot>
             </table>
+            {roundedApart && <small>Итог по зарплате складывается из начислений по дням. Суммы по общакам округлены до центов отдельно.</small>}
             {balance !== null && <div className="today-splits__line">Сейчас в моих общаках <Money mills={balance} strong /></div>}
             {answer.pendingMills > 0 && <div className="today-splits__line">Моя ожидаемая доля <Money mills={answer.pendingMills} strong /></div>}
             {answer.pots.filter((pot) => pot.pendingMills || pot.balanceMills || pot.chargeOutstandingMills).map((pot) => (

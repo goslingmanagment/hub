@@ -35,6 +35,16 @@ export type AccountPayDeduction = z.infer<typeof accountPayDeductionSchema>;
 export const accountPaySchema = z.object({
   /** The window's `days` added up as they are shown (each day to the ledger's cent): never a cent apart from its rows. */
   accruedMills: mills,
+  /** Already part of accruedMills. Only booked Workboard distributions. Null if the ledger has no breakdown. */
+  potPay: z.object({
+    amountMills: mills,
+    /** A sole pot equals the day total. Multiple pots are rounded independently. No rates or sales bases. */
+    pots: z.array(z.object({
+      code: z.string(),
+      distributions: z.number().int().positive(),
+      amountMills: mills,
+    })),
+  }).nullable(),
   /** The payouts made on the window's days (each to its cent) added up, whatever days they paid for. */
   paidMills: mills,
   /** «К выплате»: what the agency owes now (plus), or paid ahead (minus). */
@@ -50,6 +60,8 @@ export const accountPaySchema = z.object({
   days: z.array(z.object({
     date: businessDate,
     amountMills: mills,
+    /** The part of amountMills earned on pots. Null if this breakdown is unavailable. */
+    potPayMills: mills.nullable(),
     /** paid — the payouts covered it; to_pay — some or all of it is still owed; none — it accrued nothing. */
     state: ledgerDayStateEnum,
     paidMills: mills,
