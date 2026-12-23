@@ -569,7 +569,8 @@ export async function listChatterUsageSummary(
   const totalsResult = await db.execute(sql`
     with chatter_users as (
       select ${users.id} as "userId",
-             ${users.username} as username
+             ${users.username} as username,
+             ${users.deletedAt} as "deletedAt"
       from ${users}
       where ${users.role} = 'chatter' and ${liveUserSql(users.id)}
     ),
@@ -618,7 +619,9 @@ export async function listChatterUsageSummary(
              count(fe.id) filter (where fe."isRegeneration")::int as "regenerationCount"
       from chatter_users cu
       left join filtered_events fe on fe."userId" = cu."userId"
-      group by cu."userId", cu.username
+      group by cu."userId", cu.username, cu."deletedAt"
+      -- A deleted login keeps the generations it made and leaves no empty row of its own.
+      having cu."deletedAt" is null or count(fe.id) > 0
     )
     select ut."userId",
            ut.username,
