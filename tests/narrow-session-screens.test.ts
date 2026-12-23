@@ -87,11 +87,11 @@ function chatterScreens(): Array<{ id: string; path: string }> {
 const BOARD = [{ id: "report", path: "/workboard/report" }] as const;
 const openedScreens = () => [...chatterScreens(), ...BOARD];
 
-/** Whether a route (`customs/:code`) is the screen's address or under it (`/workboard/customs`). */
+/** A menu entry can open a specific tab (`sales/price` matches `sales/:tab`) or a parent of a deep page. */
 function under(screenPath: string, routePath: string): boolean {
   const screen = screenPath.slice(WORKBOARD_PATH.length).split("/");
   const route = routePath.split("/");
-  return screen.every((segment, index) => route[index] === segment);
+  return screen.every((segment, index) => route[index] === segment || (index > 0 && route[index]?.startsWith(":")));
 }
 
 describe("the narrow web session and the chatter's screens", () => {
