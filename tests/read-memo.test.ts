@@ -8,14 +8,14 @@ import { beginAgentRequest } from "../apps/runtime/src/modules/agent-read/index.
 import type { AgentAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
 import {
   MEMO_SUMMARY_EVERY_MS, ReadMemo, remembered,
-  type MemoApp, type MemoDrop, type MemoGuard, type MemoLimits, type MemoSummary, type RememberOptions,
+  type MemoApp, type MemoDrop, type MemoLimits, type MemoSummary, type RememberOptions,
 } from "../apps/runtime/src/services/read-memo.ts";
 import {
   isReadOnlyRequest, markReadOnlyRequest, newRequestTiming, serverTimingHeader, timedPhase, withRequestTiming,
 } from "../apps/runtime/src/services/server-timing.ts";
 
-// The api's memory of Workboard's reads: it never gives an answer made before a change it heard of, never keeps one
-// whose computation began before it, and gives nothing at all while an erasure is open.
+// The api's memory of Workboard's reads: it never gives an answer made before a change it heard of, and never keeps one
+// whose computation began before it.
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -26,10 +26,10 @@ function deferred<T>() {
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 function memoOfTest(limits?: MemoLimits) {
-  const state: { guard: MemoGuard; at: number } = { guard: { enabled: true, open: 0, key: "e1" }, at: 1_000 };
+  const state = { enabled: true, at: 1_000 };
   const failed = vi.fn();
   const memo = new ReadMemo({
-    readGuard: async () => ({ ...state.guard }), now: () => state.at, onRefreshError: failed, ...(limits === undefined ? {} : { limits }),
+    readEnabled: async () => state.enabled, now: () => state.at, onRefreshError: failed, ...(limits === undefined ? {} : { limits }),
   });
   const app = { db: {} as Database, memo } satisfies MemoApp;
   return { state, memo, app, failed };
@@ -85,29 +85,9 @@ describe("the api's memory of reads", () => {
     const inTransaction = { db: { $client: { release: () => undefined } } as unknown as Database, memo };
     expect(await remembered(inTransaction, "k", KEEP, async () => "from the transaction")).toBe("from the transaction");
     expect(await remembered({ db: app.db }, "k", KEEP, async () => "no memory")).toBe("no memory");
-    state.guard = { ...state.guard, enabled: false };
+    state.enabled = false;
     expect(await remembered(app, "k", KEEP, async () => "off")).toBe("off");
     expect(memo.size).toBe(1);
-  });
-
-  it("gives and keeps nothing while an erasure is open, and forgets everything once it is resolved", async () => {
-    const { state, app, memo } = memoOfTest();
-    await remembered(app, "k", KEEP, async () => "before");
-    state.guard = { enabled: true, open: 1, key: "e2" };
-    const why = vi.fn(async (reason: string) => reason);
-    expect(await remembered(app, "k", { ...KEEP, bypass: why }, async () => "never")).toBe("erasure");
-    expect(memo.size).toBe(0);
-    state.guard = { enabled: true, open: 0, key: "e3" };
-    expect(await remembered(app, "k", KEEP, async () => "after")).toBe("after");
-
-    // An erasure that opens while an answer is computed: the answer is given, never kept.
-    const gate = deferred<string>();
-    const running = remembered(app, "other", KEEP, () => gate.promise);
-    await flush();
-    state.guard = { enabled: true, open: 1, key: "e4" };
-    gate.resolve("during");
-    expect(await running).toBe("during");
-    expect(memo.size).toBe(0);
   });
 
   it("stays within its size, the answers used last staying the longest, and skips a large one", async () => {
@@ -124,14 +104,12 @@ describe("the api's memory of reads", () => {
     await remembered(app, "large", KEEP, large);
     await remembered(app, "large", KEEP, large);
     expect(large).toHaveBeenCalledTimes(2);
-    memo.clearAll();
-    expect([memo.size, memo.estimatedBytes]).toEqual([0, 0]);
   });
 
   it("leaves a newer answer to whoever asks with an older tag", async () => {
     const { memo, app } = memoOfTest();
     await remembered(app, "k", KEEP, async () => "before");
-    const older = `${memo.generationOf(KEEP.drops)}@e1`;
+    const older = memo.generationOf(KEEP.drops);
     memo.bump(["sales"]);
     await remembered(app, "k", KEEP, async () => "after");
     // A computation that began before the change looks again: the answer is not of its tag, and not its to drop.
@@ -139,7 +117,7 @@ describe("the api's memory of reads", () => {
     expect(await remembered(app, "k", KEEP, async () => "computed again")).toBe("after");
   });
 
-  it("forgets what nobody is given any more: an older generation's, an older erasure stamp's, what is too old", async () => {
+  it("forgets what nobody is given any more: an older generation's, what is too old", async () => {
     const { state, memo, app } = memoOfTest();
     const custom = { ...KEEP, drops: ["customs"] } satisfies RememberOptions<unknown>;
     await remembered(app, "sale", KEEP, async () => "sale");

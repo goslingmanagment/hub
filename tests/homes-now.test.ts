@@ -102,9 +102,9 @@ function row(messages: number): ShiftNumbersRow {
 
 /** A database with the api's memory at `state.at`. */
 function remembering() {
-  const state = { at: NOW, enabled: true, open: 0, key: "e" };
+  const state = { at: NOW, enabled: true };
   const own = {} as Database;
-  const memo = new ReadMemo({ readGuard: async () => ({ enabled: state.enabled, open: state.open, key: state.key }), now: () => state.at });
+  const memo = new ReadMemo({ readEnabled: async () => state.enabled, now: () => state.at });
   attachMemo(own, memo);
   return { state, memo, db: own };
 }
@@ -179,21 +179,18 @@ describe("the homes computed now", () => {
     }
   });
 
-  it("go past the memory with the switch off, an erasure open, or in a transaction: one window, nothing kept", async () => {
+  it("go past the memory with the switch off or in a transaction: one window, nothing kept", async () => {
     const { db: own, memo, state } = remembering();
     db.listSaleHomes.mockResolvedValue([storedRow(3, "waiting")]);
     const whole = { from: today - 3 * DAY, to: NOW };
     state.enabled = false;
     await read(own, [1, 3]);
     state.enabled = true;
-    state.open = 1;
-    await read(own, [1, 3]);
-    state.open = 0;
     // A client of its own, not the pool: a transaction's handle.
     const tx = { $client: { release: () => undefined } } as unknown as Database;
     attachMemo(tx, memo);
     await read(tx, [1, 3]);
-    expect(sales.computes).toEqual([whole, whole, whole]);
+    expect(sales.computes).toEqual([whole, whole]);
     expect(memo.size).toBe(0);
   });
 

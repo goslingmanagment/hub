@@ -5,7 +5,7 @@ import type { Database } from "@agency_hub_core/db";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import type { HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
-import { ReadMemo, type MemoGuard } from "../apps/runtime/src/services/read-memo.ts";
+import { ReadMemo } from "../apps/runtime/src/services/read-memo.ts";
 import type * as BookModule from "../apps/runtime/src/services/shift-book.ts";
 import type * as HandinsModule from "../apps/runtime/src/services/shift-handins.ts";
 import type * as ScreensModule from "../apps/runtime/src/services/sale-rule-screens.ts";
@@ -41,8 +41,8 @@ const principalOf = (id: number, pages: number[] = [1]) => ({
 }) as unknown as HumanAuthPrincipal;
 
 function appOf() {
-  const state = { guard: { enabled: true, open: 0, key: "e1" } satisfies MemoGuard as MemoGuard, at: 1_000 };
-  const memo = new ReadMemo({ readGuard: async () => ({ ...state.guard }), now: () => state.at });
+  const state = { at: 1_000 };
+  const memo = new ReadMemo({ readEnabled: async () => true, now: () => state.at });
   return { app: { db: {} as Database, memo } as unknown as AppContext, memo, state };
 }
 
@@ -102,15 +102,6 @@ describe("the journal of a person who hands in on the board", () => {
     read.pages.mockResolvedValue([{ pageId: 3, label: "p3", platform: "fansly" }]);
     expect(await countsAnew(app)).toBe(true);
     expect(await countsAnew(app)).toBe(false);
-  });
-
-  it("keeps nothing while an erasure is open", async () => {
-    const { app, memo, state } = appOf();
-    state.guard = { enabled: true, open: 1, key: "e2" };
-    await journalOf(app);
-    await journalOf(app);
-    expect(read.work).toHaveBeenCalledTimes(2);
-    expect(memo.size).toBe(0);
   });
 
   it("names the statistics by the Moscow day, never by the moment they are asked", () => {

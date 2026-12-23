@@ -1,5 +1,5 @@
 import type { WorkboardLiveTopic } from "@agency_hub_core/contracts";
-import { isTransactionHandle, type Database, type ErasureStamp } from "@agency_hub_core/db";
+import { isTransactionHandle, type Database } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
 import { joinFlight, type FlightStart } from "./read-flight.ts";
@@ -16,8 +16,6 @@ import { noteMemo, type MemoOutcome } from "./server-timing.ts";
  *   (workboard-live.ts, every two seconds: the worker's writes, the CLI's, SQL's) and at once on any successful write of
  *   the api itself, before that write's own answer leaves (api/server.ts). An answer of another generation is never given,
  *   and an answer whose computation began before the change is never kept.
- * - An erasure (`erasure_log`) is checked before every answer and before keeping one. One open: nothing is read from the
- *   memory and nothing is kept. Its stamp changed: the memory is emptied.
  * - `freshMs`/`serveMs` count from the moment the computation began: younger than `freshMs` is given as it is, younger
  *   than `serveMs` is given while a new one is computed behind it, older is computed.
  *
@@ -74,11 +72,6 @@ export interface MemoLimits {
 
 export const MEMO_LIMITS: MemoLimits = { maxEntries: 200, maxBytes: 60 * 1024 * 1024, maxEntryBytes: 2 * 1024 * 1024 };
 
-/** What is read before every answer and before keeping one: the switch and the erasures. */
-export interface MemoGuard extends ErasureStamp {
-  enabled: boolean;
-}
-
 /**
  * What the memory did for one operation. `hits`, `stale`, `misses` — how its askers were answered (as `Server-Timing`
  * says of one request); `evictions` — its answers dropped to make room, still good; `oversize` — too large to keep.
@@ -118,7 +111,8 @@ interface Entry {
 }
 
 export interface ReadMemoOptions {
-  readGuard: () => Promise<MemoGuard>;
+  /** The switch, read before every answer. */
+  readEnabled: () => Promise<boolean>;
   /** A computation behind a given answer failed: the next caller computes anew. */
   onRefreshError?: (error: unknown, key: string) => void;
   now?: () => number;
@@ -126,8 +120,6 @@ export interface ReadMemoOptions {
 }
 
 export class ReadMemo {
-  /** Replaced whenever the memory is emptied: an older cache keyed on it (recent-work.ts) goes with it. */
-  scope: object = {};
   /** Called when an answer the fingerprint watches is kept: the ticker starts (workboard-live.ts). */
   onStore: (() => void) | undefined;
   /** Told what the memory did, at most once a minute (api/server.ts writes it to the log). */
@@ -137,9 +129,7 @@ export class ReadMemo {
   private readonly generations = new Map<MemoDrop, number>();
   private readonly counts = new Map<string, MemoCounts>();
   private countedFrom: number | null = null;
-  private epoch = 0;
   private bytes = 0;
-  private erasureKey: string | null = null;
   private readonly limits: MemoLimits;
   readonly now: () => number;
 
@@ -156,20 +146,14 @@ export class ReadMemo {
     return this.bytes;
   }
 
-  /** The switch and the erasures as they are now; a new erasure stamp empties the memory. */
-  async guard(): Promise<MemoGuard> {
-    const guard = await this.options.readGuard();
-    this.noteErasure(guard.key);
-    return guard;
+  /** The switch as it is now. */
+  enabled(): Promise<boolean> {
+    return this.options.readEnabled();
   }
 
-  noteErasure(key: string): void {
-    if (this.erasureKey !== null && this.erasureKey !== key) this.clearAll();
-    this.erasureKey = key;
-  }
-
+  /** The tag of an answer made of `drops` now. */
   generationOf(drops: readonly MemoDrop[]): string {
-    return [this.epoch, ...drops.map((drop) => `${drop}${this.generations.get(drop) ?? 0}`)].join(".");
+    return drops.map((drop) => `${drop}${this.generations.get(drop) ?? 0}`).join(".");
   }
 
   bump(drops: Iterable<MemoDrop>): void {
@@ -179,13 +163,6 @@ export class ReadMemo {
   /** The api wrote something: every answer made of anything watched, and every `own` one, is computed anew. */
   bumpAll(): void {
     this.bump(ALL_DROPS);
-  }
-
-  clearAll(): void {
-    this.entries.clear();
-    this.bytes = 0;
-    this.epoch += 1;
-    this.scope = {};
   }
 
   /** The answer under the key, when it is of this tag and not past `serveMs`; the one used last stays the longest. */
@@ -223,13 +200,12 @@ export class ReadMemo {
 
   /**
    * Whether an answer the fingerprint watches is still given: the ticker goes on while there is one. Forgets what nobody
-   * is given any more: the old ones, and the ones of a generation or an erasure stamp that is not the present one.
+   * is given any more: the old ones, and the ones of a generation that is not the present one.
    */
   needsTicks(): boolean {
     let needs = false;
     for (const [key, entry] of this.entries) {
-      // No guard was read yet: there is no present tag to compare with.
-      const superseded = this.erasureKey !== null && entry.tag !== tagOf(this.generationOf(entry.keep.drops), this.erasureKey);
+      const superseded = entry.tag !== this.generationOf(entry.keep.drops);
       if (superseded || this.now() - entry.at >= entry.keep.serveMs) this.drop(key, entry);
       else if (watched(entry.keep)) needs = true;
     }
@@ -272,9 +248,6 @@ export class ReadMemo {
     this.bytes -= entry.bytes;
   }
 }
-
-/** What an answer is of: the generations of its `drops` and the erasures' stamp. Pure. */
-const tagOf = (generation: string, erasureKey: string) => `${generation}@${erasureKey}`;
 
 function watched(keep: MemoKeep): boolean {
   return keep.drops.some((drop) => drop !== "own");
@@ -329,14 +302,11 @@ export function memoOf(app: MemoApp): ReadMemo | undefined {
   return app.memo ?? attached.get(app.db);
 }
 
-/** Why a read goes past the memory: there is none here, it is switched off or this is a transaction; or an erasure is open. */
-export type MemoBypass = "off" | "erasure";
-
 export interface RememberOptions<T> extends MemoKeep {
   /** The caller's: when it leaves, its wait ends (read-flight.ts). */
   signal?: AbortSignal | undefined;
-  /** The read past the memory; default — `load`. */
-  bypass?: ((why: MemoBypass) => Promise<T>) | undefined;
+  /** The read past the memory (there is none here, it is switched off or this is a transaction); default — `load`. */
+  bypass?: (() => Promise<T>) | undefined;
 }
 
 /** `load` past the memory: nobody shares it, so nobody calls it off. */
@@ -349,17 +319,12 @@ export async function remembered<T>(
   keep: RememberOptions<T>,
   load: (start: FlightStart) => Promise<T>,
 ): Promise<T> {
-  const past = (why: MemoBypass) => (keep.bypass === undefined ? load(ALONE) : keep.bypass(why));
   const memo = memoOf(app);
-  if (memo === undefined) return past("off");
-  const guard = await memo.guard();
-  if (guard.open > 0) return past("erasure");
-  if (!guard.enabled) return past("off");
+  if (memo === undefined || !await memo.enabled()) return keep.bypass === undefined ? load(ALONE) : keep.bypass();
 
   // One synchronous step from the generation to the answer: nothing can change between them.
   const generation = memo.generationOf(keep.drops);
-  const tag = tagOf(generation, guard.key);
-  const known = memo.get(key, tag);
+  const known = memo.get(key, generation);
   const note = (outcome: MemoOutcome) => {
     noteMemo(outcome);
     memo.answered(key, outcome);
@@ -377,14 +342,12 @@ export async function remembered<T>(
   return compute(keep.signal);
 
   function compute(signal: AbortSignal | undefined): Promise<T> {
-    // The tag is part of the flight's name: a caller after a change never joins a computation begun before it.
-    return joinFlight(memo!, `${key}\u0000${tag}`, signal, async (start) => {
+    // The generation is part of the flight's name: a caller after a change never joins a computation begun before it.
+    return joinFlight(memo!, `${key}\u0000${generation}`, signal, async (start) => {
       const at = memo!.now();
       const value = await load(start);
-      if (memo!.generationOf(keep.drops) !== generation) return value;
-      const after = await memo!.guard().catch(() => null);
-      if (after !== null && after.enabled && after.open === 0 && after.key === guard.key && memo!.generationOf(keep.drops) === generation) {
-        memo!.set(key, tag, at, value, { drops: keep.drops, freshMs: keep.freshMs, serveMs: keep.serveMs });
+      if (memo!.generationOf(keep.drops) === generation) {
+        memo!.set(key, generation, at, value, { drops: keep.drops, freshMs: keep.freshMs, serveMs: keep.serveMs });
       }
       return value;
     }).promise;

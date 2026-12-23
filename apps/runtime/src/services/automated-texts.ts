@@ -79,10 +79,9 @@ async function realmOfPages(db: Database, pages: "all" | readonly number[]): Pro
  *
  * The texts are read for whole UTC days around the window and kept SENT_TEXTS_TTL_MS for the same days, pages and
  * templates: the 30-day reads of «Продажи» and «Статистика» ask again and again. In the api they are kept in the
- * process's one memory (read-memo.ts), the same for both its pools and emptied by an erasure; with the memory switched
- * off, in a map of the same life. More days give more texts, never a
- * wrong one: a text is decided by itself, so a message of the window with an automated text is automated whatever
- * window found the text.
+ * process's one memory (read-memo.ts), the same for both its pools; with the memory switched off, in a map of the same
+ * life. More days give more texts, never a wrong one: a text is decided by itself, so a message of the window with an
+ * automated text is automated whatever window found the text.
  */
 export async function readAutomatedSentTexts(
   db: Database,
@@ -108,7 +107,7 @@ export async function readAutomatedSentTexts(
     drops: [],
     freshMs: SENT_TEXTS_TTL_MS,
     serveMs: SENT_TEXTS_TTL_MS,
-    bypass: (why) => (why === "erasure" ? read() : keptSentTexts(memoOf({ db })?.scope ?? db, key, read)),
+    bypass: () => keptSentTexts(memoOf({ db }) ?? db, key, read),
   }, read)];
 }
 

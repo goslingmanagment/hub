@@ -211,7 +211,7 @@ async function readBoard(db: Read, input: Kept & {
   const chats = [...(core?.talks ?? []).filter((one) => !again.has(one.conversation)), ...fresh.talks];
   const older = new Map([...core?.older ?? [], ...fresh.older].map((one) => [one.conversation, new Date(one.at)]));
   const accounts = eligible.flatMap((m): PulseAccount[] => {
-    // Erased since the core was read: nobody's row.
+    // The fan's row is gone since the core was read: nobody's.
     const one = live.get(m.member);
     return one ? [{ ...m, ...one, ...noTask, olderIn: one.conversation && !m.legacy ? older.get(one.conversation) ?? null : null }] : [];
   });
