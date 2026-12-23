@@ -11,7 +11,7 @@ import { useMe } from "@/shared/useMe";
 import { previewId } from "@/app/edition";
 import { rowsOf, todayShiftsOf } from "../my-shifts/model";
 import { useToday, useTodayShifts, WEEK_DAYS } from "./data";
-import "./home.css";
+import "./header.css";
 
 export default function HomeHeader({ team: leadsTeam, both }: { team: boolean; both: boolean }) {
   const { user } = useMe();

@@ -6,6 +6,7 @@ import { addDays, moscowToday } from "@agency_hub_core/ui/moscow";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
+import { Keep } from "@/shared/Keep";
 import { perHourMills } from "@/shared/metrics";
 import { ShiftLive } from "@/shared/ShiftLive";
 import { useWorkboardNav } from "@/shared/nav";
@@ -13,10 +14,11 @@ import { useMe } from "@/shared/useMe";
 import { MyMoneyBlock } from "../my-shifts/MyMoney";
 import { PeriodQualityLine } from "../my-shifts/MyQuality";
 import { reportStepOf, rowsOf, todayShiftsOf, type MyShiftRow, type ReportStep } from "../my-shifts/model";
-import { MyMatters } from "../waiting/MyMatters";
+import { MyMatters, useMyMatters } from "../waiting/MyMatters";
 import { WEEK_DAYS, useToday, useTodayNumbers, useTodayShifts } from "./data";
 import { MyPotsBlock } from "./MyPots";
 import { Balance } from "./Balance";
+import { useLastSeen } from "./lastSeen";
 import type { Days } from "./personalMetrics";
 // The quality line's look (`mys-quality`) is «Мои смены»'s own.
 import "../my-shifts/my-shifts.css";
@@ -89,7 +91,8 @@ function MyShift({ rows, loading, failed, simple = false }: {
   const quickReport = simple && row?.hub && row.state === "ongoing" && row.hub.phase !== "checking" && row.hub.phase !== "confirm"
     ? row.hub.shiftId : null;
   let body;
-  if (loading) body = <Skeleton height={96} radius={8} />;
+  // In the working row: about what a shift going on takes, for a first visit, which knows no height (Keep).
+  if (loading) body = <Skeleton height={simple ? 228 : 96} radius={8} />;
   else if (failed) body = <p className="ui-muted">Смены не пришли. Спросим Hub снова через минуту.</p>;
   else if (row === null || row.shift === null) {
     body = (
@@ -189,11 +192,16 @@ function ShiftNotes() {
 export function PersonalWork({ days }: { days: Days }) {
   const shifts = useTodayShifts();
   const today = moscowToday();
+  const { list, matters, personal } = useMyMatters(false);
+  const waits = useLastSeen("inbox", list.isPending ? null
+    : matters.length === 1 ? "one" : matters.length === 0 && personal && !list.isError ? "none" : "many");
   return (
-    <div className="today-work">
-      <MyShift rows={shifts.data && rowsOf(shifts.data.rows)} loading={shifts.isPending} failed={shifts.isError && !shifts.data} simple />
+    <div className="today-work" data-inbox={waits ?? "many"}>
+      <Keep name="today/shift">
+        <MyShift rows={shifts.data && rowsOf(shifts.data.rows)} loading={shifts.isPending} failed={shifts.isError && !shifts.data} simple />
+      </Keep>
       <Balance days={days} window={{ from: addDays(today, 1 - days), to: today }} />
-      <div className="today-card today-inbox"><MyMatters /></div>
+      <Keep name="today/inbox" waiting={list.isPending}><div className="today-card today-inbox"><MyMatters /></div></Keep>
     </div>
   );
 }

@@ -1,0 +1,15 @@
+.wb-studio.wb-today-intro .intro { margin-bottom: 0; flex-wrap: wrap; }
+.wb-studio.wb-today-intro .actions { flex-wrap: wrap; }
+@media (max-width: 760px) {
+  .wb-today-intro .intro .actions { gap: 7px; }
+  .wb-today-intro .intro .actions .btn { font-size: 13px; padding-inline: 10px; height: 36px; gap: 6px; }
+  .wb-today-intro .intro h1 { font-size: 26px; }
+}
+@media (max-width: 475px) {
+  .wb-today-intro .intro .actions .btn { padding-inline: 9px; }
+  .wb-today-intro .intro .actions .btn svg { display: none; }
+  .wb-today-intro .intro .status { font-size: 12.5px; gap: 5px; }
+}
+
+.wb-studio.wb-personal-intro .intro { flex-direction: row; align-items: center; gap: 10px; }
+.wb-personal-intro .intro .actions { width: auto; }

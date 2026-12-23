@@ -273,7 +273,9 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
             <span className="kpiName">{metrics[key].title}</span>
             <span className="kpiFigure">
               <strong>{display(key, now.values[key])}</strong>
-              <Change id={key} now={now.values[key]} before={before?.values[key] ?? null} />
+              {/* In a narrow tile the change is a line of its own: its place is there before the period compared with. */}
+              {compared.sales.isPending ? <span className="change" aria-hidden>{"\u00a0"}</span>
+                : <Change id={key} now={now.values[key]} before={before?.values[key] ?? null} />}
             </span>
           </button>
         ))}

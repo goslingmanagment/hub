@@ -1,26 +1,11 @@
+/* The home's frame and its working row: they come with the screen, before its parts are loaded. */
 .wb-today-intro { padding: 28px var(--wb-gutter) 0; }
-.wb-studio.wb-today-intro .intro { margin-bottom: 0; flex-wrap: wrap; }
-.wb-studio.wb-today-intro .actions { flex-wrap: wrap; }
 .wb-keep[data-keep^="today/head"] + .today { padding-top: 25px; }
 .wb-keep[data-keep^="today/head"] + .today .today-grid { gap: var(--wb-gap); }
-.wb-personal-card {
-  background: var(--ui-surface); border: 1px solid var(--ui-line); border-radius: var(--wb-radius); min-width: 0;
-  box-shadow: var(--wb-card-shadow), 0 2px 3px light-dark(transparent, rgb(0 0 0 / 1%));
-}
 @media (max-width: 760px) {
   .wb-today-intro { padding-top: 18px; }
-  .wb-today-intro .intro .actions { gap: 7px; }
-  .wb-today-intro .intro .actions .btn { font-size: 13px; padding-inline: 10px; height: 36px; gap: 6px; }
-  .wb-today-intro .intro h1 { font-size: 26px; }
-}
-@media (max-width: 475px) {
-  .wb-today-intro .intro .actions .btn { padding-inline: 9px; }
-  .wb-today-intro .intro .actions .btn svg { display: none; }
-  .wb-today-intro .intro .status { font-size: 12.5px; gap: 5px; }
 }
 
-.wb-studio.wb-personal-intro .intro { flex-direction: row; align-items: center; gap: 10px; }
-.wb-personal-intro .intro .actions { width: auto; }
 .today-work .today-shift__short { display: none; }
 .today-work .today-previous {
   display: flex;
@@ -32,26 +17,28 @@
   color: var(--ui-warn-text);
 }
 
-/* The working row sits above the personal history. Empty inboxes take no space. */
+/* The working row sits above the personal history. `data-inbox` (Own.tsx): how many matters wait. An empty inbox takes no space. */
 .today-work {
   display: grid;
   grid-template-columns: minmax(0, 2.07fr) minmax(311px, 1fr);
   gap: var(--wb-gap);
 }
-.today-work .today-inbox:empty { display: none; }
-.today-work:has(.today-inbox:empty):not(:has(.today-balance)) { grid-template-columns: minmax(0, 1fr); }
+/* The cards of a row end on one line, also while one of them holds the place it had last time (Keep). */
+.today-work > .wb-keep[data-keep]:not(:empty) { display: grid; grid-template-columns: minmax(0, 1fr); align-content: stretch; }
+.today-work[data-inbox="none"] > .wb-keep:last-child { display: none; }
+.today-work[data-inbox="none"]:not(:has(.today-balance)) { grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 1101px) {
-  /* A single matter fits below the balance. Several fit side by side under the working row. */
-  .today-work:has(.today-balance + .today-inbox .wt-line:only-child) > :first-child { grid-row: span 2; }
-  .today-balance + .today-inbox:not(:has(.wt-line:only-child)) { grid-column: 1 / -1; }
-  .today-balance + .today-inbox .wt-lines {
+  /* A single matter fits below the balance, or beside the shift when there is none. Several fit side by side under the row. */
+  .today-work[data-inbox="one"] > :first-child, .today-work[data-inbox="one"] > :empty + :last-child { grid-row: span 2; }
+  .today-work[data-inbox="many"] > :not(:empty) + :last-child { grid-column: 1 / -1; }
+  .today-work > :not(:empty) + :last-child .wt-lines {
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
     gap: var(--wb-gap);
     align-items: start;
   }
-  .today-balance + .today-inbox .wt-line + .wt-line {
+  .today-work > :not(:empty) + :last-child .wt-line + .wt-line {
     border-top: 0;
     border-left: 1px solid var(--ui-line);
     padding-left: var(--wb-gap);

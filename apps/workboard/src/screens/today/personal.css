@@ -1,4 +1,8 @@
-.wb-personal-card { padding: var(--wb-pad); }
+.wb-personal-card {
+  background: var(--ui-surface); border: 1px solid var(--ui-line); border-radius: var(--wb-radius); min-width: 0;
+  padding: var(--wb-pad);
+  box-shadow: var(--wb-card-shadow), 0 2px 3px light-dark(transparent, rgb(0 0 0 / 1%));
+}
 .wb-personal-card h2, .wb-personal-card h3 { margin: 0; font-weight: 610; line-height: 1.33; letter-spacing: -.025em; }
 .wb-personal-card h2 { font-size: 18px; }
 .wb-personal-card h3 { font-size: 15px; }

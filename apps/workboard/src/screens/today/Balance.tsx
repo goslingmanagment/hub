@@ -6,14 +6,16 @@ import { millsToNumber, sumMills } from "@agency_hub_core/shared";
 import { Modal, Money, Skeleton } from "@agency_hub_core/ui";
 import { formatDay, formatDayRange, formatMills } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
+import { Keep } from "@/shared/Keep";
 import { payableBalance } from "../my-shifts/MyMoney";
 import { useMyMoney } from "../my-shifts/money";
 import { useTodayPots } from "./data";
 import { splitWords } from "./MyPots";
+import { useLastSeen } from "./lastSeen";
 import type { Days } from "./personalMetrics";
 import "./balance.css";
 
-/** The balance is current. Accruals and distributions follow the personal chart's Moscow dates. */
+/** The balance is current. Accruals and distributions follow the personal chart's Moscow dates. Nothing to say: no place taken. */
 export function Balance({ days, window }: { days: Days; window: { from: string; to: string } }) {
   const money = useMyMoney(window, 5 * 60_000);
   const pots = useTodayPots(window);
@@ -22,52 +24,57 @@ export function Balance({ days, window }: { days: Days; window: { from: string; 
     ? pots.data : null;
   const balance = pay && payableBalance(pay);
   const potPay = money.failed ? null : pay?.potPay ?? null;
-  if (money.off && !answer && !pots.isPending && !pots.isError) return null;
+  const drawn = useLastSeen("balance", money.loading || (money.off && pots.isPending) ? null
+    : money.off && !answer && !pots.isError ? "none" : "some");
   return (
-    <section className="today-card today-balance" aria-label={money.off ? "Общак" : "Мой баланс"}>
-      {money.loading ? <Skeleton height={84} radius={8} /> : !money.off && (
-        <div className="today-pay">
-          <div className="today-balance__head">
-            <h2 className="today-card__title"><Wallet size={18} aria-hidden />Мой баланс</h2>
-            {pay && <Link to={`/money/mine?from=${window.from}&to=${window.to}`}>По дням <ArrowUpRight size={14} aria-hidden /></Link>}
-          </div>
-          {money.failed ? (
-            <button type="button" className="today-balance__retry" disabled={money.retrying} onClick={money.retry}>
-              Баланс недоступен. Повторить
+    <Keep name="today/balance" empty={drawn === "none"}>
+      {drawn !== "none" && (
+        <section className="today-card today-balance" aria-label={money.off ? "Общак" : "Мой баланс"}>
+          {money.loading ? <Skeleton height={84} radius={8} /> : !money.off && (
+            <div className="today-pay">
+              <div className="today-balance__head">
+                <h2 className="today-card__title"><Wallet size={18} aria-hidden />Мой баланс</h2>
+                {pay && <Link to={`/money/mine?from=${window.from}&to=${window.to}`}>По дням <ArrowUpRight size={14} aria-hidden /></Link>}
+              </div>
+              {money.failed ? (
+                <button type="button" className="today-balance__retry" disabled={money.retrying} onClick={money.retry}>
+                  Баланс недоступен. Повторить
+                </button>
+              ) : pay && balance ? (
+                <>
+                  <dl className="today-balance__pair">
+                    <div>
+                      <dt>К выплате</dt>
+                      <dd><Money mills={balance.amount} hint="Всё начисленное, что осталось выплатить за все дни." /></dd>
+                    </div>
+                    <div>
+                      <dt>Начислено за {days} дней</dt>
+                      <dd><Money mills={pay.accruedMills} hint="Заработок по учтённым отчётам, включая начисления с доли общака." /></dd>
+                    </div>
+                  </dl>
+                  {!answer && potPay && potPay.pots.length > 0 && <PotEarnings pay={potPay} days={days} />}
+                  {pay.balanceMills < 0 ? <small>{balance.note}</small> : pay.lastPayout && (
+                    <small className="today-balance__line">
+                      <span>Последняя выплата · {formatDay(pay.lastPayout.date)}</span>
+                      <Money mills={pay.lastPayout.amountMills} />
+                    </small>
+                  )}
+                  {pay.stale && <small className="today-balance__warn">Баланс не обновлялся больше двух часов</small>}
+                </>
+              ) : <small>Начислений пока нет</small>}
+            </div>
+          )}
+          {pots.isPending ? <Skeleton height={76} radius={8} /> : answer && (
+            <PotShare answer={answer} days={days} potPay={potPay} />
+          )}
+          {pots.isError && (
+            <button type="button" className="today-balance__retry" disabled={pots.isFetching} onClick={() => void pots.refetch()}>
+              {answer ? "Общак не обновился." : "Общак недоступен."} Повторить
             </button>
-          ) : pay && balance ? (
-            <>
-              <dl className="today-balance__pair">
-                <div>
-                  <dt>К выплате</dt>
-                  <dd><Money mills={balance.amount} hint="Всё начисленное, что осталось выплатить за все дни." /></dd>
-                </div>
-                <div>
-                  <dt>Начислено за {days} дней</dt>
-                  <dd><Money mills={pay.accruedMills} hint="Заработок по учтённым отчётам, включая начисления с доли общака." /></dd>
-                </div>
-              </dl>
-              {!answer && potPay && potPay.pots.length > 0 && <PotEarnings pay={potPay} days={days} />}
-              {pay.balanceMills < 0 ? <small>{balance.note}</small> : pay.lastPayout && (
-                <small className="today-balance__line">
-                  <span>Последняя выплата · {formatDay(pay.lastPayout.date)}</span>
-                  <Money mills={pay.lastPayout.amountMills} />
-                </small>
-              )}
-              {pay.stale && <small className="today-balance__warn">Баланс не обновлялся больше двух часов</small>}
-            </>
-          ) : <small>Начислений пока нет</small>}
-        </div>
+          )}
+        </section>
       )}
-      {pots.isPending ? <Skeleton height={76} radius={8} /> : answer && (
-        <PotShare answer={answer} days={days} potPay={potPay} />
-      )}
-      {pots.isError && (
-        <button type="button" className="today-balance__retry" disabled={pots.isFetching} onClick={() => void pots.refetch()}>
-          {answer ? "Общак не обновился." : "Общак недоступен."} Повторить
-        </button>
-      )}
-    </section>
+    </Keep>
   );
 }
 

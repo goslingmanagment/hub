@@ -49,8 +49,11 @@ function lastHeight(name: string): number {
 
 const waits = (box: HTMLElement) => box.childElementCount === 0 || box.querySelector(".ui-skel") !== null;
 
-/** `empty`: the block has its answer and nothing to show. It takes no place, and next time none is held for it. */
-export function Keep({ name, empty = false, children }: { name: string; empty?: boolean; children: ReactNode }) {
+/**
+ * `empty`: the block has its answer and nothing to show. It takes no place, and next time none is held for it.
+ * `waiting`: the block says it itself. One that goes back to its placeholder (another page picked) holds its place again.
+ */
+export function Keep({ name, empty = false, waiting, children }: { name: string; empty?: boolean; waiting?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const box = ref.current;
@@ -74,15 +77,17 @@ export function Keep({ name, empty = false, children }: { name: string; empty?: 
       sizes.observe(box);
     };
     const place = lastHeight(name);
-    if (waits(box)) {
+    if (waiting ?? waits(box)) {
       if (place > 0) {
         box.style.minHeight = `${place}px`;
         box.dataset.holding = box.childElementCount === 1 && box.firstElementChild!.classList.contains("ui-skel") ? "whole" : "";
       }
-      changes = new MutationObserver(() => {
-        if (!waits(box)) drawn();
-      });
-      changes.observe(box, { childList: true, subtree: true });
+      if (waiting === undefined) {
+        changes = new MutationObserver(() => {
+          if (!waits(box)) drawn();
+        });
+        changes.observe(box, { childList: true, subtree: true });
+      }
       late = window.setTimeout(drawn, LONGEST_MS);
     } else drawn();
     return () => {
@@ -90,6 +95,6 @@ export function Keep({ name, empty = false, children }: { name: string; empty?: 
       sizes.disconnect();
       window.clearTimeout(late);
     };
-  }, [name, empty]);
+  }, [name, empty, waiting]);
   return <div ref={ref} className="wb-keep" data-keep={name}>{children}</div>;
 }
