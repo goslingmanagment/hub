@@ -1,0 +1,107 @@
+import {
+  unpackViewer, WbRowSet, type WbCursor, type WbKindName, type WbNeed, type WbRevoked, type WbRowsState, type WbViewer, type WireChange, type WireRow,
+} from "@agency_hub_core/shared";
+
+/**
+ * The rows of this tab, in its memory alone: never in IndexedDB, a Service Worker or localStorage. They come with the page,
+ * by the stream and by what is loaded on the side, and an older revision never replaces a newer one, whichever came last.
+ */
+
+/** Past this many the oldest days nobody looks at are let go; opened again, they are asked for again. */
+export const ROWS_MAX = 60_000;
+
+/** Whoever reads the rows now: a screen's answer. */
+export interface RowWatcher {
+  /** What it is made of. Asked at every change: an answer of other rows is made of other kinds. */
+  kinds(): ReadonlySet<WbKindName>;
+  wake(): void;
+}
+
+/** Whose rows these are and up to which change: what the stream goes on from. */
+export interface RowsBase extends Pick<WbRowsState, "epoch" | "cursor" | "rights" | "schema" | "build"> {
+  viewer: WbViewer;
+}
+
+export const baseOf = ({ epoch, cursor, rights, schema, build, viewer }: WbRowsState): RowsBase =>
+  ({ epoch, cursor, rights, schema, build, viewer: unpackViewer(viewer) });
+
+export class RowStore {
+  private rows = new WbRowSet();
+  private readonly watchers = new Set<RowWatcher>();
+  private at: RowsBase | null = null;
+  /** Another memory altogether, or another reader's rights: whatever was built before is old. */
+  era = 0;
+
+  constructor(
+    /** From which day on somebody looks at the kind now: «» — at all of it. */
+    private readonly inUseFrom: (kind: WbKindName) => string = () => "",
+    private readonly max = ROWS_MAX,
+  ) {}
+
+  /** Null until the first answer. */
+  get base(): Readonly<RowsBase> | null {
+    return this.at;
+  }
+
+  get source(): Pick<WbRowSet, "read"> {
+    return this.rows;
+  }
+
+  get size(): number {
+    return this.rows.size;
+  }
+
+  version(kind: WbKindName): number {
+    return this.rows.version(kind);
+  }
+
+  /** A frame, whole, and one wake for it. «gap» — another frame went before it and did not come: nothing of this one is taken. */
+  apply(frame: { prev: WbCursor; cursor: WbCursor; changes: readonly WireChange[] }): "ok" | "gap" {
+    if (this.at === null || frame.prev !== this.at.cursor) return "gap";
+    this.at = { ...this.at, cursor: frame.cursor };
+    this.wake(this.rows.apply(frame.changes));
+    return "ok";
+  }
+
+  /** Parts loaded on the side: `rows` are everything there is of `parts`. The stream's place stays where it was. */
+  add(parts: readonly WbNeed[], rows: readonly WireRow[]): void {
+    const changed = this.rows.load(parts, rows);
+    this.wake(new Set([...changed, ...this.rows.trim(this.max, this.inUseFrom)]));
+  }
+
+  /** Everything anew, in one step: nobody sees the memory empty between the two. */
+  replace(base: RowsBase, rows: WbRowSet): void {
+    this.at = base;
+    this.rows = rows;
+    this.turn();
+  }
+
+  /** What the reader may no longer have, gone within this very call. */
+  drop(what: "all" | WbRevoked): void {
+    this.rows.drop(what);
+    if (what === "all") this.at = null;
+    this.turn();
+  }
+
+  watch(watcher: RowWatcher): () => void {
+    this.watchers.add(watcher);
+    return () => { this.watchers.delete(watcher); };
+  }
+
+  /** Everybody looks again. */
+  wakeAll(): void {
+    for (const watcher of [...this.watchers]) watcher.wake();
+  }
+
+  private turn(): void {
+    this.era += 1;
+    this.wakeAll();
+  }
+
+  private wake(changed: ReadonlySet<WbKindName>): void {
+    if (changed.size === 0) return;
+    for (const watcher of [...this.watchers]) {
+      if ([...watcher.kinds()].some((kind) => changed.has(kind))) watcher.wake();
+    }
+  }
+}

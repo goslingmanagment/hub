@@ -6,6 +6,7 @@ import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { FrameCaps, Gate, useFramePort, useRereadOnShow, watchFrameSeen } from "@/shared/frame";
 import { kernel as sessionKernel } from "@/shared/hub";
 import { setLiveActive } from "@/shared/live";
+import { RowsNote } from "@/shared/rows/RowsNote";
 import { ReportBoard } from "./Board";
 import { BoardKernel, useCurrentReport, useReport } from "./data";
 import { quietWhileFolded, startFrameLive, type FrameLive } from "./frameLive";
@@ -104,6 +105,7 @@ export function ReportScreen() {
         : shiftId === null
           ? <CurrentBoard host="tab" light={light} transport={null} />
           : <ShiftBoard key={shiftId} shiftId={shiftId} host="tab" light={light} transport={null} find={find} />}
+      <RowsNote floating />
     </BoardKernel.Provider>
   );
 }

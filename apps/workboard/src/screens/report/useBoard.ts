@@ -5,6 +5,7 @@ import type { ShiftReportResponse } from "@agency_hub_core/contracts";
 import { KernelApiError, hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { FrameCaps } from "@/shared/frame";
 import { previewId } from "@/app/document";
+import { useMoneyOff } from "@/shared/rows/useBuilt";
 import { useBoardWrite, type Write } from "./data";
 import { phaseConflictReport } from "./reread";
 import { stickOf } from "./floating";
@@ -89,6 +90,8 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   // The board's writes in one order: an older answer never replaces a newer board (saves.ts).
   const [order] = useState(writeOrder);
   const write = useBoardWrite(shiftId, order);
+  // Without a word from Hub nothing is signed or moved: what the board shows may be old already.
+  const pending = useMoneyOff() || write.isPending;
   // The comments (for the next shift, a sale's) and the copy's mark write apart: their saves never hold the phase's
   // press, nor show it as on its way.
   const commentWrite = useBoardWrite(shiftId, order);
@@ -547,7 +550,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
    * that did not save holds it back (its toast said why): the hand-in would go without it.
    */
   const submit = async () => {
-    if (pressing.current || write.isPending) return;
+    if (pressing.current || pending) return;
     pressing.current = true;
     setPressed("submit");
     try {
@@ -567,7 +570,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
    */
   const confirm = async () => {
     const candidate = board.candidate;
-    if (candidate === null || !board.canConfirm || !own || preview || pressing.current || write.isPending) return;
+    if (candidate === null || !board.canConfirm || !own || preview || pressing.current || pending) return;
     pressing.current = true;
     setPressed("confirm");
     try {
@@ -632,7 +635,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
    * first («Вернуть в черновик»); a counted report is never reopened: the person's open shift, the search open there.
    */
   const openFind = async () => {
-    if (!own || preview || write.isPending) return;
+    if (!own || preview || pending) return;
     if (board.phase === "draft") {
       setMenu(null);
       setPanel("find");
@@ -797,7 +800,7 @@ export function useBoard({ report, host, transport, light, findOnOpen }: {
   };
 
   return {
-    board, report, host, own, preview, editing, pending: write.isPending, pressed, seenMills, mainRef,
+    board, report, host, own, preview, editing, pending, pressed, seenMills, mainRef,
     menu, menuRow, setMenu, panel, setPanel, ask, setAsk, edit, noteDraft, noteShown, cancelNote, beforeOpen, setBeforeOpen,
     lit, selected, setSelected, miss,
     toastText, toast, run, show, showLater, showMany, reveal,

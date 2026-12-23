@@ -22,7 +22,7 @@ export type WbBuilt<Answer> =
  * away, so a builder names nothing beforehand and cannot forget to.
  */
 export function wbBuild<Query, Answer>(
-  builder: WbBuilder<Query, Answer>, set: WbRowSet, query: Query, viewer: WbViewer, now: Date,
+  builder: WbBuilder<Query, Answer>, set: Pick<WbRowSet, "read">, query: Query, viewer: WbViewer, now: Date,
 ): WbBuilt<Answer> {
   const needs: WbNeed[] = [];
   const kinds = new Set<WbKindName>();

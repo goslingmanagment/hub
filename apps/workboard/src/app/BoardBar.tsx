@@ -2,6 +2,8 @@ import { ChevronRight, LockKeyhole } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useMatches } from "react-router";
 import { carryParams } from "@/shared/links";
+import { RowsNote } from "@/shared/rows/RowsNote";
+import { useFresh } from "@/shared/rows/useBuilt";
 import type { ScreenHandle } from "./routes.js";
 import { formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { MOSCOW_TIME_ZONE } from "@agency_hub_core/ui/moscow";
@@ -37,13 +39,18 @@ function BoardClock() {
     };
   }, []);
   const day = dayFormat.format(now);
+  // «Нет связи, данные на 14:05» stands in place of the clock: two times side by side would be read as one.
+  const { asOf } = useFresh();
   return (
     <>
       <span className="wb-boardbar-day">{day.charAt(0).toUpperCase() + day.slice(1)}</span>
-      <span className="wb-boardbar-hub" title="Время Workboard по Москве">
-        <LockKeyhole size={13} aria-hidden />
-        Hub · {formatTimeOfDay(now)} МСК
-      </span>
+      {asOf === null && (
+        <span className="wb-boardbar-hub" title="Время Workboard по Москве">
+          <LockKeyhole size={13} aria-hidden />
+          Hub · {formatTimeOfDay(now)} МСК
+        </span>
+      )}
+      <RowsNote />
     </>
   );
 }

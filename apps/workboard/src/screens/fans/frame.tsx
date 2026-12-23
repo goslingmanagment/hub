@@ -14,7 +14,6 @@ import type { BackTarget } from "@/shared/links";
 import { PageFilter } from "@/shared/PageFilter";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { usePageFilter as useAddressPage } from "@/shared/usePageFilter";
-import type { HubPage } from "@/shared/usePages";
 import { useMe } from "@/shared/useMe";
 import "@agency_hub_core/ui/styles/console.css";
 import "@agency_hub_core/ui/styles/console-pages.css";
@@ -32,7 +31,7 @@ export function useFanPages() {
   return useQuery(fanPagesQuery());
 }
 
-type CatalogPage = HubPage;
+type CatalogPage = NonNullable<ReturnType<typeof useFanPages>["data"]>[number];
 
 /** The console's shell context, as the moved screens ask it. */
 export function useDashboardShell() {

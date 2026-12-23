@@ -9,6 +9,7 @@ import { kernel, queryClient, signInHref } from "@/shared/hub";
 import { carryParams } from "@/shared/links";
 import { forgetMenu, navWaiting, useMenuHolds, useWorkboardNav } from "@/shared/nav";
 import { boardHome } from "@/shared/start";
+import { RowsNote } from "@/shared/rows/RowsNote";
 import { useMe } from "@/shared/useMe";
 import { RestoredPeriod, useRestoredPeriod } from "@/shared/usePeriod";
 import { useScrollMemory } from "@/shared/scroll";
@@ -129,6 +130,7 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
         setSearchOpen={setSearchOpen}
       >
         {preview ? <PreviewBar /> : <BoardBar role={role} sectionId={current} canPreview={me.isOwner} />}
+        {!preview && <RowsNote floating />}
         {children}
       </PlaceFrame>
     </div>

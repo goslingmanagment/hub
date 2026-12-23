@@ -7,11 +7,14 @@
  * `vite --mode demo` (each app's vite.config.ts imports it lazily), never part
  * of a production bundle.
  */
-import type { Plugin } from "vite";
+import type { Plugin, ViteDevServer } from "vite";
+import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { kernelOperations } from "../sdk/src/operations.ts";
 import { routeSchemas } from "../contracts/src/routes.ts";
+import { WORKBOARD_SNAPSHOT_ID, type WorkboardSnapshot } from "../contracts/src/routes-workboard-rows.ts";
 import { PASSWORD_ONLY_OPERATIONS } from "../contracts/src/web-session-scopes.ts";
 import { demoError, isDemoReply, type DemoRequest, type DemoRole } from "./core.ts";
 
@@ -70,6 +73,14 @@ function readCookie(request: IncomingMessage, name: string): string | undefined 
   return undefined;
 }
 
+/** Who the demo's cookies say is signed in; the extension's sign-in makes an owner a chatter. */
+function whoAsks(request: IncomingMessage): { role: DemoRole; narrow: boolean; anon: boolean } {
+  const cookie = readCookie(request, ROLE_COOKIE);
+  const narrow = readCookie(request, NARROW_COOKIE) === "1";
+  const own = ROLES.find((item) => item === cookie) ?? "owner";
+  return { role: narrow && own === "owner" ? "chatter" : own, narrow, anon: cookie === "anon" };
+}
+
 async function readBody(request: IncomingMessage): Promise<unknown> {
   if (request.method === "GET" || request.method === "HEAD") return null;
   const chunks: Buffer[] = [];
@@ -95,6 +106,22 @@ function send(response: ServerResponse, status: number, body: unknown): void {
   response.end(JSON.stringify(body));
 }
 
+/** Hub speaks this often on the stream of Workboard's rows. */
+const BEAT_MS = 5_000;
+
+type StreamEvent = { t: string; cursor?: string; now?: string };
+
+/** The same events as the JSON answer, then the beat until the page leaves. */
+function stream(request: IncomingMessage, response: ServerResponse, events: readonly StreamEvent[]): void {
+  response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
+  const write = (event: StreamEvent) => response.write(`id: ${event.cursor ?? ""}\nevent: ${event.t}\ndata: ${JSON.stringify(event)}\n\n`);
+  events.forEach(write);
+  const timer = setInterval(() => {
+    for (const event of events) if (event.t === "beat") write({ ...event, now: new Date().toISOString() });
+  }, BEAT_MS);
+  request.on("close", () => clearInterval(timer));
+}
+
 type SchemaLike = { safeParse: (value: unknown) => { success: boolean; error?: { message: string } } };
 
 function responseSchema(key: string, status: number): SchemaLike | undefined {
@@ -117,6 +144,22 @@ export interface DemoApiOptions {
    * visitor there, as in production, and gets a choice of role instead of a 404.
    */
   signInPage?: boolean;
+  /** Send the page with Workboard's rows inside, as Hub does, in the scenarios that have them (fixtures/workboard-rows.ts). */
+  rows?: boolean;
+}
+
+/** The app's page with its snapshot, before the script that starts it; null — a page as Vite serves it. */
+async function pageWithRows(server: ViteDevServer, request: IncomingMessage, path: string): Promise<string | null> {
+  const { role, narrow, anon } = whoAsks(request);
+  if (anon || request.headers.accept?.includes("text/html") !== true) return null;
+  const { workboardSnapshot } = await server.ssrLoadModule(FIXTURES) as { workboardSnapshot: (request: DemoRequest) => WorkboardSnapshot | null };
+  const snapshot = workboardSnapshot({
+    params: {}, query: {}, body: null, now: new Date(), role, narrow, scenario: readCookie(request, SCENARIO_COOKIE), cookie: (name) => readCookie(request, name),
+  });
+  if (snapshot === null) return null;
+  const html = await server.transformIndexHtml(path, await readFile(join(server.config.root, "index.html"), "utf8"));
+  const script = `<script type="application/json" id="${WORKBOARD_SNAPSHOT_ID}">${JSON.stringify(snapshot).replaceAll("<", "\\u003c")}</script>`;
+  return html.replace(/<body[^>]*>/, (body) => body + script);
 }
 
 /** Only a path of this host: never another origin. */
@@ -246,7 +289,12 @@ export function demoApi(options: DemoApiOptions = {}): Plugin {
         }
 
         if (!url.pathname.startsWith("/api/")) {
-          next();
+          if (options.rows !== true) return next();
+          pageWithRows(server, request, url.pathname).then((html) => {
+            if (html === null) return next();
+            response.setHeader("content-type", "text/html; charset=utf-8");
+            response.end(html);
+          }, next);
           return;
         }
 
@@ -268,17 +316,14 @@ export function demoApi(options: DemoApiOptions = {}): Plugin {
             if (existing === undefined) query[key] = value;
             else query[key] = Array.isArray(existing) ? [...existing, value] : [existing, value];
           }
-          const roleCookie = readCookie(request, ROLE_COOKIE);
-          if (roleCookie === "anon" && route.key === "me") {
+          const { role, narrow, anon } = whoAsks(request);
+          if (anon && route.key === "me") {
             send(response, 401, { error: "unauthorized", message: "Демо: вход не выполнен", statusCode: 401 });
             return;
           }
-          const narrow = readCookie(request, NARROW_COOKIE) === "1";
-          const ownRole = ROLES.find((item) => item === roleCookie) ?? "owner";
-          const role = narrow && ownRole === "owner" ? "chatter" : ownRole;
           const preview = request.headers["x-workboard-preview"];
           if (preview !== undefined || route.key === "workboardPreviewChatters") {
-            if (role !== "owner" || roleCookie === "anon" || (method !== "GET" && route.key !== "spenderBatch")) {
+            if (role !== "owner" || anon || (method !== "GET" && route.key !== "spenderBatch")) {
               send(response, 403, { error: "forbidden", message: "Только просмотр для владельца", statusCode: 403 });
               return;
             }
@@ -336,6 +381,9 @@ export function demoApi(options: DemoApiOptions = {}): Plugin {
               send(response, 500, { error: "internal", message: `Демо: ${route.key} не прошёл схему`, statusCode: 500 });
               return;
             }
+          }
+          if (route.key === "workboardStream" && status === 200 && request.headers.accept?.includes("text/event-stream") === true) {
+            return stream(request, response, (body as { events: readonly StreamEvent[] }).events);
           }
           send(response, status, body);
         })();

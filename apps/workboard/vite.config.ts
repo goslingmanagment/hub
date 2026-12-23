@@ -110,6 +110,7 @@ export default defineConfig(({ command, mode }) => {
       home: () => base(),
       // No console beside it: the sign-in Workboard sends a signed-out visitor to is the demo's own page.
       signInPage: true,
+      rows: true,
     })));
   }
 

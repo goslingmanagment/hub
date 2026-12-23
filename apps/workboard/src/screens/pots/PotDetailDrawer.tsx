@@ -35,6 +35,7 @@ import {
 import { formatDateTime, formatDay, formatMills } from "@agency_hub_core/ui/format";
 import { moscowToday } from "@agency_hub_core/ui/moscow";
 import { kernel } from "@/shared/hub";
+import { useMoneyOff } from "@/shared/rows/useBuilt";
 import { useSearchParam } from "@/shared/useSearchParam";
 import { ChainMoney } from "@/shared/saleChain";
 import { PotFormModal } from "./PotFormModal";
@@ -286,7 +287,8 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
   ];
 
   const isPagePot = currentPot.intakeReasons.length > 0;
-  const canPost = currentPot.state === "open" && preview !== null && preview.error === null && preview.lines.length > 0;
+  const off = useMoneyOff();
+  const canPost = !off && currentPot.state === "open" && preview !== null && preview.error === null && preview.lines.length > 0;
 
   return (
     <>
@@ -680,7 +682,7 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
           actions={
             <>
               <Button variant="ghost" onClick={() => setReverseTarget(null)} disabled={reverseMutation.isPending}>Отмена</Button>
-              <Button variant="danger" onClick={() => reverseMutation.mutate()} disabled={reverseMutation.isPending}>
+              <Button variant="danger" onClick={() => reverseMutation.mutate()} disabled={off || reverseMutation.isPending}>
                 {reverseMutation.isPending ? "Сторнируем…" : "Сторнировать"}
               </Button>
             </>

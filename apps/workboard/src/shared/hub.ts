@@ -1,5 +1,6 @@
 import { MutationCache, QueryClient } from "@tanstack/react-query";
-import { createClient, kernelOperations } from "@kernel/sdk";
+import { createClient, kernelOperations, type KernelClientOptions } from "@kernel/sdk";
+import { parseWbCursor, WB_CURSOR_HEADER, type WbCursor } from "@agency_hub_core/shared";
 import { createHubClient, hubErrorStatus, hubFetch, type KernelClient } from "@agency_hub_core/ui/hubClient";
 import { toast } from "@agency_hub_core/ui";
 import { previewId } from "@/app/document";
@@ -20,14 +21,27 @@ export function signInHref(returnTo: string = `${window.location.pathname}${wind
 let leaving = false;
 
 /** An expired session: forget what was read, go to sign in, come back to the same place. */
-function goSignIn() {
+export function goSignIn() {
   if (leaving) return;
   leaving = true;
   queryClient.clear();
   window.location.assign(signInHref());
 }
 
-const sessionClient = createHubClient({ onSessionExpired: goSignIn, fetch: bootFetch(hubFetch) });
+let written: (cursor: WbCursor) => void = () => undefined;
+/** Hears of every write of this tab: the rows of the screens have it from this cursor on. */
+export const onWritten = (listener: (cursor: WbCursor) => void): void => { written = listener; };
+
+const sessionFetch = bootFetch(hubFetch);
+const sessionClient = createHubClient({
+  onSessionExpired: goSignIn,
+  fetch: async (input, init) => {
+    const response = await sessionFetch(input, init);
+    const cursor = response.headers.get(WB_CURSOR_HEADER);
+    if (cursor !== null && parseWbCursor(cursor) !== null) written(cursor as WbCursor);
+    return response;
+  },
+});
 if (import.meta.env.DEV) warnOfUnusedBoot();
 
 /** The selector is the only owner read available to the preview's chrome. Never hand this client to a screen. */
@@ -48,12 +62,15 @@ const previewFetch: typeof fetch = async (input, init) => {
   return response;
 };
 
-let current: KernelClient = previewId === null ? sessionClient : createClient({
+/** The reader's own way to Hub, for what is not one answer (the stream of the rows). */
+export const streamOptions: KernelClientOptions = {
   baseUrl: "",
   auth: { mode: "cookie" },
-  fetch: previewFetch,
+  fetch: previewId === null ? hubFetch : previewFetch,
   onAuthError: (error) => { if (error.status === 401) goSignIn(); },
-});
+};
+
+let current: KernelClient = previewId === null ? sessionClient : createClient(streamOptions);
 
 /**
  * Workboard's one client. In the extension's frame (`setFrameClient`, products package R5: «Записать кастом» and

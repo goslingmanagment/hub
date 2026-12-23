@@ -125,6 +125,9 @@ Every screen of both apps on an invented agency, with no Docker and no API:
 
 - `/__demo/role?as=owner|team_lead|chatter` switches who is signed in; `&narrow=1` is the narrow session the extension
   opens. A team lead and a chatter land in Workboard.
+- The cookie `hub-demo-scenario=rows` is Workboard made of rows: the page with its snapshot, the stream, `rows`; without it
+  they answer 404, as Hub does to whoever is not served. `rows-checking`, `rows-behind`, `rows-ledger` show what the header
+  says of the data's age. A new kind adds its rows to `fixtures/workboard-rows.ts`.
 - The data is `packages/demo/fixtures/`, typed by the contracts, so `pnpm typecheck` finds a fixture that fell behind.
 - Hub's dev servers pass `/workboard` on to Workboard's (5190 for the demo, 5191 for `pnpm dev`): run it beside.
 - To see the two names and the switcher between the products, open `http://hub.localhost:5180` and
