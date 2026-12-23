@@ -22,7 +22,7 @@ export const matterCheckKind: WbKind<WbMatterCheckDoc, null> = {
     { table: "matter_checks", keysOf: async (marks) => marks.flatMap((mark) => (mark.ref === null ? [] : [mark.ref])) },
     // Whose matters of the kind are open: they read «не проверено» of it too. A matter that is gone does not say its kind.
     { table: "matters", keysOf: (marks, db) => (marks.some((mark) => mark.op === "D") ? everyKind(db) : kindsOf(db, marks.map((mark) => String(mark.rowId)))) },
-    { view: "wb_v_matter_checks" },
+    { view: "wb_v_matter_checks", feeds: ["doc.checked"] },
   ],
   async compute(db, keys, now) {
     const checks = await checksOf(db, keys);

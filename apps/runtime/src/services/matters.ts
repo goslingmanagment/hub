@@ -16,6 +16,7 @@ import {
   isTeamQuestionMatterKind,
   isReversalMatterKind,
   isOnlyfansRegistrationMatterKind,
+  isWorkboardMatterKind,
   type AgentMatterCloseBody,
   type AgentMatterCommentBody,
   type AgentMatterCommentResponse,
@@ -355,11 +356,11 @@ export interface AgentMatterScope {
 export async function agentOpenMatter(app: MattersApp, scope: AgentMatterScope, body: AgentMatterOpenBody, now: Date = new Date()): Promise<AgentMatterResponse> {
   // The kinds Hub's server keeps — the mirrors', the system state's, the checks' of package K, the custom checks'
   // of package I, the shift report's of package F, a newcomer's way of package J, the claims' of package G, a
-  // question's to whoever decides and a chargeback's review (0454) — are never an agent's.
+  // question's to whoever decides, a chargeback's review (0454) and Workboard's rows — are never an agent's.
   if (isMatterMirrorKind(body.kind) || isMatterServerKind(body.kind) || isMatterCheckKind(body.kind) || isCustomOrderCheckKind(body.kind)
     || isShiftReportMatterKind(body.kind) || isMatterPersonStartKind(body.kind) || isReportPostMatterKind(body.kind)
     || isSaleClaimMatterKind(body.kind) || isPotMatterKind(body.kind) || isTeamQuestionMatterKind(body.kind)
-    || isReversalMatterKind(body.kind) || isOnlyfansRegistrationMatterKind(body.kind)) {
+    || isReversalMatterKind(body.kind) || isOnlyfansRegistrationMatterKind(body.kind) || isWorkboardMatterKind(body.kind)) {
     throw notAgents(body.key);
   }
   const owner: MatterOwner = "user" in body.owner ? { userId: (await personOf(app, body.owner.user)).userId } : { role: body.owner.role };
@@ -436,7 +437,7 @@ export function matterClosedWhere(matter: Pick<MatterRow, "kind" | "source">): s
   if (isReversalMatterKind(kind)) return "the reversal's own step: chargeback.ack, or «Проверено» in «Ждут вас»";
   if (matter.source === "agent" && !isMatterMirrorKind(kind) && !isMatterServerKind(kind) && !isMatterCheckKind(kind)
     && !isShiftReportMatterKind(kind) && !isMatterPersonStartKind(kind) && !isReportPostMatterKind(kind)
-    && !isOnlyfansRegistrationMatterKind(kind)) return null;
+    && !isOnlyfansRegistrationMatterKind(kind) && !isWorkboardMatterKind(kind)) return null;
   if (matter.source === "ledger") return "the ledger: it closes when the ledger's cause is gone";
   if (matter.source === "contentops") return "ContentOps: it closes when its cause there is gone";
   if (matter.source === "person") return "the person's own step";

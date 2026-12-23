@@ -13,6 +13,8 @@ import {
 } from "@agency_hub_core/db";
 
 import type { AppContext } from "../bootstrap.ts";
+import { workboardDays, workboardQueues } from "../workboard/health.ts";
+import { WB_KINDS } from "../workboard/registry.ts";
 import { sampleSyncEngineMetrics, syncMetricsDue } from "../sync/engine/metrics.ts";
 import { createFanslyRegistry } from "../sync/fansly/registry.ts";
 import { loadEffectiveConfigField } from "./effective-config.ts";
@@ -75,6 +77,11 @@ export const GOLDEN_SIGNAL_THRESHOLDS_MS: Record<string, number> = {
   // Its wedge gauge: a pending live receipt older than 10 min means no apply
   // path is acking (absence of visible messages alone is never health).
   ws_live_pending_age: 600_000,
+  // Workboard's rows: a write no row has answered. A lane takes seconds; minutes mean it does not get through.
+  workboard_chat_mark_age: 300_000,
+  workboard_work_mark_age: 300_000,
+  // The days of sales have a loop of their own; today and yesterday go first in it.
+  workboard_day_mark_age: 300_000,
   // Fast-reply freshness PR3: per-family observation-backlog gauges (health
   // floors) ride the p95 slot so the existing breach latch covers them.
   ...Object.fromEntries(
@@ -312,6 +319,10 @@ export async function computeGoldenSignals(
     failedProbes.push("ws_live_pending_age");
   }
 
+  const now = new Date();
+  const queues = await workboardQueues(app.db, WB_KINDS, now);
+  const markAge = (since: Date | null) => (since === null ? 0 : now.getTime() - since.getTime());
+
   return {
     samples: [
       ...toSamples("capture", capture),
@@ -325,6 +336,9 @@ export async function computeGoldenSignals(
       ...floorSamples,
       ...(deliveryHistorySamples ?? []),
       ...liveSamples,
+      ...gaugeSample("workboard_chat_mark_age", markAge(queues.chat.marksSince)),
+      ...gaugeSample("workboard_work_mark_age", markAge(queues.work.marksSince)),
+      ...gaugeSample("workboard_day_mark_age", (await workboardDays(app.db, now)).freshMs),
       // H2 (INC-001): threshold-free quarantine counters (health-floors.ts).
       ...await computeQuarantineGaugeSamples(app.db),
     ],

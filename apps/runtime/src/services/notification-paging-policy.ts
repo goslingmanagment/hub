@@ -219,6 +219,10 @@ export function notificationPagingPolicyFor(
     // breaks today, and the owner decides (raise the cap, switch it off).
     return digestOnly();
   }
+  if (kind === "capture_payload_parity" && subKey?.startsWith("workboard:")) {
+    // The rows of a kind of Workboard's: a kind found wrong again within the hour is the same alert.
+    return immediate(HOUR_MS);
+  }
   if (kind === "db_disk_usage" && subKey === "runway_warning") {
     // A 30-day runway that hovers at 29 days flips hourly; the warning is
     // useful once, and its all-clear is only news after a full day.

@@ -2,6 +2,7 @@ import type { WbLane } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { startPgListener } from "../services/pg-listen.ts";
+import { startWbAudit } from "./audit.ts";
 import { startWbDays } from "./day-loop.ts";
 import { SaleDays, WB_DAY_KIND } from "./days.ts";
 import { WbLaneSteps, startWbLane } from "./lane.ts";
@@ -15,9 +16,9 @@ const LANES: readonly WbLane[] = ["chat", "work"];
 
 /**
  * Workboard's rows in the scheduler process: two lanes, the days of sales beside the second (day-loop.ts), the ear for
- * `wb_dirty`, the mirror of the ledger and the nudge to it. Only the leader starts them, so each lane and the mirror have
- * one writer. The switch `workboardRows` is read live: `off` throws the marks away, computes nothing and asks the ledger
- * nothing.
+ * `wb_dirty`, the auditor (audit.ts), the mirror of the ledger and the nudge to it. Only the leader starts them, so each
+ * lane and the mirror have one writer. The switch `workboardRows` is read live: `off` throws the marks away, computes
+ * nothing and asks the ledger nothing.
  */
 export async function startWorkboard(app: AppContext, options: { onFatal(error: unknown): void }): Promise<{ stop(): Promise<void> }> {
   // A build without a kind's formula fails here, at the start, and not at the lane's first step.
@@ -43,11 +44,14 @@ export async function startWorkboard(app: AppContext, options: { onFatal(error: 
     onListening: wakeAll,
     logger: app.logger,
   });
+  const audit = startWbAudit({
+    app, pool: app.pool, kinds: WB_KINDS, ruleHashOf: (kind) => ruleHashes.get(kind)!, mode, wake: (lane) => lanes[lane].wake(), onFatal: options.onFatal,
+  });
   const mirror = startLedgerMirror(app);
   return {
     async stop() {
       await listener.close();
-      await Promise.all([lanes.chat.stop(), lanes.work.stop(), days.stop(), mirror.stop(), nudge.stop()]);
+      await Promise.all([lanes.chat.stop(), lanes.work.stop(), days.stop(), audit.stop(), mirror.stop(), nudge.stop()]);
     },
   };
 }

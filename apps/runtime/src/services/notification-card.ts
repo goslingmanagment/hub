@@ -1,7 +1,7 @@
 import type { NotificationIncidentRow, TelegramIncidentCard } from "@agency_hub_core/db";
 import { ruPlural } from "@agency_hub_core/look";
 
-import { aiProviderAccountOfIncidentSubKey, incidentTitleForKind, parseIncidentSubKey } from "./notification-incidents.ts";
+import { aiProviderAccountOfIncidentSubKey, incidentTitleForKind, parseIncidentSubKey, WORKBOARD_ROWS_SUBKEY } from "./notification-incidents.ts";
 import { burnAmounts } from "./notification-live.ts";
 import { durationRu } from "./notification-ru.ts";
 
@@ -106,6 +106,10 @@ export function ownerAlert(incident: Incident, page: string | null, origin: stri
       "Откройте уведомления страницы и прочитайте письмо OnlyFans.");
   }
   const title = incidentTitleForKind({ kind: incident.kind, subKey: sub }, "ru");
+  if (incident.kind === "capture_payload_parity" && sub?.startsWith(WORKBOARD_ROWS_SUBKEY)) {
+    // One mistake of a rule reaches several kinds of rows at once.
+    return alert(title, "Hub пересчитывает найденные строки и сверяет остальные.", "Если сообщение не закроется за сутки, проверьте сбой в Hub.\n" + hub, "workboard:rows", 1);
+  }
   return alert(title, incident.stream ? "Поток " + incident.stream : "", "Проверьте сбой в Hub.\n" + hub);
 }
 

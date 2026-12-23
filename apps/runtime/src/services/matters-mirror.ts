@@ -41,6 +41,7 @@ import { readTeamLedgerQuestions } from "./ledger-questions.ts";
 import { readTeamLedgerReports } from "./ledger-team-reports.ts";
 import { matterMirrorPeriodMs } from "./matter-kinds.ts";
 import { matterWeight, reconcileKindMatters } from "./matters.ts";
+import { WORKBOARD_ROWS_SUBKEY } from "./notification-incidents.ts";
 import { listPublicationsWire } from "./publications.ts";
 import { SHIFT_REPORT_AFTER_PAID_KIND } from "./shift-report-draft.ts";
 import { getSyncBlocksOverview } from "./sync-blocks.ts";
@@ -205,7 +206,8 @@ export const CHATSPACE_SCREEN_PATH = "/api/v1/chatspace-browser/screen";
 /**
  * The open failures that wait for a person: not the OnlyFans API's while its
  * key is off, not a page's blocked login, which is a matter of its own
- * (`page.login_needed`). The ChatSpace tab signed out says so plainly and leads
+ * (`page.login_needed`), not Workboard's rows found wrong (`workboard.mismatch`,
+ * services/workboard-matters.ts). The ChatSpace tab signed out says so plainly and leads
  * straight to the tab's screen.
  */
 export function failureItems(
@@ -215,6 +217,7 @@ export function failureItems(
   return incidents
     .filter((incident) => !(input.ofapiOff && isOfapiOffIncident(incident)))
     .filter((incident) => !(incident.kind === "auth_blocked" && incident.pageLabel !== null && input.loginPages.has(incident.pageLabel)))
+    .filter((incident) => !incident.incidentKey.startsWith(`capture_payload_parity:global:${WORKBOARD_ROWS_SUBKEY}`))
     .map((incident) => ({
       key: `incident.open:${incident.id}`,
       // The console's words for the kind («Система → Сбои»), its code only for a kind the dictionary does not know.

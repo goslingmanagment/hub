@@ -375,6 +375,7 @@ export * from "./repositories/voice-profiles.ts";
 export * from "./repositories/voice-provider-health.ts";
 // Chat Memory week 3: win back (0309).
 export * from "./repositories/winback.ts";
+export * from "./repositories/workboard-audit.ts";
 export * from "./repositories/workboard-catalog.ts";
 export * from "./repositories/workboard-home.ts";
 // The mirror of the agency ledger (0490), kept by the scheduler.

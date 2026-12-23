@@ -155,13 +155,22 @@ export interface WbKindState {
   rebuilding: boolean;
   /** The first day whose rows are all there; null — the first pass is not done yet, nobody may be answered from them. */
   filledFrom: string | null;
+  /** «Сверено»: no row of it was found wrong since the last whole pass that found none. */
+  verified: boolean;
+  /** The moment its rows are surely right for; null — not yet known. */
+  verifiedAt: Date | null;
+  /** The last key the auditor's whole pass looked at, `''` — none yet; null — no pass is under way. */
+  passCursor: string | null;
 }
 
 export async function readWbKinds(db: Database): Promise<Map<string, WbKindState>> {
-  const result = await db.execute<{ kind: string; lane: WbLane; schema: number; rule_hash: string; rebuilding: boolean; filled_from: string | null }>(sql`
-    select kind, lane, schema, rule_hash, rebuilding, filled_from::text from wb_kinds`);
+  const result = await db.execute<{
+    kind: string; lane: WbLane; schema: number; rule_hash: string; rebuilding: boolean; filled_from: string | null;
+    verified: boolean; verified_at: Stamp | null; pass_cursor: string | null;
+  }>(sql`select kind, lane, schema, rule_hash, rebuilding, filled_from::text, verified, verified_at, pass_cursor from wb_kinds`);
   return new Map(result.rows.map((row) => [row.kind, {
     kind: row.kind, lane: row.lane, schema: Number(row.schema), ruleHash: row.rule_hash, rebuilding: row.rebuilding, filledFrom: row.filled_from,
+    verified: row.verified, verifiedAt: date(row.verified_at), passCursor: row.pass_cursor,
   }]));
 }
 
@@ -180,20 +189,20 @@ export async function listStoredWbKeys(db: Database, kind: string): Promise<stri
 }
 
 /**
- * Every row of the kind is to be computed anew: it is not sure of itself until the last of `keys` is done. The rows as
- * they are may be read meanwhile, unless they are of another shape.
+ * Every row of the kind is to be computed anew. The rows as they are may be read meanwhile, unless they are of another
+ * shape. It is no mistake: a kind that was sure of its rows stays so, and a pass of the auditor under way begins again
+ * after it.
  */
 export async function startWbRebuild(db: Database, input: {
   lane: WbLane; kind: string; schema: number; ruleHash: string; keys: readonly string[]; at: Date;
 }): Promise<void> {
-  const at = sql`${iso(input.at)}::timestamptz`;
   await db.execute(sql`
-    insert into wb_kinds (kind, lane, schema, rule_hash, rebuilding, dirty_since)
-    values (${input.kind}, ${input.lane}, ${input.schema}, ${input.ruleHash}, true, ${at})
+    insert into wb_kinds (kind, lane, schema, rule_hash, rebuilding)
+    values (${input.kind}, ${input.lane}, ${input.schema}, ${input.ruleHash}, true)
     on conflict (kind) do update set
       filled_from = case when wb_kinds.schema = excluded.schema then wb_kinds.filled_from end,
-      lane = excluded.lane, schema = excluded.schema, rule_hash = excluded.rule_hash, rebuilding = true, verified = false,
-      dirty_since = coalesce(wb_kinds.dirty_since, excluded.dirty_since)`);
+      lane = excluded.lane, schema = excluded.schema, rule_hash = excluded.rule_hash, rebuilding = true,
+      pass_started_at = null, pass_cursor = null`);
   await db.execute(sql`delete from wb_dirty where lane = ${input.lane} and src = ${WB_KEY_MARK} and ref = ${input.kind}`);
   await markWbKeys(db, input);
 }
@@ -201,11 +210,19 @@ export async function startWbRebuild(db: Database, input: {
 /** A kind goes back to the beginning of the calendar unless it says from which day it has rows. */
 const WB_FROM_THE_START = "2000-01-01";
 
-/** Of these kinds, the ones whose last asked row is done: they are whole again. A row that fails and is put off holds none. */
+/**
+ * Of these kinds, the ones whose last asked row is done: they are whole again. A row that fails and is put off holds none.
+ * Every row was computed of its data just now, so this is the moment the kind is surely right for (`verified_at`), unless
+ * some row failed; whether its marks reach every row by the new formula, the pass that begins here finds out.
+ */
 export async function finishWbRebuilds(db: Database, lane: WbLane, kinds: readonly { kind: string; since?: string | undefined }[], now: Date): Promise<string[]> {
   if (kinds.length === 0) return [];
   const result = await db.execute<{ kind: string }>(sql`
-    update wb_kinds k set rebuilding = false, filled_from = f.since::date
+    update wb_kinds k set rebuilding = false, filled_from = f.since::date,
+           verified_at = case when k.verified_at is not null and exists (
+             select 1 from wb_dirty d where d.lane = ${lane} and d.src = ${WB_KEY_MARK} and d.ref = k.kind
+           ) then k.verified_at else ${iso(now)}::timestamptz end,
+           pass_started_at = ${iso(now)}::timestamptz, pass_cursor = ''
       from unnest(${sql.param(kinds.map((one) => one.kind))}::text[], ${sql.param(kinds.map((one) => one.since ?? WB_FROM_THE_START))}::text[]) as f(kind, since)
      where k.rebuilding and k.kind = f.kind
        and not exists (
@@ -225,11 +242,26 @@ export async function retireWbKinds(db: Database, lane: WbLane, known: readonly 
   await db.execute(sql`delete from wb_rows where lane = ${lane} and kind <> all(${names}) and kind <> ${WB_GONE_KIND}`);
 }
 
-/** The kind may be wrong somewhere: it is not «сверено» until a whole pass finds nothing. */
+/**
+ * The kind may be wrong somewhere: it is not «сверено» until a whole pass finds nothing. The pass under way may have been
+ * at that row already, so it loses its beginning: it goes on to its end and proves nothing.
+ */
 export async function doubtWbKind(db: Database, kind: string, at: Date): Promise<void> {
   await db.execute(sql`
-    update wb_kinds set verified = false, dirty_since = coalesce(dirty_since, ${iso(at)}::timestamptz)
-     where kind = ${kind} and (verified or dirty_since is null)`);
+    update wb_kinds set verified = false, dirty_since = coalesce(dirty_since, ${iso(at)}::timestamptz), pass_started_at = null
+     where kind = ${kind} and (verified or dirty_since is null or pass_started_at is not null)`);
+}
+
+/**
+ * What these rows hold is not theirs: whatever the lane computes next is written, though the hash kept beside the document
+ * says it is the same. One the lane has written since is left alone.
+ */
+export async function distrustWbRows(db: Database, kind: string, rows: readonly { key: string; rev: number }[]): Promise<void> {
+  if (rows.length === 0) return;
+  await db.execute(sql`
+    update wb_rows r set content_hash = ''
+      from unnest(${sql.param(rows.map((row) => row.key))}::text[], ${sql.param(rows.map((row) => String(row.rev)))}::bigint[]) as k(key, rev)
+     where r.kind = ${kind} and r.key = k.key and r.rev = k.rev`);
 }
 
 /** The row cannot be computed now: it keeps its last document and says since when. */
@@ -307,10 +339,13 @@ export async function writeWbRows(db: Database, input: {
   now: Date;
   keys: readonly string[];
   rows: readonly WbRowWrite[];
+  /** Of the rows that marks led to: the moment of the oldest one. */
+  markedAt?: ReadonlyMap<string, Date | undefined>;
 }): Promise<WbRowChange[]> {
   if (input.keys.length === 0) return [];
   const { lane, kind, ruleHash, rev } = input;
   const now = sql`${iso(input.now)}::timestamptz`;
+  const marks = (rows: readonly { key: string }[]) => sql`${sql.param(rows.map((row) => iso(input.markedAt?.get(row.key) ?? null)))}::timestamptz[]`;
   const stored = await db.execute<{
     key: string; page_id: Num | null; user_id: Num | null; day: string | null; audience: WbAudience; content_hash: Buffer;
     rule_hash: string; due_at: Stamp | null; failed_at: Stamp | null; deleted: boolean;
@@ -346,9 +381,9 @@ export async function writeWbRows(db: Database, input: {
 
   if (changed.length > 0) {
     await db.execute(sql`
-      insert into wb_rows (kind, key, lane, page_id, user_id, day, rev, doc, owner_doc, audience, content_hash, rule_hash, due_at, computed_at)
+      insert into wb_rows (kind, key, lane, page_id, user_id, day, rev, doc, owner_doc, audience, content_hash, rule_hash, due_at, computed_at, marked_at)
       select ${kind}, k.key, ${lane}, k.page_id, k.user_id, k.day, ${rev}::bigint, k.doc::jsonb, k.owner_doc::jsonb, k.audience::jsonb,
-             decode(k.content_hash, 'hex'), ${ruleHash}, k.due_at, ${now}
+             decode(k.content_hash, 'hex'), ${ruleHash}, k.due_at, ${now}, k.marked_at
         from unnest(
           ${sql.param(changed.map((row) => row.key))}::text[],
           ${sql.param(texts(changed.map((row) => row.pageId)))}::bigint[],
@@ -358,23 +393,27 @@ export async function writeWbRows(db: Database, input: {
           ${sql.param(changed.map((row) => (row.ownerDoc === null ? null : JSON.stringify(row.ownerDoc))))}::text[],
           ${sql.param(changed.map((row) => JSON.stringify(row.audience)))}::text[],
           ${sql.param(changed.map((row) => row.contentHash.toString("hex")))}::text[],
-          ${sql.param(changed.map((row) => iso(row.dueAt)))}::timestamptz[]
-        ) as k(key, page_id, user_id, day, doc, owner_doc, audience, content_hash, due_at)
+          ${sql.param(changed.map((row) => iso(row.dueAt)))}::timestamptz[],
+          ${marks(changed)}
+        ) as k(key, page_id, user_id, day, doc, owner_doc, audience, content_hash, due_at, marked_at)
       on conflict (kind, key) do update set
         lane = excluded.lane, page_id = excluded.page_id, user_id = excluded.user_id, day = excluded.day, rev = excluded.rev,
         doc = excluded.doc, owner_doc = excluded.owner_doc, audience = excluded.audience, content_hash = excluded.content_hash,
-        rule_hash = excluded.rule_hash, due_at = excluded.due_at, failed_at = null, deleted = false, computed_at = excluded.computed_at`);
+        rule_hash = excluded.rule_hash, due_at = excluded.due_at, failed_at = null, deleted = false, computed_at = excluded.computed_at,
+        marked_at = excluded.marked_at`);
   }
   if (ended.length > 0) {
     await db.execute(sql`
-      update wb_rows set deleted = true, rev = ${rev}::bigint, doc = '{}', owner_doc = null, rule_hash = ${ruleHash},
-             due_at = null, failed_at = null, computed_at = ${now}
-       where kind = ${kind} and key = any(${sql.param(ended.map((row) => row.key))}::text[])`);
+      update wb_rows r set deleted = true, rev = ${rev}::bigint, doc = '{}', owner_doc = null, rule_hash = ${ruleHash},
+             due_at = null, failed_at = null, computed_at = ${now}, marked_at = k.marked_at
+        from unnest(${sql.param(ended.map((row) => row.key))}::text[], ${marks(ended)}) as k(key, marked_at)
+       where r.kind = ${kind} and r.key = k.key`);
   }
   if (quiet.length > 0) {
     await db.execute(sql`
-      update wb_rows r set due_at = k.due_at, rule_hash = ${ruleHash}, failed_at = null, computed_at = ${now}
-        from unnest(${sql.param(quiet.map((row) => row.key))}::text[], ${sql.param(quiet.map((row) => iso(row.dueAt)))}::timestamptz[]) as k(key, due_at)
+      update wb_rows r set due_at = k.due_at, rule_hash = ${ruleHash}, failed_at = null, computed_at = ${now}, marked_at = k.marked_at
+        from unnest(${sql.param(quiet.map((row) => row.key))}::text[], ${sql.param(quiet.map((row) => iso(row.dueAt)))}::timestamptz[], ${marks(quiet)})
+          as k(key, due_at, marked_at)
        where r.kind = ${kind} and r.key = k.key`);
   }
   if (goners.length > 0) {
@@ -424,6 +463,29 @@ export async function publishWbRev(db: Database, input: { lane: WbLane; rev: num
      returning rev`);
   requireSingleRow(result.rows, `The revision ${input.rev} of the lane ${input.lane}`);
   await db.execute(sql`select pg_notify('wb_rows', ${`${input.lane}:${input.rev}`})`);
+}
+
+/** Tombstones taken away by one statement. */
+const WB_SWEEP_MAX = 5_000;
+
+/**
+ * Takes away the tombstones older than `before`, the lowest revisions first, and says so to the cursors (`floor_rev`) in the
+ * same transaction: a tab that has not caught up with them asks for everything anew. The lane's writer alone does this.
+ * True — there may be more.
+ */
+export async function sweepWbTombstones(db: Database, lane: WbLane, before: Date): Promise<boolean> {
+  const result = await db.execute<{ taken: number }>(sql`
+    with old as (
+      select kind, key, rev from wb_rows
+       where lane = ${lane} and (deleted or kind = ${WB_GONE_KIND}) and computed_at < ${iso(before)}::timestamptz
+       order by rev limit ${WB_SWEEP_MAX}
+    ), taken as (
+      delete from wb_rows r using old where r.kind = old.kind and r.key = old.key returning old.rev
+    ), floor as (
+      update wb_state set floor_rev = greatest(floor_rev, (select max(rev) from taken)) where lane = ${lane} and exists (select 1 from taken)
+    )
+    select count(*)::int as taken from taken`);
+  return result.rows[0]!.taken === WB_SWEEP_MAX;
 }
 
 /** The lane's writer is alive, changes or not. */

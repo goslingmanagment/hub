@@ -1,10 +1,10 @@
 import {
   beatWbLane, deleteWbMarks, doubtWbKind, finishWbRebuilds, idleWbLane, listDueWbKeys, listStoredWbKeys, markWbKeys,
   markWbRowFailed, publishWbRev, readWbKeyMarks, readWbKinds, readWbMarks, readWbState, recordWbAudit, retireWbKinds, startWbRebuild,
-  writeWbRows,
+  sweepWbTombstones, writeWbRows,
   type WbAuditEntry, type WbMark, type WbRowChange,
 } from "@agency_hub_core/db";
-import type { WbLane, WorkboardRowsMode } from "@agency_hub_core/shared";
+import type { WbKindName, WbLane, WorkboardRowsMode } from "@agency_hub_core/shared";
 import type { Pool } from "pg";
 
 import type { AppContext } from "../bootstrap.ts";
@@ -36,7 +36,7 @@ const BATCH = 500;
 /** Marks come in bursts: a moment to gather them. A message waits forty milliseconds. */
 const SETTLE_MS: Record<WbLane, number> = { chat: 40, work: 150 };
 /** Rows of a kind computed by one call. */
-const SLICE: Record<WbLane, number> = { chat: 100, work: 40 };
+export const SLICE: Record<WbLane, number> = { chat: 100, work: 40 };
 /** Rows of a kind in one step; the rest of the list is asked for by keys. */
 const STEP_SLICES = 5;
 const POLL_MS = 1_000;
@@ -46,6 +46,9 @@ const RUN_MS = 2_000;
 const RETRY_ROW_MS = 60_000;
 /** Steps that fail one after another: then the process starts anew. */
 const FAILURES_MAX = 15;
+/** A tab that slept longer than the tombstones are kept asks for everything anew. */
+const TOMBSTONES_MS = 3 * 86_400_000;
+const SWEEP_EVERY_MS = 86_400_000;
 
 export interface WbLaneOptions {
   lane: WbLane;
@@ -149,6 +152,11 @@ export class WbLaneSteps {
     return this.transaction((db) => this.stepIn(db));
   }
 
+  /** Takes away the tombstones nobody needs any more. True — there may be more of them. */
+  sweep(): Promise<boolean> {
+    return this.transaction((db) => sweepWbTombstones(db, this.lane, new Date(this.now().getTime() - TOMBSTONES_MS)));
+  }
+
   private async stepIn(db: WbRead): Promise<WbStepResult> {
     const { lane } = this;
     const now = this.now();
@@ -161,17 +169,21 @@ export class WbLaneSteps {
 
     const rev = (await readWbState(db))[lane].rev + 1;
     const changes: WbRowChange[] = [];
+    /** The oldest mark that led to the rows of a kind in this step: a stage above answers it with the rows it makes of them. */
+    const since = new Map<WbKindName, Date>();
     let left = false;
     for (const kind of this.kinds) {
       const keys = new Set([...asked, ...due].flatMap((one) => (one.kind === kind.kind ? [one.key] : [])));
-      const led = await this.keysOf(db, kind, marks, changes, now);
-      for (const key of led ?? []) keys.add(key);
+      const led = await this.keysOf(db, kind, marks, changes, since, now);
+      for (const key of led?.keys() ?? []) keys.add(key);
+      const oldest = oldestOf(led?.values() ?? []);
+      if (oldest !== undefined) since.set(kind.kind, oldest);
       const list = [...keys];
       const taken = list.slice(0, slice * STEP_SLICES);
       left ||= led === null || taken.length < list.length;
       await markWbKeys(db, { lane, kind: kind.kind, keys: list.slice(taken.length), at: now });
       for (let from = 0; from < taken.length; from += slice) {
-        changes.push(...await this.compute(db, kind, taken.slice(from, from + slice), now, rev));
+        changes.push(...await this.compute(db, kind, taken.slice(from, from + slice), led ?? new Map(), now, rev));
       }
     }
     await deleteWbMarks(db, [...marks, ...asked]);
@@ -188,16 +200,17 @@ export class WbLaneSteps {
 
   /** The tables whose marks gather for a while, unless some kind wants them at once. */
   private gathering(now: Date): { src: string; before: Date }[] {
-    const wait = new Map<string, number>(this.options.days?.tables.map((table) => [table, 0]));
-    for (const input of this.kinds.flatMap((kind) => kind.inputs)) {
-      if (input.table !== undefined) wait.set(input.table, Math.min(wait.get(input.table) ?? Infinity, input.coalesceMs ?? 0));
-    }
-    return [...wait].flatMap(([src, ms]) => (ms > 0 ? [{ src, before: new Date(now.getTime() - ms) }] : []));
+    return [...gatherMsOf(this.kinds, this.options.days?.tables)].flatMap(([src, ms]) => (ms > 0 ? [{ src, before: new Date(now.getTime() - ms) }] : []));
   }
 
-  /** The keys the marks and the rows changed below lead to. Null — it cannot be told, and the kind is asked for whole. */
-  private async keysOf(db: WbRead, kind: WbKind, marks: readonly WbMark[], changes: readonly WbRowChange[], now: Date): Promise<readonly string[] | null> {
-    const keys: string[] = [];
+  /**
+   * The keys the marks and the rows changed below lead to, each with the oldest mark that did. Null — it cannot be told,
+   * and the kind is asked for whole.
+   */
+  private async keysOf(
+    db: WbRead, kind: WbKind, marks: readonly WbMark[], changes: readonly WbRowChange[], since: ReadonlyMap<WbKindName, Date>, now: Date,
+  ): Promise<ReadonlyMap<string, Date | undefined> | null> {
+    const keys = new Map<string, Date | undefined>();
     let whole = false;
     for (const input of kind.inputs) {
       if (input.view !== undefined) continue;
@@ -209,7 +222,9 @@ export class WbLaneSteps {
         continue;
       }
       try {
-        keys.push(...await inSavepoint(db, (inner) => (input.table !== undefined ? input.keysOf(own, inner, now) : input.keysOf(below, inner, now))));
+        const led = await inSavepoint(db, (inner) => (input.table !== undefined ? input.keysOf(own, inner, now) : input.keysOf(below, inner, now)));
+        const at = input.rows === undefined ? oldestOf(own.map((mark) => mark.markedAt)) : since.get(input.rows);
+        for (const key of led) keys.set(key, oldestOf([keys.get(key), at]));
       } catch (error) {
         if (!isRowsFault(error)) throw error;
         await this.journal(db, { kind: kind.kind, what: whatOf(error, "quarantine"), detail: detailOf(error) }, error, now);
@@ -220,14 +235,16 @@ export class WbLaneSteps {
     return whole ? null : keys;
   }
 
-  private async compute(db: WbRead, kind: WbKind, keys: readonly string[], now: Date, rev: number): Promise<WbRowChange[]> {
+  private async compute(
+    db: WbRead, kind: WbKind, keys: readonly string[], since: ReadonlyMap<string, Date | undefined>, now: Date, rev: number,
+  ): Promise<WbRowChange[]> {
     try {
       const changes = await inSavepoint(db, async (inner) => {
         const rows = await kind.compute(inner, keys, now);
         assertComputed(kind, keys, rows);
         return writeWbRows(inner, {
-          lane: this.lane, kind: kind.kind, ruleHash: this.options.ruleHashOf(kind.kind), rev, now, keys,
-          rows: rows.map((row) => ({ ...row, contentHash: wbContentHash(row) })),
+          lane: this.lane, kind: kind.kind, ruleHash: this.options.ruleHashOf(kind.kind), rev, now: this.now(), keys,
+          rows: rows.map((row) => ({ ...row, contentHash: wbContentHash(row) })), markedAt: since,
         });
       });
       for (const key of keys) this.failing.delete(`${kind.kind}:${key}`);
@@ -236,7 +253,7 @@ export class WbLaneSteps {
       if (!isRowsFault(error)) throw error;
       if (keys.length > 1) {
         const changes: WbRowChange[] = [];
-        for (const key of keys) changes.push(...await this.compute(db, kind, [key], now, rev));
+        for (const key of keys) changes.push(...await this.compute(db, kind, [key], since, now, rev));
         return changes;
       }
       const key = keys[0]!;
@@ -247,15 +264,27 @@ export class WbLaneSteps {
     }
   }
 
-  /** Once for each row and reason; the kind is not sure of itself meanwhile. */
+  /** Once for each row and reason; the kind is not sure of itself while it lasts. */
   private async journal(db: WbRead, entry: WbAuditEntry, error: unknown, now: Date): Promise<void> {
+    await doubtWbKind(db, entry.kind, now);
     const name = `${entry.kind}:${entry.key ?? ""}`;
     if (this.failing.get(name) === entry.detail) return;
     this.failing.set(name, entry.detail ?? "");
     await recordWbAudit(db, [entry]);
-    await doubtWbKind(db, entry.kind, now);
     this.options.logger.error({ err: error, kind: entry.kind, key: entry.key }, "A row of Workboard could not be computed");
   }
+}
+
+const oldestOf = (moments: Iterable<Date | undefined>): Date | undefined =>
+  [...moments].reduce((oldest, one) => (oldest === undefined || (one !== undefined && one < oldest) ? one : oldest), undefined);
+
+/** Each table these kinds hear of → how long its marks gather: as long as every one of them lets it. `atOnce` — these do not. */
+export function gatherMsOf(kinds: readonly WbKind[], atOnce: readonly string[] = []): Map<string, number> {
+  const wait = new Map<string, number>(atOnce.map((table) => [table, 0]));
+  for (const input of kinds.flatMap((kind) => kind.inputs)) {
+    if (input.table !== undefined) wait.set(input.table, Math.min(wait.get(input.table) ?? Infinity, input.coalesceMs ?? 0));
+  }
+  return wait;
 }
 
 export function startWbLane(options: WbLaneOptions): WbLaneRunner {
@@ -286,6 +315,7 @@ export function startWbLane(options: WbLaneOptions): WbLaneRunner {
   const run = async () => {
     let ready = false;
     let beatAt = 0;
+    let sweepAt = 0;
     let failures = 0;
     while (!stopped) {
       if (!woken) {
@@ -318,6 +348,7 @@ export function startWbLane(options: WbLaneOptions): WbLaneRunner {
           await steps.beat();
           beatAt = Date.now();
         }
+        if (!woken && Date.now() >= sweepAt && !await steps.sweep()) sweepAt = Date.now() + SWEEP_EVERY_MS;
         failures = 0;
       } catch (error) {
         failures += 1;

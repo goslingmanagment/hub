@@ -37,6 +37,11 @@ export interface WbTimerInput {
   view: `wb_v_${string}`;
   table?: undefined;
   rows?: undefined;
+  /**
+   * The fields of a row made of it (`ownerDoc.seen`): between two moments of the row they may differ from the data, and the
+   * auditor takes a difference in any other for a mistake. Not given — all of them.
+   */
+  feeds?: readonly string[];
 }
 
 export type WbInput = WbTableInput | WbRowsInput | WbTimerInput;
