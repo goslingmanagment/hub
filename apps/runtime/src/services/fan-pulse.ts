@@ -71,10 +71,12 @@ export async function keptPacked<T>(keep: Keep, key: string, load: () => Promise
 /**
  * Where a memory plugs in (absent — every read loads everything). Two values are kept, each the same for every viewer of
  * the page:
- * - `core` (`pulse:core:<page id>`) — the page's standings, money and personal tails (`PulseCore`, packed), about a minute;
+ * - `core` (`pulse:core:<page id>`) — the page's standings, money and personal tails (`PulseCore`, packed), a quarter of an
+ *   hour;
  * - `recurring` (`pulse:recurring:<page id>`) — its bursts of the past (`pulseClosedBursts`), about an hour.
  * What is the viewer's (`mine`, the other pages, `peerMask`, `elsewhere`) and what the team is doing now (turns, holds,
- * sends, tasks, the queue) is in neither: it is read live every time.
+ * sends, tasks, the queue) is in neither: it is read live every time. Both are asked for before the viewer's snapshot opens
+ * (`keptFor`), never inside it: a memory answers from outside a transaction and would load past its snapshot.
  */
 export interface PulseKeep { core: Keep; recurring: Keep }
 
@@ -93,18 +95,22 @@ const spent = (m: PulseMember) => !m.service && !m.award && millsToNumber(m.gros
 // Messages reach the archive with a delay: a burst of the last hours may still grow, so those hours are never kept.
 const BURST_SETTLE_HOURS = 6;
 
-/** The page's bursts of the hours before `until`, long over. */
-export async function pulseClosedBursts(db: Read, page: number, now: number): Promise<{ until: number; bursts: PulseBurst[] }> {
+/** The page's bursts of the hours before `until` (unix ms, on the hour), long over. */
+export interface ClosedBursts { until: number; bursts: readonly PulseBurst[] }
+
+export async function pulseClosedBursts(db: Read, page: number, now: number): Promise<ClosedBursts> {
   const hour = Math.floor(now / HOUR) * HOUR;
   const until = hour - BURST_SETTLE_HOURS * HOUR;
   return { until, bursts: await pulseBursts(db, page, new Date(hour - PULSE_TALK_DAYS * DAY - HOUR), new Date(until)) };
 }
 
-/** Every burst the tails can touch: the closed hours (kept, when there is a memory) and the last ones, always read. */
-async function readBursts(db: Read, page: number, now: number, keep?: PulseKeep) {
-  const load = () => pulseClosedBursts(db, page, now);
-  const closed = keep ? await keep.recurring(`pulse:recurring:${page}`, load) : await load();
-  return [...closed.bursts, ...await pulseBursts(db, page, new Date(closed.until))];
+/**
+ * Every burst the tails can touch: the closed hours, given (`closed`) or read here, and the hours since, always read here.
+ * The two parts meet on the hour and a burst is one clock hour's, so none is in both.
+ */
+async function readBursts(db: Read, page: number, now: number, closed: ClosedBursts | null) {
+  const { until, bursts } = closed ?? await pulseClosedBursts(db, page, now);
+  return [...bursts, ...await pulseBursts(db, page, new Date(until))];
 }
 
 async function readTalks(db: Read, page: number, conversations: readonly string[], bursts: readonly PulseBurst[]) {
@@ -114,11 +120,11 @@ async function readTalks(db: Read, page: number, conversations: readonly string[
 }
 
 /** A page as any of its viewers finds it: standings, money and personal tails, with nobody's `mine` and no other page. */
-export async function readPulseCore(db: Read, page: number, keep?: PulseKeep): Promise<PulseCore> {
+export async function readPulseCore(db: Read, page: number, closed: ClosedBursts | null): Promise<PulseCore> {
   const asOf = Date.now();
   const members = await pulseMembers(db, page);
   const threads = await pulseThreads(db, page, members.filter((m) => spent(m) && !m.legacy).map((m) => m.member));
-  const bursts = await readBursts(db, page, asOf, keep);
+  const bursts = await readBursts(db, page, asOf, closed);
   return { asOf, members, threads, ...await readTalks(db, page, threads.map((t) => t.conversation), bursts) };
 }
 
@@ -172,9 +178,12 @@ export function decidingTasksSince(accounts: readonly Pick<PulseAccount, "assess
   return new Date(reviews.reduce((least, at) => Math.min(least, at), now - (PULSE_TALK_DAYS + 1) * DAY));
 }
 
-/** The page at `now` for one viewer, in the caller's snapshot: `core` when one is kept, the rest always from the database. */
-async function readBoard(db: Read, input: {
-  page: number; user: number; related: readonly number[]; now: number; core: PulseCore | null; keep?: PulseKeep | undefined;
+/** What a memory gave of the page before the snapshot (`keptFor`); with none — nulls, and the snapshot reads it all. */
+interface Kept { core: PulseCore | null; closedBursts: ClosedBursts | null }
+
+/** The page at `now` for one viewer, in the caller's snapshot: what is kept as it was given, the rest from the database. */
+async function readBoard(db: Read, input: Kept & {
+  page: number; user: number; related: readonly number[]; now: number;
   /** `shown` — every fan's last task; `deciding` — only the tasks a queue depends on. */
   tasks: "shown" | "deciding";
 }): Promise<Board> {
@@ -186,7 +195,7 @@ async function readBoard(db: Read, input: {
   })).map((one) => [one.member, one]));
   const current = eligible.flatMap((m) => m.legacy ? [] : live.get(m.member) ?? []);
   const asked = core ? movedChats(core, current) : current.flatMap((one) => one.conversation ?? []);
-  const fresh = asked.length ? await readTalks(db, page, asked, await readBursts(db, page, now, input.keep)) : { talks: [], older: [] };
+  const fresh = asked.length ? await readTalks(db, page, asked, await readBursts(db, page, now, input.closedBursts)) : { talks: [], older: [] };
   const own = new Set(await pulseOwnLogins(db, user));
   const again = new Set(asked);
   const chats = [...(core?.talks ?? []).filter((one) => !again.has(one.conversation)), ...fresh.talks];
@@ -204,9 +213,12 @@ async function readBoard(db: Read, input: {
 
 const rowOf = (board: Board, a: PulseAccount) => pulseRow(a, a.conversation ? board.talks.get(a.conversation) : undefined, board.now);
 
-/** A kept core is read outside the snapshot, by whoever needs it first. */
-const coreOf = (app: AppContext, page: number, keep?: PulseKeep) => keep
-  ? keptPacked(keep.core, `pulse:core:${page}`, () => readPulseCore(app.db, page, keep)) : Promise.resolve(null);
+/** What is kept of the page, read outside the snapshot by whoever needs it first; a core not there yet takes the same bursts. */
+async function keptFor(app: AppContext, page: number, now: number, keep: PulseKeep | undefined): Promise<Kept> {
+  if (!keep) return { core: null, closedBursts: null };
+  const closedBursts = await keep.recurring(`pulse:recurring:${page}`, () => pulseClosedBursts(app.db, page, now));
+  return { closedBursts, core: await keptPacked(keep.core, `pulse:core:${page}`, () => readPulseCore(app.db, page, closedBursts)) };
+}
 
 /** The page's standings in figures: what the list and the counters both open with. Pure. */
 function standings(page: PulsePage, { now, members, accounts }: Board, rows: readonly FanPulseRow[]) {
@@ -228,10 +240,10 @@ function standings(page: PulsePage, { now, members, accounts }: Board, rows: rea
 /** The whole page at once (`fanPulseList`). */
 export async function pulseList(app: AppContext, page: PulsePage, user: number, related: number[],
   options: { keep?: PulseKeep | undefined } = {}): Promise<FanPulseList> {
-  const core = await coreOf(app, page.id, options.keep);
+  const kept = await keptFor(app, page.id, Date.now(), options.keep);
   // A reply, payment or task completion arriving mid-read must not appear on just one side of the decision.
   const board = await app.db.transaction((tx) => readBoard(tx, {
-    page: page.id, user, related, now: Date.now(), core, keep: options.keep, tasks: "shown",
+    page: page.id, user, related, now: Date.now(), ...kept, tasks: "shown",
   }), SNAPSHOT);
   const rows = board.accounts.map((a) => rowOf(board, a));
   return { ...standings(page, board, rows), rows, calibration: calibratePulse(board.accounts, board.talks, board.now) };
@@ -301,9 +313,9 @@ export async function readFanPulseCounts(app: AppContext, input: { user: number;
   options: { keep?: PulseKeep | undefined } = {}): Promise<{ pages: FanPulseCounts[] }> {
   const pages: FanPulseCounts[] = [];
   for (const page of input.pages) {
-    const core = await coreOf(app, page.id, options.keep);
+    const kept = await keptFor(app, page.id, Date.now(), options.keep);
     const board = await app.db.transaction((tx) => readBoard(tx, {
-      page: page.id, user: input.user, related: input.related, now: Date.now(), core, keep: options.keep, tasks: "deciding",
+      page: page.id, user: input.user, related: input.related, now: Date.now(), ...kept, tasks: "deciding",
     }), SNAPSHOT);
     pages.push(countsOf(page, board, board.accounts.map((a) => rowOf(board, a))));
   }
@@ -368,10 +380,10 @@ export async function readFanPulsePaged(app: AppContext, page: PulsePage, viewer
       throw error;
     }
   }
-  const core = await coreOf(app, page.id, options.keep);
+  const kept = await keptFor(app, page.id, from?.asOf ?? Date.now(), options.keep);
   return app.db.transaction(async (tx) => {
     const now = from?.asOf ?? Date.now();
-    const board = await readBoard(tx, { page: page.id, user, related, now, core, keep: options.keep, tasks: "deciding" });
+    const board = await readBoard(tx, { page: page.id, user, related, now, ...kept, tasks: "deciding" });
     const ranked = board.accounts.map((a) => rowOf(board, a));
     const part = pulseSlice(ranked, { queue, now, limit, after: from?.after });
     const shown = new Set(part.rows.map((r) => r.member));

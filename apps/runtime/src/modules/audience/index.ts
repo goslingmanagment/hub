@@ -39,7 +39,7 @@ export function registerAudienceRoutes(server: ApiServer, ctx: ApiModuleContext)
 
   server.get("/api/v1/fan-pulse", { schema: routeSchemas.fanPulsePages }, async (request, reply): Promise<FanPulsePages> => {
     reply.header("Cache-Control", "private, no-store");
-    return readPulseDirectory(appContext, reply, await requirePrincipal(request));
+    return readPulseDirectory(appContext, reply, await requirePrincipal(request), request.query);
   });
 
   server.get("/api/v1/fan-pulse/:pageLabel", { schema: routeSchemas.fanPulseList }, async (request, reply) => {

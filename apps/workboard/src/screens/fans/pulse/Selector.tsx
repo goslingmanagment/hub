@@ -1,15 +1,14 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
-import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ChevronDown, ChevronRight, RotateCw, History } from "lucide-react";
 import { SPENDER_TIERS } from "@agency_hub_core/shared";
 import type { FanPulsePage, FanPulsePages } from "@agency_hub_core/contracts";
 import { Modal, Skeleton } from "@agency_hub_core/ui";
 import { carryParams } from "@/shared/links";
+import type { PulseDirectoryRead } from "@/shared/reactivation";
 import { when } from "../sources/model.js";
 import type { Collection } from "./model.js";
-import { directoryFigures, type Figures } from "./figures.js";
-import { figuresQuery } from "./pageData.js";
+import { askWhileCounting, directoryFigures, type Figures } from "./figures.js";
 import "./selector.css";
 
 function Ranking({ stats, label, close }: { stats: Figures; label: string; close: () => void }) {
@@ -143,7 +142,7 @@ function useColumns(preferred: Column) {
   return { box, size, columns, choices, metric };
 }
 
-/** The group compared outlives a visit to a page; the figures are the directory's or the query client's. */
+/** The group compared outlives a visit to a page; the figures are the directory's. */
 export function useOverview() {
   const [metric, compare] = useState<Column>("whaleRisk");
   return { metric, compare };
@@ -164,54 +163,66 @@ function Compare({ metric, compare, choices }: { metric: Column; compare: (c: Co
 type Listed = FanPulsePages["pages"][number];
 type DirectoryProps = {
   pages: Listed[];
-  user: number;
   last: string | undefined;
   queue: Collection | undefined;
   overview: Overview;
-  controls: ReactNode;
-  reload: () => void;
 };
 
-export function PageSelector(props: DirectoryProps) {
-  const { controls, user, pages, reload } = props;
-  const [revision, reset] = useState(0);
-  const client = useQueryClient();
-  const updating = useIsFetching({ queryKey: ["fanPulseList", user] }) > 0;
+/**
+ * Whether the figures the directory came without are still on their way. Hub counts them behind its answer, so the
+ * directory is asked again every second and a half until every page has them, the screen is left (a page opened too) or
+ * twenty seconds have passed: from then on a person asks (`again`).
+ */
+function useCounting({ data, isError, isFetching, refetch }: PulseDirectoryRead, reload: () => void) {
+  const counting = data?.counting === true;
+  const [round, start] = useState(0);
+  const [lateRound, setLate] = useState<number>();
+  useEffect(() => {
+    if (!counting) return;
+    const stop = askWhileCounting(() => void refetch({ cancelRefetch: false }), () => setLate(round));
+    return () => {
+      stop();
+      setLate(undefined);
+    };
+  }, [counting, round, refetch]);
+  const failed = data === undefined ? isError && !isFetching : counting && lateRound === round;
+  return {
+    failed, busy: isFetching || (counting && !failed),
+    again: () => {
+      reload();
+      start((n) => n + 1);
+    },
+  };
+}
+
+export function PageSelector({ controls, reload, read, ...directory }: DirectoryProps & {
+  controls: ReactNode; reload: () => void; read: PulseDirectoryRead;
+}) {
+  const { failed, busy, again } = useCounting(read, reload);
   useEffect(() => {
     document.title = "Страницы — Реактивация — Workboard";
   }, []);
-  const refresh = () => {
-    reload();
-    for (const page of pages) client.removeQueries({ queryKey: figuresQuery(user, page.pageLabel).queryKey, exact: true });
-    reset((n) => n + 1);
-  };
   return (
     <div className="wb-content fp-content fp-directory">
       <header className="fp-heading">
-        <h1>Страницы <small>{pages.length}</small></h1>
+        <h1>Страницы <small>{directory.pages.length}</small></h1>
         <div className="fp-page">
           {controls}
-          <button aria-label="Обновить сводку" title="Обновить сводку" onClick={refresh} disabled={updating} aria-busy={updating}>
+          <button aria-label="Обновить сводку" title="Обновить сводку" onClick={again} disabled={busy} aria-busy={busy}>
             <RotateCw size={16} />
           </button>
         </div>
       </header>
-      <Directory key={JSON.stringify([revision, pages.map((p) => p.pageLabel)])} {...props} />
+      <Directory {...directory} failed={failed} again={again} />
     </div>
   );
 }
 
-function Directory({ pages, user, last, queue, overview }: DirectoryProps) {
+function Directory({ pages, last, queue, overview, failed, again }: DirectoryProps & { failed: boolean; again: () => void }) {
   const [params] = useSearchParams();
   const model = params.get("pulseModel");
   const target = pages.find((p) => p.model === model) ?? pages.find((p) => p.pageLabel === params.get("page"))
     ?? pages.find((p) => p.pageLabel === last);
-  const [done, finish] = useState<ReadonlySet<string>>(() => new Set());
-  const ready = useCallback((label: string) => finish((prior) => prior.has(label) ? prior : new Set([...prior, label])), []);
-  // The directory brings the figures. A page it had none of is asked about on its own, one at a time: that leaves an
-  // analytics slot for the page opened by a click.
-  const waiting = (page: Listed) => !done.has(page.pageLabel) && !directoryFigures(page);
-  const pending = target && waiting(target) ? target : pages.find(waiting);
   const { box, size, columns, choices, metric } = useColumns(overview.metric);
   return (
     <nav ref={box} className="fp-roster" data-size={size} aria-label="Страницы моделей">
@@ -229,9 +240,8 @@ function Directory({ pages, user, last, queue, overview }: DirectoryProps) {
           <h2><span aria-hidden>{name.split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase()}</span>{name}</h2>
           <div>
             {pages.filter((p) => p.model === name).map((page) =>
-              <PageSummary key={page.pageLabel} page={page} user={user} queue={queue}
-                recent={page.pageLabel === last} target={page === target} columns={columns}
-                enabled={page === pending || done.has(page.pageLabel)} ready={ready} />
+              <PageSummary key={page.pageLabel} page={page} queue={queue}
+                recent={page.pageLabel === last} target={page === target} columns={columns} failed={failed} again={again} />
             )}
           </div>
         </section>
@@ -240,21 +250,13 @@ function Directory({ pages, user, last, queue, overview }: DirectoryProps) {
   );
 }
 
-function PageSummary({ page, user, queue, recent, target, enabled, columns, ready }: {
-  page: Listed; user: number; queue: Collection | undefined; recent: boolean; target: boolean;
-  enabled: boolean; columns: Column[]; ready: (label: string) => void;
+function PageSummary({ page, queue, recent, target, columns, failed, again }: {
+  page: Listed; queue: Collection | undefined; recent: boolean; target: boolean; columns: Column[];
+  failed: boolean; again: () => void;
 }) {
   const [params] = useSearchParams();
   const { pageLabel } = page;
-  const known = directoryFigures(page);
-  const result = useQuery({
-    ...figuresQuery(user, pageLabel), enabled: enabled && !known, refetchOnWindowFocus: false, refetchOnReconnect: false,
-  });
-  const failed = result.isError || result.isPaused;
-  const data = known ?? (failed ? undefined : result.data);
-  useEffect(() => {
-    if (enabled && !result.isFetching && (data || failed)) ready(pageLabel);
-  }, [enabled, result.isFetching, data, failed, ready, pageLabel]);
+  const data = directoryFigures(page);
   const title = page.model + " · " + network(page) + " · @" + page.account + " · " + pageLabel;
   return (
     <div className="fp-roster-row fp-roster-grid" data-target={target || undefined}>
@@ -266,8 +268,8 @@ function PageSummary({ page, user, queue, recent, target, enabled, columns, read
       </Link>
       {data ? (
         <Counts data={data} columns={columns} label={pageLabel} />
-      ) : failed && !result.isFetching ? (
-        <button className="fp-row-status" onClick={() => void result.refetch()}>
+      ) : failed ? (
+        <button className="fp-row-status" onClick={again}>
           <RotateCw size={14} /> Повторить загрузку
         </button>
       ) : (

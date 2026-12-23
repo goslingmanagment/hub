@@ -60,6 +60,8 @@ const readErrors = { 400: errorResponseSchema, 401: errorResponseSchema, 403: er
 export const fanRouteSchemas = {
   fanPulsePages: {
     auth: { kind: "any-session" }, tags: ["fans"], summary: "Active pages the reader can review directly",
+    // `0` — the pages alone, nothing counted for them; `1` or absent — with the figures Hub has ready (the rest are being counted).
+    querystring: z.object({ counts: z.enum(["0", "1"]).optional() }),
     response: { 200: fanPulsePagesSchema, ...readErrors },
   },
   fanPulseList: {

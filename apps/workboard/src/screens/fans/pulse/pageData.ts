@@ -1,6 +1,6 @@
 import { infiniteQueryOptions, keepPreviousData, queryOptions, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { FAN_PULSE_QUEUES, type FanPulseCounts, type FanPulsePage, type FanPulseQueue } from "@agency_hub_core/contracts";
+import { FAN_PULSE_QUEUES, type FanPulseCounts, type FanPulseQueue } from "@agency_hub_core/contracts";
 import { kernel } from "@/shared/hub";
 import { accessLost } from "../sources/model.js";
 import { figuresOf, joined } from "./figures.js";
@@ -41,15 +41,6 @@ export function partsQuery(user: number, pageLabel: string, queue: FanPulseQueue
   });
 }
 
-/** One page's figures when the directory has none: a part of one row carries them. */
-export function figuresQuery(user: number, pageLabel: string) {
-  return queryOptions({
-    queryKey: [...pageKey(user, pageLabel), "figures"] as const,
-    queryFn: async ({ signal }) => figuresOf(await kernel.fanPulseList({ params: { pageLabel }, query: { queue: "all", limit: 1 } }, { signal })),
-    retry: false, staleTime: 60_000,
-  });
-}
-
 /** Every conversation of a page's fans that was read begins with this key; the desk drops them all when it is left. */
 export const historiesKey = (user: number, pageLabel: string) => ["fanPulseHistory", user, pageLabel] as const;
 
@@ -70,13 +61,12 @@ const served = (view: Collection): FanPulseQueue => FAN_PULSE_QUEUES.find((name)
 /**
  * The queue on screen, by parts, and everyone on the page once something needs them (`needEveryone`: a search, a filter,
  * another order, a reading mark). `requested` — the queue in the address; with none it is «На смену», or everyone when
- * nobody is on it.
+ * nobody is on it (`known`: the directory's counts, before the page's own come).
  */
-export function usePulseDesk(user: number, page: FanPulsePage & { counts?: FanPulseCounts | undefined }, requested: Collection | undefined) {
-  const { pageLabel } = page;
+export function usePulseDesk(user: number, pageLabel: string, known: FanPulseCounts | undefined, requested: Collection | undefined) {
   const [everyoneOf, setEveryoneOf] = useState<string>();
   const [idle, setIdle] = useState<{ pageLabel: string; shift: boolean }>();
-  const shiftIsEmpty = idle?.pageLabel === pageLabel ? idle.shift : page.counts?.shift === 0;
+  const shiftIsEmpty = idle?.pageLabel === pageLabel ? idle.shift : known?.shift === 0;
   const view = requested ?? (shiftIsEmpty ? "all" : "shift");
   const wanted = everyoneOf === pageLabel || view === "later" || view === "seen";
 
