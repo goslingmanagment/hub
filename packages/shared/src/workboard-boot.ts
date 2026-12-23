@@ -227,7 +227,10 @@ const SCREENS: readonly BootScreen[] = [
     plan({ address, viewer, today }) {
       const window = shiftDays(address, today);
       return viewer.role === "chatter"
-        ? { reads: [NAV, read("/api/v1/account/shift-journal", window)], chunks: [screen("my-shifts/index")] }
+        ? {
+          reads: [NAV, read("/api/v1/account/shift-journal", window), ...(window.until >= today ? ["/api/v1/account/shift-live"] : [])],
+          chunks: [screen("my-shifts/index")],
+        }
         : { reads: [NAV, read("/api/v1/team/shift-sales", { ...window, ...pageOf(address.search), with: "numbers" })], chunks: journal };
     },
   },

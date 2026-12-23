@@ -6,8 +6,8 @@ import { resolveExternalLink, type ExternalLinkPlatform } from "@agency_hub_core
 import { formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { waitText } from "@agency_hub_core/ui/shiftReply";
-import { kernel } from "@/shared/hub";
 import { useLivePollInterval } from "@/shared/live";
+import { shiftLiveQuery } from "@/shared/reads";
 import "./shift-live.css";
 
 /**
@@ -17,7 +17,7 @@ import "./shift-live.css";
  * «Сейчас никто не ждёт», the pace beside it. «Моя смена» on «Сегодня» shows it whole, with the fans when the session may
  * name them; the going card of «Мои смены» a line of its marks.
  *
- * Asked each minute while a shift goes on (with the live channel: when something of it changes), never otherwise; a poll that failed keeps the last answer for
+ * Read with the current journal, then each minute while a shift goes on (with the live channel: when something of it changes). A poll that failed keeps the last answer for
  * LIVE_KEEP_MS with the time it is of, then says it did not come (a timer of its own: failed polls after the first
  * notify nothing new).
  */
@@ -26,13 +26,11 @@ const MINUTE = 60_000;
 /** A failed poll keeps the last answer this long. */
 const LIVE_KEEP_MS = 5 * MINUTE;
 
-/** The live read, asked only while a shift goes on: «Сегодня» and «Мои смены» share it. */
+/** Only an ongoing shift polls: «Сегодня» and «Мои смены» share the answer. */
 export function useShiftLive(hasOngoing: boolean) {
   return useQuery({
-    queryKey: ["shift-live"],
-    queryFn: ({ signal }) => kernel.accountShiftLive({ signal }),
+    ...shiftLiveQuery(),
     enabled: hasOngoing,
-    staleTime: 30_000,
     refetchInterval: useLivePollInterval(MINUTE),
     refetchIntervalInBackground: false,
   });

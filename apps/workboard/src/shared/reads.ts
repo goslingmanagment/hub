@@ -29,6 +29,15 @@ export function fanPagesQuery() {
   });
 }
 
+/** «Сейчас» can beat the journal. An empty answer must not mask a shift the journal found going on. */
+export function shiftLiveQuery() {
+  return queryOptions({
+    queryKey: ["shift-live"],
+    queryFn: ({ signal }) => kernel.accountShiftLive({ signal }),
+    staleTime: (query) => query.state.data?.shifts.length === 0 ? 0 : 30_000,
+  });
+}
+
 export function myShiftsQuery(window: ShiftsWindow) {
   const query = shiftParams(window);
   return queryOptions({

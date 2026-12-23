@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { kernel } from "@/shared/hub";
 import { useLivePollInterval } from "@/shared/live";
-import { myShiftsQuery } from "@/shared/reads";
+import { myShiftsQuery, shiftLiveQuery } from "@/shared/reads";
 import { shiftParams } from "@/shared/shiftsWindow";
 import { keepPreviousPeriod } from "@/shared/stalePeriod";
 import type { MyShiftsWindow, StatsShift } from "./model.js";
@@ -34,12 +34,20 @@ const own = () => [];
 export function useMyShifts(window: MyShiftsWindow, current: boolean) {
   const poll = useLivePollInterval(60_000);
   const journal = myShiftsQuery(window);
-  return useQuery({
+  const read = useQuery({
     ...journal,
     placeholderData: keepPreviousPeriod(journal.queryKey, own),
     // While a shift goes on, its worked time and sales move: read again every minute, or as the live channel says (only while the tab is seen).
     refetchInterval: (state) => (current && state.state.data?.stats.shifts.some((shift) => shift.ongoing) ? poll : false),
   });
+  // Start «Сейчас» beside the current period, including in-app navigation. The going card joins this read and
+  // owns its updates. Changes to live numbers alone need never render the journal again.
+  useQuery({
+    ...shiftLiveQuery(),
+    enabled: current && (read.isPending || read.isPlaceholderData),
+    notifyOnChangeProps: [],
+  });
+  return read;
 }
 
 /**
