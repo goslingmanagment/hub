@@ -40,7 +40,8 @@ it.each([
     accountId: 1, platform: "onlyfans",
     events: [{ id: 2, accountSeq: 2, type, occurredAt: new Date(), fanIdentityRef: "3", conversationRef: "3", messageRef: "4", data }],
   });
-  const params = execute.mock.calls[0]![0].queryChunks;
+  // The archive lock comes first; the row is the last statement.
+  const params = execute.mock.calls.at(-1)![0].queryChunks;
   expect(params).toContain(plain);
   if (type === "message.material_observed") expect(params).toContain(html);
 });

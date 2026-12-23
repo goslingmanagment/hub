@@ -73,8 +73,9 @@ that are NOT `healedHtml` deserve a look before switching; `extra` rows
 
        docker compose stop worker
 
-   (The sweep would otherwise read the pre-switch watermark and race the
-   rename; every other `message_archive` writer lives in the worker too.)
+   (The sweep, or a wake-up on new events, would otherwise read the
+   pre-switch watermark and race the rename; every other `message_archive`
+   writer lives in the worker too.)
 3. Fresh `archive:rebuild-verify` (must be ok) — the pause froze the old
    table, so a clean verify now stays clean.
 4. Dry-run, then execute:
@@ -94,7 +95,7 @@ that are NOT `healedHtml` deserve a look before switching; `extra` rows
 
        docker compose start worker
 
-   The next sweep continues from the shadow's high-seq into the new table.
+   It continues from the shadow's high-seq into the new table at once.
 
 ## Rollback
 

@@ -8,6 +8,7 @@ import {
   listPendingOfapiWebhookEventIds,
   settleOfapiWebhookEvent,
 } from "@agency_hub_core/db";
+import { sql } from "drizzle-orm";
 import type { Job, PgBoss } from "pg-boss";
 
 import type { AppContext } from "../bootstrap.ts";
@@ -56,6 +57,7 @@ import { runCanonicalization } from "./canonicalize-driver.ts";
 import { OFAPI_WEBHOOK_CANONICALIZED_KINDS } from "./canonicalize/ofapi-webhook.ts";
 import { cleanupOfapiMediaLocators, recordOfapiWebhookMediaLocators } from "./ofapi-media-locators.ts";
 import { recordOnlyFansMediaCandidates } from "./ai-media-describe/onlyfans-candidates.ts";
+import { startPgListener } from "./pg-listen.ts";
 
 export { ofapiWebhookEnvelopeSchema, type OfapiWebhookEnvelope } from "./ofapi-payloads.ts";
 
@@ -68,6 +70,9 @@ export const OFAPI_EVENT_PROCESS_QUEUE = "ofapi.events.process.v2";
 export const OFAPI_EVENT_SWEEP_QUEUE = "ofapi.events.sweep";
 export const OFAPI_EVENT_CLEANUP_QUEUE = "ofapi.events.cleanup";
 export const OFAPI_EVENT_PROCESS_BATCH_SIZE = 100;
+/** A receipt's job has committed: the worker fetches now instead of at its next
+ *  poll (up to 2 s). Only a hint: the poll finds the job without it. */
+export const OFAPI_EVENTS_READY_CHANNEL = "ofapi_events_ready";
 
 // Rows still pending after this grace period get re-enqueued by the sweep job;
 // long enough that the normal receive-time enqueue always wins the race.
@@ -397,7 +402,7 @@ export async function sweepPendingOfapiEvents(
   return ids.length;
 }
 
-type OfapiWorkerBoss = Pick<PgBoss, "send" | "work" | "fail">;
+type OfapiWorkerBoss = Pick<PgBoss, "send" | "work" | "fail" | "notifyWorker">;
 type OfapiEventJob = Pick<Job<OfapiEventProcessPayload>, "id" | "data">;
 
 export async function processOfapiEventJobs(
@@ -488,13 +493,24 @@ export async function acquireOfapiEventWorkerLock(app: Pick<AppContext, "pool" |
   };
 }
 
-/** Registers the OFAPI event handlers; shared by the worker and integration tests. */
+/** Tells the worker a job is waiting. Call it after the job has committed. A
+ *  failure is only logged: the receipt is journaled and queued already. */
+export async function notifyOfapiEventReady(app: Pick<AppContext, "db" | "logger">, eventId: number) {
+  try {
+    await app.db.execute(sql`select pg_notify(${OFAPI_EVENTS_READY_CHANNEL}, ${String(eventId)})`);
+  } catch (error) {
+    app.logger.warn({ err: error, eventId }, "Failed to wake the OFAPI event worker; its next poll takes the job");
+  }
+}
+
+/** Registers the OFAPI event handlers; shared by the worker and integration
+ *  tests. Returns what stops the wake-up and releases the worker lock. */
 export async function startOfapiEventWorker(app: AppContext, boss: OfapiWorkerBoss) {
   assertOfapiEventWorkerSingleton(app);
   const releaseWorkerLock = await acquireOfapiEventWorkerLock(app);
 
   try {
-    await boss.work<OfapiEventProcessPayload>(
+    const processWorkerId = await boss.work<OfapiEventProcessPayload>(
       OFAPI_EVENT_PROCESS_QUEUE,
       // One handler still settles rows sequentially, preserving the single-worker
       // fanout-order invariant. Fetching a batch avoids pg-boss's idle poll delay between
@@ -557,10 +573,23 @@ export async function startOfapiEventWorker(app: AppContext, boss: OfapiWorkerBo
       // Journal rows and the DM archive are never purged.
       await cleanupOfapiMediaLocators(app);
     });
+
+    // The same single handler, started sooner: a wake-up during a batch makes
+    // it fetch again right after, and its events still run one by one.
+    const fetchNow = () => boss.notifyWorker(processWorkerId);
+    const readyListener = await startPgListener({
+      connectionString: app.config.databaseUrl,
+      applicationName: "hub-worker-ofapi-events",
+      channels: { [OFAPI_EVENTS_READY_CHANNEL]: fetchNow },
+      onListening: fetchNow,
+      logger: app.logger,
+    });
+    return async () => {
+      await readyListener.close();
+      await releaseWorkerLock();
+    };
   } catch (error) {
     await releaseWorkerLock().catch(() => undefined);
     throw error;
   }
-
-  return releaseWorkerLock;
 }

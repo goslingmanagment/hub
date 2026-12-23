@@ -1,6 +1,8 @@
-// Message-archive projection driver. Minutely sweep advances each
-// account's watermark over message.* events; rebuild = reset + the same
-// sweep from seq 0 (the projection-rebuild template for later stages).
+// Message-archive projection driver. Each account's watermark advances over
+// message.* events: within the second an event is appended, when the append's
+// notification wakes the account (message-archive-wake.ts), and in the minutely
+// sweep, which catches whatever a wake-up missed. Rebuild = reset + the same
+// pass from seq 0 (the projection-rebuild template for later stages).
 
 import {
   applyMessageEventsToArchive,
@@ -10,9 +12,11 @@ import {
   getProjectionWatermark,
   listEventsSince,
   listProjectionWork,
+  lockMessageArchiveWriters,
   MESSAGE_ARCHIVE_PROJECTION,
   resetMessageArchiveProjection,
   setProjectionWatermark,
+  type Database,
 } from "@agency_hub_core/db";
 
 import type { AppContext } from "../../bootstrap.ts";
@@ -74,14 +78,68 @@ export interface MessageArchiveProjectionResult {
   /**
    * H2 (INC-001): the recent-window purchase reconcile that closes every
    * sweep — an unlock that arrived BEFORE its message row (in any of the three
-   * stores) is applied once the row exists. Zeros when nothing was late.
+   * stores) is applied once the row exists. Zeros when nothing was late, and
+   * when the caller left it to the sweep.
    */
   purchases: PpvPurchaseApplyCounts;
 }
 
+export interface MessageArchiveProjectionInput {
+  accountId?: number | null;
+  /** Default true. A wake-up says false: the reconcile looks 8 days back, and
+   * the minutely sweep runs it anyway. */
+  reconcilePurchases?: boolean;
+}
+
+/**
+ * One page of an account's events and the watermark behind it, in ONE
+ * transaction: a crash leaves both or neither. The account's archive lock is
+ * taken before the watermark is read, so a second pass (the sweep beside a
+ * wake-up) waits, then reads the moved watermark and applies nothing twice.
+ */
+async function applyNextEventPage(
+  app: Pick<AppContext, "db">,
+  input: { accountId: number; platform: string },
+) {
+  const { accountId, platform } = input;
+  return app.db.transaction(async (tx) => {
+    const db = tx as unknown as Database;
+    await lockMessageArchiveWriters(db, accountId);
+    const watermark = await getProjectionWatermark(db, MESSAGE_ARCHIVE_PROJECTION, accountId);
+    const events = await listEventsSince(db, {
+      accountId,
+      afterSeq: watermark,
+      limit: EVENT_PAGE_SIZE,
+    });
+    if (events.length === 0) {
+      return { eventsSeen: 0, inserted: 0, tombstoned: 0, opened: 0 };
+    }
+    const messageEvents = events
+      .filter((event) => MESSAGE_EVENT_TYPES.has(event.type))
+      .map((event) => ({
+        id: event.id,
+        accountSeq: event.accountSeq,
+        type: event.type,
+        occurredAt: event.occurredAt,
+        fanIdentityRef: event.fanIdentityRef,
+        conversationRef: event.conversationRef,
+        messageRef: event.messageRef,
+        data: event.data,
+      }));
+    const applied = await applyMessageEventsToArchive(db, { accountId, platform, events: messageEvents });
+    await setProjectionWatermark(
+      db,
+      MESSAGE_ARCHIVE_PROJECTION,
+      accountId,
+      events[events.length - 1]!.accountSeq,
+    );
+    return { eventsSeen: events.length, ...applied };
+  });
+}
+
 export async function runMessageArchiveProjection(
   app: Pick<AppContext, "db" | "logger">,
-  input?: { accountId?: number | null },
+  input?: MessageArchiveProjectionInput,
 ): Promise<MessageArchiveProjectionResult> {
   const totals: MessageArchiveProjectionResult = {
     accounts: 0,
@@ -107,47 +165,23 @@ export async function runMessageArchiveProjection(
       continue;
     }
 
-    let watermark = await getProjectionWatermark(app.db, MESSAGE_ARCHIVE_PROJECTION, accountId);
     for (;;) {
-      const events = await listEventsSince(app.db, {
-        accountId,
-        afterSeq: watermark,
-        limit: EVENT_PAGE_SIZE,
-      });
-      if (events.length === 0) {
-        break;
-      }
-      totals.eventsSeen += events.length;
-      const messageEvents = events
-        .filter((event) => MESSAGE_EVENT_TYPES.has(event.type))
-        .map((event) => ({
-          id: event.id,
-          accountSeq: event.accountSeq,
-          type: event.type,
-          occurredAt: event.occurredAt,
-          fanIdentityRef: event.fanIdentityRef,
-          conversationRef: event.conversationRef,
-          messageRef: event.messageRef,
-          data: event.data,
-        }));
-      const applied = await applyMessageEventsToArchive(app.db, {
-        accountId,
-        platform,
-        events: messageEvents,
-      });
-      totals.inserted += applied.inserted;
-      totals.tombstoned += applied.tombstoned;
-      totals.opened += applied.opened;
-      watermark = events[events.length - 1]!.accountSeq;
-      await setProjectionWatermark(app.db, MESSAGE_ARCHIVE_PROJECTION, accountId, watermark);
-      if (events.length < EVENT_PAGE_SIZE) {
+      // Counted once the page has committed: a rolled back page is no work.
+      const page = await applyNextEventPage(app, { accountId, platform });
+      totals.eventsSeen += page.eventsSeen;
+      totals.inserted += page.inserted;
+      totals.tombstoned += page.tombstoned;
+      totals.opened += page.opened;
+      if (page.eventsSeen < EVENT_PAGE_SIZE) {
         break;
       }
     }
   }
-  // After this tick's events: a message row inserted above may be the late
-  // twin of an unlock applied (to nothing) in an earlier tick.
-  totals.purchases = await reconcileRecentPpvPurchases(app, { accountId: input?.accountId ?? null });
+  if (input?.reconcilePurchases !== false) {
+    // After this tick's events: a message row inserted above may be the late
+    // twin of an unlock applied (to nothing) in an earlier tick.
+    totals.purchases = await reconcileRecentPpvPurchases(app, { accountId: input?.accountId ?? null });
+  }
   return totals;
 }
 
@@ -166,14 +200,26 @@ export async function rebuildMessageArchiveProjection(
   return runMessageArchiveProjection(app, input);
 }
 
-/** Backfill sources 1+2, batched with checkpoints; both idempotent. */
+function underArchiveLocks(
+  app: Pick<AppContext, "db">,
+  batch: (db: Database) => Promise<{ lastId: number | null }>,
+): Promise<{ lastId: number | null }> {
+  return app.db.transaction(async (tx) => {
+    const db = tx as unknown as Database;
+    await lockMessageArchiveWriters(db, null);
+    return batch(db);
+  });
+}
+
+/** Backfill sources 1+2, batched with checkpoints; both idempotent. A batch
+ * covers every page, so it takes every page's archive lock. */
 export async function runMessageArchiveBackfills(
   app: Pick<AppContext, "db" | "logger">,
 ): Promise<{ archiveBatches: number; hotBatches: number }> {
   let archiveBatches = 0;
   let afterId: number | null = 0;
   while (afterId !== null) {
-    const step: { lastId: number | null } = await backfillArchiveFromDmMessageArchive(app.db, { afterId });
+    const step = await underArchiveLocks(app, (db) => backfillArchiveFromDmMessageArchive(db, { afterId }));
     afterId = step.lastId;
     if (afterId !== null) {
       archiveBatches += 1;
@@ -182,7 +228,7 @@ export async function runMessageArchiveBackfills(
   let hotBatches = 0;
   afterId = 0;
   while (afterId !== null) {
-    const step: { lastId: number | null } = await backfillArchiveFromHotTable(app.db, { afterId });
+    const step = await underArchiveLocks(app, (db) => backfillArchiveFromHotTable(db, { afterId }));
     afterId = step.lastId;
     if (afterId !== null) {
       hotBatches += 1;

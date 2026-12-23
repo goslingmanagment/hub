@@ -36,7 +36,7 @@ import {
 import { OFAPI_OPTIONAL_WEBHOOK_GROUPS } from "./ofapi-lifecycle-contract.ts";
 import { ofapiCredentialPolicy } from "./ofapi-credential-policy.ts";
 import { createOfapiCreditSpendSink } from "./ofapi-credits.ts";
-import { sendOfapiEventProcessJob } from "./ofapi-events.ts";
+import { notifyOfapiEventReady, sendOfapiEventProcessJob } from "./ofapi-events.ts";
 import { OfapiApiError, createOfapiClient, type OfapiClient } from "./ofapi.ts";
 import {
   captureInvalidIdentityOfapiWebhookRaw,
@@ -119,7 +119,7 @@ function maskSecret(secret: string) {
 /**
  * Receiver path: verify HMAC, dedupe on the idempotency key, journal, enqueue
  * async processing, ack. Stays well under OFAPI's 10s delivery timeout — two
- * indexed statements plus one pg-boss send.
+ * indexed statements, one pg-boss send and one NOTIFY to the worker.
  */
 export async function receiveOfapiWebhook(
   app: AppContext,
@@ -196,6 +196,7 @@ export async function receiveOfapiWebhook(
   try {
     if (boss) {
       await sendOfapiEventProcessJob(boss, captured.eventId);
+      await notifyOfapiEventReady(app, captured.eventId);
     } else {
       app.logger.warn(
         { eventId: captured.eventId },

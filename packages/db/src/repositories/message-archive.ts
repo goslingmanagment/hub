@@ -6,7 +6,7 @@
 // (account_id, platform, message_ref) unique key.
 
 import { FANSLY_WS_LIVE_FIELD, millsFromDollarsRounded, normalizeDmMessageText, sanitizePostgresText } from "@agency_hub_core/shared";
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
 import { aiTranscriptRowCap } from "./ai-transcript-depth.ts";
@@ -24,6 +24,26 @@ const CHATSPACE_FEED_ORIGIN_CLASS = "chatspace_feed";
 /** W10: serializes the shadow builder and the atomic switch
  * against each other (pg_advisory_xact_lock — both run in one transaction). */
 export const MESSAGE_ARCHIVE_REBUILD_LOCK_KEY = 831_010_083;
+
+/**
+ * One page's writers of `message_archive`, one at a time until each commits. A
+ * writer that changes several rows in one transaction would otherwise meet
+ * another one half way: each holds a row the other wants. The projection's
+ * page of events takes the same lock before it reads its watermark, so two
+ * passes never apply one page twice.
+ *
+ * Lock order: what the transaction locks elsewhere (the chat, the overlay,
+ * `domain_event_seq`), then this, then the archive rows. Under it, never ask
+ * for the first group: a writer waiting here may hold it.
+ *
+ * `accountId` null: every page, in id order (a reset, a one-off backfill).
+ */
+export async function lockMessageArchiveWriters(db: Database, accountId: number | null): Promise<void> {
+  const key = (id: SQL) => sql`hashtextextended(${`${MESSAGE_ARCHIVE_PROJECTION}:`} || ${id}, 0)`;
+  await db.execute(accountId === null
+    ? sql`select pg_advisory_xact_lock(${key(sql`p.id::text`)}) from (select id from pages order by id) p`
+    : sql`select pg_advisory_xact_lock(${key(sql`${String(accountId)}::text`)})`);
+}
 
 /** The only two tables archive writers may target (W10 shadow rebuild). The
  * whitelist keeps sql.raw honest — a table name never comes from input. */
@@ -302,6 +322,9 @@ export async function listArchiveMaterialHeads(
  * derived through normalizeDmMessageText (A51): the event ledger stays
  * verbatim, the PROJECTION strips HTML — so a shadow replay heals rows that
  * were projected before the strip existed.
+ *
+ * In a transaction, writing the live table takes the page's archive lock
+ * (lockMessageArchiveWriters) before the first row and holds it to the commit.
  */
 export async function applyMessageEventsToArchive(
   db: Database,
@@ -317,6 +340,9 @@ export async function applyMessageEventsToArchive(
   let tombstoned = 0;
   let opened = 0;
 
+  if (input.events.length > 0 && input.targetTable !== "message_archive_shadow") {
+    await lockMessageArchiveWriters(db, input.accountId);
+  }
   for (const event of input.events) {
     if (event.type === "message.ppv_unlocked") {
       // Fansly unlocks carry no message ref (order identity only) and OFAPI
@@ -718,6 +744,26 @@ export async function listProjectionWork(
   return { accounts, idle };
 }
 
+/** Whether an event of one of `types` waits past the projection's watermark:
+ *  two short reads, no lock. The order names the (account_id, account_seq)
+ *  index: with a bare limit the planner may read a partition whole when
+ *  nothing waits. */
+export async function hasProjectionEventsWaiting(
+  db: Database,
+  input: { projection: string; accountId: number; types: readonly string[] },
+): Promise<boolean> {
+  const watermark = await getProjectionWatermark(db, input.projection, input.accountId);
+  const result = await db.execute(sql`
+    select 1 from domain_events de
+    where de.account_id = ${input.accountId}
+      and de.account_seq > ${watermark}
+      and de.type = any(${sql.param([...input.types])}::text[])
+    order by de.account_seq
+    limit 1
+  `);
+  return result.rows.length > 0;
+}
+
 /** Rebuild support: truncate the projection's scope + reset its watermark. */
 export async function resetMessageArchiveProjection(
   db: Database,
@@ -727,6 +773,8 @@ export async function resetMessageArchiveProjection(
   // an empty archive behind a stale high watermark — permanently and
   // silently empty, since the next run sees no events past it.
   await db.transaction(async (tx) => {
+    // A pass in flight would put its watermark back over the emptied archive.
+    await lockMessageArchiveWriters(tx as unknown as Database, accountId ?? null);
     if (accountId != null) {
       await tx.execute(sql`delete from message_archive where account_id = ${accountId}`);
       await tx.execute(sql`

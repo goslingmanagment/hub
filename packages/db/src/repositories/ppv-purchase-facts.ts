@@ -134,7 +134,21 @@ export async function countArchivePurchasesToOpen(
   `);
 }
 
-/** message_archive (or its shadow) → is_opened = TRUE for every fact. */
+/** The pages whose live archive has a row a fact would open, in id order. */
+export async function listArchivePurchaseAccounts(db: Database, scope: PurchaseFactScope): Promise<number[]> {
+  const result = await db.execute<{ account_id: string }>(sql`
+    with ${factsCte(scope)}
+    select distinct ma.account_id::text as account_id
+    from message_archive ma
+    join facts f on f.account_id = ma.account_id and f.message_ref = ma.message_ref
+    where ma.platform = 'onlyfans' and ma.is_opened is distinct from true
+  `);
+  return result.rows.map((row) => Number(row.account_id)).sort((left, right) => left - right);
+}
+
+/** message_archive (or its shadow) → is_opened = TRUE for every fact. One
+ * statement over many rows: on the live table the caller holds the page's
+ * archive lock (lockMessageArchiveWriters). */
 export async function openArchivePurchases(
   db: Database,
   scope: PurchaseFactScope,
