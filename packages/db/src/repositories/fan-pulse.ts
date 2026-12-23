@@ -419,6 +419,14 @@ export async function pulseTalks(
     ), templates as materialized (
       select distinct md5(message_text) as fingerprint from page_automated_messages
       where page_id=${page} and length(message_text)>5
+    ), sends as materialized (
+      -- Whose the team's messages are: of these fans alone, by the index of a page's fan. The second part has no rows and
+      -- is there for the planner: it takes a fan's sends for two (there are hundreds) and would compare every message with
+      -- every send, thirty chats for longer than ten seconds. A series of unknown length counts as a thousand: it hashes.
+      select a.platform, a.platform_message_id, a.fan_ref, a.user_id
+      from (select distinct ref from selected) s
+        join client_send_attributions a on a.page_id=${page} and a.fan_ref=s.ref
+      union all select null, null, null, null from generate_series(1,(select 0))
     ), facts as (
       select c.conversation, m.occurred_at, m.id, m.is_sent_by_me, m.is_tip,
         m.media, m.content_pending, m.deleted_at, m.sender_role, m.message_type, m.platform, m.message_ref,
@@ -442,8 +450,7 @@ export async function pulseTalks(
       left join recurring r on f.is_sent_by_me and r.hour=date_trunc('hour',f.occurred_at)
         and r.fingerprint=f.fingerprint and r.price=f.price
       left join templates t on f.is_sent_by_me and t.fingerprint=f.fingerprint
-      left join client_send_attributions a on f.is_sent_by_me and a.page_id=${page} and a.platform=f.platform
-        and a.platform_message_id=f.message_ref and a.fan_ref=f.ref
+      left join sends a on f.is_sent_by_me and a.platform=f.platform and a.platform_message_id=f.message_ref and a.fan_ref=f.ref
       left join person_logins pl on pl.user_id=a.user_id left join people pe on pe.id=pl.person_id and not pe.is_test
     ), ordered as (
       select *, row_number() over(partition by conversation, kind, (deleted_at is null) order by occurred_at desc,id desc) as pos

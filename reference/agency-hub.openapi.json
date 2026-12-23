@@ -289454,6 +289454,20 @@
         "tags": [
           "fans"
         ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1"
+              ]
+            },
+            "in": "query",
+            "name": "counts",
+            "required": false
+          }
+        ],
         "security": [
           {
             "cookieAuth": []

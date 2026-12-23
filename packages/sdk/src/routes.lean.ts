@@ -385,7 +385,7 @@ export const leanRoutes = {
   fanPages: { hasInput: false, statuses: [200, 401, 403] },
   fanPulseHistory: { hasInput: true, statuses: [200, 400, 401, 403, 404, 503] },
   fanPulseList: { hasInput: true, statuses: [200, 400, 401, 403, 404, 503] },
-  fanPulsePages: { hasInput: false, statuses: [200, 400, 401, 403, 404] },
+  fanPulsePages: { hasInput: true, statuses: [200, 400, 401, 403, 404] },
   fanPulsePreviews: { hasInput: true, statuses: [200, 400, 401, 403, 404, 503] },
   fanSourceHistory: { hasInput: true, statuses: [200, 400, 401, 403, 404] },
   fanSourceHold: { hasInput: true, statuses: [200, 400, 401, 403, 404, 409] },

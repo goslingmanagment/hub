@@ -108,7 +108,7 @@ describe("the addresses of the first reads", () => {
     expect(readsOf("/waiting", OWNER)).toEqual([NAV, ...await asked((kernel) => [kernel.mattersList({ query: list }), kernel.mattersWaiting({ query: {} }), kernel.pages()])]);
     expect(readsOf("/waiting", CHATTER)).toEqual([NAV, ...await asked((kernel) => [kernel.mattersList({ query: { ...list, view: "inbox" } })])]);
     expect(readsOf("/customs/K-12", CHATTER)).toEqual([NAV, ...await asked((kernel) => [kernel.customOrdersBoard({ query: {} })])]);
-    expect(readsOf("/reactivation", CHATTER)).toEqual([NAV, ...await asked((kernel) => [kernel.fanPulsePages()])]);
+    expect(readsOf("/reactivation", CHATTER)).toEqual([NAV, ...await asked((kernel) => [kernel.fanPulsePages({ query: {} })])]);
     expect(readsOf("/reactivation", NARROW_OWNER)).toEqual([NAV]);
     expect(readsOf("/reactivation", viewerOf("owner", { test: true }))).toEqual([NAV]);
     expect(readsOf("/report", CHATTER)).toEqual(await asked((kernel) => [kernel.shiftReportCurrent()]));
@@ -128,14 +128,14 @@ describe("the addresses of the first reads", () => {
 
   it("are the first part of the queue the address of «Реактивация» names", async () => {
     const reads = async (pageLabel: string, queue: (typeof FAN_PULSE_QUEUES)[number]) =>
-      [NAV, ...await asked((kernel) => [kernel.fanPulsePages(), kernel.fanPulseList({ params: { pageLabel }, query: { queue, limit: 50 } })])];
+      [NAV, ...await asked((kernel) => [kernel.fanPulsePages({ query: {} }), kernel.fanPulseList({ params: { pageLabel }, query: { queue, limit: 50 } })])];
     expect(readsOf("/reactivation?pulsePage=mia-1", CHATTER)).toEqual(await reads("mia-1", "shift"));
     expect(readsOf("/reactivation?pulsePage=mia%201%2F%26", OWNER)).toEqual(await reads("mia 1/&", "shift"));
     for (const queue of FAN_PULSE_QUEUES) expect(readsOf(`/reactivation?pulsePage=mia-1&queue=${queue}`, OWNER)).toEqual(await reads("mia-1", queue));
     // The browser's own lists are looked for among the shift's people first; an unknown queue is none.
     for (const queue of ["later", "seen", "nonsense", ""]) expect(readsOf(`/reactivation?pulsePage=mia-1&queue=${queue}`, OWNER)).toEqual(await reads("mia-1", "shift"));
     // No page picked, or «Источники».
-    const directory = [NAV, ...await asked((kernel) => [kernel.fanPulsePages()])];
+    const directory = [NAV, ...await asked((kernel) => [kernel.fanPulsePages({ query: {} })])];
     for (const search of ["?pulsePage=", "?queue=risk", "?pulsePage=mia-1&mode=sources", "?pulsePage=mia-1&source=4"]) {
       expect(readsOf(`/reactivation${search}`, CHATTER), search).toEqual(directory);
     }

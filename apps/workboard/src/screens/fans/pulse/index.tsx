@@ -18,11 +18,11 @@ import {
   Search,
   X,
 } from "lucide-react";
-import type { FanPulseList, FanPulsePages } from "@agency_hub_core/contracts";
+import type { FanPulseCounts, FanPulseList, FanPulsePages } from "@agency_hub_core/contracts";
 import { carryParams } from "@/shared/links";
 import { part } from "@/shared/part";
 import { ScreenHeader } from "@/shared/ScreenHeader";
-import { usePulsePages, useSourceLinks } from "@/shared/reactivation";
+import { usePulseScreenPages, useSourceLinks } from "@/shared/reactivation";
 import { useMe } from "@/shared/useMe";
 import { PageSelector, PageIdentity, Coverage, useOverview } from "./Selector.js";
 import type { Figures } from "./figures.js";
@@ -76,7 +76,7 @@ function Modes({ sources }: { sources: boolean }) {
 export function PulseScreen() {
   const { user, canReactivate } = useMe();
   const [params, setParams] = useSearchParams();
-  const pages = usePulsePages(user?.id, canReactivate, true);
+  const { pages, counted, refresh: readAgain } = usePulseScreenPages(user?.id, canReactivate, params);
   const links = useSourceLinks(user?.id, canReactivate);
   const privacy = useMask();
   const overview = useOverview();
@@ -89,14 +89,14 @@ export function PulseScreen() {
   if (source) return <Sources modes={directory.length ? <Modes sources /> : undefined} privacy={privacy} />;
   const page = directory.find((p) => p.pageLabel === params.get("pulsePage"));
   const refresh = () => {
-    void pages.refetch();
+    readAgain();
     void links.refetch();
   };
   if (!params.has("pulsePage") && directory.length) {
     return (
       <PageSelector
         key={user.id}
-        user={user.id}
+        read={counted}
         pages={directory}
         last={lastPages.get(user.id)}
         queue={requestedQueue(params)}
@@ -136,6 +136,7 @@ export function PulseScreen() {
       key={user.id}
       params={params}
       page={page}
+      known={counted.data?.pages.find((p) => p.pageLabel === page.pageLabel)?.counts}
       pages={directory}
       user={user.id}
       hasSources={hasSources}
@@ -157,6 +158,7 @@ function MaskControl({ mask, toggle }: { mask: boolean; toggle: () => void }) {
 function Page({
   params,
   page,
+  known,
   pages,
   user,
   hasSources,
@@ -166,6 +168,8 @@ function Page({
 }: {
   params: URLSearchParams;
   page: FanPulsePages["pages"][number];
+  /** The people in each queue as the directory last had them. */
+  known: FanPulseCounts | undefined;
   pages: FanPulsePages["pages"];
   user: number;
   hasSources: boolean;
@@ -175,7 +179,7 @@ function Page({
 }) {
   const pageLabel = page.pageLabel;
   const queue = requestedQueue(params);
-  const desk = usePulseDesk(user, page, queue);
+  const desk = usePulseDesk(user, pageLabel, known, queue);
   useEffect(() => {
     document.title = "@" + page.account + " — Реактивация — Workboard";
     window.scrollTo(0, 0);

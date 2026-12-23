@@ -3,7 +3,7 @@ import { Buffer } from "node:buffer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { fanPulseListSchema, type FanPulseRow } from "@agency_hub_core/contracts";
-import type { PulseChat, PulseMember, PulseOperation, PulsePage } from "@agency_hub_core/db";
+import type { PulseBurst, PulseChat, PulseMember, PulseOperation, PulsePage } from "@agency_hub_core/db";
 import { millsFromDollars } from "@agency_hub_core/shared";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { DAY, HOUR } from "../apps/runtime/src/services/fan-pulse-metrics.ts";
@@ -16,12 +16,12 @@ import { collections } from "../apps/workboard/src/screens/fans/pulse/model.ts";
 // «Пульс» counted, in parts and out of a memory, over a page given by hand: 130 fans, two viewers. What one viewer's
 // other pages say must reach nobody else, whoever read the page first.
 
-const read = vi.hoisted(() => ({ members: vi.fn(), operations: vi.fn(), talks: vi.fn(), tasks: vi.fn(), logins: vi.fn(), templates: vi.fn() }));
+const read = vi.hoisted(() => ({ members: vi.fn(), operations: vi.fn(), talks: vi.fn(), tasks: vi.fn(), logins: vi.fn(), templates: vi.fn(), bursts: vi.fn() }));
 vi.mock("@agency_hub_core/db", async (original) => ({
   ...await original<object>(),
   pulseMembers: read.members, pulseOperations: read.operations, pulseTalks: read.talks, pulseTasks: read.tasks, pulseOwnLogins: read.logins,
   pulseThreads: async (_db: unknown, _page: number, members: number[]) => members.map((member) => ({ conversation: `c${member}`, head: heads.get(member)! })),
-  pulseBursts: async () => [], pulseOlderIncoming: async () => [], sourceTemplateFingerprints: read.templates,
+  pulseBursts: read.bursts, pulseOlderIncoming: async () => [], sourceTemplateFingerprints: read.templates,
 }));
 
 const now = Date.parse("2026-12-22T13:00:00Z");
@@ -71,6 +71,7 @@ beforeEach(() => {
   read.talks.mockImplementation(async (_db: unknown, _page: number, conversations: string[]) => conversations.map(chat));
   read.tasks.mockImplementation(async (_db: unknown, _page: number, fans: { member: number }[], since?: Date) =>
     fans.flatMap(({ member }) => (since && OLD_TASK < since ? [] : [{ member, lastTask: OLD_TASK, confirmation: null, similarPostAt: null }])));
+  read.bursts.mockImplementation(async () => []);
   read.logins.mockImplementation(async (_db: unknown, user: number) => [user]);
   return () => { vi.useRealTimers(); };
 });
@@ -125,6 +126,77 @@ describe("one page, two viewers", () => {
     const { rows } = await listed(FIRST, keep);
     expect(read.talks.mock.calls.map((call) => call[2])).toEqual([["c5"]]);
     expect(rows.find((row) => row.member === 5)!.lastOut).toBe(new Date(now - HOUR).toISOString());
+  });
+});
+
+describe("a memory and the viewer's snapshot", () => {
+  /** An app whose handles say which they are; the memory refuses to be asked while a snapshot is open. */
+  function guarded() {
+    const snapshot = { snapshot: true };
+    let open = false;
+    const { kept, keep } = memory();
+    const outside = (one: Keep): Keep => (key, load) => {
+      if (open) throw new Error(`the memory was asked for ${key} inside the snapshot`);
+      return one(key, load);
+    };
+    const db = {
+      transaction: async (run: (tx: unknown) => Promise<unknown>) => {
+        open = true;
+        try {
+          return await run(snapshot);
+        } finally {
+          open = false;
+        }
+      },
+    };
+    return { kept, snapshot, app: { ...app, db } as unknown as AppContext, keep: { core: outside(keep.core), recurring: outside(keep.recurring) } };
+  }
+  const ways = {
+    list: (one: AppContext, options: object) => pulseList(one, page, FIRST.user, [...FIRST.related], options),
+    counts: (one: AppContext, options: object) => readFanPulseCounts(one, { ...FIRST, pages: [page] }, options),
+    parts: (one: AppContext, options: object) => readFanPulsePaged(one, page, FIRST, { queue: "all" }, options),
+  };
+  /** The archive's bursts, one an hour around the hours kept: given by the hours asked for, as the query does. */
+  const hours = [-9, -8, -7, -6, -5, -4, -1, 0].map((n) => now + n * HOUR);
+  const archive = async (_db: unknown, _page: number, from: Date, to?: Date): Promise<PulseBurst[]> => hours
+    .filter((at) => at >= from.getTime() && (!to || at < to.getTime())).map((at) => ({ hour: at / 1000, fingerprint: "f", price: "0" }));
+  const taken = () => read.talks.mock.calls.map((call) => (call[3] as PulseBurst[]).map((burst) => burst.hour * 1000));
+
+  it.each(Object.entries(ways))("asks for what is kept before the snapshot opens, never in it, and counts a burst once: %s", async (_name, way) => {
+    read.bursts.mockImplementation(archive);
+    const { app: one, keep, kept, snapshot } = guarded();
+    await way(one, { keep });
+    expect([...kept.keys()].sort()).toEqual(["pulse:core:10", "pulse:recurring:10"]);
+    // The closed hours once for the core and the memory both, then the last six for the core.
+    expect(read.bursts.mock.calls.map((call) => [call[0] === snapshot, call[2].getTime(), call[3]?.getTime()])).toEqual([
+      [false, now - 175 * DAY - HOUR, now - 6 * HOUR], [false, now - 6 * HOUR, undefined],
+    ]);
+    // Almost an hour later a chat has moved: inside the snapshot the hours since the kept ones, and nothing before them.
+    vi.setSystemTime(now + 59 * 60_000);
+    heads.set(5, new Date(now + 50 * 60_000));
+    read.bursts.mockClear();
+    await way(one, { keep });
+    expect(read.bursts.mock.calls.map((call) => [call[0] === snapshot, call[2].getTime(), call[3]])).toEqual([[true, now - 6 * HOUR, undefined]]);
+    expect(taken()).toEqual([hours, hours]);
+  });
+
+  it.each(Object.entries(ways))("reads every burst inside the snapshot when nothing is kept: %s", async (_name, way) => {
+    read.bursts.mockImplementation(archive);
+    const { app: one, snapshot } = guarded();
+    await way(one, {});
+    expect(read.bursts.mock.calls.map((call) => [call[0] === snapshot, call[2].getTime(), call[3]?.getTime()])).toEqual([
+      [true, now - 175 * DAY - HOUR, now - 6 * HOUR], [true, now - 6 * HOUR, undefined],
+    ]);
+    expect(taken()).toEqual([hours]);
+  });
+
+  it("works a later part out for the first one's hour", async () => {
+    const { next } = await readFanPulsePaged(app, page, FIRST, { queue: "all" });
+    read.bursts.mockReset().mockImplementation(archive);
+    // The walk began at 13:00; at 14:00 less nine minutes it is still that hour's, past 14:00 the cursor would be too old.
+    vi.setSystemTime(now + 9 * 60_000);
+    await readFanPulsePaged(app, page, FIRST, { queue: "all", cursor: next! }, { keep: guarded().keep });
+    expect(read.bursts.mock.calls[0]!.slice(2)).toEqual([new Date(now - 175 * DAY - HOUR), new Date(now - 6 * HOUR)]);
   });
 });
 
