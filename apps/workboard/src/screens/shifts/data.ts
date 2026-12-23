@@ -25,6 +25,7 @@
  */
 import { shiftIdleText, shiftIdleTitle, shiftPauseText } from "@agency_hub_core/ui/shiftLive";
 import { useQuery } from "@tanstack/react-query";
+import { useRef } from "react";
 import { CHATTER_SHIFT_PAGE_MIN_MESSAGES, type KernelOperationResponse } from "@agency_hub_core/contracts";
 import { addDays, daysInRange, moscowDayEnd, moscowDayOf, moscowDayStart, moscowToday, type MoscowDay } from "@agency_hub_core/ui/moscow";
 import { periodChunks, type ResolvedPeriod } from "@agency_hub_core/ui/period";
@@ -36,7 +37,7 @@ import { useLivePollInterval } from "@/shared/live";
 import { chatterNumbersQuery, numbersWindow, shiftSalesQuery } from "@/shared/reads";
 import { SHIFT_READS_MAX_DAYS, shiftParams, type ShiftsWindow } from "@/shared/shiftsWindow";
 import { perHourMills, shiftPace, qualityOfChatterNumbers, type ShiftQuality } from "@/shared/metrics";
-import { keepPreviousPeriod } from "@/shared/stalePeriod";
+import { daysOfSeries, keepPreviousPeriod } from "@/shared/stalePeriod";
 export { periodAnswers } from "./periodAnswers.js";
 
 type SalesResponse = KernelOperationResponse<"teamShiftSales">;
@@ -495,11 +496,19 @@ export function useShiftNotes(window: ShiftsWindow, page: string | null, enabled
   return enabled && query.data !== undefined ? query.data.notes : null;
 }
 
+/** The period's answer holds the last two days: the period's own, or the one before it still on screen (`keepPrevious`). */
+function holdsNow(sales: { data: SalesResponse | undefined; isPlaceholderData: boolean }, today: MoscowDay): boolean {
+  if (sales.data === undefined || !sales.isPlaceholderData) return true;
+  const days = daysOfSeries(sales.data.team.daily);
+  return days !== null && days.from <= addDays(today, -1) && days.to >= today;
+}
+
 /**
  * «Сейчас на смене», independent of the period: the shifts of the last two
  * Moscow days with their money (a night shift belongs to the day holding most
  * of it) and how many fans wait for each running one. `held` — the period's own
- * read of the same page: when its days hold both, it is the answer, no second one.
+ * read of the same page: when its days hold both, it is the answer, no second one. Nothing here is of the period, so a
+ * period switch takes nothing off the screen: who was on shift a moment ago stays until the next answer.
  */
 export function useNowOnShift(page: string | null, held?: { sales: ReturnType<typeof useShiftsPeriod>["sales"]; window: ShiftsWindow }) {
   const today = moscowToday();
@@ -511,8 +520,11 @@ export function useNowOnShift(page: string | null, held?: { sales: ReturnType<ty
     enabled: !shared,
     refetchInterval: useLivePollInterval(MINUTE),
   });
-  const sales = shared ? { data: held.sales.isPlaceholderData ? undefined : held.sales.data, isError: held.sales.isError } : own;
-  const running = sales.data?.shifts.filter((shift) => shift.ongoing) ?? [];
+  const sales = shared ? { data: holdsNow(held.sales, today) ? held.sales.data : undefined, isError: held.sales.isError } : own;
+  const known = useRef<{ page: string | null; sales: SalesResponse } | null>(null);
+  if (sales.data !== undefined) known.current = { page, sales: sales.data };
+  const shown = sales.data ?? (!sales.isError && known.current?.page === page ? known.current.sales : undefined);
+  const running = shown?.shifts.filter((shift) => shift.ongoing) ?? [];
   const earliest = running.reduce<string | null>((first, shift) => (first === null || shift.startedAt < first ? shift.startedAt : first), null);
   const waiting = useQuery({
     queryKey: ["shifts", "now-numbers", earliest] as const,
@@ -523,8 +535,8 @@ export function useNowOnShift(page: string | null, held?: { sales: ReturnType<ty
   });
 
   let state: NowState | undefined;
-  if (sales.data) {
-    const now = Date.parse(sales.data.serverNow);
+  if (shown) {
+    const now = Date.parse(shown.serverNow);
     const shifts = running
       .map((shift): NowShift => {
         const found = waiting.data ? numbersFor(shift, waiting.data) : undefined;
@@ -540,12 +552,12 @@ export function useNowOnShift(page: string | null, held?: { sales: ReturnType<ty
           salesNetMills: shift.salesNetMills,
           messages: shift.authoredMessages,
           waitingNow: shift.quality?.value ? shift.quality.value.unansweredAtEnd : waiting.data ? (found ? qualityOfChatterNumbers(found.numbers).unansweredAtEnd : null) : waiting.isError ? null : undefined,
-          idle: shiftIdleText(shift, sales.data!.serverNow),
-          idleHint: shiftIdleTitle(shift, sales.data!.serverNow),
+          idle: shiftIdleText(shift, shown.serverNow),
+          idleHint: shiftIdleTitle(shift, shown.serverNow),
         };
       })
       .sort((left, right) => left.startedAt.localeCompare(right.startedAt));
-    const last = sales.data.shifts
+    const last = shown.shifts
       .filter((shift) => !shift.ongoing)
       .reduce<SalesShift | null>((latest, shift) => (latest === null || shift.endedAt > latest.endedAt ? shift : latest), null);
     state = { shifts, last: last === null ? null : { userId: last.userId, username: last.username, startedAt: last.startedAt, endedAt: last.endedAt } };
